@@ -9,7 +9,6 @@ import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.SourceBoolId
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.requireVariableCounts
-import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.saturatedAdd
@@ -140,33 +139,7 @@ internal class PolynomialTheoryInvocation(
         conditioned.requireVariableCounts(boolCount, realCount, arithmetic::step)
         val normalized = PolynomialFormula.normalize(conditioned, arithmetic)
         val atoms = normalized.forcedAtoms(arithmetic) ?: return PolynomialLpBounds(infeasible = true)
-        val relaxation = PolynomialLpRelaxation.prepare(atoms, realCount, arithmetic, work)
-            ?: return PolynomialLpBounds()
-        return relaxation.use {
-            val tightening = relaxation.tightenSquares { work.envelopeQueries++ }
-            if (tightening.infeasible) {
-                work.envelopeRefutations++
-                return@use PolynomialLpBounds(infeasible = true)
-            }
-            val lower = HashMap<Int, BigFraction>()
-            val upper = HashMap<Int, BigFraction>()
-            for (variable in variables) {
-                require(variable in 0 until realCount)
-                for (isUpper in listOf(false, true)) {
-                    val solved = relaxation.solve(variable, isUpper)
-                    work.envelopeQueries++
-                    arithmetic.step()
-                    if (solved?.verdict == LpVerdict.INFEASIBLE) {
-                        work.envelopeRefutations++
-                        return@use PolynomialLpBounds(infeasible = true)
-                    }
-                    solved?.lowerBound?.let { bound ->
-                        if (isUpper) upper[variable] = bound.negated() else lower[variable] = bound
-                    }
-                }
-            }
-            PolynomialLpBounds(lower, upper)
-        }
+        return queryExactPolynomialBounds(atoms, realCount, variables, arithmetic, work)
     }
 
     fun check(

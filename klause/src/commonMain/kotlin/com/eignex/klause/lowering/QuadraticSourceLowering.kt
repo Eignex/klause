@@ -32,7 +32,7 @@ internal fun lowerQuadraticSource(
         it is QuadraticSourceDefinition.Reciprocal || it is QuadraticSourceDefinition.PrincipalRoot ||
             it is QuadraticSourceDefinition.Extremum || it is QuadraticSourceDefinition.Selection ||
             it is QuadraticSourceDefinition.Logarithm || it is QuadraticSourceDefinition.Circular ||
-            it is QuadraticSourceDefinition.Atan2
+            it is QuadraticSourceDefinition.Atan2 || it is QuadraticSourceDefinition.Elementary
     }
     val nonlinearRanges = if (needsRanges) QuadraticSourceRanges(columns) else null
     for (function in source.functions) {
@@ -75,6 +75,7 @@ internal fun lowerQuadraticSource(
     val exponentials = ArrayList<QuadraticSourceDefinition.Exponential>()
     val circulars = ArrayList<QuadraticSourceDefinition.Circular>()
     val angles = ArrayList<QuadraticSourceDefinition.Atan2>()
+    val elementaries = ArrayList<QuadraticSourceDefinition.Elementary>()
     val hardExtensions = ArrayList<LinearSourceExtension>()
     for (definition in source.definitions) {
         stop.charge(1L)
@@ -109,6 +110,10 @@ internal fun lowerQuadraticSource(
             )
 
             is QuadraticSourceDefinition.Circular -> circulars += definition.copy(
+                argument = realOperand(definition.argument),
+            )
+
+            is QuadraticSourceDefinition.Elementary -> elementaries += definition.copy(
                 argument = realOperand(definition.argument),
             )
 
@@ -176,7 +181,8 @@ internal fun lowerQuadraticSource(
             it.copy(ordinate = real(it.ordinate), abscissa = real(it.abscissa),
                 negativeZeroOrdinate = it.negativeZeroOrdinate?.let(::real),
                 negativeZeroAbscissa = it.negativeZeroAbscissa?.let(::real), result = real(it.result))
-        })
+        },
+        elementaries.map { it.copy(argument = real(it.argument), result = real(it.result)) })
 }
 
 private val NEGATIVE_ONE = SemanticRational.ofLong(-1L)

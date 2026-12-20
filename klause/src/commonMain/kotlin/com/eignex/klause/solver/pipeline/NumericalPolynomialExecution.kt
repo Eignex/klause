@@ -1,15 +1,15 @@
 package com.eignex.klause.solver.pipeline
 
-import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
-import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
 import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
 import com.eignex.klause.arithmetic.transcendental.approximate
 import com.eignex.klause.arithmetic.transcendental.inverseNear
 import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.backtrack.CpSatisfactionTraversal
 import com.eignex.klause.backtrack.NodeBudget
-import com.eignex.klause.backtrack.SearchOutcome
+import com.eignex.klause.bnb.BnbTerminal
+import com.eignex.klause.bnb.SpatialBnbConfig
+import com.eignex.klause.bnb.SpatialWitnessChecker
+import com.eignex.klause.bnb.SpatialWitnessOutcome
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.SourceCircularFunction
 import com.eignex.klause.ir.SourceExponentialFunction
@@ -17,9 +17,6 @@ import com.eignex.klause.ir.SourceLogarithmFunction
 import com.eignex.klause.ir.SourceLogisticFunction
 import com.eignex.klause.ir.SourceRationalPower
 import com.eignex.klause.ir.Term
-import com.eignex.klause.lp.engine.LpSolveContext
-import com.eignex.klause.lp.relaxation.NumericalEnvelopeInterval
-import com.eignex.klause.lp.relaxation.NumericalEnvelopeResult
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.evidence.SourceValue
@@ -35,8 +32,6 @@ import com.eignex.klause.solver.validation.LinearSourceWitness
 import com.eignex.klause.solver.validation.NumericalLogisticRecession
 import com.eignex.klause.solver.validation.RealToleranceScope
 import com.eignex.klause.solver.validation.compareSourceWitnessObjectives
-import com.eignex.klause.theory.qfnra.NumericalPolynomialCompletion
-import com.eignex.klause.theory.qfnra.NumericalPolynomialSearch
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
@@ -113,6 +108,9 @@ private class NumericalPolynomialExecution(
     private val absoluteFeasibility by lazy(LazyThreadSafetyMode.NONE) {
         BigFraction.of(feasibility.absolute.numerator, feasibility.absolute.denominator).toDouble()
     }
+    private val relativeFeasibility by lazy(LazyThreadSafetyMode.NONE) {
+        BigFraction.of(feasibility.relative.numerator, feasibility.relative.denominator).toDouble()
+    }
     private var incumbent: Sample? = null
     private var value = Double.POSITIVE_INFINITY
     private var exactValue: BigFraction? = null
@@ -124,73 +122,99 @@ private class NumericalPolynomialExecution(
         val selected = invocation.preparedPlan?.finiteFactorProjections?.forEngineView(model.finite)
         val baked = selected?.let { model.finite.bake(it, stop) } ?: model.finite.bake(stop)
         val discrete = model.finitePointCheck(selected, stop)
-        val context = LpSolveContext(numericalDeductions = true)
-        val arithmetic = PolynomialArithmetic(native.polynomial or backtrack.cancellation,
-            PolynomialLimits(params.maximumDenseCoefficients, params.maximumMatrixCells))
-        val spatial = NumericalPolynomialSearch(model.service, arithmetic, stop,
-            sink.lp.certificationObserver(LpRoute.STANDALONE), ::enterNode,
-            remainingWork = { params.maximumWork?.let { (it - native.work).coerceAtLeast(0L) } },
-            exponentials = quadraticSource?.view?.exponentialCoordinates.orEmpty(),
-            circulars = quadraticSource?.view?.circularCoordinates.orEmpty(),
-            angles = quadraticSource?.view?.atan2Coordinates.orEmpty())
-        var complete = true
-        try {
-            CpSatisfactionTraversal(baked, backtrack, sink, context).use { traversal ->
-                while (!stop()) {
-                    when (val next = traversal.next()) {
-                        is SearchOutcome.Exhausted -> return complete && !next.indeterminate
-                        is SearchOutcome.BudgetCapped -> return false
-                        is SearchOutcome.Found -> when (discrete.check(
-                            Candidate(next.sample, Unit), stop, backtrack.assumptions,
-                        )) {
-                            is Verification.Rejected -> Unit
-                            is Verification.Indeterminate -> complete = false
-                            is Verification.Accepted -> when (solveLeaf(spatial, next.sample)) {
-                                NumericalPolynomialCompletion.WITNESS -> return true
-                                NumericalPolynomialCompletion.UNBOUNDED -> return false
-                                NumericalPolynomialCompletion.EXHAUSTED -> Unit
-                                NumericalPolynomialCompletion.UNDECIDED -> complete = false
-                            }
-                        }
-                        null -> return false
+        // Primary path: shared spatial branch-and-bound in BnbEngine (interleaves real-bound splits
+        // with Boolean/integer splits without waiting for finite coordinates to be pinned).
+        when (val built = SpatialBnbGraphBuilder.build(
+            problem = model.source,
+            objective = objective,
+            maximize = invocation.maximizeSourceObjective,
+            assumptions = backtrack.assumptions,
+            quadraticSource = quadraticSource,
+            stop = stop,
+        )) {
+            SpatialBnbGraphResult.Infeasible -> return true
+            is SpatialBnbGraphResult.Ready -> {
+                val build = built.build
+                val config = SpatialBnbConfig(
+                    numericalMode = true,
+                    feasibilityTolerance = absoluteFeasibility,
+                    operatorResidualAbsTol = if (quadraticSource == null) absoluteFeasibility else 0.0,
+                    operatorResidualRelTol = if (quadraticSource == null) relativeFeasibility else 0.0,
+                    absoluteGap = absoluteGap,
+                    relativeGap = relativeGap,
+                    satisfactionOnly = objective == null,
+                )
+                val checker = SpatialWitnessChecker { point, _, checkStop ->
+                    val sample = build.toSample(point) ?: return@SpatialWitnessChecker SpatialWitnessOutcome.Rejected
+                    if (discrete.check(Candidate(sample, Unit), checkStop, backtrack.assumptions)
+                            !is Verification.Accepted
+                    ) {
+                        return@SpatialWitnessChecker SpatialWitnessOutcome.Rejected
+                    }
+                    val reals = DoubleArray(model.source.numRealVars) { sample.approximateRealValue(it) }
+                    val before = incumbent
+                    val beforeVal = value
+                    val accepted = consider(sample, reals)
+                    if (accepted || incumbent !== before || value < beforeVal) {
+                        val best = incumbent ?: sample
+                        SpatialWitnessOutcome.Accepted(
+                            objective = if (objective == null) 0.0 else value,
+                            exactObjective = exactValue,
+                            witness = best,
+                        )
+                    } else {
+                        SpatialWitnessOutcome.Rejected
                     }
                 }
+                val rayChecker = logisticRecession?.let { plan ->
+                    { primal: DoubleArray, direction: DoubleArray, _: ExecutionControl ->
+                        val leaf = build.toSample(primal)
+                        if (leaf != null) {
+                            val rayPoint = DoubleArray(model.source.numRealVars) { primal[build.realOffset + it] }
+                            val rayDir = DoubleArray(model.source.numRealVars) { direction[build.realOffset + it] }
+                            if (considerRay(leaf, rayPoint, rayDir, plan)) {
+                                unbounded
+                            } else null
+                        } else null
+                    }
+                }
+                val terminal = runNumericalSpatialBnb(
+                    build = build,
+                    bakedFinite = baked,
+                    backtrack = backtrack,
+                    sink = sink,
+                    config = config,
+                    witnessChecker = checker,
+                    checkUnboundedRay = rayChecker,
+                    extraPrimalProposals = null,
+                    stop = stop,
+                )
+                if (terminal != null) {
+                    return when (terminal) {
+                        is BnbTerminal.Optimal -> {
+                            val bound = if (terminal.dualBound.isFinite()) terminal.dualBound else terminal.objective
+                            if (bound.isFinite()) closedBound = minOf(closedBound, bound)
+                            true
+                        }
+                        BnbTerminal.Infeasible -> true
+                        is BnbTerminal.ExhaustedByCutoff -> {
+                            if (terminal.dualBound.isFinite()) closedBound = minOf(closedBound, terminal.dualBound)
+                            true
+                        }
+                        is BnbTerminal.Unbounded -> false
+                        is BnbTerminal.Stopped -> false
+                    }
+                }
+                return false
             }
-        } finally {
-            arithmetic.execution.flush()
+            SpatialBnbGraphResult.Unsupported -> return false
         }
-        return false
-    }
-
-    private fun solveLeaf(search: NumericalPolynomialSearch, leaf: Sample): NumericalPolynomialCompletion {
-        val boxes = MutableList(model.service.realCount) { NumericalEnvelopeInterval() }
-        for (id in 0 until model.source.numRealVars) {
-            boxes[id] = NumericalEnvelopeInterval(model.source.realLower[id], model.source.realUpper[id])
-        }
-        val integerPins = HashMap<Int, Long>()
-        for ((variable, column) in model.integerColumns) {
-            val integer = leaf.intValue(variable)
-            val coordinate = integer.toDouble()
-            // Conversion back to Long saturates at the positive endpoint.
-            if (coordinate >= Long.MAX_VALUE.toDouble() || coordinate.toLong() != integer) {
-                return NumericalPolynomialCompletion.UNDECIDED
-            }
-            boxes[column] = NumericalEnvelopeInterval(coordinate, coordinate)
-            integerPins[column] = integer
-        }
-        val bools = (0 until leaf.numBoolVars).associateWith(leaf::boolValue)
-        val discreteCost = (objective?.evaluate(leaf) ?: 0.0) * sign
-        if (!discreteCost.isFinite()) return NumericalPolynomialCompletion.UNDECIDED
-        val acceptRay = logisticRecession?.let { plan ->
-            { ray: NumericalEnvelopeResult.Recession -> considerRay(leaf, ray, plan) }
-        }
-        return search.search(bools, boxes, costs, discreteCost, { consider(leaf, it) },
-            ::closeBound, ::objectiveGap, integerPins, acceptRay)
     }
 
     private fun considerRay(
         leaf: Sample,
-        ray: NumericalEnvelopeResult.Recession,
+        rayPoint: DoubleArray,
+        rayDir: DoubleArray,
         plan: NumericalLogisticRecession,
     ): Boolean {
         val source = checkNotNull(quadraticSource)
@@ -202,14 +226,14 @@ private class NumericalPolynomialExecution(
         for ((column, term) in columns.withIndex()) {
             if (Term.isReal(term)) {
                 val id = Term.realVar(term)
-                point[column] = ray.point[id]
-                direction[column] = ray.direction[id]
+                point[column] = rayPoint[id]
+                direction[column] = rayDir[id]
             } else {
                 point[column] = leaf.intValue(Term.intVar(term)).toDouble()
             }
         }
         fun candidate(anchor: DoubleArray): Sample {
-            val reals = ray.point.copyOf(model.source.numRealVars)
+            val reals = rayPoint.copyOf(model.source.numRealVars)
             for ((column, term) in columns.withIndex()) {
                 if (Term.isReal(term)) reals[Term.realVar(term)] = anchor[column]
             }
@@ -219,12 +243,6 @@ private class NumericalPolynomialExecution(
         val sample = source.originalNumericalSample(candidate(checked.anchor))
         if (stop()) return false
         unbounded = sample to checked
-        return true
-    }
-
-    private fun enterNode(): Boolean {
-        if (stop() || budget?.exhausted() == true) return false
-        budget?.spend()
         return true
     }
 
@@ -389,15 +407,6 @@ private class NumericalPolynomialExecution(
         }
         return objective == null
     }
-
-    private fun closeBound(bound: Double): Boolean {
-        if (objective == null || !value.isFinite() || !bound.isFinite()) return false
-        if (bound < value - objectiveGap(value)) return false
-        closedBound = minOf(closedBound, bound)
-        return true
-    }
-
-    private fun objectiveGap(value: Double): Double = maxOf(absoluteGap, relativeGap * abs(value))
 
     fun result(complete: Boolean): SourceExecutionResult {
         val semantics = invocation.source.semantics

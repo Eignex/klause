@@ -89,8 +89,12 @@ ordinary objective. The LP `Nonlinear Constraints` and MPS `NLCONS` sections
 compare each tree with a scalar row side. Numerical tolerance applies to the
 evaluated row sides. The expression's domain restrictions remain hard.
 A declaration supplies a constant inside a power operand only when its effective
-range (including source slack and integrality) admits exactly one value. A base of
-one still retains the exponent's domain restrictions.
+range (including source slack and integrality) admits exactly one value. When
+both base and exponent remain variable, `POW` lowers through
+`exp(exponent * ln(base))` with the positive-base domain restriction
+(`base > 0`, or `base = 0` with nonnegative exponent where `0^0 = 1`). A base of
+one still retains the exponent's domain restrictions. Numerical constant
+objective expressions contribute to the objective offset.
 An affine MIP source with no remaining graph definitions or domain predicates
 uses the ordinary linear source pipeline.
 
@@ -195,13 +199,21 @@ Exponential and logarithmic expressions, including base-ten logarithms, keep
 their source meanings. Source checks can retain algebraic or symbolic
 intermediates and exact objective values.
 The exponential and logarithm links also express powers with a positive fixed
-base, hyperbolic sine and cosine, hyperbolic tangent, and logistic. Inverse
+or variable base (`exp(exponent * ln(base))`, with `0^y` guarded by `y >= 0`)
+and non-integer rational powers. Hyperbolic sine, cosine, tangent, inverse
+hyperbolic sine, cosine, tangent and logistic use direct `Elementary` graph
+operators evaluated and relaxed through the unified nonlinear function table
+rather than multi-variable exponential or root decompositions. Inverse
 hyperbolic cosine includes the endpoint one, and inactive domain restrictions
-remain free. Circular functions use shared spatial image links. Inverse sine and cosine
+remain free. Circular functions use shared spatial image links with Payne-Hanek
+range reduction for large finite arguments. Inverse sine and cosine
 retain their closed unit argument domain under the same evaluation guards.
 Two-argument arctangent bounds the principal angle in its two-operand box and
 retains the input zero signs at the cut. Its source check evaluates the angle
 from both reported operands.
+`AmplNl.checkWitness` evaluates a candidate coordinate vector directly against
+the raw parsed NL file (variable bounds, algebraic and logical rows, expression
+DAGs and objective) independently of solver lowering.
 Other analytic functions and partial domains require zero feasibility tolerance.
 Unsupported operations and suffixes are input errors.
 

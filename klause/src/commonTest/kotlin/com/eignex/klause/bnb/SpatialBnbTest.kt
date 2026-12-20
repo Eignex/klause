@@ -1,0 +1,501 @@
+package com.eignex.klause.bnb
+
+import com.eignex.klause.arithmetic.nonlinear.NonlinearOperator
+import com.eignex.klause.arithmetic.nonlinear.RealBox
+import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
+import com.eignex.klause.formats.mps.Mps
+import com.eignex.klause.formats.mps.toQuadraticSourceProblem
+import com.eignex.klause.ir.ProblemSettings
+import com.eignex.klause.lp.engine.ExactLpNumber
+import com.eignex.klause.propagation.Assumptions
+import com.eignex.klause.solver.pipeline.ExecutionOperation
+import com.eignex.klause.solver.pipeline.FiniteEngine
+import com.eignex.klause.solver.pipeline.SourceAttachment
+import com.eignex.klause.solver.pipeline.SourceProblemRoute
+import com.eignex.klause.solver.pipeline.SourceSetup
+import com.eignex.klause.solver.pipeline.SourceSetupRequest
+import com.eignex.klause.solver.pipeline.SpatialBnbGraphBuilder
+import com.eignex.klause.solver.pipeline.SpatialBnbGraphResult
+import com.eignex.klause.solver.pipeline.check
+import com.eignex.klause.solver.pipeline.maximizeSourceObjective
+import com.eignex.klause.solver.pipeline.resolvedModel
+import com.eignex.klause.solver.pipeline.workingLinearObjective
+import com.eignex.klause.solver.validation.LinearSourceCheck
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.BigFraction
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.exp
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
+
+class SpatialBnbTest {
+
+    @Test
+    fun `spatial bnb minimizes nonconvex bilinear product and closes optimality gap`() {
+        // Minimize z = x * y subject to x in [-2, 3], y in [-1, 2], x + y <= 2.
+        // Minimum is at x = -2, y = 2 -> z = -4.
+        val graph = SpatialExpressionGraph(
+            columns = listOf(
+                SpatialColumnSpec("x", BnbColumnKind.REAL, -2.0, 3.0),
+                SpatialColumnSpec("y", BnbColumnKind.REAL, -1.0, 2.0),
+                SpatialColumnSpec("z", BnbColumnKind.REAL, -10.0, 10.0),
+            ),
+            linearRows = listOf(
+                SpatialLinearRow(intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), upper = 2.0),
+            ),
+            ops = listOf(
+                SpatialOpNode(0, NonlinearOperator.Product, intArrayOf(0, 1), 2),
+            ),
+            objective = SpatialObjective(doubleArrayOf(0.0, 0.0, 1.0)),
+        )
+        val tol = 1e-6
+        val checker = SpatialWitnessChecker { pt, _, _ ->
+            val x = pt[0]
+            val y = pt[1]
+            val z = pt[2]
+            if (x in (-2.0 - tol)..(3.0 + tol) &&
+                y in (-1.0 - tol)..(2.0 + tol) &&
+                x + y <= 2.0 + tol &&
+                abs(z - x * y) <= tol
+            ) {
+                SpatialWitnessOutcome.Accepted(z, BigFraction.ofDouble(z), pt.copyOf())
+            } else {
+                SpatialWitnessOutcome.Rejected
+            }
+        }
+        val config = SpatialBnbConfig(numericalMode = true, feasibilityTolerance = tol, absoluteGap = 1e-4)
+        val adapter = requireNotNull(SpatialBnbAdapter.open(graph, config, checker))
+        adapter.use {
+            val engine = BnbEngine(it, BnbConfig(boundPruningTolerance = 1e-7))
+            val terminal = engine.run(ExecutionControl.Never)
+            val opt = assertIs<BnbTerminal.Optimal>(terminal)
+            assertTrue(abs(opt.objective - (-4.0)) <= 1e-3, "expected -4.0, got ${opt.objective}")
+        }
+    }
+
+    @Test
+    fun `spatial bnb solves nonconvex cosine minimization over bounded interval`() {
+        // Minimize y = cos(x) for x in [0, 4]. Global minimum is -1 at x = pi.
+        val graph = SpatialExpressionGraph(
+            columns = listOf(
+                SpatialColumnSpec("x", BnbColumnKind.REAL, 0.0, 4.0),
+                SpatialColumnSpec("y", BnbColumnKind.REAL, -1.0, 1.0),
+            ),
+            linearRows = emptyList(),
+            ops = listOf(
+                SpatialOpNode(0, NonlinearOperator.Cos, intArrayOf(0), 1),
+            ),
+            objective = SpatialObjective(doubleArrayOf(0.0, 1.0)),
+        )
+        val tol = 1e-6
+        val checker = SpatialWitnessChecker { pt, _, _ ->
+            val x = pt[0]
+            val y = pt[1]
+            if (x in (-tol)..(4.0 + tol) && abs(y - cos(x)) <= tol) {
+                SpatialWitnessOutcome.Accepted(y, BigFraction.ofDouble(y), pt.copyOf())
+            } else {
+                SpatialWitnessOutcome.Rejected
+            }
+        }
+        val config = SpatialBnbConfig(numericalMode = true, feasibilityTolerance = tol, absoluteGap = 1e-3)
+        val adapter = requireNotNull(SpatialBnbAdapter.open(graph, config, checker))
+        adapter.use {
+            val engine = BnbEngine(it, BnbConfig(boundPruningTolerance = 1e-7))
+            val terminal = engine.run(ExecutionControl.Never)
+            val opt = assertIs<BnbTerminal.Optimal>(terminal)
+            assertTrue(abs(opt.objective - (-1.0)) <= 2e-3, "expected -1.0, got ${opt.objective}")
+            assertTrue(it.spatialSplits > 0L, "expected spatial splits on cosine interval")
+        }
+    }
+
+    @Test
+    fun `real bound split occurs before finite integer coordinates are pinned`() {
+        // Mixed-integer nonlinear problem:
+        // x, y in [-2, 2], x - y = 0, w = x * y, w <= -0.5 (infeasible since x*y = x^2 >= 0,
+        // yet McCormick on [-2, 2] x [-2, 2] permits w = -0.5 at x = y = 0).
+        // Combined with 5 unfixed integer variables z_0..z_4 in [0, 10] with fractional LP point 2*z0 + 2*z1 >= 1:
+        // spatial branching splits x or y at 0 without waiting to enumerate 11^5 integer tuples.
+        val cols = ArrayList<SpatialColumnSpec>()
+        cols.add(SpatialColumnSpec("x", BnbColumnKind.REAL, -2.0, 2.0))
+        cols.add(SpatialColumnSpec("y", BnbColumnKind.REAL, -2.0, 2.0))
+        cols.add(SpatialColumnSpec("w", BnbColumnKind.REAL, -4.0, -0.5))
+        for (i in 0 until 5) {
+            cols.add(SpatialColumnSpec("z$i", BnbColumnKind.INTEGER, 0.0, 10.0))
+        }
+        val rows = listOf(
+            SpatialLinearRow(intArrayOf(0, 1), doubleArrayOf(1.0, -1.0), lower = 0.0, upper = 0.0),
+            SpatialLinearRow(intArrayOf(3, 4), doubleArrayOf(2.0, 2.0), lower = 1.0),
+        )
+        val graph = SpatialExpressionGraph(
+            columns = cols,
+            linearRows = rows,
+            ops = listOf(SpatialOpNode(0, NonlinearOperator.Product, intArrayOf(0, 1), 2)),
+            objective = SpatialObjective(doubleArrayOf(0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 1.0)),
+        )
+        val checker = SpatialWitnessChecker { _, _, _ -> SpatialWitnessOutcome.Rejected }
+        val config = SpatialBnbConfig(numericalMode = true, feasibilityTolerance = 1e-6)
+        val adapter = requireNotNull(SpatialBnbAdapter.open(graph, config, checker))
+        adapter.use {
+            val engine = BnbEngine(it, BnbConfig(boundPruningTolerance = 1e-7))
+            val terminal = engine.run(ExecutionControl.Never)
+            assertIs<BnbTerminal.Infeasible>(terminal)
+            assertTrue(
+                engine.stats.nodesProcessed < 50L,
+                "expected rapid pruning via real splits, got ${engine.stats.nodesProcessed}",
+            )
+            assertTrue(it.spatialSplits > 0L, "expected spatial real split before integer enumeration")
+        }
+    }
+
+    @Test
+    fun `purely linear real columns are never spatially branched on`() {
+        // x in [0, 2] (nonlinear: y = x^2), w in [0, 100] (purely linear real: w >= y + 1).
+        val graph = SpatialExpressionGraph(
+            columns = listOf(
+                SpatialColumnSpec("x", BnbColumnKind.REAL, 0.0, 2.0),
+                SpatialColumnSpec("y", BnbColumnKind.REAL, 0.0, 4.0),
+                SpatialColumnSpec("w", BnbColumnKind.REAL, 0.0, 100.0),
+            ),
+            linearRows = listOf(
+                SpatialLinearRow(intArrayOf(2, 1), doubleArrayOf(1.0, -1.0), lower = 1.0),
+            ),
+            ops = listOf(SpatialOpNode(0, NonlinearOperator.Square, intArrayOf(0), 1)),
+            objective = SpatialObjective(doubleArrayOf(-2.0, 0.0, 1.0)), // min w - 2x = x^2 - 2x + 1 -> min 0 at x=1
+        )
+        assertTrue(graph.isNonlinearArgument[0])
+        assertFalse(graph.isNonlinearArgument[2])
+        val tol = 1e-6
+        val checker = SpatialWitnessChecker { pt, _, _ ->
+            val x = pt[0]
+            val y = pt[1]
+            val w = pt[2]
+            if (x in (-tol)..(2.0 + tol) && w >= y + 1.0 - tol && abs(y - x * x) <= tol) {
+                SpatialWitnessOutcome.Accepted(w - 2.0 * x, null, pt.copyOf())
+            } else {
+                SpatialWitnessOutcome.Rejected
+            }
+        }
+        val config = SpatialBnbConfig(numericalMode = true, feasibilityTolerance = tol, absoluteGap = 1e-4)
+        val adapter = requireNotNull(SpatialBnbAdapter.open(graph, config, checker))
+        adapter.use {
+            val engine = BnbEngine(it)
+            val terminal = engine.run(ExecutionControl.Never)
+            val opt = assertIs<BnbTerminal.Optimal>(terminal)
+            assertTrue(abs(opt.objective - 0.0) <= 1e-3, "expected 0.0, got ${opt.objective}")
+        }
+    }
+
+    @Test
+    fun `tolerance width floor marks unresolved leaf instead of falsely pruning`() {
+        // Box on x is already tiny (1e-13), y = x^2, witness checker rejects everything (simulating an
+        // unrefuted tiny feasible/infeasible boundary). Engine MUST stop with unresolvedLeaves > 0, never Infeasible.
+        val graph = SpatialExpressionGraph(
+            columns = listOf(
+                SpatialColumnSpec("x", BnbColumnKind.REAL, 1.0, 1.0 + 1e-13),
+                SpatialColumnSpec("y", BnbColumnKind.REAL, 0.0, 2.0),
+            ),
+            linearRows = emptyList(),
+            ops = listOf(SpatialOpNode(0, NonlinearOperator.Square, intArrayOf(0), 1)),
+            objective = SpatialObjective(doubleArrayOf(0.0, 1.0)),
+        )
+        val rejectingChecker = SpatialWitnessChecker { _, _, _ -> SpatialWitnessOutcome.Rejected }
+        val config = SpatialBnbConfig(numericalMode = true, feasibilityTolerance = 1e-6)
+        val adapter = requireNotNull(SpatialBnbAdapter.open(graph, config, rejectingChecker))
+        adapter.use {
+            val engine = BnbEngine(it)
+            val terminal = engine.run(ExecutionControl.Never)
+            assertIs<BnbTerminal.Stopped>(terminal)
+            assertTrue(engine.stats.unresolvedLeaves > 0L)
+        }
+    }
+
+    @Test
+    fun `exact mode refutes infeasible exponential system using certified enclosures`() {
+        // x in [0, 1], y = exp(x), y >= 3 -> infeasible since exp(1) < 2.72 < 3.
+        val graph = SpatialExpressionGraph(
+            columns = listOf(
+                SpatialColumnSpec("x", BnbColumnKind.REAL, 0.0, 1.0),
+                SpatialColumnSpec("y", BnbColumnKind.REAL, 3.0, 10.0),
+            ),
+            linearRows = emptyList(),
+            ops = listOf(SpatialOpNode(0, NonlinearOperator.Exp, intArrayOf(0), 1)),
+            objective = SpatialObjective(doubleArrayOf(1.0, 0.0)),
+        )
+        val arith = TranscendentalArithmetic(ExecutionControl.Never)
+        val checker = SpatialWitnessChecker { _, _, _ -> SpatialWitnessOutcome.Rejected }
+        val config = SpatialBnbConfig(numericalMode = false, feasibilityTolerance = 0.0)
+        val adapter = requireNotNull(SpatialBnbAdapter.open(graph, config, checker, exactArithmetic = arith))
+        adapter.use {
+            val engine = BnbEngine(it, BnbConfig(boundPruningTolerance = 0.0))
+            val terminal = engine.run(ExecutionControl.Never)
+            assertIs<BnbTerminal.Infeasible>(terminal)
+            assertTrue(it.fbbtConflicts > 0L)
+        }
+    }
+
+    @Test
+    fun `conflict resting on a real bound declines integer row learning`() {
+        val graph = SpatialExpressionGraph(
+            columns = listOf(
+                SpatialColumnSpec("x", BnbColumnKind.REAL, 0.0, 1.0),
+                SpatialColumnSpec("y", BnbColumnKind.REAL, 3.0, 10.0),
+                SpatialColumnSpec("k", BnbColumnKind.INTEGER, 0.0, 5.0),
+            ),
+            linearRows = listOf(
+                SpatialLinearRow(intArrayOf(2), doubleArrayOf(1.0), lower = 0.0, upper = 5.0),
+            ),
+            ops = listOf(SpatialOpNode(0, NonlinearOperator.Exp, intArrayOf(0), 1)),
+            objective = null,
+        )
+        val boxes = Array(3) { graph.columns[it].numericalBox() }
+        val log = SpatialPremiseLog(3, graph)
+        log.recordDecision(0, upper = true, ExactLpNumber.of(1L))
+        val res = SpatialPropagator.propagateNumerical(graph, boxes, log)
+        val conflict = assertIs<SpatialPropagationResult.Conflict>(res)
+        assertTrue(conflict.explanation.involvesRealBound)
+        assertFalse(conflict.explanation.allowsIntegerRowLearning)
+
+        // Contrast with a purely integer conflict: k >= 4 and k <= 2 -> allowsIntegerRowLearning == true.
+        val intGraph = SpatialExpressionGraph(
+            columns = listOf(
+                SpatialColumnSpec("a", BnbColumnKind.INTEGER, 0.0, 10.0),
+                SpatialColumnSpec("b", BnbColumnKind.INTEGER, 0.0, 10.0),
+            ),
+            linearRows = listOf(
+                SpatialLinearRow(intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), upper = 3.0),
+            ),
+            ops = emptyList(),
+            objective = null,
+        )
+        val intBoxes = arrayOf(RealBox(2.0, 10.0), RealBox(2.0, 10.0))
+        val intLog = SpatialPremiseLog(2, intGraph)
+        intLog.recordDecision(0, upper = false, ExactLpNumber.of(2L))
+        intLog.recordDecision(1, upper = false, ExactLpNumber.of(2L))
+        val intRes = SpatialPropagator.propagateNumerical(intGraph, intBoxes, intLog)
+        val intConflict = assertIs<SpatialPropagationResult.Conflict>(intRes)
+        assertFalse(intConflict.explanation.involvesRealBound)
+        assertTrue(intConflict.explanation.allowsIntegerRowLearning)
+    }
+
+    @Test
+    fun `premise log explains deep mutual linear row cycle in linear time`() {
+        val graph = SpatialExpressionGraph(
+            columns = listOf(
+                SpatialColumnSpec("x", BnbColumnKind.REAL, 0.0, 100.0),
+                SpatialColumnSpec("y", BnbColumnKind.REAL, 0.0, 100.0),
+            ),
+            linearRows = listOf(
+                SpatialLinearRow(intArrayOf(0, 1), doubleArrayOf(1.0, -1.0), lower = 1.0),
+                SpatialLinearRow(intArrayOf(1, 0), doubleArrayOf(1.0, -1.0), lower = 0.0),
+            ),
+            ops = emptyList(),
+            objective = null,
+        )
+        val boxes = Array(2) { graph.columns[it].numericalBox() }
+        val log = SpatialPremiseLog(2, graph)
+        log.recordDecision(0, upper = false, ExactLpNumber.of(0L))
+        val res = SpatialPropagator.propagateNumerical(graph, boxes, log)
+        val conflict = assertIs<SpatialPropagationResult.Conflict>(res)
+        assertTrue(conflict.explanation.involvesRealBound)
+        assertEquals(1, conflict.explanation.decisions.size)
+    }
+
+    @Test
+    fun `logistic direct operator solves affine linked optimization tightly`() {
+        // Minimize y - 0.1*x subject to y = logistic(x), x in [-5, 5].
+        val graph = SpatialExpressionGraph(
+            columns = listOf(
+                SpatialColumnSpec("x", BnbColumnKind.REAL, -5.0, 5.0),
+                SpatialColumnSpec("y", BnbColumnKind.REAL, 0.0, 1.0),
+            ),
+            linearRows = emptyList(),
+            ops = listOf(SpatialOpNode(0, NonlinearOperator.Logistic, intArrayOf(0), 1)),
+            objective = SpatialObjective(doubleArrayOf(-0.1, 1.0)),
+        )
+        val tol = 1e-6
+        val checker = SpatialWitnessChecker { pt, _, _ ->
+            val x = pt[0]
+            val y = pt[1]
+            val expected = 1.0 / (1.0 + exp(-x))
+            if (x in (-5.0 - tol)..(5.0 + tol) && abs(y - expected) <= tol) {
+                SpatialWitnessOutcome.Accepted(y - 0.1 * x, null, pt.copyOf())
+            } else {
+                SpatialWitnessOutcome.Rejected
+            }
+        }
+        val config = SpatialBnbConfig(numericalMode = true, feasibilityTolerance = tol, absoluteGap = 1e-3)
+        val adapter = requireNotNull(SpatialBnbAdapter.open(graph, config, checker))
+        adapter.use {
+            val engine = BnbEngine(it)
+            val terminal = engine.run(ExecutionControl.Never)
+            val opt = assertIs<BnbTerminal.Optimal>(terminal)
+            // Global min of logistic(x) - 0.1*x on [-5, 5] is the interior stationary point where
+            // logistic(x)*(1 - logistic(x)) = 0.1 and x < 0: s = (1 - sqrt(0.6))/2, x = ln(s/(1-s)).
+            val sStar = 0.5 * (1.0 - kotlin.math.sqrt(0.6))
+            val xStar = kotlin.math.ln(sStar / (1.0 - sStar))
+            val expectedMin = sStar - 0.1 * xStar
+            assertEquals(expectedMin, opt.objective, 2e-3)
+        }
+    }
+
+    @Test
+    fun `spatial bnb solves mps combined quadratic objective with non-monotonic column order`() {
+        val mps = """
+            NAME QP
+            ROWS
+             N OBJ
+            COLUMNS
+                MARK0 'MARKER' 'INTORG'
+                X OBJ 1
+                Y OBJ -2
+                MARK1 'MARKER' 'INTEND'
+            BOUNDS
+             FX B X 1
+             FX B Y 2
+            QUADOBJ
+                X X 2
+                Y X -1
+            QMATRIX
+                X X 4
+                X Y 3
+                Y X 3
+                Y Y 2
+            ENDATA
+        """.trimIndent()
+        val source = requireNotNull(Mps.parse(mps).toQuadraticSourceProblem())
+        val inv = SourceSetup.prepare(
+            SourceSetupRequest(
+                SourceAttachment(source, ProblemSettings()),
+                ExecutionOperation.OPTIMIZE,
+                FiniteEngine.FIXED,
+            ),
+        )
+        val poly = assertIs<SourceProblemRoute.PolynomialTheory>(inv.route).request
+        val model = poly.resolvedModel()
+        val quad = requireNotNull(inv.linearSource)
+        val built = SpatialBnbGraphBuilder.build(
+            problem = model.source,
+            objective = inv.workingLinearObjective,
+            maximize = inv.maximizeSourceObjective,
+            assumptions = Assumptions.None,
+            quadraticSource = quad,
+        )
+        val ready = assertIs<SpatialBnbGraphResult.Ready>(built)
+        val build = ready.build
+        val graph = build.graph
+        val adapter = requireNotNull(
+            SpatialBnbAdapter.open(
+                graph = graph,
+                config = SpatialBnbConfig(
+                    numericalMode = true,
+                    feasibilityTolerance = 1e-7,
+                    absoluteGap = 1e-7,
+                    relativeGap = 1e-4,
+                ),
+                witnessChecker = { pt, _, stop ->
+                    val s = build.toSample(pt)
+                    if (s == null) SpatialWitnessOutcome.Rejected
+                    else {
+                        val chk = quad.check(s, stop)
+                        if (chk is LinearSourceCheck.Accepted) {
+                            SpatialWitnessOutcome.Accepted(chk.witness.objective!!.toDouble(), chk.witness.objective, s)
+                        } else {
+                            SpatialWitnessOutcome.Rejected
+                        }
+                    }
+                },
+            ),
+        )
+        adapter.use {
+            val engine = BnbEngine(it)
+            val term = engine.run(ExecutionControl.Never)
+            val opt = assertIs<BnbTerminal.Optimal>(term)
+            assertEquals(8.0, opt.objective, 1e-6)
+        }
+    }
+
+    @Test
+    fun `strict lower bound followed by interior equality does not report false conflict`() {
+        val graph = SpatialExpressionGraph(
+            columns = listOf(SpatialColumnSpec("x", BnbColumnKind.REAL, 0.0, 10.0)),
+            linearRows = listOf(
+                SpatialLinearRow(
+                    columns = intArrayOf(0),
+                    coefficients = doubleArrayOf(1.0),
+                    lower = 0.0,
+                    upper = Double.POSITIVE_INFINITY,
+                    strictLower = true,
+                ),
+                SpatialLinearRow(
+                    columns = intArrayOf(0),
+                    coefficients = doubleArrayOf(1.0),
+                    lower = 1.0,
+                    upper = 1.0,
+                ),
+            ),
+            ops = emptyList(),
+            objective = null,
+        )
+        val boxes = arrayOf(RealBox(0.0, 10.0))
+        val res = SpatialPropagator.propagateNumerical(graph, boxes)
+        assertIs<SpatialPropagationResult.Tightened>(res)
+        assertEquals(RealBox.point(1.0), boxes[0])
+    }
+
+    @Test
+    fun `strict lower bound at boundary singleton still reports conflict`() {
+        val graph = SpatialExpressionGraph(
+            columns = listOf(SpatialColumnSpec("x", BnbColumnKind.REAL, 0.0, 10.0)),
+            linearRows = listOf(
+                SpatialLinearRow(
+                    columns = intArrayOf(0),
+                    coefficients = doubleArrayOf(1.0),
+                    lower = 0.0,
+                    upper = Double.POSITIVE_INFINITY,
+                    strictLower = true,
+                ),
+                SpatialLinearRow(
+                    columns = intArrayOf(0),
+                    coefficients = doubleArrayOf(1.0),
+                    lower = 0.0,
+                    upper = 0.0,
+                ),
+            ),
+            ops = emptyList(),
+            objective = null,
+        )
+        val boxes = arrayOf(RealBox(0.0, 10.0))
+        val res = SpatialPropagator.propagateNumerical(graph, boxes)
+        assertIs<SpatialPropagationResult.Conflict>(res)
+    }
+
+    @Test
+    fun `exact closesGap preserves rational gap despite binary64 rounding collision`() {
+        val graph = SpatialExpressionGraph(
+            columns = listOf(SpatialColumnSpec("x", BnbColumnKind.REAL, 0.0, 2.0)),
+            linearRows = emptyList(),
+            ops = emptyList(),
+            objective = SpatialObjective(doubleArrayOf(1.0)),
+        )
+        val adapter = requireNotNull(
+            SpatialBnbAdapter.open(
+                graph = graph,
+                config = SpatialBnbConfig(numericalMode = false, absoluteGap = 0.0, relativeGap = 0.0),
+                witnessChecker = SpatialWitnessChecker { _, _, _ -> SpatialWitnessOutcome.Rejected },
+                exactArithmetic = TranscendentalArithmetic(),
+            ),
+        )
+        adapter.use {
+            val scale = BigFraction.ofLong(1L shl 54)
+            val inc = BigFraction.ONE + scale.reciprocal()
+            val bnd = BigFraction.ONE
+            assertEquals(1.0, inc.toDouble())
+            assertFalse(it.closesGap(inc.toDouble(), inc, bnd.toDouble(), bnd))
+            assertTrue(it.closesGap(bnd.toDouble(), bnd, bnd.toDouble(), bnd))
+        }
+    }
+}

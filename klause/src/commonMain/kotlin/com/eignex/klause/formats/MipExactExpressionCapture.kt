@@ -9,6 +9,7 @@ import com.eignex.klause.lowering.polynomialSourceCheckpoint
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.signum
 import com.eignex.util.numbers.unaryMinus
 
 internal class MipExactExpressionCapture(
@@ -16,6 +17,7 @@ internal class MipExactExpressionCapture(
     val column: (String) -> TranscendentalExpression,
     private val fixedColumn: (String) -> BigFraction?,
     private val stop: ExecutionControl,
+    private val columnLower: (Int) -> BigFraction? = { null },
 ) {
     val domains = ArrayList<TranscendentalFormula>()
     var auxiliaryCount: Int = 0
@@ -73,13 +75,45 @@ internal class MipExactExpressionCapture(
         }
     }
 
+    @Suppress("ReturnCount")
     private fun power(base: TranscendentalExpression, exponent: TranscendentalExpression): TranscendentalExpression {
         rational(exponent)?.let { return rationalPower(base, it) }
-        val fixedBase = rational(base) ?: throw IllegalArgumentException("nonlinear POW requires a constant operand")
-        require(fixedBase.signum() > 0) { "nonlinear POW requires a positive constant base" }
-        if (fixedBase == BigFraction.ONE) return ONE
-        val logarithm = function(TranscendentalFunction.LOG, base)
-        return function(TranscendentalFunction.EXP, product(listOf(exponent, logarithm)))
+        val fixedBase = rational(base)
+        if (fixedBase != null) {
+            if (fixedBase.signum() > 0) {
+                if (fixedBase == BigFraction.ONE) return ONE
+                val logarithm = function(TranscendentalFunction.LOG, base)
+                return function(TranscendentalFunction.EXP, product(listOf(exponent, logarithm)))
+            }
+            if (fixedBase.isZero) {
+                domains += relation(exponent, PolynomialRelation.GE, ZERO)
+                return TranscendentalExpression.Conditional(functionEquality(exponent, ZERO), ONE, ZERO)
+            }
+            require(false) { "nonlinear POW requires a nonnegative constant base" }
+        }
+        require(isProvablyNonnegative(base)) {
+            "nonlinear POW with variable exponent requires a nonnegative base"
+        }
+        val posBase = relation(base, PolynomialRelation.GT, ZERO)
+        val zeroBase = functionEquality(base, ZERO)
+        val nonnegExp = relation(exponent, PolynomialRelation.GE, ZERO)
+        domains += TranscendentalFormula.Or(
+            listOf(posBase, TranscendentalFormula.And(listOf(zeroBase, nonnegExp))),
+        )
+        val safeBase = TranscendentalExpression.Conditional(posBase, base, ONE)
+        val logarithm = function(TranscendentalFunction.LOG, safeBase)
+        val raised = function(TranscendentalFunction.EXP, product(listOf(exponent, logarithm)))
+        val zeroVal = TranscendentalExpression.Conditional(functionEquality(exponent, ZERO), ONE, ZERO)
+        return TranscendentalExpression.Conditional(posBase, raised, zeroVal)
+    }
+
+    private fun isProvablyNonnegative(expression: TranscendentalExpression): Boolean = when (expression) {
+        is TranscendentalExpression.Constant -> expression.value.numerator.signum() >= 0
+        is TranscendentalExpression.Variable -> columnLower(expression.id.index)?.let { it.signum() >= 0 } == true
+        is TranscendentalExpression.Power -> (expression.exponent and 1) == 0 || isProvablyNonnegative(expression.base)
+        is TranscendentalExpression.Sum -> expression.operands.all(::isProvablyNonnegative)
+        is TranscendentalExpression.Product -> expression.operands.all(::isProvablyNonnegative)
+        else -> false
     }
 
     private fun rationalPower(base: TranscendentalExpression, exponent: BigFraction): TranscendentalExpression {

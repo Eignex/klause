@@ -1,10 +1,16 @@
 package com.eignex.klause.theory.qfnra
 
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
-import com.eignex.klause.lp.engine.LpVerdict
-import com.eignex.klause.lp.relaxation.EnvelopeInterval
+import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
+import com.eignex.klause.bnb.BnbConfig
+import com.eignex.klause.bnb.BnbEngine
+import com.eignex.klause.bnb.BnbTerminal
+import com.eignex.klause.bnb.SpatialBnbAdapter
+import com.eignex.klause.bnb.SpatialBnbConfig
+import com.eignex.klause.bnb.SpatialWitnessChecker
+import com.eignex.klause.bnb.SpatialWitnessOutcome
+import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.magnitudeBitLength
 
 internal sealed interface PolynomialLpStep {
     data object Pending : PolynomialLpStep
@@ -13,19 +19,21 @@ internal sealed interface PolynomialLpStep {
     class Proposal(val point: List<BigFraction>) : PolynomialLpStep
 }
 
-// Closed bisection children cover their parent's source-proved box. Their envelopes stay node-local.
+/** Cooperative exact spatial B&B pruner over [BnbEngine] + exact [SpatialBnbAdapter]. */
 internal class PolynomialLpPruning(
     private val atoms: List<PolynomialAtom>,
     private val variables: Int,
     private val arithmetic: PolynomialArithmetic,
     private val work: QfNraWork,
 ) : AutoCloseable {
-    private val pending = ArrayDeque<Map<Int, EnvelopeInterval>>().apply { addLast(emptyMap()) }
-    private var windows: Map<Int, EnvelopeInterval> = emptyMap()
-    private var current: PolynomialLpRelaxation? = null
-    private var proposed: List<BigFraction>? = null
+    private var adapter: SpatialBnbAdapter? = null
+    private var engine: BnbEngine? = null
+    private var pendingProposal: List<BigFraction>? = null
+    private var initialized = false
     private var closed = false
-    private var tightened = false
+    private var lastQueries = 0L
+    private var lastRefinements = 0L
+    private var lastRefutations = 0L
 
     fun advance(allowance: Long): PolynomialLpStep = work.envelope(allowance, ::advanceAdmitted) ?: unavailable()
 
@@ -34,11 +42,12 @@ internal class PolynomialLpPruning(
         allowance: Long,
         witnessCheck: (List<BigFraction>) -> QfNraAssignment?,
     ): QfNraAssignment {
-        val point = checkNotNull(proposed)
-        val relaxation = checkNotNull(current)
+        val current = adapter
         return try {
             work.envelope(allowance) {
-                val centered = relaxation.center(point) { work.envelopeQueries++ }
+                val centered = current?.currentExactMidpoint(variables)
+                    ?: pendingProposal
+                    ?: return@envelope accepted
                 witnessCheck(centered) ?: accepted
             } ?: accepted
         } finally {
@@ -46,53 +55,80 @@ internal class PolynomialLpPruning(
         }
     }
 
+    @Suppress("ReturnCount")
     private fun advanceAdmitted(): PolynomialLpStep {
         check(!closed)
-        val relaxation = current ?: run {
-            if (pending.isEmpty()) return PolynomialLpStep.Refuted
-            windows = pending.removeLast()
-            PolynomialLpRelaxation.prepare(atoms, variables, arithmetic, work, windows)
-                ?.also { current = it } ?: return unavailable()
-        }
-        val point = proposed ?: return propose(relaxation)
-        proposed = null
-        if (relaxation.refine(point)) {
-            work.envelopeRefinements++
-            return PolynomialLpStep.Pending
-        }
-        if (!tightened) {
-            tightened = true
-            val tightening = relaxation.tightenSquares { work.envelopeQueries++ }
-            if (tightening.infeasible) {
-                work.envelopeRefutations++
-                retire()
-                return if (pending.isEmpty()) PolynomialLpStep.Refuted else PolynomialLpStep.Pending
+        if (!initialized) {
+            initialized = true
+            when (val built = buildExactPolynomialGraph(atoms, variables, arithmetic)) {
+                ExactPolynomialGraphBuild.Infeasible -> {
+                    work.envelopeRefutations++
+                    close()
+                    return PolynomialLpStep.Refuted
+                }
+                ExactPolynomialGraphBuild.Unsupported -> return unavailable()
+                is ExactPolynomialGraphBuild.Ready -> {
+                    val checker = SpatialWitnessChecker { _, exactPoint, _ ->
+                        if (exactPoint != null && pendingProposal == null) {
+                            pendingProposal = exactPoint.subList(0, variables)
+                        }
+                        SpatialWitnessOutcome.Rejected
+                    }
+                    val opened = SpatialBnbAdapter.open(
+                        graph = built.graph,
+                        config = SpatialBnbConfig(numericalMode = false, satisfactionOnly = true),
+                        witnessChecker = checker,
+                        solveContext = LpSolveContext.Production,
+                        exactArithmetic = TranscendentalArithmetic(work),
+                        stop = work,
+                    ) ?: run {
+                        if (work()) arithmetic.checkpoint()
+                        return unavailable()
+                    }
+                    adapter = opened
+                    engine = BnbEngine(opened, BnbConfig(boundPruningTolerance = 0.0))
+                }
             }
-            if (tightening.changed) return PolynomialLpStep.Pending
         }
-        val (variable, middle) = relaxation.split(point) ?: return unavailable()
-        arithmetic.step()
-        if (middle.num.magnitudeBitLength() > 4096 || middle.den.magnitudeBitLength() > 4096) return unavailable()
-        val interval = windows[variable] ?: EnvelopeInterval()
-        arithmetic.matrixCells(1, pending.sumOf { it.size.toLong() } + 2L * windows.size + 2)
-        pending.addLast(windows + (variable to interval.copy(lower = middle)))
-        pending.addLast(windows + (variable to interval.copy(upper = middle)))
-        retire()
-        return PolynomialLpStep.Pending
+        val currentAdapter = adapter ?: return unavailable()
+        val currentEngine = engine ?: return unavailable()
+        pendingProposal = null
+        val terminal = currentEngine.runSlice(work, Long.MAX_VALUE, 1L)
+        syncStats(currentAdapter)
+        if (work()) arithmetic.checkpoint()
+        if (terminal == BnbTerminal.Infeasible) {
+            if (lastRefutations == 0L) {
+                work.envelopeRefutations++
+                lastRefutations = 1L
+            }
+            close()
+            return PolynomialLpStep.Refuted
+        }
+        pendingProposal?.let { return PolynomialLpStep.Proposal(it) }
+        return when (terminal) {
+            null -> PolynomialLpStep.Pending
+            else -> unavailable()
+        }
     }
 
-    private fun propose(relaxation: PolynomialLpRelaxation): PolynomialLpStep {
-        arithmetic.step()
-        val solved = relaxation.solve()
-        work.envelopeQueries++
-        if (solved?.verdict == LpVerdict.INFEASIBLE) {
-            work.envelopeRefutations++
-            retire()
-            return if (pending.isEmpty()) PolynomialLpStep.Refuted else PolynomialLpStep.Pending
+    private fun syncStats(current: SpatialBnbAdapter) {
+        val qDelta = current.lpQueries - lastQueries
+        if (qDelta > 0L) {
+            work.envelopeQueries += qDelta
+            lastQueries = current.lpQueries
         }
-        val point = solved?.exactPrimal ?: return unavailable()
-        proposed = point
-        return PolynomialLpStep.Proposal(point)
+        val refCuts = current.tangentCutsAdded + current.initialEstimatorCutsAdded + current.fbbtConflicts
+        val rDelta = refCuts - lastRefinements
+        if (rDelta > 0L) {
+            work.envelopeRefinements += rDelta
+            lastRefinements = refCuts
+        }
+        val refTotal = current.lpRefutations + current.fbbtConflicts
+        val fDelta = refTotal - lastRefutations
+        if (fDelta > 0L) {
+            work.envelopeRefutations += fDelta
+            lastRefutations = refTotal
+        }
     }
 
     private fun unavailable(): PolynomialLpStep {
@@ -100,16 +136,10 @@ internal class PolynomialLpPruning(
         return PolynomialLpStep.Unavailable
     }
 
-    private fun retire() {
-        current?.close()
-        current = null
-        proposed = null
-        tightened = false
-    }
-
     override fun close() {
-        retire()
-        pending.clear()
+        adapter?.close()
+        adapter = null
+        engine = null
         closed = true
     }
 }

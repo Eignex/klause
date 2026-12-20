@@ -1508,6 +1508,54 @@ public final class com/eignex/klause/factor/arithmetic/RealFiniteDomain : com/ei
 	public fun substituteAffine (IIII)Lcom/eignex/klause/ir/Factor;
 }
 
+public final class com/eignex/klause/factor/arithmetic/RealFunction : com/eignex/klause/ir/Factor {
+	public fun <init> (Lcom/eignex/klause/factor/arithmetic/RealFunction$Kind;II)V
+	public fun <init> (Lcom/eignex/klause/factor/arithmetic/RealFunction$Kind;III)V
+	public fun <init> (Lcom/eignex/klause/factor/arithmetic/RealFunction$Kind;[II)V
+	public fun canSubstituteAffine (IIII)Z
+	public final fun getArguments ()[I
+	public fun getBoolVars ()[I
+	public fun getIntVars ()[I
+	public final fun getKind ()Lcom/eignex/klause/factor/arithmetic/RealFunction$Kind;
+	public fun getLinearForm ()Lcom/eignex/klause/ir/LinearForm;
+	public final fun getResult ()I
+	public fun getStructuralKeyWeight ()I
+	public fun getVariables ()Lcom/eignex/klause/ir/VarList;
+	public fun isValueAnonymous ()Z
+	public fun remap (Lcom/eignex/klause/ir/VarRemap;)Lcom/eignex/klause/ir/Factor;
+	public fun remapStructuralHash (Lcom/eignex/klause/ir/VarRemap;)I
+	public fun remapValues (Lkotlin/jvm/functions/Function1;)Lcom/eignex/klause/ir/Factor;
+	public fun structuralKey ()Lcom/eignex/klause/ir/StructuralKey;
+	public fun structuralReduce ([Lcom/eignex/klause/ir/IntDomain;)Lcom/eignex/klause/ir/FactorReduction;
+	public fun substituteAffine (IIII)Lcom/eignex/klause/ir/Factor;
+}
+
+public final class com/eignex/klause/factor/arithmetic/RealFunction$Kind : java/lang/Enum {
+	public static final field ACOS Lcom/eignex/klause/factor/arithmetic/RealFunction$Kind;
+	public static final field ACOSH Lcom/eignex/klause/factor/arithmetic/RealFunction$Kind;
+	public static final field ASIN Lcom/eignex/klause/factor/arithmetic/RealFunction$Kind;
+	public static final field ASINH Lcom/eignex/klause/factor/arithmetic/RealFunction$Kind;
+	public static final field ATAN Lcom/eignex/klause/factor/arithmetic/RealFunction$Kind;
+	public static final field ATANH Lcom/eignex/klause/factor/arithmetic/RealFunction$Kind;
+	public static final field COS Lcom/eignex/klause/factor/arithmetic/RealFunction$Kind;
+	public static final field COSH Lcom/eignex/klause/factor/arithmetic/RealFunction$Kind;
+	public static final field EXP Lcom/eignex/klause/factor/arithmetic/RealFunction$Kind;
+	public static final field LN Lcom/eignex/klause/factor/arithmetic/RealFunction$Kind;
+	public static final field LOG10 Lcom/eignex/klause/factor/arithmetic/RealFunction$Kind;
+	public static final field LOG2 Lcom/eignex/klause/factor/arithmetic/RealFunction$Kind;
+	public static final field LOGISTIC Lcom/eignex/klause/factor/arithmetic/RealFunction$Kind;
+	public static final field POW Lcom/eignex/klause/factor/arithmetic/RealFunction$Kind;
+	public static final field SIN Lcom/eignex/klause/factor/arithmetic/RealFunction$Kind;
+	public static final field SINH Lcom/eignex/klause/factor/arithmetic/RealFunction$Kind;
+	public static final field SQRT Lcom/eignex/klause/factor/arithmetic/RealFunction$Kind;
+	public static final field TAN Lcom/eignex/klause/factor/arithmetic/RealFunction$Kind;
+	public static final field TANH Lcom/eignex/klause/factor/arithmetic/RealFunction$Kind;
+	public final fun getArity ()I
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/eignex/klause/factor/arithmetic/RealFunction$Kind;
+	public static fun values ()[Lcom/eignex/klause/factor/arithmetic/RealFunction$Kind;
+}
+
 public final class com/eignex/klause/factor/arithmetic/ReifiedCardinality : com/eignex/klause/factor/ReifiedFactor {
 	public fun <init> (I[III)V
 	public fun canSubstituteAffine (IIII)Z
@@ -2938,6 +2986,10 @@ public final class com/eignex/klause/formats/mps/MpsVar {
 
 public final class com/eignex/klause/formats/nl/AmplNl {
 	public static final field INSTANCE Lcom/eignex/klause/formats/nl/AmplNl;
+	public final fun checkWitness (Ljava/lang/String;[DDD)Lcom/eignex/klause/formats/nl/AmplNlWitnessCheck;
+	public final fun checkWitness ([B[DDD)Lcom/eignex/klause/formats/nl/AmplNlWitnessCheck;
+	public static synthetic fun checkWitness$default (Lcom/eignex/klause/formats/nl/AmplNl;Ljava/lang/String;[DDDILjava/lang/Object;)Lcom/eignex/klause/formats/nl/AmplNlWitnessCheck;
+	public static synthetic fun checkWitness$default (Lcom/eignex/klause/formats/nl/AmplNl;[B[DDDILjava/lang/Object;)Lcom/eignex/klause/formats/nl/AmplNlWitnessCheck;
 	public final fun parse (Lcom/eignex/util/io/ByteSource;Lcom/eignex/klause/ir/SemanticOverrides;)Lcom/eignex/klause/formats/nl/AmplNlModel;
 	public final fun parse (Lcom/eignex/util/io/CharSource;Lcom/eignex/klause/ir/SemanticOverrides;)Lcom/eignex/klause/formats/nl/AmplNlModel;
 	public final fun parse (Ljava/lang/String;Lcom/eignex/klause/ir/SemanticOverrides;)Lcom/eignex/klause/formats/nl/AmplNlModel;
@@ -2964,6 +3016,46 @@ public final class com/eignex/klause/formats/nl/AmplNlModel {
 	public final fun isNumericalPolynomial ()Z
 	public final fun toNumericalPolynomialSource (Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/ir/QuadraticSourceProblem;
 	public static synthetic fun toNumericalPolynomialSource$default (Lcom/eignex/klause/formats/nl/AmplNlModel;Lcom/eignex/klause/util/ExecutionControl;ILjava/lang/Object;)Lcom/eignex/klause/ir/QuadraticSourceProblem;
+}
+
+public abstract interface class com/eignex/klause/formats/nl/AmplNlWitnessCheck {
+}
+
+public final class com/eignex/klause/formats/nl/AmplNlWitnessCheck$Accepted : com/eignex/klause/formats/nl/AmplNlWitnessCheck {
+	public fun <init> (Ljava/lang/Double;D)V
+	public final fun component1 ()Ljava/lang/Double;
+	public final fun component2 ()D
+	public final fun copy (Ljava/lang/Double;D)Lcom/eignex/klause/formats/nl/AmplNlWitnessCheck$Accepted;
+	public static synthetic fun copy$default (Lcom/eignex/klause/formats/nl/AmplNlWitnessCheck$Accepted;Ljava/lang/Double;DILjava/lang/Object;)Lcom/eignex/klause/formats/nl/AmplNlWitnessCheck$Accepted;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getMaxViolation ()D
+	public final fun getObjective ()Ljava/lang/Double;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/formats/nl/AmplNlWitnessCheck$Rejected : com/eignex/klause/formats/nl/AmplNlWitnessCheck {
+	public fun <init> (Ljava/lang/String;D)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()D
+	public final fun copy (Ljava/lang/String;D)Lcom/eignex/klause/formats/nl/AmplNlWitnessCheck$Rejected;
+	public static synthetic fun copy$default (Lcom/eignex/klause/formats/nl/AmplNlWitnessCheck$Rejected;Ljava/lang/String;DILjava/lang/Object;)Lcom/eignex/klause/formats/nl/AmplNlWitnessCheck$Rejected;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getMaxViolation ()D
+	public final fun getReason ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/formats/nl/AmplNlWitnessCheck$Unsupported : com/eignex/klause/formats/nl/AmplNlWitnessCheck {
+	public fun <init> (Ljava/lang/String;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;)Lcom/eignex/klause/formats/nl/AmplNlWitnessCheck$Unsupported;
+	public static synthetic fun copy$default (Lcom/eignex/klause/formats/nl/AmplNlWitnessCheck$Unsupported;Ljava/lang/String;ILjava/lang/Object;)Lcom/eignex/klause/formats/nl/AmplNlWitnessCheck$Unsupported;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getReason ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
 }
 
 public final class com/eignex/klause/formats/opb/Opb {

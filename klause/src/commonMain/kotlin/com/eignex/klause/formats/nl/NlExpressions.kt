@@ -1,11 +1,14 @@
 package com.eignex.klause.formats.nl
 
 import com.eignex.klause.arithmetic.transcendental.CircularFunction
+import com.eignex.klause.ir.LinearSourceVariable
 import com.eignex.klause.ir.PolynomialDistinct
 import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.PolynomialSelection
+import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.ir.SourceElementaryFunction
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.TranscendentalFunction
 import com.eignex.klause.lowering.FunctionSourceLowering
@@ -28,6 +31,7 @@ import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.isZero
 import com.eignex.util.numbers.rem
+import com.eignex.util.numbers.signum
 import com.eignex.util.numbers.unaryMinus
 
 internal class NlExpressions(
@@ -47,7 +51,30 @@ internal class NlExpressions(
     private val numericalDefinitions = HashMap<PolynomialRealFormula, NlNumericalDefinition>()
     private val numericalDomainBranches = HashMap<PolynomialRealFormula, NlDomainBranches>()
     private val totalDomains = HashMap<PolynomialRealFormula, Boolean>()
+    private val variablePowerBases = ArrayList<Pair<NlLine, PolynomialExpression>>()
     private var objectiveOrderArguments: MutableMap<PolynomialExpression, PolynomialExpression>? = null
+
+    fun validateVariablePowerBases(variables: List<LinearSourceVariable>) {
+        for ((line, base) in variablePowerBases) {
+            if (!isProvablyNonnegative(base, variables)) {
+                line.error("NL variable powers with possibly negative bases are unsupported")
+            }
+        }
+    }
+
+    private fun isProvablyNonnegative(
+        expression: PolynomialExpression,
+        variables: List<LinearSourceVariable>,
+    ): Boolean = when (expression) {
+        is PolynomialExpression.Constant -> expression.numerator.signum() >= 0
+        is PolynomialExpression.Variable -> expression.id.index in variables.indices &&
+            variables[expression.id.index].lower?.let { it >= SemanticRational.ZERO } == true
+        is PolynomialExpression.Power -> (expression.exponent and 1) == 0 ||
+            isProvablyNonnegative(expression.base, variables)
+        is PolynomialExpression.Sum -> expression.operands.all { isProvablyNonnegative(it, variables) }
+        is PolynomialExpression.Product -> expression.operands.all { isProvablyNonnegative(it, variables) }
+        else -> false
+    }
 
     fun numericalDefinition(domain: PolynomialRealFormula): NlNumericalDefinition? = numericalDefinitions[domain]
 
@@ -235,8 +262,9 @@ internal class NlExpressions(
         val fixedBase = rational(base)
         val fixedExponent = rational(exponent)
         if (fixedExponent == null) {
-            val constantBase = fixedBase ?: frame.line.error("NL powers require a fixed base or exponent")
-            return fixedBasePower(frame, constantBase, exponent, domain)
+            if (fixedBase != null) return fixedBasePower(frame, fixedBase, exponent, domain)
+            variablePowerBases += frame.line to base
+            return variablePower(base, exponent, domain)
         }
         val negative = fixedExponent.signum() < 0
         val numerator = if (negative) -fixedExponent.num else fixedExponent.num
@@ -249,6 +277,16 @@ internal class NlExpressions(
             else NlExpressionValue.Number(raised.expression, defined)
         }
         if (fixedBase != null && fixedBase.signum() < 0) return NlExpressionValue.Number(ZERO, FALSE)
+        if (!exact) {
+            if (fixedExponent.den == com.eignex.util.numbers.BIG_TWO) {
+                val root = squareRoot(NlExpressionValue.Number(base, domain))
+                val raised = sourcePower(root.expression, numerator, foldConstant = true)
+                val defined = and(listOf(root.domain, raised.domain))
+                return if (negative) divide(ONE, raised.expression, defined)
+                else NlExpressionValue.Number(raised.expression, defined)
+            }
+            return variablePower(base, constant(fixedExponent), domain)
+        }
         val raised = sourcePower(base, numerator)
         val root = functions.auxiliaryReal()
         val nonnegative = relation(root, PolynomialRelation.GE, ZERO)
@@ -282,6 +320,24 @@ internal class NlExpressions(
             exponential(NlExpressionValue.Number(product(listOf(exponent, scale.expression)),
                 and(listOf(domain, scale.domain))))
         }
+    }
+
+    private fun variablePower(
+        base: PolynomialExpression,
+        exponent: PolynomialExpression,
+        domain: PolynomialRealFormula,
+    ): NlExpressionValue.Number {
+        val posBase = relation(base, PolynomialRelation.GT, ZERO)
+        val zeroBase = relation(base, PolynomialRelation.EQ, ZERO)
+        val nonnegExp = relation(exponent, PolynomialRelation.GE, ZERO)
+        val valid = or(listOf(posBase, and(listOf(zeroBase, nonnegExp))))
+        val safeBase = selectNumber(posBase, base, ONE, domain)
+        val logged = naturalLogarithm(safeBase)
+        val raised = exponential(NlExpressionValue.Number(product(listOf(exponent, logged.expression)), logged.domain))
+        val zeroVal = selectNumber(relation(exponent, PolynomialRelation.EQ, ZERO), ONE, ZERO, raised.domain)
+        val chosen = selectNumber(posBase, raised.expression, zeroVal.expression, zeroVal.domain)
+        val guarded = if (exact) and(listOf(chosen.domain, valid)) else numericalDomain(valid, chosen.domain)
+        return NlExpressionValue.Number(chosen.expression, guarded)
     }
 
     private fun sourcePower(
@@ -473,6 +529,10 @@ internal class NlExpressions(
 
     private fun hyperbolic(frame: Frame): NlExpressionValue.Number {
         val operand = frame.values.single().numberValue()
+        if (!exact) {
+            val fn = if (frame.opcode == 40) SourceElementaryFunction.SINH else SourceElementaryFunction.COSH
+            return numericalElementary(fn, operand)
+        }
         val direct = exponential(operand)
         val reflected = exponential(NlExpressionValue.Number(negate(operand.expression), operand.domain))
         val second = if (frame.opcode == 40) negate(reflected.expression) else reflected.expression
@@ -482,16 +542,11 @@ internal class NlExpressions(
 
     private fun hyperbolicTangent(located: LocatedValue): NlExpressionValue.Number {
         val operand = located.numberValue()
+        if (!exact) return numericalElementary(SourceElementaryFunction.TANH, operand)
         val two = constant(BigFraction.ofLong(2L))
-        if (exact) {
-            val doubled = product(listOf(two, operand.expression))
-            val exponential = function(TranscendentalFunction.EXP, doubled)
-            return divide(sum(listOf(exponential, negate(ONE))), sum(listOf(exponential, ONE)), operand.domain)
-        }
-        val decay = exponentialDecay(operand, two)
-        val ratio = divide(sum(listOf(ONE, negate(decay.expression))), sum(listOf(ONE, decay.expression)), decay.domain)
-        val nonnegative = relation(operand.expression, PolynomialRelation.GE, ZERO)
-        return selectNumber(nonnegative, ratio.expression, negate(ratio.expression), ratio.domain)
+        val doubled = product(listOf(two, operand.expression))
+        val exponential = function(TranscendentalFunction.EXP, doubled)
+        return divide(sum(listOf(exponential, negate(ONE))), sum(listOf(exponential, ONE)), operand.domain)
     }
 
     private fun inverseCircular(frame: Frame): NlExpressionValue.Number {
@@ -540,19 +595,8 @@ internal class NlExpressions(
         return value
     }
 
-    private fun numericalInverseHyperbolicSine(operand: NlExpressionValue.Number): NlExpressionValue.Number {
-        val argument = operand.expression
-        val magnitude = extremum(listOf(argument, negate(argument)), operand.domain, maximum = true)
-        // Scaling before squaring keeps the radicand finite for large operands.
-        val scale = extremum(listOf(magnitude.expression, ONE), magnitude.domain, maximum = true)
-        val inverse = divide(ONE, scale.expression, scale.domain)
-        val scaled = product(listOf(magnitude.expression, inverse.expression))
-        val radicand = sum(listOf(power(scaled, 2), power(inverse.expression, 2)))
-        val root = squareRoot(NlExpressionValue.Number(radicand, inverse.domain))
-        val logarithm = scaledLogarithm(scale.expression, sum(listOf(scaled, root.expression)), root.domain)
-        return selectNumber(relation(argument, PolynomialRelation.GE, ZERO),
-            logarithm.expression, negate(logarithm.expression), logarithm.domain)
-    }
+    private fun numericalInverseHyperbolicSine(operand: NlExpressionValue.Number): NlExpressionValue.Number =
+        numericalElementary(SourceElementaryFunction.ASINH, operand)
 
     // Factoring the scaled radicand keeps it finite and includes the endpoint one.
     private fun numericalInverseHyperbolicCosine(operand: NlExpressionValue.Number): NlExpressionValue.Number {
@@ -561,11 +605,17 @@ internal class NlExpressions(
             ?: relation(argument, PolynomialRelation.GE, ONE)
         val domain = numericalDomain(valid, operand.domain)
         if (valid == FALSE) return NlExpressionValue.Number(ZERO, domain)
-        val inverse = divide(ONE, argument, domain)
-        val reduced = product(listOf(sum(listOf(argument, negate(ONE))), inverse.expression))
-        val radicand = product(listOf(reduced, sum(listOf(ONE, inverse.expression))))
-        val root = squareRoot(NlExpressionValue.Number(radicand, inverse.domain))
-        return scaledLogarithm(argument, sum(listOf(ONE, root.expression)), root.domain)
+        return numericalElementary(SourceElementaryFunction.ACOSH, NlExpressionValue.Number(argument, domain))
+    }
+
+    private fun numericalElementary(
+        fn: SourceElementaryFunction,
+        operand: NlExpressionValue.Number,
+    ): NlExpressionValue.Number {
+        val result = functions.auxiliaryReal()
+        val link = relation(result, PolynomialRelation.EQ, operand.expression)
+        numericalDefinitions[link] = NlNumericalDefinition.Elementary(result.id.index, fn, operand.expression)
+        return NlExpressionValue.Number(result, and(listOf(operand.domain, link)))
     }
 
     private fun numericalDomain(
@@ -579,39 +629,10 @@ internal class NlExpressions(
         return and(listOf(domain, marker))
     }
 
-    private fun scaledLogarithm(
-        scale: PolynomialExpression,
-        value: PolynomialExpression,
-        domain: PolynomialRealFormula,
-    ): NlExpressionValue.Number {
-        val scaleLogarithm = logarithm(NlExpressionValue.Number(scale, domain))
-        val valueLogarithm = logarithm(NlExpressionValue.Number(value, domain))
-        return NlExpressionValue.Number(sum(listOf(scaleLogarithm.expression, valueLogarithm.expression)),
-            and(listOf(scaleLogarithm.domain, valueLogarithm.domain)))
-    }
-
     private fun logistic(frame: Frame): NlExpressionValue.Number {
         val operand = frame.values.single().numberValue()
-        if (exact) {
-            return NlExpressionValue.Number(function(TranscendentalFunction.LOGISTIC, operand.expression),
-                operand.domain)
-        }
-        val decay = exponentialDecay(operand, ONE)
-        val positiveSide = divide(ONE, sum(listOf(ONE, decay.expression)), decay.domain)
-        val negativeSide = product(listOf(decay.expression, positiveSide.expression))
-        val nonnegative = relation(operand.expression, PolynomialRelation.GE, ZERO)
-        return selectNumber(nonnegative, positiveSide.expression, negativeSide, positiveSide.domain)
-    }
-
-    // A nonpositive exponent keeps the denominator bounded away from zero without
-    // overflowing an exponential for large magnitudes, for both logistic and tanh.
-    private fun exponentialDecay(
-        operand: NlExpressionValue.Number,
-        scale: PolynomialExpression,
-    ): NlExpressionValue.Number {
-        val magnitude = extremum(listOf(operand.expression, negate(operand.expression)), operand.domain, maximum = true)
-        val argument = negate(product(listOf(scale, magnitude.expression)))
-        return exponential(NlExpressionValue.Number(argument, magnitude.domain))
+        if (!exact) return numericalElementary(SourceElementaryFunction.LOGISTIC, operand)
+        return NlExpressionValue.Number(function(TranscendentalFunction.LOGISTIC, operand.expression), operand.domain)
     }
 
     private fun logarithm(operand: NlExpressionValue.Number, baseTen: Boolean = false): NlExpressionValue.Number {

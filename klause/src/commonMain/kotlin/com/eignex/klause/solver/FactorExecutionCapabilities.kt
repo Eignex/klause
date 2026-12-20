@@ -157,6 +157,7 @@ private fun Factor.generalExecutionCapabilities(): FactorExecutionCapabilities? 
     is Inverse, is ValuePrecede -> finiteDomains
     is Power -> if (base is Power.Coordinate.Integer) finiteDomains else
         realArithmetic.copy(relaxation = if (exponent <= 1) RelaxationCapability.SOUND else RelaxationCapability.NONE)
+    is RealFunction -> realArithmetic.copy(scoring = ScoringCapability.INERT, relaxation = RelaxationCapability.NONE)
     is ArrayMinMax -> if (isReal) {
         if (leafEnforced) realArithmetic.copy(scoring = ScoringCapability.INERT)
         else realArithmetic.copy(propagation = PropagationCapability.UNSUPPORTED, inertReason = null)

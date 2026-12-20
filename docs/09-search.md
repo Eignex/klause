@@ -294,8 +294,10 @@ retains its decision prefix for the retry pass before reporting incomplete cover
 
 ### Modular branch-and-bound
 
-Finite LP optimization arms (`lp-default`, `lp-aggressive`, `lp-lbtree`) and open linear
-authority search (`LinearAuthorityInvocation`) share the modular branch-and-bound engine in
+Finite LP optimization arms (`lp-default`, `lp-aggressive`, `lp-lbtree`), open linear
+authority search (`LinearAuthorityInvocation`) and numerical nonlinear real search
+([SpatialBnbAdapter](../klause/src/commonMain/kotlin/com/eignex/klause/bnb/SpatialBnbAdapter.kt))
+share the modular branch-and-bound engine in
 [BnbEngine](../klause/src/commonMain/kotlin/com/eignex/klause/bnb/BnbEngine.kt). The engine
 owns an explicit open-node best-bound tree ([BnbTree](../klause/src/commonMain/kotlin/com/eignex/klause/bnb/BnbTree.kt))
 whose global dual bound persists monotonically across restarts, cut rounds and incumbent
@@ -312,7 +314,10 @@ into the engine on linear and Boolean-linear models (whose factors are exact lin
 conjunctions) for incremental finite-domain propagation, bounded root cuts through `lp/cut`,
 reduced-cost fixing and LP-guided rounding, while accounting node, LP and propagation work in
 node-equivalents through `SliceBudget`. Models containing non-linear CP globals stay on
-CDCL `BacktrackSolver` with LP bounding and clause sharing.
+CDCL `BacktrackSolver` with LP bounding and clause sharing. Nonlinear real problems plug
+[SpatialBnbAdapter](../klause/src/commonMain/kotlin/com/eignex/klause/bnb/SpatialBnbAdapter.kt)
+for FBBT, unified function-table linear estimators, OBBT on open nonlinear arguments and
+interleaved discrete/real spatial splits.
 
 ### Leaf-completed columns
 

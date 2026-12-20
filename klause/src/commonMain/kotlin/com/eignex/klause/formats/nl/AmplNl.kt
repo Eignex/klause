@@ -70,6 +70,28 @@ object AmplNl {
         return NlReader(lines, lines.readHeader(), semantics(overrides, binary = false)).read()
     }
 
+    /**
+     * Independently check candidate coordinate values directly against the original AMPL NL [text],
+     * without passing through any lowered solver representation.
+     */
+    fun checkWitness(
+        text: String,
+        values: DoubleArray,
+        absoluteTolerance: Double = 1e-7,
+        relativeTolerance: Double = 0.0,
+    ): AmplNlWitnessCheck = AmplNlWitnessChecker.check(text, values, absoluteTolerance, relativeTolerance)
+
+    /**
+     * Independently check candidate coordinate values directly against the original ASCII or binary
+     * AMPL NL [bytes], without passing through any lowered solver representation.
+     */
+    fun checkWitness(
+        bytes: ByteArray,
+        values: DoubleArray,
+        absoluteTolerance: Double = 1e-7,
+        relativeTolerance: Double = 0.0,
+    ): AmplNlWitnessCheck = AmplNlWitnessChecker.checkBytes(bytes, values, absoluteTolerance, relativeTolerance)
+
     private fun parseBytes(bytes: NlBytes, overrides: SemanticOverrides): AmplNlModel {
         val lines = NlLines(bytes.lines())
         val header = lines.readHeader(allowBinary = true)

@@ -581,6 +581,7 @@ internal class FloatDeductionCertificate private constructor(
     private val sides: ByteArray,
     private val rows: BooleanArray,
     val lowerBound: Double,
+    val continuousLowerBound: Double,
     private val integralRows: Lazy<IntArray?>,
 ) : LpDeductionCertificate {
     fun multiplier(row: Int): Double = duals[row]
@@ -708,7 +709,7 @@ internal class FloatDeductionCertificate private constructor(
             }
             return build(
                 view, rows, y, arrayOf("INPUT"), requireOpenSideSupport = false, retainDeductions = retainDeductions,
-            ) { _, _, _, _, _, lowerBound -> lowerBound }
+            ) { _, _, _, _, _, lowerBound, _ -> lowerBound }
         }
     }
 
@@ -727,9 +728,9 @@ internal class FloatDeductionCertificate private constructor(
                 build(
                     node.evidence, node.rows, y, declined, requireOpenSideSupport, retainDeductions = true,
                     openSide = node.openSide,
-                ) { checkedModel, duals, reduced, sides, citedRows, lowerBound ->
+                ) { checkedModel, duals, reduced, sides, citedRows, lowerBound, continuousBound ->
                     FloatDeductionCertificate(checkedModel, duals, checkNotNull(reduced), checkNotNull(sides),
-                        checkNotNull(citedRows), lowerBound, node.integralObjectiveRows)
+                        checkNotNull(citedRows), lowerBound, continuousBound, node.integralObjectiveRows)
                 }
             } else null
             return certificate.also {
@@ -742,7 +743,7 @@ internal class FloatDeductionCertificate private constructor(
             view: FloatEvidenceModel, rows: Lazy<RowView>, y: DoubleArray, declined: Array<String>,
             requireOpenSideSupport: Boolean, retainDeductions: Boolean,
             openSide: ((Int, Boolean) -> Unit)? = null,
-            finish: (LpModel, DoubleArray, DoubleArray?, ByteArray?, BooleanArray?, Double) -> T,
+            finish: (LpModel, DoubleArray, DoubleArray?, ByteArray?, BooleanArray?, Double, Double) -> T,
         ): T? {
             val model = view.model
             if (y.size != model.m) return null
@@ -808,11 +809,11 @@ internal class FloatDeductionCertificate private constructor(
             }
             margin += (view.numVars + view.m + 4) * UNIT_ROUNDOFF * magnitude
             val source = model.objectiveD(value - margin)
-            val lowerBound = source - 2 * UNIT_ROUNDOFF * abs(source) -
-                INTEGRAL_SLACK - INTEGRAL_SLACK_RELATIVE * abs(source)
+            val continuousBound = source - 2 * UNIT_ROUNDOFF * abs(source)
+            val lowerBound = continuousBound - INTEGRAL_SLACK - INTEGRAL_SLACK_RELATIVE * abs(source)
             declined[0] = "NONFINITE"
             if (!lowerBound.isFinite()) return null
-            return finish(model, duals, reduced, sides, citedRows, lowerBound)
+            return finish(model, duals, reduced, sides, citedRows, lowerBound, continuousBound)
         }
     }
 }

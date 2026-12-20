@@ -222,7 +222,7 @@ class PolynomialStrategyAdaptersTest {
 
         shared.service.invocation().use { invocation ->
             assertIs<SolveResult.Unsat>(
-                PolynomialWorkerAdapter(
+                NonlinearRealWorkerAdapter.Polynomial(
                     shared,
                     invocation,
                     PolynomialStrategyParams(),
@@ -255,8 +255,13 @@ class PolynomialStrategyAdaptersTest {
                     ModelIdentity.of(source),
                     sourceAssumptions = params.assumptions,
                 )
-                val result = PolynomialWorkerAdapter(shared, invocation, params, binding, ExecutionControl.Never)
-                    .solve(FiniteEngine.BACKTRACK)
+                val result = NonlinearRealWorkerAdapter.Polynomial(
+                    shared,
+                    invocation,
+                    params,
+                    binding,
+                    ExecutionControl.Never,
+                ).solve(FiniteEngine.BACKTRACK)
                 if (pin == 0L) assertIs<SolveResult.Unsat>(result) else assertIs<SolveResult.Sat>(result)
             }
         }
@@ -391,7 +396,7 @@ class PolynomialStrategyAdaptersTest {
 
         shared.service.invocation(QfNraParams(maximumWork = initial + 10)).use { invocation ->
             val params = PolynomialStrategyParams(backtrack = BacktrackParams(valueSelector = IndomainMin))
-            val result = PolynomialWorkerAdapter(
+            val result = NonlinearRealWorkerAdapter.Polynomial(
                 shared, invocation, params,
                 EngineInvocation(request.preparedPlan, ModelIdentity.of(shared.source)), ExecutionControl.Never,
             ).solve(FiniteEngine.BACKTRACK)

@@ -61,10 +61,21 @@ internal fun mipFunctionSource(
         }
     }
     val declarations by lazy(LazyThreadSafetyMode.NONE) { SingletonSourceDeclarations(affineSource, stop) }
+    val columnLowers by lazy(LazyThreadSafetyMode.NONE) {
+        buildMap<Int, BigFraction> {
+            for ((name, reference) in columns) {
+                val lower = affineSource.variableValues[declarationIndices.getValue(name)].lower ?: continue
+                val index = if (Term.isReal(reference)) factors.numIntVars + Term.realVar(reference)
+                else Term.intVar(reference)
+                put(index, BigFraction.of(lower.numerator, lower.denominator))
+            }
+        }
+    }
     val capture = MipExactExpressionCapture(factors.numIntVars + factors.numRealVars,
         { name -> variable(columns.getValue(name)) },
         { name -> declarations.value(declarationIndices.getValue(name)) },
-        stop)
+        stop,
+        columnLower = columnLowers::get)
     val constraints = relations.map { relation -> relation.formula(capture) } + expressions?.rows.orEmpty().map { row ->
         val bound = functionConstant(BigFraction.of(row.bound.numerator, row.bound.denominator))
         TranscendentalFormula.Atom(capture.capture(row.expression), row.relation, bound)

@@ -1,5 +1,6 @@
 package com.eignex.klause.formats.flatzinc
 
+import com.eignex.klause.factor.arithmetic.RealFunction
 import com.eignex.klause.factor.global.NValue
 import com.eignex.klause.ir.LinearOp
 
@@ -97,6 +98,24 @@ internal fun FlatZincCompiler.processConstraint(c: FznConstraint) = when (c.name
     "array_float_element" -> emitArrayFloatElement(c)
 
     "float_div" -> emitFloatDiv(c)
+
+    "float_sqrt" -> emitFloatUnaryFunction(c, RealFunction.Kind.SQRT)
+    "float_exp" -> emitFloatUnaryFunction(c, RealFunction.Kind.EXP)
+    "float_ln" -> emitFloatUnaryFunction(c, RealFunction.Kind.LN)
+    "float_log2" -> emitFloatUnaryFunction(c, RealFunction.Kind.LOG2)
+    "float_log10" -> emitFloatUnaryFunction(c, RealFunction.Kind.LOG10)
+    "float_sin" -> emitFloatUnaryFunction(c, RealFunction.Kind.SIN)
+    "float_cos" -> emitFloatUnaryFunction(c, RealFunction.Kind.COS)
+    "float_tan" -> emitFloatUnaryFunction(c, RealFunction.Kind.TAN)
+    "float_asin" -> emitFloatUnaryFunction(c, RealFunction.Kind.ASIN)
+    "float_acos" -> emitFloatUnaryFunction(c, RealFunction.Kind.ACOS)
+    "float_atan" -> emitFloatUnaryFunction(c, RealFunction.Kind.ATAN)
+    "float_sinh" -> emitFloatUnaryFunction(c, RealFunction.Kind.SINH)
+    "float_cosh" -> emitFloatUnaryFunction(c, RealFunction.Kind.COSH)
+    "float_tanh" -> emitFloatUnaryFunction(c, RealFunction.Kind.TANH)
+    "float_asinh" -> emitFloatUnaryFunction(c, RealFunction.Kind.ASINH)
+    "float_acosh" -> emitFloatUnaryFunction(c, RealFunction.Kind.ACOSH)
+    "float_atanh" -> emitFloatUnaryFunction(c, RealFunction.Kind.ATANH)
 
     "all_different_int", "fzn_all_different_int", "klause_all_different_int" -> emitAllDifferent(c)
 

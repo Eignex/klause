@@ -143,6 +143,17 @@ internal sealed interface BnbIncumbentCheck {
 
     data class NeedsBranching(val branch: BnbBranch? = null) : BnbIncumbentCheck
 
+    /**
+     * Spatial leaf reached its minimum box width or an uncloseable open side without finding a
+     * verified witness or refuting the box. Deferring lets sibling nodes continue; if an incumbent
+     * later closes [bound], global optimality can still be proved.
+     */
+    data class UnresolvedLeaf(
+        val bound: Double,
+        val exactBound: BigFraction? = null,
+        val reason: TerminationReason = TerminationReason.RepresentationDeclined,
+    ) : BnbIncumbentCheck
+
     data object Paused : BnbIncumbentCheck
 
     data class Indeterminate(val reason: TerminationReason) : BnbIncumbentCheck
@@ -306,6 +317,14 @@ internal interface BnbNodeAdapter {
         result: BnbNodeLpResult.Unbounded,
         stop: ExecutionControl,
     ): Any? = null
+
+    // Optional branch (such as OBBT tightening or splitting an open nonlinear real coordinate)
+    // when the node LP is unbounded and checkUnbounded did not confirm a true source recession.
+    fun onUnboundedRelaxation(
+        node: BnbNode,
+        result: BnbNodeLpResult.Unbounded,
+        stop: ExecutionControl,
+    ): BnbBranch? = null
 
     // Build child descriptors for an integer/Boolean column split around `value`.
     fun createIntegerChildren(

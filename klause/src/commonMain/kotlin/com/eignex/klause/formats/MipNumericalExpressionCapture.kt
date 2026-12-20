@@ -7,6 +7,7 @@ import com.eignex.klause.ir.LinearSourcePredicate
 import com.eignex.klause.ir.LinearSourceTerm
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.ir.SourceElementaryFunction
 import com.eignex.klause.lowering.PolynomialSourceInterrupted
 import com.eignex.klause.lowering.QuadraticSourceBuilder
 import com.eignex.klause.lowering.integerPower
@@ -85,7 +86,8 @@ internal class MipNumericalExpressionCapture(
             MipExpressionOpcode.EXP -> Value.Column(graph.exponential(coordinate(first())))
             MipExpressionOpcode.LOG, MipExpressionOpcode.LOG2, MipExpressionOpcode.LOG10 -> logarithm(first(), opcode)
             MipExpressionOpcode.LOGISTIC -> Value.Column(graph.logistic(coordinate(first())))
-            MipExpressionOpcode.TANH -> hyperbolicTangent(first())
+            MipExpressionOpcode.TANH ->
+                Value.Column(graph.elementary(SourceElementaryFunction.TANH, coordinate(first())))
             MipExpressionOpcode.SIGNPOW -> signedPower(first(), second())
             MipExpressionOpcode.CONSTANT, MipExpressionOpcode.VARIABLE ->
                 error("nonlinear expression leaf has children")
@@ -125,13 +127,43 @@ internal class MipNumericalExpressionCapture(
         multiply(numerator, Value.Column(graph.reciprocal(coordinate(divisor))))
     }
 
+    @Suppress("ReturnCount")
     private fun power(base: Value, exponent: Value): Value {
         if (exponent is Value.Constant) return rationalPower(base, exponent.value)
-        val fixedBase = (base as? Value.Constant)?.value
-            ?: throw IllegalArgumentException("nonlinear POW requires a constant operand")
-        require(fixedBase.signum() > 0) { "nonlinear POW requires a positive constant base" }
-        if (fixedBase == BigFraction.ONE) return base
-        return exponentialPower(base, exponent)
+        if (base is Value.Constant) {
+            if (base.value.signum() > 0) {
+                if (base.value == BigFraction.ONE) return base
+                return exponentialPower(base, exponent)
+            }
+            if (base.value.isZero) {
+                requireComparison(exponent, PolynomialRelation.GE, BigFraction.ZERO)
+                return select(
+                    exponent,
+                    PolynomialRelation.EQ,
+                    Value.Constant(BigFraction.ONE),
+                    Value.Constant(BigFraction.ZERO),
+                )
+            }
+            require(false) { "nonlinear POW requires a nonnegative constant base" }
+        }
+        require(base is Value.Column && graph.columnLower(base.index)?.let { it >= SemanticRational.ZERO } == true) {
+            "nonlinear POW with variable exponent requires a nonnegative base"
+        }
+        val posBase = comparison(base, PolynomialRelation.GT, BigFraction.ZERO)
+        val zeroBase = comparison(base, PolynomialRelation.EQ, BigFraction.ZERO)
+        val nonnegExp = comparison(exponent, PolynomialRelation.GE, BigFraction.ZERO)
+        val zeroBranch = LinearSourcePredicate.Junction(listOf(1, 2), conjunction = true)
+        val valid = LinearSourcePredicate.Junction(listOf(0, 3), conjunction = false)
+        domains += LinearSourceExtension.Logical(listOf(posBase, zeroBase, nonnegExp, zeroBranch, valid), 4)
+        val safeBase = select(base, PolynomialRelation.GT, base, Value.Constant(BigFraction.ONE))
+        val raised = exponentialPower(safeBase, exponent)
+        val zeroVal = select(
+            exponent,
+            PolynomialRelation.EQ,
+            Value.Constant(BigFraction.ONE),
+            Value.Constant(BigFraction.ZERO),
+        )
+        return select(base, PolynomialRelation.GT, raised, zeroVal)
     }
 
     private fun rationalPower(base: Value, exponent: BigFraction): Value {
@@ -160,16 +192,6 @@ internal class MipNumericalExpressionCapture(
             else -> return natural
         }
         return divide(natural, Value.Column(graph.logarithm(coordinate(Value.Constant(base)))))
-    }
-
-    private fun hyperbolicTangent(argument: Value): Value {
-        val reflected = scale(argument, BigFraction.MINUS_ONE)
-        val negativeMagnitude = graph.extremum(listOf(coordinate(argument), coordinate(reflected)), maximum = false)
-        val exponential = graph.exponential(negativeMagnitude)
-        val decay = Value.Column(graph.product(exponential, exponential))
-        val unit = Value.Constant(BigFraction.ONE)
-        val magnitude = divide(sum(listOf(unit, scale(decay, BigFraction.MINUS_ONE))), sum(listOf(unit, decay)))
-        return select(argument, PolynomialRelation.GE, magnitude, scale(magnitude, BigFraction.MINUS_ONE))
     }
 
     private fun signedPower(base: Value, exponent: Value): Value {

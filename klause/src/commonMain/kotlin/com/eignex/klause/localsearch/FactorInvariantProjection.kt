@@ -127,7 +127,9 @@ internal fun Factor.buildInvariantProjection(domains: Array<IntDomain>?): Invari
         ExactPseudoBooleanInvariant(constants, literals, op)
     }
 
-    is RealFiniteDomain -> NoInvariant
+    is RealFiniteDomain,
+    is RealFunction,
+    -> NoInvariant
 
     is GaussianXor,
     is SymmetryHandling,

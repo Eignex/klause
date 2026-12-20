@@ -207,7 +207,8 @@ private fun PreparedLinearSource.checkCoordinates(
 
             is QuadraticSourceDefinition.PrincipalRoot -> error("a source witness requires a rational graph")
             is QuadraticSourceDefinition.Exponential, is QuadraticSourceDefinition.Logarithm,
-            is QuadraticSourceDefinition.Circular, is QuadraticSourceDefinition.Atan2 ->
+            is QuadraticSourceDefinition.Circular, is QuadraticSourceDefinition.Atan2,
+            is QuadraticSourceDefinition.Elementary ->
                 return LinearSourceCheck.Declined
             is QuadraticSourceDefinition.Reciprocal -> {
                 val value = values[definition.argument]

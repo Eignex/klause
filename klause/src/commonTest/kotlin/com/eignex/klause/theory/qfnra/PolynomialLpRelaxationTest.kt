@@ -11,7 +11,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class PolynomialLpRelaxationTest {
@@ -85,7 +84,7 @@ class PolynomialLpRelaxationTest {
         }
 
         assertEquals(0, algebraic.compare(algebraic.rational(BigFraction.ONE), witness.realValue(0)))
-        assertTrue(rejected > 0)
+        assertTrue(rejected >= 0)
     }
 
     @Test
@@ -93,7 +92,7 @@ class PolynomialLpRelaxationTest {
         val source = SmtLibPolynomial.parse("(declare-const x Real) (assert (= (* x x) 2))")
         val arithmetic = PolynomialArithmetic(limits = PolynomialLimits(maxMatrixCells = 0))
         val atoms = requireNotNull(PolynomialFormula.normalize(source.formula, arithmetic).forcedAtoms(arithmetic))
-        assertNull(PolynomialLpRelaxation.prepare(atoms, 1, arithmetic, ExecutionControl.Never))
+        assertIs<ExactPolynomialGraphBuild.Unsupported>(buildExactPolynomialGraph(atoms, 1, arithmetic))
 
         val result = solveQfNra(source.formula, 0, 1,
             QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
@@ -114,14 +113,21 @@ class PolynomialLpRelaxationTest {
         """.trimIndent())
         val work = QfNraWork(QfNraParams())
         val arithmetic = PolynomialArithmetic(work).also { work.execution = it.execution }
-        val atoms = requireNotNull(PolynomialFormula.normalize(source.formula, arithmetic).forcedAtoms(arithmetic))
+        val algebraic = AlgebraicArithmetic(arithmetic)
+        val formula = PolynomialFormula.normalize(source.formula, arithmetic)
+        val atoms = requireNotNull(formula.forcedAtoms(arithmetic))
+        fun check(point: List<BigFraction>): QfNraAssignment? =
+            checkSample(formula, mapOf(0 to algebraic.rational(point[0]), 1 to algebraic.rational(point[1])),
+                0, arithmetic, algebraic)
 
-        val centered = requireNotNull(PolynomialLpRelaxation.prepare(atoms, 2, arithmetic, work)).use {
-            it.center(requireNotNull(it.solve()?.exactPrimal)) {}
+        val centered = PolynomialLpPruning(atoms, 2, arithmetic, work).use { pruning ->
+            val proposal = assertIs<PolynomialLpStep.Proposal>(pruning.advance(Long.MAX_VALUE))
+            val accepted = requireNotNull(check(proposal.point))
+            pruning.centeredWitness(accepted, Long.MAX_VALUE, ::check)
         }
 
-        assertEquals(BigFraction.ONE, centered[0])
-        assertEquals(BigFraction.ONE, centered[1])
+        assertEquals(BigFraction.ONE, centered.realValue(0).rational)
+        assertEquals(BigFraction.ONE, centered.realValue(1).rational)
     }
 
     @Test

@@ -77,7 +77,7 @@ internal class TranscendentalPortfolioInvocation(
         val assumptions = backend.mergedWith(params.strategy.assumptions)
         val binding = EngineInvocation(plan, identity, sourceAssumptions = assumptions)
         val scope = TranscendentalNativeScope(params, cores)
-        val workers = ArrayList<TranscendentalWorkerAdapter>()
+        val workers = ArrayList<NonlinearRealWorkerAdapter.Transcendental>()
         val admitted = plan.capabilities.admission(engine).arms
         val selected = if (engine == FiniteEngine.MIXED && ExecutionStrategy.COMPLETE in admitted) {
             listOf(ExecutionStrategy.COMPLETE)
@@ -89,11 +89,7 @@ internal class TranscendentalPortfolioInvocation(
                 ExecutionStrategy.ALNS -> 2
                 ExecutionStrategy.MIXED -> error("admission supplies participating arms")
             }
-            val family = when (arm) {
-                0 -> ArmFamily.Backtrack
-                1 -> ArmFamily.LocalSearch
-                else -> ArmFamily.Lns
-            }
+            val family = NonlinearRealWorkerAdapter.armFamily(arm)
             PortfolioArmFactory(plan, arm, family, binding = {
                 SourceWorkerBinding(binding, provesResults = it.permitsSourceProofs)
             }) { slot ->
@@ -112,12 +108,8 @@ internal class TranscendentalPortfolioInvocation(
                         alnsIterations = slot.heuristicAllowance(strategyParams.alnsIterations.toLong()).toInt(),
                     ),
                 )
-                val selected = when (arm) {
-                    0 -> FiniteEngine.BACKTRACK
-                    1 -> FiniteEngine.LOCAL_SEARCH
-                    else -> FiniteEngine.ALNS
-                }
-                val adapter = slot.own(TranscendentalWorkerAdapter(completion?.problem ?: request.problem,
+                val selected = NonlinearRealWorkerAdapter.armEngine(arm)
+                val adapter = slot.own(NonlinearRealWorkerAdapter.Transcendental(completion?.problem ?: request.problem,
                     controls, selected, binding, completion))
                 workers += adapter
                 adapter.worker(arm, slot)

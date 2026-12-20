@@ -12,6 +12,7 @@ import com.eignex.klause.ir.LinearSourceTerm
 import com.eignex.klause.ir.QuadraticSourceDefinition
 import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.ir.SourceElementaryFunction
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
@@ -169,6 +170,9 @@ private class NonlinearSourcePoint(
                     arithmetic.logarithm(coordinates[definition.argument])
                 is QuadraticSourceDefinition.Circular ->
                     arithmetic.circular(definition.function, coordinates[definition.argument])
+                is QuadraticSourceDefinition.Elementary ->
+                    evaluateElementary(definition.function, coordinates[definition.argument])
+                        ?: return LinearSourceCheck.Rejected
                 is QuadraticSourceDefinition.Atan2 -> {
                     fun negativeZero(column: Int?): Boolean = column != null && arithmetic.sign(coordinates[column]) > 0
                     arithmetic.atan2(coordinates[definition.ordinate], coordinates[definition.abscissa],
@@ -214,6 +218,63 @@ private class NonlinearSourcePoint(
 
     private fun termValue(term: LinearSourceTerm): ExactRealValue =
         arithmetic.multiply(arithmetic.rational(term.coefficient.fraction()), coordinates[term.column])
+
+    private fun evaluateElementary(function: SourceElementaryFunction, arg: ExactRealValue): ExactRealValue? {
+        val one = arithmetic.rational(BigFraction.ONE)
+        val half = arithmetic.rational(BigFraction.of(BIG_ONE, com.eignex.util.numbers.BIG_TWO))
+        val two = arithmetic.rational(BigFraction.ofLong(2L))
+        return when (function) {
+            SourceElementaryFunction.LOGISTIC -> {
+                if (arithmetic.sign(arg) >= 0) {
+                    val decay = arithmetic.exponential(arithmetic.negate(arg))
+                    arithmetic.reciprocal(arithmetic.add(one, decay))
+                } else {
+                    val e = arithmetic.exponential(arg)
+                    arithmetic.multiply(e, arithmetic.reciprocal(arithmetic.add(one, e)))
+                }
+            }
+            SourceElementaryFunction.SINH -> {
+                val pos = arithmetic.exponential(arg)
+                val neg = arithmetic.exponential(arithmetic.negate(arg))
+                arithmetic.multiply(half, arithmetic.subtract(pos, neg))
+            }
+            SourceElementaryFunction.COSH -> {
+                val pos = arithmetic.exponential(arg)
+                val neg = arithmetic.exponential(arithmetic.negate(arg))
+                arithmetic.multiply(half, arithmetic.add(pos, neg))
+            }
+            SourceElementaryFunction.TANH -> {
+                val nonneg = arithmetic.sign(arg) >= 0
+                val mag = if (nonneg) arg else arithmetic.negate(arg)
+                val decay = arithmetic.exponential(arithmetic.negate(arithmetic.multiply(two, mag)))
+                val ratio = arithmetic.multiply(
+                    arithmetic.subtract(one, decay),
+                    arithmetic.reciprocal(arithmetic.add(one, decay)),
+                )
+                if (nonneg) ratio else arithmetic.negate(ratio)
+            }
+            SourceElementaryFunction.ASINH -> {
+                val nonneg = arithmetic.sign(arg) >= 0
+                val mag = if (nonneg) arg else arithmetic.negate(arg)
+                val sq = arithmetic.multiply(mag, mag)
+                val root = arithmetic.principalRoot(arithmetic.add(sq, one)) ?: return null
+                val logged = arithmetic.logarithm(arithmetic.add(mag, root))
+                if (nonneg) logged else arithmetic.negate(logged)
+            }
+            SourceElementaryFunction.ACOSH -> {
+                if (arithmetic.compare(arg, one) < 0) return null
+                val sq = arithmetic.multiply(arg, arg)
+                val root = arithmetic.principalRoot(arithmetic.subtract(sq, one)) ?: return null
+                arithmetic.logarithm(arithmetic.add(arg, root))
+            }
+            SourceElementaryFunction.ATANH -> {
+                val num = arithmetic.add(one, arg)
+                val den = arithmetic.subtract(one, arg)
+                if (arithmetic.sign(num) <= 0 || arithmetic.sign(den) <= 0) return null
+                arithmetic.multiply(half, arithmetic.subtract(arithmetic.logarithm(num), arithmetic.logarithm(den)))
+            }
+        }
+    }
 
     private fun affine(terms: List<LinearSourceTerm>, constant: BigFraction): ExactRealValue =
         terms.fold(arithmetic.rational(constant)) { value, term -> arithmetic.add(value, termValue(term)) }

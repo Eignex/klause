@@ -90,7 +90,7 @@ class LpTest {
 
         val error = assertFailsWith<IllegalArgumentException> { model.numericalFunctionSource() }
 
-        assertEquals("nonlinear POW requires a constant operand", error.message)
+        assertEquals("nonlinear POW with variable exponent requires a nonnegative base", error.message)
     }
 
     @Test

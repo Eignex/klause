@@ -231,7 +231,7 @@ class AmplNlTest {
     @Test
     fun `a numerical logical row should reject an unsupported analytic domain`() {
         assertFailsWith<AmplNlFormatException> {
-            AmplNl.parse(logicalModel("o22\no5\nv0\nn0.5\nn0"))
+            AmplNl.parse(logicalModel("o22\no5\nn-2\nv0\nn0"))
         }
     }
 
@@ -346,7 +346,7 @@ class AmplNlTest {
     @Test
     fun `a zero divisor should not admit an unsupported sibling domain`() {
         assertFailsWith<AmplNlFormatException> {
-            prepareExpression("o0\no3\nn6\nn0\no5\nv0\nn0.5", row = "4 0", bound = "4 0")
+            prepareExpression("o0\no3\nn6\nn0\no5\nn-2\nv0", row = "4 0", bound = "4 0")
         }
     }
 

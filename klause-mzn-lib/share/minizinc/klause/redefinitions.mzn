@@ -114,6 +114,23 @@ predicate float_max(var float: a, var float: b, var float: c);
 predicate float_times(var float: a, var float: b, var float: c);
 predicate float_pow(var float: a, var float: b, var float: c);
 predicate float_div(var float: a, var float: b, var float: c);
+predicate float_sqrt(var float: a, var float: b);
+predicate float_exp(var float: a, var float: b);
+predicate float_ln(var float: a, var float: b);
+predicate float_log2(var float: a, var float: b);
+predicate float_log10(var float: a, var float: b);
+predicate float_sin(var float: a, var float: b);
+predicate float_cos(var float: a, var float: b);
+predicate float_tan(var float: a, var float: b);
+predicate float_asin(var float: a, var float: b);
+predicate float_acos(var float: a, var float: b);
+predicate float_atan(var float: a, var float: b);
+predicate float_sinh(var float: a, var float: b);
+predicate float_cosh(var float: a, var float: b);
+predicate float_tanh(var float: a, var float: b);
+predicate float_asinh(var float: a, var float: b);
+predicate float_acosh(var float: a, var float: b);
+predicate float_atanh(var float: a, var float: b);
 
 % Globals with native factors.
 predicate all_different_int(array[int] of var int: x);

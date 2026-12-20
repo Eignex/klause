@@ -144,6 +144,7 @@ internal fun Factor.buildPropagatorProjection(preparation: FactorProjectionPrepa
     }
 
     is RealFiniteDomain -> if (size == 0) EmptyRealDomainPropagator else NoPropagator
+    is RealFunction -> NoPropagator
 
     is RootedTree -> RootedTreePropagator(this)
 

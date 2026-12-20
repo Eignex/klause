@@ -1,0 +1,274 @@
+package com.eignex.klause.arithmetic.nonlinear
+
+import com.eignex.klause.arithmetic.transcendental.RationalEnclosure
+import com.eignex.klause.util.FloatInterval
+import com.eignex.util.numbers.BigFraction
+import kotlin.math.abs
+import kotlin.math.nextDown
+import kotlin.math.nextUp
+import kotlin.math.sqrt
+
+/**
+ * Closed or open-sided real interval `[lower, upper]` over binary64 doubles.
+ * Outward arithmetic preserves mathematical containment by directing lower bounds toward `-Infinity`
+ * and upper bounds toward `+Infinity`.
+ */
+internal data class RealBox(
+    val lower: Double = Double.NEGATIVE_INFINITY,
+    val upper: Double = Double.POSITIVE_INFINITY,
+) {
+    val isEmpty: Boolean get() = lower.isNaN() || upper.isNaN() || lower > upper
+    val isBounded: Boolean get() = !isEmpty && lower.isFinite() && upper.isFinite()
+    val isPoint: Boolean get() = !isEmpty && lower == upper && lower.isFinite()
+    val width: Double get() = if (isEmpty) 0.0 else upper - lower
+
+    fun midpoint(): Double = lower * 0.5 + upper * 0.5
+
+    operator fun contains(value: Double): Boolean = !isEmpty && value >= lower && value <= upper
+
+    fun intersect(other: RealBox): RealBox {
+        if (isEmpty || other.isEmpty) return EMPTY
+        val lo = maxOf(lower, other.lower)
+        val hi = minOf(upper, other.upper)
+        return if (lo > hi) EMPTY else RealBox(lo, hi)
+    }
+
+    fun hull(other: RealBox): RealBox = when {
+        isEmpty -> other
+        other.isEmpty -> this
+        else -> RealBox(minOf(lower, other.lower), maxOf(upper, other.upper))
+    }
+
+    fun negate(): RealBox = if (isEmpty) EMPTY else RealBox(-upper, -lower)
+
+    fun toFloatInterval(): FloatInterval? = if (isBounded) FloatInterval(lower, upper) else null
+
+    fun plusOutward(other: RealBox): RealBox {
+        if (isEmpty || other.isEmpty) return EMPTY
+        val lo = outwardAddLower(lower, other.lower)
+        val hi = outwardAddUpper(upper, other.upper)
+        return RealBox(lo, hi)
+    }
+
+    fun minusOutward(other: RealBox): RealBox = plusOutward(other.negate())
+
+    fun timesOutward(other: RealBox): RealBox {
+        if (isEmpty || other.isEmpty) return EMPTY
+        if ((isPoint && lower == 0.0) || (other.isPoint && other.lower == 0.0)) return ZERO
+        val p1 = productLower(lower, other.lower)
+        val p2 = productLower(lower, other.upper)
+        val p3 = productLower(upper, other.lower)
+        val p4 = productLower(upper, other.upper)
+        val q1 = productUpper(lower, other.lower)
+        val q2 = productUpper(lower, other.upper)
+        val q3 = productUpper(upper, other.lower)
+        val q4 = productUpper(upper, other.upper)
+        return RealBox(minOf(p1, p2, p3, p4), maxOf(q1, q2, q3, q4))
+    }
+
+    fun squareOutward(): RealBox {
+        if (isEmpty) return EMPTY
+        val near = when {
+            lower > 0.0 -> lower
+            upper < 0.0 -> -upper
+            else -> 0.0
+        }
+        val far = maxOf(abs(lower), abs(upper))
+        val lo = if (near == 0.0) 0.0 else productLower(near, near).coerceAtLeast(0.0)
+        val hi = productUpper(far, far)
+        return RealBox(lo, hi)
+    }
+
+    fun sqrtOutward(): RealBox {
+        val nonneg = intersect(NONNEGATIVE)
+        if (nonneg.isEmpty) return EMPTY
+        val lo = if (nonneg.lower == 0.0) 0.0 else sqrt(nonneg.lower).nextDown().coerceAtLeast(0.0)
+        val hi = if (nonneg.upper == Double.POSITIVE_INFINITY) Double.POSITIVE_INFINITY else sqrt(nonneg.upper).nextUp()
+        return RealBox(lo, hi)
+    }
+
+    companion object {
+        val ENTIRE = RealBox(Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY)
+        val EMPTY = RealBox(Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY)
+        val ZERO = RealBox(0.0, 0.0)
+        val ONE = RealBox(1.0, 1.0)
+        val NONNEGATIVE = RealBox(0.0, Double.POSITIVE_INFINITY)
+        val UNIT = RealBox(-1.0, 1.0)
+
+        fun point(value: Double): RealBox = if (value.isFinite()) RealBox(value, value) else EMPTY
+
+        fun fromFloatInterval(interval: FloatInterval): RealBox = RealBox(interval.lo, interval.hi)
+    }
+}
+
+internal fun outwardAddLower(a: Double, b: Double): Double = when {
+    a == Double.NEGATIVE_INFINITY || b == Double.NEGATIVE_INFINITY -> Double.NEGATIVE_INFINITY
+    a == Double.POSITIVE_INFINITY || b == Double.POSITIVE_INFINITY -> Double.POSITIVE_INFINITY
+    a == 0.0 -> b
+    b == 0.0 -> a
+    a == -b -> 0.0
+    else -> (a + b).nextDown()
+}
+
+internal fun outwardAddUpper(a: Double, b: Double): Double = when {
+    a == Double.POSITIVE_INFINITY || b == Double.POSITIVE_INFINITY -> Double.POSITIVE_INFINITY
+    a == Double.NEGATIVE_INFINITY || b == Double.NEGATIVE_INFINITY -> Double.NEGATIVE_INFINITY
+    a == 0.0 -> b
+    b == 0.0 -> a
+    a == -b -> 0.0
+    else -> (a + b).nextUp()
+}
+
+internal fun productLower(a: Double, b: Double): Double = when {
+    a == 0.0 || b == 0.0 -> 0.0
+    !a.isFinite() || !b.isFinite() -> if ((a > 0.0) == (b > 0.0)) Double.POSITIVE_INFINITY else Double.NEGATIVE_INFINITY
+    a == 1.0 -> b
+    b == 1.0 -> a
+    a == -1.0 -> -b
+    b == -1.0 -> -a
+    else -> (a * b).nextDown()
+}
+
+internal fun productUpper(a: Double, b: Double): Double = when {
+    a == 0.0 || b == 0.0 -> 0.0
+    !a.isFinite() || !b.isFinite() -> if ((a > 0.0) == (b > 0.0)) Double.POSITIVE_INFINITY else Double.NEGATIVE_INFINITY
+    a == 1.0 -> b
+    b == 1.0 -> a
+    a == -1.0 -> -b
+    b == -1.0 -> -a
+    else -> (a * b).nextUp()
+}
+
+internal fun divideLower(a: Double, b: Double): Double {
+    require(b != 0.0)
+    return when {
+        a == 0.0 -> 0.0
+        !b.isFinite() -> if (a.isFinite()) 0.0 else Double.NEGATIVE_INFINITY
+        !a.isFinite() -> if ((a > 0.0) == (b > 0.0)) Double.POSITIVE_INFINITY else Double.NEGATIVE_INFINITY
+        b == 1.0 -> a
+        b == -1.0 -> -a
+        else -> (a / b).nextDown()
+    }
+}
+
+internal fun divideUpper(a: Double, b: Double): Double {
+    require(b != 0.0)
+    return when {
+        a == 0.0 -> 0.0
+        !b.isFinite() -> if (a.isFinite()) 0.0 else Double.POSITIVE_INFINITY
+        !a.isFinite() -> if ((a > 0.0) == (b > 0.0)) Double.POSITIVE_INFINITY else Double.NEGATIVE_INFINITY
+        b == 1.0 -> a
+        b == -1.0 -> -a
+        else -> (a / b).nextUp()
+    }
+}
+
+/**
+ * Closed or open-sided exact rational interval `[lower, upper]` (`null` denotes an unbounded side).
+ */
+internal data class ExactBox(
+    val lower: BigFraction? = null,
+    val upper: BigFraction? = null,
+    val empty: Boolean = false,
+) {
+    val isEmpty: Boolean get() = empty || (lower != null && upper != null && lower > upper)
+    val isBounded: Boolean get() = !isEmpty && lower != null && upper != null
+    val isPoint: Boolean get() = isBounded && lower == upper
+
+    operator fun contains(value: BigFraction): Boolean =
+        !isEmpty && (lower == null || value >= lower) && (upper == null || value <= upper)
+
+    fun toEnclosure(): RationalEnclosure? =
+        if (isBounded) RationalEnclosure(checkNotNull(lower), checkNotNull(upper)) else null
+
+    fun intersect(other: ExactBox): ExactBox {
+        if (isEmpty || other.isEmpty) return EMPTY
+        val lo = when {
+            lower == null -> other.lower
+            other.lower == null -> lower
+            lower >= other.lower -> lower
+            else -> other.lower
+        }
+        val hi = when {
+            upper == null -> other.upper
+            other.upper == null -> upper
+            upper <= other.upper -> upper
+            else -> other.upper
+        }
+        return if (lo != null && hi != null && lo > hi) EMPTY else ExactBox(lo, hi)
+    }
+
+    fun hull(other: ExactBox): ExactBox = when {
+        isEmpty -> other
+        other.isEmpty -> this
+        else -> ExactBox(
+            lower = if (lower == null ||
+                other.lower == null) null else if (lower <= other.lower) lower else other.lower,
+            upper = if (upper == null ||
+                other.upper == null) null else if (upper >= other.upper) upper else other.upper,
+        )
+    }
+
+    fun negate(): ExactBox = if (isEmpty) EMPTY else ExactBox(upper?.negated(), lower?.negated())
+
+    companion object {
+        val ENTIRE = ExactBox(null, null)
+        val EMPTY = ExactBox(null, null, empty = true)
+        val ZERO = ExactBox(BigFraction.ZERO, BigFraction.ZERO)
+        val ONE = ExactBox(BigFraction.ONE, BigFraction.ONE)
+        val NONNEGATIVE = ExactBox(BigFraction.ZERO, null)
+        val UNIT = ExactBox(BigFraction.MINUS_ONE, BigFraction.ONE)
+
+        fun point(value: BigFraction): ExactBox = ExactBox(value, value)
+
+        fun fromEnclosure(enclosure: RationalEnclosure): ExactBox = ExactBox(enclosure.lower, enclosure.upper)
+    }
+}
+
+/**
+ * Valid affine inequality over an operator's operands and result:
+ * `sum_k argCoeffs[k] * x[argIndices[k]] + resultCoeff * y <= rhs` (or strict `<` when [strict]).
+ */
+internal class NumericalLinearCut(
+    val argIndices: IntArray,
+    val argCoeffs: DoubleArray,
+    val resultCoeff: Double,
+    val rhs: Double,
+    val strict: Boolean = false,
+) {
+    init {
+        require(argIndices.size == argCoeffs.size)
+    }
+
+    fun isFinite(): Boolean = rhs.isFinite() && resultCoeff.isFinite() && argCoeffs.all { it.isFinite() }
+
+    /** Residual violation `lhs - rhs` at ([args], [result]); positive means violated. */
+    fun violation(args: DoubleArray, result: Double): Double {
+        var lhs = resultCoeff * result
+        for (i in argIndices.indices) lhs += argCoeffs[i] * args[argIndices[i]]
+        return lhs - rhs
+    }
+}
+
+/**
+ * Exact rational affine inequality over an operator's operands and result:
+ * `sum_k argCoeffs[k] * x[argIndices[k]] + resultCoeff * y <= rhs` (or strict `<` when [strict]).
+ */
+internal class ExactLinearCut(
+    val argIndices: IntArray,
+    val argCoeffs: List<BigFraction>,
+    val resultCoeff: BigFraction,
+    val rhs: BigFraction,
+    val strict: Boolean = false,
+) {
+    init {
+        require(argIndices.size == argCoeffs.size)
+    }
+
+    /** Exact signed residual `lhs - rhs` at ([args], [result]); positive means violated. */
+    fun residual(args: List<BigFraction>, result: BigFraction): BigFraction {
+        var lhs = resultCoeff * result
+        for (i in argIndices.indices) lhs += argCoeffs[i] * args[argIndices[i]]
+        return lhs - rhs
+    }
+}

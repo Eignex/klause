@@ -3,6 +3,7 @@ package com.eignex.klause.solver.pipeline
 import com.eignex.klause.factor.arithmetic.ExactRealEquality
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
+import com.eignex.klause.factor.arithmetic.RealFunction
 import com.eignex.klause.factor.codec.factorCodecSamples
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
@@ -51,7 +52,7 @@ class PreparedFactorSupportTest(
 
         val plan = source.prepareExecutionPlan()
 
-        assertSatisfaction(plan, factor !is ExactRealEquality)
+        assertSatisfaction(plan, factor !is ExactRealEquality && factor !is RealFunction)
         assertOwner(plan)
     }
 
@@ -59,7 +60,7 @@ class PreparedFactorSupportTest(
     fun `bounded factors should retain enforcing owners beside polynomial arithmetic`() {
         val plan = source(arrayOf(factor, Product.real(2, 2, 3))).prepareExecutionPlan()
 
-        assertSatisfaction(plan, factor !is ExactRealEquality)
+        assertSatisfaction(plan, factor !is ExactRealEquality && factor !is RealFunction)
         assertOwner(plan)
     }
 
@@ -70,7 +71,7 @@ class PreparedFactorSupportTest(
 
         for (operation in ExecutionOperation.entries) {
             val admission = plan.capabilities.admission(engine, operation)
-            val expected = factor !is ExactRealEquality && operation in sourceOperations
+            val expected = factor !is ExactRealEquality && factor !is RealFunction && operation in sourceOperations
             assertEquals(expected, admission.runnable, "$name $engine $operation")
         }
     }
@@ -101,7 +102,8 @@ class PreparedFactorSupportTest(
     fun `open integer polynomial traversal should require an enforcing owner for every source relation`() {
         val source = source(arrayOf(factor, Product.real(2, 2, 3)), open = true)
         val selected = FactorProjectionProviders.Default.prepare(source)
-        val nativeOnly = setOf("exactRealEquality", "xor", "gaussianXor", "reifiedCardinality", "allDifferentTuples",
+        val nativeOnly = setOf(
+            "exactRealEquality", "realFunction", "xor", "gaussianXor", "reifiedCardinality", "allDifferentTuples",
             "globalCardinality", "nValue", "sort", "valuePrecede", "lexLess", "inverse",
             "symmetricAllDifferent", "circuit", "rootedTree", "cumulative", "diffn", "table", "regular", "mdd",
             "symmetryHandling")

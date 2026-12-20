@@ -3,9 +3,19 @@ package com.eignex.klause.arithmetic.transcendental
 import com.eignex.klause.util.ArithmeticExecution
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
+import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.BigInt
+import com.eignex.util.numbers.bigIntOf
+import com.eignex.util.numbers.compareTo
+import com.eignex.util.numbers.div
 import com.eignex.util.numbers.magnitudeBitLength
+import com.eignex.util.numbers.minus
+import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.shl
+import com.eignex.util.numbers.shr
+import com.eignex.util.numbers.times
+import com.eignex.util.numbers.unaryMinus
 
 internal class TranscendentalInterrupted : RuntimeException()
 internal class TranscendentalResourceLimit : RuntimeException()
@@ -318,19 +328,80 @@ internal class TranscendentalArithmetic(
         val center = divide(add(value.lower, value.upper), q(2))
         val radius = divide(add(value.upper, value.lower.negated()), q(2))
         if (radius >= BigFraction.ONE) return RationalEnclosure.UNIT
-        val period = multiply(pi(terms), RationalEnclosure.point(q(2)))
+        val magBits = (center.num.magnitudeBitLength() - center.den.magnitudeBitLength()).coerceAtLeast(0)
+        val gridBits = minOf(maxOf(48, 2 * terms + 16), (maximumBits / (4 * terms + 8)).coerceAtLeast(32))
+        val piBounds = if (magBits > 12) {
+            dyadicPi(magBits + gridBits)
+        } else {
+            pi(terms)
+        }
+        val period = multiply(piBounds, RationalEnclosure.point(q(2)))
         val periodCenter = divide(add(period.lower, period.upper), q(2))
         val quotient = add(divide(center, periodCenter), divide(BigFraction.MINUS_ONE, q(2))).ceilInteger()
         val turns = RationalEnclosure.point(BigFraction.of(quotient, q(1).den))
         // The integer turn count is exact, but pi is enclosed; retain that uncertainty in the reduced argument.
         val reduced = add(RationalEnclosure.point(center), negate(multiply(period, turns)))
-        val argument = divide(add(reduced.lower, reduced.upper), q(2))
-        val error = add(radius, divide(add(reduced.upper, reduced.lower.negated()), q(2)))
+        val rawArg = divide(add(reduced.lower, reduced.upper), q(2))
+        var error = add(radius, divide(add(reduced.upper, reduced.lower.negated()), q(2)))
+        if (error >= BigFraction.ONE) return RationalEnclosure.UNIT
+        val argument = if (magBits > 12) {
+            val gridDen = BIG_ONE shl gridBits
+            val scaled = multiply(rawArg, BigFraction.of(gridDen, BIG_ONE))
+            val roundedInt = -add(scaled, divide(BigFraction.ONE, q(2))).negated().ceilInteger()
+            val compact = BigFraction.of(roundedInt, gridDen)
+            val diff = add(rawArg, compact.negated())
+            error = add(error, if (diff.signum() < 0) diff.negated() else diff)
+            compact
+        } else {
+            rawArg
+        }
         if (error >= BigFraction.ONE) return RationalEnclosure.UNIT
         val polynomial = trigTaylor(argument, terms, cosine)
         val lower = maximum(BigFraction.MINUS_ONE, add(polynomial.lower, error.negated()))
         val upper = minimum(BigFraction.ONE, add(polynomial.upper, error))
         return RationalEnclosure(lower, upper)
+    }
+
+    private fun dyadicPi(precisionBits: Int): RationalEnclosure {
+        val guardBits = precisionBits + 64
+        if (guardBits > maximumBits / 2) throw TranscendentalResourceLimit()
+        fun atanRecipBounds(m: Long): Pair<BigInt, BigInt> {
+            val mBig = bigIntOf(m)
+            val mSq = bigIntOf(m * m)
+            val scale = BIG_ONE shl guardBits
+            var term = scale / mBig
+            var sumLo = BIG_ZERO
+            var sumHi = BIG_ZERO
+            var k = 0L
+            while (term > BIG_ZERO) {
+                step()
+                val denom = bigIntOf(2L * k + 1L)
+                val termHi = term + bigIntOf(k + 1L)
+                val qLo = term / denom
+                val qHi = (termHi + denom - BIG_ONE) / denom
+                if (k and 1L == 0L) {
+                    sumLo += qLo
+                    sumHi += qHi
+                } else {
+                    sumLo -= qHi
+                    sumHi -= qLo
+                }
+                term /= mSq
+                k++
+            }
+            sumLo -= BIG_ONE
+            sumHi += BIG_ONE
+            return sumLo to sumHi
+        }
+        val (a5Lo, a5Hi) = atanRecipBounds(5L)
+        val (a239Lo, a239Hi) = atanRecipBounds(239L)
+        val piLo = bigIntOf(16L) * a5Lo - bigIntOf(4L) * a239Hi
+        val piHi = bigIntOf(16L) * a5Hi - bigIntOf(4L) * a239Lo
+        val drop = guardBits - precisionBits
+        val loInt = piLo shr drop
+        val hiInt = (piHi + (BIG_ONE shl drop) - BIG_ONE) shr drop
+        val denom = BIG_ONE shl precisionBits
+        return RationalEnclosure(BigFraction.of(loInt, denom), BigFraction.of(hiInt, denom))
     }
 
     private fun trigTaylor(value: BigFraction, terms: Int, cosine: Boolean): RationalEnclosure {

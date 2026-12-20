@@ -3,6 +3,7 @@ package com.eignex.klause.bnb
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.ExactLpSide
+import com.eignex.klause.lp.engine.FloatLpRecession
 import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpBoundAssertion
 import com.eignex.klause.lp.engine.LpBoundBatchResult
@@ -25,6 +26,9 @@ internal class BnbNodeLpDriver(
     private var witnessSeq = 1L
     private var nextLocalRowId = 1L
     private var lastSolvedNode: BnbNode? = null
+
+    var lastFloatRecession: FloatLpRecession? = null
+        private set
 
     var probeLpWork: Long = 0L
         private set
@@ -149,6 +153,7 @@ internal class BnbNodeLpDriver(
             solver.solveFloat(warm = effectiveWarm, token = stop, allowance = allowance)
         }
         lastSolvedNode = node
+        lastFloatRecession = attempt?.first?.floatRecession
         return solver.lastFloatTermination to attempt?.second
     }
 

@@ -107,7 +107,7 @@ class TranscendentalOptimizationTest {
         var publications = 0
         val params = TranscendentalTheoryParams(cancellation = ExecutionControl { publications == 2 })
         val publication = SourcePublicationObserver { publications++ }
-        TranscendentalWorkerAdapter(source, params, FiniteEngine.BACKTRACK).use { worker ->
+        NonlinearRealWorkerAdapter.Transcendental(source, params, FiniteEngine.BACKTRACK).use { worker ->
             TranscendentalDescent(worker, params, requireNotNull(source.objective), source.objectiveSense,
                 publication).use { descent ->
                 assertNull(descent.advance(ExecutionControl.Never, Long.MAX_VALUE, 1L))

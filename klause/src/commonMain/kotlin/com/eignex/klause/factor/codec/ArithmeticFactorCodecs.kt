@@ -12,6 +12,7 @@ import com.eignex.klause.factor.arithmetic.ExactRealEquality
 import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.arithmetic.RealFiniteDomain
+import com.eignex.klause.factor.arithmetic.RealFunction
 import com.eignex.klause.factor.arithmetic.WideAffineInt
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
@@ -78,6 +79,13 @@ internal class DivModPayload(
 
 @Serializable
 internal class RealFiniteDomainPayload(val variable: Int, val values: DoubleArray)
+
+@Serializable
+internal class RealFunctionPayload(
+    val kind: RealFunction.Kind,
+    val arguments: IntArray,
+    val result: Int,
+)
 
 private fun WideAffineInt.toPayload(): AffinePayload =
     AffinePayload(coefficients.keys.toIntArray(), coefficients.values.toList(), constant)
@@ -245,5 +253,10 @@ internal fun arithmeticFactorCodecs(): List<FactorCodec<*, *>> = listOf(
         "realFiniteDomain",
         { RealFiniteDomainPayload(it.variable, it.values) },
         { RealFiniteDomain(it.variable, it.values) },
+    ),
+    factorCodec<RealFunction, RealFunctionPayload>(
+        "realFunction",
+        { RealFunctionPayload(it.kind, it.arguments, it.result) },
+        { RealFunction(it.kind, it.arguments, it.result) },
     ),
 )

@@ -1,11 +1,15 @@
 package com.eignex.klause.solver.validation
 
+import com.eignex.klause.arithmetic.nonlinear.ExactBox
+import com.eignex.klause.arithmetic.nonlinear.NonlinearFunctionTable
+import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
 import com.eignex.klause.factor.arithmetic.Abs
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.arithmetic.RealFiniteDomain
+import com.eignex.klause.factor.arithmetic.RealFunction
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.Factor
@@ -121,6 +125,16 @@ internal fun checkExactRealRelation(
     if (factor is AllDifferent) {
         return if (factor.isSatisfied(sample::exactIntValue, sample::boolValue, reals::get)) null
         else Verification.Rejected("real factor $id refutes the assignment")
+    }
+    if (factor is RealFunction) {
+        val arith = TranscendentalArithmetic(cancellation)
+        val args = List(factor.arguments.size) { ExactBox.point(reals[factor.arguments[it]]) }
+        val img = NonlinearFunctionTable.forwardExact(factor.toNonlinearOperator(), args, arith)
+        if (cancellation()) return Verification.Indeterminate("source function check cancelled")
+        val target = reals[factor.result]
+        if (img.isEmpty || target !in img) return Verification.Rejected("real factor $id refutes the assignment")
+        return if (img.isPoint && img.lower == target) null
+        else Verification.Indeterminate("exact real function verification requires symbolic equality")
     }
     if (factor is Power && factor.base is Power.Coordinate.Real) {
         val matches = rationalPowerEquals(reals[factor.base.id.index], factor.exponent,
