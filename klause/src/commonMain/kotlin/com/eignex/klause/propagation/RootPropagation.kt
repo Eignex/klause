@@ -16,7 +16,15 @@ internal fun runRootPropagation(
     cancellation: ExecutionControl,
     skipExpensiveBake: Boolean,
 ): PropagationResult? =
-    when (val capture = captureRootPropagation(problem, assumptions, cancellation, skipExpensiveBake)) {
+    when (
+        val capture = captureRootPropagation(
+            problem = problem,
+            assumptions = assumptions,
+            exportFilter = assumptions,
+            cancellation = cancellation,
+            skipExpensiveBake = skipExpensiveBake,
+        )
+    ) {
         null -> null
         is RootPropagationCapture.Conflict -> capture.result
         is RootPropagationCapture.Deductions -> capture.export(assumptions)
@@ -25,6 +33,7 @@ internal fun runRootPropagation(
 private fun captureRootPropagation(
     problem: Problem,
     assumptions: Assumptions,
+    exportFilter: Assumptions,
     cancellation: ExecutionControl,
     skipExpensiveBake: Boolean,
 ): RootPropagationCapture? {
@@ -35,18 +44,18 @@ private fun captureRootPropagation(
     }
     val state = PropagationState.root(projection, assumptions)
     if (meter == null) {
-        return collectRootPropagation(assumptions, state, cancellation, skipExpensiveBake)
+        return collectRootPropagation(exportFilter, state, cancellation, skipExpensiveBake)
     }
     val accounting = RootWorkAccounting(cancellation, state)
     try {
-        return collectRootPropagation(assumptions, state, accounting, skipExpensiveBake)
+        return collectRootPropagation(exportFilter, state, accounting, skipExpensiveBake)
     } finally {
         accounting.flush()
     }
 }
 
 private fun collectRootPropagation(
-    assumptions: Assumptions,
+    exportFilter: Assumptions,
     state: PropagationState,
     cancellation: ExecutionControl,
     skipExpensiveBake: Boolean,
@@ -73,7 +82,7 @@ private fun collectRootPropagation(
         )
     }
 
-    return state.captureRootDeductions(assumptions)
+    return state.captureRootDeductions(exportFilter)
 }
 
 private sealed interface RootPropagationCapture {
@@ -216,22 +225,29 @@ private fun PropagationState.rootIntDeductions(assumptions: Assumptions): Propag
     )
 }
 
-// Merges deductions supplied by presolve.
+// Propagates the model under presolve or parent-root deductions, keeping both seeded and implied facts.
 internal fun rootBake(
     problem: Problem,
     seedDeductions: PropagationResult,
     cancellation: ExecutionControl,
 ): PropagationResult {
-    val base = runRootPropagation(
-        problem,
-        Assumptions.None,
-        cancellation,
-        skipExpensiveBake = true,
-    ) ?: return seedDeductions
-    return when {
-        base is PropagationResult.Unsat -> base
-        seedDeductions is PropagationResult.Unsat -> seedDeductions
-        seedDeductions === PropagationResult.Implied.EMPTY -> base
-        else -> (base as PropagationResult.Implied).merge(seedDeductions as PropagationResult.Implied)
+    if (seedDeductions is PropagationResult.Unsat) return seedDeductions
+    val seed = seedDeductions as PropagationResult.Implied
+    val assumptions = if (seed === PropagationResult.Implied.EMPTY) Assumptions.None else seed.toAssumptions()
+    return when (
+        val capture = captureRootPropagation(
+            problem = problem,
+            assumptions = assumptions,
+            exportFilter = Assumptions.None,
+            cancellation = cancellation,
+            skipExpensiveBake = true,
+        )
+    ) {
+        null -> seed
+
+        is RootPropagationCapture.Conflict ->
+            if (capture.result.conflictLevels.isEmpty()) capture.result else PropagationResult.Unsat()
+
+        is RootPropagationCapture.Deductions -> capture.export(Assumptions.None)
     }
 }

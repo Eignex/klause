@@ -163,4 +163,49 @@ class RootPropagationTest {
         val r = implied(p.propagate(Assumptions(bools = mapOf(1 to false))))
         assertEquals(mapOf(0 to true, 2 to true), r.bools)
     }
+
+    @Test
+    fun `rootBake should return Unsat when seed deductions contradict factor propagation`() {
+        val boolConflict = BakedProblem(
+            numBoolVars = 1,
+            numIntVars = 0,
+            intDomains = emptyArray(),
+            factors = listOf(Clause(intArrayOf(lit(0, false)))),
+            seedDeductions = PropagationResult.Implied(bools = mapOf(0 to true)),
+        )
+        val intConflict = BakedProblem(
+            numBoolVars = 0,
+            numIntVars = 1,
+            intDomains = arrayOf(IntDomain(0, 10)),
+            factors = listOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.EQ, 2)),
+            seedDeductions = PropagationResult.Implied(ints = mapOf(0 to 5)),
+        )
+
+        val boolUnsat = assertIs<PropagationResult.Unsat>(boolConflict.baked)
+        val intUnsat = assertIs<PropagationResult.Unsat>(intConflict.baked)
+        assertEquals(emptyList(), boolUnsat.conflictFactors.toList())
+        assertEquals(emptyList(), intUnsat.conflictFactors.toList())
+    }
+
+    @Test
+    fun `rootBake should deduce facts implied jointly by seed deductions and factors`() {
+        val boolJoint = BakedProblem(
+            numBoolVars = 2,
+            numIntVars = 0,
+            intDomains = emptyArray(),
+            factors = listOf(Clause(intArrayOf(lit(0, false), lit(1, true)))),
+            seedDeductions = PropagationResult.Implied(bools = mapOf(0 to true)),
+        )
+        val intJoint = BakedProblem(
+            numBoolVars = 0,
+            numIntVars = 2,
+            intDomains = arrayOf(IntDomain(0, 10), IntDomain(0, 10)),
+            factors = listOf(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 6)),
+            seedDeductions = PropagationResult.Implied.EMPTY.withMin(0, 4),
+        )
+
+        assertEquals(mapOf(0 to true, 1 to true), implied(boolJoint.baked).bools)
+        assertEquals(4L, intJoint.rootIntDomain(0).min)
+        assertEquals(2L, intJoint.rootIntDomain(1).max)
+    }
 }

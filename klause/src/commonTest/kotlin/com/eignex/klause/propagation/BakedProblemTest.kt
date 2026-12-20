@@ -181,4 +181,55 @@ class BakedProblemTest {
 
         assertTrue(appended.intBounds.isOpenUpper(0))
     }
+
+    @Test
+    fun `withAppendedFactor should return Unsat when the appended factor contradicts a root pin`() {
+        val base = BakedProblem(
+            numBoolVars = 1,
+            numIntVars = 0,
+            intDomains = emptyArray(),
+            factors = emptyList(),
+            seedDeductions = PropagationResult.Implied(bools = mapOf(0 to true)),
+        )
+
+        val extended = base.withAppendedFactor(Clause(intArrayOf(Lit.make(0, false))))
+
+        assertIs<PropagationResult.Unsat>(extended.baked)
+    }
+
+    @Test
+    fun `withAppendedFactor should deduce consequences implied jointly by root pins and the appended factor`() {
+        val base = BakedProblem(
+            numBoolVars = 2,
+            numIntVars = 0,
+            intDomains = emptyArray(),
+            factors = emptyList(),
+            seedDeductions = PropagationResult.Implied(bools = mapOf(0 to true)),
+        )
+
+        val extended = base.withAppendedFactor(Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))))
+
+        assertEquals(mapOf(0 to true, 1 to true), assertIs<PropagationResult.Implied>(extended.baked).bools)
+    }
+
+    @Test
+    fun `conflicting integer seed deductions should produce an Unsat bake without mutating domains`() {
+        val seeds = listOf(
+            PropagationResult.Implied.EMPTY.withMin(0, 5),
+            PropagationResult.Implied(ints = mapOf(0 to 5)),
+            PropagationResult.Implied(ints = mapOf(0 to 20)),
+        )
+        for (seed in seeds) {
+            val baked = BakedProblem(
+                numBoolVars = 0,
+                numIntVars = 1,
+                intDomains = arrayOf(IntDomain(0, 10)),
+                factors = listOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 3)),
+                seedDeductions = seed,
+            )
+
+            assertIs<PropagationResult.Unsat>(baked.baked)
+            assertEquals(IntDomain(0, 10), baked.rootIntDomain(0))
+        }
+    }
 }

@@ -4026,7 +4026,7 @@ sealed interface com.eignex.klause.propagation/PropagationResult { // com.eignex
         final fun intMaxOrNullCompat(kotlin/Int): kotlin/Long? // com.eignex.klause.propagation/PropagationResult.Implied.intMaxOrNullCompat|intMaxOrNullCompat(kotlin.Int){}[0]
         final fun intMinOrNullCompat(kotlin/Int): kotlin/Long? // com.eignex.klause.propagation/PropagationResult.Implied.intMinOrNullCompat|intMinOrNullCompat(kotlin.Int){}[0]
         final fun intValueOrNull(kotlin/Int): kotlin/Long? // com.eignex.klause.propagation/PropagationResult.Implied.intValueOrNull|intValueOrNull(kotlin.Int){}[0]
-        final fun merge(com.eignex.klause.propagation/PropagationResult.Implied): com.eignex.klause.propagation/PropagationResult.Implied // com.eignex.klause.propagation/PropagationResult.Implied.merge|merge(com.eignex.klause.propagation.PropagationResult.Implied){}[0]
+        final fun merge(com.eignex.klause.propagation/PropagationResult.Implied): com.eignex.klause.propagation/PropagationResult // com.eignex.klause.propagation/PropagationResult.Implied.merge|merge(com.eignex.klause.propagation.PropagationResult.Implied){}[0]
         final fun toAssumptions(): com.eignex.klause.propagation/Assumptions // com.eignex.klause.propagation/PropagationResult.Implied.toAssumptions|toAssumptions(){}[0]
         final fun toString(): kotlin/String // com.eignex.klause.propagation/PropagationResult.Implied.toString|toString(){}[0]
         final fun withHole(kotlin/Int, kotlin/Long): com.eignex.klause.propagation/PropagationResult.Implied // com.eignex.klause.propagation/PropagationResult.Implied.withHole|withHole(kotlin.Int;kotlin.Long){}[0]

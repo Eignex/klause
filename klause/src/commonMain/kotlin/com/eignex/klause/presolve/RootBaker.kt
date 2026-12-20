@@ -19,6 +19,7 @@ import com.eignex.klause.solver.result.PresolveLane
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.arrays.binarySearchInt
+import com.eignex.util.arrays.binarySearchLong
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.IntHashSet
@@ -209,8 +210,11 @@ object RootBaker {
                     return acc
                 }
                 val orig = problem.rootIntDomain(v)
-                val curMin = acc.intMinOrNullCompat(v) ?: orig.min
-                val curMax = acc.intMaxOrNullCompat(v) ?: orig.max
+                val setIdx = acc.intSetKeys.binarySearchInt(v)
+                val setStart = if (setIdx >= 0) acc.intSetOffsets[setIdx] else 0
+                val setEnd = if (setIdx >= 0) acc.intSetOffsets[setIdx + 1] else 0
+                val curMin = effectiveMin(acc, v, orig.min)
+                val curMax = effectiveMax(acc, v, orig.max)
                 if (curMin >= curMax) continue
                 val accAsAssumptions = acc.toAssumptions()
                 val existingHoles = LongHashSet()
@@ -231,6 +235,7 @@ object RootBaker {
                     val k = candidate
                     candidate = orig.higher(k)
                     if (k in existingHoles) continue
+                    if (setIdx >= 0 && acc.intSetValues.binarySearchLong(k, setStart, setEnd) < 0) continue
                     perVarCalls[v]++
                     totalCalls++
                     cancellation.recordPresolveProbe()
@@ -244,7 +249,9 @@ object RootBaker {
                         cancellation.recordPresolveProbe()
                         val r = problem.propagate(accAsAssumptions.withIntHole(v, k), cancellation)
                         if (r is PropagationResult.Unsat) return r
-                        acc = acc.withHole(v, k).merge(r as PropagationResult.Implied)
+                        val merged = acc.withHole(v, k).merge(r as PropagationResult.Implied)
+                        if (merged is PropagationResult.Unsat) return merged
+                        acc = merged as PropagationResult.Implied
                         changed = true
                     }
                 }
@@ -327,8 +334,8 @@ object RootBaker {
                     return acc
                 }
                 val orig = problem.rootIntDomain(v)
-                val curMin = acc.intMinOrNullCompat(v) ?: orig.min
-                val curMax = acc.intMaxOrNullCompat(v) ?: orig.max
+                val curMin = effectiveMin(acc, v, orig.min)
+                val curMax = effectiveMax(acc, v, orig.max)
                 if (curMin >= curMax) continue
                 val accAsAssumptions = acc.toAssumptions()
                 perVarCalls[v]++
@@ -345,7 +352,10 @@ object RootBaker {
                     cancellation.recordPresolveProbe()
                     val r = problem.propagate(tightened, cancellation)
                     if (r is PropagationResult.Unsat) return r
-                    acc = acc.withMin(v, curMin + 1).merge(r as PropagationResult.Implied)
+                    when (val merged = acc.withMin(v, curMin + 1).merge(r as PropagationResult.Implied)) {
+                        is PropagationResult.Unsat -> return merged
+                        is PropagationResult.Implied -> acc = merged
+                    }
                     changed = true
                     continue
                 }
@@ -372,7 +382,10 @@ object RootBaker {
                     cancellation.recordPresolveProbe()
                     val r = problem.propagate(tightened, cancellation)
                     if (r is PropagationResult.Unsat) return r
-                    acc = acc.withMax(v, curMax - 1).merge(r as PropagationResult.Implied)
+                    when (val merged = acc.withMax(v, curMax - 1).merge(r as PropagationResult.Implied)) {
+                        is PropagationResult.Unsat -> return merged
+                        is PropagationResult.Implied -> acc = merged
+                    }
                     changed = true
                 }
             }
@@ -392,6 +405,31 @@ object RootBaker {
         }
 
         var acc = initial
+        var terminal: PropagationResult? = null
+        fun applyFixing(v: Int, value: Boolean): Boolean {
+            val pinned = acc.merge(PropagationResult.Implied(mapOf(v to value), emptyMap()))
+            if (pinned !is PropagationResult.Implied) {
+                terminal = pinned
+                return false
+            }
+            acc = pinned
+            if (cancellation()) {
+                terminal = acc
+                return false
+            }
+            val repair = probe(acc.toAssumptions())
+            if (repair !is PropagationResult.Implied) {
+                terminal = repair ?: acc
+                return false
+            }
+            val merged = acc.merge(repair)
+            if (merged !is PropagationResult.Implied) {
+                terminal = merged
+                return false
+            }
+            acc = merged
+            return true
+        }
         var changed = true
         while (changed) {
             if (cancellation()) return acc
@@ -402,27 +440,39 @@ object RootBaker {
                 val assumptions = acc.toAssumptions()
                 val tryTrue = probe(assumptions.withBool(v, true)) ?: return acc
                 if (tryTrue is PropagationResult.Unsat) {
-                    acc = acc.merge(PropagationResult.Implied(mapOf(v to false), emptyMap()))
-                    if (cancellation()) return acc
-                    val repair = probe(acc.toAssumptions()) ?: return acc
-                    if (repair is PropagationResult.Unsat) return repair
-                    acc = acc.merge(repair as PropagationResult.Implied)
+                    if (!applyFixing(v, false)) return checkNotNull(terminal)
                     changed = true
                     continue
                 }
                 if (cancellation()) return acc
                 val tryFalse = probe(assumptions.withBool(v, false)) ?: return acc
                 if (tryFalse is PropagationResult.Unsat) {
-                    acc = acc.merge(PropagationResult.Implied(mapOf(v to true), emptyMap()))
-                    if (cancellation()) return acc
-                    val repair = probe(acc.toAssumptions()) ?: return acc
-                    if (repair is PropagationResult.Unsat) return repair
-                    acc = acc.merge(repair as PropagationResult.Implied)
+                    if (!applyFixing(v, true)) return checkNotNull(terminal)
                     changed = true
                 }
             }
         }
         return acc
+    }
+
+    private fun effectiveMin(acc: PropagationResult.Implied, v: Int, origMin: Long): Long {
+        val setIdx = acc.intSetKeys.binarySearchInt(v)
+        val setMin = if (setIdx >= 0 && acc.intSetOffsets[setIdx] < acc.intSetOffsets[setIdx + 1]) {
+            acc.intSetValues[acc.intSetOffsets[setIdx]]
+        } else {
+            Long.MIN_VALUE
+        }
+        return maxOf(acc.intMinOrNullCompat(v) ?: origMin, setMin)
+    }
+
+    private fun effectiveMax(acc: PropagationResult.Implied, v: Int, origMax: Long): Long {
+        val setIdx = acc.intSetKeys.binarySearchInt(v)
+        val setMax = if (setIdx >= 0 && acc.intSetOffsets[setIdx] < acc.intSetOffsets[setIdx + 1]) {
+            acc.intSetValues[acc.intSetOffsets[setIdx + 1] - 1]
+        } else {
+            Long.MAX_VALUE
+        }
+        return minOf(acc.intMaxOrNullCompat(v) ?: origMax, setMax)
     }
 
     /**
