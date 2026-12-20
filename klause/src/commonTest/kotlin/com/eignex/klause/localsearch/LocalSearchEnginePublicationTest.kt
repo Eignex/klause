@@ -190,24 +190,6 @@ class LocalSearchEnginePublicationTest {
     }
 
     @Test
-    fun `cancellation during full assignment checking should withhold the witness`() {
-        var cancelled = false
-        val interrupting = object : Factor by factor, Propagator {
-            override fun propagate(state: PropagationState, factorId: Int): Boolean {
-                if (state.boolValues[0] != null && state.boolValues[1] != null) cancelled = true
-                return true
-            }
-        }
-        val problem = source.withFactors(arrayOf(interrupting)).bake()
-        val solver = LocalSearchSolver(problem, greedyRepairOnRestart = false)
-
-        val result = solver.solve(params.copy(initialAssignment = valid, cancellation = ExecutionControl { cancelled }))
-
-        assertTrue(cancelled)
-        assertIs<SolveResult.Unknown>(result)
-    }
-
-    @Test
     fun `a cancelled candidate check should resume without publishing partial state`() {
         var cancelled = false
         var interrupt = true

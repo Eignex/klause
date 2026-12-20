@@ -59,40 +59,11 @@ projection. Crossed sides yield a conflict with both premises before numerical
 preparation; a consistent unprojectable system can still decline its numerical check
 with `RepresentationDeclined`.
 
-A term is normalized before lookup: zero coefficients are dropped and the first
-remaining coefficient is scaled to one, flipping the bound direction for a negative
-scale. `2x + 4y <= 6` and `-x - 2y >= -3` therefore share one slack column.
-Pure-real openings install prepared affine and strict-margin definitions without
-their guarded bounds, preserving the matrix across source Boolean choices.
-The automatic single-lane real route can use a triangular numerical basis for
-violated logical rows during its opening query.
-Source rows with the same coefficient vector share its prepared keys and
-normalization; strict-margin definitions are prepared once per oriented term.
-Appending the private margin to a prepared term keeps its normalized source
-coefficients and applies the row's orientation to its fixed substitutions.
-Thresholds and premises belong to each asserted source side.
-Prepared source forms share identical exact coefficient maps and ordered arrays
-within one preparation. Each row retains its own threshold, relation, strictness
-and Boolean terms; a fresh source preparation owns a fresh pool.
-Boolean-independent comparisons are retained by their immutable row form. Prepared
-Boolean dependencies also serve source-row truth reads; assignments and disjunct
-directions are read from the current search node.
-Other terms first seen under a branch or disjunct get their definition row appended
-on first use, and siblings reuse it. At the root, fixed columns are substituted as
-constants, keeping the premises of both fixing bounds.
-
-At positive search depth, compatible source sides share one premised bound batch.
-The adapter synchronizes LP scopes when assembling source bounds or asserting a
-theory atom; unrelated Boolean publications require no LP edit.
-Each side retains its work debit and exact witness. Pending sides commit before a
-new definition is appended and before disequality inference reads active bounds.
-Only fully committed source comparisons receive assertion markers; a declined
-batch publishes neither its staged witnesses nor its markers. Root batches commit
-direct source-column bounds before the next comparison, so its normalization can
-substitute earlier root fixings; affine-column bounds can share a root batch.
-Each search-node snapshot retains the prefix of source branches fully asserted in
-its matching LP scope. Later checks retry only the unfinished suffix; interrupted
-assertions cannot advance the prefix, and retraction restores it with the node.
+A normalized affine term shares one slack definition across proportional source
+rows. Pure-real openings prepare the definitions independently of their guarded
+bounds. Later definitions and fixed-column substitutions retain their source
+premises. Definitions survive retraction, while asserted bounds follow the search
+trail. A batch publishes source assertions only after their LP bounds commit.
 
 #### A check
 
@@ -104,13 +75,8 @@ A check proceeds in four steps:
    out until search selects a disjunct.
 2. **Check.** The LP solves the asserted system with exact certification. Partial Boolean
    states are checked once at least one arithmetic row is determined.
-   The default single-lane real feasibility portfolio can postpone one partial
-   numerical query between solve attempts after a retained point fails rechecking.
-   Direct bound conflicts remain eligible, and assigning the last Boolean requires
-   an exact check even when its assignment changes no arithmetic row.
-   Partial states retain a 128-row exact-continuation allowance. Boolean-complete
-   checks in complete search use the [kernel's storage admission](21-lp-engine.md#certification-mechanisms)
-   under the same cumulative work and allocation ceilings.
+   Partial checks may defer an optional query under the current allowance, but a
+   complete Boolean assignment requires a complete arithmetic check.
 3. **Explain.** An infeasible system produces a conflict from the certified
    infeasibility support: each cited row or bound contributes its premise literals.
    If a cited row or bound has changed in the live LP state, no conflict is
@@ -118,111 +84,20 @@ A check proceeds in four steps:
 4. **Complete.** Once every Boolean is assigned, the exact candidate point is
    checked against every selected source row before it becomes a witness.
 
-In the default single-lane real feasibility portfolio, the complete worker starts
-with source-order Boolean decisions. When the first numerical query supplies a
-point at the partial root, the Boolean branching heuristic supplies polarity until
-a later numerical query updates the retained point. The opening point makes the
-hint provider available without computing per-row Boolean preferences. A traversal
-that reaches 768 decisions can restart once and use conflict-activity order. The restart repropagates
-retained learned clauses and spends the same solve-wide allowances.
+Retraction pops the LP scope with the Boolean decisions that justified its rows.
+A retained certified point may guide later checks only after validation against
+the current bounds and source comparisons. Point reuse supplies no conflict,
+and publication still requires a complete original-source check, including
+integrality and finite-domain membership in mixed components.
 
-Retraction pops the LP scope together with the Boolean decisions that justified its
-rows and discards candidates, so a witness never outlives its premises.
-The invocation can retain a certified point as a guess across edits and retraction.
-Before reuse, the linear adapter checks all current LP bounds, including strict
-sides, under the current operation allowance. Affine values are cached for one
-owned point; a changed point clears those values. Definitions with no active bound
-need no evaluation; bounded new definitions are evaluated before acceptance.
-A completed bound check is reusable for the same point values and identical
-immutable LP model or column metadata. Scope edits that preserve that model reuse
-the completed check. A retained point can start from the exact bound check paid for
-by its certificate, when the certificate identifies the live state and its scalar
-envelope fits the point checker. Point admission and the source-row checks still
-apply. Edits and retraction check every changed
-column; newly appended bounded definitions require evaluation before acceptance.
-Closing the component releases the point, checked state and activity caches.
-An unchanged point rechecks only changed bound columns when the exact state
-identifies its checked predecessor. A skipped state or structural edit requires
-the full column check, and auxiliary values follow their indexed affine definitions.
-A failed recheck requests another LP solve; reuse supplies no conflict, and a
-complete point still passes the selected source-row check before publication.
-Mixed components can reuse a continuous point after checking the asserted integer
-bounds; source integrality, finite-domain membership and all selected rows remain
-required before publishing a complete witness.
-Pure-real complete traversal can recheck that point against the selected source comparisons
-before materializing pending LP bounds. The checked LP bounds cover a committed
-comparison while its assertion scope remains active. Pending comparisons and
-disequality directions use the source activities cached for that owned point,
-with current Boolean constants and strictness. Failed checks flush pending source
-bounds before another LP query; successful reuse leaves them pending and supplies
-no conflict authority.
-An unresolved disequality requires ordinary source assertion and direction selection
-before the point can be reused, so search cannot repeat an already assigned split.
-For an unchanged point, the prepared Boolean-input index selects rows whose inputs
-changed since the last completed check. Disjunctions and disequalities remain
-eligible on every check; interruption retains the previous completed snapshot.
-
-A partial-state probe can imply a uniquely represented comparison guard
-from exact intervals over its terms. Coefficient signs select the bounding sides;
-strict endpoints and every active bound premise enter the explanation. Missing
-bounds or ambiguous guards decline. The probe publishes through the shared Boolean
-trail, and retraction removes consequences whose premises leave that trail.
-Its optional propagation mode caches eligible row metadata and publishes before
-the pending LP query. The component applies its own pins locally, then yields to
-the shared fixpoint before numerical checking, retaining the operation allowance.
-An optional decline cache reuses only a failed numerical comparison with the same
-right-hand side and exact bound values and strictness. It retains no consequence
-or premise; changed bounds and every successful proof require fresh evaluation.
-Unchanged inputs reuse their owned snapshot after comparing current exact sides.
-Affine-side snapshots are shared only while both immutable bound assertions
-retain their identities, including their witness and premises.
-Rows with identical exact numeric terms share an input-side snapshot for one
-immutable LP model. Changing the model clears that shared selection; thresholds
-and Boolean contributions remain local to each comparison, and close releases it.
-
-The incremental route also reads bounds on existing normalized affine slack
-columns. The normalization's scale selects the bounding side, and its offset
-reconstructs source activity under the same rational-size and operation limits.
-Prepared term slots retain installed physical definition columns for the component
-lifetime; direct source columns stay outside affine hints. Definitions survive bound
-retraction, while each read uses the current state's sides and premises.
-Each successful implication uses the current active bound premise and the
-normalization's declared-fixing premises. Probing creates no LP definition and
-retains no reason. Decline reuse includes both the individual-coordinate bounds
-and the affine column's exact sides, so an unchanged coordinate interval cannot
-hide a newly bounded affine expression.
-
-The incremental route indexes prepared rows by their Boolean activators and
-coefficient inputs. A literal change schedules only those source rows; retraction
-also schedules every assertion whose LP scope was popped. A change in the exact
-closed root-fixed source values schedules all rows for substitution. The component
-compares one bounded snapshot of those values before assertion and publishes it
-only after the selected work succeeds; fixings discovered during that pass remain
-eligible for a later refresh. Disjunction and disequality rows remain eligible on
-arithmetic changes, which need not assign a source Boolean. Source order is preserved when
-the pending rows are asserted. Interrupted preparation or assertion leaves pending
-work available for a later operation and publishes no assertion marker for an
-uncommitted bound batch.
-
-Ordinary complete traversal selects this combined route by default;
-`open-linear-incremental=false` disables it. Positive-depth committed assertion
-markers follow a source-index trail in scope order; retraction removes only the suffix belonging
-to popped scopes. Root markers stay outside that trail. Interrupted batches append
-only their committed markers, so retry and backtrack keep the same assertion
-authority. Source-row visits, invalidations, interval visits, compatible declines
-and deductions are included in the traversal's stage counters, with affine probes
-and consumed affine consequences reported separately.
-
-This route combines scoped assertion reuse with the exact-input decline cache and
-the explained interval producer before the numerical query. A compatible decline
-retains no reason or numerical authority. A successful implication rebuilds its
-premises from the current trail, publishes through shared search and yields before
-the LP solve. Dependency preparation, row selection and sorting charge the current
-operation, including root-fixing inspection; the component owns the index and
-pending set for its lifetime. Index storage is bounded by the prepared rows and
-their Boolean incidences, and root snapshots by the source columns. Row
-visits, literal touches and retracted assertions distinguish avoided scanning from
-consumed consequences.
+The incremental route indexes source rows by their Boolean and arithmetic
+dependencies. It revisits rows affected by assignments, retraction, changed
+root fixings and arithmetic bounds. An explained interval producer can infer a
+comparison guard from coordinate or retained affine-column bounds and publishes
+the consequence through the shared Boolean trail before the LP check. Declined
+probes may be cached only for unchanged exact inputs. A successful implication
+rebuilds its reason from the current premises. The route is selected by default
+for complete traversal. `open-linear-incremental=false` disables it.
 
 #### Disjunctions and disequalities
 
@@ -259,19 +134,6 @@ While Booleans remain open, a completed partial point from the LP can
 guide which polarity search tries first for a primitive comparison. Every row
 sharing an activator must agree, or that activator receives no preference. These
 guesses only order exhaustive Boolean splits.
-For rows without Boolean terms, completed preferences are reusable for the same
-owned point values. Rows with Boolean terms require fresh evaluation, and closing
-the component releases the retained point and preferences.
-When the point changes, a row without Boolean terms can retain its preference if
-all its numeric coordinates are equal to the preceding completed point's values.
-Rows sharing an activator still need agreeing preferences. Interrupted evaluation
-publishes no hint snapshot.
-
-The incremental route shares bounded cancellation checkpoints across source and
-point-hint scans, independently of accounting. Every debit is recorded directly.
-Entry, result allocation and hint publication poll the current
-tokens directly, so an interrupted scan publishes no preferences. Source-bound
-proofs and numerical claims keep their own cancellation boundaries.
 
 ### Results and proof authority
 
@@ -315,17 +177,16 @@ Exact feasibility keeps exact termination.
 Source LP slices use the cumulative [invocation ledger](06-sessions.md#native-arithmetic-allowances).
 Sparse preparation reserves modeled allocation within its per-query safety envelope
 and any remaining caller allocation ceiling. The traversal reserves modeled storage
-for both children and their condition maps before opening a branch. Its retained
-coverage has a 512 MiB safety envelope independent of cumulative allocation for
-temporary LP preparation and proof work.
+for both children before opening a branch. Retained coverage has its own storage
+envelope independent of cumulative allocation for temporary LP preparation and
+proof work.
 An allocation refusal in optional guidance or candidate completion leaves the
 caller ledger available to admit other queries.
 
 Immutable row addresses, forms and Boolean dependencies can be shared by fresh
 components over one canonical fragment. `prepareExactLiraSource` returns an opaque
 factory only after complete, uncancelled preparation; each opening binds fresh
-callbacks, cancellation and mutable arithmetic owners. Scoped assertions, LP bases and candidates remain invocation-owned. Optional hint storage
-admits at most 65,536 entries and 4,096-bit normalized rationals.
+callbacks, cancellation and mutable arithmetic owners. Scoped assertions, LP bases and candidates remain invocation-owned.
 
 ### Implementation
 
@@ -376,29 +237,12 @@ the remaining integer alternatives in a fixed order:
 5. **Plain branching.** When the reduction declines, a fractional open integer
    `x = v` splits at `x <= floor(v)` and `x >= floor(v) + 1`.
 
-For a tableau cut, the basis proposes a row in the current LP layout. Exact
-arithmetic checks its combination of active equations and nonbasic bounds. A
-retained basis can supply the proposal when the layout is shared across scope or
-bound edits. Inside separation, an exact degenerate pivot can exchange a free
-direction with a tight basic column. Only an integral basic source coordinate
-permits rounding. A deviation has integer steps when its coordinate and its
-seating endpoint are integral. Strict bounds can supply their
-closed sides to the derivation and remain strict in the feasibility check.
-Integral multiples of free integer coordinates can join the integral pivot
-expression. Other nonzero free directions make the row ineligible.
-
-The cut's equation and bound premises must still be active. When the opposite
-bounds rule out enough deviation to satisfy the cut, their premises join the
-conflict. Otherwise, the component can enter a separating cut into a temporary
-LP scope once the reduction or source point proposes an integer split. An
-inconclusive trial puts later trials on deterministic exponential
-backoff. Exact separation and direct conflicts remain available. Separation,
-LP construction and certification share the probe allowance. The scope is
-retired before returning to search. A checked LP conflict cites the cut's
-premises and the source sides used in the refutation.
-A point must pass the ordinary source witness check. The reduction and exhaustive
-split stay available when the trial declines or makes no decision. Every split is
-a named source-bound atom that conflict learning can cite like any Boolean.
+Tableau separation checks its combination of active equations and bounds,
+including all integrality and seating requirements. An optional cut trial uses a
+temporary LP scope. Its conflict retains the cut's premises and the source sides
+used in the refutation. A declined trial leaves reduction and exhaustive branching
+available. Every split is a named source-bound atom that conflict learning can
+cite like any Boolean.
 
 #### Integer difference rows
 
@@ -454,10 +298,8 @@ from free ones, allowing finite branching where its admission conditions hold.
    satisfies the original rows. The point is mapped back and checked against every
    selected row.
 
-The reduction result is cached per Boolean and disjunction leaf across branch nodes.
-It is admitted only for small leaves: at most 512 Booleans, 128 factors, 128 rows
-and 512 terms, with at most 128 active branches and 4,096-bit coefficients. Larger
-leaves use plain branching, though their equality rows alone may still be reduced.
+The reduction is scoped to the Boolean and disjunction leaf. Admission limits
+its optional work. Larger leaves retain ordinary exhaustive branching.
 
 [Open portfolios](14-portfolio.md) can pair this proof-producing route with
 source-checked local-search workers.
@@ -535,9 +377,7 @@ nonlinear products use [polynomial completion](19-nonlinear-arithmetic.md#polyno
 Shared Boolean choices select active rows in one LP containing integer and real
 columns. The [integer branch order](#solving-and-composition-1) applies unchanged.
 The double-bounded transform preserves integer/real sorts and branches only on
-integer coordinates. Both inequalities of a bounded row share the sorted
-transformed column sequence. When the default point hints are installed, automatic
-branching orders Boolean decisions by conflict activity.
+integer coordinates.
 
 Finite integers count as decided only when their finite owner fixes them. A completed
 point can guide an equality-first split followed by lower and upper remainders;
@@ -551,19 +391,11 @@ The LP can finish with a float optimum but no exact primal package. Once every
 Boolean and disjunction is chosen and every finite integer is fixed, the component
 tries to turn that float point into an exact witness:
 
-1. Round the integer coordinates of the float point as private guesses and
-   substitute them into all selected source rows and branch bounds.
-2. Check the exact IEEE real prefix, then rationally reconstructed reals, against
-   those rows.
-3. If neither passes, repair the real prefix through paired opposite source
-   equations using bounded sparse elimination.
-4. Complete the free real coordinates per connected component, grouped by shared
-   rows, through an exact point from the [source LP owner](20-linear-programming.md).
-   Residuals use sparse preparation and the same certification policy and caller allowance.
-   Strict residuals maximize a private common margin bounded between zero and one;
-   only a positive exact margin supplies a point, and source publication omits it.
-   Recovery retains the input bounds of 10,000 real columns and 100,000 rows;
-   sparse preparation applies the shared work, allocation and scalar guards.
+The recovery first fixes private rounded integer guesses and checks exact real
+proposals. If necessary, it repairs paired source equations and completes the
+connected residuals through the [source LP owner](20-linear-programming.md). All
+stages share the caller's allowance. Strict residuals require a certified positive
+margin.
 
 The full rows, strictness, integrality and source reconstruction still gate
 acceptance. A failed guess supplies no conflict or bound; the component returns to

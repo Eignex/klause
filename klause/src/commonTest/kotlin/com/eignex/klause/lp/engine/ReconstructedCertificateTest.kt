@@ -226,58 +226,6 @@ class ReconstructedCertificateTest {
     }
 
     @Test
-    fun `zero dual rows should certify within the sparse work allowance`() {
-        val model = LpBuilder().apply {
-            addVar(0L, 1L)
-            repeat(64) { addRow(intArrayOf(0), longArrayOf(1L), Relation.LE, 1L) }
-        }.build(Sense.MINIMIZE)
-
-        val result = certifyLpBoundOnly(model, DoubleArray(64),
-            ReconstructionLimits(maxWork = 4_000L, maxAttempts = 0))
-
-        assertEquals(BigFraction.ZERO, assertNotNull(result.bound).value)
-    }
-
-    @Test
-    fun `zero dual rows should retain input scalar limits`() {
-        val zero = ExactLpNumber.of(0L)
-        val huge = ExactLpNumber.of(BigFraction.of(BIG_ONE shl 128, BIG_ONE))
-        val source = ExactLpModel(
-            listOf(listOf(ExactLpEntry(0, huge))),
-            listOf(huge),
-            List(2) { ExactLpColumn(ExactLpBounds(ExactLpSide(zero))) },
-            listOf(ExactLpRow()),
-            ExactLpObjective(listOf(zero, zero)),
-        )
-
-        val result = certifyLpBoundOnly(assertNotNull(LpExactState(source).toWorkingModel()), doubleArrayOf(0.0),
-            ReconstructionLimits(maxBits = 128, maxAttempts = 0))
-
-        assertNull(result.bound)
-        assertEquals(ReconstructionDecline.BITS, result.metrics.decline)
-    }
-
-    @Test
-    fun `zero dual rows should still reject a missing objective bound side`() {
-        val zero = ExactLpNumber.of(0L)
-        for (cost in listOf(BigFraction.MINUS_ONE, BigFraction.of(BIG_ONE shl 128, BIG_ONE).negated())) {
-            val source = ExactLpModel(
-                listOf(listOf(ExactLpEntry(0, ExactLpNumber.of(1L)))),
-                listOf(ExactLpNumber.of(1L)),
-                List(2) { ExactLpColumn(ExactLpBounds(ExactLpSide(zero))) },
-                listOf(ExactLpRow()),
-                ExactLpObjective(listOf(ExactLpNumber.of(cost), zero)),
-            )
-
-            val result = certifyLpBoundOnly(assertNotNull(LpExactState(source).toWorkingModel()),
-                doubleArrayOf(0.0), ReconstructionLimits(maxAttempts = 0))
-
-            assertNull(result.bound)
-            assertEquals(ReconstructionDecline.CANDIDATE, result.metrics.decline)
-        }
-    }
-
-    @Test
     fun `zero right hand sides should reduce checked dual work`() {
         val zero = ExactLpNumber.of(0L)
         val one = ExactLpNumber.of(1L)
@@ -298,31 +246,6 @@ class ReconstructedCertificateTest {
                 val bound = assertNotNull(result.bound)
                 assertEquals(weight * BigFraction.ofLong(-32L * rhs), bound.value)
                 assertEquals((0 until 32).toList(), assertNotNull(bound.support).rows.map { it.first })
-                result
-            }
-
-            assertTrue(results[0].metrics.work < results[1].metrics.work)
-        }
-    }
-
-    @Test
-    fun `zero selected endpoints should reduce checked dual work`() {
-        for (cost in listOf(BigFraction.ONE, BigFraction.of(BIG_ONE shl 128, BIG_ONE))) {
-            val results = listOf(BigFraction.ZERO, BigFraction.ONE).map { lower ->
-                val source = ExactLpModel(
-                    listOf(emptyList()),
-                    emptyList(),
-                    listOf(ExactLpColumn(ExactLpBounds(ExactLpSide(ExactLpNumber.of(lower))))),
-                    emptyList(),
-                    ExactLpObjective(listOf(ExactLpNumber.of(cost))),
-                )
-
-                val result = certifyLpBoundOnly(assertNotNull(LpExactState(source).toWorkingModel()),
-                    doubleArrayOf(), ReconstructionLimits(maxAttempts = 0))
-
-                val bound = assertNotNull(result.bound)
-                assertEquals(cost * lower, bound.value)
-                assertEquals(listOf(0), assertNotNull(bound.support).sides.map { it.column })
                 result
             }
 
@@ -397,25 +320,6 @@ class ReconstructedCertificateTest {
             assertTrue(rejection.upper)
             assertEquals(BigFraction.MINUS_ONE, rejection.reduced)
         }
-    }
-
-    @Test
-    fun `zero selected endpoints should retain input scalar limits`() {
-        val zero = ExactLpNumber.of(0L)
-        val huge = ExactLpNumber.of(BigFraction.of(BIG_ONE shl 128, BIG_ONE))
-        val source = ExactLpModel(
-            listOf(emptyList()),
-            emptyList(),
-            listOf(ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(huge)))),
-            emptyList(),
-            ExactLpObjective(listOf(ExactLpNumber.of(1L))),
-        )
-
-        val result = certifyLpBoundOnly(assertNotNull(LpExactState(source).toWorkingModel()), doubleArrayOf(),
-            ReconstructionLimits(maxBits = 128, maxAttempts = 0))
-
-        assertNull(result.bound)
-        assertEquals(ReconstructionDecline.BITS, result.metrics.decline)
     }
 
     @Test

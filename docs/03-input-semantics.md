@@ -257,8 +257,7 @@ signed-word range.
 `CompiledSchema` retains one original source binding; `sourceId` and `sourceRealId`
 refer to its original namespaces. Source solver factories compile a schema once and
 attach fresh invocation state per operation. A private view cannot suppress an
-admitted original complete arm, and decoders reject a foreign frame. Shared
-`lowering.SetLayout` owns sorted indicator universes for set variables.
+admitted original complete arm, and decoders reject a foreign frame.
 
 Helper objectives keep their finite native frame plus a pairing to original typed
 coordinates. Source `optimize` resolves it through the exact quadratic carrier,
@@ -308,9 +307,8 @@ representation.
 Each expression family and `SchemaEntry` has `mapReferences`, which rewrites every
 variable reference: integer, Boolean, set and continuous operands, global arrays,
 optional-form presence lists and the value a `presence` entry gates. Nominal labels
-are values and stay unchanged. Each traversal is an exhaustive `when` over its
-sealed family, so a new node does not compile until it rewrites its references.
-`SchemaDef.renameDeclarations` applies one function to the entry keys and to every
+are values and stay unchanged. `SchemaDef.renameDeclarations` applies one function
+to the entry keys and to every
 reference inside the entries, preserving order, and rejects two entries mapped to
 one name. A rename that merges two coefficients of one continuous affine term is
 rejected, since adding them would round in binary64.
@@ -359,11 +357,6 @@ and trees built with the DSL operators and receiver helpers such as `x.min(y)`
 decode to the trees that encoded them; an n-ary `minOf` or `maxOf` decodes as its
 nested chain.
 
-The conformance fixture
-`klause/src/jvmTest/resources/portable-expression/conformance.json`, which Kumulant
-keeps verbatim, records each environment's values, canonical encodings and
-rejections, and the Kotlin DSL construction of each DSL-emitted shape.
-
 The Kotlin builders of both libraries spell the shared operations alike: infix
 `lt`, `le`, `eq`, `ne`, `ge` and `gt` with a literal on either side, arithmetic
 operators with literal operands, the receiver helpers `x.abs()`, `x.min(y)`,
@@ -384,10 +377,8 @@ arithmetic consumers use the [selection encodings](02-model.md#factor-projection
 
 Shared `lowering` helpers on `ProblemBuilder` construct finite integer auxiliaries,
 affine defining equalities, Boolean-to-integer channels and native arithmetic and
-selection relations for the schema and XCSP3 frontends. Schema lifting retains its
-name-based `Affine` fold and checked 32-bit admission, converting to ID-based
-`LinComb` only at materialization. Shared helpers compute bounds without wrapping.
-Schema lifting reports a materialization error when a native product or absolute
+selection relations for the schema and XCSP3 frontends. Schema lifting reports
+a materialization error when a native product or absolute
 value requires a result beyond one signed-word column. Frontends retain source
 names, diagnostics and definition hints.
 

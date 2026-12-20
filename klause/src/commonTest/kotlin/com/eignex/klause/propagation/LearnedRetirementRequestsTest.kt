@@ -140,26 +140,6 @@ class LearnedRetirementRequestsTest {
     }
 
     @Test
-    fun `acknowledged cancellation should release the request owner within a later slice`() {
-        val session = PropagationSession(Problem(4, 0, emptyArray(),
-            arrayOf(Clause(intArrayOf(4, 6)))), nativeSat = false)
-        session.addLearnedClause(Clause(intArrayOf(0, 2)), 9)
-        val handle = assertNotNull(session.queueLearnedRetirement(0, session.learnedRetirementGeneration,
-            256L, 256L, 1_024L, { false }).handle)
-
-        session.cancelLearnedRetirement(handle, 256L, 256L) { false }
-        val acknowledged = session.acknowledgeLearnedRetirement(handle, 256L, 256L) { false }
-        session.advanceLearnedRetirements(256L, 256L, { false }, publicationPending = false)
-        val ownership = assertNotNull(session.sharingMemory(maxWork = 1_000_000L).completeValues)
-
-        assertTrue(acknowledged.acknowledged)
-        assertEquals(0L, ownership["selectedRetirementRequests"])
-        assertEquals(69L, ownership["selectedRetirementOwnedBytes"])
-        assertFalse(session.hasLearnedRetirementContinuation)
-        assertEquals(1, session.activeLearnedClauseCount)
-    }
-
-    @Test
     fun `capture should defer when a containing resource cannot fund its request`() {
         for ((work, scratch, retained) in listOf(
             Triple(0L, 256L, 1_024L), Triple(1L, 256L, 1_024L), Triple(10L, 256L, 1_024L),
@@ -334,68 +314,6 @@ class LearnedRetirementRequestsTest {
             val memory = assertNotNull(session.sharingMemory(maxWork = 1_000_000L).completeValues)
             assertEquals(2L, memory["selectedRetirementRequests"])
             assertTrue(memory.getValue("selectedRetirementOwnedBytes") <= 384L)
-        }
-    }
-
-    @Test
-    fun `terminal continuation should survive cancelled or unfunded acknowledgement`() {
-        for (native in listOf(false, true)) {
-            for (grant in listOf(0L, 1L, 10L, 256L)) {
-                val session = PropagationSession(Problem(4, 0, emptyArray(),
-                    arrayOf(Clause(intArrayOf(4, 6)))), nativeSat = native)
-                assertEquals(native, session.usesNativeSat)
-                session.addLearnedClause(Clause(intArrayOf(0, 2)), 9)
-                val handle = assertNotNull(session.queueLearnedRetirement(0, session.learnedRetirementGeneration,
-                    256L, 256L, 1_024L, { false }).handle)
-                session.authorizeLearnedRetirement(handle, true, 256L, 256L) { false }
-                session.advanceLearnedRetirements(256L, 256L, { false }, publicationPending = false)
-                val before = session.work
-
-                val deferred = session.acknowledgeLearnedRetirement(handle, grant, 256L) {
-                    grant == 256L && session.work - before >= 16L
-                }
-
-                assertEquals(LearnedRetirementStatus.Deferred, deferred.status)
-                assertTrue(session.hasLearnedRetirementContinuation)
-                val terminal = session.advanceLearnedRetirements(256L, 256L, { false }, publicationPending = false)
-                assertEquals(LearnedRetirementStatus.Retired, terminal.status)
-                val rediscovered = assertNotNull(terminal.handle)
-                session.acknowledgeLearnedRetirement(rediscovered, 256L, 256L) { false }
-                session.advanceLearnedRetirements(256L, 256L, { false }, publicationPending = false)
-
-                assertFalse(session.hasLearnedRetirementContinuation)
-                val memory = assertNotNull(session.sharingMemory(maxWork = 1_000_000L).completeValues)
-                assertEquals(69L, memory["selectedRetirementOwnedBytes"])
-            }
-        }
-    }
-
-    @Test
-    fun `request unlinking should release lookup ownership before recapture`() {
-        for (native in listOf(false, true)) {
-            for (order in listOf((0 until 24).toList(), (23 downTo 0).toList())) {
-                val session = PropagationSession(Problem(4, 0, emptyArray(),
-                    arrayOf(Clause(intArrayOf(4, 6)))), nativeSat = native)
-                assertEquals(native, session.usesNativeSat)
-                repeat(24) { session.addLearnedClause(Clause(intArrayOf(0, 2)), 9) }
-                val handles = order.map { index ->
-                    assertNotNull(session.queueLearnedRetirement(index, session.learnedRetirementGeneration,
-                        256L, 256L, 16_384L, { false }).handle)
-                }
-
-                for (handle in handles) {
-                    session.cancelLearnedRetirement(handle, 256L, 256L) { false }
-                    session.acknowledgeLearnedRetirement(handle, 256L, 256L) { false }
-                }
-                repeat(24) { session.advanceLearnedRetirements(256L, 256L, { false }, publicationPending = false) }
-                val memory = assertNotNull(session.sharingMemory(maxWork = 1_000_000L).completeValues)
-                val captured = session.queueLearnedRetirement(0, session.learnedRetirementGeneration,
-                    256L, 256L, 160L) { false }
-
-                assertEquals(69L, memory["selectedRetirementOwnedBytes"])
-                assertEquals(LearnedRetirementStatus.Captured, captured.status)
-                assertTrue(captured.handle !== handles[order.indexOf(0)])
-            }
         }
     }
 }

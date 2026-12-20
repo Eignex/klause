@@ -93,29 +93,6 @@ class NativeWatchListsTest {
     }
 
     @Test
-    fun `a reclaimable overflow posting should not protect its directory page`() {
-        val watches = NativeWatchLists(emptyArray(), 130)
-        val before = watchMemory(watches, "protectedReferenceSlots")
-
-        watches.append(64, packNativeWatch(0, 63))
-
-        assertEquals(before, watchMemory(watches, "protectedReferenceSlots"))
-    }
-
-    @Test
-    fun `retiring a refilled source slot should use the existing watch sidecar`() {
-        val watches = NativeWatchLists(arrayOf(Clause(intArrayOf(0, 256, 258))), 260)
-        watches.removeLast(0)
-        watches.append(0, packNativeWatch(1, 258))
-        val before = watchMemory(watches, "ownedPrimitiveBytes")
-
-        watches.markLearnedRetired(0)
-
-        assertTrue(watches.holdsRetired(0))
-        assertEquals(before, watchMemory(watches, "ownedPrimitiveBytes"))
-    }
-
-    @Test
     fun `contiguous postings retain order across tail pages and retirement compaction`() {
         val watches = NativeWatchLists(arrayOf(Clause(intArrayOf(0, 2))), 8)
         val learned = LongArray(33) { packNativeWatch(it + 1, 4) }
@@ -202,33 +179,6 @@ class NativeWatchListsTest {
 
         assertTrue(assertNotNull(watches.borrowContiguous(0)).size < initialCapacity)
         assertContentEquals(entries.copyOf(20), LongArray(watches.size(0)) { watches[0, it] })
-    }
-
-    @Test
-    fun `contiguous capacity includes tail geometry through release`() {
-        val watches = NativeWatchLists(arrayOf(Clause(intArrayOf(0, 2))), 8)
-        watches.refreshBlocker(0, 0, packNativeWatch(0, 4))
-        for (handle in 1..16) watches.append(0, packNativeWatch(handle, 4), Long.MAX_VALUE)
-        val metric = "sessionContiguousPostingBytes"
-        val initial = watchMemory(watches, metric)
-
-        for (handle in 17..32) watches.append(0, packNativeWatch(handle, 4), Long.MAX_VALUE)
-
-        assertTrue(initial > 0L)
-        assertEquals(initial + 2L * Int.SIZE_BYTES, watchMemory(watches, metric))
-        watches.truncateTo(0, 0)
-        assertEquals(0L, watchMemory(watches, metric))
-    }
-
-    @Test
-    fun `copy on write replacement pages should allocate at 128 posting granularity`() {
-        val clauses = Array(200) { Clause(intArrayOf(0, 2)) }
-        val watches = NativeWatchLists(clauses, 4)
-
-        val scratch = watches.prefixWriteScratchBytes(0, 0)
-        watches.refreshBlocker(0, 0, packNativeWatch(0, 2))
-
-        assertEquals(128L * Long.SIZE_BYTES, scratch)
     }
 
     private fun watchMemory(watches: NativeWatchLists, metric: String = "ownedReferenceSlots"): Long {

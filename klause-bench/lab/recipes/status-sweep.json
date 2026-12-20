@@ -1,6 +1,6 @@
 {
   "name": "status-sweep",
-  "description": "Per-commit SDK sweep v2: frozen sweep-v2 membership, solver/compiler seed 1, CPU1 and a 10s CLI deadline.",
+  "description": "Per-commit SDK sweep v3: frozen <1s-reference sweep-v3 membership, solver/compiler seed 1, CPU1 and a 10s CLI deadline.",
   "base": {},
   "priority": 100,
   "repository": "Eignex/klause",
@@ -9,7 +9,7 @@
     "sourceValidation": true,
     "request": {
       "parameters": {
-        "selections": "[{\"set\":\"sweep-v2\"}]",
+        "selections": "[{\"set\":\"sweep-v3\"}]",
         "timeout-ms": "10000",
         "solver-seeds": "1",
         "compiler-seed": "1",
@@ -23,7 +23,7 @@
         "measurement": "none",
         "exact": "false",
         "complete-assignment": "true",
-        "comparison-series": "sdk-v2"
+        "comparison-series": "sdk-v3"
       }
     },
     "referenceFilters": {}

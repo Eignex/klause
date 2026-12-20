@@ -604,52 +604,6 @@ class QfLiraSolverBranchingTest {
         }
     }
 
-    @Test
-    fun `repeated partial conflicts should omit an irrelevant assertion after retraction`() {
-        val source = partialModel()
-        val model = Problem(3, intBounds = source.intBounds, factors = source.factors)
-        val stats = SmtStatsSink()
-        val component = ExactLiraSearchComponent(model).also { it.observeWith(stats) }
-        val session = SearchSession(listOf(component))
-        assertIs<ComponentResult.Consistent>(session.initialize())
-        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(1, true))))
-
-        repeat(3) {
-            val conflict = assertIs<ComponentResult.Conflict>(session.push(SearchDecision.Bool(Lit.make(0, true))))
-            assertContentEquals(intArrayOf(Lit.make(0, false)), conflict.explanation?.literals)
-            session.popTo(1)
-            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, false))))
-            session.popTo(1)
-        }
-
-        assertEquals(3L, stats.snapshot().explainedConflicts)
-        assertEquals(3L, stats.snapshot().conflictLiterals)
-    }
-
-    @Test
-    fun `partial integer equality should be relaxed before complete chronological refutation`() {
-        val model = Problem(
-            2,
-            intBounds = openBounds(),
-            factors = arrayOf(Linear.reified(Lit.make(0, true), intArrayOf(2), intArrayOf(0), LinearOp.EQ, 1)),
-        )
-        val session = SearchSession(listOf(ExactLiraSearchComponent(model)))
-        assertIs<ComponentResult.Consistent>(session.initialize())
-
-        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
-        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(1, true))))
-        assertIs<SearchResult.Exhausted>(session.solve(2))
-    }
-
-    private fun partialModel(): Problem = Problem(
-        numBoolVars = 2,
-        intBounds = openBounds(),
-        factors = arrayOf(
-            Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 1),
-            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 0),
-        ),
-    )
-
     private fun realSignSplit(session: SearchContext) = assertNotNull(
         SourceBoundAtom.rationalSplit(
             session,

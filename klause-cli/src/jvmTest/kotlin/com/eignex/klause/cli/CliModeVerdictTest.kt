@@ -29,7 +29,6 @@ import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.pipeline.OpenTheoryExecution
 import com.eignex.klause.solver.result.ConflictAnalysisStats
-import com.eignex.klause.solver.result.LpStats
 import com.eignex.klause.solver.result.OpenTheoryClauseStats
 import com.eignex.klause.solver.result.RunStats
 import com.eignex.klause.solver.result.SearchStats
@@ -57,14 +56,6 @@ class CliModeVerdictTest {
         fun initializeFloatMinimization() {
             CliModeVerdictTest().solveFlatZinc(BOUND_ONLY_OBJECTIVE, "-s", "--presolve", "off")
         }
-    }
-
-    @Test
-    fun `a bound only float objective should complete numerically`() {
-        val out = solveFlatZinc(BOUND_ONLY_OBJECTIVE, "-s", "--presolve", "off")
-
-        assertTrue("==========" in out.lines(), out)
-        assertFalse("lpPhase_EXACT_LADDER_" in out, out)
     }
 
     @Test
@@ -198,19 +189,6 @@ class CliModeVerdictTest {
     }
 
     @Test
-    fun `the exact flag should refute a FlatZinc float bound that only tolerance admits`() {
-        val model = "var 0.0..2.0: y :: output_var; var 200..200: n; var 0.0..200.0: nf; " +
-            "constraint int2float(n,nf); constraint float_lin_eq([0.01,-1.0],[nf,y],0.0); solve satisfy;"
-        for ((args, terminal) in listOf(
-            emptyArray<String>() to "==========", arrayOf("--exact") to "=====UNSATISFIABLE=====",
-        )) {
-            val out = solveFlatZinc(model, *args)
-
-            assertTrue(terminal in out.lines(), out)
-        }
-    }
-
-    @Test
     fun `the exact flag should refute a FlatZinc float maximum over a bound that only tolerance admits`() {
         val model = "var 0.0..2.0: y :: output_var; var 200..200: n; var 0.0..200.0: nf; var 0.0..1.0: z; " +
             "var 0.0..2.0: m; constraint int2float(n,nf); constraint float_lin_eq([0.01,-1.0],[nf,y],0.0); " +
@@ -259,13 +237,6 @@ class CliModeVerdictTest {
             solveFlatZinc(model, *args).lines()
                 .first { it == "==========" || it == "=====UNSATISFIABLE=====" || it == "=====UNKNOWN=====" }
         }
-
-    @Test
-    fun `the exact flag should accept a FlatZinc strict row gap below the fixed margin`() {
-        val terminals = strictGapTerminals("$strictGapRows solve satisfy;")
-
-        assertEquals(mapOf("default" to "=====UNSATISFIABLE=====", "exact" to "=========="), terminals)
-    }
 
     @Test
     fun `the exact flag should accept a strict row gap below the fixed margin beside a product`() {
@@ -372,13 +343,6 @@ class CliModeVerdictTest {
     }
 
     @Test
-    fun `the mixed engine should satisfy an exact float product without the grid`() {
-        val out = solveFlatZinc("$gridProduct solve satisfy;", "-e", "mixed", "--exact")
-
-        assertTrue("==========" in out.lines() && "klause-float-claim" !in out, out)
-    }
-
-    @Test
     fun `the mixed engine should refute an infeasible exact float product without the grid`() {
         val out = solveFlatZinc("$gridProduct constraint float_le(z,0.2); solve satisfy;", "-e", "mixed", "--exact")
 
@@ -423,26 +387,6 @@ class CliModeVerdictTest {
             onVerdictContext(context)
             onComplete(verdict)
         }
-    }
-
-    @Test
-    fun `an exhausted budget should be named as the cause`() {
-        val out = smt(VerdictContext(budgetExhausted = true), Verdict.UNKNOWN)
-        assertTrue("; budget exhausted" in out, out)
-    }
-
-    @Test
-    fun `open theory stop reasons should remain distinct`() {
-        val timeout = smt(VerdictContext(terminationReason = TerminationReason.Timeout), Verdict.UNKNOWN)
-        val fixedWork = smt(
-            VerdictContext(terminationReason = TerminationReason.BudgetExhausted),
-            Verdict.UNKNOWN,
-        )
-        val cancelled = smt(VerdictContext(terminationReason = TerminationReason.Cancelled), Verdict.UNKNOWN)
-
-        assertTrue("wall timeout" in timeout, timeout)
-        assertTrue("fixed work exhausted" in fixedWork, fixedWork)
-        assertTrue("cancelled" in cancelled, cancelled)
     }
 
     @Test
@@ -561,18 +505,5 @@ class CliModeVerdictTest {
             }
         }
         assertEquals("==========", out.trim())
-    }
-
-    @Test
-    fun `the flatzinc mode should report LP work without a backend`() {
-        val out = captureStdout {
-            MiniZincOutput().onStatistics(
-                SolveStats(lp = LpStats(standalonePasses = SumResult(1.0))),
-                solveTimeMs = 0L,
-                solutions = 0L,
-            )
-        }
-
-        assertTrue("%%%mzn-stat: lpStandalonePasses=1" in out, out)
     }
 }

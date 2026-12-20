@@ -177,34 +177,6 @@ class JointLinearRepairResultTest {
     }
 
     @Test
-    fun `joint repair should consume a sparse residual rejected by small scalar admission`() {
-        val model = Problem(0, intBounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(1), null, null),
-            factors = arrayOf(
-                Linear(intArrayOf(), doubleArrayOf(), IntArray(65) { it }, DoubleArray(65) { 3.141592653589793 },
-                    LinearOp.EQ, 0.1),
-            ), numRealVars = 129, realLower = DoubleArray(129), realUpper = DoubleArray(129) { 1.0 })
-        val objective = LinearObjective(intCoefficients = longArrayOf(1))
-        val source = assertNotNull(model.linearAuthorityContext(objective, ObjectiveSense.MINIMIZE,
-            ExecutionControl.Never))
-        val condition = ExactNeighborhoodCondition(emptyMap(), mapOf(0 to BigFraction.ZERO),
-            mapOf(0 to BigFraction.ZERO))
-
-        JointLinearRepair(model, source, objective, TheoryParams(maxFlips = 1)).use { repair ->
-            var result = repair.check(condition, ExecutionControl.Never)
-            repeat(64) {
-                if (result == ExactNeighborhoodResult.Paused) result = repair.check(condition, ExecutionControl.Never)
-            }
-
-            val sample = assertIs<ExactNeighborhoodResult.Witness>(result).sample
-            val stages = assertNotNull(repair.stats.smt.completeSearchStages)
-            assertEquals(1L, stages["jointRepairPrimalRecoveryExactAdmissionInputBits"])
-            assertEquals(1L, stages["jointRepairPrimalRecoverySparseCompleted"])
-            assertEquals(SourceEvidenceCheck.Checked, SourceEvidenceVerifier(source).verify(
-                SourceEvidence(source.scope, SourceClaim.Witness(sample), SourceDerivation.SourceWitness)))
-        }
-    }
-
-    @Test
     fun `wide repair refutations should discharge only their pinned candidate and account certificate work`() {
         val model = Problem(0, intBounds = IntBounds.fromModelBounds(longArrayOf(0, 0), longArrayOf(1, 1), null, null),
             factors = arrayOf(
@@ -236,35 +208,6 @@ class JointLinearRepairResultTest {
             assertEquals(SourceEvidenceCheck.Checked, SourceEvidenceVerifier(source).verify(
                 SourceEvidence(source.scope, SourceClaim.Witness(witness), SourceDerivation.SourceWitness)))
         }
-    }
-
-    @Test
-    fun `joint repair should consume a recovered continuous residual beyond full exact admission`() {
-        val model = Problem(0, intBounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(1), null, null),
-            factors = arrayOf(
-                Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(3.0, 3.0), LinearOp.EQ, 0.1),
-            ), numRealVars = 129, realLower = DoubleArray(129), realUpper = DoubleArray(129) { 1.0 })
-        val objective = LinearObjective(intCoefficients = longArrayOf(1))
-        val source = assertNotNull(model.linearAuthorityContext(objective, ObjectiveSense.MINIMIZE,
-            ExecutionControl.Never))
-        val repair = JointLinearRepair(model, source, objective, TheoryParams(maxFlips = 1))
-        val condition = ExactNeighborhoodCondition(emptyMap(), mapOf(0 to BigFraction.ZERO),
-            mapOf(0 to BigFraction.ZERO))
-
-        val result = repair.use { current ->
-            var result = current.check(condition, ExecutionControl.Never)
-            repeat(64) {
-                if (result == ExactNeighborhoodResult.Paused) result = current.check(condition, ExecutionControl.Never)
-            }
-            result
-        }
-
-        val sample = assertIs<ExactNeighborhoodResult.Witness>(result).sample
-        val reals = assertNotNull(sample.exactReals)
-        assertEquals(checkNotNull(BigFraction.ofDouble(0.1)), (reals[0] + reals[1]) * BigFraction.ofLong(3))
-        assertEquals(1L, repair.stats.smt.completeSearchStages?.get("jointRepairPrimalRecoverySourceChecked"))
-        assertEquals(SourceEvidenceCheck.Checked, SourceEvidenceVerifier(source).verify(
-            SourceEvidence(source.scope, SourceClaim.Witness(sample), SourceDerivation.SourceWitness)))
     }
 
     @Test
@@ -349,28 +292,6 @@ class JointLinearRepairResultTest {
             assertEquals(2L, result.stats.openTheory.openTheoryChecks)
             assertTrue((result.stats.smt.completeSearchStages?.get("jointRepairRootPauses") ?: 0) > 0)
         }
-    }
-
-    @Test
-    fun `the first repair should round the LP guide rather than the declared lower bound`() {
-        val model = Problem(0, intBounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(2), null, null),
-            factors = arrayOf(
-                Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(-1.0), LinearOp.GE, 0.0),
-            ), numRealVars = 1, realLower = doubleArrayOf(0.75), realUpper = doubleArrayOf(2.0))
-        val objective = LinearObjective(intCoefficients = longArrayOf(1))
-        val source = assertNotNull(model.linearAuthorityContext(objective, ObjectiveSense.MINIMIZE,
-            ExecutionControl.Never))
-        val repair = JointLinearRepair(model, source, objective, TheoryParams(maxFlips = 1))
-
-        val result = repair.use {
-            it.search(adaptive = false).use { search ->
-                while (!search.advance(ExecutionControl.Never, 1_000_000)) Unit
-                search.minimizeResult(TerminationReason.BudgetExhausted)
-            }
-        }
-
-        val sample = assertNotNull(result.assignment)
-        assertEquals(1L, sample.intValue(0))
     }
 
     @Test

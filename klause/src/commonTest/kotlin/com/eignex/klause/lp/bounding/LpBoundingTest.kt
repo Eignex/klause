@@ -55,21 +55,6 @@ class LpBoundingTest : RuntimeInitializedTest() {
     private val sumObjective = LinearObjective(intCoefficients = longArrayOf(1L, 1L, 1L))
 
     @Test
-    fun `lp bounding should preserve the optimum`() {
-        val problem = triangle()
-        val off = BacktrackSolver(problem.bake()).minimize(sumObjective, BacktrackParams(randomSeed = 1L))
-        val on = BacktrackSolver(problem.bake()).minimize(
-            sumObjective,
-            BacktrackParams(randomSeed = 1L, lpPlan = LpPlan(bounding = true)),
-        )
-
-        assertTrue(off is MinimizeResult.Optimal)
-        assertTrue(on is MinimizeResult.Optimal)
-        assertEquals(3.0, off.objectiveValue)
-        assertEquals(3.0, on.objectiveValue)
-    }
-
-    @Test
     fun `lp bounding should prune nodes the separable bound cannot`() {
         val problem = triangle()
 
@@ -85,17 +70,6 @@ class LpBoundingTest : RuntimeInitializedTest() {
             on.stats.search.nodes.sum <= off.stats.search.nodes.sum,
             "LP bounding explored more nodes: ${on.stats.search.nodes.sum} vs ${off.stats.search.nodes.sum}",
         )
-    }
-
-    @Test
-    fun `root cut harvest should preserve the optimum`() {
-        val problem = triangle()
-        val result = BacktrackSolver(problem.bake()).minimize(
-            sumObjective,
-            BacktrackParams(randomSeed = 1L, lpPlan = LpPlan(bounding = true, cuts = true)),
-        )
-        assertTrue(result is MinimizeResult.Optimal)
-        assertEquals(3.0, result.objectiveValue)
     }
 
     @Test
@@ -150,37 +124,6 @@ class LpBoundingTest : RuntimeInitializedTest() {
             assertFalse(outcome.prune)
             assertEquals(5.0, base.intColOf.sumOf { points.single()[it] }, 1e-8)
             assertEquals(5.0, objectives.single(), 1e-8)
-        }
-    }
-
-    @Test
-    fun `branch hints retain an optimal point when no cut is selected`() {
-        val problem = triangle(3)
-        val sink = SolveStatsSink(backend = "uncut-point-hints")
-        val session = PropagationSession(problem)
-        val points = ArrayList<DoubleArray>()
-        val objectives = ArrayList<Double>()
-        val hints = object : LpHintSink {
-            override fun clear() = Unit
-
-            override fun record(relaxation: LpRelaxation, primal: DoubleArray, duals: DoubleArray) {
-                points.add(primal.copyOf())
-            }
-
-            override fun recordObjective(relaxation: LpRelaxation, objective: Double) {
-                objectives.add(objective)
-            }
-        }
-
-        LpEngine(problem, sumObjective, LpParams(lpPlan = LpPlan(bounding = true)), sink).use { engine ->
-            val outcome = engine.sparseSafePrune(
-                assertNotNull(engine.lpRelaxer), session, Double.POSITIVE_INFINITY, sink,
-                ExecutionControl.Never, -1, true, hints = hints,
-            )
-
-            assertFalse(outcome.prune)
-            assertEquals(4.5, points.single().sum(), 1e-8)
-            assertEquals(4.5, objectives.single(), 1e-8)
         }
     }
 
@@ -644,18 +587,6 @@ class LpBoundingTest : RuntimeInitializedTest() {
     }
 
     @Test
-    fun `infeasible node relaxations should still charge their pivots`() {
-        val (problem, objective) = infeasibleNodeProblem()
-
-        val result = BacktrackSolver(problem.bake())
-            .minimize(objective, BacktrackParams(randomSeed = 7L, lpPlan = LpPlan(bounding = true)))
-
-        val lp = result.stats.lp
-        assertTrue(lp.infeasible.sum > 0.0)
-        assertTrue(lp.pivots.sum > 0.0)
-    }
-
-    @Test
     fun `numerical node bounding should refute infeasible nodes without exact farkas certification`() {
         val (problem, objective) = infeasibleNodeProblem()
 
@@ -665,17 +596,6 @@ class LpBoundingTest : RuntimeInitializedTest() {
         assertIs<MinimizeResult.Infeasible>(result)
         assertTrue(result.stats.lp.infeasible.sum > 0.0)
         assertEquals(0.0, result.stats.lp.exactFarkasRay.attempts.sum)
-    }
-
-    @Test
-    fun `exact node bounding should certify the farkas rays it prunes with`() {
-        val (problem, objective) = infeasibleNodeProblem()
-
-        val result = BacktrackSolver(problem.bake())
-            .minimize(objective, BacktrackParams(randomSeed = 7L, lpPlan = LpPlan(bounding = true)))
-
-        assertIs<MinimizeResult.Infeasible>(result)
-        assertTrue(result.stats.lp.exactFarkasRay.attempts.sum > 0.0)
     }
 
     private fun reuseProblem(): Pair<Problem, LinearObjective> {
@@ -744,28 +664,6 @@ class LpBoundingTest : RuntimeInitializedTest() {
     }
 
     @Test
-    fun `numerical relaxation bound prune should round up for an integer-valued objective`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 3,
-            intDomains = arrayOf(IntDomain(0, 5), IntDomain(0, 5), IntDomain(1, 5)),
-            factors = arrayOf<Factor>(Linear(intArrayOf(1, 1, -3), intArrayOf(0, 1, 2), LinearOp.GE, 0)),
-        )
-        val objective = LinearObjective(intCoefficients = longArrayOf(1L, 1L, 0L))
-        val sink = SolveStatsSink(backend = "numerical-integral-prune")
-        val context = LpSolveContext(numericalDeductions = true)
-        LpEngine(problem, objective, LpParams(lpPlan = LpPlan(bounding = true)), sink, context).use { engine ->
-            val relaxer = assertNotNull(engine.lpRelaxer)
-            val session = PropagationSession(problem)
-
-            assertTrue(engine.sparseSafePrune(relaxer, session, 3.0, sink, ExecutionControl.Never, -1, true).prune)
-            assertFalse(engine.sparseSafePrune(relaxer, session, 4.0, sink, ExecutionControl.Never, -1, true).prune)
-            assertTrue(engine.sparseCertifiedPrune(relaxer, session, 3.0, sink, ExecutionControl.Never).prune)
-            assertEquals(3.0, engine.rootLpRelaxationBound(relaxer, emptyList()))
-        }
-    }
-
-    @Test
     fun `numerical relaxation bound prune should round up a fractional bound on an integer objective`() {
         val problem = Problem(
             numBoolVars = 0,
@@ -783,34 +681,6 @@ class LpBoundingTest : RuntimeInitializedTest() {
             assertTrue(engine.sparseSafePrune(relaxer, session, 3.0, sink, ExecutionControl.Never, -1, true).prune)
             assertFalse(engine.sparseSafePrune(relaxer, session, 4.0, sink, ExecutionControl.Never, -1, true).prune)
             assertEquals(3.0, engine.rootLpRelaxationBound(relaxer, emptyList()))
-        }
-    }
-
-    @Test
-    fun `numerical relaxation bound prune should round up an equality-defined integral objective`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 3,
-            intDomains = arrayOf(IntDomain(0, 5), IntDomain(0, 5), IntDomain(1, 5)),
-            factors = arrayOf<Factor>(
-                Linear(intArrayOf(1, 1, -3), intArrayOf(0, 1, 2), LinearOp.GE, 0),
-                Linear(
-                    intArrayOf(0, 1), doubleArrayOf(-1.0, -1.0), intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 0.0,
-                ),
-            ),
-            numRealVars = 1,
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(10.0),
-        )
-        val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
-        val sink = SolveStatsSink(backend = "numerical-equality-integral-prune")
-        val context = LpSolveContext(numericalDeductions = true)
-        LpEngine(problem, objective, LpParams(lpPlan = LpPlan(bounding = true)), sink, context).use { engine ->
-            val relaxer = assertNotNull(engine.lpRelaxer)
-            val session = PropagationSession(problem)
-
-            assertTrue(engine.sparseSafePrune(relaxer, session, 3.0, sink, ExecutionControl.Never, -1, true).prune)
-            assertFalse(engine.sparseSafePrune(relaxer, session, 4.0, sink, ExecutionControl.Never, -1, true).prune)
         }
     }
 

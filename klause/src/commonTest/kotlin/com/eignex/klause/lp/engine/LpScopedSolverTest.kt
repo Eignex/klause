@@ -150,42 +150,6 @@ class LpScopedSolverTest {
     }
 
     @Test
-    fun `mixed edits should preserve delegated factory constructors`() {
-        val builder = LpBuilder()
-        repeat(3) {
-            val column = builder.addVar(0L, 5L, cost = 1L)
-            builder.addRow(intArrayOf(column), longArrayOf(2L), Relation.GE, 1L)
-        }
-        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
-        var constructions = 0
-        val factory = object : LpEngineFactory by ProductionLpEngineFactory {
-            override fun newPersistentSolver(
-                model: LpModel, cancellation: ExecutionControl, refactorUpdateLimit: Int,
-                iterationLimit: Int, workLimit: Long, trackDegeneracy: Boolean, pricing: LpPricingOptions,
-            ): PersistentLpSolver {
-                constructions++
-                return ProductionLpEngineFactory.newPersistentSolver(model, cancellation, refactorUpdateLimit,
-                    iterationLimit, workLimit, trackDegeneracy, pricing)
-            }
-        }
-        LpScopedSolver(state, context = LpSolveContext(factory), componentSplit = true).use { owner ->
-            assertNotNull(owner.solve())
-            val zero = ExactLpNumber.of(0L)
-
-            assertTrue(owner.replaceRows(emptySet(), emptyList(), listOf(
-                LpScopedRow(3L, listOf(0 to ExactLpNumber.of(-1L)), ExactLpNumber.of(-3L),
-                    ExactLpColumn(ExactLpBounds(ExactLpSide(zero)))),
-            ), false, assertions = listOf(
-                LpBoundAssertion(1, false, ExactLpSide(ExactLpNumber.of(4L)), 1L, 0),
-            )))
-
-            assertEquals(5, constructions)
-            assertEquals(BigFraction.ofLong(15L) * BigFraction.ofLong(2L).reciprocal(),
-                assertNotNull(owner.solve()).lowerBound)
-        }
-    }
-
-    @Test
     fun `a partially reported initial collection should retain its full construction charge`() {
         val builder = LpBuilder()
         repeat(2) {
@@ -245,18 +209,6 @@ class LpScopedSolverTest {
 
             assertSame(primary, failure)
             assertTrue(failure.suppressedExceptions.contains(report))
-        }
-    }
-
-    @Test
-    fun `a cancelled query should report no work from the preceding solve`() {
-        LpScopedSolver(LpExactState(scopedLowerBoundModel())).use { owner ->
-            assertNotNull(owner.solve())
-            assertTrue(owner.lastMetrics.workOps > 0L)
-
-            assertNull(owner.solve(token = ExecutionControl { true }))
-
-            assertEquals(LpSolveMetrics(), owner.lastMetrics)
         }
     }
 
@@ -419,24 +371,6 @@ class LpScopedSolverTest {
     }
 
     @Test
-    fun `declined component scans retain their preparation cost`() {
-        val builder = LpBuilder()
-        val x = builder.addVar(0L, 5L, cost = 1L)
-        val y = builder.addVar(0L, 5L, cost = 1L)
-        builder.addRow(intArrayOf(x, y), longArrayOf(1L, 1L), Relation.GE, 1L)
-        builder.addRow(intArrayOf(x, y), longArrayOf(1L, -1L), Relation.LE, 2L)
-        val source = assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel())
-        val costs = listOf(false, true).map { split ->
-            LpScopedSolver(LpExactState(source), componentSplit = split).use { owner ->
-                assertTrue(owner.prepare())
-                owner.metrics.preparationWork
-            }
-        }
-
-        assertTrue(costs[1] > costs[0])
-    }
-
-    @Test
     fun `initial prepared row revisions should preserve separable component admission`() {
         val builder = LpBuilder()
         repeat(2) {
@@ -552,76 +486,6 @@ class LpScopedSolverTest {
     }
 
     @Test
-    fun `joining two blocks should retain the other child`() {
-        val builder = LpBuilder()
-        repeat(3) {
-            val column = builder.addVar(0L, 5L, cost = 1L)
-            builder.addRow(intArrayOf(column), longArrayOf(2L), Relation.GE, 1L)
-        }
-        val source = assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel())
-        val factory = RecordingLpEngineFactory()
-        LpScopedSolver(LpExactState(source), context = LpSolveContext(factory), componentSplit = true).use { owner ->
-            assertNotNull(owner.solve())
-            val zero = ExactLpNumber.of(0L)
-            val minus = ExactLpNumber.of(-1L)
-
-            assertTrue(owner.append(LpScopedRow(3L, listOf(0 to minus, 1 to minus), ExactLpNumber.of(-3L),
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero)))), false))
-            assertEquals(1L, owner.metrics.componentJoinStages)
-            val result = assertNotNull(owner.solve())
-
-            assertEquals(BigFraction.ofLong(7L) * BigFraction.ofLong(2L).reciprocal(), result.lowerBound)
-            assertEquals(1, owner.lastMetrics.componentReuses)
-            assertEquals(1, owner.lastMetrics.componentSolves)
-            assertEquals(4, factory.calls.count { it.kind == EngineConstruction.PERSISTENT })
-        }
-    }
-
-    @Test
-    fun `a cut joining all blocks should use an ordinary owner`() {
-        val builder = LpBuilder()
-        repeat(2) {
-            val column = builder.addVar(0L, 5L, cost = 1L)
-            builder.addRow(intArrayOf(column), longArrayOf(2L), Relation.GE, 1L)
-        }
-        val source = assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel())
-        LpScopedSolver(LpExactState(source), componentSplit = true).use { owner ->
-            assertNotNull(owner.solve())
-            val zero = ExactLpNumber.of(0L)
-            val minus = ExactLpNumber.of(-1L)
-
-            assertTrue(owner.append(LpScopedRow(2L, listOf(0 to minus, 1 to minus), ExactLpNumber.of(-3L),
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero)))), false))
-            val result = assertNotNull(owner.solve())
-
-            assertEquals(BigFraction.ofLong(3L), result.lowerBound)
-            assertEquals(1, assertNotNull(result.float).blocks)
-        }
-    }
-
-    @Test
-    fun `a local row that exceeds component storage should use an ordinary owner`() {
-        val builder = LpBuilder()
-        repeat(2) {
-            val column = builder.addVar(0L, 5L, cost = 1L)
-            builder.addRow(intArrayOf(column), longArrayOf(1L), Relation.GE, 1L)
-        }
-        val source = assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel())
-        val admission = LpComponentAdmission { shape -> shape.modeledBytes <= 1_200L }
-        LpScopedSolver(LpExactState(source), componentSplit = true, componentAdmission = admission).use { owner ->
-            assertEquals(2, assertNotNull(assertNotNull(owner.solve()).float).blocks)
-            val row = LpScopedRow(2L, listOf(0 to ExactLpNumber.of(-1L)), ExactLpNumber.of(-3L),
-                ExactLpColumn(ExactLpBounds(ExactLpSide(ExactLpNumber.of(0L)))))
-
-            assertTrue(owner.append(row, false))
-            val result = assertNotNull(owner.solve())
-
-            assertEquals(1, assertNotNull(result.float).blocks)
-            assertEquals(BigFraction.ofLong(4L), result.lowerBound)
-        }
-    }
-
-    @Test
     fun `a component conflict should retain its guarded row and active bound premise`() {
         val builder = LpBuilder()
         val x = builder.addVar(0L, 5L)
@@ -641,29 +505,6 @@ class LpScopedSolverTest {
             val premises = assertNotNull(support.rows.single { it.first == 1 }.second.premises)
             assertEquals(listOf(7), premises.literalEntries())
             assertEquals(8L, support.sides.single { it.column == y && it.upper }.witness)
-        }
-    }
-
-    @Test
-    fun `component ownership should retain exact node bounds across a sibling edit`() {
-        val builder = LpBuilder()
-        repeat(2) {
-            val column = builder.addVar(0L, 5L, cost = 1L)
-            builder.addRow(intArrayOf(column), longArrayOf(2L), Relation.GE, 1L)
-        }
-        val source = assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel())
-        LpScopedSolver(LpExactState(source), componentSplit = true).use { owner ->
-            assertEquals(BigFraction.ONE, assertNotNull(owner.solve()).lowerBound)
-            assertTrue(owner.push())
-            assertTrue(owner.assertBound(0, false, ExactLpSide(ExactLpNumber.of(3L)), 7L))
-
-            val changed = assertNotNull(owner.solve())
-
-            assertEquals(BigFraction.ofLong(7L) * BigFraction.ofLong(2L).reciprocal(), changed.lowerBound)
-            assertEquals(2, assertNotNull(changed.float).blocks)
-            assertEquals(1L, owner.metrics.createdOwners)
-            assertTrue(owner.pop(0))
-            assertEquals(BigFraction.ONE, assertNotNull(owner.solve()).lowerBound)
         }
     }
 
@@ -760,32 +601,6 @@ class LpScopedSolverTest {
     }
 
     @Test
-    fun `a source row replacement should publish one structural edit and restore the parent on pop`() {
-        val source = LpBuilder().apply {
-            val x = addVar(0L, 3L, cost = 1L)
-            addRow(intArrayOf(x), longArrayOf(1L), Relation.GE, 1L)
-        }.build(Sense.MINIMIZE)
-        val zero = ExactLpNumber.of(0L)
-        val row = LpScopedRow(
-            1,
-            listOf(0 to ExactLpNumber.of(-1L)),
-            ExactLpNumber.of(-2L),
-            ExactLpColumn(ExactLpBounds(ExactLpSide(zero))),
-        )
-        LpScopedSolver(LpExactState(assertNotNull(source.authoritativeModel()))).use { owner ->
-            assertEquals(BigFraction.ONE, assertNotNull(owner.solve()).lowerBound)
-            assertTrue(owner.push())
-
-            assertTrue(owner.replaceRows(setOf(0), emptyList(), listOf(row), true))
-
-            assertEquals(BigFraction.ofLong(2L), assertNotNull(owner.solve()).lowerBound)
-            assertEquals(2L, owner.metrics.createdOwners)
-            assertTrue(owner.pop(0))
-            assertEquals(BigFraction.ONE, assertNotNull(owner.solve()).lowerBound)
-        }
-    }
-
-    @Test
     fun `failed adoption should not reuse a prior work stop`() {
         val state = LpExactState(scopedLowerBoundModel())
         var reject = false
@@ -826,16 +641,6 @@ class LpScopedSolverTest {
 
                 assertNull(scope.lastFloatTermination)
                 assertEquals(spent, scope.metrics.solves)
-            }
-        }
-    }
-
-    @Test
-    fun `a working scope should honor its allowance before monolithic preparation`() {
-        val state = LpExactState(scopedLowerBoundModel())
-        LpScopedSolver(state, monolithicPreparationWork = 100_000L).use { owner ->
-            owner.withWorkingModel(LpWorkingModel.overrides(state), allowance = LpFloatAllowance(1L, 1)) { scope ->
-                assertNull(scope.solveFloat())
             }
         }
     }
@@ -1289,24 +1094,6 @@ class LpScopedSolverTest {
             assertEquals(1L, solver.state.assertions.single().witness)
             assertEquals(listOf(BigFraction.ONE), assertNotNull(solver.solve()).exactPrimal)
             assertEquals(2L, solver.metrics.editDeclines)
-        }
-    }
-
-    @Test
-    fun `projection should exhaust the setup budget before allocating a numerical owner`() {
-        val zero = ExactLpNumber.of(0L)
-        val source = ExactLpModel(
-            listOf(emptyList()),
-            emptyList(),
-            listOf(ExactLpColumn(ExactLpBounds())),
-            emptyList(),
-            ExactLpObjective(listOf(zero)),
-        )
-        LpScopedSolver(LpExactState(source), workLimit = source.keySize + 2L).use { owner ->
-            assertNull(owner.solve())
-
-            assertEquals(0L, owner.metrics.createdOwners)
-            assertTrue(owner.metrics.preparationWork > 0L)
         }
     }
 

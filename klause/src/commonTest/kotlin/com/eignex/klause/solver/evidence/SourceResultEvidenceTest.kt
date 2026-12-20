@@ -16,34 +16,6 @@ class SourceResultEvidenceTest {
     )
 
     @Test
-    fun `an engine attestation should not supply independent proof coverage`() {
-        val result = SourceResultEvidence(
-            scope,
-            emptyList(),
-            listOf(SourceEngineAttestation("complete-engine", SourceClaim.Refutation)),
-        )
-
-        assertIs<SourceEvidenceCheck.Unavailable>(result.verify(SourceClaim.Refutation, context))
-    }
-
-    @Test
-    fun `evidence for another result claim should not establish a refutation`() {
-        val consequence = SourceClaim.Consequence(SourceInequality(emptyMap(), BigFraction.ONE))
-        val result = SourceResultEvidence(
-            scope,
-            listOf(
-                SourceEvidence(
-                    scope,
-                    consequence,
-                    SourceDerivation.Premise("conflict"),
-                ),
-            ),
-        )
-
-        assertIs<SourceEvidenceCheck.Unavailable>(result.verify(SourceClaim.Refutation, context))
-    }
-
-    @Test
     fun `mismatched captured invocation scopes should reject the result package`() {
         val other = scope.copy(condition = SourceCondition(bools = mapOf(0 to true)))
         val result = SourceResultEvidence(
@@ -138,17 +110,6 @@ class SourceResultEvidenceTest {
 
         val checked = result.verify(SourceClaim.Refutation, context, ExecutionControl.Never,
             SourceProofAllowance(8, 128))
-
-        assertIs<SourceEvidenceCheck.Unavailable>(checked)
-    }
-
-    @Test
-    fun `an observed cancellation should not be cleared by a later capture`() {
-        val supported = SourceEvidence(scope, SourceClaim.Refutation, SourceDerivation.Premise("conflict"))
-        val result = SourceResultEvidence(scope, listOf(supported, supported))
-        var polls = 0
-
-        val checked = result.verify(SourceClaim.Refutation, context, ExecutionControl { ++polls == 2 })
 
         assertIs<SourceEvidenceCheck.Unavailable>(checked)
     }

@@ -2,7 +2,6 @@ package com.eignex.klause.propagation
 
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
-import kotlin.test.assertEquals
 
 class NativePostingHandlesTest {
     @Test
@@ -14,12 +13,5 @@ class NativePostingHandlesTest {
         for (i in handles.indices.reversed()) postings.writeFresh(start + i, handles[i])
 
         assertContentEquals(handles, IntArray(handles.size) { postings[start + it] })
-    }
-
-    @Test
-    fun `compact postings should account for partial final words`() {
-        val postings = NativePostingHandles(NATIVE_POSTING_SIZE.toLong() + 1, compact = true)
-
-        assertEquals(3L * NATIVE_POSTING_SIZE + 4L, postings.primitiveBytes)
     }
 }

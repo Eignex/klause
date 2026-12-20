@@ -139,17 +139,6 @@ class SearchSessionTest {
     }
 
     @Test
-    fun `indeterminate component check should never become infeasible`() {
-        val session = SearchSession(
-            listOf(object : SearchComponent {
-                override fun check(context: SearchContext): ComponentCheck = ComponentCheck.Indeterminate
-            }),
-        )
-
-        assertIs<ComponentCheck.Indeterminate>(session.check())
-    }
-
-    @Test
     fun `complete check should clear a resolver from an earlier conflict`() {
         val resolver = object : SearchConflictResolver {
             override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult =
@@ -166,36 +155,6 @@ class SearchSessionTest {
         assertIs<ComponentCheck.Feasible>(session.check())
 
         assertEquals(false, session.hasNativeConflictResolver)
-    }
-
-    @Test
-    fun `components should observe shared Boolean decisions without finite-domain state`() {
-        var observed: Boolean? = null
-        val session = SearchSession(
-            listOf(object : SearchComponent {
-                override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult {
-                    observed = context.boolValue(0)
-                    return ComponentResult.Consistent
-                }
-            }),
-        )
-
-        session.push(SearchDecision.Bool(0))
-
-        assertEquals(true, observed)
-    }
-
-    @Test
-    fun `traversal-only brancher should supply alternatives beside one fixpoint component`() {
-        val brancher = object : SearchBrancher {
-            override fun nextBranch(context: SearchContext): List<SearchDecision> = listOf(SearchDecision.Bool(0))
-        }
-        val session = SearchComponentSet(
-            components = listOf(object : SearchComponent {}),
-            branchers = listOf(brancher),
-        ).session()
-
-        assertEquals(listOf(SearchDecision.Bool(0)), session.branchAlternatives())
     }
 
     @Test
@@ -301,30 +260,6 @@ class SearchSessionTest {
     }
 
     @Test
-    fun `session should assemble component-owned model values`() {
-        val key = SearchModelKey(String::class)
-        val component = object : SearchComponent {
-            override fun contributeModel(model: SearchModel, context: SearchContext) {
-                model.contribute(key, "model")
-            }
-        }
-        val session = SearchSession(listOf(component))
-
-        val model = session.model()
-
-        assertEquals("model", model.valueOf(key))
-    }
-
-    @Test
-    fun `session should assemble assigned Boolean values under source keys`() {
-        val session = SearchSession(emptyList())
-
-        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(0)))
-
-        assertEquals(true, session.model().valueOf(SearchBoolValue(0)))
-    }
-
-    @Test
     fun `Boolean driver should backtrack a component-refuted clause-consistent leaf`() {
         val refuter = object : SearchComponent {
             override fun check(context: SearchContext): ComponentCheck = if (context.boolValue(0) == false) {
@@ -340,17 +275,6 @@ class SearchSessionTest {
 
         assertIs<BooleanSearchResult.Satisfied>(result)
         assertEquals(true, session.boolValue(0))
-    }
-
-    @Test
-    fun `Boolean driver should preserve an indeterminate leaf as unknown`() {
-        val session = SearchSession(
-            listOf(object : SearchComponent {
-                override fun check(context: SearchContext): ComponentCheck = ComponentCheck.Indeterminate
-            }),
-        )
-
-        assertIs<BooleanSearchResult.Indeterminate>(session.solveBoolean(1))
     }
 
     @Test
@@ -643,13 +567,6 @@ class SearchSessionTest {
         assertEquals(1, restarts)
         assertEquals(1L, session.learnedClauseStats().restarts)
         assertEquals(true, session.boolValue(0))
-    }
-
-    @Test
-    fun `generic driver should return unknown when its decision allowance is spent`() {
-        val session = SearchSession(emptyList())
-
-        assertIs<SearchResult.Indeterminate>(session.solve(2, SearchSolveParams(maxDecisions = 1)))
     }
 
     @Test

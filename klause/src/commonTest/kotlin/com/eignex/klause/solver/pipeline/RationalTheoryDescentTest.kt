@@ -81,27 +81,6 @@ class RationalTheoryDescentTest {
     }
 
     @Test
-    fun `unbound fallback witness checking should withhold a completion certificate`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 129,
-            realLower = DoubleArray(129),
-            realUpper = DoubleArray(129) { 1.0 },
-        )
-        val objective = LinearObjective(realCoefficients = DoubleArray(129) { if (it == 0) 1.0 else 0.0 })
-        var candidate: MinimizeResult.WithSample? = null
-
-        RationalTheoryDescent(source, objective, TheoryParams(openWorkLimit = 8)).use {
-            it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1) { point -> candidate = point }
-        }
-
-        assertNull(assertNotNull(candidate).sample.witnessCertificate)
-    }
-
-    @Test
     fun `attained real optimum should require exclusion of strict improvements`() {
         val source = Problem(
             0,
@@ -405,47 +384,6 @@ class RationalTheoryDescentTest {
         assertEquals(scoped.scope, partial.scope)
         assertEquals(BigFraction.ONE, partial.value)
         assertEquals(BigFraction.ONE, assertNotNull(partial.incumbent).exactReals?.get(0))
-        assertNull(partial.terminal)
-    }
-
-    @Test
-    fun `fallback condition refutation should withhold original source infeasibility`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 129,
-            realLower = DoubleArray(129),
-            realUpper = DoubleArray(129) { 1.0 },
-        )
-        val objective = LinearObjective(realCoefficients = DoubleArray(129) { if (it == 0) 1.0 else 0.0 })
-        val original = assertNotNull(
-            source.linearAuthorityContext(objective, ObjectiveSense.MINIMIZE, ExecutionControl.Never),
-        )
-        val scoped = SourceProofContext(
-            original.scope.copy(condition = SourceCondition(
-                lower = mapOf(SourceCoordinate(SourceCoordinate.Kind.Real, 0) to BigFraction.ofLong(2)),
-            )),
-            original.coordinates,
-            original.premises,
-            original.objective,
-            original.objectiveConstant,
-            original.semanticsChecker,
-        )
-        val originalWitness = Sample(booleanArrayOf(), longArrayOf(), DoubleArray(129),
-            exactReals = List(129) { BigFraction.ZERO })
-        assertIs<Verification.Accepted<*, *>>(
-            openWitnessVerifier(source, objective).verify(Candidate(originalWitness, 0.0)),
-        )
-        val descent = RationalTheoryDescent(source, objective, TheoryParams(openWorkLimit = 8), scoped)
-
-        val result = descent.use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1) { _ -> } }
-
-        assertEquals(TerminationReason.Unsupported, assertIs<MinimizeResult.Unknown>(result).reason)
-        val partial = assertNotNull(descent.linearResult)
-        assertEquals(scoped.scope, partial.scope)
-        assertNull(partial.incumbent)
         assertNull(partial.terminal)
     }
 

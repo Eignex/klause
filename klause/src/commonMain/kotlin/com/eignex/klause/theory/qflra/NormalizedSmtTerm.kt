@@ -43,6 +43,8 @@ internal fun normalizeSmtTerm(
     fixed: Map<Int, FixedSmtColumn> = emptyMap(),
 ): NormalizedSmtTerm = normalizeSmtTerm(ExactOrderedTerms(expression), fixed)
 
+// Scaling by the first nonzero coefficient lets proportional expressions share a definition.
+// The signed scale preserves the direction of the original comparison; substituted fixings retain their premises.
 internal fun normalizeSmtTerm(
     ordered: ExactOrderedTerms,
     fixed: Map<Int, FixedSmtColumn> = emptyMap(),

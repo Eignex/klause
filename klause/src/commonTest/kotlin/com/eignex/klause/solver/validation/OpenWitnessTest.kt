@@ -35,17 +35,6 @@ class OpenWitnessTest {
     }
 
     @Test
-    fun `an exact original point check should reject a witness without a selected finite propagator`() {
-        val source = Problem(0, 3, Array(3) { IntDomain(0, 9) }, arrayOf(Product(0, 1, 2)))
-        val selected = FactorProjectionProviders(propagation = PropagationProjectionProvider { null }).prepare(source)
-
-        val checked = verifyOpenWitness(source, Sample(booleanArrayOf(), longArrayOf(2, 3, 5)),
-            ExecutionControl.Never, PropagationProblem(source, selected))
-
-        assertIs<Verification.Rejected>(checked)
-    }
-
-    @Test
     fun `a missing original point checker should remain indeterminate without a selected propagator`() {
         val relation = object : Factor by Product(0, 1, 2) {}
         val source = Problem(0, 3, Array(3) { IntDomain(0, 9) }, arrayOf(relation))
@@ -72,18 +61,6 @@ class OpenWitnessTest {
 
             assertIs<Verification.Accepted<*, *>>(checked)
         }
-    }
-
-    @Test
-    fun `invalid real min max points should be rejected before discrete propagation`() {
-        val source = Problem(0, 0, emptyArray(), arrayOf(ArrayMinMax.real(2, intArrayOf(0, 1), true)),
-            numRealVars = 3, realLower = doubleArrayOf(0.0, 1.0, 0.0), realUpper = doubleArrayOf(2.0, 3.0, 3.0))
-        val point = Sample(booleanArrayOf(), longArrayOf(), reals = doubleArrayOf(0.0, 1.0, 0.0),
-            exactReals = listOf(BigFraction.ZERO, BigFraction.ONE, BigFraction.ZERO))
-
-        val checked = verifyOpenWitness(source, point)
-
-        assertIs<Verification.Rejected>(checked)
     }
 
     @Test

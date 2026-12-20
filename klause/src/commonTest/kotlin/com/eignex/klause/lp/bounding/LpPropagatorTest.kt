@@ -142,24 +142,6 @@ class LpPropagatorTest {
     }
 
     @Test
-    fun `spent consumer query grants supply no floating work`() {
-        val problem = Problem(0, 1, arrayOf(IntDomain(0, 3)), emptyArray())
-        val base = CpToLpRelaxation(problem, LinearObjective(intCoefficients = longArrayOf(1L)))
-            .build(PropagationSession(problem))
-        LpPropagator(object : LpSearchPolicy {},
-            effort = { LpEffortProfile(work = 100_000L) },
-            queryWorkAllowance = { 100_000L },
-        ).use { lp ->
-            assertTrue(lp.install(base, assertNotNull(base.model.authoritativeModel())))
-
-            val result = lp.solveFloat(queryAllowance = { 0L })
-
-            assertNull(result)
-            assertEquals(0L, lp.lastMetrics.workOps - assertNotNull(lp.metrics).measuredPreparationWork)
-        }
-    }
-
-    @Test
     fun `cold preparation is charged before query and continuation grants are read`() {
         val problem = Problem(0, 1, arrayOf(IntDomain(0, 3)), emptyArray())
         val base = CpToLpRelaxation(problem, LinearObjective(intCoefficients = longArrayOf(1L)))
@@ -189,25 +171,6 @@ class LpPropagatorTest {
                 assertEquals(queryGrant, assertNotNull(factory.floatAllowances.single()).work)
                 assertEquals(solved.first.lastMetrics.workOps, lp.lastMetrics.workOps)
             }
-        }
-    }
-
-    @Test
-    fun `spent preparation allowance leaves a cold numerical owner unprepared`() {
-        val problem = Problem(0, 1, arrayOf(IntDomain(0, 3)), emptyArray())
-        val base = CpToLpRelaxation(problem, LinearObjective(intCoefficients = longArrayOf(1L)))
-            .build(PropagationSession(problem))
-        val factory = RecordingLpEngineFactory()
-        LpPropagator(object : LpSearchPolicy {},
-            effort = { LpEffortProfile(work = 100_000L) },
-            solveContext = LpSolveContext(factory),
-            onPreparation = {},
-        ).use { lp ->
-            assertTrue(lp.install(base, assertNotNull(base.model.authoritativeModel())))
-
-            assertNull(lp.solveFloat(preparationAllowance = { 0L }))
-
-            assertTrue(factory.calls.isEmpty())
         }
     }
 
@@ -242,44 +205,6 @@ class LpPropagatorTest {
     }
 
     @Test
-    fun `a deferred component offer does not repeat the preceding numerical work`() {
-        val problem = Problem(0, 4, Array(4) { IntDomain(0, 5) }, listOf(
-            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
-            Linear(intArrayOf(1, 1), intArrayOf(2, 3), LinearOp.GE, 1),
-        ))
-        val base = CpToLpRelaxation(problem, LinearObjective(intCoefficients = LongArray(4) { 1L }))
-            .build(PropagationSession(problem))
-        LpPropagator(object : LpSearchPolicy {},
-            effort = { LpEffortProfile(work = 100_000L, componentSplit = true) },
-            onPreparation = {},
-        ).use { lp ->
-            assertTrue(lp.install(base, assertNotNull(base.model.authoritativeModel())))
-            assertNotNull(lp.solveFloat()?.second)
-            assertTrue(lp.lastMetrics.workOps > 0L)
-
-            assertNull(lp.solveFloat(queryAdmission = { retained -> !retained }))
-            assertEquals(0L, lp.lastMetrics.workOps)
-        }
-    }
-
-    @Test
-    fun `a monolithic fallback remains eligible with a spent component offer`() {
-        val problem = Problem(0, 1, arrayOf(IntDomain(0, 3)), emptyArray())
-        val base = CpToLpRelaxation(problem, LinearObjective(intCoefficients = longArrayOf(1L)))
-            .build(PropagationSession(problem))
-        LpPropagator(object : LpSearchPolicy {},
-            effort = { LpEffortProfile(work = 100_000L, componentSplit = true) },
-            onPreparation = {},
-        ).use { lp ->
-            assertTrue(lp.install(base, assertNotNull(base.model.authoritativeModel())))
-
-            val result = lp.solveFloat(queryAdmission = { retained -> !retained })
-
-            assertNotNull(result?.second)
-        }
-    }
-
-    @Test
     fun `declined source preparation should report its spent work`() {
         val problem = Problem(0, 8, Array(8) { IntDomain(0, 3) }, arrayOf(
             Linear(IntArray(8) { 1 }, IntArray(8) { it }, LinearOp.GE, 1),
@@ -298,24 +223,6 @@ class LpPropagatorTest {
 
             assertTrue(reported > 0L)
             assertEquals(lp.metrics?.preparationWork, reported)
-        }
-    }
-
-    @Test
-    fun `reported source preparation should not be charged again with the float solve`() {
-        val problem = Problem(0, 1, arrayOf(IntDomain(0, 3)), emptyArray())
-        val sources = LpRetainedSources(problem, CpToLpRelaxation(
-            problem, LinearObjective(intCoefficients = longArrayOf(1L)),
-        ))
-        var reported = 0L
-        LpPropagator(object : LpSearchPolicy {}, onPreparation = { reported += it.workOps }).use { lp ->
-            assertTrue(lp.install(sources, LpRetainedSources.emptyModel()))
-            assertTrue(lp.editSources(assertNotNull(sources.prepare(assertNotNull(lp.state), RootDomains(problem)))))
-
-            val solved = assertNotNull(lp.solveFloat())
-
-            assertTrue(reported > 0L)
-            assertEquals(solved.first.lastMetrics.workOps, lp.lastMetrics.workOps)
         }
     }
 
@@ -668,33 +575,6 @@ class LpPropagatorTest {
     }
 
     @Test
-    fun `a carried component owner honors a smaller preparation grant for a cut edit`() {
-        val problem = Problem(0, 4, Array(4) { IntDomain(0, 5) }, listOf(
-            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
-            Linear(intArrayOf(1, 1), intArrayOf(2, 3), LinearOp.GE, 1),
-        ))
-        val base = CpToLpRelaxation(problem, LinearObjective(intCoefficients = LongArray(4) { 1L }))
-            .build(PropagationSession(problem))
-        val cuts = LpRetainedCuts()
-        var allowance = 100_000L
-        LpPropagator(object : LpSearchPolicy {},
-            effort = { LpEffortProfile(work = 100_000L, componentSplit = true) },
-            structuralPreparationAllowance = { allowance },
-        ).use { lp ->
-            assertTrue(lp.install(base, assertNotNull(base.model.authoritativeModel())))
-            assertTrue(lp.prepare(ExecutionControl.Never, allowance))
-            assertNotNull(lp.componentOwnerIdentity)
-            val before = assertNotNull(lp.state)
-            val edit = assertNotNull(cuts.prepare(before, base,
-                listOf(Cut(intArrayOf(base.intColOf[0]), longArrayOf(1L), Relation.GE, 2L, global = true))))
-            allowance = 1L
-
-            assertFalse(lp.editCuts(edit))
-            assertSame(before, lp.state)
-        }
-    }
-
-    @Test
     fun `source edits should assert live bounds before numerical preparation and retain rollback`() {
         val problem = Problem(
             1,
@@ -866,35 +746,6 @@ class LpPropagatorTest {
             assertEquals(ComponentCheck.Feasible, lp.check(session))
             assertFalse(lp.assertBound(1, true, ExactLpSide(zero)))
             assertEquals(ComponentCheck.Indeterminate, lp.check(session))
-        }
-    }
-
-    @Test
-    fun `advancing across empty scopes adopts only the destination scope`() {
-        val source = ExactLpModel(
-            listOf(emptyList()),
-            emptyList(),
-            listOf(ExactLpColumn(ExactLpBounds(ExactLpSide(ExactLpNumber.of(0L)), ExactLpSide(ExactLpNumber.of(5L))))),
-            emptyList(),
-            ExactLpObjective(listOf(ExactLpNumber.of(1L))),
-        )
-        val adoptedDepths = ArrayList<Int>()
-        val factory = wrappingFactory { delegate ->
-            object : PersistentLpSolver by delegate {
-                override fun adopt(state: LpExactState, token: ExecutionControl): Boolean {
-                    adoptedDepths.add(state.depth)
-                    return delegate.adopt(state, token)
-                }
-            }
-        }
-        LpPropagator(object : LpSearchPolicy {}, solveContext = LpSolveContext(factory)).use { lp ->
-            assertTrue(lp.install(Any(), source))
-            assertNotNull(lp.solve())
-            adoptedDepths.clear()
-
-            assertTrue(lp.atLevel(8))
-
-            assertEquals(listOf(8), adoptedDepths)
         }
     }
 

@@ -11,6 +11,8 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.gcdMagnitude
 
 internal object PresolveShared {
+    // Reserve larger complexity values for open columns so closing a side registers a
+    // reduction even when the remaining finite interval spans the entire signed word.
     internal const val OPEN_INT_SIDE_COMPLEXITY = 65L
     internal const val COMPLETELY_OPEN_INT_COMPLEXITY = 66L
 

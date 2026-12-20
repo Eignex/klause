@@ -16,16 +16,8 @@ application, publication and other time. Publication includes synchronous offers
 to the incumbent exchange, including deferred checks at a portfolio query
 boundary. Pauses in the result consumer
 remain outside active time.
-Scoring telemetry counts picks that unwind on cooperative cancellation and their
-elapsed nanoseconds, including probe restoration. This time is a subset of active
-selection time, not extra CPU or a measure of discarded work: a source may retain
-bounded coverage between picks. A null pick without scoring interruption is not
-counted as an interruption.
-
-Optional residual capture retains representative violated factors. Exact rows keep
-at most sixteen tagged terms and integer root-domain bounds; scalars beyond 256
-bits carry an omission marker. Activity comes from the committed integer grader;
-unsupported graders remain explicit, and capture does not confer source authority.
+Scoring and residual telemetry observe selection interruption and representative
+violated factors. Residual capture does not confer source authority.
 
 This chapter describes strategies, preparation and definitions.
 [Neighborhoods and restarts](13-neighborhoods.md) covers scoring probes, structured
@@ -59,26 +51,12 @@ the assignment, weights and random state belong to each `LocalSearchState`. Its
 `LocalSearchProbe` owns reversible scoring and restoration through the same
 primitive mutation paths as committed moves.
 
-Unguarded unit-integer affine `AllDifferent` maintains multiplicities of exact offset values.
-A source move updates every operand reading that coordinate, including aliases;
-probes restore the counts and discard zero-count keys. Its excess grade matches
-full exact collision grading. Bounded repair proposals choose unused affine values
-through source-domain moves and the ordinary move sink's ownership filters.
-Atomic source-value swaps use the pair-swap kernel and are scored against every
-affected factor; they do not require implicit seeding.
-When a plain seeded `AllDifferent` owns the chosen source, repair delegates bounded
-swaps to that owner's existing kernel. Reciprocal domains, pins and defined
-coordinates still filter both endpoints, and the owner's feasibility is preserved.
-Other affine and reified operands retain their complete grading path.
-
 Optimization uses two phases. While the hard cost is positive, the walk fights for
 feasibility. At zero cost it descends on the objective, either through the
 strategy's own feasibility-preserving moves or, for violation-native strategies, by
 treating an `objective ≤ incumbent` ratchet as one more constraint. Every strategy
 therefore optimizes on an optimization model; a satisfaction model ends at its first
 feasible point.
-If an objective move breaks feasibility, a primitive Boolean flip undoes itself
-through the ordinary mutation path. Other moves restore from a saved assignment.
 
 ## Strategies and moves
 
@@ -132,9 +110,8 @@ axis gates the plateau-escape sources on its stall signal.
 Every source closes its candidates through the ordinary move sink, which applies
 pin, definition and implicit-owner filters. A compound touching a pin is rejected
 whole; parts on defined or foreign-owned coordinates are dropped. The driver then
-applies configuration and tabu filters, scoring and acceptance. An optional internal
-tally counts offered, pin-rejected, trimmed, admitted and committed compounds for
-diagnostic consumers; it draws no random values and changes no candidate.
+applies configuration and tabu filters, scoring and acceptance. An optional tally
+observes compound filtering and commitment without changing proposals.
 
 Internal objective proposal controls can select term or cone-leaf integer hotspots
 independently of adjacent or geometric leaf steps. They require every cone to be
@@ -146,17 +123,9 @@ proposal controls confer no source feasibility or proof authority.
 proposals during search initialization. It reuses the supplied functional cones
 and the live invariant network, checking exact canonical term agreement in
 resumable preparation batches. Unsupported cones keep canonical execution.
-Each pick visits at most eight Boolean/integer leaves through the ordinary sink;
-a retained cursor advances before synthesis so expensive or blocked leaves cannot
-starve later coordinates. Integer proposals use bounded geometric distances and
-domain endpoints, with checked word-range arithmetic. The cursor survives slices
-and assignment restarts. A fresh search rechecks the objective and network and
-discards the old cursor; model replacement requires its own solver state.
-Preparation, candidate synthesis, scoring probes and closure spend the containing
-active deadline. Move/restart allowances retain their existing units and do not
-count candidates as moves. `geometricProposalRuns`, `geometricProposalDeclines`
-and `geometricProposalCandidates` distinguish qualification from sink offers;
-offers are neither distinct source points nor accepted transitions.
+The retained proposal cursor survives slices and assignment restarts. A fresh search
+revalidates the live objective and network. Proposal work consumes the containing
+allowance, and candidates do not count as committed moves.
 
 ### Scoring
 
@@ -213,12 +182,9 @@ feedback snapshot:
   Learned weights survive restarts; the assignment, tabu clock and
   configuration-checking flags reset.
 
-Stall schedules and diversification hooks share a progress window that observes
-one cost per engine step and re-anchors when the step counter rewinds. Weight and
-plateau schedules also recognize a lower repair fraction at equal integer cost;
-kick progress requires a strict integer-cost drop. A weight bump or successful kick restarts
-its own window while retaining the best cost. Plateau noise retains its window
-across weight bumps, and unsuccessful kick generation leaves its window elapsed.
+Stall schedules and diversification hooks measure progress across engine steps.
+Weight and plateau schedules can recognize fractional repair progress at equal
+integer cost, while kicks require a strict integer-cost drop.
 
 ### Tabu and configuration checking
 
@@ -268,8 +234,6 @@ batch ends projection preparation and active callers receive the original failur
 Each variable's occurrence index lists each active factor once, so a move
 updates every invariant reading the coordinate exactly once. Assignments, random
 generators, weights and invariant payloads belong to each live state.
-When preparation also builds a propagation index, a wakeup row with the same
-ordered factors as its full occurrence row shares the backing array.
 
 The objective ratchet is a private scoring factor. With built-in propagation it
 shares the prepared root domains and deductions under a fresh factor selection
@@ -278,65 +242,18 @@ invariants and occurrence rows. The overlay appends its private scorer and exten
 only the rows for coordinates with objective terms. A custom propagation provider
 retains its root propagation path.
 
-Dense Cumulative profiles hold at most 1,048,576 time slots. Wider horizons and
-task ends outside the signed integer range use a sweep of start and end events
-with storage proportional to task count. The sweep grades proposed and committed
-moves over the full footprint of each task. Timeline-based relocations require the
-dense profile. Search windows bound candidate generation and supply no source
-refutation.
+Wide scheduling horizons use event-based Cumulative grading, while dense profiles
+also supply timeline-based relocation moves. Search windows bound candidate
+generation and supply no source refutation.
 
-Unmaintained flat Boolean objective folds have a private reader index from leaf
-coordinates to priced terms. A primitive flip evaluates only those terms; compound
-flips combine parity and visit each affected term once. Cost differences retain exact
-integer cancellation before conversion to a score. Preparation resumes in batches
-of 256 entries and admits at most one million Boolean coordinates, 250,000 terms
-and two million reader entries. A maintained-network probe uses its saved coordinates
-to score the actual changed Boolean leaves, then restores the committed state.
-Nested, mixed and opaque objective cones use the generic evaluator. The index
-supplies heuristic scores;
-complete grading and the canonical objective retain admission authority. Maintenance checks
-for the linear term view resume in batches of 256 definitions before move scoring.
+Scoring uses indexed or incremental paths for extensional factors, Boolean objectives
+and signed Boolean aggregates where supported. Other paths retain complete grading.
+Each invariant must substitute a changed coordinate into all its occurrences, and
+worker-private payloads reconcile the resulting degree.
 
-Reified cardinality and pseudo-Boolean invariants share signed aggregate flip
-accounting with their Boolean break/make helpers. Their truth predicates, initial
-aggregates and repair proposals remain factor-specific.
-Scoring a signed-word `PseudoBoolean` factor reads its ordered coefficients.
-Each live state owns its running activity.
-
-Global cardinality maintains one tally per distinct cover value and evaluates each
-original count entry against its value's tally.
-
-Invariants substitute a new value into every position that reads the moved
-coordinate. Product residuals are computed exactly, with a private 128-bit
-temporary on overflow, so an overflowing product cannot satisfy a signed-word
-endpoint.
-
-Ground Table invariants share bounded immutable relation postings across factors
-using the same relation arrays. A coordinate edit updates distances only for rows
-matching its old or new value in each occurrence column. Worker-private distance
-buckets maintain the exact minimum and select the two closest repair rows, with
-ties ordered by row index. Candidate scoring uses a private count histogram and
-visits each affected row once; repeated-coordinate probes retain a row-stamp array.
-Compound probes use accepted-edit maintenance and restoration.
-Interval tables and relations outside the index budget retain exact row scans.
-Each live Table payload holds three integers per row plus bucket heads and counts.
-
-MDD invariants retain forward and backward minimum-Hamming-distance layers. An
-accepted coordinate edit propagates from its first and last occurrence until the
-layers stabilize beyond all changed positions. A reusable widest-layer scratch
-buffer avoids rebuilding the lattice. Cost-only edits keep the distance lattice
-and cached path weight; word edits reconcile the weight before exposing the exact
-cost gap. A single-position
-candidate recombines one layer, while repeated-position candidates recompute the
-distance with every occurrence substituted.
-
-Satisfaction slices adapt their cancellation polling to elapsed move cost, with
-clock checks inside the polling window. Read-only extensional scoring and repair
-scans poll in work batches; interruption discards their candidate scratch without
-changing the committed assignment. Reversible compound probes observe interruption
-between fully reconciled primitive edits and definition outputs, then restore
-their saved coordinates without interruption. Individual primitive probe edits
-and restoration remain atomic work.
+Read-only extensional scoring and repair scans poll for interruption without
+changing the committed assignment. Reversible compound probes restore their
+saved coordinates before returning.
 
 Retained runs apply extensional integer moves through a private operation cursor.
 Table postings and interval scans, MDD distance layers, factor reconciliation and
@@ -346,25 +263,19 @@ no candidate or committed-move count until all payloads, degrees and definitions
 agree. Closing the run discards its cursor and private state. Other invariant kinds,
 allocations and individual definition evaluations remain cooperative atomic work.
 
-Preparation is resumable. A handle keeps private cursors for buffers, assignment
-loading, implicit seeding, definition readers, repair graphs, warm weights and
-factor payloads, and advances in batches of at most 256 items between cancellation
-polls. A suspension draws no extra random values and repeats no completed work.
-Partial state stays private until all factors are scored and the initial greedy pass
-completes; shared indexes are published only when complete. Preparation consumes
-time but no move allowance. Individual allocations and factor visits stay atomic, so
-these are cooperative boundaries rather than elapsed-time bounds.
+Preparation is resumable across slices, including assignment initialization,
+seeding, definition construction and factor payloads. A suspension draws no extra
+random values and repeats no completed work. Partial state stays private until
+all factors are scored and the initial greedy pass completes. Shared indexes are
+published only when complete. Preparation consumes time but no move allowance.
+Individual allocations and factor visits stay atomic.
 [Portfolio preparation revisits](15-portfolio-scheduling.md#preparation-revisits)
 admit every initial sibling before extra visits.
 
 ### Initialization and implicit table moves
 
-`GreedyInit` walks the variables in shuffled order and commits, for each, the value
-that minimizes the current cost: a Boolean flip is kept unless it raises the cost,
-and an integer tries every value of a domain of at most 16 values or 16 sampled
-ones. It is one forward pass that never raises the cost; the aim is a low-violation
-start, not feasibility. Tabu and configuration marking are suppressed during it, and
-pinned, defined and implicitly owned coordinates are skipped.
+`GreedyInit` makes a single cost-nonincreasing pass over admissible coordinates
+for a low-violation start.
 
 Implicit seeding gives elected structural globals a satisfying start. Implicit table
 moves select values from a support row intersected with root domains; frozen
@@ -372,34 +283,18 @@ coordinates keep their values and an unreachable row produces no partial move.
 Tables reading defined integers decline implicit seeding, because a definition could
 rewrite them outside the chosen row. Built-in random restarts apply implicit seeding
 and the definition sweep before costs are initialized.
-Lexicographic seeding preserves its deciding first coordinates when either appears
-again in a suffix, so suffix initialization cannot erase the strict ordering.
 
 An owned AllDifferent's swaps and rotations keep its occupied value set. The opt-in
-`unused-values` source lets a satisfied owner without optional entries or excepted
-values leave it: one owned coordinate takes an unused value of its domain, or an
-alternating path of two or three owned coordinates shifts into held values and ends
-at an unused one. Pinned, defined and foreign-owned coordinates never take part, a
-path is published whole, and the move is scored like any other. The scan is bounded,
-so a miss is not exhaustion; a scope whose domains fit the scan and hold no unused
-value, such as a small closed permutation, draws no random value and leaves the
-trajectory unchanged.
+`unused-values` source adds entries and alternating paths into unused values, while
+respecting ordinary move ownership and complete scoring. A missed bounded scan does
+not establish exhaustion.
 
 ### Source definition materialization
 
 Definitions come from two places. A source can supply neutral `DefinitionHint`
 relations, as FlatZinc and XCSP3 do through `SourceSetup`, and the consumer can
-infer native definitions from its working factors. Unchanged Boolean folds share their
-source metadata and literal buffers during projection. The dependency graph keeps
-separate integer and Boolean output indexes and stores follower lists only for
-definitions with dependents. It reads Boolean fold inputs directly from the signed
-literals. For a profile that establishes the working factors are all clauses, hint
-preparation proceeds directly to the Boolean folds with the same inspection debit.
-Without hints, absolute-value, product, power, quotient and remainder outputs are
-still maintained.
-
-Uniform built-in scoring with exact point checks needs no supplemental candidate
-check index. Scheduling windows apply only to models with integer domains.
+infer native definitions from its working factors. Without hints, absolute-value,
+product, power, quotient and remainder outputs are still maintained.
 
 `PortfolioBuilder` requests the view only after composing the actual local-search or
 ALNS configurations, so a complete-only pool never builds it. Each worker constructs
@@ -411,13 +306,10 @@ keeps ordinary heuristic execution.
 
 When no move sweep survives, a functional, self-owned recipe over an explicitly
 lowered WCNF model can use the complete Boolean cost sweep captured with its objective.
-Every definition must be a priced flat Boolean fold over free leaves, and every priced term must have
-one unique definition. Capture admits at most one million Boolean coordinates,
-250,000 terms and two million literal readers, charging visits to preparation.
 The worker builds its network through ordinary resumable initialization; complete
-grading and the canonical objective still admit incumbents. Existing move
-sweeps, other source formats, canonical or geometric guidance, ratcheted recipes
-and recipes without per-move invariants retain their selected definition view.
+grading and the canonical objective still admit incumbents. Existing move sweeps,
+other source formats, canonical or geometric guidance, ratcheted recipes and
+recipes without per-move invariants retain their selected definition view.
 
 Competing, cyclic and cycle-dependent outputs remain searched. Source bounds decide
 when signed-word kernels are safe; wider intermediates use exact evaluation.
@@ -425,19 +317,12 @@ when signed-word kernels are safe; wider intermediates use exact evaluation.
 existing order and retains the sweep nodes for evaluation. This optional gradient
 view agrees with the canonical objective at every feasible assignment. Source
 factors stay enforced, and hints grant no feasibility or proof authority.
-On a clause-only source with no move sweep, a Boolean gradient retains the ordered
-source folds and borrows the objective's coefficient buffer.
-Native Element cones evaluate their selected constant or variable cell. An invalid
-index retains the stored result, matching the maintenance node's no-write behavior.
 Live-network scoring reads the canonical terms after the complete maintained probe,
 including output-domain clamping.
 
 The [weighted-clause source](04-finite-formats.md#wcnf) shares one soft-clause
 occurrence index across local workers. Each worker tracks the exact cost of its
-current assignment. A move visits the clauses that contain its changed Boolean
-variables. Compound moves compare each affected clause in the committed and
-proposed assignments once. The worker keeps the exact incumbent cost for
-comparison when two costs round to the same score.
+current assignment. Exact cost orders incumbents when floating scores coincide.
 
 Experimental channel views can leave admitted Boolean-value, Element-value or
 predicate outputs searched while retaining the other nodes in dependency order.
@@ -467,20 +352,11 @@ implicit-owner filters, and the complete move is graded before acceptance.
 | Element | Selected cell or matching index, with bounded alternatives |
 | Affine | One/two-input inverse with unit output coefficient; single repairs before bounded joint moves |
 
-Nested repairs follow at most 16 definitions. Overflow, nonintegral inverses and
-unsupported definitions decline the candidate without stopping the scan. Each state
-owns its traversal workspace and marks each affected node once. It can reuse its last
-single-coordinate cone when the network has no selection-dependent Element readers.
-Definition evaluations are cached per state: coordinate writes invalidate direct
-readers and mark the written coordinate's producer for reconciliation, including on
-probe rollback. Propagation visits pending members of the full affected cone in
-topological order, scanning the shorter of its node list and packed word span.
-Evaluation caches start on the first affected move. Writes can enqueue later nodes;
-blocked outputs remain pending for a later visit with live pin and implicit-owner
-checks. An unchanged intermediate does not prevent repair of an inconsistent
-descendant. Recomputation after external assignment writes clears every evaluation,
-and network replacement discards both caches. Reentrant use throws before mutating
-the workspace.
+Inverse repair has bounded search effort and declines unsupported inverses without
+stopping the scan. Each state owns its definition traversal and evaluation caches.
+Coordinate changes invalidate affected evaluations, including on probe restoration.
+Blocked outputs stay pending under live assumptions, and external writes require
+reconciliation before scoring.
 
 `LocalSearchState.inspectMove` exposes the ordinary reversible probe for explicit
 diagnostic consumers. It captures the candidate assignment, maintained outputs
@@ -489,12 +365,8 @@ It consumes no random values; assignment copies are charged to the
 caller. Inspection supplies neither source validation nor proof authority.
 
 Boolean-only clause models close native proposals under clause implications before
-ranking. Pending falsifications of a longer clause share one queued visit; newly
-forced literals can enqueue it again. Forced literals and mandatory clause visits
-propagate to a fixpoint, then a newly broken longer clause
-gets a replacement supporter ranked by break score, objective delta and literal
-order. Conflicts reject the whole proposal. These closures are heuristic proposals,
-not deductions; every clause and pin is kept for full grading.
+ranking. Conflicts reject the whole proposal. Closures are heuristic proposals.
+Every clause and pin is kept for full grading.
 
 Retained Boolean clause walks with definition repairs charge candidate-factor,
 objective and implication inspections to
@@ -524,11 +396,9 @@ Value-driven moves carry equality indicator flips through connected unit equalit
 channels, so a single `IntSet` moves its indicators with it; repeated flips are read
 by their final parity.
 
-Violated Table rows keep single-coordinate repairs and add at most two joint tuple
-repairs. Tuple moves protect every table coordinate from counter-shifts, so a
-protected changed coordinate rejects the whole move and the chosen row stays
-supported. Satisfied linear equalities counter-shift the first admissible partner
-whose coefficient divides the driving drift.
+Violated Table rows also offer joint tuple repairs, reconciled with affected linear
+equalities through the ordinary repair sink. Protected table coordinates preserve
+the chosen support row.
 
 ---
 

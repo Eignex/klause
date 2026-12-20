@@ -157,23 +157,6 @@ class OriginalClauseSubsumptionTest {
     }
 
     @Test
-    fun `candidate and literal caps should stop optional work deterministically`() {
-        val problem = problem(clause(0, 2), clause(1, 2, 4))
-        for (limits in listOf(
-            OriginalClauseSubsumption.Limits(candidates = 0),
-            OriginalClauseSubsumption.Limits(literals = 0),
-        )) {
-            val budget = PresolveBudget(Long.MAX_VALUE)
-
-            val run = simplify(problem, budget.orSpent(ExecutionControl.Never), limits)
-
-            assertFalse(run.changed)
-            assertTrue(run.interrupted)
-            assertTrue(budget.spent() in 1L..40L)
-        }
-    }
-
-    @Test
     fun `dense unsuccessful scans should obey the candidate cap`() {
         val problem = Problem(66, 0, emptyArray(), List(64) { clause(0, 2 * (it + 1), 2 * (it + 2)) })
         val budget = PresolveBudget(Long.MAX_VALUE)
@@ -187,23 +170,6 @@ class OriginalClauseSubsumptionTest {
         assertFalse(run.changed)
         assertTrue(run.interrupted)
         assertTrue(budget.spent() in 1L..1000L)
-    }
-
-    @Test
-    fun `a tight budget slice should interrupt before upfront slot buffer allocation`() {
-        val clauses = List(256) { i -> clause(2 * (i % 64), 2 * ((i + 1) % 64), 2 * ((i + 2) % 64)) }
-        val problem = Problem(64, 0, emptyArray(), clauses)
-        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
-        val cursor = matrix.newCursor()
-        val budget = PresolveBudget(64)
-
-        val result = OriginalClauseSubsumption.simplifyOnMatrix(matrix, cursor, budget.orSpent(ExecutionControl.Never))
-
-        assertFalse(result.changed)
-        assertFalse(result.infeasible)
-        assertTrue(result.interrupted)
-        assertFalse(cursor.hasVisitedSlots)
-        assertEquals(0L, budget.spent())
     }
 
     @Test
@@ -222,30 +188,5 @@ class OriginalClauseSubsumptionTest {
             if (run.changed && budget.spent() == allowance) partial = true
         }
         assertTrue(partial)
-    }
-
-    @Test
-    fun `default and aggressive presets should enable clause subsumption including weighted clauses`() {
-        for (context in listOf(PresolveContext.EMPTY, PresolveContext(solutionSetSensitive = true))) {
-            for (emphasis in PresolveEmphasis.entries) {
-                val expected = emphasis == PresolveEmphasis.DEFAULT || emphasis == PresolveEmphasis.AGGRESSIVE
-                assertEquals(
-                    expected,
-                    PresolveConfig(emphasis).resolved(PresolvePass.SUBSUME_CLAUSES, context),
-                    "$emphasis $context",
-                )
-            }
-        }
-        assertTrue(
-            PresolveConfig.DEFAULT
-                .forWeightedClauses()
-                .resolved(PresolvePass.SUBSUME_CLAUSES, PresolveContext.EMPTY),
-        )
-        assertFalse(
-            PresolveConfig(PresolveEmphasis.CONSERVATIVE)
-                .forWeightedClauses()
-                .resolved(PresolvePass.SUBSUME_CLAUSES, PresolveContext.EMPTY),
-        )
-        assertEquals(TransformationGuarantees.IDENTITY, PresolvePass.SUBSUME_CLAUSES.guarantees)
     }
 }

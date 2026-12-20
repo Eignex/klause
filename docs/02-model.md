@@ -9,22 +9,12 @@ immutable assignments. A view alone authorizes no result.
 
 `Problem` stores source integer declarations as bounds and, where necessary,
 `SourceIntDomains` value sets. Mutable search domains belong to `BakedProblem` and
-the propagation session; a declaration assigns no engine ownership. Domain tables
-record whether their endpoint storage is stable or shares a live array. Views
-carrying a shared table retain that distinction even when their model type changes.
-Run-backed integer domains subtract sorted exclusions by splitting their present
-runs. The work depends on the runs and exclusions, even when the represented
-values would fit an indexed span.
+the propagation session. A declaration assigns no engine ownership.
 
-A `Problem` owns its structural arrays. `Problem.of` captures the factor array,
-implied mask and real bounds once; the list form of `withFactors` captures its factor
-list and mask and carries the real bounds from its source. Internal builders transfer
-fresh or already-owned arrays through internal constructors without a copy and never
-write them afterwards, so derived models may share a source's arrays. Reads return
-that storage without allocating, and readers never write it. `Factor` payloads stay
-borrowed read-only: every factor, built-in or custom, keeps its payload, membership
-and structural key unchanged while any model, plan, lazy operation or proof uses it.
-A rewrite creates a fresh source scope.
+A `Problem` owns its structural arrays. Derived models may share owned
+read-only arrays. Factor payloads stay borrowed read-only throughout the lifetime
+of all models, plans, operations and proofs that use them. A rewrite creates a
+fresh source scope.
 
 Real coordinates are declared the same way. `RealFiniteDomain` retains an immutable
 finite set of exact binary64 values for one real coordinate. `Power` retains a fixed
@@ -85,11 +75,9 @@ witness check. `Sample.symbolicReals` retains exact analytic expressions for
 transcendental coordinates (see
 [exact analytic real coordinates](22-exact-arithmetic.md#exact-analytic-real-coordinates)).
 
-Public linear objective constructors copy caller-supplied coefficient arrays.
-Internal builders can transfer ownership of finished coefficients, and engine
-objectives can share the captured buffers of a lowered specification. Public
-getters return independent copies. Incumbent extensions supply immutable assignment
-and objective payloads, or capture producer state in their verifier before acceptance.
+Linear objectives own their coefficient buffers. Incumbent extensions supply
+immutable assignment and objective payloads, or capture producer state in their
+verifier before acceptance.
 
 ## Quadratic objective representation
 
@@ -143,15 +131,9 @@ Hall and assignment cuts require plain mandatory distinctness.
 
 `AllDifferentTuples` retains equal-width ordered rows, including repeated integer
 coordinates. Rows must differ in at least one position; values may repeat within a
-row. Its representation and engine preparation use space proportional to the source
-coordinates, without tuple-pair or domain-product enumeration. Finite propagation
-rejects identical variable rows and hashes fully fixed rows, explaining a clash
-from the two rows' bounds. This gives an exact assignment check without partial-row
-filtering. Local search maintains tuple multiplicities and grades the excess above
-one per tuple. A move updates every row reading its coordinate once; zero-count
-entries are removed, so state does not retain the walk's history. Full tuple values
-resolve hash collisions. Factor preparation and propagation visits remain atomic
-linear scans between the engine's cancellation polls.
+row. Finite propagation checks fixed rows for duplicates, while local search
+scores tuple collisions. Neither projection enumerates tuple pairs or domain
+products.
 
 ### Distinct-value counts
 
@@ -212,11 +194,8 @@ assignments.
 `factor.arithmetic.Linear` is the single linear factor kind. Terms span separate
 Boolean, integer and real column namespaces, stored in canonical column order with
 repeated columns summed and zero-sum terms dropped; empty rows are permitted.
-Structural hashing orders remapped terms by namespace and full column ID, coalescing
-aliases and dropping zero sums, including synthetic IDs used in symmetry refinement.
-A binary64 coefficient retains its authored contributions per column, with negative
-zero normalized to positive zero, so exact arithmetic reads the rational sum and
-source-tolerance checks keep the authored coefficient magnitudes.
+Binary64 coefficients retain their authored contributions so exact arithmetic and
+source-tolerance checks read the appropriate source magnitudes.
 
 The right-hand side is either an interval with at least one finite endpoint (optional
 lower and upper bounds, each with a strictness flag) or an excluded point (`!=`).
@@ -224,60 +203,36 @@ Equal closed endpoints state equality (`=`), and distinct finite endpoints state
 ranged row sharing one coefficient vector. Strictness stays open only when real
 columns or binary64 constants are present; integral rows without real columns
 normalize strict `< b` to `<= b - 1` and `> a` to `>= a + 1`, promoting to arbitrary
-precision on signed 64-bit overflow. One-sided lower-bounded rows (`>=` or `>`)
-canonicalize to upper-bounded rows (`<=` or `<`) by exact negation across every
-reification mode and storage width, promoting `Long.MIN_VALUE` constants to arbitrary
-precision before negation so canonical counterparts share a structural key. Exact
-checks and positive-tolerance checks (activity slack, equilibration scale, strict
-margins and false-branch complements) are invariant under this negation. For exact
-ranged intervals whose sides have distinct original denominators, per-side source
-divisors are retained so tolerance checks rescale each side to its authored scale
-while reusing sides whose divisor is one.
+precision on signed 64-bit overflow. One-sided lower bounds canonicalize to upper
+bounds by exact negation. Source-tolerance checks preserve each authored side's scale.
 
 Each `Linear` row carries a reification mode (`NONE`, `IMPLIED` or `EQUIVALENT`)
 and, for `IMPLIED` and `EQUIVALENT`, an activating Boolean literal. `NONE` asserts
-the row unconditionally; finite propagation over a ranged interval computes the
-activity range once and records which side justified each inference. `IMPLIED`
-asserts `lit -> row` over a single comparison or a ranged interval and leaves the
-row unrestricted when `lit` is false. Its `linearForm` is absent so unconditional
-linear consumers never treat a guarded row as implied; LP premises, tolerance checks
-and theory encoders read the guarded form directly. Finite integer-only single-comparison
-implied rows keep native one-way bounds propagation (compact or wide), guarded integer
-conflict learning, incremental local-search scoring, and forward big-M LP emission when
-`lit` is unpinned. `EQUIVALENT` asserts `lit <-> row`
-in both directions over a single comparison; integer-only rows keep native
-biconditional propagation (compact when activity and complement arithmetic fit signed
-64-bit bounds, wide otherwise) rather than decomposing into two implied rows.
+the row unconditionally. `IMPLIED` asserts
+`lit -> row` and leaves it unrestricted when the activator is false. Its linear
+form is absent for unconditional consumers. LP premises, tolerance checks and
+theory encoders read its guarded form. `EQUIVALENT` asserts `lit <-> row`
+in both directions over a single comparison. Native finite enforcement is
+available for all three integer forms.
 
-Coefficients and bounds are stored at the narrowest exact width. Compact 64-bit
-storage holds word-sized coefficients (unit, 32-bit or 64-bit packed) and `Long`
-endpoints when every value fits signed 64-bit range. Arbitrary-precision storage
-holds `BigInt` values cleared by positive denominator LCM (or negated `Long.MIN_VALUE`
-constants) outside 64-bit range; the numerical LP projection emits representable
-scaled or outer-rounded rows when possible and otherwise weakens the relaxation,
-leaving enforcement to wide propagation or the selected exact linear or polynomial
-consumer. Binary64 float storage holds finite `Double` coefficients and endpoints
-with authored per-column contributions, with or without real columns, enforced by LP
-completion and source checks rather than CP propagation.
+Coefficients and bounds are stored at the narrowest exact width. Wide integer
+rows retain their exact semantics even where an LP projection must weaken or
+decline the relaxation. Binary64 rows, including those with only integer
+columns, require arithmetic completion rather than CP propagation.
 
 ### Weighted Boolean relations
 
-`Clause` exposes sorted distinct literals in its structural row and retains the
-first-occurrence order for watch traversal and search. Two-literal inputs share
-one buffer between both orders. The polynomial encoder emits the Boolean
-disjunction directly, without private numeric indicator coordinates.
+`Clause` represents a disjunction. The polynomial encoder preserves that
+disjunction without adding private numeric indicator coordinates.
 
 `PseudoBoolean` and `ReifiedPseudoBoolean` retain exact integral coefficients,
 literal polarity, comparison and right-hand side. Repeated identical literals
 contribute one term with their combined weight. `Cardinality` represents each
 repeated literal by its multiplicity in the linear view. A reified relation
-keeps both directions of equivalence. Signed-word rows keep coefficients in their
-compact representation and materialize an array for consumers that request one.
-Hard pseudo-Boolean factors retain authored terms separately when coalescing
-changes them and supply a linear form on demand. Order-preserving remaps can
-reuse immutable coefficients. Weighted Boolean rows expose a tagged `LinearRow`
-for exact theory installation. Native projections use `Long` arithmetic
-only when activities and residuals fit it, and exact coalesced sums otherwise.
+keeps both directions of equivalence. Weighted Boolean rows expose a tagged
+`LinearRow` for arithmetic installation.
+Native projections use signed-word arithmetic when activities and residuals fit
+it, and exact coalesced sums otherwise.
 Presolve lifting, clique and knapsack bounds and LP rows admit only what they can
 represent; a declined projection leaves finite enforcement intact.
 [Finite formats](04-finite-formats.md#opb-and-wbo-lowering) defines OPB/WBO
@@ -369,18 +324,8 @@ strength or search guidance.
 
 `FactorProjectionProviders.prepare(problem)` captures immutable propagation,
 scoring, relaxation and theory encoder descriptors against one canonical `Problem`.
-Within a selection, built-in propagation, scoring and relaxation descriptors are
-shared by capability. Large built-in selections with a single descriptor store it
-once for the whole role. Selections with several repeated descriptors use byte
-codes, with direct per-factor storage for custom or highly varied selections.
-Augmented projections keep the captured descriptors for their source prefix and
-share built-in descriptors by capability for the appended factors.
-Identity projections share the captured tables when the view retains the
-coordinate counts and the same factor objects in order. A shared immutable array
-establishes the order. The projection checks separate arrays element by element.
-Factories receive the factor in the requested engine view when opened. Theory
-selection reads the integral row contract of weighted
-Boolean factors without building the linear view used by encoder installation.
+Compatible engine views share captured descriptors for the same coordinates
+and ordered factors. Appended views retain the captured source prefix.
 A null descriptor marks an unsupported role and an explicit inert descriptor a
 deliberate absence. A rewritten model selects against its own factors; a certified
 deletion may retain built-in descriptors through the checked
@@ -394,9 +339,7 @@ enforcing path and `factorEncoded` records additional arithmetic participation, 
 one continuous relation cannot promote unrelated finite factors. Private
 temporaries have one acyclic definition and are stripped before publication.
 Forced finite plans derive factor ownership from the captured propagation selection
-and clause kind. Component descriptors retain contiguous index ranges or primitive
-index buffers, so the routing and rewritten plans can coexist without boxed copies
-of each factor and coordinate index.
+and clause kind.
 
 `PreparedFactorProjections.capabilities(factorId)` exposes the captured deduction,
 assignment-check, scoring and relaxation roles. `encoder(factorId, target)` exposes

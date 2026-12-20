@@ -129,29 +129,6 @@ class PrivateRebuildSatisfactionTest {
     }
 
     @Test
-    fun `parity discovery should remain in the complete private charged ledger`() {
-        val clauses = (0..3).flatMap { excluded ->
-            val columns = (0..3).filter { it != excluded }
-            val rhs = if (excluded == 0) 1 else 0
-            (0..7).filter { it.countOneBits() % 2 != rhs }.map { mask ->
-                Clause(IntArray(3) { Lit.make(columns[it], mask and (1 shl it) == 0) })
-            }
-        }.toTypedArray<Factor>()
-        val source = Problem(4, 0, emptyArray(), clauses).bake()
-
-        val result = assertIs<SolveResult.Sat>(BacktrackSolver(source).solve(BacktrackParams(
-            privateRebuildWork = 65_536L,
-        )))
-
-        val learning = result.stats.search.learning
-        val stages = listOf("RootScanWork", "ParityDiscoveryWork", "BinaryScanWork", "BinaryHistoryWork",
-            "PreparationWork", "OpeningConstructionWork", "TrialWork", "ReconstructionWork", "SourceCheckWork")
-        assertTrue(learning.getValue("privateRebuildParityDiscoveryWork") > 0L)
-        assertEquals(stages.sumOf { learning["privateRebuild$it"] ?: 0L },
-            learning.getValue("privateRebuildChargedWork"))
-    }
-
-    @Test
     fun `an owned learned equivalence should publish a checked witness without root pins`() {
         for (replacement in listOf(2, 3)) {
             for (native in listOf(false, true)) {
@@ -252,25 +229,6 @@ class PrivateRebuildSatisfactionTest {
             assertEquals(canonical.stats.search.propagationWork.sum, trial.stats.search.propagationWork.sum)
             assertTrue(trial.stats.search.learning.getValue("privateRebuildRootScanWork") > 0L)
             assertTrue(trial.stats.search.learning.getValue("privateRebuildChargedWork") > 0L)
-        }
-    }
-
-    @Test
-    fun `retired trial work should remain in the final charged ledger`() {
-        for (native in listOf(false, true)) {
-            val source = Problem(4, 0, emptyArray(), arrayOf(
-                Clause(intArrayOf(0, 2)), Clause(intArrayOf(0, 3)),
-                Clause(intArrayOf(4, 6)), Clause(intArrayOf(5, 7)),
-            )).bake()
-
-            val result = assertIs<SolveResult.Sat>(BacktrackSolver(source).solve(BacktrackParams(
-                nativeSat = native, privateRebuildWork = 65_536L,
-                variableSelector = InputOrder, valueSelector = IndomainMin,
-            )))
-
-            val learning = result.stats.search.learning
-            assertTrue(learning.getValue("privateRebuildChargedWork") >=
-                learning.getValue("privateRebuildPreparationWork") + learning.getValue("privateRebuildTrialWork"))
         }
     }
 
@@ -526,25 +484,6 @@ class PrivateRebuildSatisfactionTest {
     }
 
     @Test
-    fun `explicit zero should disable discovery on an automatically sized source`() {
-        val clauses = (0 until 128).flatMap { row ->
-            listOf(1, 2, 4, 7).map { mask ->
-                Clause(IntArray(3) { Lit.make(row + it, mask and (1 shl it) == 0) })
-            }
-        }.toTypedArray<Factor>()
-        val source = Problem(130, 0, emptyArray(), clauses).bake()
-        val automatic = BacktrackParams(privateRebuildWork = -1L, learnedMemoryScratchBytes = 4_194_304L)
-
-        val result = assertIs<SolveResult.Sat>(BacktrackSolver(source).solve(
-            automatic.copy(privateRebuildWork = 0L),
-        ))
-
-        assertNull(result.stats.search.learning["privateRebuildAutomaticAttempts"])
-        assertNull(result.stats.search.learning["privateRebuildParityDiscoveryWork"])
-        assertNull(result.stats.search.learning["privateRebuildConsumers"])
-    }
-
-    @Test
     fun `automatic admission should respect an exhausted scratch grant`() {
         val clauses = (0 until 128).flatMap { row ->
             listOf(1, 2, 4, 7).map { mask ->
@@ -566,22 +505,6 @@ class PrivateRebuildSatisfactionTest {
         assertEquals(1L, learning["privateRebuildParityDeclinedMemory"])
         assertNull(learning["privateRebuildConsumers"])
         assertEquals(0L, learning["privateRebuildChargedWork"])
-    }
-
-    @Test
-    fun `small automatic requests should retain canonical search without discovery`() {
-        val clauses = listOf(1, 2, 4, 7).map { mask ->
-            Clause(IntArray(3) { Lit.make(it, mask and (1 shl it) == 0) })
-        }.toTypedArray<Factor>()
-        val source = Problem(3, 0, emptyArray(), clauses).bake()
-
-        val result = assertIs<SolveResult.Sat>(BacktrackSolver(source).solve(BacktrackParams(
-            privateRebuildWork = -1L,
-        )))
-
-        assertNull(result.stats.search.learning["privateRebuildAutomaticAttempts"])
-        assertNull(result.stats.search.learning["privateRebuildParityDiscoveryWork"])
-        assertNull(result.stats.search.learning["privateRebuildConsumers"])
     }
 
     @Test

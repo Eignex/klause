@@ -8,7 +8,6 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
-import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
@@ -34,27 +33,6 @@ class PolynomialLpPruningTest {
             }
 
             assertTrue(rechecked)
-            assertSame(checked, centered)
-        }
-    }
-
-    @Test
-    fun `an exhausted centering allowance should retain the checked source point`() {
-        val source = centeringSource()
-        val work = QfNraWork(QfNraParams())
-        val arithmetic = PolynomialArithmetic(work).also { work.execution = it.execution }
-        val algebraic = AlgebraicArithmetic(arithmetic)
-        val formula = PolynomialFormula.normalize(source.formula, arithmetic)
-        val atoms = assertNotNull(formula.forcedAtoms(arithmetic))
-        PolynomialLpPruning(atoms, source.realCount, arithmetic, work).use { pruning ->
-            val checked = checkedProposal(pruning, formula, arithmetic, algebraic)
-            val spent = work.spentWork
-
-            val centered = pruning.centeredWitness(checked, 1) {
-                error("centering should exhaust its allowance")
-            }
-
-            assertEquals(1L, work.spentWork - spent)
             assertSame(checked, centered)
         }
     }

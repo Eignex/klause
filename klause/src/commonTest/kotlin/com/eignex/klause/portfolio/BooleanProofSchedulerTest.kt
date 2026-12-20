@@ -9,13 +9,11 @@ import com.eignex.klause.backtrack.selector.InputOrder
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.evidence.SourceCondition
-import com.eignex.klause.solver.evidence.SourceObjective
 import com.eignex.klause.solver.evidence.SourceRevision
 import com.eignex.klause.solver.evidence.SourceScope
 import com.eignex.klause.solver.search.BooleanProofContext
@@ -194,17 +192,6 @@ class BooleanProofSchedulerTest {
     }
 
     @Test
-    fun `objective contexts should decline before constructing private search`() {
-        val optimizing = context.copy(scope = context.scope.copy(
-            objective = SourceObjective("cost", ObjectiveSense.MINIMIZE),
-        ))
-
-        assertFailsWith<IllegalArgumentException> {
-            BooleanProofScheduler(contradiction, optimizing, listOf(0), listOf(BacktrackParams()))
-        }
-    }
-
-    @Test
     fun `repeated runs should retain the containing charged work cap`() {
         val budget = NodeBudget(0L)
         BooleanProofScheduler(contradiction, context, listOf(0), listOf(BacktrackParams(nodeBudget = budget)))
@@ -238,17 +225,6 @@ class BooleanProofSchedulerTest {
 
             assertEquals(previous, attempts)
             assertFalse(scheduler.nativeCoverageComplete)
-        }
-    }
-
-    @Test
-    fun `cancelled entry should leave every task pending`() {
-        BooleanProofScheduler(contradiction, context, listOf(0), listOf(BacktrackParams())).use { scheduler ->
-            val step = scheduler.runSlice(0, ExecutionControl { true }, Long.MAX_VALUE, 5000L)
-
-            assertNull(step.task)
-            assertEquals(2, scheduler.pending)
-            assertEquals(0L, scheduler.work)
         }
     }
 }

@@ -51,6 +51,8 @@ internal class LinearAuthorityRowAppend(
             same(left.origin, right.origin) && same(left.bounds.lower, right.bounds.lower) &&
             same(left.bounds.upper, right.bounds.upper)
 
+    // Appending can keep warm headings only when the complete prior matrix, costs and
+    // column authority match. Equality packing can change that prefix and must rebuild.
     fun append(owner: LpScopedSolver, after: ExactLpModel): Boolean {
         val before = owner.state.baseModel
         if (owner.floatPaused || before.n != after.n || after.m <= before.m ||

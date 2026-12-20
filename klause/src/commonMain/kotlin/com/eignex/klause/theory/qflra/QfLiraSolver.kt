@@ -625,6 +625,7 @@ class ExactLiraSearchComponent internal constructor(
                     partialLinearInputs(comparison, partialLinearDeclines[prepared])
                 } else
                     null
+                // Only declines can be reused: a consequence needs fresh witnesses and trail premises.
                 if (inputs != null && partialLinearDeclines[prepared] == inputs) {
                     partialLinearUnchanged++
                     continue
@@ -746,6 +747,8 @@ class ExactLiraSearchComponent internal constructor(
         return retain(PartialLinearInputs(comparison.bound, sides))
     }
 
+    // Numeric-only preferences depend on the owned point coordinates; Boolean-dependent rows
+    // must use the current assignment. Publish only a completed, mutually agreeing preference snapshot.
     private fun capturePointHints(point: List<BigFraction>, context: SearchContext) {
         pointHintValues = null
         val rows = pointHintRows ?: return
@@ -1975,6 +1978,8 @@ class ExactLiraSearchComponent internal constructor(
         ) return false
         val prior = sourceCheckedBooleans
         val starts = sourceRowBoolStarts
+        // With the checked point unchanged, only rows reading changed Boolean inputs need
+        // a new comparison check. Disequality and disjunction choices can change independently.
         val selected = if (sourceCheckedPoint === point && prior != null && starts != null) {
             val rows = sourceRowBoolRows
             val seen = BooleanArray(preparedRows.size)

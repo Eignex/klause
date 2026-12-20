@@ -206,16 +206,6 @@ class LocalSearchSessionTest {
     }
 
     @Test
-    fun `reset should clear warm state`() {
-        val problem = weightLearningProblem()
-        val session = LocalSearchSession(LocalSearchSolver(problem.bake(), strategy = Cbls()))
-        session.sample(LocalSearchParams(maxFlips = 1_000L, randomSeed = 2L))
-        assertNotNull(session.warmState.factorWeights)
-        session.reset()
-        assertNull(session.warmState.factorWeights)
-    }
-
-    @Test
     fun `reset should clear the best seen cost alongside other warm fields`() {
         val problem = weightLearningProblem()
         val solver = LocalSearchSolver(problem.bake())

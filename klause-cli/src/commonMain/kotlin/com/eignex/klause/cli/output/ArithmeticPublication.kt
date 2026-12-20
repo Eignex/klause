@@ -17,6 +17,7 @@ internal class ArithmeticPublication(output: OutputProtocol) {
     fun published(acceptedVersion: Long?): Boolean = acceptedVersion != null && acceptedVersion == lastAcceptedVersion
 
     fun publish(rendered: String, objective: SourceValue, acceptedVersion: Long? = null): Boolean {
+        // Refinement may veto publication, so it must run before either duplicate check.
         val sourceValue = output.arithmeticSourceValue(objective) ?: return false
         if (acceptedVersion != null && acceptedVersion == lastAcceptedVersion) return true
         if (rendered == lastRendered && sameObjective(sourceValue, lastObjective)) {

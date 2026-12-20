@@ -249,8 +249,11 @@ class PortfolioProofTest {
             it.improvementOnly = true
         }
 
-        Portfolio.thompson(workers, seed = 0, reseedStaleThreshold = 0).use {
-            it.minimize(ExecutionControl.after(1.seconds) or ExecutionControl {
+        val clock = TestTimeSource()
+        Portfolio.thompson(workers, seed = 0, reseedStaleThreshold = 0).also {
+            it.runTimeSource = clock
+        }.use {
+            it.minimize(ExecutionControl.until(clock.markNow() + 1.seconds) or ExecutionControl {
                 offers.size >= 2 ||
                     ordinaryVisits >= 16
             })

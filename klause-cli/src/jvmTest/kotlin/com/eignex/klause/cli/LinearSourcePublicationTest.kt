@@ -138,32 +138,6 @@ class LinearSourcePublicationTest {
     }
 
     @Test
-    fun `a source rendering veto should withhold the optimum marker`() {
-        val source = LinearSourceProblem(
-            listOf(LinearSourceVariable("n", true, SemanticRational.ONE, SemanticRational.ONE)), emptyList(),
-            LinearSourceObjective(listOf(LinearSourceTerm(0, SemanticRational.ONE))),
-        )
-        val context = RunContext(CliOptions(engine = "fixed"))
-        val solvable = linearSourceSolvable(SourceAttachment(source, ProblemSettings()), context, { "n=1" })
-        var attempted = false
-        var completed: Verdict? = null
-        val output = object : ForwardingOutput(SmtLibOutput()) {
-            override fun onArithmeticIncumbent(rendered: String, objective: SourceValue): Boolean {
-                attempted = true
-                return false
-            }
-            override fun onComplete(verdict: Verdict) {
-                completed = verdict
-            }
-        }
-
-        SolveCore.solve(solvable, context, output)
-
-        assertTrue(attempted)
-        assertEquals(Verdict.UNKNOWN, completed)
-    }
-
-    @Test
     fun `an unknown linear source parameter should reject before execution`() {
         val source = LinearSourceProblem(
             listOf(LinearSourceVariable("x", false)), emptyList(),

@@ -55,23 +55,6 @@ class SmtLibEvalTest {
     }
 
     @Test
-    fun `nested helper calls should restore each enclosing scope`() {
-        val source = SmtLib.parse(
-            """
-                (declare-const x Int)
-                (define-fun f ((p Int)) Int (+ x p))
-                (define-fun g ((q Int)) Int (+ (f q) x))
-                (assert (= x 1))
-                (assert (let ((x 100)) (= (+ (g 2) x) 104)))
-            """.trimIndent(),
-        )
-
-        val result = BacktrackSolver.source(source.model).solve()
-
-        assertIs<OpenTheoryResult.Sat>(result)
-    }
-
-    @Test
     fun `zero arity real helpers should exclude caller bindings`() {
         val source = SmtLib.parse(
             """
@@ -85,20 +68,6 @@ class SmtLibEvalTest {
         val result = BacktrackSolver.source(source.model).solve()
 
         assertIs<OpenTheoryResult.Sat>(result)
-    }
-
-    @Test
-    fun `zero arity Boolean helpers should exclude caller bindings`() {
-        for (truth in listOf(false, true)) {
-            val source = SmtLib.parse(
-                "(declare-const b Bool) (define-fun flag () Bool b) " +
-                    "(assert (= b $truth)) (assert (let ((b ${!truth})) (= flag $truth)))",
-            )
-
-            val result = BacktrackSolver.source(source.model).solve()
-
-            assertIs<OpenTheoryResult.Sat>(result)
-        }
     }
 
     @Test

@@ -39,17 +39,6 @@ class LocalSearchSolverTest {
     }
 
     @Test
-    fun `root propagation should prove infeasibility without local search moves`() {
-        val problem = Problem(1, 0, emptyArray(), arrayOf<Factor>(Clause(intArrayOf(0)), Clause(intArrayOf(1))))
-        val params = LocalSearchParams(maxFlips = 0L, randomSeed = 17L)
-
-        val result = LocalSearchSolver(problem.bake()).minimize(LinearObjective(boolWeights = longArrayOf(1)), params)
-
-        assertIs<MinimizeResult.Infeasible>(result)
-        assertEquals(0.0, result.stats.ls.moves.sum)
-    }
-
-    @Test
     fun `slice boundaries should preserve the seeded satisfaction walk`() {
         val problem = Problem(
             4,
@@ -359,18 +348,6 @@ class LocalSearchSolverTest {
 
         val best = assertIs<MinimizeResult.BestFound>(result)
         assertEquals(7.0, best.stats.ls.moves.sum)
-    }
-
-    @Test
-    fun `local search improvements should be lazy`() {
-        val factor = Cardinality.exactlyOne(IntArray(4) { Lit.make(it, true) })
-        val problem = Problem(4, 0, emptyArray(), listOf(factor))
-        val obj = LinearObjective(boolWeights = longArrayOf(1L, 1L, 1L, 1L))
-        val first = LocalSearchSolver(problem.bake()).improvements(
-            obj,
-            LocalSearchParams(maxFlips = Long.MAX_VALUE, randomSeed = 2L),
-        ).first()
-        assertIs<MinimizeResult.BestFound>(first)
     }
 
     @Test

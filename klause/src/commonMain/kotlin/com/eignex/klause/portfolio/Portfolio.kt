@@ -1068,6 +1068,9 @@ class Portfolio(
 
         private val productive = BooleanArray(workers.size)
         private val trialStarted = BooleanArray(workers.size)
+
+        // Auxiliary incumbent trials must be able to complete private setup without exhausting
+        // their separate bounded search evaluation or growing the ordinary slice ladder.
         private val trialPreparationTime = Array(workers.size) { Duration.ZERO }
         private val preparationTimeLimit = baseSliceMillis.milliseconds * AUXILIARY_PREPARATION_ALLOWANCES
         private val trialSearchWork = LongArray(workers.size)
@@ -1116,6 +1119,8 @@ class Portfolio(
             claim.continuationCeiling = (budget.decisionsLeft() * (1.0 - improvementProofShare)).toLong()
         }
 
+        // A decision-heavy productive slice estimates the next turn's decision demand. Reserve
+        // only discretionary decisions, after the retained proof share, and only for the same handle.
         private fun recordDecisionContinuation(claim: Claim, work: Long) {
             if (claim.continuationCeiling <= 0L || work <= 0L || claim.fault != null) return
             val worker = workers[claim.arm]
@@ -1564,6 +1569,8 @@ class Portfolio(
             val proofWork = workers[arm].auxiliaryProof && work > 0L
             if ((!proofStarted && claim.improved) || proofWork) siblingWork.fill(0L)
             if (proofWork) proofStarted = true
+            // A zero-work pause with no finer accounting still spends its offer. Repayment of
+            // earlier atomic overspend can use the whole offer without creating new charges.
             val searchCharge = if (work > 0L || claim.includesWorkRepayment) work else claim.sliceWork
             val checking = if (workScheduled) claim.verificationWork else 0L
             val charge = searchCharge + minOf(checking, Long.MAX_VALUE - searchCharge)

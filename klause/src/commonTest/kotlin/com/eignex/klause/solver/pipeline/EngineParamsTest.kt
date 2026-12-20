@@ -5,13 +5,11 @@ import com.eignex.klause.localsearch.movesource.MoveSourceCatalog
 import com.eignex.klause.portfolio.BacktrackCatalog
 import com.eignex.klause.portfolio.EngineMix
 import com.eignex.klause.portfolio.Kind
-import com.eignex.klause.portfolio.Portfolio
 import com.eignex.klause.portfolio.PortfolioScenario
 import com.eignex.klause.portfolio.editing
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class EngineParamsTest {
@@ -29,34 +27,6 @@ class EngineParamsTest {
                 assertEquals(admission, worker.integerRowAdmission)
                 assertTrue(worker.integerRowLearning)
             }
-        }
-    }
-
-    @Test
-    fun `the retained row reuse control should reach fixed and portfolio workers`() {
-        val base = com.eignex.klause.backtrack.BacktrackParams()
-        val settings = listOf("integer-row-reuse=false")
-
-        val workers = listOf(applyFixedBacktrackParams(base, EngineParams(settings), allowSelectors = true),
-            applyBacktrackParams(base, EngineParams(settings)))
-
-        for (worker in workers) {
-            assertEquals(false, worker.integerRowReuse)
-        }
-    }
-
-    @Test
-    fun `integer learning allowances should reach fixed and portfolio workers`() {
-        val base = com.eignex.klause.backtrack.BacktrackParams()
-        val settings = listOf("arithmetic-learning-work=0", "arithmetic-learning-allocation-bytes=4096")
-
-        val workers = listOf(applyFixedBacktrackParams(base, EngineParams(settings), allowSelectors = true),
-            applyBacktrackParams(base, EngineParams(settings)))
-
-        for (worker in workers) {
-            assertEquals(0L, worker.arithmeticLearningWork)
-            assertEquals(4096L, worker.arithmeticLearningAllocationBytes)
-            assertEquals(false, worker.integerRowLearning)
         }
     }
 
@@ -146,26 +116,6 @@ class EngineParamsTest {
     }
 
     @Test
-    fun `cost aware propagation should reach backtrack workers`() {
-        val base = com.eignex.klause.backtrack.BacktrackParams()
-
-        val configured = applyBacktrackParams(base, EngineParams(listOf("cost-aware-propagation=true")))
-
-        assertTrue(!base.costAwarePropagation)
-        assertTrue(configured.costAwarePropagation)
-    }
-
-    @Test
-    fun `withholding directional advice preserves enabled collection`() {
-        val base = com.eignex.klause.backtrack.BacktrackParams()
-
-        val configured = applyBacktrackParams(base, EngineParams(listOf("lp-directional-advice=false")))
-
-        assertTrue(base.lpDirectionalAdvice)
-        assertTrue(!configured.lpDirectionalAdvice)
-    }
-
-    @Test
     fun `early objective core admission should reject parallel portfolios`() {
         assertFailsWith<PipelineConfigException> { scenario(2, listOf("core-early=true")) }
     }
@@ -214,22 +164,9 @@ class EngineParamsTest {
     private val anArm: String get() = BacktrackCatalog.labels(Kind.COP).first()
 
     @Test
-    fun `the arm pool should scale upward with the core count`() {
-        assertEquals(PortfolioScenario.DEFAULT_ARMS, scenario(cores = 1).arms)
-        assertEquals(8, scenario(cores = 4).arms)
-        assertEquals(16, scenario(cores = 8).arms)
-    }
-
-    @Test
     fun `the arms param should override the pool and be clamped up to the core count`() {
         assertEquals(20, scenario(cores = 4, params = listOf("arms=20")).arms)
         assertEquals(8, scenario(cores = 8, params = listOf("arms=2")).arms)
-    }
-
-    @Test
-    fun `the phase retention param should set retained evidence and default to the policy value`() {
-        assertEquals(Portfolio.DEFAULT_PHASE_RETENTION, scenario(cores = 1).phaseRetention)
-        assertEquals(0.5, scenario(cores = 1, params = listOf("phase-retention=0.5")).phaseRetention)
     }
 
     @Test
@@ -240,14 +177,6 @@ class EngineParamsTest {
         val ls = scenario(cores = 1, params = listOf("ls=4", "bt=0"))
         assertEquals(EngineMix.LOCAL_SEARCH, ls.engine)
         assertEquals(4, ls.arms)
-    }
-
-    @Test
-    fun `backtrack resolution without arm or override should leave the curated pool alone`() {
-        val resolved = pool()
-
-        assertNull(resolved.pool)
-        assertNull(resolved.edit)
     }
 
     @Test

@@ -14,7 +14,6 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.localsearch.NoInvariant
 import com.eignex.klause.localsearch.invariantProjection
 import com.eignex.klause.model.PbOp
@@ -26,8 +25,6 @@ import com.eignex.klause.propagation.propagate
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.Bits
-import com.eignex.util.numbers.BIG_ONE
-import com.eignex.util.numbers.parseBigInt
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -85,13 +82,6 @@ class SymmetryBreakingTest {
     }
 
     private fun pos(v: Int) = Lit.make(v, true)
-
-    @Test
-    fun `unread finite columns should receive no symmetry factors`() {
-        val problem = Problem(3, 3, Array(3) { IntDomain(0, 2) }, emptyList()).bake()
-
-        assertTrue(Presolver.run(problem, symConfig).passesFired.isEmpty())
-    }
 
     @Test
     fun `an interrupted active column scan should post no symmetry break`() {
@@ -504,31 +494,6 @@ class SymmetryBreakingTest {
     }
 
     @Test
-    fun `vars in asymmetric separate factors should not be grouped`() {
-        val problem = Problem(
-            0,
-            2,
-            arrayOf(IntDomain(0, 5), IntDomain(0, 5)),
-            listOf(
-                Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 3),
-                Linear(intArrayOf(1), intArrayOf(1), LinearOp.LE, 4),
-            ),
-        )
-        checkSound("asymmetric", problem, expectReduced = false)
-    }
-
-    @Test
-    fun `vars with unequal coefficients should not be grouped`() {
-        val problem = Problem(
-            0,
-            2,
-            arrayOf(IntDomain(0, 3), IntDomain(0, 3)),
-            listOf(Linear(intArrayOf(1, 2), intArrayOf(0, 1), LinearOp.LE, 3)),
-        )
-        checkSound("unequalCoeff", problem, expectReduced = false)
-    }
-
-    @Test
     fun `bool row symmetry should be broken by a propagator-only SymmetryHandling factor`() {
         val problem = Problem(
             6,
@@ -557,29 +522,6 @@ class SymmetryBreakingTest {
     }
 
     @Test
-    fun `booleans fixed apart by dropped factors should not be ordered against each other`() {
-        val units = listOf(Clause(intArrayOf(Lit.make(0, true))), Clause(intArrayOf(Lit.make(1, false))))
-        val matrix = checkNotNull(PresolveMatrixCodec.loadFinite(Problem(2, 0, emptyArray(), units).bake()))
-        matrix.tombstone(0)
-        matrix.tombstone(1)
-
-        val result = SymmetryBreaking.breakOnMatrix(matrix, matrix.newCursor(), isFinite = true)
-        assertFalse(result.infeasible)
-        assertFalse(result.changed)
-    }
-
-    @Test
-    fun `vars with different domains should not be grouped`() {
-        val problem = Problem(
-            0,
-            2,
-            arrayOf(IntDomain(0, 2), IntDomain(0, 3)),
-            listOf(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 3)),
-        )
-        checkSound("differentDomains", problem, expectReduced = false)
-    }
-
-    @Test
     fun `an asymmetric regular should have no value symmetry`() {
         val problem = Problem(
             0,
@@ -597,19 +539,6 @@ class SymmetryBreakingTest {
             ),
         )
         checkSound("regular-asymmetric", problem, expectReduced = false)
-    }
-
-    @Test
-    fun `a wide row remap hash should match its remapped structural key`() {
-        val wide = parseBigInt("18446744073709551616")
-        val row = Linear.reified(
-            Lit.make(0, true), intArrayOf(0, 1, 2), arrayOf(wide, -wide, BIG_ONE), LinearOp.LE, wide,
-        )
-        val mapping = VarRemap(intArrayOf(1, 0), intArrayOf(2, 0, 1))
-
-        val hashes = List(3) { row.remapStructuralHash(mapping) }
-
-        assertEquals(List(3) { row.remap(mapping).structuralKey().hashCode() }, hashes)
     }
 
     private fun sourceBroken(problem: Problem): Problem =

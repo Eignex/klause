@@ -138,6 +138,8 @@ internal class LinearAuthoritySession(
                 close()
                 return null
             }
+            // Replace all extracted sides in one retractable scope. Sibling queries can keep the
+            // matrix and factors without retaining premises from the previous source restriction.
             if (!bound.pop(0, token) || !bound.push(token)) return null
             if (!bound.suspend(suspended.mapTo(HashSet()) { it.toLong() }, token)) return null
             val assertions = ArrayList<LpBoundAssertion>()

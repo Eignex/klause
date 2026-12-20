@@ -50,6 +50,7 @@ internal class LinearCutLifecycle(private val budget: SourceLpBudget) {
                     7 -> owned + families
                     else -> families
                 }
+                // Family costs are inclusive: a shared solve contributes the same delta to every participant.
                 for (family in participants) observe(family, stages[index], delta)
             }
         }

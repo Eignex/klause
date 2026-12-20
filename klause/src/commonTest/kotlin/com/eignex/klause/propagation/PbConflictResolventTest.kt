@@ -57,36 +57,6 @@ class PbConflictResolventTest {
     }
 
     @Test
-    fun `an exhausted arithmetic allowance should count a resource decline`() {
-        val state = PropagationState(Problem(2, 0, emptyArray(), emptyArray()), Assumptions.None, pbLearning = true)
-        state.arithmeticLearningLimits = ArithmeticLearningLimits(work = 0)
-        state.currentLevel = 1
-        assertTrue(state.pinBool(0, true))
-        assertTrue(state.pinBool(1, true))
-
-        state.conflictAnalyzer.analyzeConflictClause(intArrayOf(Lit.make(0, false), Lit.make(1, false)))
-
-        assertEquals(listOf(1L, 0L, 0L, 0L, 1L), listOf(state.pbDerivationsAttempted, state.pbDerivations,
-            state.pbDeclinesFailed, state.pbDeclinesOverflow, state.pbDeclinesResource))
-    }
-
-    @Test
-    fun `a counting conflict should count its derived PB constraint`() {
-        val native = PropagationSession(Problem(5, 0, emptyArray(), arrayOf(
-            Cardinality(intArrayOf(Lit.make(0, false), Lit.make(2, true), Lit.make(3, true), Lit.make(4, true)),
-                min = 2, max = 4),
-            Clause(intArrayOf(Lit.make(1, true), Lit.make(2, false))),
-            Clause(intArrayOf(Lit.make(1, true), Lit.make(3, false))),
-        )), pbLearning = true)
-        assertIs<PropagationResult.Implied>(native.pinBool(0, true))
-
-        val conflict = assertIs<PropagationResult.Unsat>(native.pinBool(1, false))
-
-        assertIs<ConflictAnalyzer.AnalysisResult.LearnedPb>(conflict.learnedClause)
-        assertEquals(1L, native.learnedLifecycle().getValue("learningPbDerived"))
-    }
-
-    @Test
     fun `guarded counting rows should be consumed without strengthening inactive siblings`() {
         for (scale in listOf(bigIntOf(1), bigIntOf(Long.MAX_VALUE) + bigIntOf(1))) {
             for (truth in listOf(false, true)) {

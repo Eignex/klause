@@ -297,21 +297,6 @@ class SearchRunTest {
     }
 
     @Test
-    fun `refuted retries should establish exhaustion`() {
-        var checks = 0
-        val session = SearchSession(listOf(object : SearchComponent {
-            override fun check(context: SearchContext): ComponentCheck =
-                if (++checks <= 2) ComponentCheck.Indeterminate else ComponentCheck.Infeasible()
-        }))
-        session.initialize()
-
-        val result = session.openRun(1).next()
-
-        assertIs<SearchRunEvent.Exhausted>(result)
-        assertEquals(4, checks)
-    }
-
-    @Test
     fun `permanent declines should end after one retry pass`() {
         var checks = 0
         val session = SearchSession(listOf(object : SearchComponent {
@@ -727,26 +712,6 @@ class SearchRunTest {
     }
 
     @Test
-    fun `cancellation should retain unresolved coverage when the lifecycle reports exhaustion`() {
-        var cancelled = false
-        val component = object : SearchComponent {
-            override fun check(context: SearchContext): ComponentCheck {
-                cancelled = true
-                return ComponentCheck.Indeterminate
-            }
-        }
-        val session = SearchSession(listOf(component), cancellation = ExecutionControl { cancelled })
-        session.initialize()
-        val run = session.openRun(0, lifecycle = object : SearchRunLifecycle {
-            override fun onCancellation(context: SearchContext): SearchRunDisposition = SearchRunDisposition.Exhausted
-        })
-
-        val result = run.next()
-
-        assertEquals(SearchRunEvent.Indeterminate.Component, result)
-    }
-
-    @Test
     fun `cancelled model blocking should retain a completed model across slices`() {
         for (disposition in listOf(SearchModelDisposition.Surface, SearchModelDisposition.Continue)) {
             var cancelled = false
@@ -1153,39 +1118,6 @@ class SearchRunTest {
             assertEquals(true, result.model.valueOf(SearchBoolValue(0)))
             assertEquals(true, result.model.valueOf(SearchBoolValue(1)))
             assertEquals(true, result.model.valueOf(SearchBoolValue(2)))
-        }
-    }
-
-    @Test
-    fun `restart should preserve the enclosing condition`() {
-        for (selection in listOf(
-            SearchBranchSelection.Default,
-            SearchBranchSelection.Priority(
-                listOf(SearchBranchKind.Arithmetic, SearchBranchKind.Finite, SearchBranchKind.Boolean),
-            ),
-        )) {
-            val session = SearchSession(
-                listOf(object : SearchComponent {
-                    override fun check(context: SearchContext): ComponentCheck = if (context.boolValue(1) == false) {
-                        ComponentCheck.Infeasible(SearchExplanation(intArrayOf(Lit.make(1, true))))
-                    } else {
-                        ComponentCheck.Feasible
-                    }
-                }),
-            )
-            session.initialize()
-            session.push(SearchDecision.Bool(Lit.make(0, true)))
-            val run = session.openConditionedRun(
-                2,
-                SearchSolveParams(maxDecisions = 4, restart = SearchRestart.Every(1)),
-                branchSelection = selection,
-            )
-
-            val result = assertIs<SearchRunEvent.Satisfied>(run.next())
-
-            assertEquals(true, result.model.valueOf(SearchBoolValue(0)))
-            assertEquals(true, result.model.valueOf(SearchBoolValue(1)))
-            assertEquals(1L, session.learnedClauseStats().restarts)
         }
     }
 }

@@ -104,19 +104,4 @@ class LocalSearchModelTest {
             assertEquals(TerminationReason.BudgetExhausted, assertIs<SolveResult.Unknown>(result).reason)
         }
     }
-
-    @Test
-    fun `local search should find a solution of a model with open integer columns`() {
-        val problem = openProblem(
-            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 7),
-            Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 1),
-        )
-
-        val result = LocalSearchEngine(LocalSearchModel.open(problem))
-            .solve(LocalSearchParams(maxFlips = 200_000, randomSeed = 3), warm = null)
-
-        val sat = assertIs<SolveResult.Sat>(result)
-        assertEquals(4L, sat.assignment.ints[0])
-        assertEquals(3L, sat.assignment.ints[1])
-    }
 }

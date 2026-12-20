@@ -135,6 +135,8 @@ internal class WeightedClauseRelaxation private constructor(
             val source = sourceObjective.source
             val guarded = IntArrayList()
             val units = WeightedUnitCosts(hard.numBoolVars, source.fixedCost)
+            // Equal-weight unit objectives can fold into source columns; differently
+            // priced units retain their own channels for branching and propagation.
             val uniform = source.hasUniformWeights(cancellation) ?: return null
             var guardedUnits = 0
             for (index in source.softWeights.indices) {

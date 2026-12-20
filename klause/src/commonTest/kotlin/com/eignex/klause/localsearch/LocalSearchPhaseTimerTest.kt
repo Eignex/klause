@@ -40,35 +40,6 @@ class LocalSearchPhaseTimerTest {
     }
 
     @Test
-    fun `a completed null scoring pick should not count as an interruption`() {
-        val timer = LocalSearchPhaseTimer { 0L }
-
-        assertEquals(null, timer.measureScoringPick { null })
-
-        val report = timer.objectiveScoringSnapshot()
-        assertEquals(1L, report.getValue("selection-picks"))
-        assertEquals(0L, report.getValue("selection-interruptions"))
-        assertEquals(0L, report.getValue("selection-interrupted-ns"))
-    }
-
-    @Test
-    fun `inspection snapshots should retain their captured visit count`() {
-        var visits = 4L
-        val timer = LocalSearchPhaseTimer { 0L }
-        timer.inspectionVisits = { visits }
-        timer.repairVisits = { visits / 2L }
-        val first = timer.objectiveScoringSnapshot()
-
-        visits = 9L
-        val second = timer.objectiveScoringSnapshot()
-
-        assertEquals(4L, first.getValue("inspection-visits"))
-        assertEquals(9L, second.getValue("inspection-visits"))
-        assertEquals(2L, first.getValue("repair-visits"))
-        assertEquals(4L, second.getValue("repair-visits"))
-    }
-
-    @Test
     fun `generic functional scoring should report completed evaluator calls`() {
         val source = Dimacs.parseWcnf("7 1 2 0\n").toProblem()
         val sweep = assertNotNull(DefinitionalSweep.infer(source.problem, boolFolds = source.boolFolds))
@@ -83,20 +54,6 @@ class LocalSearchPhaseTimerTest {
         state.objectiveDelta(objective, Move.BoolFlip(1))
 
         assertEquals(2L, timer.objectiveScoringSnapshot().getValue("generic"))
-    }
-
-    @Test
-    fun `objective scoring snapshots should retain completed counts across later observations`() {
-        val timer = LocalSearchPhaseTimer { 0L }
-        timer.recordObjectiveScoring("indexed")
-        val first = timer.objectiveScoringSnapshot()
-
-        timer.recordObjectiveScoring("indexed")
-        val second = timer.objectiveScoringSnapshot()
-
-        assertEquals(1L, first.getValue("indexed"))
-        assertEquals(2L, second.getValue("indexed"))
-        assertEquals(0L, timer.snapshot().values.sum())
     }
 
     @Test

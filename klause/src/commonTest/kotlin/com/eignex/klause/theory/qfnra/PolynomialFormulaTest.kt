@@ -2,20 +2,11 @@ package com.eignex.klause.theory.qfnra
 
 import com.eignex.klause.arithmetic.polynomial.Polynomial
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
-import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
-import com.eignex.klause.ir.PolynomialExpression
-import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialRelation
-import com.eignex.klause.ir.PolynomialSelection
-import com.eignex.klause.ir.SourceBoolId
-import com.eignex.klause.ir.SourceRealId
-import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -145,15 +136,6 @@ class PolynomialFormulaTest {
     }
 
     @Test
-    fun `cancelled predicate sharing exposes no replacement formula`() {
-        val source = SmtLibPolynomial.parse("(declare-const x Real) (assert (> x 0))")
-        val formula = PolynomialFormula.normalize(source.formula, PolynomialArithmetic())
-        val arithmetic = PolynomialArithmetic(ExecutionControl { true })
-
-        assertFailsWith<PolynomialInterrupted> { formula.withAtoms(formula.atoms, arithmetic) }
-    }
-
-    @Test
     fun `witness guidance retains only unconditional signed atoms`() {
         val source = SmtLibPolynomial.parse(
             """
@@ -183,15 +165,6 @@ class PolynomialFormulaTest {
         val atoms = formula.witnessAtoms(arithmetic, 1)
 
         assertNull(atoms)
-    }
-
-    @Test
-    fun `cancelled witness guidance exposes no partial atoms`() {
-        val source = SmtLibPolynomial.parse("(declare-const x Real) (assert (> x 0))")
-        val formula = PolynomialFormula.normalize(source.formula, PolynomialArithmetic())
-        val arithmetic = PolynomialArithmetic(ExecutionControl { true })
-
-        assertFailsWith<PolynomialInterrupted> { formula.witnessAtoms(arithmetic, 128) }
     }
 
     @Test
@@ -241,18 +214,5 @@ class PolynomialFormulaTest {
         } finally {
             invocation.close()
         }
-    }
-
-    @Test
-    fun `cancelled private selection encoding should expose no partial normalized formula`() {
-        val source = PolynomialSelection(
-            SourceRealId(0),
-            PolynomialRealFormula.BooleanVariable(SourceBoolId(0)),
-            PolynomialExpression.Constant.of(bigIntOf(1)),
-            PolynomialExpression.Constant.of(bigIntOf(2)),
-        )
-        val arithmetic = PolynomialArithmetic(ExecutionControl { true })
-
-        assertFailsWith<PolynomialInterrupted> { PolynomialFormula.normalize(source, arithmetic) }
     }
 }

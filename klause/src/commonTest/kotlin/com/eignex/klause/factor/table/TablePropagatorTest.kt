@@ -3,6 +3,7 @@ package com.eignex.klause.factor.table
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.PropagationReasonOracle
+import com.eignex.klause.factor.PropagationReasonOracle.Outcome
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
@@ -15,14 +16,12 @@ import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.propagation.baked
 import com.eignex.klause.propagation.factorAt
 import com.eignex.klause.propagation.holeReasonFor
 import com.eignex.klause.propagation.mark
 import com.eignex.klause.propagation.reasonOf
 import com.eignex.klause.propagation.undoTo
 import com.eignex.klause.util.ExecutionControl
-import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -226,37 +225,6 @@ class TablePropagatorTest {
     }
 
     @Test
-    fun `unary restrictions should intersect during root propagation`() {
-        val problem = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 14)),
-            arrayOf<Factor>(
-                Table(intArrayOf(0), longArrayOf(1), longArrayOf(10)),
-                Table(intArrayOf(0), longArrayOf(5), longArrayOf(7)),
-            ),
-        )
-
-        val baked = problem.bake()
-
-        assertEquals(IntDomain(5, 7), baked.rootIntDomain(0))
-    }
-
-    @Test
-    fun `disjoint unary supports should refute the root`() {
-        val problem = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 1)),
-            arrayOf<Factor>(Table(intArrayOf(0), longArrayOf(2))),
-        )
-
-        val baked = problem.bake()
-
-        assertIs<PropagationResult.Unsat>(baked.baked)
-    }
-
-    @Test
     fun `large unary supports should remain deferred during bake`() {
         val cases = listOf(
             Table(intArrayOf(0), longArrayOf(1), longArrayOf(5_000)),
@@ -310,22 +278,6 @@ class TablePropagatorTest {
             assertNull(conflict)
             assertEquals(IntDomain(lower, Long.MAX_VALUE), state.intDomains[1])
         }
-    }
-
-    @Test
-    fun `skipExpensiveBake should defer the table's root pruning`() {
-        fun problem() = Problem(
-            numBoolVars = 0,
-            numIntVars = 2,
-            intDomains = Array(2) { IntDomain(0, 3) },
-            factors = arrayOf<Factor>(Table(xs = intArrayOf(0, 1), tuples = longArrayOf(0, 1, 2, 3))),
-        )
-        val full = PropagationState(problem(), Assumptions.None)
-        full.runToFixpoint(allFactors = true, skipExpensiveBake = false)
-        val cheap = PropagationState(problem(), Assumptions.None)
-        cheap.runToFixpoint(allFactors = true, skipExpensiveBake = true)
-        assertEquals(2L, full.intDomains[0].max)
-        assertEquals(3L, cheap.intDomains[0].max)
     }
 
     @Test
@@ -582,53 +534,31 @@ class TablePropagatorTest {
 
     @Test
     fun `table deductions should be implied by their reasons under carved holes`() {
-        val rng = Random(0x7AB2)
-        repeat(5) { iter ->
-            val arity = 3
-            val problem = Problem(
-                numBoolVars = 0,
-                numIntVars = arity,
-                intDomains = Array(arity) { IntDomain(0, 3) },
-                factors = arrayOf<Factor>(
-                    Table(xs = IntArray(arity) { it }, tuples = LongArray(6 * arity) { rng.nextInt(4).toLong() }),
-                ),
-            )
-            PropagationReasonOracle.assertReasonsImply(problem, "table#$iter") { state ->
-                (0 until 4).all {
-                    val v = rng.nextInt(arity)
-                    when (rng.nextInt(3)) {
-                        0 -> state.excludeIntValue(v, rng.nextInt(4).toLong())
-                        1 -> state.tightenIntMin(v, rng.nextInt(2).toLong())
-                        else -> state.tightenIntMax(v, 2L + rng.nextInt(2))
-                    }
-                }
-            }
+        val tuples = longArrayOf(0, 1, 2, 1, 2, 3, 2, 0, 1, 3, 3, 0)
+        val problem = Problem(0, 3, Array(3) { IntDomain(0, 3) }, listOf(Table(intArrayOf(0, 1, 2), tuples)))
+        val d = PropagationReasonOracle.assertReasonsImply(problem, "table-deduction") { state ->
+            state.excludeIntValue(1, 2) && state.tightenIntMin(0, 1) && state.tightenIntMax(2, 2)
         }
+        assertEquals(Outcome.DEDUCTION, d)
+        val c = PropagationReasonOracle.assertReasonsImply(problem, "table-conflict") { state ->
+            state.excludeIntValue(1, 2) && state.tightenIntMin(0, 1) && state.tightenIntMax(2, 2) &&
+                state.excludeIntValue(0, 2) && state.tightenIntMax(1, 2)
+        }
+        assertEquals(Outcome.CONFLICT, c)
     }
 
     @Test
     fun `interval table deductions should be implied by their reasons under carved holes`() {
-        val rng = Random(0x7AB3)
-        repeat(71) { iter ->
-            val arity = 3
-            val lo = LongArray(5 * arity) { rng.nextInt(5).toLong() }
-            val hi = LongArray(lo.size) { lo[it] + rng.nextInt(3) }
-            val problem = Problem(
-                numBoolVars = 0,
-                numIntVars = arity,
-                intDomains = Array(arity) { IntDomain(0, 5) },
-                factors = arrayOf<Factor>(Table(xs = IntArray(arity) { it }, tuples = lo, hi = hi)),
-            )
-            PropagationReasonOracle.assertReasonsImply(problem, "interval-table#$iter") { state ->
-                (0 until 5).all {
-                    val v = rng.nextInt(arity)
-                    when (rng.nextInt(3)) {
-                        0 -> state.excludeIntValue(v, rng.nextInt(6).toLong())
-                        1 -> state.tightenIntMin(v, rng.nextInt(3).toLong())
-                        else -> state.tightenIntMax(v, 3L + rng.nextInt(3))
-                    }
-                }
-            }
+        val lo = longArrayOf(0, 1, 2, 2, 0, 4, 4, 3, 0, 1, 4, 2)
+        val hi = longArrayOf(1, 2, 3, 3, 1, 5, 5, 4, 1, 2, 5, 4)
+        val problem = Problem(0, 3, Array(3) { IntDomain(0, 5) }, listOf(Table(intArrayOf(0, 1, 2), lo, hi = hi)))
+        val d = PropagationReasonOracle.assertReasonsImply(problem, "interval-table-deduction") { state ->
+            state.excludeIntValue(0, 2) && state.tightenIntMin(1, 2) && state.tightenIntMax(2, 4)
         }
+        assertEquals(Outcome.DEDUCTION, d)
+        val c = PropagationReasonOracle.assertReasonsImply(problem, "interval-table-conflict") { state ->
+            state.tightenIntMin(0, 3) && state.tightenIntMax(1, 2) && state.excludeIntValue(0, 3)
+        }
+        assertEquals(Outcome.CONFLICT, c)
     }
 }

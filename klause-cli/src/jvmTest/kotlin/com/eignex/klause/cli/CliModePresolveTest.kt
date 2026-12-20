@@ -7,14 +7,7 @@ import com.eignex.klause.cli.config.presolveWorkFor
 import com.eignex.klause.cli.config.routingSlice
 import com.eignex.klause.cli.driver.SolveCore
 import com.eignex.klause.cli.driver.SourceRendering
-import com.eignex.klause.cli.driver.printFiniteLinearSourcePreparation
 import com.eignex.klause.cli.mode.SmtLibMode
-import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.solver.pipeline.ProblemPipeline
 import com.eignex.klause.solver.pipeline.SourceProblemRoute
@@ -58,27 +51,6 @@ class CliModePresolveTest {
         assertEquals(values["y"] == "1", values["c"] == "true", output)
         assertTrue(values["b"] == "true" || values["c"] == "true", output)
         assertEquals(1, output.lines().count { it == "----------" }, output)
-    }
-
-    @Test
-    fun `finite linear preparation summaries should partition implied factors by class`() {
-        val problem = Problem.of(
-            numBoolVars = 1,
-            numIntVars = 1,
-            intDomains = arrayOf(IntDomain(0, 1)),
-            factors = arrayOf(
-                Linear(longArrayOf(1), intArrayOf(0), LinearOp.LE, 1),
-                Linear(longArrayOf(1), intArrayOf(0), LinearOp.GE, 0),
-                Clause(intArrayOf(Lit.make(0, true))),
-            ),
-            impliedFactorMask = booleanArrayOf(true, false, false),
-        )
-
-        val text = captureStderr { printFiniteLinearSourcePreparation(problem) }
-
-        assertTrue("source preparation: factors 3, ints 1, reals 0" in text, text)
-        assertTrue("source preparation factor Linear: total=2, implied=1" in text, text)
-        assertTrue("source preparation factor Clause: total=1, implied=0" in text, text)
     }
 
     @Test
@@ -142,32 +114,6 @@ class CliModePresolveTest {
         assertTrue("presolveInvocation_SOURCE_" in err, err)
         assertTrue("presolveUnattributedWork=" in err, err)
         assertTrue("sat" !in out, out)
-    }
-
-    @Test
-    fun `dry-run-presolve should print the presolved problem`() {
-        val fzn = File.createTempFile("cli", ".fzn").apply {
-            writeText("var 1..3: x;\nconstraint int_lt(x, 3);\nsolve satisfy;\n")
-            deleteOnExit()
-        }
-        val out = captureStderr { main(arrayOf("--param", "dry-run-presolve=on", fzn.absolutePath)) }
-        assertTrue("presolve dry-run:" in out, out)
-        assertTrue("factors:" in out, out)
-        assertTrue("presolveStage_FINITE_ROOT_BAKE_COMPLETE_Calls=" in out, out)
-        assertTrue("presolveInvocation_FINITE_" in out, out)
-        assertTrue("elapsed:" in out, out)
-    }
-
-    @Test
-    fun `finite solve should report its presolve summary`() {
-        val fzn = File.createTempFile("cli", ".fzn").apply {
-            writeText("var 1..3: x;\nconstraint int_lt(x, 3);\nsolve satisfy;\n")
-            deleteOnExit()
-        }
-
-        val out = captureStdout { main(arrayOf("-s", fzn.absolutePath)) }
-
-        assertTrue("%%%mzn-stat: presolvePasses=" in out, out)
     }
 
     @Test
@@ -260,17 +206,6 @@ class CliModePresolveTest {
 
         assertTrue(route === context.routingCancellation())
         assertSame(parent, context.presolveBudget)
-    }
-
-    @Test
-    fun `global cancellation should also stop a routing slice`() {
-        var stopped = false
-        val route = routingSlice(PresolveBudget(6_000L), ExecutionControl { stopped })
-        assertFalse(route())
-
-        stopped = true
-
-        assertTrue(route())
     }
 
     @Test

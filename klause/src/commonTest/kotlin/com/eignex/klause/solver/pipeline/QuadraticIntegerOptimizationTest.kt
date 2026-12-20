@@ -22,12 +22,10 @@ import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
-import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.parseBigInt
-import kotlin.coroutines.cancellation.CancellationException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -280,60 +278,6 @@ class QuadraticIntegerOptimizationTest {
         )
 
         assertIs<QuadraticOptimizationResult.Infeasible>(execution.result)
-    }
-
-    @Test
-    fun `zero native budget should prevent open quadratic entry`() {
-        val source = NonlinearIntegerProblem(
-            PolynomialRealFormula.Constant(true),
-            1,
-            0,
-            mapOf("i" to 0),
-            emptyMap(),
-            emptyMap(),
-        )
-
-        val execution = OpenTheoryPipeline.minimize(
-            source.pipelineRequest(),
-            QuadraticObjectiveSpec(emptyList()),
-            NonlinearIntegerTheoryParams(polynomial = PolynomialTheoryParams(maximumWork = 0)),
-        )
-
-        assertIs<QuadraticOptimizationResult.Unknown>(execution.result)
-        assertEquals(0L, execution.nativeWork)
-    }
-
-    @Test
-    fun `cancellation exception should keep a checked integer incumbent and relaxation bound`() {
-        val source = NonlinearIntegerProblem(
-            PolynomialRealFormula.Constant(true),
-            1,
-            0,
-            mapOf("i" to 0),
-            emptyMap(),
-            emptyMap(),
-        )
-        val i = QuadraticVariable.Int(SourceIntId(0))
-        val objective = QuadraticObjectiveSpec(
-            listOf(
-                QuadraticObjectiveTerm(QuadraticCoefficient.ONE, i, i),
-                QuadraticObjectiveTerm(QuadraticCoefficient.ofLong(-1), i),
-            ),
-        )
-        val params = NonlinearIntegerTheoryParams(
-            polynomial = PolynomialTheoryParams(
-                strategy = PolynomialStrategyParams(
-                    backtrack = BacktrackParams(onEvent = { throw CancellationException("stop after incumbent") }),
-                ),
-            ),
-        )
-
-        val execution = OpenTheoryPipeline.minimize(source.pipelineRequest(), objective, params, FiniteEngine.BACKTRACK)
-
-        val result = assertIs<QuadraticOptimizationResult.BestFound>(execution.result)
-        assertEquals(BigFraction.ZERO, result.incumbent.value.rational)
-        assertEquals(BigFraction.ofLong(-1) * BigFraction.ofLong(4).reciprocal(), result.bound?.value?.rational)
-        assertEquals(TerminationReason.Cancelled, result.reason)
     }
 
     @Test

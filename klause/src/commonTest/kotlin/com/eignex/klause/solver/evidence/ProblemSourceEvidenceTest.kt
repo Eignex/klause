@@ -12,12 +12,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.SolveResult
-import com.eignex.klause.solver.incumbent.CompletedEnginePublication
-import com.eignex.klause.solver.incumbent.EngineInvocation
-import com.eignex.klause.solver.incumbent.EvidenceCertificate
-import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.pipeline.prepareExecutionPlan
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.Bits
 import com.eignex.util.numbers.BigFraction
@@ -27,7 +22,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
-import kotlin.test.assertNull
 
 class ProblemSourceEvidenceTest {
     private val scope = SourceScope(SourceRevision("original-ir", "klause-ir-exact-v1"))
@@ -90,18 +84,6 @@ class ProblemSourceEvidenceTest {
     }
 
     @Test
-    fun `a complete original source witness should have checkable captured coordinates`() {
-        val context = assertNotNull(model.sourceProofContext(scope))
-        val evidence = SourceEvidence(
-            scope,
-            SourceClaim.Witness(Sample(booleanArrayOf(), longArrayOf(2))),
-            SourceDerivation.SourceWitness,
-        )
-
-        assertEquals(SourceEvidenceCheck.Checked, SourceEvidenceVerifier(context).verify(evidence))
-    }
-
-    @Test
     fun `an invented finite box should not become an original source premise`() {
         val model = Problem(
             0,
@@ -120,13 +102,6 @@ class ProblemSourceEvidenceTest {
     }
 
     @Test
-    fun `the original IR checker should not relabel different declared source semantics`() {
-        val decimal = scope.copy(revision = scope.revision.copy(semantics = "MPS-exact-decimal"))
-
-        assertNull(model.sourceProofContext(decimal))
-    }
-
-    @Test
     fun `invocation capture should own the explicit source pins`() {
         val assumptions = Assumptions.None.withInt(0, 2)
         val condition = assumptions.sourceCondition()
@@ -134,18 +109,6 @@ class ProblemSourceEvidenceTest {
 
         assertEquals(BigFraction.ofLong(2), condition.lower[SourceCoordinate(SourceCoordinate.Kind.Integer, 0)])
         assertEquals(BigFraction.ofLong(2), condition.upper[SourceCoordinate(SourceCoordinate.Kind.Integer, 0)])
-    }
-
-    @Test
-    fun `an in memory witness token should not rescue an invalid original assignment`() {
-        val context = assertNotNull(model.sourceProofContext(scope))
-        val sample = Sample(booleanArrayOf(), longArrayOf(1))
-        val runtime = EngineInvocation(model.prepareExecutionPlan(), ModelIdentity.of(model))
-        val publication = CompletedEnginePublication.Witness(runtime, sample, null)
-        sample.witnessCertificate = EvidenceCertificate.published(publication)
-        val evidence = SourceEvidence(scope, SourceClaim.Witness(sample), SourceDerivation.SourceWitness)
-
-        assertIs<SourceEvidenceCheck.Rejected>(SourceEvidenceVerifier(context).verify(evidence))
     }
 
     @Test

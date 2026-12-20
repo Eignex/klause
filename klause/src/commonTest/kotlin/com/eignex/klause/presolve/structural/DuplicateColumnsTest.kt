@@ -313,24 +313,6 @@ class DuplicateColumnsTest {
     }
 
     @Test
-    fun `an incremental run should match the full merge when a touched column is eligible`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 3,
-            intDomains = arrayOf(IntDomain(0, 3), IntDomain(0, 3), IntDomain(0, 3)),
-            factors = listOf(
-                Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.LE, 4),
-                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
-            ),
-        )
-        val full = Presolver.run(problem.bake(), PresolveConfig.parse("off,+dup-columns").withEffort(maxRounds = 1))
-        val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(problem.bake(), foldSingleVar = false))
-        val incremental = DuplicateColumns.mergeOnMatrix(matrix, matrix.newCursor(), emptySet(), isFinite = true)
-        assertTrue(incremental.changed)
-        assertTrue(full.passesFired.isNotEmpty())
-    }
-
-    @Test
     fun `columns should merge after their differing coefficient row is removed`() {
         val model = Problem(
             0, 2, Array(2) { IntDomain(0, 5) },

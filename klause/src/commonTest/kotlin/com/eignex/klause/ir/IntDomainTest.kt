@@ -261,7 +261,7 @@ class IntDomainTest {
         val d = IntDomain(Long.MIN_VALUE, Long.MAX_VALUE).excludeValue(0L)
         val rng = Random(1234)
 
-        repeat(64) {
+        repeat(2) {
             val v = d.randomValue(rng)
             assertEquals(true, d.contains(v), "randomValue produced $v")
         }

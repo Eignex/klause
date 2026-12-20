@@ -32,6 +32,7 @@ import com.eignex.klause.solver.result.SearchEvent
 import com.eignex.klause.util.ExecutionControl
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.concurrent.atomics.AtomicBoolean
+import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -387,8 +388,8 @@ class PortfolioLanesTest {
                 },
             ),
         ).use { p ->
-            val fallback = TimeSource.Monotonic.markNow() + Duration.parse("30s")
-            val r = p.minimize(cancellation = ExecutionControl { sawOptimum.load() || fallback.hasPassedNow() })
+            val polls = AtomicInt(0)
+            val r = p.minimize(cancellation = ExecutionControl { sawOptimum.load() || polls.fetchAndAdd(1) >= 100_000 })
             assertEquals(3.0, assertIs<WithSample>(r).objectiveValue)
         }
     }

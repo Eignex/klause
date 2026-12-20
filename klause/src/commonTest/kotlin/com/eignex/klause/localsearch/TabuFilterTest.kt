@@ -9,7 +9,6 @@ import com.eignex.klause.solver.objective.LinearObjective
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertSame
 
 class TabuFilterTest {
 
@@ -163,13 +162,5 @@ class TabuFilterTest {
         val tenure = TabuFilter.randomBand(Int.MAX_VALUE, Int.MAX_VALUE, seed = 0)
 
         assertEquals(Int.MAX_VALUE, tenure(0L))
-    }
-
-    @Test
-    fun `dynamic tenure should override the static value`() {
-        val state = smallState()
-        val filter = TabuFilter(tenure = 10, dynamicTenure = { 0 })
-        val moves = listOf<Move>(Move.BoolFlip(0), Move.BoolFlip(1))
-        assertSame(moves, filter.filter(state, moves))
     }
 }

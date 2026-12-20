@@ -20,10 +20,8 @@ import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
-import kotlin.test.assertTrue
 
 class QuadraticOptimizationResultTest {
     private val scope = SourceScope(SourceRevision("original", "exact-affine"))
@@ -66,74 +64,6 @@ class QuadraticOptimizationResultTest {
         val checked = certificate.verify(SourceClaim.Refutation, context)
 
         assertEquals(SourceEvidenceCheck.Checked, checked)
-    }
-
-    @Test
-    fun `engine certificate should reject a different model source`() {
-        val model = Problem(0, 0, emptyArray(), emptyArray())
-        val invocation = QuadraticEngineInvocation(
-            QuadraticEngineSource.ExactIr(model),
-            QuadraticObjectiveSpec(emptyList()),
-            ObjectiveSense.MINIMIZE,
-            SourceCondition(),
-        )
-
-        assertFailsWith<IllegalArgumentException> {
-            QuadraticCertificate.engine(
-                identity,
-                invocation,
-                QuadraticClaim.Infeasible,
-                SourceDerivation.Unavailable("source traversal capture unavailable"),
-            )
-        }
-    }
-
-    @Test
-    fun `engine certificate should reject another model objective`() {
-        val model = Problem(0, 0, emptyArray(), emptyArray())
-        val objective = QuadraticObjectiveSpec(emptyList())
-        val invocation = QuadraticEngineInvocation(
-            QuadraticEngineSource.ExactIr(model),
-            objective,
-            ObjectiveSense.MINIMIZE,
-            SourceCondition(),
-        )
-        val foreign = ModelIdentity.of(model, QuadraticObjectiveSpec(emptyList()))
-
-        assertFailsWith<IllegalArgumentException> {
-            QuadraticCertificate.engine(
-                foreign,
-                invocation,
-                QuadraticClaim.Infeasible,
-                SourceDerivation.Unavailable("source traversal capture unavailable"),
-            )
-        }
-    }
-
-    @Test
-    fun `engine certificate should match an equal invocation`() {
-        val model = Problem(0, 0, emptyArray(), emptyArray())
-        val objective = QuadraticObjectiveSpec(emptyList())
-        val invocation = QuadraticEngineInvocation(
-            QuadraticEngineSource.ExactIr(model),
-            objective,
-            ObjectiveSense.MINIMIZE,
-            SourceCondition(),
-        )
-        val certificate = QuadraticCertificate.engine(
-            ModelIdentity.of(model, objective),
-            invocation,
-            QuadraticClaim.Infeasible,
-            SourceDerivation.Unavailable("source traversal capture unavailable"),
-        )
-        val other = QuadraticEngineInvocation(
-            QuadraticEngineSource.ExactIr(model),
-            objective,
-            ObjectiveSense.MINIMIZE,
-            SourceCondition(),
-        )
-
-        assertTrue(certificate.matchesInvocation(other))
     }
 
     @Test

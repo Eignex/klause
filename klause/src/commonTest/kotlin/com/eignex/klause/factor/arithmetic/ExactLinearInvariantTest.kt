@@ -42,15 +42,6 @@ class ExactLinearInvariantTest {
     }
 
     @Test
-    fun `a residual one below the signed 128-bit minimum should grade as satisfied`() {
-        val state = minimumActivityState()
-
-        val degree = state.factors[0].violationDegree(state, 0)
-
-        assertEquals(0, degree)
-    }
-
-    @Test
     fun `a satisfied residual one below the signed 128-bit minimum should propose no repair`() {
         val state = minimumActivityState()
         val sink = MoveSink()

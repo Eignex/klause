@@ -235,6 +235,8 @@ internal class SharedClausePool(
         }
         budget.step()
         budget.checkpoint()
+        // Retiring only the optional pool references preserves previously drained clauses
+        // and attached reasons. Cancellation before this checkpoint leaves the generation intact.
         store = replacement
         generation++
         compactions++

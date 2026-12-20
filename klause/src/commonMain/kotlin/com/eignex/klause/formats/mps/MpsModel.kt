@@ -37,6 +37,7 @@ internal class MpsSourceNumbers(
         MpsSourceSnapshot.capture(objective, variables, constraints),
     )
 
+    // Keep authored decimals only when the retained entry still has its captured binary64 bits.
     fun reconciled(
         objective: MpsObjective,
         variables: List<MpsVar>,
@@ -157,6 +158,7 @@ internal class MpsSourceSnapshot(
     }
 }
 
+// An entry retained by identity inherits its first source occurrence's provenance.
 private fun <T : Any> List<T>.sourceIndicesIn(source: List<T>?): IntArray {
     if (source.isNullOrEmpty()) return IntArray(size) { -1 }
     val firstIndex = HashMap<MpsEntryIdentity, Int>(source.size)

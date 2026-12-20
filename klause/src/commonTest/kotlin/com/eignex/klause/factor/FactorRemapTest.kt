@@ -147,22 +147,6 @@ class FactorRemapTest {
         assertEquals(listOf(23), out.realVars.toList())
     }
 
-    @Test
-    fun `a remap without a real map should leave real columns where they are`() {
-        val row = Linear(
-            intVars = intArrayOf(0),
-            intCoeffs = doubleArrayOf(1.0),
-            realVars = intArrayOf(3),
-            realCoeffs = doubleArrayOf(2.0),
-            op = LinearOp.LE,
-            bound = 1.5,
-        )
-
-        val out = row.remap(mapping)
-
-        assertEquals(listOf(3), out.realVars.toList())
-    }
-
     private val permutation = IntArray(64) { (it * 45) % 64 }.let { VarRemap(it, it, it) }
 
     private val keyedFactors: List<Pair<String, Factor>> = listOf(

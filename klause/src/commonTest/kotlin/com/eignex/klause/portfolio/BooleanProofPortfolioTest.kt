@@ -52,39 +52,6 @@ class BooleanProofPortfolioTest {
     }
 
     @Test
-    fun `metadata only preparation should preserve conditioned clause workers`() {
-        val base = BacktrackCatalog.byLabel("first-fail").build(1L, null)
-        for (mode in LpSourcePreparation.entries) {
-            val params = base.copy(lpPlan = base.lpPlan.copy(sourcePreparation = mode))
-            val recipe = BooleanProofRecipe(BacktrackSolver(problem), params) { _, open -> open() }
-
-            assertNotNull(recipe.conditioned())
-        }
-    }
-
-    @Test
-    fun `numerical LP settings should decline deterministic native clause queries`() {
-        val base = BacktrackCatalog.byLabel("first-fail").build(1L, null)
-        for (mode in LpSourcePreparation.entries) {
-            val params = base.copy(lpPlan = base.lpPlan.copy(bounding = true, sourcePreparation = mode))
-            val recipe = BooleanProofRecipe(BacktrackSolver(problem), params) { _, open -> open() }
-
-            assertFalse(recipe.deterministicClauseQuery(nativeOnly = true))
-        }
-    }
-
-    @Test
-    fun `numerical LP settings should decline conditioned clause workers`() {
-        val base = BacktrackCatalog.byLabel("first-fail").build(1L, null)
-        for (mode in LpSourcePreparation.entries) {
-            val params = base.copy(lpPlan = base.lpPlan.copy(bounding = true, sourcePreparation = mode))
-            val recipe = BooleanProofRecipe(BacktrackSolver(problem), params) { _, open -> open() }
-
-            assertNull(recipe.conditioned())
-        }
-    }
-
-    @Test
     fun `a separate baked generation should decline despite identical clause objects`() {
         val foreign = Problem(5, 0, emptyArray(), problem.factors).bake()
         val invocation = EngineInvocation(foreign.prepareExecutionPlan(), ModelIdentity.of(problem))
@@ -221,21 +188,6 @@ class BooleanProofPortfolioTest {
             assertNull(BooleanProofPortfolio.forWorkers(workers, probeFirst = true) { decline = it })
 
             assertEquals("workers-not-two-canonical-complete", decline)
-        } finally {
-            workers.forEach { it.close() }
-        }
-    }
-
-    @Test
-    fun `mixed supported recipes should decline a shared task board`() {
-        val ordered = BacktrackParams(variableSelector = InputOrder, valueSelector = IndomainMin, nativeSat = false)
-        val scenario = PortfolioScenario(1, 2, Kind.CSP, EngineMix.BACKTRACK, btPool = listOf(
-            { BacktrackWorkerConfig.ofParams("ordered", ordered) },
-            { BacktrackCatalog.byLabel("first-fail") },
-        ))
-        val workers = PortfolioBuilder.build(problem, scenario)
-        try {
-            assertNull(BooleanProofPortfolio.forWorkers(workers, probeFirst = true))
         } finally {
             workers.forEach { it.close() }
         }

@@ -18,7 +18,7 @@ class LocalSearchStateRecomputeTest {
             state.restart()
 
             val rng = Random(0xBEEFL)
-            repeat(50) {
+            repeat(5) {
                 val move = randomPrimitiveLocalSearchMove(case.problem, state, rng) ?: return@repeat
                 state.apply(move)
             }

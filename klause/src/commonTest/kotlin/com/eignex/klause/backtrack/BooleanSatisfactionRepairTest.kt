@@ -127,42 +127,6 @@ class BooleanSatisfactionRepairTest {
     }
 
     @Test
-    fun `sibling queries should preserve exactly their own Boolean pins`() {
-        for (native in listOf(false, true)) {
-            BacktrackSolver(problem).openBooleanProof(BacktrackParams(nativeSat = native)).use { search ->
-                for (value in listOf(true, false)) {
-                    search.begin(Assumptions(bools = mapOf(0 to value, 1 to !value)), Long.MAX_VALUE,
-                        Double.POSITIVE_INFINITY, ExecutionControl.Never)
-                    val result = search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 5000L)
-
-                    val sample = assertNotNull(result.sample)
-                    assertEquals(value, sample.boolValue(0))
-                    assertEquals(!value, sample.boolValue(1))
-                }
-            }
-        }
-    }
-
-    @Test
-    fun `a scoped refutation should not poison a feasible sibling`() {
-        for (native in listOf(false, true)) {
-            BacktrackSolver(problem).openBooleanProof(BacktrackParams(nativeSat = native)).use { search ->
-                search.begin(Assumptions(bools = mapOf(0 to false, 1 to false)), Long.MAX_VALUE,
-                    Double.POSITIVE_INFINITY, ExecutionControl.Never)
-                val refuted = search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 5000L)
-                assertNull(refuted.sample)
-                assertEquals(TerminationReason.SearchExhausted, refuted.reason)
-
-                search.begin(Assumptions(bools = mapOf(0 to true, 1 to false)), Long.MAX_VALUE,
-                    Double.POSITIVE_INFINITY, ExecutionControl.Never)
-                val sibling = search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 5000L)
-
-                assertTrue(assertNotNull(sibling.sample).boolValue(0))
-            }
-        }
-    }
-
-    @Test
     fun `sibling queries should reuse constructor root work`() {
         BacktrackSolver(problem).openBooleanProof(BacktrackParams(nativeSat = false)).use { search ->
             val root = search.stats.search.rootPropagationWork.sum

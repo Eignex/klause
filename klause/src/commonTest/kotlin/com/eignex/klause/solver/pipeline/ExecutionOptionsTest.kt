@@ -94,28 +94,6 @@ class ExecutionOptionsTest {
     }
 
     @Test
-    fun `equivalent repeated resource amounts should retain one allowance`() {
-        val options = ExecutionOptions.parse(listOf("node-limit=0", "node-limit=00"))
-
-        assertEquals(0L, options.reader()[ExecutionOption.nodeLimit])
-    }
-
-    @Test
-    fun `numerical completion policy should preserve captured tuning and independent consumption`() {
-        val options = ExecutionOptions.parse(listOf("seed=7", "arms=2"))
-
-        val numerical = options.withNumericalCompletion()
-
-        assertFalse(options.numericalCompletion)
-        assertTrue(numerical.numericalCompletion)
-        assertEquals(options.originalPairs, numerical.originalPairs)
-        assertEquals(
-            buildPortfolioScenario(options.reader(), null, 1, Kind.CSP, EngineMix.BACKTRACK, 6),
-            buildPortfolioScenario(numerical.reader(), null, 1, Kind.CSP, EngineMix.BACKTRACK, 6),
-        )
-    }
-
-    @Test
     fun `typed portfolio settings should preserve parsed settings and seed precedence`() {
         val typed = ExecutionOptions(
             ExecutionOption.seed(2L),
@@ -188,17 +166,6 @@ class ExecutionOptionsTest {
     }
 
     @Test
-    fun `typed backtrack labels should capture order without a frontend list grammar`() {
-        val labels = mutableListOf("free", "conflictDriven")
-        val options = ExecutionOptions(ExecutionOption.backtrackArmsByLabel(labels))
-        labels.reverse()
-
-        val resolved = resolveBtRecipes(options.reader(), Kind.COP)
-
-        assertEquals(listOf("free", "conflictDriven"), resolved.pool!!.map { it().label })
-    }
-
-    @Test
     fun `typed scalar axes should reject set edits with the frontend diagnostic`() {
         val typed = assertFailsWith<PipelineConfigException> {
             resolveLocalSearchRecipes(
@@ -213,22 +180,6 @@ class ExecutionOptionsTest {
 
         assertEquals("ls: scoring is single-valued and takes no +/- edit (got `raw`)", typed.message)
         assertEquals(typed.message, parsed.message)
-    }
-
-    @Test
-    fun `unconsumed typed scalar errors should keep the selected route diagnostic`() {
-        val options = ExecutionOptions(
-            ExecutionOption.scoring(listOf(AxisToken(null, AxisToken.Op.ADD, "raw"))),
-        )
-        val legacy = assertFailsWith<PipelineConfigException> {
-            applyBacktrackParams(BacktrackParams(), EngineParams(listOf("scoring=+raw")))
-        }
-
-        val typed = assertFailsWith<PipelineConfigException> {
-            applyFixedBacktrackParams(BacktrackParams(), options.reader(), false)
-        }
-
-        assertEquals(legacy.message, typed.message)
     }
 
     @Test

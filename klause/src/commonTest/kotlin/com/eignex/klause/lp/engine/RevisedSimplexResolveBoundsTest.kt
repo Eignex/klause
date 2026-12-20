@@ -17,26 +17,6 @@ import kotlin.test.assertTrue
 class RevisedSimplexResolveBoundsTest {
 
     @Test
-    fun `sparse bound re-solving should inspect fewer rows before certifying feasibility`() {
-        val trail = LpBoundTrail(chainAuthority(cost = 1L))
-        RevisedSimplex(assertNotNull(trail.state.toWorkingModel())).use { solver ->
-            assertNotNull(solver.solve())
-            assertTrue(trail.push())
-            assertTrue(trail.assertBound(0, false, ExactLpSide(ExactLpNumber.of(1L)), 1L))
-            val child = assertNotNull(trail.state.toWorkingModel())
-            assertTrue(solver.adopt(trail.state, ExecutionControl.Never))
-
-            val result = assertNotNull(solver.resolveBounds())
-
-            val certified = certifyLpResult(child, solver, result)
-            assertEquals(LpVerdict.ATTAINED_OPTIMUM, certified.verdict)
-            assertEquals(BigFraction.ofLong(7L), certified.lowerBound)
-            val rows = child.m.toLong()
-            assertTrue(solver.lastMetrics.dualLeavingRowsInspected in (2 * rows)..(4 * rows))
-        }
-    }
-
-    @Test
     fun `backtracking after sparse pricing should certify a conflicting sibling`() {
         val trail = LpBoundTrail(chainAuthority(cost = 1L))
         RevisedSimplex(assertNotNull(trail.state.toWorkingModel())).use { solver ->

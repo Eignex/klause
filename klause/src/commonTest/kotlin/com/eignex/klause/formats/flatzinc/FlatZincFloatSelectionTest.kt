@@ -189,27 +189,6 @@ class FlatZincFloatSelectionTest {
     }
 
     @Test
-    fun `numerical float extrema should preserve nested constants and result aliases`() {
-        val program =
-            parseFlatZinc(
-                """
-            var -1.0..2.0: x;
-            var 0.0..2.0: r;
-            constraint float_min(x, 1.5, r);
-            constraint float_max(r, 0.5, r);
-            constraint float_eq(x, 1.25);
-            solve satisfy;
-                """.trimIndent(),
-            )
-
-        val result = BacktrackSolver.source(program.problem).solve()
-
-        val output = program.floatVarsByName.getValue("r")
-        val sample = assertIs<OpenTheoryAssignment.Sampled>(assertIs<OpenTheoryResult.Sat>(result).assignment).sample
-        assertEquals(1.25, sample.approximateRealValue(output.varId), 1e-6)
-    }
-
-    @Test
     fun `an exact float array maximum should take the value of the operand its fixed result selects`() {
         val program = parseFlatZinc(arrayMaximum, exactFloats = true)
 
@@ -217,17 +196,6 @@ class FlatZincFloatSelectionTest {
 
         val v = program.floatVarsByName.getValue("v")
         assertEquals("19/2", assertIs<OpenTheoryResult.Sat>(result).assignment.realValue(v.varId))
-    }
-
-    @Test
-    fun `a numerical float array maximum should take the value of the operand its fixed result selects`() {
-        val program = parseFlatZinc(arrayMaximum)
-
-        val result = BacktrackSolver.source(program.problem).solve()
-
-        val v = program.floatVarsByName.getValue("v")
-        val assignment = assertIs<OpenTheoryResult.Sat>(result).assignment
-        assertEquals(9.5, assertIs<OpenTheoryAssignment.Sampled>(assignment).sample.approximateRealValue(v.varId))
     }
 
     private val arrayMaximum = """

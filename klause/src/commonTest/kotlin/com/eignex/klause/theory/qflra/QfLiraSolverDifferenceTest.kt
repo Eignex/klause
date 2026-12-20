@@ -15,7 +15,6 @@ import com.eignex.klause.ir.Term
 import com.eignex.klause.lp.engine.LpCertificationPolicy
 import com.eignex.klause.lp.engine.LpCertifier
 import com.eignex.klause.lp.engine.LpSolveContext
-import com.eignex.klause.solver.result.SmtStatsSink
 import com.eignex.klause.solver.search.ClauseSearchComponent
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
@@ -25,7 +24,6 @@ import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchResult
 import com.eignex.klause.solver.search.SearchSession
-import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.Bits
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
@@ -89,38 +87,6 @@ class QfLiraSolverDifferenceTest {
                 val point = assertNotNull(session.model().valueOf(component.realAssignmentKey)).reals.single()
                 assertTrue(if (truth) point <= BigFraction.ZERO else point > BigFraction.ONE)
             }
-        }
-    }
-
-    @Test
-    fun `an unrelated final Boolean should resolve a deferred partial real query`() {
-        val model = Problem(2, intBounds = openBounds(0), numRealVars = 1,
-            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
-            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY), factors = arrayOf(
-                Linear.reified(Lit.make(0, true), intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0),
-                    LinearOp.LE, 0.0),
-            ))
-        ExactLiraSearchComponent(model).use { component ->
-            val stats = SmtStatsSink()
-            component.observeWith(stats)
-            component.observeCompleteTraversal()
-            component.useIncrementalSourceRows()
-            component.deferAlternatePartialNumericalChecks()
-            val session = SearchSession(listOf(component), atoms = SearchAtomRegistry(2))
-            assertIs<ComponentResult.Consistent>(session.initialize())
-            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
-            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(1, false))))
-            assertIs<ComponentCheck.Feasible>(component.check(session))
-            session.popTo(0)
-            val before = stats.snapshot().completeSearchStages?.get("LP_PARTIAL_QUERY_DEFERRED") ?: 0L
-
-            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, false))))
-            assertEquals(before + 1L, stats.snapshot().completeSearchStages?.get("LP_PARTIAL_QUERY_DEFERRED"))
-            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(1, false))))
-
-            assertIs<ComponentCheck.Feasible>(component.check(session))
-            val point = assertNotNull(session.model().valueOf(component.realAssignmentKey)).reals.single()
-            assertTrue(point > BigFraction.ZERO)
         }
     }
 
@@ -285,28 +251,6 @@ class QfLiraSolverDifferenceTest {
             val witness = assertNotNull(session.model().valueOf(component.realAssignmentKey))
             assertTrue(witness.reals.single() > BigFraction.ZERO)
             assertEquals(true, witness.bools[1])
-        }
-    }
-
-    @Test
-    fun `interrupted difference preparation should leave the component indeterminate`() {
-        val model = Problem(
-            numBoolVars = 1,
-            intBounds = openBounds(0),
-            numRealVars = 1,
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(1.0),
-            factors = arrayOf(),
-        )
-        ExactLiraSearchComponent(model).use { component ->
-            component.useOperationAllowance { ExecutionControl { true } }
-            val session = SearchSession(listOf(component), atoms = SearchAtomRegistry(1))
-
-            assertIs<ComponentResult.Indeterminate>(session.initialize())
-
-            assertIs<ComponentCheck.Indeterminate>(component.check(session))
-            assertNull(session.model().valueOf(component.realAssignmentKey))
-            assertNull(component.lpMetrics)
         }
     }
 

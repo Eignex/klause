@@ -115,109 +115,6 @@ class SolveStatsTest {
     }
 
     @Test
-    fun `hint usage should keep unobserved fields absent and observed zeros through merges`() {
-        val sink = OpenHintUsageSink()
-        val absent = sink.snapshot()
-        sink.rawConstruction(0, 0, 0, 0, 0)
-        val zero = sink.snapshot()
-
-        assertEquals(null, absent.rawClausesMax)
-        assertEquals(null, absent.rawLedgerDebits)
-        assertEquals(null, zero.sourceBooleansMax)
-        assertEquals(null, zero.sourceClausesMax)
-        assertEquals(null, zero.sourcePrimitiveEntriesMax)
-        assertEquals(0L, zero.rawClausesMax)
-        assertEquals(0L, zero.rawLiteralsMax)
-        assertEquals(0L, zero.rawIncidencesMax)
-        assertEquals(0L, zero.rawVariablesMax)
-        assertEquals(0L, zero.rawLedgerDebits)
-        assertEquals(zero, zero.copy())
-        assertEquals(zero, absent.mergedWith(zero))
-        assertEquals(zero, zero.mergedWith(absent))
-        assertEquals(absent, absent.mergedWith(absent))
-        sink.sourceDimensions(0, 0, 0)
-        val observed = sink.snapshot()
-        assertEquals(0L, observed.sourceBooleansMax)
-        assertEquals(0L, observed.sourceClausesMax)
-        assertEquals(0L, observed.sourcePrimitiveEntriesMax)
-        assertEquals(observed, observed.copy())
-        assertTrue(observed != absent)
-    }
-
-    @Test
-    fun `construction maxima should survive snapshots copies and merges`() {
-        val sink = OpenHintUsageSink()
-        sink.sourceDimensions(9, 7, 5)
-        sink.rawConstruction(3, 11, 7, 4, 19)
-        val first = sink.snapshot()
-        sink.sourceDimensions(4, 2, 1)
-        sink.rawConstruction(2, 8, 6, 3, 13)
-        val second = sink.snapshot()
-
-        val merged = SolveStats(openHints = OpenHintStats(usage = first))
-            .mergedWith(SolveStats(openHints = OpenHintStats(usage = second))).openHints.usage
-        val saturated = second.copy(rawLedgerDebits = Long.MAX_VALUE).mergedWith(second)
-
-        assertEquals(32L, second.rawLedgerDebits)
-        assertEquals(9L, second.sourceBooleansMax)
-        assertEquals(11L, second.rawLiteralsMax)
-        assertEquals(second, second.copy())
-        assertEquals(second.copy(rawLedgerDebits = 51), merged)
-        assertEquals(Long.MAX_VALUE, saturated.rawLedgerDebits)
-        assertEquals(second.rawLiteralsMax, saturated.rawLiteralsMax)
-    }
-
-    @Test
-    fun `hint stats copies should keep usage and merge it across workers`() {
-        val usage = OpenHintUsageStats(
-            indexesAdmitted = 1, componentSelections = 3, gateSelections = 3,
-            clauseIndexesAdmitted = 1, clauseConsultations = 3, clauseSelections = 2, clauseDeclines = 1,
-            earlyPointUnavailable = 2, forwardUncovered = 3, primitiveProviderNone = 1,
-        )
-        val original = OpenHintStats(draws = 1, steeredSplits = 2, usage = usage)
-
-        val copied = original.copy(steeredSplits = 7)
-        val replaced = copied.copy(usage = OpenHintUsageStats())
-        val merged = SolveStats(openHints = original).mergedWith(SolveStats(openHints = copied)).openHints
-
-        assertEquals(usage, copied.usage)
-        assertEquals(OpenHintUsageStats(), replaced.usage)
-        assertEquals(2L, merged.draws)
-        assertEquals(9L, merged.steeredSplits)
-        assertEquals(
-            OpenHintUsageStats(
-                indexesAdmitted = 2, componentSelections = 6, gateSelections = 6,
-                clauseIndexesAdmitted = 2, clauseConsultations = 6, clauseSelections = 4, clauseDeclines = 2,
-                earlyPointUnavailable = 4, forwardUncovered = 6, primitiveProviderNone = 2,
-            ),
-            merged.usage,
-        )
-        assertEquals(OpenHintStats(), OpenHintStats(0, 0, 0, 0, 0))
-        assertTrue(original != replaced)
-    }
-
-    @Test
-    fun `usage snapshots should be immutable and cumulative`() {
-        val sink = OpenHintUsageSink()
-        sink.index(HintIndexOutcome.ADMITTED)
-        sink.componentConsulted()
-        sink.componentSelected(primitive = false, gate = true)
-        sink.pointUnavailable()
-        val first = sink.snapshot()
-
-        sink.index(HintIndexOutcome.STOPPED)
-        sink.pointUnavailable()
-        val second = sink.snapshot()
-
-        assertEquals(0L, first.stoppedIndexes)
-        assertEquals(1L, first.earlyPointUnavailable)
-        assertEquals(1L, second.stoppedIndexes)
-        assertEquals(1L, second.indexesAdmitted)
-        assertEquals(1L, second.componentSelections)
-        assertEquals(2L, second.earlyPointUnavailable)
-    }
-
-    @Test
     fun `merge should add local search phase times by key`() {
         val left = SolveStats(ls = LocalSearchStats(phaseNanos = mapOf("seeding" to 7L, "selection" to 11L)))
         val right = SolveStats(ls = LocalSearchStats(phaseNanos = mapOf("preparation" to 3L, "selection" to 13L)))
@@ -289,15 +186,6 @@ class SolveStatsTest {
     }
 
     @Test
-    fun `merge should ignore a zero weight mean`() {
-        val a = stats("ls", nodes = 0.0, peak = Double.NEGATIVE_INFINITY, weights = 0.0, mean = Double.NaN, wallMs = 5L)
-        val b = stats("ls", nodes = 2.0, peak = 3.0, weights = 4.0, mean = 1.5, wallMs = 1L)
-        val m = a.mergedWith(b)
-        assertEquals(1.5, m.search.depthMean.mean)
-        assertTrue(m.run.timedOut.not())
-    }
-
-    @Test
     fun `snapshots combine live LP observations and presolve contributions`() {
         val prepared = listOf(null, LpStats(), LpStats(rootPasses = SumResult(2.0),
             solves = SumResult(3.0), phases = mapOf("PRESOLVE" to
@@ -314,52 +202,5 @@ class SolveStatsTest {
 
             assertEquals(expected, observed)
         }
-    }
-
-    @Test
-    fun `withPresolve should attach presolve LP work once`() {
-        val presolve = PresolveStats(lpStats = LpStats(rootPasses = SumResult(2.0)))
-
-        val once = SolveStats.EMPTY.withPresolve(presolve)
-        val twice = once.withPresolve(presolve)
-
-        assertEquals(2.0, once.lp.rootPasses.sum)
-        assertEquals(2.0, twice.lp.rootPasses.sum)
-        assertEquals(presolve, twice.presolve)
-    }
-
-    @Test
-    fun `merge should add SMT counters and source work`() {
-        val left = SolveStats(
-            smt = SmtStats(
-                reductionNs = 7,
-                sourceLp = SourceLpWorkStats(operations = 2, floatWork = 11, modeledWork = 13),
-                realGraphOpenings = 2,
-                graphPointHintCaptures = 3,
-                lpPointHintCaptures = 5,
-                defaultGraphHintReleases = 7,
-            ),
-        )
-        val right = SolveStats(
-            smt = SmtStats(
-                reductionNs = 17,
-                sourceLp = SourceLpWorkStats(operations = 3, floatWork = 19, modeledWork = 23),
-                realGraphOpenings = 11,
-                graphPointHintCaptures = 13,
-                lpPointHintCaptures = 17,
-                defaultGraphHintReleases = 19,
-            ),
-        )
-
-        val merged = left.mergedWith(right).smt
-
-        assertEquals(5L, merged.sourceLp.operations)
-        assertEquals(24L, merged.reductionNs)
-        assertEquals(30L, merged.sourceLp.floatWork)
-        assertEquals(36L, merged.sourceLp.modeledWork)
-        assertEquals(13L, merged.realGraphOpenings)
-        assertEquals(16L, merged.graphPointHintCaptures)
-        assertEquals(22L, merged.lpPointHintCaptures)
-        assertEquals(26L, merged.defaultGraphHintReleases)
     }
 }

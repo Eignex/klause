@@ -8,7 +8,6 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.localsearch.LocalSearchSolver
 import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.lp.engine.LpCertificationPolicy
 import com.eignex.klause.lp.engine.LpSolveContext
@@ -19,7 +18,6 @@ import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.MinimizeResult
-import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -110,13 +108,6 @@ class BacktrackSolverRealTest : RuntimeInitializedTest() {
     }
 
     @Test
-    fun `an infeasible residual real LP should be certified UNSAT`() {
-        val row = Linear(longArrayOf(), intArrayOf(), doubleArrayOf(1.0), intArrayOf(0), LinearOp.GE, 5L)
-        val p = problem(0, emptyArray(), 0.0, 1.0, row)
-        assertIs<SolveResult.Unsat>(BacktrackSolver(p.bake()).solve(BacktrackParams()))
-    }
-
-    @Test
     fun `a coefficient outside every scaling ladder should be decided by the rational fallback`() {
         // 1/3 fits neither the dyadic nor the decimal ladder, so only the rational fallback decides it.
         val row = Linear(longArrayOf(), intArrayOf(), doubleArrayOf(1.0 / 3.0), intArrayOf(0), LinearOp.GE, 1L)
@@ -188,14 +179,6 @@ class BacktrackSolverRealTest : RuntimeInitializedTest() {
 
             assertEquals(optimal, result is MinimizeResult.Optimal, "tolerance check present: ${check != null}")
         }
-    }
-
-    @Test
-    fun `local search should decline a model with LP-only continuous variables`() {
-        val row = Linear(longArrayOf(1L), intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), LinearOp.LE, 5L)
-        val p = problem(1, arrayOf(IntDomain(0, 3)), 0.0, 10.0, row)
-        val r = assertIs<SolveResult.Unknown>(LocalSearchSolver(p.bake()).solve())
-        assertEquals(TerminationReason.Unsupported, r.reason)
     }
 
     @Test

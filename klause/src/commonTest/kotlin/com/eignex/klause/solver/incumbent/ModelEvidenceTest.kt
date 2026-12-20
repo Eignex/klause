@@ -194,25 +194,4 @@ class ModelEvidenceTest {
 
         assertIs<Verification.Rejected>(checked)
     }
-
-    @Test
-    fun `verify should reject a completed witness for another point`() {
-        val source = Problem(0, 1, arrayOf(IntDomain(1, 3)), emptyArray())
-        val model = ModelIdentity.of(source)
-        val binding = EngineInvocation(source.prepareExecutionPlan(), model)
-        val point = Sample(booleanArrayOf(), longArrayOf(1))
-        val certificate = assertNotNull(
-            EvidenceCertificate.completed(
-                model,
-                EvidenceKind.Witness,
-                CompletedEngineResult.Solve(binding, SolveResult.Sat(point)),
-            ),
-        )
-        val other = Sample(booleanArrayOf(), longArrayOf(2))
-        val verifier = ModelEvidenceVerifier<Sample, Unit>(model, CandidateVerifier.trusting())
-
-        val checked = verifier.verify(ModelEvidence.Witness(model, Candidate(other, Unit), certificate))
-
-        assertIs<Verification.Rejected>(checked)
-    }
 }

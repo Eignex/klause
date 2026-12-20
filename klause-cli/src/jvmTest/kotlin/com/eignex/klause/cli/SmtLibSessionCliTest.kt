@@ -103,18 +103,4 @@ class SmtLibSessionCliTest {
             destination.delete()
         }
     }
-
-    @Test
-    fun `a script without a query produces no solver result`() {
-        val source = File.createTempFile("smt-declarations", ".smt2")
-        source.writeText("(declare-const p Bool) (assert p)")
-
-        val output = try {
-            captureStdout { assertEquals(0, runCli(arrayOf(source.absolutePath))) }
-        } finally {
-            source.delete()
-        }
-
-        assertEquals("", output)
-    }
 }

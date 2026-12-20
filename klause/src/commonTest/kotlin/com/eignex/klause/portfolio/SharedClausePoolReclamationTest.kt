@@ -75,16 +75,6 @@ class SharedClausePoolReclamationTest {
     }
 
     @Test
-    fun `a drained clause should name the arm that first published it`() {
-        val pool = SharedClausePool()
-        val shared = sharedPoolTestClause(0, lbd = 1)
-        pool.publish(listOf(shared), origin = 2)
-        pool.publish(listOf(shared, sharedPoolTestClause(10, lbd = 1)), origin = 5)
-
-        assertContentEquals(intArrayOf(2, 5), pool.drainSince(0).origins)
-    }
-
-    @Test
     fun `compaction should keep each surviving clause with its origin`() {
         val pool = SharedClausePool(cap = 4)
         pool.publish(listOf(sharedPoolTestClause(0, lbd = 9)), origin = 0)

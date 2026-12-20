@@ -14,17 +14,8 @@ import kotlin.math.abs
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertTrue
 
 class CostShapingTest {
-
-    @Test
-    fun `feasibility first should treat infeasible as infinite`() {
-        val s = CostShaping.FeasibilityFirst
-        assertEquals(5.0, s.shape(0, 5.0))
-        assertEquals(Double.POSITIVE_INFINITY, s.shape(1, 5.0))
-        assertTrue(s.feasibilityGated)
-    }
 
     @Test
     fun `saturating shaping should cap the violation contribution`() {

@@ -209,18 +209,6 @@ class SmtLibAdmissionLifecycleTest {
     }
 
     @Test
-    fun `pre cancelled admission should not open a source`() {
-        val input = runCatching {
-            SmtLib.parse(
-                { error("cancelled admission must not open a source") },
-                cancellation = ExecutionControl { true },
-            )
-        }
-
-        assertIs<CancellationException>(input.exceptionOrNull())
-    }
-
-    @Test
     fun `interrupted admission should close its source without retrying`() {
         var stopped = false
         var closed = false

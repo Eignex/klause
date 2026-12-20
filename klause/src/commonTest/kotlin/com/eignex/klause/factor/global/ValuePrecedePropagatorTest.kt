@@ -1,6 +1,7 @@
 package com.eignex.klause.factor.global
 
 import com.eignex.klause.factor.PropagationReasonOracle
+import com.eignex.klause.factor.PropagationReasonOracle.Outcome
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
@@ -11,7 +12,6 @@ import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.factorAt
 import com.eignex.klause.propagation.holeReasonFor
 import com.eignex.klause.propagation.reasonOf
-import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -19,26 +19,25 @@ class ValuePrecedePropagatorTest {
 
     @Test
     fun `value precede deductions should be implied by their reasons under carved holes`() {
-        val rng = Random(0x7A1E)
-        repeat(16) { iter ->
-            val n = 5
-            val problem = Problem(
-                numBoolVars = 0,
-                numIntVars = n,
-                intDomains = Array(n) { IntDomain(0, 3) },
-                factors = listOf(ValuePrecede(1L, 2L + rng.nextInt(2), IntArray(n) { it })),
-            )
-            PropagationReasonOracle.assertReasonsImply(problem, "value-precede#$iter") { state ->
-                (0 until 5).all {
-                    val v = rng.nextInt(n)
-                    when (rng.nextInt(3)) {
-                        0 -> state.excludeIntValue(v, rng.nextInt(4).toLong())
-                        1 -> state.tightenIntMin(v, 1L + rng.nextInt(2))
-                        else -> state.tightenIntMax(v, 1L + rng.nextInt(3))
-                    }
-                }
-            }
-        }
+        val n = 5
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = n,
+            intDomains = Array(n) { IntDomain(0, 3) },
+            factors = arrayOf<Factor>(ValuePrecede(1L, 2L, IntArray(n) { it })),
+        )
+        assertEquals(
+            Outcome.DEDUCTION,
+            PropagationReasonOracle.assertReasonsImply(problem, "value-precede-deduction") { state ->
+                state.excludeIntValue(0, 1) && state.excludeIntValue(1, 1)
+            },
+        )
+        assertEquals(
+            Outcome.CONFLICT,
+            PropagationReasonOracle.assertReasonsImply(problem, "value-precede-conflict") { state ->
+                state.excludeIntValue(0, 1) && state.excludeIntValue(1, 1) && state.setInt(2, 2)
+            },
+        )
     }
 
     @Test

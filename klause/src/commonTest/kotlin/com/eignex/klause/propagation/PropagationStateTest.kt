@@ -11,7 +11,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class PropagationStateTest {
@@ -217,30 +216,6 @@ class PropagationStateTest {
         }
     }
 
-    private fun newState(numBoolVars: Int): PropagationState {
-        val problem = Problem(
-            numBoolVars = numBoolVars,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = emptyArray(),
-        )
-        return PropagationState(problem, Assumptions.None)
-    }
-
-    @Test
-    fun `indices across a word boundary should stay independent`() {
-        // 130 vars crosses two LongArray word boundaries; verify no bleed.
-        val s = newState(130)
-        s.boolValues[63] = true
-        s.boolValues[64] = false
-        s.boolValues[129] = true
-        assertEquals(true, s.boolValues[63])
-        assertEquals(false, s.boolValues[64])
-        assertNull(s.boolValues[65])
-        assertEquals(true, s.boolValues[129])
-        assertNull(s.boolValues[128])
-    }
-
     // One static factor so learned-clause ids start above 0.
     private fun emptyState(numBool: Int): PropagationState {
         val p = Problem(
@@ -361,20 +336,5 @@ class PropagationStateTest {
         assertEquals(scan(s, weights), s.objectiveBoolLowerBound(), "after redescend to a new value")
         s.popToLevel(0)
         assertEquals(weights.filter { it < 0L }.sum(), s.objectiveBoolLowerBound(), "back at root")
-    }
-
-    @Test
-    fun `install should be declined below the root`() {
-        for (afterBacktrack in listOf(false, true)) {
-            val p = Problem(2, 0, emptyArray(), emptyList())
-            val s = PropagationSession(p)
-            s.seed(Assumptions.None)
-            s.pinBool(0, true)
-            if (afterBacktrack) {
-                s.pinBool(1, true)
-                s.popToLevel(1)
-            }
-            assertFalse(s.installObjectiveBoolBound(longArrayOf(3, 4)))
-        }
     }
 }

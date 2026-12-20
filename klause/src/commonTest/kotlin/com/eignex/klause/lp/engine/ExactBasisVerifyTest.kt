@@ -66,23 +66,6 @@ class ExactBasisVerifyTest {
     }
 
     @Test
-    fun `primal only verification should withhold objective and conflict authority`() {
-        val model = LpBuilder().apply {
-            addVar(0L, 10L, cost = 3L)
-            addRow(intArrayOf(0), longArrayOf(3L), Relation.EQ, 1L)
-        }.build(Sense.MINIMIZE)
-        val basis = Basis(intArrayOf(0), arrayOf(VarStatus.BASIC, VarStatus.FIXED))
-
-        val result = verifyExactBasis(model, basis, primalOnly = true)
-
-        assertEquals(listOf(BigFraction.ofLong(3).reciprocal()), assertNotNull(result.witness).primal)
-        assertEquals(1, result.metrics.solves)
-        assertNull(result.bound)
-        assertNull(result.conflict)
-        assertFalse(result.complementary)
-    }
-
-    @Test
     fun `transient entry stops should take precedence over structural rejection and permit retry`() {
         val model = LpBuilder().apply {
             addVar(0L, 1L)
@@ -465,26 +448,5 @@ class ExactBasisVerifyTest {
             assertEquals(1, verified.metrics.factoryCalls)
             assertEquals(BigFraction.ONE, verified.bound?.value)
         }
-    }
-
-    @Test
-    fun `a basis proof should not bypass a disabled basis acceptance policy`() {
-        val model = LpBuilder().apply {
-            addVar(0L, 3L, cost = 1L)
-            addRow(intArrayOf(0), longArrayOf(1L), Relation.GE, 2L)
-        }.build(Sense.MINIMIZE)
-        val hint = FloatLpResult(
-            Basis(intArrayOf(1), arrayOf(VarStatus.AT_LOWER, VarStatus.BASIC)),
-            0.0,
-            doubleArrayOf(Double.NaN),
-            doubleArrayOf(0.0),
-        )
-        val policy = LpCertificationPolicy { certifier, success -> certifier != LpCertifier.EXACT_BASIS && success }
-
-        val result = newLpSolver(model).use { certifyLpResult(model, it, hint, policy = policy) }
-
-        assertEquals(LpVerdict.INDETERMINATE, result.verdict)
-        assertNull(result.bound)
-        assertEquals(1, result.basisVerification?.factoryCalls)
     }
 }

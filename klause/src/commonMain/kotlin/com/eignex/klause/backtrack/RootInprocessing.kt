@@ -447,6 +447,9 @@ internal class RootProbingPass : InprocessingPass {
             val rootPins = session.explanationState.boolPinOrder.size
             val withoutRootSignal = rootPins == 0 &&
                 !session.explanationState.hasBinaryClauses && !learnedBinarySeen
+            // A single pin cannot start clause propagation in a root with no pins
+            // or binaries. General Boolean constraints may propagate anyway,
+            // so their corresponding gate only controls candidate ordering.
             val binariesOnly = params.rootProbeBinaryGate && session.usesNativeSat && withoutRootSignal
             val neighborhoodOnly = binariesOnly || (generalGate && !exploreGeneral && withoutRootSignal)
             if (!generalGate || !neighborhoodOnly) mirroredLiteral = -1

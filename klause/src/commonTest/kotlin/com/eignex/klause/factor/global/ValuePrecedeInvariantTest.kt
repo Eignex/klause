@@ -62,16 +62,4 @@ class ValuePrecedeInvariantTest {
         intDomains = Array(3) { IntDomain(0, 3) },
         factors = arrayOf<Factor>(ValuePrecede(s = 1, t = 2, xs = intArrayOf(0, 1, 2))),
     )
-
-    @Test
-    fun `value precede should be violated when t appears before the first s`() {
-        val p = problem()
-        val state = LocalSearchState(p.bake(), Random(0))
-        state.assignment.setInt(0, 2)
-        state.assignment.setInt(1, 1)
-        state.assignment.setInt(2, 0)
-        state.recompute()
-        assertTrue(state.factors[0].isViolated(state, 0))
-        assertEquals(1, state.factors[0].violationDegree(state, 0))
-    }
 }

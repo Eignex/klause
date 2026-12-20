@@ -539,6 +539,8 @@ class SearchSession(
             if (remainingResolutions-- == 0) return retainUnasserting(clause)
             val levelStart = trail.levelStart(conflictLevel)
             val levelEnd = trail.levelEnd(conflictLevel)
+            // A short clause can locate the last possible pivot directly, avoiding
+            // a reverse walk over unrelated assignments at the conflict level.
             val start = if (clause.size < levelEnd - levelStart) {
                 var latest = -1
                 for (literal in clause) {

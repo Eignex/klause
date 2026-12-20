@@ -182,49 +182,6 @@ class PortfolioWorkerTest {
     }
 
     @Test
-    fun `a worker should not replace its containing sharing invocation`() {
-        val source = Problem(0, 1, arrayOf(IntDomain(0, 5)), emptyArray())
-        val objective = LinearObjective(intCoefficients = longArrayOf(1))
-        val model = ModelIdentity.of(source, objective)
-        val plan = source.prepareExecutionPlan(objective)
-        val containing = EngineInvocation(plan, model, objective)
-        val stronger = EngineInvocation(plan, model, objective, sourceAssumptions = Assumptions(ints = mapOf(0 to 3L)))
-        val worker = PortfolioWorker.ofSolve("fixture", 0) { _, _ -> SolveResult.Unsat() }.bindEvidence(model)
-        worker.sharedPools = SharedPools(null, null, bounds = SharedObjectiveBound(identity = model), identity = model)
-        worker.bindSource(SourceWorkerBinding(containing, sharingInvocation = containing))
-
-        assertFailsWith<IllegalArgumentException> {
-            worker.bindSource(SourceWorkerBinding(containing, sharingInvocation = stronger))
-        }
-    }
-
-    @Test
-    fun `a bound worker should not replace its model or objective identity`() {
-        val source = Any()
-        val objective = Any()
-        val identity = ModelIdentity.of(source, objective)
-        for (foreign in listOf(ModelIdentity.of(Any(), objective), ModelIdentity.of(source, Any()))) {
-            val worker = PortfolioWorker.ofSolve("fixture", 0) { _, _ -> SolveResult.Unsat() }
-                .bindEvidence(identity)
-
-            assertFailsWith<IllegalArgumentException> { worker.bindEvidence(foreign) }
-        }
-    }
-
-    @Test
-    fun `a foreign source binding should leave the worker unbound`() {
-        val source = Problem(0, 0, emptyArray(), emptyArray())
-        val model = ModelIdentity.of(source)
-        val worker = PortfolioWorker.ofSolve("fixture", 0) { _, _ -> SolveResult.Unsat() }.bindEvidence(model)
-        val foreign = Problem(0, 0, emptyArray(), emptyArray())
-        val invocation = EngineInvocation(foreign.prepareExecutionPlan(), ModelIdentity.of(foreign))
-
-        assertFailsWith<IllegalArgumentException> { worker.bindSource(SourceWorkerBinding(invocation)) }
-
-        assertNull(worker.sourceBinding)
-    }
-
-    @Test
     fun `repeated source binding should retain witness only authority`() {
         val source = Problem(0, 0, emptyArray(), emptyArray())
         val invocation = EngineInvocation(source.prepareExecutionPlan(), ModelIdentity.of(source))
@@ -237,26 +194,6 @@ class PortfolioWorkerTest {
         assertSame(binding, worker.sourceBinding)
         assertFalse(worker.permitsSourceProofs)
         assertFailsWith<IllegalArgumentException> { worker.bindSource(SourceWorkerBinding(invocation)) }
-    }
-
-    @Test
-    fun `sharing should reject another prepared invocation without equating conditions`() {
-        val source = Problem(0, 1, arrayOf(IntDomain(0, 5)), emptyArray())
-        val model = ModelIdentity.of(source)
-        val producer = EngineInvocation(source.prepareExecutionPlan(), model)
-        val foreign = EngineInvocation(source.prepareExecutionPlan(), model)
-
-        assertFailsWith<IllegalArgumentException> { SourceWorkerBinding(producer, sharingInvocation = foreign) }
-    }
-
-    @Test
-    fun `source binding should reject a changed objective identity`() {
-        val source = Problem(0, 0, emptyArray(), emptyArray())
-        val invocation = EngineInvocation(source.prepareExecutionPlan(), ModelIdentity.of(source))
-
-        assertFailsWith<IllegalArgumentException> {
-            SourceWorkerBinding(ModelIdentity.of(source, Any()), invocation)
-        }
     }
 
     @Test

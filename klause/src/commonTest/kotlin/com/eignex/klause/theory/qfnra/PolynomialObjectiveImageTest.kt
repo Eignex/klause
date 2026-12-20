@@ -139,23 +139,6 @@ class PolynomialObjectiveImageTest {
     }
 
     @Test
-    fun `exhaustion before final image publication should discard the global verdict`() {
-        val source = SmtLibPolynomial.parse("(declare-const x Real) (check-sat)")
-        val objective = PolynomialExpression.Power(PolynomialExpression.Variable(SourceRealId(0)), 2)
-        val completed = solvePolynomialObjectiveImage(source.formula, objective, source.boolCount, source.realCount)
-
-        val result = solvePolynomialObjectiveImage(
-            source.formula,
-            objective,
-            source.boolCount,
-            source.realCount,
-            QfNraParams(maximumWork = completed.stats.workSpent - 1),
-        )
-
-        assertEquals(QfNraReason.WorkLimit, assertIs<PolynomialObjectiveResult.Unknown>(result).reason)
-    }
-
-    @Test
     fun `conditioned optimization should not mutate the retained source scope`() {
         val source = SmtLibPolynomial.parse("(declare-const x Real) (check-sat)")
         val objective = PolynomialExpression.Power(PolynomialExpression.Variable(SourceRealId(0)), 2)

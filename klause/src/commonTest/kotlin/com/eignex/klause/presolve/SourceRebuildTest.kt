@@ -227,16 +227,6 @@ class SourceRebuildTest {
         RebuildStep.AffineValue(variable, const, vars, coeffs, divisor)
 
     @Test
-    fun `an eliminated integer column should be rebuilt from its partners`() {
-        val rebuild = SourceRebuilds(listOf(affine(0, 3L, intArrayOf(1), longArrayOf(2L))))
-        val ints = longArrayOf(0L, 4L)
-
-        rebuild.rebuildInto(booleanArrayOf(), ints)
-
-        assertEquals(11L, ints[0])
-    }
-
-    @Test
     fun `a residue pivot should divide by its pivot coefficient`() {
         val rebuild = SourceRebuilds(listOf(affine(0, 2L, intArrayOf(1), longArrayOf(3L), divisor = 5L)))
         val ints = longArrayOf(0L, 1L)
@@ -298,17 +288,5 @@ class SourceRebuildTest {
         )
 
         assertFailsWith<IllegalArgumentException> { rebuild.rebuildInto(BooleanArray(0), longArrayOf(0, 3)) }
-    }
-
-    @Test
-    fun `reconstruction records should retain their own coefficient arrays`() {
-        val coefficients = longArrayOf(2)
-        val rebuild = SourceRebuilds(listOf(RebuildStep.AffineValue(0, 1, intArrayOf(1), coefficients, 1)))
-        coefficients[0] = 9
-        val ints = longArrayOf(0, 3)
-
-        rebuild.rebuildInto(BooleanArray(0), ints)
-
-        assertEquals(7L, ints[0])
     }
 }

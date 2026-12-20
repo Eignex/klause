@@ -172,6 +172,8 @@ internal data class LpIntegerBoundTemplate(
     val statedLower: Boolean,
     val statedUpper: Boolean,
 ) {
+    // Keep only one completed endpoint layout: a later open-side import can replace it
+    // without chaining old column snapshots.
     private val completedColumn = AtomicReference<ExactLpColumn?>(null)
     val column: ExactLpColumn get() = requireNotNull(column(false, false, ExecutionControl.Never))
 
@@ -371,6 +373,7 @@ internal class LpPreparationTemplates private constructor(
                     }
                     var changedBounds: MutableMap<Int, LpIntegerBoundTemplate>? = null
                     var reusedBounds = old.bounds.size
+                    // Identity can skip the endpoint scan only for a table whose bounds are immutable.
                     val stableBounds = problem.declaredIntDomains.stableEndpoints &&
                         old.source.declaredIntDomains === problem.declaredIntDomains
                     if (!stableBounds) for ((variable, bound) in old.bounds) {

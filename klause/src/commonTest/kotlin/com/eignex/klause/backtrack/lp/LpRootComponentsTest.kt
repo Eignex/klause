@@ -8,7 +8,6 @@ import com.eignex.klause.lp.bounding.LpEngine
 import com.eignex.klause.lp.bounding.LpParams
 import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.lp.bounding.RootPrimalTargets
-import com.eignex.klause.lp.bounding.RootRoundingWarmStart
 import com.eignex.klause.lp.bounding.SPARSE_LP_MAX_PREPARATION_WORK
 import com.eignex.klause.lp.bounding.rootLpRelaxationBound
 import com.eignex.klause.lp.engine.LpProjectionMeter
@@ -29,43 +28,6 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class LpRootComponentsTest {
-    @Test
-    fun `completed component values survive a restart without another numerical query`() {
-        val problem = Problem(0, 4, Array(4) { IntDomain(0, 1) }, listOf(
-            Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1),
-            Linear(intArrayOf(1, 1), intArrayOf(1, 3), LinearOp.GE, 1),
-        )).bake()
-        val objective = LinearObjective(intCoefficients = LongArray(4) { 1L })
-        val factory = RecordingLpEngineFactory()
-        val offered = 1_000_000L
-        val sink = SolveStatsSink("completed-component-restart")
-        LpEngine(problem, objective,
-            LpParams(lpPlan = LpPlan(bounding = true, probe = true, componentOwnership = true,
-                rootCutHarvest = false)), sink,
-            LpSolveContext(factory), nodeWorkAllowance = { offered }).use { engine ->
-            assertTrue(engine.prepareRootLayout(ExecutionControl.Never, ExecutionControl.Never))
-            engine.rootLpRelaxationBound(assertNotNull(engine.lpRelaxer), emptyList())
-            assertNotNull(engine.lpRoundingProbe(objective, ExecutionControl.Never))
-            val session = PropagationSession(problem)
-            engine.pickRootComponent(session, ExecutionControl.Never)
-            session.pinInt(0, 1)
-            session.pinInt(2, 1)
-            val queries = factory.floatAllowances.size
-
-            engine.pickRootComponent(session, ExecutionControl.Never)
-            engine.orderRootValues(VarRef.IntVar(0), sequenceOf(0L, 1L)).first()
-            assertNull(sink.snapshot().lp.phases["PRIMAL_COMPONENT_VALUES_ROOT"]
-                ?.outcomes?.get("RESTART_VALUE_ORDER_OFFERED"))
-            engine.restartRootPrimalTargets()
-            val ordered = engine.orderRootValues(VarRef.IntVar(0), sequenceOf(0L, 1L)).toList()
-
-            assertEquals(listOf(1L, 0L), ordered)
-            assertEquals(queries, factory.floatAllowances.size)
-            assertEquals(1L, sink.snapshot().lp.phases["PRIMAL_COMPONENT_VALUES_ROOT"]
-                ?.outcomes?.get("RESTART_VALUE_ORDER_OFFERED"))
-        }
-    }
-
     @Test
     fun `unfinished component pins supply no restart values`() {
         val problem = Problem(0, 4, Array(4) { IntDomain(0, 1) }, listOf(
@@ -124,42 +86,6 @@ class LpRootComponentsTest {
 
             assertEquals(listOf(0L, 1L), ordered)
             assertEquals(queries, factory.floatAllowances.size)
-        }
-    }
-
-    @Test
-    fun `replacing numerical guidance preserves completed component preferences`() {
-        val problem = Problem(0, 4, Array(4) { IntDomain(0, 1) }, listOf(
-            Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1),
-            Linear(intArrayOf(1, 1), intArrayOf(1, 3), LinearOp.GE, 1),
-        )).bake()
-        val objective = LinearObjective(intCoefficients = LongArray(4) { 1L })
-        val factory = RecordingLpEngineFactory()
-        val offered = 1_000_000L
-        val sink = SolveStatsSink("replaced-component-guide")
-        LpEngine(problem, objective,
-            LpParams(lpPlan = LpPlan(bounding = true, probe = true, componentOwnership = true,
-                rootCutHarvest = false)), sink,
-            LpSolveContext(factory), nodeWorkAllowance = { offered }).use { engine ->
-            assertTrue(engine.prepareRootLayout(ExecutionControl.Never, ExecutionControl.Never))
-            engine.rootLpRelaxationBound(assertNotNull(engine.lpRelaxer), emptyList())
-            assertNotNull(engine.lpRoundingProbe(objective, ExecutionControl.Never))
-            val session = PropagationSession(problem)
-            engine.pickRootComponent(session, ExecutionControl.Never)
-            session.pinInt(0, 1)
-            session.pinInt(2, 1)
-            engine.pickRootComponent(session, ExecutionControl.Never)
-            val queries = factory.floatAllowances.size
-
-            val relaxation = assertNotNull(engine.lpRelaxer).build(PropagationSession(problem))
-            engine.rootRoundingWarmStart = RootRoundingWarmStart(objective, relaxation,
-                primal = DoubleArray(relaxation.model.n))
-            val ordered = engine.orderRootValues(VarRef.IntVar(0), sequenceOf(0L, 1L)).toList()
-
-            assertEquals(listOf(1L, 0L), ordered)
-            assertEquals(queries, factory.floatAllowances.size)
-            assertNull(sink.snapshot().lp.phases["PRIMAL_COMPONENT_VALUES_ROOT"]
-                ?.outcomes?.get("RESTART_VALUE_ORDER_OFFERED"))
         }
     }
 

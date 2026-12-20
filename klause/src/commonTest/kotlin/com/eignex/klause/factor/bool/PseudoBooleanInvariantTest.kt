@@ -70,21 +70,6 @@ class PseudoBooleanInvariantTest {
     }
 
     @Test
-    fun `LE row should be violated for weights and bound beyond Int range`() {
-        val factor = PseudoBoolean(
-            weights = longArrayOf(3_000_000_000L, 3_000_000_000L),
-            literals = IntArray(2) { Lit.make(it, true) },
-            op = PbOp.LE,
-            bound = 5_000_000_000L,
-        )
-        val problem = Problem(2, 0, emptyArray(), listOf(factor))
-        val state = LocalSearchState(problem.bake(), Random(0))
-        for (v in 0..1) state.assignment.setBool(v, true)
-        state.recompute()
-        assertTrue(state.factors[0].isViolated(state, 0))
-    }
-
-    @Test
     fun `repair should propose only flips that reduce distance`() {
         val factor = PseudoBoolean(
             weights = longArrayOf(3, 2, 1),

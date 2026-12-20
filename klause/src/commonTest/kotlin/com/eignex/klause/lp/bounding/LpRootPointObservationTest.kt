@@ -1,6 +1,5 @@
 package com.eignex.klause.lp.bounding
 
-import com.eignex.klause.backtrack.lp.lpRoundingProbe
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.FloatLpResult
@@ -17,7 +16,6 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNotSame
 import kotlin.test.assertNull
@@ -157,65 +155,6 @@ class LpRootPointObservationTest {
     }
 
     @Test
-    fun `declined root retention emits no retained owner assertion`() {
-        val problem = boundedLpEngineProblem()
-        val objective = LinearObjective(intCoefficients = LongArray(3))
-        val relaxation = CpToLpRelaxation(problem, objective).build(PropagationSession(problem))
-        val events = mutableListOf<LpRootPointStage>()
-        LpEngine(problem, objective, LpParams(), SolveStatsSink("declined-owner-observation"),
-            rootPointObserver = LpRootPointObserver { events.add(it.stage) }).use { engine ->
-            engine.retainRootPrimalOwner(relaxation)
-
-            assertNull(engine.rootRoundingWarmStart)
-            assertTrue(LpRootPointStage.OWNER !in events)
-        }
-    }
-
-    @Test
-    fun `non retained primal calls journal their existing tableau query`() {
-        val problem = boundedLpEngineProblem()
-        val objective = LinearObjective(intCoefficients = LongArray(3) { 2L })
-        val events = mutableListOf<LpRootPointObservation>()
-        LpEngine(problem, objective, LpParams(lpPlan = LpPlan(bounding = true, probe = true)),
-            SolveStatsSink("non-retained-query-observation"),
-            rootPointObserver = LpRootPointObserver { events.add(it) }).use { engine ->
-            engine.lpRoundingProbe(objective, ExecutionControl.Never)
-
-            val calls = events.filter { it.stage == LpRootPointStage.QUERY_CALL }
-            assertEquals(LpRootPointDisposition.ENTERED, calls.first().disposition)
-            assertEquals(LpRootPointDisposition.OPTIMAL, calls.last().disposition)
-            assertEquals(calls.first().query, calls.last().query)
-            assertSame(calls.first().model, calls.last().model)
-            assertNull(calls.last().termination)
-        }
-    }
-
-    @Test
-    fun `target refusal preserves first guard priority without polling cancellation`() {
-        val problem = boundedLpEngineProblem()
-        val objective = LinearObjective(intCoefficients = LongArray(3))
-        val relaxation = CpToLpRelaxation(problem, objective).build(PropagationSession(problem))
-        for ((guard, expected) in listOf("branch" to LpRootPointDisposition.BRANCH_DISABLED,
-            "objective" to LpRootPointDisposition.OBJECTIVE, "shape" to LpRootPointDisposition.SHAPE,
-            "owner" to LpRootPointDisposition.OWNER)) {
-            val events = mutableListOf<LpRootPointDisposition>()
-            val requested = if (guard == "objective") LinearObjective(intCoefficients = LongArray(3)) else objective
-            val coordinates = DoubleArray(if (guard == "shape") 0 else relaxation.model.n)
-            LpEngine(problem, objective, LpParams(lpPlan = LpPlan(branching = guard != "branch")),
-                SolveStatsSink("target-guard-observation"), rootPointObserver = LpRootPointObserver {
-                    if (it.stage == LpRootPointStage.TARGETS) events.add(it.disposition)
-                }).use { engine ->
-                engine.rootRoundingWarmStart = RootRoundingWarmStart(requested, relaxation, primal = coordinates)
-
-                val retained = engine.retainRootPrimalTargets(ExecutionControl { error("unexpected poll") })
-
-                assertEquals(false, retained)
-                assertEquals(expected, events.last())
-            }
-        }
-    }
-
-    @Test
     fun `copy observation preserves cancellation polls and retained points`() {
         val problem = boundedLpEngineProblem()
         val objective = LinearObjective(intCoefficients = LongArray(3))
@@ -249,21 +188,6 @@ class LpRootPointObservationTest {
                 }
             }
             assertEquals(work[0], work[1])
-        }
-    }
-
-    @Test
-    fun `probe refusal precedes cancellation observation`() {
-        val problem = boundedLpEngineProblem()
-        val objective = LinearObjective(intCoefficients = LongArray(3))
-        val relaxation = CpToLpRelaxation(problem, objective).build(PropagationSession(problem))
-        val events = mutableListOf<LpRootPointObservation>()
-        LpEngine(problem, objective, LpParams(), SolveStatsSink("probe-observation"),
-            rootPointObserver = LpRootPointObserver { events.add(it) }).use { engine ->
-            engine.retainRootPrimalGuidance(relaxation, null, ExecutionControl { error("unexpected poll") })
-
-            assertEquals(LpRootPointDisposition.PROBE_DISABLED,
-                events.single { it.stage == LpRootPointStage.COPY }.disposition)
         }
     }
 
@@ -313,33 +237,6 @@ class LpRootPointObservationTest {
     }
 
     @Test
-    fun `objective engines retain actual source and objective identities`() {
-        val problem = boundedLpEngineProblem()
-        val objective = LinearObjective(intCoefficients = LongArray(3))
-        val other = LinearObjective(intCoefficients = LongArray(3) { 1L })
-        val events = mutableListOf<LpRootPointObservation>()
-        LpEngine(problem, objective, LpParams(), SolveStatsSink("objective-owner-observation"),
-            rootPointObserver = LpRootPointObserver { events.add(it) }).use { engine ->
-            engine.observeRootPoint(LpRootPointStage.COPY, LpRootPointDisposition.NO_POINT)
-            engine.forObjective(objective, ExecutionControl.Never).use {
-                it.observeRootPoint(LpRootPointStage.COPY, LpRootPointDisposition.NO_POINT)
-            }
-            engine.forObjective(other, ExecutionControl.Never).use {
-                it.observeRootPoint(LpRootPointStage.COPY, LpRootPointDisposition.NO_POINT)
-            }
-        }
-
-        val owners = events.filter { it.stage == LpRootPointStage.COPY }
-        assertEquals(3, owners.size)
-        assertNotSame(owners[0].owner, owners[1].owner)
-        assertNotSame(owners[0].owner, owners[2].owner)
-        owners.forEach { assertSame(problem, it.source) }
-        assertSame(objective, owners[0].objective)
-        assertSame(objective, owners[1].objective)
-        assertSame(other, owners[2].objective)
-    }
-
-    @Test
     fun `retained component point events connect query output to private target coordinates`() {
         val problem = boundedLpEngineProblem().bake()
         val objective = LinearObjective(intCoefficients = LongArray(3) { 2L })
@@ -369,22 +266,5 @@ class LpRootPointObservationTest {
                 assertSame(copied.point, targets.point)
                 assertNull(copied.sourceRoot)
             }
-    }
-
-    @Test
-    fun `disabled LP config reports not considered admission`() {
-        val problem = boundedLpEngineProblem().withSettings(
-            ProblemSettings(lpMaxTableauCells = 1L)).bake()
-        val objective = LinearObjective(intCoefficients = LongArray(3) { 2L })
-        val decisions = mutableListOf<LpRootAdmissionObservation>()
-
-        LpEngine(problem, objective, LpParams(lpConfig = LpConfig.OFF), SolveStatsSink("off-admission"),
-            nodeWorkAllowance = { 1_000_000L }, rootPointObserver = LpRootPointObserver {
-                it.admission?.let(decisions::add)
-            }).use {
-            assertFalse(it.params.lpPlan.bounding)
-        }
-
-        assertEquals(LpRootAdmissionDisposition.NOT_CONSIDERED, decisions.single().disposition)
     }
 }

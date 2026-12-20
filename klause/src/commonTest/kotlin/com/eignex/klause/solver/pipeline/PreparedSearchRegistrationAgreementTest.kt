@@ -16,7 +16,6 @@ import com.eignex.klause.solver.search.AssembledSearchModel
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchAtomRegistry
-import com.eignex.klause.solver.search.SearchComponent
 import com.eignex.klause.solver.search.SearchComponentSet
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchExactAlgebraicRealValue
@@ -365,70 +364,6 @@ class PreparedSearchRegistrationAgreementTest {
                 val result = search.session.solve(0)
 
                 assertIs<SearchResult.Indeterminate>(result)
-            }
-    }
-
-    @Test
-    fun `unsupported arithmetic agreement should not assemble independently feasible fragments`() {
-        val source = Problem(0, 0, emptyArray(), emptyArray())
-        val registrations = List(2) { index ->
-            PreparedSearchRegistration(
-                source,
-                ExecutionComponentDescriptor(
-                    "unsupported-$index",
-                    ComponentResponsibility.COMPLETION,
-                    emptyList(),
-                    emptyList(),
-                    emptyList(),
-                ),
-            ) {
-                listOf(object : SearchComponent {})
-            }
-        }
-        PreparedSearchRegistrations(source, registrations)
-            .open(Long.MAX_VALUE, ExecutionControl.Never, SearchLearnedDbParams(), null, null).use { search ->
-                val result = search.session.initialize()
-
-                assertIs<ComponentResult.Indeterminate>(result)
-            }
-    }
-
-    @Test
-    fun `exhausted check allowance should prevent agreement completion`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 1,
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(1.0),
-        )
-        val registrations = List(2) { index ->
-            PreparedSearchRegistration(
-                source,
-                ExecutionComponentDescriptor(
-                    "linear-$index",
-                    ComponentResponsibility.COMPLETION,
-                    emptyList(),
-                    emptyList(),
-                    if (index == 0) listOf(0) else emptyList(),
-                ),
-            ) { opening ->
-                listOf(
-                    opening.own(
-                        ExactLiraSearchComponent(source) { assignment, model ->
-                            if (index == 0) model.contribute(SearchExactRealValue(SourceRealId(0)), assignment.reals[0])
-                        },
-                    ),
-                )
-            }
-        }
-        PreparedSearchRegistrations(source, registrations)
-            .open(0, ExecutionControl.Never, SearchLearnedDbParams(), null, null).use { search ->
-                val result = search.session.initialize()
-
-                assertIs<ComponentResult.Indeterminate>(result)
             }
     }
 

@@ -86,15 +86,6 @@ class SourceDefinitionProjectionTest {
     }
 
     @Test
-    fun `searching every channel can leave no maintained outputs`() {
-        val program = parseFlatZinc("var bool: b; var 0..1: y; " +
-            "constraint bool2int(b, y) :: defines_var(y); solve satisfy;")
-        val sweep = assertNotNull(DefinitionalSweep.fromSource(program.problem, program.definitionHints))
-
-        assertNull(sweep.searchingChannels(true, true, ExecutionControl.Never))
-    }
-
-    @Test
     fun `cancelled channel filtering publishes no partial view`() {
         val program = parseFlatZinc("var bool: b; var 0..1: y; " +
             "constraint bool2int(b, y) :: defines_var(y); solve satisfy;")

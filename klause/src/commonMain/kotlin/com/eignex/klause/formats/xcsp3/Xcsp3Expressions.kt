@@ -246,6 +246,8 @@ internal fun Compiler.Builder.intension(node: FExpr) {
     }
 }
 
+// A distance unequal to a nonnegative constant excludes the two signed differences
+// directly (one at zero), without an auxiliary absolute-value result.
 private fun Compiler.Builder.postDistanceDisequality(distance: FExpr, constant: FExpr): Boolean {
     if (distance !is FExpr.Call || constant !is FExpr.Num) return false
     val operands = when {

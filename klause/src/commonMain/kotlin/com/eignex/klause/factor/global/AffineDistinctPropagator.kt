@@ -107,6 +107,9 @@ internal class AffineDistinctPropagator(private val vars: IntArray, private val 
                 }
             }
         }
+        // The Hall witness already occupies the translated union. Premises only
+        // need to exclude outside values, so bounds can lift and holes inside
+        // that union need no literal.
         val out = linkedSetOf<Int>()
         fun add(lit: Int) {
             if (lit != Lit.NONE) out.add(lit)

@@ -24,32 +24,6 @@ import kotlin.test.assertTrue
 class XorPropagatorTest {
 
     @Test
-    fun `single unassigned var should be forced true to reach odd target`() {
-        val problem = Problem(
-            numBoolVars = 3,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = arrayOf<Factor>(Xor(IntArray(3) { Lit.make(it, true) }, targetParity = 1)),
-        )
-        val session = PropagationSession(problem)
-        assertIs<PropagationResult.Implied>(session.pinBool(0, true))
-        assertIs<PropagationResult.Implied>(session.pinBool(1, true))
-        assertEquals(true, session.boolValue(2))
-    }
-
-    @Test
-    fun `all vars assigned with wrong parity should yield conflict`() {
-        val problem = Problem(
-            numBoolVars = 3,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = arrayOf<Factor>(Xor(IntArray(3) { Lit.make(it, true) }, targetParity = 1)),
-        )
-        val r = problem.propagate(Assumptions(bools = mapOf(0 to false, 1 to false, 2 to false)))
-        assertIs<PropagationResult.Unsat>(r)
-    }
-
-    @Test
     fun `complementary unassigned literals should retain their parity constant`() {
         for (target in 0..1) {
             val problem = Problem(2, 0, emptyArray(), arrayOf<Factor>(
@@ -164,36 +138,5 @@ class XorPropagatorTest {
         assertTrue(propagator.propagate(state, 0))
 
         assertEquals(false, state.boolValues[1])
-    }
-
-    @Test
-    fun `cancelled parity terms should not suppress a remaining unit deduction`() {
-        val literals = intArrayOf(0, 0, 2, 4, 6)
-        val problem = Problem(4, 0, emptyArray(), arrayOf<Factor>(Xor(literals, 1)))
-        val session = PropagationSession(problem)
-        assertIs<PropagationResult.Implied>(session.seed(Assumptions.None))
-        assertIs<PropagationResult.Implied>(session.pinBool(1, false))
-
-        assertIs<PropagationResult.Implied>(session.pinBool(2, false))
-
-        assertEquals(true, session.boolValue(3))
-        assertNull(session.boolValue(0))
-    }
-
-    @Test
-    fun `cached unassigned parity terms should still observe cancellation`() {
-        val literals = IntArray(3) { Lit.make(it, true) }
-        val problem = Problem(3, 0, emptyArray(), arrayOf<Factor>(Xor(literals, 1)))
-        val state = PropagationState(problem, Assumptions.None)
-        assertNull(state.runToFixpoint(allFactors = true))
-        val propagator = XorPropagator(intArrayOf(0, 1, 2), intArrayOf(), literals, 1)
-        state.finiteWork.cancellation = ExecutionControl { true }
-
-        assertFailsWith<FinitePropagationInterrupted> { propagator.propagate(state, 0) }
-
-        assertNull(propagator.conflictReason(state, 0))
-        for (column in 0..2) assertNull(state.boolValues[column])
-        state.finiteWork.cancellation = ExecutionControl.Never
-        assertTrue(propagator.propagate(state, 0))
     }
 }

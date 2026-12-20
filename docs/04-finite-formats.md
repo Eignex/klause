@@ -45,22 +45,12 @@ weight. Tautologies carry zero cost. The combined fixed cost of empty soft
 clauses fits a signed 64-bit value, and assignment costs sum exactly even when
 they exceed that range.
 
-The WCNF CLI attaches that source objective even when the hard model has no
-clauses. A source composed entirely of unit penalties uses the ordinary
-linear objective path when the sum of its fixed cost and penalties is at
-most 2^53. Equal weights fold into the source columns. When weights differ,
-objective-aware preparation prices exact two-way unit channels in a working
-model, using their definitions for the local-search gradient. The source
-reconstruction drops the channel columns. Other sources retain their original
-Boolean coordinates and local search scores violations directly. A
-worker that needs a linear objective uses a private view in which foldable
-unit costs enter the Boolean objective when all weights agree. Other unit
-costs use a positively priced literal with a two-way channel for branching and
-propagation. Each longer soft clause uses a positively priced guard. Every
-source point extends at its exact cost. A point in the private view projects
-to a source point of equal or lower cost. Complete workers can use their
-regular objective bounds. Published points use original coordinates and their
-exact source costs.
+The source objective remains attached even when the hard model has no clauses.
+Local search can score weighted violations directly. Complete workers can use a
+private linear objective with priced unit channels and guarded soft clauses.
+Every source point extends at its exact cost. A private point projects to a source
+point of equal or lower cost. The working objective supports ordinary bounds,
+and publication recomputes exact costs in original coordinates.
 
 `Dimacs.parseWcnf` also exposes the document API. Its `toProblem` method gives
 callers the linear encoding with the equivalence clauses and Boolean fold
@@ -76,11 +66,8 @@ comments, and the variable count is the largest index referenced. WBO adds a
 `soft:` header with an optional top cost and soft relations prefixed by a bracketed
 nonnegative cost. Coefficients and bounds are parsed at arbitrary integer width.
 
-The parser consumes one semicolon-terminated statement at a time. Direct loading
-from a regular file makes a first pass to find the largest source variable index
-and final soft top. Auxiliary variables follow the source variables. The second
-pass lowers each statement in order before reading the next, releasing its syntax
-and temporary term arrays. One-shot streams lower from a parsed source document.
+Regular-file loading streams statements in two passes so source variable IDs
+precede all auxiliary IDs. One-shot streams lower from a parsed source document.
 
 Lowering gives each distinct product one shared AND indicator, recorded as a
 `BoolFoldDefinition` for consumers that maintain Boolean definitions. A hard
@@ -94,9 +81,7 @@ terms of the top constraint.
 
 Coefficient width allocates no integer channels and selects no other relation;
 [weighted Boolean consumers](02-model.md#weighted-boolean-relations)
-choose their arithmetic from the same exact constants. Within one streaming load, short
-signed-word hard rows with identical ordered coefficients and bounds can share
-immutable constants. Objective normalization
+choose their arithmetic from the same exact constants. Objective normalization
 combines repeated and complementary literals, negation offsets and soft penalties
 with exact integers; only the final coefficients and constant must fit signed
 64-bit values, or `OpbLoweringException` is thrown.
@@ -106,9 +91,7 @@ with exact integers; only the final coefficients and constant must fit signed
 `Xcsp3.parse` streams the XML instance in one forward pass, materializing only one
 variable, constraint or objective subtree at a time. Variables are integer `var`
 and `array` declarations; arrays declare one variable per cell, named `x[i][j]`,
-and may give different cells different domains. The frontend sorts and merges
-declared integer values and ranges into runs, then builds each `IntDomain` under
-the configured storage policy without enumerating gaps. Only the first objective is
+and may give different cells different domains. Only the first objective is
 used: `minimize` or `maximize` over a `sum` (with optional coefficients), a
 `minimum`/`maximum` through an `ArrayMinMax` auxiliary, or an `nValues` count.
 Any other variable kind, constraint or objective type is rejected with
@@ -118,7 +101,7 @@ Constraints keep their global structure where Klause has a matching factor:
 
 | XCSP3 constraint | Retained relation |
 |---|---|
-| `extension` | Positive tables become `Table` with wildcards and ranges in short tuples; negative tables are complemented into a `Table` when the domain product is at most 10^6 and become nogood clauses otherwise |
+| `extension` | Positive tables become `Table` with wildcards and ranges in short tuples. Negative tables use a complemented table or exact nogood clauses |
 | `intension` | Linear relations become `Linear` (unconditional or reified); disjunctions of single-variable comparisons become one `ComparisonClause`; other Boolean structure uses Tseitin literals |
 | `sum`, `count`, `knapsack`, `binPacking` | Exact linear rows over the terms or over reified 0/1 channels; `count` needs one constant value, `binPacking` constant sizes and a `le` capacity, constant per-bin limits or loads |
 | `allDifferent`, `allEqual`, `ordered`, `instantiation` | `AllDifferent` (with `except`, per row and column for matrices), `AllDifferentTuples` for multiple lists, pairwise equalities, `Increasing` chains (or difference rows with lengths) and fixings |
@@ -126,7 +109,7 @@ Constraints keep their global structure where Klause has a matching factor:
 | `cardinality`, `nValues`, `precedence`, `lex` | `GlobalCardinality` (with `closed`), `NValue`, `ValuePrecede`, `LexLess` chains including matrix rows and columns |
 | `regular`, `mdd` | `Regular` automata; a cleanly layered MDD becomes an `Mdd`, other diagrams fall back to an automaton |
 | `cumulative`, `noOverlap`, `circuit` | `Cumulative` with a `le` capacity; one-dimensional no-overlap as unit `Cumulative`, boxes as `Diffn`; `Circuit` with subcircuit semantics and a size constraint |
-| `group`, `slide`, `block` | Instantiated per argument row; groups reuse one parsed automaton or support table across rows |
+| `group`, `slide`, `block` | Instantiated per argument row |
 
 Some forms are rejected because the retained factor cannot express them, such as
 `zeroIgnored="false"` no-overlap, a `circuit` with a nonzero start index and
@@ -152,13 +135,9 @@ shared `lowering` helpers on `ProblemBuilder`. Syntax recognition, signed-word
 admission, source index offsets, constraint classes and definition hints belong to
 the frontend.
 
-Auxiliary bounds use exact affine sums and corner products. When a nested product
-exceeds a signed word, exact defining rows split its operands into signed digit
-representations. Native products multiply the digits, and the weighted sum stays
-affine for subsequent arithmetic or comparison. Wide absolute values use that
-same digit representation with an affine `Abs` relation when the operand can take
-both signs. A native operation that requires one column reports an unsupported
-materialization if its operand still needs a wider range.
+Wide integer expressions retain exact digit-based affine forms instead of
+requiring an unrepresentable signed-word column. A native operation that requires
+one column declines if its operand still needs a wider range.
 
 Integer conditionals retain a native `Element` over their else and then values
 with a 0/1 condition channel. Constant and variable matrix selection retain native
@@ -168,63 +147,29 @@ extrema read `list@startIndex`; conflicting offsets and `rank="first"`/`"last"`
 selection decline. Channels preserve each list's index offset in inverse mappings
 and partial implications.
 
-Boolean-valued arithmetic terms use fresh 0/1 integers tied to their source literal
-by a reified equality. Unit equality terms `x = v` of sums and sum objectives and
-`binPacking` memberships share one such indicator per `(x, v)` within a compile.
-Counts reuse those indicators, and counting ones over a declared binary integer
-uses the integer itself. An eligible declared count result owns the sum directly;
-count results and reused channels carry typed definitions.
-Direct products of a Boolean and an integer use their declared equality output
-instead, and an extremum whose condition is `(eq, v)` posts its `ArrayMinMax`
-onto `v`. Top-level intension equalities with `min` or `max` also retain the
-declared result in either orientation, unless it occurs within the operands.
-The frontend records which auxiliaries, selection results and affine
-outputs are functionally defined, so
-[local search](12-local-search.md#maintained-literal-channels) can derive them
-from their inputs instead of searching them. `Xcsp3Problem.definitionHints` adds
-[typed relations](02-model.md#source-definition-hints) for materialized affine
-terms, declared `binPacking` loads, extremum results and the shared indicators,
-which local search materializes without the factor-shape guards that bare
-references need. Source factors remain the authority for every constraint.
+Boolean-valued arithmetic terms use 0/1 channels. Shared equality indicators,
+affine auxiliaries and selection results retain typed definitions, so [local
+search](12-local-search.md#maintained-literal-channels) can derive them from their
+inputs. Source factors remain the authority for every constraint.
 
 ### Arithmetic relations
 
-Comparison disjunctions normalize unit coefficients and strictness over exact
-integers. Comparisons that hold for every signed-word value satisfy the
-disjunction, and comparisons that hold for none drop out of it.
+Constant set membership uses interval-based encodings with both directions
+retained for reification and nesting.
 
-Constant set conditions and intension membership normalize their sets into
-disjoint inclusive intervals, merging overlaps and adjacent members. Membership
-is a disjunction of singleton equalities and pairs of bounds. Reified bounds and
-Boolean connectives keep both directions of this relation for negation and nested
-expressions. The encoding grows with the number of intervals.
-
-Top-level `ne(dist(x,y),k)` with a constant integer `k` posts exact linear
-disequalities for the two signed differences, without materializing the distance.
-Zero needs one disequality; a negative distance is impossible, so its disequality
-imposes no constraint. Nested and reified distance expressions keep their arithmetic
-relation. The equivalent top-level `ne(abs(sub(x,y)),k)` form uses the same rows.
+Top-level integer distance disequalities against constants may lower directly
+to signed-difference rows. Nested or reified distance expressions retain their
+arithmetic relation.
 
 Complete connected groups of unconditional unit-coefficient affine disequalities
-can additionally retain collective distinctness, even when the source uses no
-global. Recognition checks every pair against exact offsets anchored at one
-variable. Ambiguous triangles and incomplete or inconsistent groups decline.
-It indexes at most 65,536 rows, 512 variables, 32,768 distinct labelled edges and
-eight labels per pair, and spends at most one million adjacency/label probes with
-cooperative cancellation. Exceeding collection limits discards the optional index;
-no source row is removed. Reified and soft constraint attributes are unsupported
-and rejected, including group templates and streamed group/block containers.
+can additionally retain collective distinctness. Optional recognition declines
+ambiguous, incomplete or inconsistent groups, and respects collection and work
+limits. Reified and soft constraint attributes are unsupported, including group
+templates and streamed group/block containers.
 
-Each admitted group retains one exact affine `AllDifferent` over the original integer
-coordinates and replaces every indexed source row with its verified pair label,
-including duplicate and reversed rows. Other labels and uncommitted groups retain
-their source rows. The global and its covered-row removals commit together;
-cancellation can leave completed groups committed without changing other rows.
-No auxiliary domains, equality channels or definition hints are
-materialized. Finite matching/Hall propagation applies bounds and hole deductions
-directly to source domains; lazy reasons read those domains at the deduction's
-trail position. Offset arithmetic remains exact beyond signed-word endpoints.
-Recovery cancellation skips uncommitted optional work.
+Each admitted group retains one exact affine `AllDifferent` over the original
+coordinates and replaces just the source rows it covers. The replacement and
+removals commit together. Cancellation leaves every other source row enforced.
 
 `pow(base, exponent)` retains `Power` with a fixed nonnegative integer exponent;
 variable, negative and fractional exponents are unsupported. `div` and `mod`
@@ -276,16 +221,9 @@ refutation, unboundedness and optimum markers.
 ### Integer relations
 
 Integer min/max predicates retain `ArrayMinMax`; integer and Boolean array selection
-retain one-based `Element` relations with ordered repeated entries. Within one
-FlatZinc compilation, Boolean element entries and results share a 0/1 integer
-view per signed literal. The view's defining factor is ordinary if any of its
-lookups is ordinary, independent of their order. Set selection
-shares one index across membership indicators and forbids members outside the result
-universe. An intersection forbids inputs from sharing any member outside the result
-universe. Integer set membership keeps signed-word values.
-
-Set difference requires every left-hand member outside the result universe to
-belong to the right input.
+retain one-based `Element` relations with ordered repeated entries. Set relations
+preserve membership even when input and result universes differ. Integer set
+membership keeps signed-word values.
 
 `int_div` and `int_mod` share truncating
 [DivMod](02-model.md#integer-division-relations) relations for identical operands,
@@ -309,9 +247,9 @@ when they exceed signed-word range. These predicates allocate no integer channel
 The frontend recognizes `bool2int` channels independently of constraint order.
 Nonnegative weighted sums of channelled integers constrained to zero lower to
 Boolean conjunctions over the complemented inputs; reified sums use the shared
-clause encoder. Positive bounds and signed sums keep arithmetic propagation. If the
-eligible rows would expand to more than 32,768 clauses in total, all of them keep
-arithmetic propagation, so constraint order never selects a partial encoding.
+clause encoder. Positive bounds and signed sums keep arithmetic propagation.
+A compile-wide admission limit on clause expansion keeps the choice independent
+of constraint order.
 
 ### Source annotation constraints
 
@@ -413,14 +351,10 @@ At zero feasibility tolerance, affine float images can also derive exact integer
 predicates. A positive tolerance keeps the real comparison without that substitution:
 the defining float rows admit slack, so their affine image need not be exact.
 
-`float_min`, `float_max` and the native `array_float_minimum` and `array_float_maximum`
-state one extremum over all their operands. A positive tolerance states it in selector
-form, through `lowering.lowerRealExtremum`, instead of as real `ArrayMinMax`. The result
-bounds every operand. One Boolean selector per operand picks the operand the result
-equals through an implied `Linear` row, and a `Cardinality` constraint requires exactly one
-selector to hold. Search branches on the selectors while the float LP enforces the rows, so
-no extremum is left for a leaf to settle. Zero tolerance keeps real `ArrayMinMax` for the
-exact routes.
+`float_min`, `float_max`, `array_float_minimum` and `array_float_maximum`
+state extrema over all their operands. Positive tolerance uses linear selector
+rows enforced by the float LP during finite search. Zero tolerance keeps real
+`ArrayMinMax` for the exact routes.
 
 The [FlatZinc transcendental builtins](https://docs.minizinc.dev/en/stable/lib-flatzinc-float.html)
 `float_exp`, `float_ln`, `float_log2`, `float_log10`, `float_sin`, `float_cos`,
@@ -454,9 +388,7 @@ membership admits a value within the slack of a member, measured as a bound. Abs
 value, minimum, maximum, selection, an integer times a real, a real product and a power
 state `r = f(x)` and read the slack as the row `r - f(x) = 0`: the residual
 `abs(r - f(x))` stays within `max(absolute, relative * (abs(r) + abs(f(x))))`, which
-the default policy makes the absolute slack at every magnitude. A power
-too wide to form is decided from bit lengths where its magnitude settles the row.
-Selection from constants is
+the default policy makes the absolute slack at every magnitude. Selection from constants is
 the row `r = c`. A product whose operand has finite choices selects one member: the
 operand lies within the slack of it and the product row holds within the slack, with
 choice guards naming the member. Relations over integers and Booleans alone never read
@@ -485,31 +417,18 @@ A leaf whose objective reads a real coordinate keeps the leaf LP's optimum when 
 certifies it. Under a positive tolerance that is the float vertex of the stated rows
 that acceptance admits; a leaf the float LP cannot settle stays undecided, and an
 uncertified point acceptance admits stands as an incumbent without an optimality proof.
-At zero tolerance the LP's optimum can lie off a relation it states only by envelope or
-closure; such a leaf, or one with an uncertified completion, is minimized by the exact
-search extended with the objective. Each round asks the search for a point
-below the incumbent, stated as the strict row `c * x < incumbent`, so the search refutes
-every partial choice whose relaxation cannot beat it. The disjunct each relation takes
-at that point, and the side of each disequality, leave a polyhedron inside the search
-model, and the exact LP over it gives the next incumbent. A refutation proves the
-incumbent optimal, or the leaf infeasible when there is none. A polyhedron whose strict
-row keeps it from its infimum contributes that infimum as the row `c * x <= infimum`, so
-another polyhedron that attains it still decides the leaf. A refuted infimum is the
-leaf's floor: its point stands as an incumbent, and the run reports an optimum only
-when its best is at or below every such floor. Under a positive tolerance the node
+At zero tolerance, an LP optimum outside the source relation or an uncertified
+completion requires exact leaf optimization. This search considers the full
+discrete-conditioned source and can certify an attained optimum or a lower
+bound for an unattained infimum. The run reports an optimum only when its best
+is at or below every such floor. Under a positive tolerance the node
 bounds that prune and propagate are the engine's numerical bounds
 over the relaxation's [plain rows](20-linear-programming.md#numerical-authority) under
 the engine's own tolerance, so a subtree whose only improvement lies at points the
-source slack admits beyond that tolerance can be pruned. The
-rounds are leaf search work: the minimize path charges them to its slice and can
-pause inside a round. The pending leaf retains its cutoff, shared search trail and
-branch stack, candidate cell, incumbent and least unattained infimum. Resuming advances
-that same round under the cumulative work and containing cancellation scope; it does
-not rebuild the search or renew an allowance. Encoding, propagation and exact cell
-certification are atomic between safe checkpoints, and their overspend is charged to
-later slices. Closing or reseeding the worker releases the pending round. A run-end
-stop retires its unfinished search and decides nothing, and a refutation that finishes
-as the stop fires is not trusted.
+source slack admits beyond that tolerance can be pruned. The leaf search retains
+its cutoff and state across slices and charges work
+to the same containing allowance. Cancellation retires unfinished search without
+a proof.
 
 A source without integer columns takes the finite lane under a positive tolerance and
 the [linear theory](18-linear-arithmetic.md) at zero tolerance; an MPS source takes the
@@ -562,8 +481,7 @@ irrational coordinates use `root(index;[c0,c1,...])`, naming the selected real r
 of the rational polynomial in ascending coefficient order. High-degree definitions
 use `root(index;{degree:coefficient,...})` with nonzero terms. Under a positive feasibility
 tolerance, decimal assignments are checked jointly against all source real declarations
-and relations, both as binary64 values and as exact decimal text. If nearest rounding
-fails, the writer tries adjacent binary64 values within a bounded publication allowance;
+and relations, both as binary64 values and as exact decimal text.
 `% klause-float-rounding: x = tolerance` identifies an adjusted coordinate. Failure to
 find a checked point withholds the solution block with an explicit publication error.
 Exact-coordinate comments retain the original witness, independently of this decimal point.

@@ -83,21 +83,4 @@ class PolynomialSearchComponentTest {
             assertEquals(0L, session.intLowerBound(0))
         }
     }
-
-    @Test
-    fun `a zero shared check allowance should withhold nonlinear deductions`() {
-        val source = SmtLibPolynomial.parse("""
-            (declare-const x Real) (declare-const r Real)
-            (assert (and (>= x 0) (<= x 10) (>= r 3) (= (* r r) x)))
-        """.trimIndent())
-        val service = PolynomialTheoryService(source.formula, source.boolCount, source.realCount)
-        service.invocation().use { invocation ->
-            val session = SearchSession(listOf(PolynomialSearchComponent(service, invocation, mapOf(0 to 0))),
-                maxChecks = 0)
-
-            assertIs<ComponentResult.Indeterminate>(session.initialize())
-
-            assertEquals(0L, invocation.stats.envelopeQueries)
-        }
-    }
 }

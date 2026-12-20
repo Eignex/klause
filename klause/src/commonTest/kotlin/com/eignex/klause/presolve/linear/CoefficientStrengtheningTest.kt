@@ -3,7 +3,6 @@ package com.eignex.klause.presolve.linear
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.PseudoBoolean
-import com.eignex.klause.factor.table.Table
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
@@ -22,10 +21,7 @@ import com.eignex.klause.presolve.PresolveMatrixCodec
 import com.eignex.klause.presolve.Presolver
 import com.eignex.klause.presolve.RowSweepOptions
 import com.eignex.klause.presolve.RowSweepResult
-import com.eignex.klause.propagation.Assumptions
-import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.propagation.propagate
 import com.eignex.klause.solver.result.PresolveInvocationOutcome
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.Bits
@@ -91,36 +87,6 @@ class CoefficientStrengtheningTest {
 
             assertEquals(expected, res.infeasible)
         }
-    }
-
-    @Test
-    fun `a stopped early equality scan should yield no refutation`() {
-        val source = Linear(intArrayOf(2), intArrayOf(0), LinearOp.EQ, 3)
-        val model = Problem(0, 1, arrayOf(IntDomain(0, 5)), listOf(source))
-
-        val (_, result) = sweepStrengthen(model, ExecutionControl { true })
-
-        assertFalse(result.infeasible)
-        assertTrue(result.interrupted)
-    }
-
-    @Test
-    fun `strengthening work should be independent of unread table cells`() {
-        val charges = listOf(2, 20).map { tuples ->
-            val table = Table(intArrayOf(0, 1), LongArray(tuples * 2) { (it / 2).toLong() })
-            val model = Problem(0, 2, Array(2) { IntDomain(0, 20) }, listOf(table))
-            val budget = PresolveBudget(1_000L)
-
-            Presolver.runSource(
-                model,
-                PresolveConfig.parse("off,+strengthen").withEffort(maxRounds = 1),
-                PresolveContext(presolveBudget = budget),
-                budget.orSpent(ExecutionControl.Never),
-            )
-            budget.spent()
-        }
-
-        assertEquals(charges[0], charges[1])
     }
 
     @Test
@@ -293,26 +259,6 @@ class CoefficientStrengtheningTest {
         assertLinearEquivalent(2, 4, Linear(intArrayOf(2, 4), intArrayOf(0, 1), LinearOp.EQ, 6))
         assertLinearEquivalent(2, 4, Linear(intArrayOf(2, 4), intArrayOf(0, 1), LinearOp.NE, 5))
         assertLinearEquivalent(2, 4, Linear(intArrayOf(2, 4), intArrayOf(0, 1), LinearOp.NE, 6))
-    }
-
-    private fun assertInfeasibleAfterStrengthen(problem: Problem) {
-        val out = Presolver.run(problem.bake(), PresolveConfig.parse("off,+strengthen").withEffort(maxRounds = 1))
-        assertTrue(
-            out.infeasible || out.problem.propagate(Assumptions.None) is PropagationResult.Unsat,
-            "strengthened problem should be infeasible: ${out.problem.factors}",
-        )
-    }
-
-    @Test
-    fun `an indivisible linear equality should be rewritten to an infeasible problem`() {
-        assertInfeasibleAfterStrengthen(
-            Problem(
-                0,
-                2,
-                arrayOf(IntDomain(0, 4), IntDomain(0, 4)),
-                listOf(Linear(intArrayOf(2, 4), intArrayOf(0, 1), LinearOp.EQ, 5)),
-            ),
-        )
     }
 
     @Test

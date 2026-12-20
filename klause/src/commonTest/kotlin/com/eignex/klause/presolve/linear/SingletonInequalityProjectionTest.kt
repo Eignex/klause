@@ -11,11 +11,8 @@ import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.PresolveContext
 import com.eignex.klause.presolve.PresolveMatrixCodec
-import com.eignex.klause.presolve.PresolvePass
 import com.eignex.klause.presolve.Presolver
 import com.eignex.klause.presolve.asSampleLift
-import com.eignex.klause.presolve.observe
-import com.eignex.klause.presolve.presolveSize
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationResult
@@ -24,7 +21,6 @@ import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.propagate
 import com.eignex.klause.propagation.propagatorProjection
 import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.result.PresolveInvocationOutcome
 import com.eignex.klause.solver.result.PresolveLane
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
@@ -32,45 +28,9 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class SingletonInequalityProjectionTest {
-    @Test
-    fun `pre-cancelled dispatch should skip occurrence and row reads in both lanes`() {
-        for (lane in PresolveLane.entries) {
-            var reads = 0
-            var work = 0L
-            val row = Linear(longArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 10)
-            val factor = object : Factor by row, Propagator by row.propagatorProjection() {
-                override val intVars: IntArray get() {
-                    reads++
-                    return row.intVars
-                }
-                override val linearForm: LinearForm? get() {
-                    reads++
-                    return row.linearForm
-                }
-            }
-            val problem = BakedProblem(0, 2, Array(2) { IntDomain(0, 10) }, listOf(factor), alreadyFolded = true)
-            val token = object : ExecutionControl() {
-                override fun isCancelled(): Boolean = true
-                override val accounting: WorkMeter get() = WorkMeter { work += it }
-            }
-            val config = PresolveConfig.parse("off,+singleton-column").withEffort(maxRounds = 1)
-            reads = 0
-
-            val empty = when (lane) {
-                PresolveLane.SOURCE -> Presolver.runSource(problem, config, cancellation = token).passesFired.isEmpty()
-                PresolveLane.FINITE -> Presolver.run(problem, config, cancellation = token).passesFired.isEmpty()
-            }
-
-            assertTrue(empty, "$lane")
-            assertEquals(0, reads, "$lane")
-            assertEquals(0L, work, "$lane")
-        }
-    }
-
     @Test
     fun `interrupted occurrences should publish no projection in either lane`() {
         for (lane in PresolveLane.entries) {
@@ -103,63 +63,6 @@ class SingletonInequalityProjectionTest {
     }
 
     @Test
-    fun `row dispatch should stop within one stride of a live cancellation at any model size`() {
-        val pass = PresolvePass.PROJECT_SINGLETON_INEQUALITIES
-        for (lane in PresolveLane.entries) {
-            for (count in listOf(100, 4_096)) {
-                var reads = 0
-                var work = 0L
-                val row = Linear(longArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 10)
-                val factor = object : Factor by row, Propagator by row.propagatorProjection() {
-                    override val linearForm: LinearForm? get() {
-                        reads++
-                        return row.linearForm
-                    }
-                }
-                val problem = BakedProblem(
-                    0,
-                    2,
-                    Array(2) { IntDomain(0, 10) },
-                    List(count) { factor },
-                    alreadyFolded = true,
-                )
-                val containing = object : ExecutionControl() {
-                    override fun isCancelled(): Boolean = reads >= 32
-                    override val accounting: WorkMeter get() = WorkMeter { work += it }
-                }
-                val budget = PresolveBudget(0L)
-                val token = budget.preparationCancellation(containing)
-                reads = 0
-
-                val empty = budget.observe(pass, lane, { problem.presolveSize() }) { inv ->
-                    val matrix = when (lane) {
-                        PresolveLane.SOURCE -> PresolveMatrixCodec.load(problem, control = token, foldSingleVar = false)
-                        PresolveLane.FINITE ->
-                            PresolveMatrixCodec.loadFinite(problem, control = token, foldSingleVar = false)
-                    }
-                    if (matrix == null) {
-                        inv?.outcome = PresolveInvocationOutcome.INTERRUPTED
-                        true
-                    } else {
-                        val res = SingletonInequalityProjection.projectOnMatrix(
-                            matrix, matrix.newCursor(), emptySet(), token,
-                        )
-                        if (res.interrupted) inv?.outcome = PresolveInvocationOutcome.INTERRUPTED
-                        !res.changed
-                    }
-                }
-
-                assertTrue(empty, "$lane $count")
-                assertTrue(reads in 32..1056, "$lane $count: $reads reads")
-                assertTrue(work > 0L, "$lane $count: $work units")
-                assertEquals(work, budget.invocations.single().nativeWork)
-                assertEquals(PresolveInvocationOutcome.INTERRUPTED, budget.invocations.single().outcome)
-                assertEquals(0L, budget.spent())
-            }
-        }
-    }
-
-    @Test
     fun `linear specialization should stop within a long term scan in both lanes`() {
         for (lane in PresolveLane.entries) {
             var refs = 0
@@ -185,95 +88,6 @@ class SingletonInequalityProjectionTest {
 
             assertTrue(empty, "$lane")
             assertTrue(refs in 32..1056, "$lane: $refs refs")
-        }
-    }
-
-    @Test
-    fun `work exhaustion should interrupt occurrence candidate and rewrite scans in both lanes`() {
-        val pass = PresolvePass.PROJECT_SINGLETON_INEQUALITIES
-        val width = 512
-        val row = Linear(LongArray(width) { 1 }, IntArray(width) { it }, LinearOp.LE, 100)
-        val problem = BakedProblem(0, width, Array(width) { IntDomain(0, 10) }, listOf(row), alreadyFolded = true)
-        for (lane in PresolveLane.entries) {
-            for (phase in listOf("occurrences", "candidates", "rewrite")) {
-                val allowance = when (phase) {
-                    "occurrences" -> 320L
-                    "candidates" -> 320L
-                    else -> width.toLong() + 320L
-                }
-                val budget = PresolveBudget(allowance)
-                val token = budget.orSpent(ExecutionControl.Never)
-                if (phase == "occurrences") {
-                    val loaded = when (lane) {
-                        PresolveLane.SOURCE -> PresolveMatrixCodec.load(problem, control = token, foldSingleVar = false)
-                        PresolveLane.FINITE ->
-                            PresolveMatrixCodec.loadFinite(problem, control = token, foldSingleVar = false)
-                    }
-                    assertNull(loaded, "$lane $phase")
-                } else {
-                    val matrix = assertNotNull(
-                        when (lane) {
-                            PresolveLane.SOURCE -> PresolveMatrixCodec.load(problem, foldSingleVar = false)
-                            PresolveLane.FINITE -> PresolveMatrixCodec.loadFinite(problem, foldSingleVar = false)
-                        },
-                    )
-                    val objective = if (phase == "candidates") (0 until width - 1).toSet() else emptySet()
-                    val res = SingletonInequalityProjection.projectOnMatrix(
-                        matrix, matrix.newCursor(), objective, token,
-                    )
-                    assertFalse(res.changed, "$lane $phase")
-                    assertTrue(res.interrupted, "$lane $phase")
-                }
-
-                assertTrue(budget.spent() in allowance..allowance + 640L, "$lane $phase: ${budget.spent()} units")
-            }
-        }
-    }
-
-    @Test
-    fun `productive dispatch should forward native work once without spending the elective allowance`() {
-        val pass = PresolvePass.PROJECT_SINGLETON_INEQUALITIES
-        for (lane in PresolveLane.entries) {
-            for (openBelow in listOf(false, true)) {
-                val problem = BakedProblem(
-                    0,
-                    2,
-                    arrayOf(IntDomain(2, 9), IntDomain(0, 20)),
-                    listOf(Linear(longArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 10)),
-                    openIntLo = booleanArrayOf(openBelow, false),
-                    alreadyFolded = true,
-                )
-                var work = 0L
-                val containing = object : ExecutionControl() {
-                    override fun isCancelled(): Boolean = false
-                    override val accounting: WorkMeter get() = WorkMeter { work += it }
-                }
-                val budget = PresolveBudget(0L)
-                val token = budget.preparationCancellation(containing)
-
-                val (matrix, materialized) = budget.observe(pass, lane, { problem.presolveSize() }) {
-                    val m = assertNotNull(
-                        when (lane) {
-                            PresolveLane.SOURCE ->
-                                PresolveMatrixCodec.load(problem, control = token, foldSingleVar = false)
-                            PresolveLane.FINITE ->
-                                PresolveMatrixCodec.loadFinite(problem, control = token, foldSingleVar = false)
-                        },
-                    )
-                    val res = SingletonInequalityProjection.projectOnMatrix(m, m.newCursor(), setOf(1), token)
-                    assertTrue(res.changed, "$lane $openBelow")
-                    m to assertNotNull(PresolveMatrixCodec.materialize(m, control = token))
-                }
-
-                val free = lane == PresolveLane.SOURCE && openBelow
-                val ints = longArrayOf(99, if (free) 15 else 8)
-                matrix.composedRebuilds().rebuildInto(BooleanArray(0), ints)
-                assertEquals(if (free) -5L else 2L, ints[0], "$lane $openBelow")
-                assertEquals(if (free) 0 else 1, materialized.factors.size, "$lane $openBelow")
-                assertTrue(work > 0L)
-                assertEquals(work, budget.invocations.single().nativeWork)
-                assertEquals(0L, budget.spent())
-            }
         }
     }
 

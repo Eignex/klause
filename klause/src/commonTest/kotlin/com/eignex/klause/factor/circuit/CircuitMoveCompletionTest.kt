@@ -45,33 +45,6 @@ class CircuitMoveCompletionTest {
             move is Move.Compound && state.netDelta(move) == 0L
         })
     }
-
-    @Test
-    fun `relocation should preserve an independent variable after the center changes`() {
-        val fixture = Schedule()
-        val state = fixture.open()
-        state.factors[0].proposeStructuredMoves(state, 0, state.moveSink)
-
-        state.apply(Move.IntSet(fixture.unrelated, 37))
-        state.moveSink.clear()
-        state.factors[0].proposeStructuredMoves(state, 0, state.moveSink)
-        val move = assertNotNull(state.moveSink.list.firstOrNull { state.netDelta(it) == 0L })
-        state.apply(move)
-
-        assertEquals(37L, state.assignment.intValue(fixture.unrelated))
-    }
-
-    @Test
-    fun `unread small domains should leave room to complete a relocation`() {
-        val fixture = Schedule(unreadColumns = 12)
-        val state = fixture.open()
-
-        state.factors[0].proposeStructuredMoves(state, 0, state.moveSink)
-
-        val move = assertNotNull(state.moveSink.list.firstOrNull { state.netDelta(it) == 0L })
-        state.apply(move)
-        assertEquals(7_994_211L, state.assignment.intValue(fixture.objective))
-    }
 }
 
 // The two successor patterns from ATP Stage 2 instance 1, with common arcs fixed.

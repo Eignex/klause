@@ -104,6 +104,8 @@ private fun FlatZincCompiler.existingZeroSumColumns(expr: FznExpr, coeffs: LongA
     }
 }
 
+// Decide the expansion for the whole compile, since a per-row running limit would
+// make the selected encodings depend on constraint order.
 internal fun FlatZincCompiler.selectBooleanZeroSumLowering() {
     var clauses = 0L
     for (constraint in model.constraints) {

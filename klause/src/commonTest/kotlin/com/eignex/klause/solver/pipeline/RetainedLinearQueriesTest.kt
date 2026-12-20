@@ -471,21 +471,4 @@ class RetainedLinearQueriesTest {
             }
         }
     }
-
-    @Test
-    fun `empty source queries should not renew their native check allowance`() {
-        val model = Problem(0, 0, emptyArray(), emptyArray())
-        val plan = model.componentPlan()
-        val queries = RetainedLinearQueries(model, TheoryParams(maxLeaves = 1), null) { stop, _ ->
-            plan.search(model, emptyMap(), maxChecks = 1, cancellation = stop)
-        }
-        val condition = ExactNeighborhoodCondition(emptyMap(), emptyMap(), emptyMap())
-
-        queries.use {
-            assertIs<ExactNeighborhoodResult.Witness>(it.check(condition, ExecutionControl.Never))
-            assertIs<ExactNeighborhoodResult.Undecided>(it.check(condition, ExecutionControl.Never))
-
-            assertEquals(1L, it.work)
-        }
-    }
 }

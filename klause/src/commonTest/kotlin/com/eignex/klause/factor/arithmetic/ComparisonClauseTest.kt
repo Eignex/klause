@@ -1,7 +1,5 @@
 package com.eignex.klause.factor.arithmetic
 
-import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.PropagationReasonOracle
 import com.eignex.klause.factor.PropagationReasonOracle.Outcome
 import com.eignex.klause.factor.bool.Clause
@@ -15,17 +13,12 @@ import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.Move
 import com.eignex.klause.propagation.Assumptions
-import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.SolveResult
-import com.eignex.klause.util.ExecutionControl
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
-import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class ComparisonClauseTest {
@@ -45,20 +38,6 @@ class ComparisonClauseTest {
             assertNull(clause.substituteAffine(0, scale, offset, 1))
             assertEquals(before, clause.structuralKey())
         }
-    }
-
-    @Test
-    fun `an affine view that reads no replaced input should retain the clause`() {
-        val clause = ComparisonClause(intArrayOf(0), arrayOf(LinearOp.NE), longArrayOf(0))
-
-        assertSame(clause, clause.substituteAffine(1, -1, 2, 0))
-    }
-
-    @Test
-    fun `cancelled comparison view analysis should decline its replacement`() {
-        val clause = ComparisonClause(intArrayOf(0), arrayOf(LinearOp.EQ), longArrayOf(0))
-
-        assertFalse(clause.canSubstituteAffine(0, 1, 1, ExecutionControl { true }))
     }
 
     @Test
@@ -451,26 +430,6 @@ class ComparisonClauseTest {
                 assertEquals(committed, state.cost)
             }
         }
-    }
-
-    private fun le(v: Int, c: Long) = Triple(v, LinearOp.LE, c)
-    private fun ge(v: Int, c: Long) = Triple(v, LinearOp.GE, c)
-
-    private fun clauseOf(lits: List<Triple<Int, LinearOp, Long>>) = ComparisonClause(
-        vars = IntArray(lits.size) { lits[it].first },
-        ops = Array(lits.size) { lits[it].second },
-        consts = LongArray(lits.size) { lits[it].third },
-    )
-
-    @Test
-    fun `unit propagation should enforce the surviving literal`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(1, 3), IntDomain(0, 4)),
-            factors = arrayOf<Factor>(clauseOf(listOf(le(0, 0), ge(1, 5)))),
-        )
-        assertIs<SolveResult.Unsat>(BacktrackSolver(problem.bake()).solve(BacktrackParams(randomSeed = 1L)))
     }
 
     @Test

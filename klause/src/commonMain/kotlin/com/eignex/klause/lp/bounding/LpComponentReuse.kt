@@ -12,6 +12,8 @@ private const val MAX_COMPONENT_PREPARATION_WORK = 16_000_000L
 
 internal fun componentReuseMergeWork(): Long = simplexWorkspaceWork(0, 0)
 
+// Component construction must fit a bounded fraction of the available worker horizon.
+// A deadline alone supplies no deterministic grant for optional retained owners.
 internal fun componentReuseFundingAvailable(
     allowance: Long?,
     horizon: Long? = null,
@@ -92,6 +94,8 @@ internal class LpComponentGuidanceEvidence {
         }
     }
 
+    // Before the first incumbent, distinguish workers that usually produce useful LP points
+    // from those that mostly refute nodes. A small refutation lead can be sampling noise.
     private fun supportsGuidance(): Boolean {
         if (points == 0) return false
         val lead = refutations.toLong() - points

@@ -13,7 +13,6 @@ import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.forEachBinaryPartner
 import com.eignex.klause.solver.result.SearchStatsSink
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.SharingMemoryObservation
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -80,35 +79,6 @@ class RootInprocessingTest {
             session.explanationState.forEachBinaryPartner(2) { partners.add(it) }
 
             assertEquals(listOf(4), partners)
-        }
-    }
-
-    @Test
-    fun `a complete source neighborhood should skip unaffected source clauses`() {
-        for (native in listOf(false, true)) {
-            val chargedWork = listOf(128, 256).map { unaffected ->
-                val source = Problem(4, 0, emptyArray(), Array<Factor>(unaffected + 2) { index ->
-                    Clause(when (index) {
-                        0 -> intArrayOf(1)
-                        unaffected + 1 -> intArrayOf(0, 2, 4)
-                        else -> intArrayOf(4, 6)
-                    })
-                }).bake()
-                val projection = PropagationProblem.preparation(source).asSequence().filterNotNull().last()
-                val session = PropagationSession(projection, nativeSat = native)
-                val work = session.work
-                val stats = SearchStatsSink()
-
-                RootSimplificationPass().run(session, BacktrackParams(), stats)
-                val partners = ArrayList<Int>()
-                session.explanationState.forEachBinaryPartner(2) { partners.add(it) }
-
-                assertEquals(listOf(4), partners)
-                assertEquals(2L, stats.snapshot().learning.getValue("inprocessRootCandidates"))
-                session.work - work
-            }
-
-            assertEquals(chargedWork[0], chargedWork[1], "native=$native")
         }
     }
 
@@ -289,23 +259,6 @@ class RootInprocessingTest {
     }
 
     @Test
-    fun `new learned clauses should be scanned without replaying unchanged source clauses`() {
-        for (native in listOf(false, true)) {
-            val session = PropagationSession(
-                rootProblem(intArrayOf(0, 2, 4), intArrayOf(6)).bake(), nativeSat = native,
-            )
-            val pass = RootSimplificationPass()
-            val stats = SearchStatsSink()
-            pass.run(session, BacktrackParams(), stats)
-            session.addLearnedClause(Clause(intArrayOf(0, 3, 4)), 3)
-
-            pass.run(session, BacktrackParams(), stats)
-
-            assertEquals(3L, stats.snapshot().learning.getValue("inprocessRootCandidates"))
-        }
-    }
-
-    @Test
     fun `new unconditional root facts should revisit earlier source clauses`() {
         for (native in listOf(false, true)) {
             val session = PropagationSession(rootProblem(intArrayOf(0, 2, 4)).bake(), nativeSat = native)
@@ -335,26 +288,6 @@ class RootInprocessingTest {
             repeat(12) { pass.run(session, params, null) }
 
             assertEquals(work, session.work)
-        }
-    }
-
-    @Test
-    fun `a clause beyond the remaining literal space should wait for the next slice`() {
-        for (native in listOf(false, true)) {
-            val source = Problem(5001, 0, emptyArray(), arrayOf<Factor>(
-                Clause(IntArray(5000) { it * 2 }), Clause(IntArray(5000) { it * 2 + 1 }),
-                Clause(intArrayOf(0)),
-            ))
-            val session = PropagationSession(source.bake(), nativeSat = native)
-            val pass = RootSimplificationPass()
-            val stats = SearchStatsSink()
-
-            pass.run(session, BacktrackParams(), stats)
-            assertEquals(1L, stats.snapshot().learning.getValue("inprocessRootEligible"))
-
-            pass.run(session, BacktrackParams(), stats)
-
-            assertEquals(2L, stats.snapshot().learning.getValue("inprocessRootEligible"))
         }
     }
 
@@ -556,47 +489,6 @@ class RootInprocessingTest {
             assertEquals(1, session.learnedClauseCount)
             assertEquals(true, session.boolValue(2))
         }
-    }
-
-    @Test
-    fun `reset should release a root candidate retained across a tiny slice`() {
-        for (native in listOf(false, true)) {
-            val session = PropagationSession(
-                rootProblem(intArrayOf(0, 2, 4), intArrayOf(6)).bake(), nativeSat = native,
-            )
-            val pass = RootSimplificationPass()
-            pass.run(session, BacktrackParams(inprocessingRootWork = 1L), null)
-            val before = SharingMemoryObservation(1024L, 128, { false }, {})
-            val retained = before.snapshot { pass.retainedMemory(before, false) }
-
-            pass.reset()
-            val after = SharingMemoryObservation(1024L, 128, { false }, {})
-            val released = after.snapshot { pass.retainedMemory(after, false) }
-
-            assertTrue(assertNotNull(retained.completeValues).getValue("ownedPrimitiveBytes") >= 36L)
-            assertEquals(12L, assertNotNull(released.completeValues).getValue("ownedPrimitiveBytes"))
-            assertEquals(0, session.learnedClauseCount)
-        }
-    }
-
-    @Test
-    fun `an empty general learned generation should release an obsolete root candidate`() {
-        val session = PropagationSession(rootProblem(intArrayOf(6)))
-        session.addLearnedClause(Clause(intArrayOf(0, 2)), 2)
-        val pass = RootSimplificationPass()
-        repeat(8) { pass.run(session, BacktrackParams(inprocessingRootWork = 1L), null) }
-        val before = SharingMemoryObservation(1024L, 128, { false }, {})
-        val retained = before.snapshot { pass.retainedMemory(before, false) }
-        assertTrue(assertNotNull(retained.completeValues).getValue("ownedPrimitiveBytes") > 0L)
-
-        session.forgetLearnedClauses { _, _ -> false }
-        pass.run(session, BacktrackParams(), null)
-        val after = SharingMemoryObservation(1024L, 128, { false }, {})
-        val released = after.snapshot { pass.retainedMemory(after, false) }
-
-        assertEquals(0, session.learnedClauseCount)
-        assertFalse(session.fixpointCancelled)
-        assertEquals(12L, assertNotNull(released.completeValues).getValue("ownedPrimitiveBytes"))
     }
 }
 

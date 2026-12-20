@@ -7,6 +7,7 @@ import com.eignex.klause.localsearch.MoveSink
 import com.eignex.util.collections.IntArrayList
 
 internal class AllDifferentTuplesInvariant(private val tuples: List<IntArray>) : Invariant {
+    // Repeated coordinates within one tuple must update that row only once.
     private val rowsByVariable: Map<Int, IntArray> = run {
         val rows = HashMap<Int, IntArrayList>()
         for ((index, tuple) in tuples.withIndex()) {
@@ -92,6 +93,7 @@ internal class AllDifferentTuplesInvariant(private val tuples: List<IntArray>) :
     private fun adjust(counts: MutableMap<TupleValues, Int>, key: TupleValues, change: Int): Int {
         val before = counts[key] ?: 0
         val after = before + change
+        // Retaining zero counts would make storage grow with the walk's history.
         if (after == 0) counts.remove(key) else counts[key] = after
         return maxOf(0, after - 1) - maxOf(0, before - 1)
     }

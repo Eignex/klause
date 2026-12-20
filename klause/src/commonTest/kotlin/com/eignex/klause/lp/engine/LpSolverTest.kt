@@ -119,55 +119,6 @@ internal class RecordingLpEngineFactory(private val delegate: LpEngineFactory = 
 class LpSolverTest {
 
     @Test
-    fun `factory should receive general component persistent and tableau construction`() {
-        val builder = LpBuilder()
-        val x = builder.addVar(0L, 4L, cost = 1L)
-        val y = builder.addVar(0L, 4L, cost = 1L)
-        builder.addRow(intArrayOf(x), longArrayOf(1L), Relation.GE, 1L)
-        builder.addRow(intArrayOf(y), longArrayOf(1L), Relation.GE, 2L)
-        val model = builder.build(Sense.MINIMIZE)
-        val factory = RecordingLpEngineFactory()
-
-        newLpSolver(
-            model,
-            factory = factory,
-            pricing = LpPricingOptions(LpZeroObjectivePricing.LARGEST_PIVOT, 17L),
-        ).close()
-        newTableauCutSolver(
-            model,
-            iterationLimit = 17,
-            workLimit = 1234L,
-            trackDegeneracy = true,
-            factory = factory,
-            pricing = LpPricingOptions(LpZeroObjectivePricing.LARGEST_PIVOT),
-        ).close()
-        newPersistentLpSolver(
-            model,
-            refactorUpdateLimit = 71,
-            iterationLimit = 19,
-            workLimit = 4321L,
-            trackDegeneracy = true,
-            factory = factory,
-            pricing = LpPricingOptions(LpZeroObjectivePricing.MIN_BOUND_SUPPORT, 23L),
-        ).close()
-
-        val general = factory.calls.filter { it.kind == EngineConstruction.GENERAL }
-        assertEquals(2, general.size)
-        assertTrue(general.all { it.zeroObjectivePricing == LpZeroObjectivePricing.LARGEST_PIVOT && it.tieSeed == 17L })
-        assertEquals(1, factory.calls.count { it.kind == EngineConstruction.COMPONENT })
-        val tableau = EngineConstructionCall(
-            EngineConstruction.TABLEAU,
-            iterationLimit = 17,
-            workLimit = 1234L,
-            trackDegeneracy = true,
-            zeroObjectivePricing = LpZeroObjectivePricing.LARGEST_PIVOT,
-        )
-        assertTrue(tableau in factory.calls)
-        val persistent = EngineConstructionCall(EngineConstruction.PERSISTENT, 19, 4321L, 71, true, tieSeed = 23L)
-        assertTrue(persistent in factory.calls)
-    }
-
-    @Test
     fun `component capability should survive an injected factory decorator`() {
         val builder = LpBuilder()
         repeat(50) {

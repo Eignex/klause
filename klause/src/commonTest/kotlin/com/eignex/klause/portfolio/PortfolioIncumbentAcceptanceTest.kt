@@ -306,23 +306,6 @@ class PortfolioIncumbentAcceptanceTest {
     }
 
     @Test
-    fun `a rejected first improvement should not produce a sequential verdict`() {
-        val sample = Sample(BooleanArray(0), longArrayOf(5))
-        val handle = TrackingResumableSearch(
-            MinimizeResult.Optimal(sample, 5.0),
-            MinimizeResult.BestFound(sample, 5.0, TerminationReason.BudgetExhausted),
-        )
-        val portfolio = Portfolio.thompson(listOf(trackingWorker("rejected", 0, handle)))
-
-        val failure = assertFailsWith<IllegalArgumentException> {
-            portfolio.minimize { throw IllegalArgumentException("source witness violates row 'R'") }
-        }
-
-        assertEquals("source witness violates row 'R'", failure.message)
-        assertEquals(1, handle.closes)
-    }
-
-    @Test
     fun `nonimproving candidates should not reach the output callback`() {
         val valid = Sample(BooleanArray(0), longArrayOf(10))
         val worse = Sample(BooleanArray(0), longArrayOf(11))

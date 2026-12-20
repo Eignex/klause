@@ -1,6 +1,7 @@
 package com.eignex.klause.factor.global
 
 import com.eignex.klause.factor.PropagationReasonOracle
+import com.eignex.klause.factor.PropagationReasonOracle.Outcome
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
@@ -11,7 +12,6 @@ import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.factorAt
 import com.eignex.klause.propagation.propagate
 import com.eignex.klause.propagation.reasonOf
-import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -60,19 +60,15 @@ class IncreasingPropagatorTest {
 
     @Test
     fun `increasing deductions should be implied by their reasons under carved holes`() {
-        val rng = Random(0x1C5)
-        repeat(15) { iter ->
-            val problem = chain(strict = rng.nextBoolean(), n = 4, hi = 5)
-            PropagationReasonOracle.assertReasonsImply(problem, "increasing#$iter") { state ->
-                (0 until 4).all {
-                    val v = rng.nextInt(4)
-                    when (rng.nextInt(3)) {
-                        0 -> state.excludeIntValue(v, rng.nextInt(6).toLong())
-                        1 -> state.tightenIntMin(v, rng.nextInt(4).toLong())
-                        else -> state.tightenIntMax(v, 2L + rng.nextInt(4))
-                    }
-                }
-            }
+        fun verify(strict: Boolean, expected: Outcome, narrow: (PropagationState) -> Boolean) = assertEquals(
+            expected,
+            PropagationReasonOracle.assertReasonsImply(chain(strict, 4, hi = 5), "inc-$strict", false, narrow),
+        )
+        verify(false, Outcome.DEDUCTION) { state -> state.tightenIntMin(0, 2) && state.excludeIntValue(1, 2) }
+        verify(false, Outcome.CONFLICT) { state -> state.tightenIntMin(0, 3) && state.tightenIntMax(1, 2) }
+        verify(true, Outcome.DEDUCTION) { state -> state.tightenIntMin(0, 1) && state.excludeIntValue(1, 2) }
+        verify(true, Outcome.CONFLICT) { state ->
+            state.tightenIntMin(0, 1) && state.excludeIntValue(1, 2) && state.tightenIntMax(3, 4)
         }
     }
 

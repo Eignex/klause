@@ -5,172 +5,43 @@ Its basis state, exact checks and resource limits remain separate from model-fac
 
 ## Sparse matrix assembly
 
-The builder owns its input arrays and canonicalizes every row at construction:
-terms are sorted by LP column, repeated columns are merged and zero coefficients
-are dropped. Integer rows and installed cuts share `SparseLongRow` storage.
-Real rows merge repeated columns in source order with checked binary64
-accumulation, marking rounding even when a sum cancels. The builder keeps each
-column's native `[l, u]` endpoints without shifting right-hand sides and emits
-both sparse matrix layouts from those canonical rows.
-The row layout remains available to component and neighborhood scans.
-A representable ranged comparison shares one logical slack bounded by the
-interval width. Numerical assembly uses separate endpoint rows when the boxed
-form would change an endpoint. Bound rebinding and neighborhood
-extraction carry rounded endpoints and widths for exact authority.
-
-Scoped rows hold an immutable sparse term sequence with primitive LP columns
-and exact LP numbers, including IEEE input bits. Producers build terms in their
-required order. Scope admission checks that columns are in range and strictly
-ascending. Matrix append and replay encoding read the same sequence by index.
+The builder owns canonical sparse rows and column layouts. Integer rows and
+installed cuts share `SparseLongRow` storage. Real rows preserve the binary64
+authority of their accumulated terms. Columns carry native endpoints. Ranged
+comparisons can share a bounded logical slack only when both endpoint meanings
+survive the projection. Scoped row append and replay share immutable exact
+terms, retaining source order and IEEE input bits.
 
 ## Floating simplex and basis factors
 
 [SimplexWorkspace](../klause/src/commonMain/kotlin/com/eignex/klause/lp/engine/SimplexWorkspace.kt)
-owns fixed-dimension scratch for one engine, with distinct indexed carriers for
-entering spikes, pivotal rows, RHS and dual solves so a basis backend can reuse the
-form it produced. [SimplexBasisLifecycle](../klause/src/commonMain/kotlin/com/eignex/klause/lp/engine/SimplexBasisLifecycle.kt)
-owns headings, statuses and the lazy basis backend, and invalidates them on
-retirement even when close fails. `SimplexPricingState` owns Devex weights and
-`SimplexObservations` per-solve counters. `PrimalSimplexPhases` owns feasibility
-repair and objective iteration through a narrow basis-operations contract, sharing
-the workspace and seated basis. `DualSimplexPhase` owns dual iteration, leaving
-selection, Devex correction and bound-flipping entering selection. Basis operations return the retained indexed spike used by sparse ratio scans,
-incremental values and pivot updates.
-The four triangular solves of a factorization share one private set of reach
-buffers. Each reach clears its touched marks before the next solve can use them.
-`SimplexArtificialBounds` owns boxed-dual seats
-and widening state. `SimplexBasicValues` retains the coupled basic values, model,
-scaling view and nonbasic statuses, invalidating them together. Its restoration
-adjusts changed nonbasic seats through the retained factors.
-Ordinary and staged scalar model adoption refresh the retained exact finite-side
-flags before publishing the replacement model.
-Boxed passes own a separate snapshot so releasing artificial sides cannot edit the retained flags.
-The engine classifies the scaled objective while its cost vector is shared.
-A single nonbasic objective column gives an empty basic transpose RHS and still
-passes through the backend and the usual quality checks.
-`SimplexSolveControl` owns allowance checks and work charging; every phase and
-recovery restart shares one cumulative `SolveProgress`. `RevisedSimplex` coordinates
-starts, recovery, cursor lifetime and result publication.
+owns fixed-dimension scratch for one engine.
+[SimplexBasisLifecycle](../klause/src/commonMain/kotlin/com/eignex/klause/lp/engine/SimplexBasisLifecycle.kt)
+owns headings, statuses and the retained basis backend. Primal repair, primal
+objective iteration and dual iteration share the workspace and seated basis.
+`SimplexArtificialBounds` owns artificial dual seats. `SimplexBasicValues` binds
+values to their model, scaling and statuses. `SimplexPricingState` owns heuristic
+weights. `SimplexSolveControl` owns cumulative work and allowance checks across
+phases and recovery. `RevisedSimplex` coordinates starts, recovery, cursor lifetime
+and result publication.
 
 A retained numerical owner can expose a private solve cursor that suspends between
 iterations, keeping phase, factors, artificial seats, pricing state and cumulative
 limits. A pause returns no result or certificate; the owner rejects another solve or
 authority adoption while the cursor is live, and closing it unwinds the operation.
-An opt-in bounded progress trace samples scaled objective and bound infeasibility
-per phase. A retained optimal basis can also report advisory objective costs per unit
-of at most two basic structural columns, funded before allocation; the read leaves
-the optimum untouched.
+An opt-in progress trace records scaled numerical progress. It has no proof
+authority. Retained factors can propose tableau rows for more than one cut family,
+and directional probes can evaluate adjacent integer branches with private
+numerical owners or retained transpose rows. Each estimate spends its own
+containing allowance. Only checked child bounds and source derivations establish
+pruning authority. Heuristic directional costs can order alternatives.
 
-Gomory and mixed-integer rounding cuts share one tableau extraction: each fractional
-basic structural row is read once and rounded under both rules, each family keeping
-its own cap. Rows come from the retained factors while no solve is suspended, the
-factors are current and their headings match the optimal basis in slot order; a
-scaled row `ρ_s` of basic column `b` maps back as `ρ(r) = 2^(q(b) + p(r)) ρ_s(r)`.
-Otherwise, or from the first row the retained factors fail on, one fresh factorization
-of the optimal basis serves the remaining rows. Exact aggregation alone decides validity,
-so the row source only changes which candidates are proposed. The caller funds the
-heading check, a fresh factorization and every transpose solve, and its token is polled
-before each row.
-
-Explicit directional probes compare the floating objective increase at the two
-adjacent integer bounds of at most two structural columns. Each child is an immutable
-bound-state fork of the parent; one private owner adopts the siblings in turn,
-starting from the parent basis and sharing its immutable CSC and row views, and
-declines unsafe refreshes instead of rebuilding the shared matrix. The parent state,
-optimum and factors stay untouched. Every direction needs a complete optimal solve
-and a finite nonnegative gain, or the whole comparison is withheld. These estimates
-train no history and supply no pruning or certificate authority. Projection,
-construction, scaling and the floating solves share one positive caller allowance;
-an exhausted grant is never passed on as the floating API's unbounded zero.
-Child-value consultations instead accept a completed current iterate and report
-child objectives in minimized source units without a parent-optimum claim.
-An exact directional bound query prices the path of dual multipliers along one
-retained basis transpose row. Finite bound flips consume part of the displacement
-to the split endpoint. A zero-price logical column that absorbs the split
-violation in either direction can decline a positive-gain query before structural
-pricing. A priced step proposes multipliers and retains the selected breakpoint.
-The bound-only reconstruction creates the corresponding child basis and reads
-the child's exact state. It checks each proposal with the remaining shared work
-and certificate allocation. The child checks share coefficient admission and a common
-denominator for the exact scaled residuals. Both bounds return checked dual
-multipliers for original-source verification.
-
-A numerical directional query prices only the requested sides from the retained
-floating optimum. The binary64 checker applies each proposed split bound to the
-parent model's view and shares any row-implied parent intervals. A funded
-objective-only check can omit deduction rows and side citations.
-Pricing, sorting and bound checks share one positive work allowance. An
-allowance stop can preserve a completed side while the retained point still
-matches the parent scope.
-
-An all-logical native basis can seat a triangular chain of dual-infeasible free
-columns in place of their fixed logical columns. Each seated column has one
-nonzero in the remaining logical rows, so the structural block stays
-upper-triangular and preserves nonsingularity and the exact region. Repricing
-seats the other nonbasics on their available minimizing sides; unresolved dual
-infeasibility continues through primal repair.
-
-A root query can propose a triangular basis from a prepared logical basis with
-one structural objective column. A feasible start or a violation set that fits
-the packed dual leaving index keeps the logical basis. Zero-cost structural
-columns can repair violated logical rows in scaled coordinates. Each accepted
-move reduces the projected violation count and seats the displaced logical at
-its bound. Later columns have zero coefficients in the selected pivot rows,
-forming a triangular structural block. The ordinary triangular proposal remains
-available if forward repair declines under the same allowance. Rows outside the
-selected block keep their logical columns. The usual refactor and dual feasibility checks admit the
-proposal within the solve allowance. Source claims still require exact certification.
-
-Primal feasibility repair minimizes the convex sum of basic-bound violations
-along an entering edge. Both primal phases scan the entering spike sparsely in
-their ratio tests, with deterministic tie-breaking independent of sparse visit
-order. Feasibility repair passes bound crossings while the directional slope
-remains negative, then pivots at the minimizing crossing or flips the entering
-column at its opposite side. Tied crossings prefer a larger pivot. The entering
-spike updates basic values between fresh RHS solves, with a refresh after eight
-updates or a factor rebuild. Feasibility and terminal pricing are rechecked on
-fresh values; a positive residual infeasibility never supplies a primal point.
-Primal objective iteration also carries basic values across bound flips and
-pivots and carries duals and reduced costs across pivots using the pivotal row,
-refreshing after eight updates, a factor rebuild, drift rejection or before
-accepting optimality, unboundedness or a small-pivot bail.
-
-Unboxed dual solves carry basic values between pivots using the entering spike.
-They refresh after eight pivots or a factor rebuild, and before committing bound
-flips or accepting a terminal pricing decision from carried values.
-A nonfinite update falls back to a fresh RHS solve. Budget stops keep the numerical
-iterate available as a bound proposal for downstream checking.
-
-The floating LP builder coalesces repeated terms in source order and counts and
-fills primitive CSC arrays in row order. Cancelled entries occupy no slot, but
-rounding during coalescing still marks the coefficients inexact for certification.
-Compact row orientation uses checked signed negation of the bound and coefficients.
-When a model already has a floating view, that view retains rows whose sign
-reversal exceeds the compact width.
-
-Pricing, scatter, accumulation and basis residuals pass cached Koblas column views to
-the default engine. Dual leaving
-selection uses verified Devex, reselecting when a maintained weight falls below
-`0.25 * norm(rho)^2`. A scan on refreshed basic values can seed a packed index
-of violated rows. Carried pivots maintain membership and scores on the entering
-spike's support, including the changed heading at the pivot row. Devex
-verification reprices the selected row. The index admits bases of at least 64
-rows with at most one eighth of the rows violated and falls back to the scan
-when the spike or violations are dense. Ties prefer the lowest row index in
-both paths. An empty index on carried values requests a fresh scan of every
-row before accepting feasibility. Entering selection uses a scaled Harris window, a ministep
-floor and a breakpoint walk. On an unboxed, unmasked optimization pass,
-`DualReducedCostPricing` applies the dual step over the pivotal row's support.
-It updates cached reduced costs and carries the multipliers for columns priced
-for the first time. A new pass, a factor rebuild, a bounded update interval or
-suspect arithmetic requires a fresh objective transpose solve. Bound-flip and
-no-entering decisions use fresh pricing. Before returning an optimum reached
-with carried pricing, the engine solves for current multipliers and checks
-the reduced-cost signs. Failed signs hand the current basis to primal pricing.
-Zero-objective solves choose between `MIN_BOUND_SUPPORT`
-(default) and `LARGEST_PIVOT`. Refactorization responds to backend requests, sampled
-residuals, factor fill or per-solve work growth, and a hard update cap. Unavoidable
-repeated solve work does not justify rebuilding unchanged factors.
+Cold starts can propose triangular bases before ordinary simplex repair. Primal
+feasibility repair minimizes basic-bound violations. Objective iteration optimizes
+the active costs. Dual simplex uses Devex pricing and bound-flipping ratio
+selection. Sparse spikes and pivotal rows update values and prices across
+pivots, with fresh solves required before terminal feasibility and pricing
+claims. Budget stops may retain an iterate for downstream bound checking.
 
 Power-of-two scaling guards lost nonzeros, overflow and underflow, and results map
 back to unscaled authority. Its equilibration kernel lives in `util` and rounds each
@@ -181,50 +52,23 @@ model, whose presolved rows, cuts and auxiliary columns can take other exponents
 ([tolerance publication](05-arithmetic-formats.md#tolerance-publication)). Relaxation
 rows, source and derived, carry no tolerance of their own: the engine's feasibility
 tolerance on its own scaled rows is their row tolerance.
-Safeguards include small-pivot checks, refactor and
-recompute, logical repair, unscaled fallback, bounded Bland recovery on primal
-stalls and deterministic cost perturbation on dual stalls. When degenerate dual
-pivots stall a nonzero-objective solve, `SimplexCostPerturbation` shifts nonbasic
-costs in their dual-feasible directions while leaving basic, fixed and free costs
-unchanged, then clears the perturbation on primal feasibility so terminal pricing
-accepts the unperturbed optimum or hands the feasible basis to primal cleanup;
-stopping short while perturbed withholds the truncated bound. A compact cold start
-checks whether its seated columns satisfy the reduced-cost signs. If the basis is dual-infeasible, dual simplex with a zero objective repairs
-feasibility on the original bounds before primal simplex prices the source objective.
-Both phases share the solve allowance. A feasibility iterate supplies no objective
-bound. A skipped small pivot cannot establish a refutation in that feasibility pass,
-and a compact primal recession direction must satisfy the scaled rows to rounding.
-An exact-state cold start can try bounded dual phase I with an artificial box, whose
-bounds and rays supply no source authority.
+Safeguards include small-pivot checks, refactorization, logical repair, unscaled
+recovery, Bland recovery and deterministic cost perturbation. Artificial-box and
+perturbed models can improve a start or break a stall. Their bounds and rays
+supply no original-source authority. A feasibility phase and subsequent objective
+iteration spend the same solve allowance.
 
 [simplex.basis](../klause/src/commonMain/kotlin/com/eignex/klause/simplex/basis)
 owns sparse and small dense elimination, DFS reach, Forrest-Tomlin updates, logical
 repair, indexed forward/transpose solves and rational factors. Each owner has fixed
 dimension, both permutations and three-valued update results. Mutable coefficient
-inputs are captured defensively before use. A fresh permuted diagonal basis can
-publish its full-size factors directly, sharing each diagonal factor with its
-transpose. Budgeted elimination and proposed orders follow the ordinary pivot path.
-Sparse elimination keeps active column entries and row incidence in packed primitive
-arrays with in-place compaction. Each build allocates its working storage for the
-call and resets it before falling back from a rejected pivot proposal.
-Dense partial-pivot LU is selected only
-for dimensions 2–6 with at least 50% density in the selected basis and a pivot policy
-without entry or work limits; it produces the
-same CSC factors as sparse LU, and a numerical decline retries sparse. Rational
-factors reuse orderings but never approximate numeric factors, and only complete
-exact rank determination establishes singularity. Koblas supplies the containers
-and kernels; see [integration contracts](22-exact-arithmetic.md#numerical-dependencies).
-
-The default backend can export symbolic pivot-order proposals, including after
-Forrest-Tomlin updates; replay validates every numerical pivot and keeps the cost
-of a failed proposal and its fallback. It can also hand a private owner a copy of
-its current numerical basis that shares immutable LU matrices, permutations and
-published Forrest-Tomlin slices while adjacency, transforms, scratch and meters stay
-private. Updates stage changed slices in private scratch and publish them into the
-owner's index arrays only after validating the pivot. Shared slices are immutable,
-so updating, refactoring or retiring one owner preserves its siblings. Generation
-checks reject stale, singular, repairing, closed or cancelled producers. Neither
-offer carries exact-order or certificate authority.
+inputs are captured defensively before use. Sparse and small dense backends
+publish the same factor representation. Rational factors can reuse proposed
+orderings but require exact numeric elimination. Only
+complete exact rank determination establishes singularity. Numerical backends may
+provide symbolic ordering proposals or immutable factor copies to private owners.
+Each owner validates the proposal, retains its own mutable state and charges
+failed attempts. See [integration contracts](22-exact-arithmetic.md#numerical-dependencies).
 
 Scalar component edits can stage a refreshed scaling view on the same immutable
 matrix and coordinate origins. Successful collection publication installs it on the
@@ -236,28 +80,15 @@ construction and ownership.
 
 ## LP certification
 
-Compact integer authority import determines logical-column integrality by
-scanning the nonzero entries of continuous columns. Integer coefficients,
-right-hand sides and origins preserve the logical lattice under translation.
-IEEE imports use exact shifted row origins to classify logical columns.
-The imported model takes ownership of freshly assembled column and scalar
-lists. Compact imports reuse exact numbers for small coefficients, right-hand
-sides and costs within one authority.
-
 Certification checks numerical proposals against the exact active model. Different
 claims need different evidence packages; where certification is required, a floating
 optimum or failed check cannot prune or prove a result.
 [LpSolve](../klause/src/commonMain/kotlin/com/eignex/klause/lp/engine/LpSolve.kt)
 owns these checks.
 
-Exact-state rebuilds share unchanged immutable model descriptions and declared-bound
-witnesses. A declared witness matches its column, side and fixed declaration identity;
-an asserted witness cannot become a declaration. Strict logical sides and inactive-row
-metadata are derived into fresh descriptions, and each state keeps its own revision identity.
-Bound-only rebindings also retain unchanged right-hand sides, row metadata and objective
-descriptions after checking their base authority; their fresh column list remains owned.
-Element scans use the worker's shared bounded polling and observe cancellation immediately
-before returning a rebound or unchanged view.
+Exact-state rebuilds may share immutable row descriptions and declaration
+witnesses. Each state owns its revision identity, current bounds, strictness and
+active premises.
 
 ### Numerical and exact deductions
 
@@ -300,32 +131,15 @@ reduced-cost fixing with their reasons, root bounds shared with peers, and shavi
 also tries the objective box (zero multipliers) and half the duals. Every row, source or
 derived, enters this sum as a plain row; none carries a tolerance of its own.
 
-Under numerical deductions an LP the engine declares infeasible under its own scaled
-tolerances is infeasible, as its declared optimum is the optimum. The engine's ray only
-decides whether the refutation can be cited. `floatFarkasRay` normalises the ray and
-accepts it when its binary64 Farkas margin exceeds the tolerance times the terms' size,
-pricing open sides at their row-implied bounds. Each implying row is folded into the ray so
-its open column cancels, in binary64 and then exactly on the rounded integer ray, slacks
-first. That ray must pass again against the box, each column at the side the exact sign of
-its combination meets, which is the side its clause cites. A ray that fails either check
-refutes the node without a learned clause. The refutation backs infeasibility pruning, leaf
-refutation, learned conflicts and presolve root infeasibility. Mixed row
-projections, strict-row solves and component bounds have no numerical form and are skipped.
-
-An LP the engine stops on as unbounded under its own tolerances is unbounded too. The primal
-ratio test that finds no blocking row keeps the improving ray it read: the entering column's
-step and each basic column's rate, where a rate the test read as no movement toward a finite
-bound is zero. `floatRecedes` checks that ray against the box alone: it moves no column toward
-a finite bound and improves the objective beyond the rounding of its binary64 sum; the rows
-are the engine's. The iterate the ray leaves must pass the caller's source acceptance, as a
-float optimum does. A component solve completes every other block before it reports the
-stitched iterate and ray. It uses floating costs and endpoints for isolated columns
-in numerical mode. At zero cost it seats the column at the feasible value nearest zero.
-Any other stop short of a verdict, such as a work, pivot or numerical
-stop, leaves the LP undecided: neither the projected solve nor a certification session imports
-authority or runs the exact ladder for it.
-Optimality, infeasibility, unboundedness and bound claims resting on these deductions are
-numerical. Under exact certification every deduction uses the packages below.
+Under numerical deductions, an LP the engine declares infeasible or unbounded
+under its scaled tolerances supplies that numerical verdict. A numerical ray
+needs its own support check before a refutation can be learned. An unsupported
+ray does not erase the node refutation. Exact mixed-row deductions and strict-row
+certification require exact mode. An unbounded result also needs its
+improving direction and an iterate accepted by the source checker. Other stops,
+including work, pivot or numerical limits, leave the LP undecided.
+Optimality, infeasibility, unboundedness and bound claims resting on these
+deductions are numerical. Exact certification uses the packages below.
 
 ### Proof packages
 
@@ -370,26 +184,10 @@ scope, active rows, matrix, objective, origins, strictness and integrality. Pack
 keep no floating vectors or ordered basis, and edits and owner retirement invalidate
 them.
 
-Exact dual checks validate the complete input before skipping products with exactly
-zero multipliers, right-hand sides or selected endpoints; reduced-cost signs,
-required bound sides and source support stay part of the complete check in both
-fixed-width and arbitrary precision. With an open structural side, every required
-side is checked before the objective terms accumulate. Claim-phase costs are
-inclusive and overlap the certifier ledger. A successful check alone is not
-consumption: separate observations count accepted leaf packages and actual bound or
-conflict pruning. Heuristic LP seeding consumes floating coordinates directly and
-requests no certificate.
-Exact point reconstruction checks every bound. It skips matrix products for zero
-primal coordinates and objective products for zero objective coefficients. Row
-activities use checked signed words for an integral term when the operands and
-both intermediate results fit. Other terms use the fixed-width rational
-operations with the same bound checks. Point reconstruction reuses converted coordinates
-where the source origin is zero. The complete input is admitted before these
-shortcuts.
-Reconstruction shares a complete immutable coefficient capture across models with
-the same owned matrix. Each invocation repeats input, scalar, work and allocation
-admission; bounds, premises, right-hand sides and objective values are read from
-the current model. A changed matrix has a separate capture.
+Exact checks admit the entire current input even when some contributions vanish.
+They may share immutable coefficient captures while re-reading bounds, premises,
+right-hand sides and costs. Verified packages and actual pruning or acceptance
+remain separate observations.
 
 ### Safe objective bounds
 
@@ -427,23 +225,10 @@ stall heuristics only schedule work; they never authorize proofs.
 | Exact continuation | Import the numerical basis pivot by pivot, repairing unseatable basics with logicals, then run Bland feasibility. |
 
 Primal-only reconstruction checks the complete current region and retains its exact
-state identity. Fixed-width point-only checks establish nonbasic seat matches
-from the exact bound comparisons. They charge admitted logical coordinates
-without materializing signed-word logical integers for export. Reconstruction with
-dual or ray input also admits the premises needed to cite the supporting rows
-and bounds.
-
-Rational work escalates from `Frac128` to `BigFraction`. Fixed-width arithmetic
-reuses zero and unit operands, combines denominator-one numerators directly, and
-combines equal denominators without cross multiplication. Every result retains
-normalization and the overflow latch. Production exact
-continuation promotes a retained complete tableau on fixed-width overflow; other
-bounded operations restart from authority. Every attempt is charged. An internal
-consumer context or continuation request can opt into arbitrary precision before
-the first tableau. This selects arithmetic without changing cumulative limits,
-import identity or current-source verification. A retained tableau keeps its
-arithmetic across requests. Owner-local exact factors require the same matrix and
-ordered basis. An off-status feasible point cannot furnish a claimed warm basis.
+state identity. Reconstruction with dual or ray input also admits the premises
+needed to cite supporting rows and bounds. Fixed-width rational work may promote
+retained exact continuation to arbitrary precision, or restart other checks from
+authority. Every attempt is charged against the same containing limits.
 
 A fully imported exact feasibility tableau can retain its own basis across bound
 assertions and retraction when the source matrix, right-hand side and objective
@@ -459,29 +244,11 @@ point. The attempt uses a portion of the remaining continuation grant. A current
 checked point or refutation can finish the query; an undecided attempt leaves the
 ordinary floating validation path available under the remaining allowance.
 
-The exact tableau stores `[A | I | b]`. Pivoted logical columns already contain
-`B^-1 I` and supply the Farkas multipliers, sharing storage with the constraint
-columns. Admission counts `m * (n + m + 1)` stored cells under the 65,536-cell
-ceiling and 4,096 total columns. Callers may impose a row limit; the default
-uses the cell envelope. Work, allocation, scalar size and pivot limits also
-apply to the complete operation, including import and current-source verification.
-Target export, identity admission and source capture spend the same remaining caller
-allowance as the tableau and verification. Admission has no separate work or allocation
-ceiling. Declined attempts and discarded incompatible checkpoints retain their work,
-allocation and time charges until the owner is retired. Dimension checks precede basis
-export and source capture, and each copy must fit the remaining allocation allowance.
-Verification inherits the continuation's coordinate, entry and scalar allowances
-and spends its remaining work and allocation. Increasing a retained allowance
-preserves earlier costs and complete pivots; it grants no authority to an unchecked
-point or ray. Standalone solves and continuous leaf completion accept the same
-continuation limits as scoped owners. Retained invocations can extend them without
-replacing a compatible exact checkpoint. The solve context also supplies the
-direct reconstruction, basis and refinement allowances.
-
-Reconstruction and refinement expose their rational-basis dimension and fill
-allowances. The default small basis envelope leaves restricted dual repair
-available; callers can fund larger factors without changing the proof checks.
-Nested refinement proofs spend the remaining refinement allowance.
+Exact continuation admits the full tableau under dimension, work, allocation,
+scalar and pivot limits before exporting the basis or capturing the input.
+Compatible invocations can extend the allowance of a retained checkpoint while
+keeping every earlier charge. Reconstruction, basis verification and refinement
+keep their own resource limits within the containing operation.
 
 Unit basic columns give the basis a block triangular form. For sparse cores the
 engine assembles only the retained structural nonzeros. FTRAN recovers logical
@@ -491,23 +258,11 @@ retain the logical pivots and their effect on rational elimination. Exact
 witnesses, bounds and Farkas candidates are checked against the original active
 rows and bound sides.
 
-The basis layer clears denominators and divides out the common integer factor
-of each row before applying sparse fraction-free elimination. An entry records
-the elimination step that last changed it. The pivot history supplies its exact
-scale when it is next used, so an update touches
-only the row and column supports of its pivot. A singleton pivot leaves the
-active Schur complement unchanged. The basis folds row scaling into the
-published triangular and diagonal factors, which support both solves in source
-arithmetic. The dense rational kernel
-handles small or initially dense cores and can retry after an integer bit-limit
-stop under the remaining budget. Dense storage requires indexed-array sizes and
-an allocation reservation.
-
-The same work, allocation, fill and scalar limits cover denominator clearing,
-elimination, ordering retries and triangular solves. An interrupted attempt keeps
-its charges and discards partial factors. Only complete factors can be retained
-under the owner and ordered-basis checks. A retained factor supplies a candidate
-to the current verification call.
+Rational basis factorization uses denominator clearing and exact elimination.
+Work, allocation, fill and scalar limits cover both construction and solves.
+Interrupted construction keeps its charges and publishes no partial factors.
+Retained factors must match the current owner and ordered basis, and supply
+candidates for the current verification call.
 
 ### Farkas and recession checks
 
@@ -520,12 +275,8 @@ rho^T b > sup { rho^T M x : l <= x <= u }
 or the reversed equivalent. Free columns require zero aggregate coefficient and
 one-sided columns a finite supported endpoint; equality is contradictory when a
 selected contribution is strict. Bounds and scoped rows contribute their premises.
-Direct state-ray certification checks the required sides while accumulating the
-exact box minimum. Publication resolves the checked sides against that state's
-premises and retains the same dense-candidate and verification charges.
-Integer rays over exact columns accumulate the active integral products in
-`Int128`. A fractional coefficient or overflow uses the full rational sum before
-the certificate selects a bound side.
+The state-ray check resolves every supported side and row against current
+premises before publication.
 
 Unboundedness requires a feasible point and direction `r` with `M r = 0` and
 `c^T r < 0` for minimization, with recession signs following each column's bounded
@@ -558,9 +309,8 @@ a correction that pivots to new basis headings can check that basis for a unit
 point. The mapped point still passes full source verification.
 
 Exhausting the correction rounds can retain a checked point or bound. Ordinary
-feasibility continuation looks for a missing point. A feasible real cell instead
-uses up to 64 initial correction rounds, then seeks a point and a matching exact
-dual bound in one feasibility query. For `M x = b`, it enforces
+feasibility continuation looks for a missing point. A feasible real cell can seek a point and a matching exact dual bound in one
+feasibility query. For `M x = b`, it enforces
 `M^T y + p - q = c` and `c^T x = b^T y + l^T p - u^T q`. The nonnegative
 multipliers `p` and `q` exist only for finite lower and upper sides. A strict
 cell keeps its open sides in this query. A checked refutation followed by a
@@ -568,12 +318,9 @@ closure optimum establishes an unattained infimum. If the closure excludes a
 matching bound, a separate exact query checks a recession direction with
 `M r = 0`, the required side signs and `c^T r <= -1`.
 
-The selected cell's floating attempt and exact queries spend the same containing
-allowance. Each exact query retains its tableau across pivot batches, and
-auxiliary admission checks indexed shape and modeled allocation before building.
-Work and allocation spent on a declined query remain charged to the leaf. By
-default the leaf admits 256 MiB of modeled exact allocation. A resource stop
-preserves the feasible point without creating a leaf bound or refutation.
+The cell's floating attempt and exact queries share the containing allowance.
+A resource stop can preserve a checked feasible point without establishing a
+leaf bound or refutation.
 
 Floating solves the closure of strict rows, so a boundary point proves neither
 strict feasibility nor refutation. The strict-margin auxiliary adds
@@ -598,14 +345,10 @@ coordinates are never movement targets. `mixedRowBounds` projects active mixed r
 onto integral coordinates, citing the supporting side of every other term and
 cancelling single continuous columns through paired rows or singleton equalities.
 
-Consecutive empty scope entries share one exact state update and numerical
-adoption. A restricted preparation allowance keeps per-level adoption and charging.
-Each entered scope records its own assertion prefix for rollback.
 Certificate identity binds deductions to their exact state, so pop, bound changes
 and objective edits prevent reuse. Exact node bounding prunes with the strongest
 completed certificate; when none completes, an accepted safe objective bound still
-supports pruning. These operations share one allowance: 128-bit scalar admission,
-250,000 work units and 16 MiB of metered allocation.
+supports pruning. These operations share one bounded allowance.
 
 ### Model-facing linear optimization
 
@@ -640,39 +383,11 @@ needs no siblings. When numerical authority declines, the exact descent of the
 A checked incumbent can close a numerical node whose scoped bound excludes a better
 objective, including a bound retained from a paused query after the incumbent
 improves; a global optimum still requires the checked root witness and the complete
-composed bound. Fractional branching keeps every eligible exact integer coordinate
-in source order. An internal opt-in history of checked immediate-child bound gains
-can choose the coordinate instead, and an internal aggregate branch policy, disabled
-by default, can split on a primitive integer direction from paired active rows whose
-feasible activity lies strictly between adjacent integers. The two aggregate split
-restrictions stay in the coverage tree and the original-source checker; neither
-policy supplies pruning or proof authority.
-
-Joint repair binds separation and point selection to its shared
-numerical owner for root preparation and retained neighborhood queries. Before its
-first checked incumbent, it can seed a neighborhood with integer pins cited by refuted
-root queries.
-These seeds are advisory: the refutation keeps its complete scope and
-every discovered point needs full source checking. Each owner also keeps at most four
-completed pre-incumbent regional refutations keyed by every Boolean pin, numeric
-bound and cutoff; reusing one opens no query and neither reduces proof scope nor
-publishes a global refutation. An optional observer captures selection and proposal
-records under its own record, entry, byte and cancellation allowances, retains no
-live numerical owner and performs no solve; explicit replay creates a fresh owner
-that rechecks source derivations and cannot publish into the original traversal.
-
-### Tolerance recovery
-
-Finite-leaf tolerance acceptance, for any source with a positive feasibility
-tolerance, can justify a tolerance gap with exact basis duals. `exactBasisDuals`
-refines the duals on one floating factorization, solving
-for a correction from the exact residual `c(B) - B^T y` scaled by a power of two,
-which stays dyadic when every basic column and cost is dyadic. Continued fractions
-then recover the duals and `B^T y = c(B)` is checked exactly; non-dyadic authority
-declines. When the exact duals decline or leave a reduced cost wrong-signed, one
-cleanup of at most 100 primal pivots from the same basis, at a tighter pricing
-tolerance, can reach an optimum that passes the same dual check. Exact duals do not
-turn a floating primal into an exact witness.
+composed bound. Fractional and aggregate branches must cover every source alternative.
+Heuristic ordering and repair seeds supply no proof authority. Retained
+neighborhood refutations preserve their full conditions and cannot publish
+a global refutation. Optional observers capture proposal records under bounded
+allowances. Replay uses an independent owner and rechecks source derivations.
 
 ### Resources and cancellation
 
@@ -694,8 +409,8 @@ its own; a bound taken from its completed parts is published only after its own
 complete check, and a later slice charges only its new work. Per-family, per-phase
 and per-claim observations are inclusive and overlap the ordinary LP totals.
 
-Reconstruction and refinement poll ordinary tokens every 64 calls or 4096 work,
-while resource caps are checked on every charge. Cancelled evidence is discarded.
+Cancellation uses bounded checkpoints while resource caps are checked on each
+charge. Cancelled evidence is discarded.
 A completed continuous check that stays undecided is skipped without learning a nogood, and
 its incomplete flag prevents exhaustion or optimality publication. Numerical
 failure, singularity, work stops, precision declines and cancellation keep distinct

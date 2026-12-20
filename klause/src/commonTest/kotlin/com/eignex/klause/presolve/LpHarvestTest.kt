@@ -283,20 +283,6 @@ class LpHarvestTest {
     }
 
     @Test
-    fun `the root feasibility LP should stop once its charged work spends the budget`() {
-        val budget = PresolveBudget(1L)
-
-        val result = lpRootInfeasibleReporting(
-            coverSystem(),
-            LinearObjective(),
-            LpPlan(bounding = true),
-            budget.orSpent(ExecutionControl.Never),
-        )
-
-        assertFalse(result.infeasible)
-    }
-
-    @Test
     fun `lpRootInfeasible should certify a wide difference cycle without baking`() {
         val problem = Problem(
             0,

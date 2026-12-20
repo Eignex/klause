@@ -178,6 +178,8 @@ private class FixedReconstructionVerifier(
         return ReconstructedPoint(a.witness(sourcePrimal, big(sourceObjective)), coordinates, seats)
     }
 
+    // Integral terms may use checked signed words without losing exactness. Overflow or
+    // fractional coordinates keep the fixed-width rational calculation.
     private fun activities(point: List<Frac128>): List<Frac128> {
         val slack = a.rhs.map { from(it) }.toMutableList()
         val useWords = meter.limits.maxBits >= Long.SIZE_BITS

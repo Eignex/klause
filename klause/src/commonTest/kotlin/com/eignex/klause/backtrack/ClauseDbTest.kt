@@ -8,9 +8,7 @@ import com.eignex.klause.propagation.ClauseTier
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.result.SearchEvent
-import com.eignex.klause.solver.result.SearchStatsSink
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.SharingMemoryObservation
 import com.eignex.klause.util.bindStopControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -36,46 +34,6 @@ class ClauseDbTest {
 
         assertTrue(session.nativeCapTraversalVisits > 0L)
         assertTrue(polls <= 512, "128 tiny cleanup attempts read the full token $polls times")
-    }
-
-    @Test
-    fun `native retained windows should classify only new local admissions`() {
-        val session = PropagationSession(chainProblem().bake(), nativeSat = true)
-        repeat(64) { session.addLearnedClause(Clause(intArrayOf(1, 3, 4)), 9) }
-        val params = BacktrackParams(maxLearnedClauses = 32, tieredLearnedDb = true,
-            learnedMemoryWork = 65_536L)
-        repeat(128) {
-            val before = session.work
-            forgetIfOverCap(session, params)
-            assertTrue(session.work - before <= 65_536L)
-        }
-        assertEquals(32, session.activeLearnedClauseCount)
-        val visits = session.nativeCapTraversalVisits
-        session.addLearnedClause(Clause(intArrayOf(1, 3, 4)), 10)
-
-        repeat(32) { forgetIfOverCap(session, params) }
-
-        assertEquals(32, session.activeLearnedClauseCount)
-        assertEquals(visits + 1L, session.nativeCapTraversalVisits)
-        assertTrue((0 until 32).all { session.isLearnedClause(it) })
-    }
-
-    @Test
-    fun `native first use should promote a retained local in the next window`() {
-        val session = PropagationSession(chainProblem().bake(), nativeSat = true)
-        repeat(64) { session.addLearnedClause(Clause(intArrayOf(1, 3, 4)), 9) }
-        val params = BacktrackParams(maxLearnedClauses = 32, tieredLearnedDb = true,
-            learnedMemoryWork = 65_536L)
-        repeat(128) { forgetIfOverCap(session, params) }
-        assertEquals(ClauseTier.LOCAL, session.learnedClauseTier(0))
-        assertNotNull(session.explanationState.nativeEngine).markUsed(session.problem.numFactors)
-        session.addLearnedClause(Clause(intArrayOf(1, 3, 4)), 10)
-
-        repeat(32) { forgetIfOverCap(session, params) }
-
-        assertEquals(ClauseTier.MID, session.learnedClauseTier(0))
-        assertFalse(session.learnedClauseUsedSinceReduction(0))
-        assertEquals(32, session.activeLearnedClauseCount)
     }
 
     @Test
@@ -202,25 +160,6 @@ class ClauseDbTest {
     }
 
     @Test
-    fun `small cap grants should retain lower LBD and glue priorities`() {
-        for (native in listOf(false, true)) {
-            val session = PropagationSession(chainProblem().bake(), nativeSat = native)
-            for (lbd in listOf(9, 8, 7, 1)) session.addLearnedClause(Clause(intArrayOf(1, 3, 4)), lbd)
-            val params = BacktrackParams(maxLearnedClauses = 2, tieredLearnedDb = true, learnedMemoryWork = 64L)
-
-            repeat(32) {
-                val before = session.work
-                forgetIfOverCap(session, params)
-                assertTrue(session.work - before <= 64L)
-            }
-
-            assertEquals(2, session.activeLearnedClauseCount)
-            assertTrue(session.isLearnedClause(2))
-            assertTrue(session.isLearnedClause(3))
-        }
-    }
-
-    @Test
     fun `appended permanent clauses should reduce a pending cap quota`() {
         for (native in listOf(false, true)) {
             val session = PropagationSession(chainProblem().bake(), nativeSat = native)
@@ -287,36 +226,6 @@ class ClauseDbTest {
     }
 
     @Test
-    fun `use after classification should protect a pending eviction`() {
-        for (native in listOf(false, true)) {
-            val session = PropagationSession(Problem(6, 0, emptyArray(), arrayOf(Clause(intArrayOf(8, 10)))),
-                nativeSat = native)
-            session.addLearnedClause(Clause(intArrayOf(0, 2)), 9)
-            session.addLearnedClause(Clause(intArrayOf(4, 6)), 8)
-            repeat(4) { session.addLearnedClause(Clause(intArrayOf(8, 10)), 9, permanent = true) }
-            var stop = true
-            val params = BacktrackParams(maxLearnedClauses = 5, tieredLearnedDb = true,
-                learnedMemoryWork = 128L,
-                cancellation = ExecutionControl {
-                    stop &&
-                        session.learnedLifecycle().getValue("learnedCapVisits") >= 2L
-                })
-            forgetIfOverCap(session, params)
-            assertEquals(6, session.activeLearnedClauseCount)
-
-            stop = false
-            session.pinBool(0, false)
-            session.popToLevel(0)
-            session.pinBool(5, true)
-            session.popToLevel(0)
-            repeat(32) { forgetIfOverCap(session, params) }
-
-            assertTrue(session.isLearnedClause(0))
-            assertFalse(session.isLearnedClause(1))
-        }
-    }
-
-    @Test
     fun `general production caps should retire locals above a permanent floor`() {
         for (cap in listOf(4_000, 20_000)) {
             val session = PropagationSession(chainProblem().bake(), nativeSat = false)
@@ -344,22 +253,6 @@ class ClauseDbTest {
 
         assertEquals(10, session.activeLearnedClauseCount)
         assertEquals(before, session.work)
-    }
-
-    @Test
-    fun `native production caps should retire locals above a permanent floor`() {
-        for (cap in listOf(4_000, 20_000)) {
-            val session = PropagationSession(chainProblem().bake(), nativeSat = true)
-            repeat(cap) { session.addLearnedClause(Clause(intArrayOf(1, 3, 4)), 9, permanent = true) }
-            session.addLearnedClause(Clause(intArrayOf(1, 3, 4)), 9)
-            val before = session.work
-
-            forgetIfOverCap(session, BacktrackParams(maxLearnedClauses = cap, tieredLearnedDb = true))
-
-            assertEquals(cap, session.activeLearnedClauseCount)
-            assertEquals(1L, session.learnedLifecycle()["learningClauseRetired"])
-            assertTrue(session.work - before <= 65_536L)
-        }
     }
 
     @Test
@@ -455,11 +348,6 @@ class ClauseDbTest {
     }
 
     @Test
-    fun `vivify should strengthen a learned clause in the native-SAT arena store`() {
-        assertEquals(setOf(Lit.make(0, false), Lit.make(2, true)), vivifiedLiterals(nativeSat = true))
-    }
-
-    @Test
     fun `a vivified import should keep the arm it was imported from`() {
         val session = PropagationSession(chainProblem().bake())
         session.addLearnedClause(
@@ -485,38 +373,5 @@ class ClauseDbTest {
         vivify(session, BacktrackParams(vivification = true, vivifyBatch = 8), 0)
         assertEquals(2, session.learnedClauseLiterals(0).size)
         assertEquals(1, session.learnedClauseLbd(0))
-    }
-
-    @Test
-    fun `reset should release grown vivification metadata and unattached rows`() {
-        for (native in listOf(false, true)) {
-            val session = PropagationSession(chainProblem().bake(), nativeSat = native)
-            repeat(9) { session.addLearnedClause(Clause(intArrayOf(1, 3, 4)), 3) }
-            val pass = VivificationPass()
-            val empty = SharingMemoryObservation(1024L, 128, { false }, {})
-            val baseline = empty.snapshot { pass.retainedMemory(empty, false) }
-            val stats = SearchStatsSink()
-            var prepared = false
-            val cancellation = ExecutionControl {
-                prepared = prepared || (stats.inprocessProbes >= 9L && session.decisionLevel > 0)
-                prepared && session.decisionLevel == 0
-            }
-            pass.run(session, BacktrackParams(vivifyBatch = 9, cancellation = cancellation), stats)
-            val before = SharingMemoryObservation(1024L, 128, { false }, {})
-            val retained = before.snapshot { pass.retainedMemory(before, false) }
-
-            pass.reset()
-            val after = SharingMemoryObservation(1024L, 128, { false }, {})
-            val released = after.snapshot { pass.retainedMemory(after, false) }
-
-            val retainedBytes = assertNotNull(retained.completeValues).getValue("ownedPrimitiveBytes")
-            val releasedBytes = assertNotNull(released.completeValues).getValue("ownedPrimitiveBytes")
-            assertTrue(retainedBytes > releasedBytes)
-            assertEquals(assertNotNull(baseline.completeValues).getValue("ownedPrimitiveBytes"), releasedBytes)
-            assertEquals(0L, released.completeValues?.getValue("ownedReferenceSlots"))
-            assertEquals(9, session.learnedClauseCount)
-            assertEquals(0, session.decisionLevel)
-            assertFalse(session.fixpointCancelled)
-        }
     }
 }

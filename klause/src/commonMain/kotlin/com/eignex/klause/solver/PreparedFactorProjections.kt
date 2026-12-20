@@ -151,6 +151,8 @@ class PreparedFactorProjections internal constructor(
         return bindOrderedView(view, lpPreparation.inherited())
     }
 
+    // Array identity establishes order without a scan; separately owned arrays need reference checks
+    // because a descriptor's factories must open against the corresponding factor in the view.
     private fun hasSameOrderedFactors(view: Problem): Boolean =
         view.numBoolVars == problem.numBoolVars && view.numIntVars == problem.numIntVars &&
             view.numRealVars == problem.numRealVars && view.numFactors == problem.numFactors &&

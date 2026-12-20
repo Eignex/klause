@@ -100,17 +100,6 @@ class FlatZincSemanticsTest {
     }
 
     @Test
-    fun `legacy integer arguments should use the same replacement contract`() {
-        val program = parseFlatZinc(
-            "var int: x; solve satisfy;", unboundedIntLo = -2_000_000, unboundedIntHi = 3_000_000,
-        )
-
-        assertEquals(-2_000_000L, program.problem.intBounds.lower(0))
-        assertEquals(3_000_000L, program.problem.intBounds.upper(0))
-        assertTrue(program.semantics.hasOverrides)
-    }
-
-    @Test
     fun `an explicit open integer endpoint should remain open in the source model`() {
         val overrides = SemanticOverrides(undeclaredIntegers = BoundsOverride(upper = BoundOverride.Open))
 

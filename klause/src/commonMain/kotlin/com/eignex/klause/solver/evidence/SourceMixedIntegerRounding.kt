@@ -35,6 +35,7 @@ internal fun mixedIntegerRounding(
         onArithmetic(bounded(bound.rhs), reciprocal)
         val endpoint = bounded(bound.rhs * reciprocal)
         sides[id] = endpoint to (coefficient > BigFraction.ZERO)
+        // A zero endpoint contributes nothing to the shifted row, but still binds the continuous term.
         if (!endpoint.isZero) {
             onArithmetic(coefficients.getValue(id), endpoint)
             val contribution = bounded(coefficients.getValue(id) * endpoint)

@@ -142,6 +142,8 @@ internal class TranscendentalArithmetic(
             sum = add(sum, term)
         }
         val next = divide(multiply(term, reduced), q(terms.toLong() + 1))
+        // For r in [0, 1/2], the ratio after the first omitted term decreases from r/(n+2),
+        // so the geometric tail bounds the positive exponential remainder.
         val ratio = divide(reduced, q(terms.toLong() + 2))
         val tail = divide(next, add(BigFraction.ONE, ratio.negated()))
         var result = RationalEnclosure(sum, add(sum, tail))
@@ -199,6 +201,8 @@ internal class TranscendentalArithmetic(
             sum = add(sum, divide(power, q(2L * index + 1)))
             power = multiply(power, square)
         }
+        // For z = (r - 1)/(r + 1), the remaining numerators form a geometric series
+        // in z^2; replacing their increasing odd denominators by 2*n+1 bounds the tail.
         val tail = divide(multiply(q(2), power),
             multiply(q(2L * terms + 1), add(BigFraction.ONE, square.negated())))
         val lower = multiply(q(2), sum)
@@ -318,6 +322,7 @@ internal class TranscendentalArithmetic(
         val periodCenter = divide(add(period.lower, period.upper), q(2))
         val quotient = add(divide(center, periodCenter), divide(BigFraction.MINUS_ONE, q(2))).ceilInteger()
         val turns = RationalEnclosure.point(BigFraction.of(quotient, q(1).den))
+        // The integer turn count is exact, but pi is enclosed; retain that uncertainty in the reduced argument.
         val reduced = add(RationalEnclosure.point(center), negate(multiply(period, turns)))
         val argument = divide(add(reduced.lower, reduced.upper), q(2))
         val error = add(radius, divide(add(reduced.upper, reduced.lower.negated()), q(2)))

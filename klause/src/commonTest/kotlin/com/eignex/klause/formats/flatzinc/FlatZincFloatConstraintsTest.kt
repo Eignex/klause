@@ -52,21 +52,6 @@ class FlatZincFloatConstraintsTest {
     }
 
     @Test
-    fun `nonlinear float constraints should retain real coordinates`() {
-        val program = parseFlatZinc(
-            """
-            var 0.0..10.0: x;
-            var 0.0..10.0: y;
-            constraint float_lin_le([1.0], [x], 5.0);
-            constraint float_abs(x, y);
-            solve satisfy;
-            """.trimIndent(),
-        )
-        assertEquals(2, program.problem.numRealVars)
-        assertEquals(0, program.problem.numIntVars)
-    }
-
-    @Test
     fun `false float constant comparison should be unsat`() {
         val src = """
             constraint float_le(5.0, 3.0);

@@ -17,9 +17,7 @@ pins and per-call parameters; popping restores the previous scope. The source mo
 is unchanged. Parameters that cannot enforce assumptions reject non-empty pins
 explicitly, as do custom sessions for scoped operations they cannot implement.
 
-`Assumptions` owns the defensive snapshot of exact pins and derived restrictions
-used by ordinary and quadratic engine invocations. Each snapshot copies every
-primitive array, including set-restriction offsets and values.
+`Assumptions` captures exact pins and derived restrictions for engine invocations.
 
 `satisfyUnderAssumptions` includes parameter pins in the operation's scope and in any
 returned assumption core. Bound and hole restrictions also qualify infeasibility;
@@ -76,31 +74,18 @@ can resume; the fragment's lifetime cancellation remains terminal until another
 fragment starts. Starting a sibling retires the old trail and slice while retaining
 compatible learned clauses and LP state. Closing releases both, and terminal
 observations remain readable.
-The traversal reset clears the preceding fragment's stopped-budget marker without
-renewing the containing allowance.
+
 A completed fragment closes its requested strict cutoff only when no improving
 working point was found; a better point and completed optimization remain distinct.
 
-A pure Boolean satisfaction repair retains the satisfaction traversal and its prepared
-clause state across sibling pins. Its first unpinned query uses the constructed root
-directly; a changed or subsequent condition rebinds assumptions above that root. Each query has no objective or finite cutoff; a
-checked witness and an exhausted sample-free query remain distinct. Rebinding pops to
-the shared assumption prefix, asserts the changed pins and resets query traversal while
-keeping the root, cumulative work, learned state and the containing decision allowance. Numeric restrictions, registered integer
-rows, symmetry reductions and extra components reject this path. Exchanges require
-an internal conditioned-export promise; unmarked exchanges reject it. Portfolio task
-lanes can first advance a whole-source query and transfer its retained engine into
-a matching task lease. The original source, caller pins, policy and containing quota
-must match; transfer retains cumulative work and learned state. A live complementary
-Boolean frame can become the query root: the peer owns its opposite alternative,
-while descendant frames remain pending. Restarts and learned backjumps preserve
-that root, which qualifies the complete query condition. Unsupported paused state
-reseeds the matching task instead. Starting a sibling restores the original root and
-reseeds its own pins. Retained satisfaction checks its decision allowance before
-entering another assertion and charges each committed decision through the shared
-execution controls; reseeding renews neither. Lanes acquire the original session
-owner through the same guarded wrapper as ordinary satisfaction, and release it on
-terminal completion, failure or explicit retirement.
+Pure Boolean satisfaction repair retains a root traversal and cumulative
+learning across sibling pins. Rebinding changes only the query scope. It
+requires a native Boolean clause model, no additional components or numeric
+restrictions, and any exchange must promise conditioned export. Portfolio
+task lanes can transfer a matching retained engine into a task lease or
+retain a complementary Boolean frame as its conditioned root. Restarts,
+learned backjumps and subsequent queries keep proofs scoped to their condition.
+The session owner and containing allowance survive reseeding.
 
 ALNS records retained repair observations as a best found point or an unknown
 result with that scoped stop reason. The observation carries no unpinned
@@ -128,33 +113,21 @@ outside these entry points.
 Repeated coordinates in an explicit counting or accurate-sampling projection
 contribute once, preserving their first occurrence's order.
 
-During hashed sampling, a stream can retain proof that its zero-hash cell exceeds
-the target band. This scalar fact skips later zero-hash rejects for the same
-conditioned projection. Interrupted enumeration supplies no such fact, and this
-rejection retains no cell witnesses.
-
 ## Exact count bounds
 
-Anytime exact counting partitions pure Boolean clause models into independent
-components after conditioning. Fixed projected values contribute one, free projected
-columns contribute two, and components without projected columns contribute only
-existential feasibility. Every enforcing clause participates; a clause satisfied by
-a fixed literal contributes no incidence. At least two constrained components and a
-nonempty projection are required. Empty projections use one whole-model feasibility
-check. Integer, real, unsupported-factor, custom-projection and symmetry-breaking
-models retain monolithic counting, with no representative pruning.
+Anytime exact counting can partition pure Boolean clause models into independent
+components after conditioning. Each component contributes projected mass or
+existential feasibility if no projected column belongs to it. Integer, real,
+unsupported-factor, custom-projection and symmetry-breaking models retain
+monolithic counting, without representative pruning.
 
 Each component traversal reports proven projected assignments as its lower bound and
-adds all unchecked or undecided subtree mass to its upper bound. Component intervals
-multiply using exact nonnegative integers and share one `maxChecks` allowance,
-including root checks. Unvisited existential components retain `[0, 1]`; a proved
-zero component makes the product exactly zero even when another is unresolved.
-Exhausting `maxChecks` partway through an expansion keeps the unchecked siblings in
-the upper bound, and an `Unknown` check keeps its whole subtree there. Subtree arithmetic is
-exact, and integer values are visited lazily, so a bounded budget never materializes
-a whole domain. `Count.upper == Long.MAX_VALUE` is an unbounded sentinel when the
-exact upper mass exceeds the range. Equal saturated bounds cannot prove exactness;
-the internal interval must collapse to a representable count.
+adds all unchecked or undecided subtree mass to its upper bound. Independent
+component intervals multiply, and every component shares one
+`maxChecks` allowance. A proved zero component settles the product even when
+other components remain unresolved. Arithmetic is exact internally.
+`Count.upper == Long.MAX_VALUE` is an unbounded sentinel when the exact upper
+mass exceeds the range. Equal saturated bounds cannot prove exactness.
 
 ## Theory invocation scopes
 
@@ -257,48 +230,26 @@ Continuous candidate completion and joint linear repair convert LP work, plus
 exact point recovery, into LS instructions using the slice prices below. Retained
 numerical traversal uses the same LP price for its scheduler work; cumulative
 source LP funding keeps raw numerical units.
-Advisory incumbent completion uses that same companion funding for preparation,
-residual recovery and original-source/objective checking. A changed seed or source
-context consumes another retained attempt without replenishing the allowance;
-unchanged terminal failures do not restart recovery.
+Advisory incumbent completion spends the same companion funding on preparation,
+recovery and original-source checking. A changed source context or seed renews
+no work.
 
 Slice pricing is solver policy: LP work costs one node per 600 units and propagation
 one per 4000 visits. Resumable Boolean clause walks with definition repairs price
 factor and objective inspections at that visit rate, and integer implication and
 support-queue visits at one per 128000, in addition to native instructions.
-The portfolio passes both grants and its instruction price to retained counted
-handles, including session-ownership and objective-coordinate wrappers. Auxiliary
-inspection work joins the portfolio's containing work ledger even when an atomic
-choice overruns its grant.
-An atomic choice completes before its work pause; later slices repay overspend.
-Native instruction slices and the containing decision/move quota retain their own
-units. Inspection work changes neither candidate ranking nor the native move count.
-Inprocessing scans, probes, attachment and retirement enter
-that propagation ledger; probe and visit diagnostics add no separate price.
-Fractional marks survive slices and the preparation-to-search transition.
-Each finite slice retains its monotonic deadline for metadata and binds its time
-predicate once when armed. JVM polls compare raw monotonic nanoseconds; rearming
-replaces the predicate, including transitions to or from an unlimited deadline.
-Overspend debt is settled once and repaid by later slices; a nested private search
-leaves debt with its containing budget. Private LP rounding and pumps charge the
-same currency, including rejected proposals. Optimization
-handles expose the current slice's repayment to optional continuation
-reporting through preparation and session ownership. Repayment spends the offered
-allowance against earlier work; it is not additional native work or a renewed grant.
-Finite optimization behind an external cutoff converts remaining slice work into an
-LP operation cap. Saturating arithmetic prevents large allowances from wrapping.
+Inspection work joins the portfolio's accounting without changing native moves
+or their ranking. Atomic overspend becomes debt for later slices, including
+work done during private LP rounding, pumps and inprocessing. A private search
+leaves repayment with its containing budget. Currencies retain their own units.
+Repayment spends the new slice against earlier work.
 
-Pending continuous CP completion charges visited numerical work at each pause,
-including component solves, without counting a pause as another solve. Its
-cursor retains the current numerical phase and cumulative limits; certification
-and source publication remain required before the discrete leaf is consumed.
-Leaf encoding, row assembly, factorization and certification stay atomic under
-the containing token, so a checkpoint can overspend and leave debt for later slices.
+Pending continuous CP completion retains its numerical phase and cumulative
+limits. Work at each pause is charged to its containing slice. Certification and
+source publication are still required before consuming a discrete leaf.
 
 Core-guided encoding and baking use the propagation currency and spend no
-decisions. An automatically deferred single-lane core worker starts with one base slice per
-turn and two seconds of cumulative active time. Completed near-attainment cores can
-fund bounded continuation from the remaining caller deadline; see
+decisions. The worker's continuation is governed by
 [core search](15-portfolio-scheduling.md#boolean-objective-core-search).
 
 ### Preparation progress
@@ -317,8 +268,8 @@ Interrupted construction discards relations and retains charges. Completed immut
 relations can be reused for one consultation unit; live assertions and query state
 remain private.
 
-Optional finite real-difference preparation has a cumulative 65,536-visit limit and
-10,000-column envelope. Decline discards its whole prefix without refund.
+Optional finite real-difference preparation has a bounded admission policy.
+Decline discards its partial work without refund.
 
 ### Component execution controls
 
@@ -350,24 +301,9 @@ delivery and nonpublication exits force a poll. Batching grants no work, and a
 stopped query publishes no partial fact, point or conflict. Custom contexts default
 to cancellation only.
 
-Pure native SAT search can consolidate a mutable Boolean column when its last
-backing page is allocated. A sole backing array can transfer directly. Combining
-multiple pages charges initialization and copy work to the containing propagation
-operation. An active propagation work ceiling can skip the copy, and ordinary
-slice accounting includes the completed copy.
-Each eligible column bounds the replacement allocation to 4,096 modeled bytes
-and accounts for the retained array as protected session storage. One-shot
-root propagation and mixed queries keep their sparse columns.
-
-Pure native SAT search can consolidate source and overflow postings during a watch
-move after the source replacement pages are paid and the overflow is populated.
-Admission prices the directory and retained capacity above the displaced tail
-payload. A separate per-session cap bounds physical arrays and overlap during a
-copy. The retained array can shrink after a sweep releases its borrow and the
-containing work ceiling funds the copy. Optional copies stay outside root
-inprocessing. Growth beyond the allowances restores one list's bounded split
-storage and charges the restoration. A restored list stays split until it empties.
-Empty lists release their arrays and a directory page releases with its last list.
+Native SAT work includes optional storage consolidation. Promotion, copying
+and restoration are priced at their actual propagation work, respect allocation
+and work ceilings, and preserve the containing allowance.
 
 ### Parallel cap
 
@@ -403,11 +339,10 @@ Single-shot numerical execution resumes these pauses until it obtains a result o
 the containing cancellation stops it.
 
 Open linear optimization, numerical MIP traversal and joint repair use caller-funded
-source LP work. Each slice grants work from the same cumulative ledger. Admission
-costs 1024 work units, including declined and resumed attempts;
-source metadata visits, sparse preparation, floating work, exact continuation,
-refinement and certification debit their measured work. An admitted small exact
-query can finish its bounded certificate checks across a slice boundary.
+source LP work. Each slice grants work from the same cumulative ledger. All
+admission, preparation, float work, exact continuation, refinement and
+certification debit that ledger, including declined attempts. Atomic certificate
+checks can overrun a slice.
 Exhausting caller work prevents admission to the next phase.
 At the end of a slice the pending alternative and its owner remain available.
 Standalone optimization advances subsequent slices automatically. The caller may
@@ -416,29 +351,20 @@ Both default to unlimited and resuming preserves all charges. Cumulative exhaust
 ends the worker with any checked incumbent and bound it already holds. Sparse
 preparation and retained branch coverage apply separate
 [allocation safeguards](18-linear-arithmetic.md#state-and-resources).
-Opt-in checked refutation reuse charges
-support indexing, source reconstruction, proof replay, storage and eviction to
-these same ceilings. Reuse admits at most 64 MiB of cumulative modeled allocation
-and one eighth of the allocation remaining at its opening. Reaching that local
-allowance retires the cache and leaves ordinary numerical queries available.
+Optional checked refutation reuse spends the same work and allocation budgets.
+Its local limits retire the cache without preventing ordinary queries.
 `source-cuts` controls checked source-row
 separation in numerical frontier traversal. `source-lp-operations` supplies an independent
 operation ceiling. A suspended sparse query retains its operation reservation.
 Other source LP clients retain their operation-based admission policy.
-Optional numerical decision feedback debits journal construction, latest-query
-replacement, retention and support scoring to the same cumulative source funding. Exhausted feedback retains
-source-order branching and every complementary alternative.
-Point-based source separation debits its scoring and projection storage to that
-same ledger; its extra relaxation receives no renewed work or allocation ceiling.
+Optional decision feedback and point-based source separation share that same
+cumulative funding. Exhausted feedback leaves source-order branching complete.
 
-Each retained sparse query takes its numerical lifetime from the caller's
-remaining cumulative work, with a proportional pivot allowance. Slice grants limit
-individual advances and do not renew that lifetime. Unfunded clients keep the fixed
-query policy. Preparation, certification and atomic overspend debit the same caller.
+Each retained sparse query keeps a lifetime derived from remaining caller work.
+Slice grants do not renew it. Preparation and certification share that ledger.
 
-Optional guidance reuses completed checks. Its index construction spends the check's
-token under a 65,536-entry boundary; a private stop discards only the hint. Native
-setup prepays source capture, and new controls cannot revive stopped preparation.
+Optional guidance from completed checks has a bounded construction allowance.
+Its failure leaves the checked result intact.
 
 Theory-specific currencies and caps belong to [integer difference reasoning](18-linear-arithmetic.md#integer-difference-rows),
 [linear arithmetic](18-linear-arithmetic.md#state-and-resources),
@@ -456,13 +382,8 @@ published facade; each facade forwards to one allowance without copying counters
 LP component admission can capture the remaining worker quota as an amortization
 horizon. This hint grants no work and never changes the node ledger; see
 [LP ownership](20-linear-programming.md#immutable-component-ownership).
-Shared counters use exact saturating integer cells with the atomic backend used by
-Kumulant's relaxed concurrency mode; single-threaded arithmetic scopes use plain
-variables. Each `WorkCounter` retains its fixed `concurrency` mode and defaults to
-`Concurrency.None`, following Kumulant's stat contract. Counter reads and charges
-acquire no mutex. Concurrent snapshots can span several charges; completed charges
-remain exact after workers join. Quota
-registration alone uses a mutex, and capacity is read before registration.
+Shared counters preserve exact saturating charges across workers. Concurrent
+snapshots may span charges. Completed charges remain exact after workers join.
 `Cancellation` describes stopping and deadline metadata; `WorkMeter` records work.
 `ExecutionControl` binds these separately from arithmetic admission. Stop composition
 retains the receiver's accounting; `withAccounting` explicitly selects another owner.
@@ -470,21 +391,10 @@ Charging work never evaluates cancellation. `withBoundedPolling()` gives each ex
 worker its own countdown, shared by nested work; direct stop observations and quota
 enforcement remain immediate. Solver policy owns currency conversions and result semantics.
 
-Arithmetic allowance cursors reserve bounded credit from persistent worker and
-containing `WorkCreditPool`s. Reserved capacity is distinct from spent work; a
-sibling holding credit can delay admission without establishing exhaustion. A cursor
-returns unused capacity and settles used units exactly once before handoff, pause
-or exit, including exceptional exits. Each containing meter receives the same
-admitted native units once. Unlimited pools still retain exact saturating charges.
-Serial pools use plain integer variables; shared pools reserve available credit
-through relaxed atomic compare-and-set and record settled work in a separate
-saturating integer counter, without a mutex.
-
-Polynomial native checkpoints read the shared allowance, worker quota and representation
-stops without locking, then inspect containing predicates. Representation declines
-use published reference cells; worker registration uses a separate mutex. Encoder
-preparation latches an observed stop for that capture while
-forwarding live deadlines and work meters to its parent.
+Arithmetic work reserves bounded credit from persistent worker and containing
+pools. Reserved capacity differs from spent work. Temporary contention may defer
+admission without establishing exhaustion. Cursors settle used units and return
+unused capacity before every handoff, pause or exit, including failure.
 
 ---
 

@@ -9,7 +9,7 @@ reasons those mechanisms supply.
 
 ## Boolean task coverage
 
-`BooleanProofTasks` owns a bounded partition over at most twelve distinct Boolean
+`BooleanProofTasks` owns a bounded partition of distinct source Boolean
 variables. Every assignment selects exactly one cube; the complete caller condition
 stays in `BooleanProofContext` with the original source revision, semantics, objective
 direction, exact strict cutoff and prepared mapping identity. Cubes use original source
@@ -45,18 +45,12 @@ its import filter across sibling queries. Source and mapping admission remain
 separate from that export promise. Native clause queries retain the original solver's
 immutable projection; sibling restarts stay above their conditioned root and keep
 the containing quota.
-An optional probe-first coordinator advances the whole source under the ordinary
-scheduler grant before creating a partition. A paused query supplies its first live
-Boolean decision after caller pins; root-fixed and unread columns supply no pivot.
-The same engine transfers into the matching cube of a two-region partition, retaining
-its learning, root work, statistics and containing quota. Sibling reseeding can replay
-search, and that replay remains charged. The adopted probe promotes its live Boolean
-decision to a conditioned root and drops only its complementary outer frame.
-Descendant frames, decision charges and restart state remain. Restarts preserve the
-condition, and learned backjumps below it clamp to and assert at that conditioned root.
-Unsupported paused states reseed the task; a sibling query resets the original root.
-A completed source probe needs neither a
-partition nor a peer root. Lost probes and task attempts retain charges.
+An optional probe-first coordinator advances the whole source before creating a
+partition. It can transfer the paused traversal into the matching cube of a split
+derived from a live source decision. Learning, root work and containing quota
+survive transfer. Restarts and backjumps respect the conditioned root, and sibling
+reseeding may replay work. A completed source query needs no partition.
+Lost probes and attempts retain their charges.
 Source pipeline admission is described in
 [Boolean task sharing](15-portfolio-scheduling.md#boolean-task-sharing).
 
@@ -82,17 +76,10 @@ See [theory roles](17-theories.md#extension-roles-and-completeness). The session
 exchanges Boolean literals, semantic integer bounds and opaque theory decisions
 rather than native CP domains.
 
-A cancellation pause retains the current leaf for a complete retry. An interrupted
-check on that retained leaf adds no unresolved coverage. A leaf abandoned with an
-undecided required check retains its shared decision prefix. After traversal exhausts,
-one retry pass replays those prefixes and repeats their required checks. Replayed
-decisions and checks spend the containing allowances; cancellation pauses retain
-the replay position. A second undecided check prevents a completeness claim.
-Retention is bounded to 4,096 leaves and 65,536 decisions; a declined retention
-also withholds completeness. Query reset and retirement discard retained prefixes.
-An explicitly paused component check keeps the same leaf and resumes before
-lifecycle maintenance, node pruning or branch selection. It records no decline or
-unresolved coverage; retraction and query reset discard the retained check.
+Paused checks retain their current leaf. Abandoned undecided required checks can
+be retried by replaying their shared decision prefixes after traversal exhausts.
+Replay spends the containing allowances, and unresolved coverage after retry or
+declined retention prevents a completeness claim. Query reset discards the prefixes.
 Optimization can retain a leaf whose real completion or optimality proof is
 undecided while publishing a checked incumbent. Such a leaf is retried without
 blocking its discrete assignment or sharing a nogood from its unfinished proof.
@@ -114,38 +101,20 @@ Resolved retry models follow the containing traversal's model-blocking policy at
 the shared root. The selected prefix then replays against that blocker, so overlapping
 retained prefixes cannot repeat an enumerated model.
 
-A learned consequence retracts the traversal only when it asserts at its level:
-retraction discards the frames at and above that level, and only the assertion
-covers their untried alternatives. Applying it either resumes there or refutes that
-level, and a refutation can yield the next consequence of a bounded cascade. A
-consequence that cannot assert, first or cascaded, leaves the traversal at the
-level its conflict refuted, which steps back chronologically. An empty consequence
-rests on no decision, so retracting to it exhausts the run.
-
-A node-owned learned consequence can retain unfinished shared propagation only
-after its native registration and consequence publication have completed. A
-cancellation pause preserves the recipient cursor and resumes delivery before
-lifecycle boundary work or another branch. It registers no duplicate constraint
-and charges no duplicate conflict. Interrupted native registration/publication
-and genuine undecidable propagation still leave the run incomplete. Automatic
-reseeding declines while that delivery is pending. Explicit query replacement
-discards it through root reset; engine retirement releases it during cleanup.
+A learned consequence covers abandoned branch alternatives only if it can assert
+at the corresponding retraction level. Failed assertions can yield further
+consequences. A nonasserting conflict keeps chronological fallback. If native
+registration and publication completed, a paused shared propagation can resume
+delivery without repeating ownership or accounting. Missing required checks or
+interrupted registration withhold coverage.
 
 When cancellation pauses before root-model blocking, the completed model and trail
 remain for the next slice. Resuming blocks that model before exploring another.
-
-Optional component-terminal observations retain the first terminal boundary,
-its visible stop and cancellation state, unresolved coverage and decision level. A
-cached-terminal marker distinguishes later consumption after a slice is rearmed.
-These observations grant no completeness or retry authority.
 
 Five owners divide the work:
 
 - [SearchSession](../klause/src/commonMain/kotlin/com/eignex/klause/solver/search/SearchSession.kt)
   coordinates component callbacks, conflicts and complete checks.
-  When a clause is shorter than the assignments at its highest decision level,
-  first-UIP analysis uses a conflict-local index to locate the last clause
-  literal on that trail. It checks reasons in reverse trail order from that position.
 - [SearchTrail](../klause/src/commonMain/kotlin/com/eignex/klause/solver/search/SearchTrail.kt)
   owns decisions, Boolean values, reasons and publishers, integer facts, undo levels
   and pending assertion delivery.
@@ -160,15 +129,11 @@ Five owners divide the work:
   retains ordered alternatives and replays their shared decision prefixes through
   the session. Pauses retain the selected alternative and its replay position.
 
-Incremental initialization advances each component's iterator with that component
-as the active publisher. Synchronous initializers run inside the iterator too.
-Root refresh retains the same ownership: facts already established by CP reach
-peers without returning to CP as extra private decisions.
-The trail retains each queued assertion and its next unfinished recipient until
-delivery completes. An indeterminate recipient resumes before later recipients;
-accepted peers receive no duplicate delivery. Retraction discards queued deliveries
-with their abandoned trail state, and pending recipient cursors remain protected
-modeled ownership.
+Each component owns the facts it publishes during initialization and subsequent
+fixpoints. The trail delivers them to peers, retaining the incomplete recipient
+across a pause and discarding abandoned deliveries on retraction.
+
+### Finite LP directional guidance
 
 Minimization retains its first-run position while a private LP root layout prepares
 across slices. Paid construction stays in the worker's cumulative work, and a pause
@@ -182,57 +147,21 @@ a solution is found.
 The search and its preparation wrapper report an unfinished root
 layout as pending private preparation. Construction completion, cancellation and retirement follow the
 [LP ownership contract](20-linear-programming.md#root-preparation).
-Eligible retained LP root coordinates can pass directly to the ordinary finite
-traversal as value preferences. Integer guides with known fractional coordinates
-can first fund a private component-rounding trial; its progress survives a slice
-boundary within the existing allowance. Known-column masks gate admission and LP
-preferences; unknown variables keep their ordinary fallback values. Guides without
-known fractional targets keep their direct handoff. The private probe prepares its
-partition against its own root domains. After greedy directions decline, its bounded
-repair can revisit an earlier pin within that component while retaining completed
-earlier components and pending alternatives across slices. A completed proposal is a pinned
-leaf and is admitted like any other rounding. This transfer carries no LP point, bound or proof
-authority into a leaf. Before its first incumbent, a retained
-integer guide can keep decisions within one declared factor component of the
-undetermined columns at a time. Its preparation precedes additional node LP queries
-under the same funded allowance. A ready guide lets CP seek its first incumbent
-before those queries resume; inherited checked bounds remain available.
-The same frame stack handles conflicts and retraction; all source constraints stay
-active and every component still belongs to complete source checking. A restart
-expires the guide's reader handle. At its restored root, a traversal that consumed
-component ordering first requests fresh preferences from the current LP owner.
-The request rechecks the root model and state, charges its transport and renews no
-allowance. If that lookup declines, the same engine can replay its already-owned
-coordinate buffers through a fresh reader handle as value preferences. Replay
-spends the remaining allowance and carries no numerical authority. Explicit guide
-retirement and engine closure release the pending buffers.
+Retained LP coordinates can guide finite decisions or first fund private
+component rounding. A proposed point must pass ordinary leaf checking.
+The guide can order components without dropping any constraints and can
+restore or reacquire suggestions at restart under the remaining allowance.
+Value preferences carry no bound, feasibility or proof authority.
 
-Numerical frontier traversal orders alternatives by inherited checked objective
-bounds, visiting unbounded alternatives first. It keeps both children of every
-split, including unresolved leaves. When integer coordinates outnumber real
-coordinates, reliability branching estimates gain from checked parent and child
-objective bounds in their respective scopes. Each side needs two recent,
-consistent observations. The traversal charges history and
-ranking to source LP funding. It changes the split only when the candidate's
-conservative score exceeds the source-order choice's range. The first advised
-child can inherit the parent's scheduling rank. Its complementary child receives
-the ordinary rank. For an objective with real coordinates, a relaxation split with a
-checked incumbent can spend a bounded share of LP funding on an unreliable challenger.
-It consults the retained basis when the ordinary history supplies no change. Both
-strict gains must verify against the original source in their respective split
-scopes, and at least one bound must meet the incumbent cutoff. The traversal
-stops purchasing probes after a qualified pair. Each child receives its own
-checked bound, which can close the child before an LP query. When a matching
-receiver's numerical guide agrees, it can reuse the checked bound and avoid a
-second reconstruction.
-Improved checked incumbents reawaken unresolved
-leaves for dominance closure. An ancestor bound can close a queued child without
-another LP query. The traversal can reuse the checked ancestor proof for siblings
-whose scopes imply its assumptions. An import keeps the ancestor scope for final
-verification. A derivation can also check directly in the child's source scope.
-Replayed decisions charge the ordinary work and
-decision allowances; the retained queue is capped at 4,096 alternatives. A failed
-required check or exhausted queue allowance withholds completion.
+### Numerical frontier traversal
+
+Numerical frontier traversal orders alternatives by inherited checked bounds
+and keeps both children of every split. Reliability estimates and funded
+strong-branching probes can change the order or split. Any pruning bound must
+be checked in the source scope where it applies. Checked incumbents can reawaken
+unresolved leaves for dominance, and ancestor derivations can close descendants
+only within compatible scopes. Prefix replay and retained alternatives spend
+the containing allowances. Missing coverage prevents completion.
 
 The numerical consumer keeps source conditions and derivations in a separate
 coverage tree. Global bounds combine every remaining alternative, including
@@ -241,15 +170,10 @@ withholds a global bound. Queue rank alone supplies no proof authority.
 The invocation retains the source Boolean identifiers for checks of whether a
 region can enter a complete numerical query.
 
-An opt-in sparse source consultation checks fully established active rows before
-Boolean completion, using a zero objective. A source-checked contradiction closes
-the current coverage leaf through ordinary traversal. Unchanged active rows and
-numeric restrictions skip repeated numerical work; changed or retracted states
-invalidate pending queries. Completed no-conflict consultation keys can survive
-retraction and numerical-owner release; they retain no point or proof. Feasible
-partial points supply no model or bound, so complete queries remain required.
-Preparation, numerical work and source checking
-share the containing cumulative source LP allowances.
+Opt-in sparse source consultation checks active rows before Boolean completion,
+with preparation, numerical work and source checking sharing the containing
+source LP allowance. Only a source-checked contradiction closes the current
+coverage leaf. A feasible partial point carries no model or bound.
 
 Opt-in numerical refutation propagation names integer alternatives with source-bound
 atoms. At a Boolean-complete prefix, one missing integral restriction in a retained
@@ -344,37 +268,17 @@ registering exact complementary difference predicates; see
 
 ### Polarity hints
 
-Once a Boolean variable is selected, a component can suggest which side to try
-first. Component-owned candidate hints reach ordinary Boolean traversal through the
-`SearchCandidateHints` surface; caller and deferred hints keep precedence. A
-preference only reorders the two sides of an already selected split, preserving the
-complementary alternative. Propagation and complete component checks keep their
-authority, and a hypothetical value supplies no arithmetic fact or feasibility claim.
+Component-owned candidate hints reach ordinary Boolean traversal through
+`SearchCandidateHints`, after caller and deferred hints. Completed arithmetic
+points and compatible peer incumbents can supply preferences. They only reorder
+the alternatives of a selected split and convey no incumbent, pruning or
+publication authority.
 
-Built-in providers derive preferences from a completed arithmetic point: a single
-linear completion owner reuses the point of its last numerical check, and the opt-in
-`openHintFlips` provider indexes source clauses and prefers the polarity that breaks
-fewer of them. Index construction is bounded and charged to the opening token; see
-[native arithmetic allowances](06-sessions.md#native-arithmetic-allowances).
-Solution-guided LP bounding may also replay a peer incumbent at resume, and an arm
-without a local incumbent replays a pooled incumbent after each restart, until a
-decision it led conflicts or the arm finds its own witness. The LP-tree arm imports
-pooled values on resume and restart as selector or phase preferences, preserving
-ordinary alternative ordering for those imports.
-Hints supply no incumbent, pruning or publication authority.
-
-A non-restarting retained complete optimization worker with an external cutoff reads
-the current pooled assignment at its first root and adopts it as a local incumbent
-once it satisfies the worker's own pins. A witness equal to the containing portfolio's cutoff
-can seed that worker's incumbent and objective propagation at its first root; it
-need not improve the containing portfolio again. Assignments violating those pins or
-above the cutoff do not seed it. This starting witness supplies bounds without
-priming solution guidance or earning incumbent progress. Restarting workers retain
-their discovery and root-primal startup path. Rebindable neighborhood searches retain strict
-improvement admission, and exhaustion under an external cutoff keeps its conditional
-result scope. Exact repair cutoffs remain rational through admission and discrete
-dominance. LP pruning may use their rounded-up floating enclosure; equality in the
-displayed objective cannot reject an exact improvement.
+Compatible pooled witnesses can seed non-restarting complete optimization workers
+at their first root after the worker's pins and cutoff are checked.
+Restarting workers retain their usual discovery and root-primal path, while
+rebindable neighborhood searches keep strict improvement admission.
+Exact cutoffs remain rational for admission and discrete dominance.
 
 An exact repair can retain a primal point accepted by the original source checker
 while its continuous completion still requires certification. The point's rational
@@ -399,14 +303,10 @@ updates; restarts return plunged subtrees to the open-node frontier without disc
 unexplored nodes. Each node carries Boolean, integer or real column `[l, u]` box updates
 and scoped local linear rows applied before its warm-started node LP solve.
 
-Branching uses reliability pseudocost selection
-([PseudocostBranching](../klause/src/commonMain/kotlin/com/eignex/klause/bnb/PseudocostBranching.kt)):
-per-column directional running averages persist without visit expiry, score candidates by the
-product of predicted down/up objective gains, and fall back to the global directional average
-for unobserved columns. Candidates below the reliability observation threshold are evaluated
-by LP-iteration-budgeted warm-started strong-branching probes (exact or float according to
-the solve context, with zero exact certification in numerical mode), recording every completed
-probe as a pseudocost observation and pruning or fixing columns whose probed side is infeasible.
+Branching estimates directional objective gains through
+[PseudocostBranching](../klause/src/commonMain/kotlin/com/eignex/klause/bnb/PseudocostBranching.kt).
+Where observations are insufficient, strong-branching probes spend LP work and
+can establish checked bounds or fixings under the solve's arithmetic policy.
 Finite LP workers plug [FiniteBnbAdapter](../klause/src/commonMain/kotlin/com/eignex/klause/bnb/FiniteBnbAdapter.kt)
 into the engine for incremental finite-domain propagation, bounded root cuts through `lp/cut`,
 reduced-cost fixing and LP-guided rounding.
@@ -476,26 +376,11 @@ The finite-domain fixpoint runs watched propagators until no domain changes or a
 conflict appears. [Explanation lifetime](10-learning.md#explanation-lifetime)
 defines the reasons retained for its deductions.
 
-A cost-aware worklist retains FIFO order when the oldest factor's measured
-mechanism-family work is at most the fifteen-visit inspection-and-shift budget. Otherwise it selects
-the least measured work within the oldest eight pending factors, retaining FIFO
-order for ties. Each family
-starts unobserved and receives a sampling opportunity; completed and interrupted
-fires update a smoothed containing-work estimate. Learned provenance credits do not
-rank execution: a learned clause has its clause mechanism's cost. No new timer runs.
-Stable removal leaves the oldest factor in place, and after eight bypasses it must
-fire. New wakes append, so every pending factor has a bounded number of earlier
-dispatches. Selection and queue shifts charge the containing propagation work.
-Family estimates survive retraction without retaining factor identities; queue
-replacement resets the bypass count. The fixed family array belongs to the state
-and participates in its retained memory observation. The fixed finite optimization
-route enables it for integer models with mandatory cumulative tasks and constant
-durations, demands and capacities, excluding mixed placement models. Explicit
-execution options override that policy. Other routes and direct backtrack parameters
-retain FIFO unless requested.
-Exact dispatch, bypass, forced-opportunity and charged selection-work counters
-survive queue replacement and state retirement; selection work is a subset of the
-containing propagation work.
+The finite worklist uses FIFO scheduling by default. Explicit cost-aware
+scheduling ranks a bounded window by observed mechanism-family work, preserves
+each factor's eventual opportunity, and charges selection to propagation work.
+A finite optimization policy admits it for fixed-data mandatory cumulative
+models excluding mixed placement. Both use the same fixpoint authority.
 
 [PropagationSession](../klause/src/commonMain/kotlin/com/eignex/klause/propagation/PropagationSession.kt)
 owns the finite-domain trail and fixpoint. Sessions over one immutable model share
@@ -508,21 +393,12 @@ while keeping its assigned-fact basis and observations per state. The
 [private worker contract](07-presolve.md#private-worker-qualification) defines
 its grants, cache reset and bounded reasons.
 
-Learned integer rows subscribe to lower/upper bound events in the dynamic watch
-index. A compressed binary index owns one posting per event; its branch masks
-strictly decrease, bounding lookups by the integer key width. A funded removal
-unlinks its leaf and parent without a whole-table copy. Retired subscriptions are
-swap-removed across bounded cleanup slices; surviving subscription order can change.
-Empty event entries release their primitive and reference ownership while other
-integer rows remain live. Learned-store compaction remaps surviving factor identities;
-static event and delta-consumer indexes retain their source ids. Index admission,
-lookup, traversal and remapping retain their work charges.
+Learned integer rows install dynamic bound-event subscriptions distinct from
+static source indexes, so retirement and compaction preserve surviving
+watchers and semantic source IDs.
 
-Boolean-only models journal each pin without integer-state padding. Integer undo
-replays saved domains and interior carves. Unconditional root carves are kept in
-state-owned interval runs, so late equality atoms and historical queries still see
-them. Exact integer pins retain their owning decision level separately from bound
-decisions on the same column.
+Integer undo restores bounds, holes and their historical witnesses. Root carves
+and retained source pins stay available to late equality atoms.
 
 Integer domain maintenance retains an interrupted history/atom-wakeup cursor. No
 subsequent mutation may start until that cursor completes or retraction discards it.
@@ -531,20 +407,11 @@ retracts an interrupted pin, including an equality stopped between its two bound
 and retries from the completed prefix on the next reseed. An interrupted prefix
 cannot certify the requested assumption set.
 
-Search-time holes keep their reason, level and undo position in trail order, with
-a per-variable value index for lookup. Retraction removes index entries with the
-discarded witness tail. Unconditional root runs remain separate from that index.
-Scoped survivor restrictions retain reversible before/after domains with their
-premises, level and undo position. Existing and late equality atoms recover
-conditional exclusions without enumerating the gaps. A tightened bound also cites
-earlier exclusions of allowed values on that side. A conditional membership premise
-retains its full allowed set so another reason can cite earlier exclusions from it.
-
-Root snapshot capture compares enumerable survivors with the saturated hole count,
-independently of numeric span. Sparse sets are captured as ascending survivor
-restrictions and reconstructed without materializing their gaps. Enumerable
-domains retain exact cardinalities for exhaustive-search admission and radices,
-including sets spanning both signed-word endpoints.
+Search-time holes and survivor restrictions retain historical reasons and
+membership tied to the undo boundary. Existing and late equality atoms
+recover exclusions without enumerating numeric gaps, and lazy reasoning
+reads the domain that held at deduction time. Root snapshots preserve sparse
+survivor sets and their exact cardinality for exhaustive queries.
 
 Layered MDD filtering watches interior removals as well as bounds. Forward and
 backward reachability and weighted path bounds use full symbol membership. Shared
@@ -552,163 +419,27 @@ root reachability is admitted only when every position contains the whole diagra
 alphabet; a hole inside that alphabet requires private reachability. Reversible
 layers restore the filtering state across sibling branches.
 
-Table and MDD scans poll the containing invocation token every 64 primitive visits,
-or every visit for a metered token. Visits contribute to propagation work. An
-interrupted factor stays queued: Table clears its completed-sweep marker, and MDD
-invalidates private reachability before another delta can read it. Completed domain
-deductions remain sound. Root preparation can retry the queued work; interruption
-in an ordinary search fixpoint latches incompleteness and withholds model and fact
-publication. Batched Table/MDD exclusions retain a cursor through their hole
-history and atom maintenance. Root preparation finishes that cursor before firing
-another factor; undo discards it with the domain and atom trail. Atom wakes retain
-their first establishment while a resumed cursor repeats completed wakes. Fresh
-decision atom cascades use the same pending completion and retract with their pin.
-Bulk allocations, immutable domain construction and non-interruptible propagator
-internals remain atomic.
+Table and MDD scans poll and charge the containing token. Interrupted
+filtering invalidates incomplete cached state and keeps the factor queued.
+Root preparation can resume this work, while an incomplete search fixpoint
+withholds publication. Domain-history and atom-wake cursors must finish
+before the next mutation, or retract with their owning domain.
 
-XOR propagation scans distinct coordinates with their occurrence parity and retains
-the constant contributed by negative literals. Scans and premise construction poll
-the containing finite token and charge visits. Interrupted local scratch is
-discarded before a pin can use it. Completed conflict premises belong to the
-propagation state, so shared projections retain no mutable failure context. Each
-state can retain an immutable pair of unassigned odd-coefficient coordinates. A
-wake checks their current values before scanning the row: two unassigned terms
-preclude a deduction. The pair can survive retraction because every reuse checks
-both current assignments.
+Pseudo-Boolean propagation borrows immutable source coefficients. Arithmetic
+width and watches are chosen by the selected projection. Retained learned
+weights keep their own live covering-watch state. Reified cardinality
+reasons preserve multiplicities and the active selector.
 
-Cumulative propagation polls the same token during task, edge-window and start-bound
-scans. Its window scratch belongs to one fire, so interruption discards that scratch
-and leaves the factor queued to rebuild it. Completed deductions and their historical
-reasons survive; an incomplete fixpoint supplies no LP rounding witness or refutation.
+Native and general Boolean mechanisms consume the same trail to a common
+fixpoint. A staged general query can reuse a compatible immutable native
+watch seed for source clauses. Private watches, learned rows, queues and
+undo metadata remain with the session. Source factor IDs survive this
+preparation, allowing native conflicts to enter general analysis.
+Disposable root and point checks can omit search-only state.
 
-Signed-word pseudo-Boolean propagators borrow the source row's compact coefficient
-storage. The internal compiled dispatch for an unreified row resolves its payload
-by factor ID. The public projection exposes source-bound pseudo-Boolean propagators. Each
-fire retains the total activity interval and tests a free literal by
-subtracting its contribution to that interval. Signed activity checks select the
-arithmetic width before propagation. Learned weighted watches keep their own ordered
-cover and update its live membership in the propagation state.
-When a false reified cardinality has a vacuous upper bound, propagation at the
-lower threshold cites the false selector and the true inputs already counted.
-The immutable reason lists each input once while the count includes multiplicity.
-Mixed Boolean propagation wakes this row for changes to its selector and for
-input pins that make an input literal true while the selector is false. An open
-or true selector and a bounded upper side keep both input polarities subscribed.
-One-shot root preparation allocates literal watch pages on demand. A page
-stores each literal's first factor and blocker together, growing a posting
-only when more watches share that literal. It uses the same append, blocker
-filtering and swap-removal rules as the retained search index.
-Staged general queries use the same paired postings. Base-factor reverse
-positions live in pages with two packed positions per row and sparse overflow.
-Resumable seed processing reads each posting in order. Learned-clause
-compaction rewrites the paired entries and rebuilds their reverse positions.
-Prepared Boolean wakeup indexes share immutable filtered singleton rows across
-variables whose only non-watched subscription is the same factor.
-General and rebindable Boolean sessions store undo variable IDs in appendable
-pages with an implicit zero tag. A pop replays entries in reverse order and
-truncates the logical prefix. Allocated pages stay available for reuse and count
-towards journal capacity. Rebinding reconstructs shared root facts from the live
-propagation state, so it only needs the outcome of reseeding.
-Staged Boolean queues retain a fixed base stamp table and grow the stamps for
-appended factors separately. Each fixpoint starts a fresh stamp generation.
-An eligible staged Boolean query with clauses and optional cardinalities can
-index its original non-unit clauses in the native watch tables. The clause sweep and
-the general wake queue consume the same Boolean trail to a common fixpoint.
-Preparation suspends between batches of source postings, sweep entries and
-general wakes. The native watches retain original factor IDs, so a clause
-conflict can seed the general analyzer from its source. Learned clauses and
-pseudo-Boolean rows in this mode share the general learned store.
-A staged retry on an unchanged clausal source can borrow a completed native
-watch seed from another worker. Reverse positions, replacement pages and
-unit or empty clause handling belong to the receiving session.
-The general wake queues grow from the wakes they receive in this mode.
-With built-in propagators and no assumptions, assigned Booleans have
-implicit decision level zero. Conditioned roots record their Boolean levels.
-Built-in one-shot roots keep forcing factor IDs in pages allocated on demand
-for conflict reporting. Undo positions and Boolean antecedents belong to
-trailed analysis. Custom propagators retain access to dense pin metadata.
-Disposable point checks with no source factors defer Boolean watch storage
-at construction.
-Pseudo-Boolean pins build antecedents only when pin metadata or factor
-attribution consumes them. One-shot conflict reporting follows the forcing
-factor IDs.
-Boolean deduction export counts and fills its result arrays from the packed
-assignments in variable order, omitting matching seed pins.
-The one-shot fixpoint releases its state before allocating the Boolean
-result arrays.
-Built-in one-shot Boolean fixpoints in the general propagator keep the first
-FIFO pass as a range of pending factors. Later wakes enter the queue in their
-usual order with packed membership. The dirty-variable queue preserves pin
-order. A separate history is needed only for consumers such as guarded
-difference systems.
-On the first Boolean wake, the one-shot fixpoint builds its own
-occurrence index for propagators without literal watches. Each variable owns
-its first factor ID. Pages allocate the last ID and repeat count only when a
-variable on that page occurs again. Interior storage is also allocated on
-demand, with one interior ID or a bit mask of occupied ranges. Wakeup charges
-the variable's occurrence count and visits factors in order, skipping pending
-factors. Checking source membership in a
-marked range spends the containing scan allowance. An interrupted scan stops
-the one-shot fixpoint. Search sessions use the shared projection's occurrence
-tables.
-
-An open global cardinality with one cover entry and mandatory inputs tracks
-definite and possible occurrences directly. Each distinct input contributes its
-multiplicity when pinned to the value or when its domain still contains the
-value. The count bounds exclude an input when its multiplicity exceeds the
-remaining upper slack and require it when removing that multiplicity would
-violate the lower bound. Integer events update trailed membership and count
-totals. Reasons cite the contributing pins or exclusions and the relevant
-variable-count bound. A suspended fire retains its membership, premise and
-filtering cursors for the next grant. Each integer publication completes its atom
-wakes atomically. Retraction invalidates the suspended cursors.
-
-Flow-based global cardinality stores its graph in paired forward and reverse edges.
-Their residual capacities sum to the current edge capacity, and the reverse
-capacity records the assigned flow. Rebuilt graphs reuse their edge storage.
-Without presence or outside-cover choices, the root graph keeps choice and count
-arcs on a fixed topology. It trails each pair's residual capacities, including
-zero capacity for an excluded choice. Variable count bounds change the capacity
-for each value's minimum and surplus and the total capacity for surplus flow.
-A higher minimum can first take flow from that value's surplus. A single excluded
-assignment can reroute along a residual cycle. Multiple excluded assignments release
-their supply and drain flow together, leaving a partial flow for one blocking-flow
-solve on the same graph. Path searches poll the containing stop and apply each
-completed path atomically. An interrupted fire revisits the current domains and
-completes the flow before filtering supports. Backtracking restores both capacities
-and flow.
-
-For dense variable-count graphs, the residual support check computes components
-on the cover values and the sink. Every variable has one incoming residual choice,
-from its assigned value. A two-edge path through a variable becomes an arc from
-the assigned value to an alternative. Value reachability is unchanged, so an
-alternative is supported when it can return to the assigned value. The full
-residual graph supplies the cut explanations. With saturated supplies, single-unit
-repairs enumerate residual neighbors from packed domain choices and inverse assignment
-sets. The repair keeps the minimum and surplus arcs so it can traverse residual
-capacity at the drains during count changes. The choices and both assignment
-directions are trailed with the flow.
-
-Global cardinality retains a previous variable-to-value flow assignment. When the
-network needs a new flow, a surviving assignment seeds one unit along its recorded
-residual edges if the value minimum or the remaining total capacity can receive it.
-Maximum flow completes or reroutes these seeds before residual filtering or conflict
-explanation. For an open cover, a residual cut cites the domain restrictions that
-remove outside-cover choices from reached variables, even when the network omits
-the outside-value node. A cut uses bounds and recorded carves or a survivor
-membership premise with any remaining outside choices excluded individually.
-For a wide scoped set without a membership premise, the network can keep a
-conservative outside edge to bound the cost of explaining its absence.
-
-Global cardinality counts occurrences and builds flow capacity once per distinct
-cover value. Fixed intervals on repeated entries intersect, and variable entries
-share their bounds because each denotes the same count.
-
-Without presence literals, global cardinality trails definite and possible counts.
-Integer-domain events select the positions to update against their trailed domain
-references. Initialization, repeated positions, aliased count variables and an
-interrupted fire require a full position scan. A changed position walks its values
-when both domain versions fit the walk limit and tests cover membership otherwise.
+Global cardinality can enforce support through direct count propagation or a
+residual-flow network, with current domains, repeated cover entries and
+outside-cover choices represented in its explanations.
 
 Shared CP assertions also poll the search context's containing allowance. A cancelled
 assertion retracts to its completed parent and retains the same alternative for a
@@ -724,23 +455,11 @@ of its run-end token. Slice stops retain preparation, traversal and learning;
 containing-run cancellation and cumulative exhaustion retire the query. Rounded delegate
 deadlines therefore pause the paid query without becoming lifetime cancellation.
 
-A completed fixpoint can share Boolean- and root-grounded native subproofs with search
-peers through a bounded memo of at most 4,096 entries. No memo survives a callback,
-suspension or retraction.
-
 #### Arithmetic kernels
 
-Propagators guard signed-word arithmetic explicitly rather than wrapping. Increasing
-chains reject endpoints whose successor would overflow; product bounds clamp corner
-products and use exact square-root inverses for repeated operands; integer `Power`
-uses exact comparisons and filters at most 256 values per fire, falling back to bounds
-on wider domains. Mixed-sign inputs keep their interior values, and complete
-assignment checks still enforce the full relation.
-
-`DivMod` collects supports from at most 4,096 operand pairs before narrowing any
-role. Repeated roles must agree within each tuple. Support application follows the
-distinct coordinate order, tightens the lower bound before the upper bound and
-then removes unsupported interior values.
+Propagators guard signed-word arithmetic explicitly and fall back to sound
+bounds or wider arithmetic where required. Complete assignment checks
+enforce the full relation, including integer division, products and powers.
 
 #### Difference systems
 
@@ -753,27 +472,10 @@ and table index atoms enter the graph directly, so a contradictory selection is
 excluded before all discrete columns are fixed. A consistent graph supplies no
 model; all original factors and source checks remain.
 
-For Boolean guards, a trailed cursor selects newly pinned literals. Their edges
-enter the graph in edge order. Retraction checks the held edges when the cursor
-rewinds. Selector atoms and direct writes to the Boolean assignment view require
-the full guard scan.
-
-Retracting an edge preserves feasibility of the potential used to reweight paths.
-Repeated retractions can leave disconnected vertices at different offsets. When a
-successful repair starts from a sufficiently low potential, the graph rebases all
-vertices to shortest distances from a virtual source with a zero edge to every
-vertex. Only active edges participate, which bounds the potential and reduced path
-arithmetic independently of the retraction history.
-
-At a finite sweep head, a path from a rectangle's linked finish to its origin
-bounds their difference before either endpoint is fixed. The defining affine row
-turns that bound into a live minimum dimension. Other columns with an exact affine
-definition from the same endpoints share the path. Path guards explain each
-tightening, and the corresponding defining rows remain premises of conflict cores.
-Extents share the guarded edge queries. Only heads with open guards consume the
-guard-head allowance.
-A reversible sweep stamp lets a linked bound be derived after rollback when its
-separation guard is asserted again before the graph sees the retraction.
+Guard changes activate difference edges with reversible state. Paths can
+tighten finite task or rectangle extents when affine definitions link them
+to graph endpoints. The corresponding defining rows and path guards remain
+premises of the deduction.
 
 ### Selected propagation projections
 
@@ -784,79 +486,26 @@ sound for the original factor, including watchers and explanations.
 `SOUND_FILTERING`, `BOUNDS_FILTERING` and `DOMAIN_FILTERING` describe deduction
 mechanisms, not full consistency at every size.
 
-Exact integer rows select compact signed-word propagation when their constants fit
-and the sum of coefficient magnitudes is at most `Long.MAX_VALUE`, keeping residual
-checks within 128 bits; wider rows keep arbitrary-precision propagation. Packed SAT
-propagation requires built-in clause descriptors, so a clause assigned to a custom
-projection uses the general CP lane. AllDifferent tries its cached incremental path
-before full matching. Both matching paths collect Hall-set variables with the same
-forward traversal; matching state and SCC memoization belong to each path.
-Assignment-dependent payloads such as live tuples and diagram reachability stay
-state-owned.
+Exact integer rows select compact signed-word propagation where their
+arithmetic fits, keeping arbitrary precision for wider rows. Packed SAT
+requires built-in clause descriptors. Custom projections retain general CP
+ownership. Assignment-dependent payloads such as matching seeds, extensional
+tuple support and diagram reachability stay state-owned.
 
-Inverse channels between disjoint arrays of distinct variables represent one
-bipartite graph. A perfect matching supports both directions of each edge, so
-matching filters one side when every domain can be enumerated and mirrors
-deletions with the same Hall explanation. Untrailed root mirrors use compact
-hole history. Value events complete the channel fixpoint. Aliased arrays and
-domains requiring bounds filtering keep both filters.
+Inverse channels and unguarded affine integer `AllDifferent` can project support
+onto a bipartite graph. Mirrored and translated deductions use original-coordinate
+explanations and retain sound bounds filtering when complete matching is unavailable.
 
-Unguarded affine integer `AllDifferent` projects unit operands onto a shared value graph
-without adding finite coordinates. Exact offsets identify values; a compact
-translated universe uses signed words when its width fits, otherwise value keys
-remain arbitrary precision. Matching and SCC filtering remove source values directly.
-Large domains use translated Hall bounds when representable, with exact fixed-value
-filtering otherwise. Reasons retain source positions and reconstruct bounds and
-holes at the deduction trail position. Domain snapshots and matching seeds belong
-to each propagation state; changed or restored domains invalidate the snapshot.
+Extensional support ordering (`val-selector=max-sd`) derives candidate priorities
+from current table or diagram support. The `propagation-guided` recipe can instead
+order alternatives by bounded hypothetical propagation. Neither estimate supplies
+deduction authority, and interrupted or unfunded ordering retains the untested
+alternatives.
 
-Ground Tables with at least 128 rows and an admitted support index keep a reversible
-tuple bitmap beside the STR2 prefix. Immutable domain baselines identify changed
-columns; sparse postings and dense masks union the newly excluded values' rows
-before the prefix is compacted. A completed cold sweep builds the bitmap. The
-started marker and baselines follow undo, including restoration above a payload's
-construction branch. Interval Tables and storage declines keep the full STR2 scan.
-
-`val-selector=max-sd` ranks small integer domains by completed extensional support
-fractions, with at most 65,536 factor, position, row and word visits for one ordering.
-Provider discovery and diagram admission share that allowance and cancellation
-polling. Tables count live
-tuples through the bitmap or the small STR2 prefix. Deterministic, unweighted MDDs
-with distinct sequence variables cache prefix and suffix path counts, multiplying
-them at each live edge to count accepted assignments for a value. Admission allows
-at most 8,192 states and edges per diagram and 1,048,576 retained cells per state.
-Domain identity checks invalidate counts after narrowing or undo; interrupted
-rebuilds publish nothing. Counts exceeding signed 32-bit capacity, ambiguous or
-aliased diagrams, cost diagrams and storage declines retain live-edge counts
-joining forward and backward reachable states, including shared-root reachability. These
-counts describe relation structure and have no deduction authority. Unavailable
-or incomplete counters and larger domains retain residual-domain probing. The
-ordering keeps every candidate, including zero-count alternatives.
-
-The `propagation-guided` recipe bounds a residual-domain ordering to 32 candidate
-probes and 262,144 work units, including each variable visited by residual scoring.
-Work cancellation is cooperative inside propagation; restoration and indivisible
-propagator operations can exceed the
-allowance. A cut probe restores the completed parent and retains its candidate.
-Completed probes retain their order or refutation, and every untested alternative
-remains available. Exhausting this local allowance does not cancel the search.
-Completed support orderings, probe orderings, completed probes, hypothetical
-refutations, native probe work and local cap hits have separate counters.
-
-DivMod retains complete signed tuples for at most 4096 live operand pairs in each
-state's factor payload. Each fire recomputes live supports in reusable primitive
-sets against all operand and output domains, including holes and aliased roles.
-Dividend-indexed tuple buckets skip rows whose dividend is absent.
-Output narrowing does not remove stored tuples. The payload survives retraction;
-restored operand values outside its construction domains require rebuilding it.
-Larger products keep bounds filtering without tuple enumeration, and a later small
-branch can construct its own bounded relation. Deductions cite the current bound
-and hole premises rather than retained branch assumptions.
-Retention reserves the operand product times arity plus 64 cells per payload from
-a 1,048,576-cell state allowance. Replacements reuse their reservation; tombstoning
-can leave unused reservation. Exhaustion keeps complete small-product filtering
-with temporary supports, bounding retained storage without weakening deductions.
-Temporary supports use full scanning and omit dividend-index construction.
+`DivMod` can retain state-owned small-product tuples to filter operand and output
+domains jointly, including holes and repeated roles. Retention and enumeration
+are bounded independently. Larger domains retain sound bounds and the original
+relation stays enforced.
 
 An inert descriptor requires an explicit reason and cannot claim an exact check, so
 its absent mechanism needs an enforcing peer or separate source certification.
@@ -867,17 +516,10 @@ never source-completion authority.
 
 ### Branching and global deductions
 
-Branching receives each conflict's full variable and factor attribution, including
-implication-graph variables of learned conflicts: VSIDS bumps each implicated
-variable once, and CHB rewards each attributed variable. VSIDS represents the
-initial zero-priority heap in variable ID order and allocates position and activity
-pages as entries change. Successful fixpoints deliver
-new deductions to propagation-aware selectors. Phase saving captures values before
-retraction, so propagated as well as decided polarities survive backjumps and
-restarts. Dom/wdeg failure weights belong to the solve and survive restarts; fresh
-selectors isolate solves that share a projection.
-Each fresh finite selector receives its native-session attachment before search
-and LP branch proposals; the attachment can precede root initialization.
+Branching receives each conflict's full variable and factor attribution.
+Activity, failure weights and saved phases belong to the solve, survive
+restarts and stay private between workers. A fresh selector receives its
+native-session attachment before branching and LP proposals.
 
 The SAT-optimized backtrack arm biases its random fallback split in finite
 optimization toward the lower half of an affine end variable when it bounds a
@@ -885,109 +527,40 @@ variable-size Diffn box with positive live minimum dimensions. Propagation
 preparation indexes the linked boxes once. Saved phases, LP proposals and
 incumbent replay keep their priority. Both sides of the split remain available.
 
-Sort computes strongly connected components of the matching intersection graph on
-each fire. Component offsets delimit slices of one member array. The lower-bound
-pass reads each slice in ascending position order and the upper-bound pass reads
-it in reverse. The member and offset arrays use linear space per propagation state.
-The separate intersection graph uses a quadratic adjacency matrix. A fire rebuilds
-the slices from current bounds, including after retraction.
-
-Circuit propagation removes targets claimed by fixed incoming edges and premature
-chain closures throughout successor domains, including interior values. Full
-circuits also exclude self-loops; optional cycles treat an absent self-loop as
-mandatory participation even when it is an interior hole. Both variants enumerate
-competing incoming edges through a shared traversal, with each propagator owning
-its exclusion reasons and failure record. Conditional removals cite their fixed
-edges and required participation premises and retract with them.
-Reachability and full-circuit dominator filtering inspect the remaining arcs.
-
-Rooted undirected trees traverse the possible graph from a selected vertex.
-A cut separates impossible vertices or forces the only bridge or articulation
-between two selected vertices. Cut reasons are reconstructed at the deduction
-trail position and cite the excluded edges and vertices on the boundary.
-A component without a possible root can also be excluded before
-any vertex is selected. The mandatory forest forbids cycle closures and cites
-the selected path between the endpoints.
+Global propagators use structure-specific deductions: Sort filters matching
+components, Circuit excludes competing incoming edges and premature closure,
+and rooted-tree filtering reasons about possible connectivity and mandatory
+forest cycles. Conditional exclusions retain their graph premises at the
+deduction trail position.
 
 General CP optimization builds its private state in retained batches before
 traversal, and assumption installation commits each fixpoint before the next;
 closing releases the cursor without exposing partial state. See
 [private CP preparation](15-portfolio-scheduling.md#private-cp-preparation).
 
-Cumulative edge-finding runs in both time directions over fixed durations, demands
-and capacity, declining the reversed pass when its arithmetic is not safely
-representable.
+Scheduling projections combine time-window and energy reasoning in Cumulative,
+unary resource overload checks and Diffn separation. Redundant unary processing
+can be enabled by worker policy for fixed-data mandatory cumulative tasks when
+LP is disabled. The original cumulative remains enforcing. Reasons retain
+the original task indices, duration minima, presences and historical bounds.
+Optional tasks sharing a signed presence literal can be considered jointly.
 
-Range-aware cumulative prefix energy also declines unrepresentable completions,
-window widths, areas and energy sums. Capacity ceilings use quotient and remainder
-so their rounding cannot overflow a representable surface.
+Diffn filters origin and size domains through compulsory parts and pairwise
+separation. Shared origins and linked ends can supply further order deductions.
+Strict zero-dimensional boxes still require separation, while non-strict
+zero-area boxes are exempt.
 
-Finite backtrack workers with the LP family disabled enable a redundant unary
-projection inside fixed-data mandatory cumulatives over positive-duration tasks
-whose demands exceed half capacity. The original factor
-enforces every task. Selection keeps source task indices and admits 3–32 tasks
-from at most 128, capacities through `2^20`, durations through 4,096, and live
-windows through 4,096 with time magnitudes through `2^40`. Other shapes decline.
-The unary passes share the containing propagation allowance; their historical
-start reasons dispatch through the original cumulative. Retraction and interrupted
-fixpoints discard pending subset failure context with the containing factor.
-Shared preparation and workers using LP leave this projection disabled. Its policy
-belongs to the worker; propagators read only their state-owned admission flag.
+Unconditional affine rows can link rectangle ends to origins and sizes.
+The propagation projection uses those ends in its separation checks, wakeups
+and historical explanations while retaining the defining source rows as
+premises.
 
-Unary resources also check overload over minimum durations while a duration is
-unfixed or a presence unknown. Present tasks whose minima cannot fit between their
-earliest start and latest completion conflict, and an unknown task whose minimum
-would overload them is ruled absent; any channel over that presence then consumes
-the exclusion. Its reason cites the overloaded set's start bounds, minimum
-durations and member presences, never the excluded presence. Zero minima add no
-load, and unrepresentable completion times decline the check.
-
-Tasks sharing one exact signed presence literal run together or not at all. When
-an unknown literal's tasks would together overload the present tasks, the literal
-is ruled out, citing the same windows, minimum durations and present members, never
-the shared literal. Only identical literals are grouped: complementary and distinct
-literals are checked separately. Groups are fixed when the propagator is built, so
-a factor without a repeated literal does no extra work.
-
-Diffn sweeps both origin axes against positive-area compulsory parts at the live
-minimum dimensions. The variable-size sweep also uses origin ranges that force
-overlap for every placement of an obstacle. This expansion requires fixed values
-for origins with shared roles within a factor. When a forced strict order would
-tighten a shared origin using a bound established by Diffn, the sweep checks
-for a cycle of forced orders. Such a conflict cites the bounds and minimum sizes
-that exclude the other separations. Bound reasons reconstruct the blocked ranges at the
-deduction's trail position and cite the origin bounds and size minima of the moving
-box and its obstacles. The variable-size pairwise check detects forced overlap
-even when neither box has a compulsory part. Strict boxes with a zero dimension
-still require pairwise separation. A zero dimension exempts a non-strict box from
-overlap.
-
-An unconditional unit-coefficient row can express an axis end as an affine
-view of a variable or bound the sum of its origin and size directly. The stable
-propagation projection follows either form through a constant offset on the
-dimension. The sweep uses the strongest end bound available. For the moving
-rectangle, an end bound can rule out finishing before an obstacle. The
-shared-order check also uses end bounds to exclude other separations. End
-variables participate in wakeups, deduction levels and historical explanations.
-Conflict cores retain the defining rows for both linked ends and constant
-floors.
-
-Minimizing a single integer variable over scheduling globals raises its root lower
-bound by a strip-energy floor. Chains of two-variable unit-coefficient rows and
-maximum results prove which tasks end by the objective. Their energy from the
-strongest left edge, divided by the capacity, bounds it: a Cumulative uses its
-declared capacity, and a constant-size Diffn projects onto either axis with the
-counted rectangles' perpendicular extent. In a unit-height projection, integer
-perpendicular coordinates are lanes. A verified offset from a start to the
-objective, less the job's duration, bounds the time between its end and the
-objective. Among jobs with the same duration `p`, count the `n` jobs that
-start at or after a given release `r` and end at least `q` units before the
-objective. Some lane must fit `ceil(n/k)` of those whole jobs, where
-`k` is the live lane count. The objective is at least
-`r + q + p * ceil(n/k)`. The scan charges distinct release and tail windows to
-the search slice and keeps the strongest completed floor alongside the area floor.
-The raise cites the live start and perpendicular bounds it reads. Starts or
-coordinates the model leaves open are skipped.
+For a makespan objective, root strip-energy reasoning can combine scheduling
+globals with verified affine links from task finishes to the objective.
+Cumulative uses its capacity, while a Diffn projection uses a perpendicular
+extent. Discrete lane counting can strengthen the area floor for equal-size
+jobs. The source definitions and live bounds justify the floor, and the
+containing search slice pays for its computation.
 
 ### Complete finite checks
 

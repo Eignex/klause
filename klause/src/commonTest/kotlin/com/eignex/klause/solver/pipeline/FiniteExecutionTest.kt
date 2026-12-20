@@ -34,8 +34,6 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
-import kotlin.time.Duration
-import kotlin.time.Duration.Companion.seconds
 
 class FiniteExecutionTest {
     @Test
@@ -116,7 +114,6 @@ class FiniteExecutionTest {
         floatPoints: Boolean = true,
         presolve: PresolveConfig = PresolveConfig.NONE,
         nodeBudget: NodeBudget? = null,
-        deadline: Duration = 1.seconds,
         onImprovement: (Sample) -> Unit = {},
         seed: Long? = null,
     ): FiniteSolveVerdict {
@@ -127,7 +124,7 @@ class FiniteExecutionTest {
             if (objective == null) ExecutionOperation.SATISFY else ExecutionOperation.OPTIMIZE, engine,
             objective = objective, maximize = maximize))
         val request = SourceExecutionPolicy().finiteRequest(invocation.finiteShape(), engine,
-            presolveConfig = presolve, cancellation = ExecutionControl.after(deadline), randomSeed = seed,
+            presolveConfig = presolve, cancellation = ExecutionControl.Never, randomSeed = seed,
             toleranceCheck = if (floatPoints) null else exactPointsOnly(program.sourceProgram.problem),
             nodeBudget = nodeBudget)
 
@@ -161,7 +158,7 @@ class FiniteExecutionTest {
         for (engine in listOf(FiniteEngine.LOCAL_SEARCH, FiniteEngine.ALNS)) {
             val samples = ArrayList<Sample>()
 
-            val verdict = solveFlatZinc(SemanticOverrides(), engine, samples::add)
+            val verdict = solveFlatZinc(SemanticOverrides(), engine, samples::add, nodeBudget = NodeBudget(64))
 
             assertEquals(FiniteSolveVerdict.SAT, verdict, "$engine")
             assertNull(samples.last().exactReals, "$engine")
@@ -186,7 +183,8 @@ class FiniteExecutionTest {
         val values = engines.associateWith { engine ->
             floatEqualities.keys.map { source ->
                 val samples = ArrayList<Sample>()
-                solveFlatZinc(SemanticOverrides(), engine, samples::add, source = source, deadline = 10.seconds) to
+                solveFlatZinc(SemanticOverrides(), engine, samples::add, source = source,
+                    nodeBudget = NodeBudget(64)) to
                     samples.last().approximateRealValue(0)
             }
         }
@@ -201,7 +199,7 @@ class FiniteExecutionTest {
 
         val verdicts = engines.associateWith {
             solveFlatZinc(exact, it, declarations = "var 0.0..2.0: b;", constraints = "constraint float_abs(y, b);",
-                nodeBudget = NodeBudget(64), deadline = 10.seconds)
+                nodeBudget = NodeBudget(64))
         }
 
         assertEquals(engines.associateWith { FiniteSolveVerdict.UNKNOWN }, verdicts)
@@ -262,7 +260,7 @@ class FiniteExecutionTest {
         val verdicts = listOf(FiniteEngine.LOCAL_SEARCH, FiniteEngine.ALNS).associateWith { engine ->
             slackRelations.associate { (declarations, relation) ->
                 relation to solveFlatZinc(SemanticOverrides(), engine, declarations = declarations,
-                    constraints = relation)
+                    constraints = relation, nodeBudget = NodeBudget(64))
             }
         }
 
@@ -351,8 +349,8 @@ class FiniteExecutionTest {
     private val numerical = SemanticOverrides()
     private val exact = SemanticOverrides(feasibilityTolerance = SourceTolerance())
 
-    // The verdict and the source objective at the last point `engine` publishes for `source`. Incomplete engines run a
-    // short move budget, which completes candidates without exhausting the search; the deadline only caps a cold run.
+    // The verdict and the source objective at the last point [engine] publishes for [source]. Incomplete engines run a
+    // short move budget, which completes candidates without exhausting the search.
     private fun outcome(
         overrides: SemanticOverrides,
         source: String,
@@ -363,7 +361,6 @@ class FiniteExecutionTest {
         val samples = ArrayList<Sample>()
         val verdict = solveFlatZinc(overrides, engine, samples::add, source = source, floatPoints = floatPoints,
             presolve = presolve, nodeBudget = NodeBudget(64).takeIf { engine != FiniteEngine.FIXED },
-            deadline = 10.seconds,
             onImprovement = samples::add)
         val objective = parseFlatZinc(source).sourceProgram.linearObjective()
         return verdict to objective?.let { samples.lastOrNull()?.let(objective::evaluate) }
@@ -419,7 +416,7 @@ class FiniteExecutionTest {
         val invocation = program.prepareSourceExecution(SourceSetupRequest(program.sourceAttachment(),
             ExecutionOperation.OPTIMIZE, FiniteEngine.MIXED, objective = objective))
         val request = SourceExecutionPolicy().finiteRequest(invocation.finiteShape(), FiniteEngine.MIXED,
-            presolveConfig = PresolveConfig.NONE, cancellation = ExecutionControl.after(1.seconds),
+            presolveConfig = PresolveConfig.NONE, cancellation = ExecutionControl.Never,
             onPortfolioFault = { faults += it.toString() })
 
         val result = FinitePipeline.solve(request, FiniteSolveCallbacks({}, {}))
@@ -498,7 +495,7 @@ class FiniteExecutionTest {
         val samples = ArrayList<Sample>()
 
         solveFlatZinc(numerical, FiniteEngine.LOCAL_SEARCH, samples::add, source = source, presolve = PresolveConfig(),
-            nodeBudget = NodeBudget(16), deadline = 10.seconds, onImprovement = samples::add, seed = 17L)
+            nodeBudget = NodeBudget(16), onImprovement = samples::add, seed = 17L)
         val rendered = samples.map { writeFlatZincSolution(program, it) }
 
         assertTrue(rendered.isNotEmpty())

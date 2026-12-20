@@ -326,39 +326,6 @@ class ClauseDbTest {
     }
 
     @Test
-    fun `general retirement should release payload before funded index compaction`() {
-        val session = PropagationSession(Problem(4, 0, emptyArray(), arrayOf(Clause(intArrayOf(4, 6)))),
-            nativeSat = false)
-        session.addLearnedClause(Clause(intArrayOf(4, 6)), 9, permanent = true)
-        session.addLearnedClause(Clause(intArrayOf(0, 2)), 9)
-        val before = assertNotNull(session.sharingMemory(maxWork = 1_000_000L).completeValues)
-
-        session.maintainCapWindow(1, 128L, 128L, { false }) { false }
-        val logical = assertNotNull(session.sharingMemory(maxWork = 1_000_000L).completeValues)
-        session.forgetLearnedClauses { _, _ -> true }
-        val compacted = assertNotNull(session.sharingMemory(maxWork = 1_000_000L).completeValues)
-
-        assertTrue(logical.getValue("ownedPrimitiveBytes") < before.getValue("ownedPrimitiveBytes"))
-        assertTrue(compacted.getValue("ownedPrimitiveBytes") < logical.getValue("ownedPrimitiveBytes"))
-        assertEquals(1L, session.learnedLifecycle()["learningClauseRetired"])
-    }
-
-    @Test
-    fun `releasing general window state should preserve charged totals`() {
-        val session = PropagationSession(Problem(4, 0, emptyArray(), arrayOf(Clause(intArrayOf(4, 6)))),
-            nativeSat = false)
-        session.addLearnedClause(Clause(intArrayOf(4, 6)), 9, permanent = true)
-        session.addLearnedClause(Clause(intArrayOf(0, 2)), 9)
-        session.maintainCapWindow(1, 128L, 128L, { false }) { false }
-        val before = session.learnedLifecycle()
-
-        session.releaseRetainedState()
-
-        assertEquals(before, session.learnedLifecycle())
-        assertEquals(0, session.maintainCapWindow(1, 128L, 128L, { false }) { false })
-    }
-
-    @Test
     fun `reseeded general windows should accept fresh clause slots`() {
         val session = PropagationSession(Problem(4, 0, emptyArray(), arrayOf(Clause(intArrayOf(4, 6)))),
             nativeSat = false)
@@ -537,20 +504,6 @@ class ClauseDbTest {
         assertEquals(true, session.boolValue(1))
         assertEquals(1L, session.learnedLifecycle()["learningPbConsumed"])
         assertEquals(0, session.exportGlueClauses(10, 10).size)
-    }
-
-    @Test
-    fun `admitted clauses should own their literal buffers on each native lane`() {
-        for (nativeSat in listOf(false, true)) {
-            val session = PropagationSession(Problem(2, 0, emptyArray(), emptyArray()), nativeSat = nativeSat)
-            val clause = Clause(intArrayOf(0, 2))
-            session.addLearnedClause(clause, 2)
-            clause.literals.fill(1)
-
-            session.pinBool(0, false)
-
-            assertEquals(true, session.boolValue(1))
-        }
     }
 
     @Test

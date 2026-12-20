@@ -59,7 +59,7 @@ Installation follows four rules:
 
 A linear consumer can complete an integer-conditioned encoder by covering every
 value of its required finite declarations, keeping the integer guards on each
-relation; the cover is capped at 4096 cases. A completed linear or difference
+relation under its admission allowance. A completed linear or difference
 installation can supply another linear consumer inside its prepared source scope.
 Conditioned queries retain admitted difference relations when the linear kernel
 accepts them, without requiring a second source encoder. Consumers share immutable
@@ -91,11 +91,6 @@ value. An undecided component withholds that composition. Optimization keeps its
 whole-source objective search and never promotes component feasibility to an
 optimum. Component checks and fallback divide finite execution allowances and
 share the caller's cancellation, deadline and decision budget.
-
-Relations installed by one linear encoding request share one immutable snapshot
-of its complete integer and Boolean conditions. The snapshot owns its maps, and
-attribution access returns defensive copies. Sharing conditions preserves every
-premise without copying the entire assignment for each installed factor.
 
 Encoding failures retain the consumer language, original decline and canonical
 factor index. Condition failures also capture missing integer fixings and Boolean

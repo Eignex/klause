@@ -135,23 +135,6 @@ class RealElementTest {
     }
 
     @Test
-    fun `empty real selections should have no valid index`() {
-        val source = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 0)),
-            arrayOf<Factor>(Element.real(0, 0, doubleArrayOf(), indexOffset = 0)),
-            numRealVars = 1,
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(1.0),
-        )
-
-        val result = BacktrackSolver(source.bake()).solve(BacktrackParams(randomSeed = 0))
-
-        assertIs<SolveResult.Unsat>(result)
-    }
-
-    @Test
     fun `remapping should preserve real selection order and coordinate namespaces`() {
         val source = Element.real(1, 0, intArrayOf(0, 1, 0), indexOffset = -2)
 

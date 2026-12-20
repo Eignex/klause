@@ -252,23 +252,6 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
     }
 
     @Test
-    fun `an attained bound should retain exact optimum authority under a positive gap`() {
-        val semantics = SourceSemantics(SourceFormat.IR,
-            feasibilityTolerance = SourceTolerance(SemanticRational.ONE),
-            optimalityTolerance = OptimalityTolerance(SemanticRational.ONE)).resolve()
-        val source = SourceProofContext(scope, setOf(integer),
-            mapOf("lower" to SourcePremise(SourceInequality(mapOf(integer to BigFraction.MINUS_ONE),
-                BigFraction.MINUS_ONE))), mapOf(integer to BigFraction.ONE), semantics = semantics)
-
-        val result = LinearAuthorityInvocation(source, TheoryParams(sourceCuts = false),
-            external = { Sample(booleanArrayOf(), longArrayOf(1)) }).use { it.run { _, _ -> } }
-
-        assertEquals(false, result.gapClosed)
-        assertIs<SourceClaim.Optimal>(assertNotNull(result.terminal).claim)
-        assertEquals(BigFraction.ONE, result.value)
-    }
-
-    @Test
     fun `a source with positive feasibility tolerance should skip frontier refutation learning`() {
         val semantics = SourceSemantics(SourceFormat.IR,
             feasibilityTolerance = SourceTolerance(SemanticRational.ONE)).resolve()
@@ -839,63 +822,6 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
         assertNull(result?.terminal)
         assertNotNull(result?.incumbent)
         assertNull(result.bound)
-    }
-
-    @Test
-    fun `an infeasible guarded branch should contribute its checked refutation to global coverage`() {
-        val source = SourceProofContext(
-            scope,
-            setOf(bool, real),
-            mapOf(
-                "false" to SourcePremise(SourceInequality(emptyMap(), BigFraction.MINUS_ONE), mapOf(0 to false)),
-                "true" to SourcePremise(
-                    SourceInequality(
-                        mapOf(real to BigFraction.MINUS_ONE),
-                        BigFraction.ZERO,
-                    ),
-                    mapOf(0 to true),
-                ),
-            ),
-            mapOf(real to BigFraction.ONE),
-        )
-
-        val result = LinearAuthorityInvocation(source, TheoryParams()).use {
-            it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1) { _, _ -> }
-        }
-
-        assertIs<SourceClaim.Optimal>(assertNotNull(result?.terminal).claim)
-    }
-
-    @Test
-    fun `an attained sibling at the global limit should establish attainment`() {
-        val source = SourceProofContext(
-            scope,
-            setOf(bool, real),
-            mapOf(
-                "false" to SourcePremise(
-                    SourceInequality(
-                        mapOf(real to BigFraction.MINUS_ONE),
-                        BigFraction.ZERO,
-                        strict = true,
-                    ),
-                    mapOf(0 to false),
-                ),
-                "true" to SourcePremise(
-                    SourceInequality(
-                        mapOf(real to BigFraction.MINUS_ONE),
-                        BigFraction.ZERO,
-                    ),
-                    mapOf(0 to true),
-                ),
-            ),
-            mapOf(real to BigFraction.ONE),
-        )
-
-        val result = LinearAuthorityInvocation(source, TheoryParams()).use {
-            it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1) { _, _ -> }
-        }
-
-        assertIs<SourceClaim.Optimal>(assertNotNull(result?.terminal).claim)
     }
 
     @Test

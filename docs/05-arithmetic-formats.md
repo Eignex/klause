@@ -26,24 +26,19 @@ LP objectives and constraint rows can contain bracketed products and squares.
 The `/ 2` following each objective block halves its coefficients. Constraint
 blocks use the coefficients as written and may appear in ranged rows. In a
 ranged row, keep the first middle term's coefficient and column on one line.
-Quadratic columns use shared product coordinates. Exact LP and MPS lowering
-substitutes declaration singletons directly into quadratic activities before
-allocating products. A fixed operand scales the other. Two fixed operands or a
-fixed zero contribute a constant to the objective or shift the row sides.
-Numerical source bands apply to original row sides and declarations before
-the product links are installed.
+Exact lowering can fold declaration singletons. Numerical source bands apply
+to the original rows and declarations before product links are installed.
 
 LP and MPS capture SOS weights in ascending order, with unweighted MPS sets
 using member order. An SOS1 permits one
 nonzero member, and an SOS2 permits two adjacent nonzero members. The shared
-lowering selects a window and fixes its inactive members through indicators.
-Semi-continuous declarations use one selector to admit zero or activate the
-stated range. At positive tolerance the open float route uses source bands for
-the rows and declarations in each region. The inactive range uses absolute
-slack, and the active endpoints use their absolute or relative bound slack.
-When a boundary point fails the original-source check, an interior float query
-can supply a witness while the original query supplies the objective bound.
-Source witnesses use the original coordinates and omit selectors.
+lowering preserves those alternatives and the active range of
+semi-continuous declarations. At positive tolerance the open float route uses
+source bands for rows and declarations in each region. The inactive range uses
+absolute slack, and the active endpoints use their absolute or relative bound
+slack. An interior float query can supply a checked witness at a numerical
+boundary while the original query supplies the objective bound. Witnesses omit
+private selectors.
 
 General constraints in LP or the MPS `GENCONS` section can state a minimum,
 maximum, absolute value, zero norm, one-norm, infinity norm, conjunction or disjunction. Extrema
@@ -51,15 +46,10 @@ share the envelope and selector lowering used for real arithmetic. Conjunctions
 and disjunctions impose binary declarations and use exact integer relations.
 Extrema and the one-norm allow absolute slack or relative slack proportional
 to the sum of the magnitudes of the reported result and the expected value.
-Relative tolerance selects a linear band around the expected value. The
-one-norm sums auxiliary absolute values before applying its source tolerance.
 The zero norm counts coordinates whose values differ from zero and applies the
 same band to the count. With zero absolute tolerance, an operand whose bounds
-are both zero contributes zero to the count.
-Numerical zero norms use the source bands for rows and declarations and the
-enabled count-value band. The open float query searches the strict sign regions.
-All-integer sources can use the finite route. Witness checks use the original
-source.
+are both zero contributes zero to the count. Numerical zero norms search the
+strict sign regions. All-integer sources can use the finite route.
 
 Piecewise-linear general constraints use one branch per segment and preserve
 extrapolation beyond the outer points. Repeated interior breakpoints admit each
@@ -73,36 +63,12 @@ Numerical polynomial functions, fixed rational powers, Euclidean norms, exponent
 logarithmic and trigonometric functions use the shared spatial completion. The result tolerance
 compares the declared result with the evaluated function. Fractional powers
 impose a nonnegative base and link the principal value through hard product
-relations. Short dyadic fractions share a ladder of square roots, and their
-negative powers add a reciprocal link that excludes zero. Power declarations
-with bounded bases and wide binary64 exponents use the exponential of the
-captured exponent times the natural logarithm of the base. A positive exponent
-also admits the zero base with result zero. Finite working input bands give
-outward graph bounds. The power witness checker uses the captured exponent to
-compare the original base with the endpoints of the admissible result band.
-A numerical witness proposal for a logarithmic power evaluates the power or its
-inverse in the original coordinates and checks the resulting source point.
-A Euclidean norm
-links a nonnegative coordinate to the sum of input squares before applying
-the result band. Witness checks compare the sum of squares with the squared
-endpoints of the admissible intervals. A rejected numerical candidate can
-move a real result toward its working function value and qualify the new
-point against the original source.
-The exponential uses a private image coordinate and outward graph bounds.
-Its source checker applies the result band to an enclosure at the reported
-argument. A witness proposal can move a real argument using the result's
-logarithm and qualify the resulting point against the original source.
-A logarithm reverses the exponential link with a strictly positive input. Its
-source checker applies the result band in logarithm units.
-An exponential with a stated base scales its exponent by the natural logarithm
-of that base. A stated-base logarithm divides by the same scale. Base one gives
-a constant exponential and is outside the logarithm's base domain.
-The logistic graph normalizes two nonpositive exponentials. Its denominator
-is at least one, and its tolerance applies in the original result units.
-The operand's declaration also bounds its monotone image.
-Sine and cosine account for extrema inside the argument interval. A tangent
-interval that can cross a pole leaves its image open. Point checks apply the
-function's tolerance in the original result units.
+relations. Negative fractional powers exclude zero. Positive powers admit zero
+with result zero. Euclidean norms retain a nonnegative principal value. A
+logarithm requires a strictly positive input. Base one gives a constant exponential
+and is outside the logarithm's base domain. Numerical graph bounds and witness
+proposals preserve source domains and acceptance in result units. A tangent
+interval that may cross a pole leaves its image open.
 Exact general functions, including Euclidean norms, use the
 [real-function theory](19-nonlinear-arithmetic.md#transcendental-real-arithmetic).
 The shared function source retains the ordinary LP or MPS factor view.
@@ -113,23 +79,18 @@ requests for a piecewise function approximation are rejected.
 
 An `NL` general constraint binds a result column to an expression tree.
 LP writes each node as a parenthesized opcode, datum and parent index. MPS
-writes the same fields as node records after the result column. Trees retain
-pre-order operand order and validate the shape and arity before lowering.
-Division and logarithm apply their implicit source domains before the result
-band. Exact execution keeps private quotient and power coordinates in the
-factor view. Numerical execution bounds the expression through the float
-spatial graph and checks its value at the reported source coordinates.
+writes the same fields as node records after the result column. Trees validate
+shape and arity before lowering. Division and logarithm apply
+their implicit source domains before the result band. Numerical execution bounds
+the expression through the float spatial graph and checks its value at source
+coordinates.
 The LP `Nonlinear Objective` and MPS `NLOBJ` sections add a tree to the
 ordinary objective. The LP `Nonlinear Constraints` and MPS `NLCONS` sections
 compare each tree with a scalar row side. Numerical tolerance applies to the
 evaluated row sides. The expression's domain restrictions remain hard.
-A declaration supplies a constant inside a `POW` operand when its effective
-bounds admit exactly one value. Numerical capture applies each declaration
-side's feasibility slack before intersecting with the column's integer or
-binary domain. A semi-range declaration considers both its inactive band and
-its active interval. The union must admit exactly one value.
-A base of one gives a constant power with the exponent's domain restrictions.
-Numerical constant objective expressions contribute to the objective offset.
+A declaration supplies a constant inside a power operand only when its effective
+range (including source slack and integrality) admits exactly one value. A base of
+one still retains the exponent's domain restrictions.
 An affine MIP source with no remaining graph definitions or domain predicates
 uses the ordinary linear source pipeline.
 
@@ -184,8 +145,7 @@ including the uppercase variants. The header partitions
 declaration-order coordinates by type. Bounds come from the variable and row
 bound records, and a row body or objective combines an expression graph with
 its sparse linear terms. Jacobian entries can carry explicit positions when
-the column counts are absent. Exact nonlinear objectives discard zero gradient
-coefficients after validating the gradient records. Initial guesses and advisory
+the column counts are absent. Initial guesses and advisory
 suffixes are read without changing the model. The CLI uses ordinal column names
 and selects the reader by `.nl` or `--format nl`.
 
@@ -193,14 +153,11 @@ Affine sources use the linear source pipeline. Polynomial bodies, logical
 constraints, common expressions, piecewise-linear terms and complementarity use the
 canonical polynomial source. Complementarity at coincident variable bounds
 accepts either sign of the algebraic body while keeping its domain active.
-Square root uses a nonnegative coordinate whose square equals its
-operand. Exponential, logarithmic, trigonometric and hyperbolic functions supported
-by the real-function theory capture the same expression graph. An evaluated quotient
-links a private coordinate to its numerator and nonzero denominator. A negative
-fixed integer power takes the reciprocal of the corresponding positive power.
-A fixed fractional exponent uses a principal real root. A variable exponent on
-a positive constant base uses the exponential of the exponent times the
-logarithm of the base. Conditionals and
+Square root and fractional powers use their principal real values. A quotient
+requires a nonzero denominator. Fixed negative integer powers use reciprocals,
+and variable powers with a positive constant base are supported. Exponential,
+logarithmic, trigonometric and hyperbolic functions supported by the real-function
+theory use the same expression graph. Conditionals and
 short-circuit logical operations guard the domains of their unevaluated operands.
 Inverse hyperbolic functions use logarithms and principal square roots with their
 source domains. Arctangent uses the principal real branch over all real inputs.
@@ -209,30 +166,22 @@ axis values directly. ASCII and IEEE binary values retain a written zero's sign
 for this branch selection, including through common expressions and selected branches.
 The reader rejects a branch-sensitive use when it cannot capture the zero sign.
 Inverse sine and cosine use their principal branches on the closed unit interval.
-Exact logistic retains its strictly increasing function of the operand.
-An improvement beyond a checked logistic objective value can be tested in the
-operand's order. The original expression still determines the reported objective.
-Direct exact inverse hyperbolic sine and tangent objectives also test strict
-improvement in the operand's order. Inverse hyperbolic tangent is strictly
-increasing on its open domain `(-1, 1)`. The original principal-root or quotient
-and logarithm graph determines the checked value. An endpoint proposal can
-reconstruct the graph's private coordinates before checking the source domains.
+Exact logistic and direct inverse hyperbolic sine and tangent objectives can
+check strict improvement in operand order. The original expression still determines
+the checked objective. Inverse hyperbolic tangent has the open domain `(-1, 1)`.
 Free algebraic rows impose no domain constraints.
 Function objectives use a private real coordinate linked to the source expression.
 Exact optimization carries the evaluated value through the strict cutoff and
 reports algebraic and symbolic objective values in original units.
 Binary floating-point values retain their encoded precision in either byte order.
-The `z` and `h` encodings use 16-bit operation codes. The `h` reader checks its
-64-bit coordinate indices and dimensions against the model's representable range.
+The binary `h` encoding admits 64-bit coordinate indices and dimensions within
+the model's representable range.
 With a positive feasibility tolerance, polynomial expressions, quotients,
 principal square roots, exponential and logarithmic expressions, extrema, complementarity and common definitions use
-shared quadratic lifting and float LP decisions. An evaluated quotient
-introduces a hard reciprocal relation that excludes a zero divisor. Minimum,
-maximum, absolute value and
-the positive part of a difference use hard extremum links. Piecewise-linear
-terms use those links and keep their zero anchor. Source row sides receive
-the configured tolerance. Witness checks evaluate the hard definitions from
-the reported variables and check the original rows and objective. Complementarity chooses
+shared quadratic lifting and float LP decisions. Graph definitions, including quotient domains, extrema and piecewise-linear
+terms, are hard relations. Piecewise-linear terms keep their zero anchor.
+Source row sides receive the configured tolerance, and witness checks use the
+original variables, rows and objective. Complementarity chooses
 an active variable bound with the corresponding body sign or a zero body.
 It uses the declaration tolerance at an endpoint and checks the body in its
 own units. For absolute-tolerance satisfaction, a refused float point at a fixed discrete
@@ -240,24 +189,15 @@ leaf can trigger an interior query over the declaration and row bands with the
 same complementarity guards and hard graph links. The original source check qualifies the proposal.
 Logical rows use reified comparisons and Boolean clauses. Logical truth
 uses the original operands without feasibility slack. Counting and numeric
-conditionals use hard selection links. A conditional or short-circuited quotient
-selects its original divisor only under the operand's evaluation guard and uses a
-unit divisor outside it. A guarded square root selects the original radicand only
-when evaluated and uses zero elsewhere. The source checker evaluates the same
-guards, retains algebraic intermediates, and can report an algebraic objective.
-Exponential and logarithmic expressions use a hard image link in opposite
-directions. An inactive logarithm uses a unit argument. A base-ten logarithm
-divides by the natural logarithm of ten. Source checks can retain symbolic
-intermediates and report a symbolic objective.
+conditionals preserve the hard selection relation.
+Inactive operands' domains remain free, and checks evaluate the same guards.
+Exponential and logarithmic expressions, including base-ten logarithms, keep
+their source meanings. Source checks can retain algebraic or symbolic
+intermediates and exact objective values.
 The exponential and logarithm links also express powers with a positive fixed
-base, hyperbolic sine and cosine, hyperbolic tangent, and logistic. Numerical
-hyperbolic tangent and logistic evaluate a nonpositive exponent over the
-operand's magnitude and use the operand's sign to select the result.
-Numerical inverse hyperbolic sine and cosine scale their principal square
-roots to keep the radicands finite, and cosine includes the endpoint one.
-Inverse hyperbolic tangent requires both logarithm arguments to be positive.
-An inactive domain predicate is free.
-Circular functions use shared spatial image links. Inverse sine and cosine
+base, hyperbolic sine and cosine, hyperbolic tangent, and logistic. Inverse
+hyperbolic cosine includes the endpoint one, and inactive domain restrictions
+remain free. Circular functions use shared spatial image links. Inverse sine and cosine
 retain their closed unit argument domain under the same evaluation guards.
 Two-argument arctangent bounds the principal angle in its two-operand box and
 retains the input zero signs at the cut. Its source check evaluates the angle
@@ -308,9 +248,8 @@ rendered objectives stay in source units when working rows are scaled.
 
 ## Source correspondence
 
-An edited `MpsModel.copy` transfers row and column provenance from the first matching
-reference in the original lists. A retained coefficient keeps its exact value while its
-binary64 bits match the captured projection. Replacement entries use their supplied doubles.
+`MpsModel.copy` preserves the exact source numbers of unchanged entries.
+Replacement entries use their supplied binary64 values.
 
 `MpsModel.toLinearSourceProblem` uses the parse overrides by default. A caller can
 supply a new set of overrides for the same storage mode. Changing between zero
@@ -335,22 +274,18 @@ rows and integer columns keep integrality. Indicator rows lower to implied `Line
 rows over Boolean literals, lowering binary indicator columns directly to Booleans
 and channeling non-binary indicator columns through inequality reifications; numerical rows
 enabled by a Boolean pin retain that premise, so retraction removes their authority.
-Objectives over integer backings use an exact positive multiplier when it fits, and
-an auxiliary equality otherwise; rendering
-undoes either exactly.
+Objectives over integer backings have an exact mapping back to their original
+units.
 Wide coefficients admit exact positive row normalization for the numerical LP.
 Rows in the automatically widened integer model have an exact finite check and
 can stay in the model when their optional LP projection is unavailable. A
 component that requires an unavailable LP projection remains unavailable. Under
 zero feasibility tolerance, complete and mixed execution retain exact checks for
-independent components whose rows admit projection. Feasibility connectivity
-excludes the auxiliary objective definition. A refutation settles the conjunction,
-while component satisfaction leaves the unavailable remainder undecided. Positive
-tolerance requires source-wide coverage for a refutation. MPS source preparation
-checks a row with no nonzero terms at zero activity and magnitude under its source
-tolerance. With absolute tolerance alone, this also applies to rows whose terms
-cancel. A side that excludes zero remains an explicit contradiction under the
-original guard.
+independent components whose rows admit projection. A refutation settles the
+conjunction, while component satisfaction leaves the
+unavailable remainder undecided. Positive tolerance requires source-wide
+coverage for a refutation. Contradictions from zero-activity rows retain their
+original guard and source tolerance.
 Under positive tolerance, MPS takes
 [open linear branch-and-bound](18-linear-arithmetic.md#numerical-open-linear-search)
 when bound closure leaves an integer side open.
@@ -367,13 +302,12 @@ column bounds `max(absolute, relative * abs(bound))`; integrality stays exact.
 [equilibration](21-lp-engine.md) kernel, with the engine's passes and no-scaling
 window, gives row `r` of the source as written, and the absolute tolerance applies to
 the scaled row `2^p(r) a·x`. The engine equilibrates its own working model, whose
-presolved rows, cuts and auxiliary columns can take other exponents. Each source fixes
-its exponents once from its coefficients, under the budget of the first reader that
-needs them, and a matrix whose nonzero magnitudes lie in `[0.2, 5]` or that holds a
-non-finite coefficient keeps every `p(r) = 0`. Witness acceptance, nominal-equivalence
-qualification, the absolute-tolerance envelope and leaf search rows read the source's
-exponents. Qualification owns sparse arrays of source columns and exact coefficients
-in authored order, keeping repeated columns separate for relative slack. LP
+presolved rows, cuts and auxiliary columns can take other exponents. Each source
+fixes its exponents once from its coefficients, independently of
+its working models and search state. Witness acceptance, nominal-equivalence
+qualification, the absolute-tolerance envelope and leaf search rows all read
+those source exponents. Relative slack counts authored term activities, including
+repetitions. LP
 relaxation rows, source and derived, carry no tolerance of their own: the
 float LP's feasibility tolerance on its equilibrated working rows serves as the row
 tolerance. At a fixed discrete leaf, a numerical contradiction on the nominal model
@@ -387,12 +321,9 @@ used by presolve and finite propagation. Rows involving continuous columns use t
 numerical LP. With a relative component, the working integer bounds use the slack
 of each declared side. Row sides with discrete activity and magnitude retain the union of the fixed-slack
 comparison and the comparison using the weighted sum of absolute coordinate values.
-A single lattice threshold suffices when the permitted slack cannot change that
-threshold over the declared ranges. Otherwise guarded comparisons retain the
-activity-dependent side, using the fixed-slack comparison whenever it holds.
-Signed magnitudes use exact discrete comparisons and retain open endpoints. Private
-coordinates have a unique assignment for each discrete source point and are
-excluded from the reported witness. Numerical LP decisions remain floating-point.
+The encoding preserves activity-dependent slack where needed, and all private
+coordinates have a unique assignment for each discrete source point. Numerical
+LP decisions remain floating-point.
 The absolute-tolerance envelope can also be requested explicitly,
 also for MPS with continuous columns. A requested envelope retains open sides and
 indicators, is solved exactly and uses exact completion without adding another slack.
@@ -504,7 +435,7 @@ integrality before publication, with its objective recomputed from original
 numbers. A rejected final witness cannot promote an earlier point to an optimum,
 and a source-inexact proposal supplies no refutation, bound or optimum authority.
 See [PreparedLinearSource](../klause/src/commonMain/kotlin/com/eignex/klause/solver/pipeline/PreparedLinearSource.kt)
-and [MpsMode](../klause-cli/src/commonMain/kotlin/com/eignex/klause/cli/MpsMode.kt).
+and [MpsMode](../klause-cli/src/commonMain/kotlin/com/eignex/klause/cli/mode/MpsMode.kt).
 
 Sequential mixed optimization pools over a linear source append bounded numerical
 frontier and joint-repair workers; [portfolios](14-portfolio.md) defines their
@@ -580,29 +511,18 @@ scalar lowering. Builtin rewrites preserve selected numeric ranks through compos
 capture, including Real qualifications whose arguments are integer literals.
 Definition arguments and results retain declared Real ranks with explicit
 integer-to-real coercions, including later queries on the retained model.
-Retained query evaluation records source result ranks in one typed traversal per
-query or specialized definition body. A selected conditional branch retains
-the common branch rank before enclosing polymorphic function lookup; lookup
-selects the instantiated source rank before inspecting its fixed interpretation.
-Each ground application receives a private result and typed argument coordinates.
-Named coordinates at the selected source parameter rank are reused directly;
-other arguments receive fresh typed captures. Congruence requires equal results
-whenever evaluated arguments are equal, including exact arithmetic arguments.
-The reducer can take representatives from an unconditional `distinct` assertion
-for each free sort. When these representatives cover every application argument
-and every representative tuple has an application, the reducer shares lookups
-into those applications. A known table range can cover results used as later
-arguments. Other ranks use pairwise congruence. Free sort identities have finite
-representative domains and interpreted arithmetic domains remain open.
-Model recipes restore original ranks, typed domain values, function entries and
+Retained query evaluation respects the same typed ranks, including the common
+rank of selected conditional branches in polymorphic calls. Ground functions use
+private result coordinates and enforce congruence whenever their evaluated
+arguments agree. Finite representative domains can admit shared application
+tables. Interpreted arithmetic domains remain open. Model recipes restore original
+ranks, typed domain values, function entries and
 total defaults while public scalar maps retain original scalar sorts.
 Unobserved arguments share an observed result as the total default at the same
 function rank; functions without applications receive a fresh typed result.
 
-Admission exposes ground helper bodies before scalar compilation when arrays or
-partial logarithm checks require it. The direct scalar lowering route evaluates each
-lexical `let` binding and each `define-fun` argument once, reusing its compiled
-value throughout the body.
+Admission exposes ground helper bodies when composite or partial-function
+checks require them.
 
 Global sort parameters retain their universal source obligations. Necessary ground
 instances can refute them; finite instance satisfaction alone supplies no SAT
@@ -646,19 +566,9 @@ interruption restores its context and a stopped query reports `unknown` without 
 diagnostic channels route independently to stdout, stderr or append-file sinks;
 switching destinations closes the previous owned sink, and reset restores both defaults.
 
-Annotations normalize before typed capture. Closed `:named` subterms introduce
-nullary definitions in postorder, while other metadata leaves the term unchanged.
-The scope infers each named body's sort and registers its typed definition in one
-operation; the containing command still validates its own lexical context.
-Explicit binding entry and exit frames share counted lexical names, keeping live
-scope storage linear in nested bindings; annotation and closedness walks charge
-the same execution control. The annotation walk reuses list cursors; both walks carry
-unbound atoms directly. The annotation walk also carries singleton binding names directly.
-The typed scope walk reuses evaluation cursors across single-binding `let` values and
-bodies, with continuations retaining the enclosing lexical scope.
-Literal tokens are classified before canonical term-name lookup. Qualified
-function names, sorts and indexes do not capture surrounding term binders.
-`define-const` abbreviates a nullary `define-fun`. Named definitions share the
+Closed `:named` subterms introduce nullary definitions in lexical scope. Other
+annotations preserve the term. Qualified function names, sorts and indexes do
+not capture term binders. `define-const` abbreviates a nullary `define-fun`. Named definitions share the
 declaration lifetime, including names introduced by assumptions and value queries.
 
 `reconstructSessionModel` captures owned scalar values, composite recipes, native
@@ -669,15 +579,11 @@ control; an unavailable certificate or exhausted representation reports an expli
 query error without replacing the retained model.
 
 Recursive command-session definitions use necessary ground equations for
-refutation. Initial instances use false or zero literals for Boolean, integer,
-real and bitvector arguments. Other sorts use fresh constants. A satisfying
-result requires either a total interpretation whose equations pass a counterexample
+refutation. A satisfying result requires either a total interpretation whose equations pass a counterexample
 check, or a checked integer ranking that proves all recursive calls decrease for
 arbitrary inputs, followed by evaluation of the source assertions.
-Call collection expands parallel lets and tracks conditional guards throughout
-definition bodies.
-Ground evaluation uses an explicit work stack and a resource allowance; exhausted
-work yields an inconclusive result and supplies no recursive completion claim.
+Ground evaluation and its counterexample checks share the command's resource
+allowance. Exhausted work yields an inconclusive result.
 
 ### Declaration policy
 
@@ -702,12 +608,9 @@ and bare spellings of a symbol share one identity, and a negative numeral must b
 written `(- n)`. A semicolon starts a line comment even when it directly follows a
 bare token.
 
-Structured sort equality, hashing and rendering use explicit work stacks. Frontend
-interning and composite sort-key operations charge their current execution control
-for structural work. A shared builtin result-sort helper keeps post-reduction
-bookkeeping consistent through composite lowering, including qualified and indexed
-operators and mixed numeric conditionals. Lexical scope, user ranks and source
-well-sortedness remain owned by the typed admission walk.
+The typed source owns lexical scope, well-sortedness and resolved ranks through
+composite lowering. Structural operations remain subject to the same execution
+control.
 
 Parallel `let` values read the enclosing scope. Typed nonrecursive `define-fun`
 macros capture their definition scope and check argument sorts even for unused
@@ -741,24 +644,11 @@ mathematical equality or disequality.
 ### Ground arrays
 
 After ground function exposure, arrays lower through read-over-write constraints,
-index congruence and reified extensional equality. A top-level equality binding an unaliased declared base array to an acyclic
-array term turns that base array into an alias directly. A reified comparison
-between arrays that share a DAG dominator reduces directly to pointwise equality
-at the store write indexes above that dominator without introducing a
-disequality witness. Other reified comparisons carry a disequality witness that
-follows one index path through nested arrays to distinct scalar values. Positive
-equality, index congruence and base-array reads emit guarded read agreements;
-reads that descend through nested store or conditional arrays become alias or
-conditional array terms rather than introducing agreements. Reads propagate
-downward through store, conditional and alias operands, skipping provably
-distinct literal, constant-offset, concatenation, extension and unconditionally
-asserted distinct index pairs; store write indexes and upward support links
-enter closure only for arrays participating in an extensional agreement. Reads of base arrays enforce index congruence, which pointwise store and
-conditional equations preserve; two-dimensional base arrays not participating in
-an extensional agreement emit direct pairwise outer-and-inner index congruence
-without cross-propagating unrelated inner reads. The encoding does not enumerate
-a bitvector address space or assume that a free sort is infinite. Scalar indexes
-and elements retain their source sorts and open bounds.
+index congruence and reified extensional equality. A general extensional
+disequality uses a witness path to distinct scalar values. Equality closes the
+needed read support. Aliases, stores and nested arrays preserve these obligations.
+The encoding neither enumerates bitvector address spaces nor assumes infinite
+free sorts. Scalar indexes and elements retain their source sorts and open bounds.
 
 Reconstruction gives every base array a total finite-store interpretation, sharing one
 typed default coordinate per element sort, and reconstructs store, conditional and
@@ -773,10 +663,7 @@ arrays, carrying the same semantic comparison and element-point interpretation.
 
 ### Linear and conditional lowering
 
-Boolean lowering folds constants and literal identities in AND, OR and IFF, so
-empty, duplicate and complementary operands keep their meaning without extra
-gates. Comparison literals are shared within a parse only when their folded exact
-rows agree completely.
+Boolean lowering preserves constant, duplicate and complementary operands.
 
 Real and mixed comparisons retain exact `Linear` rows with exact coefficients,
 strictness and Boolean reification, without frontend digit columns; numerical
@@ -786,11 +673,7 @@ comparisons keep exact denominator-cleared thresholds.
 Integer conditionals (`ite` and decision lists) retain native `Element` relations
 over branch values when finite, sharing one choice index across wide digit columns.
 A result with an open bound instead keeps guarded exact equalities to its branches.
-Affine real conditionals retain real `Element`. Comparisons against a conditional
-can lower to Boolean tests of its branches when the branch images are small, and
-definitions no surviving constraint needs are dropped after a dependency fixpoint.
-For up to eight Boolean inputs, a scalar defined by consistent, complete cases also
-supplies a verified affine row beside the source factors.
+Affine real conditionals retain real `Element`.
 
 The exact real component certifies difference fragments through the shared
 [linear LP route](18-linear-arithmetic.md#linear-real-arithmetic).
@@ -818,24 +701,16 @@ sign conditional.
 
 The standard integer operator `**` retains an integer output and its full integer
 semantics. Zero exponents give one, including `0**0`; negative exponents give zero
-except at bases one and minus one. Fixed negative exponents use integer conditions
-on those two unit bases and retain the independent power witness check.
-Positive exponents at other bases use the existing exact exponential and logarithm
-expressions for the absolute magnitude,
-with Euclidean parity controlling the sign. The logarithm's argument is positive
-on every branch. The `^` extension keeps fixed nonnegative powers. Original
+except at bases one and minus one. Positive exponents at nonunit bases preserve magnitude and Euclidean sign
+parity, with the logarithm defined on every branch. The `^` extension keeps
+fixed nonnegative powers. Original
 operation checks independently validate retained quotient, floor and power values
 before a witness is published.
 Arithmetic operands containing the partial logarithm extension retain their
 conditional activation, including the auxiliary equations and original checks.
-Mandatory constant equalities can substitute exact source coordinates before
-arithmetic reduction; their original defining equalities remain in the encoded
-source. Closed arithmetic and certified function enclosures simplify exact floors
-without introducing a finite search window. Zero-division interpretations retain
-the selected ground results and one total default for later fixed-model queries.
-Constant substitution distinguishes lexical literals from quoted source names.
-Rational recognition uses an explicit work stack and the containing execution
-control for every node, including deeply nested negations and divisions.
+Exact arithmetic simplification preserves original defining equalities and never
+introduces a guessed finite domain. Zero-division interpretations retain selected
+ground results and a total default for later fixed-model queries.
 
 ### Polynomial source lowering
 

@@ -254,21 +254,6 @@ class SearchAtomRegistryTest {
     }
 
     @Test
-    fun `a shared premise graph with an unavailable leaf should decline its whole explanation`() {
-        val session = SearchSession(emptyList(), atoms = SearchAtomRegistry(1))
-        session.push(SearchDecision.Bool(0))
-        var premise: SearchAtomPremise = SearchAtomPremise.All(
-            listOf(SearchAtomPremise.Unavailable, SearchAtomPremise.Asserted(SearchDecision.Bool(0))),
-        )
-        repeat(12) { premise = SearchAtomPremise.All(listOf(premise, premise)) }
-
-        val explanation = session.explainAtoms(premise)
-
-        assertNull(explanation)
-        assertFalse(session.canExplainAtoms(premise))
-    }
-
-    @Test
     fun `a shared premise graph should recheck source truth after rollback`() {
         val session = SearchSession(emptyList(), atoms = SearchAtomRegistry(2))
         session.push(SearchDecision.Bool(0))

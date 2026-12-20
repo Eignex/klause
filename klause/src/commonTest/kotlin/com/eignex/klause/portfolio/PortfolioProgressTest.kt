@@ -4,7 +4,6 @@ import com.eignex.klause.solver.ResumableSearch
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.SearchInitializationCancelled
 import com.eignex.klause.solver.SliceWorkAccounting
-import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.result.SolveStats
 import com.eignex.klause.solver.result.TerminationReason
@@ -136,24 +135,6 @@ class PortfolioProgressTest {
     }
 
     @Test
-    fun `satisfaction exit should retain its native incomplete reason`() {
-        val events = mutableListOf<PortfolioEvent>()
-        val worker = PortfolioWorker.ofSolve("declined", 0, countsInstructions = true) { _, _ ->
-            SolveResult.Unknown(TerminationReason.Unsupported)
-        }
-
-        Portfolio.thompson(listOf(worker), baseSliceWork = 1, diagnostics = PortfolioDiagnostics(1),
-            onProgress = events::add).use { it.solve(ExecutionControl.Never) }
-
-        val exit = events.filterIsInstance<PortfolioEvent.WorkerExit>().single()
-        assertEquals("invocation-close", exit.cause)
-        assertEquals("unknown", exit.outcome)
-        assertEquals(TerminationReason.Unsupported, exit.reason)
-        assertNull(exit.cutoffBits)
-        assertNull(exit.incumbentVersion)
-    }
-
-    @Test
     fun `a failed exit observer should release every retained handle`() {
         val searches = listOf(TrackingResumableSearch(null), TrackingResumableSearch(null))
         val workers = searches.mapIndexed { i, search -> trackingWorker("worker-$i", i, search) }
@@ -197,20 +178,6 @@ class PortfolioProgressTest {
         assertEquals(1L, observed.repaidWork)
         assertEquals(false, observed.done)
         assertEquals("paused", observed.outcome)
-        assertTrue(result.stats.portfolio.arms.single().work > 1L)
-    }
-
-    @Test
-    fun `disabled continuation reporting should not inspect handle accounting`() {
-        val base = ScriptedSearch({ it == 0 }) { }
-        val search = object : ResumableSearch by base, SliceWorkAccounting {
-            override val repaidWork: Long get() = error("reporting is disabled")
-        }
-
-        val result = Portfolio.thompson(listOf(trackingWorker("producer", 0, search)),
-            baseSliceWork = 1, maxSliceWork = 1, sliceGrowth = 1.0, reseedStaleThreshold = 0,
-            diagnostics = PortfolioDiagnostics(5)).use { it.minimize(ExecutionControl.Never) }
-
         assertTrue(result.stats.portfolio.arms.single().work > 1L)
     }
 

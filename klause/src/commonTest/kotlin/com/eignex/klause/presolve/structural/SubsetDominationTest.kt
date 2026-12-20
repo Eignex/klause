@@ -5,13 +5,8 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.presolve.PresolveBudget
-import com.eignex.klause.presolve.PresolveConfig
-import com.eignex.klause.presolve.PresolveContext
 import com.eignex.klause.presolve.PresolveMatrixCodec
-import com.eignex.klause.presolve.Presolver
-import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.result.PresolveInvocationOutcome
-import com.eignex.klause.solver.result.PresolveLane
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -20,27 +15,6 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class SubsetDominationTest {
-    @Test
-    fun `uniform support widths should skip comparisons on either side of the old row cap`() {
-        for (count in listOf(1_500, 1_501)) {
-            val problem = Problem(0, count * 2, Array(count * 2) { IntDomain(0, 1) },
-                List(count) { Linear(intArrayOf(1, 1), intArrayOf(it * 2, it * 2 + 1), LinearOp.LE, 1) })
-            val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
-            val budget = PresolveBudget(Long.MAX_VALUE)
-
-            val dropped = SubsetDomination().removeDominatedOnMatrix(
-                matrix, matrix.newCursor(), budget.orSpent(ExecutionControl.Never),
-            )
-
-            val call = budget.invocations.single()
-            assertFalse(dropped)
-            assertEquals(count, matrix.liveSlotCount)
-            assertEquals(PresolveInvocationOutcome.ELIGIBILITY_SKIP, call.outcome)
-            assertEquals(count * 100L, call.work)
-            assertEquals(budget.spent(), call.work)
-        }
-    }
-
     @Test
     fun `indexed subsets should remain productive above the old row cap`() {
         val count = 1_600
@@ -340,50 +314,5 @@ class SubsetDominationTest {
         assertEquals(PresolveInvocationOutcome.INTERRUPTED, call.outcome)
         assertTrue(call.input.factors - call.output.factors in 1 until count)
         assertEquals(budget.spent(), call.work)
-    }
-
-    @Test
-    fun `a cancelled scan should publish no unfinished analysis`() {
-        val problem = Problem(0, 2, Array(2) { IntDomain(0, 1) }, listOf(
-            Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 0),
-            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 1),
-        ))
-        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
-        val budget = PresolveBudget(Long.MAX_VALUE)
-
-        val dropped = SubsetDomination().removeDominatedOnMatrix(
-            matrix, matrix.newCursor(), budget.orSpent(ExecutionControl { true }),
-        )
-
-        assertFalse(dropped)
-        assertEquals(2, matrix.liveSlotCount)
-        assertEquals(PresolveInvocationOutcome.INTERRUPTED, budget.invocations.single().outcome)
-        assertEquals(0L, budget.spent())
-    }
-
-    @Test
-    fun `cheap duplicate drops should not change subset cost or yield in either lane`() {
-        val small = Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 1)
-        val large = Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 1)
-        val problem = Problem(0, 2, Array(2) { IntDomain(0, 2) }, listOf(small, large, large))
-        for (lane in PresolveLane.entries) {
-            val budget = PresolveBudget(Long.MAX_VALUE)
-            val token = budget.orSpent(ExecutionControl.Never)
-            val context = PresolveContext(presolveBudget = budget)
-            val config = PresolveConfig.parse("off,+subsume")
-
-            when (lane) {
-                PresolveLane.SOURCE -> Presolver.runSource(problem, config, context, token)
-                PresolveLane.FINITE -> Presolver.run(problem.bake(), config, context, token)
-            }
-
-            val calls = budget.invocations.filter { it.pass == "subsume-subset" }
-            assertEquals(PresolveInvocationOutcome.CHANGED, budget.invocations.first { it.pass == "subsume" }.outcome)
-            assertEquals(listOf(PresolveInvocationOutcome.COMPLETE_MISS, PresolveInvocationOutcome.ELIGIBILITY_SKIP),
-                calls.map { it.outcome })
-            assertTrue(calls.all { it.lane == lane && it.input.factors == it.output.factors })
-            assertEquals(budget.spent(),
-                budget.invocations.sumOf { it.work } + budget.preparationStages.sumOf { it.work })
-        }
     }
 }

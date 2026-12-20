@@ -31,6 +31,8 @@ internal class LocalSearchPhaseTimer(
         "selection-interrupted-ns" to 0L,
     )
 
+    // Interruption time is part of selection, including restoration during unwinding. A null pick
+    // is ordinary feedback, and retained source coverage may still carry value after interruption.
     fun measureScoringPick(pick: () -> Move?): Move? {
         recordObjectiveScoring("selection-picks")
         val start = now()

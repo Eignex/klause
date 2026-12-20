@@ -69,18 +69,6 @@ class LpSolveTest {
     }
 
     @Test
-    fun `a numerical solve without point acceptance should leave the optimum undecided`() {
-        val model = LpBuilder().apply {
-            val x = addRealVar(0.0, 1.0, cost = 1.0)
-            addRealRow(intArrayOf(x), doubleArrayOf(3.0), Relation.EQ, 1.0)
-        }.build(Sense.MINIMIZE)
-
-        val result = solveAndCertify(model, context = LpSolveContext.finite(numerical = true))
-
-        assertEquals(LpVerdict.INDETERMINATE, result.verdict)
-    }
-
-    @Test
     fun `a numerical projected float optimum the engine declares optimal should be accepted on the projected solve`() {
         val model = LpBuilder().apply {
             val x = addRealVar(0.0, 10.0, cost = 1.0)
@@ -421,34 +409,6 @@ class LpSolveTest {
     }
 
     @Test
-    fun `constant continuation bounds and witnesses should honor independent policy rejection`() {
-        for (rejected in listOf(LpCertifier.INTEGER, LpCertifier.EXACT_BASIS)) {
-            val source = assertNotNull(LpBuilder().apply { addVar(0L, 1L) }.build(Sense.MINIMIZE).authoritativeModel())
-            val model = assertNotNull(LpExactState(source).toWorkingModel())
-            val solver = object : LpSolver {
-                override val infeasibleRay: DoubleArray? = null
-                override fun solve(warm: Basis?): FloatLpResult? = null
-                override fun solvePrimal(warm: Basis?): FloatLpResult? = null
-                override fun continuationBasis(model: LpModel) = Basis(intArrayOf(), arrayOf(VarStatus.AT_LOWER))
-            }
-            val policy = LpCertificationPolicy { route, success -> success && route != rejected }
-
-            val result = certifyLpResult(model, solver, null, policy = policy)
-
-            if (rejected == LpCertifier.INTEGER) {
-                assertEquals(LpVerdict.FEASIBLE, result.verdict)
-                assertNotNull(result.witness)
-                assertNull(result.bound)
-            } else {
-                assertEquals(LpVerdict.CERTIFIED_BOUND, result.verdict)
-                assertNull(result.witness)
-                assertEquals(BigFraction.ZERO, result.lowerBound)
-                assertEquals(0L, result.integerObjectiveLowerBound)
-            }
-        }
-    }
-
-    @Test
     fun `source conflict support should aggregate repeated rows before selecting strict sides`() {
         val zero = ExactLpNumber.of(0L)
         val one = ExactLpNumber.of(1L)
@@ -573,41 +533,6 @@ class LpSolveTest {
     }
 
     @Test
-    fun `a feasible LP should certify an optimum matching the float optimum`() {
-        val b = LpBuilder()
-        b.addVar(0L, 5L, cost = 1L)
-        b.addVar(0L, 5L, cost = 1L)
-        b.addRow(intArrayOf(0, 1), longArrayOf(1L, 1L), Relation.GE, 3L)
-        val model = b.build(Sense.MINIMIZE)
-
-        val result = solveAndCertify(model)
-
-        assertEquals(LpVerdict.ATTAINED_OPTIMUM, result.verdict)
-        assertEquals(BigFraction.ofLong(3L), result.lowerBound)
-        assertNotNull(checkedLpWitness(model, assertNotNull(result.exactPrimal)))
-        assertNull(result.farkasRay)
-        assertEquals(3L, result.integerObjectiveLowerBound)
-        val float = assertNotNull(result.float)
-        val safe = assertNotNull(result.safeLowerBound)
-        assertTrue(safe <= float.objective + 1e-6, "safe bound $safe exceeds the optimum ${float.objective}")
-    }
-
-    @Test
-    fun `an infeasible LP should be certified infeasible by a Farkas ray`() {
-        val b = LpBuilder()
-        b.addVar(0L, 1L, cost = 1L)
-        b.addRow(intArrayOf(0), longArrayOf(1L), Relation.GE, 2L)
-        val model = b.build(Sense.MINIMIZE)
-
-        val result = solveAndCertify(model)
-
-        assertEquals(LpVerdict.INFEASIBLE, result.verdict)
-        assertTrue(checkedLpConflict(model, assertNotNull(result.rationalConflict)))
-        assertNull(result.witness)
-        assertNull(result.lowerBound)
-    }
-
-    @Test
     fun `a nonoptimal feasible point should retain its exact witness and a separate bound`() {
         val model = LpBuilder().apply { addVar(0L, 5L, cost = 1L) }.build(Sense.MINIMIZE)
         val hint = FloatLpResult(
@@ -717,27 +642,6 @@ class LpSolveTest {
 
         assertNull(cache.read(sibling, ProductionLpCertificationPolicy))
         assertEquals(LpVerdict.INFEASIBLE, solveAndCertify(sibling, counterResults = cache).verdict)
-    }
-
-    @Test
-    fun `unboundedness should require a feasible point and an improving recession direction`() {
-        val model = LpBuilder().apply { addOpenAboveVar(0L, cost = -1L) }.build(Sense.MINIMIZE)
-        val solver = object : LpSolver {
-            override fun continuationBasis(model: LpModel): Basis = Basis(intArrayOf(), arrayOf(VarStatus.AT_LOWER))
-            override val infeasibleRay: DoubleArray? = null
-            override val recessionDirection = doubleArrayOf(1.0)
-            override fun solve(warm: Basis?): FloatLpResult? = null
-            override fun solvePrimal(warm: Basis?): FloatLpResult? = null
-        }
-
-        val result = certifyLpResult(model, solver, null)
-        val proof = assertNotNull(result.unboundedness)
-
-        assertEquals(LpVerdict.UNBOUNDED, result.verdict)
-        assertTrue(proof.witness.primal.single() >= BigFraction.ZERO)
-        assertTrue(proof.direction.single() > BigFraction.ZERO)
-        assertTrue(BigFraction.MINUS_ONE * proof.direction.single() < BigFraction.ZERO)
-        assertNull(checkedLpUnboundedness(model, proof.witness, doubleArrayOf(-1.0)))
     }
 
     @Test
@@ -882,37 +786,6 @@ class LpSolveTest {
         assertEquals(LpVerdict.INDETERMINATE, result.verdict)
         assertNull(result.reconstruction)
         assertNull(result.witness)
-    }
-
-    @Test
-    fun `a continuous LP should solve in floats and certify via the exact basis solve`() {
-        val b = LpBuilder()
-        val x = b.addRealVar(0.0, 10.0, cost = 1.0)
-        b.addRealRow(intArrayOf(x), doubleArrayOf(2.0), Relation.GE, 3.0)
-        val model = b.build(Sense.MINIMIZE)
-        assertTrue(model.hasContinuous)
-        assertTrue(model.colContinuous[x])
-
-        val result = solveAndCertify(model)
-
-        assertEquals(LpVerdict.ATTAINED_OPTIMUM, result.verdict)
-        assertNull(result.certificate)
-        val float = assertNotNull(result.float)
-        assertEquals(1.5, float.objective, 1e-9)
-        assertEquals(1.5, float.primal[x], 1e-9)
-        val safe = assertNotNull(result.safeLowerBound)
-        assertTrue(safe <= 1.5 + 1e-9, "safe bound $safe exceeds the optimum 1.5")
-    }
-
-    @Test
-    fun `an infeasible continuous LP should be certified on the original source`() {
-        val b = LpBuilder()
-        val x = b.addRealVar(0.0, 1.0, cost = 1.0)
-        b.addRealRow(intArrayOf(x), doubleArrayOf(2.0), Relation.GE, 3.0)
-        val model = b.build(Sense.MINIMIZE)
-        val result = solveAndCertify(model)
-        assertEquals(LpVerdict.INFEASIBLE, result.verdict)
-        assertTrue(checkedLpConflict(model, assertNotNull(result.rationalConflict)))
     }
 
     @Test

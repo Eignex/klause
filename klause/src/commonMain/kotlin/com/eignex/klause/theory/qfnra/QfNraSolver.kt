@@ -144,6 +144,8 @@ internal class QfNraQuery(
                     yield(null)
                     continue
                 }
+                // Search can start at a committed reduction prefix. Replacing its snapshot
+                // discards regional coverage while the work ledger retains every attempt.
                 if (!acceptingWitness && !reduction.finished &&
                     (searching == null || progress.rootWork < progress.searchWork)
                 ) {

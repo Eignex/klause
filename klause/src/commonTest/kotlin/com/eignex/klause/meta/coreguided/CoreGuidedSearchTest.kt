@@ -208,12 +208,13 @@ class CoreGuidedSearchTest {
             Clause(intArrayOf(Lit.make(0, true), Lit.make(2, true))),
             Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true))),
         )).bake()
+        val clock = TestTimeSource()
         var cancelled = false
         val search = CoreGuidedSearch(source, LinearObjective(longArrayOf(1, 1, 1)),
             BacktrackParams(objectiveBoundSupplier = { 2.0 },
                 objectiveLowerBoundSink = { if (it == 1.0) cancelled = true }), LpSolveContext.Production,
-            maximumMillis = 2_000L, continueProductive = true)
-        val caller = ExecutionControl.after(60.seconds) or ExecutionControl { cancelled }
+            maximumMillis = 2_000L, timeSource = clock, continueProductive = true)
+        val caller = ExecutionControl.until(clock.markNow() + 60.seconds) or ExecutionControl { cancelled }
 
         val paused = search.runSlice(caller, Long.MAX_VALUE, -1L) {}
 

@@ -12,6 +12,8 @@ import com.eignex.util.collections.MutableIntLongMap
 
 internal class PreparedBooleanObjectiveDelta(val evaluator: BooleanObjectiveDelta?)
 
+// For flat Boolean folds, reverse leaf postings restrict each score to affected priced terms.
+// Accumulate exact integer differences before conversion so large cancelling changes remain visible.
 internal class BooleanObjectiveDelta private constructor(
     private val terms: IntArray,
     private val coefficients: LongArray,

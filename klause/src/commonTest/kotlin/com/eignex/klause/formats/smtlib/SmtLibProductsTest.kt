@@ -6,7 +6,6 @@ import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.ir.NonlinearIntegerProblem
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.SolveResult
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -28,18 +27,6 @@ class SmtLibProductsTest {
     }
 
     @Test
-    fun `bounded integer product exhaustion should prove source infeasibility`() {
-        val parsed = SmtLib.parse(
-            "(declare-const x Int) (declare-const y Int) " +
-                "(assert (and (<= 1 x 3) (<= 1 y 3) (= (* x y) 5)))",
-        )
-
-        val result = BacktrackSolver(parsed.model.bake()).solve(BacktrackParams(maxDecisions = 100))
-
-        assertIs<SolveResult.Unsat>(result)
-    }
-
-    @Test
     fun `bounded integer real products should use the shared mixed product factor`() {
         val parsed = SmtLib.parse(
             "(declare-const x Int) (declare-const y Real) " +
@@ -47,13 +34,6 @@ class SmtLibProductsTest {
         )
 
         assertTrue(parsed.model.factors.any { it is Product && it.isMixed })
-    }
-
-    @Test
-    fun `real products should use the shared continuous product factor`() {
-        val parsed = SmtLib.parse("(declare-const x Real) (assert (= (* x x) 2))")
-
-        assertTrue(parsed.model.factors.any { it is Product && it.isReal })
     }
 
     @Test

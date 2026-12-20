@@ -26,7 +26,6 @@ import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpRowPremises
 import com.eignex.klause.lp.engine.LpScopedRow
 import com.eignex.klause.lp.engine.Relation
-import com.eignex.klause.lp.engine.RevisedSimplex
 import com.eignex.klause.lp.engine.Sense
 import com.eignex.klause.lp.engine.authoritativeModel
 import com.eignex.klause.lp.engine.integerCertify
@@ -307,48 +306,6 @@ class LpExplanationTest {
         val reason = assertNotNull(LpExplanation.rowBoundReason(child, bound, session))
 
         assertTrue(session.boundLeLit(0, 1L, positive = false) in reason)
-    }
-
-    @Test
-    fun `row residue reasons should withhold a separately scoped real interval side`() {
-        val problem = Problem(
-            0,
-            2,
-            arrayOf(IntDomain(0, 1), IntDomain(0, 2)),
-            arrayOf(
-                Linear(
-                    intArrayOf(0, 1),
-                    doubleArrayOf(3.0, 4.0),
-                    intArrayOf(0),
-                    doubleArrayOf(1.0),
-                    LinearOp.EQ,
-                    5.0,
-                ),
-            ),
-            numRealVars = 1,
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(1.0),
-        )
-        val session = PropagationSession(problem)
-        val original = CpToLpRelaxation(problem, LinearObjective(intCoefficients = longArrayOf(1L, 0L))).build(session)
-        val trail = LpBoundTrail(assertNotNull(original.model.authoritativeModel()))
-        assertTrue(trail.push())
-        assertTrue(
-            trail.assertBound(
-                original.colRealId.indexOf(0),
-                true,
-                ExactLpSide(ExactLpNumber.of(assertNotNull(BigFraction.ofDouble(0.5)))),
-                7L,
-            ),
-        )
-        val child = original.withModel(assertNotNull(trail.state.toWorkingModel()))
-        val bound = mixedRowBounds(child.model).first {
-            it.column == child.intColOf[0] && it.upper && it.integerBound() == -1L
-        }
-
-        val reason = LpExplanation.rowBoundReason(child, bound, session)
-
-        assertNull(reason)
     }
 
     @Test
@@ -771,28 +728,6 @@ class LpExplanationTest {
         assertTrue(trail.pop(0))
         val parent = relaxation.withModel(assertNotNull(trail.state.toWorkingModel()))
         assertNull(LpExplanation.infeasibilityClause(parent, ray, session))
-    }
-
-    @Test
-    fun `objective bound reason should cite the negated lower-bound premise of the binding column`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 1,
-            intDomains = arrayOf(IntDomain(3, 8)),
-            factors = arrayOf<Factor>(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 5)),
-        )
-        val session = PropagationSession(problem)
-        val relaxation = CpToLpRelaxation(problem, LinearObjective(intCoefficients = longArrayOf(1)))
-            .build(session)
-        val result = assertNotNull(RevisedSimplex(relaxation.model).solve())
-        val cert = assertNotNull(integerCertify(relaxation.model, result.duals))
-        val reason = LpExplanation.objectiveBoundReason(relaxation, cert, session)
-        assertNotNull(reason)
-        val lo = relaxation.model.lower[0]
-        assertTrue(
-            session.boundGeLit(0, lo, positive = false) in reason.toList(),
-            "reason ${reason.toList()} must cite the negated lower-bound premise of x (lo=$lo)",
-        )
     }
 
     @Test

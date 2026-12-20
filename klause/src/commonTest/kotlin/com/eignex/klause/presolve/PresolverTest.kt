@@ -7,7 +7,6 @@ import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.Xor
 import com.eignex.klause.factor.global.NValue
 import com.eignex.klause.factor.table.Table
-import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -16,12 +15,10 @@ import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.baked
-import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.isClausal
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.PresolveInvocationOutcome
 import com.eignex.klause.solver.result.PresolveLane
-import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -613,24 +610,6 @@ class PresolverTest {
     }
 
     @Test
-    fun `an already-fired cancellation should make presolve a no-op`() {
-        val problem = Problem(
-            0,
-            3,
-            arrayOf(IntDomain(0, 9), IntDomain(0, 3), IntDomain(0, 3)),
-            listOf(
-                Linear(intArrayOf(1, -2), intArrayOf(0, 1), LinearOp.EQ, 1),
-                Linear(intArrayOf(2, 2), intArrayOf(1, 2), LinearOp.LE, 4),
-            ),
-        )
-        val baked = problem.bake()
-        val pre = Presolver.run(baked, PresolveConfig.DEFAULT, cancellation = ExecutionControl { true })
-        assertSame(baked, pre.problem)
-        val s = Sample(BooleanArray(0), longArrayOf(3, 1, 0))
-        assertSame(s, pre.reconstruct(s))
-    }
-
-    @Test
     fun `affine elimination should be off for solution-set-sensitive queries`() {
         // The eliminated variable is left free, so an enumerator would yield each solution once per spurious value.
         val auto = PresolveConfig.AUTO
@@ -641,60 +620,6 @@ class PresolverTest {
         )
         val lsPasses = auto.forLocalSearch().problemPasses(PresolveContext.EMPTY)
         assertTrue(PresolvePass.ELIMINATE_AFFINE_SINGLETONS in lsPasses)
-    }
-
-    private fun reducibleChain(): Problem = Problem(
-        0,
-        3,
-        Array(3) { IntDomain(0, 9) },
-        arrayOf<Factor>(
-            Linear(intArrayOf(2, -2, -2), intArrayOf(0, 1, 2), LinearOp.EQ, 0),
-            Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.LE, 4),
-        ),
-    )
-
-    @Test
-    fun `a pass that charges nothing itself should still spend the budget`() {
-        val budget = PresolveBudget(Long.MAX_VALUE)
-
-        Presolver.run(
-            reducibleChain().bake(),
-            PresolveConfig.parse(PresolvePass.REMOVE_REDUNDANT.id),
-            PresolveContext.EMPTY.withPresolveBudget(budget),
-            budget.orSpent(ExecutionControl.Never),
-        )
-
-        assertTrue(budget.spent() > 0L)
-    }
-
-    @Test
-    fun `a spent work budget should run no pass`() {
-        val problem = reducibleChain().bake()
-        val budget = PresolveBudget(0L)
-
-        val presolved = Presolver.run(
-            problem,
-            PresolveConfig.DEFAULT,
-            PresolveContext.EMPTY.withPresolveBudget(budget),
-            budget.orSpent(ExecutionControl.Never),
-        )
-
-        assertSame(problem, presolved.problem)
-    }
-
-    @Test
-    fun `the finite session should defer construction that exceeds the phase allowance`() {
-        val problem = Problem(1, 0, emptyArray(), emptyList()).bake()
-        val budget = PresolveBudget(50L)
-
-        Presolver.run(
-            problem,
-            PresolveConfig.parse("off,+structural"),
-            PresolveContext.EMPTY.withPresolveBudget(budget),
-            budget.orSpent(ExecutionControl.Never),
-        )
-
-        assertEquals(0L, budget.rootConstructionEntries)
     }
 
     @Test

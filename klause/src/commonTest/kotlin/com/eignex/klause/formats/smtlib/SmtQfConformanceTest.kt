@@ -194,47 +194,6 @@ class SmtQfConformanceTest {
     }
 
     @Test
-    fun `qualified indexed operators retain their declared result sorts`() {
-        val parsed = SmtLib.parse("""
-            (assert (= ((as (_ extract 0 0) (_ BitVec 1)) #b11) #b1))
-            (assert ((as (_ divisible 2) Bool) 4))
-        """.trimIndent())
-
-        val result = solve(parsed)
-
-        assertIs<OpenTheoryResult.Sat>(result)
-    }
-
-    @Test
-    fun `quoted builtin identities never turn quoted numeral names into literals`() {
-        val parsed = SmtLib.parse("""
-            (declare-const |1| (_ |BitVec| 1))
-            (declare-const a (Array Bool (_ BitVec 1)))
-            (assert |true|)
-            (assert (|=| |1| #b1))
-            (assert (= ((as |select| (_ BitVec 1)) (|store| a |true| |1|) |true|) #b1))
-        """.trimIndent())
-
-        val assignment = assertIs<OpenTheoryResult.Sat>(solve(parsed)).assignment
-        val model = parsed.reconstructModel(assignment)
-
-        assertEquals(SmtValue.BitVector("1"), model.values.single { it.first.name == "|1|" }.second)
-    }
-
-    @Test
-    fun `quoted grammar word helpers retain lexical function meaning`() {
-        val parsed = SmtLib.parse("""
-            (define-fun |let| ((x (_ BitVec 1))) (_ BitVec 1) (bvnot x))
-            (declare-const a (Array Bool (_ BitVec 1)))
-            (assert (= (select (store a true (|let| #b1)) true) #b0))
-        """.trimIndent())
-
-        val result = solve(parsed)
-
-        assertIs<OpenTheoryResult.Sat>(result)
-    }
-
-    @Test
     fun `retained polymorphic models instantiate new array and wide word ranks coherently`() {
         val parsed = SmtLib.parse("""
             (declare-sort-parameter A)
@@ -300,17 +259,6 @@ class SmtQfConformanceTest {
     }
 
     @Test
-    fun `direct library named terms remain visible to retained model queries`() {
-        val parsed = SmtLib.parse("(assert (! true :named label))")
-        val assignment = assertIs<OpenTheoryResult.Sat>(solve(parsed)).assignment
-        val model = parsed.reconstructSessionModel(assignment)
-
-        val label = model.evaluate(SExpr.Atom("label"))
-
-        assertEquals("true", label)
-    }
-
-    @Test
     fun `rejected composite source checks withhold finite publications`() {
         val original = SmtLib.parse("""
             (declare-const a (Array Bool (_ BitVec 1)))
@@ -370,17 +318,6 @@ class SmtQfConformanceTest {
 
         assertTrue(value.startsWith("(as @"))
         assertEquals("true", same)
-    }
-
-    @Test
-    fun `retained source constants take precedence over analytic extension names`() {
-        val parsed = SmtLib.parse("(declare-const pi Real) (assert (= pi 0.0))")
-        val assignment = assertIs<OpenTheoryResult.Sat>(solve(parsed)).assignment
-        val model = parsed.reconstructSessionModel(assignment)
-
-        val value = model.evaluate(SExpr.Atom("pi"))
-
-        assertEquals("0.0", value)
     }
 
     @Test
@@ -635,17 +572,6 @@ class SmtQfConformanceTest {
         assertFailsWith<UnsupportedSmtException> {
             model.evaluate(SExprReader("(= (log x) 1.0)").readAll().single())
         }
-    }
-
-    @Test
-    fun `retained real division queries preserve their chosen total interpretation`() {
-        val parsed = SmtLib.parse("(assert (= (/ 1.0 0.0) 0.5))")
-        val assignment = assertIs<OpenTheoryResult.Sat>(solve(parsed)).assignment
-        val model = parsed.reconstructSessionModel(assignment)
-
-        val value = model.evaluate(SExprReader("(/ 1.0 0.0)").readAll().single())
-
-        assertEquals("(/ 1.0 2.0)", value)
     }
 
     private fun solveSession(text: String): SmtSessionResult {

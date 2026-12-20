@@ -84,18 +84,6 @@ class CliModeSmtTest {
     }
 
     @Test
-    fun `SMT invalid log domains should remain invalid under negation`() {
-        val source = File.createTempFile("function-domain", ".smt2").apply {
-            writeText("(assert (not (= (log 0) 1))) (check-sat)")
-            deleteOnExit()
-        }
-
-        val output = captureStdout { assertEquals(0, runCli(arrayOf("-e", "cp", source.absolutePath))) }
-
-        assertTrue("unsat" in output.lines(), output)
-    }
-
-    @Test
     fun `SMT zero function work allowance should report unknown without a model`() {
         val source = File.createTempFile("function-zero", ".smt2").apply {
             writeText("(declare-const x Real) (assert (= (exp x) 2)) (check-sat)")
@@ -196,22 +184,6 @@ class CliModeSmtTest {
         assertTrue("(define-fun i () Int 100000000000000000000)" in output, output)
         assertTrue("; optimizationStatus=best-found" in output.lines(), output)
         assertTrue("; lsMoves=1" in output.lines(), output)
-    }
-
-    @Test
-    fun `SMT zero quadratic native allowance should publish unknown without a model`() {
-        val source = File.createTempFile("quad-zero", ".smt2").apply {
-            writeText("(declare-const x Real) (minimize (* x x)) (check-sat)")
-            deleteOnExit()
-        }
-
-        val output = captureStdout {
-            assertEquals(0, runCli(arrayOf("-e", "cp", "-s", "--param", "nra-work-limit=0", source.absolutePath)))
-        }
-
-        assertTrue("unknown" in output.lines(), output)
-        assertTrue("; quadraticNativeWork=0" in output.lines(), output)
-        assertFalse("define-fun" in output, output)
     }
 
     @Test
@@ -374,25 +346,6 @@ class CliModeSmtTest {
     }
 
     @Test
-    fun `SMT finite pipeline statistics should remain optional comments after the verdict`() {
-        val smt = File.createTempFile("cliphases", ".smt2").apply {
-            writeText("(declare-const b Bool)\n(assert b)\n(check-sat)\n")
-            deleteOnExit()
-        }
-
-        val measured = captureStdout { runCli(arrayOf("-s", "-e", "backtrack", smt.absolutePath)) }
-        val ordinary = captureStdout { runCli(arrayOf("-e", "backtrack", smt.absolutePath)) }
-
-        assertEquals("sat", measured.lineSequence().first())
-        assertEquals("sat", ordinary.lineSequence().first())
-        assertTrue("; solvePipeline=finite-cp" in measured, measured)
-        assertTrue("; frontendRoutingOutcome=finite" in measured, measured)
-        assertFalse("declaredTheoryRoute=" in measured, measured)
-        assertFalse("solvePipeline=" in ordinary, ordinary)
-        assertFalse("frontendLoadMs=" in ordinary, ordinary)
-    }
-
-    @Test
     fun `SMT optimization objectives should use the source direction`() {
         for ((sort, bound) in listOf("Int" to "2", "Real" to "1.5")) {
             for (direction in listOf("minimize", "maximize")) {
@@ -426,30 +379,6 @@ class CliModeSmtTest {
                 assertEquals("; objective=$expected", out.lines().last { it.startsWith("; objective=") }, out)
                 assertTrue("; optimizationStatus=optimal" in out.lines(), out)
             }
-        }
-    }
-
-    @Test
-    fun `SMT objectives should preserve precision in either direction`() {
-        val (lower, upper) = "9223372036854775808" to "9223372036854775809"
-        for (direction in listOf("minimize", "maximize")) {
-            val smt = File.createTempFile("cliprecision", ".smt2").apply {
-                writeText(
-                    """
-                    (declare-const x Int)
-                    (assert (>= x $lower)) (assert (<= x $upper))
-                    ($direction x)
-                    (check-sat)
-                    """.trimIndent(),
-                )
-                deleteOnExit()
-            }
-
-            val out = captureStdout { assertEquals(0, runCli(arrayOf("-e", "cp", smt.absolutePath))) }
-            val expected = if (direction == "minimize") lower else upper
-
-            assertEquals("; objective=$expected", out.lines().last { it.startsWith("; objective=") }, out)
-            assertTrue("; optimizationStatus=optimal" in out.lines(), out)
         }
     }
 

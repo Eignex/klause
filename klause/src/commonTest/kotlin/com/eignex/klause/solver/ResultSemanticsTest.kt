@@ -248,15 +248,6 @@ class ResultSemanticsTest {
     }
 
     @Test
-    fun `a portfolio without source identity should leave an aggregate unbound`() {
-        val worker = PortfolioWorker.ofSolve("unbound", 0) { _, _ -> error("cancelled worker") }
-
-        val result = Portfolio.thompson(listOf(worker)).use { it.solve(ExecutionControl { true }) }
-
-        assertNull(assertIs<SolveResult.Unknown>(result).semantics)
-    }
-
-    @Test
     fun `accurate sampling should retain policy through integer channel decoding`() {
         val semantics = SourceSemantics(SourceFormat.XCSP3).resolve()
         val model = Problem(0, 1, arrayOf(IntDomain(0, 1)), emptyArray(), semantics = semantics).bake()

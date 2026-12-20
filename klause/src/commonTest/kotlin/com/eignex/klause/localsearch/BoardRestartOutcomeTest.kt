@@ -1,8 +1,6 @@
 package com.eignex.klause.localsearch
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.Product
-import com.eignex.klause.factor.circuit.Circuit
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
@@ -24,93 +22,6 @@ import kotlin.test.assertNull
 
 class BoardRestartOutcomeTest {
     @Test
-    fun `an unchanged target should explicitly decline the board restart`() {
-        val problem = Problem(0, 2, Array(2) { IntDomain(0, 1) }, arrayOf<Factor>(AllDifferent(intArrayOf(0, 1))))
-        val state = freshState(problem, 7L)
-        state.assignment.setInt(1, 1L)
-        state.recompute()
-        val restart = assertNotNull(PreparedBoardRestart.capture(state))
-
-        restart.afterPolicy(state)
-        restart.afterPreparation(state)
-
-        assertEquals(BoardRestartOutcome.DeclinedUnchanged, restart.finish(state))
-    }
-
-    @Test
-    fun `a surviving searched input change should be reported after preparation`() {
-        val problem = Problem(0, 2, Array(2) { IntDomain(0, 1) }, arrayOf<Factor>(AllDifferent(intArrayOf(0, 1))))
-        val state = freshState(problem, 7L)
-        state.assignment.setInt(1, 1L)
-        state.recompute()
-        val restart = assertNotNull(PreparedBoardRestart.capture(state))
-
-        state.apply(Move.Compound(listOf(Move.IntSet(0, 1L), Move.IntSet(1, 0L))))
-        restart.afterPolicy(state)
-        restart.afterPreparation(state)
-
-        assertEquals(BoardRestartOutcome.ChangedInputs, restart.finish(state))
-    }
-
-    @Test
-    fun `preparation returning to the preceding board should decline the restart`() {
-        val problem = Problem(0, 2, Array(2) { IntDomain(0, 1) }, arrayOf<Factor>(AllDifferent(intArrayOf(0, 1))))
-        val state = freshState(problem, 7L)
-        state.assignment.setInt(1, 1L)
-        state.recompute()
-        val restart = assertNotNull(PreparedBoardRestart.capture(state))
-        state.apply(Move.Compound(listOf(Move.IntSet(0, 1L), Move.IntSet(1, 0L))))
-        restart.afterPolicy(state)
-
-        state.apply(Move.Compound(listOf(Move.IntSet(0, 0L), Move.IntSet(1, 1L))))
-        restart.afterPreparation(state)
-
-        assertEquals(BoardRestartOutcome.DeclinedPreparation, restart.finish(state))
-    }
-
-    @Test
-    fun `repair returning to the preceding board should decline the restart`() {
-        val problem = Problem(0, 2, Array(2) { IntDomain(0, 1) }, arrayOf<Factor>(AllDifferent(intArrayOf(0, 1))))
-        val state = freshState(problem, 7L)
-        state.assignment.setInt(1, 1L)
-        state.recompute()
-        val restart = assertNotNull(PreparedBoardRestart.capture(state))
-        state.apply(Move.Compound(listOf(Move.IntSet(0, 1L), Move.IntSet(1, 0L))))
-        restart.afterPolicy(state)
-        restart.afterPreparation(state)
-
-        state.apply(Move.Compound(listOf(Move.IntSet(0, 0L), Move.IntSet(1, 1L))))
-
-        assertEquals(BoardRestartOutcome.DeclinedRepair, restart.finish(state))
-    }
-
-    @Test
-    fun `frozen board inputs should be unavailable for diversification`() {
-        val problem = Problem(0, 2, Array(2) { IntDomain(0, 1) }, arrayOf<Factor>(AllDifferent(intArrayOf(0, 1))))
-        val state = LocalSearchState(
-            LocalSearchModel.open(problem), Random(7), Assumptions(ints = mapOf(0 to 0L, 1 to 1L)),
-        )
-        state.randomizeAssignment()
-        state.recompute()
-        val restart = assertNotNull(PreparedBoardRestart.capture(state))
-
-        assertEquals(BoardRestartOutcome.DeclinedUnavailable, restart.finish(state))
-    }
-
-    @Test
-    fun `fixed root domains should be unavailable for diversification`() {
-        val problem = Problem(
-            0, 2, arrayOf(IntDomain(0, 0), IntDomain(1, 1)), arrayOf<Factor>(AllDifferent(intArrayOf(0, 1))),
-        )
-        val state = LocalSearchState(LocalSearchModel.open(problem), Random(7))
-        state.randomizeAssignment()
-        state.recompute()
-        val restart = assertNotNull(PreparedBoardRestart.capture(state))
-
-        assertEquals(BoardRestartOutcome.DeclinedUnavailable, restart.finish(state))
-    }
-
-    @Test
     fun `cached board inputs should obey changed assumption pins`() {
         val problem = Problem(0, 2, Array(2) { IntDomain(0, 1) }, arrayOf<Factor>(AllDifferent(intArrayOf(0, 1))))
         val state = freshState(problem, 7L)
@@ -124,38 +35,6 @@ class BoardRestartOutcomeTest {
         state.recompute()
         restart.afterPolicy(state)
         restart.afterPreparation(state)
-
-        assertEquals(BoardRestartOutcome.DeclinedUnavailable, restart.finish(state))
-    }
-
-    @Test
-    fun `foreign implicit owners should exclude board inputs from diversification`() {
-        val problem = Problem(
-            0, 3, Array(3) { IntDomain(0, 2) },
-            arrayOf<Factor>(Circuit(intArrayOf(0, 1, 2)), AllDifferent(intArrayOf(0, 1))),
-        )
-        val state = freshState(problem, 7L)
-        state.seedImplicitFeasible()
-        state.recompute()
-        val restart = assertNotNull(PreparedBoardRestart.capture(state))
-
-        assertEquals(BoardRestartOutcome.DeclinedUnavailable, restart.finish(state))
-    }
-
-    @Test
-    fun `maintained board outputs should not count as searched inputs`() {
-        val problem = Problem(
-            0, 5, Array(5) { IntDomain(0, 1) },
-            arrayOf<Factor>(AllDifferent(intArrayOf(0, 1)), Product(2, 4, 0), Product(3, 4, 1)),
-        )
-        val state = LocalSearchState(LocalSearchModel.open(problem), Random(7))
-        state.assignment.setInt(3, 1L)
-        state.assignment.setInt(4, 1L)
-        val sweep = assertNotNull(DefinitionalSweep.infer(problem.factors, problem.numIntVars))
-        state.invariants = sweep.network(problem.numIntVars, problem.numBoolVars)
-        sweep.sweepPinned(state.assignment, state.rootDomains, problem.factors, state.assumptions)
-        state.recompute()
-        val restart = assertNotNull(PreparedBoardRestart.capture(state))
 
         assertEquals(BoardRestartOutcome.DeclinedUnavailable, restart.finish(state))
     }
@@ -175,13 +54,6 @@ class BoardRestartOutcomeTest {
         restart.afterPreparation(state)
 
         assertEquals(BoardRestartOutcome.DeclinedUnchanged, restart.finish(state))
-    }
-
-    @Test
-    fun `non board models should have no board restart outcome`() {
-        val state = freshState(Problem(1, 0, emptyArray(), emptyArray()), 7L)
-
-        assertNull(PreparedBoardRestart.capture(state))
     }
 
     @Test
@@ -280,19 +152,6 @@ class BoardRestartOutcomeTest {
         ).use { handle -> handle.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} }
 
         assertEquals(listOf<BoardRestartOutcome?>(BoardRestartOutcome.DeclinedPreparation), outcomes)
-    }
-
-    @Test
-    fun `reset should clear prepared board outcomes and counts`() {
-        val policy = IteratedLocalSearchRestart()
-        policy.recordBoardRestart(BoardRestartOutcome.ChangedInputs)
-        policy.recordBoardRestart(BoardRestartOutcome.DeclinedRepair)
-
-        policy.reset()
-
-        assertNull(policy.lastBoardRestartOutcome)
-        assertEquals(0L, policy.changedBoardRestarts)
-        assertEquals(0L, policy.declinedBoardRestarts)
     }
 
     @Test

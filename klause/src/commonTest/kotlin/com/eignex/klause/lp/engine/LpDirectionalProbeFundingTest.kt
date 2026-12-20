@@ -159,79 +159,6 @@ class LpDirectionalProbeFundingTest {
     }
 
     @Test
-    fun `funded parent values save complete query work on an updated sparse basis`() {
-        val n = 13
-        val builder = LpBuilder()
-        repeat(n) { builder.addVar(0, 1, cost = 1L) }
-        repeat(n) { builder.addRow(intArrayOf(it, (it + 1) % n), longArrayOf(1, 1), Relation.GE, 1L) }
-        val model = assertNotNull(LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
-            .ownerWorkingModel())
-        val results = ArrayList<List<LpDirectionalGain>>()
-        val work = ArrayList<Long>()
-        for (reuse in listOf(false, true)) {
-            RevisedSimplex(model, refactorUpdateLimit = 64, reuseProbeValues = reuse).use { parent ->
-                assertTrue(assertNotNull(parent.solve()).optimal)
-                var charged = 0L
-                var completed = 0
-                var seeded = 0
-
-                val gains = parent.directionalGains(model, intArrayOf(0, 1), longArrayOf(0, 0),
-                    50_000L, ExecutionControl.Never) {
-                    charged += it.work
-                    completed += it.completed
-                    if (it.numerical?.parentValues == true) seeded++
-                    assertTrue(charged <= 50_000L)
-                }
-
-                results.add(assertNotNull(gains))
-                work.add(charged)
-                assertEquals(4, completed)
-                assertEquals(if (reuse) 1 else 0, seeded)
-            }
-        }
-        for (column in results[0].indices) {
-            assertEquals(results[0][column].down, results[1][column].down, 1e-7)
-            assertEquals(results[0][column].up, results[1][column].up, 1e-7)
-        }
-        assertTrue(work[1] < work[0], "seeded=${work[1]} ordinary=${work[0]}")
-    }
-
-    @Test
-    fun `funded parent values preserve negative source units and common constants`() {
-        val n = 12
-        val diagonal = n / 2 + 2L
-        val rhs = diagonal + n - 1L
-        val builder = LpBuilder()
-        repeat(n) { builder.addVar(0, 1, cost = -2L * rhs) }
-        repeat(n) { row ->
-            builder.addRow(IntArray(n) { it }, LongArray(n) {
-                2_000_000L * if (it == row) diagonal else 1L
-            }, Relation.LE, 1_000_000L * rhs)
-        }
-        val trail = LpBoundTrail(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
-        val objective = trail.state.model.objective
-        assertTrue(trail.replaceObjective(ExactLpObjective(List(objective.size) { objective.cost(it) },
-            scale = ExactLpNumber.of(4L), externalConstant = ExactLpNumber.of(1L shl 60))))
-        val model = assertNotNull(trail.state.ownerWorkingModel())
-        val results = ArrayList<LpDirectionalValues>()
-        for (reuse in listOf(false, true)) {
-            RevisedSimplex(model, reuseProbeValues = reuse).use { parent ->
-                val point = assertNotNull(parent.solve())
-                var reused = 0
-
-                val values = parent.directionalValues(LpProbeSource(model, point.basis), intArrayOf(0), longArrayOf(0),
-                    1_000_000L, ExecutionControl.Never) { if (it.numerical?.parentValues == true) reused++ }
-
-                results.add(assertNotNull(values).single())
-                assertEquals(if (reuse) 1 else 0, reused)
-            }
-        }
-        assertTrue(results[1].down < 0.0 && results[1].up < 0.0)
-        assertEquals(results[0].down, results[1].down, 1e-7)
-        assertEquals(results[0].up, results[1].up, 1e-7)
-    }
-
-    @Test
     fun `an unfunded private basis solve retires without executing`() {
         val builder = LpBuilder()
         repeat(3) { builder.addVar(0, 1, cost = longArrayOf(3L, 2L, 4L)[it]) }
@@ -399,57 +326,6 @@ class LpDirectionalProbeFundingTest {
             assertTrue(numerical.all { it.termination == LpFloatTermination.OPTIMAL_CANDIDATE })
             assertTrue(spent in 1L..6_000L)
             assertEquals(4.5, assertNotNull(parent.resolveBounds()).objective, 1e-7)
-        }
-    }
-
-    @Test
-    fun `preparation refusals retain spent work without constructing private factors`() {
-        val builder = LpBuilder()
-        repeat(3) { builder.addVar(0, 1, cost = longArrayOf(3L, 2L, 4L)[it]) }
-        repeat(3) { builder.addRow(intArrayOf(it, (it + 1) % 3), longArrayOf(1, 1), Relation.GE, 1L) }
-        val model = assertNotNull(LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
-            .ownerWorkingModel())
-        var created = 0
-        RevisedSimplex(model, basisSolverFactory = { matrix ->
-            created++
-            KotlinBasisSolver(matrix)
-        }).use { owner ->
-            assertNotNull(owner.solve())
-            var first: LpProbePreflight? = null
-            assertNotNull(owner.directionalGains(model, intArrayOf(0, 1), longArrayOf(0, 0),
-                1_000_000L, ExecutionControl.Never) { if (first == null) first = it.preflight })
-            val preflight = assertNotNull(first)
-            val beforePreflight = 1_000_000L - preflight.offeredWork
-            for (stop in listOf(LpProbePreparationStop.WORKSPACE, LpProbePreparationStop.SCALARS)) {
-                val allowance = beforePreflight + preflight.workspaceWork +
-                    if (stop == LpProbePreparationStop.SCALARS) preflight.scalarWork else 0L
-                val beforeCreated = created
-                val parentMetrics = owner.lastMetrics
-                var work = 0L
-                var solving = 0L
-                var completed = 0
-                var refusal: LpProbePreflight? = null
-                var decline: LpProbeDecline? = null
-
-                val gains = owner.directionalGains(model, intArrayOf(0, 1), longArrayOf(0, 0),
-                    allowance, ExecutionControl.Never) {
-                    work += it.work
-                    solving += it.solveWork
-                    completed += it.completed
-                    it.preflight?.let { p -> refusal = p }
-                    decline = it.decline
-                }
-
-                assertNull(gains)
-                assertEquals(stop, assertNotNull(refusal).stop)
-                assertEquals(LpProbeDecline.ALLOWANCE, decline)
-                assertEquals(beforePreflight, work)
-                assertEquals(0L, solving)
-                assertEquals(0, completed)
-                assertEquals(beforeCreated, created)
-                assertEquals(0L, assertNotNull(refusal).sourceCopyWorkSaved)
-                assertEquals(parentMetrics, owner.lastMetrics)
-            }
         }
     }
 

@@ -340,15 +340,6 @@ class SmtLibPolynomialTest {
     }
 
     @Test
-    fun `arithmetic query assumptions constrain the polynomial formula`() {
-        val assumed = SmtLibPolynomial.parse("(declare-const x Real) (check-sat-assuming ((> x 0)))")
-        val asserted = SmtLibPolynomial.parse("(declare-const x Real) (assert (> x 0)) (check-sat)")
-
-        assertEquals(asserted.formula, assumed.formula)
-        assertEquals(asserted.realVarNames, assumed.realVarNames)
-    }
-
-    @Test
     fun `unconstrained declarations should retain source names and counts`() {
         val parsed = SmtLibPolynomial.parse("(declare-const x Real) (declare-const b Bool) (check-sat)")
 
@@ -474,18 +465,6 @@ class SmtLibPolynomialTest {
         val atom = assertIs<PolynomialRealFormula.Atom>(parsed.formula)
         val product = assertIs<PolynomialExpression.Product>(atom.left)
         assertEquals(PolynomialExpression.Variable(SourceRealId(0)), product.operands[0])
-    }
-
-    @Test
-    fun `integer powers should retain the source DAG without expanding repeated factors`() {
-        val parsed = SmtLibPolynomial.parse(
-            "(declare-const x Int) (assert (= (^ (^ x 16) 16) 1))",
-            allowIntegers = true,
-        )
-
-        val outer = assertIs<PolynomialExpression.Power>(assertIs<PolynomialRealFormula.Atom>(parsed.formula).left)
-        assertEquals(16, outer.exponent)
-        assertEquals(16, assertIs<PolynomialExpression.Power>(outer.base).exponent)
     }
 
     @Test

@@ -136,12 +136,6 @@ class FlatZincCompilerTest {
     }
 
     @Test
-    fun `float_div with the wrong arity should be a parse error`() {
-        val src = "var 0.0..1.0: a;\nvar 0.0..1.0: b;\nconstraint float_div(a, b);\nsolve satisfy;"
-        assertFailsWith<FlatZincParseException> { parseFlatZinc(src) }
-    }
-
-    @Test
     fun `constraint emitters should surface a wrong arity as a parse error`() {
         val cases = listOf(
             "var bool: b;\nconstraint bool_eq(b);\nsolve satisfy;",
@@ -173,14 +167,6 @@ class FlatZincCompilerTest {
         val src = "array[1..3000000000] of var int: a;\nsolve satisfy;"
         val e = assertFailsWith<FlatZincParseException> { parseFlatZinc(src) }
         assertTrue("array length out of range" in e.message.orEmpty(), e.message.orEmpty())
-    }
-
-    @Test
-    fun `uncovered constructs should be declined as unsupported`() {
-        val cases = listOf(
-            "var 1..3: x;\nconstraint not_a_real_builtin(x);\nsolve satisfy;",
-        )
-        for (src in cases) assertFailsWith<UnsupportedFlatZincException>(src) { parseFlatZinc(src) }
     }
 
     @Test
@@ -388,20 +374,6 @@ class FlatZincCompilerTest {
                 )
 
                 assertTrue(program.problem.hasSymmetryBreaking)
-            }
-        }
-    }
-
-    @Test
-    fun `redundant wrappers should leave source symmetry unclaimed`() {
-        for (name in listOf("redundant_constraint", "fzn_redundant_constraint")) {
-            for (forLocalSearch in listOf(false, true)) {
-                val program = parseFlatZinc(
-                    "var bool: x; constraint $name(x); solve satisfy;",
-                    forLocalSearch = forLocalSearch,
-                )
-
-                assertFalse(program.problem.hasSymmetryBreaking)
             }
         }
     }

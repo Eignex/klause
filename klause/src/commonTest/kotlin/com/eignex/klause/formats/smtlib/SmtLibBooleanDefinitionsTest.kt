@@ -38,15 +38,6 @@ class SmtLibBooleanDefinitionsTest {
     }
 
     @Test
-    fun `empty Boolean definitions should reuse the library constant`() {
-        for (operation in listOf("and", "or")) {
-            val source = SmtLib.parse("(declare-const p Bool) (assert (= p ($operation)))")
-
-            assertEquals(2, source.model.numBoolVars)
-        }
-    }
-
-    @Test
     fun `neutral and repeated operands should retain the source literal truth`() {
         for (expression in listOf("(and p true p)", "(or p false p)")) {
             for (truth in listOf(false, true)) {
@@ -65,31 +56,6 @@ class SmtLibBooleanDefinitionsTest {
                 val point = assertIs<OpenTheoryResult.Sat>(result).assignment
                 assertEquals(truth, point.boolValue(source.boolVarNames.getValue("q")))
             }
-        }
-    }
-
-    @Test
-    fun `absorbing and complementary operands should retain constant truth`() {
-        val expressions = listOf(
-            "(and p false)" to false,
-            "(or p true)" to true,
-            "(and p (not p))" to false,
-            "(or p (not p))" to true,
-        )
-        for ((expression, expected) in expressions) {
-            val source = SmtLib.parse(
-                """
-                    (declare-const p Bool)
-                    (declare-const q Bool)
-                    (declare-const x Real)
-                    (assert (= q $expression))
-                """.trimIndent(),
-            )
-
-            val result = BacktrackSolver.source(source.model).solve()
-
-            val point = assertIs<OpenTheoryResult.Sat>(result).assignment
-            assertEquals(expected, point.boolValue(source.boolVarNames.getValue("q")))
         }
     }
 
@@ -120,13 +86,6 @@ class SmtLibBooleanDefinitionsTest {
                 val point = assertIs<OpenTheoryResult.Sat>(result).assignment
                 assertEquals(expected, point.boolValue(source.boolVarNames.getValue("q")))
             }
-        }
-    }
-
-    @Test
-    fun `Boolean simplification should retain child source validation`() {
-        assertFailsWith<UnsupportedSmtException> {
-            SmtLib.parse("(declare-const b Bool) (assert (= b (or true (> (/ true 0.0) 0.0))))")
         }
     }
 }

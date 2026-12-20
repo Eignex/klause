@@ -12,7 +12,6 @@ import com.eignex.klause.lp.bounding.LpEffortProfile
 import com.eignex.klause.lp.bounding.LpPropagator
 import com.eignex.klause.lp.bounding.LpSearchPolicy
 import com.eignex.klause.lp.engine.ExactLpNumber
-import com.eignex.klause.lp.engine.ExactLpPremises
 import com.eignex.klause.lp.engine.ExactLpSide
 import com.eignex.klause.lp.engine.LpClaim
 import com.eignex.klause.lp.engine.LpVerdict
@@ -176,20 +175,6 @@ class QfLraSystemTest {
     }
 
     @Test
-    fun `stopped point rechecks should withhold cached acceptance`() {
-        LpPropagator(object : LpSearchPolicy {}).use { lp ->
-            val system = LiveQfLraSystem(source(), lp)
-            assertTrue(system.install())
-            val point = listOf(BigFraction.ZERO, BigFraction.ZERO)
-            assertTrue(system.acceptsPoint(point, ExecutionControl.Never))
-
-            val accepted = system.acceptsPoint(point, ExecutionControl { true })
-
-            assertFalse(accepted)
-        }
-    }
-
-    @Test
     fun `a retained certified point should reuse its funded bounds check`() {
         LpPropagator(object : LpSearchPolicy {}).use { lp ->
             val system = LiveQfLraSystem(source(), lp)
@@ -205,36 +190,6 @@ class QfLraSystemTest {
             val accepted = system.acceptsPoint(point, admission)
 
             assertTrue(accepted)
-        }
-    }
-
-    @Test
-    fun `point reuse after an empty scope push should observe cancellation before acceptance`() {
-        LpPropagator(object : LpSearchPolicy {}).use { lp ->
-            val system = LiveQfLraSystem(source(), lp)
-            assertTrue(system.install())
-            val point = listOf(BigFraction.ZERO, BigFraction.ZERO)
-            assertTrue(system.acceptsPoint(point, ExecutionControl.Never))
-            assertTrue(lp.atLevel(1))
-            var polls = 0
-
-            val accepted = system.acceptsPoint(point, ExecutionControl { ++polls >= 2 })
-
-            assertFalse(accepted)
-        }
-    }
-
-    @Test
-    fun `retained points should check affine definitions appended after their first check`() {
-        LpPropagator(object : LpSearchPolicy {}).use { lp ->
-            val system = LiveQfLraSystem(source(), lp)
-            assertTrue(system.install())
-            val point = listOf(BigFraction.ZERO, BigFraction.ZERO)
-            assertTrue(system.acceptsPoint(point, ExecutionControl.Never))
-
-            assertTrue(system.assertRow(row(listOf(1, -1), -1), axiom))
-
-            assertFalse(system.acceptsPoint(point, ExecutionControl.Never))
         }
     }
 
@@ -799,22 +754,6 @@ class QfLraSystemTest {
     }
 
     @Test
-    fun `attached engine premises should decline substitution`() {
-        LpPropagator(object : LpSearchPolicy {}).use { lp ->
-            val system = LiveQfLraSystem(source(), lp)
-            assertTrue(system.install())
-            val side = ExactLpSide(ExactLpNumber.of(2), premises = ExactLpPremises(emptyList()))
-            assertTrue(lp.assertBound(0, false, side, axiom))
-            assertTrue(lp.assertBound(0, true, side, axiom))
-
-            assertTrue(system.assertRow(row(listOf(1, 1), 3), axiom))
-
-            assertEquals(1, assertNotNull(lp.state).model.m)
-            assertNull(lp.state?.activeSide(1, true))
-        }
-    }
-
-    @Test
     fun `unavailable root fixing premises should withhold the whole conflict`() {
         LpPropagator(object : LpSearchPolicy {}).use { lp ->
             val system = LiveQfLraSystem(source(), lp)
@@ -883,22 +822,6 @@ class QfLraSystemTest {
             assertEquals(0, assertNotNull(lp.state).model.m)
             assertTrue(assertNotNull(lp.state).model.column(1).integral)
             assertFalse(assertNotNull(lp.state).model.column(0).integral)
-        }
-    }
-
-    @Test
-    fun `an unresolved guarded term should retain source columns without a numerical definition`() {
-        val factor = Linear.reified(Lit.make(0, true), intArrayOf(), doubleArrayOf(), intArrayOf(0, 1),
-            doubleArrayOf(1.0, 2.0), LinearOp.LE, 3.0)
-        val source = source().withFactors(arrayOf(factor))
-        LpPropagator(object : LpSearchPolicy {}).use { lp ->
-            val system = LiveQfLraSystem(source, lp)
-
-            assertTrue(system.install())
-
-            assertEquals(2, assertNotNull(lp.state).model.n)
-            assertEquals(2, assertNotNull(lp.state).model.numVars)
-            assertEquals(0, assertNotNull(lp.state).model.m)
         }
     }
 

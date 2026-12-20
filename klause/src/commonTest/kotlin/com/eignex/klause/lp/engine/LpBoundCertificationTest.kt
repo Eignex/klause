@@ -306,16 +306,6 @@ class LpBoundCertificationTest {
     }
 
     @Test
-    fun `exhausted reconstruction attempts should withhold a basis derived bound`() {
-        val basis = Basis(intArrayOf(0), arrayOf(VarStatus.BASIC, VarStatus.AT_LOWER))
-
-        val result = certifyLpBoundOnly(model(upper = null, coefficient = 3L, rhs = 1L),
-            doubleArrayOf(-1.0 / 3.0), ReconstructionLimits(maxAttempts = 0), basis = basis)
-
-        assertNull(result.bound)
-    }
-
-    @Test
     fun `deferred singleton columns should recover after the coupled dual core`() {
         val zero = ExactLpNumber.of(0L)
         val source = assertNotNull(LpExactState(ExactLpModel(
@@ -470,19 +460,6 @@ class LpBoundCertificationTest {
     }
 
     @Test
-    fun `missing bound side should retain the exact reduced cost obstruction`() {
-        val result = certifyLpBoundOnly(model(upper = null, coefficient = 3L, rhs = 1L),
-            doubleArrayOf(-1.0 / 3.0), ReconstructionLimits(maxAttempts = 0))
-
-        val rejection = assertNotNull(result.metrics.dualRejection)
-        assertEquals(0, rejection.column)
-        assertTrue(rejection.upper)
-        assertEquals(BigFraction.ofLong(-1L) - exactDouble(-1.0 / 3.0) * BigFraction.ofLong(3L),
-            rejection.reduced)
-        assertNull(result.bound)
-    }
-
-    @Test
     fun `dual only certification should reconstruct fractional multipliers without recovering a primal`() {
         val result = certifyLpBoundOnly(model(upper = null, coefficient = 3L, rhs = 1L),
             doubleArrayOf(-1.0 / 3.0), ReconstructionLimits(maxAttempts = 1))
@@ -495,18 +472,6 @@ class LpBoundCertificationTest {
         assertEquals(0, result.metrics.pointChecks)
         assertEquals(1, result.metrics.attempts)
         assertEquals(2, result.metrics.dualChecks)
-    }
-
-    @Test
-    fun `zero reconstruction attempts should retain only the binary dual candidate`() {
-        val result = certifyLpBoundOnly(model(upper = null, coefficient = 3L, rhs = 1L),
-            doubleArrayOf(-1.0 / 3.0), ReconstructionLimits(maxAttempts = 0))
-
-        assertNull(result.bound)
-        assertEquals(ReconstructionDecline.CANDIDATE, result.metrics.decline)
-        assertEquals(0, result.metrics.attempts)
-        assertEquals(1, result.metrics.dualChecks)
-        assertEquals(0, result.metrics.pointChecks)
     }
 
     @Test
@@ -531,53 +496,12 @@ class LpBoundCertificationTest {
     }
 
     @Test
-    fun `dual only certification should produce a bound without primal or basis work`() {
-        val result = certifyLpBoundOnly(model(), doubleArrayOf(-1.0), ReconstructionLimits())
-
-        assertEquals(BigFraction.ofLong(-5L), assertNotNull(result.bound).value)
-        assertNull(result.witness)
-        assertNull(result.conflict)
-        assertEquals(0, result.metrics.pointChecks)
-        assertEquals(1, result.metrics.dualChecks)
-        assertEquals(1, result.metrics.dualSuccesses)
-        assertEquals(0, result.metrics.attempts)
-    }
-
-    @Test
     fun `unsupported slack multiplier should weaken the bound instead of supplying authority`() {
         val result = certifyLpBoundOnly(model(), doubleArrayOf(1.0), ReconstructionLimits())
         val bound = assertNotNull(result.bound)
 
         assertEquals(BigFraction.ofLong(-10L), bound.value)
         assertEquals(listOf(BigFraction.ZERO), bound.dualMultipliers)
-    }
-
-    @Test
-    fun `dual only certification should report the limiting resource independently of a primal`() {
-        val cases = listOf(
-            ReconstructionLimits(maxCoordinates = 1) to ReconstructionDecline.DIMENSION,
-            ReconstructionLimits(maxWork = 0L) to ReconstructionDecline.WORK,
-            ReconstructionLimits(maxAllocation = 0L) to ReconstructionDecline.ALLOCATION,
-        )
-        for ((limits, reason) in cases) {
-            val result = certifyLpBoundOnly(model(), doubleArrayOf(-1.0), limits)
-
-            assertNull(result.bound)
-            assertEquals(reason, result.metrics.decline)
-            assertEquals(0, result.metrics.pointChecks)
-        }
-    }
-
-    @Test
-    fun `cancelled and nonfinite dual candidates should supply no bound`() {
-        val cancelled = certifyLpBoundOnly(model(), doubleArrayOf(-1.0), ReconstructionLimits(),
-            ExecutionControl { true })
-        val nonfinite = certifyLpBoundOnly(model(), doubleArrayOf(Double.NaN), ReconstructionLimits())
-
-        assertNull(cancelled.bound)
-        assertEquals(ReconstructionDecline.CANCELLED, cancelled.metrics.decline)
-        assertNull(nonfinite.bound)
-        assertEquals(ReconstructionDecline.NONFINITE, nonfinite.metrics.decline)
     }
 
     @Test

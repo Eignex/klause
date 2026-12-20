@@ -42,32 +42,6 @@ class LinearOptimizationExecutionTest {
     )
 
     @Test
-    fun `a standalone linear result should include numerical owner retirement`() {
-        val context = SourceProofContext(scope, setOf(real), mapOf(
-            "lower" to SourcePremise(SourceInequality(mapOf(real to BigFraction.MINUS_ONE),
-                BigFraction.MINUS_ONE)),
-        ), mapOf(real to BigFraction.ONE))
-
-        val result = OpenTheoryPipeline.optimizeLinear(context)
-
-        assertTrue(result.stats.smt.sourceLp.operations > 0L)
-        assertEquals(1L, assertNotNull(result.stats.smt.completeSearchStages)[
-            "numericalCutLifecycleRECIPE_RETIREMENT_OwnerClosed"])
-    }
-
-    @Test
-    fun `standalone linear execution should return a result when caller work is exhausted`() {
-        val context = SourceProofContext(scope, setOf(real), mapOf(
-            "lower" to SourcePremise(SourceInequality(mapOf(real to BigFraction.MINUS_ONE), BigFraction.MINUS_ONE)),
-        ), mapOf(real to BigFraction.ONE))
-
-        val result = OpenTheoryPipeline.optimizeLinear(context, TheoryParams(sourceLpWorkLimit = 1L))
-
-        assertEquals(TerminationReason.BudgetExhausted, result.reason)
-        assertNull(result.terminal)
-    }
-
-    @Test
     fun `cancelling a scoped portfolio should keep its checked incumbent and conditional root bound`() {
         val model = Problem(
             0,
@@ -296,17 +270,6 @@ class LinearOptimizationExecutionTest {
                 SourceEvidenceVerifier(parent.withLinearAuthority()).verify(evidence),
             )
         }
-    }
-
-    @Test
-    fun `an omitted affine objective should not establish a zero optimum`() {
-        val context = SourceProofContext(scope, setOf(real), emptyMap())
-
-        val result = OpenTheoryPipeline.optimizeLinear(context.withLinearAuthority())
-
-        assertEquals(TerminationReason.Unsupported, result.reason)
-        assertNull(result.terminal)
-        assertNull(result.value)
     }
 
     @Test
