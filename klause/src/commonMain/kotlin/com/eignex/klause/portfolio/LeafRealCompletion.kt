@@ -9,7 +9,7 @@ import com.eignex.klause.localsearch.Completion
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.relaxation.LeafRealResult
-import com.eignex.klause.lp.relaxation.LeafRealSolver
+import com.eignex.klause.lp.relaxation.leafRealFeasibility
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
@@ -47,8 +47,6 @@ internal class LeafRealCompletion(
 
     private val encoders = problem.selectedFactorProjections()
     private val encoding = LinearCompletionEncoding(encoders)
-    private var leafSolver: LeafRealSolver? = null
-    private var closed = false
     private val exactChoices = !context.numericalDeductions && !toleranceCheck.permitsToleranceOptimum()
     private val absCompletion = if (exactChoices &&
         problem.factors.any { (it is Abs && it.isReal) || (it is ArrayMinMax && it.isReal && it.leafEnforced) }
@@ -131,14 +129,15 @@ internal class LeafRealCompletion(
             toleranceCheck.permitsToleranceOptimum(),
             leafToleranceModel = (toleranceCheck as? FiniteSourceAcceptance)?.leafToleranceModel,
         )
-        val solver = leafSolver ?: LeafRealSolver(problem, objective, sink = null, context = context).also {
-            leafSolver = it
-        }
-        val real = solver.solve(
+        val real = leafRealFeasibility(
+            problem,
+            objective,
             candidate,
             cancellation,
-            toleranceCheck = check,
             sink = sink,
+            context = context,
+            toleranceCheck = check,
+            encoders = encoders,
             sourceEncoding = encoded,
         )
         val stats = sink.snapshot()
@@ -164,13 +163,7 @@ internal class LeafRealCompletion(
         }
     }
 
-    override fun close() {
-        if (closed) return
-        closed = true
-        val solver = leafSolver
-        leafSolver = null
-        solver?.close()
-    }
+    override fun close() = Unit
 
     private companion object {
         // LP work in local-search moves, at the rates a portfolio weighs a node by: LP work per node, and moves per

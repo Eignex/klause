@@ -140,10 +140,9 @@ and source scope.
 When all discrete coordinates are fixed and continuous columns remain, the first
 candidate requests completion regardless of its floating score, since an exact
 rational solution need not have a zero-violation floating representation.
-Completion runs strictly at candidate publication and startup boundaries through a
-retained warm-started LP solver (`LeafRealSolver`) that updates discrete column
-bounds and reuses its simplex basis across candidates, consuming the same move
-allowance.
+Completion runs strictly at candidate publication and startup boundaries by
+solving the residual LP over continuous columns with all discrete coordinates
+pinned, consuming the same move allowance.
 
 Before the first incumbent, changed repair and restart poses can request completion
 once their finite rows and integer domains hold. A run retains one unsuccessful
