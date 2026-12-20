@@ -15,7 +15,6 @@ import com.eignex.klause.portfolio.PortfolioTerminalCheck
 import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.solver.ProblemClass
 import com.eignex.klause.solver.ProblemProfile
-import com.eignex.klause.solver.ResumableSearch
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.evidence.SourceEvidence
 import com.eignex.klause.solver.objective.LinearObjective

@@ -12,7 +12,6 @@ import com.eignex.klause.solver.SearchInitializationCancelled
 import com.eignex.klause.solver.SlicePausableSearch
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.Verification
-import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.floorDouble
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.result.PresolveStats
@@ -491,7 +490,11 @@ internal fun FinitePipeline.executeIndependent(
                 val hasOtherUnfinished = optStates.any { it !== state && !it.finished }
                 val sliceNodes = request.nodeBudget?.let { maxOf(1L, it.decisionsLeft() / withoutPoint) } ?: -1L
                 val sliceMillis = deadlineSliceMillis(stop, withoutPoint + 1)
-                val fullChild = request.child(state.block, root, companions, childOptimize = true) ?: break
+                val fullChild = request.child(state.block, root, companions, childOptimize = true)
+                if (fullChild == null) {
+                    state.finished = true
+                    break
+                }
                 state.child = fullChild
                 val resumable = try {
                     openResumableOptimize(fullChild)
@@ -520,7 +523,7 @@ internal fun FinitePipeline.executeIndependent(
                         } else {
                             handle.runSlice(stop, sliceMillis, sliceNodes, onIncumbent)
                         }
-                    } catch (stopped: SearchInitializationCancelled) {
+                    } catch (_: SearchInitializationCancelled) {
                         reason = reason ?: interruptedReason()
                         null
                     }
@@ -557,7 +560,7 @@ internal fun FinitePipeline.executeIndependent(
                     val sliceChild = if (runToEnd) fullChild else request.child(
                         state.block, root, companions, childOptimize = true,
                         childCancellation = sliceStop, childBudget = sliceBudget,
-                    ) ?: break
+                    ) ?: continue
                     fun noteGrace() {
                         if (withoutPoint <= 1) return
                         if (sliceBudget != null && graceNodesEnd == Long.MAX_VALUE) {
@@ -609,8 +612,8 @@ internal fun FinitePipeline.executeIndependent(
                     if (stop() || request.nodeBudget?.exhausted() == true) break
                     val remainingPending = pending.size - pendingIndex
                     val resumable = state.resumable
-                    val child = requireNotNull(state.child)
                     if (resumable != null) {
+                        val child = state.child ?: continue
                         progressed = true
                         val sliceNodes = when {
                             pending.size == 1 -> -1L
@@ -629,7 +632,7 @@ internal fun FinitePipeline.executeIndependent(
                                 recordPoint(state, inc.sample, child.objective?.evaluateExact(inc.sample),
                                     resumable.workerLabel, allowAfterStop = false)
                             }
-                        } catch (stopped: SearchInitializationCancelled) {
+                        } catch (_: SearchInitializationCancelled) {
                             reason = reason ?: interruptedReason()
                             null
                         }
@@ -648,7 +651,11 @@ internal fun FinitePipeline.executeIndependent(
                         val phase2Child = request.child(
                             state.block, root, companions, childOptimize = true,
                             childCancellation = sliceStop, childBudget = sliceBudget,
-                        ) ?: break
+                        )
+                        if (phase2Child == null) {
+                            state.finished = true
+                            continue
+                        }
                         val result = execute(
                             phase2Child,
                             FiniteExecutionCallbacks(

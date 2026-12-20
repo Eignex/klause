@@ -175,6 +175,7 @@ internal class ResumableBlockSearch(
     }
 }
 
+@Suppress("TooGenericExceptionCaught") // construction failure closes the allocated portfolio executor
 internal fun FinitePipeline.openResumableOptimize(request: FiniteExecutionRequest): ResumableBlockSearch? {
     if (!request.optimize || request.objective == null || request.sourceControls != null ||
         request.preparedPlan.weightedClauses != null

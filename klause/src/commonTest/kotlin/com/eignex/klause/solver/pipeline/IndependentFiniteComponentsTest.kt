@@ -18,6 +18,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TestTimeSource
 
 class IndependentFiniteComponentsTest {
     @Test
@@ -240,5 +242,27 @@ class IndependentFiniteComponentsTest {
         val best = assertNotNull(outcome.bestSample)
         assertEquals(count.toLong() + 2L, cost.evaluateLong(best))
         assertTrue(budget.spent <= budget.limit)
+    }
+
+    @Test
+    fun `non-resumable portfolio handles multi-block deadline slicing without failing on skipped setup`() {
+        val problem = Problem.of(0, 4, Array(4) { IntDomain(0, 3) }, arrayOf(
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 2),
+            Linear(intArrayOf(1, 1), intArrayOf(2, 3), LinearOp.GE, 2),
+        ))
+        val cost = LinearObjective(intCoefficients = longArrayOf(1, 2, 3, 4))
+        val shape = FiniteSolveShape(problem, true, false, null, cost, null, null)
+        val clock = TestTimeSource()
+        val deadline = ExecutionControl.until(clock.markNow() + 10.seconds)
+        val request = SourceExecutionPolicy(lpCeiling = LpConfig.OFF, portfolioArms = 2).finiteRequest(
+            shape, FiniteEngine.MIXED, presolveConfig = PresolveConfig.NONE,
+            cancellation = deadline, randomSeed = 17L,
+        )
+
+        val result = FinitePipeline.solve(request, FiniteSolveCallbacks({}, {}))
+
+        val outcome = assertIs<FiniteSolveOutcome.Completed>(result.outcome)
+        assertEquals(FiniteSolveVerdict.OPTIMAL, outcome.verdict)
+        assertEquals(8L, cost.evaluateLong(assertNotNull(outcome.bestSample)))
     }
 }

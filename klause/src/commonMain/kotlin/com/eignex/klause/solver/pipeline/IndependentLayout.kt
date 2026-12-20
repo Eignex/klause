@@ -190,17 +190,23 @@ internal fun PreparedFactorProjections.extractGroupLayout(
                 if (!scan.visit(1L + factor.boolVars.size + factor.intVars.size + factor.variables.reals.size)) {
                     return null
                 }
-                for (id in factor.boolVars) if (!seenBool[id]) {
-                    seenBool[id] = true
-                    groupBools.add(id)
+                for (id in factor.boolVars) {
+                    if (!seenBool[id]) {
+                        seenBool[id] = true
+                        groupBools.add(id)
+                    }
                 }
-                for (id in factor.intVars) if (!seenInt[id]) {
-                    seenInt[id] = true
-                    groupInts.add(id)
+                for (id in factor.intVars) {
+                    if (!seenInt[id]) {
+                        seenInt[id] = true
+                        groupInts.add(id)
+                    }
                 }
-                for (id in factor.variables.reals) if (!seenReal[id]) {
-                    seenReal[id] = true
-                    groupReals.add(id)
+                for (id in factor.variables.reals) {
+                    if (!seenReal[id]) {
+                        seenReal[id] = true
+                        groupReals.add(id)
+                    }
                 }
                 for (target in targets) {
                     val encoder = encoder(index, target)
