@@ -5,6 +5,7 @@ import com.eignex.klause.localsearch.LocalSearchPreparation
 import com.eignex.klause.propagation.PropagationProblem
 import com.eignex.klause.propagation.SharedPropagationIndexes
 import com.eignex.klause.solver.Sample
+import com.eignex.klause.solver.SharedRootLpPoint
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.CandidateVerifier
 import com.eignex.klause.solver.incumbent.EngineInvocation
@@ -34,6 +35,7 @@ internal class SharedPools(
     val identity: ModelIdentity? = null,
     val acceptedIncumbents: IncumbentSource<Sample, Double>? = null,
     val propagationIndexes: SharedPropagationIndexes? = null,
+    val rootLpPoint: SharedRootLpPoint? = null,
 ) {
     fun offerSolution(
         model: ModelIdentity,

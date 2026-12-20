@@ -170,8 +170,27 @@ class PortfolioWorker private constructor(
     /** Stream diverse samples, honouring [cancel] (set when the collector stops). */
     fun samples(cancel: ExecutionControl): Sequence<Sample> = samplesFn(cancel)
 
+    private var extraClose: (() -> Unit)? = null
+
+    internal fun alsoClose(resource: AutoCloseable?): PortfolioWorker {
+        if (resource == null) return this
+        val previous = extraClose
+        extraClose = {
+            try {
+                resource.close()
+            } finally {
+                previous?.invoke()
+            }
+        }
+        return this
+    }
+
     override fun close() {
-        closeFn()
+        try {
+            closeFn()
+        } finally {
+            extraClose?.invoke()
+        }
     }
 
     internal fun projectWeightedClauses(

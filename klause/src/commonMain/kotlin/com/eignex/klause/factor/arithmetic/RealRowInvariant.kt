@@ -10,6 +10,7 @@ import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.Move
 import com.eignex.klause.localsearch.MoveSink
+import com.eignex.klause.localsearch.VariableJumpInvariant
 import com.eignex.util.collections.IntIntMap
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
@@ -38,7 +39,7 @@ internal class FloatLinearInvariant private constructor(
     private val activatorLit: Int,
     private val interval: LinearRowSet.Interval<Double>?,
     private val exactZero: Boolean,
-) : Invariant {
+) : Invariant, VariableJumpInvariant {
     private val activatorVar: Int = if (activatorLit == Lit.NONE) -1 else Lit.variable(activatorLit)
     private val activeTruth: Boolean = activatorLit != Lit.NONE && Lit.isPositive(activatorLit)
     private val intIndex = IntIntMap.build(intVars, IntArray(intVars.size) { it }, absent = -1)
@@ -413,6 +414,74 @@ internal class FloatLinearInvariant private constructor(
             if (abs(rounded) >= Long.MAX_VALUE.toDouble()) return@repeat
             val clamped = state.rootDomains[v].clamp(rounded.toLong())
             if (clamped != cur) sink.addChannelingIntSet(state, v, clamped)
+        }
+    }
+
+    override fun proposeIntJumps(state: LocalSearchState, factorId: Int, intVar: Int, sink: MoveSink) {
+        val active = isActive(state)
+        if (reification == Linear.Reification.IMPLIED && !active) return
+        val c = intCoeff(intVar)
+        if (c == 0.0) return
+        val sum = sumOf(state, factorId).value()
+        if (!sum.isFinite()) return
+        val want = reification != Linear.Reification.EQUIVALENT || active
+        val cur = state.assignment.intValue(intVar)
+        val dom = state.rootDomains[intVar]
+        fun emitForGoal(goal: Double) {
+            val exact = cur + (goal - sum) / c
+            if (!exact.isFinite()) return
+            val rounded = if ((goal >= sum) == (c > 0.0)) ceil(exact) else floor(exact)
+            if (abs(rounded) >= Long.MAX_VALUE.toDouble()) return
+            val clamped = dom.clamp(rounded.toLong())
+            if (clamped != cur) sink.addChannelingIntSet(state, intVar, clamped)
+        }
+        val bounds = interval
+        if (bounds != null && want) {
+            bounds.lower?.let { low -> if (low.isFinite()) emitForGoal(if (bounds.lowerStrict) low + unit else low) }
+            bounds.upper?.let { high ->
+                if (high.isFinite()) emitForGoal(if (bounds.upperStrict) high - unit else high)
+            }
+            return
+        }
+        val goal = jumpGoal(want, sum) ?: return
+        emitForGoal(goal)
+    }
+
+    override fun proposeRealJumps(state: LocalSearchState, factorId: Int, realVar: Int, sink: MoveSink) {
+        val active = isActive(state)
+        if (reification == Linear.Reification.IMPLIED && !active) return
+        val c = realCoeff(realVar)
+        if (c == 0.0) return
+        val sum = sumOf(state, factorId).value()
+        if (!sum.isFinite()) return
+        val want = reification != Linear.Reification.EQUIVALENT || active
+        val cur = state.assignment.realValue(realVar)
+        val lo = state.problem.realLower[realVar]
+        val hi = state.problem.realUpper[realVar]
+        fun emitForGoal(goal: Double) {
+            val target = (cur + (goal - sum) / c).coerceIn(lo, hi)
+            if (target.isFinite() && target != cur) sink.addRealSet(realVar, target)
+        }
+        val bounds = interval
+        if (bounds != null && want) {
+            bounds.lower?.let { low -> if (low.isFinite()) emitForGoal(if (bounds.lowerStrict) low + unit else low) }
+            bounds.upper?.let { high ->
+                if (high.isFinite()) emitForGoal(if (bounds.upperStrict) high - unit else high)
+            }
+            return
+        }
+        val goal = jumpGoal(want, sum) ?: return
+        emitForGoal(goal)
+    }
+
+    private fun jumpGoal(want: Boolean, sum: Double): Double? {
+        goalSum(want, sum)?.let { return it }
+        if (!want) return null
+        return when (op) {
+            LinearOp.LE -> if (strict) bound - unit else bound
+            LinearOp.GE -> if (strict) bound + unit else bound
+            LinearOp.EQ -> bound
+            LinearOp.NE -> null
         }
     }
 

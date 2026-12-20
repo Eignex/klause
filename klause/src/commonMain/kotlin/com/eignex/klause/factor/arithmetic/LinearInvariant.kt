@@ -14,6 +14,7 @@ import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.Move.BoolFlip
 import com.eignex.klause.localsearch.Move.IntSet
 import com.eignex.klause.localsearch.MoveSink
+import com.eignex.klause.localsearch.VariableJumpInvariant
 
 // Compact 64-bit integer linear invariant covering unconditional, implied, and equivalent rows.
 internal class LinearInvariant(
@@ -23,7 +24,7 @@ internal class LinearInvariant(
     private val bound: Long,
     private val reification: Linear.Reification = Linear.Reification.NONE,
     private val activatorLit: Int = Lit.NONE,
-) : DegreeUpdatingInvariant {
+) : DegreeUpdatingInvariant, VariableJumpInvariant {
 
     private val activatorVar: Int = if (activatorLit == Lit.NONE) -1 else Lit.variable(activatorLit)
     private val activeTruth: Boolean = activatorLit != Lit.NONE && Lit.isPositive(activatorLit)
@@ -213,6 +214,21 @@ internal class LinearInvariant(
                 }
             }
         }
+    }
+
+    override fun proposeIntJumps(state: LocalSearchState, factorId: Int, intVar: Int, sink: MoveSink) {
+        val active = isActive(state)
+        if (reification == Linear.Reification.IMPLIED && !active) return
+        val c = coeffIndex.coeffOf(intVar)
+        if (c == 0L) return
+        val cur = state.assignment.intValue(intVar)
+        val sumWithout = state.longPayload[factorId] - c * cur
+        val want = reification != Linear.Reification.EQUIVALENT || active
+        val domain = state.rootDomains[intVar]
+        val target = snapLinearTarget(op, bound, c, sumWithout, want, domain)
+            ?: snapLinearTarget(op, bound, c, sumWithout, want)?.let(domain::clamp)
+            ?: return
+        if (target != cur) sink.addChannelingIntSet(state, intVar, target)
     }
 
     // A wide row is sampled afresh each pick: enumerating it floods one pick with more candidates than the

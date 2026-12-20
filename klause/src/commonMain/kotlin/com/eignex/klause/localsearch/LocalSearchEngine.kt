@@ -12,8 +12,10 @@ import com.eignex.klause.localsearch.strategy.SourceDrivenStrategy
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.solver.ResumableSearch
 import com.eignex.klause.solver.ResumableSolve
+import com.eignex.klause.solver.RootLpPoint
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.SearchStream
+import com.eignex.klause.solver.SharedRootLpPoint
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.asSearchStream
 import com.eignex.klause.solver.objective.FunctionalObjective
@@ -27,6 +29,7 @@ import com.eignex.klause.solver.withSourceSemantics
 import com.eignex.klause.util.ExecutionControl
 import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
+import kotlin.math.round
 import kotlin.random.Random
 
 // Assignments and payloads belong to each draw; strategy and restart policy belong to the engine. A resumable handle
@@ -110,6 +113,7 @@ internal class LocalSearchEngine(
         strategy.schedule.restart ?: restartPolicy
     internal var repairTrace: RepairTrace? = null
     internal var compoundTally: CompoundTally? = null
+    internal var sharedRootLpPoint: SharedRootLpPoint? = null
     private var tracedRestart: RepairTrace.Attempt? = null
 
     internal fun traceStart(state: LocalSearchState, anchor: Sample?, seed: Long?, owner: String) {
@@ -637,16 +641,22 @@ internal class LocalSearchEngine(
     }
 
     // Every minimize restart site pairs the restart with the size-gated greedy repair.
+    @Suppress("LongParameterList")
     internal suspend fun SequenceScope<MinimizeResult?>.restartAndRepair(
         state: LocalSearchState,
         anchor: Sample?,
         params: LocalSearchParams,
         checkpoint: LocalSearchCheckpoint?,
         onPause: () -> Unit,
+        lpSeed: RootLpPoint? = null,
     ) = state.phaseTimer.inPhase("seeding") {
         traceEnd(RepairEndpoint.Restarted, state)
         traceStart(state, anchor, params.randomSeed, "restart")
-        restarts.restart(state, anchor)
+        if (lpSeed != null && anchor == null) {
+            seedFromRootLpPoint(state, lpSeed)
+        } else {
+            restarts.restart(state, anchor)
+        }
         if (definitionalSweep == null && !seedImplicitOnRestart) {
             traceStage("perturbed", state)
         }
@@ -654,6 +664,38 @@ internal class LocalSearchEngine(
         val repaired = !greedyRepairOnRestart || !isLargeEnoughForGreedy() ||
             greedyRepairPass(state, params, checkpoint, onPause)
         if (repaired) traceStage("repaired", state)
+    }
+
+    private fun seedFromRootLpPoint(state: LocalSearchState, point: RootLpPoint) {
+        val previousBest = state.bestCostSeen
+        state.randomizeAssignment()
+        val nBool = minOf(problem.numBoolVars, point.boolValues.size)
+        for (b in 0 until nBool) {
+            if (point.boolKnown[b] && !state.assumptions.isFrozenBool(b)) {
+                state.assignment.setBool(b, point.boolValues[b] >= 0.5)
+            }
+        }
+        val nInt = minOf(problem.numIntVars, point.intValues.size)
+        for (v in 0 until nInt) {
+            if (point.intKnown[v] && !state.assumptions.isFrozenInt(v)) {
+                val rounded = round(point.intValues[v])
+                val target = when {
+                    rounded >= Long.MAX_VALUE.toDouble() -> Long.MAX_VALUE
+                    rounded <= Long.MIN_VALUE.toDouble() -> Long.MIN_VALUE
+                    else -> rounded.toLong()
+                }
+                state.assignment.setInt(v, state.rootDomains[v].clamp(target))
+            }
+        }
+        val nReal = minOf(problem.numRealVars, point.realValues.size)
+        for (r in 0 until nReal) {
+            if (point.realKnown[r] && point.realValues[r].isFinite()) {
+                state.assignment.setReal(r, point.realValues[r].coerceIn(problem.realLower[r], problem.realUpper[r]))
+            }
+        }
+        prepareAssignment(state)
+        state.recompute()
+        state.bestCostSeen = minOf(previousBest, state.cost)
     }
 
     // Tiny problems reach feasibility before the greedy sweep pays for itself.

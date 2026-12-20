@@ -5,6 +5,7 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.localsearch.strategy.FeasibleDescent
 import com.eignex.klause.localsearch.strategy.SourceDrivenStrategy
 import com.eignex.klause.propagation.Assumptions
+import com.eignex.klause.solver.RootLpPoint
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
@@ -89,6 +90,15 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
     var checkInitialCompletion = completesStarts
     // Before an incumbent, the model, assumptions and objective bound stay fixed within this run.
     var lastInitialCompletion: Sample? = null
+    var seededRootLpPoint: RootLpPoint? = null
+
+    fun freshRootLpSeed(anchor: Sample?): RootLpPoint? {
+        if (anchor != null) return null
+        val point = sharedRootLpPoint?.latest() ?: return null
+        if (point === seededRootLpPoint) return null
+        seededRootLpPoint = point
+        return point
+    }
 
     fun reportProgress() {
         progress.optimization(
@@ -237,7 +247,9 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
                         cancelCountdown = 0
                         continue
                     }
-                    restartAndRepair(state, restartAnchor(), params, checkpoint, ::reportProgress)
+                    restartAnchor().let { anchor ->
+                restartAndRepair(state, anchor, params, checkpoint, ::reportProgress, freshRootLpSeed(anchor))
+            }
                     checkInitialCompletion = bestSample == null && completesStarts
                     restartCount++
                     flipsSinceRestart = 0
@@ -281,7 +293,9 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
                     }
                     restarts.onLocalOptimum(state, state.assignment.snapshot(), obj)
                     traceEnd(RepairEndpoint.FeasibleStall, state)
-                    restartAndRepair(state, restartAnchor(), params, checkpoint, ::reportProgress)
+                    restartAnchor().let { anchor ->
+                restartAndRepair(state, anchor, params, checkpoint, ::reportProgress, freshRootLpSeed(anchor))
+            }
                     checkInitialCompletion = bestSample == null && completesStarts
                     stallCount++
                     restartCount++
@@ -331,7 +345,9 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
                     feasibleMisses = 0
                     restarts.onLocalOptimum(state, state.assignment.snapshot(), obj)
                     traceEnd(RepairEndpoint.PolicyLocalOptimum, state)
-                    restartAndRepair(state, restartAnchor(), params, checkpoint, ::reportProgress)
+                    restartAnchor().let { anchor ->
+                restartAndRepair(state, anchor, params, checkpoint, ::reportProgress, freshRootLpSeed(anchor))
+            }
                     checkInitialCompletion = bestSample == null && completesStarts
                     stallCount++
                     restartCount++
@@ -342,7 +358,9 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
             }
         }
         if (restarts.shouldRestart(flipsSinceRestart)) {
-            restartAndRepair(state, restartAnchor(), params, checkpoint, ::reportProgress)
+            restartAnchor().let { anchor ->
+                restartAndRepair(state, anchor, params, checkpoint, ::reportProgress, freshRootLpSeed(anchor))
+            }
             checkInitialCompletion = bestSample == null && completesStarts
             restartCount++
             flipsSinceRestart = 0
@@ -360,7 +378,9 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
                 cancelCountdown = 0
                 continue
             }
-            restartAndRepair(state, restartAnchor(), params, checkpoint, ::reportProgress)
+            restartAnchor().let { anchor ->
+                restartAndRepair(state, anchor, params, checkpoint, ::reportProgress, freshRootLpSeed(anchor))
+            }
             checkInitialCompletion = bestSample == null && completesStarts
             restartCount++
             flipsSinceRestart = 0

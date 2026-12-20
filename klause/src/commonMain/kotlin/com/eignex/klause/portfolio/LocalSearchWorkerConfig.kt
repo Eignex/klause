@@ -149,6 +149,9 @@ internal class LocalSearchWorkerConfig private constructor(
                 recipe.objectiveGuidance == ObjectiveGuidance.Functional &&
                 recipe.feasibleDescent == FeasibleDescent.SelfOwned
         }
+        val completion = if (problem.numRealVars > 0) {
+            LeafRealCompletion(problem, objective, toleranceCheck, numericalLp = floatLp)
+        } else null
         val session = LocalSearchSolver(
             effectiveProblem,
             strategy = recipe.strategy,
@@ -157,10 +160,10 @@ internal class LocalSearchWorkerConfig private constructor(
             perMoveInvariants = sweep != null && recipe.perMoveInvariants,
             seedImplicitOnRestart = recipe.seedImplicitOnRestart,
             // Floating scores guide candidates; the residual LP retains the configured source guarantee.
-            completion = if (problem.numRealVars > 0)
-                LeafRealCompletion(problem, objective, toleranceCheck, numericalLp = floatLp) else null,
+            completion = completion,
         ).apply {
             objectiveBound = boundHandle
+            engine.sharedRootLpPoint = matchedPools?.rootLpPoint
             val sharedProjection = matchedPools?.localSearchProjection
             if (effectiveProblem === problem) {
                 sharedProjection?.let { engine.projection = it }
@@ -195,7 +198,7 @@ internal class LocalSearchWorkerConfig private constructor(
             withInstructionBudget = { p, limit ->
                 p.copy(maxInstructions = minOf(p.maxInstructions ?: Long.MAX_VALUE, limit))
             },
-        ).bindEvidence(evidenceModel)
+        ).alsoClose(completion).bindEvidence(evidenceModel)
     }
 
     companion object {

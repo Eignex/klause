@@ -11,6 +11,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
+import com.eignex.klause.localsearch.VariableJumpInvariant
 import com.eignex.util.collections.IntIntMap
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
@@ -47,7 +48,7 @@ internal class ExactLinearInvariant(
     private val activatorLit: Int = Lit.NONE,
     private val interval: LinearRowSet.Interval<BigInt>? = null,
     private val boolLits: IntArray = IntArray(0),
-) : Invariant {
+) : Invariant, VariableJumpInvariant {
     private val activatorVar: Int = if (activatorLit == Lit.NONE) -1 else Lit.variable(activatorLit)
     private val activeTruth: Boolean = activatorLit != Lit.NONE && Lit.isPositive(activatorLit)
     private val boolCoeffs: Array<BigInt> = Array(boolLits.size) { constants.exactCoeff(it) }
@@ -382,6 +383,47 @@ internal class ExactLinearInvariant(
             }
             if (clamped != cur) sink.addChannelingIntSet(state, v, clamped)
         }
+    }
+
+    override fun proposeIntJumps(state: LocalSearchState, factorId: Int, intVar: Int, sink: MoveSink) {
+        val aux = aux(state)
+        if (reification == Linear.Reification.IMPLIED && !aux) return
+        val i = index[intVar]
+        if (i < 0) return
+        val c = coeffs[i]
+        if (c == BIG_ZERO) return
+        val cur = state.assignment.intValue(intVar)
+        val d = state.rootDomains[intVar]
+        val sum = sumOf(state, factorId)
+        val want = reification != Linear.Reification.EQUIVALENT || aux
+        val bounds = interval
+        if (bounds != null) {
+            if (!want) return
+            val activity = exact(sum)
+            val cCur = c * bigIntOf(cur)
+            bounds.lower?.let { low ->
+                val residual = low - activity + cCur
+                val target = if (c > BIG_ZERO) ceilDiv(residual, c) else floorDiv(residual, c)
+                val clamped = clampExact(d, target)
+                if (clamped != cur) sink.addChannelingIntSet(state, intVar, clamped)
+            }
+            bounds.upper?.let { high ->
+                val residual = high - activity + cCur
+                val target = if (c > BIG_ZERO) floorDiv(residual, c) else ceilDiv(residual, c)
+                val clamped = clampExact(d, target)
+                if (clamped != cur) sink.addChannelingIntSet(state, intVar, clamped)
+            }
+            return
+        }
+        val clamped = if (longCoeffs == null || sum.form == BIG) {
+            val remaining = bound - (exact(sum) - c * bigIntOf(cur))
+            val target = target(c, remaining, want) ?: return
+            clampExact(d, target)
+        } else {
+            val target = proposedTarget(sum, checkNotNull(longCoeffs)[i], cur, want) ?: return
+            d.clamp(target)
+        }
+        if (clamped != cur) sink.addChannelingIntSet(state, intVar, clamped)
     }
 
     private fun proposeIntervalRepairs(state: LocalSearchState, sum: Sum, aux: Boolean, sink: MoveSink) {

@@ -191,13 +191,21 @@ private fun executeSourceFinite(
                 toleranceCheck = request.toleranceCheck,
             )
         )
-        is SourceFiniteControls.LocalSearch -> LocalSearchSolver(
-            request.problem,
-            completion = if (request.problem.numRealVars > 0) {
-                LeafRealCompletion(request.problem, null, request.toleranceCheck,
-                    numericalLp = request.lpSolveContext.numericalDeductions)
-            } else null,
-        ).solve(controls.params.copy(cancellation = controls.cancellation.includingStop( request.cancellation)))
+        is SourceFiniteControls.LocalSearch -> {
+            val completion = if (request.problem.numRealVars > 0) {
+                LeafRealCompletion(
+                    request.problem, null, request.toleranceCheck,
+                    numericalLp = request.lpSolveContext.numericalDeductions,
+                )
+            } else null
+            try {
+                LocalSearchSolver(request.problem, completion = completion).solve(
+                    controls.params.copy(cancellation = controls.cancellation.includingStop(request.cancellation)),
+                )
+            } finally {
+                completion?.close()
+            }
+        }
     }
     val sample = (solved as? SolveResult.Sat)?.assignment
     if (sample != null) callbacks.onSample(sample)
@@ -257,14 +265,22 @@ private fun executeSourceLinearMinimum(
                 toleranceCheck = request.toleranceCheck, optimalityGap = request.optimalityGap,
             )
         )
-        is SourceFiniteControls.LocalSearch -> LocalSearchSolver(
-            request.problem,
-            completion = if (request.problem.numRealVars > 0) {
-                LeafRealCompletion(request.problem, objective, request.toleranceCheck,
-                    numericalLp = request.lpSolveContext.numericalDeductions)
-            } else null,
-        ).minimize(objective, controls.params.copy(cancellation =
-            controls.cancellation.includingStop( request.cancellation)))
+        is SourceFiniteControls.LocalSearch -> {
+            val completion = if (request.problem.numRealVars > 0) {
+                LeafRealCompletion(
+                    request.problem, objective, request.toleranceCheck,
+                    numericalLp = request.lpSolveContext.numericalDeductions,
+                )
+            } else null
+            try {
+                LocalSearchSolver(request.problem, completion = completion).minimize(
+                    objective,
+                    controls.params.copy(cancellation = controls.cancellation.includingStop(request.cancellation)),
+                )
+            } finally {
+                completion?.close()
+            }
+        }
     }
 }
 

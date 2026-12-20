@@ -17,6 +17,7 @@ import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.SharedPropagationIndexes
 import com.eignex.klause.solver.ProblemProfile
 import com.eignex.klause.solver.Sample
+import com.eignex.klause.solver.SharedRootLpPoint
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.IncumbentExchange
 import com.eignex.klause.solver.incumbent.IncumbentSource
@@ -393,6 +394,7 @@ object PortfolioBuilder {
             identity = identity,
             acceptedIncumbents = acceptedIncumbents,
             propagationIndexes = propagationIndexes,
+            rootLpPoint = SharedRootLpPoint(),
         )
     }
 }

@@ -20,6 +20,7 @@ import com.eignex.klause.solver.ResumableSearch
 import com.eignex.klause.solver.ResumableSolve
 import com.eignex.klause.solver.ResumableSolver
 import com.eignex.klause.solver.Sample
+import com.eignex.klause.solver.SharedRootLpPoint
 import com.eignex.klause.solver.SearchInitializationCancelled
 import com.eignex.klause.solver.SearchStream
 import com.eignex.klause.solver.SolveResult
@@ -81,6 +82,7 @@ class BacktrackSolver internal constructor(
         }
 
     internal var sharedPropagationIndexes: SharedPropagationIndexes? = null
+    internal var sharedRootLpPoint: SharedRootLpPoint? = null
 
     /** Source-aware construction retaining the original model. */
     companion object {

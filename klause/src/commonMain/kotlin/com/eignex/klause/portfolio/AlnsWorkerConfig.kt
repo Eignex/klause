@@ -116,13 +116,15 @@ internal class AlnsWorkerConfig private constructor(
         val matchedPools = pools?.takeIf { it.identity?.matches(evidenceModel) != false }
         val workerLabel = "alns/${profile.label}"
         val meter = SharingMeter()
+        val completion = if (problem.numRealVars > 0) {
+            LeafRealCompletion(problem, objective, toleranceCheck, numericalLp = floatLp)
+        } else null
         val alns = Alns(
             inner = LocalSearchSolver(
                 problem,
                 definitionalSweep = definitionalSweep,
                 perMoveInvariants = definitionalSweep != null,
-                completion = if (problem.numRealVars > 0)
-                    LeafRealCompletion(problem, objective, toleranceCheck, numericalLp = floatLp) else null,
+                completion = completion,
             ).apply {
                 matchedPools?.localSearchProjection?.let { engine.projection = it }
                 matchedPools?.localSearchInvariants?.let { engine.invariantNetwork = it }
@@ -144,6 +146,7 @@ internal class AlnsWorkerConfig private constructor(
             rng = Random(seed + index),
         )
         return worker(alns, workerLabel, armId, seed + index, lsLambda, objective, lsObjective, onEvent)
+            .alsoClose(completion)
             .bindEvidence(evidenceModel).also {
                 it.nativeProjection = matchedPools?.nativeProjection
                 it.sharedPropagationIndexes = matchedPools?.propagationIndexes
