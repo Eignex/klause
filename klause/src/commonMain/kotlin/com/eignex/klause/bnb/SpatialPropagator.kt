@@ -14,6 +14,7 @@ import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.magnitudeBitLength
 import com.eignex.util.numbers.unaryMinus
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -634,7 +635,12 @@ internal object SpatialPropagator {
                 if (stop()) break
                 val op = graph.ops[opIdx]
                 val argBoxes = List(op.arguments.size) { boxes[op.arguments[it]] }
-                val fwd = NonlinearFunctionTable.forwardExact(op.operator, argBoxes, arithmetic, terms)
+                val rawFwd = try {
+                    NonlinearFunctionTable.forwardExact(op.operator, argBoxes, arithmetic, terms)
+                } catch (_: com.eignex.klause.arithmetic.transcendental.TranscendentalResourceLimit) {
+                    continue
+                }
+                val fwd = roundExactBoxOutward(rawFwd, arithmetic)
                 val nextRes = tightenDiscreteExact(graph.columns[op.result].kind, boxes[op.result].intersect(fwd))
                 if (nextRes.isEmpty) {
                     val expl = premiseLog?.explainConflict(
@@ -658,9 +664,13 @@ internal object SpatialPropagator {
                     enqueue(op.result)
                 }
 
-                val bwd = NonlinearFunctionTable.backwardExact(
-                    op.operator, argBoxes, boxes[op.result], arithmetic, terms,
-                )
+                val bwd = try {
+                    NonlinearFunctionTable.backwardExact(
+                        op.operator, argBoxes, boxes[op.result], arithmetic, terms,
+                    )
+                } catch (_: com.eignex.klause.arithmetic.transcendental.TranscendentalResourceLimit) {
+                    continue
+                }
                 if (bwd == null) {
                     val targetCol = op.arguments.firstOrNull() ?: op.result
                     val expl = premiseLog?.explainConflict(
@@ -673,7 +683,11 @@ internal object SpatialPropagator {
                 }
                 for (k in op.arguments.indices) {
                     val argCol = op.arguments[k]
-                    val nextArg = tightenDiscreteExact(graph.columns[argCol].kind, boxes[argCol].intersect(bwd[k]))
+                    val roundedArg = roundExactBoxOutward(bwd[k], arithmetic)
+                    val nextArg = tightenDiscreteExact(
+                        graph.columns[argCol].kind,
+                        boxes[argCol].intersect(roundedArg),
+                    )
                     if (nextArg.isEmpty) {
                         val expl = premiseLog?.explainConflict(
                             argCol,
@@ -861,5 +875,24 @@ internal object SpatialPropagator {
         if (old.lower != null && next.lower != null && next.lower > old.lower) return true
         if (old.upper != null && next.upper != null && next.upper < old.upper) return true
         return false
+    }
+
+    private fun roundExactBoxOutward(box: ExactBox, arithmetic: TranscendentalArithmetic): ExactBox {
+        if (box.isEmpty || box.isPoint) return box
+        val lo = box.lower?.let { roundOutwardIfWide(it, upper = false, arithmetic) }
+        val hi = box.upper?.let { roundOutwardIfWide(it, upper = true, arithmetic) }
+        return if (lo === box.lower && hi === box.upper) box else ExactBox(lo, hi)
+    }
+
+    private fun roundOutwardIfWide(
+        value: BigFraction,
+        upper: Boolean,
+        arithmetic: TranscendentalArithmetic,
+    ): BigFraction {
+        if (value.num.magnitudeBitLength() <= 64 && value.den.magnitudeBitLength() <= 64) return value
+        val scale = BigFraction.ofLong(1L shl 32)
+        val scaled = arithmetic.multiply(if (upper) value else value.negated(), scale)
+        val ceiled = BigFraction.of(scaled.ceilInteger(), BIG_ONE)
+        return arithmetic.divide(if (upper) ceiled else ceiled.negated(), scale)
     }
 }

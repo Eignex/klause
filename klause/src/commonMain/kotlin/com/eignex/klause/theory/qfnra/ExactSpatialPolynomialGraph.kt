@@ -91,7 +91,29 @@ private fun buildExactPolynomialGraphChecked(
     extraOps: List<SpatialOpNode>,
     integerColumns: Set<Int>,
 ): ExactPolynomialGraphBuild {
-    if (variables <= 0) return ExactPolynomialGraphBuild.Unsupported
+    if (variables <= 0) {
+        for (atom in atoms) {
+            arithmetic.step()
+            if (atom.relation == PolynomialRelation.NE) continue
+            var constant = BigFraction.ZERO
+            var hasVar = false
+            for ((monomial, coefficient) in atom.polynomial.terms) {
+                arithmetic.step()
+                if (monomial == Monomial.ONE) constant = coefficient else hasVar = true
+            }
+            if (hasVar) return ExactPolynomialGraphBuild.Unsupported
+            val violated = when (atom.relation) {
+                PolynomialRelation.EQ -> !constant.isZero
+                PolynomialRelation.GE -> constant.signum() < 0
+                PolynomialRelation.GT -> constant.signum() <= 0
+                PolynomialRelation.LE -> constant.signum() > 0
+                PolynomialRelation.LT -> constant.signum() >= 0
+                PolynomialRelation.NE -> false
+            }
+            if (violated) return ExactPolynomialGraphBuild.Infeasible
+        }
+        return ExactPolynomialGraphBuild.Unsupported
+    }
     arithmetic.matrixCells(1, variables.toLong())
     val loExact = arrayOfNulls<BigFraction>(variables)
     val hiExact = arrayOfNulls<BigFraction>(variables)
@@ -239,7 +261,7 @@ internal fun checkExactPolynomialRegionInfeasible(
         config = SpatialBnbConfig(numericalMode = false, satisfactionOnly = true),
         witnessChecker = SpatialWitnessChecker { _, _, _ -> SpatialWitnessOutcome.Rejected },
         solveContext = LpSolveContext.Production,
-        exactArithmetic = TranscendentalArithmetic(),
+        exactArithmetic = TranscendentalArithmetic(work),
         stop = work,
     ) ?: return false
     return adapter.use {
@@ -277,7 +299,7 @@ internal fun queryExactPolynomialBounds(
         config = SpatialBnbConfig(numericalMode = false, satisfactionOnly = true),
         witnessChecker = SpatialWitnessChecker { _, _, _ -> SpatialWitnessOutcome.Rejected },
         solveContext = LpSolveContext.Production,
-        exactArithmetic = TranscendentalArithmetic(),
+        exactArithmetic = TranscendentalArithmetic(work),
         stop = work,
     ) ?: run {
         if (work()) arithmetic.checkpoint()

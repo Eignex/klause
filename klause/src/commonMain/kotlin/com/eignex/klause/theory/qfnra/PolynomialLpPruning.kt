@@ -79,7 +79,7 @@ internal class PolynomialLpPruning(
                         config = SpatialBnbConfig(numericalMode = false, satisfactionOnly = true),
                         witnessChecker = checker,
                         solveContext = LpSolveContext.Production,
-                        exactArithmetic = TranscendentalArithmetic(),
+                        exactArithmetic = TranscendentalArithmetic(work),
                         stop = work,
                     ) ?: run {
                         if (work()) arithmetic.checkpoint()

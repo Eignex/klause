@@ -42,6 +42,7 @@ import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.magnitudeBitLength
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.nextDown
 import kotlin.math.nextUp
@@ -260,11 +261,20 @@ internal class SpatialBnbAdapter(
         // Collect all guarded rows active AFTER FBBT (including activators fixed during FBBT).
         val activeGuarded = collectActiveGuardedRows()
 
-        // 5. Push FBBT-tightened discrete bounds back to CP and all tightened bounds to LP.
+        // 5. Push FBBT-tightened discrete bounds back to CP and all tightened bounds to LP before building cuts.
         val extraBounds = collectTightenedBounds(cp)
         if (cp != null && extraBounds.isNotEmpty()) {
             if (!applyBoundsToCp(cp, extraBounds)) {
                 return BnbPropagationOutcome.Infeasible()
+            }
+        }
+        if (extraBounds.isNotEmpty()) {
+            when (driver.applyNodeEdits(extraBounds, emptyList(), stop)) {
+                true -> Unit
+                false -> return BnbPropagationOutcome.Infeasible()
+                null -> return BnbPropagationOutcome.Indeterminate(
+                    if (stop()) TerminationReason.Cancelled else TerminationReason.BudgetExhausted,
+                )
             }
         }
 
@@ -273,8 +283,8 @@ internal class SpatialBnbAdapter(
         val estimatorRows = buildNodeEstimatorRows(stop) + buildActiveGuardedLocalRows(activeGuarded)
         if (stop()) return BnbPropagationOutcome.Indeterminate(TerminationReason.Cancelled)
 
-        if (extraBounds.isNotEmpty() || estimatorRows.isNotEmpty()) {
-            when (driver.applyNodeEdits(extraBounds, estimatorRows, stop)) {
+        if (estimatorRows.isNotEmpty()) {
+            when (driver.applyNodeEdits(emptyList(), estimatorRows, stop)) {
                 true -> Unit
                 false -> return BnbPropagationOutcome.Infeasible()
                 null -> return BnbPropagationOutcome.Indeterminate(
@@ -376,9 +386,10 @@ internal class SpatialBnbAdapter(
             warm = warm,
             token = stop,
             observer = observer,
-            claim = LpClaim.ATTAINED_OPTIMUM,
+            claim = if (config.satisfactionOnly) LpClaim.FEASIBLE_COMPLETION else LpClaim.ATTAINED_OPTIMUM,
         )
         val iters = driver.solver.lastMetrics.pivots
+        stop.charge(maxOf(1L, iters.toLong()))
         sink.lp.observeEngineCost(LpRoute.NODE, driver.solver.lastMetrics)
         if (certified == null) {
             return if (stop()) {
@@ -1081,7 +1092,7 @@ internal class SpatialBnbAdapter(
                 bestCol = arg
             }
         }
-        if (bestCol < 0) return null
+        if (bestCol < 0) return buildIntegerOperandSplitBranch(node, op, primal)
         val box = nodeBoxes[bestCol]
         if (!box.isBounded) {
             val obbt = runObbtOnColumn(bestCol, stop)
@@ -1106,6 +1117,48 @@ internal class SpatialBnbAdapter(
         return buildRealSplitBranch(node, bestCol, pivot, primal.getOrElse(bestCol) { pivot })
     }
 
+    @Suppress("CyclomaticComplexMethod", "ReturnCount")
+    private fun buildIntegerOperandSplitBranch(node: BnbNode, op: SpatialOpNode, primal: DoubleArray): BnbBranch? {
+        var bestCol = -1
+        var bestWidth = -1.0
+        for (arg in op.arguments) {
+            if (graph.columns[arg].kind != BnbColumnKind.INTEGER) continue
+            val b = nodeBoxes[arg]
+            if (!b.isBounded) {
+                bestCol = arg
+                break
+            }
+            val w = b.upper - b.lower
+            if (w >= 1.0 - config.integralityTolerance && w > bestWidth) {
+                bestWidth = w
+                bestCol = arg
+            }
+        }
+        if (bestCol < 0) return null
+        val box = nodeBoxes[bestCol]
+        val p = primal.getOrElse(bestCol) { 0.0 }
+        val fl = if (!box.isBounded) {
+            val raw = chooseOpenSplitPoint(box, p) ?: return null
+            floor(raw).toLong()
+        } else {
+            val lo = ceil(box.lower - config.integralityTolerance).toLong()
+            val hi = floor(box.upper + config.integralityTolerance).toLong()
+            if (lo >= hi) return null
+            val raw = if (p.isFinite() && p >= lo && p < hi) floor(p).toLong() else lo + (hi - lo) / 2L
+            raw.coerceIn(lo, hi - 1L)
+        }
+        val dummy = BnbNodeLpResult.Optimal(
+            node.dualBound, node.dualBound, node.exactDualBound, primal, DoubleArray(0), null, 0,
+        )
+        return BnbBranch(
+            children = createIntegerChildren(
+                node, bestCol, fl + 0.5, fl, dummy, node.dualBound, node.dualBound, false,
+            ),
+            source = BnbBranchSource.ADAPTER,
+            column = bestCol,
+        )
+    }
+
     private fun findAnySplittableNonlinearBranch(
         node: BnbNode,
         primal: DoubleArray,
@@ -1127,7 +1180,7 @@ internal class SpatialBnbAdapter(
                 bestCol = col
             }
         }
-        if (bestCol < 0) return null
+        if (bestCol < 0) return buildIntegerOperandSplitBranch(node, op, primal)
         val box = nodeBoxes[bestCol]
         val pivot = chooseBoundedSplitPoint(box, primal.getOrElse(bestCol) { box.midpoint() }) ?: return null
         return buildRealSplitBranch(node, bestCol, pivot, primal.getOrElse(bestCol) { pivot })
@@ -1227,14 +1280,18 @@ internal class SpatialBnbAdapter(
             for (op in graph.ops) {
                 if (stop()) break
                 val argBoxes = List(op.arguments.size) { nodeExactBoxes[op.arguments[it]] }
-                val cuts = NonlinearFunctionTable.estimatorsExact(
-                    op = op.operator,
-                    args = argBoxes,
-                    image = nodeExactBoxes[op.result],
-                    anchor = null,
-                    arithmetic = arith,
-                    terms = config.exactTerms,
-                )
+                val cuts = try {
+                    NonlinearFunctionTable.estimatorsExact(
+                        op = op.operator,
+                        args = argBoxes,
+                        image = nodeExactBoxes[op.result],
+                        anchor = null,
+                        arithmetic = arith,
+                        terms = config.exactTerms,
+                    )
+                } catch (_: com.eignex.klause.arithmetic.transcendental.TranscendentalResourceLimit) {
+                    continue
+                }
                 for (cut in cuts) {
                     exactCutToLocalRow(op, cut)?.let(rows::add)
                 }
@@ -1278,14 +1335,18 @@ internal class SpatialBnbAdapter(
                 val argBoxes = List(op.arguments.size) { nodeExactBoxes[op.arguments[it]] }
                 val anchor = List(op.arguments.size) { pt[op.arguments[it]] }
                 val yVal = pt[op.result]
-                val cuts = NonlinearFunctionTable.estimatorsExact(
-                    op = op.operator,
-                    args = argBoxes,
-                    image = nodeExactBoxes[op.result],
-                    anchor = anchor,
-                    arithmetic = arith,
-                    terms = config.exactTerms,
-                )
+                val cuts = try {
+                    NonlinearFunctionTable.estimatorsExact(
+                        op = op.operator,
+                        args = argBoxes,
+                        image = nodeExactBoxes[op.result],
+                        anchor = anchor,
+                        arithmetic = arith,
+                        terms = config.exactTerms,
+                    )
+                } catch (_: com.eignex.klause.arithmetic.transcendental.TranscendentalResourceLimit) {
+                    continue
+                }
                 for (cut in cuts) {
                     if (cut.residual(anchor, yVal).signum() > 0) {
                         exactCutToLocalRow(op, cut)?.let(rows::add)
@@ -1403,11 +1464,15 @@ internal class SpatialBnbAdapter(
             if (!solver.replaceObjective(probeObj, stop)) return false to null
             lpQueries++
             val certified = solver.solve(warm = null, token = stop, claim = LpClaim.BOUND)
+            stop.charge(maxOf(1L, solver.lastMetrics.pivots.toLong()))
             if (certified?.verdict == LpVerdict.INFEASIBLE) {
                 lpRefutations++
                 return true to null
             }
-            val value = certified?.bound?.value ?: certified?.witness?.objective
+            val value = when (certified?.verdict) {
+                LpVerdict.ATTAINED_OPTIMUM, LpVerdict.CERTIFIED_BOUND -> certified.bound?.value
+                else -> null
+            }
             false to if (upper) value?.negated() else value
         } finally {
             solver.replaceObjective(originalObj, ExecutionControl.Never)

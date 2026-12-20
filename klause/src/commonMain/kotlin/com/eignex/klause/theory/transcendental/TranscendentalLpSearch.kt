@@ -228,7 +228,11 @@ internal class TranscendentalLpSearch(
         }
         val opened = SpatialBnbAdapter.open(
             graph = graph,
-            config = SpatialBnbConfig(numericalMode = false, satisfactionOnly = true),
+            config = SpatialBnbConfig(
+                numericalMode = false,
+                satisfactionOnly = true,
+                maxTangentRoundsPerNode = 1,
+            ),
             witnessChecker = checker,
             solveContext = LpSolveContext.Production,
             exactArithmetic = arithmetic,
@@ -295,7 +299,8 @@ internal class TranscendentalLpSearch(
         retire()
         active = null
         regionOpened = false
-        return null
+        if (regions == null) enumerationFinished = true
+        return terminal()
     }
 
     private fun finishRegion(): TranscendentalCheckResult? {

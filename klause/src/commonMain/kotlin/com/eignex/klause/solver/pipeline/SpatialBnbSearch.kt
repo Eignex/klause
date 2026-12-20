@@ -970,8 +970,8 @@ internal fun executeNumericalNonlinearInteger(
             val identityCp = projection.finiteOwnership != null && cp.problem.numIntVars == source.numIntVars &&
                 (0 until source.numIntVars).all { cp.sourceId(it) == it }
             val bakedFinite = if (identityCp) cp.problem.bake(stop) else null
-            val discreteFormula = projection.discreteWitnessFormula
-                ?.takeUnless { it is PolynomialRealFormula.Constant && it.value }
+            val discreteFormula = (projection.discreteWitnessFormula ?: projection.formula.formula)
+                .takeUnless { it is PolynomialRealFormula.Constant && it.value }
             val checker = SpatialWitnessChecker { point, _, checkStop ->
                 val sample = build.toSample(point) ?: return@SpatialWitnessChecker SpatialWitnessOutcome.Rejected
                 if (cpCheck != null) {
@@ -991,10 +991,11 @@ internal fun executeNumericalNonlinearInteger(
                         PolynomialLimits(polynomial.maximumDenseCoefficients, polynomial.maximumMatrixCells),
                     )
                     val alg = AlgebraicArithmetic(arith)
+                    val intCount = projection.formula.integerCoordinates.size
                     val vals = List(projection.formula.numericCount) { col ->
-                        if (col < source.numIntVars) alg.rational(BigFraction.ofLong(sample.intValue(col)))
+                        if (col < intCount) alg.rational(BigFraction.ofLong(sample.intValue(col)))
                         else alg.rational(
-                            BigFraction.ofDouble(sample.approximateRealValue(col - source.numIntVars))
+                            BigFraction.ofDouble(sample.approximateRealValue(col - intCount))
                                 ?: return@SpatialWitnessChecker SpatialWitnessOutcome.Rejected,
                         )
                     }

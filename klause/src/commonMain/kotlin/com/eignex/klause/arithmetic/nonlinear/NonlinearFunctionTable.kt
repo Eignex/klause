@@ -1001,8 +1001,12 @@ internal object NonlinearFunctionTable {
                 // Global supporting line exp(x) >= x + 1
                 cuts +=
                     ExactLinearCut(intArrayOf(0), listOf(BigFraction.ONE), BigFraction.MINUS_ONE, BigFraction.MINUS_ONE)
-                addExactRelaxationCuts(cuts, args[0], a0, arithmetic, roundCoefficients) { d, at ->
-                    arithmetic.expRelaxation(d, at, terms)
+                if (args[0].toEnclosure() != null) {
+                    addExactRelaxationCuts(cuts, args[0], a0, arithmetic, roundCoefficients) { d, at ->
+                        arithmetic.expRelaxation(d, at, terms)
+                    }
+                } else if (a0 != null) {
+                    addUnboundedExpTangent(cuts, a0, arithmetic, terms)
                 }
                 cuts
             }
@@ -1036,6 +1040,8 @@ internal object NonlinearFunctionTable {
                     addExactRelaxationCuts(cuts, args[0], a0, arithmetic, roundCoefficients) { d, at ->
                         arithmetic.logRelaxation(d, at, terms)
                     }
+                } else if (a0 != null && a0.signum() > 0) {
+                    addUnboundedLogTangent(cuts, a0, arithmetic, terms)
                 }
                 cuts
             }
@@ -1788,6 +1794,47 @@ internal object NonlinearFunctionTable {
             ?.let(out::add)
         exactRelaxationCut(domain, rel.upperSlope, rel.upperIntercept, true, roundCoefficients, arithmetic)
             ?.let(out::add)
+    }
+
+    private fun addUnboundedExpTangent(
+        out: MutableList<ExactLinearCut>,
+        anchor: BigFraction,
+        arithmetic: TranscendentalArithmetic,
+        terms: Int,
+    ) {
+        val rounded = roundDyadic(anchor, upper = false, arithmetic)
+        val rawSlope = arithmetic.exp(RationalEnclosure.point(rounded), terms).lower
+        val slope = roundDyadic(rawSlope, upper = true, arithmetic)
+        if (slope.signum() <= 0 || !slope.fitsExactLp()) return
+        val atSlope = arithmetic.log(RationalEnclosure.point(slope), terms)
+        val rawIntercept = arithmetic.multiply(slope, arithmetic.add(BigFraction.ONE, atSlope.upper.negated()))
+        val intercept = roundDyadic(rawIntercept, upper = false, arithmetic)
+        if (intercept.fitsExactLp()) {
+            out += ExactLinearCut(intArrayOf(0), listOf(slope), BigFraction.MINUS_ONE, intercept.negated())
+        }
+    }
+
+    private fun addUnboundedLogTangent(
+        out: MutableList<ExactLinearCut>,
+        anchor: BigFraction,
+        arithmetic: TranscendentalArithmetic,
+        terms: Int,
+    ) {
+        val rounded = roundDyadic(anchor, upper = true, arithmetic)
+        if (rounded.signum() <= 0) return
+        val slope = arithmetic.divide(BigFraction.ONE, rounded)
+        val ymax = arithmetic.log(RationalEnclosure.point(rounded), terms).upper
+        val intercept = roundDyadic(arithmetic.add(ymax, BigFraction.MINUS_ONE), upper = true, arithmetic)
+        if (slope.fitsExactLp() && intercept.fitsExactLp()) {
+            out += ExactLinearCut(intArrayOf(0), listOf(slope.negated()), BigFraction.ONE, intercept)
+        }
+    }
+
+    private fun roundDyadic(value: BigFraction, upper: Boolean, arithmetic: TranscendentalArithmetic): BigFraction {
+        val scale = BigFraction.ofLong(1L shl 32)
+        val scaled = arithmetic.multiply(if (upper) value else value.negated(), scale)
+        val ceiled = BigFraction.of(scaled.ceilInteger(), BIG_ONE)
+        return arithmetic.divide(if (upper) ceiled else ceiled.negated(), scale)
     }
 
     private fun exactRelaxationCut(
