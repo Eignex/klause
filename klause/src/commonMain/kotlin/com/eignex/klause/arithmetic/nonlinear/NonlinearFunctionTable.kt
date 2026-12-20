@@ -1293,14 +1293,43 @@ internal object NonlinearFunctionTable {
         return pos.hull(neg)
     }
 
-    private fun backwardProductOperand(target: RealBox, other: RealBox, image: RealBox): RealBox {
-        if (other.lower > 0.0 || other.upper < 0.0) {
-            return target.intersect(numericalQuotientBox(image, other))
+    @Suppress("CyclomaticComplexMethod")
+    private fun backwardProductOperand(target: RealBox, other: RealBox, image: RealBox): RealBox = when {
+        other.lower > 0.0 || other.upper < 0.0 -> target.intersect(numericalQuotientBox(image, other))
+        other.isPoint && other.lower == 0.0 -> if (0.0 in image) target else RealBox.EMPTY
+        other.lower == 0.0 && other.upper > 0.0 && image.lower > 0.0 -> {
+            val lo = if (other.upper.isFinite()) {
+                numericalQuotientBox(RealBox.point(image.lower), RealBox.point(other.upper)).lower
+            } else {
+                0.0
+            }
+            target.intersect(RealBox(lo, Double.POSITIVE_INFINITY))
         }
-        if (other.isPoint && other.lower == 0.0) {
-            return if (0.0 in image) target else RealBox.EMPTY
+        other.lower == 0.0 && other.upper > 0.0 && image.upper < 0.0 -> {
+            val hi = if (other.upper.isFinite()) {
+                numericalQuotientBox(RealBox.point(image.upper), RealBox.point(other.upper)).upper
+            } else {
+                0.0
+            }
+            target.intersect(RealBox(Double.NEGATIVE_INFINITY, hi))
         }
-        return target
+        other.upper == 0.0 && other.lower < 0.0 && image.lower > 0.0 -> {
+            val hi = if (other.lower.isFinite()) {
+                numericalQuotientBox(RealBox.point(image.lower), RealBox.point(other.lower)).upper
+            } else {
+                0.0
+            }
+            target.intersect(RealBox(Double.NEGATIVE_INFINITY, hi))
+        }
+        other.upper == 0.0 && other.lower < 0.0 && image.upper < 0.0 -> {
+            val lo = if (other.lower.isFinite()) {
+                numericalQuotientBox(RealBox.point(image.upper), RealBox.point(other.lower)).lower
+            } else {
+                0.0
+            }
+            target.intersect(RealBox(lo, Double.POSITIVE_INFINITY))
+        }
+        else -> target
     }
 
     private fun backwardIntPowerNumerical(arg: RealBox, exponent: Int, image: RealBox, step: () -> Unit): RealBox {

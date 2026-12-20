@@ -370,10 +370,10 @@ internal object AmplNlWitnessChecker {
             }
         }
 
-        // 4. Check logical constraints L_k.
+        // 4. Check logical constraints L_k without feasibility slack.
         for (k in 0 until header.logicalRows) {
             val expr = logicals[k] ?: continue
-            when (evalCondition(expr, coordBoxes, coordExact, coordNegZero, absTol)) {
+            when (evalCondition(expr, coordBoxes, coordExact, coordNegZero, 0.0)) {
                 CondTruth.TRUE -> Unit
                 CondTruth.FALSE -> return AmplNlWitnessCheck.Rejected(
                     "logical constraint L$k evaluated to false",
@@ -1161,14 +1161,8 @@ internal object AmplNlWitnessChecker {
             EvalResult.Undefined -> CondTruth.UNDEFINED
         }
         is DirectExpr.Op -> when (expr.opcode) {
-            20 -> kleeneOr(
-                evalCondition(expr.args[0], coords, exactCoords, negZero, tol),
-                evalCondition(expr.args[1], coords, exactCoords, negZero, tol),
-            )
-            21 -> kleeneAnd(
-                evalCondition(expr.args[0], coords, exactCoords, negZero, tol),
-                evalCondition(expr.args[1], coords, exactCoords, negZero, tol),
-            )
+            20, 71 -> evalShortCircuitOr(expr.args, coords, exactCoords, negZero, tol)
+            21, 70 -> evalShortCircuitAnd(expr.args, coords, exactCoords, negZero, tol)
             22 -> evalCompare(expr.args[0], expr.args[1], coords, exactCoords, negZero, tol, ::compareLt)
             23 -> evalCompare(expr.args[0], expr.args[1], coords, exactCoords, negZero, tol) { a, b ->
                 compareLe(a, b, tol)
@@ -1182,16 +1176,6 @@ internal object AmplNlWitnessChecker {
             29 -> evalCompare(expr.args[0], expr.args[1], coords, exactCoords, negZero, tol) { a, b -> compareLt(b, a) }
             30 -> evalCompare(expr.args[0], expr.args[1], coords, exactCoords, negZero, tol, ::compareNe)
             34 -> kleeneNot(evalCondition(expr.args[0], coords, exactCoords, negZero, tol))
-            70 -> {
-                var acc = CondTruth.TRUE
-                for (a in expr.args) acc = kleeneAnd(acc, evalCondition(a, coords, exactCoords, negZero, tol))
-                acc
-            }
-            71 -> {
-                var acc = CondTruth.FALSE
-                for (a in expr.args) acc = kleeneOr(acc, evalCondition(a, coords, exactCoords, negZero, tol))
-                acc
-            }
             74 -> {
                 val vals = ArrayList<DirectVal>(expr.args.size)
                 for (arg in expr.args) {
@@ -1215,6 +1199,38 @@ internal object AmplNlWitnessChecker {
                 EvalResult.Undefined -> CondTruth.UNDEFINED
             }
         }
+    }
+
+    private fun evalShortCircuitOr(
+        args: List<DirectExpr>,
+        coords: Array<RealBox>,
+        exactCoords: Array<BigFraction?>,
+        negZero: Array<Boolean?>,
+        tol: Double,
+    ): CondTruth {
+        for (arg in args) {
+            when (val r = evalCondition(arg, coords, exactCoords, negZero, tol)) {
+                CondTruth.TRUE, CondTruth.UNDEFINED, CondTruth.INDETERMINATE -> return r
+                CondTruth.FALSE -> Unit
+            }
+        }
+        return CondTruth.FALSE
+    }
+
+    private fun evalShortCircuitAnd(
+        args: List<DirectExpr>,
+        coords: Array<RealBox>,
+        exactCoords: Array<BigFraction?>,
+        negZero: Array<Boolean?>,
+        tol: Double,
+    ): CondTruth {
+        for (arg in args) {
+            when (val r = evalCondition(arg, coords, exactCoords, negZero, tol)) {
+                CondTruth.FALSE, CondTruth.UNDEFINED, CondTruth.INDETERMINATE -> return r
+                CondTruth.TRUE -> Unit
+            }
+        }
+        return CondTruth.TRUE
     }
 
     private inline fun evalCompare(

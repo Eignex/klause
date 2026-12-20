@@ -580,6 +580,12 @@ internal class SpatialBnbAdapter(
                     return buildFeasibleOutcome(accepted, currentRes, isExactPoint = false)
                 }
                 if (numericalMode) {
+                    val inverseRepaired = repairInverseNumerical(basePrimal, stop)
+                    if (inverseRepaired != null) {
+                        tryWitness(inverseRepaired, null, stop)?.let { accepted ->
+                            return buildFeasibleOutcome(accepted, currentRes, isExactPoint = false)
+                        }
+                    }
                     val rowProjected = projectOntoRelaxedLinearRows(basePrimal, slackFactor = 0.85)
                     if (rowProjected != null) {
                         val projRep = graph.repairForwardNumerical(rowProjected, stop)
@@ -1844,6 +1850,62 @@ internal class SpatialBnbAdapter(
             if (clamped != v) {
                 if (copy == null) copy = point.copyOf()
                 copy[c] = clamped
+            }
+        }
+        return copy
+    }
+
+    @Suppress("CyclomaticComplexMethod", "NestedBlockDepth")
+    private fun repairInverseNumerical(point: DoubleArray, stop: ExecutionControl): DoubleArray? {
+        if (graph.ops.isEmpty() || point.size < graph.numColumns) return null
+        var copy: DoubleArray? = null
+        val cur = point.copyOf(graph.numColumns)
+        for (op in graph.ops) {
+            if (stop()) break
+            val y = cur[op.result]
+            if (!y.isFinite()) continue
+            val argPoints = List(op.arguments.size) { k ->
+                val v = cur[op.arguments[k]]
+                if (v.isFinite()) RealBox.point(v) else nodeBoxes[op.arguments[k]]
+            }
+            val fwd = NonlinearFunctionTable.forwardNumerical(op.operator, argPoints) { stop.charge(1L) }
+            val viol = when {
+                fwd.isEmpty -> Double.POSITIVE_INFINITY
+                y < fwd.lower -> fwd.lower - y
+                y > fwd.upper -> y - fwd.upper
+                else -> 0.0
+            }
+            if (viol <= 0.0) continue
+            val targetImg = RealBox.point(y)
+            for (k in op.arguments.indices) {
+                val argCol = op.arguments[k]
+                if (graph.columns[argCol].kind != BnbColumnKind.REAL) continue
+                val box = nodeBoxes[argCol]
+                if (box.isPoint) continue
+                val probeArgs = List(op.arguments.size) { j ->
+                    if (j == k) box else argPoints[j]
+                }
+                val bwd = NonlinearFunctionTable.backwardNumerical(op.operator, probeArgs, targetImg) {
+                    stop.charge(1L)
+                } ?: continue
+                val candBox = bwd[k].intersect(box)
+                if (candBox.isEmpty) continue
+                val v = cur[argCol]
+                val next = when {
+                    candBox.isBounded -> if (v.isFinite()) {
+                        v.coerceIn(candBox.lower, candBox.upper)
+                    } else {
+                        candBox.midpoint()
+                    }
+                    candBox.lower.isFinite() -> maxOf(candBox.lower, if (v.isFinite()) v else candBox.lower)
+                    candBox.upper.isFinite() -> minOf(candBox.upper, if (v.isFinite()) v else candBox.upper)
+                    else -> continue
+                }
+                if (next.isFinite() && next != v) {
+                    cur[argCol] = next
+                    if (copy == null) copy = cur
+                    break
+                }
             }
         }
         return copy

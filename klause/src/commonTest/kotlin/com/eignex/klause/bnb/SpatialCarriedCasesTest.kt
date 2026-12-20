@@ -1184,12 +1184,22 @@ class SpatialCarriedCasesTest {
         }
         assertEquals(0.0, numVal, 1e-6)
 
-        val exactSource = requireNotNull(Lp.parse(lp).functionSource())
-        val exactExec = OpenTheoryPipeline.execute(
-            exactSource.problem.pipelineRequest(),
-            engine = FiniteEngine.FIXED,
+        val exactOverrides = com.eignex.klause.ir.SemanticOverrides(
+            feasibilityTolerance = com.eignex.klause.ir.SourceTolerance(),
         )
-        assertIs<OpenTheoryResult.Sat>(exactExec.result)
+        val exactSource = requireNotNull(Lp.parse(lp, overrides = exactOverrides).functionSource())
+        val exactInv = SourceSetup.prepare(
+            SourceSetupRequest(
+                SourceAttachment(exactSource.problem, ProblemSettings()),
+                ExecutionOperation.OPTIMIZE,
+                FiniteEngine.BACKTRACK,
+            ),
+        )
+        val exactRes = assertIs<SourceExecutionResult.TranscendentalOptimization>(
+            SourceSetup.execute(SourceExecutionRequest(exactInv)),
+        )
+        val exactOpt = assertIs<OpenTheoryOptimum.Optimal>(exactRes.result.result.result)
+        assertEquals(0.0, exactOpt.value.toDouble(), 1e-9)
     }
 
     @Test
@@ -1360,5 +1370,94 @@ class SpatialCarriedCasesTest {
             AmplNl.checkWitness(nlObj, doubleArrayOf(18014398509481984.0)),
         )
         assertEquals(1.0, requireNotNull(objCheck.objective), 1e-9)
+    }
+
+    @Test
+    fun `ampl nl witness checker uses exact logical rows and short circuit connectives`() {
+        // Logical row v0 >= 0 must reject v0 = -5e-8 even at positive absoluteTolerance.
+        val nlLogical = """
+            g3 1 1 0
+             1 0 0 0 0 1
+             0 0
+             0 0
+             1 0 0
+             0 0 0 1
+             0 0 0 0 0
+             0 0
+             0 0
+             0 0 0 0 0
+            L0
+            o28
+            v0
+            n0
+            b
+            3
+        """.trimIndent()
+        assertIs<AmplNlWitnessCheck.Rejected>(AmplNl.checkWitness(nlLogical, doubleArrayOf(-5e-8)))
+
+        // Short-circuit disjunction: (v0 == 0) or (6/v0 == 3) or (1/(v0 - 2) > 0) at v0 = 2.0 is accepted.
+        val nlOr = """
+            g3 1 1 0
+             1 0 0 0 0 1
+             0 0
+             0 0
+             1 0 0
+             0 0 0 1
+             0 0 0 0 0
+             0 0
+             0 0
+             0 0 0 0 0
+            L0
+            o71
+            3
+            o24
+            v0
+            n0
+            o24
+            o3
+            n6
+            v0
+            n3
+            o29
+            o3
+            n1
+            o1
+            v0
+            n2
+            n0
+            b
+            3
+        """.trimIndent()
+        assertIs<AmplNlWitnessCheck.Accepted>(AmplNl.checkWitness(nlOr, doubleArrayOf(2.0)))
+
+        // Short-circuit conjunction under negation: not((v0 == 0) and (1/(v0 - 2) > 0)) at v0 = 2.0 is accepted.
+        val nlNotAnd = """
+            g3 1 1 0
+             1 0 0 0 0 1
+             0 0
+             0 0
+             1 0 0
+             0 0 0 1
+             0 0 0 0 0
+             0 0
+             0 0
+             0 0 0 0 0
+            L0
+            o34
+            o21
+            o24
+            v0
+            n0
+            o29
+            o3
+            n1
+            o1
+            v0
+            n2
+            n0
+            b
+            3
+        """.trimIndent()
+        assertIs<AmplNlWitnessCheck.Accepted>(AmplNl.checkWitness(nlNotAnd, doubleArrayOf(2.0)))
     }
 }
