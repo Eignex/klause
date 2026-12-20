@@ -97,7 +97,8 @@ internal object InstanceClassifier {
     private val SMT_ARRAY_REGEX = Regex("""\bArray\b""")
     private val SMT_DT_REGEX = Regex("""\(declare-datatypes?\b""")
     private val SMT_TRANSCENDENTAL_REGEX = Regex("""\(\s*(?:sin|cos|tan|asin|acos|atan|exp|log|sqrt|pow|\^)\b""")
-    private val SMT_NONLINEAR_MUL_REGEX = Regex("""\(\s*\*\s+(?!-?\d+(?:\.\d+)?(?:\s|\)))[^\s()]+\s+(?!-?\d+(?:\.\d+)?(?:\s|\)))""")
+    private val SMT_NONLINEAR_MUL_REGEX =
+        Regex("""\(\s*\*\s+(?!-?\d+(?:\.\d+)?(?:\s|\)))[^\s()]+\s+(?!-?\d+(?:\.\d+)?(?:\s|\)))""")
 
     private val MPS_INTORG_REGEX = Regex("""\bINTORG\b""")
     private val MPS_INTEGER_BOUNDS = setOf("BV", "LI", "UI")
@@ -129,7 +130,8 @@ internal object InstanceClassifier {
         classifyFile(ref.format, file, includeDirs)
     }.getOrNull()
 
-    fun classifyFile(format: Format, file: File, includeDirs: List<File> = emptyList()): InstanceFeatures = when (format) {
+    fun classifyFile(format: Format, file: File, includeDirs: List<File> = emptyList()): InstanceFeatures =
+        when (format) {
         Format.MPS -> CorpusFiles.open(file).bufferedReader().use { reader -> mpsLines(reader.lineSequence()) }
         Format.XCSP3 -> CorpusFiles.open(file).bufferedReader().use { reader -> xcsp3Lines(reader.lineSequence()) }
         Format.MINIZINC -> fromSource(Format.MINIZINC, readMinizincWithIncludes(file, includeDirs))
@@ -218,7 +220,8 @@ internal object InstanceClassifier {
         val code = text.lineSequence().joinToString("\n") { it.substringBefore(';') }
         val hasReal = SMT_REAL_SORT_REGEX.containsMatchIn(code)
         val hasInt = SMT_INT_SORT_REGEX.containsMatchIn(code)
-        val hasNonlinear = SMT_TRANSCENDENTAL_REGEX.containsMatchIn(code) || SMT_NONLINEAR_MUL_REGEX.containsMatchIn(code)
+        val hasNonlinear =
+            SMT_TRANSCENDENTAL_REGEX.containsMatchIn(code) || SMT_NONLINEAR_MUL_REGEX.containsMatchIn(code)
         if (hasInt) {
             add("open-int")
             if (hasNonlinear && !hasReal) add("nonlinear-int")

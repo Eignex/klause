@@ -70,7 +70,8 @@ MPS and generated corpora, while deriving DIMACS (`sat`), WCNF (`maxsat`), OPB (
 `smtlib-qf_*` labels directly from format and collection metadata and classifying vendored sources
 locally. Finite-domain MiniZinc and XCSP3 models without globals carry the `finite-cp` theme.
 Regenerate committed feature tables with
-`CommittedCorpusFeatures CORPUS_CACHE WORKSPACE [COLLECTION...]` or `scripts/capture-corpus-features.sh`.
+`CommittedCorpusFeatures CORPUS_CACHE WORKSPACE [COLLECTION...]`, `scripts/capture-corpus-features.sh`,
+or `lab/corpus-features.json` (`collection=<id>` and optional `paths=<rel,...>`).
 
 The SMT catalog uses the [2025 non-incremental SMT-LIB release](https://zenodo.org/records/15493090).
 Select a logic with `suite=smtlib-qfbv`. `set=smt-ground-v2` selects 51 cases across

@@ -75,7 +75,8 @@ internal object CommittedCorpusFeatures {
         workspace: File? = runCatching { CorpusFetcher.workspaceRoot() }.getOrNull(),
     ): CorpusFeatureTable? {
         val target = workspace?.let { file(it, id) }?.takeIf { it.isFile } ?: return null
-        val key = CacheKey(target.toPath().toAbsolutePath().normalize().toString(), target.lastModified(), target.length())
+        val key =
+            CacheKey(target.toPath().toAbsolutePath().normalize().toString(), target.lastModified(), target.length())
         return cache.computeIfAbsent(key) {
             val lines = GZIPInputStream(target.inputStream()).bufferedReader().use { it.readLines() }
             require(lines.firstOrNull() == HEADER) { "committed corpus features '$id' has no header" }
