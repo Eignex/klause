@@ -8,6 +8,7 @@ import com.eignex.klause.bench.catalog.ProblemSource
 import com.eignex.klause.bench.metric.HarnessTimings
 import com.eignex.klause.bench.metric.InstalledBuild
 import com.eignex.klause.bench.metric.InstanceClassifier
+import com.eignex.klause.bench.metric.InstanceFeatures
 import com.eignex.klause.bench.metric.SolveMetric
 import com.eignex.klause.bench.metric.SolveRecord
 import com.eignex.klause.bench.metric.SolverInvocation
@@ -16,11 +17,15 @@ import com.eignex.klause.bench.profile.HarnessRecording
 import com.eignex.klause.bench.profile.SourcePreparationCapture
 import com.eignex.klause.bench.report.Reports
 import com.eignex.klause.bench.runner.Budget
+import com.eignex.klause.bench.source.CommittedCorpusFeatures
+import com.eignex.klause.bench.source.CorpusFetcher
+import com.eignex.klause.bench.source.CorpusFiles
 import com.eignex.klause.bench.source.SourceStaging
 import com.eignex.klause.bench.target.collectionOf
 import com.eignex.lab.bench.*
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.JsonObject
+import java.io.File
 import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Instant
@@ -94,12 +99,7 @@ internal object KlauseLabSuite : BenchSuite {
             val ref = selected.ref
             val trees = LabInputs.treeHashes(inputs, compilerTrees)
             val collection = collectionOf(ref)
-            val features = if (ref.format == Format.SMTLIB && collection.startsWith("smtlib-qf_")) {
-                val logic = collection.removePrefix("smtlib-").uppercase()
-                mapOf("logic" to logic, "themes" to InstanceClassifier.smtThemes(logic).sorted().joinToString(","))
-            } else {
-                emptyMap()
-            }
+            val features = declaredFeatures(ref, collection, inputs)
             settings.engines.flatMap { engine ->
                 val variant = if (settings.engines.size > 1) "$engine/" else ""
                 settings.seeds.flatMap { seed ->
@@ -132,6 +132,62 @@ internal object KlauseLabSuite : BenchSuite {
                 }
             }
         }.also { require(it.isNotEmpty()) { "Selection matched no problems" } }
+    }
+
+    internal fun declaredFeatures(ref: ProblemRef, collection: String, inputs: List<BenchInput>): Map<String, String> {
+        InstanceClassifier.classifyDeclared(ref.format, collection)?.let { return featureAttributes(it) }
+        CommittedCorpusFeatures.lookup(ref, collection, inputs)?.let { entry ->
+            return buildMap {
+                if (entry.structure.isNotEmpty()) put("structure", entry.structure)
+                if (entry.logic.isNotEmpty()) put("logic", entry.logic)
+                if (entry.themes.isNotEmpty()) put("themes", entry.themes.sorted().joinToString(","))
+            }
+        }
+        classifyLocal(ref, inputs)?.let { return featureAttributes(it) }
+        return emptyMap()
+    }
+
+    private fun featureAttributes(features: InstanceFeatures): Map<String, String> = buildMap {
+        if (features.structure.isNotEmpty()) put("structure", features.structure)
+        if (features.logic.isNotEmpty()) put("logic", features.logic)
+        if (features.themes.isNotEmpty()) put("themes", features.themes.sorted().joinToString(","))
+    }
+
+    // Classifies local repo fixtures and already-materialized inputs without touching the network.
+    private fun classifyLocal(ref: ProblemRef, inputs: List<BenchInput>): InstanceFeatures? {
+        fun unwrap(source: ProblemSource): ProblemSource =
+            if (source is ProblemSource.MpsFeasibility) unwrap(source.source) else source
+        return runCatching {
+            when (val source = unwrap(ref.source)) {
+                is ProblemSource.Prepared ->
+                    InstanceClassifier.classifyFile(ref.format, source.file, source.includes)
+
+                is ProblemSource.Vendored -> {
+                    val file = CorpusFetcher.workspaceRoot().resolve(source.workspaceRelPath)
+                    if (file.isFile) InstanceClassifier.classifyFile(ref.format, file) else null
+                }
+
+                else -> {
+                    val model = inputs.firstOrNull { it.role == "model" } ?: return null
+                    val file = localInputFile(model) ?: return null
+                    if (!file.isFile || file.length() == 0L) return null
+                    val includeDirs = if (ref.format == Format.MINIZINC) {
+                        inputs.filter { it.role == "include" }.mapNotNull(::localInputFile).filter { it.isDirectory }
+                    } else {
+                        emptyList()
+                    }
+                    InstanceClassifier.classifyFile(ref.format, file, includeDirs)
+                }
+            }
+        }.getOrNull()
+    }
+
+    private fun localInputFile(input: BenchInput): File? {
+        val candidate = when (input.root) {
+            BenchInputRoot.SOURCE -> runCatching { CorpusFetcher.workspaceRoot().resolve(input.path) }.getOrNull()
+            BenchInputRoot.CORPUS -> CorpusFetcher.cacheRoot.resolve(input.path)
+        } ?: return null
+        return if (candidate.exists()) candidate else File(candidate.path + CorpusFiles.SUFFIX).takeIf { it.isFile }
     }
 
     internal fun solveRecord(case: BenchCase, context: BenchContext): SolveRecord {

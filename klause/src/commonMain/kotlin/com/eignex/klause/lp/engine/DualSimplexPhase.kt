@@ -209,8 +209,9 @@ internal class DualSimplexPhase(
                 }
             }
 
+            val dualStallThreshold = maxOf(DUAL_STALL_THRESHOLD, 2 * model.m)
             if (!feasibilityOnly && !zeroObjective && enforced == null &&
-                progress.dualStallPressure >= DUAL_STALL_THRESHOLD
+                progress.dualStallPressure >= dualStallThreshold
             ) {
                 progress.dualStallPressure = 0
                 if (costPerturbation.install(model, numerical, operations, work)) {
@@ -508,7 +509,11 @@ internal class DualSimplexPhase(
             VarStatus.AT_UPPER -> -reduced
             else -> -abs(reduced)
         }
-        return if (oriented == 0.0) 0.0 else oriented / magnitude
+        return when {
+            oriented > 0.0 -> oriented / magnitude
+            oriented < -harrisTolerance -> oriented / magnitude
+            else -> 0.0
+        }
     }
 
     /*

@@ -226,4 +226,22 @@ class RevisedSimplexCyclingTest {
             assertTrue(abs(result.objective - (-0.08)) <= 1e-6)
         }
     }
+
+    @Test
+    fun `dual ratio ordering should keep tiny negative noise within Harris tolerance behind a clean unit pivot`() {
+        val lp = LpBuilder().apply {
+            addRealVar(0.0, 2_000_000.0, cost = -1e-9)
+            addRealVar(0.0, 10.0, cost = 0.0)
+            addRealRow(intArrayOf(0, 1), doubleArrayOf(1e-6, 1.0), Relation.GE, 1.0)
+        }.build(Sense.MINIMIZE)
+        val warm = Basis(intArrayOf(2), arrayOf(VarStatus.AT_LOWER, VarStatus.AT_LOWER, VarStatus.BASIC))
+
+        RevisedSimplex(lp, scalingOptions = LpScalingOptions(enabled = false)).use { solver ->
+            val result = assertNotNull(solver.solve(warm))
+
+            assertEquals(1, solver.lastPivots)
+            assertEquals(1, result.basis.basicVars[0])
+            assertTrue(abs(result.objective) <= 1e-7)
+        }
+    }
 }

@@ -27,14 +27,6 @@ internal class PhaseSaving(private val numBoolVars: Int, numIntVars: Int, privat
     private var rephaseMode = RephaseMode.TARGET
     private var conflictsSinceRephase = 0L
 
-    // A restart schedule managing the phase regime (STABLE / FOCUSED) pins the polarity source and suspends the
-    // autonomous rephase rotation; UNMANAGED leaves the rotation in charge.
-    private var managedMode = PhaseMode.UNMANAGED
-
-    fun setManagedMode(mode: PhaseMode) {
-        managedMode = mode
-    }
-
     // For a Boolean the preferred value is the target phase, the saved phase, or a rephase-mode polarity; for an
     // integer it is the saved value. It is tried first and dropped from the rest of the order.
     fun applyPhase(varRef: VarRef, values: Sequence<Long>, rng: Random? = null): Sequence<Long> = when (varRef) {
@@ -47,15 +39,9 @@ internal class PhaseSaving(private val numBoolVars: Int, numIntVars: Int, privat
             } else {
                 null
             }
-            // A managing schedule pins the source (stable → dive on the best solution/target, focused →
-            // plain saved); otherwise the autonomous rephase rotation chooses. Each source falls back to
-            // the saved phase when its array isn't populated, so a disabled feature is a no-op.
-            val source = when (managedMode) {
-                PhaseMode.STABLE -> if (solutionFirst != null) RephaseMode.SOLUTION else RephaseMode.TARGET
-                PhaseMode.FOCUSED -> RephaseMode.SAVED
-                PhaseMode.UNMANAGED -> rephaseMode
-            }
-            val preferred: Long? = when (source) {
+            // Each source falls back to the saved phase when its array isn't populated, so a disabled feature is a
+            // no-op.
+            val preferred: Long? = when (rephaseMode) {
                 RephaseMode.SOLUTION -> solutionFirst ?: savedFirst
 
                 RephaseMode.TARGET -> boolTarget?.phaseAt(v) ?: savedFirst
@@ -74,10 +60,9 @@ internal class PhaseSaving(private val numBoolVars: Int, numIntVars: Int, privat
         is VarRef.IntVar -> {
             val vi = varRef.varId
             val sols = solutionInts
-            // Stable / SOLUTION mode dives on the incumbent's value; otherwise the saved value. An out-of-domain
+            // SOLUTION mode dives on the incumbent's value; otherwise the saved value. An out-of-domain
             // value is harmless: splitIntAlternatives clamps the split into the domain.
-            val useSolution = managedMode == PhaseMode.STABLE ||
-                (managedMode == PhaseMode.UNMANAGED && rephaseMode == RephaseMode.SOLUTION)
+            val useSolution = rephaseMode == RephaseMode.SOLUTION
             val preferred: Long? = when {
                 useSolution && sols != null && hasSolution && vi < sols.size -> sols[vi]
                 intPhase != null && intPhaseSet != null && intPhaseSet[vi] -> intPhase[vi]
@@ -122,8 +107,7 @@ internal class PhaseSaving(private val numBoolVars: Int, numIntVars: Int, privat
     fun captureTargetIfDeeper(session: PropagationSession, trailSize: Int) {
         if (boolTarget == null || trailSize <= bestTrailSize) return
         bestTrailSize = trailSize
-        for (v in 0 until numBoolVars) {
-            val value = session.boolValue(v) ?: continue
+        session.forEachAssignedBool { v, value ->
             boolTarget[v] = encodePhase(value)
         }
     }
@@ -138,7 +122,7 @@ internal class PhaseSaving(private val numBoolVars: Int, numIntVars: Int, privat
     // A mode change takes effect on the next fresh descent: rephasing only reorders which polarity a new
     // decision tries first, so no restart is needed.
     fun onConflictTick() {
-        if (boolTarget == null || managedMode != PhaseMode.UNMANAGED) return
+        if (boolTarget == null) return
         conflictsSinceRephase++
         if (conflictsSinceRephase >= params.rephaseInterval) {
             conflictsSinceRephase = 0

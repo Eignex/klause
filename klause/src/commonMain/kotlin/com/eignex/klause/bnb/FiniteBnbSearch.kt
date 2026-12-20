@@ -1,6 +1,7 @@
 package com.eignex.klause.bnb
 
 import com.eignex.klause.backtrack.BacktrackParams
+import com.eignex.klause.backtrack.SliceBudget
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpTechnique
 import com.eignex.klause.lp.engine.LpSolveContext
@@ -52,7 +53,16 @@ internal class FiniteBnbSearch(
     private var terminalGapFloor: Double = Double.POSITIVE_INFINITY
     private var cachedRootCutRounds: Long = 0L
     private var cachedRootCutsAdded: Long = 0L
+    private var retainedNodes: Long = 0L
+    private var retainedLpWork: Long = 0L
+    private var retainedPropagationWork: Long = 0L
     private var pendingCallback: ((MinimizeResult.WithSample) -> Unit)? = null
+    private val slice = SliceBudget(
+        nodeCount = { engine?.stats?.nodesProcessed ?: retainedNodes },
+        lpWork = { adapter?.totalLpWork ?: retainedLpWork },
+        propagationWork = { adapter?.propagationWork ?: retainedPropagationWork },
+        ownsWorkDebt = false,
+    )
 
     override val isDone: Boolean get() = result != null
 
@@ -66,7 +76,7 @@ internal class FiniteBnbSearch(
         get() = (fallback as? GapBoundedSearch)?.exhaustionBound ?: recordedExhaustionBound
 
     override val work: Long
-        get() = fallback?.work ?: (engine?.stats?.nodesProcessed ?: 0L)
+        get() = fallback?.work ?: slice.spent()
 
     override val stats: SolveStats
         get() = fallback?.stats ?: buildStats()
@@ -168,7 +178,12 @@ internal class FiniteBnbSearch(
                 if (sliceNodes < 0L) rem else minOf(sliceNodes, rem)
             } ?: sliceNodes
 
-            val terminal = eng.runSlice(budgetedStop, sliceMillis, effectiveSliceNodes)
+            slice.begin(sliceMillis, sliceNodes)
+            val terminal = eng.runSlice(budgetedStop, sliceMillis, effectiveSliceNodes) {
+                slice.charge()
+                slice.workExpired()
+            }
+            slice.charge()
             val deltaNodes = eng.stats.nodesProcessed - nodesBefore
             if (deltaNodes > 0L) {
                 params.nodeBudget?.let { nb ->
@@ -301,9 +316,12 @@ internal class FiniteBnbSearch(
         sink.stop()
         fallback?.close()
         fallback = null
+        engine?.let { retainedNodes = it.stats.nodesProcessed }
         adapter?.let {
             cachedRootCutRounds = it.rootCutRoundsRun.toLong()
             cachedRootCutsAdded = it.rootCutsAddedCount.toLong()
+            retainedLpWork = it.totalLpWork
+            retainedPropagationWork = it.propagationWork
             it.close()
         }
         adapter = null
