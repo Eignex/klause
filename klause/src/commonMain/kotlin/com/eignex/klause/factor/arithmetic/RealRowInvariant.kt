@@ -108,8 +108,10 @@ internal class FloatLinearInvariant private constructor(
 
         fun writePayload(state: LocalSearchState, factorId: Int): Double {
             val v = value()
-            state.doublePayload[factorId] = v
-            lastWrittenBits = v.toRawBits()
+            if (factorId < state.doublePayload.size) {
+                state.doublePayload[factorId] = v
+                lastWrittenBits = v.toRawBits()
+            }
             return v
         }
 
@@ -146,14 +148,18 @@ internal class FloatLinearInvariant private constructor(
     private fun sumOf(state: LocalSearchState, factorId: Int): FloatSum {
         val existing = state.refPayload[factorId] as? FloatSum
         if (existing != null) {
-            existing.syncFromPayload(state.doublePayload[factorId])
+            if (factorId < state.doublePayload.size) {
+                existing.syncFromPayload(state.doublePayload[factorId])
+            }
             return existing
         }
         val created = FloatSum()
-        val payload = state.doublePayload[factorId]
-        created.hi = payload
-        created.overflowed = !payload.isFinite()
-        created.lastWrittenBits = payload.toRawBits()
+        if (factorId < state.doublePayload.size) {
+            val payload = state.doublePayload[factorId]
+            created.hi = payload
+            created.overflowed = !payload.isFinite()
+            created.lastWrittenBits = payload.toRawBits()
+        }
         state.refPayload[factorId] = created
         return created
     }
