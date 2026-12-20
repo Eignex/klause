@@ -86,46 +86,20 @@ objects for primitives. Each declares a **phase** and a **pool**:
 | `structured`, `elected` | Moves that keep a satisfied factor satisfied (for example a sum-preserving pair shift); `elected` samples the elected structural globals |
 | `objective` | Steps on objective decision variables in their improving direction; feasible phase only |
 | `frontier` | Adjacent-value steps and flips on variables of factors neighbouring a violated factor |
-| `argmin` | Jumps of hot-spot variables to their weighted-violation argmin |
+| `argmin` | Jumps of hot-spot Boolean, integer and continuous variables to their weighted-violation argmin, using exact linear breakpoints on wide, open and real coordinates |
 | `pair-swap` | Random Boolean or integer pair exchanges for feasible objective descent; score-only |
 | `partition-relocations` | Relocations within a first-occurrence partition, with canonical relabeling; score-only |
 | `stall-swaps` | Value exchanges between same-shaped integer variables during the feasibility fight; score-only |
-| `ejection-chains` | Directed repair chains grown from a violated factor into the factors each step breaks; score-only |
-| `flip-propagate` | A Boolean flip plus the literals it forces through the binary implication graph; score-only |
-| `clique-swap` | Atomic exchanges within recognised at-most-one cliques; score-only |
-| `stall-kick` | One flattened perturbation from a random walk over the variable–factor graph |
-| `unused-values` | Opt-in owner moves of a satisfied implicitly seeded plain AllDifferent onto unused values |
 
-The opt-in `extended-repairs`, `extended-structured` and `extended-elected` variants
-of `violated`, `structured` and `elected` draw richer moves that cost more to
-generate and are not always net-positive, such as a
-Circuit 2-opt reversal, an AllDifferent 3-cycle or a DP-optimal accepting run for
-Regular. Default arms never pay for them. Each
-configured source carries a per-pick candidate cap and an enable gate. The reserved
-feasible structural draw in strict descent cycles elected globals and retains bounded
-[board swap coverage](13-neighborhoods.md#board-swap-coverage) between picks and slices
-within the existing resample window. The schedule
+Each configured source carries a per-pick candidate cap and an enable gate. The schedule
 axis gates the plateau-escape sources on its stall signal.
 
 Every source closes its candidates through the ordinary move sink, which applies
 pin, definition and implicit-owner filters. A compound touching a pin is rejected
-whole; parts on defined or foreign-owned coordinates are dropped. The driver then
-applies configuration and tabu filters, scoring and acceptance. An optional tally
-observes compound filtering and commitment without changing proposals.
-
-Internal objective proposal controls can select term or cone-leaf integer hotspots
-independently of adjacent or geometric leaf steps. They require every cone to be
-maintained by the live network and its exact term form to match the canonical
-objective. Grading and best-feasible ordering retain that canonical objective;
-proposal controls confer no source feasibility or proof authority.
-
-`ObjectiveGuidance.Geometric` installs canonical grading with geometric leaf
-proposals during search initialization. It reuses the supplied functional cones
-and the live invariant network, checking exact canonical term agreement in
-resumable preparation batches. Unsupported cones keep canonical execution.
-The retained proposal cursor survives slices and assignment restarts. A fresh search
-revalidates the live objective and network. Proposal work consumes the containing
-allowance, and candidates do not count as committed moves.
+whole; parts on defined or foreign-owned coordinates are dropped. The driver filters
+and scores primitive sink entries directly without boxing candidates, materializing
+only the selected move. An optional tally observes compound filtering and commitment
+without changing proposals.
 
 ### Scoring
 
@@ -155,7 +129,6 @@ The acceptance rule chooses from the noise-eligible and score-only pools:
 | `GreedyDescent` | As greedy, but only a strictly improving move; otherwise none, so the engine restarts |
 | `WalkSatNoise` | With probability *noise* a uniform noise-pool move, otherwise greedy |
 | `ProbSat` | Roulette over the noise pool weighted by `(eps + score + shift)^(-cb)` |
-| `Skew` | Greedy on `score + alpha·moveSize`, admitting small worsening moves |
 | `Metropolis` | First noise-pool candidate passing the Metropolis test at the schedule's temperature |
 
 Stochastic rules draw only from the noise pool and fall back to the deterministic
@@ -284,10 +257,7 @@ Tables reading defined integers decline implicit seeding, because a definition c
 rewrite them outside the chosen row. Built-in random restarts apply implicit seeding
 and the definition sweep before costs are initialized.
 
-An owned AllDifferent's swaps and rotations keep its occupied value set. The opt-in
-`unused-values` source adds entries and alternating paths into unused values, while
-respecting ordinary move ownership and complete scoring. A missed bounded scan does
-not establish exhaustion.
+An owned AllDifferent's swaps and rotations keep its occupied value set.
 
 ### Source definition materialization
 
@@ -308,7 +278,7 @@ When no move sweep survives, a functional, self-owned recipe over an explicitly
 lowered WCNF model can use the complete Boolean cost sweep captured with its objective.
 The worker builds its network through ordinary resumable initialization; complete
 grading and the canonical objective still admit incumbents. Existing move sweeps,
-other source formats, canonical or geometric guidance, ratcheted recipes and
+other source formats, canonical guidance, ratcheted recipes and
 recipes without per-move invariants retain their selected definition view.
 
 Competing, cyclic and cycle-dependent outputs remain searched. Source bounds decide
