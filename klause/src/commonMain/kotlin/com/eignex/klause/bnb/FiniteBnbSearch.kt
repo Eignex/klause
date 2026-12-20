@@ -164,7 +164,7 @@ internal class FiniteBnbSearch(
                 stop.includingStop(ExecutionControl { eng.stats.nodesProcessed > 1L && budget.exhausted() })
             } else stop
             val effectiveSliceNodes = params.nodeBudget?.let { nb ->
-                val rem = (nb.limit - nb.spent).coerceAtLeast(if (nodesBefore == 0L) 1L else 0L)
+                val rem = nb.decisionsLeft().coerceAtLeast(if (nodesBefore == 0L) 1L else 0L)
                 if (sliceNodes < 0L) rem else minOf(sliceNodes, rem)
             } ?: sliceNodes
 

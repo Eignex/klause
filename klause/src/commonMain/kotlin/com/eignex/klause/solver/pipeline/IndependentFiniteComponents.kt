@@ -67,8 +67,10 @@ internal fun FinitePipeline.executeIndependent(
     for (block in blocks) {
         if (stop()) break
         val child = request.child(block, root, companions) ?: break
+        val fixed = child.fixedBlock()
+        if (fixed == null && request.nodeBudget?.exhausted() == true) break
         var witness: Sample? = null
-        val result = child.fixedBlock() ?: execute(child,
+        val result = fixed ?: execute(child,
             FiniteExecutionCallbacks({ witness = it }, { witness = it.sample }))
         if (result !is FiniteExecutionResult.Completed) return result
         stats = stats.mergedWith(result.stats)
