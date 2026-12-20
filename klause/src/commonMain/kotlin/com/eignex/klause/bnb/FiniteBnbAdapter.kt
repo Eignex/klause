@@ -739,7 +739,19 @@ internal class FiniteBnbAdapter(
             if (stop()) return BnbIncumbentCheck.Paused
             findUnfixedCpBranch()?.let { return BnbIncumbentCheck.NeedsBranching(it) }
             return when (val outcome = completeAndScoreSample(stop)) {
-                is LeafOutcome.Feasible -> outcome.check.copy(canCloseLeaf = !hasReals)
+                is LeafOutcome.Feasible -> outcome.check.copy(canCloseLeaf = outcome.optimalCompletion)
+                LeafOutcome.Infeasible -> BnbIncumbentCheck.Infeasible
+                LeafOutcome.Paused -> BnbIncumbentCheck.Paused
+                is LeafOutcome.Indeterminate -> BnbIncumbentCheck.Indeterminate(outcome.reason)
+            }
+        }
+
+        // Propagation or reduced-cost fixing may already have fixed every discrete variable in session,
+        // even when the pre-fixing LP primal vector still has fractional entries.
+        if (allDiscreteFixed()) {
+            val verifyStop = if (hasReals) stop else params.cancellation
+            return when (val outcome = completeAndScoreSample(verifyStop)) {
+                is LeafOutcome.Feasible -> outcome.check.copy(canCloseLeaf = outcome.optimalCompletion)
                 LeafOutcome.Infeasible -> BnbIncumbentCheck.Infeasible
                 LeafOutcome.Paused -> BnbIncumbentCheck.Paused
                 is LeafOutcome.Indeterminate -> BnbIncumbentCheck.Indeterminate(outcome.reason)
@@ -751,8 +763,8 @@ internal class FiniteBnbAdapter(
             val verifyStop = if (hasReals) stop else params.cancellation
             when (val outcome = tryVerifyRoundedPoint(result.primal, verifyStop)) {
                 is LeafOutcome.Feasible -> {
-                    val fixedLeaf = !hasReals && allDiscreteFixed()
-                    val numLpOptimal = numericalMode && result.objective.isFinite() &&
+                    val fixedLeaf = allDiscreteFixed() && outcome.optimalCompletion
+                    val numLpOptimal = numericalMode && outcome.optimalCompletion && result.objective.isFinite() &&
                         outcome.check.objective <= result.objective + INTEGRALITY_TOL
                     return outcome.check.copy(canCloseLeaf = fixedLeaf || numLpOptimal)
                 }
@@ -784,7 +796,10 @@ internal class FiniteBnbAdapter(
     ): BnbBranch? = findUnfixedCpBranch()
 
     private sealed interface LeafOutcome {
-        data class Feasible(val check: BnbIncumbentCheck.Feasible) : LeafOutcome
+        data class Feasible(
+            val check: BnbIncumbentCheck.Feasible,
+            val optimalCompletion: Boolean = true,
+        ) : LeafOutcome
         data object Infeasible : LeafOutcome
         data object Paused : LeafOutcome
         data class Indeterminate(val reason: TerminationReason) : LeafOutcome
@@ -929,11 +944,13 @@ internal class FiniteBnbAdapter(
             d.min
         }
         var sample = Sample(bools, ints)
+        var optimalCompletion = true
         if (hasReals) {
             val leaf = leafRealSolver?.solve(sample, stop, params.toleranceCheck)
                 ?: return LeafOutcome.Indeterminate(TerminationReason.Unsupported)
             when (leaf.verdict) {
-                LpVerdict.FEASIBLE, LpVerdict.ATTAINED_OPTIMUM, LpVerdict.TOLERANCE_OPTIMUM -> Unit
+                LpVerdict.ATTAINED_OPTIMUM, LpVerdict.TOLERANCE_OPTIMUM -> optimalCompletion = true
+                LpVerdict.FEASIBLE -> optimalCompletion = false
                 LpVerdict.INFEASIBLE -> return LeafOutcome.Infeasible
                 LpVerdict.UNBOUNDED -> return LeafOutcome.Indeterminate(TerminationReason.Unsupported)
                 else -> return if (stop()) {
@@ -964,7 +981,7 @@ internal class FiniteBnbAdapter(
             ?: if (!numericalMode && integralObjective) exactIntegralObjective(sample) else null
         val objDouble = exactObj?.toDouble() ?: objective.evaluate(sample)
         if (!objDouble.isFinite()) return LeafOutcome.Indeterminate(TerminationReason.RepresentationDeclined)
-        return LeafOutcome.Feasible(BnbIncumbentCheck.Feasible(objDouble, exactObj, sample))
+        return LeafOutcome.Feasible(BnbIncumbentCheck.Feasible(objDouble, exactObj, sample), optimalCompletion)
     }
 
     private fun exactIntegralObjective(sample: Sample): BigFraction {

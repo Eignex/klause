@@ -877,6 +877,51 @@ class BnbEngineTest {
         }
     }
 
+    @Test
+    fun `reduced cost fixing propagating all fractional columns closes leaf and proves optimal`() {
+        // min 2 x0 + 100 x1 s.t. 3 x0 + 3 x1 >= 1, x0, x1 in {0, 1}.
+        // Root LP opt: x0 = 1/3 (fractional, basic), x1 = 0 (non-basic, rc = 98), obj = 2/3 (ceil = 1 < 2).
+        // With cutoff 3.0, RC fixing pins x1 = 0 and CP propagation immediately fixes x0 = 1, so every
+        // discrete variable is fixed (obj = 2 > nodeBound = 1) while the pre-fixing LP primal is still [1/3, 0].
+        val problem = com.eignex.klause.ir.Problem.of(
+            numBoolVars = 0,
+            numIntVars = 2,
+            intDomains = arrayOf(
+                com.eignex.klause.ir.IntDomain(0L, 1L),
+                com.eignex.klause.ir.IntDomain(0L, 1L),
+            ),
+            factors = arrayOf(
+                com.eignex.klause.factor.arithmetic.Linear(
+                    longArrayOf(3L, 3L),
+                    intArrayOf(0, 1),
+                    com.eignex.klause.ir.LinearOp.GE,
+                    1L,
+                ),
+            ),
+        ).bake()
+        val objective = com.eignex.klause.solver.objective.LinearObjective(
+            intCoefficients = longArrayOf(2L, 100L),
+        )
+        val lpConfig = com.eignex.klause.lp.bounding.LpConfig(
+            overrides = mapOf(com.eignex.klause.lp.bounding.LpTechnique.CUTS to false),
+        )
+        FiniteBnbSearch(
+            problem = problem,
+            objective = objective,
+            params = com.eignex.klause.backtrack.BacktrackParams(lpConfig = lpConfig),
+            lpConfig = lpConfig,
+            solveContext = LpSolveContext.finite(numerical = true),
+            readExternalBound = { 3.0 },
+        ).use { search ->
+            val result = search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {}
+            val opt = assertIs<com.eignex.klause.solver.result.MinimizeResult.Optimal>(
+                result,
+                "Expected Optimal after RC fixing propagated all fractional columns, got $result",
+            )
+            assertEquals(2.0, opt.objective, 1e-6)
+        }
+    }
+
     // min -4 x0 - 3 x1 - 3 x2 - 2 x3 s.t. 3 x0 + 2 x1 + 2 x2 + 2 x3 <= 5, x in {0, 1}^4.
     // Optimal integer solution: x0=1, x1=1 (or x2=1) -> obj = -7.
     private fun binaryKnapsackModel(): ExactLpModel {

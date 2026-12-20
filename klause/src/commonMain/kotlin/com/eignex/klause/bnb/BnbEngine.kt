@@ -417,6 +417,9 @@ internal class BnbEngine(
                             return NodeOutcome.PauseSlice
                         }
                         is BnbPropagationOutcome.Consistent -> {
+                            if (fix.boundChanges.isNotEmpty() && cutoffInfo.externalTighter) {
+                                recordPrune(cutoffInfo, nodeBound, nodeExactBound, viaGapOnly = false)
+                            }
                             if (fix.dualBoundCap.isFinite()) {
                                 nodeDualBoundCap = minOf(nodeDualBoundCap, fix.dualBoundCap)
                             }
