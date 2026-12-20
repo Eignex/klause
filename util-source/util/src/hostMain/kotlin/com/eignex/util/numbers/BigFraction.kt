@@ -32,6 +32,9 @@ class BigFraction private constructor(
     /** Whether this fraction is zero. */
     val isZero: Boolean get() = compact && smallNum == 0L
 
+    /** Returns the exact integer value, or null for a non-integer or a value outside the Long range. */
+    fun toLongExactOrNull(): Long? = if (smallDen == 1L) smallNum else null
+
     /** The sign of this fraction: `-1`, `0`, or `1`. */
     fun signum(): Int = if (compact) smallNum.compareTo(0L) else num.signum()
 

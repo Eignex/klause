@@ -2,13 +2,9 @@
 
 package com.eignex.klause.lp.engine
 
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.addExact
-import com.eignex.util.numbers.bigIntOf
-import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.mulExact
-import com.eignex.util.numbers.toLongExact
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 
@@ -33,8 +29,6 @@ internal class ExactLpNumber private constructor(
     override fun hashCode(): Int = 31 * value.hashCode() + (ieeeBits?.hashCode() ?: 0)
 
     companion object {
-        private val minimumLong = bigIntOf(Long.MIN_VALUE)
-        private val maximumLong = bigIntOf(Long.MAX_VALUE)
         private val zero = ExactLpNumber(BigFraction.ZERO, null, 0L)
         private val one = ExactLpNumber(BigFraction.ONE, null, 1L)
         private val negativeOne = ExactLpNumber(BigFraction.MINUS_ONE, null, -1L)
@@ -47,7 +41,7 @@ internal class ExactLpNumber private constructor(
         }
 
         fun of(value: BigFraction): ExactLpNumber {
-            val integer = integerOf(value)
+            val integer = value.toLongExactOrNull()
             return when (integer) {
                 0L -> zero
                 1L -> one
@@ -57,15 +51,7 @@ internal class ExactLpNumber private constructor(
         }
         fun ofIeee(value: Double): ExactLpNumber {
             val exact = requireNotNull(BigFraction.ofDouble(value)) { "exact input must be finite" }
-            return ExactLpNumber(exact, value.toRawBits(), integerOf(exact))
-        }
-
-        private fun integerOf(value: BigFraction): Long? = if (value.den != BIG_ONE ||
-            value.num < minimumLong || value.num > maximumLong
-        ) {
-            null
-        } else {
-            value.num.toLongExact()
+            return ExactLpNumber(exact, value.toRawBits(), exact.toLongExactOrNull())
         }
     }
 }
