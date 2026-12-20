@@ -221,6 +221,103 @@ class BasisFactorsTest {
         assertTrue(reconstructionResidual(matrix, changedBasis, rebuilt.factors) <= 1e-12)
     }
 
+    @Test
+    fun `exact Schur cancellation should drop zeroed entries and reconstruct accurately`() {
+        val matrix = sparse(
+            arrayOf(
+                doubleArrayOf(4.0, 4.0, 1.0, 0.0),
+                doubleArrayOf(4.0, 4.0, 0.0, 1.0),
+                doubleArrayOf(1.0, 0.0, 2.0, 1.0),
+                doubleArrayOf(0.0, 1.0, 1.0, 2.0),
+            ),
+        )
+        val basis = intArrayOf(0, 1, 2, 3)
+        val builder = BasisFactors(matrix)
+
+        val first = assertIs<LuBuildResult.Built>(builder.build(basis))
+        val second = assertIs<LuBuildResult.Built>(builder.build(basis))
+
+        assertTrue(first.work.schurUpdates > 0)
+        assertTrue(first.work.fillCreated > 0)
+        assertTrue(reconstructionResidual(matrix, basis, first.factors) <= 1e-12)
+        assertEquals(first.work, second.work)
+        assertEquals(first.factors.lower, second.factors.lower)
+        assertEquals(first.factors.upper, second.factors.upper)
+    }
+
+    @Test
+    fun `heavy fill sparse elimination should compact and grow packed storage accurately`() {
+        val n = 48
+        val random = Random(5560)
+        val dense = Array(n) { DoubleArray(n) }
+        for (i in 0 until n) {
+            dense[i][i] = 12.0
+            if (i < 4) {
+                for (j in i + 1 until n step 7) {
+                    val raw = (i + j) % 5 - 2
+                    dense[i][j] = (if (raw == 0) 1 else raw).toDouble()
+                }
+            } else if (i < 8) {
+                dense[i - 4][i] = 1.5
+            } else {
+                var added = 0
+                while (added < 4) {
+                    val col = 8 + random.nextInt(n - 8)
+                    if (col != i && dense[i][col] == 0.0) {
+                        dense[i][col] = (random.nextInt(5) - 2).let { if (it == 0) 1 else it }.toDouble()
+                        added++
+                    }
+                }
+            }
+        }
+        val matrix = sparse(dense)
+        val basis = IntArray(n) { it }
+        val builder = BasisFactors(matrix)
+
+        val first = assertIs<LuBuildResult.Built>(builder.build(basis))
+        val second = assertIs<LuBuildResult.Built>(builder.build(basis))
+
+        assertTrue(first.work.fillCreated > n)
+        assertTrue(first.work.singletonPivots > 0)
+        assertTrue(reconstructionResidual(matrix, basis, first.factors) <= 1e-11)
+        assertEquals(first.work, second.work)
+        assertEquals(first.factors.lower, second.factors.lower)
+        assertEquals(first.factors.upper, second.factors.upper)
+    }
+
+    @Test
+    fun `rejected proposal after Schur updates should reset storage before fallback`() {
+        val matrix = sparse(
+            arrayOf(
+                doubleArrayOf(3.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+                doubleArrayOf(1.0, 3.0, 1.0, 0.0, 0.0, 0.0, 0.0),
+                doubleArrayOf(0.0, 1.0, 3.0, 0.0, 0.0, 0.0, 0.0),
+                doubleArrayOf(0.0, 0.0, 0.0, 4.0, 1.0, 1.0, 0.0),
+                doubleArrayOf(0.0, 0.0, 0.0, 0.0, 4.0, 1.0, 1.0),
+                doubleArrayOf(0.0, 0.0, 0.0, 1.0, 0.0, 4.0, 1.0),
+                doubleArrayOf(0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 4.0),
+            ),
+        )
+        val builder = BasisFactors(matrix)
+        val initial = assertIs<LuBuildResult.Built>(builder.build(intArrayOf(0, 1, 2, 3, 4, 5, 6)))
+        val changedBasis = intArrayOf(0, 1, 2, 6, 3, 4, 5)
+
+        val rebuilt = assertIs<LuBuildResult.Built>(
+            builder.build(changedBasis, IntArray(7) { -1 }, proposedOrder = initial.factors.symbolic),
+        )
+        val fresh = assertIs<LuBuildResult.Built>(builder.build(changedBasis))
+
+        assertTrue(rebuilt.report.fallback)
+        assertEquals(LuBuildRejection.NO_USABLE_PIVOT, rebuilt.report.proposedRejection)
+        val proposedWork = assertNotNull(rebuilt.report.proposedWork)
+        assertTrue(proposedWork.pivots >= 3)
+        assertTrue(proposedWork.schurUpdates > 0)
+        assertEquals(fresh.work, rebuilt.work)
+        assertEquals(fresh.factors.lower, rebuilt.factors.lower)
+        assertEquals(fresh.factors.upper, rebuilt.factors.upper)
+        assertTrue(reconstructionResidual(matrix, changedBasis, rebuilt.factors) <= 1e-12)
+    }
+
     private fun sparse(values: Array<DoubleArray>): SparseCscMatrix {
         val cols = values.firstOrNull()?.size ?: 0
         return SparseCscMatrix.ofColumns(

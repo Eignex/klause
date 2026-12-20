@@ -1,0 +1,385 @@
+package com.eignex.klause.simplex.basis
+
+// Dynamic packed column/row storage with in-place compaction. Active entries for column j live in
+// colRows[colStart[j] until colEnd[j]] (and parallel colVals), and active column indices for row i live
+// in rowCols[rowStart[i] until rowEnd[i]]. Every freed or elbow-room slot strictly below the active tail
+// is marked with -1 so compaction can sweep linearly in place without auxiliary maps or sorting.
+internal class PackedLuIncidence(private val n: Int, private val compactScratch: IntArray) {
+    val colStart = IntArray(n)
+    val colEnd = IntArray(n)
+    var colRows = IntArray(0)
+        private set
+    var colVals = DoubleArray(0)
+        private set
+    var colTail = 0
+    var colLive = 0
+
+    val rowStart = IntArray(n)
+    val rowEnd = IntArray(n)
+    var rowCols = IntArray(0)
+        private set
+    var rowTail = 0
+    var rowLive = 0
+
+    fun colLength(column: Int): Int = colEnd[column] - colStart[column]
+
+    fun rowLength(row: Int): Int = rowEnd[row] - rowStart[row]
+
+    fun reset() {
+        colStart.fill(0)
+        colEnd.fill(0)
+        rowStart.fill(0)
+        rowEnd.fill(0)
+        colTail = 0
+        colLive = 0
+        rowTail = 0
+        rowLive = 0
+        val capLimit = maxOf(n * 4, 1024)
+        if (colRows.size > capLimit) {
+            colRows = IntArray(0)
+            colVals = DoubleArray(0)
+        }
+        if (rowCols.size > capLimit) {
+            rowCols = IntArray(0)
+        }
+    }
+
+    // Expects per-column counts in colEnd and per-row counts in rowEnd; converts them into packed write cursors.
+    fun prepareForLoad(totalNnz: Int) {
+        val initialCap = initialCapacity(totalNnz)
+        if (colRows.size < initialCap) {
+            colRows = IntArray(initialCap)
+            colVals = DoubleArray(initialCap)
+        }
+        if (rowCols.size < initialCap) {
+            rowCols = IntArray(initialCap)
+        }
+        var colCursor = 0
+        var rowCursor = 0
+        for (i in 0 until n) {
+            val cCount = colEnd[i]
+            if (cCount == 0) {
+                colStart[i] = 0
+                colEnd[i] = 0
+            } else {
+                colStart[i] = colCursor
+                colEnd[i] = colCursor
+                colCursor += cCount
+            }
+            val rCount = rowEnd[i]
+            if (rCount == 0) {
+                rowStart[i] = 0
+                rowEnd[i] = 0
+            } else {
+                rowStart[i] = rowCursor
+                rowEnd[i] = rowCursor
+                rowCursor += rCount
+            }
+        }
+        colTail = totalNnz
+        colLive = totalNnz
+        rowTail = totalNnz
+        rowLive = totalNnz
+    }
+
+    fun appendLoaded(row: Int, column: Int, value: Double) {
+        val colPos = colEnd[column]++
+        colRows[colPos] = row
+        colVals[colPos] = value
+        val rowPos = rowEnd[row]++
+        rowCols[rowPos] = column
+    }
+
+    fun columnValue(column: Int, row: Int): Double {
+        val rows = colRows
+        val end = colEnd[column]
+        for (p in colStart[column] until end) {
+            if (rows[p] == row) return colVals[p]
+        }
+        return 0.0
+    }
+
+    fun removeRowFromColumn(column: Int, row: Int): Double {
+        val rows = colRows
+        val start = colStart[column]
+        val end = colEnd[column]
+        for (p in start until end) {
+            if (rows[p] == row) {
+                val value = colVals[p]
+                val last = end - 1
+                if (p != last) {
+                    rows[p] = rows[last]
+                    colVals[p] = colVals[last]
+                }
+                rows[last] = -1
+                if (last == start) {
+                    colStart[column] = 0
+                    colEnd[column] = 0
+                } else {
+                    colEnd[column] = last
+                }
+                colLive--
+                return value
+            }
+        }
+        return 0.0
+    }
+
+    fun removeColumnFromRow(row: Int, column: Int) {
+        val cols = rowCols
+        val start = rowStart[row]
+        val end = rowEnd[row]
+        for (p in start until end) {
+            if (cols[p] == column) {
+                val last = end - 1
+                if (p != last) cols[p] = cols[last]
+                cols[last] = -1
+                if (last == start) {
+                    rowStart[row] = 0
+                    rowEnd[row] = 0
+                } else {
+                    rowEnd[row] = last
+                }
+                rowLive--
+                return
+            }
+        }
+    }
+
+    fun clearColumn(column: Int) {
+        val start = colStart[column]
+        val end = colEnd[column]
+        if (end > start) {
+            colRows.fill(-1, start, end)
+            colLive -= end - start
+        }
+        colStart[column] = 0
+        colEnd[column] = 0
+    }
+
+    fun clearRow(row: Int) {
+        val start = rowStart[row]
+        val end = rowEnd[row]
+        if (end > start) {
+            rowCols.fill(-1, start, end)
+            rowLive -= end - start
+        }
+        rowStart[row] = 0
+        rowEnd[row] = 0
+    }
+
+    // Ensures `add` contiguous slots immediately follow colEnd[column] so fill-in appends stay linear.
+    fun prepareColumnAppend(column: Int, add: Int) {
+        val start = colStart[column]
+        val end = colEnd[column]
+        val len = end - start
+        if (len > 0) {
+            if (end == colTail && colTail.toLong() + add <= colRows.size) return
+            if (end + add <= colTail && hasFreeSlots(colRows, end, add)) return
+        }
+        val newLen = len + add
+        val pad = maxOf(2, newLen shr 1)
+        val reserve = newLen + pad
+        ensureColSpace(reserve)
+        val newStart = colTail
+        if (len > 0) {
+            val oldStart = colStart[column]
+            val oldEnd = colEnd[column]
+            colRows.copyInto(colRows, newStart, oldStart, oldEnd)
+            colVals.copyInto(colVals, newStart, oldStart, oldEnd)
+            colRows.fill(-1, oldStart, oldEnd)
+        }
+        colRows.fill(-1, newStart + len, newStart + reserve)
+        colStart[column] = newStart
+        colEnd[column] = newStart + len
+        colTail = newStart + reserve
+    }
+
+    fun addColumnToRow(row: Int, column: Int) {
+        val start = rowStart[row]
+        val end = rowEnd[row]
+        val len = end - start
+        if (len > 0) {
+            if (end < rowTail && rowCols[end] == -1) {
+                rowCols[end] = column
+                rowEnd[row] = end + 1
+                rowLive++
+                return
+            }
+            if (end == rowTail && rowTail < rowCols.size) {
+                rowCols[end] = column
+                rowEnd[row] = end + 1
+                rowTail = end + 1
+                rowLive++
+                return
+            }
+        }
+        val newLen = len + 1
+        val pad = maxOf(4, newLen shr 1)
+        val reserve = newLen + pad
+        ensureRowSpace(reserve)
+        val newStart = rowTail
+        if (len > 0) {
+            val oldStart = rowStart[row]
+            val oldEnd = rowEnd[row]
+            rowCols.copyInto(rowCols, newStart, oldStart, oldEnd)
+            rowCols.fill(-1, oldStart, oldEnd)
+        }
+        rowCols[newStart + len] = column
+        rowCols.fill(-1, newStart + newLen, newStart + reserve)
+        rowStart[row] = newStart
+        rowEnd[row] = newStart + newLen
+        rowTail = newStart + reserve
+        rowLive++
+    }
+
+    private fun ensureColSpace(needed: Int) {
+        if (colTail.toLong() + needed <= colRows.size) return
+        val minRequired = colLive.toLong() + needed
+        if (minRequired <= colRows.size / 2) {
+            compactColumns()
+            return
+        }
+        val newCap = growCapacity(colRows.size, minRequired)
+        val newRows = IntArray(newCap)
+        val newVals = DoubleArray(newCap)
+        var write = 0
+        for (j in 0 until n) {
+            val start = colStart[j]
+            val end = colEnd[j]
+            val len = end - start
+            if (len == 0) {
+                colStart[j] = 0
+                colEnd[j] = 0
+            } else {
+                colRows.copyInto(newRows, write, start, end)
+                colVals.copyInto(newVals, write, start, end)
+                colStart[j] = write
+                write += len
+                colEnd[j] = write
+            }
+        }
+        colRows = newRows
+        colVals = newVals
+        colTail = write
+    }
+
+    private fun compactColumns() {
+        val rows = colRows
+        val vals = colVals
+        for (j in 0 until n) {
+            val start = colStart[j]
+            val end = colEnd[j]
+            if (end == start) {
+                colStart[j] = 0
+                colEnd[j] = 0
+            } else {
+                compactScratch[j] = rows[start]
+                rows[start] = -(j + 2)
+            }
+        }
+        var read = 0
+        var write = 0
+        while (read < colTail) {
+            val marker = rows[read]
+            if (marker == -1) {
+                read++
+                continue
+            }
+            val j = -(marker + 2)
+            val len = colEnd[j] - colStart[j]
+            rows[read] = compactScratch[j]
+            colStart[j] = write
+            if (write != read) {
+                rows.copyInto(rows, write, read, read + len)
+                vals.copyInto(vals, write, read, read + len)
+            }
+            write += len
+            colEnd[j] = write
+            read += len
+        }
+        colTail = write
+    }
+
+    private fun ensureRowSpace(needed: Int) {
+        if (rowTail.toLong() + needed <= rowCols.size) return
+        val minRequired = rowLive.toLong() + needed
+        if (minRequired <= rowCols.size / 2) {
+            compactRows()
+            return
+        }
+        val newCap = growCapacity(rowCols.size, minRequired)
+        val newCols = IntArray(newCap)
+        var write = 0
+        for (i in 0 until n) {
+            val start = rowStart[i]
+            val end = rowEnd[i]
+            val len = end - start
+            if (len == 0) {
+                rowStart[i] = 0
+                rowEnd[i] = 0
+            } else {
+                rowCols.copyInto(newCols, write, start, end)
+                rowStart[i] = write
+                write += len
+                rowEnd[i] = write
+            }
+        }
+        rowCols = newCols
+        rowTail = write
+    }
+
+    private fun compactRows() {
+        val cols = rowCols
+        for (i in 0 until n) {
+            val start = rowStart[i]
+            val end = rowEnd[i]
+            if (end == start) {
+                rowStart[i] = 0
+                rowEnd[i] = 0
+            } else {
+                compactScratch[i] = cols[start]
+                cols[start] = -(i + 2)
+            }
+        }
+        var read = 0
+        var write = 0
+        while (read < rowTail) {
+            val marker = cols[read]
+            if (marker == -1) {
+                read++
+                continue
+            }
+            val i = -(marker + 2)
+            val len = rowEnd[i] - rowStart[i]
+            cols[read] = compactScratch[i]
+            rowStart[i] = write
+            if (write != read) {
+                cols.copyInto(cols, write, read, read + len)
+            }
+            write += len
+            rowEnd[i] = write
+            read += len
+        }
+        rowTail = write
+    }
+
+    private fun initialCapacity(totalNnz: Int): Int {
+        val desired = maxOf(totalNnz.toLong() * 2L, n.toLong() * 2L, 16L)
+        return minOf(desired, MAX_PACKED_ARRAY_SIZE.toLong()).toInt()
+    }
+
+    private fun growCapacity(currentSize: Int, minRequired: Long): Int {
+        val desired = maxOf(currentSize.toLong() * 2L, minRequired * 2L, 16L)
+        return minOf(desired, MAX_PACKED_ARRAY_SIZE.toLong()).toInt()
+    }
+}
+
+private const val MAX_PACKED_ARRAY_SIZE = Int.MAX_VALUE - 8
+
+private fun hasFreeSlots(array: IntArray, start: Int, count: Int): Boolean {
+    for (k in 0 until count) {
+        if (array[start + k] != -1) return false
+    }
+    return true
+}
