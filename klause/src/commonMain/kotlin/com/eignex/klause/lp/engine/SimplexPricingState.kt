@@ -13,12 +13,15 @@ internal class SimplexPricingState(m: Int, numVars: Int) {
         private set
     var weightsValid: Boolean = false
         private set
+    var pendingWeightPrefix: Int = -1
+        private set
     private var denseWeightSolves = 0
 
     fun initSteepestEdge() {
         gamma.fill(1.0)
         steepestEdge = true
         weightsValid = true
+        pendingWeightPrefix = -1
         denseWeightSolves = 0
     }
 
@@ -26,6 +29,26 @@ internal class SimplexPricingState(m: Int, numVars: Int) {
         weights.copyInto(gamma)
         steepestEdge = true
         weightsValid = true
+        pendingWeightPrefix = -1
+        denseWeightSolves = 0
+    }
+
+    fun installPartialSteepestEdge(prefixWeights: DoubleArray) {
+        prefixWeights.copyInto(gamma)
+        steepestEdge = false
+        weightsValid = false
+        pendingWeightPrefix = prefixWeights.size
+        denseWeightSolves = 0
+    }
+
+    fun setPendingWeight(row: Int, trueWeight: Double) {
+        gamma[row] = if (trueWeight.isFinite() && trueWeight > MIN_WEIGHT) trueWeight else MIN_WEIGHT
+    }
+
+    fun finishSteepestEdge() {
+        steepestEdge = true
+        weightsValid = true
+        pendingWeightPrefix = -1
         denseWeightSolves = 0
     }
 
@@ -33,6 +56,7 @@ internal class SimplexPricingState(m: Int, numVars: Int) {
         gamma.fill(1.0)
         steepestEdge = false
         weightsValid = true
+        pendingWeightPrefix = -1
         denseWeightSolves = 0
     }
 
@@ -43,6 +67,7 @@ internal class SimplexPricingState(m: Int, numVars: Int) {
     fun invalidateWeights() {
         weightsValid = false
         steepestEdge = false
+        pendingWeightPrefix = -1
         denseWeightSolves = 0
     }
 

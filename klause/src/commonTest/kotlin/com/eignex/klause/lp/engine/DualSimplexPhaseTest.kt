@@ -3,6 +3,7 @@ package com.eignex.klause.lp.engine
 import com.eignex.klause.simplex.basis.BasisSolver
 import com.eignex.klause.simplex.basis.IndexedVector
 import com.eignex.klause.simplex.basis.KotlinBasisSolver
+import com.eignex.util.linalg.SparseMatrix
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -177,7 +178,7 @@ class DualSimplexPhaseTest {
     }
 
     @Test
-    fun `steepest edge weights should stay accurate across refactorizations without corrections`() {
+    fun `steepest edge weights should match exact inverse row norms across refactorizations`() {
         val builder = LpBuilder()
         val vars = IntArray(8) { builder.addVar(0L, 20L, cost = (it + 1).toLong()) }
         for (row in 0 until 7) {
@@ -185,33 +186,37 @@ class DualSimplexPhaseTest {
         }
         builder.addRow(intArrayOf(vars[0], vars[3], vars[7]), longArrayOf(1L, 2L, 1L), Relation.GE, 10L)
         val model = builder.build(Sense.MINIMIZE)
+        var capturedMatrix: SparseMatrix? = null
 
         RevisedSimplex(
             model,
             refactorUpdateLimit = 2,
+            basisSolverFactory = { matrix ->
+                capturedMatrix = matrix
+                KotlinBasisSolver(matrix)
+            },
             scalingOptions = LpScalingOptions(enabled = false),
         ).use { solver ->
             val result = assertNotNull(solver.solve())
             val checked = verifyExactBasis(model, result.basis)
+            val weights = assertNotNull(result.basis.dualWeights)
+            val expected = exactInverseRowWeights(assertNotNull(capturedMatrix), result.basis.basicVars)
 
             assertTrue(result.optimal)
-            assertTrue(result.refactorizations >= 2)
-            assertEquals(0, solver.lastDevexWeightCorrections)
-            assertNotNull(result.basis.dualWeights)
             assertTrue(checked.complementary)
             assertEquals(assertNotNull(checked.bound).value.toDouble(), result.objective, 1e-9)
+            for (row in expected.indices) assertEquals(expected[row], weights[row], 1e-9)
         }
     }
 
     @Test
-    fun `extended basis should retain steepest edge weights for existing rows`() {
-        val baseBuilder = LpBuilder().apply {
+    fun `extended basis should compute exact appended row weights on warm start`() {
+        val baseModel = LpBuilder().apply {
             val x = addVar(0L, 10L, cost = 1L)
             val y = addVar(0L, 10L, cost = 2L)
             addRow(intArrayOf(x, y), longArrayOf(2L, 1L), Relation.GE, 3L)
             addRow(intArrayOf(x, y), longArrayOf(1L, 3L), Relation.GE, 4L)
-        }
-        val baseModel = baseBuilder.build(Sense.MINIMIZE)
+        }.build(Sense.MINIMIZE)
         val baseExact = assertNotNull(baseModel.authoritativeModel())
         val baseResult = RevisedSimplex(
             baseModel,
@@ -219,27 +224,81 @@ class DualSimplexPhaseTest {
         ).use { assertNotNull(it.solve()) }
         val baseWeights = assertNotNull(baseResult.basis.dualWeights)
 
-        val extendedBuilder = LpBuilder().apply {
+        val extendedModel = LpBuilder().apply {
             val x = addVar(0L, 10L, cost = 1L)
             val y = addVar(0L, 10L, cost = 2L)
             addRow(intArrayOf(x, y), longArrayOf(2L, 1L), Relation.GE, 3L)
             addRow(intArrayOf(x, y), longArrayOf(1L, 3L), Relation.GE, 4L)
-            addRow(intArrayOf(x, y), longArrayOf(1L, 1L), Relation.GE, 2L)
-        }
-        val extendedModel = extendedBuilder.build(Sense.MINIMIZE)
+            addRow(intArrayOf(x, y), longArrayOf(1L, 1L), Relation.GE, 1L)
+        }.build(Sense.MINIMIZE)
         val extendedExact = assertNotNull(extendedModel.authoritativeModel())
         val extendedBasis = assertNotNull(baseResult.basis.extended(baseExact, extendedExact))
         val carriedWeights = assertNotNull(extendedBasis.dualWeights)
+        var capturedMatrix: SparseMatrix? = null
 
-        assertEquals(3, carriedWeights.size)
+        assertEquals(2, carriedWeights.size)
         assertEquals(baseWeights[0], carriedWeights[0], 1e-12)
         assertEquals(baseWeights[1], carriedWeights[1], 1e-12)
-        assertEquals(1.0, carriedWeights[2], 1e-12)
         val extendedResult = RevisedSimplex(
             extendedModel,
+            basisSolverFactory = { matrix ->
+                capturedMatrix = matrix
+                KotlinBasisSolver(matrix)
+            },
             scalingOptions = LpScalingOptions(enabled = false),
         ).use { assertNotNull(it.solve(extendedBasis)) }
+        val finalWeights = assertNotNull(extendedResult.basis.dualWeights)
+        val expected = exactInverseRowWeights(assertNotNull(capturedMatrix), extendedResult.basis.basicVars)
+
         assertTrue(extendedResult.optimal)
+        assertTrue(expected[2] > 1.0 + 1e-6)
+        for (row in expected.indices) assertEquals(expected[row], finalWeights[row], 1e-9)
+    }
+
+    @Test
+    fun `primal warm start should discard carried dual steepest edge weights`() {
+        val initialModel = LpBuilder().apply {
+            val x = addVar(0L, 10L, cost = 1L)
+            val y = addVar(0L, 10L, cost = 2L)
+            addRow(intArrayOf(x, y), longArrayOf(2L, 1L), Relation.GE, 3L)
+            addRow(intArrayOf(x, y), longArrayOf(1L, 3L), Relation.GE, 4L)
+        }.build(Sense.MINIMIZE)
+        val dualResult = RevisedSimplex(
+            initialModel,
+            scalingOptions = LpScalingOptions(enabled = false),
+        ).use { assertNotNull(it.solve()) }
+        assertNotNull(dualResult.basis.dualWeights)
+
+        val retargetedModel = LpBuilder().apply {
+            val x = addVar(0L, 10L, cost = 10L)
+            val y = addVar(0L, 10L, cost = 1L)
+            addRow(intArrayOf(x, y), longArrayOf(2L, 1L), Relation.GE, 3L)
+            addRow(intArrayOf(x, y), longArrayOf(1L, 3L), Relation.GE, 4L)
+        }.build(Sense.MINIMIZE)
+        val primalResult = RevisedSimplex(
+            retargetedModel,
+            scalingOptions = LpScalingOptions(enabled = false),
+        ).use { assertNotNull(it.solvePrimal(dualResult.basis)) }
+        val checked = verifyExactBasis(retargetedModel, primalResult.basis)
+
+        assertTrue(primalResult.optimal)
+        assertNull(primalResult.basis.dualWeights)
+        assertTrue(checked.complementary)
+        assertEquals(assertNotNull(checked.bound).value.toDouble(), primalResult.objective, 1e-9)
+    }
+
+    private fun exactInverseRowWeights(matrix: SparseMatrix, basicVars: IntArray): DoubleArray {
+        val m = basicVars.size
+        val probe = IndexedVector(m)
+        return KotlinBasisSolver(matrix).use { basisSolver ->
+            assertTrue(basisSolver.refactorize(basicVars))
+            DoubleArray(m) { row ->
+                probe.unit(row)
+                basisSolver.btran(probe, 1.0)
+                val norm = probe.nrm2()
+                norm * norm
+            }
+        }
     }
 
     private fun compactChainModel(firstLower: Long, lastUpper: Long, paddingRows: Int = 62): LpModel =

@@ -30,7 +30,7 @@ internal class Basis(
     val status: Array<VarStatus>,
     // A solver projection can be valid while its original status declaration has no capture-v1 wire code.
     val captureEligible: Boolean = true,
-    // Exact scaled dual steepest-edge weights γ_i = ||B⁻ᵀ e_i||₂² when known for the prefix scaling.
+    // Exact scaled dual steepest-edge weights γ_i = ||B⁻ᵀ e_i||₂² for rows 0 until weightPrefixRows.
     val dualWeights: DoubleArray? = null,
     val weightScaleVersion: Long = 0L,
     val weightPrefixRows: Int = basicVars.size,
@@ -91,9 +91,9 @@ internal fun Basis.extended(previous: ExactLpModel, next: ExactLpModel): Basis? 
         }
     }
     for (row in previous.m until next.m) seats[next.n + row] = VarStatus.BASIC
-    val extendedWeights = dualWeights?.takeIf { it.size == previous.m }?.let { weights ->
-        DoubleArray(next.m) { if (it < previous.m) weights[it] else 1.0 }
-    }
+    val extendedWeights = dualWeights?.takeIf {
+        it.size == weightPrefixRows && weightPrefixRows in 1..previous.m && weightPrefixCols <= previous.n
+    }?.copyOf()
     return Basis(
         headings,
         seats,
