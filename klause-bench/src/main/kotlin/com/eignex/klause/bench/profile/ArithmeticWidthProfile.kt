@@ -94,7 +94,7 @@ internal object ArithmeticWidthProfile {
         require(path in mip)
         val collection = ExternalCollections.miplib2017
         val expected = requireNotNull(CorpusFetcher.knownIndex(collection)?.entry(path))
-        val packed = CorpusFetcher.resolve(ProblemSource.External(collection, path))
+        val packed = CorpusFetcher.resolve(ProblemSource.External(collection, path + CorpusFiles.SUFFIX))
         val bytes = CorpusFiles.open(packed).use { it.readNBytes(expected.bytes.toInt() + 1) }
         check(bytes.size.toLong() == expected.bytes && sha256(bytes) == expected.sha256)
         return scratch.resolve(path).apply { writeBytes(bytes) }
