@@ -161,7 +161,9 @@ internal sealed interface SpatialPropagationResult {
  */
 internal object SpatialPropagator {
     private const val MAX_PROPAGATION_STEPS = 4096
+    private const val MAX_EXACT_PROPAGATION_STEPS = 128
     private const val MIN_REL_IMPROVEMENT = 1e-9
+    private const val MIN_EXACT_REL_IMPROVEMENT = 1e-4
 
     fun propagateNumerical(
         graph: SpatialExpressionGraph,
@@ -584,6 +586,13 @@ internal object SpatialPropagator {
         val inQueue = BooleanArray(n)
         val queue = IntArrayDeque(initialCapacity = n.coerceAtLeast(8))
         val touched = BooleanArray(n)
+        val opDirty = BooleanArray(graph.ops.size) { true }
+
+        fun markOpsDirty(col: Int, excludeOp: Int = -1) {
+            for (o in graph.opsByColumn[col]) {
+                if (o != excludeOp) opDirty[o] = true
+            }
+        }
 
         fun enqueue(col: Int) {
             if (!inQueue[col]) {
@@ -612,14 +621,24 @@ internal object SpatialPropagator {
         }
 
         var steps = 0
-        while (queue.isNotEmpty() && steps < MAX_PROPAGATION_STEPS && !stop()) {
+        while (queue.isNotEmpty() && steps < MAX_EXACT_PROPAGATION_STEPS && !stop()) {
             val col = queue.removeFirst()
             inQueue[col] = false
             steps++
 
             for (rowIdx in graph.rowsByColumn[col]) {
                 if (stop()) break
-                val conflictCol = propagateLinearRowExact(graph, rowIdx, boxes, premiseLog, ::enqueue, touched)
+                val conflictCol = propagateLinearRowExact(
+                    graph,
+                    rowIdx,
+                    boxes,
+                    premiseLog,
+                    { changedCol ->
+                        markOpsDirty(changedCol)
+                        enqueue(changedCol)
+                    },
+                    touched,
+                )
                 if (conflictCol >= 0) {
                     val expl = premiseLog?.explainConflict(
                         conflictCol,
@@ -633,6 +652,8 @@ internal object SpatialPropagator {
 
             for (opIdx in graph.opsByColumn[col]) {
                 if (stop()) break
+                if (!opDirty[opIdx]) continue
+                opDirty[opIdx] = false
                 val op = graph.ops[opIdx]
                 val argBoxes = List(op.arguments.size) { boxes[op.arguments[it]] }
                 val rawFwd = try {
@@ -661,6 +682,7 @@ internal object SpatialPropagator {
                     }
                     boxes[op.result] = nextRes
                     touched[op.result] = true
+                    markOpsDirty(op.result, excludeOp = opIdx)
                     enqueue(op.result)
                 }
 
@@ -707,6 +729,7 @@ internal object SpatialPropagator {
                         }
                         boxes[argCol] = nextArg
                         touched[argCol] = true
+                        markOpsDirty(argCol, excludeOp = opIdx)
                         enqueue(argCol)
                     }
                 }
@@ -869,12 +892,21 @@ internal object SpatialPropagator {
     }
 
     private fun isExactTightening(old: ExactBox, next: ExactBox): Boolean {
-        if (next.isEmpty) return true
-        if (old.lower == null && next.lower != null) return true
-        if (old.upper == null && next.upper != null) return true
-        if (old.lower != null && next.lower != null && next.lower > old.lower) return true
-        if (old.upper != null && next.upper != null && next.upper < old.upper) return true
-        return false
+        if (next.isEmpty || (!old.isPoint && next.isPoint)) return true
+        val loImproved = (old.lower == null && next.lower != null) ||
+            (old.lower != null && next.lower != null && next.lower > old.lower &&
+                significantExactMove(old.lower, next.lower))
+        val hiImproved = (old.upper == null && next.upper != null) ||
+            (old.upper != null && next.upper != null && next.upper < old.upper &&
+                significantExactMove(old.upper, next.upper))
+        return loImproved || hiImproved
+    }
+
+    private fun significantExactMove(old: BigFraction, next: BigFraction): Boolean {
+        val oldD = old.toDouble()
+        val nextD = next.toDouble()
+        if (!oldD.isFinite() || !nextD.isFinite()) return true
+        return abs(nextD - oldD) > MIN_EXACT_REL_IMPROVEMENT * maxOf(1.0, abs(oldD))
     }
 
     private fun roundExactBoxOutward(box: ExactBox, arithmetic: TranscendentalArithmetic): ExactBox {

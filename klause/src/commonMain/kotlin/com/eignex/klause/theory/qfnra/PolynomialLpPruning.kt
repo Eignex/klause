@@ -96,16 +96,16 @@ internal class PolynomialLpPruning(
         val terminal = currentEngine.runSlice(work, Long.MAX_VALUE, 1L)
         syncStats(currentAdapter)
         if (work()) arithmetic.checkpoint()
+        if (terminal == BnbTerminal.Infeasible) {
+            if (lastRefutations == 0L) {
+                work.envelopeRefutations++
+                lastRefutations = 1L
+            }
+            close()
+            return PolynomialLpStep.Refuted
+        }
         pendingProposal?.let { return PolynomialLpStep.Proposal(it) }
         return when (terminal) {
-            BnbTerminal.Infeasible -> {
-                if (lastRefutations == 0L) {
-                    work.envelopeRefutations++
-                    lastRefutations = 1L
-                }
-                close()
-                PolynomialLpStep.Refuted
-            }
             null -> PolynomialLpStep.Pending
             else -> unavailable()
         }

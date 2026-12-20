@@ -544,6 +544,16 @@ internal class SpatialBnbAdapter(
         var currentExactPrimal =
             (currentRes.exactEvidence as? com.eignex.klause.lp.engine.CertifiedLpResult)?.witness?.primal
 
+        // 0. In exact satisfaction mode, test the initial LP primal point before spending tangent work.
+        if (!numericalMode && config.satisfactionOnly &&
+            !currentRes.isFallback && currentPrimal.size >= graph.numColumns && currentExactPrimal != null &&
+            inspectDiscreteFractionality(currentPrimal).allIntegral
+        ) {
+            tryWitness(currentPrimal, currentExactPrimal, stop)?.let { accepted ->
+                return buildFeasibleOutcome(accepted, currentRes, isExactPoint = true)
+            }
+        }
+
         // 1. Try tangent separation rounds at the current LP point when nonlinear ops are violated.
         if (!currentRes.isFallback && currentPrimal.size >= graph.numColumns) {
             repeat(config.maxTangentRoundsPerNode) {
