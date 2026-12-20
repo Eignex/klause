@@ -282,6 +282,29 @@ class SpatialBnbTest {
     }
 
     @Test
+    fun `premise log explains deep mutual linear row cycle in linear time`() {
+        val graph = SpatialExpressionGraph(
+            columns = listOf(
+                SpatialColumnSpec("x", BnbColumnKind.REAL, 0.0, 100.0),
+                SpatialColumnSpec("y", BnbColumnKind.REAL, 0.0, 100.0),
+            ),
+            linearRows = listOf(
+                SpatialLinearRow(intArrayOf(0, 1), doubleArrayOf(1.0, -1.0), lower = 1.0),
+                SpatialLinearRow(intArrayOf(1, 0), doubleArrayOf(1.0, -1.0), lower = 0.0),
+            ),
+            ops = emptyList(),
+            objective = null,
+        )
+        val boxes = Array(2) { graph.columns[it].numericalBox() }
+        val log = SpatialPremiseLog(2, graph)
+        log.recordDecision(0, upper = false, ExactLpNumber.of(0L))
+        val res = SpatialPropagator.propagateNumerical(graph, boxes, log)
+        val conflict = assertIs<SpatialPropagationResult.Conflict>(res)
+        assertTrue(conflict.explanation.involvesRealBound)
+        assertEquals(1, conflict.explanation.decisions.size)
+    }
+
+    @Test
     fun `logistic direct operator solves affine linked optimization tightly`() {
         // Minimize y - 0.1*x subject to y = logistic(x), x in [-5, 5].
         val graph = SpatialExpressionGraph(

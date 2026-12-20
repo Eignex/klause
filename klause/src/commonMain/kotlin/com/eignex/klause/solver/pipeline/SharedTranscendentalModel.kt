@@ -238,7 +238,7 @@ private fun Problem.functionEncoderPins(
 
 private fun encodeRealFunction(
     factor: RealFunction,
-    realCoordinates: IntArray,
+    realCoordinates: List<Int>,
 ): List<TranscendentalFormula>? {
     val fn = factor.kind.toExactTranscendentalFunction() ?: return null
     val argVar = TranscendentalExpression.Variable(SourceRealId(realCoordinates[factor.arguments[0]]))

@@ -30,8 +30,8 @@ internal sealed interface SpatialPremise {
         val bound: ExactLpNumber,
         val kind: BnbColumnKind,
     ) : SpatialPremise
-    data class LinearRow(val rowIndex: Int, val parents: List<SpatialPremise>) : SpatialPremise
-    data class Operator(val opIndex: Int, val parents: List<SpatialPremise>) : SpatialPremise
+    class LinearRow(val rowIndex: Int, val parentIds: IntArray) : SpatialPremise
+    class Operator(val opIndex: Int, val parentIds: IntArray) : SpatialPremise
 }
 
 /**
@@ -52,46 +52,68 @@ internal data class SpatialConflictExplanation(
 }
 
 internal class SpatialPremiseLog(numColumns: Int, private val graph: SpatialExpressionGraph) {
-    private val lowerPremise = Array<SpatialPremise>(numColumns) { SpatialPremise.Root }
-    private val upperPremise = Array<SpatialPremise>(numColumns) { SpatialPremise.Root }
+    private val nodes = ArrayList<SpatialPremise>(64).apply { add(SpatialPremise.Root) }
+    private val lowerPremiseId = IntArray(numColumns)
+    private val upperPremiseId = IntArray(numColumns)
 
     fun recordDecision(column: Int, upper: Boolean, bound: ExactLpNumber) {
         val kind = graph.columns[column].kind
-        val decision = SpatialPremise.Decision(column, upper, bound, kind)
-        if (upper) upperPremise[column] = decision else lowerPremise[column] = decision
+        val id = nodes.size
+        nodes.add(SpatialPremise.Decision(column, upper, bound, kind))
+        if (upper) upperPremiseId[column] = id else lowerPremiseId[column] = id
     }
 
-    fun recordLower(column: Int, premise: SpatialPremise) {
-        lowerPremise[column] = premise
+    fun addLinearRow(rowIndex: Int, row: SpatialLinearRow): Int {
+        val parents = IntArrayList(row.columns.size * 2)
+        for (c in row.columns) appendColumnPremises(c, parents)
+        val id = nodes.size
+        nodes.add(SpatialPremise.LinearRow(rowIndex, parents.toIntArray()))
+        return id
     }
 
-    fun recordUpper(column: Int, premise: SpatialPremise) {
-        upperPremise[column] = premise
+    fun addOperator(opIndex: Int, op: SpatialOpNode): Int {
+        val parents = IntArrayList((op.arguments.size + 1) * 2)
+        for (c in op.arguments) appendColumnPremises(c, parents)
+        appendColumnPremises(op.result, parents)
+        val id = nodes.size
+        nodes.add(SpatialPremise.Operator(opIndex, parents.toIntArray()))
+        return id
     }
 
-    fun premiseOf(column: Int): List<SpatialPremise> {
-        val list = ArrayList<SpatialPremise>(2)
-        if (lowerPremise[column] !== SpatialPremise.Root) list.add(lowerPremise[column])
-        if (upperPremise[column] !== SpatialPremise.Root) list.add(upperPremise[column])
-        return list
+    fun recordLower(column: Int, premiseId: Int) {
+        lowerPremiseId[column] = premiseId
+    }
+
+    fun recordUpper(column: Int, premiseId: Int) {
+        upperPremiseId[column] = premiseId
     }
 
     fun explainConflict(
         conflictColumn: Int,
-        extraPremise: SpatialPremise? = null,
+        extraPremiseId: Int = 0,
         numericalSessionOnly: Boolean,
+        forceInvolvesReal: Boolean = false,
+        stop: ExecutionControl = ExecutionControl.Never,
     ): SpatialConflictExplanation {
-        val visited = HashSet<SpatialPremise>()
-        val stack = ArrayDeque<SpatialPremise>()
+        val visited = BooleanArray(nodes.size)
+        val stack = IntArrayDeque(initialCapacity = 16)
         val decisions = LinkedHashSet<SpatialPremise.Decision>()
-        var involvesReal = graph.columns[conflictColumn].kind == BnbColumnKind.REAL
-        stack.addLast(lowerPremise[conflictColumn])
-        stack.addLast(upperPremise[conflictColumn])
-        if (extraPremise != null) stack.addLast(extraPremise)
+        var involvesReal = forceInvolvesReal || graph.columns[conflictColumn].kind == BnbColumnKind.REAL
+        fun push(id: Int) {
+            if (id > 0 && !visited[id]) {
+                visited[id] = true
+                stack.addLast(id)
+            }
+        }
+        push(lowerPremiseId[conflictColumn])
+        push(upperPremiseId[conflictColumn])
+        push(extraPremiseId)
         while (stack.isNotEmpty()) {
-            val cur = stack.removeLast()
-            if (!visited.add(cur)) continue
-            when (cur) {
+            if (stop()) {
+                involvesReal = true
+                break
+            }
+            when (val cur = nodes[stack.removeLast()]) {
                 SpatialPremise.Root -> Unit
                 is SpatialPremise.Decision -> {
                     if (cur.kind == BnbColumnKind.REAL) involvesReal = true
@@ -102,11 +124,11 @@ internal class SpatialPremiseLog(numColumns: Int, private val graph: SpatialExpr
                     for (c in row.columns) {
                         if (graph.columns[c].kind == BnbColumnKind.REAL) involvesReal = true
                     }
-                    for (p in cur.parents) stack.addLast(p)
+                    for (p in cur.parentIds) push(p)
                 }
                 is SpatialPremise.Operator -> {
                     involvesReal = true
-                    for (p in cur.parents) stack.addLast(p)
+                    for (p in cur.parentIds) push(p)
                 }
             }
         }
@@ -116,6 +138,13 @@ internal class SpatialPremiseLog(numColumns: Int, private val graph: SpatialExpr
             involvesRealBound = involvesReal,
             numericalSessionOnly = numericalSessionOnly,
         )
+    }
+
+    private fun appendColumnPremises(column: Int, out: IntArrayList) {
+        val lo = lowerPremiseId[column]
+        val hi = upperPremiseId[column]
+        if (lo != 0) out.add(lo)
+        if (hi != 0 && hi != lo) out.add(hi)
     }
 }
 
@@ -180,7 +209,7 @@ internal object SpatialPropagator {
             val nextStrictLo = if (tightened.lower > boxes[col].lower) false else strictLower[col]
             val nextStrictHi = if (tightened.upper < boxes[col].upper) false else strictUpper[col]
             if (tightened.isEmpty || (tightened.isPoint && (nextStrictLo || nextStrictHi))) {
-                val expl = premiseLog?.explainConflict(col, numericalSessionOnly = true)
+                val expl = premiseLog?.explainConflict(col, numericalSessionOnly = true, stop = stop)
                     ?: SpatialConflictExplanation(col, emptyList(), graph.columns[col].kind == BnbColumnKind.REAL, true)
                 return SpatialPropagationResult.Conflict(expl)
             }
@@ -211,8 +240,9 @@ internal object SpatialPropagator {
                 if (conflictCol >= 0) {
                     val expl = premiseLog?.explainConflict(
                         conflictCol,
-                        SpatialPremise.LinearRow(rowIdx, collectRowPremises(graph.linearRows[rowIdx], premiseLog)),
+                        premiseLog.addLinearRow(rowIdx, graph.linearRows[rowIdx]),
                         numericalSessionOnly = true,
+                        stop = stop,
                     ) ?: SpatialConflictExplanation(conflictCol, emptyList(), true, true)
                     return SpatialPropagationResult.Conflict(expl)
                 }
@@ -228,9 +258,12 @@ internal object SpatialPropagator {
                         premiseLog, integralityTol, ::enqueue, touched,
                     )
                     if (conflictCol >= 0) {
+                        val rowHasReal = gRow.columns.any { graph.columns[it].kind == BnbColumnKind.REAL }
                         val expl = premiseLog?.explainConflict(
                             conflictCol,
                             numericalSessionOnly = true,
+                            forceInvolvesReal = rowHasReal,
+                            stop = stop,
                         ) ?: SpatialConflictExplanation(conflictCol, emptyList(), true, true)
                         return SpatialPropagationResult.Conflict(expl)
                     }
@@ -247,8 +280,9 @@ internal object SpatialPropagator {
                 if (fwd.isEmpty) {
                     val expl = premiseLog?.explainConflict(
                         op.result,
-                        SpatialPremise.Operator(opIdx, collectOpPremises(op, premiseLog)),
+                        premiseLog.addOperator(opIdx, op),
                         numericalSessionOnly = true,
+                        stop = stop,
                     ) ?: SpatialConflictExplanation(op.result, emptyList(), true, true)
                     return SpatialPropagationResult.Conflict(expl)
                 }
@@ -263,16 +297,19 @@ internal object SpatialPropagator {
                 if (nextRes.isEmpty || (nextRes.isPoint && (nextResStrictLo || nextResStrictHi))) {
                     val expl = premiseLog?.explainConflict(
                         op.result,
-                        SpatialPremise.Operator(opIdx, collectOpPremises(op, premiseLog)),
+                        premiseLog.addOperator(opIdx, op),
                         numericalSessionOnly = true,
+                        stop = stop,
                     ) ?: SpatialConflictExplanation(op.result, emptyList(), true, true)
                     return SpatialPropagationResult.Conflict(expl)
                 }
                 if (isMeaningfulTightening(boxes[op.result], nextRes)) {
-                    val prem = premiseLog?.let { SpatialPremise.Operator(opIdx, collectOpPremises(op, it)) }
-                    if (prem != null) {
-                        if (nextRes.lower > boxes[op.result].lower) premiseLog.recordLower(op.result, prem)
-                        if (nextRes.upper < boxes[op.result].upper) premiseLog.recordUpper(op.result, prem)
+                    val loMoved = nextRes.lower > boxes[op.result].lower
+                    val hiMoved = nextRes.upper < boxes[op.result].upper
+                    if (premiseLog != null && (loMoved || hiMoved)) {
+                        val premId = premiseLog.addOperator(opIdx, op)
+                        if (loMoved) premiseLog.recordLower(op.result, premId)
+                        if (hiMoved) premiseLog.recordUpper(op.result, premId)
                     }
                     strictLower[op.result] = nextResStrictLo
                     strictUpper[op.result] = nextResStrictHi
@@ -290,8 +327,9 @@ internal object SpatialPropagator {
                     val targetCol = op.arguments.firstOrNull() ?: op.result
                     val expl = premiseLog?.explainConflict(
                         targetCol,
-                        SpatialPremise.Operator(opIdx, collectOpPremises(op, premiseLog)),
+                        premiseLog.addOperator(opIdx, op),
                         numericalSessionOnly = true,
+                        stop = stop,
                     ) ?: SpatialConflictExplanation(targetCol, emptyList(), true, true)
                     return SpatialPropagationResult.Conflict(expl)
                 }
@@ -307,16 +345,19 @@ internal object SpatialPropagator {
                     if (nextArg.isEmpty || (nextArg.isPoint && (nextArgStrictLo || nextArgStrictHi))) {
                         val expl = premiseLog?.explainConflict(
                             argCol,
-                            SpatialPremise.Operator(opIdx, collectOpPremises(op, premiseLog)),
+                            premiseLog.addOperator(opIdx, op),
                             numericalSessionOnly = true,
+                            stop = stop,
                         ) ?: SpatialConflictExplanation(argCol, emptyList(), true, true)
                         return SpatialPropagationResult.Conflict(expl)
                     }
                     if (isMeaningfulTightening(boxes[argCol], nextArg)) {
-                        val prem = premiseLog?.let { SpatialPremise.Operator(opIdx, collectOpPremises(op, it)) }
-                        if (prem != null) {
-                            if (nextArg.lower > boxes[argCol].lower) premiseLog.recordLower(argCol, prem)
-                            if (nextArg.upper < boxes[argCol].upper) premiseLog.recordUpper(argCol, prem)
+                        val loMoved = nextArg.lower > boxes[argCol].lower
+                        val hiMoved = nextArg.upper < boxes[argCol].upper
+                        if (premiseLog != null && (loMoved || hiMoved)) {
+                            val premId = premiseLog.addOperator(opIdx, op)
+                            if (loMoved) premiseLog.recordLower(argCol, premId)
+                            if (hiMoved) premiseLog.recordUpper(argCol, premId)
                         }
                         strictLower[argCol] = nextArgStrictLo
                         strictUpper[argCol] = nextArgStrictHi
@@ -504,12 +545,10 @@ internal object SpatialPropagator {
             val nextStrictHi = if (hiMoved) impStrictHi else (strictUpper[col] || impStrictHi)
             if (next.isPoint && (nextStrictLo || nextStrictHi)) return col
             if (isMeaningfulTightening(boxes[col], next)) {
-                val prem = if (rowIdx >= 0 && premiseLog != null) {
-                    SpatialPremise.LinearRow(rowIdx, collectRowPremises(row, premiseLog))
-                } else null
-                if (prem != null) {
-                    if (loMoved) premiseLog?.recordLower(col, prem)
-                    if (hiMoved) premiseLog?.recordUpper(col, prem)
+                if (rowIdx >= 0 && premiseLog != null && (loMoved || hiMoved)) {
+                    val premId = premiseLog.addLinearRow(rowIdx, row)
+                    if (loMoved) premiseLog.recordLower(col, premId)
+                    if (hiMoved) premiseLog.recordUpper(col, premId)
                 }
                 strictLower[col] = nextStrictLo
                 strictUpper[col] = nextStrictHi
@@ -555,7 +594,7 @@ internal object SpatialPropagator {
         for (col in 0 until n) {
             val tightened = tightenDiscreteExact(graph.columns[col].kind, boxes[col])
             if (tightened.isEmpty) {
-                val expl = premiseLog?.explainConflict(col, numericalSessionOnly = false)
+                val expl = premiseLog?.explainConflict(col, numericalSessionOnly = false, stop = stop)
                     ?: SpatialConflictExplanation(
                         col,
                         emptyList(),
@@ -583,8 +622,9 @@ internal object SpatialPropagator {
                 if (conflictCol >= 0) {
                     val expl = premiseLog?.explainConflict(
                         conflictCol,
-                        SpatialPremise.LinearRow(rowIdx, collectRowPremises(graph.linearRows[rowIdx], premiseLog)),
+                        premiseLog.addLinearRow(rowIdx, graph.linearRows[rowIdx]),
                         numericalSessionOnly = false,
+                        stop = stop,
                     ) ?: SpatialConflictExplanation(conflictCol, emptyList(), true, false)
                     return SpatialPropagationResult.Conflict(expl)
                 }
@@ -599,16 +639,19 @@ internal object SpatialPropagator {
                 if (nextRes.isEmpty) {
                     val expl = premiseLog?.explainConflict(
                         op.result,
-                        SpatialPremise.Operator(opIdx, collectOpPremises(op, premiseLog)),
+                        premiseLog.addOperator(opIdx, op),
                         numericalSessionOnly = false,
+                        stop = stop,
                     ) ?: SpatialConflictExplanation(op.result, emptyList(), true, false)
                     return SpatialPropagationResult.Conflict(expl)
                 }
                 if (isExactTightening(boxes[op.result], nextRes)) {
-                    val prem = premiseLog?.let { SpatialPremise.Operator(opIdx, collectOpPremises(op, it)) }
-                    if (prem != null) {
-                        if (nextRes.lower != boxes[op.result].lower) premiseLog.recordLower(op.result, prem)
-                        if (nextRes.upper != boxes[op.result].upper) premiseLog.recordUpper(op.result, prem)
+                    val loMoved = nextRes.lower != boxes[op.result].lower
+                    val hiMoved = nextRes.upper != boxes[op.result].upper
+                    if (premiseLog != null && (loMoved || hiMoved)) {
+                        val premId = premiseLog.addOperator(opIdx, op)
+                        if (loMoved) premiseLog.recordLower(op.result, premId)
+                        if (hiMoved) premiseLog.recordUpper(op.result, premId)
                     }
                     boxes[op.result] = nextRes
                     touched[op.result] = true
@@ -622,8 +665,9 @@ internal object SpatialPropagator {
                     val targetCol = op.arguments.firstOrNull() ?: op.result
                     val expl = premiseLog?.explainConflict(
                         targetCol,
-                        SpatialPremise.Operator(opIdx, collectOpPremises(op, premiseLog)),
+                        premiseLog.addOperator(opIdx, op),
                         numericalSessionOnly = false,
+                        stop = stop,
                     ) ?: SpatialConflictExplanation(targetCol, emptyList(), true, false)
                     return SpatialPropagationResult.Conflict(expl)
                 }
@@ -633,16 +677,19 @@ internal object SpatialPropagator {
                     if (nextArg.isEmpty) {
                         val expl = premiseLog?.explainConflict(
                             argCol,
-                            SpatialPremise.Operator(opIdx, collectOpPremises(op, premiseLog)),
+                            premiseLog.addOperator(opIdx, op),
                             numericalSessionOnly = false,
+                            stop = stop,
                         ) ?: SpatialConflictExplanation(argCol, emptyList(), true, false)
                         return SpatialPropagationResult.Conflict(expl)
                     }
                     if (isExactTightening(boxes[argCol], nextArg)) {
-                        val prem = premiseLog?.let { SpatialPremise.Operator(opIdx, collectOpPremises(op, it)) }
-                        if (prem != null) {
-                            if (nextArg.lower != boxes[argCol].lower) premiseLog.recordLower(argCol, prem)
-                            if (nextArg.upper != boxes[argCol].upper) premiseLog.recordUpper(argCol, prem)
+                        val loMoved = nextArg.lower != boxes[argCol].lower
+                        val hiMoved = nextArg.upper != boxes[argCol].upper
+                        if (premiseLog != null && (loMoved || hiMoved)) {
+                            val premId = premiseLog.addOperator(opIdx, op)
+                            if (loMoved) premiseLog.recordLower(argCol, premId)
+                            if (hiMoved) premiseLog.recordUpper(argCol, premId)
                         }
                         boxes[argCol] = nextArg
                         touched[argCol] = true
@@ -720,10 +767,12 @@ internal object SpatialPropagator {
             val next = tightenDiscreteExact(graph.columns[col].kind, boxes[col].intersect(implied))
             if (next.isEmpty) return col
             if (isExactTightening(boxes[col], next)) {
-                val prem = premiseLog?.let { SpatialPremise.LinearRow(rowIdx, collectRowPremises(row, it)) }
-                if (prem != null) {
-                    if (next.lower != boxes[col].lower) premiseLog.recordLower(col, prem)
-                    if (next.upper != boxes[col].upper) premiseLog.recordUpper(col, prem)
+                val loMoved = next.lower != boxes[col].lower
+                val hiMoved = next.upper != boxes[col].upper
+                if (premiseLog != null && (loMoved || hiMoved)) {
+                    val premId = premiseLog.addLinearRow(rowIdx, row)
+                    if (loMoved) premiseLog.recordLower(col, premId)
+                    if (hiMoved) premiseLog.recordUpper(col, premId)
                 }
                 boxes[col] = next
                 touched[col] = true
@@ -812,18 +861,5 @@ internal object SpatialPropagator {
         if (old.lower != null && next.lower != null && next.lower > old.lower) return true
         if (old.upper != null && next.upper != null && next.upper < old.upper) return true
         return false
-    }
-
-    private fun collectRowPremises(row: SpatialLinearRow, log: SpatialPremiseLog): List<SpatialPremise> {
-        val result = ArrayList<SpatialPremise>()
-        for (c in row.columns) result.addAll(log.premiseOf(c))
-        return result
-    }
-
-    private fun collectOpPremises(op: SpatialOpNode, log: SpatialPremiseLog): List<SpatialPremise> {
-        val result = ArrayList<SpatialPremise>()
-        for (c in op.arguments) result.addAll(log.premiseOf(c))
-        result.addAll(log.premiseOf(op.result))
-        return result
     }
 }
