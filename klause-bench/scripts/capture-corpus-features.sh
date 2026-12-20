@@ -6,9 +6,13 @@ set -euo pipefail
 
 cd "$LAB_WORKTREE"
 mkdir -p "$OUT"
-capture_cache=$(mktemp -d "${OUT%/*}/corpus-features.XXXXXX")
-capture_cache=$(realpath -- "$capture_cache")
-trap 'rm -rf -- "$capture_cache"' EXIT
+if [[ -n "${LAB_CORPUS:-}" && -d "$LAB_CORPUS" ]]; then
+  capture_cache="$LAB_CORPUS"
+else
+  capture_cache=$(mktemp -d "${OUT%/*}/corpus-features.XXXXXX")
+  capture_cache=$(realpath -- "$capture_cache")
+  trap 'rm -rf -- "$capture_cache"' EXIT
+fi
 export LAB_CORPUS_KEEP_PACKED=true
 
 java="${JAVA_HOME:+$JAVA_HOME/bin/}java"
