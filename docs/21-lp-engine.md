@@ -177,9 +177,14 @@ model, whose presolved rows, cuts and auxiliary columns can take other exponents
 rows, source and derived, carry no tolerance of their own: the engine's feasibility
 tolerance on its own scaled rows is their row tolerance.
 Safeguards include small-pivot checks, refactor and
-recompute, logical repair, unscaled fallback and bounded Bland recovery on primal
-stalls. A compact cold start checks whether its seated columns satisfy the reduced-cost
-signs. If the basis is dual-infeasible, dual simplex with a zero objective repairs
+recompute, logical repair, unscaled fallback, bounded Bland recovery on primal
+stalls and deterministic cost perturbation on dual stalls. When degenerate dual
+pivots stall a nonzero-objective solve, `SimplexCostPerturbation` shifts nonbasic
+costs in their dual-feasible directions while leaving basic, fixed and free costs
+unchanged, then clears the perturbation on primal feasibility so terminal pricing
+accepts the unperturbed optimum or hands the feasible basis to primal cleanup;
+stopping short while perturbed withholds the truncated bound. A compact cold start
+checks whether its seated columns satisfy the reduced-cost signs. If the basis is dual-infeasible, dual simplex with a zero objective repairs
 feasibility on the original bounds before primal simplex prices the source objective.
 Both phases share the solve allowance. A feasibility iterate supplies no objective
 bound. A skipped small pivot cannot establish a refutation in that feasibility pass,

@@ -3,9 +3,11 @@ package com.eignex.klause.lp.engine
 import com.eignex.klause.simplex.basis.IndexedVector
 import kotlin.math.abs
 
+@Suppress("LongParameterList")
 internal class DualReducedCostPricing(
     basis: SimplexBasisLifecycle,
     private val workspace: SimplexWorkspace,
+    private val costPerturbation: SimplexCostPerturbation,
     private val operations: DualBasisOperations,
     private val observations: SimplexObservations,
     private val work: LpWork,
@@ -36,7 +38,7 @@ internal class DualReducedCostPricing(
     fun price(numerical: LpScalingView, column: Int): Double {
         val cache = active
         if (cache != null && cache.contains(column)) return cache.values[column]
-        val reduced = numerical.costD(column) - operations.dotColumn(checkNotNull(duals), column)
+        val reduced = costPerturbation.costAt(numerical, column) - operations.dotColumn(checkNotNull(duals), column)
         observations.dualEnteringColumnEntries += operations.columnNnz(column)
         cache?.set(column, reduced)
         return reduced
