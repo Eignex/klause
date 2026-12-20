@@ -65,17 +65,18 @@ Concurrent planners atomically publish complete listing skeletons and reuse the 
 
 The SMT catalog uses the [2025 non-incremental SMT-LIB release](https://zenodo.org/records/15493090).
 Select a logic with `suite=smtlib-qfbv`. `set=smt-ground-v2` selects 51 cases across
-17 ground logics without datatypes. `set=smt-ground-sweep-v2` selects 36 of those
-cases. With the arithmetic themes, `set=sweep-v2` contains 68 SMT and 68 MiniZinc/XCSP3
-cases. Plans derive logic and theme labels from the pinned collection's declared
-theories. The `reference`, `reference-cvc5` and `klause-reference*` recipes select
-the v2 logics. The bounded `klause-reference*` recipes cap SMT suites at eight cases
-each.
+17 ground logics without datatypes. `set=smt-ground-sweep-v3` selects 36 sub-second
+reference cases across those 17 logics. With the arithmetic themes, `set=sweep-v3`
+contains 68 SMT and 68 MiniZinc/XCSP3 cases, each proved in under one second by
+every recorded reference solver. Plans derive logic and theme labels from the pinned
+collection's declared theories. The `reference`, `reference-cvc5` and `klause-reference*`
+recipes select the v2 logics. The bounded `klause-reference*` recipes cap SMT suites at
+eight cases each.
 
-`sweep`, `smt-ground-v1` and `smt-ground-sweep-v1` retain historical datatype
-selections and their catalog identities. The historical vendored controls are available
-with [their original cohort](https://github.com/Eignex/klause/blob/06ec98c9fd5cc790525f50051678e3ae9fec22c9/klause-bench/sets/smt-qf-witness-v1.txt).
-Both sweep cohorts enumerate their cases so redrawing the thematic sets leaves
+`sweep`, `sweep-v2`, `smt-ground-v1`, `smt-ground-sweep-v1` and `smt-ground-sweep-v2`
+retain historical selections and their catalog identities. The historical vendored controls
+are available with [their original cohort](https://github.com/Eignex/klause/blob/06ec98c9fd5cc790525f50051678e3ae9fec22c9/klause-bench/sets/smt-qf-witness-v1.txt).
+All sweep cohorts enumerate their cases so redrawing the thematic sets leaves
 their membership fixed.
 
 `lab/source-identity.json` accepts `cases` containing at most eight selected
@@ -1314,11 +1315,11 @@ across seeds before counting them as independent samples.
 
 ## Comparable sweep controls
 
-The status-sweep recipe selects `sweep-v2` with [lab/bench.json](lab/bench.json) and pins
+The status-sweep recipe selects `sweep-v3` with [lab/bench.json](lab/bench.json) and pins
 solver/compiler seed 1, one processor, a 10s CLI
 budget, 60s compiler ceiling, 3072 MiB case memory, 2560 MiB heap, default GC,
 debug statistics, uninstrumented measurement and default tolerance. The
-`sdk-v2` comparison series retains complete assignments for supported independent
+`sdk-v3` comparison series retains complete assignments for supported independent
 witness checks. A revision regression is attributed only by a fresh paired comparison
 with identical source and matched seed/repeat blocks, never by an earlier job's
 timings. A changed seed is not recovered performance.

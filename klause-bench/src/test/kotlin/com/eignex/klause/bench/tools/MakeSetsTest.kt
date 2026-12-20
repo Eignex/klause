@@ -85,6 +85,7 @@ class MakeSetsTest {
         val linear = "# linear: open-int, linear-real\n@open-int\n@linear-real\n"
         assertEquals(linear, sets.resolve("linear.txt").readText())
         assertTrue(Files.notExists(sets.resolve("sweep-v2.txt")))
+        assertTrue(Files.notExists(sets.resolve("sweep-v3.txt")))
         assertTrue(Files.notExists(sets.resolve("mip.txt")))
         dir.toFile().deleteRecursively()
     }

@@ -96,8 +96,8 @@ class LabSelectionsTest {
                 if (sweep) {
                     assertEquals("1", recipe.getValue("parallel").jsonPrimitive.content)
                     assertEquals(null, recipe["tags"], "the sweep runs wherever the lab places it")
-                    assertEquals("sdk-v2", parameters["comparison-series"])
-                    assertEquals(listOf(mapOf("set" to "sweep-v2")), LabSettings(parameters).selections)
+                    assertEquals("sdk-v3", parameters["comparison-series"])
+                    assertEquals(listOf(mapOf("set" to "sweep-v3")), LabSettings(parameters).selections)
                     assertEquals("1", parameters["compiler-seed"])
                     assertEquals("1", parameters["cpus"])
                 } else if (name.startsWith("klause-reference")) {
