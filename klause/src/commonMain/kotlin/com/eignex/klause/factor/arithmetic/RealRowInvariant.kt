@@ -20,6 +20,7 @@ import com.eignex.util.numbers.compareTo
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
+import kotlin.math.roundToLong
 
 // Unified floating-point / mixed linear invariant covering Float64 rows and mixed exact-coefficient rows.
 // Uses a compensated TwoSum (double-double) accumulator so incremental updates stay O(1) without
