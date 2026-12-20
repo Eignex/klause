@@ -11,7 +11,6 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.circuit.Circuit
-import com.eignex.klause.factor.scheduling.Diffn
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -24,7 +23,6 @@ import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.lp.bounding.LpTechnique
 import com.eignex.klause.lp.engine.LpZeroObjectivePricing
-import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.ProblemProfile
@@ -36,11 +34,10 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.pipeline.ExecutionStrategy
 import com.eignex.klause.solver.pipeline.FiniteEngine
 import com.eignex.klause.solver.pipeline.FinitePipeline
-import com.eignex.klause.solver.pipeline.FinitePipelineRequest
-import com.eignex.klause.solver.pipeline.ObjectiveCoordinateView
 import com.eignex.klause.solver.pipeline.PortfolioPlan
 import com.eignex.klause.solver.pipeline.PortfolioPlanRequest
 import com.eignex.klause.solver.pipeline.planPortfolio
+import com.eignex.klause.solver.pipeline.portfolioExecutor
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
@@ -142,44 +139,6 @@ class PortfolioBuilderTest {
             requireNotNull(core.newResumableSearch({ Double.POSITIVE_INFINITY }, ExecutionControl.Never)).use {
                 assertEquals(2_000L, it.stats.coreGuided.activeMillisLimit)
             }
-        } finally {
-            workers.forEach { it.close() }
-        }
-    }
-
-    @Test
-    fun `private objective coordinates should use the full slot beside the canonical primary`() {
-        val source = Problem(0, 5, arrayOf(
-            IntDomain(0, 5), IntDomain(1, 6), IntDomain(0, 5), IntDomain(0, 0), IntDomain(0, 0),
-        ), listOf(
-            Linear(longArrayOf(1, -1), intArrayOf(1, 0), LinearOp.EQ, 1),
-            Diffn(intArrayOf(0, 2), intArrayOf(3, 4), longArrayOf(1, 1), longArrayOf(1, 1)),
-        ))
-        val sourceObjective = LinearObjective(intCoefficients = longArrayOf(0, 1, 0, 0, 0))
-        val preparations = listOf(true, false).map { rewrite ->
-            FinitePipeline.prepare(FinitePipelineRequest(
-                source, FiniteEngine.MIXED, sourceObjective, PresolveConfig.parse("off,+affine"),
-                transformObjective = rewrite,
-            ))
-        }
-        val canonical = preparations[0]
-        val view = assertNotNull(ObjectiveCoordinateView.create(canonical, preparations[1], null,
-            ExecutionControl.Never))
-        val problem = canonical.executableProblem()
-        val scenario = PortfolioScenario.sequential(Kind.COP)
-        val profile = ProblemProfile.of(problem, true)
-        val baseline = PortfolioBuilder.factories(problem, scenario, canonical.objective, null, null, null, profile)
-        val factories = PortfolioBuilder.factories(problem, scenario, canonical.objective, null, null, null,
-            profile, false, objectiveCoordinates = view)
-
-        val workers = factories.mapIndexed { index, factory -> factory.materialize(index, 3L, null) }
-
-        try {
-            assertEquals(baseline.size, workers.size)
-            assertEquals(1, workers.count { it.label == "ls/cbls-primary-plateau/ils-basin" })
-            val full = workers.single { it.label == "ls/cbls-plateau/ils-basin/objective-coordinates" }
-            assertTrue(full.firstWitnessOnly)
-            assertTrue(workers.all { it.evidenceModel?.matches(view.canonicalModel) == true })
         } finally {
             workers.forEach { it.close() }
         }
@@ -502,7 +461,7 @@ class PortfolioBuilderTest {
 
         try {
             assertEquals(
-                listOf("ls/cbls-smooth/ils-basin", "ls/sa/adaptive-perturb", "ls/cbls-chain/ils-basin"),
+                listOf("ls/cbls-smooth/ils-basin", "ls/probsat-bandit/fixed", "ls/fjump/fixed"),
                 workers.filter { it.improvementOnly && it.family == ArmFamily.LocalSearch }.map { it.label },
             )
             assertTrue(workers.filter { !it.improvementOnly }.any { it.label == "bt/satOptimized" })
@@ -573,5 +532,34 @@ class PortfolioBuilderTest {
         val result = worker.solve(ExecutionControl.Never, maxInstructions = 10_000)
 
         assertNotNull(assertIs<SolveResult.Sat>(result).assignment.exactReals)
+    }
+
+    @Test
+    fun `finite mixed portfolios should keep fractional cost improvements across integer branches`() {
+        val source = Problem(
+            0,
+            1,
+            arrayOf(IntDomain(0, 2)),
+            arrayOf(Linear(longArrayOf(-1), intArrayOf(0), doubleArrayOf(3.0), intArrayOf(0), LinearOp.EQ, 0)),
+            numRealVars = 1,
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(1.0),
+        ).bake()
+        val objective = LinearObjective(constant = 1L shl 62, realCoefficients = doubleArrayOf(-1.0))
+        val scenario = PortfolioScenario(
+            cores = 1,
+            arms = 1,
+            kind = Kind.COP,
+            engine = EngineMix.BACKTRACK,
+            seed = 17,
+            lpCeiling = LpConfig.OFF,
+        )
+        val executor = FinitePipeline.portfolioExecutor(source, scenario, objective, null, null, null)
+
+        val result = executor.use { it.minimize() }
+
+        val sample = assertIs<MinimizeResult.Optimal>(result).sample
+        assertEquals(2L, sample.intValue(0))
+        assertEquals("2/3", sample.exactReals?.single().toString())
     }
 }

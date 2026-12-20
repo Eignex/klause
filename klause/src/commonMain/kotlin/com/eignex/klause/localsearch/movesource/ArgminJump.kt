@@ -1,8 +1,10 @@
 package com.eignex.klause.localsearch.movesource
 
 import com.eignex.klause.localsearch.LocalSearchState
-import com.eignex.klause.localsearch.Move
 import com.eignex.klause.localsearch.MoveSink
+import com.eignex.klause.localsearch.VariableJumpInvariant
+import com.eignex.klause.localsearch.weightedNetDeltaAt
+import com.eignex.util.collections.IntHashSet
 
 /**
  * Feasibility-Jump / ViolationLS candidate generation. Selects hot-spot jumps by the complete
@@ -11,15 +13,14 @@ import com.eignex.klause.localsearch.MoveSink
  * https://doi.org/10.1007/s12532-023-00234-8; T. O. Davies, F. Didier, L. Perron, "ViolationLS:
  * Constraint-Based Local Search in CP-SAT", CPAIOR 2024, https://doi.org/10.1007/978-3-031-60597-0_16.
  *
- * Per call it samples [candidateVars] variables biased toward currently-violated factors (a random
- * violated factor → a random variable of it) and emits the best admissible coordinated move for each:
- *  - int var: small domains are swept exactly; wide domains are sampled up to [maxValueTries].
- *    Each target uses channeling and inverse definition repairs through [MoveSink.addChannelingIntSet].
+ * Per call it samples up to [candidateVars] distinct variables from currently-violated factors across
+ * Boolean, integer, and continuous coordinates and emits the best strictly-improving move for each:
  *  - bool var: searched variables offer a flip; maintained predicates offer inverse repairs.
+ *  - int var: small domains are swept exactly; wide or open domains jump to exact breakpoints from
+ *    incident linear constraints, plus local boundary probes and fallback samples up to [maxValueTries].
+ *  - real var: jumps to exact breakpoints from incident linear constraints and finite bound endpoints.
  *
- * [LocalSearchState.weightedNetDelta] scores each complete candidate, including maintained outputs,
- * against the adaptive per-constraint weights. Staying put has delta zero, so only strict weighted
- * improvements are emitted. The selected move is retained without regenerating its repair alternatives.
+ * Each candidate is scored against the adaptive per-constraint weights without boxing primitive moves.
  */
 class ArgminJump(
     /** Hot-spot variables sampled (and jumped) per [generate] call. */
@@ -38,22 +39,40 @@ class ArgminJump(
 
     override fun generate(state: LocalSearchState, sink: MoveSink) {
         if (state.violated.isEmpty()) return
-        val candidates = MoveSink(state.assumptions).also {
-            it.setInvariants(state.invariants)
-            it.setOwners(state.seeding.ownerInt)
-        }
+        val candidates = state.jumpSink
+        candidates.setAssumptions(state.assumptions)
+        candidates.setInvariants(state.invariants)
+        candidates.setOwners(state.seeding.ownerInt)
+        val nBool = state.problem.numBoolVars
+        val nInt = state.problem.numIntVars
+        val visited = IntHashSet()
         repeat(candidateVars) {
             val fid = state.violated.random(state.rng)
             val scope = state.problem.factors[fid]
-            val nInt = scope.intVars.size
-            val nBool = scope.boolVars.size
-            if (nInt + nBool == 0) return@repeat
-            val pick = state.rng.nextInt(nInt + nBool)
+            val reals = scope.variables.reals
+            val sInt = scope.intVars.size
+            val sBool = scope.boolVars.size
+            val sReal = reals.size
+            val total = sInt + sBool + sReal
+            if (total == 0) return@repeat
+            val pick = state.rng.nextInt(total)
             candidates.clear()
-            if (pick < nInt) {
-                collectIntJumps(state, scope.intVars[pick], candidates)
-            } else {
-                candidates.addChannelingBoolFlip(state, scope.boolVars[pick - nInt])
+            when {
+                pick < sInt -> {
+                    val v = scope.intVars[pick]
+                    if (!visited.add(nBool + v)) return@repeat
+                    collectIntJumps(state, v, candidates)
+                }
+                pick < sInt + sBool -> {
+                    val v = scope.boolVars[pick - sInt]
+                    if (!visited.add(v)) return@repeat
+                    candidates.addChannelingBoolFlip(state, v)
+                }
+                else -> {
+                    val r = reals[pick - sInt - sBool]
+                    if (!visited.add(nBool + nInt + r)) return@repeat
+                    collectRealJumps(state, r, candidates)
+                }
             }
             emitBestJump(state, candidates, sink)
         }
@@ -62,36 +81,112 @@ class ArgminJump(
     private fun collectIntJumps(state: LocalSearchState, v: Int, candidates: MoveSink) {
         val cur = state.assignment.intValue(v)
         val d = state.rootDomains[v]
+        if (d.isFixed && d.min == cur) return
         val few = d.spanOrNull(maxValueTries.toLong())
         if (few != null) {
             for (idx in 0 until few.size) {
                 val target = few.valueAt(idx)
                 if (target != cur) candidates.addChannelingIntSet(state, v, target)
             }
-        } else {
-            repeat(maxValueTries) {
+            return
+        }
+        val occurrences = state.projection.intOccurrences[v]
+        var emittedViolated = 0
+        for (fid in occurrences) {
+            if (emittedViolated >= maxValueTries) break
+            if (!state.violated.contains(fid)) continue
+            val jumpable = state.factors[fid] as? VariableJumpInvariant ?: continue
+            val before = candidates.size
+            jumpable.proposeIntJumps(state, fid, v, candidates)
+            if (candidates.size > before) emittedViolated++
+        }
+        var emittedSatisfied = 0
+        for (fid in occurrences) {
+            if (emittedSatisfied >= MAX_SATISFIED_BREAKPOINTS) break
+            if (state.violated.contains(fid)) continue
+            val jumpable = state.factors[fid] as? VariableJumpInvariant ?: continue
+            val before = candidates.size
+            jumpable.proposeIntJumps(state, fid, v, candidates)
+            if (candidates.size > before) emittedSatisfied++
+        }
+        if (0L != cur && 0L in d) candidates.addChannelingIntSet(state, v, 0L)
+        if (cur > d.min) candidates.addChannelingIntSet(state, v, d.lower(cur))
+        if (cur < d.max) candidates.addChannelingIntSet(state, v, d.higher(cur))
+        if (d.min > BOUND_SENTINEL_MIN && d.min != cur) candidates.addChannelingIntSet(state, v, d.min)
+        if (d.max < BOUND_SENTINEL_MAX && d.max != cur) candidates.addChannelingIntSet(state, v, d.max)
+        val remaining = minOf(maxValueTries - candidates.size, FALLBACK_RANDOM_TRIES)
+        if (remaining > 0) {
+            repeat(remaining) {
                 val target = state.randomIntValue(v)
                 if (target != cur) candidates.addChannelingIntSet(state, v, target)
             }
         }
     }
 
+    private fun collectRealJumps(state: LocalSearchState, r: Int, candidates: MoveSink) {
+        val cur = state.assignment.realValue(r)
+        val lo = state.problem.realLower[r]
+        val hi = state.problem.realUpper[r]
+        if (lo == hi && cur == lo) return
+        val occurrences = state.projection.realOccurrences[r]
+        var emittedViolated = 0
+        for (fid in occurrences) {
+            if (emittedViolated >= maxValueTries) break
+            if (!state.violated.contains(fid)) continue
+            val jumpable = state.factors[fid] as? VariableJumpInvariant ?: continue
+            val before = candidates.size
+            jumpable.proposeRealJumps(state, fid, r, candidates)
+            if (candidates.size > before) emittedViolated++
+        }
+        var emittedSatisfied = 0
+        for (fid in occurrences) {
+            if (emittedSatisfied >= MAX_SATISFIED_BREAKPOINTS) break
+            if (state.violated.contains(fid)) continue
+            val jumpable = state.factors[fid] as? VariableJumpInvariant ?: continue
+            val before = candidates.size
+            jumpable.proposeRealJumps(state, fid, r, candidates)
+            if (candidates.size > before) emittedSatisfied++
+        }
+        if (0.0 in lo..hi && 0.0 != cur) candidates.addRealSet(r, 0.0)
+        if (lo.isFinite() && lo != cur) candidates.addRealSet(r, lo)
+        if (hi.isFinite() && hi != cur) candidates.addRealSet(r, hi)
+    }
+
     private fun emitBestJump(state: LocalSearchState, candidates: MoveSink, sink: MoveSink) {
-        var best: Move? = null
+        val total = candidates.size
+        if (total == 0) return
+        var bestIdx = -1
         var bestDelta = 0.0
-        for (i in 0 until candidates.size) {
-            val candidate = candidates.moveAt(i)
-            val delta = state.weightedNetDelta(candidate)
+        var ties = 0
+        val primCount = candidates.primitiveCount
+        for (i in 0 until total) {
+            val delta = if (i < primCount) {
+                state.weightedNetDeltaAt(candidates, i)
+            } else {
+                state.weightedNetDelta(candidates.compoundAt(i))
+            }
             if (delta < bestDelta) {
                 bestDelta = delta
-                best = candidate
+                bestIdx = i
+                ties = 1
+            } else if (delta == bestDelta && bestIdx >= 0) {
+                ties++
+                if (state.rng.nextInt(ties) == 0) bestIdx = i
             }
         }
-        when (val move = best ?: return) {
-            is Move.BoolFlip -> sink.addBoolFlip(move.varId)
-            is Move.IntSet -> sink.addIntSet(move.varId, move.newValue)
-            is Move.RealSet -> sink.addRealSet(move.varId, move.newValue)
-            is Move.Compound -> sink.addCompound(move.parts)
+        if (bestIdx < 0) return
+        if (bestIdx < primCount) {
+            when {
+                candidates.isIntSetAt(bestIdx) -> sink.addIntSet(
+                    candidates.varIdAt(bestIdx), candidates.intValueAt(bestIdx),
+                )
+                candidates.isRealSetAt(bestIdx) -> sink.addRealSet(
+                    candidates.varIdAt(bestIdx), candidates.realValueAt(bestIdx),
+                )
+                else -> sink.addBoolFlip(candidates.varIdAt(bestIdx))
+            }
+        } else {
+            sink.addCompound(candidates.compoundAt(bestIdx).parts)
         }
     }
 
@@ -102,5 +197,10 @@ class ArgminJump(
 
         /** Default cap on domain values evaluated per wide-domain int variable. */
         const val DEFAULT_MAX_VALUE_TRIES: Int = 16
+
+        private const val MAX_SATISFIED_BREAKPOINTS: Int = 8
+        private const val FALLBACK_RANDOM_TRIES: Int = 6
+        private const val BOUND_SENTINEL_MIN: Long = Long.MIN_VALUE / 2L
+        private const val BOUND_SENTINEL_MAX: Long = Long.MAX_VALUE / 2L
     }
 }

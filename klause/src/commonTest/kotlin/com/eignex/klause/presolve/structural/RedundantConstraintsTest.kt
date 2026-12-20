@@ -416,6 +416,16 @@ class RedundantConstraintsTest {
     }
 
     @Test
+    fun `a unit weight knapsack cannot justify its own removal as a clique`() {
+        val atMostOne = PseudoBoolean(longArrayOf(1, 1, 1), intArrayOf(pos(0), pos(1), pos(2)), PbOp.LE, 1)
+        val problem = Problem(3, 0, emptyArray(), listOf(atMostOne))
+
+        val reduced = runSubsume(problem).materialize()
+
+        assertFalse(isFeasible(reduced, longArrayOf(), boolMask = 0b011))
+    }
+
+    @Test
     fun `a clique cover should count every repeated literal coefficient`() {
         val model = Problem(
             2,

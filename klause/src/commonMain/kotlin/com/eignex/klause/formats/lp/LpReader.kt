@@ -473,7 +473,7 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
             val attributes = readFunctionAttributes()
             val result = readColumn()
             expect("=")
-            val operation = tokens.take()
+            val operation = tokens.takeOperation()
             val kind = lpFunctionKind(operation)
             if (kind != null) {
                 readFunction(result.name, operation, kind, attributes)

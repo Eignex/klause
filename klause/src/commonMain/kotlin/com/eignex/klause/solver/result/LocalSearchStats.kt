@@ -29,16 +29,6 @@ data class LocalSearchStats(
     val bestResidual: LocalSearchResidual? = null,
     /** Active elapsed nanoseconds by phase, excluding suspended idle time. Empty when disabled. */
     val phaseNanos: Map<String, Long> = emptyMap(),
-    /** Retained ILS restarts with an admissible searched board input changed after preparation and repair. */
-    val boardRestartChanges: SumResult = ZERO_COUNT,
-    /** Retained ILS board restarts explicitly declined because prepared searched inputs did not change. */
-    val boardRestartDeclines: SumResult = ZERO_COUNT,
-    /** Searches whose geometric proposals bind to maintained cones of their canonical objective. */
-    val geometricProposalRuns: SumResult = ZERO_COUNT,
-    /** Searches declining geometric proposals and retaining canonical execution. */
-    val geometricProposalDeclines: SumResult = ZERO_COUNT,
-    /** Sink-emitted geometric candidates before driver sampling; neither commits nor distinct points. */
-    val geometricProposalCandidates: SumResult = ZERO_COUNT,
     /** Optional objective scoring counts and selection interruptions with their elapsed nanoseconds. */
     val objectiveScoring: Map<String, Long> = emptyMap(),
     /** Candidate rejections from required checks before a completion provider runs. */
@@ -80,11 +70,6 @@ data class LocalSearchStats(
             val first = phaseNanos[phase] ?: 0L
             first + minOf(o.phaseNanos[phase] ?: 0L, Long.MAX_VALUE - first)
         },
-        boardRestartChanges = SumResult(boardRestartChanges.sum + o.boardRestartChanges.sum),
-        boardRestartDeclines = SumResult(boardRestartDeclines.sum + o.boardRestartDeclines.sum),
-        geometricProposalRuns = SumResult(geometricProposalRuns.sum + o.geometricProposalRuns.sum),
-        geometricProposalDeclines = SumResult(geometricProposalDeclines.sum + o.geometricProposalDeclines.sum),
-        geometricProposalCandidates = SumResult(geometricProposalCandidates.sum + o.geometricProposalCandidates.sum),
         objectiveScoring = (objectiveScoring.keys + o.objectiveScoring.keys).associateWith { outcome ->
             val first = objectiveScoring[outcome] ?: 0L
             first + minOf(o.objectiveScoring[outcome] ?: 0L, Long.MAX_VALUE - first)
@@ -108,11 +93,6 @@ internal class LocalSearchStatsSink {
     private var completionsPrecheckRefuted = 0L
     private var completionsProviderRefuted = 0L
     private var completionsPostcheckRefuted = 0L
-    private var boardRestartChanges = 0L
-    private var boardRestartDeclines = 0L
-    private var geometricProposalRuns = 0L
-    private var geometricProposalDeclines = 0L
-    private var geometricProposalCandidates = 0L
     var bestResidual: LocalSearchResidual? = null
     var phaseNanos: (() -> Map<String, Long>)? = null
     var objectiveScoring: (() -> Map<String, Long>)? = null
@@ -137,17 +117,6 @@ internal class LocalSearchStatsSink {
         this.stalls = stalls
     }
 
-    fun recordBoardRestarts(changes: Long, declines: Long) {
-        boardRestartChanges = changes
-        boardRestartDeclines = declines
-    }
-
-    fun recordGeometricProposals(qualified: Boolean, candidates: Long) {
-        geometricProposalRuns = if (qualified) 1L else 0L
-        geometricProposalDeclines = if (qualified) 0L else 1L
-        geometricProposalCandidates = candidates
-    }
-
     // objective is NaN if never feasible; foundAtMs is -1 without an incumbent.
     fun recordIncumbent(objective: Double, violation: Double, foundAtMs: Long) {
         incumbentObjective = objective
@@ -169,11 +138,6 @@ internal class LocalSearchStatsSink {
         completionsPostcheckRefuted = SumResult(completionsPostcheckRefuted.toDouble()),
         bestResidual = bestResidual,
         phaseNanos = phaseNanos?.invoke() ?: emptyMap(),
-        boardRestartChanges = SumResult(boardRestartChanges.toDouble()),
-        boardRestartDeclines = SumResult(boardRestartDeclines.toDouble()),
-        geometricProposalRuns = SumResult(geometricProposalRuns.toDouble()),
-        geometricProposalDeclines = SumResult(geometricProposalDeclines.toDouble()),
-        geometricProposalCandidates = SumResult(geometricProposalCandidates.toDouble()),
         objectiveScoring = objectiveScoring?.invoke() ?: emptyMap(),
     )
 }

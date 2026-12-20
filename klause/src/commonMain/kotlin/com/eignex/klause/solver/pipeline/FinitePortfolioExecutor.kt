@@ -80,7 +80,6 @@ internal fun FinitePipeline.portfolioExecutor(
     numericalCompletion: Boolean,
     sourceHints: ((Set<ExecutionStrategy>) -> PreparedSourceHints?)? = null,
     numericalCompanions: FiniteNumericalOptions? = null,
-    objectiveCoordinates: ObjectiveCoordinateView? = null,
     improvementProofShare: Double = 0.5,
     booleanProofTasks: Boolean? = false,
     privateRebuildBudgetOnly: Boolean = false,
@@ -113,7 +112,7 @@ internal fun FinitePipeline.portfolioExecutor(
         cancellation, onEvent)
     val finiteFactories = PortfolioBuilder.factories(
         problem, scenario, objective, lsObjective, definitionalSweep, onEvent,
-        profile, numericalCompletion, sourceHints, objectiveCoordinates, onLpQuery,
+        profile, numericalCompletion, sourceHints, onLpQuery,
         acceptedIncumbents = companionArms.guidanceIncumbents?.let { canonical ->
             IncumbentSource { canonical.projected()?.takeIf { it.objective.isFinite() } }
         },

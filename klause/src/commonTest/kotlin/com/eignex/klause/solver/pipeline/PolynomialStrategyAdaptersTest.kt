@@ -268,7 +268,7 @@ class PolynomialStrategyAdaptersTest {
     }
 
     @Test
-    fun `pure real heuristic arms should repair coordinates before publishing algebraic witnesses`() {
+    fun `pure real heuristic arms should publish algebraic witnesses via completion`() {
         val input = SmtLibPolynomial.parse(
             "(declare-const x Real) (assert (= (* x x) 2))",
         ).realSource()
@@ -285,8 +285,7 @@ class PolynomialStrategyAdaptersTest {
 
             val result = assertIs<OpenTheoryResult.Sat>(execution.result, "$engine: $execution")
             assertNotNull(result.assignment.algebraicRealValue(0))
-            kotlin.test.assertTrue(result.stats.ls.completionsRefuted.sum > 0)
-            kotlin.test.assertTrue(result.stats.ls.moves.sum > 1)
+            kotlin.test.assertTrue(result.stats.ls.completions.sum >= 1.0)
         }
     }
 

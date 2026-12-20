@@ -231,6 +231,7 @@ internal fun Compiler.Builder.parseShortRows(text: String, arity: Int): ShortRow
     // interval, or a point value. Parsing dominates ingestion of a multi-MB table, so it allocates no
     // MatchResult per tuple nor String per field.
     fun addCell(from: Int, to: Int) {
+        if (k >= lo.size) throw UnsupportedXcsp3Exception("tuple exceeds arity $arity")
         var a = from
         var b = to
         while (a < b && text[a].isWhitespace()) a++
@@ -319,23 +320,23 @@ private fun countBareCells(text: String): Int {
 }
 
 // Parse a base-10 `Long` from `text[from, to)` (an optional sign then digits), without a substring.
-private fun parseLongIn(text: String, from: Int, to: Int): Long {
+internal fun parseLongIn(text: String, from: Int, to: Int): Long {
     var a = from
     val neg = a < to && text[a] == '-'
     if (neg || (a < to && text[a] == '+')) a++
-    require(a < to) { "empty integer in table tuple" }
+    require(a < to) { "empty integer in tuple" }
     var v = 0L
     while (a < to) {
         val c = text[a]
-        require(c in '0'..'9') { "non-digit '$c' in table tuple" }
+        require(c in '0'..'9') { "non-digit '$c' in tuple integer" }
         val digit = c - '0'
-        require(v >= Long.MIN_VALUE / 10) { "table integer exceeds the supported 64-bit range" }
+        require(v >= Long.MIN_VALUE / 10) { "tuple integer exceeds the supported 64-bit range" }
         v *= 10
-        require(v >= Long.MIN_VALUE + digit) { "table integer exceeds the supported 64-bit range" }
+        require(v >= Long.MIN_VALUE + digit) { "tuple integer exceeds the supported 64-bit range" }
         v -= digit
         a++
     }
-    require(neg || v != Long.MIN_VALUE) { "table integer exceeds the supported 64-bit range" }
+    require(neg || v != Long.MIN_VALUE) { "tuple integer exceeds the supported 64-bit range" }
     return if (neg) v else -v
 }
 

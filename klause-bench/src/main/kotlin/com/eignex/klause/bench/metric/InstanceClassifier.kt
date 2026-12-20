@@ -100,9 +100,7 @@ internal object InstanceClassifier {
     private val SMT_NONLINEAR_MUL_REGEX =
         Regex("""\(\s*\*\s+(?!-?\d+(?:\.\d+)?(?:\s|\)))[^\s()]+\s+(?!-?\d+(?:\.\d+)?(?:\s|\)))""")
 
-    private val MPS_INTORG_REGEX = Regex("""\bINTORG\b""", RegexOption.IGNORE_CASE)
-    private val MPS_INTEND_REGEX = Regex("""\bINTEND\b""", RegexOption.IGNORE_CASE)
-    private val MPS_INTEGER_BOUNDS = setOf("BV", "LI", "UI")
+    private val MPS_INTEGER_BOUNDS = setOf("BV", "LI", "UI", "SI")
     private val LP_INTEGER_HEADERS = setOf(
         "general", "generals", "gen", "integer", "integers", "binary", "binaries", "bin",
         "semi-continuous", "semicontinuous", "semis", "semi",
@@ -317,27 +315,28 @@ internal object InstanceClassifier {
                 inInteger = false
                 continue
             }
-            if (line.contains("INTORG", ignoreCase = true) && MPS_INTORG_REGEX.containsMatchIn(line)) {
-                hasInteger = true
-                if (section == "COLUMNS") inInteger = true
-                continue
-            }
-            if (line.contains("INTEND", ignoreCase = true) && MPS_INTEND_REGEX.containsMatchIn(line)) {
-                if (section == "COLUMNS") inInteger = false
-                continue
-            }
             when (section) {
-                "COLUMNS" -> if (!inInteger) {
-                    val col = firstToken(line)
-                    if (col.isNotEmpty()) continuousColumns += col
+                "COLUMNS" -> {
+                    val marker = mpsIntegerMarker(line)
+                    if (marker != null) {
+                        inInteger = marker
+                        if (marker) hasInteger = true
+                    } else if (!inInteger) {
+                        val col = firstToken(line)
+                        if (col.isNotEmpty() && !col.startsWith('$')) continuousColumns += col
+                    }
                 }
 
                 "BOUNDS" -> {
-                    val tokens = line.trim().split(WHITESPACE_REGEX)
+                    val tokens = line.trim().split(WHITESPACE_REGEX).takeWhile { !it.startsWith('$') }
                     val kind = tokens.firstOrNull()?.uppercase()
                     if (kind in MPS_INTEGER_BOUNDS) {
                         hasInteger = true
-                        val col = if (tokens.size >= 3) tokens[2] else tokens.getOrNull(1)
+                        val col = when {
+                            kind != "BV" -> tokens.getOrNull(tokens.size - 2)
+                            tokens.size == 2 || tokens.last() in continuousColumns -> tokens.last()
+                            else -> tokens.getOrNull(tokens.size - 2)
+                        }
                         if (col != null) continuousColumns.remove(col)
                     }
                 }
@@ -350,6 +349,17 @@ internal object InstanceClassifier {
             if (isEmpty()) add("linear-real")
         }
         return InstanceFeatures("mps", "arithmetic", 0, 0, boolHeavy = false, logic = logic, themes = themes)
+    }
+
+    private fun mpsIntegerMarker(line: String): Boolean? {
+        if (!line.contains("MARKER", ignoreCase = true)) return null
+        val fields = line.trim().split(WHITESPACE_REGEX).takeWhile { !it.startsWith('$') }
+        if (fields.size !in 2..3 || !fields[fields.size - 2].removeSurrounding("'").equals("MARKER", true)) return null
+        return when (fields.last().removeSurrounding("'").uppercase()) {
+            "INTORG" -> true
+            "INTEND" -> false
+            else -> null
+        }
     }
 
     private fun firstToken(line: String): String {

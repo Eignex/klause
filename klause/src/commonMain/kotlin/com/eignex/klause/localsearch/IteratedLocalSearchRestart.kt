@@ -56,14 +56,6 @@ class IteratedLocalSearchRestart(
         private set
     private var stallCount: Int = 0
 
-    /** Input-change result of the last completed AllDifferent board restart; null when none completed. */
-    var lastBoardRestartOutcome: BoardRestartOutcome? = null
-        private set
-    internal var changedBoardRestarts = 0L
-        private set
-    internal var declinedBoardRestarts = 0L
-        private set
-
     // Credited at the next candidate anchor; -1 when nothing is pending.
     private var pendingArm: Int = -1
     private var pendingContext: DoubleArray? = null
@@ -87,9 +79,6 @@ class IteratedLocalSearchRestart(
     override fun reset() {
         population.clear()
         stallCount = 0
-        lastBoardRestartOutcome = null
-        changedBoardRestarts = 0L
-        declinedBoardRestarts = 0L
         perturbationStrength = initialPerturbationStrength
         pendingArm = -1
         pendingContext = null
@@ -156,7 +145,6 @@ class IteratedLocalSearchRestart(
     }
 
     override fun restart(state: LocalSearchState, bestSoFar: Sample?) {
-        lastBoardRestartOutcome = null
         // Crossover itself diversifies, so it skips perturbation.
         if (population.size >= 2 && state.rng.nextDouble() < crossoverRate) {
             val (parentA, parentB) = pickTwoDistinct(state.rng)
@@ -171,11 +159,6 @@ class IteratedLocalSearchRestart(
         } else {
             anchorAndPerturb(state, anchor, perturbationStrength, perturbationKind)
         }
-    }
-
-    internal fun recordBoardRestart(outcome: BoardRestartOutcome) {
-        lastBoardRestartOutcome = outcome
-        if (outcome == BoardRestartOutcome.ChangedInputs) changedBoardRestarts++ else declinedBoardRestarts++
     }
 
     private fun pickAnchor(state: LocalSearchState): Sample? {

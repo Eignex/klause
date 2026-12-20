@@ -340,4 +340,43 @@ class ArgminJumpTest {
             assertEquals(before, state.assignment.snapshot(), protection)
         }
     }
+
+    @Test
+    fun `wide integer domains should jump directly to exact linear breakpoints`() {
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = 1,
+            intDomains = arrayOf(IntDomain(0, 1_000_000_000L)),
+            factors = arrayOf<Factor>(Linear(longArrayOf(1L), intArrayOf(0), LinearOp.EQ, 123_456_789L)),
+        )
+        val state = LocalSearchState(LocalSearchModel.open(problem), Random(1))
+        state.assignment.setInt(0, 0L)
+        state.recompute()
+
+        val move = jumps(state, candidateVars = 1).single()
+
+        assertEquals(Move.IntSet(0, 123_456_789L), move)
+    }
+
+    @Test
+    fun `continuous variables should jump directly to exact real linear breakpoints`() {
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = 0,
+            intDomains = emptyArray(),
+            factors = arrayOf<Factor>(
+                Linear(longArrayOf(), intArrayOf(), doubleArrayOf(2.0), intArrayOf(0), LinearOp.EQ, 35L),
+            ),
+            numRealVars = 1,
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(100.0),
+        )
+        val state = LocalSearchState(LocalSearchModel.open(problem), Random(1))
+        state.assignment.setReal(0, 0.0)
+        state.recompute()
+
+        val move = jumps(state, candidateVars = 1).single()
+
+        assertEquals(Move.RealSet(0, 17.5), move)
+    }
 }

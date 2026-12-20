@@ -785,10 +785,17 @@ class PropagationState private constructor(
         if (cur == target) return true // already established on this path
         val intVar = atoms.intVar[atomId]
         val k = atoms.threshold[atomId]
+        val kind = atoms.kind[atomId]
+        // The negation of a universal bound has no representable endpoint.
+        if (!newT && ((kind == AtomKind.GE && k == Long.MIN_VALUE) || (kind == AtomKind.LE && k == Long.MAX_VALUE))) {
+            recordConflictLevels(0, currentLevel)
+            seedConflictFactor(currentFactor)
+            return false
+        }
         // The stored 0 is a cache miss, not proof of being unassigned: an entailed atom materialized after its
         // bound crossed also reads 0, and re-stamping it here would mis-date it and corrupt 1UIP's levels. Stamp
         // only when the domain does not decide the literal; otherwise the reconcile is a no-op or conflicts.
-        if (cur == 0 && atomTruthOf(intVar, atoms.kind[atomId], k) == null) {
+        if (cur == 0 && atomTruthOf(intVar, kind, k) == null) {
             // Recorded before the reconcile, so the narrowing's `wakeAtom` finds the truth set and keeps this
             // clause as the reason.
             recordAtomTruthChange(atomId)
@@ -799,7 +806,7 @@ class PropagationState private constructor(
             // No wake here: the reconcile's own `wakeAtom` fires the watchers. Waking twice would let channeling
             // clauses re-pin adjacent same-var atoms out of order, a coupling 1UIP resolves into an unsound nogood.
         }
-        return when (atoms.kind[atomId]) {
+        return when (kind) {
             AtomKind.GE -> if (newT) {
                 tightenIntMinImpl(intVar, k, antecedents) // [v ≥ k] true → v.min ≥ k
             } else {

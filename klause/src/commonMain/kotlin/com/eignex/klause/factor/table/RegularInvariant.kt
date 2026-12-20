@@ -134,17 +134,6 @@ internal class RegularInvariant(
         }
     }
 
-    override fun proposeExtendedRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
-        if (seq.isEmpty() || regularAccepts(state, seq, q0, transitions, numStates, alphabetSize, acceptingSet)) return
-        // Each position differing from the minimum-change accepting run strictly reduces the accept distance.
-        val target = regularRepairPath(state, seq, numStates, alphabetSize, transitions, q0, acceptingSet) ?: return
-        for (i in seq.indices) {
-            if (target[i].toLong() != state.assignment.intValue(seq[i])) {
-                sink.addChannelingIntSet(state, seq[i], target[i].toLong())
-            }
-        }
-    }
-
     override val providesImplicitNeighbourhood: Boolean get() = true
 
     override fun proposeStructuredMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {

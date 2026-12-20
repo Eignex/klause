@@ -62,7 +62,6 @@ class AcceptanceRuleTest {
             AcceptanceRule.GreedyDescent,
             AcceptanceRule.WalkSatNoise(0.5),
             AcceptanceRule.ProbSat(),
-            AcceptanceRule.Skew(0.3),
             AcceptanceRule.Metropolis,
         )) {
             assertNull(rule.choose(rng(), emptyList(), emptyList(), anyTemp, score), "$rule must be null on empty")

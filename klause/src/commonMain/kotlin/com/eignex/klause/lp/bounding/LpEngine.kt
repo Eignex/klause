@@ -83,7 +83,9 @@ import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.ConflictAnalyzer.AnalysisResult.Learned
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.PreparedFactorProjections
+import com.eignex.klause.solver.RootLpPoint
 import com.eignex.klause.solver.Sample
+import com.eignex.klause.solver.SharedRootLpPoint
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.LpRoute
 import com.eignex.klause.solver.result.SolveStatsSink
@@ -244,6 +246,7 @@ internal class LpEngine(
     private val eagerSourcePreparation: Boolean = false,
     rootPointObserver: LpRootPointObserver? = null,
     private val scopedSearch: Boolean = false,
+    private val sharedRootLpPoint: SharedRootLpPoint? = null,
 ) : AutoCloseable {
     init {
         projections?.requireSource(problem)
@@ -666,6 +669,7 @@ internal class LpEngine(
         }
         rootRoundingWarmStart = RootRoundingWarmStart(objective, relaxation, completed.basis, primal,
             sourceProblem = problem)
+        publishSharedRootLpPoint(relaxation, primal)
         if (rootPointObservationEnabled) {
             observeRootPoint(LpRootPointStage.COPY, LpRootPointDisposition.RETAINED,
                 relaxation.model, primal, completed.primal)
@@ -1047,7 +1051,40 @@ internal class LpEngine(
         noteNodeOverhead(1L)
         rootRoundingWarmStart = RootRoundingWarmStart(guidanceObjective, relaxation, result.basis, result.primal,
             sourceProblem = sourceProblem, auxiliaryPoint = true)
+        publishSharedRootLpPoint(relaxation, result.primal)
         sink.lp.observePrimalPhase("PRIMAL_LP_GUIDANCE", "RETAINED", started.elapsedNow().inWholeNanoseconds)
+    }
+
+    private fun publishSharedRootLpPoint(relaxation: LpRelaxation, primal: DoubleArray) {
+        val target = sharedRootLpPoint ?: return
+        val boolValues = DoubleArray(problem.numBoolVars)
+        val boolKnown = BooleanArray(problem.numBoolVars)
+        for (b in 0 until minOf(problem.numBoolVars, relaxation.boolColOf.size)) {
+            val col = relaxation.boolColOf[b]
+            if (col in primal.indices && primal[col].isFinite()) {
+                boolValues[b] = primal[col]
+                boolKnown[b] = true
+            }
+        }
+        val intValues = DoubleArray(problem.numIntVars)
+        val intKnown = BooleanArray(problem.numIntVars)
+        for (v in 0 until minOf(problem.numIntVars, relaxation.intColOf.size)) {
+            val col = relaxation.intColOf[v]
+            if (col in primal.indices && primal[col].isFinite()) {
+                intValues[v] = primal[col]
+                intKnown[v] = true
+            }
+        }
+        val realValues = DoubleArray(problem.numRealVars)
+        val realKnown = BooleanArray(problem.numRealVars)
+        for (col in relaxation.colRealId.indices) {
+            val r = relaxation.colRealId[col]
+            if (r in realValues.indices && col < primal.size && primal[col].isFinite()) {
+                realValues[r] += relaxation.colRealSign[col] * primal[col]
+                realKnown[r] = true
+            }
+        }
+        target.publish(RootLpPoint(boolValues, intValues, realValues, boolKnown, intKnown, realKnown))
     }
 
     internal fun rootCertificationObserver(): LpCertificationObserver {

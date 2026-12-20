@@ -110,7 +110,7 @@ internal fun PropagationState.registerChannelingFor(newAtomId: Int) {
             if (down >= 0) enqueueChannel(newVar, nb + down) // [x≥k] → [x≥kl]
             val eq = idx.find(AtomKind.EQ, k)
             if (eq >= 0) enqueueChannel(nb + eq, newVar) // [x=k] → [x≥k]
-            val dual = idx.find(AtomKind.LE, k - 1)
+            val dual = if (k == Long.MIN_VALUE) -1 else idx.find(AtomKind.LE, k - 1)
             if (dual >= 0) enqueueDuality(newVar, nb + dual) // [x≥k] ⟺ ¬[x≤k-1]
             val le = idx.find(AtomKind.LE, k)
             if (eq >= 0 && le >= 0) enqueueBoundsEq(newVar, nb + le, nb + eq) // [x≥k]∧[x≤k] → [x=k]
@@ -124,7 +124,7 @@ internal fun PropagationState.registerChannelingFor(newAtomId: Int) {
             if (up >= 0) enqueueChannel(newVar, nb + up) // [x≤k] → [x≤kt]
             val eq = idx.find(AtomKind.EQ, k)
             if (eq >= 0) enqueueChannel(nb + eq, newVar) // [x=k] → [x≤k]
-            val dual = idx.find(AtomKind.GE, k + 1)
+            val dual = if (k == Long.MAX_VALUE) -1 else idx.find(AtomKind.GE, k + 1)
             if (dual >= 0) enqueueDuality(nb + dual, newVar) // [x≥k+1] ⟺ ¬[x≤k]
             val ge = idx.find(AtomKind.GE, k)
             if (eq >= 0 && ge >= 0) enqueueBoundsEq(nb + ge, newVar, nb + eq) // [x≥k]∧[x≤k] → [x=k]

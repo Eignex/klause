@@ -108,12 +108,17 @@ Constraints keep their global structure where Klause has a matching factor:
 | `element`, `channel`, `minimum`, `maximum` | `Element` (including constant and variable matrices), `Inverse` and channel rows, `ArrayMinMax` with optional index |
 | `cardinality`, `nValues`, `precedence`, `lex` | `GlobalCardinality` (with `closed`), `NValue`, `ValuePrecede`, `LexLess` chains including matrix rows and columns |
 | `regular`, `mdd` | `Regular` automata; a cleanly layered MDD becomes an `Mdd`, other diagrams fall back to an automaton |
-| `cumulative`, `noOverlap`, `circuit` | `Cumulative` with a `le` capacity; one-dimensional no-overlap as unit `Cumulative`, boxes as `Diffn`; `Circuit` with subcircuit semantics and a size constraint |
+| `cumulative`, `noOverlap`, `circuit` | `Cumulative` with a `le` capacity, unit `Cumulative` for one-dimensional no-overlap, `Diffn` for rectangles and pairwise separation for higher dimensions, `Circuit` with subcircuit semantics and a size constraint |
 | `group`, `slide`, `block` | Instantiated per argument row |
 
 Some forms are rejected because the retained factor cannot express them, such as
 `zeroIgnored="false"` no-overlap, a `circuit` with a nonzero start index and
 `binPacking` conditions other than an upper capacity.
+
+An ignored zero length exempts the whole box from separation. Automata keep
+signed-word transition labels. Layered diagrams use them directly. A `Regular`
+table has one column per distinct label, linked to the source by an affine
+shift when possible and an `Element` lookup otherwise.
 
 A logical operand of an `intension` is a relation, another logical expression, the
 literal 0 or 1, or a variable whose declared domain lies within 0..1. The format

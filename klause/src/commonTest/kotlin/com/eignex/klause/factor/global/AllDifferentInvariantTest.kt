@@ -81,34 +81,6 @@ class AllDifferentInvariantTest {
     }
 
     @Test
-    fun `structured moves should include feasibility-preserving 3-cycles`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 5,
-            intDomains = Array(5) { IntDomain(0, 4) },
-            factors = arrayOf<Factor>(AllDifferent(intArrayOf(0, 1, 2, 3, 4), domainMin = 0, domainSize = 5)),
-        )
-        fun seeded(seed: Long): LocalSearchState {
-            val state = LocalSearchState(problem.bake(), Random(seed))
-            for (i in 0 until 5) state.assignment.setInt(i, i.toLong())
-            state.recompute()
-            return state
-        }
-        var sawRotation = false
-        val state = seeded(1L)
-        assertEquals(0L, state.cost)
-        val sink = MoveSink()
-        state.factors[0].proposeExtendedStructuredMoves(state, 0, sink)
-        for (m in sink.list) {
-            if (m is Compound && m.parts.size == 3) sawRotation = true
-            val check = seeded(0)
-            check.apply(m)
-            assertEquals(0L, check.cost, "$m")
-        }
-        assertTrue(sawRotation)
-    }
-
-    @Test
     fun `repair should propose multiple unused targets when the domain has spare values`() {
         val factor = AllDifferent(intArrayOf(0, 1, 2), domainMin = 0, domainSize = 10)
         val problem = Problem(

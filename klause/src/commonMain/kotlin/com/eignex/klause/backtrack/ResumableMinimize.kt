@@ -669,6 +669,7 @@ internal class ResumableMinimize(
                 problem, objective, params.lpParams(), sink, solver.lpSolveContext, deferred = true,
                 rootPointObserver = params.branchObserver as? LpRootPointObserver,
                 scopedSearch = scopedSearch,
+                sharedRootLpPoint = solver.sharedRootLpPoint,
                 nodeWorkAllowance = {
                     if (scopedSearch) {
                         scopedLpWorkRemaining()

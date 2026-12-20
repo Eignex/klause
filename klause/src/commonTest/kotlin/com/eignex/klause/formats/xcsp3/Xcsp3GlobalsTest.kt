@@ -89,6 +89,58 @@ class Xcsp3GlobalsTest {
     }
 
     @Test
+    fun `value channels should preserve indices beyond the 32-bit range`() {
+        val parsed = parse(
+            """<channel><list startIndex="2147483647">x y</list><value>v</value></channel>""",
+            """<var id="x">0</var><var id="y">1</var><var id="v">2147483648</var>""",
+        )
+
+        assertEquals(setOf(listOf(0L, 1L, 2147483648L)), solutions(parsed, 3))
+    }
+
+    @Test
+    fun `bin packing should enforce loads and limits beyond the 32-bit index range`() {
+        for (capacity in listOf("<loads>0 0</loads>", "<limits>1 1</limits>")) {
+            val parsed = parse(
+                """<binPacking startIndex="2147483647"><list>x</list><sizes>2</sizes>$capacity</binPacking>""",
+                """<var id="x">2147483648</var>""",
+            )
+
+            assertTrue(solutions(parsed, 1).isEmpty(), capacity)
+        }
+    }
+
+    @Test
+    fun `three dimensional no overlap should ignore boxes only when a length vanishes`() {
+        val parsed = parse(
+            """
+            <noOverlap zeroIgnored="true">
+                <origins>(x,x,x)(y,y,y)</origins>
+                <lengths>(3,3,3)(1,d,1)</lengths>
+            </noOverlap>
+            """.trimIndent(),
+            """<var id="x">0</var><var id="y">1</var><var id="d">0..1</var>""",
+        )
+
+        assertEquals(setOf(listOf(0L, 1L, 0L)), solutions(parsed, 3))
+    }
+
+    @Test
+    fun `automata should preserve transition symbols beyond the 32-bit range`() {
+        val body = "<list>x</list><transitions>(root,4294967297,end)</transitions>"
+        for (constraint in listOf(
+            "<regular>$body<start>root</start><final>end</final></regular>",
+            "<regular><list>x</list><transitions>(root,1,root)(root,4294967297,end)</transitions>" +
+                "<start>root</start><final>end</final></regular>",
+            "<mdd>$body</mdd>",
+        )) {
+            val parsed = parse(constraint, """<var id="x">1 4294967297</var>""")
+
+            assertEquals(setOf(listOf(4294967297L)), solutions(parsed, 1), constraint)
+        }
+    }
+
+    @Test
     fun `strict sum conditions should retain thresholds beyond 32-bit limits`() {
         for (condition in listOf("(lt,-2147483648)", "(gt,2147483647)")) {
             val parsed = parse(

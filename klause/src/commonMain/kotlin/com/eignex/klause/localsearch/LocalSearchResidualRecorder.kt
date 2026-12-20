@@ -2,10 +2,8 @@ package com.eignex.klause.localsearch
 
 import com.eignex.klause.factor.arithmetic.ComparisonClause
 import com.eignex.klause.factor.arithmetic.ExactLinearInvariant
-import com.eignex.klause.factor.arithmetic.ImpliedLinearInvariant
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.LinearInvariant
-import com.eignex.klause.factor.arithmetic.ReifiedLinearInvariant
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.factor.scheduling.internals.CumulativeLsState
 import com.eignex.klause.factor.table.Element
@@ -123,7 +121,7 @@ internal class LocalSearchResidualRecorder {
         }
         details["omittedTerms"] = (row.size - MAX_COORDINATES).coerceAtLeast(0).toString()
         val activity = when (val invariant = state.factors[fid]) {
-            is LinearInvariant, is ReifiedLinearInvariant, is ImpliedLinearInvariant -> bigIntOf(state.longPayload[fid])
+            is LinearInvariant -> bigIntOf(state.longPayload[fid])
             is ExactLinearInvariant -> invariant.exactActivity(state, fid)
             else -> null
         }

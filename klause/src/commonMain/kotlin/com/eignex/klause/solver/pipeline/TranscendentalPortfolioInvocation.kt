@@ -78,7 +78,11 @@ internal class TranscendentalPortfolioInvocation(
         val binding = EngineInvocation(plan, identity, sourceAssumptions = assumptions)
         val scope = TranscendentalNativeScope(params, cores)
         val workers = ArrayList<NonlinearRealWorkerAdapter.Transcendental>()
-        val factories = plan.capabilities.admission(engine).arms.map { strategy ->
+        val admitted = plan.capabilities.admission(engine).arms
+        val selected = if (engine == FiniteEngine.MIXED && ExecutionStrategy.COMPLETE in admitted) {
+            listOf(ExecutionStrategy.COMPLETE)
+        } else admitted
+        val factories = selected.map { strategy ->
             val arm = when (strategy) {
                 ExecutionStrategy.COMPLETE -> 0
                 ExecutionStrategy.LOCAL_SEARCH -> 1

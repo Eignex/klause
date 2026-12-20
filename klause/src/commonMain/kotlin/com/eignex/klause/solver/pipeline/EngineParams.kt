@@ -346,14 +346,13 @@ private fun parseScoring(s: String): MoveScoring = when (s.lowercase()) {
     else -> pipelineConfigError("ls: scoring expects weighted|raw|break, got `$s`")
 }
 
-private fun parseAcceptance(s: String, noise: Double?, cb: Double, skewAlpha: Double): AcceptanceRule =
+private fun parseAcceptance(s: String, noise: Double?, cb: Double): AcceptanceRule =
     when (s.lowercase()) {
         "greedy" -> AcceptanceRule.Greedy
         "walksat" -> AcceptanceRule.WalkSatNoise(noise ?: 0.5)
         "probsat" -> AcceptanceRule.ProbSat(cb)
-        "skew" -> AcceptanceRule.Skew(skewAlpha)
         "sa" -> AcceptanceRule.Metropolis
-        else -> pipelineConfigError("ls: acceptance expects greedy|walksat|probsat|skew|sa, got `$s`")
+        else -> pipelineConfigError("ls: acceptance expects greedy|walksat|probsat|sa, got `$s`")
     }
 
 private fun parseRestart(s: String): RestartPolicy = when (s.lowercase()) {
@@ -442,7 +441,6 @@ private fun applyEdits(
     restart: List<AxisToken>,
     noise: Double?,
     cb: Double,
-    skewAlpha: Double,
     saTemperature: () -> Geometric,
 ): LocalSearchRecipe {
     var r = recipe
@@ -450,7 +448,7 @@ private fun applyEdits(
     if (src.isNotEmpty()) r = r.withSources { AxisEdits.applySources(it, src) }
     scoring.filter { it.appliesTo(r.label) }.forEach { r = r.withScoring(parseScoring(it.value)) }
     val acceptEdits = acceptance.filter { it.appliesTo(r.label) }
-    acceptEdits.forEach { r = r.withAcceptance(parseAcceptance(it.value, noise, cb, skewAlpha)) }
+    acceptEdits.forEach { r = r.withAcceptance(parseAcceptance(it.value, noise, cb)) }
     // Simulated annealing needs a cooling schedule; a named `strategy=sa` already carries one.
     if (acceptEdits.isNotEmpty() &&
         r.strategy.acceptance is AcceptanceRule.Metropolis &&
@@ -474,12 +472,11 @@ fun resolveLocalSearchRecipes(p: EngineParams): LsResolution =
 internal fun resolveLocalSearchRecipes(p: ExecutionOptionReader): LsResolution {
     val guidance = p[ExecutionOption.objectiveGuidance]?.split(',')?.map { raw ->
         ObjectiveGuidance.entries.firstOrNull { it.name.equals(raw.trim(), ignoreCase = true) }
-            ?: pipelineConfigError("objective-guidance expects canonical|functional|geometric, got `$raw`")
+            ?: pipelineConfigError("objective-guidance expects canonical|functional, got `$raw`")
     }
     val dryRunSolver = p[ExecutionOption.dryRunSolver] ?: false
     val noiseRaw = p[ExecutionOption.noise]
     val cbRaw = p[ExecutionOption.cb]
-    val skewRaw = p[ExecutionOption.skewAlpha]
     val initTempRaw = p[ExecutionOption.initialTemp]
     val coolRateRaw = p[ExecutionOption.coolingRate]
     val minTempRaw = p[ExecutionOption.minTemp]
@@ -487,7 +484,6 @@ internal fun resolveLocalSearchRecipes(p: ExecutionOptionReader): LsResolution {
     val smoothFactorRaw = p[ExecutionOption.smoothFactor]
     val tabuRaw = p[ExecutionOption.tabuTenure]
     val cb = cbRaw ?: 2.06
-    val skewAlpha = skewRaw ?: 0.0
     val initTemp = initTempRaw ?: 1.0
     val coolRate = coolRateRaw ?: 0.999
     val minTemp = minTempRaw ?: 1e-3
@@ -519,7 +515,6 @@ internal fun resolveLocalSearchRecipes(p: ExecutionOptionReader): LsResolution {
         provided = listOfNotNull(
             noiseRaw?.let { "noise" },
             cbRaw?.let { "cb" },
-            skewRaw?.let { "skew-alpha" },
             initTempRaw?.let { "initial-temp" },
             coolRateRaw?.let { "cooling-rate" },
             minTempRaw?.let { "min-temp" },
@@ -537,7 +532,6 @@ internal fun resolveLocalSearchRecipes(p: ExecutionOptionReader): LsResolution {
         restart,
         noiseRaw,
         cb,
-        skewAlpha,
     ) { Geometric(initTemp, coolRate, minTemp) }
 
     val pool: List<() -> LocalSearchRecipe>? = when {
@@ -593,7 +587,6 @@ fun ineffectiveNumerics(canonical: String, acceptanceValues: Set<String>, provid
             add("smooth-factor")
         }
         if (canonical == "probsat" || "probsat" in acceptanceValues) add("cb")
-        if ("skew" in acceptanceValues) add("skew-alpha")
         if (canonical == "sa" || "sa" in acceptanceValues) {
             add("initial-temp")
             add("cooling-rate")

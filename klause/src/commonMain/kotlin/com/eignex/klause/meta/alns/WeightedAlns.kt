@@ -5,6 +5,7 @@ import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchSolver
+import com.eignex.klause.localsearch.PreparedWeightedClauseObjective
 import com.eignex.klause.localsearch.WeightedClauseOccurrences
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.BakedProblem
@@ -31,12 +32,14 @@ internal class WeightedAlns(
     private val repair: BacktrackSolver,
     lifetime: ExecutionControl,
 ) {
+    private val preparedObjective = PreparedWeightedClauseObjective(objective, occurrences)
+
     val inner: ResumableOptimizer<LocalSearchParams> = object : ResumableOptimizer<LocalSearchParams> by local {
         override fun minimize(objective: LinearObjective, params: LocalSearchParams): MinimizeResult =
-            local.engine.improvementsWeighted(this@WeightedAlns.objective, occurrences, params).last()
+            local.engine.improvements(preparedObjective, params).last()
 
         override fun resumable(objective: LinearObjective, params: LocalSearchParams) =
-            local.engine.resumableWeighted(this@WeightedAlns.objective, occurrences, params)
+            local.engine.resumable(preparedObjective, params)
     }
 
     val backtrack: ResumableOptimizer<BacktrackParams> = object : ResumableOptimizer<BacktrackParams> by repair {

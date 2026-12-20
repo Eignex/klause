@@ -82,7 +82,8 @@ internal class PolynomialStrategyAdapters(
         val identity = ModelIdentity.of(model.source, objective)
         val binding = EngineInvocation(plan, identity, objective, sourceAssumptions = params.assumptions)
         val operation = if (objective == null) ExecutionOperation.SATISFY else ExecutionOperation.OPTIMIZE
-        val factories = plan.capabilities.admission(engine, operation).arms.map { strategy ->
+        val admitted = plan.capabilities.admission(engine, operation).arms
+        val factories = admitted.map { strategy ->
             val arm = when (strategy) {
                 ExecutionStrategy.COMPLETE -> 0
                 ExecutionStrategy.LOCAL_SEARCH -> 1

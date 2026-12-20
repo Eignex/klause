@@ -48,16 +48,15 @@ the slots. `bt-arm=X` selects the backtrack recipe; `arms=1` with the `cp` engin
 selects one worker. An explicit pool with one recipe can therefore have several
 private replicas with separate seed offsets.
 
-`objective-guidance=canonical|functional|geometric` selects local-search objective
+`objective-guidance=canonical|functional` selects local-search objective
 guidance inside an explicitly selected recipe pool (`arm`, a named `strategy`, or LS
 axis edits); it cannot construct an automatic pool. A comma-separated list expands
 each selected recipe into fresh slots in that order. Functional guidance is the
-default. Canonical guidance keeps linear grading and proposals; geometric guidance
-keeps linear grading with qualified, bounded cone-leaf proposals, and an unsupported
-cone runs canonically and reports a decline. Reseeding opens a fresh search that
-revalidates its live objective, invariant network and conditions. Every variant uses
-the same baked model, source identity and solution exchange, and grants no bound,
-terminal, pool or warm-start authority beyond the worker's source contract.
+default. Canonical guidance keeps linear grading and proposals. Reseeding opens a
+fresh search that revalidates its live objective, invariant network and conditions.
+Every variant uses the same baked model, source identity and solution exchange, and
+grants no bound, terminal, pool or warm-start authority beyond the worker's source
+contract.
 
 ### Protected-coordinate view
 

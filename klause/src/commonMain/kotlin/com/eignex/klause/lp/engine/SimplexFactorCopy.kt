@@ -11,10 +11,12 @@ internal class SimplexFactorCopy(
     headings: IntArray,
     columns: IntArray,
     unitRows: IntArray,
+    dualWeights: DoubleArray? = null,
 ) {
     private val sourceHeadings = headings.copyOf()
     private val sourceColumns = columns.copyOf()
     private val sourceUnits = unitRows.copyOf()
+    val dualWeights: DoubleArray? = dualWeights?.copyOf()
 
     fun install(
         owner: SimplexBasisLifecycle,

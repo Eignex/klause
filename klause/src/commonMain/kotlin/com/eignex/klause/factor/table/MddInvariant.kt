@@ -394,26 +394,6 @@ internal class MddInvariant(
         }
     }
 
-    override fun proposeExtendedRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
-        if (seq.isEmpty() || !isViolated(state, factorId)) return
-        // Each position differing from the minimum-change accepting path strictly reduces the accept distance.
-        val target = mddRepairPath(
-            state,
-            seq,
-            numStatesPerLayer,
-            layerStarts,
-            transitions,
-            recordStride,
-            initial,
-            accepting,
-        ) ?: return
-        for (i in seq.indices) {
-            if (target[i] != state.assignment.intValue(seq[i])) {
-                sink.addChannelingIntSet(state, seq[i], target[i])
-            }
-        }
-    }
-
     override val providesImplicitNeighbourhood: Boolean get() = true
 
     override fun proposeStructuredMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {

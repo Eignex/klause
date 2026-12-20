@@ -54,9 +54,12 @@ must cover the factor. Unsupported scoring refuses construction, and returning
 
 ## Continuous arithmetic scores
 
-Mixed exact `Linear` rows scale their exact constants into a floating heuristic.
-A fixed reduction order avoids drift across proposals, committed moves and probe
-rollback. The resulting floating score has no source acceptance authority.
+Linear rows use three invariants: a compact 64-bit integer invariant covering
+unconditional, implied and reified rows; an arbitrary-precision exact integer
+invariant; and a floating-point / mixed linear invariant using compensated
+double-double summation with overflow fallback. Each computes O(1) critical
+breakpoints for Feasibility Jump. The floating score has no source acceptance
+authority.
 
 Real and mixed `Product`, real `Power` and real `Abs` grade floating
 assignments with native invariants while retaining their exact source relations.
@@ -66,25 +69,6 @@ Finite-choice products also grade operand membership and guard truth and propose
 the nearest declared operand. These scores are heuristic: zero violation requires
 exact completion of the whole source relation in
 [Completion, restarts and ownership](#continuous-candidate-completion).
-
-## Board swap coverage
-
-After a strict feasible descent's sampled pick misses, the reserved structural draw
-cycles through every elected global from a random start. A selected AllDifferent board
-retains its pair progress; other elected globals keep their ordinary structured proposals.
-The ordinary move sink and scoring enforce ownership, domain and acceptance checks.
-
-The live state retains its board and pair cursor across picks and suspended slices.
-A cancelled selection restores ungraded pair progress. Assignment changes,
-restarts, definition changes and ownership reseeding invalidate coverage.
-
-Coverage uses the existing resample window and never delays its restart boundary.
-Strict descent with a zero resample cap starts coverage directly.
-An incomplete pass reports a feasible stall rather than a board local optimum.
-Configuration filtering, non-improving tabu aspiration and partial continuous
-completion also withhold that classification when they can hide an improvement.
-ILS applies the same anchor acceptance rule to feasible stalls and completed
-descents. Neither notification grants global proof authority.
 
 ## First-occurrence partition relocations
 
@@ -114,15 +98,9 @@ where an offered completion requires zero violation.
 ## Circuit relocations
 
 A full circuit proposes a relocation by reconnecting the predecessor of the
-moved node, the insertion node, and the moved node. On finite optimization
-models with guarded successor dependencies, the relocation can be completed in
-private propagation state. The trial fixes the whole proposed tour under the
-receiving assumptions and keeps integer coordinates owned by other factors. It
-uses bounded finite choices on columns read by propagators to activate dependent
-rows, then tries the resulting objective endpoint to tighten the envelope. The
-resulting compound goes through ordinary move scoring, with maintained
-definitions recomputed on application. Incumbent publication checks the full
-witness.
+moved node, the insertion node, and the moved node. The resulting compound goes
+through ordinary move scoring, with maintained definitions recomputed on
+application. Incumbent publication checks the full witness.
 
 ## Cumulative neighborhoods
 
@@ -144,23 +122,6 @@ translation moves, alongside equal-footprint swaps. Admitted relocations reconci
 scalar envelopes as Cumulative moves do. Geometry checks establish only the
 Diffn's own satisfaction. Complete scoring covers the rest.
 
-## Anchored tours with time-dependent travel
-
-Finite preparation recognizes an anchored successor and predecessor inverse with
-strictly increasing positions and an objective at the return visit. It retains
-the source tour coordinates across presolve. Mixed optimization uses a bounded
-tour search to seed the incumbent. It constructs orders from travel costs and
-repairs them by relocating one visit and completing the event times together.
-
-For a fixed tour, the timing pass considers the earliest permitted departure
-in each relevant time bucket. Waiting makes an earlier arrival dominate a
-later one, even when travel gets faster in a later bucket. Completion observes
-fixed event times, service-duration precedences and forbidden starts. The native
-working search checks a completed timing against any additional factors before
-the reconstructed point is checked against the original factors and exact
-objective. The portfolio uses accepted points as incumbents and retains
-responsibility for bounds and optimality.
-
 ## Completion, restarts and ownership
 
 A candidate needs authoritative continuous values before publication. Completion and
@@ -176,12 +137,12 @@ finite candidate against those constraints; a rejected or indeterminate candidat
 cannot refute the source model. Completed samples carry authoritative coordinates
 and source scope.
 
-When all declarations are continuous, the first candidate requests completion
-regardless of its floating score, since an exact rational solution need not have a
-zero-violation floating representation. From an incumbent with a continuous
-objective term, a pick admits at most two completion probes, and a finite move and
-its completed reals commit as one transition. Probes are rate-limited by the
-instructions they charge, and completion consumes the same move allowance.
+When all discrete coordinates are fixed and continuous columns remain, the first
+candidate requests completion regardless of its floating score, since an exact
+rational solution need not have a zero-violation floating representation.
+Completion runs strictly at candidate publication and startup boundaries by
+solving the residual LP over continuous columns with all discrete coordinates
+pinned, consuming the same move allowance.
 
 Before the first incumbent, changed repair and restart poses can request completion
 once their finite rows and integer domains hold. A run retains one unsuccessful
@@ -299,21 +260,9 @@ starts a fresh tabu epoch while preserving cumulative write activity.
 ILS also receives zero-score snapshots at feasible stalls and completed descents.
 Those notifications classify the working walk and supply heuristic population
 anchors; they do not grant incumbent admission. The engine's accepted best remains a
-separate restart input.
-
-Retained ILS restarts over unconditional AllDifferent boards report searched-input
-outcomes after ordinary preparation and the enabled greedy-repair pass. Changed
-inputs pass pin, fixed-domain, definition, root-membership and implicit-owner
-filters. An unchanged board explicitly declines diversification, distinguishing an
-unchanged policy result, preparation erasure, repair erasure and unavailable inputs.
-The outcome stays pending across a suspended repair and is omitted for an
-interrupted incomplete pass. Each decline consumes the ordinary restart work unit;
-the subsequent walk and anchor-adaptation rules retain their existing allowances.
-These outcomes describe input changes, not feasibility or arrival in a new basin.
-Immutable coordinate and owner indexes are cached per state; eligibility filters
-read live assumptions, definitions and ownership. Snapshots contain one value per
-distinct board coordinate and are released when
-the restart transition completes or closes.
+separate restart input. When a portfolio's LP arm publishes a root relaxation primal
+point on `SharedPools`, local search can seed an unanchored restart from its rounded
+coordinates.
 
 ### ALNS incumbent acquisition
 
@@ -321,10 +270,13 @@ An interrupted repair initialization retains the checked incumbent and the work
 spent opening the repair. A later slice can retry initialization under its current
 allowance; interruption supplies no refutation or optimality claim.
 
-ALNS alternates destroying part of an incumbent with repairing it. Destruction may
-select random coordinates or connected neighborhoods through factor occurrences. Repair scopes release both ends of unit Boolean definitions,
-and caller pins stay in the repair assumptions. Seeded ALNS draws inner repair
-seeds from its own random stream.
+ALNS alternates destroying part of an incumbent with repairing it. Destruction
+combines random selection, Shaw-randomized signed objective slack, connected
+co-occurrence clusters (uniform or seeded from positive-slack coordinates), and
+Relaxation Induced Neighborhood Search (fixing coordinates that agree with the
+shared root LP primal point). Repair scopes release both ends of unit Boolean
+definitions, and caller pins stay in the repair assumptions. Seeded ALNS draws inner
+repair seeds from its own random stream.
 
 Before and during its bootstrap and before each iteration, ALNS acquires a supplied
 assignment and the latest shared incumbent. A supplied assignment must cover all coordinates, satisfy the

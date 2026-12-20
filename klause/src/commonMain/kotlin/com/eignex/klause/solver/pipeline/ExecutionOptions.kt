@@ -875,15 +875,6 @@ class ExecutionOption<T> private constructor(
             "2.06",
         )
 
-        /** The `skew-alpha` execution setting. */
-        val skewAlpha: ExecutionOption<Double> = ExecutionOption(
-            "skew-alpha",
-            ValueKind.DOUBLE,
-            CAT_LOCAL_SEARCH,
-            "Skew parameter for weighted random move selection.",
-            "0.0",
-        )
-
         /** The `initial-temp` execution setting. */
         val initialTemp: ExecutionOption<Double> = ExecutionOption(
             "initial-temp",
@@ -1246,7 +1237,7 @@ class ExecutionOption<T> private constructor(
                 integerRowReuse, arithmeticLearningWork, arithmeticLearningAllocationBytes,
                 costAwarePropagation,
                 objectiveGuidedValues, variableSelector, valueSelector, seed, dryRunSolver,
-                noise, cb, skewAlpha, initialTemp, coolingRate,
+                noise, cb, initialTemp, coolingRate,
                 minTemp, smoothProb, smoothFactor, tabuTenure, sources,
                 scoring, acceptance, restart, strategy, localSearchArm, objectiveGuidance,
                 lambda, arms, localSearchArms, backtrackArms, clauseShareLbd,

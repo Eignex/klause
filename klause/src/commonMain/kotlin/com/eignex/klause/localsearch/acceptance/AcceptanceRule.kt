@@ -134,29 +134,6 @@ sealed interface AcceptanceRule {
     }
 
     /**
-     * Skewed-VNS acceptance: greedy on `score + alpha·moveSize`, so small moves can cross plateaus.
-     * `alpha == 0.0` is exactly [Greedy]. P. Hansen, N. Mladenović, J. A. Moreno Pérez, "Variable
-     * neighbourhood search: methods and applications", Annals of Operations Research 175, 2010,
-     * https://doi.org/10.1007/s10479-009-0657-6.
-     */
-    data class Skew(
-        /** Skew weight on move size; larger admits smaller worsening moves (0.0 = strict greedy). */
-        val alpha: Double,
-    ) : AcceptanceRule {
-        init {
-            require(alpha >= 0.0) { "alpha >= 0, got $alpha" }
-        }
-
-        override fun choose(
-            rng: Random,
-            noisePool: List<Move>,
-            scorePool: List<Move>,
-            temperature: Double,
-            score: (Move) -> Double,
-        ) = bestBy(rng, noisePool, scorePool) { score(it) + alpha * moveSize(it) }
-    }
-
-    /**
      * Metropolis acceptance: sample the noise pool and take the first candidate with `delta <= 0` or
      * `rng < exp(-delta / temperature)`. The driver owns the cooling schedule. S. Kirkpatrick, C. D. Gelatt,
      * M. P. Vecchi, "Optimization by simulated annealing", Science 220, 1983,
@@ -182,11 +159,6 @@ sealed interface AcceptanceRule {
 
     /** Shared selection helpers. */
     companion object {
-        private fun moveSize(move: Move): Int = when (move) {
-            is Move.BoolFlip, is Move.IntSet, is Move.RealSet -> 1
-            is Move.Compound -> move.parts.size
-        }
-
         // Ties are broken by uniform reservoir sampling.
         private fun bestBy(rng: Random, noisePool: List<Move>, scorePool: List<Move>, key: (Move) -> Double): Move? {
             var best: Move? = null

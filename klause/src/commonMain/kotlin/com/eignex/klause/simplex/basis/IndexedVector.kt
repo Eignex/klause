@@ -118,6 +118,13 @@ internal class IndexedVector(val size: Int) {
         for (i in dense.indices) if (dense[i] != 0.0) store(i, dense[i])
     }
 
+    fun copyFrom(source: IndexedVector) {
+        require(source.size == size)
+        if (source === this) return
+        clear()
+        source.forEachStored { i, value -> if (value != 0.0) store(i, value) }
+    }
+
     fun gather(out: DoubleArray): DoubleArray {
         require(out.size == size)
         values.copyInto(out)

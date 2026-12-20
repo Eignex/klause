@@ -79,7 +79,7 @@ class QuadraticIntegerOptimizationEngineTest(private val engine: FiniteEngine) {
         if (engine == FiniteEngine.LOCAL_SEARCH || engine == FiniteEngine.ALNS) {
             assertTrue(result.stats.ls.moves.sum > 0)
         }
-        if (engine == FiniteEngine.MIXED) assertEquals(3, result.stats.portfolio.arms.size)
+        if (engine == FiniteEngine.MIXED) assertEquals(1, result.stats.portfolio.arms.size)
         assertEquals(execution.polynomialStats.workSpent + execution.numericalWork, execution.nativeWork)
     }
 

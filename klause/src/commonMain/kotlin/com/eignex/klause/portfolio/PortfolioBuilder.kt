@@ -17,6 +17,7 @@ import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.SharedPropagationIndexes
 import com.eignex.klause.solver.ProblemProfile
 import com.eignex.klause.solver.Sample
+import com.eignex.klause.solver.SharedRootLpPoint
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.IncumbentExchange
 import com.eignex.klause.solver.incumbent.IncumbentSource
@@ -24,7 +25,6 @@ import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.objective.IncrementalObjective
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.pipeline.ExecutionStrategy
-import com.eignex.klause.solver.pipeline.ObjectiveCoordinateView
 import com.eignex.klause.solver.pipeline.PreparedSourceHints
 import com.eignex.klause.solver.pipeline.pipelineConfigError
 import com.eignex.klause.solver.pipeline.prepareExecutionPlan
@@ -99,7 +99,6 @@ object PortfolioBuilder {
         profile: ProblemProfile,
         numericalCompletion: Boolean,
         sourceHints: ((Set<ExecutionStrategy>) -> PreparedSourceHints?)? = null,
-        objectiveCoordinates: ObjectiveCoordinateView? = null,
         onLpQuery: ((String, Double?, LpQueryObservation) -> Unit)? = null,
         acceptedIncumbents: IncumbentSource<Sample, Double>? = null,
         onGuidance: ((String, PooledGuidanceObservation) -> Unit)? = null,
@@ -207,16 +206,8 @@ object PortfolioBuilder {
                     guided.withRootPointObserver(onRootPoint) else guided
                 val bounded = if (onSession != null && rooted is BacktrackWorkerConfig)
                     rooted.withSessionObserver(onSession) else rooted
-                val privateCoordinates = objectiveCoordinates != null && bounded is LocalSearchWorkerConfig &&
-                    config.label == LocalSearchArm.CblsPlateauIlsBasin.label &&
-                    scenario.cores == 1 && scenario.engine == EngineMix.MIXED &&
-                    scenario.lsPool == null && scenario.btPool == null
                 val worker = if (weighted != null) {
                     weighted.materialize(bounded, index, armId, seed, scenario.lsLambda, onEvent)
-                } else if (privateCoordinates) {
-                    bounded.materializeObjectiveCoordinates(
-                        objectiveCoordinates, index, armId, seed, scenario.lsLambda, onEvent,
-                    )
                 } else bounded.materialize(
                     problem, index, armId, seed, scenario.lsLambda, objective, selectedObjective,
                     selectedSweep, onEvent, pools,
@@ -240,7 +231,7 @@ object PortfolioBuilder {
                         if (family == ArmFamily.Backtrack) WorkerObjectiveView.CANONICAL
                         else WorkerObjectiveView.CANONICAL_WITH_GUIDANCE,
                         authority, facts.construction,
-                        sourceMapping = if (privateCoordinates || weighted != null) {
+                        sourceMapping = if (weighted != null) {
                             WorkerSourceMapping.CHECKED_RECONSTRUCTION
                         } else WorkerSourceMapping.WORKING_COORDINATES)
                     observe("portfolio", SearchEvent.WorkerAdmission(config.label, true,
@@ -403,6 +394,7 @@ object PortfolioBuilder {
             identity = identity,
             acceptedIncumbents = acceptedIncumbents,
             propagationIndexes = propagationIndexes,
+            rootLpPoint = SharedRootLpPoint(),
         )
     }
 }

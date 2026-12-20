@@ -378,6 +378,43 @@ class MpsTest {
     }
 
     @Test
+    fun `marker used as a column or row name should preserve coefficients`() {
+        val model = Mps.parse(
+            """
+            ROWS
+             N COST
+             L MARKER
+            COLUMNS
+             MARKER COST 2
+             X MARKER 3
+            ENDATA
+            """.trimIndent(),
+        )
+
+        assertEquals(listOf("MARKER", "X"), model.variables.map { it.name })
+        assertEquals(2.0, model.objective.coeffs.single())
+        assertEquals(3.0, model.constraints.single().coeffs.single())
+    }
+
+    @Test
+    fun `the integer marker action should be independent of its label`() {
+        val model = Mps.parse(
+            """
+            ROWS
+             N COST
+            COLUMNS
+             M0 MARKER INTORG
+             X COST 1
+             INTORG2 MARKER INTEND
+             Y COST 2
+            ENDATA
+            """.trimIndent(),
+        )
+
+        assertEquals(listOf(true, false), model.variables.map { it.integer })
+    }
+
+    @Test
     fun `a marker integer without a bounds entry should default to binary`() {
         val cases = listOf("", "BOUNDS\n", "BOUNDS\n UP BND Y 5\n")
         for (bounds in cases) {

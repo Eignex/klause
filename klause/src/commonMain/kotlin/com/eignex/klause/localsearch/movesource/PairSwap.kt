@@ -15,11 +15,6 @@ import com.eignex.klause.localsearch.MoveSink
 class PairSwap(
     /** Candidates of each kind (bool, int) drawn per [generate] call. */
     private val cap: Int,
-    /** When true, the first endpoint of each int swap is drawn from the objective hot-spot
-     *  ([com.eignex.klause.localsearch.ObjectiveShaping.objectiveHotSpotIntVar]) so swaps concentrate on
-     *  objective-relevant variables; false keeps the uniform-random draw. No effect when the objective
-     *  exposes no int gradient (the draw falls back to uniform). */
-    private val hotSpot: Boolean = false,
 ) : MoveSource {
     init {
         require(cap >= 0) { "cap >= 0, got $cap" }
@@ -35,7 +30,7 @@ class PairSwap(
             sink.addCompound(swap.parts)
         }
         repeat(cap) {
-            val swap = drawIntSwap(state, hotSpot) ?: return@repeat
+            val swap = drawIntSwap(state) ?: return@repeat
             sink.addCompound(swap.parts)
         }
     }
@@ -44,10 +39,6 @@ class PairSwap(
     companion object {
         /** Catalog id for this source. */
         val ID: MoveSourceId = MoveSourceId("pair-swap")
-
-        /** Objective-hot-spot variant: bias the first int-swap endpoint toward objective-relevant
-         *  variables. */
-        fun hotSpot(cap: Int): PairSwap = PairSwap(cap, hotSpot = true)
 
         /** Draw one random bool-pair swap (a true var and a false var, both flipped), or null if the
          *  drawn pair is degenerate (same var, frozen, or equal-valued). Consumes two RNG ints. */
@@ -66,15 +57,12 @@ class PairSwap(
         }
 
         /** Draw one random int-pair swap (two int vars with different values that fit in each other's
-         *  domain, values exchanged), or null if the drawn pair is degenerate. Consumes two RNG ints,
-         *  plus one for the hot-spot draw when [hotSpot] is set; that draw picks the first endpoint from
-         *  the objective hot-spot, falling back to uniform when the objective exposes no int gradient. */
-        fun drawIntSwap(state: LocalSearchState, hotSpot: Boolean = false): Move.Compound? {
+         *  domain, values exchanged), or null if the drawn pair is degenerate. Consumes two RNG ints. */
+        fun drawIntSwap(state: LocalSearchState): Move.Compound? {
             val nInt = state.problem.numIntVars
             if (nInt < 2) return null
             val rng = state.rng
-            val hot = if (hotSpot) state.shaping.objectiveHotSpotIntVar(rng) else -1
-            val a = if (hot >= 0) hot else rng.nextInt(nInt)
+            val a = rng.nextInt(nInt)
             val b = rng.nextInt(nInt)
             return intSwapMove(state, a, b, sameShape = false, checkOwner = true)
         }

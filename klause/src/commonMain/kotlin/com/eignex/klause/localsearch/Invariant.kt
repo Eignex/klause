@@ -62,17 +62,6 @@ interface Invariant {
     }
 
     /**
-     * Costlier feasibility-preserving moves, such as a circuit 2-opt reversal, drawn only by the opt-in
-     * extended-structured source.
-     */
-    fun proposeExtendedStructuredMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
-    }
-
-    /** Costlier repairs, such as a DP-optimal accepting run, drawn only by the opt-in extended-repair source. */
-    fun proposeExtendedRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
-    }
-
-    /**
      * Appends the sibling updates that keep this factor consistent when [intVar] moves from [oldValue] to
      * [newValue], so a value-driven channeling move becomes one atomic [Move.Compound]. Contributors skip vars that
      * [ChannelingSink.isPinned] reports and vars frozen by [LocalSearchState.assumptions].

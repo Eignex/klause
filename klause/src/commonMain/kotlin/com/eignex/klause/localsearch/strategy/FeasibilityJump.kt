@@ -85,10 +85,13 @@ class StallPerturbation(private val perturbAfter: Int) : (LocalSearchState) -> M
         if (state.violated.isEmpty()) return null
         val fid = state.violated.random(state.rng)
         val scope = state.problem.factors[fid]
+        val reals = scope.variables.reals
         val nInt = scope.intVars.size
         val nBool = scope.boolVars.size
-        if (nInt + nBool == 0) return null
-        val pick = state.rng.nextInt(nInt + nBool)
+        val nReal = reals.size
+        val total = nInt + nBool + nReal
+        if (total == 0) return null
+        val pick = state.rng.nextInt(total)
         if (pick < nInt) {
             val v = scope.intVars[pick]
             if (state.assumptions.isFrozenInt(v)) return null
@@ -98,8 +101,18 @@ class StallPerturbation(private val perturbAfter: Int) : (LocalSearchState) -> M
             if (nv == state.assignment.intValue(v)) return null
             return state.synthesizeChannelingMove(v, nv)
         }
-        val v = scope.boolVars[pick - nInt]
-        if (!state.moveSink.allowsBool(v)) return null
-        return Move.BoolFlip(v)
+        if (pick < nInt + nBool) {
+            val v = scope.boolVars[pick - nInt]
+            if (!state.moveSink.allowsBool(v)) return null
+            return Move.BoolFlip(v)
+        }
+        val r = reals[pick - nInt - nBool]
+        val lo = state.problem.realLower[r]
+        val hi = state.problem.realUpper[r]
+        if (lo == hi) return null
+        val cur = state.assignment.realValue(r)
+        val step = (if (state.rng.nextBoolean()) 1.0 else -1.0) * (1 shl state.rng.nextInt(8)).toDouble()
+        val target = (cur + step).coerceIn(lo, hi)
+        return if (target.isFinite() && target != cur) Move.RealSet(r, target) else null
     }
 }

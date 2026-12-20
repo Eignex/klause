@@ -120,7 +120,7 @@ class OpenPortfolioTest {
     }
 
     @Test
-    fun `real only models should materialize exact neighborhood workers beside the theory`() {
+    fun `real only models should solve through the theory without exact neighborhood arms`() {
         val model = Problem(
             numBoolVars = 0,
             numIntVars = 0,
@@ -136,7 +136,7 @@ class OpenPortfolioTest {
 
         val result = assertIs<OpenTheoryResult.Sat>(satisfied(OpenTheoryPipeline.executePortfolio(request, params())))
 
-        assertTrue(result.stats.portfolio.arms.any { it.label.startsWith("ls/exact-neighborhood") })
+        assertTrue(result.stats.portfolio.arms.none { it.label.contains("exact-neighborhood") })
     }
 
     @Test

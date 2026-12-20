@@ -105,37 +105,6 @@ internal class SubcircuitInvariant(succ: IntArray, n: Int, computeCost: (LocalSe
         }
     }
 
-    override fun proposeExtendedStructuredMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
-        proposeActiveReversals(state, sink)
-    }
-
-    // Emits nothing unless the active nodes form a single cycle.
-    private fun proposeActiveReversals(state: LocalSearchState, sink: MoveSink) {
-        if (n < 2) return
-        val nextOf = IntArray(n) { nodeOf(state.assignment.intValue(succ[it])) }
-        var firstActive = -1
-        var activeCount = 0
-        for (i in 0 until n) {
-            val s = nextOf[i]
-            if (s !in 0 until n) return
-            if (s != i) {
-                activeCount++
-                if (firstActive < 0) firstActive = i
-            }
-        }
-        if (activeCount < 4) return
-        val order = IntArray(activeCount)
-        val seen = BooleanArray(n)
-        var cur = firstActive
-        for (k in 0 until activeCount) {
-            if (cur < 0 || cur >= n || nextOf[cur] == cur || seen[cur]) return
-            seen[cur] = true
-            order[k] = cur
-            cur = nextOf[cur]
-        }
-        if (cur == firstActive) proposeReversals(state, order, sink, STRUCTURED_MOVE_CAP, MOVE_ATTEMPT_STRIDE)
-    }
-
     override fun seedFeasible(state: LocalSearchState, factorId: Int): Boolean = n >= 2 && seedFullCycle(state)
 
     // A successor value as a node index, or -1 when it names no node; a wide value must not truncate into one.

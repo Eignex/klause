@@ -16,6 +16,8 @@ import com.eignex.klause.solver.Optimizer
 import com.eignex.klause.solver.RepairSearch
 import com.eignex.klause.solver.ResumableOptimizer
 import com.eignex.klause.solver.ResumableSearch
+import com.eignex.klause.solver.ResumableSolve
+import com.eignex.klause.solver.ResumableSolver
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.SearchInitializationCancelled
 import com.eignex.klause.solver.SliceWorkAccounting
@@ -90,7 +92,7 @@ internal class Alns(
     private val literalSweep: DefinitionalSweep? = null,
     private val connectedRepairLp: LpConfig? = null,
     private val weighted: WeightedAlns? = null,
-) : ResumableOptimizer<LocalSearchParams> {
+) : ResumableOptimizer<LocalSearchParams>, ResumableSolver<LocalSearchParams> {
 
     init {
         require(destroyOperators.isNotEmpty()) { "Need at least one destroy operator" }
@@ -109,6 +111,11 @@ internal class Alns(
 
     override val problem: BakedProblem get() = inner.problem
     override fun solve(params: LocalSearchParams) = inner.solve(params)
+    override fun resumableSolve(params: LocalSearchParams): ResumableSolve =
+        session?.resumableSolve(params)
+            ?: checkNotNull((inner as? ResumableSolver<LocalSearchParams>)?.resumableSolve(params)) {
+                "ALNS inner solver does not support resumable satisfaction"
+            }
     override fun samples(params: LocalSearchParams) = inner.samples(params)
     override fun enumerate(params: LocalSearchParams) = inner.enumerate(params)
 
