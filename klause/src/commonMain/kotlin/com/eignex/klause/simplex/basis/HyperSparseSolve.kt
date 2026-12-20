@@ -56,6 +56,20 @@ internal class BasisWorkspace(val size: Int) {
         }
     }
 
+    internal fun scatterUnchecked(
+        alpha: Double,
+        colIndices: IntArray,
+        colValues: DoubleArray,
+        offset: Int,
+        length: Int,
+    ) {
+        if (length == 0) return
+        count = SparseSlices.scatterAxpyUnchecked(
+            alpha, colIndices, offset, colValues, offset, length,
+            values, marks, 1, indices, 0, count,
+        )
+    }
+
     fun requireFinite() {
         for (k in 0 until count) {
             if (!values[indices[k]].isFinite()) throw BasisArithmeticException("nonfinite basis arithmetic")
@@ -208,6 +222,19 @@ internal class HyperSparseSolve(
         }
     }
 
+    private fun findDiagonalIndex(colIndices: IntArray, colOffset: Int, colCount: Int, j: Int): Int {
+        val lastIndex = colOffset + colCount - 1
+        val first = colIndices[colOffset]
+        val last = colIndices[lastIndex]
+        return when {
+            first > j -> colOffset.inv()
+            first == j -> colOffset
+            last < j -> (colOffset + colCount).inv()
+            last == j -> lastIndex
+            else -> colIndices.binarySearchInt(j, colOffset, colOffset + colCount)
+        }
+    }
+
     private fun eliminate(j: Int, work: BasisWorkspace): Long {
         val rhs = work.values[j]
         if (rhs == 0.0) return 0
@@ -216,20 +243,25 @@ internal class HyperSparseSolve(
         val colValues = override?.values ?: matrix.baseValues
         val colOffset = override?.offset ?: matrix.baseOffset(j)
         val colCount = override?.count ?: matrix.baseCount(j)
-        val pivot = if (unitDiagonal) 1.0 else {
-            val found = colIndices.binarySearchInt(j, colOffset, colOffset + colCount)
-            if (found < 0) 0.0 else colValues[found]
+        if (colCount == 0) {
+            work.set(j, if (unitDiagonal) rhs else rhs / 0.0)
+            return 0
+        }
+        val found = findDiagonalIndex(colIndices, colOffset, colCount, j)
+        val diagonal = if (found >= 0) found - colOffset else found.inv() - colOffset
+        val after = if (found >= 0) diagonal + 1 else diagonal
+        val pivot = when {
+            unitDiagonal -> 1.0
+            found >= 0 -> colValues[found]
+            else -> 0.0
         }
         val value = rhs / pivot
-        // The diagonal is a solve, not a scatter contribution. CSC support is sorted.
-        var diagonal = 0
-        while (diagonal < colCount && colIndices[colOffset + diagonal] < j) diagonal++
-        work.scatter(-value, colIndices, colValues, colOffset, diagonal)
-        val after = diagonal + if (diagonal < colCount && colIndices[colOffset + diagonal] == j) 1 else 0
-        work.scatter(-value, colIndices, colValues, colOffset + after, colCount - after)
+        val negValue = -value
+        if (diagonal > 0) work.scatterUnchecked(negValue, colIndices, colValues, colOffset, diagonal)
+        val tail = colCount - after
+        if (tail > 0) work.scatterUnchecked(negValue, colIndices, colValues, colOffset + after, tail)
         work.set(j, value)
-        val entries = (diagonal + colCount - after).toLong()
-        return entries
+        return (diagonal + tail).toLong()
     }
 }
 

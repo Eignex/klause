@@ -446,9 +446,9 @@ internal class RevisedSimplex(
     private var nnzB = 0
 
     // Fed from the previous iteration's FTRAN and BTRAN results to steer the solver's sweep choice.
-    private var ftranDensity = 1.0
-    private var btranDensity = 1.0
-    private var dseFtranDensity = 1.0
+    private var ftranDensity = 0.0
+    private var btranDensity = 0.0
+    private var dseFtranDensity = 0.0
 
     // Null on any failure other than dual unboundedness, so the caller only prunes on a genuine infeasibility.
     override var infeasibleBasis: Basis? = null
@@ -816,9 +816,9 @@ internal class RevisedSimplex(
         infeasibleRow = -1
         infeasibleRay = null
         floatRecession = null
-        ftranDensity = 1.0
-        btranDensity = 1.0
-        dseFtranDensity = 1.0
+        ftranDensity = 0.0
+        btranDensity = 0.0
+        dseFtranDensity = 0.0
         pricingState.invalidateWeights()
         basisLifecycle.kept = false
     }
