@@ -319,9 +319,8 @@ internal class SmtLibScope(
             val node = if (name != null) sort(body, null) else null
             if (name == null || node == null) null else {
                 val result = nodeSort(node)
-                if (registerDefinition(name, SmtSourceDeclaration(label.text, emptyList(), result), emptyList(), node)) {
-                    result
-                } else null
+                val declaration = SmtSourceDeclaration(label.text, emptyList(), result)
+                if (registerDefinition(name, declaration, emptyList(), node)) result else null
             }
         }
     } finally {
