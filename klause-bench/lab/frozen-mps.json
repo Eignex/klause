@@ -33,6 +33,7 @@
     "klause-bench/scripts",
     "klause-bench/sets",
     "klause-bench/corpus-index",
+    "klause-bench/corpus-features",
     "klause-bench/smoke-corpus",
     "klause-bench/build/install",
     "klause-cli/build/install",

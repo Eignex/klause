@@ -14,6 +14,7 @@
     "klause-bench/lab",
     "klause-bench/sets",
     "klause-bench/corpus-index",
+    "klause-bench/corpus-features",
     "klause-bench/smoke-corpus",
     "klause-bench/build/install",
     "klause/build/lp-profile/jvm"

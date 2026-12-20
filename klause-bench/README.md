@@ -63,6 +63,15 @@ bytes. A collection without a committed index falls back to the mirror's index. 
 packed hash requires materialization to obtain its decoded hash.
 Concurrent planners atomically publish complete listing skeletons and reuse the winning view.
 
+Source-dependent classification labels (`structure`, `logic`, `themes`) for corpus collections are
+committed under `klause-bench/corpus-features/<collection>.tsv.gz`
+(`path<TAB>structure<TAB>logic<TAB>themes`). Plans emit these labels offline for MiniZinc, XCSP3,
+MPS and generated corpora, while deriving DIMACS (`sat`), WCNF (`maxsat`), OPB (`pb`) and
+`smtlib-qf_*` labels directly from format and collection metadata and classifying vendored sources
+locally. Finite-domain MiniZinc and XCSP3 models without globals carry the `finite-cp` theme.
+Regenerate committed feature tables with
+`CommittedCorpusFeatures CORPUS_CACHE WORKSPACE [COLLECTION...]` or `scripts/capture-corpus-features.sh`.
+
 The SMT catalog uses the [2025 non-incremental SMT-LIB release](https://zenodo.org/records/15493090).
 Select a logic with `suite=smtlib-qfbv`. `set=smt-ground-v2` selects 51 cases across
 17 ground logics without datatypes. `set=smt-ground-sweep-v3` selects 36 sub-second
