@@ -279,4 +279,62 @@ class NonlinearIntegerCursorTest {
 
         assertEquals("100000000000000000000", witness.realValue(0).rational.toString())
     }
+
+    @Test
+    fun `slice cancellation during initialization pauses and resumes to refutation`() {
+        val parsed = SmtLibPolynomial.parse(
+            "(declare-const x Int) (declare-const y Int) (assert (= (+ (* x x) (* y y) 1) 0))",
+            allowIntegers = true,
+        )
+        val source = NonlinearIntegerProblem(
+            parsed.formula,
+            parsed.realCount,
+            parsed.boolCount,
+            parsed.intVarNames,
+            parsed.realVarNames,
+            parsed.boolVarNames,
+        )
+
+        NonlinearIntegerCursor(
+            source,
+            NonlinearIntegerParams(strategy = NonlinearIntegerStrategy.SEARCH),
+            PolynomialCondition(),
+        ).use { cursor ->
+            var polls = 0
+            val first = cursor.runSlice(ExecutionControl { ++polls >= 10 })
+            assertNull(first)
+            val resumed = requireNotNull(cursor.runSlice())
+            assertIs<QfNraResult.Unsatisfiable>(resumed.result)
+        }
+    }
+
+    @Test
+    fun `slice cancellation during candidate check pauses without losing the witness`() {
+        val parsed = SmtLibPolynomial.parse(
+            "(declare-const x Int) (declare-const r Real) " +
+                "(assert (and (>= x 0) (<= x 3) (>= r 1) (= (* r r) (+ x 2))))",
+            allowIntegers = true,
+        )
+        val source = NonlinearIntegerProblem(
+            parsed.formula,
+            parsed.realCount,
+            parsed.boolCount,
+            parsed.intVarNames,
+            parsed.realVarNames,
+            parsed.boolVarNames,
+        )
+
+        NonlinearIntegerCursor(
+            source,
+            NonlinearIntegerParams(strategy = NonlinearIntegerStrategy.LOCAL_SEARCH, maximumCandidates = 1),
+            PolynomialCondition(),
+        ).use { cursor ->
+            var polls = 0
+            val paused = cursor.runSlice(ExecutionControl { ++polls >= 20 })
+            assertNull(paused)
+            val resumed = requireNotNull(cursor.runSlice())
+            val witness = assertIs<QfNraResult.Satisfiable>(resumed.result).assignment
+            assertEquals(BigFraction.ZERO, witness.realValue(0).rational)
+        }
+    }
 }

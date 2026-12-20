@@ -129,9 +129,10 @@ integral base. A neighborhood proof never becomes a whole-source proof.
 ### State and resources
 
 `NonlinearIntegerCursor` keeps source bounds, tuple enumeration, visited candidates,
-proposal randomness, widening radius and the polynomial invocation across slices. A
-conditioned arithmetic call and its source check are atomic with respect to
-segments, while cancellation still polls inside arithmetic. One cancellation and
+proposal randomness, widening radius and the polynomial invocation across slices.
+Bound discovery and conditioned polynomial queries poll the active slice cancellation
+alongside the containing work scope, pausing without terminating the cursor and retaining
+pending query state across segments. One cancellation and
 work scope spans candidate generation, all completion queries and the final source
 check. Conditioned calls keep original Boolean pins and numeric windows; candidate
 fixings never widen them.
