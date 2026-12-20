@@ -22,42 +22,46 @@ internal class BooleanObjectiveDelta private constructor(
     private val readers: IntArray,
     private val minimize: Boolean,
 ) {
-    fun delta(assignment: Assignment, move: Move, poll: () -> Unit): Double {
+    fun deltaBoolFlip(assignment: Assignment, variable: Int, poll: () -> Unit): Double {
         val sum = ExactIntegerSum()
-        if (move is Move.BoolFlip) {
-            val variable = move.varId
+        for (i in offsets[variable] until offsets[variable + 1]) {
+            poll()
+            val term = readers[i]
+            val before = value(term, poll, assignment::boolValue)
+            val after = value(term, poll) {
+                assignment.boolValue(it) != (it == variable)
+            }
+            sum.addDelta(coefficients[term], before, after)
+        }
+        val delta = sum.toDouble()
+        if (delta == 0.0) return 0.0
+        return if (minimize) delta else -delta
+    }
+
+    fun delta(assignment: Assignment, move: Move, poll: () -> Unit): Double {
+        if (move is Move.BoolFlip) return deltaBoolFlip(assignment, move.varId, poll)
+        val sum = ExactIntegerSum()
+        val flipped = IntHashSet()
+        fun collect(part: Move) {
+            poll()
+            when (part) {
+                is Move.BoolFlip -> if (!flipped.remove(part.varId)) flipped.add(part.varId)
+                is Move.Compound -> part.parts.forEach(::collect)
+                else -> Unit
+            }
+        }
+        collect(move)
+        val visited = IntHashSet()
+        for (variable in flipped.toIntArray()) {
             for (i in offsets[variable] until offsets[variable + 1]) {
                 poll()
                 val term = readers[i]
+                if (!visited.add(term)) continue
                 val before = value(term, poll, assignment::boolValue)
                 val after = value(term, poll) {
-                    assignment.boolValue(it) != (it == variable)
+                    assignment.boolValue(it) != (it in flipped)
                 }
                 sum.addDelta(coefficients[term], before, after)
-            }
-        } else {
-            val flipped = IntHashSet()
-            fun collect(part: Move) {
-                poll()
-                when (part) {
-                    is Move.BoolFlip -> if (!flipped.remove(part.varId)) flipped.add(part.varId)
-                    is Move.Compound -> part.parts.forEach(::collect)
-                    else -> Unit
-                }
-            }
-            collect(move)
-            val visited = IntHashSet()
-            for (variable in flipped.toIntArray()) {
-                for (i in offsets[variable] until offsets[variable + 1]) {
-                    poll()
-                    val term = readers[i]
-                    if (!visited.add(term)) continue
-                    val before = value(term, poll, assignment::boolValue)
-                    val after = value(term, poll) {
-                        assignment.boolValue(it) != (it in flipped)
-                    }
-                    sum.addDelta(coefficients[term], before, after)
-                }
             }
         }
         val delta = sum.toDouble()

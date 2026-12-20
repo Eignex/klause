@@ -32,9 +32,6 @@ import kotlin.random.Random
 // the real feasible region.
 internal const val IMPLIED_FACTOR_INITIAL_WEIGHT: Double = 0.1
 
-// Real-set moves between scheduled re-summations of the rows over continuous columns.
-private const val REAL_REFRESH_INTERVAL: Int = 4096
-
 // Bits of the widest anchored draw: values within about a million of the anchor.
 private const val ANCHOR_BITS: Int = 20
 
@@ -111,7 +108,7 @@ class LocalSearchState private constructor(
     }
 
     // Real-set moves applied since the real rows were last re-summed from scratch.
-    private var realMovesSinceRefresh = 0
+    internal var realMovesSinceRefresh = 0
 
     /** Buffer that strategies push candidate moves into. */
     val moveSink: MoveSink = MoveSink(assumptions)
@@ -157,9 +154,9 @@ class LocalSearchState private constructor(
     val step: Long get() = tabu.step
 
     // Walks that never query Boolean break/make scores avoid their initialization and maintenance cost.
-    private val cachedBoolBreakCount: IntArray = buffers.cachedBoolBreakCount
-    private val cachedBoolMakeCount: IntArray = buffers.cachedBoolMakeCount
-    private var boolScoresInitialized = false
+    internal val cachedBoolBreakCount: IntArray = buffers.cachedBoolBreakCount
+    internal val cachedBoolMakeCount: IntArray = buffers.cachedBoolMakeCount
+    internal var boolScoresInitialized = false
     internal val boolBreakCount: IntArray
         get() {
             initializeBoolScores()
@@ -202,16 +199,16 @@ class LocalSearchState private constructor(
 
     // Only the model's own factors make neighbours: the objective-bound overlay spans every objective variable, so
     // it would make them all neighbours of each other and cost a pass over the objective per flip.
-    private val confNeighbours = buffers.confNeighbours
+    internal val confNeighbours = buffers.confNeighbours
 
-    private val probe = LocalSearchProbe(this, buffers.probeTouched, buffers.probeWasViolated)
-    private val moveIntSeeds = IntArrayList(2)
-    private val moveBoolSeeds = IntArrayList(2)
-    private var definitionTraversal: DefinitionTraversal? = null
-    private var definitionValues: DefinitionValues? = null
-    private var moveActive = false
-    private var repairInitializing = false
-    private var trackedMoveStarted = false
+    internal val probe = LocalSearchProbe(this, buffers.probeTouched, buffers.probeWasViolated)
+    internal val moveIntSeeds = IntArrayList(2)
+    internal val moveBoolSeeds = IntArrayList(2)
+    internal var definitionTraversal: DefinitionTraversal? = null
+    internal var definitionValues: DefinitionValues? = null
+    internal var moveActive = false
+    internal var repairInitializing = false
+    internal var trackedMoveStarted = false
 
     internal fun scoringPick(cancellation: ExecutionControl, pick: () -> Move?): Move? =
         probe.scoringPick(cancellation, pick)
@@ -391,10 +388,6 @@ class LocalSearchState private constructor(
         }
     }
 
-    private fun addAllBreakMake() {
-        for (id in 0 until problem.numFactors) adjustBoolBreakMake(id, +1)
-    }
-
     /** Definitional cone index; when set, [apply] re-evaluates the affected cone after every move. */
     var invariants: InvariantNetwork? = null
         set(value) {
@@ -417,167 +410,6 @@ class LocalSearchState private constructor(
         } finally {
             moveActive = false
         }
-    }
-
-    internal fun applyWithDefinitions(move: Move, affected: IntArrayList?) {
-        applyCore(move)
-        val net = invariants ?: return
-        propagateInvariants(net, move, affected)
-    }
-
-    internal fun applySteps(move: Move): Sequence<Unit> = sequence {
-        check(!probe.active && !moveActive) { "local-search moves cannot be nested" }
-        moveActive = true
-        trackedMoveStarted = false
-        try {
-            applyCoreSteps(move)
-            val net = invariants
-            if (net != null) {
-                collectMoveSeeds(move)
-                val nodes = affectedDefinitions(net)
-                val values = definitionValues ?: DefinitionValues(net).also { definitionValues = it }
-                val traversal = checkNotNull(definitionTraversal)
-                if (traversal.prefersNodeScan()) {
-                    for (position in 0 until nodes.size) {
-                        val idx = nodes[position]
-                        if (values.pending.get(idx)) propagateDefinitionSteps(net, values, idx)
-                        if (position % LOCAL_SEARCH_OPERATION_BATCH == 0) yield(Unit)
-                    }
-                } else {
-                    var next = traversal.nextPending(values.pending, 0)
-                    while (next >= 0) {
-                        val idx = next
-                        propagateDefinitionSteps(net, values, idx)
-                        next = traversal.nextPending(values.pending, idx + 1)
-                        yield(Unit)
-                    }
-                }
-            }
-            if (cost < bestCostSeen) bestCostSeen = cost
-        } finally {
-            moveActive = false
-        }
-    }
-
-    private suspend fun SequenceScope<Unit>.applyCoreSteps(move: Move) {
-        when (move) {
-            is Move.IntSet -> yieldAll(applyIntSetSteps(move.varId, move.newValue))
-            is Move.Compound -> for (part in move.parts) applyCoreSteps(part)
-            else -> applyCore(move)
-        }
-    }
-
-    private suspend fun SequenceScope<Unit>.propagateDefinitionSteps(
-        net: InvariantNetwork,
-        values: DefinitionValues,
-        idx: Int,
-    ) {
-        val node = net.node(idx)
-        if (if (node.outIsBool) assumptions.isFrozenBool(node.out) else !moveSink.allowsDefinedInt(node.out)) return
-        val value = values.eval(idx, assignment, rootDomains)
-        if (value != DefinitionalSweep.SweepNode.NO_WRITE) {
-            if (node.outIsBool) {
-                if (assignment.boolValue(node.out) != (value != 0L)) applyBoolFlip(node.out)
-            } else if (assignment.intValue(node.out) != value) {
-                yieldAll(applyIntSetSteps(node.out, value))
-            }
-        }
-        values.pending.clear(idx)
-    }
-
-    private fun applyIntSetSteps(intVar: Int, newValue: Long): Sequence<Unit> = sequence {
-        val old = assignment.intValue(intVar)
-        if (old == newValue) return@sequence
-        definitionValues?.intChanged(intVar)
-        val touched = projection.intOccurrences[intVar]
-        retractForIntSet(touched)
-        assignmentRevision++
-        assignment.setInt(intVar, newValue)
-        for (factorId in touched) {
-            if (chargeFactorRefreshes) inspectionWork?.charge(1L)
-            val factor = factors[factorId]
-            if (factor is SteppedIntInvariant) {
-                yieldAll(factor.applyIntSetSteps(this@LocalSearchState, factorId, intVar, old))
-                updateViolation(factorId, factor.violationDegree(this@LocalSearchState, factorId))
-            } else {
-                updateViolation(factorId, refreshIntFactor(factorId, intVar, old))
-            }
-            yield(Unit)
-        }
-        settleForIntSet(touched, intVar, old)
-        trackMove(touched, problem.numBoolVars + intVar) { intConfChange[intVar] = false }
-    }
-
-    private fun applyCore(move: Move): Unit = when (move) {
-        is Move.BoolFlip -> applyBoolFlip(move.varId)
-
-        is Move.IntSet -> applyIntSet(move.varId, move.newValue)
-
-        is Move.RealSet -> applyRealSet(move.varId, move.newValue)
-
-        is Move.Compound -> {
-            for (p in move.parts) {
-                applyCore(p)
-                probe.checkWork()
-            }
-        }
-    }
-
-    private fun affectedDefinitions(net: InvariantNetwork): IntArrayList {
-        val traversal = definitionTraversal ?: DefinitionTraversal(net).also { definitionTraversal = it }
-        return net.affectedNodes(moveIntSeeds, moveBoolSeeds, assignment, traversal)
-    }
-
-    private fun collectMoveSeeds(move: Move) {
-        moveIntSeeds.clear()
-        moveBoolSeeds.clear()
-        fun collect(part: Move) {
-            when (part) {
-                is Move.BoolFlip -> moveBoolSeeds.add(part.varId)
-                is Move.IntSet -> moveIntSeeds.add(part.varId)
-                is Move.RealSet -> {}
-                is Move.Compound -> for (p in part.parts) collect(p)
-            }
-        }
-        collect(move)
-    }
-
-    private fun propagateInvariants(net: InvariantNetwork, move: Move, affected: IntArrayList?) {
-        val nodes = affected ?: run {
-            collectMoveSeeds(move)
-            affectedDefinitions(net)
-        }
-        if (nodes.size == 0) return
-        val values = definitionValues ?: DefinitionValues(net).also { definitionValues = it }
-        val traversal = checkNotNull(definitionTraversal)
-        if (traversal.prefersNodeScan()) {
-            for (position in 0 until nodes.size) {
-                val idx = nodes[position]
-                if (values.pending.get(idx)) propagateDefinition(net, values, idx)
-            }
-            return
-        }
-        var next = traversal.nextPending(values.pending, 0)
-        while (next >= 0) {
-            val idx = next
-            propagateDefinition(net, values, idx)
-            next = traversal.nextPending(values.pending, idx + 1)
-        }
-    }
-
-    private fun propagateDefinition(net: InvariantNetwork, values: DefinitionValues, idx: Int) {
-        val n = net.node(idx)
-        if (if (n.outIsBool) assumptions.isFrozenBool(n.out) else !moveSink.allowsDefinedInt(n.out)) return
-        val v = values.eval(idx, assignment, rootDomains)
-        if (v != DefinitionalSweep.SweepNode.NO_WRITE) {
-            if (n.outIsBool) {
-                if (assignment.boolValue(n.out) != (v != 0L)) applyBoolFlip(n.out)
-            } else {
-                if (assignment.intValue(n.out) != v) applyIntSet(n.out, v)
-            }
-        }
-        values.pending.clear(idx)
-        probe.checkWork()
     }
 
     /**
@@ -666,8 +498,8 @@ class LocalSearchState private constructor(
         }
     }
 
-    private var booleanDeltaOf: FunctionalObjective? = null
-    private var booleanDelta: BooleanObjectiveDelta? = null
+    internal var booleanDeltaOf: FunctionalObjective? = null
+    internal var booleanDelta: BooleanObjectiveDelta? = null
     internal var weightedScoring: WeightedClauseScoring? = null
 
     internal fun prepareObjectiveDelta(objective: Objective): Sequence<Unit> = sequence {
@@ -708,7 +540,7 @@ class LocalSearchState private constructor(
 
     // A functional objective whose every cone definition is a live network node reads its cone variables off the
     // propagated assignment, so it scores as the linear form of its terms: only probed terms change.
-    private fun scoringView(objective: Objective): Objective {
+    internal fun scoringView(objective: Objective): Objective {
         if (objective !is FunctionalObjective) return objective
         val net = invariants ?: return objective
         if (termViewOf !== objective || termViewNetwork !== net) {
@@ -725,7 +557,6 @@ class LocalSearchState private constructor(
 
     // Counts assignment changes through this state and recomputes after external writes.
     internal var assignmentRevision = 0L
-        private set
 
     /**
      * Sets [intVar] to [newValue] together with the sibling updates each factor on it contributes, such as the
@@ -862,195 +693,6 @@ class LocalSearchState private constructor(
         return Move.Compound(parts + repairs)
     }
 
-    // sign -1 retracts the factor's pre-move contribution, +1 re-adds it post-move.
-    @Suppress("NOTHING_TO_INLINE")
-    private inline fun adjustBoolBreakMake(factorId: Int, sign: Int) {
-        if (!boolScoresInitialized) return
-        val f = factors[factorId]
-        val vars = problem.factors[factorId].boolVars
-        if (chargeFactorRefreshes && vars.isNotEmpty()) inspectionWork?.charge(vars.size.toLong())
-        for (w in vars) {
-            val d = f.deltaIfBoolFlipped(this, factorId, w)
-            if (d > 0) {
-                cachedBoolBreakCount[w] += sign
-            } else if (d < 0) {
-                cachedBoolMakeCount[w] += sign
-            }
-        }
-    }
-
-    // Each phase is a per-move-type method holding one loop, so C2 compiles them apart instead of recompiling the
-    // whole move on-stack for each loop it enters.
-    @Suppress("LongParameterList")
-    private inline fun applyMove(
-        touchedFactors: IntArray,
-        slot: Int,
-        retract: () -> Unit,
-        commit: () -> Unit,
-        refresh: () -> Unit,
-        settle: () -> Unit,
-        markMovedVar: () -> Unit,
-    ) {
-        retract()
-        assignmentRevision++
-        commit()
-        refresh()
-        settle()
-        trackMove(touchedFactors, slot, markMovedVar)
-    }
-
-    private inline fun trackMove(touchedFactors: IntArray, slot: Int, markMovedVar: () -> Unit) {
-        if (!repairInitializing && !probe.active) {
-            if (!trackedMoveStarted) {
-                tabu.step++
-                trackedMoveStarted = true
-            }
-            markNeighborConfChange(touchedFactors)
-            markMovedVar()
-            tabu.lastTouched[slot] = tabu.step
-            if (tabu.touchCount[slot] < Int.MAX_VALUE) tabu.touchCount[slot]++
-        }
-    }
-
-    // Brute-force factors subtract their pre-move break/make contributions; incremental factors fold the whole
-    // delta into their own update once the move is committed.
-    private inline fun retractBruteForce(touchedFactors: IntArray, maintainsIncrementally: (Invariant) -> Boolean) {
-        if (!boolScoresInitialized) return
-        for (factorId in touchedFactors) {
-            if (!maintainsIncrementally(factors[factorId])) adjustBoolBreakMake(factorId, -1)
-        }
-    }
-
-    // Each factor updates its own payload and supplies an exact degree; apply* status deltas are not cost inputs.
-    private inline fun refreshFactors(touchedFactors: IntArray, applyToFactor: (factorId: Int) -> Int) {
-        val work = if (chargeFactorRefreshes) inspectionWork else null
-        for (factorId in touchedFactors) {
-            if (work != null) probe.checkWork()
-            updateViolation(factorId, applyToFactor(factorId))
-        }
-        if (work != null && !probe.active && touchedFactors.isNotEmpty()) work.charge(touchedFactors.size.toLong())
-    }
-
-    // Incremental factors apply their O(1) / O(arity) update; brute-force factors add post-move contributions.
-    private inline fun settleBreakMake(
-        touchedFactors: IntArray,
-        maintainsIncrementally: (Invariant) -> Boolean,
-        updateIncremental: (factorId: Int) -> Unit,
-    ) {
-        if (!boolScoresInitialized) return
-        for (factorId in touchedFactors) {
-            if (maintainsIncrementally(factors[factorId])) {
-                updateIncremental(factorId)
-            } else {
-                adjustBoolBreakMake(factorId, +1)
-            }
-        }
-    }
-
-    private fun applyBoolFlip(boolVar: Int) {
-        definitionValues?.boolChanged(boolVar)
-        val touched = projection.boolOccurrences[boolVar]
-        applyMove(
-            touchedFactors = touched,
-            slot = boolVar,
-            retract = { retractForBoolFlip(touched) },
-            commit = {
-                weightedScoring?.let { if (!probe.active) it.beforeFlip(boolVar) }
-                assignment.flipBool(boolVar)
-            },
-            refresh = { refreshForBoolFlip(touched, boolVar) },
-            settle = { settleForBoolFlip(touched, boolVar) },
-            markMovedVar = { boolConfChange[boolVar] = false },
-        )
-    }
-
-    private fun retractForBoolFlip(touched: IntArray) =
-        retractBruteForce(touched) { it.maintainsBreakMakeIncrementally }
-
-    private fun refreshForBoolFlip(touched: IntArray, boolVar: Int) = refreshFactors(touched) {
-        val factor = factors[it]
-        if (factor is DegreeUpdatingInvariant) {
-            factor.applyBoolFlipDegree(this, it, boolVar)
-        } else {
-            factor.applyBoolFlip(this, it, boolVar)
-            factor.violationDegree(this, it)
-        }
-    }
-
-    private fun settleForBoolFlip(touched: IntArray, boolVar: Int) = settleBreakMake(
-        touched,
-        { it.maintainsBreakMakeIncrementally },
-        { factors[it].updateBoolBreakMakeForFlip(this, it, boolVar) },
-    )
-
-    private fun applyIntSet(intVar: Int, newValue: Long) {
-        val old = assignment.intValue(intVar)
-        if (old == newValue) return
-        definitionValues?.intChanged(intVar)
-        val touched = projection.intOccurrences[intVar]
-        applyMove(
-            touchedFactors = touched,
-            slot = problem.numBoolVars + intVar,
-            retract = { retractForIntSet(touched) },
-            commit = { assignment.setInt(intVar, newValue) },
-            refresh = { refreshForIntSet(touched, intVar, old) },
-            settle = { settleForIntSet(touched, intVar, old) },
-            markMovedVar = { intConfChange[intVar] = false },
-        )
-    }
-
-    private fun retractForIntSet(touched: IntArray) =
-        retractBruteForce(touched) { it.maintainsIntBreakMakeIncrementallyForIntSet }
-
-    private fun refreshForIntSet(touched: IntArray, intVar: Int, old: Long) = refreshFactors(touched) {
-        refreshIntFactor(it, intVar, old)
-    }
-
-    private fun refreshIntFactor(factorId: Int, intVar: Int, old: Long): Int {
-        val factor = factors[factorId]
-        return if (factor is DegreeUpdatingInvariant) {
-            factor.applyIntSetDegree(this, factorId, intVar, old)
-        } else {
-            factor.applyIntSet(this, factorId, intVar, old)
-            factor.violationDegree(this, factorId)
-        }
-    }
-
-    private fun settleForIntSet(touched: IntArray, intVar: Int, old: Long) = settleBreakMake(
-        touched,
-        { it.maintainsIntBreakMakeIncrementallyForIntSet },
-        { factors[it].updateIntBreakMakeForIntSet(this, it, intVar, old) },
-    )
-
-    private fun applyRealSet(realVar: Int, newValue: Double) {
-        val old = assignment.realValue(realVar)
-        if (old.toRawBits() == newValue.toRawBits()) return
-        val touched = projection.realOccurrences[realVar]
-        applyMove(
-            touchedFactors = touched,
-            slot = problem.numBoolVars + problem.numIntVars + realVar,
-            retract = { retractBruteForce(touched) { false } },
-            commit = { assignment.setReal(realVar, newValue) },
-            refresh = {
-                refreshFactors(touched) {
-                    factors[it].applyRealSet(this, it, realVar, old)
-                    factors[it].violationDegree(this, it)
-                }
-            },
-            settle = { settleBreakMake(touched, { false }, {}) },
-            markMovedVar = {},
-        )
-        if (!probe.active && ++realMovesSinceRefresh >= REAL_REFRESH_INTERVAL) refreshRealRows()
-    }
-
-    private fun markNeighborConfChange(factorIds: IntArray) {
-        for (factorId in factorIds) {
-            if (!confNeighbours[factorId]) continue
-            for (v in problem.factors[factorId].boolVars) boolConfChange[v] = true
-            for (v in problem.factors[factorId].intVars) intConfChange[v] = true
-        }
-    }
-
     internal inline fun forEachBoolFactorDelta(v: Int, action: (factorId: Int, delta: Int) -> Unit) {
         for (factorId in projection.boolOccurrences[v]) {
             checkScoringWork()
@@ -1102,21 +744,6 @@ class LocalSearchState private constructor(
         return pick
     }
 
-    private fun feedsDefinitions(move: Move): Boolean {
-        val net = invariants ?: return false
-        return when (move) {
-            is Move.BoolFlip -> net.readsBool(move.varId)
-            is Move.IntSet -> net.readsInt(move.varId)
-            is Move.RealSet -> false
-            is Move.Compound -> move.parts.any { feedsDefinitions(it) }
-        }
-    }
-
-    internal fun probeDefinitions(move: Move): IntArrayList? {
-        collectMoveSeeds(move)
-        return invariants?.let { affectedDefinitions(it) }
-    }
-
     internal fun restoreProbeCoordinate(slot: Int, value: Long) {
         when {
             slot < problem.numBoolVars -> applyBoolFlip(slot)
@@ -1140,7 +767,7 @@ class LocalSearchState private constructor(
     }
 
     // Use the committed move's single propagation pass and restore saved outputs without replaying definitions.
-    private fun evaluateMove(
+    internal fun evaluateMove(
         move: Move,
         objective: Objective? = null,
         refineCumulative: Boolean = false,
@@ -1154,17 +781,6 @@ class LocalSearchState private constructor(
             move, objective, booleanDelta.takeIf { booleanDeltaOf === objective },
             refineCumulative, weightedResidual, elementEligibility, feasibleObjective, capture,
         )
-    }
-
-    // Reconcile exact degrees independently of apply status deltas; fused updates avoid a second degree read.
-    private fun updateViolation(factorId: Int, newDegree: Int = factors[factorId].violationDegree(this, factorId)) {
-        val oldDegree = factorDegree[factorId]
-        val delta = newDegree - oldDegree
-        if (delta == 0) return
-        probe.recordDegreeChange(factorId, oldDegree)
-        factorDegree[factorId] = newDegree
-        cost += delta
-        if (newDegree > 0) violated.add(factorId) else violated.remove(factorId)
     }
 
     // Reconciles one factor after an external change that left its payload untouched, such as the ratchet tightening

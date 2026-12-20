@@ -14,6 +14,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SearchHints
 import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.LocalSearchSolver
+import com.eignex.klause.localsearch.PreparedWeightedClauseObjective
 import com.eignex.klause.localsearch.WeightedClauseOccurrences
 import com.eignex.klause.localsearch.strategy.LocalSearchRecipe
 import com.eignex.klause.lp.bounding.LpConfig
@@ -292,7 +293,8 @@ private fun executeSourceWeightedMinimum(
             val occurrences = WeightedClauseOccurrences.prepare(objective.source, stop)
                 ?: return MinimizeResult.Unknown(TerminationReason.Cancelled)
             val solver = LocalSearchSolver(request.problem)
-            solver.engine.improvementsWeighted(objective, occurrences, controls.params.copy(cancellation = stop)).last()
+            val preparedObjective = PreparedWeightedClauseObjective(objective, occurrences)
+            solver.engine.improvements(preparedObjective, controls.params.copy(cancellation = stop)).last()
         }
     }
 }

@@ -5,14 +5,21 @@ import com.eignex.klause.localsearch.Move
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.localsearch.TabuFilter
 import com.eignex.klause.localsearch.acceptance.AcceptanceRule
+import com.eignex.klause.localsearch.confChangedAt
+import com.eignex.klause.localsearch.filterSink
 import com.eignex.klause.localsearch.movesource.ConfiguredSource
 import com.eignex.klause.localsearch.movesource.Pool
 import com.eignex.klause.localsearch.schedule.NoiseSchedule
 import com.eignex.klause.localsearch.schedule.RoundAccumulator
 import com.eignex.klause.localsearch.schedule.ScheduleBundle
 import com.eignex.klause.localsearch.schedule.StallSchedule
+import com.eignex.klause.localsearch.scoreCandidate
 import com.eignex.klause.localsearch.scoring.MoveScoring
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.arrays.emptyDoubleArray
+import com.eignex.util.collections.IntArrayList
+import kotlin.math.exp
+import kotlin.math.pow
 
 private const val DEFAULT_METROPOLIS_TEMPERATURE = 1.0
 
@@ -122,6 +129,15 @@ class SourceDrivenStrategy(
     private val noiseSink = MoveSink()
     private val scoreSink = MoveSink()
     private val alternativeSink = MoveSink()
+    private val noiseCc = IntArrayList(INITIAL_POOL_CAPACITY)
+    private val scoreCc = IntArrayList(INITIAL_POOL_CAPACITY)
+    private val altCc = IntArrayList(INITIAL_POOL_CAPACITY)
+    private val noiseAdmitted = IntArrayList(INITIAL_POOL_CAPACITY)
+    private val scoreAdmitted = IntArrayList(INITIAL_POOL_CAPACITY)
+    private val altAdmitted = IntArrayList(INITIAL_POOL_CAPACITY)
+    private val extraScore = IntArrayList(INITIAL_POOL_CAPACITY)
+    private var probSatScores: DoubleArray = emptyDoubleArray()
+    private var probSatWeights: DoubleArray = emptyDoubleArray()
     private var repairSink: MoveSink? = null
     private var repairAlternativeSink: MoveSink? = null
 
@@ -226,35 +242,50 @@ class SourceDrivenStrategy(
         stall: StallSchedule?,
         stalled: Boolean,
     ): Move? {
-        val ccNoise = ccFilter(state, noiseSink.list)
-        val ccScore = ccFilter(state, scoreSink.list)
-        val ccAlternative = ccFilter(state, alternativeSink.list)
+        ccFilterSink(state, noiseSink, noiseCc)
+        ccFilterSink(state, scoreSink, scoreCc)
+        ccFilterSink(state, alternativeSink, altCc)
         // The noise/score pool split is preserved across the CC + tabu filters. CC precedes tabu: the
         // configuration filter is the primary focus, tabu the cycle-breaker layered on what survives it.
-        val noiseFiltered = tabu.filter(state, ccNoise)
+        tabu.filterSink(state, noiseSink, noiseCc, noiseAdmitted)
         // While stalled, never let tabu starve the noise pool into a null pick (a restart that discards
         // plateau progress): fall back to the unfiltered candidates so the search keeps walking the plateau.
-        val noiseMoves = if (noiseFiltered.isEmpty() && stalled) ccNoise else noiseFiltered
-        val primaryScoreMoves = tabu.filter(state, ccScore)
-        val alternatives = tabu.filter(state, ccAlternative)
-        val scoreMoves = if (alternatives.isEmpty()) {
-            primaryScoreMoves
-        } else {
-            val bestPrimary = minOf(
-                noiseMoves.minOfOrNull { score(state, it) } ?: Double.POSITIVE_INFINITY,
-                primaryScoreMoves.minOfOrNull { score(state, it) } ?: Double.POSITIVE_INFINITY,
+        val noisePool = if (noiseAdmitted.size == 0 && stalled) noiseCc else noiseAdmitted
+        tabu.filterSink(state, scoreSink, scoreCc, scoreAdmitted)
+        tabu.filterSink(state, alternativeSink, altCc, altAdmitted)
+        val useFeasibleObjective = state.cost == 0L && (
+            feasibleAcceptance != null ||
+                (feasibleDescent == FeasibleDescent.SelfOwned &&
+                    state.shaping.feasibilityGated && state.shaping.objective != null)
             )
-            if (bestPrimary < 0.0) primaryScoreMoves else {
-                primaryScoreMoves + alternatives.filter { score(state, it) < bestPrimary }
+        extraScore.clear()
+        if (altAdmitted.size > 0) {
+            var bestPrimary = Double.POSITIVE_INFINITY
+            for (i in 0 until noisePool.size) {
+                val s = state.scoreCandidate(noiseSink, noisePool[i], scoring, useFeasibleObjective)
+                if (s < bestPrimary) bestPrimary = s
+            }
+            for (i in 0 until scoreAdmitted.size) {
+                val s = state.scoreCandidate(scoreSink, scoreAdmitted[i], scoring, useFeasibleObjective)
+                if (s < bestPrimary) bestPrimary = s
+            }
+            if (bestPrimary >= 0.0) {
+                for (i in 0 until altAdmitted.size) {
+                    val idx = altAdmitted[i]
+                    if (state.scoreCandidate(alternativeSink, idx, scoring, useFeasibleObjective) < bestPrimary) {
+                        extraScore.add(idx)
+                    }
+                }
             }
         }
         // A NoiseSchedule retunes its level and steers the acceptance rule (WalkSAT noise / probSAT cb);
         // noise-free rules ignore the level.
         val noiseSchedule = schedule.noise as? NoiseSchedule
+        val hasCandidates = noisePool.size > 0 || scoreAdmitted.size > 0 || extraScore.size > 0
         val effectiveAcceptance = when {
             state.cost == 0L && feasibleAcceptance != null -> feasibleAcceptance
 
-            noiseSchedule != null && (noiseMoves.isNotEmpty() || scoreMoves.isNotEmpty()) -> {
+            noiseSchedule != null && hasCandidates -> {
                 if (stall == null) noiseSchedule.observe(state.cost)
                 acceptance.steered(noiseSchedule.level)
             }
@@ -265,41 +296,163 @@ class SourceDrivenStrategy(
         // once per pick that sampled the noise pool, so acceptance stays pure. A Metropolis rule with
         // no temperature schedule falls back to a fixed conservative temperature rather than degenerating.
         val temperature = schedule.temperature?.temperature ?: DEFAULT_METROPOLIS_TEMPERATURE
-        val move = effectiveAcceptance.choose(state.rng, noiseMoves, scoreMoves, temperature) { score(state, it) }
-        if (effectiveAcceptance is AcceptanceRule.Metropolis && noiseMoves.isNotEmpty()) schedule.temperature?.step()
+        val move = chooseFromSinks(
+            state, effectiveAcceptance, noisePool, scoreAdmitted, extraScore, temperature, useFeasibleObjective,
+        )
+        if (effectiveAcceptance is AcceptanceRule.Metropolis && noisePool.size > 0) schedule.temperature?.step()
         return move
     }
 
-    private fun ccFilter(state: LocalSearchState, moves: List<Move>): List<Move> {
-        if (!configurationChecking || moves.isEmpty()) return moves
-        val cc = moves.filter { confChanged(state, it) }
-        return cc.ifEmpty { moves }
-    }
-
-    private fun confChanged(state: LocalSearchState, move: Move): Boolean = when (move) {
-        is Move.BoolFlip -> state.boolConfChange[move.varId]
-        is Move.IntSet -> state.intConfChange[move.varId]
-        is Move.RealSet -> true
-        is Move.Compound -> move.parts.all { confChanged(state, it) }
-    }
-
-    // Weighted/raw net-delta add the objective change only once feasible, so the infeasibility fight keeps the
-    // constraint gradient; the break basis already folds the shaped objective.
-    private fun score(state: LocalSearchState, move: Move): Double {
-        // Feasibility-first gating must retain the objective gradient at a feasible point.
-        // Complete grades prevent objective gains from admitting a hard violation.
-        val gatedObjective = feasibleDescent == FeasibleDescent.SelfOwned &&
-            state.shaping.feasibilityGated && state.shaping.objective != null
-        if (state.cost == 0L && (feasibleAcceptance != null || gatedObjective)) {
-            return state.feasibleObjectiveDelta(state.shaping.objective, move)
+    private fun ccFilterSink(state: LocalSearchState, sink: MoveSink, out: IntArrayList) {
+        out.clear()
+        val n = sink.size
+        if (n == 0) return
+        if (!configurationChecking) {
+            for (i in 0 until n) out.add(i)
+            return
         }
-        return when (scoring) {
-            MoveScoring.Break -> state.shapedBreakScore(move)
-            MoveScoring.Weighted -> state.repairNetDelta(move, weighted = true) + feasibleObjectiveDelta(state, move)
-            MoveScoring.Raw -> state.repairNetDelta(move, weighted = false) + feasibleObjectiveDelta(state, move)
+        for (i in 0 until n) {
+            if (state.confChangedAt(sink, i)) out.add(i)
+        }
+        if (out.size == 0) {
+            for (i in 0 until n) out.add(i)
         }
     }
 
-    private fun feasibleObjectiveDelta(state: LocalSearchState, move: Move): Double =
-        if (state.cost == 0L) state.shapedObjectiveDelta(move) else 0.0
+    @Suppress("LongParameterList")
+    private fun chooseFromSinks(
+        state: LocalSearchState,
+        rule: AcceptanceRule,
+        noisePool: IntArrayList,
+        scorePool: IntArrayList,
+        altPool: IntArrayList,
+        temperature: Double,
+        useFeasibleObjective: Boolean,
+    ): Move? {
+        val rng = state.rng
+        return when (rule) {
+            AcceptanceRule.Greedy -> bestFromSinks(state, noisePool, scorePool, altPool, useFeasibleObjective, false)
+
+            AcceptanceRule.GreedyDescent ->
+                bestFromSinks(state, noisePool, scorePool, altPool, useFeasibleObjective, true)
+
+            is AcceptanceRule.WalkSatNoise -> {
+                if (noisePool.size > 0 && rng.nextDouble() < rule.noise) {
+                    noiseSink.moveAt(noisePool[rng.nextInt(noisePool.size)])
+                } else {
+                    bestFromSinks(state, noisePool, scorePool, altPool, useFeasibleObjective, false)
+                }
+            }
+
+            is AcceptanceRule.ProbSat ->
+                chooseProbSat(state, rule, noisePool, scorePool, altPool, useFeasibleObjective)
+
+            AcceptanceRule.Metropolis ->
+                chooseMetropolis(state, noisePool, scorePool, altPool, temperature, useFeasibleObjective)
+        }
+    }
+
+    @Suppress("LongParameterList")
+    private fun chooseProbSat(
+        state: LocalSearchState,
+        rule: AcceptanceRule.ProbSat,
+        noisePool: IntArrayList,
+        scorePool: IntArrayList,
+        altPool: IntArrayList,
+        useFeasibleObjective: Boolean,
+    ): Move? {
+        val n = noisePool.size
+        if (n == 0) return bestFromSinks(state, null, scorePool, altPool, useFeasibleObjective, false)
+        if (n == 1) return noiseSink.moveAt(noisePool[0])
+        if (probSatScores.size < n) {
+            probSatScores = DoubleArray(n)
+            probSatWeights = DoubleArray(n)
+        }
+        var minScore = Double.POSITIVE_INFINITY
+        for (i in 0 until n) {
+            val s = state.scoreCandidate(noiseSink, noisePool[i], scoring, useFeasibleObjective)
+            probSatScores[i] = s
+            if (s < minScore) minScore = s
+        }
+        val shift = if (minScore < 0.0) -minScore else 0.0
+        var total = 0.0
+        for (i in 0 until n) {
+            val w = (rule.eps + probSatScores[i] + shift).pow(-rule.cb)
+            probSatWeights[i] = w
+            total += w
+        }
+        val rng = state.rng
+        if (total == 0.0) return noiseSink.moveAt(noisePool[rng.nextInt(n)])
+        var draw = rng.nextDouble() * total
+        for (i in 0 until n) {
+            draw -= probSatWeights[i]
+            if (draw <= 0.0) return noiseSink.moveAt(noisePool[i])
+        }
+        return noiseSink.moveAt(noisePool[n - 1])
+    }
+
+    @Suppress("LongParameterList")
+    private fun chooseMetropolis(
+        state: LocalSearchState,
+        noisePool: IntArrayList,
+        scorePool: IntArrayList,
+        altPool: IntArrayList,
+        temperature: Double,
+        useFeasibleObjective: Boolean,
+    ): Move? {
+        val n = noisePool.size
+        if (n == 0) return bestFromSinks(state, null, scorePool, altPool, useFeasibleObjective, false)
+        val rng = state.rng
+        repeat(n) {
+            val idx = noisePool[rng.nextInt(n)]
+            val delta = state.scoreCandidate(noiseSink, idx, scoring, useFeasibleObjective)
+            if (delta <= 0.0 || rng.nextDouble() < exp(-delta / temperature)) return noiseSink.moveAt(idx)
+        }
+        return noiseSink.moveAt(noisePool[rng.nextInt(n)])
+    }
+
+    @Suppress("LongParameterList")
+    private fun bestFromSinks(
+        state: LocalSearchState,
+        noisePool: IntArrayList?,
+        scorePool: IntArrayList,
+        altPool: IntArrayList,
+        useFeasibleObjective: Boolean,
+        strictDescent: Boolean,
+    ): Move? {
+        val rng = state.rng
+        var bestSink: MoveSink? = null
+        var bestIdx = -1
+        var bestKey = Double.POSITIVE_INFINITY
+        var tieCount = 0
+        fun scan(sink: MoveSink, pool: IntArrayList?) {
+            if (pool == null) return
+            for (i in 0 until pool.size) {
+                val idx = pool[i]
+                val k = state.scoreCandidate(sink, idx, scoring, useFeasibleObjective)
+                if (k < bestKey) {
+                    bestSink = sink
+                    bestIdx = idx
+                    bestKey = k
+                    tieCount = 1
+                } else if (k == bestKey) {
+                    tieCount++
+                    if (rng.nextInt(tieCount) == 0) {
+                        bestSink = sink
+                        bestIdx = idx
+                    }
+                }
+            }
+        }
+        scan(noiseSink, noisePool)
+        scan(scoreSink, scorePool)
+        scan(alternativeSink, altPool)
+        val winner = bestSink ?: return null
+        if (strictDescent && bestKey >= 0.0) return null
+        return winner.moveAt(bestIdx)
+    }
+
+    private companion object {
+        const val INITIAL_POOL_CAPACITY: Int = 16
+    }
 }

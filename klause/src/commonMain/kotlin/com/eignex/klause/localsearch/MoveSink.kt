@@ -29,6 +29,15 @@ class MoveSink(private var assumptions: Assumptions = Assumptions.None) {
     val list: List<Move> get() = cachedList ?: materialize().also { cachedList = it }
 
     internal val size: Int get() = lane.size + (compounds?.size ?: 0)
+    internal val primitiveCount: Int get() = lane.size
+
+    internal fun isBoolFlipAt(index: Int): Boolean = (lane[index] and (KIND_BIT or REAL_BIT)) == 0L
+    internal fun isIntSetAt(index: Int): Boolean = (lane[index] and KIND_BIT) != 0L
+    internal fun isRealSetAt(index: Int): Boolean = (lane[index] and REAL_BIT) != 0L
+    internal fun varIdAt(index: Int): Int = (lane[index] and VAR_MASK).toInt()
+    internal fun intValueAt(index: Int): Long = valueLane[index]
+    internal fun realValueAt(index: Int): Double = Double.fromBits(valueLane[index])
+    internal fun compoundAt(index: Int): Move.Compound = compounds!![index - lane.size]
 
     internal fun moveAt(index: Int): Move = if (index < lane.size) {
         decode(lane[index], valueLane[index])

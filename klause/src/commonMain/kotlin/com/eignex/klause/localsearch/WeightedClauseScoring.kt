@@ -5,6 +5,7 @@ import com.eignex.klause.ir.WeightedClauseSource
 import com.eignex.klause.solver.Assignment
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.IncrementalObjective
+import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.objective.WeightedClauseObjective
 import com.eignex.klause.util.ExactIntegerSum
 import com.eignex.klause.util.ExecutionControl
@@ -59,6 +60,11 @@ internal class WeightedClauseOccurrences private constructor(
         }
     }
 }
+
+internal class PreparedWeightedClauseObjective(
+    val objective: WeightedClauseObjective,
+    val occurrences: WeightedClauseOccurrences,
+) : Objective by objective
 
 internal class WeightedClauseScoring(
     private val objective: WeightedClauseObjective,
@@ -134,6 +140,12 @@ internal class WeightedClauseScoring(
     }
 
     override fun deltaIfApplied(assignment: Assignment, move: Move): Double = delta(assignment, move) {}
+
+    fun deltaBoolFlip(assignment: Assignment, variable: Int, poll: () -> Unit): Double {
+        delta.reset()
+        flipDelta(delta, assignment, variable, poll)
+        return delta.toDouble()
+    }
 
     fun delta(assignment: Assignment, move: Move, poll: () -> Unit): Double {
         delta.reset()

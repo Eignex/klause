@@ -9,6 +9,7 @@ import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchPreparation
 import com.eignex.klause.localsearch.LocalSearchSolver
 import com.eignex.klause.localsearch.ObjectiveGuidance
+import com.eignex.klause.localsearch.PreparedWeightedClauseObjective
 import com.eignex.klause.localsearch.WeightedClauseOccurrences
 import com.eignex.klause.localsearch.strategy.FeasibleDescent
 import com.eignex.klause.localsearch.strategy.LocalSearchRecipe
@@ -97,19 +98,21 @@ internal class LocalSearchWorkerConfig private constructor(
             reportPhaseTimes = reportPhaseTimes,
             nodeBudget = nodeBudget,
         )
+        val preparedObjective = PreparedWeightedClauseObjective(objective, occurrences)
         return PortfolioWorker.ofWeightedMinimize(
             workerLabel,
             armId,
             resumable = { cancel, warm ->
-                solver.engine.resumableWeighted(
-                    objective, occurrences,
+                solver.engine.resumable(
+                    preparedObjective,
                     params.copy(cancellation = cancel ?: params.cancellation, initialAssignment = warm),
                 )
             },
             improvements = { warm, cancel, limit ->
-                solver.engine.improvementsWeighted(objective, occurrences, params.copy(
-                    cancellation = cancel, initialAssignment = warm, maxInstructions = limit,
-                ))
+                solver.engine.improvements(
+                    preparedObjective,
+                    params.copy(cancellation = cancel, initialAssignment = warm, maxInstructions = limit),
+                )
             },
         ).bindEvidence(identity, provesResults = false)
     }

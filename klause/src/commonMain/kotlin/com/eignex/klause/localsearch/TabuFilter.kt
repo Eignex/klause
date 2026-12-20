@@ -19,15 +19,8 @@ data class TabuFilter(
     val dynamicTenure: ((step: Long) -> Int)? = null,
 ) {
     /** Filter [raw], dropping tabu moves (subject to aspiration). */
-    fun filter(state: LocalSearchState, raw: List<Move>): List<Move> = filter(state, raw, null)
-
-    // completedImprovement replaces the OrImproving test with a completed-move score.
-    internal fun filter(
-        state: LocalSearchState,
-        raw: List<Move>,
-        completedImprovement: ((Move) -> Boolean)?,
-    ): List<Move> {
-        val effective = dynamicTenure?.invoke(state.step) ?: tenure
+    fun filter(state: LocalSearchState, raw: List<Move>): List<Move> {
+        val effective = effectiveTenure(state)
         if (effective <= 0 || raw.isEmpty()) return raw
 
         // Skips the allocation when nothing is tabu.
@@ -43,17 +36,12 @@ data class TabuFilter(
         val admitted = ArrayList<Move>(raw.size)
         for (m in raw) {
             val tabu = state.tabu.isTaboo(m, effective)
-            val aspired = if (tabu && completedImprovement != null && aspiration == AspirationCriterion.OrImproving) {
-                completedImprovement(m)
-            } else tabu && aspiration.admitsTabu(state, m)
-            if (!tabu || aspired) admitted.add(m)
+            if (!tabu || aspiration.admitsTabu(state, m)) admitted.add(m)
         }
-        return when {
-            admitted.isNotEmpty() -> admitted
-
-            else -> raw
-        }
+        return admitted.ifEmpty { raw }
     }
+
+    internal fun effectiveTenure(state: LocalSearchState): Int = dynamicTenure?.invoke(state.step) ?: tenure
 
     /** Shared [TabuFilter] helpers. */
     companion object {
@@ -142,7 +130,9 @@ sealed interface AspirationCriterion {
         /** Current temperature (cools on each [admitsTabu] call). */
         val temperature: Double get() = schedule.temperature
 
-        override fun admitsTabu(state: LocalSearchState, move: Move): Boolean {
+        override fun admitsTabu(state: LocalSearchState, move: Move): Boolean = admitsTabuPrimitive(state)
+
+        internal fun admitsTabuPrimitive(state: LocalSearchState): Boolean {
             val admit = state.rng.nextDouble() < exp(-1.0 / schedule.temperature)
             schedule.step()
             return admit
