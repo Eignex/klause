@@ -1,6 +1,5 @@
 package com.eignex.klause.arithmetic.nonlinear
 
-import com.eignex.klause.lp.relaxation.forEachMcCormickPlane
 import kotlin.math.abs
 import kotlin.math.nextDown
 import kotlin.math.nextUp
@@ -435,4 +434,17 @@ internal fun euclideanNormNumericalEstimators(
         cuts += NumericalLinearCut(IntArray(n) { it }, signCoeffs, 1.0, 0.0)
     }
     return cuts
+}
+
+internal inline fun <T> forEachMcCormickPlane(
+    lo: T,
+    hi: T,
+    otherLo: T,
+    otherHi: T,
+    emit: (T, T, Boolean) -> Unit,
+) {
+    emit(lo, otherLo, false)
+    emit(hi, otherHi, false)
+    emit(hi, otherLo, true)
+    emit(lo, otherHi, true)
 }

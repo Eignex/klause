@@ -1398,7 +1398,7 @@ internal class SpatialBnbAdapter(
         val numVars = solver.state.model.numVars
         val zero = ExactLpNumber.of(0L)
         val sign = if (upper) ExactLpNumber.of(-1L) else ExactLpNumber.of(1L)
-        val probeObj = ExactLpObjective(List(numVars) { if (it == col) sign else zero }, Sense.MINIMIZE)
+        val probeObj = ExactLpObjective(List(numVars) { if (it == col) sign else zero }, sense = Sense.MINIMIZE)
         return try {
             if (!solver.replaceObjective(probeObj, stop)) return false to null
             lpQueries++

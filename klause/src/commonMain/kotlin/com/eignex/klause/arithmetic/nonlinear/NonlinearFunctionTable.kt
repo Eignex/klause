@@ -1777,28 +1777,35 @@ internal object NonlinearFunctionTable {
         anchor: BigFraction?,
         arithmetic: TranscendentalArithmetic,
         roundCoefficients: Boolean,
-        relax: (RationalEnclosure, BigFraction) -> com.eignex.klause.arithmetic.transcendental.LinearRelaxation,
+        relax: (RationalEnclosure, BigFraction) -> com.eignex.klause.arithmetic.transcendental.TranscendentalRelaxation,
     ) {
         val domain = box.toEnclosure() ?: return
         if (domain.isPoint) return
         val at = anchor?.takeIf { domain.contains(it) }
             ?: arithmetic.divide(arithmetic.add(domain.lower, domain.upper), BigFraction.ofLong(2L))
         val rel = relax(domain, at)
-        fun emit(slope: BigFraction, intercept: BigFraction, upper: Boolean) {
-            val cut = if (roundCoefficients) {
-                arithmetic.exactBoundedLine(domain, slope, intercept, upper)
-            } else {
-                ExactLinearCut(
-                    intArrayOf(0),
-                    listOf(if (upper) slope.negated() else slope),
-                    if (upper) BigFraction.ONE else BigFraction.MINUS_ONE,
-                    if (upper) intercept else intercept.negated(),
-                )
-            }
-            cut?.let(out::add)
-        }
-        emit(rel.lowerSlope, rel.lowerIntercept, upper = false)
-        emit(rel.upperSlope, rel.upperIntercept, upper = true)
+        exactRelaxationCut(domain, rel.lowerSlope, rel.lowerIntercept, false, roundCoefficients, arithmetic)
+            ?.let(out::add)
+        exactRelaxationCut(domain, rel.upperSlope, rel.upperIntercept, true, roundCoefficients, arithmetic)
+            ?.let(out::add)
+    }
+
+    private fun exactRelaxationCut(
+        domain: RationalEnclosure,
+        slope: BigFraction,
+        intercept: BigFraction,
+        upper: Boolean,
+        roundCoefficients: Boolean,
+        arithmetic: TranscendentalArithmetic,
+    ): ExactLinearCut? = if (roundCoefficients) {
+        arithmetic.exactBoundedLine(domain, slope, intercept, upper)
+    } else {
+        ExactLinearCut(
+            intArrayOf(0),
+            listOf(if (upper) slope.negated() else slope),
+            if (upper) BigFraction.ONE else BigFraction.MINUS_ONE,
+            if (upper) intercept else intercept.negated(),
+        )
     }
 
     private fun exactIntPowerEstimators(

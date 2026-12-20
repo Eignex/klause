@@ -241,7 +241,7 @@ internal class TranscendentalLpSearch(
 
     private fun capture(region: PolynomialBooleanRegion): Region {
         val bools = BooleanArray(source.boolCount) { condition.rational.bools[it] ?: false }
-        for ((id, truth) in region.booleans) bools[id] = truth
+        for ((id, truth) in region.bools) bools[id] = truth
         val atoms = polynomial.execution.operation {
             region.atoms.map { (id, truth) ->
                 polynomial.step()

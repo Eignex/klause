@@ -81,7 +81,10 @@ internal class PolynomialLpPruning(
                         solveContext = LpSolveContext.Production,
                         exactArithmetic = TranscendentalArithmetic(),
                         stop = work,
-                    ) ?: return unavailable()
+                    ) ?: run {
+                        if (work()) arithmetic.checkpoint()
+                        return unavailable()
+                    }
                     adapter = opened
                     engine = BnbEngine(opened, BnbConfig(boundPruningTolerance = 0.0))
                 }
@@ -92,6 +95,7 @@ internal class PolynomialLpPruning(
         pendingProposal = null
         val terminal = currentEngine.runSlice(work, Long.MAX_VALUE, 1L)
         syncStats(currentAdapter)
+        if (work()) arithmetic.checkpoint()
         pendingProposal?.let { return PolynomialLpStep.Proposal(it) }
         return when (terminal) {
             BnbTerminal.Infeasible -> {

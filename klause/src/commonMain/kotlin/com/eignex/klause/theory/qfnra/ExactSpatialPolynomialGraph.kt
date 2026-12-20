@@ -43,25 +43,25 @@ internal class PolynomialEnvelopeColumns(
     init {
         for (variable in 0 until variables) {
             arithmetic.step()
-            monomials[Monomial.variable(variable)] = variable
+            monomials[Monomial.of(mapOf(variable to 1))] = variable
         }
     }
 
     fun column(monomial: Monomial): Int {
         monomials[monomial]?.let { return it }
         val factors = ArrayList<Int>()
-        for (index in 0 until monomial.size) {
-            repeat(monomial.exponent(index)) {
+        for (variable in monomial.variables) {
+            repeat(monomial.exponent(variable)) {
                 arithmetic.step()
-                factors += monomial.variable(index)
+                factors += variable
             }
         }
         var current = factors[0]
-        var represented = Monomial.variable(factors[0])
+        var represented = Monomial.of(mapOf(factors[0] to 1))
         for (index in 1 until factors.size) {
             arithmetic.step()
             val next = factors[index]
-            represented = represented.multiply(Monomial.variable(next))
+            represented = represented.times(Monomial.of(mapOf(next to 1)))
             val pair = minOf(current, next) to maxOf(current, next)
             current = products.getOrPut(pair) { addProduct(pair.first, pair.second, represented) }
             if (represented !in monomials) monomials[represented] = current
@@ -185,7 +185,7 @@ private fun buildExactPolynomialGraphChecked(
             SpatialLinearRow(
                 columns = cols.copyOf(used),
                 coefficients = DoubleArray(used) { coeffs[it].toDouble() },
-                exactCoeffs = coeffs,
+                exactCoefficients = coeffs,
                 lower = rLo?.toOutwardLowerDouble() ?: Double.NEGATIVE_INFINITY,
                 upper = rHi?.toOutwardUpperDouble() ?: Double.POSITIVE_INFINITY,
                 exactLower = rLo,
@@ -218,7 +218,7 @@ private fun buildExactPolynomialGraphChecked(
         columns.add(SpatialColumnSpec("_p$c", BnbColumnKind.REAL, Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY))
     }
     for (extra in extraOps) {
-        ops.add(extra.copy(id = ops.size))
+        ops.add(SpatialOpNode(ops.size, extra.operator, extra.arguments, extra.result))
     }
     return ExactPolynomialGraphBuild.Ready(SpatialExpressionGraph(columns, rows, ops, objective = null))
 }
@@ -243,10 +243,10 @@ internal fun checkExactPolynomialRegionInfeasible(
         stop = work,
     ) ?: return false
     return adapter.use {
-        val root = BnbNode.root(graph.numColumns)
+        val root = exactRootNode()
         when (it.syncToNode(root, work)) {
             is BnbPropagationOutcome.Infeasible -> true
-            is BnbPropagationOutcome.Indeterminate -> false
+            is BnbPropagationOutcome.Indeterminate, BnbPropagationOutcome.Paused -> false
             is BnbPropagationOutcome.Consistent -> {
                 val res = it.solveNodeLp(root, null, work)
                 work.envelopeQueries += it.lpQueries
@@ -279,15 +279,25 @@ internal fun queryExactPolynomialBounds(
         solveContext = LpSolveContext.Production,
         exactArithmetic = TranscendentalArithmetic(),
         stop = work,
-    ) ?: return PolynomialLpBounds()
+    ) ?: run {
+        if (work()) arithmetic.checkpoint()
+        return PolynomialLpBounds()
+    }
     return adapter.use {
-        val root = BnbNode.root(graph.numColumns)
+        val root = exactRootNode()
         when (it.syncToNode(root, work)) {
             is BnbPropagationOutcome.Infeasible -> {
                 work.envelopeRefutations++
                 return@use PolynomialLpBounds(infeasible = true)
             }
-            is BnbPropagationOutcome.Indeterminate -> return@use PolynomialLpBounds()
+            BnbPropagationOutcome.Paused -> {
+                arithmetic.checkpoint()
+                return@use PolynomialLpBounds()
+            }
+            is BnbPropagationOutcome.Indeterminate -> {
+                if (work()) arithmetic.checkpoint()
+                return@use PolynomialLpBounds()
+            }
             is BnbPropagationOutcome.Consistent -> Unit
         }
         val lower = HashMap<Int, BigFraction>()
@@ -309,9 +319,26 @@ internal fun queryExactPolynomialBounds(
                 }
             }
         }
+        if (work()) arithmetic.checkpoint()
         PolynomialLpBounds(lower, upper)
     }
 }
+
+private fun exactRootNode(): BnbNode = BnbNode(
+    id = 0L,
+    parent = null,
+    depth = 0,
+    boundChanges = emptyList(),
+    localRows = emptyList(),
+    dualBound = Double.NEGATIVE_INFINITY,
+    exactDualBound = null,
+    warmBasis = null,
+    branchColumn = -1,
+    branchUpper = false,
+    branchFraction = Double.NaN,
+    parentLpObjective = Double.NEGATIVE_INFINITY,
+    estimate = Double.NEGATIVE_INFINITY,
+)
 
 private fun BigFraction.fitsExactSpatialLp(): Boolean =
     num.magnitudeBitLength() <= MAX_EXACT_LP_BITS && den.magnitudeBitLength() <= MAX_EXACT_LP_BITS
