@@ -9,10 +9,12 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceBoolId
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.solver.FactorProjectionProviders
+import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.evidence.SourceClaim
 import com.eignex.klause.solver.evidence.SourceValue
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.result.SolveStats
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.validation.verifyOpenWitness
 import com.eignex.klause.theory.BuiltInEncoderProvider
@@ -27,6 +29,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TestTimeSource
 
 class IndependentOpenComponentsTest {
     @Test
@@ -208,5 +212,39 @@ class IndependentOpenComponentsTest {
 
         val unknown = assertIs<OpenTheoryResult.Unknown>(assertIs<OpenTheoryExecution.Satisfy>(result).result)
         assertEquals(TerminationReason.Cancelled, unknown.reason)
+    }
+
+    @Test
+    fun `open block composition preserves a complete joined incumbent when timeout expires on the last block`() {
+        val source = Problem(0, 2, Array(2) { IntDomain(0, 1) }, listOf(
+            Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 4),
+            Linear(intArrayOf(1), intArrayOf(1), LinearOp.LE, 7),
+        ), openIntHi = booleanArrayOf(true, true))
+        val objective = LinearObjective(intCoefficients = longArrayOf(1, 2))
+        val request = OpenTheoryRequest(source, objective)
+        val clock = TestTimeSource()
+        val timeout = ExecutionControl.until(clock.markNow() + 1.seconds)
+        val params = TheoryParams(timeout = timeout)
+        val layout = request.componentPlan.factorProjections.independentLayout(ExecutionControl.Never)
+        val blocks = assertNotNull(layout.selection.projectBlocks(layout.groups, ExecutionControl.Never))
+        val publication = SourcePublicationObserver(null)
+
+        val execution = composeOpenBlocks(request, layout, params, blocks, null, publication) { index, _ ->
+            val sample = Sample(BooleanArray(0), longArrayOf(0L))
+            val witness = OpenTheoryAssignment.Sampled(sample)
+            if (index == 0) {
+                OpenTheoryExecution.Optimize(OpenTheoryOptimum.Optimal(witness, BigFraction.ZERO, SolveStats.EMPTY))
+            } else {
+                clock += 2.seconds
+                OpenTheoryExecution.Optimize(
+                    OpenTheoryOptimum.Bounded(witness, BigFraction.ZERO, TerminationReason.Timeout, SolveStats.EMPTY),
+                )
+            }
+        }
+
+        val bounded = assertIs<OpenTheoryOptimum.Bounded>(assertIs<OpenTheoryExecution.Optimize>(execution).result)
+        assertNotNull(bounded.incumbent)
+        assertEquals(BigFraction.ZERO, bounded.value)
+        assertEquals(TerminationReason.Timeout, bounded.reason)
     }
 }

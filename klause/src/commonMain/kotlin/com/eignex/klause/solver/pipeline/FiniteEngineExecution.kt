@@ -37,6 +37,7 @@ import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.ProblemClass
 import com.eignex.klause.solver.ProblemProfile
+import com.eignex.klause.solver.ResumableSearch
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.objective.IncrementalObjective
@@ -152,6 +153,153 @@ internal enum class FiniteExecutionVerdict {
     BEST_FOUND,
 
     UNBOUNDED,
+}
+
+internal class ResumableBlockSearch(
+    val handle: ResumableSearch,
+    val workerLabel: String,
+    val completeSearchAdmitted: Boolean,
+    private val statsProvider: () -> SolveStats,
+    private val nativeBoundProvider: () -> FiniteObjectiveBound?,
+    private val closeOwner: () -> Unit,
+) : AutoCloseable {
+    val stats: SolveStats get() = statsProvider()
+    val nativeObjectiveBound: FiniteObjectiveBound? get() = nativeBoundProvider()
+
+    override fun close() {
+        try {
+            handle.close()
+        } finally {
+            closeOwner()
+        }
+    }
+}
+
+internal fun FinitePipeline.openResumableOptimize(request: FiniteExecutionRequest): ResumableBlockSearch? {
+    if (!request.optimize || request.objective == null || request.sourceControls != null ||
+        request.preparedPlan.weightedClauses != null
+    ) return null
+    return when (request.engine) {
+        FiniteEngine.FIXED -> {
+            val options = if (request.problem.fixedCumulativeScheduling()) {
+                ExecutionOptions(ExecutionOption.costAwarePropagation(true)).overriddenBy(request.executionOptions)
+            } else request.executionOptions
+            val plan = planFixedBacktrack(
+                FixedBacktrackPlanRequest(
+                    annotatedParams = request.searchHints?.toBacktrackParams(
+                        request.problem.numBoolVars,
+                        request.problem.numIntVars,
+                    ),
+                    executionOptions = options,
+                    randomSeed = request.randomSeed,
+                    cancellation = request.cancellation,
+                    nodeBudget = request.nodeBudget,
+                    solveBudgetMillis = request.solveBudgetMillis,
+                    lpConfig = request.lpConfig,
+                    zeroObjectivePricing = request.zeroObjectivePricing,
+                    onEvent = request.onEvent,
+                ),
+            )
+            if (plan.dryRun) return null
+            val params = plan.params.copy(
+                toleranceCheck = request.toleranceCheck,
+                optimalityGap = request.optimalityGap,
+            )
+            val handle = BacktrackSolver(request.problem, request.lpSolveContext).resumable(request.objective, params)
+            ResumableBlockSearch(
+                handle = handle,
+                workerLabel = "fixed",
+                completeSearchAdmitted = true,
+                statsProvider = { handle.stats },
+                nativeBoundProvider = { null },
+                closeOwner = {},
+            )
+        }
+
+        FiniteEngine.BACKTRACK -> {
+            if (request.cores != 1 || request.onPortfolioEvent != null || request.onPortfolioFault != null) return null
+            val plan = planPortfolio(
+                PortfolioPlanRequest(
+                    engine = request.engine,
+                    optimize = true,
+                    cores = 1,
+                    executionOptions = request.executionOptions.without("portfolio-proof-share", "boolean-proof-tasks"),
+                    randomSeed = request.randomSeed,
+                    defaultArms = request.defaultArms,
+                    lpCeiling = request.lpConfig,
+                    zeroObjectivePricing = request.zeroObjectivePricing,
+                    nodeBudget = request.nodeBudget,
+                    annotationArm = request.searchHints?.toBacktrackParams(
+                        request.problem.numBoolVars,
+                        request.problem.numIntVars,
+                    ),
+                    toleranceCheck = request.toleranceCheck,
+                ),
+            )
+            if (plan !is PortfolioPlan.Execute) return null
+            val profile = ProblemProfile.of(request.problem, true)
+            val baseScenario = clausalDefaultScenario(
+                plan.scenario.copy(
+                    numericalLp = request.lpSolveContext.numericalDeductions,
+                    optimalityGap = request.optimalityGap,
+                ),
+                profile,
+                request.defaultArms,
+                explicitArms = request.executionOptions.explicitArms,
+                privateRebuildBudgetOnly = request.executionOptions.privateRebuildBudgetOnly,
+            )
+            val privateScenario = privateRebuildDefaultScenario(
+                baseScenario, request.problem, profile, request.executionOptions,
+                enumerating = request.allSolutions || (request.solutionCap ?: 1L) > 1L,
+            )
+            val scenario = weightedCoreDefaultScenario(
+                privateScenario, request.problem, request.objective,
+                request.executionOptions, request.cancellation,
+            )
+            val executor = portfolioExecutor(
+                request.problem,
+                scenario,
+                objective = request.objective,
+                lsObjective = request.localSearchObjective,
+                definitionalSweep = request.definitionalSweep,
+                onEvent = request.onPortfolioEvent,
+                onFault = request.onPortfolioFault,
+                preparedPlan = request.preparedPlan,
+                cancellation = request.cancellation,
+                numericalCompletion = request.executionOptions.numericalCompletion,
+                onLpQuery = request.onPortfolioLpQuery,
+                onGuidance = request.onPortfolioGuidance,
+                onJointRepair = request.onPortfolioJointRepair,
+                onSession = request.onPortfolioSession,
+                onRootPoint = request.onPortfolioRootPoint,
+                numericalCompanions = request.numericalCompanionParams?.let {
+                    FiniteNumericalOptions(
+                        it,
+                        numericalRepairCheck = request.numericalRepairCheck?.let { check ->
+                            NumericalRepairValidation(
+                                check,
+                                (request.toleranceCheck as? FiniteSourceAcceptance)?.leafToleranceModel,
+                            )
+                        },
+                    )
+                },
+                privateRebuildBudgetOnly = request.executionOptions.privateRebuildBudgetOnly ||
+                    privateScenario !== baseScenario,
+                automaticIntegerRows = request.admitsAutomaticIntegerRows(scenario, profile),
+                weightedSource = request.preparedPlan.weightedClauses,
+            )
+            try {
+                val opened = executor.openSingleResumableSearch(request.cancellation)
+                if (opened == null) executor.close()
+                opened
+            } catch (failure: Throwable) {
+                runCatching { executor.close() }.exceptionOrNull()?.let(failure::addSuppressed)
+                throw failure
+            }
+        }
+
+        FiniteEngine.LOCAL_SEARCH, FiniteEngine.MIXED, FiniteEngine.ALNS -> null
+    }
 }
 
 internal fun FinitePipeline.execute(

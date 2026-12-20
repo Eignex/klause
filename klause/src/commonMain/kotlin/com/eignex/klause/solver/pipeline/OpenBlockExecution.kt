@@ -20,8 +20,21 @@ internal fun solveOpenBlocks(
     val stop = params.cancellation.includingStop(params.timeout)
     // An unattained infimum needs a checked approach in the original source scope.
     if (values?.context?.allPremises { _, premise -> !premise.inequality.strict && !stop() } == false) return null
-    val blocks = layout.selection.projectBlocks(layout.groups, stop) ?: return null
+    val projected = layout.selection.projectBlocks(layout.groups, stop) ?: return null
     val objective = request.minimizedObjective
+    fun hasObjective(block: IndependentSourceProjection): Boolean {
+        if (objective == null) return false
+        return block.bools.any { objective.boolWeightValues.getOrElse(it) { 0L } != 0L } ||
+            block.ints.any { objective.intCoefficientValues.getOrElse(it) { 0L } != 0L } ||
+            block.reals.any { objective.realCoefficientValues.getOrElse(it) { 0.0 } != 0.0 }
+    }
+    val blocks = projected.sortedWith(
+        compareBy<IndependentSourceProjection>(
+            { if (hasObjective(it)) 1 else 0 },
+            { it.bools.size + it.ints.size + it.reals.size },
+            { it.factors.size },
+        ),
+    )
     val requests = blocks.map { block ->
         val model = block.selection.problem
         val selected = model.componentPlan(block.selection, cancellation = stop)
@@ -29,7 +42,8 @@ internal fun solveOpenBlocks(
             selected.forLinearConditions(model, retainEmptyTheory = true, cancellation = stop) ?: return null
         } else selected
         if (stop() || plan.theoryPipeline == ProblemPipeline.UNSUPPORTED_OPEN) return null
-        OpenTheoryRequest(model, objective?.let(block::objective), componentPlan = plan,
+        val blockObjective = if (hasObjective(block)) objective?.let(block::objective) else null
+        OpenTheoryRequest(model, blockObjective, componentPlan = plan,
             presolveConfig = request.presolveConfig, presolveCancellation = request.presolveCancellation,
             presolveBudget = request.presolveBudget, solutionSetSensitive = request.solutionSetSensitive)
     }
@@ -70,15 +84,17 @@ internal fun composeOpenBlocks(
                 when (val solved = result.result) {
                     is OpenTheoryResult.Unsat -> {
                         outcomes.add("UNSAT")
-                        return OpenTheoryExecution.Satisfy(OpenTheoryResult.Unsat(report()))
+                        return if (objective == null) OpenTheoryExecution.Satisfy(OpenTheoryResult.Unsat(report()))
+                        else OpenTheoryExecution.Optimize(OpenTheoryOptimum.Infeasible(report()))
                     }
                     is OpenTheoryResult.Sat -> {
-                        outcomes.add("SAT")
+                        outcomes.add(if (objective == null) "SAT" else "OPTIMAL")
                         points.add(block to solved.assignment)
                     }
                     is OpenTheoryResult.Unknown -> {
                         outcomes.add("UNKNOWN")
                         reason = solved.reason
+                        lower = null
                     }
                 }
             }
@@ -123,8 +139,8 @@ internal fun composeOpenBlocks(
             }
         }
     }
-    val joined = if (points.size == blocks.size && !stop()) {
-        joinIndependentWitnesses(request.model, points, stop)
+    val joined = if (points.size == blocks.size && !params.cancellation()) {
+        joinIndependentWitnesses(request.model, points, params.cancellation)
     } else null
     val incomplete = if (stop()) params.preparationStopReason(stop) else reason ?: TerminationReason.BudgetExhausted
     if (objective == null) {

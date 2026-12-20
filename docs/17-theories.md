@@ -70,13 +70,15 @@ incomplete; `TheoryCheck.Cancelled` leaves the fragment undecided, and an
 indeterminate required leaf cannot justify source exhaustion.
 
 An open linear request with independent factor blocks projects its objective
-and declarations into each child. Each child receives a share of the finite
-allowances and the same arithmetic policy. The parent joins witnesses, sums
-minimized bounds and checks the gap once in the parent objective. An unbounded
-block needs a feasible point in every other block. When an affine constraint
-is strict, optimization keeps the whole traversal so an unattained limit
-retains its checked approach in the original source coordinates. Explicit
-proof contexts and numerical models with auxiliary declarations also retain
+and declarations into each child, solving zero-objective blocks as satisfaction
+and smaller blocks first. Each child receives a share of the finite allowances
+and the same arithmetic policy. The parent joins witnesses (preserving a
+complete joined incumbent if a timeout stops the final block), sums minimized
+bounds and checks the gap once in the parent objective. An unbounded block
+needs a feasible point in every other block. When an affine constraint is
+strict, optimization keeps the whole traversal so an unattained limit retains
+its checked approach in the original source coordinates. Explicit proof
+contexts and numerical models with auxiliary declarations also retain
 whole-source acceptance.
 
 When an exact open factor source lacks a whole-source route, complete and mixed

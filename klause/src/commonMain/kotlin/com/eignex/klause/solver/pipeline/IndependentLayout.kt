@@ -15,6 +15,7 @@ import com.eignex.klause.solver.result.PresolvePreparationStage
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.ScanMeter
 import com.eignex.util.collections.Bits
+import com.eignex.util.collections.IntArrayList
 
 internal class IndependentSourceProjection(
     val source: Problem,
@@ -26,6 +27,20 @@ internal class IndependentSourceProjection(
 )
 
 private class IndependentCoordinates(val bools: IntArray, val ints: IntArray, val reals: IntArray)
+
+internal class GroupCoordinates(
+    val factors: IntArray,
+    val bools: IntArray,
+    val ints: IntArray,
+    val reals: IntArray,
+)
+
+internal class GroupLayout(
+    val groups: List<GroupCoordinates>,
+    val unusedBools: IntArray,
+    val unusedInts: IntArray,
+    val unusedReals: IntArray,
+)
 
 internal class IndependentLayout(
     val selection: PreparedFactorProjections,
@@ -148,6 +163,97 @@ private fun PreparedFactorProjections.independentFactorGroups(
             result[group][offsets[group]++] = index
         }
         return result.takeIf { scan.check() }
+    }
+}
+
+internal fun PreparedFactorProjections.extractGroupLayout(
+    groups: List<IntArray>,
+    stop: ExecutionControl,
+): GroupLayout? {
+    if (groups.isEmpty()) return GroupLayout(emptyList(), IntArray(0), IntArray(0), IntArray(0))
+    val source = problem
+    val targets = providers.encodingTargets
+    val seenBool = BooleanArray(source.numBoolVars)
+    val seenInt = BooleanArray(source.numIntVars)
+    val seenReal = BooleanArray(source.numRealVars)
+    val groupBools = IntArrayList()
+    val groupInts = IntArrayList()
+    val groupReals = IntArrayList()
+    ScanMeter(stop).use { scan ->
+        val extracted = ArrayList<GroupCoordinates>(groups.size)
+        for (indices in groups) {
+            groupBools.clear()
+            groupInts.clear()
+            groupReals.clear()
+            for (index in indices) {
+                val factor = source.factors[index]
+                if (!scan.visit(1L + factor.boolVars.size + factor.intVars.size + factor.variables.reals.size)) {
+                    return null
+                }
+                for (id in factor.boolVars) if (!seenBool[id]) {
+                    seenBool[id] = true
+                    groupBools.add(id)
+                }
+                for (id in factor.intVars) if (!seenInt[id]) {
+                    seenInt[id] = true
+                    groupInts.add(id)
+                }
+                for (id in factor.variables.reals) if (!seenReal[id]) {
+                    seenReal[id] = true
+                    groupReals.add(id)
+                }
+                for (target in targets) {
+                    val encoder = encoder(index, target)
+                    for (id in encoder.requiredBooleans.keys) {
+                        if (!scan.visit(1)) return null
+                        if (!seenBool[id.index]) {
+                            seenBool[id.index] = true
+                            groupBools.add(id.index)
+                        }
+                    }
+                    for (id in encoder.requiredIntegers) {
+                        if (!scan.visit(1)) return null
+                        if (!seenInt[id.index]) {
+                            seenInt[id.index] = true
+                            groupInts.add(id.index)
+                        }
+                    }
+                }
+            }
+            extracted.add(GroupCoordinates(indices, groupBools.toIntArray(), groupInts.toIntArray(),
+                groupReals.toIntArray()))
+        }
+        if (!scan.visit(source.numBoolVars.toLong() + source.numIntVars + source.numRealVars)) return null
+        val unusedBools = IntArrayList()
+        for (id in seenBool.indices) if (!seenBool[id]) unusedBools.add(id)
+        val unusedInts = IntArrayList()
+        for (id in seenInt.indices) if (!seenInt[id]) unusedInts.add(id)
+        val unusedReals = IntArrayList()
+        for (id in seenReal.indices) if (!seenReal[id]) unusedReals.add(id)
+        return if (scan.check()) {
+            GroupLayout(extracted, unusedBools.toIntArray(), unusedInts.toIntArray(), unusedReals.toIntArray())
+        } else null
+    }
+}
+
+internal fun PreparedFactorProjections.projectGroup(
+    group: GroupCoordinates,
+    stop: ExecutionControl,
+): IndependentSourceProjection? {
+    val coords = IndependentCoordinates(group.bools, group.ints, group.reals)
+    val mapping = problem.componentMapping(listOf(coords), stop) ?: return null
+    return componentSource(group.factors, coords, mapping, stop)
+}
+
+internal fun PreparedFactorProjections.projectGroups(
+    groups: List<GroupCoordinates>,
+    stop: ExecutionControl,
+): List<IndependentSourceProjection>? {
+    if (groups.isEmpty()) return emptyList()
+    val coords = groups.map { IndependentCoordinates(it.bools, it.ints, it.reals) }
+    val mapping = problem.componentMapping(coords, stop) ?: return null
+    return groups.mapIndexed { index, group ->
+        componentSource(group.factors, coords[index], mapping, stop) ?: return null
     }
 }
 
