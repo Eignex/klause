@@ -223,13 +223,20 @@ class InstanceClassifierTest {
     }
 
     @Test
-    fun `lp distinguishes general constraints from integer variable headers`() {
-        val continuous = """
+    fun `lp distinguishes general constraints nonlinear sections and integer variable headers`() {
+        val nonlinearLp = """
             Subject To
             Bounds
              1.5 <= x <= 2.5
             General Constraints
              y = POW ( x ^ 0.1 )
+            End
+        """.trimIndent()
+        val linearLp = """
+            Minimize
+             x + y
+            Subject To
+             x + y >= 1
             End
         """.trimIndent()
         val mixedInt = """
@@ -239,10 +246,23 @@ class InstanceClassifierTest {
              x
             End
         """.trimIndent()
+        val nonlinearMip = """
+            Maximize
+            Subject To
+            Generals
+             x
+            Nonlinear Objective
+             ( POW , -1 , -1 ) ( VARIABLE , x , 0 ) ( VARIABLE , y , 0 )
+            End
+        """.trimIndent()
 
-        assertEquals("LP", InstanceClassifier.fromSource(Format.LP, continuous).logic)
-        assertEquals(setOf("linear-real"), InstanceClassifier.fromSource(Format.LP, continuous).themes)
+        assertEquals("LP", InstanceClassifier.fromSource(Format.LP, nonlinearLp).logic)
+        assertEquals(setOf("nonlinear-real"), InstanceClassifier.fromSource(Format.LP, nonlinearLp).themes)
+        assertEquals("LP", InstanceClassifier.fromSource(Format.LP, linearLp).logic)
+        assertEquals(setOf("linear-real"), InstanceClassifier.fromSource(Format.LP, linearLp).themes)
         assertEquals("MIP", InstanceClassifier.fromSource(Format.LP, mixedInt).logic)
         assertEquals(setOf("mip", "linear-real"), InstanceClassifier.fromSource(Format.LP, mixedInt).themes)
+        assertEquals("MIP", InstanceClassifier.fromSource(Format.LP, nonlinearMip).logic)
+        assertEquals(setOf("mip", "nonlinear-real"), InstanceClassifier.fromSource(Format.LP, nonlinearMip).themes)
     }
 }

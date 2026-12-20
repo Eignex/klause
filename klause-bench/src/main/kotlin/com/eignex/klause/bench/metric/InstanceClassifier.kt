@@ -106,6 +106,12 @@ internal object InstanceClassifier {
         "general", "generals", "gen", "integer", "integers", "binary", "binaries", "bin",
         "semi-continuous", "semicontinuous", "semis", "semi",
     )
+    private val LP_NONLINEAR_HEADERS = setOf("nonlinear objective", "nonlinear constraints")
+    private val LP_GENCON_HEADERS = setOf("general constraints", "general constraint", "gencons", "g.c.")
+    private val LP_NONLINEAR_OP_REGEX = Regex(
+        """\b(?:POW|EXP|EXPA|LOG|LOGA|LOG_\d+(?:\.\d+)?|SIN|COS|TAN|SQRT|POLY|LOGISTIC|NORM)\b|\^""",
+        RegexOption.IGNORE_CASE,
+    )
     private val WHITESPACE_REGEX = Regex("""\s+""")
 
     // Deterministic features that depend only on format and collection identity, needing no source bytes.
@@ -185,7 +191,7 @@ internal object InstanceClassifier {
 
             Format.LP -> {
                 if (features.logic == "MIP") add("mip")
-                add("linear-real")
+                if (features.structure == "nonlinear") add("nonlinear-real") else add("linear-real")
             }
 
             Format.AMPL_NL -> {
@@ -441,12 +447,30 @@ internal object InstanceClassifier {
     }
 
     private fun lp(fmt: String, text: String): InstanceFeatures {
-        val hasIntegerSection = text.lineSequence().any { raw ->
-            val header = raw.substringBefore('\\').trim().lowercase()
-            header in LP_INTEGER_HEADERS
+        var hasIntegerSection = false
+        var hasNonlinear = false
+        var inGenCon = false
+        for (raw in text.lineSequence()) {
+            val line = raw.substringBefore('\\').trim()
+            if (line.isEmpty()) continue
+            val lower = line.lowercase()
+            when {
+                lower in LP_INTEGER_HEADERS -> {
+                    hasIntegerSection = true
+                    inGenCon = false
+                }
+                lower in LP_NONLINEAR_HEADERS -> {
+                    hasNonlinear = true
+                    inGenCon = false
+                }
+                lower in LP_GENCON_HEADERS -> inGenCon = true
+                lower == "end" || lower == "bounds" || lower == "bound" || lower == "subject to" -> inGenCon = false
+                inGenCon && LP_NONLINEAR_OP_REGEX.containsMatchIn(line) -> hasNonlinear = true
+            }
         }
         val logic = if (hasIntegerSection) "MIP" else "LP"
-        return InstanceFeatures(fmt, "arithmetic", 0, 0, boolHeavy = false, logic = logic)
+        val structure = if (hasNonlinear) "nonlinear" else "arithmetic"
+        return InstanceFeatures(fmt, structure, 0, 0, boolHeavy = false, logic = logic)
     }
 
     private fun amplNl(fmt: String, text: String): InstanceFeatures {
