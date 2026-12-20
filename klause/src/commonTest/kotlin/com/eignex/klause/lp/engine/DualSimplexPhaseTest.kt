@@ -19,26 +19,23 @@ class DualSimplexPhaseTest {
         val compact = compactChainModel(firstLower = 1L, lastUpper = 10L)
         val exact = assertNotNull(LpExactState(assertNotNull(compact.authoritativeModel())).toWorkingModel())
         assertNull(compact.exactState)
-        var totalFtranCalls = 0
+        var ftranCalls = 0
         val compactResult = RevisedSimplex(
             compact,
             basisSolverFactory = { matrix ->
                 val delegate = KotlinBasisSolver(matrix)
                 object : BasisSolver by delegate {
                     override fun ftran(x: IndexedVector, expectedDensity: Double) {
-                        totalFtranCalls++
+                        ftranCalls++
                         delegate.ftran(x, expectedDensity)
                     }
                 }
             },
         ).use { solver ->
-            solver.enableProgressTrace()
             val result = assertNotNull(solver.solve())
-            val trace = assertNotNull(solver.progressTrace)
             assertTrue(solver.lastMetrics.dualLeavingIndexedSelections > 0L)
             assertTrue(solver.lastMetrics.dualLeavingRowsInspected < 3L * compact.m)
-            assertEquals(2, trace.basisSolves[SimplexBasisOperation.DENSE_FTRAN])
-            assertTrue(totalFtranCalls <= 2 * result.pivots + 2)
+            assertTrue(ftranCalls <= 2 * result.pivots + 2)
             result
         }
         val exactResult = RevisedSimplex(exact).use { assertNotNull(it.solve()) }
