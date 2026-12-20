@@ -82,7 +82,8 @@ class PhaseSavingTest {
 
     @Test
     fun `rephase rotation into SOLUTION mode should prefer the incumbent phase`() {
-        val phase = PhaseSaving(1, 0, BacktrackParams(targetPhasing = true, solutionPhasing = true, rephaseInterval = 1))
+        val params = BacktrackParams(targetPhasing = true, solutionPhasing = true, rephaseInterval = 1)
+        val phase = PhaseSaving(1, 0, params)
         phase.onSolution(Sample(booleanArrayOf(true), longArrayOf()))
         phase.onConflictTick()
         assertEquals(listOf(1L, 0L), phase.applyPhase(VarRef.Bool(0), sequenceOf(0, 1)).toList())
