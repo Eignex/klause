@@ -1,7 +1,6 @@
 package com.eignex.klause.compile
 
 import com.eignex.klause.factor.IntFunctionLowering
-import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.lowering.IntComb
 import com.eignex.klause.lowering.LinComb

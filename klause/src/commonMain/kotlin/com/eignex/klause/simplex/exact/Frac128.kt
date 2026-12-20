@@ -1,6 +1,5 @@
 package com.eignex.klause.simplex.exact
 
-import com.eignex.util.numbers.BigFraction
 // Gcd-normalized signed 128-bit numerator (two's complement over `(nHi, nLo)`) over a positive 128-bit
 // denominator. Pivot chains that stay within 128 bits run here without big-integer allocation; the first
 // operation that escapes latches the overflow flag and the caller escalates to `BigFraction`.

@@ -7,7 +7,6 @@ import com.eignex.klause.localsearch.CostShaping
 import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchPreparation
-import com.eignex.klause.localsearch.LocalSearchSession
 import com.eignex.klause.localsearch.LocalSearchSolver
 import com.eignex.klause.localsearch.ObjectiveGuidance
 import com.eignex.klause.localsearch.WeightedClauseOccurrences

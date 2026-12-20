@@ -9,7 +9,6 @@ import com.eignex.klause.localsearch.LocalSearchSession
 import com.eignex.klause.localsearch.RepairEndpoint
 import com.eignex.klause.localsearch.RepairTrace
 import com.eignex.klause.lp.bounding.LpConfig
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.IncumbentBootstrapSearch
 import com.eignex.klause.solver.InstructionSlicedSearch

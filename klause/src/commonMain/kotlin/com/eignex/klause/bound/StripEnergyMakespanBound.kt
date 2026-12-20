@@ -3,7 +3,6 @@ package com.eignex.klause.bound
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.factor.scheduling.Diffn
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.lp.relaxation.MakespanLinks
 import com.eignex.klause.lp.relaxation.SchedulingView
 import com.eignex.klause.lp.relaxation.energeticRhs
 import com.eignex.klause.lp.relaxation.prepareMakespanLinks

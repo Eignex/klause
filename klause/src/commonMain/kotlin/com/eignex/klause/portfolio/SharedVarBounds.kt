@@ -8,7 +8,6 @@ import com.eignex.klause.solver.incumbent.ModelEvidence
 import com.eignex.klause.solver.incumbent.ModelEvidenceVerifier
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.incumbent.Verification
-import com.eignex.kumulant.core.Concurrency
 import com.eignex.util.concurrent.Mutex
 
 // Cross-arm globally valid level-0 integer-variable bounds of one portfolio: the intersection of the root bounds

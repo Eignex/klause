@@ -1,7 +1,6 @@
 package com.eignex.klause.factor.global.internals
 
 import com.eignex.klause.config.DEFAULT_DOMAIN_WALK_CAP
-import com.eignex.klause.factor.arithmetic.internals.collectHoleAndBoundAntecedents
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.values
 import com.eignex.klause.propagation.PropagationState

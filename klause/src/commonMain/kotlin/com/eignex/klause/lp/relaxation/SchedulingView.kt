@@ -1,6 +1,5 @@
 package com.eignex.klause.lp.relaxation
 
-import com.eignex.klause.bound.CumulativeFlowBound
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.rootDomainOf
