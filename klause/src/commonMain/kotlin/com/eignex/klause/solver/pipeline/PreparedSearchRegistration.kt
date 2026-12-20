@@ -1,6 +1,5 @@
 package com.eignex.klause.solver.pipeline
 
-import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.CpSearchComponent
 import com.eignex.klause.solver.result.HintIndexOutcome
@@ -24,80 +23,23 @@ internal class SearchComponentOpening(
     val smtStats: SmtStatsSink?,
     val theorySolveStop: ExecutionControl?,
     private val resources: SearchInvocationResources,
-    val openHintFlips: Long? = null,
 ) {
     private val proposals = ArrayList<SearchBranchProposal>()
-    private var primitiveHints: Pair<IntArray, SearchCandidateHints>? = null
-    private var releaseHints: (() -> Unit)? = null
-    private var pointAvailable: (() -> Boolean)? = null
-    private var knownBool: (Int) -> Boolean? = { null }
-    private var primitiveHintFlips: Long? = null
-
-    fun registerCandidateHints(
-        variables: IntArray,
-        hints: SearchCandidateHints,
-        release: () -> Unit,
-        available: (() -> Boolean)? = null,
-        knownBool: (Int) -> Boolean? = { null },
-        openHintFlips: Long? = null,
-    ) {
-        check(primitiveHints == null) { "candidate hints already have an owner" }
-        primitiveHints = variables to hints
-        releaseHints = release
-        pointAvailable = available
-        this.knownBool = knownBool
-        primitiveHintFlips = openHintFlips
-        own(AutoCloseable { release() })
-    }
 
     fun candidateHints(source: Problem, defaultComponent: SearchComponent? = null): SearchCandidateHints {
         var accounted = false
-        fun outcome(value: HintIndexOutcome) {
-            accounted = true
-            smtStats?.hintUsage?.index(value)
-        }
         try {
-            val registered = primitiveHints
-            if (registered == null) {
-                val component = defaultComponent as? ExactLiraSearchComponent
-                val direct = if (openHintFlips == null && component != null) {
-                    component.partialPointHints(cancellation, defaultOpening = true)?.second.also {
-                        if (it != null) component.useDefaultDisjunctionHints()
-                    }
-                } else null
-                if (direct == null) outcome(HintIndexOutcome.NO_PROVIDER) else accounted = true
-                return direct ?: SearchCandidateHints.None
+            val component = defaultComponent as? ExactLiraSearchComponent
+            val direct = component?.partialPointHints(cancellation, defaultOpening = true)?.second?.also {
+                component.useDefaultDisjunctionHints()
             }
-            val (variables, hints) = registered
-            if (source.factors.size > SourceConjunctionHints.MAX_INDEX_ENTRIES) {
-                outcome(HintIndexOutcome.SOURCE_LIMIT)
-                releaseHints?.invoke()
-                return SearchCandidateHints.None
+            if (direct == null) {
+                accounted = true
+                smtStats?.hintUsage?.index(HintIndexOutcome.NO_PROVIDER)
+            } else {
+                accounted = true
             }
-            if (cancellation()) {
-                outcome(HintIndexOutcome.STOPPED)
-                releaseHints?.invoke()
-                return SearchCandidateHints.None
-            }
-            val clauses = ArrayList<Clause>()
-            for (factor in source.factors) {
-                cancellation.charge(1)
-                if (cancellation()) {
-                    outcome(HintIndexOutcome.STOPPED)
-                    releaseHints?.invoke()
-                    return SearchCandidateHints.None
-                }
-                if (factor is Clause) clauses += factor
-            }
-            accounted = true
-            val compiled = SourceConjunctionHints.create(clauses, source.numBoolVars, variables, hints, cancellation,
-                usage = smtStats?.hintUsage, available = pointAvailable, knownBool = knownBool)
-            if (compiled != null) {
-                own(compiled)
-                return if (primitiveHintFlips == 0L) SearchCandidateHints.None else compiled
-            }
-            releaseHints?.invoke()
-            return SearchCandidateHints.None
+            return direct ?: SearchCandidateHints.None
         } finally {
             if (!accounted) smtStats?.hintUsage?.index(HintIndexOutcome.ABORTED)
         }
@@ -155,10 +97,9 @@ internal class PreparedSearchRegistrations(
         learnedDb: SearchLearnedDbParams,
         smtStats: SmtStatsSink?,
         theorySolveStop: ExecutionControl?,
-        openHintFlips: Long? = null,
     ): PlannedSearch {
         val resources = SearchInvocationResources()
-        val opening = SearchComponentOpening(cancellation, smtStats, theorySolveStop, resources, openHintFlips)
+        val opening = SearchComponentOpening(cancellation, smtStats, theorySolveStop, resources)
         try {
             val groups = registrations.map { it.open(opening) }
             val components = groups.flatten()

@@ -326,26 +326,13 @@ data class BacktrackParams(
     /** Learn exact mandatory integer rows from finite conflicts; disabled by default. */
     val integerRowLearning: Boolean = false,
     /**
-     * Enforce the incumbent as a refutable pseudo-Boolean cutoff for a pure-Boolean weighted objective: each
-     * incumbent `K` posts `Σ boolWeights·x ≤ K − 1` at the root, so cutting-planes conflict analysis can refute it
-     * to prove optimality. Ignored when the objective is a single integer variable. Disabled by default because
-     * the cutoff constrains the search for improving incumbents.
-     */
-    val pbObjectiveCutoff: Boolean = false,
-    /**
      * Objective-guided value selection on the minimization path: try each variable's objective-improving value
      * first (the cost-minimizing polarity or domain end), replacing [valueSelector]. Disabled by default because
      * a uniform default would collapse value-order diversity across portfolio arms.
      */
     val objectiveGuidedValues: Boolean = false,
-    /** Collect bounded factor-family propagation, reason and learned-use diagnostics. */
-    val propagationAttribution: Boolean = false,
-    /** Retry bounded historical Table reasons against the minimized conflict frontier. */
-    val historicalTableReasons: Boolean = false,
     /** Prefer lower measured family work within a bounded, starvation-protected queue prefix. */
     val costAwarePropagation: Boolean = false,
-    /** Check recorded redundancy failures before reconstructing sibling historical reasons. */
-    val reasonPreflight: Boolean = false,
     /**
      * Private Boolean work: zero disables, positive values bound manual trials, and -1 selects
      * automatic parity admission within a 4,194,304-work grant.

@@ -61,15 +61,6 @@ class PortfolioWorker private constructor(
     // In the pool's objective units; null closes bounds exactly.
     internal var optimalityGap: OptimalityGap? = null
 
-    internal var publicationExchange: IncumbentExchange<Sample, Double>? = null
-
-    internal fun <T> withPublicationBatch(cancellation: ExecutionControl, action: () -> T): T {
-        val exchange = publicationExchange ?: return action()
-        val meter = checkNotNull(sharingMeter)
-        return exchange.withBufferedOffers(cancellation, meter::incumbentEvent,
-            { block -> meter.timed(SharingChannel.Incumbents, block) }, action)
-    }
-
     internal val signals: Set<Signal>
         get() = (if (withInstructions) COUNTED_SIGNALS else SEARCH_SIGNALS) + sharing.map { it.signal }
 

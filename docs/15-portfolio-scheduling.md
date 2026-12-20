@@ -200,61 +200,13 @@ incumbent trials keep their separate policies. Heuristics remain under reward
 selection, as do restarting workers in the default scope. Scheduling grants no proof
 authority and does not change incumbent validation or terminal admission.
 
-`portfolio-proof-share=S` sets the share from 0.5 through 1 (default 0.5), and
-`portfolio-proof-workers=complete` also covers complete sessions with internal
-restarts (default `retained`). Both scopes require source proof authority and a
-resumable session and exclude witness and improvement-only workers. Both controls
-apply to curated single-core finite optimization through the solve facade, where
-source annotation workers stay in the curated pool, and reject explicit recipes, arm
-counts, satisfaction and parallel execution. They change only the floor after an
-incumbent; work diagnostics apply the share to charged work.
-
-### Probe, reward and start controls
-
-Two opt-in start controls, `portfolio-lp-start` and `portfolio-probes`, reshape the
-start of a curated single-core mixed finite integer optimization. They require the
-default arm count, a source without Boolean or real columns and no source search
-annotations, except where noted, and reject explicit pools, arm counts and backtrack
-edits; `portfolio-probes` also requires a containing deadline and rejects the work
-diagnostic schedule. Neither control adds or removes a worker, changes a worker's
-slot, seed or private state, renews a work or time allowance, or grants witness,
-bound or proof authority; initial attempts and complete-worker coverage stay owed.
-
-- `portfolio-lp-start=after-probes` defers the curated LP workers' first probes until
-  the other initially eligible workers have each had one attempt, or an accepted
-  incumbent admits them sooner; failed attempts also advance this boundary.
-- `portfolio-probes=leader-half` gives the leading initially eligible complete
-  worker half the probe budget, the others sharing the rest; `lp-transfer` moves
-  half of each eligible LP probe's weight to the leading complete non-LP worker.
-  Shares bound each offer against remaining time and fix no durations.
-- `portfolio-probes=heuristic-second` gives the first eligible local-search worker
-  the probe after the leading complete worker. It also accepts Boolean columns,
-  including clausal and pseudo-Boolean sources, and keeps annotation workers.
-- `portfolio-probes=family-work` delays further initial local-search queries until
-  one eligible worker alone has spent the base work allowance; failed workers' work
-  is not combined, and a retired or unavailable sampler lets the next eligible one
-  supply its own sample. `heuristic-work` applies the gate to LS and ALNS, including
-  workers that need an incumbent; `alns-work` keeps LS eligible and defers only ALNS.
-  Probe fractions keep the full initial pool as denominator. With segment
-  publications, pending offers finish their checks before the sample settles.
-
-`portfolio-reward` replaces only the reward of a finite portfolio schedule; it changes
-neither worker admission nor complete-worker coverage and supplies no witness or
-proof authority. `source` keeps ordinary feasibility rewards but, once a source
-incumbent exists, rewards only accepted strict improvements and terminal closure;
-violation reductions, deductions and sharing credit stay observable without earning
-turns. `source-rate` also keeps feasibility rewards before the first incumbent and
-then prices finite accepted objective gains against observed factory and segment
-time, including preparation and coordinator checks, comparing a worker's rate with
-the other workers' cumulative rates; accepted terminal closure earns a unit reward.
-Failed and refuted segments earn zero while their cost counts, unproductive time
-stays owed until the worker's next priced gain, and the first witness supplies no
-invented gain; gains accumulate on a common normalized scale. `source-rate-family`
-also prices gains per family: after an incumbent every paid segment supplies
-fractional evidence weighted by its time, plus the worker's first factory cost, in
-base slices, and the family evidence keeps the `phase-retention` share across the
-first witness. Classification priors stay fixed, and source preparation, final
-retirement and independent checks stay in the containing run's accounting.
+`portfolio-proof-share=S` sets the share from 0.5 through 1 (default 0.5). Coverage
+requires source proof authority and a resumable non-restarting session and excludes
+witness and improvement-only workers. It applies to curated single-core finite
+optimization through the solve facade, where source annotation workers stay in the
+curated pool, and rejects explicit recipes, arm counts, satisfaction and parallel
+execution. It changes only the floor after an incumbent; work diagnostics apply the
+share to charged work.
 
 ### Phase progress and cost
 
@@ -262,12 +214,7 @@ retirement and independent checks stay in the containing run's accounting.
 terminal closure. Segment phases follow selection, except an accepted terminal moves
 its segment to proof closure. Candidate construction and repeated proposals are not
 accepted progress. Closure credit describes the coordinator's source authority, not
-an independently checked proof. `PortfolioRewardPolicy` is an opt-in callback on the
-settled phase, accepted count, native work, inclusive time and contribution deltas;
-it can replace the rate reward while family priors, clause-use credit and
-complete-worker coverage keep their owners. The default reward does not score
-terminal closure; the callback can. Idle downstream-use credit reaches the callback
-with zero new work or time. Auxiliary productivity and retirement use the ordinary
+an independently checked proof. Auxiliary productivity and retirement use the ordinary
 accepted and use evidence, so a custom score cannot extend a trial or change its
 admission.
 
@@ -613,16 +560,6 @@ receives continuation after owed complete-worker coverage, within its active cap
 companion's allowance retires it. This trial earns no incumbent reward and renews no
 work, allocation or active time; a declined center clears the request, and later
 proposals use ordinary selection.
-
-`companion-repair=adaptive` requires completion and follows the small start with
-the adaptive width sequence; fixed repair is the default. When a small trial is
-refuted or improves without changing any Boolean or integer coordinate, the next
-proposal frees at most one more connected integer, within the ordinary
-thirty-two-integer and traversal ceilings, before the adaptive sequence resumes; a
-disconnected component can supply fewer coordinates. A continuous-only improvement
-still enters ordinary exact publication. Completion or decline of that proposal ends
-the trial, and cancellation, exhaustion and the active, work and allocation limits
-still bound it.
 
 With progress reporting, joint repair streams a bounded number of comparison events
 per worker, distinguishing offered, completed and discovered objectives against the

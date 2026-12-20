@@ -197,19 +197,6 @@ witness checker. A pure local-search pool has no shared pools; learned clauses a
 exchanged only when at least two backtrack workers exist, and cuts only when the
 scenario opts in.
 
-In curated single-core mixed finite integer optimization without Boolean or
-real columns and with a containing deadline, `portfolio-publications=segment`
-coalesces private local-search offers within one query: the worker retains one
-immutable candidate, ranked by its canonical objective, and offers it at the
-query boundary. Failed queries discard the pending offer and expiration before
-installation withholds it; no candidate queue or rejected-point history survives
-the query. Direct public exchange offers, private-coordinate workers and ALNS
-keep their immediate publication paths. Explicit pools, annotations, parallel
-execution and the work diagnostic schedule reject the policy; the default is
-`immediate`. Query time includes the deferred offer, which the LS publication
-phase and incumbent sharing time also report; these overlapping measures must
-not be added.
-
 #### Clause pool
 
 The clause pool is an append-only store of session-portable learned nogoods,

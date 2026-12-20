@@ -258,9 +258,7 @@ declines rather than failing the candidate.
 While Booleans remain open, a completed partial point from the LP can
 guide which polarity search tries first for a primitive comparison. Every row
 sharing an activator must agree, or that activator receives no preference. These
-guesses only order exhaustive Boolean splits. The `openHintFlips` allowance
-controls them: null enables direct preferences, a positive value also enables
-compound clause preferences, and zero disables steering.
+guesses only order exhaustive Boolean splits.
 For rows without Boolean terms, completed preferences are reusable for the same
 owned point values. Rows with Boolean terms require fresh evaluation, and closing
 the component releases the retained point and preferences.

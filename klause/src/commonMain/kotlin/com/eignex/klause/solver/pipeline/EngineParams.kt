@@ -58,8 +58,6 @@ import com.eignex.klause.portfolio.EngineMix
 import com.eignex.klause.portfolio.Kind
 import com.eignex.klause.portfolio.LocalSearchCatalog
 import com.eignex.klause.portfolio.PortfolioScenario
-import com.eignex.klause.portfolio.SourceProgressReward
-import com.eignex.klause.portfolio.SourceRateReward
 
 /** Invalid solver-policy configuration. */
 class PipelineConfigException(message: String) : RuntimeException(message)
@@ -148,10 +146,10 @@ val BACKTRACK_OVERRIDE_KEYS = listOf(
     "lp-auto-off-reprobe",
     "lp-component-split", "lp-component-reuse",
     "lp-adaptive-work",
-    "lp-branching", "lp-directional-advice", "lp-variable-shaving", "lp-root-cuts",
-    "pb-learning", "pb-objective-cutoff", "integer-row-learning", "integer-row-admission", "integer-row-reuse",
+    "lp-branching", "lp-directional-advice", "lp-root-cuts",
+    "pb-learning", "integer-row-learning", "integer-row-admission", "integer-row-reuse",
     "arithmetic-learning-work", "arithmetic-learning-allocation-bytes",
-    "propagation-attribution", "historical-table-reasons",
+    "cost-aware-propagation",
     "objective-guided-values",
     "var-selector", "val-selector",
 )
@@ -214,7 +212,6 @@ internal fun backtrackOverride(p: ExecutionOptionReader, allowSelectors: Boolean
     val lpAdaptiveWork = p[ExecutionOption.lpAdaptiveWork]
     val lpBranching = p[ExecutionOption.lpBranching]
     val lpDirectionalAdvice = p[ExecutionOption.lpDirectionalAdvice]
-    val lpVariableShaving = p[ExecutionOption.lpVariableShaving]
     val lpRootCuts = p[ExecutionOption.lpRootCuts]
     val pbLearning = p[ExecutionOption.pbLearning]
     val integerRowLearning = p[ExecutionOption.integerRowLearning]
@@ -226,11 +223,7 @@ internal fun backtrackOverride(p: ExecutionOptionReader, allowSelectors: Boolean
     val arithmeticLearningAllocationBytes = p[ExecutionOption.arithmeticLearningAllocationBytes]?.also {
         if (it < 0) pipelineConfigError("arithmetic learning allowances must be non-negative")
     }
-    val propagationAttribution = p[ExecutionOption.propagationAttribution]
-    val historicalTableReasons = p[ExecutionOption.historicalTableReasons]
     val costAwarePropagation = p[ExecutionOption.costAwarePropagation]
-    val reasonPreflight = p[ExecutionOption.reasonPreflight]
-    val pbObjectiveCutoff = p[ExecutionOption.pbObjectiveCutoff]
     val objectiveGuidedValues = p[ExecutionOption.objectiveGuidedValues]
     val varKind = if (allowSelectors) p[ExecutionOption.variableSelector] else null
     val valKind = if (allowSelectors) p[ExecutionOption.valueSelector] else null
@@ -246,11 +239,10 @@ internal fun backtrackOverride(p: ExecutionOptionReader, allowSelectors: Boolean
         inprocessingWarmupWork, inprocessingProbeInterval,
         lpAutoOff, lpComponentSplit, lpComponentReuse,
         lpAdaptiveWork,
-        lpBranching, lpVariableShaving, lpRootCuts, pbLearning,
-        pbObjectiveCutoff, integerRowLearning, integerRowAdmission, integerRowReuse,
+        lpBranching, lpRootCuts, pbLearning,
+        integerRowLearning, integerRowAdmission, integerRowReuse,
         arithmeticLearningWork, arithmeticLearningAllocationBytes,
-        propagationAttribution, historicalTableReasons, costAwarePropagation,
-        reasonPreflight,
+        costAwarePropagation,
         objectiveGuidedValues, lpDirectionalAdvice,
     )
     if (scalars.all { it == null } && varKind == null && valKind == null) return null
@@ -302,7 +294,6 @@ internal fun backtrackOverride(p: ExecutionOptionReader, allowSelectors: Boolean
         lpAdaptiveWork?.let { out = out.copy(lpPlan = out.lpPlan.copy(boundAdaptiveWork = it)) }
         lpBranching?.let { out = out.copy(lpPlan = out.lpPlan.copy(branching = it)) }
         lpDirectionalAdvice?.let { out = out.copy(lpDirectionalAdvice = it) }
-        lpVariableShaving?.let { out = out.copy(lpPlan = out.lpPlan.copy(variableShaving = it)) }
         lpRootCuts?.let { out = out.copy(lpPlan = out.lpPlan.copy(rootCutHarvest = it)) }
         pbLearning?.let { out = out.copy(pbLearning = it) }
         integerRowLearning?.let { out = out.copy(integerRowLearning = it) }
@@ -310,11 +301,7 @@ internal fun backtrackOverride(p: ExecutionOptionReader, allowSelectors: Boolean
         integerRowReuse?.let { out = out.copy(integerRowReuse = it) }
         arithmeticLearningWork?.let { out = out.copy(arithmeticLearningWork = it) }
         arithmeticLearningAllocationBytes?.let { out = out.copy(arithmeticLearningAllocationBytes = it) }
-        propagationAttribution?.let { out = out.copy(propagationAttribution = it) }
-        historicalTableReasons?.let { out = out.copy(historicalTableReasons = it) }
         costAwarePropagation?.let { out = out.copy(costAwarePropagation = it) }
-        reasonPreflight?.let { out = out.copy(reasonPreflight = it) }
-        pbObjectiveCutoff?.let { out = out.copy(pbObjectiveCutoff = it) }
         objectiveGuidedValues?.let { out = out.copy(objectiveGuidedValues = it) }
         varKind?.let { out = out.copy(variableSelector = it.selector(out.randomSeed)) }
         valKind?.let { out = out.copy(valueSelector = it.selector()) }
@@ -694,17 +681,6 @@ internal fun buildPortfolioScenario(
         pipelineConfigError("reproducible mode requires one core")
     }
     val phaseRetention = p[ExecutionOption.phaseRetention]
-    val rewardPolicy = when (val reward = p[ExecutionOption.portfolioReward]?.lowercase()) {
-        null, "ordinary" -> null
-        "source" -> SourceProgressReward
-        "source-rate" -> SourceRateReward()
-        "source-rate-family" -> SourceRateReward(priceFamilies = true)
-        else -> pipelineConfigError(
-            "portfolio-reward expects ordinary|source|source-rate|source-rate-family, got `$reward`")
-    }
-    if (reproducible && rewardPolicy is SourceRateReward) {
-        pipelineConfigError("reproducible mode does not support wall-time rate rewards")
-    }
     val reseedStaleThreshold = p[ExecutionOption.reseedStaleThreshold]
     val reportLsResiduals = p[ExecutionOption.lsResiduals] ?: false
     val reportLsPhaseTimes = p[ExecutionOption.lsPhaseTimes] ?: false
@@ -718,7 +694,7 @@ internal fun buildPortfolioScenario(
     if (sliceGrowth != null && (!sliceGrowth.isFinite() || sliceGrowth < 1.0)) {
         pipelineConfigError("slice-growth must be finite and >= 1")
     }
-    p.finish("portfolio", "arms, ls, bt, seed, lambda, clause-share-lbd, clause-share-len, slice-work, slice-max-work, slice-growth, portfolio-work, reproducible, root-maintenance, sharing-memory-bytes, portfolio-progress, portfolio-reward, core-early, companion-active-ms, core-refinement, phase-retention, reseed-stale-threshold, ls-residuals, ls-phase-times")
+    p.finish("portfolio", "arms, ls, bt, seed, lambda, clause-share-lbd, clause-share-len, slice-work, slice-max-work, slice-growth, portfolio-work, reproducible, root-maintenance, sharing-memory-bytes, portfolio-progress, core-early, companion-active-ms, core-refinement, phase-retention, reseed-stale-threshold, ls-residuals, ls-phase-times")
     if (armsParam != null && (ls != null || bt != null)) {
         pipelineConfigError("portfolio: set either `arms=N` or `ls=/bt=`, not both")
     }
@@ -764,7 +740,6 @@ internal fun buildPortfolioScenario(
         coreRefinement = coreRefinement,
         companionActiveMillis = companionActiveMillis,
         reportPortfolioProgress = portfolioProgress,
-        rewardPolicy = rewardPolicy,
         explicitArms = armsParam != null || ls != null || bt != null,
         rootMaintenance = rootMaintenance,
         reproducible = reproducible,

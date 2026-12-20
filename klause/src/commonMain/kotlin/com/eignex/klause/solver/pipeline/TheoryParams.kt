@@ -25,13 +25,11 @@ enum class OpenBranching(
     }
 }
 
-internal const val DEFAULT_HINT_MIN_SPLITS = 128L
-
 /** Cooperative limits shared by complete open-model theories. */
 data class TheoryParams(
     /** Maximum theory-check allowance; this is not a complete leaf count. */
     val maxLeaves: Long = Long.MAX_VALUE,
-    /** Solve-wide deterministic open-theory work allowance, covering the hint draw and the traversal. */
+    /** Solve-wide deterministic open-theory work allowance, covering the traversal. */
     val openWorkLimit: Long = Long.MAX_VALUE,
     /** Maximum committed shared decisions, independent of open-theory work accounting. */
     val maxDecisions: Long = Long.MAX_VALUE,
@@ -42,20 +40,6 @@ data class TheoryParams(
     /** LBD at or below which a learned clause is retained across reductions. */
     val lbdGlue: Int = 2,
     /**
-     * Local-search allowance for the request's one unverified Boolean hint draw, or null to draw none.
-     *
-     * A hint buys only branch order and costs work before the first decision. Zero runs the producer under an
-     * allowance it cannot reach a proposal within, which separates the producer's cost from the proposal's
-     * effect. The setting also gates point and source-clause preferences: null permits direct primitive point
-     * preferences for one linear completion owner, zero permits construction observations without publishing a
-     * component preference, and a positive value permits indexed preferences after caller or deferred hints
-     * decline.
-     *
-     * A ceiling on the draw, not an allowance beside [openWorkLimit]: the draw spends what that budget has
-     * left and is charged there.
-     */
-    val openHintFlips: Long? = null,
-    /**
      * Boolean branching for each feasibility traversal.
      *
      * [OpenBranching.Automatic] selects activity for a complete mixed worker with one default point owner.
@@ -64,11 +48,6 @@ data class TheoryParams(
      * arithmetic residual at a leaf.
      */
     val openBranching: OpenBranching = OpenBranching.Automatic,
-    /**
-     * Splits that must consult the hint before its allowance is spent drawing one, so the search shows it is
-     * branching-bound first. One draws at the first split.
-     */
-    val openHintMinSplits: Long = DEFAULT_HINT_MIN_SPLITS,
     /** Wall-clock timeout token, kept separate from external cancellation for result reporting. */
     val timeout: ExecutionControl = ExecutionControl.Never,
     /** Cooperative cancellation token. */
@@ -103,7 +82,5 @@ data class TheoryParams(
         require(sharedRestart == null || sharedRestart > 0) { "shared restart must be positive" }
         require(maxLearnedClauses == null || maxLearnedClauses >= 0) { "learned clause cap must not be negative" }
         require(lbdGlue >= 0) { "glue threshold must not be negative" }
-        require(openHintFlips == null || openHintFlips >= 0) { "hint allowance must not be negative" }
-        require(openHintMinSplits >= 1) { "hint split threshold must be positive" }
     }
 }

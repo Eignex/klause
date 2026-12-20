@@ -273,7 +273,6 @@ internal class ResumableMinimize(
     private var lastExternalCutoff = Double.POSITIVE_INFINITY
     private var observedExternalCutoff: Double? = null
     private var lastObjBoundAsserted: Long? = null
-    private var lastBoolCutoffValue: BigFraction? = null
     private var lastOpenCutoff: Long? = null
 
     private fun externalCutoff(): Double {
@@ -599,8 +598,7 @@ internal class ResumableMinimize(
             val preparation = PropagationPreparation(
                 problem, runEndToken(), params.propagationCancelFloor, params.pbLearning ?: (problem.numIntVars == 0),
                 cumulativeUnarySubsets = problem.numRealVars == 0 && params.useCumulativeUnarySubsets,
-                attribution = params.propagationAttribution, historicalTables = params.historicalTableReasons,
-                costAware = params.costAwarePropagation, reasonPreflight = params.reasonPreflight,
+                costAware = params.costAwarePropagation,
             )
             var root: PropagationSession? = null
             while (root == null) {
@@ -617,10 +615,7 @@ internal class ResumableMinimize(
                 params.propagationCancelFloor,
                 nativeSat = params.nativeSat ?: true,
                 pbLearning = params.pbLearning ?: (problem.numIntVars == 0),
-                attribution = params.propagationAttribution,
-                historicalTables = params.historicalTableReasons,
                 costAware = params.costAwarePropagation,
-                reasonPreflight = params.reasonPreflight,
                 cumulativeUnarySubsets = problem.numRealVars == 0 && params.useCumulativeUnarySubsets,
                 rebindable = rebindable,
             )).also {
@@ -632,8 +627,7 @@ internal class ResumableMinimize(
                         params.integerRowLearning && params.integerRowAdmission,
                 )
                 it.configureMixedIntegerBlockFastPath(solver.mixedIntegerBlockFastPath)
-                it.configureAttribution(params.propagationAttribution, params.historicalTableReasons,
-                    params.costAwarePropagation, params.reasonPreflight)
+                it.configureScheduling(params.costAwarePropagation)
             },
             branching = CpBranching.None,
         ).also {
@@ -1062,7 +1056,6 @@ internal class ResumableMinimize(
         incumbents = minimizingSampleExchange(problem, params.toleranceCheck)
         objVarBest = null
         lastObjBoundAsserted = null
-        lastBoolCutoffValue = null
         lastOpenCutoff = null
         done = null
         pendingIncumbent = null
@@ -1276,7 +1269,7 @@ internal class ResumableMinimize(
 
     // True iff the bound empties the root, proving the incumbent optimal.
     private fun assertObjectiveBoundAtRoot(): Boolean {
-        val selected = singleObj ?: return postBoolObjectiveCutoffAtRoot()
+        val selected = singleObj ?: return false
         val objectiveVar = selected.varId
         val b = objVarBest ?: return false
         val ascending = selected.ascending
@@ -1299,21 +1292,6 @@ internal class ResumableMinimize(
             if (session.implyIntAtMost(b.varId, b.hi) is PropagationResult.Unsat) return true
         }
         return false
-    }
-
-    // For a pure-Boolean weighted objective, post the incumbent cutoff `Σ boolWeights_b·x_b ≤ bestObj − constant − 1`
-    // as a permanent pseudo-Boolean constraint, so cutting-planes learning can refute it and prove optimality; tree
-    // exhaustion alone rarely closes a weighted-Boolean objective. Re-posts only when the incumbent improved.
-    // True iff it empties the root.
-    private fun postBoolObjectiveCutoffAtRoot(): Boolean {
-        if (!params.pbObjectiveCutoff) return false
-        val best = incumbents.current()?.objective?.exact ?: return false
-        if (best == lastBoolCutoffValue) return false
-        val cutoff = booleanObjectiveCutoff(problem, objective, best) ?: return false
-        lastBoolCutoffValue = best
-        return session.addLearnedPb(
-            cutoff.weights, cutoff.literals, cutoff.degree, lbd = 1, permanent = true,
-        ) is PropagationResult.Unsat
     }
 
     // Returns the incumbent to surface when this call installed it, else null. Admission is sampleAdmission's.

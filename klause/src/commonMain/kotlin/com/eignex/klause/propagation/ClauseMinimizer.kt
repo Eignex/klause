@@ -15,10 +15,6 @@ internal interface ReasonGraph {
 
     // Null for a decision or leaf.
     fun antecedentsOf(v: Int): IntArray?
-
-    fun knownLeaf(v: Int): Boolean = false
-
-    fun deferredReason(v: Int): Boolean = false
 }
 
 // Self-subsuming then binary-resolution minimization of every 1UIP clause. Dropping a redundant literal yields a
@@ -181,13 +177,6 @@ internal class ClauseMinimizer(private val state: PropagationState, private val 
                     }
 
                     else -> {
-                        if (state.reasonPreflight && redIdxStack[top] == 0 && i < ant.size) {
-                            state.checkFiniteWork()
-                            if (graph.deferredReason(u) && hasFailedSibling(v, ant, i, inClause, cache)) {
-                                rejectPath(cache)
-                                return false
-                            }
-                        }
                         val uAnt = graph.antecedentsOf(u)
                         if (uAnt == null) {
                             cache.put(u, 0)
@@ -217,32 +206,6 @@ internal class ClauseMinimizer(private val state: PropagationState, private val 
             redIdxStack.removeAtSwap(top)
         }
         return true
-    }
-
-    private fun hasFailedSibling(
-        v: Int,
-        antecedents: IntArray,
-        start: Int,
-        inClause: BitSet,
-        cache: MutableIntIntMap,
-    ): Boolean {
-        val bools = state.problem.numBoolVars
-        for (i in start until antecedents.size) {
-            state.checkFiniteWork()
-            val u = Lit.variable(antecedents[i])
-            if (u == v) continue
-            if (u >= bools && v >= bools && state.atoms.intVar[u - bools] == state.atoms.intVar[v - bools]) {
-                return true
-            }
-            if (graph.levelOf(u) <= 0 || (u < inClause.size && inClause[u])) continue
-            val cached = cache.getOrDefault(u, -1)
-            val leaf = cached < 0 && graph.knownLeaf(u)
-            if (leaf) cache.put(u, 0)
-            if ((u < onPath.size && onPath[u]) || cached == 0 || leaf) {
-                return true
-            }
-        }
-        return false
     }
 
     private fun rejectPath(cache: MutableIntIntMap) {

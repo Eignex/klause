@@ -64,15 +64,6 @@ and a stopped lazy reason is unavailable rather than an empty premise list, so
 conflict analysis discards its unfinished learned result. A completed index stays
 available across retraction and later invocations.
 
-An opt-in conflict analysis can retry one unextended ground-table reason,
-within fixed row, cell, column and premise limits, against the frozen literals of the
-ordinary minimized clause that its original reason did not introduce. It keeps
-target-domain scope premises and chooses only blockers present at the deduction's
-trail position. The retry replaces an asserting ordinary clause only for a
-lexicographically smaller backjump level, LBD or clause size; a local decline keeps
-ordinary learning. Frontier-dependent reasons belong only to that analysis and never
-enter the marker-only lazy memo.
-
 Several unsupported interior values commit as one domain mutation. Their individual
 lazy reasons refer to the pre-batch trail boundary, and each removal keeps its own
 carve witness for existing and late equality atoms. Undo restores the prior domain and
@@ -102,28 +93,6 @@ has no factor conflict clause to analyze; conflicts reached by the ensuing fixpo
 use the factor that actually failed. An unrelated preceding factor's context cannot
 provide a fixing's level or conflict reason.
 
-## Propagation and explanation attribution
-
-Opt-in finite attribution keeps fixed family aggregates for factor fires, charged
-work, elapsed nanoseconds, deductions and conflicts. Lazy explanation attempts,
-completed supports, memo hits and interrupted work stay distinct; an interrupted
-build supplies neither a support nor a memo entry. First-UIP resolution credits the
-seed and each resolved antecedent, and that family set travels with the learned
-object's admission and later use events. Several families can be credited for one
-learned object, so these counters cannot be summed as disjoint costs; they describe
-participation and consumption, not causal benefit.
-
-Reason identities and learned provenance are kept in bounded tables; eviction or
-exhaustion affects only diagnostics, and a missing identity falls back to the
-unattributed family. Retirement releases a clause's provenance and the diagnostic
-entries aliasing its literals; compaction preserves provenance by object identity.
-The native SAT lane credits its clause family without constructing general propagator
-projections, and its fire counter counts propagation calls rather than factor
-invocations. Disabled attribution keeps no diagnostic maps. Attribution preserves
-propagation order, cancellation, historical trail boundaries and reason authority;
-eager support cost is part of factor propagation, and lazy reconstruction overlaps
-the containing solve's work and time.
-
 ## Conflict analysis
 
 `ConflictAnalyzer` walks the implication graph backwards from a conflict, resolving
@@ -146,15 +115,6 @@ self-subsuming resolution, then by binary-resolution minimization. Dropping a
 redundant literal yields a stronger implied clause, so the result stays an asserting
 nogood. The redundancy memo is cleared before each conflict, since levels and
 antecedents belong to that analysis.
-
-An opt-in redundancy preflight checks remaining sibling leaves, cycles, coupled
-integer atoms and cached failures before the first child expansion of a DFS frame,
-when that child has an uncached recorded lazy reason. Eager, cached and off-trail
-derived reasons follow ordinary traversal. Boolean pins and stamped atoms expose a
-leaf only through a null recorded reason; lazy markers, empty premise lists and
-off-trail derived atoms do not establish a leaf. The preflight shares the containing
-propagation work and token, changes no premise's deduction-time trail boundary, and
-an interrupted preflight withholds the unfinished analysis result.
 
 Two analyzers share this construction. The native CP analyzer learns over CP reasons
 and stores into the native clause database. The shared first-UIP analyzer in

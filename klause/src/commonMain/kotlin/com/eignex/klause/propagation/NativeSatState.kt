@@ -336,9 +336,7 @@ internal class NativeSatState(
         removeWatchAt(lit, last)
     }
 
-    private fun clauseLits(h: Int): IntArray = rowLiterals(h).copyOf().also {
-        state.factorAttribution?.remember(it, 1 shl FactorFamily.Clause.ordinal)
-    }
+    private fun clauseLits(h: Int): IntArray = rowLiterals(h).copyOf()
 
     // Matches the general clause propagator's reason exactly; null for a single-literal clause.
     private fun antecedentsExcept(h: Int, skip: Int): IntArray? {
@@ -888,7 +886,6 @@ internal class NativeSatState(
     fun markUsed(fid: Int) {
         val i = fid - baseCount
         if (i !in 0 until learnedCount) return
-        state.factorAttribution?.used(1 shl FactorFamily.Clause.ordinal)
         if (metadata[i, NativeLearnedMetadata.STAGES] and 1 == 0) {
             metadata[i, NativeLearnedMetadata.STAGES] = metadata[i, NativeLearnedMetadata.STAGES] or 1
             state.work += 3L
@@ -898,7 +895,6 @@ internal class NativeSatState(
                 state.learned.retainedQueryUses++
             }
             state.learned.lifecycle.note(LearnedKind.Clause, LearnedStage.Consumed)
-            state.factorAttribution?.note(1 shl FactorFamily.Clause.ordinal, FactorAttribution.Metric.Consumed)
         }
         if (!usedOf(i)) {
             val index = defaultCapIndex

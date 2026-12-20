@@ -246,7 +246,6 @@ internal fun PropagationState.noteLearnedUse(fid: Int) {
     }
     val idx = fid - problem.numFactors
     if (idx !in 0 until learned.size || learned.retiredOf(idx)) return
-    factorAttribution?.used(learned.store[idx])
     noteLearnedStage(idx, LearnedStage.Consumed, 2)
     if (!learned.usedOf(idx)) learned.importUses.note(learned.store[idx, GeneralLearnedRows.ORIGIN])
     learned.markUsed(idx)
@@ -292,7 +291,6 @@ internal fun PropagationState.forgetLearnedClauses(
             work++
             if (!learned.retiredOf(i)) {
                 learned.lifecycle.note(learnedKind(i), LearnedStage.Retired)
-                factorAttribution?.retire(learned.store[i])
             }
         }
     }
@@ -507,7 +505,6 @@ private fun PropagationState.noteLearnedStage(index: Int, stage: LearnedStage, b
     learned.lifecycle.note(learnedKind(index), stage)
     if (stage == LearnedStage.Consumed) {
         if (learnedClauseOrigin(index) == RETAINED_QUERY_ORIGIN) learned.retainedQueryUses++
-        factorAttribution?.consumed(learned.store[index])
     }
 }
 

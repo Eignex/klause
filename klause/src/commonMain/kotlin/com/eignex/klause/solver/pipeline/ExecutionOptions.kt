@@ -146,24 +146,6 @@ class ExecutionOption<T> private constructor(
             "markowitz",
         )
 
-        /** Keep structured readers and binary partitions during affine and structural rewriting. */
-        val presolvePreserveStructure: ExecutionOption<Boolean> = ExecutionOption(
-            "presolve-preserve-structure",
-            ValueKind.BOOLEAN,
-            CAT_PRESOLVE,
-            "Keep structured factors and binary partitions during affine and structural rewrites.",
-            "false",
-        )
-
-        /** Factor/entry visit cap per rewrite impact observation; zero disables it. */
-        val presolveStructuralImpact: ExecutionOption<Int> = ExecutionOption(
-            "presolve-structural-impact",
-            ValueKind.INT,
-            CAT_PRESOLVE,
-            "Visit cap per productive rewrite impact observation; 0 disables it.",
-            "0",
-        )
-
         /** Minimum relative gain that keeps a presolve round active. */
         val presolveAbortFraction: ExecutionOption<Double> = ExecutionOption(
             "presolve-abort-fraction",
@@ -252,15 +234,6 @@ class ExecutionOption<T> private constructor(
             CAT_LP,
             "Enable checked source cuts in numerical companions and open integer feasibility.",
             "true",
-        )
-
-        /** Enable, disable or withhold learned numerical-search deductions. */
-        internal val sourceProofLearning: ExecutionOption<String> = ExecutionOption(
-            "source-proof-learning",
-            ValueKind.STRING,
-            CAT_LP,
-            "Control learned deductions in numerical source search.",
-            "automatic",
         )
 
         /** Native polynomial or function arithmetic work; null means unlimited. */
@@ -360,24 +333,6 @@ class ExecutionOption<T> private constructor(
             CAT_ARITHMETIC,
             "Use incremental assertions and explained interval propagation in open linear search.",
             "true",
-        )
-
-        /** Optional open Boolean hint producer allowance. */
-        val openHintFlips: ExecutionOption<Long> = ExecutionOption(
-            "open-hint-flips",
-            ValueKind.LONG,
-            CAT_ARITHMETIC,
-            "Local-search flip budget for open-theory Boolean hint generation.",
-            "off",
-        )
-
-        /** Splits required before the open Boolean hint producer runs. */
-        val openHintMinSplits: ExecutionOption<Long> = ExecutionOption(
-            "open-hint-min-splits",
-            ValueKind.LONG,
-            CAT_ARITHMETIC,
-            "Minimum splits before triggering open-theory Boolean hint generation.",
-            "128",
         )
 
         /** The `max-decisions` execution setting. */
@@ -794,15 +749,6 @@ class ExecutionOption<T> private constructor(
             "true",
         )
 
-        /** The `lp-variable-shaving` execution setting. */
-        val lpVariableShaving: ExecutionOption<Boolean> = ExecutionOption(
-            "lp-variable-shaving",
-            ValueKind.BOOLEAN,
-            CAT_LP,
-            "Tighten integer bounds via LP reduced-cost / strong shaving probes.",
-            "by --lp",
-        )
-
         /** The `lp-root-cuts` execution setting. */
         val lpRootCuts: ExecutionOption<Boolean> = ExecutionOption(
             "lp-root-cuts",
@@ -866,48 +812,12 @@ class ExecutionOption<T> private constructor(
             "8388608",
         )
 
-        /** Collect bounded propagation and explanation value diagnostics. */
-        val propagationAttribution: ExecutionOption<Boolean> = ExecutionOption(
-            "propagation-attribution",
-            ValueKind.BOOLEAN,
-            CAT_BACKTRACK,
-            "Collect per-factor-family propagation and explanation diagnostics.",
-            "false",
-        )
-
-        /** Retry bounded historical Table explanations. */
-        val historicalTableReasons: ExecutionOption<Boolean> = ExecutionOption(
-            "historical-table-reasons",
-            ValueKind.BOOLEAN,
-            CAT_BACKTRACK,
-            "Enable bounded historical Table explanation retries.",
-            "false",
-        )
-
         /** Prefer lower measured propagation-family work with bounded queue bypasses. */
         val costAwarePropagation: ExecutionOption<Boolean> = ExecutionOption(
             "cost-aware-propagation",
             ValueKind.BOOLEAN,
             CAT_BACKTRACK,
             "Order propagation worklist by measured propagator family cost.",
-            "false",
-        )
-
-        /** Check known redundancy failures before reconstructing sibling historical reasons. */
-        val reasonPreflight: ExecutionOption<Boolean> = ExecutionOption(
-            "reason-preflight",
-            ValueKind.BOOLEAN,
-            CAT_BACKTRACK,
-            "Preflight redundancy checks before reconstructing historical sibling reasons.",
-            "false",
-        )
-
-        /** The `pb-objective-cutoff` execution setting. */
-        val pbObjectiveCutoff: ExecutionOption<Boolean> = ExecutionOption(
-            "pb-objective-cutoff",
-            ValueKind.BOOLEAN,
-            CAT_BACKTRACK,
-            "Enforce incumbent objective cutoffs as native pseudo-Boolean constraints.",
             "false",
         )
 
@@ -1235,14 +1145,6 @@ class ExecutionOption<T> private constructor(
             "4000",
         )
 
-        internal val companionRepair: ExecutionOption<String> = ExecutionOption(
-            "companion-repair",
-            ValueKind.STRING,
-            CAT_PORTFOLIO,
-            "Configure companion repair policy.",
-            "fixed",
-        )
-
         /** Stream physical phase and lifecycle progress independently of deterministic work diagnostics. */
         val portfolioProgress: ExecutionOption<Boolean> = ExecutionOption(
             "portfolio-progress",
@@ -1270,15 +1172,6 @@ class ExecutionOption<T> private constructor(
             "0.25",
         )
 
-        /** Select ordinary rewards or opt-in accepted-source and gain-rate rewards. */
-        val portfolioReward: ExecutionOption<String> = ExecutionOption(
-            "portfolio-reward",
-            ValueKind.STRING,
-            CAT_PORTFOLIO,
-            "Portfolio arm reward policy for adaptive slice scheduling.",
-            "ordinary",
-        )
-
         /** Opt-in retained proof coverage share in [0.5, 1] for curated single-core finite optimization. */
         val portfolioProofShare: ExecutionOption<Double> = ExecutionOption(
             "portfolio-proof-share",
@@ -1288,15 +1181,6 @@ class ExecutionOption<T> private constructor(
             "auto",
         )
 
-        /** Select retained non-restarting workers or all complete sessions for proof coverage. */
-        val portfolioProofWorkers: ExecutionOption<String> = ExecutionOption(
-            "portfolio-proof-workers",
-            ValueKind.STRING,
-            CAT_PORTFOLIO,
-            "Worker set counted toward portfolio proof coverage.",
-            "retained",
-        )
-
         /** Override disjoint task admission; omission permits eligible native first-fail satisfaction queries. */
         val booleanProofTasks: ExecutionOption<Boolean> = ExecutionOption(
             "boolean-proof-tasks",
@@ -1304,32 +1188,6 @@ class ExecutionOption<T> private constructor(
             CAT_PORTFOLIO,
             "Enable or disable disjoint Boolean proof tasks in single-core portfolios.",
             "auto",
-        )
-
-        /** Select ordinary LP probes or defer them until the other initial probes finish or find an incumbent. */
-        val portfolioLpStart: ExecutionOption<String> = ExecutionOption(
-            "portfolio-lp-start",
-            ValueKind.STRING,
-            CAT_PORTFOLIO,
-            "Control when LP probes start during initial portfolio probing.",
-            "ordinary",
-        )
-
-        /** Select initial probe ordering, budgets or measured heuristic admission. */
-        val portfolioProbes: ExecutionOption<String> = ExecutionOption(
-            "portfolio-probes",
-            ValueKind.STRING,
-            CAT_PORTFOLIO,
-            "Configure initial portfolio probe ordering and budgets.",
-            "ordinary",
-        )
-
-        internal val portfolioPublications: ExecutionOption<String> = ExecutionOption(
-            "portfolio-publications",
-            ValueKind.STRING,
-            CAT_PORTFOLIO,
-            "Configure portfolio incumbent publication policy.",
-            "immediate",
         )
 
         /** The `reseed-stale-threshold` execution setting. */
@@ -1373,14 +1231,13 @@ class ExecutionOption<T> private constructor(
 
         internal val byId by lazy {
             listOf(
-                dryRunPresolve, affinePivotOrder, presolvePreserveStructure, presolveStructuralImpact,
+                dryRunPresolve, affinePivotOrder,
                 presolveAbortFraction, presolveMaxRounds,
                 presolveProbePerVar, presolveProbeTotal,
                 nodeLimit, openWorkLimit, sourceLpWorkLimit, sourceLpAllocationLimit, sourceLpOperations, sourceCuts,
-                sourceProofLearning,
                 nraWorkLimit, nraDenseCoefficients, nraMatrixCells, niaCandidates, niaMoves,
                 maxFlips, maxInstructions, alnsIterations, sharedRestart, openBranching,
-                openHintFlips, openHintMinSplits, openLinearIncremental,
+                openLinearIncremental,
                 maxDecisions, luby, adaptiveRestart, emaRestart, modeSwitchingRestart,
                 phaseSaving, targetPhasing, solutionPhasing, rephaseInterval, maxLearned,
                 learnedMemoryBytes, learnedMemoryWork, learnedMemoryScratchBytes,
@@ -1394,10 +1251,9 @@ class ExecutionOption<T> private constructor(
                 lpComponentSplit, lpComponentReuse,
                 lpAdaptiveWork,
                 lpBranching, lpDirectionalAdvice,
-                lpVariableShaving, lpRootCuts, pbLearning, integerRowLearning, integerRowAdmission,
+                lpRootCuts, pbLearning, integerRowLearning, integerRowAdmission,
                 integerRowReuse, arithmeticLearningWork, arithmeticLearningAllocationBytes,
-                propagationAttribution, historicalTableReasons, costAwarePropagation,
-                reasonPreflight, pbObjectiveCutoff,
+                costAwarePropagation,
                 objectiveGuidedValues, variableSelector, valueSelector, seed, dryRunSolver,
                 noise, cb, skewAlpha, initialTemp, coolingRate,
                 minTemp, smoothProb, smoothFactor, tabuTenure, sources,
@@ -1405,11 +1261,11 @@ class ExecutionOption<T> private constructor(
                 lambda, arms, localSearchArms, backtrackArms, clauseShareLbd,
                 clauseShareLen, sliceWork, sliceMaxWork, sliceGrowth, portfolioWork, reproducible, coreEarly,
                 rootMaintenance, sharingMemoryBytes,
-                coreRefinement, companionActiveMillis, companionRepair,
+                coreRefinement, companionActiveMillis,
                 portfolioProgress,
-                phaseRetention, portfolioReward, portfolioProofShare, portfolioProofWorkers, portfolioLpStart,
+                phaseRetention, portfolioProofShare,
                 booleanProofTasks,
-                portfolioProbes, portfolioPublications, reseedStaleThreshold,
+                reseedStaleThreshold,
                 lsResiduals, lsPhaseTimes, backtrackArmsByLabel,
             ).associateBy { it.id }
         }

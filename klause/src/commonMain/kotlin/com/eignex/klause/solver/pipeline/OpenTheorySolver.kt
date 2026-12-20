@@ -418,7 +418,6 @@ class OpenTheoryEngine internal constructor(
             learnedDb = SearchLearnedDbParams(params.maxLearnedClauses, params.lbdGlue),
             smtStats = state.smt,
             theorySolveStop = cancellation,
-            openHintFlips = params.openHintFlips,
         )
         var handedOff = false
         var failure: Throwable? = null
@@ -461,9 +460,6 @@ class OpenTheoryEngine internal constructor(
                 maxDecisions = state.remainingDecisions(),
                 restart = activityRestart ?: params.sharedRestart?.let(SearchRestart::Every) ?: SearchRestart.Never,
             )
-            // Drawn here rather than beside the plan, so a root that propagation already refuted never pays
-            // for a proposal no traversal would have read.
-            val hints = state.candidateHints(plan, model, cancellation)
             val selectedBranching = when (params.openBranching) {
                 OpenBranching.Automatic -> if (plan.theoryPipeline == ProblemPipeline.EXACT_LIRA &&
                     (planned.theory as? ExactLiraSearchComponent)?.defaultMixedPointOwner == true
@@ -481,7 +477,11 @@ class OpenTheoryEngine internal constructor(
                 booleanBranching = branching,
                 observer = branching as? SearchRunObserver ?: SearchRunObserver.None,
                 nodePolicy = nodePolicy,
-                candidateHints = observedCandidateHints(hints, planned.candidateHints, state.smt.hintUsage),
+                candidateHints = observedCandidateHints(
+                    SearchCandidateHints.None,
+                    planned.candidateHints,
+                    state.smt.hintUsage,
+                ),
                 branchSelection = if ((planned.theory as? ExactLiraSearchComponent)
                         ?.prefersRelativeIntegerBranches == true
                 ) {
@@ -625,48 +625,7 @@ internal class OpenTheorySolveState(private val params: TheoryParams) {
     private var capturedGlue = 0L
     private var capturedRootFixed = 0
 
-    val hints: OpenHintStats get() = drawStats.copy(
-        steeredSplits = steering?.steeredSplits ?: 0L, usage = smt.hintUsage.snapshot(),
-    )
-
-    private var drawStats = OpenHintStats()
-    private var steering: CountingCandidateHints? = null
-    private var deferred: SearchCandidateHints? = null
-
-    // Drawn at most once per request. Every round of one descent shares the plan's clauses (only the bound
-    // row moves, and no clause states it), so a redraw would spend the allowance to reach the same proposal.
-    // An empty draw is not retried either. The split deferral carries across rounds, so a descent whose
-    // rounds each branch a little accumulates toward one draw.
-    fun candidateHints(plan: ComponentPlan, model: Problem, cancellation: ExecutionControl): SearchCandidateHints {
-        deferred?.let { return it }
-        params.openHintFlips ?: return SearchCandidateHints.None.also { deferred = it }
-        return DeferredCandidateHints(params.openHintMinSplits) { draw(plan, model, cancellation) }
-            .also { deferred = it }
-    }
-
-    // Spends the allowance once the traversal has shown it branches, within what the budget has left.
-    private fun draw(plan: ComponentPlan, model: Problem, cancellation: ExecutionControl): SearchCandidateHints {
-        val flips = params.openHintFlips ?: return SearchCandidateHints.None
-        // One budget covers the draw and the traversal that reads it: the sink hands out what it still
-        // holds and charges what the draw spends.
-        val result = plan.openBooleanDraw(
-            model,
-            OpenCandidateParams(maxFlips = minOf(flips, work.remaining()), cancellation = cancellation),
-        )
-        work.hintMoves(result.moves)
-        val candidate = result.candidate
-        drawStats = OpenHintStats(
-            draws = 1,
-            produced = if (candidate == null) 0 else 1,
-            hintedVars = candidate?.boolVars?.size?.toLong() ?: 0,
-            moves = result.moves,
-        )
-        // Kept as the counting wrapper rather than as bare hints, so what it goes on to steer stays
-        // readable after every round of a descent has consulted it.
-        val counting = candidate?.let { CountingCandidateHints(it.hints()) }
-        steering = counting
-        return counting ?: SearchCandidateHints.None
-    }
+    val hints: OpenHintStats get() = OpenHintStats(usage = smt.hintUsage.snapshot())
 
     fun remainingDecisions(): Long {
         val workStats = work.snapshot()

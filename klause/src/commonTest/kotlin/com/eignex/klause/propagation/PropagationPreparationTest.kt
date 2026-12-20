@@ -107,7 +107,7 @@ class PropagationPreparationTest {
             if (selector != null) add(Clause(intArrayOf(Lit.make(3, selector))))
         }
         val preparation = PropagationPreparation(Problem(6, 0, emptyArray(), factors), ExecutionControl.Never, 0, true,
-            attribution = true, allowMixedClauseWatches = true)
+            allowMixedClauseWatches = true)
         return assertNotNull((1..1000).firstNotNullOfOrNull { preparation.advance() })
     }
 
@@ -283,20 +283,6 @@ class PropagationPreparationTest {
         assertFalse(session.fixpointCancelled)
         assertEquals(IntDomain(0, 3), session.intDomain(0))
         assertEquals(IntDomain(0, 3), session.intDomain(1))
-    }
-
-    @Test
-    fun `prepared root attribution survives publication without adding propagation work`() {
-        val problem = Problem(0, 1, arrayOf(IntDomain(0, 10)),
-            arrayOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 3)))
-        val preparation = PropagationPreparation(problem, ExecutionControl.Never, 0, false, attribution = true)
-        var session: PropagationSession? = null
-        while (session == null) session = preparation.advance()
-
-        assertEquals(PropagationSession(problem).work, preparation.work)
-        assertEquals(preparation.learning(), session.learnedLifecycle())
-        assertTrue(session.learnedLifecycle().getValue("factorLinearFires") > 0)
-        assertEquals(IntDomain(0, 3), session.intDomain(0))
     }
 
     @Test

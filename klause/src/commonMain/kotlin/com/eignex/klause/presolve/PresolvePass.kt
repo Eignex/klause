@@ -556,7 +556,6 @@ enum class PresolvePass(
                     isFinite = state.isFinite,
                     capWide = state.isFinite && ctx.affineUnderdetermined,
                     pivotOrder = ctx.affinePivotOrder,
-                    preserveStructure = ctx.preserveStructure,
                 ),
                 control,
             )
@@ -583,7 +582,6 @@ enum class PresolvePass(
                 matrix,
                 state.structuralCursor,
                 isFinite = state.isFinite,
-                preserveStructure = ctx.preserveStructure,
                 control = control,
             )
             if (!state.isFinite && r.changed && r.clippedDeclarations) {

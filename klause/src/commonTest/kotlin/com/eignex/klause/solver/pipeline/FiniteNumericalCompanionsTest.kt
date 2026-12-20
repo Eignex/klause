@@ -12,8 +12,6 @@ import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.portfolio.EngineMix
 import com.eignex.klause.portfolio.Kind
 import com.eignex.klause.portfolio.PortfolioLifecycleKind
-import com.eignex.klause.portfolio.PortfolioProgress
-import com.eignex.klause.portfolio.PortfolioRewardPolicy
 import com.eignex.klause.portfolio.PortfolioScenario
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.Sample
@@ -200,27 +198,6 @@ class FiniteNumericalCompanionsTest {
             assertTrue(requireNotNull(stages["finiteCompanionPreparationNs"]) >= 0L)
             assertTrue(result.stats.portfolio.arms.all { it.lifecycle.firstQueryNanos == null })
         }
-    }
-
-    @Test
-    fun `a finite source invocation should deliver accepted progress to the reward interface`() {
-        val model = Problem(0, 1, arrayOf(IntDomain(0, 1)), emptyArray(), numRealVars = 1,
-            realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0)).bake()
-        val objective = LinearObjective(intCoefficients = longArrayOf(1))
-        val plan = model.prepareExecutionPlan(objective, preferFinite = true)
-        val observed = mutableListOf<PortfolioProgress>()
-        val scenario = PortfolioScenario.sequential(Kind.COP).copy(rewardPolicy = PortfolioRewardPolicy {
-            observed += it
-            it.ordinaryReward
-        })
-
-        FinitePipeline.portfolioExecutor(model, scenario, objective, null, null, null, null,
-            plan, ExecutionControl.Never, numericalCompletion = true,
-            numericalCompanions = FiniteNumericalOptions()).use {
-            it.minimize(ExecutionControl.Never, null)
-        }
-
-        assertTrue(observed.any { it.acceptedIncumbents > 0 })
     }
 
     @Test

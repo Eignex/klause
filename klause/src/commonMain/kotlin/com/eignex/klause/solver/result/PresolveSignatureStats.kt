@@ -58,7 +58,6 @@ private fun outcomesSignature(stats: PresolveStats): String {
             hasher.updateInt(call.fixedColumns)
             hasher.hashSize(call.input)
             hasher.hashSize(call.output)
-            hasher.hashImpact(call.structuralImpact)
         }
         hasher.updateInt(effort.preparationStages.size)
         for (stage in effort.preparationStages) {
@@ -121,7 +120,6 @@ private fun passSignature(pass: String, invocations: List<PresolveInvocationStat
         hasher.updateInt(call.fixedColumns)
         hasher.hashSize(call.input)
         hasher.hashSize(call.output)
-        hasher.hashImpact(call.structuralImpact)
     }
     return hasher.digestHex()
 }
@@ -148,15 +146,6 @@ private fun Sha256.hashSize(size: PresolveSizeStats) {
     updateInt(size.integers)
     updateInt(size.reals)
     hashNullableLong(size.occurrences)
-}
-
-private fun Sha256.hashImpact(impact: Map<String, Long>) {
-    val entries = impact.entries.sortedBy { it.key }
-    updateInt(entries.size)
-    for ((key, value) in entries) {
-        updateString(key)
-        updateLong(value)
-    }
 }
 
 private fun Sha256.hashNullableInt(value: Int?) {

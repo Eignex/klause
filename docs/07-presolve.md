@@ -134,34 +134,6 @@ native `ComparisonClause` disjunctions, translating every affected bound and rev
 the inequality for a negative scale; an unrepresentable bound declines the pivot.
 Other pivot policies keep their consumer admission.
 
-`PresolveConfig.preserveStructure` is an opt-in performance control. Structured
-factors are all factors except plain `Linear` and `Clause`; binary partition rows
-have equal nonzero coefficients and right-hand side over declared integer bounds
-within `0..1`. Affine elimination protects every integer coordinate of these factors,
-including aliases and exact objective translations, and structural reduction keeps
-them; unrelated linear reductions stay eligible. Protection discovery charges and
-polls the phase allowance, and an incomplete discovery publishes no affine
-elimination.
-
-`structuralImpactLimit` enables a bounded delta view for affine and structural
-reductions; zero disables all its scans. Its visits, capped per
-productive invocation including reconstruction, charge the containing phase
-allowance. It counts removed and added factors, structured factors, binary partition
-rows, mixed Boolean/integer factors, Table cells, support width, integral declared
-linear nonzeros and equality definition inputs (non-integral or wide rows are
-explicitly uncounted), and reports affine reconstruction definitions, input edges and
-recovery depth. A partial view carries `Complete=0`, and a diagnostic stop keeps the
-already completed sound delta. An absent counter is zero only in a complete view; an
-absent view is unobserved, and a partial view cannot establish a zero count.
-
-These counts are proxies: mixed-factor incidence for channels, support width
-for explanation scope, equality inputs and depth for definition cones. They
-do not establish a worker's installed channels, actual reasons, local-search
-sweep or emitted LP nonzeros. Neither `preserveStructure` nor the impact view
-changes correctness admission, query guarantees or source reconstruction, or
-suppresses other passes. A smaller representation alone does not qualify a default
-policy change.
-
 ## Session matrix
 
 Presolve operates on one session-owned mutable matrix rather than rebuilding an

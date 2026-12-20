@@ -122,7 +122,6 @@ private class MatrixRoundHost(
     passes: List<PresolvePass>,
     initialCtx: PresolveContext,
     private val stop: ExecutionControl,
-    private val structuralImpactLimit: Int,
     private val finiteBase: BakedProblem? = null,
 ) : PresolveRoundEngine.RoundHost {
     var ctx: PresolveContext = initialCtx
@@ -455,18 +454,12 @@ private class MatrixRoundHost(
             if (invocation?.input?.occurrences == null) {
                 invocation.recordEntries(m.liveSlotCount.toLong() + m.liveTermCount)
             }
-            val slotCountBefore = m.slotCount
             val slotLogBefore = m.changeLog.slotLogSize
             val boolLogBefore = m.changeLog.boolColLogSize
             val intLogBefore = m.changeLog.intColLogSize
             val realLogBefore = m.changeLog.realColLogSize
             val rebuildCountBefore = m.rebuildCount
             val finiteReconstructsBefore = state.finiteReconstructs.size
-            val captureImpact = invocation != null && structuralImpactLimit > 0 &&
-                (pass == PresolvePass.ELIMINATE_AFFINE_SINGLETONS || pass == PresolvePass.REDUCE_STRUCTURAL)
-            val oldRows = if (captureImpact) Array(slotCountBefore) { m.rowOrNull(it) } else null
-            val oldFactors = if (captureImpact) Array(slotCountBefore) { m.factorOrNull(it) } else null
-            val oldOrigins = if (captureImpact) Array(slotCountBefore) { m.originOrNull(it) } else null
 
             val result = pass.applyMatrix(m, state, ctx, token)
             if (result.infeasible || m.infeasible) return@observeRoundPass PassOutcome.INFEASIBLE
@@ -495,32 +488,6 @@ private class MatrixRoundHost(
             val touchedBools = m.changeLog.drainBoolCols(tempCursor)
             val touchedInts = m.changeLog.drainIntCols(tempCursor)
             val touchedReals = m.changeLog.drainRealCols(tempCursor)
-
-            if (captureImpact && oldRows != null && oldFactors != null && oldOrigins != null) {
-                val removed = ArrayList<Factor>()
-                val added = ArrayList<Factor>()
-                for (slot in touchedSlots) {
-                    if (slot < slotCountBefore) {
-                        val oldF = oldFactors[slot] ?: oldOrigins[slot]
-                        if (oldF != null) {
-                            removed.add(oldF)
-                        } else {
-                            oldRows[slot]?.let { removed.addAll(PresolveMatrixCodec.materializeRow(it)) }
-                        }
-                        if (m.isLive(slot)) added.addAll(PresolveMatrixCodec.materializeSlot(m, slot))
-                    } else if (m.isLive(slot)) {
-                        added.addAll(PresolveMatrixCodec.materializeSlot(m, slot))
-                    }
-                }
-                invocation.recordStructuralImpactFactors(
-                    problem,
-                    removed,
-                    added,
-                    m.rebuildsSince(rebuildCountBefore),
-                    structuralImpactLimit,
-                    token,
-                )
-            }
 
             var deltaUnits = touchedSlots.size.toLong()
             while (reportedPinnedBool.size < m.numBoolVars) reportedPinnedBool.add(false)
@@ -620,7 +587,7 @@ object Presolver {
         if (passes.isEmpty() || config.maxRounds == 0) return SourcePresolved(problem)
         if (cancellation()) return SourcePresolved(problem)
         val stop = if (cancellation.stopPolling == null) cancellation.bindStopControl() else cancellation
-        val ctx = context.copy(preserveStructure = config.preserveStructure).withCancellation(stop)
+        val ctx = context.withCancellation(stop)
             .withPresolveBudget(context.presolveBudget)
             .withAffinePivotOrder(config.affinePivotOrder)
         val host = MatrixRoundHost(
@@ -629,7 +596,6 @@ object Presolver {
             passes = passes,
             initialCtx = ctx,
             stop = stop,
-            structuralImpactLimit = config.structuralImpactLimit,
         )
         val rounds = PresolveRoundEngine.run(
             passes,
@@ -730,7 +696,7 @@ object Presolver {
         // set, so a per-round ratio would spuriously read as underdetermined.
         val underdetermined = problem.factors.isNotEmpty() &&
             problem.numIntVars.toLong() > problem.factors.size.toLong() * UNDERDETERMINED_RATIO
-        val ctx = context.copy(preserveStructure = config.preserveStructure).withCancellation(stop)
+        val ctx = context.withCancellation(stop)
             .withAffineUnderdetermined(underdetermined)
             .withAffinePivotOrder(config.affinePivotOrder)
             .withPresolveBudget(context.presolveBudget)
@@ -740,7 +706,6 @@ object Presolver {
             passes = passes,
             initialCtx = ctx,
             stop = stop,
-            structuralImpactLimit = config.structuralImpactLimit,
             finiteBase = problem,
         )
 

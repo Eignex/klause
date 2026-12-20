@@ -27,7 +27,6 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.OptimalityGap
 import com.eignex.klause.solver.resources.LS_INSTRUCTIONS_PER_WORK
 import com.eignex.klause.solver.result.BooleanProofStats
-import com.eignex.klause.solver.result.HeuristicStartStats
 import com.eignex.klause.solver.result.LpPhaseStats
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.result.SolveStats
@@ -141,8 +140,6 @@ class Portfolio(
     private val minShares: DoubleArray = DoubleArray(0),
     /** Optional charged-work schedule and streaming diagnostics for reproducible experiments. */
     private val diagnostics: PortfolioDiagnostics? = null,
-    /** Optional reward policy, independent of coverage and admission; null uses ordinary rewards. */
-    private val rewardPolicy: PortfolioRewardPolicy? = null,
     /** Physical progress stream; it grants no deterministic scheduling or proof authority. */
     private val onProgress: ((PortfolioEvent) -> Unit)? = null,
 ) : PortfolioExecutor {
@@ -178,34 +175,11 @@ class Portfolio(
             require(value.all { it > 0 })
             field = value.copyOf()
         }
-    internal var initialProbeRanks: IntArray = intArrayOf()
-        set(value) {
-            require(value.isEmpty() || value.size == workers.size)
-            require(value.all { it in workers.indices } && value.distinct().size == value.size)
-            field = value.copyOf()
-        }
-    internal var initialHeuristicArms: Set<Int> = emptySet()
-        set(value) {
-            require(value.all {
-                it in workers.indices &&
-                    workers[it].family in setOf(ArmFamily.LocalSearch, ArmFamily.Lns)
-            })
-            field = value.toSet()
-        }
-    internal var initialHeuristicTargets: Set<Int>? = null
-        set(value) {
-            require(value == null || value.all {
-                it in workers.indices &&
-                    workers[it].family in setOf(ArmFamily.LocalSearch, ArmFamily.Lns)
-            })
-            field = value?.toSet()
-        }
     internal var improvementProofShare: Double = 0.5
         set(value) {
             require(value.isFinite() && value in 0.5..1.0)
             field = value
         }
-    internal var includeRestartingProof: Boolean = false
 
     internal var evidenceVerification: PortfolioEvidence? = workers.firstNotNullOfOrNull { it.evidenceModel }?.let {
         val verifier = PortfolioEvidence(it, CandidateVerifier.trusting())
@@ -545,10 +519,9 @@ class Portfolio(
             claim.improved = true
             if (before != null) {
                 run.recordAcceptedImprovement(claim)
-                if (claim.hadIncumbent || run.pricesAcceptedGains) {
+                if (claim.hadIncumbent) {
                     val reward = incumbents.gain(before.objective, candidate.objective)
-                    run.recordAcceptedGain(claim.arm, reward)
-                    if (claim.hadIncumbent) run.ledgerFor(claim.arm).credit(claim.arm, Signal.Improvement, reward)
+                    run.ledgerFor(claim.arm).credit(claim.arm, Signal.Improvement, reward)
                 }
             } else if (!claim.foundFirst) {
                 claim.foundFirst = true
@@ -645,13 +618,12 @@ class Portfolio(
                 }
                 // A terminal verdict means the arm finished; null means the slice ended with the search paused.
                 val outcome = runCatching {
-                    worker.withPublicationBatch(run.token) {
-                        val millis = remainingMillis(armToken)
-                        if (opening && atomicHandle && millis == 0L) {
-                            openingConsumedSlice = true
-                            claim.preparing = true
-                            return@withPublicationBatch null
-                        }
+                    val millis = remainingMillis(armToken)
+                    if (opening && atomicHandle && millis == 0L) {
+                        openingConsumedSlice = true
+                        claim.preparing = true
+                        null
+                    } else {
                         if (atomicHandle) run.locked { run.firstQuery(arm) }
                         offeredMillis = millis
                         val pausable = handle as? SlicePausableSearch
@@ -986,13 +958,6 @@ class Portfolio(
         val handles: Array<H?>,
         reserveByNodeBudget: Boolean = false,
     ) {
-        private val scopedReward = if (rewardPolicy is SourceRateReward)
-            rewardPolicy.fresh(workers.map { it.family }) else rewardPolicy
-        val pricesAcceptedGains: Boolean get() = scopedReward is SourceRateReward
-
-        fun recordAcceptedGain(arm: Int, gain: Double) {
-            (scopedReward as? SourceRateReward)?.recordAcceptedGain(arm, gain)
-        }
         private var availability: ((Int) -> Boolean)? = null
         private val earlyCoreTrials = workers.indices.filter { workers[it].earlyCoreTrial }
         private val observedContinuations = if (onProgress == null) null else BooleanArray(workers.size)
@@ -1104,15 +1069,9 @@ class Portfolio(
         private val firstWitnessArms = workers.indices.filter { workers[it].firstWitnessOnly }
         private var remaining = workers.size
         private val probed = BooleanArray(workers.size)
-        private val initialHeuristics = initialHeuristicArms.toSet()
-        private val heuristicTargets = initialHeuristicTargets?.toSet()
-        private val heuristicSampleWork = if (initialHeuristics.isEmpty()) LongArray(0) else LongArray(workers.size)
-        private var heuristicSampled = initialHeuristics.isEmpty()
-        private var heuristicSampleCompletion: Long? = null
 
         init {
             require(!workScheduled || lanes == 1) { "reproducible scheduling requires one lane" }
-            require(heuristicTargets == null || heuristicTargets.none { it in initialHeuristics })
         }
 
         private val productive = BooleanArray(workers.size)
@@ -1327,20 +1286,12 @@ class Portfolio(
             }
             if (remaining == 0) return@locked null
             val dedicated = diagnostics == null && lanes == workers.size && workers.none { it.startAfterIncumbent }
-            val available = eligibleArms().let { arms -> availability?.let { arms.filter(it) } ?: arms }
-            val eligible = initialHeuristicEligibility(available)
+            val eligible = eligibleArms().let { arms -> availability?.let { arms.filter(it) } ?: arms }
             val earlyCore = if (dedicated) null else earlyCoreTrials.firstOrNull {
                 it in eligible && !busy[it] && !retired[it]
             }
             val probe = if (dedicated) null else eligible.filter { !probed[it] && !busy[it] && !retired[it] }
-                .let { candidates ->
-                    if (initialProbeRanks.isEmpty()) {
-                        candidates.minByOrNull { if (workers[it].auxiliaryProof) 1 else 0 }
-                    } else {
-                        candidates.minWithOrNull(compareBy<Int> { if (workers[it].auxiliaryProof) 1 else 0 }
-                            .thenBy { initialProbeRanks[it] })
-                    }
-                }
+                .minByOrNull { if (workers[it].auxiliaryProof) 1 else 0 }
             val unprobed = eligible.any { !probed[it] && !retired[it] }
             val revisit = if (dedicated || earlyCore != null || improving || unprobed) {
                 null
@@ -1412,7 +1363,7 @@ class Portfolio(
                 if (auxiliary) minOf(allowance, trialWorkLimit - trialSearchWork[arm]) else allowance,
                 whole = dedicated,
                 probeFraction = if (probing) initialProbeFraction(arm,
-                    available.filter { !workers[it].auxiliaryProof }, initialProbeWeights) else 1.0,
+                    eligible.filter { !workers[it].auxiliaryProof }, initialProbeWeights) else 1.0,
                 preparationRevisit = revisiting,
                 segment = segmentIndex++,
                 decisionReserve = reserve?.takeIf { arm != continuation.arm },
@@ -1432,14 +1383,6 @@ class Portfolio(
 
         private fun isCoreCoverageWorker(arm: Int): Boolean = workers[arm].family == ArmFamily.Backtrack &&
             !workers[arm].auxiliaryProof && !workers[arm].improvementOnly
-
-        private fun initialHeuristicEligibility(eligible: List<Int>): List<Int> {
-            if (heuristicSampled || diagnostics != null || lanes != 1) return eligible
-            val first = eligible.firstOrNull { it in initialHeuristics && !retired[it] } ?: return eligible
-            val targets = heuristicTargets
-            return if (targets == null) eligible.filter { it !in initialHeuristics || it == first }
-            else eligible.filter { it !in targets }
-        }
 
         private fun eligibleArms(): List<Int> {
             val available = workers.indices.filter { !workers[it].startAfterIncumbent || feasibilityComplete }
@@ -1514,7 +1457,7 @@ class Portfolio(
             val active = eligibleArms.filter { !retired[it] && !workers[it].auxiliaryProof }
             val complete = active.filter {
                 val worker = workers[it]
-                worker.family == ArmFamily.Backtrack && (!worker.restartingSearch || includeRestartingProof) &&
+                worker.family == ArmFamily.Backtrack && !worker.restartingSearch &&
                     !worker.improvementOnly && worker.permitsSourceProofs && handles[it] is ResumableSearch &&
                     !(it in incumbentProbeArms && !productive[it])
             }
@@ -1586,7 +1529,6 @@ class Portfolio(
             ledger.resetPhase()
             proofLedger?.resetPhase()
             (bandit as? DiscountedThompson)?.fade(phaseRetention)
-            if ((scopedReward as? SourceRateReward)?.priceFamilies == true) families.fade(phaseRetention)
         }
 
         private fun owedArm(eligibleArms: List<Int>): Int? {
@@ -1624,14 +1566,6 @@ class Portfolio(
         ) {
             val arm = claim.arm
             val account = ledgerFor(arm)
-            if (!heuristicSampled && arm in initialHeuristics) {
-                heuristicSampleWork[arm] += minOf(work.coerceAtLeast(0L), Long.MAX_VALUE - heuristicSampleWork[arm])
-                if (!failed && claim.fault == null && failure !is SearchInitializationCancelled &&
-                    heuristicSampleWork[arm] >= baseSliceWork) {
-                    heuristicSampled = true
-                    heuristicSampleCompletion = epoch.elapsedNow().inWholeNanoseconds
-                }
-            }
             if (claim.closedProof) account.credit(arm, Signal.ProofClosure, 1.0)
             siblingWork[arm] += minOf(work.coerceAtLeast(0L), Long.MAX_VALUE - siblingWork[arm])
             initialCoreCoverage[arm] += minOf(work.coerceAtLeast(0L), Long.MAX_VALUE - initialCoreCoverage[arm])
@@ -1686,10 +1620,7 @@ class Portfolio(
             recorded[arm] = true
             progressLog.record(settled, claim.checkingNanos)
             onProgress?.invoke(PortfolioEvent.Progressed(settled))
-            val reward = if (failed || claim.fault != null) {
-                (scopedReward as? SourceRateReward)?.reward(settled)
-                0.0
-            } else rewardFor(settled)
+            val reward = if (failed || claim.fault != null) 0.0 else rewardFor(settled)
             if ((!failed && claim.fault == null && earned > 0.0) || claim.improved) productive[arm] = true
             val unproductiveTrial = claim.hadIncumbent && arm in incumbentProbeArms && !productive[arm] &&
                 !failed && claim.fault == null
@@ -1712,12 +1643,7 @@ class Portfolio(
                 val family = policyFamily(arm)
                 val observableSearch = family.observable && work > 0L && !claim.preparing &&
                     failure !is SearchInitializationCancelled
-                val familyReward = (scopedReward as? SourceRateReward)?.familyReward
-                val familyWeight = if (familyReward == null) 1.0 else
-                    (settled.nanos.coerceAtLeast(0L).toDouble() + settled.constructionNanos.coerceAtLeast(0L)) /
-                        (baseSliceMillis.toDouble() * 1_000_000.0)
-                families.record(family, progressed = reward > 0.0, plateau = improving || observableSearch,
-                    reward = familyReward, weight = familyWeight)
+                families.record(family, progressed = reward > 0.0, plateau = improving || observableSearch)
             }
             // Credit an arm earns while others run, from peers using what it shared, pays out now as one segment's
             // evidence: an arm the policy has stopped picking would otherwise hold it forever.
@@ -1801,11 +1727,6 @@ class Portfolio(
                     profile = profile, reseedStaleThreshold = reseedStaleThreshold,
                     baseSliceWork = baseSliceWork, maxSliceWork = maxSliceWork, sliceGrowth = sliceGrowth,
                     invocationNanos = epoch.elapsedNow().inWholeNanoseconds,
-                    heuristicStarts = if (initialHeuristics.isEmpty()) emptyList() else listOf(
-                        HeuristicStartStats(baseSliceWork,
-                            initialHeuristics.associate { workers[it].label to heuristicSampleWork[it] },
-                            heuristicSampled, heuristicSampleCompletion),
-                    ),
                 ),
             )
         }
@@ -1861,7 +1782,7 @@ class Portfolio(
         }
 
         private fun rewardFor(progress: PortfolioProgress): Double =
-            (scopedReward?.reward(progress) ?: progress.ordinaryReward).also {
+            progress.ordinaryReward.also {
                 require(it.isFinite() && it in 0.0..1.0) { "portfolio reward must be finite and in [0, 1]" }
             }
     }
@@ -1962,7 +1883,6 @@ class Portfolio(
             minShares: DoubleArray = DoubleArray(0),
             maxSliceWork: Long = 150_000,
             diagnostics: PortfolioDiagnostics? = null,
-            rewardPolicy: PortfolioRewardPolicy? = null,
             onProgress: ((PortfolioEvent) -> Unit)? = null,
         ): Portfolio = Portfolio(
             workers = workers,
@@ -1981,7 +1901,6 @@ class Portfolio(
             onFault = onFault,
             minShares = minShares,
             diagnostics = diagnostics,
-            rewardPolicy = rewardPolicy,
             onProgress = onProgress,
         )
     }

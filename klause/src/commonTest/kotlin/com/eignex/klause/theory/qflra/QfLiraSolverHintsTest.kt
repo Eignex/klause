@@ -743,7 +743,7 @@ class QfLiraSolverHintsTest {
     }
 
     @Test
-    fun `default mixed disjunctions should prefer a completed point unless an explicit allowance is set`() {
+    fun `default mixed disjunctions should prefer a completed point`() {
         val model = Problem(
             numBoolVars = 1,
             intBounds = openBounds(),
@@ -764,28 +764,25 @@ class QfLiraSolverHintsTest {
                 ComparisonClause(intArrayOf(0, 0), arrayOf(LinearOp.GE, LinearOp.LE), longArrayOf(1, 0)),
             ),
         )
-        for ((flips, expected) in listOf(null to 0L, 0L to 1L, 4L to 1L)) {
-            model.componentPlan().search(
-                model,
-                emptyMap(),
-                Long.MAX_VALUE,
-                ExecutionControl.Never,
-                SearchLearnedDbParams(),
-                null,
-                openHintFlips = flips,
-            ).use { planned ->
-                val component = assertIs<ExactLiraSearchComponent>(planned.theory)
-                component.useMixedPointCompletion()
-                assertIs<ComponentResult.Consistent>(planned.session.initialize())
+        model.componentPlan().search(
+            model,
+            emptyMap(),
+            Long.MAX_VALUE,
+            ExecutionControl.Never,
+            SearchLearnedDbParams(),
+            null,
+        ).use { planned ->
+            val component = assertIs<ExactLiraSearchComponent>(planned.theory)
+            component.useMixedPointCompletion()
+            assertIs<ComponentResult.Consistent>(planned.session.initialize())
 
-                val result = planned.session.solve(0)
+            val result = planned.session.solve(0)
 
-                val witness = assertNotNull(
-                    assertIs<SearchResult.Satisfied>(result).model
-                        .valueOf(component.assignmentKey),
-                )
-                assertEquals(bigIntOf(expected), witness.intValue(0))
-            }
+            val witness = assertNotNull(
+                assertIs<SearchResult.Satisfied>(result).model
+                    .valueOf(component.assignmentKey),
+            )
+            assertEquals(bigIntOf(0L), witness.intValue(0))
         }
     }
 

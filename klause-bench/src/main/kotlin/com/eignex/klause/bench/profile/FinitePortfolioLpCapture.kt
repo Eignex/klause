@@ -133,19 +133,19 @@ internal object FinitePortfolioLpCapture {
                     "capture-guidance")
             })
             if (captureJoint) require((options["captures"]?.toInt() ?: 0) == 0)
-            return listOf("companion-active-ms=4000", "companion-repair=fixed",
+            return listOf("companion-active-ms=4000",
                 "source-incumbent-completion=true", "portfolio-progress=false",
-                "portfolio-proof-workers=complete", "portfolio-proof-share=0.5") +
+                "portfolio-proof-share=0.5") +
                 listOfNotNull(centerStep?.let { "source-refutation-center-step=$it" })
         }
         if (preset == "ordinary") {
             require(!handoff) { "ordinary portfolio policy requires handoff=false" }
             return listOf("portfolio-progress=$progress")
         }
-        return listOf("companion-active-ms=4000", "companion-repair=fixed",
-            "source-incumbent-completion=$handoff", "portfolio-progress=$progress", "portfolio-reward=ordinary",
-            "phase-retention=0.25", "reseed-stale-threshold=3", "portfolio-probes=ordinary",
-            "portfolio-proof-workers=$preset", "portfolio-proof-share=0.5")
+        return listOf("companion-active-ms=4000",
+            "source-incumbent-completion=$handoff", "portfolio-progress=$progress",
+            "phase-retention=0.25", "reseed-stale-threshold=3",
+            "portfolio-proof-share=0.5")
     }
 
     internal fun sourcePolicy(options: Map<String, String>): SourceExecutionPolicy =

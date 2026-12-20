@@ -788,17 +788,6 @@ The adapter accepts `LAB_CORPUS_MIRROR`, `LAB_CORPUS_MIRROR_WRITE`,
 `LAB_CORPUS_KEEP_PACKED` and the preparation-only `LAB_INPUT_SIGNER`, with existing
 local corpus settings as fallbacks. No lab-specific dependency is added to the core.
 
-## Rewrite impact controls
-
-Use `param.presolve-structural-impact=65536` for bounded rewrite delta counts and
-`param.presolve-preserve-structure=true` for the affine/structural control. Keep
-both arms on the same revision, source hashes, preparation work allowance and
-containing solve allowance. Pair the representation counts with root propagation,
-search work, learned literals, admitted LP nonzeros, local-search consumption and
-independent source checks. The counts describe representation rather than benefit;
-partial impact observations cannot establish full deltas. Disable the impact scan
-in timing controls to separate diagnostic cost.
-
 Use `portfolio-work` only for compatible mixed/LS worker comparisons, retain its
 logical trace, and distinguish emergency interruption from completed work.
 
@@ -877,43 +866,12 @@ reward drain. Sizing, retention age and targeted delivery are separate experimen
 ## Propagation and explanation value
 
 `set=propagation-value-v1` retains scheduling, Table and mixed finite arithmetic
-sources plus a native SAT control. The lab request parameter
-`propagation-controls=true` with `engines=cp` expands each source/seed/repeat into
-ordinary, attributed and historical-Table cases in one repository-owned plan. Case
-IDs retain the control suffix, and `pairKey` retains their common source identity.
-Explicit attribution/refinement overrides conflict with this paired control.
-
-Queue ordering is a separate control: compare `param.cost-aware-propagation=false|true`
-with `param.historical-table-reasons=false` in both arms. Match attribution settings
-within that pair, and compare refinement at fixed ordering in a separate pair.
-The candidate charges its bounded prefix inspection and stable queue shifts to
-propagation work; its fixed family estimates add no timers. Retain the same source,
-compiled input, compiler/runtime bytes, seed, recipe and containing allowances.
-`nativePropagationSchedule{Dispatches,Bypasses,Forced,Work}` distinguishes
-actual ordering opportunities and charged queue cost from later search changes.
-They are subsets and events, without a causal-benefit claim.
-
-Compare `param.reason-preflight=false|true` at fixed queue ordering and with
-historical Table refinement disabled. Preflight visits belong to total propagation
-work; avoided reason attempts do not establish downstream or whole-source benefit.
-
-Use `param.propagation-attribution=true` with
-ordinary `engine=cp` or fixed-work single-lane portfolio runs. Compare
-`param.historical-table-reasons=false|true` at the same source/revision, preparation,
-seed, worker recipe and containing allowance. This exposes the existing historical
-Table retry; it changes neither priorities nor its disabled default.
-
-Retain CLI `nativeFactor<Family><Metric>` counters alongside total propagation work, nodes, outcomes,
-witnesses and independent source-check receipts. `Work` and `ReasonWork` charge
-attempts including interruption; `Support`, `UipReasons`, `Learned`, `Consumed`
-and `LaterUseEvents` separate construction from downstream consumption. Eager
-reason construction is inside factor cost, and shared family credits overlap.
-`Unattributed` and tracking occupancy expose bounded metadata coverage. An admitted
-or consumed object alone establishes no whole-source benefit. Include preparation,
-checking, unsuccessful work and retirement in the containing comparison; preserve
-native verdicts separately from independent checks. A priority trial additionally
-needs periodic opportunities preventing starvation and lower total cost or improved
-checked outcomes before activation.
+sources plus a native SAT control. Compare `param.cost-aware-propagation=false|true`
+at the same source, compiled input, compiler/runtime bytes, seed, recipe and
+containing allowances. The candidate charges its bounded prefix inspection and stable
+queue shifts to propagation work; its fixed family estimates add no timers.
+`nativePropagationSchedule{Dispatches,Bypasses,Forced,Work}` distinguishes actual
+ordering opportunities and charged queue cost from later search changes.
 
 ## LP capture and replay
 
@@ -1150,50 +1108,9 @@ it does not fund extra active time. Sampled JFR allocations cannot replace it wh
 choosing a construction or useful-lifetime policy. Whole-job costs still retain
 exceptions that prevent a final invocation result.
 
-`param.portfolio-reward=ordinary|source|source-rate|source-rate-family` varies rewards
-independently of admission and coverage. `source` retains ordinary feasibility rewards, then rewards only
-accepted incumbent improvements and terminal closure. Retain phase/cost counters
-and source checks, including initialization, reseeding and retirement, when comparing
-it with ordinary rewards. Counter changes alone do not establish a benefit.
-`source-rate` prices finite positive accepted gain per observed factory and segment
-time, retaining unproductive and feasibility setup costs until the next gain.
-Strict accepted improvements after the first witness within the same segment are
-priced in that segment; its complete startup remains charged. The first witness
-has no synthetic gain. Phase labels remain selection-time observations, so use the
-accepted objective sequence as well as ledger credits when auditing that boundary.
-Failed and refuted segments earn zero while retaining their costs in peer pricing.
-Initialization and checking are already inside segment time. Compare it separately
-at fixed coverage, admission and reseeding, and retain the full containing-run ledger
-for source preparation, retirement and independent checking. Time-sensitive rewards
-make fixed-work traces sensitive to measured segment costs.
-
-`source-rate-family` also prices accepted family gains against all observed sibling
-factory and segment costs, retaining failed and unproductive work until the next
-family gain. Family feedback uses the fractional rate score for every paid
-post-incumbent segment, including silent complete-search segments. Complete workers
-retain the selected coverage scope and share. Compare ordinary, worker-rate and
-family-rate controls on the same binary at fixed probes, coverage, admission and reseeding. Full traces
-retain the phase, gains and inclusive costs needed to reconstruct both rate ledgers.
-
-`param.portfolio-probes=leader-half` redistributes the existing initial probe budget
-to give its leading complete worker half while retaining every sibling's probe.
-`lp-transfer` instead moves half of eligible LP probes' relative weight to the
-leading complete non-LP worker, retaining other siblings' ordinary relative shares.
-Deferred LP probes supply no weight. Actual durations remain bounded by the
-containing time and segment/work caps; equal relative shares do not fix a work prefix.
-Compare it with `ordinary` at fixed rewards, coverage, admission and reseeding.
-Worker slots, seeds, total reservation and deadlines remain fixed. A containing
-deadline is required; work diagnostics and explicit recipes reject this control.
-Trace actual first-query, preparation and first-point costs instead of treating it
-as extra solver time.
-
-`param.portfolio-proof-workers=retained|complete` selects coverage of non-restarting
-workers or all complete retained sessions, including internal restarts. Both scopes
-use `param.portfolio-proof-share=0.5..1` within the same incumbent epoch; the default
-scope is `retained` and share is `0.5`. Audit the actual worker recipes before a
-coverage comparison: a scope with no eligible complete session cannot exercise its
-share. Vary scope at a fixed share before varying share, holding reward, reseeding,
-worker identities and resources fixed. Witness-only workers gain no proof authority.
+`param.portfolio-proof-share=0.5..1` sets complete-worker coverage within the same
+incumbent epoch (default `0.5`). Hold reseeding, worker identities and resources
+fixed when comparing shares. Witness-only workers gain no proof authority.
 
 `param.source-incumbent-completion=true` trials advisory discrete incumbent
 completion under the existing numerical and joint-repair companion allowances.

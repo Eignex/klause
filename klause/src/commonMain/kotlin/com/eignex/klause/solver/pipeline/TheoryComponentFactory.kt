@@ -59,15 +59,6 @@ internal fun ComponentPlan.theoryComponentFactory(
             component.useSolveStop(opening.theorySolveStop)
             if (theoryPipeline == ProblemPipeline.EXACT_LIRA) component.useIntegerDifferenceStructure()
             opening.smtStats?.let(component::observeWith)
-            if (opening.openHintFlips != null) {
-                component.partialPointHints(opening.cancellation)?.let { (variables, hints) ->
-                    opening.registerCandidateHints(
-                        variables, hints, component::releasePartialPointHints,
-                        component::partialPointHintAvailable, component::partialPointHintBool,
-                        openHintFlips = opening.openHintFlips,
-                    )
-                }
-            }
         })
     }
     return when (theoryPipeline) {

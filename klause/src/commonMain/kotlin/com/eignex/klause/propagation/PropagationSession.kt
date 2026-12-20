@@ -58,10 +58,7 @@ class PropagationSession private constructor(
     initialAssumptions: Assumptions = Assumptions.None,
     pointCheckRoot: Boolean = false,
     cumulativeUnarySubsets: Boolean = false,
-    attribution: Boolean = false,
-    historicalTables: Boolean = false,
     costAware: Boolean = false,
-    reasonPreflight: Boolean = false,
     onPropagationWork: ((() -> Long) -> Unit)? = null,
     retainedRootClauses: List<RetainedBooleanClause> = emptyList(),
     rebindable: Boolean = false,
@@ -91,8 +88,8 @@ class PropagationSession private constructor(
         rebindable: Boolean = false,
     ) : this(
         projection.problem, cancellation, propagationCancelFloor, nativeSat, pbLearning, projection,
-        cumulativeUnarySubsets = cumulativeUnarySubsets, attribution = attribution, historicalTables = historicalTables,
-        costAware = costAware, reasonPreflight = reasonPreflight, onPropagationWork = onPropagationWork,
+        cumulativeUnarySubsets = cumulativeUnarySubsets,
+        costAware = costAware, onPropagationWork = onPropagationWork,
         retainedRootClauses = retainedRootClauses, rebindable = rebindable,
     )
 
@@ -114,10 +111,7 @@ class PropagationSession private constructor(
         }).also {
             it.cancelFloor = propagationCancelFloor
             it.cumulativeUnarySubsets = cumulativeUnarySubsets
-            if (attribution) it.factorAttribution = FactorAttribution()
-            it.historicalTableReasons = historicalTables
             if (costAware) it.propagationSchedule = PropagationSchedule()
-            it.reasonPreflight = reasonPreflight
         }
     private val state: PropagationState get() = checkNotNull(retainedState) { "propagation session is released" }
     private var retiredWork = 0L
@@ -344,10 +338,6 @@ class PropagationSession private constructor(
         val base = state.undoTop
         val fid = state.addLearnedClause(clause, lbd, permanent = sourceReplacement, origin = origin,
             ownedLiterals = ownedLiterals)
-        state.factorAttribution?.let {
-            if (state.nativeEngine == null) it.admit(state.factorAt(fid))
-            else if (it.admissionFamilies != 0) it.note(it.admissionFamilies, FactorAttribution.Metric.Learned)
-        }
         val conflict = state.inprocessingFixpoint(fid, cancellation)
         inprocessingRootPending = state.runCancelled
         if (conflict != null) {
@@ -1193,10 +1183,6 @@ class PropagationSession private constructor(
             state.runCancelled = true
             return PropagationResult.Implied.EMPTY
         }
-        state.factorAttribution?.let {
-            if (state.nativeEngine == null) it.admit(state.factorAt(newFid))
-            else if (it.admissionFamilies != 0) it.note(it.admissionFamilies, FactorAttribution.Metric.Learned)
-        }
         val propagationBase = if (attachmentStage != null) state.undoTop else 0
         val conflict = state.runToFixpoint(allFactors = false, initialFactor = newFid, cancellation = cancellation)
         if (attachmentStage != null) {
@@ -1564,7 +1550,7 @@ class PropagationSession private constructor(
     internal fun learnedLifecycle(): Map<String, Long> = retainedState?.let {
         val counts = it.learned.lifecycle.snapshot() +
             (it.nativeEngine?.capWindowStatistics() ?: it.learned.capWindowStatistics()) +
-            (it.factorAttribution?.snapshot() ?: emptyMap()) + (it.propagationSchedule?.snapshot() ?: emptyMap()) +
+            (it.propagationSchedule?.snapshot() ?: emptyMap()) +
             (if (it.learned.retainedQueryUses == 0L) emptyMap()
             else mapOf("coreQueryLearningConsumed" to it.learned.retainedQueryUses)) + conflictAccounting(it)
         if (it.integerRowLearning) counts + IntegerLearningDecline.entries.associate { cause ->
@@ -1621,27 +1607,8 @@ class PropagationSession private constructor(
     internal fun preparationStatistics(): Map<String, Long> =
         retainedState?.preparationStatistics() ?: retiredPreparationStatistics
 
-    internal fun configureAttribution(
-        enabled: Boolean,
-        historicalTables: Boolean,
-        costAware: Boolean = false,
-        reasonPreflight: Boolean = false,
-    ) {
-        state.factorAttribution = if (enabled) state.factorAttribution ?: FactorAttribution() else null
-        state.historicalTableReasons = historicalTables
+    internal fun configureScheduling(costAware: Boolean = false) {
         state.propagationSchedule = if (costAware) state.propagationSchedule ?: PropagationSchedule() else null
-        state.reasonPreflight = reasonPreflight
-    }
-
-    internal inline fun <T> withAttribution(families: Int, action: () -> T): T {
-        val attribution = explanationState.factorAttribution
-        val previous = attribution?.admissionFamilies ?: 0
-        attribution?.admissionFamilies = families
-        try {
-            return action()
-        } finally {
-            attribution?.admissionFamilies = previous
-        }
     }
 
     /** Retained learned-constraint slot count, including PB constraints and integer rows.

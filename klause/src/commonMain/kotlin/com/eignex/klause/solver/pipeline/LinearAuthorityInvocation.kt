@@ -62,7 +62,7 @@ internal class LinearAuthorityInvocation(
     gap: OptimalityGap? = null,
     useSourceGap: Boolean = true,
     gapTolerance: OptimalityTolerance? = context.semantics?.effective?.optimalityTolerance,
-    proofLearning: SourceProofLearning = SourceProofLearning.Disabled,
+    proofLearning: Boolean = false,
     branchingMode: BnbBranchingMode = BnbBranchingMode.RELIABILITY_PSEUDOCOST,
     private val clock: TimeSource.WithComparableMarks = TimeSource.Monotonic,
     numerical: ((SourceLpBudget, (Sample, BigFraction) -> Unit) -> NumericalLinearSearch)? = null,

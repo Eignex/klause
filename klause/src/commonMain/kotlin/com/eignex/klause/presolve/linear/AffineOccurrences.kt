@@ -43,66 +43,6 @@ internal fun isAffineFoldableRow(row: MatrixRow?, rewriteStructured: Boolean): B
     return row.excluded || !row.hasLower || !row.hasUpper || row.lower == row.upper
 }
 
-private fun isPlainLinearSlot(matrix: PresolveMatrix, slot: Int, row: MatrixRow): Boolean {
-    val origin = matrix.originOrNull(slot)
-    if (origin != null) return origin is Linear && origin.isPlainIntegerRow
-    return row is MatrixRow.LongRow && row.isUnconditional && row.isIntOnly &&
-        !row.lowerStrict && !row.upperStrict &&
-        row.lowerDivisor == BIG_ONE && row.upperDivisor == BIG_ONE &&
-        (row.excluded || !row.hasLower || !row.hasUpper || row.lower == row.upper)
-}
-
-private fun isBinaryPartitionRow(columns: MatrixColumns, row: MatrixRow, scan: PresolveScan): Boolean {
-    if (row !is MatrixRow.LongRow) return false
-    if (!row.isUnconditional || !row.isIntOnly || row.size < 2 || row.excluded) return false
-    if (!row.hasLower || !row.hasUpper || row.lower != row.upper || row.lower == 0L) return false
-    if (row.lowerStrict || row.upperStrict || row.lowerDivisor != BIG_ONE || row.upperDivisor != BIG_ONE) return false
-    val bound = row.lower
-    for (k in 0 until row.size) {
-        scan.charge(1L)
-        if (scan.poll()) return true
-        val v = Term.intVar(row.refs[k])
-        if (row.coeffs[k] != bound || !columns.isIntClosed(v) ||
-            columns.intLower(v) < 0L || columns.intUpper(v) > 1L
-        ) {
-            return false
-        }
-    }
-    return true
-}
-
-internal fun protectedStructureColumnsOnMatrix(matrix: PresolveMatrix, scan: PresolveScan): IntHashSet? {
-    val protected = IntHashSet()
-    val columns = matrix.columns
-    for (slot in 0 until matrix.slotCount) {
-        if (!matrix.isLive(slot)) continue
-        scan.charge(1L)
-        if (scan.poll()) return null
-        val row = matrix.rowOrNull(slot)
-        if (row != null) {
-            if (!row.hasInts) continue
-            val structured = !isPlainLinearSlot(matrix, slot, row) || isBinaryPartitionRow(columns, row, scan)
-            if (scan.stopped) return null
-            if (!structured) continue
-            for (k in 0 until row.size) {
-                scan.charge(1L)
-                if (scan.poll()) return null
-                val ref = row.refs[k]
-                if (Term.isInt(ref)) protected.add(Term.intVar(ref))
-            }
-        } else {
-            val factor = matrix.factorOrNull(slot) ?: continue
-            if (factor is Clause) continue
-            for (v in factor.intVars) {
-                scan.charge(1L)
-                if (scan.poll()) return null
-                protected.add(v)
-            }
-        }
-    }
-    return if (scan.stopped) null else protected
-}
-
 private fun aliasFactorOverflowsLong(factor: Factor, x: Int, replacement: Int): Boolean {
     for (row in factor.linearRows) {
         if (row.constants !is IntegerConstants) continue

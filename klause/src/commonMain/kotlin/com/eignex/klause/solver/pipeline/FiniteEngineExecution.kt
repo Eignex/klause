@@ -91,7 +91,6 @@ internal class FiniteExecutionRequest(
     val sourceControls: SourceFiniteControls? = null,
     val numericalCompanionParams: TheoryParams? = null,
     val numericalRepairCheck: ((Sample, ExecutionControl) -> Boolean)? = null,
-    val frontierProofLearning: SourceProofLearning = SourceProofLearning.Automatic,
     val objectiveCoordinates: ObjectiveCoordinateView? = null,
     val onPortfolioLpQuery: ((String, Double?, LpQueryObservation) -> Unit)? = null,
     val onPortfolioGuidance: ((String, PooledGuidanceObservation) -> Unit)? = null,
@@ -531,48 +530,6 @@ private fun executePortfolio(
     request: FiniteExecutionRequest,
     callbacks: FiniteExecutionCallbacks,
 ): FiniteExecutionResult {
-    val adaptiveCompanionRepair = when (val repair =
-        request.executionOptions.reader()[ExecutionOption.companionRepair]) {
-        null, "fixed" -> false
-        "adaptive" -> true
-        else -> pipelineConfigError("companion-repair expects fixed|adaptive, got `$repair`")
-    }
-    if (adaptiveCompanionRepair && request.numericalCompanionParams == null) {
-        pipelineConfigError("companion-repair=adaptive requires numerical companion execution")
-    }
-    val bufferedPublications = when (val publications =
-        request.executionOptions.reader()[ExecutionOption.portfolioPublications]) {
-        null, "immediate" -> false
-        "segment" -> true
-        else -> pipelineConfigError("portfolio-publications expects immediate|segment, got `$publications`")
-    }
-    if (bufferedPublications && (!request.optimize || request.cores != 1 || request.engine != FiniteEngine.MIXED)) {
-        pipelineConfigError("portfolio-publications requires curated single-core mixed optimization")
-    }
-    val probePolicy = when (val probes = request.executionOptions.reader()[ExecutionOption.portfolioProbes]) {
-        null, "ordinary" -> InitialProbePolicy.ORDINARY
-        "leader-half" -> InitialProbePolicy.LEADER_HALF
-        "lp-transfer" -> InitialProbePolicy.LP_TRANSFER
-        "heuristic-second" -> InitialProbePolicy.HEURISTIC_SECOND
-        "family-work" -> InitialProbePolicy.FAMILY_WORK
-        "heuristic-work" -> InitialProbePolicy.HEURISTIC_WORK
-        "alns-work" -> InitialProbePolicy.ALNS_WORK
-        else -> pipelineConfigError(
-            "portfolio-probes expects ordinary|leader-half|lp-transfer|heuristic-second|family-work|" +
-                "heuristic-work|alns-work, got `$probes`")
-    }
-    if (probePolicy != InitialProbePolicy.ORDINARY &&
-        (!request.optimize || request.cores != 1 || request.engine != FiniteEngine.MIXED)) {
-        pipelineConfigError("portfolio-probes requires curated single-core mixed optimization")
-    }
-    val deferLpProbes = when (val start = request.executionOptions.reader()[ExecutionOption.portfolioLpStart]) {
-        null, "ordinary" -> false
-        "after-probes" -> true
-        else -> pipelineConfigError("portfolio-lp-start expects ordinary|after-probes, got `$start`")
-    }
-    if (deferLpProbes && (!request.optimize || request.cores != 1 || request.engine != FiniteEngine.MIXED)) {
-        pipelineConfigError("portfolio-lp-start requires curated single-core mixed optimization")
-    }
     val requestedBooleanTasks = request.executionOptions.reader()[ExecutionOption.booleanProofTasks]
     val booleanTaskScope = !request.optimize && request.cores == 1 &&
         (request.engine == FiniteEngine.MIXED || request.engine == FiniteEngine.BACKTRACK)
@@ -581,17 +538,10 @@ private fun executePortfolio(
     }
     val booleanProofTasks = if (booleanTaskScope) requestedBooleanTasks else false
     val proofShare = request.executionOptions.reader()[ExecutionOption.portfolioProofShare]
-    val proofWorkers = request.executionOptions.reader()[ExecutionOption.portfolioProofWorkers]
-    val includeRestartingProof = when (proofWorkers) {
-        null, "retained" -> false
-        "complete" -> true
-        else -> pipelineConfigError("portfolio-proof-workers expects retained|complete, got `$proofWorkers`")
-    }
-    val proofCoverageConfigured = proofShare != null || proofWorkers != null
     if (proofShare != null && (!proofShare.isFinite() || proofShare !in 0.5..1.0)) {
         pipelineConfigError("portfolio-proof-share must be finite and in [0.5, 1]")
     }
-    if (proofCoverageConfigured && (!request.optimize || request.cores != 1 ||
+    if (proofShare != null && (!request.optimize || request.cores != 1 ||
             request.engine !in setOf(FiniteEngine.MIXED, FiniteEngine.BACKTRACK))) {
         pipelineConfigError("portfolio proof coverage requires curated single-core finite optimization")
     }
@@ -600,10 +550,7 @@ private fun executePortfolio(
             engine = request.engine,
             optimize = request.optimize,
             cores = request.cores,
-            executionOptions = request.executionOptions.without(
-                "portfolio-proof-share", "portfolio-proof-workers", "portfolio-lp-start", "portfolio-probes",
-                "boolean-proof-tasks", "companion-repair", "portfolio-publications",
-            ),
+            executionOptions = request.executionOptions.without("portfolio-proof-share", "boolean-proof-tasks"),
             randomSeed = request.randomSeed,
             defaultArms = request.defaultArms,
             lpCeiling = request.lpConfig,
@@ -616,24 +563,9 @@ private fun executePortfolio(
             toleranceCheck = request.toleranceCheck,
         ),
     )
-    if (proofCoverageConfigured && (plan !is PortfolioPlan.Execute || plan.scenario.explicitArms ||
+    if (proofShare != null && (plan !is PortfolioPlan.Execute || plan.scenario.explicitArms ||
             plan.scenario.btPool != null || plan.scenario.lsPool != null || plan.scenario.btEdit != null)) {
         pipelineConfigError("portfolio proof coverage requires a curated recipe pool")
-    }
-    if (deferLpProbes && (plan !is PortfolioPlan.Execute || plan.scenario.explicitArms ||
-            plan.scenario.btPool != null || plan.scenario.lsPool != null || plan.scenario.btEdit != null ||
-            plan.scenario.annotationArm != null)) {
-        pipelineConfigError("portfolio-lp-start requires a curated recipe pool")
-    }
-    if (probePolicy != InitialProbePolicy.ORDINARY && (plan !is PortfolioPlan.Execute || plan.scenario.explicitArms ||
-            plan.scenario.btPool != null || plan.scenario.lsPool != null || plan.scenario.btEdit != null ||
-            (probePolicy != InitialProbePolicy.HEURISTIC_SECOND && plan.scenario.annotationArm != null))) {
-        pipelineConfigError("portfolio-probes requires a curated recipe pool")
-    }
-    if (bufferedPublications && (plan !is PortfolioPlan.Execute || plan.scenario.explicitArms ||
-            plan.scenario.btPool != null || plan.scenario.lsPool != null || plan.scenario.btEdit != null ||
-            plan.scenario.annotationArm != null)) {
-        pipelineConfigError("portfolio-publications requires a curated recipe pool")
     }
     when (plan) {
         is PortfolioPlan.LocalSearchDryRun -> return localSearchDryRun(plan.pool)
@@ -679,8 +611,7 @@ private fun executePortfolio(
     val tourSeed = if (request.optimize && scenario.engine == EngineMix.MIXED && !scenario.explicitArms &&
         scenario.btPool == null && scenario.lsPool == null && scenario.btEdit == null &&
         scenario.diagnosticWorkLimit == null && (request.numericalCompanionParams == null ||
-            request.sourceInvocation?.requestsNumericalJointRepair == true) &&
-        probePolicy == InitialProbePolicy.ORDINARY && !deferLpProbes && !bufferedPublications
+            request.sourceInvocation?.requestsNumericalJointRepair == true)
     ) request.seedAnchoredTour(callbacks) else null
     val executor = FinitePipeline.portfolioExecutor(
         request.problem,
@@ -699,7 +630,7 @@ private fun executePortfolio(
         onSession = request.onPortfolioSession,
         onRootPoint = request.onPortfolioRootPoint,
         numericalCompanions = request.numericalCompanionParams?.let {
-            FiniteNumericalOptions(it, request.frontierProofLearning,
+            FiniteNumericalOptions(it,
                 numericalRepairCheck = request.numericalRepairCheck?.let { check ->
                     NumericalRepairValidation(check, (request.toleranceCheck as? FiniteSourceAcceptance)
                         ?.leafToleranceModel)
@@ -720,12 +651,7 @@ private fun executePortfolio(
         },
         objectiveCoordinates = request.objectiveCoordinates,
         improvementProofShare = proofShare ?: 0.5,
-        deferLpProbes = deferLpProbes,
-        includeRestartingProof = includeRestartingProof,
-        probePolicy = probePolicy,
         booleanProofTasks = booleanProofTasks,
-        adaptiveCompanionRepair = adaptiveCompanionRepair,
-        bufferedPublications = bufferedPublications,
         privateRebuildBudgetOnly = request.executionOptions.privateRebuildBudgetOnly ||
             privateScenario !== baseScenario,
         automaticIntegerRows = request.admitsAutomaticIntegerRows(scenario, profile),

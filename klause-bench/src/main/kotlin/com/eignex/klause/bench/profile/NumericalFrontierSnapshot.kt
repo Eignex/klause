@@ -236,7 +236,7 @@ internal class NumericalFrontierSnapshot(
                 context, params, { null }, state, null, frontier, false,
                 funding, frontier && params.sourceCuts, activeRows, null, latestFeedback,
                 request, aggregateBranching, null, null, false, null, null, true, null,
-                Class.forName("com.eignex.klause.solver.pipeline.SourceProofLearning").getField("Disabled").get(null),
+                false,
                 defaultMode, kotlin.time.TimeSource.Monotonic, null,
             )
         }

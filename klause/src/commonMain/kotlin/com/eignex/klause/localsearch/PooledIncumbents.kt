@@ -17,14 +17,7 @@ internal class PooledIncumbents(
 
     fun publish(sample: Sample, objective: Double) {
         val target = exchange ?: return
-        if (!target.buffersWorkerOffers) {
-            timing.inPhase("publication") { target.offer(sample, objective) }
-            return
-        }
-        target.offerFromWorker(sample, objective) { action ->
-            val timer = timing
-            if (timer == null) action() else timer.measurePublication(action)
-        }
+        timing.inPhase("publication") { target.offer(sample, objective) }
     }
 
     // Reads the exchange at most once per call.

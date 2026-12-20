@@ -60,9 +60,8 @@ internal fun ComponentPlan.search(
     learnedDb: SearchLearnedDbParams,
     smtStats: SmtStatsSink?,
     theorySolveStop: ExecutionControl? = null,
-    openHintFlips: Long? = null,
 ): PlannedSearch = PreparedSearchComponents(this, spec, cpDomains).open(
-    maxChecks, cancellation, learnedDb, smtStats, theorySolveStop, openHintFlips,
+    maxChecks, cancellation, learnedDb, smtStats, theorySolveStop,
 )
 
 internal class PreparedSearchComponents(
@@ -162,6 +161,5 @@ internal class PreparedSearchComponents(
         learnedDb: SearchLearnedDbParams = SearchLearnedDbParams(),
         smtStats: SmtStatsSink? = null,
         theorySolveStop: ExecutionControl? = null,
-        openHintFlips: Long? = null,
-    ): PlannedSearch = opening.open(maxChecks, cancellation, learnedDb, smtStats, theorySolveStop, openHintFlips)
+    ): PlannedSearch = opening.open(maxChecks, cancellation, learnedDb, smtStats, theorySolveStop)
 }

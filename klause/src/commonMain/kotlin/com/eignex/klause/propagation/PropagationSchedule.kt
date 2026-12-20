@@ -1,6 +1,37 @@
 package com.eignex.klause.propagation
 
+import com.eignex.klause.factor.arithmetic.ImpliedLinearPropagator
+import com.eignex.klause.factor.arithmetic.LinearPropagator
+import com.eignex.klause.factor.arithmetic.ReifiedLinearPropagator
+import com.eignex.klause.factor.arithmetic.WideImpliedLinearPropagator
+import com.eignex.klause.factor.arithmetic.WideLinearPropagator
+import com.eignex.klause.factor.arithmetic.WideReifiedLinearPropagator
+import com.eignex.klause.factor.bool.ClausePropagator
+import com.eignex.klause.factor.bool.IndexedPseudoBooleanPropagator
+import com.eignex.klause.factor.bool.PseudoBooleanPropagator
+import com.eignex.klause.factor.global.AffineDistinctPropagator
+import com.eignex.klause.factor.global.AllDifferentPropagator
+import com.eignex.klause.factor.scheduling.CumulativePropagator
+import com.eignex.klause.factor.scheduling.DiffnPropagator
+import com.eignex.klause.factor.scheduling.DisjunctivePropagator
+import com.eignex.klause.factor.table.MddPropagator
+import com.eignex.klause.factor.table.TablePropagator
 import com.eignex.util.collections.IntArrayDeque
+
+internal enum class FactorFamily { Clause, Pb, Linear, Table, Mdd, Distinct, Scheduling, Integer, Other, Unattributed }
+
+internal fun Propagator.propagationFamily(): FactorFamily = when (this) {
+    is ClausePropagator -> FactorFamily.Clause
+    IndexedPseudoBooleanPropagator, is PseudoBooleanPropagator, is LearnedExactPbPropagator -> FactorFamily.Pb
+    is LinearPropagator, is ReifiedLinearPropagator, is ImpliedLinearPropagator,
+    is WideLinearPropagator, is WideReifiedLinearPropagator, is WideImpliedLinearPropagator, -> FactorFamily.Linear
+    is TablePropagator -> FactorFamily.Table
+    is MddPropagator -> FactorFamily.Mdd
+    is AllDifferentPropagator, is AffineDistinctPropagator -> FactorFamily.Distinct
+    is CumulativePropagator, is DiffnPropagator, is DisjunctivePropagator -> FactorFamily.Scheduling
+    is LearnedIntegerPropagator -> FactorFamily.Integer
+    else -> FactorFamily.Other
+}
 
 internal class PropagationSchedule {
     private val costs = LongArray(FactorFamily.entries.size)

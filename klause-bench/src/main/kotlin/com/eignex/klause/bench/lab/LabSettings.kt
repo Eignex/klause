@@ -26,8 +26,6 @@ internal data class LabSettings(val parameters: Map<String, String>) {
     val repeats = (parameters["repeats"] ?: "1").toInt().also { require(it in 1..10000) }
     val seeds = (parameters["solver-seeds"] ?: "1").split(',').map { it.trim().toLong() }.distinct()
     val engines = (parameters["engines"] ?: "default").split(',').map { it.trim().lowercase() }.distinct()
-    val propagationControls = parameters["propagation-controls"]?.toBooleanStrict() ?: false
-    val controls = if (propagationControls) listOf("ordinary", "attributed", "historical-table") else listOf("")
     val inputOnly = parameters["input-only"]?.toBooleanStrict() ?: false
     val debug = parameters["debug"]?.toBooleanStrict() ?: true
     val measurement = parameters["measurement"] ?: "none"
@@ -45,16 +43,6 @@ internal data class LabSettings(val parameters: Map<String, String>) {
             require(!inputOnly && it in setOf("1", "4")) { "jvm-tier must be 1 or 4 on an executing JVM CLI case" }
         }
         require(comparisonSeries.matches(Regex("[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}")))
-        if (propagationControls) {
-            require(
-                !inputOnly && engines.all {
-                    it in setOf("cp", "bt", "backtrack", "fixed", "mixed", "portfolio", "pf")
-                }
-            )
-            require("param.propagation-attribution" !in parameters && "param.historical-table-reasons" !in parameters) {
-                "propagation-controls owns attribution and historical Table switches"
-            }
-        }
         require(selections.all { it.isNotEmpty() && it.keys.all { key -> key in SELECTORS } })
         val unknown = parameters.keys.filterNot { it in SELECTORS || it in OPTIONS || it.startsWith("param.") }
         require(unknown.isEmpty()) { "Unknown Klause bench parameters: $unknown" }
@@ -94,7 +82,7 @@ internal data class LabSettings(val parameters: Map<String, String>) {
         requiredTags = if (inputOnly || !compilerStaged) emptySet() else runtimeTags(),
     )
 
-    fun caseParameters(engine: String, seed: Long, control: String = ""): Map<String, String> =
+    fun caseParameters(engine: String, seed: Long): Map<String, String> =
         parameters.filterKeys(::passedThrough) + mapOf(
             "input-only" to inputOnly.toString(),
             "engine" to engine,
@@ -110,14 +98,7 @@ internal data class LabSettings(val parameters: Map<String, String>) {
             "heap-mib" to heap.toString(),
             "gc" to gc,
             "complete-assignment" to (parameters["complete-assignment"] ?: "false"),
-        ) + if (control.isEmpty()) {
-            emptyMap()
-        } else {
-            mapOf(
-                "param.propagation-attribution" to (control != "ordinary").toString(),
-                "param.historical-table-reasons" to (control == "historical-table").toString(),
-            )
-        }
+        )
 
     companion object {
         // The planner copies these verbatim into every case's parameters.
@@ -149,7 +130,7 @@ internal data class LabSettings(val parameters: Map<String, String>) {
         private val OPTIONS = setOf(
             "input-only", "selections", "engines", "solver-seeds", "repeats", "cpus", "memory-mib", "timeout-ms", "lp",
             "presolve", "exact", "debug", "verbose", "measurement", "heap-mib", "gc", "compile-timeout-sec",
-            "complete-assignment", "propagation-controls", "compiler-seed", "comparison-series",
+            "complete-assignment", "compiler-seed", "comparison-series",
             "source-staging", "harness-jfr", "jvm-tier",
         )
         private val ENGINES = setOf(

@@ -221,48 +221,6 @@ class CliModeOpenTheoryTest {
     }
 
     @Test
-    fun `an open theory hint allowance should be off unless asked for and report what it drew`() {
-        val smt = File.createTempFile("clihint", ".smt2").apply {
-            writeText(
-                """
-                (declare-const x Int)
-                (declare-const p Bool)
-                (declare-const q Bool)
-                (assert (>= x 5))
-                (assert (or p q))
-                (assert (or (not p) (not q)))
-                (assert (=> p (>= x 6)))
-                (check-sat)
-                """.trimIndent(),
-            )
-            deleteOnExit()
-        }
-
-        val plain = captureStdout { assertEquals(0, runCli(arrayOf("-s", smt.absolutePath))) }
-        val deferred = captureStdout {
-            assertEquals(0, runCli(arrayOf("-s", "--param", "open-hint-flips=1000", smt.absolutePath)))
-        }
-        val hinted = captureStdout {
-            val args = arrayOf(
-                "-s",
-                "--param",
-                "open-hint-flips=1000",
-                "--param",
-                "open-hint-min-splits=1",
-                smt.absolutePath,
-            )
-            assertEquals(0, runCli(args))
-        }
-
-        assertTrue("; openHintDraws=" !in plain, plain)
-        assertTrue("; openHintNoProvider=1" in plain, plain)
-        assertTrue("; openHintDraws=" !in deferred, deferred)
-        assertTrue(hinted.lines().firstOrNull() == "sat", hinted)
-        assertTrue("; openHintDraws=1" in hinted, hinted)
-        assertTrue("; openHintProduced=1" in hinted, hinted)
-    }
-
-    @Test
     fun `an open theory shared decision limit should name the cause and print counters`() {
         val smt = File.createTempFile("clidecisions", ".smt2").apply {
             writeText(

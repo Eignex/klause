@@ -263,20 +263,6 @@ class PortfolioProgressTest {
     }
 
     @Test
-    fun `experimental rewards should not extend an unproductive auxiliary lifetime`() {
-        val workers = listOf(
-            trackingWorker("finder", 0, ScriptedSearch({ it == 0 }) { }),
-            trackingWorker("trial", 1, ScriptedSearch({ false }) { }).also { it.improvementOnly = true },
-        )
-        val result = Portfolio.thompson(workers, baseSliceWork = 1, maxSliceWork = 1, sliceGrowth = 1.0,
-            diagnostics = PortfolioDiagnostics(80), rewardPolicy = PortfolioRewardPolicy { 1.0 }).also {
-            it.incumbentProbeArms = setOf(1)
-        }.use { it.minimize(ExecutionControl.Never) }
-
-        assertEquals(12L, result.stats.portfolio.arms[1].work)
-    }
-
-    @Test
     fun `idle sharing use should retain its phase credit without charging a segment`() {
         val observed = mutableListOf<PortfolioProgress>()
         val pools = SharedPools(null, null)
@@ -290,10 +276,7 @@ class PortfolioProgressTest {
 
         val result = Portfolio.thompson(workers, baseSliceWork = 1, maxSliceWork = 1, sliceGrowth = 1.0,
             diagnostics = PortfolioDiagnostics(3),
-            rewardPolicy = PortfolioRewardPolicy {
-                observed += it
-                it.ordinaryReward
-            }).use {
+            onProgress = { if (it is PortfolioEvent.Progressed) observed += it.progress }).use {
             it.minimize(ExecutionControl.Never)
         }
 
@@ -319,22 +302,6 @@ class PortfolioProgressTest {
     }
 
     @Test
-    fun `reward experiments should retain silent complete worker coverage`() {
-        val workers = listOf(
-            trackingWorker("finder", 0, ScriptedSearch({ it == 0 }) { }).also { it.family = ArmFamily.LocalSearch },
-            trackingWorker("proof", 1, ScriptedSearch({ false }) { }),
-        )
-        val result = Portfolio.thompson(workers, baseSliceWork = 1, maxSliceWork = 1, sliceGrowth = 1.0,
-            reseedStaleThreshold = 0, diagnostics = PortfolioDiagnostics(80),
-            rewardPolicy = PortfolioRewardPolicy { if (it.arm == 0) 1.0 else 0.0 }).use {
-            it.minimize(ExecutionControl.Never)
-        }
-
-        val work = result.stats.portfolio.arms.map { it.work }
-        assertTrue(work[1] >= work.sum() / 2 - 2)
-    }
-
-    @Test
     fun `accepted progress should distinguish feasibility improvement and closure`() {
         val observations = mutableListOf<PortfolioProgress>()
         var slices = 0
@@ -350,10 +317,7 @@ class PortfolioProgressTest {
         val result = Portfolio.thompson(listOf(trackingWorker("search", 0, search)),
             baseSliceWork = 1, sliceGrowth = 1.0, reseedStaleThreshold = 0,
             diagnostics = PortfolioDiagnostics(10),
-            rewardPolicy = PortfolioRewardPolicy {
-                observations += it
-                it.ordinaryReward
-            }).use {
+            onProgress = { if (it is PortfolioEvent.Progressed) observations += it.progress }).use {
             it.minimize(ExecutionControl.Never)
         }
 
@@ -369,8 +333,7 @@ class PortfolioProgressTest {
         val worker = trackingWorker("search", 0, ScriptedSearch({ true }) { })
         val result = Portfolio(listOf(worker), fixedBandit(1, 0),
             witnessCheck = WitnessCheck { _, _ -> "invalid fixture witness" },
-            diagnostics = PortfolioDiagnostics(10), onProgress = events::add,
-            rewardPolicy = PortfolioRewardPolicy { error("refuted claims must not earn rewards") }).use {
+            diagnostics = PortfolioDiagnostics(10), onProgress = events::add).use {
             it.minimize(ExecutionControl.Never)
         }
 
@@ -399,15 +362,5 @@ class PortfolioProgressTest {
         val queried = life.indexOfFirst { it.kind == PortfolioLifecycleKind.FIRST_QUERY }
         assertTrue(available >= 0 && queried > available)
         assertTrue(life.last().kind == PortfolioLifecycleKind.RETIRED)
-    }
-
-    @Test
-    fun `reward experiments should reject nonfinite scores`() {
-        val worker = trackingWorker("search", 0, ScriptedSearch({ false }) { })
-
-        assertFailsWith<IllegalArgumentException> {
-            Portfolio.thompson(listOf(worker), diagnostics = PortfolioDiagnostics(1),
-                rewardPolicy = PortfolioRewardPolicy { Double.NaN }).use { it.minimize(ExecutionControl.Never) }
-        }
     }
 }

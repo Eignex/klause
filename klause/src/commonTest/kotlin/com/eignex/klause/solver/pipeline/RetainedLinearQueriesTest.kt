@@ -169,29 +169,6 @@ class RetainedLinearQueriesTest {
     }
 
     @Test
-    fun `retained query caller preference should precede its component preference`() {
-        val model = Problem(1, 0, emptyArray(), emptyArray())
-        var componentCalls = 0
-        val queries = RetainedLinearQueries(model, TheoryParams(), null,
-            hints = { _, _ -> SearchCandidateHints { false } }) { _, _ ->
-            PlannedSearch(SearchSession(emptyList()), null, null, SearchInvocationResources(),
-                SearchCandidateHints {
-                    componentCalls++
-                    true
-                })
-        }
-
-        queries.use {
-            val result = it.check(ExactNeighborhoodCondition(emptyMap(), emptyMap(), emptyMap()),
-                ExecutionControl.Never)
-
-            assertEquals(false, assertIs<ExactNeighborhoodResult.Witness>(result).sample.boolValue(0))
-            assertEquals(0, componentCalls)
-            assertEquals(1L, it.stats.openHints.usage.callerSelections)
-        }
-    }
-
-    @Test
     fun `retained query should search the complement of a refuted component preference`() {
         val model = Problem(1, 0, emptyArray(), emptyArray())
         val checked = ArrayList<Boolean>()

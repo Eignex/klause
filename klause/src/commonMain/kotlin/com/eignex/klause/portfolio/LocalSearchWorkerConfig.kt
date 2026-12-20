@@ -37,7 +37,6 @@ internal class LocalSearchWorkerConfig private constructor(
     private val reportPhaseTimes: Boolean,
     private val numericalCompletion: Boolean,
     private val toleranceCheck: ((Sample) -> Boolean)?,
-    private val bufferedPublications: Boolean,
     private val numericalLp: Boolean = false,
 ) :
     WorkerConfig {
@@ -48,37 +47,33 @@ internal class LocalSearchWorkerConfig private constructor(
         reportResiduals: Boolean = false,
         reportPhaseTimes: Boolean = false,
         numericalCompletion: Boolean = false,
-    ) : this(recipe, nodeBudget, reportResiduals, reportPhaseTimes, numericalCompletion, null, false)
-
-    fun withBufferedPublications(): LocalSearchWorkerConfig =
-        LocalSearchWorkerConfig(recipe, nodeBudget, reportResiduals, reportPhaseTimes,
-            numericalCompletion, toleranceCheck, true, numericalLp)
+    ) : this(recipe, nodeBudget, reportResiduals, reportPhaseTimes, numericalCompletion, null)
 
     fun withToleranceCheck(check: (Sample) -> Boolean): LocalSearchWorkerConfig =
         LocalSearchWorkerConfig(recipe, nodeBudget, reportResiduals, reportPhaseTimes,
-            numericalCompletion, check, bufferedPublications, numericalLp)
+            numericalCompletion, check, numericalLp)
 
     override fun withNodeBudget(budget: NodeBudget): WorkerConfig =
         LocalSearchWorkerConfig(recipe, budget, reportResiduals, reportPhaseTimes,
-            numericalCompletion, toleranceCheck, bufferedPublications, numericalLp)
+            numericalCompletion, toleranceCheck, numericalLp)
 
     fun withNumericalCompletion(): LocalSearchWorkerConfig =
         LocalSearchWorkerConfig(recipe, nodeBudget, reportResiduals, reportPhaseTimes, true,
-            toleranceCheck, bufferedPublications, numericalLp)
+            toleranceCheck, numericalLp)
 
     override fun withNumericalLp(): LocalSearchWorkerConfig =
         LocalSearchWorkerConfig(recipe, nodeBudget, reportResiduals, reportPhaseTimes, numericalCompletion,
-            toleranceCheck, bufferedPublications, true)
+            toleranceCheck, true)
 
     override val label: String get() = recipe.label
 
     override fun withLsResiduals(): LocalSearchWorkerConfig =
         LocalSearchWorkerConfig(recipe, nodeBudget, true, reportPhaseTimes,
-            numericalCompletion, toleranceCheck, bufferedPublications, numericalLp)
+            numericalCompletion, toleranceCheck, numericalLp)
 
     override fun withLsPhaseTimes(): LocalSearchWorkerConfig =
         LocalSearchWorkerConfig(recipe, nodeBudget, reportResiduals, true,
-            numericalCompletion, toleranceCheck, bufferedPublications, numericalLp)
+            numericalCompletion, toleranceCheck, numericalLp)
 
     internal fun materializeObjectiveCoordinates(
         view: ObjectiveCoordinateView,
@@ -224,12 +219,7 @@ internal class LocalSearchWorkerConfig private constructor(
             withInstructionBudget = { p, limit ->
                 p.copy(maxInstructions = minOf(p.maxInstructions ?: Long.MAX_VALUE, limit))
             },
-        ).bindEvidence(evidenceModel).also { worker ->
-            if (bufferedPublications && matchedPools != null) {
-                worker.publicationExchange = matchedPools.solutions
-                worker.sharingMeter = SharingMeter()
-            }
-        }
+        ).bindEvidence(evidenceModel)
     }
 
     companion object {

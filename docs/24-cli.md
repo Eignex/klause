@@ -280,7 +280,7 @@ has its own work currency, separate from `node-limit`:
 
 | Route | Parameters | Contract |
 |---|---|---|
-| Open linear | `open-work-limit`, `open-branching`, `open-linear-incremental`, `source-cuts`, `open-hint-flips`, `open-hint-min-splits` | [Linear arithmetic](18-linear-arithmetic.md) |
+| Open linear | `open-work-limit`, `open-branching`, `open-linear-incremental`, `source-cuts` | [Linear arithmetic](18-linear-arithmetic.md) |
 | Polynomial real | `nra-work-limit`, `nra-dense-coefficients`, `nra-matrix-cells` | [Polynomial completion](19-nonlinear-arithmetic.md#polynomial-real-arithmetic) |
 | Nonlinear integer | `nia-candidates`, `nia-moves`, plus the polynomial limits | [Integer candidates](19-nonlinear-arithmetic.md#nonlinear-integer-arithmetic) |
 | Quadratic optimization | the polynomial limits; open integers also use `nia-*` | [Quadratic execution](19-nonlinear-arithmetic.md#quadratic-strategy-execution) |
@@ -309,22 +309,11 @@ duplicate filter has a separate allowance of the same size. It has no default
 byte threshold. See [portfolios](14-portfolio.md#memory-observation) for
 ownership and aliasing.
 
-The finite backtrack controls `propagation-attribution=true` and
-`historical-table-reasons=true` independently enable bounded family diagnostics
-and the historical Table retry. Both default to false. Attribution exports sparse
-`nativeFactor<Family><Metric>` counters with the existing learning statistics; see
-[attribution ownership](10-learning.md#propagation-and-explanation-attribution).
-
-`cost-aware-propagation=true` independently enables the bounded finite worklist
+`cost-aware-propagation=true` enables the bounded finite worklist
 policy described in [finite propagation](09-search.md#finite-propagation). Fixed
 integer optimization enables it for mandatory cumulative tasks with constant
 durations, demands and capacities and no placement constraints. Explicit `false`
-retains FIFO. Other routes default to false. The policy requires neither attribution
-nor historical refinement.
-
-`reason-preflight=true` independently checks recorded redundancy failures before
-historical sibling reconstruction. It defaults to false; see
-[conflict analysis](10-learning.md#conflict-analysis).
+retains FIFO. Other routes default to false.
 
 Learned-object counters use the `nativeLearning{Kind}{Stage}` and
 `sharedLearning{Kind}{Stage}` names for native and shared stores. Source refutation
@@ -384,19 +373,6 @@ input/output dimensions. Pass groups also report `RebuildWork` (included in
 `OccurrenceCalls`; absent occurrence totals mean unobserved. Eligibility skips,
 empty analyses and interruptions retain their own groups, ordered by key. Output
 size depends on the pass/stage catalogue and outcomes, not the number of calls.
-
-`--param presolve-preserve-structure=true` retains structured factors and binary
-partitions in affine and structural reductions. `--param presolve-structural-impact=N`
-sets a nonnegative visit cap per productive rewrite observation; zero disables it.
-Both are request-local and survive local-search plan adaptation. The
-[presolve contract](07-presolve.md#rewrite-representation-controls) defines their
-scope and the limits of their representation proxies.
-Invocation groups add `ImpactCalls`, `ImpactComplete`, `ImpactVisits` and the
-observed representation counts. An absent impact group is unobserved. Within a
-complete group, absent counters are zero; partial groups cannot establish zero.
-Completed observations count in `ImpactComplete`; it must equal `ImpactCalls` before treating
-aggregate deltas as complete. Width and depth maxima take the maximum across the
-group; other fields sum. Diagnostic work is included in `Work`.
 
 `presolveInvocationWork + presolveStageWork + presolveUnattributedWork` equals
 `presolveWork`. Native totals remain separate and must not be added to that sum.
