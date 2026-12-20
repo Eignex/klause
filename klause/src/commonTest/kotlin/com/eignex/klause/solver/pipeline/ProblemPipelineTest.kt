@@ -4,6 +4,7 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.global.NValue
+import com.eignex.klause.formats.smtlib.SmtLib
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
@@ -518,5 +519,29 @@ class ProblemPipelineTest {
 
         assertSame(problem, route.problem)
         assertFalse(route.problem is BakedProblem)
+    }
+
+    @Test
+    fun `exact SMT-LIB real model with bounded auxiliary integers routes to open theory`() {
+        val parsed = SmtLib.parse(
+            """
+            (set-logic QF_LRA)
+            (declare-const b Bool)
+            (declare-const x Real)
+            (declare-const y Real)
+            (assert (= (ite b x y) 1.0))
+            (assert (<= 0.0 x 2.0))
+            (assert (<= 0.0 y 2.0))
+            """.trimIndent(),
+        )
+        assertTrue(parsed.model.numIntVars > 0)
+        assertTrue(parsed.model.numRealVars > 0)
+
+        val invocation = SourceSetup.prepare(
+            SourceSetupRequest(parsed.source, ExecutionOperation.SATISFY, FiniteEngine.MIXED),
+        )
+
+        val route = assertIs<SourceProblemRoute.OpenTheory>(invocation.route)
+        assertEquals(ProblemPipeline.EXACT_LIRA, route.request.route)
     }
 }
