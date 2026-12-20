@@ -35,7 +35,7 @@ class IndependentFiniteComponentsTest {
     }
 
     @Test
-    fun `two local optima prove the parent with one offset and an unconstrained cost`() {
+    fun `reporting improvements joins two local optima with one offset and an unconstrained cost`() {
         val problem = Problem.of(0, 5, Array(5) { IntDomain(0, 3) }, arrayOf(
             Linear(intArrayOf(1, 1), intArrayOf(2, 0), LinearOp.GE, 2),
             Linear(intArrayOf(1, 1), intArrayOf(3, 1), LinearOp.GE, 3),
@@ -43,7 +43,7 @@ class IndependentFiniteComponentsTest {
         val cost = LinearObjective(intCoefficients = longArrayOf(1, 3, 4, 2, -1), constant = 7)
         val shape = FiniteSolveShape(problem, true, false, null, cost, null, null)
         val request = SourceExecutionPolicy(lpCeiling = LpConfig.OFF, portfolioArms = 1).finiteRequest(
-            shape, FiniteEngine.FIXED, presolveConfig = PresolveConfig.NONE, randomSeed = 17L)
+            shape, FiniteEngine.FIXED, presolveConfig = PresolveConfig.NONE, randomSeed = 17L, allSolutions = true)
         val points = ArrayList<Sample>()
 
         val result = FinitePipeline.solve(request, FiniteSolveCallbacks({ points.add(it) }, {}))

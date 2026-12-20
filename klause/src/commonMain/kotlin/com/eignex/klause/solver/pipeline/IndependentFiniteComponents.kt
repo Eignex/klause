@@ -145,7 +145,8 @@ private fun FiniteExecutionRequest.separable(): Boolean {
     // Leaf recovery and scoped controls use the parent's original coordinates.
     val source = toleranceCheck as? FiniteSourceAcceptance
     if (source?.leafInteriorModel != null || source?.leafToleranceModel != null) return false
-    if (sourceControls != null || allSolutions || (solutionCap ?: 1L) > 1L ||
+    if (!optimize && (allSolutions || (solutionCap ?: 1L) > 1L)) return false
+    if (sourceControls != null ||
         preparedPlan.weightedClauses != null || localSearchObjective != null || (optimize && objective == null) ||
         numericalRepairCheck != null || onPortfolioSession != null || onPortfolioRootPoint != null ||
         onPortfolioJointRepair != null || problem.rootDeductions !is PropagationResult.Implied
