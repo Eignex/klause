@@ -1,5 +1,6 @@
 package com.eignex.klause.meta.alns
 
+import com.eignex.klause.localsearch.LocalSearchOccurrences
 import com.eignex.klause.localsearch.LocalSearchProblem
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.BakedProblem
@@ -89,7 +90,7 @@ private fun objectiveSlack(
         val c = objective.intCoefficientValues.getOrElse(i) { 0L }
         if (c == 0L) continue
         val v = incumbent.intValue(i)
-        val dom = problem.intDomains[i]
+        val dom = problem.foldedIntDomains[i]
         slack[boolCount + i] = when {
             c > 0L -> {
                 val dist = if (dom.min > FINITE_BOUND_MIN) (v - dom.min).toDouble() else maxOf(0.0, v.toDouble())
@@ -344,7 +345,7 @@ private object AdjacencyDestroy : DestroyOperator {
 private fun expandCluster(
     rng: Random,
     problem: BakedProblem,
-    projection: LocalSearchProblem.AdjacencyOccurrences?,
+    projection: LocalSearchOccurrences?,
     initialSeed: Int,
     fraction: Double,
     cancellation: ExecutionControl,
