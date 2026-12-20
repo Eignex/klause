@@ -53,7 +53,7 @@ its learning, root work, statistics and containing quota. Sibling reseeding can 
 search, and that replay remains charged. The adopted probe promotes its live Boolean
 decision to a conditioned root and drops only its complementary outer frame.
 Descendant frames, decision charges and restart state remain. Restarts preserve the
-condition and learned backjumps below it fall back to chronological traversal.
+condition, and learned backjumps below it clamp to and assert at that conditioned root.
 Unsupported paused states reseed the task; a sibling query resets the original root.
 A completed source probe needs neither a
 partition nor a peer root. Lost probes and task attempts retain charges.
@@ -334,7 +334,7 @@ Selection changes neither component installation nor propagation order: every
 returned alternative goes through the same trail, accounting, restart and backjump
 machinery, and a required unknown check still prevents exhaustion from becoming a
 refutation. A conditioned run keeps the decision level at which it opens; restarts
-return there, backjumps below it fall back to chronological traversal, and
+return there, learned backjumps below it clamp to and assert at that level, and
 exhaustion is conditional (see [sessions](06-sessions.md)).
 
 When the linear theory owns every integer in a difference fragment, source-proved

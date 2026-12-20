@@ -532,6 +532,11 @@ internal class ResumableMinimize(
     private lateinit var run: SearchRun
     private var rootExhausted: UnsatCore? = null
     private var rootIsExhausted = false
+    private var baseRootExhausted = false
+    private var baseRootIndeterminate = false
+    private var rootIndeterminate = false
+    private var currentAssumptions = params.assumptions
+    private val assumptionBinder = RepairAssumptionBinder()
     private var firstRun = true
     private var rootRoundingPending = false
     private var rootRoundingAttempted = false
@@ -558,9 +563,11 @@ internal class ResumableMinimize(
 
     override val work: Long get() = saturatedAdd(slice.spent(), repairBindingSteps)
 
-    private class RepairBinding(val assumptions: Assumptions) {
-        var initializer: Iterator<ComponentResult?>? = null
-    }
+    private class RepairBinding(
+        val assumptions: Assumptions,
+        val decisions: List<SearchDecision>,
+        var nextIndex: Int,
+    )
 
     private var repairBinding: RepairBinding? = null
     private var repairBindingSteps = 0L
@@ -710,7 +717,11 @@ internal class ResumableMinimize(
         ).session(
             cancellation = params.cancellation,
             learnedDb = params.sharedLearnedDb(),
-            atoms = if (params.integerRowLearning) SearchAtomRegistry(problem.numBoolVars) else null,
+            atoms = if (params.integerRowLearning || (rebindable && problem.numIntVars > 0)) {
+                SearchAtomRegistry(problem.numBoolVars)
+            } else {
+                null
+            },
         )
         if (params.clauseExchange != null || params.learnedMemoryBytes != null) {
             session.sharedLearningMemory = searchSession::retainedLearningMemory
@@ -732,6 +743,7 @@ internal class ResumableMinimize(
         if (seeded is PropagationResult.Unsat || session.isUnsatAtRoot || problem.baked is PropagationResult.Unsat) {
             rootExhausted = (problem.baked as? PropagationResult.Unsat)?.let(::coreOf)
             rootIsExhausted = true
+            baseRootExhausted = true
         } else {
             var initialized: ComponentResult? = null
             val initializer = deferredRootInitialization()
@@ -741,8 +753,15 @@ internal class ResumableMinimize(
             }
             when (initialized) {
                 ComponentResult.Consistent -> params.clauseExchange?.onSearchStart(session)
-                is ComponentResult.Conflict -> rootExhausted = null
-                ComponentResult.Indeterminate -> Unit
+                is ComponentResult.Conflict -> {
+                    rootExhausted = null
+                    rootIsExhausted = true
+                    baseRootExhausted = true
+                }
+                ComponentResult.Indeterminate -> {
+                    rootIndeterminate = true
+                    baseRootIndeterminate = true
+                }
             }
         }
         if (!deferredInstallation) checkInitialization()
@@ -950,13 +969,22 @@ internal class ResumableMinimize(
         resources.closeAfter(failure)
     }
 
-    // LNS repair: re-seeds the persistent session on new assumptions and resets the fragment incumbent, while the LP
-    // warm start and learned clauses survive. The caller must keep the objective cutoff non-increasing.
+    // LNS repair: asserts new fragment assumptions above the stable root and resets the fragment incumbent, while
+    // learned clauses, integer rows, atom names and LP warm starts survive. The caller keeps the cutoff monotone.
     fun rebind(assumptions: Assumptions, decisionBudget: Long) {
         globalToken = baseCancellation.lifetimeCancellation()
-        startRebind()
-        val seeded = session.reseedFrom(assumptions, reportImplied = false)
-        if (prepareReboundRoot(seeded)) acceptReboundRoot(searchSession.initialize())
+        startRebind(assumptions)
+        if (!baseRootExhausted && !baseRootIndeterminate) {
+            val desired = assumptionsToDecisions(assumptions)
+            val start = assumptionBinder.prepare(searchSession, desired, forceReset = session.fixpointCancelled)
+            var status: ComponentResult = ComponentResult.Consistent
+            for (index in start until desired.size) {
+                status = assumptionBinder.pushOne(searchSession, desired[index])
+                if (status !is ComponentResult.Consistent) break
+            }
+            if (status is ComponentResult.Consistent) status = searchSession.propagate()
+            applyBindingResult(status)
+        }
         finishRebind(decisionBudget)
     }
 
@@ -966,44 +994,47 @@ internal class ResumableMinimize(
         globalToken = live
         if (live()) return false
         val before = work
-        val binding = repairBinding?.takeIf { it.assumptions === assumptions } ?: RepairBinding(assumptions).also {
-            session.retryInterruptedReseed()
-            startRebind()
-            repairBinding = it
-        }
-        fun spent() = allowance >= 0L && work - before >= allowance
-        if (binding.initializer == null) {
-            // A logical grant can stop at pin boundaries. The native assertions for one pin can overrun
-            // the grant, so they finish under the live stop policy and the containing owner prices the debt.
-            val seeded = session.reseedFrom(assumptions, ::spent, reportImplied = false)
-            repairBindingSteps++
-            if (session.fixpointCancelled || live()) return false
-            if (!prepareReboundRoot(seeded)) {
+        val binding = repairBinding?.takeIf { it.assumptions === assumptions } ?: run {
+            startRebind(assumptions)
+            if (baseRootExhausted || baseRootIndeterminate) {
                 repairBinding = null
                 finishRebind(decisionBudget)
                 return true
             }
-            binding.initializer = deferredRootInitialization()
+            val decisions = assumptionsToDecisions(assumptions)
+            val start = assumptionBinder.prepare(searchSession, decisions, forceReset = session.fixpointCancelled)
+            RepairBinding(assumptions, decisions, start).also { repairBinding = it }
         }
-        val initializer = checkNotNull(binding.initializer)
-        while (!spent() && !live()) {
-            val result = initializer.next()
+        fun spent() = allowance >= 0L && work - before >= allowance
+        while (binding.nextIndex < binding.decisions.size) {
+            if (live() || spent()) return false
+            // A logical grant stops at pin boundaries; one pin's propagation finishes under the live stop policy.
+            val result = assumptionBinder.pushOne(searchSession, binding.decisions[binding.nextIndex])
             repairBindingSteps++
-            if (result == null) continue
-            if (session.fixpointCancelled || live()) {
-                session.retryInterruptedReseed()
-                binding.initializer = null
+            if (result is ComponentResult.Indeterminate && (live() || session.fixpointCancelled)) {
                 return false
             }
-            acceptReboundRoot(result)
-            repairBinding = null
-            finishRebind(decisionBudget)
-            return true
+            if (result !is ComponentResult.Consistent) {
+                applyBindingResult(result)
+                repairBinding = null
+                finishRebind(decisionBudget)
+                return true
+            }
+            binding.nextIndex++
         }
-        return false
+        if (live() || (binding.decisions.isNotEmpty() && spent())) return false
+        val finalResult = searchSession.propagate()
+        repairBindingSteps++
+        if (finalResult is ComponentResult.Indeterminate && (live() || session.fixpointCancelled)) {
+            return false
+        }
+        applyBindingResult(finalResult)
+        repairBinding = null
+        finishRebind(decisionBudget)
+        return true
     }
 
-    private fun startRebind() {
+    private fun startRebind(assumptions: Assumptions) {
         check(rebindable) { "search is not rebindable" }
         check(!closed) { "search is closed" }
         check(repairInstalled) { "repair search is not installed" }
@@ -1014,31 +1045,34 @@ internal class ResumableMinimize(
         clearOptimization()
         pending?.close()
         traversal.restartImports.abandon()
-        searchSession.popTo(0)
-    }
-
-    private fun prepareReboundRoot(seeded: PropagationResult): Boolean {
-        lpEngine.cpAdapter.resetRoot()
         lpHints?.resetScope()
         lpEngine.resetComponentFragmentEvidence()
-        cp.rebase()
-        searchSession.resetRootFacts()
-        rootIsExhausted = seeded is PropagationResult.Unsat || session.isUnsatAtRoot
-        rootExhausted = null
-        return !rootIsExhausted
+        currentAssumptions = assumptions
+        rootIsExhausted = baseRootExhausted
+        rootIndeterminate = baseRootIndeterminate
+        rootExhausted = if (baseRootExhausted) (problem.baked as? PropagationResult.Unsat)?.let(::coreOf) else null
     }
 
-    private fun acceptReboundRoot(result: ComponentResult) {
+    private fun applyBindingResult(result: ComponentResult) {
         when (result) {
-            ComponentResult.Consistent -> params.clauseExchange?.onSearchStart(session)
-            is ComponentResult.Conflict -> rootExhausted = null
-            ComponentResult.Indeterminate -> Unit
+            ComponentResult.Consistent -> {
+                params.clauseExchange?.onSearchStart(session)
+                rootIsExhausted = false
+                rootIndeterminate = false
+            }
+            is ComponentResult.Conflict -> {
+                rootIsExhausted = true
+                rootExhausted = null
+            }
+            ComponentResult.Indeterminate -> {
+                rootIndeterminate = true
+            }
         }
     }
 
     private fun finishRebind(decisionBudget: Long) {
         decisionLimit = decisionBudget
-        run.reset()
+        run.resetAtCurrentLevel()
         inprocessing?.reset()
         learnedMemory.reset()
         firstRun = true
@@ -1071,6 +1105,7 @@ internal class ResumableMinimize(
             done?.let { return StepEvent.Terminal(it) }
             check(!closed) { "search is closed" }
             if (rootIsExhausted) return terminal(terminalExhausted(rootExhausted))
+            if (rootIndeterminate) return terminal(terminalUndecided())
             if (leafPending) return traversalEvent()
             if (run.learnedPropagationPending || traversal.restartImports.pending) {
                 if (treeBudgetExhausted) return terminal(terminalBudget())
@@ -1376,7 +1411,7 @@ internal class ResumableMinimize(
         if (sample.numBoolVars != problem.numBoolVars || sample.numIntVars != problem.numIntVars) {
             return decline("INVALID_COORDINATES")
         }
-        if (checkPointRestrictions(sample, params.assumptions, token) != null) return decline("PINS_REJECTED")
+        if (checkPointRestrictions(sample, currentAssumptions, token) != null) return decline("PINS_REJECTED")
         val leaf = if (problem.numRealVars == 0)
             sample else {
             val real = completeLeaf(sample, token)
@@ -1462,7 +1497,7 @@ internal class ResumableMinimize(
         if (rootRoundingPending) return null
         if (lpEngine.params.lpPlan.lbTreeSearch && lpEngine.lpRelaxer != null && params.componentFactory == null) {
             val before = lpEngine.primalSearchWork
-            val seed = lpEngine.lbTreeSearch(objective, rootToken, params.assumptions, params.toleranceCheck,
+            val seed = lpEngine.lbTreeSearch(objective, rootToken, currentAssumptions, params.toleranceCheck,
                 complete = ::completeLeaf, nodeBudget = params.nodeBudget)
             treeBudgetExhausted = lpEngine.primalSearchWork > before && params.nodeBudget?.exhausted() == true
             if (seed != null && !params.cancellation()) {

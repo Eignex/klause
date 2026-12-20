@@ -238,8 +238,9 @@ internal class SearchTrail {
 
     fun updateIntFact(
         decision: SearchDecision,
-        premise: SearchAtomPremise,
+        lowerPremise: SearchAtomPremise,
         context: SearchContext,
+        upperPremise: SearchAtomPremise = lowerPremise,
     ): ComponentResult {
         val variable = decision.intVariable()
         val prior = intFacts[variable]
@@ -259,12 +260,12 @@ internal class SearchTrail {
             lowerPremise = if (values.lower == prior?.lower) {
                 prior?.lowerPremise ?: SearchAtomPremise.Unavailable
             } else {
-                premise
+                lowerPremise
             },
             upperPremise = if (values.upper == prior?.upper) {
                 prior?.upperPremise ?: SearchAtomPremise.Unavailable
             } else {
-                premise
+                upperPremise
             },
         )
         if (candidate.lower != null && candidate.upper != null && candidate.lower > candidate.upper) {

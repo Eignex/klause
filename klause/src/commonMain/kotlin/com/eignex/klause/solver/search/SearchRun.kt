@@ -17,7 +17,7 @@ class SearchRun internal constructor(
     private val nodePolicy: SearchNodePolicy,
     private val lifecycle: SearchRunLifecycle,
     private val branchSelection: SearchBranchSelection,
-    private val minimumDecisionLevel: Int,
+    private var minimumDecisionLevel: Int,
     private val retryLeaves: Boolean = true,
 ) {
     private val branchObserver = observer as? SearchBranchAttemptObserver
@@ -670,19 +670,23 @@ class SearchRun internal constructor(
     ): SearchLearnedConflictResult {
         var conflict = initial
         learnedApplied = false
-        repeat(MAX_NODE_BACKJUMPS) {
+        repeat(MAX_NODE_BACKJUMPS) { step ->
             // Retraction discards the frames at and above the target level, and their untried alternatives are
             // covered only if the consequence then asserts there. Otherwise only the current level is refuted, by
             // the original conflict or by the cascade step that produced this consequence, so the traversal steps
             // back from here instead.
-            if (!conflict.asserting || conflict.decisionLevel !in queryRoot..session.decisionLevel) {
+            if (!conflict.asserting || conflict.decisionLevel !in 0..session.decisionLevel) {
+                return SearchLearnedConflictResult.Chronological
+            }
+            val target = maxOf(conflict.decisionLevel, queryRoot)
+            if (step > 0 && target == session.decisionLevel && conflict.decisionLevel < queryRoot) {
                 return SearchLearnedConflictResult.Chronological
             }
             learnedApplied = true
             params.restart.recordConflict(conflict.lbd, session.decisionLevel)
             observer.onLearnedConflict(conflict)
-            session.popTo(conflict.decisionLevel)
-            while (frames.isNotEmpty() && frames.last().level >= conflict.decisionLevel) frames.removeLast()
+            session.popTo(target)
+            while (frames.isNotEmpty() && frames.last().level >= target) frames.removeLast()
             when (val result = conflict.apply(session)) {
                 SearchLearnedConflictResult.Resume,
                 SearchLearnedConflictResult.Exhausted,
@@ -828,7 +832,19 @@ class SearchRun internal constructor(
     /** Reset traversal state after its components have been reseeded at root. */
     fun reset() {
         check(session.decisionLevel == minimumDecisionLevel) { "a search run may only reset at its root" }
-        queryRoot = minimumDecisionLevel
+        resetAt(minimumDecisionLevel)
+    }
+
+    internal fun resetAtCurrentLevel() {
+        require(session.decisionLevel == 0 || modelContinuation == SearchModelContinuation.Chronological) {
+            "scoped runs require chronological model continuation"
+        }
+        minimumDecisionLevel = session.decisionLevel
+        resetAt(minimumDecisionLevel)
+    }
+
+    private fun resetAt(root: Int) {
+        queryRoot = root
         frames.clear()
         decisions = 0L
         decisionsSinceRestart = 0L

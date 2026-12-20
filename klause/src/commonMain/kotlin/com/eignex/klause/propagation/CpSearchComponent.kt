@@ -22,6 +22,7 @@ import com.eignex.klause.solver.search.SearchModel
 import com.eignex.klause.solver.search.SearchModelBlocker
 import com.eignex.klause.solver.search.SearchModelKey
 import com.eignex.klause.solver.search.SearchSession
+import com.eignex.klause.solver.search.SearchTheoryDecision
 import com.eignex.klause.solver.search.canExplainAtoms
 import com.eignex.klause.solver.search.explainAtoms
 import com.eignex.util.collections.IntArrayList
@@ -356,20 +357,32 @@ class CpSearchComponent(
             } ?: ComponentResult.Consistent
 
             is SearchDecision.Theory -> {
-                val bound = (decision.decision as? RegisteredTheoryDecision)?.payload as? SearchIntegerBound
-                if (bound != null && bound.strict && cpIntId(bound.variable) != null) {
-                    val premise = if (bound.upper) {
-                        context.intLowerBoundPremise(bound.variable)
-                    } else {
-                        context.intUpperBoundPremise(bound.variable)
+                when (val theory = decision.decision) {
+                    is CpRestrictionDecision.ExcludeValue -> cpIntId(theory.variable)?.let {
+                        result(session.pinIntHole(it, theory.value), context)
+                    } ?: ComponentResult.Consistent
+
+                    is CpRestrictionDecision.RestrictSurvivors -> cpIntId(theory.variable)?.let {
+                        result(session.pinIntSurvivors(it, theory.survivors), context)
+                    } ?: ComponentResult.Consistent
+
+                    else -> {
+                        val bound = (theory as? RegisteredTheoryDecision)?.payload as? SearchIntegerBound
+                        if (bound != null && bound.strict && cpIntId(bound.variable) != null) {
+                            val premise = if (bound.upper) {
+                                context.intLowerBoundPremise(bound.variable)
+                            } else {
+                                context.intUpperBoundPremise(bound.variable)
+                            }
+                            ComponentResult.Conflict(
+                                context.explainAtoms(
+                                    SearchAtomPremise.All(listOf(SearchAtomPremise.Asserted(decision), premise)),
+                                ),
+                            )
+                        } else {
+                            ComponentResult.Consistent
+                        }
                     }
-                    ComponentResult.Conflict(
-                        context.explainAtoms(
-                            SearchAtomPremise.All(listOf(SearchAtomPremise.Asserted(decision), premise)),
-                        ),
-                    )
-                } else {
-                    ComponentResult.Consistent
                 }
             }
         }
@@ -790,5 +803,16 @@ fun interface CpBranching {
     /** Leave residual selection to another shared [SearchBrancher]. */
     data object None : CpBranching {
         override fun alternatives(session: PropagationSession, sourceIntId: (Int) -> Int): List<SearchDecision>? = null
+    }
+}
+
+internal sealed interface CpRestrictionDecision : SearchTheoryDecision {
+    data class ExcludeValue(val variable: Int, val value: Long) : CpRestrictionDecision
+
+    class RestrictSurvivors(val variable: Int, val survivors: LongArray) : CpRestrictionDecision {
+        override fun equals(other: Any?): Boolean =
+            other is RestrictSurvivors && variable == other.variable && survivors.contentEquals(other.survivors)
+
+        override fun hashCode(): Int = 31 * variable + survivors.contentHashCode()
     }
 }
