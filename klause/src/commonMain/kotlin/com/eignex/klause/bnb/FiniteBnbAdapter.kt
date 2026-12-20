@@ -494,6 +494,9 @@ internal class FiniteBnbAdapter(
     ): BnbNodeLpResult {
         if (rootCutsApplied || !lpConfig.resolved(LpTechnique.CUTS) || stop()) return initial
         rootCutsApplied = true
+        // Cap root cut separation to 40% of remaining slice time so rounding heuristics and branching
+        // still get budget inside portfolio slices.
+        val cutStop = stop.shorten(ROOT_CUT_SLICE_FRACTION)
         val maxRounds = if (lpConfig.emphasis.ordinal >= com.eignex.klause.lp.bounding.LpEmphasis.AGGRESSIVE.ordinal) {
             AGGRESSIVE_ROOT_CUT_ROUNDS
         } else {
@@ -505,7 +508,7 @@ internal class FiniteBnbAdapter(
         var stalledRounds = 0
 
         for (round in 0 until maxRounds) {
-            if (stop() || totalCutWork >= ROOT_CUT_WORK_LIMIT || totalCutsAdded >= MAX_ROOT_CUTS) break
+            if (cutStop() || totalCutWork >= ROOT_CUT_WORK_LIMIT || totalCutsAdded >= MAX_ROOT_CUTS) break
             val workingModel = driver.solver.state.ownerWorkingModel() ?: break
             val exactModel = driver.solver.state.model
             val curRel = relaxation.withModel(workingModel)
@@ -515,11 +518,11 @@ internal class FiniteBnbAdapter(
             var candidatesSeen = 0
 
             // 1. Structural separators from lp/cut (KnapsackCover, Clique, AggregationMir, FlowCover, etc.)
-            if (structuralSeparators.isNotEmpty() && !stop()) {
-                val ctx = CutContext(problem, curRel, current.primal, session, stop) { w -> totalCutWork += w }
+            if (structuralSeparators.isNotEmpty() && !cutStop()) {
+                val ctx = CutContext(problem, curRel, current.primal, session, cutStop) { w -> totalCutWork += w }
                 val structural = ArrayList<Cut>()
                 for (sep in structuralSeparators) {
-                    if (stop() || totalCutWork >= ROOT_CUT_WORK_LIMIT) break
+                    if (cutStop() || totalCutWork >= ROOT_CUT_WORK_LIMIT) break
                     val produced = sep.separate(ctx)
                     candidatesSeen += produced.size
                     for (cut in produced) {
@@ -534,7 +537,7 @@ internal class FiniteBnbAdapter(
             }
 
             // 2. Unified ModelCutSeparator (integer tableau Gomory + MIR, row c-MIR, {0, 1/2} pairs).
-            if (!stop() && totalCutWork < ROOT_CUT_WORK_LIMIT) {
+            if (!cutStop() && totalCutWork < ROOT_CUT_WORK_LIMIT) {
                 val remainingSlots = (MAX_CUTS_PER_ROUND - scopedRows.size).coerceAtLeast(4)
                 val modelCuts = ModelCutSeparator.separate(
                     exactModel = exactModel,
@@ -545,7 +548,7 @@ internal class FiniteBnbAdapter(
                     globalBoundsOnly = true,
                     maxCuts = remainingSlots,
                     workLimit = (ROOT_CUT_WORK_LIMIT - totalCutWork).coerceAtMost(ROOT_ROUND_WORK_LIMIT),
-                    stop = stop,
+                    stop = cutStop,
                     onWork = { w -> totalCutWork += w },
                 )
                 candidatesSeen += modelCuts.size
@@ -558,8 +561,8 @@ internal class FiniteBnbAdapter(
 
             if (scopedRows.isEmpty()) break
 
-            val appended = driver.solver.append(emptyList(), scopedRows, scoped = false, token = stop)
-            if (!appended || stop()) break
+            val appended = driver.solver.append(emptyList(), scopedRows, scoped = false, token = cutStop)
+            if (!appended || cutStop()) break
             totalCutsAdded += scopedRows.size
             rootCutsAddedCount += scopedRows.size
             rootCutRoundsRun++
@@ -568,10 +571,10 @@ internal class FiniteBnbAdapter(
 
             // Re-solve warm-started from the previous optimal basis (extended with new cut slacks).
             sink.lp.observeSolve()
-            val (term, floatRes) = driver.solveCurrentFloat(node, current.basis, stop)
+            val (term, floatRes) = driver.solveCurrentFloat(node, current.basis, cutStop)
             val metrics = driver.solver.lastMetrics
             sink.lp.observeEngineCost(LpRoute.ROOT, metrics)
-            val nextRes = interpretLpResult(node, term, floatRes, metrics.pivots, stop)
+            val nextRes = interpretLpResult(node, term, floatRes, metrics.pivots, cutStop)
             when (nextRes) {
                 is BnbNodeLpResult.Infeasible -> return nextRes
                 is BnbNodeLpResult.Optimal -> {
@@ -736,7 +739,7 @@ internal class FiniteBnbAdapter(
             if (stop()) return BnbIncumbentCheck.Paused
             findUnfixedCpBranch()?.let { return BnbIncumbentCheck.NeedsBranching(it) }
             return when (val outcome = completeAndScoreSample(stop)) {
-                is LeafOutcome.Feasible -> outcome.check
+                is LeafOutcome.Feasible -> outcome.check.copy(canCloseLeaf = !hasReals)
                 LeafOutcome.Infeasible -> BnbIncumbentCheck.Infeasible
                 LeafOutcome.Paused -> BnbIncumbentCheck.Paused
                 is LeafOutcome.Indeterminate -> BnbIncumbentCheck.Indeterminate(outcome.reason)
@@ -747,7 +750,12 @@ internal class FiniteBnbAdapter(
         if (allLpDiscreteIntegral) {
             val verifyStop = if (hasReals) stop else params.cancellation
             when (val outcome = tryVerifyRoundedPoint(result.primal, verifyStop)) {
-                is LeafOutcome.Feasible -> return outcome.check
+                is LeafOutcome.Feasible -> {
+                    val fixedLeaf = !hasReals && allDiscreteFixed()
+                    val numLpOptimal = numericalMode && result.objective.isFinite() &&
+                        outcome.check.objective <= result.objective + INTEGRALITY_TOL
+                    return outcome.check.copy(canCloseLeaf = fixedLeaf || numLpOptimal)
+                }
                 LeafOutcome.Paused -> return BnbIncumbentCheck.Paused
                 is LeafOutcome.Indeterminate -> return BnbIncumbentCheck.Indeterminate(outcome.reason)
                 LeafOutcome.Infeasible -> {
@@ -976,6 +984,16 @@ internal class FiniteBnbAdapter(
         return total
     }
 
+    private fun allDiscreteFixed(): Boolean {
+        for (b in 0 until problem.numBoolVars) {
+            if (session.boolValue(b) == null) return false
+        }
+        for (i in 0 until problem.numIntVars) {
+            if (!session.intDomain(i).isFixed) return false
+        }
+        return true
+    }
+
     private fun findUnfixedCpBranch(): BnbBranch? {
         for (b in 0 until problem.numBoolVars) {
             if (session.boolValue(b) == null) {
@@ -1137,6 +1155,7 @@ internal class FiniteBnbAdapter(
         private const val MAX_ROOT_CUTS = 128
         private const val ROOT_CUT_WORK_LIMIT = 2_000_000L
         private const val ROOT_ROUND_WORK_LIMIT = 400_000L
+        private const val ROOT_CUT_SLICE_FRACTION = 0.4
         private const val TAILING_OFF_REL = 1e-5
 
         /**

@@ -138,6 +138,7 @@ internal sealed interface BnbIncumbentCheck {
         val objective: Double,
         val exactObjective: BigFraction?,
         val witness: Any,
+        val canCloseLeaf: Boolean = false,
     ) : BnbIncumbentCheck
 
     data object Infeasible : BnbIncumbentCheck

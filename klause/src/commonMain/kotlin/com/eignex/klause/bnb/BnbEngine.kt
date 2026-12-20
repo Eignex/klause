@@ -462,6 +462,10 @@ internal class BnbEngine(
                             adapter.onNodeClosed(node, prunedByBound = true, exactEvidence = lpResult.exactEvidence)
                             return NodeOutcome.Continue
                         }
+                        if (check.canCloseLeaf) {
+                            adapter.onNodeClosed(node, prunedByBound = true, exactEvidence = lpResult.exactEvidence)
+                            return NodeOutcome.Continue
+                        }
                         // Even when a primal heuristic found an incumbent from a fractional LP point,
                         // fall through to check whether LP point itself is integral or needs branching.
                         val sel = if (lpResult.isFallback) {
