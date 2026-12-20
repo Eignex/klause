@@ -396,8 +396,8 @@ backtrack-only (`cp`) optimization portfolio enables it on `satOptimized`, `sele
 rows and integer columns. An explicit `integerRowLearning` setting, recipe pool, arm
 count or source search annotation uses the configured learning mode. The admission
 and reuse controls apply to the selected workers without changing that scope.
-Neighborhood repair searches learn no integer rows whatever the setting: every
-rebind rebuilds their root, which the atom registry cannot follow.
+Neighborhood repair searches keep a stable root and assert fragment pins as named
+assumptions above it, so integer row learning and shared atom names survive rebinds.
 
 On the automatic `selector-switch` route, the first admitted nonroot row acts
 through its native publication subtree. After a pop below its publication level,
@@ -558,10 +558,12 @@ checked word or arbitrary-precision propagation.
 Rows belong to the prepared session's coordinates and source factors. Assignment
 reconstruction does not authorize replaying a row in another preparation, assumption
 container or objective context, and only the owning store attaches the typed object.
-Opt-in integer learning gives finite satisfaction, enumeration and optimization
-traversals a session-local shared atom registry that reserves the prepared Boolean
-coordinates before naming integer decisions and their complements. The registry is
-bounded; an exhausted registry stops the traversal as indeterminate. Without names,
+Opt-in integer learning and integer neighborhood repairs give traversals a
+session-local shared atom registry that reserves the prepared Boolean coordinates
+before naming integer decisions and their complements. The registry is bounded;
+integer bound decisions beyond its capacity keep unnamed premises so explanations
+and mapped row admission decline without stopping the traversal. Explicit theory
+atom registrations still decline when exhausted. Without names,
 a non-root integer decision cannot supply a shared premise and mapped admission
 must decline. Every native conflict cascade repeats the mapped-target assertion
 and complete premise checks before admitting a typed result; an unavailable

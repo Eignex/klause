@@ -176,6 +176,9 @@ internal class CpSatisfactionTraversal(
 
     // The verdict the root reached before any search, handed out by the first next().
     private var currentAssumptions = params.assumptions
+    private val assumptionBinder = RepairAssumptionBinder()
+    private var boundNativeLevel = 0
+    private var baseRootOutcome: SearchOutcome? = null
     private var rootOutcome: SearchOutcome? = null
     private var seedConflict: PropagationResult.Unsat? = null
     val hasRootOutcome: Boolean get() = rootOutcome != null
@@ -268,6 +271,7 @@ internal class CpSatisfactionTraversal(
                     if (rootOutcome == null) run = session.openRun(problem.numBoolVars, traversal)
                 }
             }
+            baseRootOutcome = rootOutcome
         } catch (failure: Throwable) {
             closeAfter(failure)
             throw failure
@@ -293,7 +297,7 @@ internal class CpSatisfactionTraversal(
 
     fun splitLiteral(): Int? {
         check(rebindable && !closed)
-        val (kind, variable) = cp.session.decisionAt(currentAssumptions.numBools + 1) ?: return null
+        val (kind, variable) = cp.session.decisionAt(boundNativeLevel + 1) ?: return null
         if (kind != VarKind.Bool || variable in currentAssumptions.bools) return null
         return Lit.make(variable, cp.session.boolValue(variable) ?: return null)
     }
@@ -313,15 +317,21 @@ internal class CpSatisfactionTraversal(
         check(sharedSession == null) { "conditioned search requires completed root preparation" }
         val session = checkNotNull(learningSession)
         traversal.abandonRestartImports()
-        session.popTo(0)
-        val seeded = cp.session.reseedFrom(assumptions)
-        cp.rebase()
-        session.resetRootFacts()
         currentAssumptions = assumptions
         val exhausted = SearchOutcome.Exhausted(touchedAssumptionLevels =
             IntArray(assumptions.numBools) { it + 1 })
-        rootOutcome = if (seeded is PropagationResult.Unsat || cp.session.isUnsatAtRoot) exhausted else {
-            when (session.initialize()) {
+        rootOutcome = if (baseRootOutcome != null || cp.session.isUnsatAtRoot) {
+            if ((baseRootOutcome as? SearchOutcome.Exhausted)?.indeterminate == true) baseRootOutcome else exhausted
+        } else {
+            val desired = assumptionsToDecisions(assumptions)
+            val start = assumptionBinder.prepare(session, desired, forceReset = cp.session.fixpointCancelled)
+            var status: ComponentResult = ComponentResult.Consistent
+            for (index in start until desired.size) {
+                status = assumptionBinder.pushOne(session, desired[index])
+                if (status !is ComponentResult.Consistent) break
+            }
+            if (status is ComponentResult.Consistent) status = session.propagate()
+            when (status) {
                 ComponentResult.Consistent -> {
                     params.clauseExchange?.onSearchStart(cp.session)
                     null
@@ -332,9 +342,12 @@ internal class CpSatisfactionTraversal(
                 )
             }
         }
+        boundNativeLevel = cp.session.decisionLevel
         traversal.resetScope()
-        run?.reset()
-        if (run == null && rootOutcome == null) run = session.openRun(problem.numBoolVars, traversal)
+        run?.resetAtCurrentLevel()
+        if (run == null && rootOutcome == null) {
+            run = session.openRun(problem.numBoolVars, traversal, session.decisionLevel)
+        }
     }
 
     // Null when a pausable traversal reached its slice boundary with search pending. Terminal outcomes close the LP

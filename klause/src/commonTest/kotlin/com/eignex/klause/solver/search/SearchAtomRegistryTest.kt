@@ -50,6 +50,28 @@ class SearchAtomRegistryTest {
     }
 
     @Test
+    fun `integer equality decisions should name each tightened side and fall back when registry is full`() {
+        val session = SearchSession(emptyList(), atoms = SearchAtomRegistry(0, maxAtoms = 2))
+        assertIs<ComponentResult.Consistent>(
+            session.publish(SearchDecision.IntAtLeast(0, 0L), SearchAtomPremise.All(emptyList())),
+        )
+        assertIs<ComponentResult.Consistent>(
+            session.publish(SearchDecision.IntAtMost(0, 3L), SearchAtomPremise.All(emptyList())),
+        )
+
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.IntEqual(0, 3L)))
+        val lowerLit = assertNotNull(session.atomLiteral(SearchDecision.IntAtLeast(0, 3L)))
+        assertContentEquals(intArrayOf(lowerLit xor 1), session.explainAtoms(session.intLowerBoundPremise(0))?.literals)
+        assertContentEquals(intArrayOf(), session.explainAtoms(session.intUpperBoundPremise(0))?.literals)
+
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.IntEqual(1, 2L)))
+        assertEquals(2L, session.intLowerBound(1))
+        assertEquals(2L, session.intUpperBound(1))
+        assertNull(session.explainAtoms(session.intLowerBoundPremise(1)))
+        assertNull(session.explainAtoms(session.intUpperBoundPremise(1)))
+    }
+
+    @Test
     fun `learned integer names should deliver their bounds at the shared root`() {
         val session = SearchSession(emptyList(), atoms = SearchAtomRegistry(0))
         val bound = SearchDecision.IntAtMost(0, 4L)

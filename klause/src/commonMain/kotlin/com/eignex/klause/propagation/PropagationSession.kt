@@ -1036,6 +1036,16 @@ class PropagationSession private constructor(
     /** Decide `v ≥ lo` at a fresh decision level. See [pinIntAtMost]. */
     fun pinIntAtLeast(v: Int, lo: Long): PropagationResult = pushIntBound(v, lo, atMost = false)
 
+    internal fun pinIntHole(v: Int, excluded: Long): PropagationResult {
+        bakedUnsat?.let { return it }
+        return pushRestriction(v) { state.excludeIntValue(v, excluded) }
+    }
+
+    internal fun pinIntSurvivors(v: Int, survivors: LongArray): PropagationResult {
+        bakedUnsat?.let { return it }
+        return pushRestriction(v) { state.restrictIntToSurvivors(v, survivors) }
+    }
+
     private fun pushIntBound(v: Int, bound: Long, atMost: Boolean, reportImplied: Boolean = true): PropagationResult {
         bakedUnsat?.let { return it }
         val base = state.undoTop

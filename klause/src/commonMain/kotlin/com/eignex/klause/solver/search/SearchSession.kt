@@ -337,8 +337,10 @@ class SearchSession(
         if (atoms != null) {
             val bound = SearchIntegerBound.of(decision)
             if (bound != null) {
-                val atom = registerAtom(bound, bound.complement()) ?: return ComponentResult.Indeterminate
-                return recordAndDispatch(SearchDecision.Theory(atom.positive), source)
+                if (cancelled()) return ComponentResult.Indeterminate
+                val atom = registerAtom(bound, bound.complement())
+                if (atom != null) return recordAndDispatch(SearchDecision.Theory(atom.positive), source)
+                if (cancelled()) return ComponentResult.Indeterminate
             }
         }
         if (decision is SearchDecision.Theory && decision.decision is RegisteredTheoryDecision) {
@@ -355,6 +357,19 @@ class SearchSession(
                 else -> return ComponentResult.Conflict()
             }
         }
+        var equalLower: RegisteredTheoryDecision? = null
+        var equalUpper: RegisteredTheoryDecision? = null
+        if (decision is SearchDecision.IntEqual && atoms != null) {
+            if (cancelled()) return ComponentResult.Indeterminate
+            equalLower = SearchIntegerBound.of(SearchDecision.IntAtLeast(decision.variable, decision.value))
+                ?.let { registerAtom(it, it.complement())?.positive }
+            if (cancelled()) return ComponentResult.Indeterminate
+            equalUpper = SearchIntegerBound.of(SearchDecision.IntAtMost(decision.variable, decision.value))
+                ?.let { registerAtom(it, it.complement())?.positive }
+            if (cancelled()) return ComponentResult.Indeterminate
+            if (equalLower != null && isFalseLiteral(equalLower.literal)) return ComponentResult.Conflict()
+            if (equalUpper != null && isFalseLiteral(equalUpper.literal)) return ComponentResult.Conflict()
+        }
         trail.enter(decision)
         lastPushCreatedLevel = true
         when (decision) {
@@ -365,27 +380,24 @@ class SearchSession(
             )
 
             is SearchDecision.IntAtMost, is SearchDecision.IntAtLeast, is SearchDecision.IntEqual -> {
-                val premise = if (decision is SearchDecision.IntEqual && atoms != null) {
-                    val sides = listOf(
-                        SearchDecision.IntAtLeast(decision.variable, decision.value),
-                        SearchDecision.IntAtMost(decision.variable, decision.value),
-                    )
-                    val assertions = sides.map { side ->
-                        val bound = checkNotNull(SearchIntegerBound.of(side))
-                        registerAtom(bound, bound.complement())?.positive ?: return ComponentResult.Indeterminate
-                    }
-                    for (assertion in assertions) {
+                val result = if (decision is SearchDecision.IntEqual) {
+                    val lowerPremise = equalLower?.let { assertion ->
                         val variable = assertion.literal ushr 1
                         val value = if (assertion.literal and 1 == 0) TRUE else FALSE
-                        val prior = trail.rawBoolValue(variable)
-                        if (prior != UNASSIGNED && prior != value) return ComponentResult.Conflict()
-                        if (prior == UNASSIGNED) assignBool(variable, value, source)
-                    }
-                    SearchAtomPremise.All(assertions.map { SearchAtomPremise.Asserted(SearchDecision.Theory(it)) })
+                        if (trail.rawBoolValue(variable) == UNASSIGNED) assignBool(variable, value, source)
+                        SearchAtomPremise.Asserted(SearchDecision.Theory(assertion))
+                    } ?: SearchAtomPremise.Unavailable
+                    val upperPremise = equalUpper?.let { assertion ->
+                        val variable = assertion.literal ushr 1
+                        val value = if (assertion.literal and 1 == 0) TRUE else FALSE
+                        if (trail.rawBoolValue(variable) == UNASSIGNED) assignBool(variable, value, source)
+                        SearchAtomPremise.Asserted(SearchDecision.Theory(assertion))
+                    } ?: SearchAtomPremise.Unavailable
+                    trail.updateIntFact(decision, lowerPremise, this, upperPremise)
                 } else {
-                    SearchAtomPremise.Unavailable
+                    updateIntFact(decision, SearchAtomPremise.Unavailable)
                 }
-                when (val result = updateIntFact(decision, premise)) {
+                when (result) {
                     ComponentResult.Consistent -> Unit
                     else -> return result
                 }
@@ -788,7 +800,11 @@ class SearchSession(
         )
     }
 
-    internal fun openRun(numBoolVars: Int, policy: SearchTraversalPolicy): SearchRun = openRun(
+    internal fun openRun(
+        numBoolVars: Int,
+        policy: SearchTraversalPolicy,
+        minimumDecisionLevel: Int = 0,
+    ): SearchRun = openRunAt(
         numBoolVars = numBoolVars,
         params = policy.solveParams,
         booleanBranching = policy.booleanBranching,
@@ -800,6 +816,7 @@ class SearchSession(
         lifecycle = policy.lifecycle,
         candidateHints = policy.candidateHints,
         branchSelection = policy.branchSelection,
+        minimumDecisionLevel = minimumDecisionLevel,
     ).also { it.pauseBeforeDecision = policy.pauseBeforeDecision }
 
     internal fun blockModelAtRoot(model: AssembledSearchModel): ComponentResult {

@@ -124,9 +124,9 @@ class BacktrackSolver internal constructor(
     internal fun hasAtomicOptimizationOpening(params: BacktrackParams): Boolean =
         (params.nativeSat ?: true) && params.componentFactory == null && propagationProjection(true).isNativeSatEligible
 
-    // One persistent ResumableMinimize, re-seeded per LNS fragment by rebind, so its learned clauses and LP
-    // relaxation survive across fragments. The fragment cutoff replaces params' objectiveBoundSupplier. Integer row
-    // learning stays off: its atom registry cannot follow a root that every rebind rebuilds.
+    // One persistent ResumableMinimize, rebound per LNS fragment above a stable root, so its learned clauses,
+    // integer rows and LP relaxation survive across fragments. The fragment cutoff replaces params'
+    // objectiveBoundSupplier.
     @Suppress("TooGenericExceptionCaught") // the repair owner must preserve arbitrary primary and cleanup failures
     internal fun openRepair(
         objective: LinearObjective, params: BacktrackParams, deferredPreparation: Boolean = false,
@@ -146,7 +146,7 @@ class BacktrackSolver internal constructor(
         val handle = ResumableMinimize(
             this,
             objective,
-            params.copy(objectiveBoundSupplier = { activeCutoff }, integerRowLearning = false,
+            params.copy(assumptions = Assumptions.None, objectiveBoundSupplier = { activeCutoff },
                 cancellation = handleCancellation.withLifetime(handleCancellation)),
             rebindable = true,
             exactObjectiveBoundSupplier = { activeExactCutoff.takeIf { exactCompletion } },

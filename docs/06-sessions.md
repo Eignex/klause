@@ -83,10 +83,10 @@ working point was found; a better point and completed optimization remain distin
 
 A pure Boolean satisfaction repair retains the satisfaction traversal and its prepared
 clause state across sibling pins. Its first unpinned query uses the constructed root
-directly; a changed or subsequent condition reseeds it. Each query has no objective or finite cutoff; a
-checked witness and an exhausted sample-free query remain distinct. Reseeding resets
-query traversal and root publications while keeping cumulative work, learned state
-and the containing decision allowance. Numeric restrictions, registered integer
+directly; a changed or subsequent condition rebinds assumptions above that root. Each query has no objective or finite cutoff; a
+checked witness and an exhausted sample-free query remain distinct. Rebinding pops to
+the shared assumption prefix, asserts the changed pins and resets query traversal while
+keeping the root, cumulative work, learned state and the containing decision allowance. Numeric restrictions, registered integer
 rows, symmetry reductions and extra components reject this path. Exchanges require
 an internal conditioned-export promise; unmarked exchanges reject it. Portfolio task
 lanes can first advance a whole-source query and transfer its retained engine into
