@@ -421,6 +421,8 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
         return lookups
     }
 
+    // Shared representative tables replace pairwise congruence only when every
+    // argument is covered and every representative tuple has an interpretation.
     private fun planFunctionTables(): Map<Function, SmtGroundFunctionTable> {
         if (applicationOrder.isEmpty() || identities.isEmpty()) return emptyMap()
         val domains = SmtGroundFunctionDomains(output, identities, cancellation)

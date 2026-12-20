@@ -16,6 +16,8 @@ internal class QuadraticSourceActivities(
     private val stop: ExecutionControl,
     foldDeclarations: Boolean,
 ) {
+    // Singleton substitution avoids a product coordinate when an exact declaration
+    // fixes an operand; under positive tolerance the literal singleton may admit a band.
     private val declarations = source
         .takeIf { foldDeclarations && it.semantics.effective.feasibilityTolerance?.isExact == true }
         ?.let { SingletonSourceDeclarations(it, stop) }

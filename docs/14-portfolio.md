@@ -161,10 +161,8 @@ complete source-row check or the configured source tolerance check.
 
 Checks run outside the schedule lock; installation runs under it, so concurrent lanes
 report improvements in installation order and never report one a peer already beat.
-Because re-deriving an assignment can cost more than finding it, an arm's best
-pending candidate waits until checking has taken at most a fifth of the arm's time,
-and whatever still waits is checked when the segment ends. The work diagnostic
-schedule checks every candidate as it arrives.
+Candidate checks are budgeted per arm and deferred candidates are checked at
+segment end. The work diagnostic schedule checks every candidate as it arrives.
 
 Open theory execution publishes `SourceIncumbentPublication` after
 installation, carrying the source sample, exact original-direction `SourceValue` and
@@ -201,13 +199,10 @@ scenario opts in.
 
 The clause pool is an append-only store of session-portable learned nogoods,
 deduplicated by content key, which each worker drains through its own cursor. On one
-lane it is the memory that survives a worker's handle being rebuilt. A publication
-that would exceed the entry cap or the optional byte limit compacts the pool to at
-most half, keeping global nogoods ahead of glue clauses in quality order and
-preserving insertion order. Compaction starts a new generation: a cursor from an
-older generation re-drains the whole pool and the worker's duplicate filter keeps that
-drain duplicate-free, so eviction costs a stale worker one import and never a missed
-or doubled clause. Evicted keys leave the pool, so a re-derived clause can re-enter.
+lane it is the memory that survives a worker's handle being rebuilt. Capacity pressure
+compacts the pool and starts a new generation. A worker whose cursor belongs to an
+older generation re-drains the pool. Its private duplicate
+filter prevents repeated imports. Evicted keys can re-enter through later derivation.
 Sources with no integer variables use a Boolean-only layout that declines atom
 payloads.
 
@@ -215,35 +210,17 @@ Each worker's duplicate filter spans its native session, not a pool generation, 
 records imported and exported keys, including evicted ones. Reseeding a retained
 session keeps the filter with its learned database; resuming the same session keeps
 cursor and filter; a fresh session releases both and reimports the current pool.
-Glue export probes the filter before copying native literals or building portable
-payloads, and only a completed export admits its keys. Cancellation and exhausted
-optimization slices export glue through `onSearchEnd`; other cooperative pauses use
-`onSearchPause`, which observes retained memory without publishing clauses or
-draining scheduler credit. Uses stay pending until a restart, cancellation boundary
-or uncancelled close. Retirement records the pool and filter counters and releases
-the filter; an uncancelled retirement also drains uses and exports remaining glue,
-while a cancelled one skips those scans. A retirement batch that fits the pool's
-remaining entry capacity, with no byte limit, can be deduplicated by the pool's own
-index under the publication lock instead of growing the worker's filter; the
-generation cannot compact during that batch, and existing private keys still
-suppress earlier imports and exports.
+Export, import and retirement follow the retained session's cancellation and work accounting.
+Unfinished exchanges admit no keys or clauses and leave their cursors valid.
 
 With `sharing-memory-bytes`, the limit covers each pool's payload and private index
-capacity, and each worker's filter has a separate allowance of the same size. The
-protected floor is zero: eviction removes optional shares, while imported reasons
-and an already drained batch keep their own references. Pressure prepares a
-replacement store under work, scratch and cancellation limits and charges
-every comparison, probe, copy and allocation before making it; a cancelled or
-exhausted preparation leaves the current generation intact, and publication swaps
-the prepared store without remapping consumers. A limit too small for a share
-declines that publication, and unfinished preparation defers safely; neither
-requires a restart. Existing key capacity stays protected with its retained
-session, including across reseeding. An import or export the filter cannot fund
-is declined and counted separately from duplicates, and a full filter keeps its
-keys across generations, so the retained native store never receives repeated
-imports. Optional exchanges fund their complete drain suffix or export scan before
-copying anything; a declined drain keeps its cursor and a declined export admits
-no keys. Bounded work and scratch do not promise a hard pause latency.
+capacity, and each worker's filter has a separate allowance of the same size. Eviction
+removes only optional shares, preserving imported reasons and drained references. Replacement stores are prepared under work, scratch and cancellation
+limits and installed atomically. Too-small allowances decline publication or
+a particular import or export. Retained key capacity stays protected with its
+native session, including through reseeding. Declined exchanges preserve cursors
+and do not add duplicate keys. Cooperative boundaries do not promise hard pause
+latency.
 
 `importWork` covers drain visits, translation and native attachment; later fixpoint
 work is ordinary propagation work. `uses` drains the origin-use counter once,

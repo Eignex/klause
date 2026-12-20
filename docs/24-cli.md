@@ -10,7 +10,7 @@ parsing and output semantics. The CLI adds no solving policy.
 `commonMain`, with platform services from `com.eignex:util`. The JVM distribution requires JDK 25
 or newer; native executables need no JVM. Build the JVM distribution with
 `./gradlew :klause-cli:installJvmDist`. Runtime numerical options are described in
-[numerical dependencies](22-exact-arithmetic.md#runtime-support).
+[numerical dependencies](22-exact-arithmetic.md#numerical-dependencies).
 
 The JVM launcher stops compilation at the fast compiler tier (`-XX:TieredStopAtLevel=1`): a solve of
 seconds ends before optimized code repays its compilation, which shares the solver's processors.
@@ -19,33 +19,14 @@ the optimizing tier for long runs.
 
 ### JVM startup cache
 
-Loading and linking classes takes a large share of a short JVM solve. The JVM distribution ships
-an ahead-of-time cache, `lib/klause-cli.aot`, along with the `release` file of the JDK that
-recorded it. `recordAotCache` builds the cache from a training run of
-[AotTraining](../klause-cli/src/jvmMain/kotlin/com/eignex/klause/cli/AotTraining.kt). That run solves
-smoke-corpus inputs for every frontend in one JVM, with the launcher's JVM options. It runs on
-`JAVA_HOME` when that holds JDK 25 or newer, and otherwise on the Gradle toolchain. The training
-classpath is a staged copy of `lib/` in launcher order.
-
-HotSpot maps a cache only under the JDK build that recorded it, and only over jars with the
-recorded sizes and modification times. A JVM that rejects a cache also drops its default class data
-archive. So the staged and installed `lib/` files share one fixed modification time, and the
-[launcher snippets](../klause-cli/launcher) pass `-XX:AOTCache` only when both of these hold:
-
-- The running JDK's `release` file is identical to the recorded one.
-- Every jar still carries that modification time.
-
-`:klause-cli:installJvm` copies the distribution into `~/.local/share/klause` with those fixed
-modification times preserved and writes a `~/.local/bin/klause` launcher pointing at the recording
-JDK.
-
-A relocated copy that keeps file times maps the cache. An unpacked archive or a plain copy starts
-with the default archive. The POSIX launcher finds the JDK through `JAVA_HOME` or by resolving `java`
-on `PATH`. The Windows launcher only uses `JAVA_HOME`. A rejected cache would log to stdout, where
-solver output goes, so the launcher turns the `aot` and `cds` log tags off. For troubleshooting, add
-`-Xlog:aot*=info:stderr -XX:AOTMode=on` to `KLAUSE_CLI_OPTS`; the JVM then fails when it cannot load
-the cache.
-See the [Java launcher reference](https://docs.oracle.com/en/java/javase/25/docs/specs/man/java.html#ahead-of-time-cache).
+The JVM distribution ships an ahead-of-time cache for short runs.
+`:klause-cli:installJvm` installs the distribution into `~/.local/share/klause`
+and writes a launcher in `~/.local/bin`. The cache requires the original JDK
+build and preserved jar file times. Otherwise startup uses the default archive.
+The POSIX launcher finds the JDK through `JAVA_HOME` or `java` on `PATH`.
+The Windows launcher uses `JAVA_HOME`.
+For troubleshooting, add `-Xlog:aot*=info:stderr -XX:AOTMode=on` to
+`KLAUSE_CLI_OPTS`. See the [Java launcher reference](https://docs.oracle.com/en/java/javase/25/docs/specs/man/java.html#ahead-of-time-cache).
 
 ## Commands, formats and dispatch
 
@@ -134,12 +115,9 @@ Its renderer supplies objective metadata under the published coordinate policy.
 terminal never repeats an emitted model and an incomplete result's incumbent keeps
 `best-found` status.
 
-`ArithmeticPublication` belongs to one invocation. It suppresses repeated witnesses
-and flushes each one before returning. Source refinement runs before duplicate
-handling, so a source veto cannot be bypassed and a vetoed rendering emits nothing.
-MPS witnesses use original units, exact decimals and their exact-source or tolerance
-qualification. The adapter performs no solver work or admission:
-[portfolio admission](14-portfolio.md) owns acceptance.
+The invocation adapter deduplicates checked witnesses and flushes publications
+before returning. Source refinement may veto a witness. [portfolio
+admission](14-portfolio.md) owns acceptance.
 
 With statistics enabled, finite linear-source portfolios emit worker attribution only
 after a checked source witness is accepted for rendering. Its objective is the exact
@@ -203,9 +181,8 @@ active while excluding those rows as arithmetic sources for later cuts.
 `--param learned-memory-bytes=N` enables the optional learned-store modeled-byte
 soft limit. `learned-memory-work` (65,536 visits) and `learned-memory-scratch-bytes`
 (1 MiB) bound each attempt. All accept nonnegative values; zero work or scratch
-defers reclamation. Protected state can exceed the soft limit. The policy uses
-identity-deduplicated primitive ownership plus eight bytes per modeled live reference;
-this is separate from heap measurements and diagnostic payload-category sums.
+defers reclamation. Protected state can exceed the soft limit. The limit measures
+modeled ownership separately from heap usage.
 
 - `-o` / `--output <format>`: output mode (`auto`, `json`, `human` / `plain`, `status` / `quiet`;
   default `auto`).
@@ -433,8 +410,7 @@ authority. [FlatZinc floats](04-finite-formats.md#flatzinc-floats) define source
 
 ## Environment knobs
 
-The CLI captures parsed flags in an immutable `CliOptions` and per-run configuration in
-`RunContext` before loading the input, without mutating `KlauseConfig.current`. Process-wide
+Per-run CLI configuration is captured before input loading. Process-wide
 defaults are read as a JVM system property or as the uppercased environment variable
 (`klause.bitset.threshold` → `KLAUSE_BITSET_THRESHOLD`); a flag overrides either.
 They cover the default engine, arm-pool size, LP ceiling, LP and domain resource

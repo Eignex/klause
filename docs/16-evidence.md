@@ -24,8 +24,7 @@ the scope before considering the derivation. Imports must name the same revision
 semantics and objective, may assume only restrictions implied by the importing
 scope, and are rechecked against the same premises. A conditioned refutation cannot
 refute a weaker parent invocation.
-Derived branch conditions share their owned restriction maps and copy the map they
-update. Caller-supplied maps and public views remain independent snapshots.
+
 An imported refutation can discharge an objective bound only within that compatible
 scope and after its contradiction is freshly checked. It supplies no witness or
 attainment; an optimum still needs both a source witness and complete bound coverage.
@@ -33,8 +32,6 @@ An original refutation retained by the numerical frontier checks at the receivin
 coverage leaf's depth under its retained assumptions.
 A scoped rational bound import can prove a weaker objective bound in a stronger
 region. The verifier checks the direction, strictness and scope of each import.
-Consecutive uses of the same original proof can share its check within one
-verification when the retained check was at least as deep.
 
 Opt-in numerical refutation reuse belongs to one immutable traversal invocation.
 Its source rows, semantics and objective remain bound to that opening. A proof's
@@ -107,9 +104,6 @@ positive continuous terms drop and negative terms scale by `1 / (1 - frac(rhs))`
 the right side rounds down. The closed row is valid for strict input rows too.
 Every bound and row keeps its source guards and invocation scope. Affine mappings
 decline transfer without an integrality-preserving coordinate justification.
-Zero endpoint contributions and discarded terms leave the exact right side
-unchanged. Bound identity, scalar width, complete coverage and per-coordinate
-cancellation checks still apply when their products and right-side updates are omitted.
 
 `SourceSemanticsChecker` owns complete exact witness and recession checks for the
 declared source language and declines unsupported semantics.
@@ -123,19 +117,9 @@ A check yields `Checked`, `Rejected` or `Unavailable`. Missing support, cancella
 and traversal limits all give `Unavailable`, never proof coverage from the producer's
 type. Imports and branches spend one containing verification allowance. Engine
 attestations and reference agreement stay distinct from checked derivations.
-Internal producers traverse the context's captured premise keys and immutable values
-in source order without receiving its map or entries. Public context views remain
-independent snapshots; short-circuit traversal stops at the first declined premise.
-Captured coordinate, premise and affine-objective comparisons expose no collection;
-callers check scope and semantic identity separately. Traversal and producer retention
-use the caller's allowance.
-Internal singleton lookups expose captured coordinates and scalar values without
-returning map entries; iterator storage and lookup work use the caller's allowance.
-Internal inequality coefficient traversal exposes captured coordinates and values,
-stops on consumer refusal and returns no map or entries. Setup and visits use the
-caller's allowance.
-Proof verification reads declared coordinates, source rows, branch restrictions
-and objective coefficients from their immutable owners through scalar lookups.
+Verification and producer traversal borrow captured immutable source data through
+scalar lookups and traversal interfaces. Public context views remain independent
+snapshots. All visits use the caller's allowance.
 
 ## Result capture
 

@@ -51,6 +51,8 @@ object BacktrackCatalog {
         BacktrackPresets.conflictDriven(randomSeed = seed, onEvent = onEvent)
     }
 
+    // Extensional densities order values when available. The support-only recipe avoids speculative
+    // propagation when counters decline; the guided recipe can spend a bounded probe allowance.
     private fun supportAware() = BacktrackRecipe("support-aware") { seed, onEvent ->
         BacktrackPresets.conflictDriven(randomSeed = seed, onEvent = onEvent).copy(
             valueSelector = MaxSd(fallback = IndomainRandom),

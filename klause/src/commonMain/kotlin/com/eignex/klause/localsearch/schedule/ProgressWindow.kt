@@ -11,6 +11,8 @@ internal class ProgressWindow(
     private var bestCost = Long.MAX_VALUE
     private var bestFraction = 0.0
 
+    // Several schedule hooks can observe one engine step. Rewinding re-anchors progress;
+    // only schedules with a fractional repair signal recognize it at equal integer cost.
     fun observe(step: Long, cost: Long, fraction: Double = 0.0): ProgressObservation {
         if (step == lastSeenStep) return ProgressObservation.Unchanged
         val rewound = step < lastSeenStep

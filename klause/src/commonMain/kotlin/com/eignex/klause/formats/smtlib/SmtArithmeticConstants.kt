@@ -35,6 +35,8 @@ internal class SmtArithmeticConstants(private val control: ExecutionControl) {
         throw PolynomialSourceInterrupted()
     }
 
+    // Deeply nested negations and divisions share the containing work control and
+    // an explicit evaluation stack.
     fun rational(expression: SExpr): BigFraction? {
         val work = ArrayDeque<SExpr>()
         val pending = ArrayDeque<SExpr.SList>()

@@ -6,6 +6,8 @@ import com.eignex.klause.ir.SourceRealId
 import com.eignex.util.numbers.BigInt
 import kotlin.jvm.JvmInline
 
+// A linear installation shares this immutable condition snapshot across its relations,
+// so each attribution retains every premise without a copy of the complete assignment.
 internal class EncodingConditions(
     integers: Map<SourceIntId, BigInt>,
     booleans: Map<SourceBoolId, Boolean>,

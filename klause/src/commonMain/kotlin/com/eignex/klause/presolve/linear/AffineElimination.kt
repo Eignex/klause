@@ -279,6 +279,8 @@ internal object AffineSingletons {
             val num = try {
                 subExact(c, mulExact(b, y))
             } catch (_: CheckedLongOverflowException) {
+                // A wide numerator can still yield a representable quotient. Keep
+                // the defining equality instead of treating this value as impossible.
                 return null
             }
             if (num % a != 0L) continue

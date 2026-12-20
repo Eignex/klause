@@ -87,6 +87,7 @@ internal class TableInvariant(
         if (parts.isEmpty() || parts.any { !sink.allowsInt(it.varId) }) return false
         val first = parts[0]
         val coordinated = ChannelingSink(first.varId, first.newValue)
+        // Counter-shifts must preserve the chosen support row, including its unchanged coordinates.
         for (variable in xs) coordinated.pin(variable)
         for (i in 1 until parts.size) coordinated.add(parts[i])
         for (coordinate in parts) {
@@ -128,6 +129,8 @@ internal class TableInvariant(
         }
         val single = singleColumnByVar[intVar]
         val columns = if (single >= 0) intArrayOf(single) else multiColumnsByVar.getValue(intVar)
+        // Only rows matching an old or new value can change distance. An aliased coordinate may
+        // visit the same row through several postings and must score its combined change once.
         s.beginProbe(columns.size > 1)
         fun row(row: Int) {
             state.checkScoringWork()

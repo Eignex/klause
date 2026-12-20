@@ -186,6 +186,8 @@ internal class FlatZincCompiler(
         )
     }
 
+    // Share each signed literal's integer channel. Any ordinary use must make the
+    // defining factor ordinary even when a classified constraint created it.
     internal fun booleanElementView(literal: Int): Int {
         val existing = elementBooleanViewFactors.getOrDefault(literal, -1)
         if (existing >= 0) {

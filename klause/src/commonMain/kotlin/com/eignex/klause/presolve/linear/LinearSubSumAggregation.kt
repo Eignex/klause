@@ -499,6 +499,8 @@ internal object LinearSubSumAggregation {
                 outCoeffs.add(coeff)
             }
         }
+        // Avoid introducing dependencies on new columns except when the replacement
+        // is unary and can immediately restrict that column. The equality remains live.
         if (outRefs.size >= target.size || (fillIn > 0 && outRefs.size > 1)) {
             null
         } else {

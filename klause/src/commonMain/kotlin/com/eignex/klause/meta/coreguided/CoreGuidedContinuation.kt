@@ -14,6 +14,8 @@ internal class CoreGuidedContinuation(initialMillis: Long) {
         private set
     private var fundedCores = 0L
 
+    // Only a fresh completed core whose exact floor increment covers the remaining incumbent gap
+    // qualifies for another grant. Leave a quarter of the caller's remaining time for other workers.
     fun fund(cores: Long, lower: BigInt, rise: BigInt, incumbent: Double,
         spentMillis: Long, remainingMillis: Long?): Boolean {
         if (cores <= fundedCores || !incumbent.isFinite() || remainingMillis == null || remainingMillis < 8_000L) {

@@ -83,6 +83,8 @@ internal class RootProbeImplications {
                 session.rootClauseLiterals(reason, 2, includePermanent = true)
             } else null
             reasonChecked = true
+            // The probe established no new binary when its consequence already
+            // has the matching binary reason.
             if (literals != null && literals.size == 2 && key(literals[0], literals[1]) == pending) {
                 budget.note("ImplicationDirect")
                 return discardCandidate(session, params, budget)

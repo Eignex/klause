@@ -20,6 +20,8 @@ import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.magnitudeBitLength
 
+// Keep the lowest committed residual and representative violations by factor kind. The captured
+// grader activity and bounded row terms are diagnostic observations, with unsupported activity explicit.
 internal class LocalSearchResidualRecorder {
     var best: LocalSearchResidual? = null
         private set

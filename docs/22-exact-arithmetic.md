@@ -5,47 +5,17 @@ values, numerical certificates and private workspace; callers own formula truth,
 strategy and publication. Kernels read no factors, finite domains or solver verdicts
 and charge work to the explicitly bound execution owner.
 
-The shared word-sized GCD returns the exact unsigned magnitude for signed
-operands. Difference edges, tableau cuts and congruence presolve convert that
-magnitude to signed storage where their admitted inputs guarantee it fits.
-Congruence presolve and LP row-lattice bounds use shared prefix and suffix
-divisors to exclude one coefficient at a time. Each caller retains its own
-cancellation and arithmetic charges.
-
-Single-sided row activity selects an endpoint from each nonzero coefficient's
-sign. Affine elimination, subset domination and integer objective bounds use
-this fold with the caller's endpoint authority and arithmetic width. Subset
-domination supplies zero for shared columns, so only extra columns contribute
-to the checked maximum. Checked word arithmetic can decline a bound, while
-exact accumulation retains the full result.
+Shared exact integer kernels support difference edges, lattice bounds, tableau
+cuts, presolve and objective bounds. Their callers supply endpoint authority,
+choose the arithmetic width and own cancellation and work charges.
 
 `util.ArithmeticExecution` separates native work admission from cancellation
-checkpoints. An owned arithmetic operation uses a local cursor: floating proposal
-loops checkpoint after at most 256 admitted units, quadratic certification after at
-most 64, and polynomial and enclosure kernels after at most 8,192. Coefficient
-operations whose combined operand size exceeds 4096 bits force a checkpoint before
-the exact primitive. Cancellation polls retain admitted credit between settlement boundaries.
-Entry, allocation admission, callback handoff, prepared-cursor suspension and all
-exits settle spent work and check the live containing stop. Callback return rebinds
-the accounting owner. Nested methods share the cursor; retained state holds no unused
-credit while paused. A stopped operation
-publishes no partial arithmetic result. One arbitrary-precision primitive remains
-cooperative and runs to completion between checkpoints.
-
-Feasibility continuation checks its cumulative work and allocation caps on every
-step. Controls with owned polling observe containing cancellation and explicit
-clock caps before exceeding 256 units of local credit, around bulk admissions,
-before allocations of at least 4 KiB, and before wide rational primitives.
-Every exit makes an immediate observation; a stopped completed point remains
-unpublished and its checkpoint and spent costs remain resumable. Opaque controls
-observe every step.
-
-A unit is one explicit kernel `step`: scalar multiply-accumulate, coefficient visit,
-elimination update or operation admission, according to the kernel. A quadratic
-primitive used by polynomial refutation admits one polynomial unit; a pure
-checkpoint admits none. Numerical evaluation order and exact operands are unchanged.
-Accounting does not determine polling cadence. Only explicit allowance sources
-reserve credit; opaque work sinks receive completed unit charges without evaluating cancellation.
+checkpoints. Nested arithmetic shares a cursor and settles spent work on entry,
+allocation, suspension, callback handoff and exit. Arbitrary-precision primitives
+remain cooperative between checkpoints. An interrupted operation publishes no
+partial arithmetic result. Compatible retained operations keep their complete
+checkpoints and cumulative costs. A work unit represents an explicitly charged
+kernel operation, independent of polling cadence.
 
 ## Exact quadratic certificates
 
@@ -60,19 +30,9 @@ direction.
 
 ### Candidate generation
 
-`QuadraticCandidates` uses floating penalty-gradient iterations only to propose
-active rows. Owned primitive buffers retain the Hessian, rows, point and gradient.
-Preparation builds the floating model before separate iteration and row-selection routines use it.
-Koblas ASUM computes Hessian row magnitudes and DOT computes squared constraint-row
-magnitudes for the numerical step size.
-Koblas dot and AXPY calls process complete vectors, admitting one work unit per
-entry before each call. Owned controls batch containing checks independently of
-these debits. Nonfinite inputs or iterates decline the
-proposal. Reduction rounding can change selected rows; it has no certificate
-authority. Selected rows and all equality rows form an exact rational KKT system;
-rank-revealing elimination rejects inconsistent systems and fixes free coordinates
-to zero in singular ones. A proposed anchor still requires the checks below, and
-its work is not refunded when certification fails.
+`QuadraticCandidates` uses floating penalty-gradient proposals to select active
+rows. Those rows and the equality rows form an exact rational KKT system. Its
+anchor still requires complete certificate checks.
 
 ### Certificate checks
 
@@ -112,31 +72,12 @@ witness access.
 keys. Lexicographic comparison inspects the largest variable first, so callers remap
 IDs to choose an elimination order. Derivatives, substitution and exact division
 never convert to floating values.
-Multiplication reads each operand's ordered term snapshot once for its term-pair
-traversal and accumulates equal monomials as their products are formed. A constant
-monomial retains the other immutable key; nonconstant products
-keep the checked exponent addition.
 
-Ordered multivariate remainder division retains irreducible terms while reducing
-the remaining terms by the supplied divisors. The input differs from its remainder
-by a polynomial combination of those divisors. Prepared cursors retain this work
-across suspension and expose only the completed remainder.
-One caller-owned divisor index serves multiple dividends. Leading coordinates
-exclude impossible monomial divisions; a merge of the retained buckets preserves
-the supplied divisor order, including constant divisors. Index construction,
-lookups and division charge the containing arithmetic token.
-
-Bareiss elimination computes Sylvester determinants with exact division.
-Resultants handle zero, shared-factor and constant cases; principal subresultant
-coefficients use the truncated Sylvester matrices, with a direct formula when both
-inputs are affine in the eliminated coordinate. Prepared cursors let a caller
-suspend a long elimination at its own checkpoints and charge the same work as the
-eager path.
-
-Small Sylvester matrices use dense rows. A large matrix reads its initial entries
-from the shifted input coefficients and stores changes as elimination writes them.
-Row exchanges permute those same entries. The caller pays for traversal and
-updates as they run.
+Ordered multivariate remainder division retains irreducible terms and preserves
+polynomial equality modulo the supplied divisors. Bareiss elimination computes
+Sylvester determinants for resultants and principal subresultants. Prepared
+cursors can suspend long operations, charging the same work as eager calls and
+exposing only completed results.
 
 ### Rational roots and scalar identity
 
@@ -145,21 +86,9 @@ square-free decomposition and Sturm sequences isolate all distinct real roots;
 nonpoint isolating intervals contain exactly one root, and point intervals certify
 a rational root.
 
-High-degree univariate polynomials store only occupied coefficient positions.
-Projection builds reducta from those positions, and rational and algebraic
-evaluation use powers across gaps. Sparse division allocates terms as they are
-reached and charges each reduction. Large rational powers charge for their
-numerator and denominator growth before forming them.
-
-Prepared root isolation retains the active elimination, square-free reduction,
-Sturm chain and interval stack between advances. Isolation returns only complete
-root lists to a lifting frame or objective image.
-
-Dense evaluation at a rational coordinate clears the coefficient denominators by their
-positive least common multiple. Homogeneous integer Horner evaluation retains the
-coordinate denominator power, then one normalization returns the full exact
-rational image. Preparation and evaluation use the requesting caller's work and
-cancellation scope; owned polynomials keep their existing read admission.
+High-degree polynomials retain sparse coefficients across arithmetic and root
+isolation. Prepared isolation can suspend with its private reduction state and
+returns only a complete list of isolated roots.
 
 `AlgebraicReal` is an owned read-only scalar: an ascending rational coefficient
 list, a one-based index among the distinct real roots, and exact isolating bounds.
@@ -172,16 +101,10 @@ each entry pairs an exponent with its rational coefficient.
 
 ### Binary64 values of algebraic scalars
 
-A scalar's nearest binary64 value is settled once its isolating interval lies within
-one round-to-nearest-even cell: every point of the interval, the root included, then
-rounds to that cell's value. Cells are computed from exact neighbouring doubles, and a
-rational is rounded the same way, so neither depends on a platform's floating
-conversion. Narrowing splits the interval at the cell bound of its midpoint's rounding,
-or at zero first, since the root's sign picks between the two zeros. A split removes a
-bound from the interval and lands within one unit in the last place of the midpoint, so
-a wide interval halves per split and every root settles after finitely many splits; a
-root on a bound becomes a point. A root past the largest finite value settles to an
-infinity. A split that makes no progress ends the narrowing.
+Correct round-to-nearest-even binary64 conversion refines algebraic isolating
+intervals until the root belongs to one exact rounding cell. Signed zeros, ties
+and overflow follow the binary64 rounding rule independently of the platform
+conversion.
 
 Narrowing runs only where a binary64 value is published: the FlatZinc writer and
 `solveSample`, quadratic objective progress and statistics, and the finished incumbent of every
@@ -199,42 +122,18 @@ Addition and multiplication eliminate the operands' defining polynomials by
 resultants, and reciprocal reverses coefficients after an exact nonzero check;
 certified enclosures then select the unique result root. No fixed precision decides
 equality or order. Rational sector samples lie strictly between ordered algebraic
-boundaries. Evaluation owners cache root counts, coordinate powers and line images
-for one caller, charging lookups to the same token; published values keep no cache.
+boundaries.
 
-Sign checks first use the scalars' owned isolating bounds and exact polynomial
-enclosures. A strictly positive lower bound or strictly negative upper bound
-certifies the corresponding sign; only a singleton zero enclosure certifies zero.
-An enclosure containing or touching zero leaves exact image construction and
-root comparison available. This applies to complete multivariate points and
-lifting candidates with algebraic coefficients. Enclosure work belongs to the
-requesting caller, and a private representation refusal retains the scalar route.
+Exact interval separation supplies a sign where possible. Overlapping zero
+requires exact image construction or root comparison. Published polynomial images
+can retain an expression in one owned algebraic root, which permits arithmetic and
+comparison in their common field. The caller owns evaluation caches and work.
 
-Polynomial images retain an owned primitive root and their rational polynomial
-expression in that root. Expressions are reduced modulo its defining polynomial,
-without requiring irreducibility. Operations between images of the same indexed
-root combine those expressions before elimination, and comparisons use their
-difference at the root. Image data keeps no arithmetic context; refinement retains
-it, and the requesting caller pays for every use. A captured base that exceeds the
-caller's representation limits leaves ordinary scalar arithmetic available.
-
-Specialization captures coefficients at earlier exact coordinates and trims
-vanished leading coefficients by exact sign. With rational coefficients, lifting
-isolates the polynomial directly. When the coefficients depend on one irrational
-coordinate, or several known images of the same indexed root, specialization
-keeps their rational polynomial expressions in that root. Scalar coefficient images
-are materialized only for scalar polynomial evaluation, under the requesting
-caller's resource context. A linear polynomial has one root, computed by exact
-division in the selected root's field and retained as a shared image. A private
-representation refusal leaves joint elimination available. A joint resultant
-supplies a rational annihilator for lifting. Sturm variations
-over the ordered field of the captured root select its specialized roots from that
-annihilator's isolating intervals; one-sided endpoint signs exclude boundary roots
-and retain distinct repeated roots. Reducible defining polynomials are restricted
-to factors containing the selected root before field division. With unrelated
-irrational coordinates, lifting eliminates independent coefficient annihilators
-and checks each candidate by exact algebraic evaluation. Every route returns all
-and only the specialized polynomial's distinct real roots.
+Specialization for CAD lifting substitutes earlier exact coordinates and trims
+vanishing coefficients using exact sign. Rational coefficients use direct root
+isolation. Correlated algebraic images use their common root field and unrelated
+irrational coordinates use joint elimination and exact candidate checking. Every
+route returns all and only the distinct specialized real roots.
 
 ### Invocation resources
 
@@ -257,8 +156,7 @@ from overlapping endpoints.
 
 `RationalEnclosure` has inclusive exact rational endpoints, and interval arithmetic
 keeps every value of its inputs. Reciprocal rejects intervals containing zero, and
-log requires a strictly positive lower endpoint. Division by one reuses the immutable
-dividend after the same work and representation admission. The
+log requires a strictly positive lower endpoint. The
 [exponential](https://dlmf.nist.gov/4.2.E19), [logarithmic](https://dlmf.nist.gov/4.6.E4),
 [sine and cosine](https://dlmf.nist.gov/4.19) and
 [arctangent](https://dlmf.nist.gov/4.24.E3) series are evaluated in rational
@@ -266,35 +164,16 @@ arithmetic; no floating constant or libm call has enclosure authority.
 
 ### Reduction and remainders
 
-Exp halves a nonnegative argument to `0 <= r <= 1/2` and bounds the tail
-geometrically by the first omitted term over `1-r/(n+2)`; squaring reverses the
-halving, and negative arguments use the reciprocal. Log writes `x = 2^k*r` with
-`1 <= r < 2` and sums the series in `z=(r-1)/(r+1)`, whose positive tail is at most
-`2*z^(2n+1)/((2n+1)*(1-z^2))`. Monotonicity combines endpoint enclosures for
-interval arguments.
-
-Pi is enclosed as `4*(atan(1/2)+atan(1/3))`, each alternating sum lying between
-consecutive partial sums. Arctangent uses odd symmetry, reciprocal reduction about
-`pi/2`, and angle subtraction about `pi/4` to keep its alternating argument at
-most `1/2`. Monotonicity transfers the endpoint bounds to interval inputs.
-Inverse sine uses twice the arctangent of the half-angle quotient. Dyadic bisection
-encloses its principal square root, and the denominator stays positive at both
-ends of the unit interval. Inverse cosine subtracts the inverse sine from `pi/2`.
-Period reduction subtracts an exact integer multiple of
-the enclosed `2*pi` and keeps its uncertainty in the reduced interval. Sine and
-cosine Taylor polynomials through degree `2*n` have error at most
-`abs(center)^(2*n+1)/(2*n+1)!`; results are intersected with `[-1,1]`, and wide
-uncertainty returns that whole range.
+Argument reduction and certified series remainders enclose exp, log and circular
+functions. The pi enclosure carries its uncertainty through circular period
+reduction. Principal inverse functions enforce their defined domains. Uncertainty
+can leave an entire function range.
 
 ### Affine relaxations
 
-Exp convexity gives a secant upper bound and a rational line below the tangent at
-any anchor; log concavity gives a chord lower bound and a tangent upper line. Each
-relaxation holds on its stated domain. Sine, cosine and arctangent use an enclosed value and
-derivative at the anchor. Their second derivative has magnitude at most one, so
-the squared maximum distance to the interval endpoints, divided by two, bounds
-the Taylor remainder. The derivative interval contributes a separate error for
-each direction away from the anchor.
+Convexity, concavity and derivative enclosures yield rational affine bounds on
+stated argument intervals (or full domains for applicable supporting lines).
+The model-facing function adapters use these bounds as scoped LP rows.
 
 ### Refinement and resources
 
@@ -318,9 +197,7 @@ Log requires a certified positive argument. Inverse sine and cosine require a
 certified unit-interval argument. Recognized identities include inverse pairs, zero
 special values, rational multiples of pi, symbolic cancellation and
 `sin(x)^2+cos(x)^2`. Comparison uses exact algebraic checks and identities first.
-Matching strictly monotone applications compare their arguments in the function's
-order before enclosure refinement. An inverse circular comparison with zero
-uses the argument that gives zero. Overlapping enclosures give no verdict.
+Matching strictly monotone applications compare their arguments in the function's order before enclosure refinement. Overlapping enclosures give no verdict.
 
 ### Source and publication boundary
 
@@ -378,9 +255,9 @@ redirects to platform snapshots. Concrete versions belong to the build.
 
 | Consumer | Integration contract |
 |---|---|
-| `simplex.basis` | Zero-based sorted unique CSC (`com.eignex.util.linalg.SparseMatrix`), owned factor copies, explicit stored zeros, retained permutations and fixed-dimension ownership. Workspace scatter fuses index access with unchecked arithmetic under private unique-touch membership, and solves and updates check finiteness once on their result. Forrest–Tomlin updates touch only rows and columns reached by the spike and pivot row, and eliminate reached columns in order through a min-heap over cached positions and diagonals. Dense LU operates on owner-local flat column-major buffers and publishes factor transposes through `SparseMatrix.transpose`; arithmetic guards and failed-attempt work stay in Klause. |
-| `util.SparseSlices` | Validated slice workflows and unchecked hot-path scatter/clear helpers shared by the LP engine and basis, plus rescaled dense Euclidean norms. |
-| `lp.engine` | Selected-column and full-column pricing read the current owned CSC directly; column updates and scatters operate on the same raw column arrays. Scaling and refinement keep guarded powers of two and exact accumulation. |
+| `simplex.basis` | Zero-based sorted unique CSC, private factor ownership, explicit stored zeros, retained permutations and fixed-dimension ownership. |
+| `util.SparseSlices` | Validated slice workflows and unchecked private hot-path scatter/clear helpers shared by the LP engine and basis. |
+| `lp.engine` | Pricing, factor updates and scatters share the current owned CSC. Scaling and refinement keep guarded powers of two and exact accumulation. |
 
 ---
 

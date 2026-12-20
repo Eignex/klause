@@ -164,6 +164,7 @@ internal class TranscendentalRelaxationModel(
         }
     }
 
+    // Walk nested applications iteratively so a deep expression does not consume the call stack.
     private fun functionChain(
         source: TranscendentalExpression.Function,
         guard: PolynomialRealFormula,

@@ -366,6 +366,9 @@ internal class MonotoneClausePrimal private constructor(
             val pureVariable = polishingIndex < polishingPureCount
             val variable = polishingVariables[polishingIndex++]
             if (!pureVariable && !values[variable]) continue
+            // Every reader needs another satisfied literal before removing this
+            // variable's contribution. Polishing must preserve feasibility without
+            // asking a repair search to certify the changed point.
             val slot = slots.getOrDefault(variable, -1)
             var canFlip = true
             if (slot >= 0) {

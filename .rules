@@ -168,10 +168,12 @@ Read `klause-bench/README.md` before benchmarking. In short:
   chapter goes after its prerequisites; renumber the files after it and update the contents and
   navigation. User documentation lives at `https://eignex.com/docs/klause/`.
 - Read the owning chapter before changing a subsystem, and update it in the same change when
-  architecture, ownership, dependencies, invariants, result semantics, resources or workflows change.
-  Describe only the current system: no history, plans or comparisons with other solvers.
+  architecture, cross-file or cross-package invariants, ownership, dependencies, result semantics,
+  resource contracts or workflows change. Keep usage notes and future plans in the book.
+  Clearly identify future plans. Exclude history and comparisons with other solvers.
 - Keep chapters tight and peers balanced: each theory, format, kernel or worker kind gets about as
-  much text as its peers. Mechanism detail belongs in the owning chapter, API detail in KDoc.
+  much text as its peers. Local implementation rationale belongs in comments beside its code.
+  API detail belongs in KDoc.
 - `docs/` excludes benchmarking, measurement, scripts, fixture provenance, wrapper setup and process.
   Benchmark usage lives in `klause-bench/README.md`, limited to running the bench and a pointer to
   eignex-lab. Keep experiment results and design-evidence summaries out of repository documentation.

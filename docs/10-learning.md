@@ -11,71 +11,31 @@ undo lifetime can be deeper than the effective level of its reason: Boolean pins
 the deeper of that level and the current decision depth, so an asserting backjump
 retains its consequence.
 
-Reasons are built lazily where that is safe. Single-sided linear indicator deductions
-record a lazy payload during trailed search, which analysis resolves against the
-bounds at the pin by reconstructing them from the undo log; untrailed and two-sided
-deductions stay eager. Reasons are built only when a bound actually tightens the live
-domain. A reified equality whose target value is a hole keeps that removal as a
-premise, because bounds alone cannot justify the conflict. The CP state retains a
-bounded workspace for cited bounds and literal assembly in linear explanations.
-Nested reconstruction and wide explanations use temporary storage. Each completed
-reason owns its literal array.
-
-Mandatory unit-integer affine `AllDifferent` matching deletions at the root skip Hall reason
-construction. Below the root, deletions reuse the reason for the value's component.
-A lazy payload retains the Hall source positions so explanation can reconstruct
-bounds and holes at the deduction's trail boundary. Immutable offsets let the
-premises name only original integer coordinates. Matching failures
-retain the deficient Hall set. Within the value-walk allowance, bounds can lift
-across values already occupied by that set, and holes inside its union need no premise.
+Reasons can be constructed lazily from historical domains and antecedents.
+Each completed reason owns its premises, including the holes and guards needed
+to justify the deduction. Propagator projections share immutable source
+structure while retaining mutable explanation state in each session.
 
 Assumption cores keep the applied seed prefix when propagation refutes it, or the full
 assumption set when the tree is exhausted. Cores are jointly refuted with the hard
 model and need not be minimal; an interrupted seeding cannot certify the full seed.
 
-Objective queries can project a completed conflict through historical Boolean
-antecedents. During seeding the proof can start from the forcing clause of a
-contradicted pin or a learned clause from failed propagation. After tree search a
-learned conflict clause must be falsified by the named pins and their root
-consequences. The projection resolves eager antecedents until every remaining
-literal is negated by a named pin. Root units used without reasons must belong to
-the captured baked model. Unavailable or lazy reasons, integer atoms, scoped
-assertions, cancellation and the fixed literal, step and visit limits preserve
-the certified prefix or full tree core. The query charges projection as propagation
-work and polls the containing allowance.
+Objective queries can project a completed conflict through historical
+antecedents to a core of the named pins. Missing reasons or cancelled and
+unfunded projection leave the certified prefix or full tree core available.
 
 ### Table explanations
 
-Table filtering keeps STR2 explanations, built from build-local caches of historical
-domains that never cross propagation or undo. The reversible live prefix is committed
-once per completed sweep, and sibling branches restore filtering from trailed state.
-Ground table deductions record their bound or excluded value at the actual pin's
-trail position. Historical cell checks consider only tuples whose target cells fall
-in that removal and choose one blocking cell per tuple. Interval deductions and table
-conflicts reconstruct the general historical support relation.
+Table and MDD filtering reconstruct historical support relations to explain
+exclusions. Immutable posting indexes can be shared across projection
+siblings. Live prefixes, reachability and explanation scratch remain
+state-owned. Reasons use domains at the original deduction boundary and
+exclude premises established later. Interrupted construction or reconstruction
+publishes no reusable partial index or reason.
 
-Ground relations share an immutable value-to-row index across projection siblings and
-sessions, built within a fixed primitive-buffer budget; larger relations keep the scan
-path. A reason visits only the postings of its target value or bound range, then
-checks the deduction's historical domains. Mutable live prefixes and explanation caches
-remain state-local. Index construction and historical reconstruction poll the state's
-invocation token: interrupted construction publishes no shared index or reason memo,
-and a stopped lazy reason is unavailable rather than an empty premise list, so
-conflict analysis discards its unfinished learned result. A completed index stays
-available across retraction and later invocations.
-
-Several unsupported interior values commit as one domain mutation. Their individual
-lazy reasons refer to the pre-batch trail boundary, and each removal keeps its own
-carve witness for existing and late equality atoms. Undo restores the prior domain and
-removes the batch's witnesses together. Root propagation folds small unary Table
-restrictions, so local search samples from the same restrictions.
-
-MDD explanations reconstruct full symbol membership at the deduction's trail
-position. A cut path cites the bound or interior removal that excludes its symbol;
-later carves cannot become premises of an earlier deduction. Weighted path reasons
-use the same historical membership. Each value removal records its symbol, and the
-symbol postings (the same bounded immutable representation as Table values) select
-that symbol's edges for the cut; storage declines keep the indexed graph scan.
+A batched interior exclusion retains each removal's own history for equality
+atoms. Undo restores the prior domain and removes the batch's witnesses
+together. Root Table restrictions also constrain local-search sampling.
 
 ### LP explanations
 
@@ -110,11 +70,8 @@ below is the alternative. A learned constraint carries its backjump level, its L
 backjumping; a root conflict learns nothing. The variables seen during analysis form
 the bump set for VSIDS and CHB.
 
-`ClauseMinimizer` shortens every first-UIP clause before it is emitted: first by
-self-subsuming resolution, then by binary-resolution minimization. Dropping a
-redundant literal yields a stronger implied clause, so the result stays an asserting
-nogood. The redundancy memo is cleared before each conflict, since levels and
-antecedents belong to that analysis.
+Clause minimization strengthens the implied first-UIP clause by eliminating
+redundant literals using their resolution reasons.
 
 Two analyzers share this construction. The native CP analyzer learns over CP reasons
 and stores into the native clause database. The shared first-UIP analyzer in
@@ -203,40 +160,16 @@ learning while invalidating obsolete pass snapshots.
 
 Reclamation runs at safe propagation and branch boundaries, independently of
 restarts. `learned-memory-work` and `learned-memory-scratch-bytes` bound each attempt.
-Unchanged ownership reuses its last maintenance result across short resumed slices,
-and store, trail, atom, pass or scope changes invalidate it, so search does not spend
-whole slices repeating a decision. An interrupted optional observation waits for an
-ownership change, while direct reclamation stays retryable; retired-storage cleanup
-precedes observation and resumes while its cursor advances. Changed work, scratch or
-byte-limit settings renew the opportunity, and cancellation withholds further
-maintenance until ownership changes. A reclamation attempt retains any cancellation
-it observes while preparing a sweep, ownership sample or compaction, so a later
-bounded poll cannot report it as a budget deferral.
+Repeated maintenance is governed by ownership and grant changes. An interrupted
+observation supplies no complete sample. Funded storage cleanup can resume.
 
-Consecutive clause-cap cleanup attempts share the active search worker's stop-polling
-cadence, including sessions created under a preparation token. Mutation checkpoints
-and continuation checkpoints consume the same countdown; full token reads decide
-whether an interruption pauses the slice or ends the search.
-
-Outside propagation, learned-store maintenance (reduction windows, retired-slot
-and watch cleanup, page and index release, and compaction) runs in bounded steps
-funded from the containing work and scratch grant. Each step is charged before
-it publishes. A step the grant cannot fund defers with its cursor and the store
-intact, and search continues, above the soft limit if protected state or unfunded
-preparation requires. Cleanup and page or directory release never remap live
-handles; handles change only through compaction, which invalidates or rebuilds
-the reduction windows, heaps, queues and candidate cursors indexed by them.
-Full native or general compaction runs a cancellable preflight of all arrays,
-watches, reasons, queues and event indexes with a conservative envelope for its
-indivisible publication, defers without mutation on cancellation or an oversized
-envelope, and otherwise remaps the whole generation and trims retained capacity.
-Native storage envelopes are funded before allocating the retention mask or scanning
-clause ownership, so an unfunded fixed envelope defers without a pass over the clauses.
-An unfunded native cap protection check defers classification of the current row.
-An unfunded retired metadata release leaves the row at the head of its cleanup queue.
-Both return directly to the containing maintenance attempt.
-Work debt and bounded steps promise no hard pause latency. Thresholds and default
-retention are separate policy decisions.
+Outside propagation, learned-store maintenance runs in bounded steps funded
+from the containing work and scratch grant. A step that cannot be funded
+defers with its cursor and store intact. Cleanup preserves live handles.
+Compaction remaps the generation, including live/historical reasons, watchers,
+queues and candidate indexes. Preparation must be funded and complete before
+indivisible publication. Search can continue above a soft limit when protected
+ownership or unavailable preparation prevents reclamation.
 
 ## Native SAT lane
 
@@ -246,56 +179,17 @@ propagation projection is eligible, and a custom clause projection makes it
 ineligible. Native SAT reads the problem's immutable clause literals in source order
 and uses the model's factor indices as clause handles. Compatible workers borrow one
 immutable index of source-order handles and units from their propagation projection.
-The shared index stores handles in three bytes when the factor indices fit.
-An untouched posting reads its blocker from the source clause's first watch pair.
-Workers keep their list sizes, retired flags, changed postings and overflow private.
-Size and replacement pages allocate on demand. If both pages of a two-page size
-column are allocated, an append consolidates them into one retained array and
-charges the copy to propagation. Overflow reference pages release
-when their last list empties. Base watch positions use byte pages for short rows
-that move a watch and a compact wide-position table for longer rows. A position
-column of up to 2,048 bytes consolidates multiple pages once all its pages are
-allocated and charges the copy to propagation. Satisfaction traversals count
-constructed sessions by their actual propagation backend; a constructed session
-alone establishes neither search work nor source completion.
+Workers keep private watch changes, metadata and learned payloads.
+Propagation is two-watched-literal unit propagation driven directly by the
+trail, sharing the general pins, antecedents and conflict analyzer.
+A satisfied blocker settles a posting before the clause is scanned.
 
-Propagation is two-watched-literal unit propagation over a trail pointer, without
-per-factor dispatch or integer order literals. A satisfied blocker settles a posting
-before the clause is scanned. The lane shares the general trail, pins, antecedents
-and conflict analyzer. It wakes directly from the pin trail. Boolean truth values
-and decision pins use byte pages. Decision levels, reason handles, antecedents and
-pin positions also allocate private pages as their variables are touched.
-Learned clauses
-own copied literal arrays in bounded reference pages, with a replacement-scan cursor
-per clause. Reductions compact handle and reference columns without copying surviving
-literal arrays, and empty pages release their arrays without changing live handles.
-
-Reduction uses a bounded window over non-permanent learned clauses that keeps the
-lowest LBD and stable-handle keys after permanent and tier-protected ownership. Its
-heap steps, cursors and pending retirement survive later restarts and appended
-clauses; compaction resets them before handles change. An authorized retirement
-invalidates any pending classification or admission of its row before the metadata
-can be released. A later use protects a pending
-eviction, and units, pending rechecks and current root reasons survive. A retired row
-stops propagation and export and releases its literal array. Retirement marks the
-posting lists of its two watched literals; propagation entering a marked list first
-drops its retired postings in one ordered pass, charged to propagation, so the sweep
-that follows visits live postings only. Funded cleanup otherwise removes retired
-postings while preserving live posting order, and a cleanup scan suspended on a list
-that propagation changed starts over. Window calls, charged work and permanent,
-active and retained counts stay in the released session's lifecycle totals.
-
-General CP ranks learned clauses, pseudo-Boolean constraints and integer rows in the
-same candidate index, and permanent arithmetic constraints contribute to its floor.
-Pure-Boolean clauses keep a current-reason count updated by pinning and retraction,
-which full compaction remaps with their factor IDs. Other constraints are checked
-against current Boolean and integer reasons, saved integer bounds and pending first
-assertions, through a funded snapshot or, when that does not fit the slice, directly
-per owner; an interrupted check keeps the candidate. Retired factors become inert
-stable-ID slots that propagation queues and active readers skip. Integer rows own
-their position in a reference cache, so retirement unlinks a row without scanning the
-others; full compaction rebuilds cache positions and remaps integer-event
-subscriptions.
+Reduction ranks native learned clauses in a bounded window by LBD and stable
+handle after permanent and tier protection. It retains live and pending
+reasons, separates logical retirement from posting and storage release and
+remaps indexes only at compaction. General CP applies the same lifecycle to
+clauses and learned arithmetic rows, including saved integer reasons.
+Interruptions preserve pending cleanup and its charges.
 
 Root simplification retires a pure-Boolean clause it has replaced through an opaque
 admission handle captured before the replacement is admitted. Captured handles hold
@@ -340,13 +234,11 @@ Operand sizes price exact arithmetic. A local decline keeps clause resolution;
 containing cancellation withholds the unfinished result. `learningPbAttempted`
 counts PB analyses and `learningPbDerived` their PB results. `learningPbDeclinedResource`
 counts allowance declines, `learningPbDeclinedOverflow` combinations that lose their
-positive degree and `learningPbDeclinedFailed` every other decline. PB assertion
-sorts literals by retained level and scans exact available weight and suffix maxima. A permanent
-retention mark prevents forgetting; it does not establish logical scope. Source-valid atom
-channeling clauses and incumbent restrictions can both have that mark. Observers
-of enforcing incidence read complete PB terms and established values, because the
-weighted covering watch set is only a propagation wakeup index. Unknown constraint
-kinds or unnameable atoms withhold a complete-incidence claim.
+positive degree and `learningPbDeclinedFailed` every other decline.
+A permanent retention mark protects a constraint against forgetting while its
+logical scope remains governed by its premises. Consumers of enforcing incidence
+must inspect complete PB terms. Covering watches provide only propagation
+wakeups.
 
 ## Integer row learning
 
@@ -359,12 +251,9 @@ and reuse controls apply to the selected workers without changing that scope.
 Neighborhood repair searches keep a stable root and assert fragment pins as named
 assumptions above it, so integer row learning and shared atom names survive rebinds.
 
-On the automatic `selector-switch` route, the first admitted nonroot row acts
-through its native publication subtree. After a pop below its publication level,
-it stops contributing propagation, arithmetic reasons and duplicate suppression.
-The learned store keeps its historical premises until ordinary reclamation can
-remove it. A first row admitted at root retains ordinary lifetime, as do the
-worker's subsequent rows.
+The automatic `selector-switch` route can scope its first admitted nonroot row
+to the publication subtree. Retraction below it retires its propagation and
+arithmetic reuse while preserving historical reason ownership.
 
 Mandatory finite `Linear` inequalities and the explaining half of equalities provide integer
 rows when every coordinate is integer and the complete compact or arbitrary-precision
@@ -380,19 +269,8 @@ Resolution checks violation on the merged integer terms before normalizing the
 conflicting row. The activity is a multiple of the coefficient divisor, so flooring
 the normalized bound preserves the comparison.
 
-After a model is blocked at root, branch assertion keeps the clausal analysis when
-the sole native component cannot apply a backjump in that traversal. The
-`satOptimized` and `selector-switch` optimization workers can omit a mixed integer
-derivation when the fallback includes a native integer atom, the seed cannot enter
-PB analysis and alternate table reasons are disabled.
-The native integer atom prevents the fallback from becoming a shared Boolean
-explanation. `learningIntegerModelBlockSkips` counts supported asserting seeds
-withheld there.
-
-Integer value probes in an integer-only session keep their completed clausal
-refutation and omit an arithmetic proof the caller cannot attach. The probe
-retains its native conflict levels and factors. This path requires alternate table
-reasons to be disabled and reports `learningIntegerProbeSkips`.
+Integer conflict learning can decline optional derivation when the surrounding
+traversal cannot attach the result, retaining its certified clausal outcome.
 
 `integerRowAdmission=false` keeps the enabled learner's integer decision naming,
 funded row derivations, mapped-target checks and native conflict selection. Attachment
@@ -413,13 +291,9 @@ mapped assertion or shared premises are unavailable, once per row.
 
 `integerRowReuse=false` keeps retained rows' propagation, historical clausal
 explanations and lifetime, and excludes those rows as arithmetic seeds and endpoint
-reasons in later analysis. Integer analysis, row attachment and row firing report
-their charged native work, including interrupted work. Attaching an integer row
-installs both bound watches for each term with one sparse-index search. Each event
-keeps its own posting order. Firings after each row's first firing have their own
-counts. A useful firing changes a propagation count
-or detects a contradiction. Retirement counts cover the learned store's policy.
-Session teardown and mixed-store retirement work have no separate integer-row totals.
+reasons in later analysis. Derivation, attachment and firing charge native work,
+including incomplete work.
+Event and retirement counters describe store ownership and use.
 
 The raw requested bound, reconstructed at the deduction's trail position, must
 support the eliminated live endpoint; a hole-snapped stronger endpoint keeps clause
@@ -435,57 +309,20 @@ a bound conflict of that equality is arithmetic; Element support explanations re
 clause reasons and cannot supply a numerical endpoint reason. Repeated cells keep
 their selected index guard, and a result alias supplies no arithmetic row.
 
-Opposite-sign nonnegative combinations use arbitrary-precision integer coefficients,
-exact activity and gcd normalization with downward rounding of the upper bound.
-Normalized rows retain sorted coordinates; cancellation merges their terms in linear
-time and removes zero coefficients before normalization.
-Unit cancellation scales retain immutable coefficient values without identity products.
-Ordered source coordinates use array normalization directly; unordered, repeated or
-zero terms pass through aggregation before normalization.
-Once the coefficient gcd reaches one, normalization copies the canonical terms and
-keeps the bound without further gcd or identity divisions. Activity accumulates checked
-signed words and promotes the partial sum at the first product or sum overflow.
-Wide coefficients enter exact accumulation directly; failed word attempts remain
-charged to the containing allowance.
-Historical assertion checks use checked words for contributions and residuals when
-they fit, and retry exact arithmetic on overflow without changing raw-target or hole checks.
-Saturation expresses the row as a positive cover over integer distances from declared
-box endpoints and caps each weight at its degree. Box degree accumulation uses checked
-words and promotes the partial sum on overflow; wide coefficients remain exact.
-If ordinary cancellation loses the conflict, scaled mixed-integer rounding can reduce
-the reason before another combination. A checked conflict remains valid on the same
-live bounds while its row is unchanged. A transformed row has its own activity
-check. Reductions cite only declared domains.
+Opposite-sign nonnegative combinations use exact coefficients, activity and
+gcd normalization with downward rounding. Saturation and scaled mixed-integer
+rounding derive valid rows from declared box endpoints, preserving conflict
+under the live bounds before admission. Checked-word kernels use arbitrary
+precision when necessary.
 
-Endpoint discovery uses a heap ordered by historical deduction position, with
-coordinate order breaking ties. Unsupported projection kinds are excluded before
-marker reconstruction; eligible endpoints share one lazily allocated array of packed
-trail and coordinate priorities. Eager reasons supply their priority from the bound
-journal; source expansion and marker reconstruction wait until an endpoint is selected.
-An analysis caches validated source identities and
-normalized inequality sides; every consultation still checks historical guard truth,
-raw requested bounds and membership. Incompatible guards decline before historical
-bound reconstruction. Discovery, arithmetic, candidate ordering and duplicate scans
-share a per-analysis work allowance and cumulative modeled allocation allowance,
-inside the containing propagation work and cancellation scope. Scalar work accounts
-for operand word sizes. Exhaustion discards the optional derivation and keeps the
-completed clause fallback; containing interruption withholds unfinished analysis.
-Row width, decision depth, derivation length and retained-row count have no separate
-fixed limits. Retained rows use ordinary learned-store retention.
+Endpoint discovery considers historical arithmetic sources and their guard
+truth, raw bounds and domain membership. The analysis spends per-analysis work
+and allocation allowances within the containing propagation scope. Exhaustion
+retains a completed clause fallback. Every transformed row must remain
+conflicting on the live box.
 
-Unsupported seed projection kinds keep their completed clausal analysis without
-constructing integer discovery state. A box reduction whose degree already covers
-every coefficient and needs no rounding retains its normalized row without rebuilding
-term storage.
-
-Each combination must remain conflicting. Its live minimum is the sum of the
-scaled premise minima plus a correction for each shared coordinate whose terms
-have opposite signs. The correction is the smaller scaled magnitude times the
-width of the live interval. The fixed box allows an analysis to reuse premise
-minima. All remaining corrections are nonnegative, so a positive partial residual
-already certifies a conflict. The learner materializes conflicting combinations
-and declines an empty result. A retained row must propagate against the
-session's historical domains at its first-UIP clause's native backjump and at the
+A retained row must propagate against the session's historical domains at its
+first-UIP clause's native backjump and at the
 mapped shared target, preserving clausal backjump selection. The raw assertion target
 must have been a member of its historical domain: a later carve cannot remove that
 earlier membership, and a historical hole cannot supply a raw bound assertion.
@@ -500,20 +337,10 @@ the reconstructed terms after validating the complete proof. A missing historica
 reason or retracted prefix leaves the shared premise unavailable. Other component
 configurations freeze the proof at publication.
 
-Foreign unavailable bound premises keep clause analysis. A retained row suppresses a
-new consequence only with identical normalized coefficients, a stronger bound and an
-unconditional or identical guard; a duplicate intermediate can continue its derivation.
-
-Rows keep at most one distinct signed guard; a source needing a different guard
-cannot join the combination. A guarded row asserts only where its guard already holds at both
-the native and mapped shared target. An inactive guard withholds arithmetic
-propagation, its activation wakes the row through a literal watch, and guard
-negations remain premises of every retained-row deduction and conflict.
-
-A compact retained row can certify once that its term widths and activity sums fit
-signed words throughout the owning session's root box. Its propagation then uses
-unchecked word activity with the same bound updates and reasons. Other rows keep
-checked word or arbitrary-precision propagation.
+Foreign unavailable bound premises keep clause analysis. Retained rows
+deduplicate only compatible guards and normalized terms with a stronger bound.
+A row keeps at most one signed guard, which must hold at both assertion targets
+and remains a premise of later deductions.
 
 Rows belong to the prepared session's coordinates and source factors. Assignment
 reconstruction does not authorize replaying a row in another preparation, assumption
@@ -525,18 +352,10 @@ integer bound decisions beyond its capacity keep unnamed premises so explanation
 and mapped row admission decline without stopping the traversal. Explicit theory
 atom registrations still decline when exhausted. Without names,
 a non-root integer decision cannot supply a shared premise and mapped admission
-must decline. Every native conflict cascade repeats the mapped-target assertion
-and complete premise checks before admitting a typed result; an unavailable
-mapping keeps its clausal fallback, including cascades reached through an LP
-consequence. Mapped-row admission validates named, active premises through the same
-bounded traversal as clause construction without materializing a discarded clause.
-Within one fixpoint publication, complete conjunctions of active
-named assertions can share bounded proof subgraphs, and conjunctions retain every
-child; an unavailable, unnameable or inactive leaf withholds reuse, and the memo
-ends with the publication callback. Fixpoint facts already implied by shared
-integer endpoints keep the shared premise without reconstructing a native proof.
-The CP state reuses cleared traversal buffers between reconstructions. A pending
-frontier wider than the traversal budget is released after the reconstruction.
+must decline. Each native conflict cascade repeats mapped-target and premise
+checks.
+Shared premise reconstruction respects the establishment position, decision
+scope and historical native reasons. A declined mapping keeps clausal fallback.
 
 Rows share the learned store and integer bounds propagation. A successful row
 assertion also keeps its first-UIP clause in the native store; the two constraints
@@ -554,41 +373,13 @@ a satisfied endpoint literal cannot discharge the row or certify a root contradi
 
 ## Arithmetic diagnostics
 
-A rolling capture can focus on the first admitted integer or PB row, retaining its
-derivation and later consumers inside the fixed event and word allowances.
-Focused PB literal and weight payloads share a term allowance derived from the word
-capacity; oversized payloads are omitted without suppressing later consumers.
-PB weight serialization requires an attached, accepting trace.
-
-Single-core finite source execution can attach a native-session observer through
-the ordinary portfolio factories. The hook wraps each selected recipe's selector
-notification, preserving its fresh selector, choices and other notifications. It
-identifies the worker and exposes its actual session before branching, including
-replacement sessions. Observation does not select a recipe or grant source authority;
-its work spends the containing invocation allowance.
-Native diagnostic snapshots preserve factor indices, including generated difference
-systems, and record each graph edge with its weight and guard.
-The first integer attachment observation records the visible domain intervals and
-Boolean pins at publication, then records net integer bounds and their final reasons
-after each native fixpoint. The capture labels interrupted and conflicting stages
-before retraction. Coordinate and journal caps and interior holes can omit payloads.
-The visible frontier is an observation of selected native state.
-
-An optional native-session `ArithmeticLearningTrace` records bounded arithmetic
-analysis events before conflict retraction: seed and fallback literals, integer
-endpoints and historical row domains, signed guards, native and shared targets,
-decline categories and stored arithmetic consumers. Historical domain holes exclude
-later carves, and storage identities survive factor compaction and retire with their
-constraint; only changed bounds or Boolean pins count as consumer events. The trace
-is absent by default, stops with explicit truncation at its fixed limits or an
-arithmetic value outside its signed-word event format, reads
-existing state without reconstructing reasons or running propagation, and supplies no
-proof or source-mapping authority; an incomplete trace cannot establish exhaustive
-applicability.
-
-Successful integer cancellation records the selected variable, source factor,
-historical deduction position and whether the reason needed mixed-integer rounding.
-These choices bind a long derivation without guessing its pivots from the final row.
+The optional native-session `ArithmeticLearningTrace` records bounded diagnostic
+events before conflict retraction, including arithmetic derivations, historical
+domains, mapped targets, guards and later consumers. It spends the containing
+invocation allowance, marks truncation explicitly and reads existing source and
+native identities without constructing proofs or running propagation. A native
+observer attaches through regular recipe selection, preserving the selected
+worker's behavior and identifying its actual session across replacements.
 
 ## Learned-clause retention
 
@@ -613,46 +404,17 @@ Tiers persist independently of later LBD. [LearnedClauseDb](../klause/src/common
 and [SearchLearning](../klause/src/commonMain/kotlin/com/eignex/klause/solver/search/SearchLearning.kt)
 own the native and shared stores.
 
-General and custom cap selection uses the same handle-preserving window: a max-heap
-over the best eligible LBD keys that each funded step can resume without a
-whole-store buffer. Permanent clauses, protected reasons and policy survivors reduce
-the heap quota, and a pending eviction that gains protection also consumes it.
-Current or historical reasons can keep additional rows above the soft cap. The
-default native policy keeps its LBD and handle heap across reductions; native LBD keys
-are immutable between admission and handle remapping, and only new admissions,
-first uses and mid-tier aging carry classification work. Epoch markers keep a demoted
-mid row for its demotion window and prevent duplicate effects when use and aging
-overlap; a use after classification enters the next epoch and stays protected by the
-fresh eviction check. Core, permanent, glue, unit and reason protection keep their
-ordinary authority. External tier changes request a rescan, a custom policy first
-aborts the incremental index without retiring a live row, and post-undo replay
-protects its queued clause handles and learned units. Incomplete trail propagation,
-conflicts and root publication defer the window.
+General and custom cap selection use resumable windows that preserve
+handles, quota and row protection. Reclamation checks live and historical
+reasons and pending assertions before retirement. Retired postings remain
+owned until their cleanup completes, and compaction uses the remaining grant.
 
-General retirement replaces a row's payload with an inert stable-ID slot and releases
-its watch positions, integer-row cache entry and deferred or diagnostic aliases.
-General and native metadata live in pages reached through a fixed-path page table;
-admission funds page and index growth, and releasing a page's last row releases it
-without renumbering live handles. Retired postings stay owned until propagation or
-funded cleanup removes them, and selection and the following retired-slot compaction
-share one grant, compaction receiving only the remainder. Root simplification
-transfers its fresh residual literal array into the learned store; other admissions
-copy borrowed arrays. A protected row keeps its complete metadata page.
-
-Shared learning uses stable handles and bounded owned indexes for clauses, LBD
-ranking, watches, signatures and live reasons, and is uncapped by default. Capped
-reduction keeps glue clauses, units and recent clauses, then retires eligible clauses
-in descending LBD order, older clauses winning ties. A window fixes its admission
-boundary, so appended clauses enter a later window, and epochs keep recent-use
-protection without a whole-store reset. The modeled-byte soft limit runs
-independently at propagation boundaries; units, glue clauses, live reason owners and
-pending first attachments form its floor, while copied trail reasons and queued
-component publications stay privately protected. Logical retirement disables
-propagation before watch, signature and index removal releases payload and metadata,
-and a partial release keeps its owner and cursor across calls. Root reseeding releases
-obsolete copied reasons; terminal release drops shared learning without rewriting
-lifetime counters. A cancelled automatic scan permits one propagation opportunity
-before another attempt, including when a suspended decision retracts and retries.
+Shared learning also uses stable handles and is uncapped by default. Capped
+reduction retains glue, units and recently used clauses, then retires eligible
+clauses by LBD with age breaking ties. The modeled-byte soft limit protects
+live reason owners and pending attachments. Logical retirement disables
+propagation before payload and index release. Suspension and terminal cleanup
+preserve the appropriate lifecycle counters.
 
 ---
 

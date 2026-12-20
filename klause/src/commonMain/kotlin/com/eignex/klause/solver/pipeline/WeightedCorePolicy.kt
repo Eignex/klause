@@ -61,6 +61,8 @@ internal fun weightedCoreDefaultScenario(
         if (entries > entriesLeft) return scenario
         entriesLeft -= entries
     }
+    // Bound the entire objective's absolute coefficient sum, including its constant, so the
+    // early exact-integer core trial can compare scalar incumbent costs without rounding loss.
     var remaining = WEIGHTED_CORE_SCALAR_MAGNITUDE - abs(objective.constant)
     var first = 0L
     var varied = false

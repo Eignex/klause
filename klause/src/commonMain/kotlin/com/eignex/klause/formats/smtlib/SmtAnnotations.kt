@@ -3,6 +3,8 @@ package com.eignex.klause.formats.smtlib
 import com.eignex.klause.lowering.polynomialSourceCheckpoint
 import com.eignex.klause.util.ExecutionControl
 
+// Explicit traversal frames and counted live names keep deeply nested binders and
+// closedness checking within storage proportional to the active lexical scope.
 internal fun normalizeSmtSourceCommands(
     commands: List<SExpr>,
     scope: SmtLibScope,

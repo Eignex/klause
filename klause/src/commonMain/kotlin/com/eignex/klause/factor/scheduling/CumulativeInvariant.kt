@@ -84,6 +84,7 @@ internal class CumulativeInvariant(
     override fun initialize(state: LocalSearchState, factorId: Int) {
         val horizon = denseHorizon(state)
         if (horizon == null) {
+            // Event storage scales with tasks rather than horizon span and still grades the full footprint.
             val profile = CumulativeEventProfile()
             state.refPayload[factorId] = profile
             state.intPayload[factorId] = eventOverage(state, profile, commitPeak = true)

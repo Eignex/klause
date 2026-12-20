@@ -38,11 +38,9 @@ When enabled, `PhaseSaving` keeps the saved value of each variable, an optional
 target phase (the deepest conflict-free Boolean prefix) with a rephase rotation through
 target, solution, saved, all-true, all-false and random polarities every 1000 conflicts
 by default, and an optional solution phase holding the latest incumbent's values. A
-source without a value falls back to the saved phase. Boolean saved and target
-values allocate private pages as they are captured. Boolean solution storage
-allocates with the first incumbent. A mode-switching schedule pins the polarity
-source to its stage. Stable stages prefer the solution phase, then the target.
-Focused stages use the saved phase.
+source without a value falls back to the saved phase. A mode-switching schedule
+pins the polarity source to its stage. Stable stages prefer the solution phase,
+then the target. Focused stages use the saved phase.
 
 Inprocessing runs at safe complete roots in bounded round-robin slices over the
 learned database. Vivification strengthens a clause by asserting the negations of its
@@ -64,65 +62,28 @@ Both are disabled by default, and their batch and per-probe limits are explicit
 execution settings.
 
 Root simplification examines bounded slices of source and learned Boolean clauses
-against permanent root facts; with no Boolean pin it has nothing to satisfy or
-shorten and does not scan. Clauses touched by a new root fact are reached through a
-source-occurrence index, prepared ahead of traversal or cached by ordinary
-propagation, in a bounded neighbourhood walk that alternates with the ordinary scan
-and builds no index inside the pass; projections without an index keep the full
-source scan. Once the occurrence walks cover every root pin, the ordinary cursor skips
-the rest of the source and continues through learned clauses. Positions survive
-slices: learned compaction invalidates learned candidates but keeps source progress
-at an unchanged root, a changed root restarts the source scan, and logical retirement
-keeps learned cursor positions, checking cached candidates for liveness before use. A
-completed scan waits for changed input; appended learned clauses extend its range,
-and new permanent root facts or learned compaction invalidate it.
+against permanent root facts. It reuses the source-occurrence index when available
+and retains progress across slices, invalidating candidates as relevant facts or
+learned generations change.
 
 A shortened source clause enters as a permanent session-local replacement before
-its watches retire; immutable source text stays available for reasons, and the
-session owns the unfinished source-watch retirement until a funded slice completes
-it or the session closes, and a funded slice retires those watches before admitting
-another source replacement. A shortened learned clause keeps its imported origin.
-Its selection captures a stable [retirement handle](10-learning.md#native-sat-lane)
-before the replacement is admitted, an unfunded capture admits no replacement,
-and the pass stages one selection at a time; retirement is authorized only after
-replacement propagation and required peer publication complete, and a satisfied
-clause uses the same publication boundary for its premises. Attaching a shortened
-binary installs both implication directions and evaluates facts already assigned
-at the root; there is no separate binary graph. Satisfied source watches retire
-without changing variable IDs.
+its watches retire. The immutable source stays available for reasons. A shortened
+learned clause keeps its imported origin and a stable
+[retirement handle](10-learning.md#native-sat-lane) is captured before replacement.
+Retirement must wait for replacement propagation and required peer publication.
+Source column IDs remain stable.
 
-Failed-literal probing rotates through a bounded set of source Boolean and existing
-integer-bound literals, unfixed integer endpoints (including columns without atoms)
-and coordinates from newly examined learned clauses of two to eight literals. Each
-slice snapshots its candidate spaces, visits each global candidate at most once and
-creates no atoms while scanning; equality atoms decline. Bound probes are ordinary
-single-bound decisions with the same undo and cancellation paths. A completed root
-conflict proves the complementary unit, which is attached and propagated through
-ordinary search; a proved bound enters as a session-local clause over its semantic
-atom and publishes through the original integer coordinate. Funded probing precedes
-cheap root simplification so proved facts can refresh binaries in the same
-opportunity, and each attempt has a propagation-work ceiling within the invocation
-token. Successful and interrupted probes retract to the complete root; an interrupted
-probe supplies no deduction, and speculative retraction keeps the saved phases while
-still notifying variable selectors.
+Failed-literal probing uses bounded source and learned Boolean candidates and
+integer endpoints. A completed root conflict proves the complementary unit. A
+proved bound enters as a session-local clause over its semantic atom. Both
+propagate through ordinary search and publish through the original coordinates.
+Probes retract to the complete root, and interrupted probes supply no deduction.
 
-`rootProbeImplications` lets a completed consistent pure-Boolean probe keep one newly
-implied Boolean literal as a binary clause conditional on its probe literal,
-independently of failed-literal units. Capture is prepaid, reads only the final trail
-entries, skips a consequence already present as a direct binary reason, and admits at
-most one binary per probe and 64 per search scope through ordinary learned ownership
-and forgetting. Optional buffer release keeps pending alternatives, cursors and that
-count; reseeding discards the alternatives and resets the count.
-`rootProbeBinaryGate` limits native probing in a state without Boolean root facts or
-known binary clauses to newly examined learned binaries, since one Boolean assignment
-cannot start unit propagation there; a discovered live binary reopens ordinary
-rotation for the rest of the scope. `rootProbeGeneralGate` is the corresponding
-heuristic for general Boolean states: one initial global batch, then new short
-learned clauses before global probes, with the opposite polarity of a learned
-neighbourhood probe that implied nothing tried next. General constraints can
-propagate without a binary, so this gate is an optional admission order, not a
-propagation impossibility test. A root fact or binary hint reopens global rotation in
-both gates, and scope reset clears the hints.
+`rootProbeImplications` permits retaining bounded binary implications from
+consistent pure-Boolean probes. `rootProbeBinaryGate` limits native probing to
+newly examined learned binaries while a root has no facts or known binary clauses.
+`rootProbeGeneralGate` applies a related candidate-order heuristic to general
+Boolean constraints, which can still propagate without binaries.
 
 Completed root facts are published to shared components before traversal resumes,
 through the CP publisher, so a consequence reaches peers without another private
@@ -136,50 +97,23 @@ withhold the marker.
 ### Inprocessing work
 
 The containing invocation and worker allowance pay for scans, occurrence-index
-preparation, probing, attachment propagation and protected retirement, all in the
-propagation-work ledger; diagnostic probe and visit counts add no second charge. Root
-simplification, probing, subsumption and vivification each have a work ceiling inside
-the scheduled slice's total: each pass receives the remainder after earlier passes,
-capped by its class grant after debt repayment, and zero withholds the class. Atomic
-copying, sorting and compaction can overspend, and the class and scheduled loop repay
-their debt before admitting more work; reseeding resets cursors without forgiving
-debt. Required attachment and publication still run when local ceilings stop optional
-work, keeping their overspend as debt, and the containing invocation still cancels
-them. Time and work cancellation keep no partial probe.
+preparation, probing, attachment propagation and protected retirement, all in
+the propagation-work ledger. Each pass receives a bounded class grant and
+shares the scheduled total. Atomic work and required attachment or publication
+can overspend. Later grants repay debt, including after reseeding.
 
 Restart cadence remains a trigger. Optional propagation-work intervals and learned
-clause growth also request work at natural roots without forcing a restart;
-the growth mark excludes a pass's own attachments, and a cooldown requires
-non-inprocessing work after each attempted slice, restart requests included.
-An optional warmup withholds slices until the requested non-inprocessing work
-follows the first eligible complete root; initialization cannot fund it, and
-scope reset renews its origin without forgiving debt. `inprocessingProbeInterval`
-spaces optional probe slices by non-inprocessing work, the first eligible slice
-needing none; buffer release keeps that clock and reseeding renews it. Probe,
-maintenance, publication and cleanup work cannot fund the next slice. Required
-attachment and publication, and funded continuations of retained candidates,
-source-watch retirement and selected requests, run ahead of these optional gates;
-a continuation receives one root-class grant and starts no new scan. Class rotation
-keeps a cheap pass from taking every slice. Triggers, cooldown and warmup are off
-by default, and the additional ceilings are unlimited unless configured.
+clause growth request work at natural roots. Cooldown, warmup and
+`inprocessingProbeInterval` space optional work according to the containing
+search's non-inprocessing progress. Required attachment and publication, and
+funded continuations, take precedence over optional gates. Triggers, cooldown and
+warmup are off by default, and additional ceilings are unlimited unless configured.
 
-Scan positions, residual candidates, probe cursors, vivification batches and
-subsumption preparation survive suspension; the subsumption occurrence window is
-bounded and advances round-robin. Compaction invalidates root indices through their
-mapping generation and other pass snapshots through the learned revision, without
-changing source variable IDs. Pass buffers are counted once by identity in the
-retained-memory observation, as modeled owners rather than a heap measurement.
-Optional preparation can be discarded under memory pressure, but an interrupted root
-attachment or pending peer publication protects its buffers until the consequence
-completes. Reseeding and closing detach pass buffers.
-
-Per-class attempted, eligible, shortened, unit, stopped and work counters diagnose
-applicability; probe outcomes separate a consistent fixpoint, a completed refutation
-and an interruption. Attachment, retirement and continuation work are subsets of
-class work, which overlaps containing propagation work, and per-class and slice
-latency histograms are observations, not a pause bound. These counters select no
-adaptive score or default threshold, and missing learned-lifecycle or family
-attribution does not establish that a pass was useless.
+Suspension retains cursors and candidate buffers. Learned compaction invalidates
+snapshots whose identities it remaps, and scope replacement releases obsolete
+pass buffers. Memory-pressure release preserves pending required attachment and
+publication. Per-class work, outcome and latency observations diagnose
+applicability within the containing propagation ledger.
 
 ## Theory completion
 
@@ -257,16 +191,11 @@ authority.
 
 ### Root primal proposals
 
-When the LP plan enables its root probe, the root LP relaxation also proposes
-incumbents. Nearest rounding of the root LP point, directed upward and downward
-rounding (on models without real variables only under a retained-root plan), a peer
-worker's discrete assignment on models with real variables, and a feasibility pump
-each produce discrete targets. Every
-distinct target is pinned through the arm's own propagation, and the leaf checks of
-relations whose selected propagation is inert must accept the pinned point, so it is
-a search leaf. It must then satisfy the caller's assumptions and complete its reals
-through the real-leaf owner. Only a completed leaf that strictly improves the current
-cutoff becomes an incumbent; a declined one lets the probe try its next target.
+When the LP plan enables its root probe, rounding, pooled assignments and the
+feasibility pump can propose discrete targets. Each candidate passes the arm's
+own propagation and required leaf checks, including the caller's assumptions
+and arithmetic completion. Only a completed improving leaf becomes an
+incumbent.
 
 The opt-in `lbTreeSearch` probe extends this to a private finite trail with exhaustive
 fractional and value alternatives, trying the nearer side of the LP value first. It
@@ -278,23 +207,13 @@ a fallback solve receives only the remaining allowance.
 
 ### Monotone clausal primal probe
 
-Pure Boolean clausal optimization with at most 64 positive-cost variables can guide
-search through greedy feasibility repairs when those variables occur only
-positively in hard clauses. The probe runs once before ordinary optimization and is
-skipped behind an existing shared incumbent or within repair fragments.
-
-A private satisfaction repair first finds a feasible assignment. Trials then try to
-turn off each cost variable in descending weight order, first through a clause walk
-with penalty escalation that restores the previous feasible assignment on failure,
-then through private repair searches for the variables still on. Each feasible trial
-turns off any cost variable whose removal alone keeps every hard clause satisfied.
-Repairs run on a projected model reduced by unit propagation and bounded Boolean
-elimination, and lift their result back. Private infeasible verdicts contribute no
-outer proof. The search puts a proposal's values first until a decision it led conflicts; the
-proposal does not become an incumbent.
-
-The probe's work is charged to its arm and the solve-wide move allowance, within at
-most half the remaining time and 5 seconds.
+Pure Boolean clausal optimization can guide search through bounded greedy
+feasibility repairs when positive-cost variables occur only positively in hard
+clauses. The probe runs before ordinary optimization and is skipped behind a
+shared incumbent or within repair fragments. Private projected repairs lift
+their candidates through reconstruction. A private refutation supplies no
+outer proof, and a proposal supplies value preferences rather than an incumbent.
+Its work spends the arm and containing allowance.
 
 ### Statistics
 
@@ -317,9 +236,7 @@ establish explanation coverage. Native learned-constraint counts include integer
 rows, whose terms do not count as Boolean learned literals; `learningIntegerSessions`
 counts sessions with integer-row learning enabled, independently of learned objects.
 Missing metrics stay absent, including root theory results that never enter
-traversal. Live solve snapshots include presolve LP work once and keep the observed LP
-snapshot when no aggregation is needed, and directional branch counters are copied
-into snapshots, isolated from later observations. Complete open-theory search adds
+traversal. Live solve snapshots include presolve LP work once. Complete open-theory search adds
 `smtCompleteSearch*` observations of assignment depth, LP checks and stages; they stay
 absent until observed and overlap, so they are not a work total. The CLI also exports
 native CP work and time, with root figures as subsets of the totals.

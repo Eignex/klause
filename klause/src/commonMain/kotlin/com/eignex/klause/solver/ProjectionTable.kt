@@ -1,7 +1,8 @@
 package com.eignex.klause.solver
 
 // Built-in selectors often reuse the same descriptors across millions of factors. Custom
-// selectors and selections with many distinct descriptors keep direct per-factor storage.
+// selectors and selections with many distinct descriptors keep direct per-factor storage. Large
+// uniform selections retain one descriptor, and compact indexed selections use one byte per factor.
 internal class ProjectionTable<out T> private constructor(
     private val values: Array<out T>,
     private val codes: ByteArray?,

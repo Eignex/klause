@@ -18,6 +18,8 @@ internal class AffineDistinctInvariant(private val vars: IntArray, private val o
     private val positions = vars.indices.groupBy { vars[it] }
     private val sources = positions.keys.toIntArray()
 
+    // Excess is the sum of multiplicities beyond the first. Remove empty keys so reversible probes
+    // leave the same active value set for later repair sampling.
     private class Counts {
         val values = HashMap<BigInt, Int>()
         var excess = 0
@@ -86,6 +88,7 @@ internal class AffineDistinctInvariant(private val vars: IntArray, private val o
         val variable = vars[occupant]
         val owner = state.seeding.ownerInt?.get(variable) ?: -1
         if (owner >= 0) {
+            // A plain seeded AllDifferent can preserve its occupied values through its own swap kernel.
             (state.factors[owner] as? AllDifferentInvariant)?.proposeOwnedSwaps(state, owner, variable, sink)
             return
         }

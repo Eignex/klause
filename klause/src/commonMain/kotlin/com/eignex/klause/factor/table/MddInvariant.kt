@@ -125,6 +125,8 @@ internal class MddInvariant(
         val st = state.refPayload[factorId] as MddLsState
         val first = positions.first()
         val last = positions.last()
+        // Propagate to stability only after crossing every changed occurrence. A stable layer
+        // between two aliased positions cannot establish that the remaining layers are unchanged.
         for (layer in first until seq.size) {
             var changed = false
             for (step in updateLayerSteps(state, st, layer, forward = true)) {

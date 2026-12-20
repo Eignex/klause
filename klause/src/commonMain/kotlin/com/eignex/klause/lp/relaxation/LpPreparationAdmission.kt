@@ -23,6 +23,7 @@ internal class LpPreparationAdmission(
         semantics == problem.semantics && finite == (problem is BakedProblem) &&
         integers == problem.numIntVars && booleans == problem.numBoolVars && reals == problem.numRealVars
 
+    // A decline requires more completed construction before paying for another inspection.
     fun afterFailure(namespace: Any, problem: Problem): LpPreparationAdmission = LpPreparationAdmission(
         namespace, problem, paidUnits, paidUnits + minOf(paidUnits.coerceAtLeast(1L), Long.MAX_VALUE - paidUnits),
     )

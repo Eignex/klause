@@ -1,7 +1,8 @@
 # Klause internals
 
-This book explains how the Klause Kotlin code works, from the shape of the system
-down to the contracts each component keeps. Each chapter relies only on the ones
+This book covers the architecture, cross-component contracts and usage of the
+Klause Kotlin code, together with future plans. Implementation details and local
+invariants live with the code that owns them. Each chapter relies only on the ones
 before it, so read it front to back the first time and use the links between
 chapters afterwards. User documentation lives at
 [eignex.com/docs/klause](https://eignex.com/docs/klause/).

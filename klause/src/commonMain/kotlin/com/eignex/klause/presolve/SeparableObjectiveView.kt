@@ -85,6 +85,8 @@ private class Expansion(
         return source.copy(intCoefficients = result, constant = constant)
     }
 
+    // Select pivots breadth first before expanding terms, so a shared partner cannot
+    // reverse an equality already chosen to define another coordinate.
     private fun selectDefinitions(root: Int) {
         val frontier = ArrayDeque<Pair<Int, Int>>()
         val queued = IntHashSet()

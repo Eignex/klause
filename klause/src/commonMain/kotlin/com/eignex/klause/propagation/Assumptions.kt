@@ -36,6 +36,7 @@ class Assumptions internal constructor(
     val deductions: DeducedRestrictions = DeducedRestrictions.None,
 ) {
 
+    // Operations may outlive the caller's scope, so capture every pin and restriction array.
     internal fun snapshot(): Assumptions = Assumptions(
         boolKeys.copyOf(), boolValues.copyOf(), intKeys.copyOf(), intValues.copyOf(),
         DeducedRestrictions(

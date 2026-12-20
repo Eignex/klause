@@ -52,6 +52,7 @@ class Clause(literals: IntArray) :
             literals.size == 2 -> literals.copyOf()
             else -> distinctLiterals(literals.copyOf())
         }
+        // Short clauses avoid allocating a second ordering; the structural view can canonicalize on demand.
         val ordered = if (literals.size <= 2) canonical else inSourceOrder(literals, canonical)
         this.literals = ordered
         this.sorted = if (ordered.size == 2) ordered[0] < ordered[1] else ordered === canonical
