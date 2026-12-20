@@ -50,12 +50,6 @@ data class PortfolioProgress(
     val idleCredit: Boolean = false,
 )
 
-/** Optional reward policy. Results must be finite and in `[0, 1]`; coverage and family priors are unaffected. */
-fun interface PortfolioRewardPolicy {
-    /** Score a settled segment or delayed-use credit. Failed and refuted segments receive zero. */
-    fun reward(progress: PortfolioProgress): Double
-}
-
 /** Concrete lifecycle observations; availability, read, accepted import and consumption are distinct. */
 enum class PortfolioLifecycleKind {
     /** Worker factory completed. */

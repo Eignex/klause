@@ -12,7 +12,6 @@ internal fun PropagationState.sharingMemory(sample: SharingMemoryObservation) {
     sample.owned(this, Long.SIZE_BYTES * 2L, true)
     val protected = protectedLearnedMemory(sample)
     nativeEngine?.sharingMemory(sample, protected) ?: learnedSharingMemory(sample, protected)
-    factorAttribution?.sharingMemory(sample)
     val reasons = sample.seenIdentities<IntArray>()
     var reasonBytes = 0L
     var reasonSlots = 0L

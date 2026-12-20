@@ -15,12 +15,6 @@ import com.eignex.klause.solver.search.LearnedStage
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.MutableLongObjectMap
 
-internal enum class SourceProofLearning {
-    Automatic,
-    Disabled,
-    Withheld,
-}
-
 internal class CompactFrontierRefutations(
     private val source: SourceProofContext,
     private val budget: SourceLpBudget,

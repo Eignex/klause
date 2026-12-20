@@ -339,7 +339,7 @@ class BinaryObjectiveViewTest {
     }
 
     @Test
-    fun `Boolean cutoffs should preserve mixed integer feasibility and signed costs`() {
+    fun `substituted Boolean objectives should preserve mixed integer feasibility and signed costs`() {
         val source = Problem(
             0, 3, arrayOf(IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 2)),
             listOf(Linear(longArrayOf(2, 2, 1), intArrayOf(0, 1, 2), LinearOp.GE, 3)),
@@ -349,7 +349,7 @@ class BinaryObjectiveViewTest {
         val objective = checkNotNull(transformed.objective)
 
         val result = assertIs<MinimizeResult.Optimal>(BacktrackSolver(transformed.problem).minimize(
-            objective, BacktrackParams(nativeSat = false, pbObjectiveCutoff = true),
+            objective, BacktrackParams(nativeSat = false),
         ))
         val sample = transformed.reconstruct(result.sample)
 

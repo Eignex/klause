@@ -25,7 +25,6 @@ internal class AffineMatrixOptions(
     val isFinite: Boolean = false,
     val capWide: Boolean = false,
     val pivotOrder: AffinePivotOrder = AffinePivotOrder.MARKOWITZ,
-    val preserveStructure: Boolean = false,
     val maxFactors: Int = AFFINE_DEFAULT_MAX_FACTORS,
 )
 
@@ -83,11 +82,6 @@ internal object AffineSingletons {
                         }
                     }
                 }
-            }
-            if (options.preserveStructure) {
-                val protected = protectedStructureColumnsOnMatrix(matrix, scan)
-                    ?: return AffineMatrixResult(changed = false, infeasible = false, interrupted = true)
-                protected.forEach { objVars.add(it) }
             }
 
             val state = MatrixAffineState.build(matrix, options.pivotOrder == AffinePivotOrder.REWRITE_COST, scan)

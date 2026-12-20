@@ -21,15 +21,12 @@ import kotlin.time.Duration.Companion.milliseconds
 
 internal class FiniteNumericalOptions(
     val params: TheoryParams = TheoryParams(),
-    val frontierProofLearning: SourceProofLearning = SourceProofLearning.Automatic,
     val numericalRepairCheck: NumericalRepairValidation? = null,
 )
 
 internal class FiniteCompanionControls(
     val params: TheoryParams? = null,
-    val adaptiveRepair: Boolean = false,
     val onJointRepair: ((String, Long, JointRepairObservation) -> Unit)? = null,
-    val frontierProofLearning: SourceProofLearning = SourceProofLearning.Automatic,
     val numericalRepairCheck: NumericalRepairValidation? = null,
 )
 
@@ -98,12 +95,11 @@ internal class FiniteCompanionArms private constructor(
             val observation: ((Long, JointRepairObservation) -> Unit)? = controls.onJointRepair?.let { report ->
                 { seed, observation -> report(JOINT_REPAIR, seed, observation) }
             }
-            val adaptive = controls.adaptiveRepair
             val preparation = if (eligibility?.admitted == true) {
                 FiniteNumericalCompanions.prepare(problem, requireNotNull(objective), requireNotNull(params),
                     cancellation, eligibility.requirements.construction,
-                    adaptiveRepair = adaptive, onComparison = comparison,
-                    onObservation = observation, frontierProofLearning = controls.frontierProofLearning,
+                    onComparison = comparison,
+                    onObservation = observation,
                     reproducible = scenario.reproducible)
             } else null
             val companions = preparation?.companions
@@ -180,7 +176,7 @@ private class NumericalRepairArm(
             }
             val label = FiniteCompanionArms.JOINT_REPAIR
             val worker = exactNeighborhoodWorker(label, arm, objective, limits.cancellation, limits.timeout,
-                { repair.exhausted }, open = { repair.neighborhood(controls.adaptiveRepair) })
+                { repair.exhausted }, open = { repair.neighborhood(adaptive = false) })
             val activeMillis = requireNotNull(cost.activeMillis)
             val active = activeMillis.milliseconds
             val activeWork = companionWorkAllowance(activeMillis)

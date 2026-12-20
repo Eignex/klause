@@ -11,7 +11,6 @@ import com.eignex.klause.portfolio.PortfolioEvent
 import com.eignex.klause.portfolio.PortfolioEvidence
 import com.eignex.klause.portfolio.PortfolioExecutor
 import com.eignex.klause.portfolio.PortfolioIncumbents
-import com.eignex.klause.portfolio.PortfolioRewardPolicy
 import com.eignex.klause.portfolio.PortfolioTerminalCheck
 import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.solver.ProblemClass
@@ -42,10 +41,8 @@ internal data class PortfolioInvocationControls(
     val reseedStaleThreshold: Int = 3,
     val phaseRetention: Double = Portfolio.DEFAULT_PHASE_RETENTION,
     val diagnostics: PortfolioDiagnostics? = null,
-    val rewardPolicy: PortfolioRewardPolicy? = null,
     val onProgress: ((PortfolioEvent) -> Unit)? = null,
     val improvementProofShare: Double = 0.5,
-    val includeRestartingProof: Boolean = false,
     val booleanProofTasks: Boolean? = false,
     val reproducible: Boolean = false,
 )
@@ -56,23 +53,14 @@ internal class PortfolioInvocationPolicy(
     val reserveBeforeIncumbentOnly: Boolean = false,
     probes: Set<Int> = emptySet(),
     probeWeights: IntArray = intArrayOf(),
-    probeRanks: IntArray = intArrayOf(),
-    initialHeuristics: Set<Int> = emptySet(),
-    heuristicTargets: Set<Int>? = null,
     val onProgress: ((PortfolioEvent) -> Unit)? = null,
 ) {
     private val minimumShares = shares.copyOf()
     private val improvingProbes = probes.toSet()
     private val initialWeights = probeWeights.copyOf()
-    private val initialRanks = probeRanks.copyOf()
-    private val heuristicArms = initialHeuristics.toSet()
-    private val deferredHeuristics = heuristicTargets?.toSet()
     val shares: DoubleArray get() = minimumShares.copyOf()
     val probes: Set<Int> get() = improvingProbes.toSet()
     val probeWeights: IntArray get() = initialWeights.copyOf()
-    val probeRanks: IntArray get() = initialRanks.copyOf()
-    val initialHeuristics: Set<Int> get() = heuristicArms.toSet()
-    val heuristicTargets: Set<Int>? get() = deferredHeuristics?.toSet()
 }
 
 @Suppress("TooGenericExceptionCaught") // construction failure closes every allocated worker and source service
@@ -123,7 +111,6 @@ internal class PortfolioInvocation(
             reseedStaleThreshold = controls.reseedStaleThreshold, phaseRetention = controls.phaseRetention,
             profile = selected.profile, minShares = selected.shares, onFault = onFault,
             diagnostics = controls.diagnostics,
-            rewardPolicy = controls.rewardPolicy,
             onProgress = selected.onProgress?.let { observer ->
                 { event: PortfolioEvent ->
                     observer(event)
@@ -140,11 +127,7 @@ internal class PortfolioInvocation(
             it.reserveBeforeIncumbentOnly = selected.reserveBeforeIncumbentOnly
             it.incumbentProbeArms = selected.probes
             it.initialProbeWeights = selected.probeWeights
-            it.initialProbeRanks = selected.probeRanks
-            it.initialHeuristicArms = selected.initialHeuristics
-            it.initialHeuristicTargets = selected.heuristicTargets
             it.improvementProofShare = controls.improvementProofShare
-            it.includeRestartingProof = controls.includeRestartingProof
             val automatic = controls.booleanProofTasks == null && controls.parallelism == 1 && objective == null &&
                 selected.profile?.let { profile ->
                     profile.problemClass == ProblemClass.Sat && !profile.optimizing

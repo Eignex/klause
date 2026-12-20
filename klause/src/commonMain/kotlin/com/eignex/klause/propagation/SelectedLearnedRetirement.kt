@@ -52,7 +52,6 @@ private fun PropagationState.retireSelectedGeneralClause(
     budget.visit(0L)
     learned.retire(index, LearnedKind.Clause)
     learned.capRanking.invalidateRetiredHandles()
-    factorAttribution?.retire(clause)
     forgetDeferredClause(clause.literals)
     learned.store[index] = RetiredLearnedPropagator
     learned.store.setPayload(index, null)

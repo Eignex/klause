@@ -693,7 +693,6 @@ class CpSearchComponent(
 
     private inner class CpLearnedConflict(private val learned: ConflictAnalyzer.AnalysisResult.LearnedConstraint) :
         SearchLearnedConflict {
-        private val factorFamilies = session.explanationState.factorAttribution?.analysisFamilies ?: 0
         override val decisionLevel: Int get() = sharedLevelForNative(learned.backjumpLevel)
         override val asserting: Boolean get() = learned.asserting
         override val lbd: Int get() = learned.lbd
@@ -704,23 +703,21 @@ class CpSearchComponent(
             this@CpSearchComponent.session.explanationState.arithmeticLearningTrace?.record(
                 "analysis.mapped-target", learned.backjumpLevel.toLong(), decisionLevel.toLong(),
                 this@CpSearchComponent.session.decisionLevel.toLong())
-            val result = this@CpSearchComponent.session.withAttribution(factorFamilies) {
-                when (learned) {
-                    is ConflictAnalyzer.AnalysisResult.Learned -> this@CpSearchComponent.session.addLearnedClause(
-                        Clause(learned.literals),
-                        learned.lbd,
-                    )
+            val result = when (learned) {
+                is ConflictAnalyzer.AnalysisResult.Learned -> this@CpSearchComponent.session.addLearnedClause(
+                    Clause(learned.literals),
+                    learned.lbd,
+                )
 
-                    is ConflictAnalyzer.AnalysisResult.LearnedPb -> this@CpSearchComponent.session.addLearnedPb(
-                        learned.weights,
-                        learned.literals,
-                        learned.degree,
-                        learned.lbd,
-                    )
+                is ConflictAnalyzer.AnalysisResult.LearnedPb -> this@CpSearchComponent.session.addLearnedPb(
+                    learned.weights,
+                    learned.literals,
+                    learned.degree,
+                    learned.lbd,
+                )
 
-                    is ConflictAnalyzer.AnalysisResult.LearnedIntegerRow ->
-                        this@CpSearchComponent.session.addLearnedIntegerRow(learned)
-                }
+                is ConflictAnalyzer.AnalysisResult.LearnedIntegerRow ->
+                    this@CpSearchComponent.session.addLearnedIntegerRow(learned)
             }
             lastResult = result
             return when (result) {

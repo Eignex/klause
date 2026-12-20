@@ -15,7 +15,6 @@ import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.SolveStats
-import com.eignex.klause.solver.search.SearchCandidateHints
 import com.eignex.klause.solver.search.SearchLearnedDbParams
 import com.eignex.klause.solver.selectedFactorProjections
 import com.eignex.klause.solver.validation.verifyOpenWitness
@@ -70,12 +69,7 @@ internal class OpenExactNeighborhood(
         return selected
     }
 
-    private val queries = RetainedLinearQueries(model, params, objective, hints = { stop, state ->
-        val source = prepared
-        val projection = source?.execution?.finiteLinear
-        if (projection == null) SearchCandidateHints.None
-        else state.candidateHints(projection.ownership, projection.model, stop)
-    }, open = ::open)
+    private val queries = RetainedLinearQueries(model, params, objective, open = ::open)
     val exhausted: Boolean get() = queries.exhausted
     val declined: Boolean get() = queries.declined
     val work: Long get() = queries.work
@@ -94,7 +88,7 @@ internal class OpenExactNeighborhood(
         if (!source.prepareSource(stop)) return null
         return source.open(maxChecks = params.maxLeaves, cancellation = stop,
             learnedDb = SearchLearnedDbParams(params.maxLearnedClauses, params.lbdGlue),
-            smtStats = state.smt, theorySolveStop = stop, openHintFlips = params.openHintFlips)
+            smtStats = state.smt, theorySolveStop = stop)
     }
 
     fun <T> withCondition(condition: ExactNeighborhoodCondition, cancellation: ExecutionControl, action: () -> T): T =

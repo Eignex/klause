@@ -44,9 +44,6 @@ internal class RetainedLinearQueries(
     private val model: Problem,
     private val params: TheoryParams,
     private val objective: LinearObjective?,
-    private val hints: (ExecutionControl, OpenTheorySolveState) -> SearchCandidateHints = { _, _ ->
-        SearchCandidateHints.None
-    },
     private val open: (ExecutionControl, OpenTheorySolveState) -> PlannedSearch?,
 ) : ExactNeighborhoodCompletion, AutoCloseable {
     private val state = OpenTheorySolveState(params)
@@ -176,7 +173,7 @@ internal class RetainedLinearQueries(
                     restart = params.sharedRestart?.let(SearchRestart::Every) ?: SearchRestart.Never),
                 decisionBudget = state.decisionBudget,
                 nodePolicy = policy, booleanBranching = branching,
-                candidateHints = observedCandidateHints(hints(scope.stop, state), search.candidateHints,
+                candidateHints = observedCandidateHints(SearchCandidateHints.None, search.candidateHints,
                     state.smt.hintUsage),
                 observer = branching as? SearchRunObserver ?: SearchRunObserver.None)
             when (val event = run.next()) {

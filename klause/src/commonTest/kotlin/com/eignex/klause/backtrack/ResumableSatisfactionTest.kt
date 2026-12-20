@@ -219,30 +219,6 @@ class ResumableSatisfactionTest {
     }
 
     @Test
-    fun `ordinary and resumed reason preflight should preserve refutation with fifo propagation`() {
-        val solver = BacktrackSolver(pigeonhole(3, 2).bake())
-        for (resumed in listOf(false, true)) {
-            var observed = false
-            val exchange = object : ClauseExchange {
-                override fun onSearchStart(session: PropagationSession) {
-                    assertTrue(session.explanationState.reasonPreflight)
-                    assertNull(session.explanationState.propagationSchedule)
-                    observed = true
-                }
-                override fun onRestart(session: PropagationSession) = Unit
-            }
-            val params = BacktrackParams(randomSeed = 1L, nativeSat = false, pbLearning = false,
-                reasonPreflight = true, clauseExchange = exchange)
-
-            val result = if (resumed) solver.resumableSolve(params).use { runToVerdict(it, 1L) }
-            else solver.solve(params)
-
-            assertIs<SolveResult.Unsat>(result)
-            assertTrue(observed)
-        }
-    }
-
-    @Test
     fun `ordinary and resumed cost aware search should retain a private schedule through learning`() {
         val solver = BacktrackSolver(pigeonhole(3, 2).bake())
         for (resumed in listOf(false, true)) {
@@ -251,7 +227,6 @@ class ResumableSatisfactionTest {
             val exchange = object : ClauseExchange {
                 override fun onSearchStart(session: PropagationSession) {
                     assertNotNull(session.explanationState.propagationSchedule)
-                    assertNull(session.explanationState.factorAttribution)
                     observed = true
                     native = session
                 }
@@ -333,25 +308,6 @@ class ResumableSatisfactionTest {
                 assertEquals(0.0, result.stats.search.restarts.sum)
                 assertTrue(result.stats.search.learning.getValue("learnedMemoryRECLAIMED") > 0L)
                 assertTrue(result.stats.search.learning.getValue("learningClauseRetired") >= 16L)
-            }
-        }
-    }
-
-    @Test
-    fun `ordinary and resumed solves publish attributed first uip consumption`() {
-        val solver = BacktrackSolver(pigeonhole(3, 2).bake())
-        for (nativeSat in listOf(false, true)) {
-            val params = BacktrackParams(randomSeed = 1L, nativeSat = nativeSat, pbLearning = false,
-                propagationAttribution = true)
-            val ordinary = assertIs<SolveResult.Unsat>(solver.solve(params.copy(propagationAttribution = false)))
-            val complete = assertIs<SolveResult.Unsat>(solver.solve(params))
-            val resumed = solver.resumableSolve(params).use { runToVerdict(it, 1L) }
-
-            assertIs<SolveResult.Unsat>(resumed)
-            assertTrue(ordinary.stats.search.learning.keys.none { it.startsWith("factor") })
-            for (result in listOf(complete, resumed)) {
-                assertTrue(result.stats.search.learning.getValue("factorClauseUipReasons") > 0)
-                assertTrue(result.stats.search.learning.getValue("factorClauseConsumed") > 0)
             }
         }
     }

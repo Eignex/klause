@@ -7,15 +7,11 @@ import com.eignex.klause.portfolio.EngineMix
 import com.eignex.klause.portfolio.Kind
 import com.eignex.klause.portfolio.Portfolio
 import com.eignex.klause.portfolio.PortfolioScenario
-import com.eignex.klause.portfolio.SourceProgressReward
-import com.eignex.klause.portfolio.SourceRateReward
 import com.eignex.klause.portfolio.editing
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertIs
 import kotlin.test.assertNull
-import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class EngineParamsTest {
@@ -61,34 +57,6 @@ class EngineParamsTest {
             assertEquals(0L, worker.arithmeticLearningWork)
             assertEquals(4096L, worker.arithmeticLearningAllocationBytes)
             assertEquals(false, worker.integerRowLearning)
-        }
-    }
-
-    @Test
-    fun `source rate rewards should be an independent opt in`() {
-        val ordinary = scenario(cores = 1)
-        for ((option, families) in listOf("source-rate" to false, "source-rate-family" to true)) {
-            val source = scenario(cores = 1, params = listOf("portfolio-reward=$option"))
-
-            assertEquals(families, assertIs<SourceRateReward>(source.rewardPolicy).priceFamilies)
-            assertEquals(ordinary, source.copy(rewardPolicy = null))
-        }
-    }
-
-    @Test
-    fun `source progress rewards should be an independent opt in`() {
-        val ordinary = scenario(cores = 1)
-        val source = scenario(cores = 1, params = listOf("portfolio-reward=source"))
-
-        assertNull(ordinary.rewardPolicy)
-        assertSame(SourceProgressReward, source.rewardPolicy)
-        assertEquals(ordinary, source.copy(rewardPolicy = null))
-    }
-
-    @Test
-    fun `unknown portfolio reward policies should fail before worker creation`() {
-        assertFailsWith<PipelineConfigException> {
-            scenario(cores = 1, params = listOf("portfolio-reward=unknown"))
         }
     }
 
@@ -178,36 +146,13 @@ class EngineParamsTest {
     }
 
     @Test
-    fun `propagation attribution and historical table refinement remain separate opt in controls`() {
-        val base = com.eignex.klause.backtrack.BacktrackParams()
-        val attributed = applyBacktrackParams(base, EngineParams(listOf("propagation-attribution=true")))
-        val refined = applyBacktrackParams(base, EngineParams(listOf("historical-table-reasons=true")))
-
-        assertTrue(!base.propagationAttribution && !base.historicalTableReasons)
-        assertTrue(attributed.propagationAttribution && !attributed.historicalTableReasons)
-        assertTrue(refined.historicalTableReasons && !refined.propagationAttribution)
-    }
-
-    @Test
-    fun `cost aware propagation should be independent from explanation controls`() {
+    fun `cost aware propagation should reach backtrack workers`() {
         val base = com.eignex.klause.backtrack.BacktrackParams()
 
         val configured = applyBacktrackParams(base, EngineParams(listOf("cost-aware-propagation=true")))
 
         assertTrue(!base.costAwarePropagation)
         assertTrue(configured.costAwarePropagation)
-        assertTrue(!configured.propagationAttribution && !configured.historicalTableReasons)
-    }
-
-    @Test
-    fun `reason preflight should leave propagation ordering and table refinement independent`() {
-        val base = com.eignex.klause.backtrack.BacktrackParams()
-
-        val configured = applyBacktrackParams(base, EngineParams(listOf("reason-preflight=true")))
-
-        assertTrue(!base.reasonPreflight)
-        assertTrue(configured.reasonPreflight)
-        assertTrue(!configured.costAwarePropagation && !configured.historicalTableReasons)
     }
 
     @Test

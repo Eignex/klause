@@ -35,10 +35,7 @@ internal class PreparingMinimize(
         solver.problem, propagationToken, params.propagationCancelFloor,
         params.pbLearning ?: (solver.problem.numIntVars == 0),
         cumulativeUnarySubsets = solver.problem.numRealVars == 0 && params.useCumulativeUnarySubsets,
-        attribution = params.propagationAttribution,
-        historicalTables = params.historicalTableReasons,
         costAware = params.costAwarePropagation,
-        reasonPreflight = params.reasonPreflight,
         sharedIndexes = solver.sharedPropagationIndexes,
     )
     private var search: ResumableMinimize? = null

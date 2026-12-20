@@ -48,7 +48,7 @@ internal object OrdinaryArithmeticLearningProfile {
         val options = args.associate { it.substringBefore('=') to it.substringAfter('=') }
         require(options.keys.all {
             it in setOf("suite", "problem", "sha256", "timeout-ms", "nodes", "lp", "trace", "source64", "format",
-                "attribution", "learning", "route", "seed")
+                "learning", "route", "seed")
         })
         val suite = requireNotNull(options["suite"])
         val name = requireNotNull(options["problem"])
@@ -59,7 +59,6 @@ internal object OrdinaryArithmeticLearningProfile {
         require(traceMode in setOf("initial", "first-integer", "first-pb", "first-integer-attachment"))
         val lp = options["lp"] ?: "auto"
         require(lp in setOf("auto", "off"))
-        val attribution = (options["attribution"] ?: "false").toBooleanStrict()
         val learningKind = options["learning"] ?: "integer"
         require(learningKind in setOf("integer", "pb", "both"))
         val allocationBean = (ManagementFactory.getThreadMXBean() as? ThreadMXBean)
@@ -108,7 +107,7 @@ internal object OrdinaryArithmeticLearningProfile {
         require(route in setOf("single", "catalog"))
         require(traceMode != "first-integer-attachment" || (route == "catalog" && learningKind != "pb"))
         if (route == "catalog") {
-            require(!attribution && "nodes" !in options)
+            require("nodes" !in options)
             PortfolioArithmeticLearningCapture.inspect(options, ref, bytes, out, fingerprint)
             return
         }
@@ -182,7 +181,6 @@ internal object OrdinaryArithmeticLearningProfile {
                     variableSelector = observing(selector), randomSeed = 3L, cancellation = stop,
                     maxDecisions = nodes, pbLearning = learning && learningKind != "integer",
                     integerRowLearning = learning && learningKind != "pb",
-                    propagationAttribution = attribution,
                     branchObserver = object : SearchBranchAttemptObserver {
                         override fun onAttempt(decision: SearchDecision, context: SearchContext) {
                             base.branchObserver?.onAttempt(decision, context)
@@ -241,7 +239,6 @@ internal object OrdinaryArithmeticLearningProfile {
                     put("sourceMode", if (source64 == null) "catalog" else "frozen")
                     put("integerRowLearning", params.integerRowLearning)
                     put("pbLearning", params.pbLearning)
-                    put("propagationAttribution", attribution)
                     put("lp", lp)
                     put("seed", 3)
                     put("maxDecisions", nodes)

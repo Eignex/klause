@@ -100,7 +100,6 @@ object PortfolioBuilder {
         numericalCompletion: Boolean,
         sourceHints: ((Set<ExecutionStrategy>) -> PreparedSourceHints?)? = null,
         objectiveCoordinates: ObjectiveCoordinateView? = null,
-        bufferedPublications: Boolean = false,
         onLpQuery: ((String, Double?, LpQueryObservation) -> Unit)? = null,
         acceptedIncumbents: IncumbentSource<Sample, Double>? = null,
         onGuidance: ((String, PooledGuidanceObservation) -> Unit)? = null,
@@ -137,10 +136,7 @@ object PortfolioBuilder {
             } else config
         } else plan.arms
         val residuals = if (scenario.reportLsResiduals) selected.map { it.withLsResiduals() } else selected
-        val timed = if (scenario.reportLsPhaseTimes) residuals.map { it.withLsPhaseTimes() } else residuals
-        val configs = if (bufferedPublications) timed.map {
-            if (it is LocalSearchWorkerConfig) it.withBufferedPublications() else it
-        } else timed
+        val configs = if (scenario.reportLsPhaseTimes) residuals.map { it.withLsPhaseTimes() } else residuals
         require(!scenario.earlyCoreAdmission || configs.any { it is CoreGuidedWorkerConfig }) {
             "core-early requires a roster that seats an eligible Boolean objective core worker"
         }

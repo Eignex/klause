@@ -53,10 +53,7 @@ internal class PropagationPreparation(
     private val propagationCancelFloor: Int,
     private val pbLearning: Boolean,
     private val cumulativeUnarySubsets: Boolean = false,
-    private val attribution: Boolean = false,
-    private val historicalTables: Boolean = false,
     private val costAware: Boolean = false,
-    private val reasonPreflight: Boolean = false,
     private val retainedRootClauses: List<RetainedBooleanClause> = emptyList(),
     sharedIndexes: SharedPropagationIndexes? = null,
     allowMixedClauseWatches: Boolean = false,
@@ -80,8 +77,7 @@ internal class PropagationPreparation(
 
     val work: Long get() = state?.work ?: mixedClauses?.work ?: 0L
     val propagationNanos: Long get() = state?.propagationNanos ?: 0L
-    fun learning(): Map<String, Long> = (state?.factorAttribution?.snapshot() ?: emptyMap()) +
-        (state?.propagationSchedule?.snapshot() ?: emptyMap())
+    fun learning(): Map<String, Long> = state?.propagationSchedule?.snapshot() ?: emptyMap()
     fun preparationStatistics(): Map<String, Long> = state?.preparationStatistics() ?: emptyMap()
 
     fun advance(): PropagationSession? {
@@ -98,10 +94,7 @@ internal class PropagationPreparation(
             state = builder.next()?.also {
                 it.cancelFloor = propagationCancelFloor
                 it.cumulativeUnarySubsets = cumulativeUnarySubsets
-                if (attribution) it.factorAttribution = FactorAttribution()
-                it.historicalTableReasons = historicalTables
                 if (costAware) it.propagationSchedule = PropagationSchedule()
-                it.reasonPreflight = reasonPreflight
                 if (it.seeded) it.installRetainedRootClauses(retainedRootClauses)
                 states = null
             }

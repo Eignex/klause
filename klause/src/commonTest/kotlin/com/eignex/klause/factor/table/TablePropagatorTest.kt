@@ -11,7 +11,6 @@ import com.eignex.klause.ir.intdomain.SurvivorsDomain
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.AtomKind
-import com.eignex.klause.propagation.FactorAttribution
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.PropagationState
@@ -23,7 +22,6 @@ import com.eignex.klause.propagation.mark
 import com.eignex.klause.propagation.reasonOf
 import com.eignex.klause.propagation.undoTo
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.collections.IntHashSet
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -34,69 +32,6 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class TablePropagatorTest {
-
-    @Test
-    fun `historical alternative should ignore a preferred hole carved after the deduction`() {
-        val problem = Problem(0, 3, Array(3) { IntDomain(0, 2) }, arrayOf<Factor>(
-            Table(intArrayOf(0, 1, 2), longArrayOf(0, 0, 0, 1, 1, 1))))
-        val state = PropagationState(problem, Assumptions.None)
-        state.undoLogging = true
-        state.currentLevel = 1
-        check(state.excludeIntValue(1, 1))
-        val atTrail = state.undo.size
-        check(state.excludeIntValue(2, 1))
-        val preferred = IntHashSet().apply { add(Lit.make(state.atomVarEq(2, 1), true)) }
-
-        val reason = assertNotNull((state.factorAt(0) as TablePropagator).historicalAlternative(
-            state, intArrayOf(0, 2, 0, 1), atTrail, preferred))
-
-        assertEquals(listOf(Lit.make(state.atomVarEq(1, 1), true)), reason.toList())
-    }
-
-    @Test
-    fun `historical alternative should decline tables outside its row cell and column limits`() {
-        for ((rows, columns) in listOf(257 to 2, 128 to 33, 1 to 65)) {
-            val problem = Problem(0, columns, Array(columns) { IntDomain(0, 1) }, arrayOf<Factor>(
-                Table(IntArray(columns) { it }, LongArray(rows * columns))))
-            val state = PropagationState(problem, Assumptions.None)
-
-            val reason = (state.factorAt(0) as TablePropagator).historicalAlternative(
-                state, intArrayOf(0, 2, 0, 1), 0, IntHashSet())
-
-            assertNull(reason)
-        }
-    }
-
-    @Test
-    fun `historical alternative should decline more than sixty four retained premises`() {
-        val tuples = (1..65).flatMap { listOf(1L, it.toLong()) }.toLongArray()
-        val problem = Problem(0, 2, arrayOf(IntDomain(0, 1), IntDomain(0, 66)), arrayOf<Factor>(
-            Table(intArrayOf(0, 1), tuples)))
-        val state = PropagationState(problem, Assumptions.None)
-        state.undoLogging = true
-        state.currentLevel = 1
-        for (value in 1L..65L) check(state.excludeIntValue(1, value))
-
-        val reason = (state.factorAt(0) as TablePropagator).historicalAlternative(
-            state, intArrayOf(0, 2, 0, 1), state.undo.size, IntHashSet())
-
-        assertNull(reason)
-    }
-
-    @Test
-    fun `historical alternative should decline a target scope exceeding its hole allowance`() {
-        val problem = Problem(0, 2, arrayOf(IntDomain(0, 65), IntDomain(0, 1)), arrayOf<Factor>(
-            Table(intArrayOf(0, 1), longArrayOf(0, 0, 65, 1))))
-        val state = PropagationState(problem, Assumptions.None)
-        state.undoLogging = true
-        state.currentLevel = 1
-        for (value in 1L..63L) check(state.excludeIntValue(0, value))
-
-        val reason = (state.factorAt(0) as TablePropagator).historicalAlternative(
-            state, intArrayOf(0, 1, 0, 64), state.undo.size, IntHashSet())
-
-        assertNull(reason)
-    }
 
     @Test
     fun `indexed table deductions should be implied by their historical reasons`() {
@@ -239,7 +174,7 @@ class TablePropagatorTest {
                 }
             })),
         )
-        val state = PropagationState(problem, Assumptions.None).also { it.factorAttribution = FactorAttribution() }
+        val state = PropagationState(problem, Assumptions.None)
         assertNull(state.runToFixpoint(allFactors = true))
         state.undoLogging = true
         state.levelToDecisionVar.add(0)
@@ -254,9 +189,6 @@ class TablePropagatorTest {
 
         assertTrue(state.runCancelled)
         assertFalse(state.lazyReasonMemo.containsKey(reason))
-        val attribution = state.factorAttribution!!.snapshot()
-        assertEquals(1L, attribution["factorTableLazyInterrupted"])
-        assertEquals(null, attribution["factorTableLazyCompleted"])
     }
 
     @Test
@@ -579,7 +511,7 @@ class TablePropagatorTest {
                     Table(intArrayOf(0, 1, 2), tuples, hi = if (shortSupport) tuples else null),
                 ),
             )
-            val state = PropagationState(problem, Assumptions.None).also { it.factorAttribution = FactorAttribution() }
+            val state = PropagationState(problem, Assumptions.None)
             assertNull(state.runToFixpoint(allFactors = true))
             state.undoLogging = true
             state.levelToDecisionVar.add(0)
@@ -611,7 +543,7 @@ class TablePropagatorTest {
                     Table(xs = intArrayOf(0, 1), tuples = values.flatMap { listOf(it, it) }.toLongArray()),
                 ),
             )
-            val state = PropagationState(problem, Assumptions.None).also { it.factorAttribution = FactorAttribution() }
+            val state = PropagationState(problem, Assumptions.None)
             assertNull(state.runToFixpoint(allFactors = true))
             state.undoLogging = true
             val mark = state.mark()

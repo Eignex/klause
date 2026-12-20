@@ -367,7 +367,6 @@ internal class OpenPortfolio(
             OpenTheoryPipeline.engineFor(request), params,
             automaticRealLinearScheduling = lanes == 1 && request.route == ProblemPipeline.EXACT_LRA &&
                 params.openLinearIncremental && params.openBranching == OpenBranching.Automatic &&
-                params.openHintFlips == null && params.openHintMinSplits == DEFAULT_HINT_MIN_SPLITS &&
                 params.sharedRestart == null,
         )
         override val isDone: Boolean get() = search.isDone
@@ -689,4 +688,14 @@ internal fun inWindows(sample: Sample, searchModel: LocalSearchModel): Sample {
     }
     if ((0 until sample.numIntVars).all { domains[it].contains(sample.intValue(it)) }) return sample
     return sample.copy(ints = LongArray(domains.size) { domains[it].clamp(sample.intValue(it)) })
+}
+
+private fun leadingProbeWeights(workers: List<PortfolioWorker>): IntArray {
+    val initial = workers.indices.filter {
+        !workers[it].startAfterIncumbent && !workers[it].improvementOnly && !workers[it].auxiliaryProof
+    }
+    val leader = initial.firstOrNull {
+        workers[it].family == ArmFamily.Backtrack && workers[it].permitsSourceProofs
+    } ?: return intArrayOf()
+    return IntArray(workers.size) { if (it == leader) (initial.size - 1).coerceAtLeast(1) else 1 }
 }

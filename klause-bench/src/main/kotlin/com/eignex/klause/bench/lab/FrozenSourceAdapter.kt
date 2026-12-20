@@ -26,7 +26,7 @@ internal object FrozenSourceSuite : BenchSuite {
     override fun plan(request: BenchRequest): List<BenchCase> {
         require(request.parameters.keys.none { it in LabSettings.SELECTORS || it == "selections" })
         val settings = LabSettings(request.parameters - "cases")
-        require(!settings.inputOnly && !settings.propagationControls)
+        require(!settings.inputOnly)
         val templates = BenchProtocol.json.decodeFromString<List<BenchCase>>(request.parameters.getValue("cases"))
         val violations = FrozenSourceDescriptors.violations(templates)
         require(violations.isEmpty()) { "Frozen source descriptor rejected:\n" + violations.joinToString("\n") }

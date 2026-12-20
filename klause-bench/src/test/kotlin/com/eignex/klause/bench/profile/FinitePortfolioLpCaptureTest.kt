@@ -680,10 +680,10 @@ class FinitePortfolioLpCaptureTest {
 
         val parameters = FinitePortfolioLpCapture.parameters(options)
 
-        assertEquals(listOf("companion-active-ms=4000", "companion-repair=fixed",
-            "source-incumbent-completion=$handoff", "portfolio-progress=true", "portfolio-reward=ordinary",
-            "phase-retention=0.25", "reseed-stale-threshold=3", "portfolio-probes=ordinary",
-            "portfolio-proof-workers=retained", "portfolio-proof-share=0.5"), parameters)
+        assertEquals(listOf("companion-active-ms=4000",
+            "source-incumbent-completion=$handoff", "portfolio-progress=true",
+            "phase-retention=0.25", "reseed-stale-threshold=3",
+            "portfolio-proof-share=0.5"), parameters)
     }
 
     @Test
@@ -706,9 +706,8 @@ class FinitePortfolioLpCaptureTest {
             it.substringBefore('=') to it.substringAfter('=')
         }
 
-        assertEquals("complete", parameters["portfolio-proof-workers"])
         assertEquals(handoff.toString(), parameters["source-incumbent-completion"])
-        assertEquals("fixed", parameters["companion-repair"])
+        assertEquals("0.5", parameters["portfolio-proof-share"])
     }
 
     @ParameterizedTest
@@ -732,7 +731,7 @@ class FinitePortfolioLpCaptureTest {
 
         assertEquals(FinitePortfolioLpCapture.parameters(options + ("capture-mode" to "joint-before")), parameters)
         assertTrue("portfolio-progress=false" in parameters)
-        assertTrue("companion-repair=fixed" in parameters)
+        assertTrue("companion-active-ms=4000" in parameters)
         assertTrue(parameters.none { it.startsWith("source-refutation-center-step=") })
     }
 
@@ -743,9 +742,9 @@ class FinitePortfolioLpCaptureTest {
 
         val parameters = FinitePortfolioLpCapture.parameters(options)
 
-        assertEquals(listOf("companion-active-ms=4000", "companion-repair=fixed",
+        assertEquals(listOf("companion-active-ms=4000",
             "source-incumbent-completion=true", "portfolio-progress=false",
-            "portfolio-proof-workers=complete", "portfolio-proof-share=0.5"), parameters)
+            "portfolio-proof-share=0.5"), parameters)
     }
 
     @ParameterizedTest
@@ -813,8 +812,7 @@ class FinitePortfolioLpCaptureTest {
         }
 
         assertEquals("4000", parameters["companion-active-ms"])
-        assertEquals("fixed", parameters["companion-repair"])
-        assertEquals("complete", parameters["portfolio-proof-workers"])
+        assertEquals("0.5", parameters["portfolio-proof-share"])
     }
 
     @ParameterizedTest

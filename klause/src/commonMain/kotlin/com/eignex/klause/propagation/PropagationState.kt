@@ -28,7 +28,6 @@ import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.LongHashSet
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.collections.MutableLongIntMap
-import kotlin.time.TimeSource
 
 internal const val NO_CARVE: Long = Long.MIN_VALUE
 
@@ -496,10 +495,6 @@ class PropagationState private constructor(
     internal var subtreeIntegerRowIndex = -1
     internal var expiredSubtreeIntegerRowIndex = -1
     internal var arithmeticLearningLimits = ArithmeticLearningLimits()
-    internal var factorAttribution: FactorAttribution? = null
-    internal var historicalTableReasons = false
-    internal var reasonPreflight = false
-    internal var historicalTableReason: HistoricalTableReason? = null
     internal var arithmeticLearningTrace: ArithmeticLearningTrace? = null
         get() = field?.takeIf { it.accepting || it.collectDeclines }
     internal var integerLearningTrailAtLevel: ((Int) -> Int?)? = null
@@ -671,7 +666,7 @@ class PropagationState private constructor(
         ?: if (compactRootBools || usesNativeSat) null else arrayOfNulls<IntArray>(problem.numBoolVars)
 
     internal val needsBoolPinAntecedents: Boolean
-        get() = nativeBoolPremises != null || boolPremises != null || factorAttribution != null
+        get() = nativeBoolPremises != null || boolPremises != null
 
     /**
      * Reasons for implied Boolean pins, as eager antecedent literals or [lazyReason] markers. Null denotes a
@@ -773,7 +768,6 @@ class PropagationState private constructor(
 
     /** Assign [lit] true, recording [antecedents] (the forcing clause's other literals); false on conflict. */
     fun pinLit(lit: Int, antecedents: IntArray? = null): Boolean {
-        attributeReason(antecedents)
         val v = Lit.variable(lit)
         val pos = Lit.isPositive(lit)
         if (v < problem.numBoolVars) return pinBoolImpl(v, pos, antecedents)
@@ -1109,46 +1103,32 @@ class PropagationState private constructor(
     fun pinBool(v: Int, value: Boolean): Boolean = pinBoolImpl(v, value, antecedents = null)
 
     /** As [pinBool], recording [antecedents]: literals, false now, that implied the pin. */
-    fun pinBool(v: Int, value: Boolean, antecedents: IntArray?): Boolean {
-        attributeReason(antecedents)
-        return pinBoolImpl(v, value, antecedents)
-    }
+    fun pinBool(v: Int, value: Boolean, antecedents: IntArray?): Boolean = pinBoolImpl(v, value, antecedents)
 
     /** Raise int `v`'s lower bound to [lo]; returns false on conflict. */
     fun tightenIntMin(v: Int, lo: Long): Boolean = tightenIntMinImpl(v, lo, null)
 
     /** As [tightenIntMin], recording [antecedents]: literals, false now, that forced the tightening. */
-    fun tightenIntMin(v: Int, lo: Long, antecedents: IntArray?): Boolean {
-        attributeReason(antecedents)
-        return tightenIntMinImpl(v, lo, antecedents)
-    }
+    fun tightenIntMin(v: Int, lo: Long, antecedents: IntArray?): Boolean = tightenIntMinImpl(v, lo, antecedents)
 
     /** Lower int `v`'s upper bound to [hi]; returns false on conflict. */
     fun tightenIntMax(v: Int, hi: Long): Boolean = tightenIntMaxImpl(v, hi, null)
 
     /** As [tightenIntMax] with explicit conflict [antecedents]. */
-    fun tightenIntMax(v: Int, hi: Long, antecedents: IntArray?): Boolean {
-        attributeReason(antecedents)
-        return tightenIntMaxImpl(v, hi, antecedents)
-    }
+    fun tightenIntMax(v: Int, hi: Long, antecedents: IntArray?): Boolean = tightenIntMaxImpl(v, hi, antecedents)
 
     /** Pin int `v` to [value]; returns false on conflict. */
     fun setInt(v: Int, value: Long): Boolean = setIntImpl(v, value, null)
 
     /** As [setInt] with explicit conflict [antecedents]. */
-    fun setInt(v: Int, value: Long, antecedents: IntArray?): Boolean {
-        attributeReason(antecedents)
-        return setIntImpl(v, value, antecedents)
-    }
+    fun setInt(v: Int, value: Long, antecedents: IntArray?): Boolean = setIntImpl(v, value, antecedents)
 
     /** Punch a hole in `v`'s domain at [value]; returns false only when that empties the domain. */
     fun excludeIntValue(v: Int, value: Long): Boolean = excludeIntValueImpl(v, value, null)
 
     /** Forbid [value] for int `v`; returns false on conflict. */
-    fun excludeIntValue(v: Int, value: Long, antecedents: IntArray?): Boolean {
-        attributeReason(antecedents)
-        return excludeIntValueImpl(v, value, antecedents)
-    }
+    fun excludeIntValue(v: Int, value: Long, antecedents: IntArray?): Boolean =
+        excludeIntValueImpl(v, value, antecedents)
 
     /** Pop one bool var that's been dirtied since the last call, or `-1` if none. */
     fun pollDirtyBool(): Int = if (dirtyBools.isEmpty()) -1 else dirtyBools.removeFirst()
@@ -1384,21 +1364,8 @@ class PropagationState private constructor(
         return fireSharedFixpoint(pollable, floor, cancellation, skipExpensiveBake)
     }
 
-    private fun fireNative(native: NativeSatState, allFactors: Boolean, cancellation: ExecutionControl): IntArray? {
-        val attribution = factorAttribution ?: return native.propagate(allFactors, cancellation)
-        val before = work
-        val pins = propagations
-        val start = TimeSource.Monotonic.markNow()
-        val conflict = native.propagate(allFactors, cancellation)
-        val family = 1 shl FactorFamily.Clause.ordinal
-        attribution.note(family, FactorAttribution.Metric.Fires)
-        attribution.note(family, FactorAttribution.Metric.Work, work - before)
-        attribution.note(family, FactorAttribution.Metric.Nanos, start.elapsedNow().inWholeNanoseconds)
-        attribution.note(family, FactorAttribution.Metric.Deductions, propagations - pins)
-        if (conflict != null) attribution.note(family, FactorAttribution.Metric.Conflicts)
-        if (runCancelled) attribution.note(family, FactorAttribution.Metric.Interrupted)
-        return conflict
-    }
+    private fun fireNative(native: NativeSatState, allFactors: Boolean, cancellation: ExecutionControl): IntArray? =
+        native.propagate(allFactors, cancellation)
 
     private fun fireSharedFixpoint(
         pollable: Boolean,
@@ -1517,11 +1484,7 @@ class PropagationState private constructor(
                 drainDirtyIntoQueue(atomFactorCap = Int.MAX_VALUE)
                 continue
             }
-            val attribution = factorAttribution
-            val family = if (attribution == null) 0 else attribution.family(f)
             val before = work
-            val pins = propagations
-            val start = if (attribution == null) null else TimeSource.Monotonic.markNow()
             work++
             currentLevel = effectiveLevelFor(f, fid)
             if (f is ClausePropagator && !f.allLiteralsBool(problem.numBoolVars)) deferredLevelClause = f.literals
@@ -1532,7 +1495,6 @@ class PropagationState private constructor(
                 finiteMutationInterruptible = f is InterruptiblePropagator
                 f.propagate(this, fid)
             } catch (_: FinitePropagationInterrupted) {
-                attribution?.note(family, FactorAttribution.Metric.Interrupted)
                 (f as? InterruptiblePropagator)?.interrupted(this, fid)
                 propEnq(fid)
                 if (pendingFiniteMutation != null) runCancelled = !cancelIsPause
@@ -1542,21 +1504,12 @@ class PropagationState private constructor(
             } finally {
                 finiteMutationInterruptible = false
                 schedule?.observe(f.propagationFamily(), work - before)
-                attribution?.let {
-                    it.note(family, FactorAttribution.Metric.Fires)
-                    it.note(family, FactorAttribution.Metric.Work, work - before)
-                    it.note(family, FactorAttribution.Metric.Deductions, propagations - pins)
-                    it.note(family, FactorAttribution.Metric.Nanos,
-                        requireNotNull(start).elapsedNow().inWholeNanoseconds)
-                }
             }
             if (runCancelled) {
-                attribution?.note(family, FactorAttribution.Metric.Interrupted)
                 propEnq(fid)
                 return null
             }
             if (!propagated) {
-                attribution?.note(family, FactorAttribution.Metric.Conflicts)
                 // The failing factor is always in the core, even when it failed without pinning anything.
                 seedConflictFactor(fid)
                 return conflictLevels ?: factorVarsConflictLevels(fid)

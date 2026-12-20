@@ -1,10 +1,7 @@
 package com.eignex.klause.presolve
 
 import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.backtrack.BacktrackSolver
-import com.eignex.klause.backtrack.booleanObjectiveCutoff
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -16,7 +13,6 @@ import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.ir.intdomain.intDomainFromSurvivors
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.meta.coreguided.CoreGuidedSearch
-import com.eignex.klause.model.PbOp
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.bake
@@ -183,31 +179,6 @@ class SeparableObjectiveViewTest {
         assertEquals(listOf(3.0, 6.0), floors)
         assertEquals(2L, result.stats.coreGuided.cores)
         assertEquals(6L, original.evaluateLong(prepared.reconstruct(result.sample)))
-    }
-
-    @Test
-    fun `existing Boolean cutoffs should retain strict source costs in either direction`() {
-        val problem = Problem(
-            0, 3, arrayOf(IntDomain(0, 1), IntDomain(0, 1), IntDomain(2, 4)),
-            listOf(Linear(longArrayOf(1, 1, -1), intArrayOf(0, 1, 2), LinearOp.EQ, -2)),
-        ).bake()
-        for (scale in listOf(-3L, 2L)) {
-            val source = LinearObjective(intCoefficients = longArrayOf(0, 0, scale), constant = 7)
-            val costs = checkNotNull(SeparableObjectiveView.create(problem, source)).objective
-            val binary = checkNotNull(BinaryObjectiveView.create(problem, costs))
-            val model = Problem(binary.numBoolVars, 3, problem.rootIntDomains(), binary.factors)
-            val incumbent = source.evaluateExact(Sample(booleanArrayOf(), longArrayOf(1, 0, 3)))
-            val cutoff = checkNotNull(booleanObjectiveCutoff(model, binary.objective, incumbent))
-            val bounded = Problem(model.numBoolVars, 3, problem.rootIntDomains(),
-                binary.factors + PseudoBoolean(cutoff.weights, cutoff.literals, PbOp.GE, cutoff.degree))
-
-            val accepted = BacktrackSolver(bounded.bake()).enumerate().toList()
-
-            assertEquals(1, accepted.size)
-            assertTrue(source.evaluateExact(accepted.single()) < incumbent)
-            assertEquals(source.evaluateExact(accepted.single()), binary.objective.evaluateExact(accepted.single()))
-            assertEquals(if (scale > 0) 2L else 4L, accepted.single().intValue(2))
-        }
     }
 
     @Test

@@ -1,16 +1,13 @@
 package com.eignex.klause.solver.search
 
 import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.solver.pipeline.SourceConjunctionHints
 import com.eignex.klause.solver.pipeline.bindOpenTheoryWork
 import com.eignex.klause.solver.pipeline.observedCandidateHints
 import com.eignex.klause.solver.result.OpenHintUsageSink
 import com.eignex.klause.solver.result.OpenTheoryWorkSink
-import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
-import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
 class SearchCandidateHintsTest {
@@ -58,39 +55,6 @@ class SearchCandidateHintsTest {
         kotlin.test.assertSame(failure, thrown)
         assertEquals(1L, usage.snapshot().componentConsultations)
         assertEquals(0L, usage.snapshot().componentSelections)
-    }
-
-    @Test
-    fun `caller hints should precede nested gate preferences and preserve both sides`() {
-        val clauses = listOf(
-            Clause(intArrayOf(3, 4)),
-            Clause(intArrayOf(3, 6)),
-            Clause(intArrayOf(2, 5, 7)),
-            Clause(intArrayOf(1, 2)),
-            Clause(intArrayOf(1, 8)),
-            Clause(intArrayOf(0, 3, 9)),
-        )
-        val component = assertNotNull(
-            SourceConjunctionHints.create(
-                clauses,
-                5,
-                intArrayOf(2, 3, 4),
-                SearchCandidateHints { variable ->
-                    if (variable in 2..4) true else null
-                },
-                ExecutionControl.Never,
-            ),
-        )
-        val caller = SearchCandidateHints.ofLiterals(intArrayOf(literal(0, false)))
-        val commits = CommitRecorder()
-        val session = SearchSession(emptyList())
-        val run = session.openRun(1, observer = commits, candidateHints = caller.followedBy(component))
-
-        assertEquals(true, component.preferredBool(0))
-        assertIs<SearchRunEvent.Satisfied>(run.next())
-        assertIs<SearchRunEvent.Satisfied>(run.next())
-        assertIs<SearchRunEvent.Exhausted>(run.next())
-        assertEquals(listOf(literal(0, false), literal(0, true)), commits.literals)
     }
 
     @Test

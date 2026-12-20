@@ -13,7 +13,6 @@ import com.eignex.klause.presolve.MatrixChangeCursor
 import com.eignex.klause.presolve.PresolveMatrix
 import com.eignex.klause.presolve.PresolveMatrixCodec
 import com.eignex.klause.presolve.PresolveScan
-import com.eignex.klause.presolve.retainsStructure
 import com.eignex.klause.solver.pipeline.ExactSearchRow
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayList
@@ -36,7 +35,6 @@ internal object StructuralReduction {
         matrix: PresolveMatrix,
         cursor: MatrixChangeCursor,
         isFinite: Boolean,
-        preserveStructure: Boolean = false,
         control: ExecutionControl = ExecutionControl.Never,
     ): StructuralReductionResult {
         if (matrix.infeasible) {
@@ -138,7 +136,6 @@ internal object StructuralReduction {
                     }
                     target = origin
                 }
-                if (preserveStructure && target.retainsStructure(matrix.source, scan)) continue
                 var allClosed = true
                 for (v in target.intVars) {
                     if (!visit(scan)) {

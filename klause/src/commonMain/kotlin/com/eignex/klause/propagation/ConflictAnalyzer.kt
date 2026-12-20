@@ -5,7 +5,6 @@ import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.toLongExact
-import kotlin.time.TimeSource
 
 // First-UIP conflict analysis (J. P. Marques-Silva, K. A. Sakallah, "GRASP: A Search Algorithm for Propositional
 // Satisfiability", IEEE Trans. Computers 48(5), 1999, https://doi.org/10.1109/12.769433). This driver owns the
@@ -39,7 +38,7 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
     fun lastBumpIntVars(): IntArrayList = lastResolvent.bumpIntVars
 
     inline fun <T> withoutUnappliedIntegerRows(action: () -> T): T {
-        if (!state.integerRowLearning || state.historicalTableReasons) return action()
+        if (!state.integerRowLearning) return action()
         if (state.problem.numBoolVars != 0 && !state.mixedIntegerBlockFastPath) return action()
         val previous = withholdIntegerRows
         withholdIntegerRows = true
@@ -139,28 +138,8 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
         beginAnalysis()
         val factor = state.factorAt(conflictFactorId)
         state.arithmeticLearningTrace?.seedEndpoints(state.factorIntVars(conflictFactorId), state)
-        val attribution = state.factorAttribution
-        val family = if (attribution == null) 0 else state.attributionFamily(conflictFactorId)
-        val before = state.work
-        val start = if (attribution == null) null else TimeSource.Monotonic.markNow()
-        attribution?.note(family, FactorAttribution.Metric.ConflictReasonAttempts)
-        val seedReason = try {
-            factor.conflictReason(state, conflictFactorId)
-        } finally {
-            attribution?.let {
-                it.note(family, FactorAttribution.Metric.ReasonWork, state.work - before)
-                it.note(family, FactorAttribution.Metric.ReasonNanos,
-                    requireNotNull(start).elapsedNow().inWholeNanoseconds)
-            }
-        }
-        if (seedReason == null) {
-            attribution?.note(family, FactorAttribution.Metric.ConflictReasonUnavailable)
-            return@boundedAnalysis AnalysisResult.NotApplicable
-        }
-        attribution?.let {
-            it.support(family, FactorAttribution.Metric.EagerReasons, seedReason.size)
-            it.remember(seedReason, family)
-        }
+        val seedReason = factor.conflictReason(state, conflictFactorId)
+            ?: return@boundedAnalysis AnalysisResult.NotApplicable
         if (state.hasIntegerArithmeticSource(conflictFactorId)) state.analysisArithmeticSeeds++
         else state.analysisFactorSeeds++
         return@boundedAnalysis analyzeFromSeed(seedReason, conflictLevelOf(seedReason),
@@ -177,11 +156,11 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
 
     private inline fun boundedAnalysis(analyze: () -> AnalysisResult): AnalysisResult = try {
         state.finiteWork.begin()
-        if (state.pbLearning || state.integerRowLearning || state.historicalTableReasons || state.reasonPreflight) {
+        if (state.pbLearning || state.integerRowLearning) {
             state.finiteWork.checkNow()
         }
         val result = analyze()
-        if (state.pbLearning || state.integerRowLearning || state.historicalTableReasons || state.reasonPreflight) {
+        if (state.pbLearning || state.integerRowLearning) {
             state.finiteWork.checkNow()
         }
         if (state.runCancelled) AnalysisResult.NotApplicable else result
@@ -194,7 +173,6 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
     // Runs before anything reads a level: a level memoized by the previous conflict belongs to another path.
     private fun beginAnalysis() {
         state.arithmeticLearningTrace?.beginConflict(state.currentFactor, state.currentLevel, state.undo.size)
-        state.factorAttribution?.beginAnalysis()
         state.lazyReasonMemo.clear()
         val atomCount = state.atoms.intVar.size
         if (atomLevelStamp.size < atomCount) {
@@ -264,7 +242,7 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
                     if (!supported) state.arithmeticLearningTrace?.record("integer.decline.seed-source")
                 }
             }?.let {
-                val probeKeepsClause = integerProbe && state.problem.numBoolVars == 0 && !state.historicalTableReasons
+                val probeKeepsClause = integerProbe && state.problem.numBoolVars == 0
                 if (probeKeepsClause || (withholdIntegerRows && keepsModelBlockClause(seedReason, it))) {
                     if (probeKeepsClause && state.work > state.workLimit) throw FinitePropagationInterrupted()
                     if (it.asserting && it.literals.isNotEmpty()) {
@@ -290,7 +268,7 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
                 lastResolvent = clauseResolvent
                 return row
             }
-            if (pbResolvent == null && (!state.pbLearning || !state.historicalTableReasons)) {
+            if (pbResolvent == null) {
                 lastResolvent = clauseResolvent
                 return fallback
             }
@@ -337,7 +315,7 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
             }
         }
         lastResolvent = clauseResolvent
-        val result = historicalTableResolution(seedReason, currentLevel)
+        val result = runResolution(clauseResolvent, seedReason, currentLevel)
         (result as? AnalysisResult.Learned)?.let {
             state.arithmeticLearningTrace?.clause("analysis.clause-result", it.literals, state)
         }
@@ -359,54 +337,10 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
         return false
     }
 
-    private fun historicalTableResolution(seedReason: IntArray, currentLevel: Int): AnalysisResult {
-        if (!state.historicalTableReasons || universe > 4096) {
-            return runResolution(clauseResolvent, seedReason, currentLevel)
-        }
-        val choice = HistoricalTableReason(state)
-        state.historicalTableReason = choice
-        var selectedFamilies = 0
-        try {
-            state.finiteWork.checkNow()
-            val fallback = runResolution(clauseResolvent, seedReason, currentLevel)
-            selectedFamilies = state.factorAttribution?.analysisFamilies ?: 0
-            if (fallback !is AnalysisResult.Learned || !fallback.asserting || state.runCancelled ||
-                fallback.literals.size > 64
-            ) return fallback
-            val prepared = choice.prepare(fallback.literals)
-            state.finiteWork.checkNow()
-            state.arithmeticLearningTrace?.record(if (prepared) "table.retry" else "table.decline")
-            if (!prepared) return fallback
-            universe = state.problem.numBoolVars + state.atoms.intVar.size
-            if (universe > 4096) return fallback
-            val alternateResolvent = ClauseResolvent(state, this)
-            val alternate = runResolution(alternateResolvent, seedReason, currentLevel)
-            state.finiteWork.checkNow()
-            if (alternate !is AnalysisResult.Learned || !alternate.asserting) return fallback
-            val improves = when {
-                alternate.backjumpLevel != fallback.backjumpLevel -> alternate.backjumpLevel < fallback.backjumpLevel
-                alternate.lbd != fallback.lbd -> alternate.lbd < fallback.lbd
-                else -> alternate.literals.size < fallback.literals.size
-            }
-            if (!improves) return fallback
-            state.factorAttribution?.note(1 shl FactorFamily.Table.ordinal, FactorAttribution.Metric.RefinementAccepted)
-            state.arithmeticLearningTrace?.record("table.accepted", fallback.backjumpLevel.toLong(),
-                alternate.backjumpLevel.toLong(), fallback.literals.size.toLong(), alternate.literals.size.toLong())
-            lastResolvent = alternateResolvent
-            selectedFamilies = state.factorAttribution?.analysisFamilies ?: 0
-            return alternate
-        } finally {
-            state.factorAttribution?.selectFamilies(selectedFamilies)
-            state.historicalTableReason = null
-        }
-    }
-
     private fun runResolution(resolvent: ConflictResolvent, seedReason: IntArray, currentLevel: Int): AnalysisResult {
         val numBoolVars = state.problem.numBoolVars
         resolvent.reset(universe)
-        state.factorAttribution?.beginAnalysis()
 
-        state.factorAttribution?.let { it.participate(it.reasonFamily(seedReason), seedReason.size) }
         resolvent.resolve(seedReason, currentLevel)
 
         // Under single establishment a reason cites only lower-position literals, so the pivot cursor descends
@@ -451,7 +385,6 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
                     resolvent.drainFrontier()
                     return resolvent.finalizeResult(currentLevel)
                 }
-            state.factorAttribution?.let { it.participate(it.reasonFamily(antecedents), antecedents.size) }
             resolvent.resolve(antecedents, currentLevel)
         }
         resolvent.drainFrontier()
@@ -516,27 +449,6 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
             val atomId = v - numBoolVars
             if (atomId < state.atoms.intVar.size) state.atomAntecedentsDerived(atomId) else null
         }
-    }
-
-    override fun knownLeaf(v: Int): Boolean {
-        val bools = state.problem.numBoolVars
-        if (v < bools) return v >= 0 && state.boolAntecedentsAt(v) == null
-        val atom = v - bools
-        return atom < state.atoms.intVar.size && state.atoms.lvl[atom] >= 0 && state.atoms.ant[atom] == null
-    }
-
-    override fun deferredReason(v: Int): Boolean {
-        val bools = state.problem.numBoolVars
-        val reason = if (v < bools) {
-            if (v < 0) return false
-            state.boolAntecedentsAt(v)
-        } else {
-            val atom = v - bools
-            if (atom >= state.atoms.intVar.size || state.atoms.lvl[atom] < 0) return false
-            state.atoms.ant[atom]
-        }
-        if (!isLazyReason(reason)) return false
-        return !state.lazyReasonMemo.containsKey(requireNotNull(reason))
     }
 
     override fun levelOf(v: Int): Int {

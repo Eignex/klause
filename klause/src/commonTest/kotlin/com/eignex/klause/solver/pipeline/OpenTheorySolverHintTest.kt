@@ -2,27 +2,18 @@ package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.formats.smtlib.SmtLib
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.search.ClauseSearchComponent
 import com.eignex.klause.solver.search.ComponentResult
-import com.eignex.klause.solver.search.SearchCandidateHints
 import com.eignex.klause.solver.search.SearchRunEvent
-import com.eignex.klause.solver.search.SearchSession
 import com.eignex.klause.solver.search.SearchSolveParams
-import com.eignex.klause.solver.search.followedBy
-import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.Bits
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class OpenTheorySolverHintTest {
@@ -96,89 +87,6 @@ class OpenTheorySolverHintTest {
         }
     }
 
-    @Test
-    fun `a declined gate index should keep the complete Boolean alternatives`() {
-        val clauses = listOf(Clause(intArrayOf(1, 2)), Clause(intArrayOf(1, 4)), Clause(intArrayOf(0, 3, 5)))
-        val primitive = SearchCandidateHints.ofLiterals(intArrayOf(2, 4))
-        for (capacity in listOf(2, 3)) {
-            val hints = SourceConjunctionHints.create(
-                clauses,
-                3,
-                intArrayOf(1, 2),
-                primitive,
-                ExecutionControl.Never,
-                maxClauses = capacity,
-            )
-            val session = SearchSession(listOf(ClauseSearchComponent(clauses)))
-            assertIs<ComponentResult.Consistent>(session.initialize())
-
-            val result = session.openRun(3, candidateHints = hints ?: SearchCandidateHints.None).next()
-
-            assertIs<SearchRunEvent.Satisfied>(result)
-            assertEquals(capacity == 3, session.boolValue(0))
-            hints?.close()
-        }
-    }
-
-    @Test
-    fun `a failing caller preferred equality should not exclude its clause guided complement`() {
-        val skeleton = clausedModel(
-            4,
-            Clause(intArrayOf(1, 2)),
-            Clause(intArrayOf(1, 4)),
-            Clause(intArrayOf(0, 3, 5)),
-            Clause(intArrayOf(1, 6)),
-            Clause(intArrayOf(1, 7)),
-        )
-        val model = Problem(
-            numBoolVars = 4,
-            intBounds = skeleton.intBounds,
-            factors = arrayOf<Factor>(
-                *skeleton.factors,
-                Linear.reified(Lit.make(1, true), intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0),
-                Linear.reified(Lit.make(2, true), intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.GE, 0),
-            ),
-        )
-        val planned = model.componentPlan().search(model, emptyMap())
-        val hints = assertNotNull(
-            SourceConjunctionHints.create(
-                model.factors.filterIsInstance<Clause>(),
-                model.numBoolVars,
-                intArrayOf(1, 2),
-                SearchCandidateHints.ofLiterals(intArrayOf(2, 4)),
-                ExecutionControl.Never,
-                available = { true },
-                knownBool = planned.session::boolValue,
-            ),
-        )
-        try {
-            assertIs<ComponentResult.Consistent>(planned.session.initialize())
-            assertEquals(false, hints.preferredBool(0))
-
-            val caller = SearchCandidateHints.ofLiterals(intArrayOf(0)).followedBy(hints)
-            val result = planned.session.openRun(4, candidateHints = caller).next()
-
-            assertIs<SearchRunEvent.Satisfied>(result)
-            assertEquals(false, planned.session.boolValue(0))
-        } finally {
-            hints.close()
-            planned.close()
-        }
-    }
-
-    private val hintFlips = 1_000L
-
-    private fun hinted(flips: Long? = hintFlips, minSplits: Long = 1) =
-        TheoryParams(openHintFlips = flips, openHintMinSplits = minSplits)
-
-    private fun modelOf(body: String) = SmtLib.parse(
-        """
-            (set-logic QF_LIA)
-            $body
-            (check-sat)
-        """.trimIndent(),
-    )
-
     private fun clausedModel(numBoolVars: Int, vararg clauses: Clause): Problem {
         val open = Bits(2).also { bits -> repeat(2) { bits.set(it) } }
         return Problem(
@@ -188,121 +96,8 @@ class OpenTheorySolverHintTest {
         )
     }
 
-    private fun clausedDifferenceModel(): Problem = clausedModel(
-        numBoolVars = 3,
-        Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-        Clause(intArrayOf(Lit.make(0, false), Lit.make(2, true))),
-        Clause(intArrayOf(Lit.make(1, false), Lit.make(2, false))),
-    )
-
-    private fun refutedClauseModel(): Problem = clausedModel(
-        numBoolVars = 2,
-        Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-        Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false))),
-        Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
-        Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false))),
-    )
-
     private fun satisfiesClauses(model: Problem, assignment: OpenTheoryAssignment): Boolean =
         model.factors.filterIsInstance<Clause>().all { clause ->
             clause.literals.any { Lit.evaluate(it, assignment.boolValue(Lit.variable(it))) }
         }
-
-    @Test
-    fun `a hinted open route should answer with the theory witness`() {
-        val model = clausedDifferenceModel()
-
-        val result = OpenTheoryEngine(model, ProblemPipeline.EXACT_LIRA).solve(hinted())
-
-        val sat = assertIs<OpenTheoryResult.Sat>(result)
-        assertTrue(satisfiesClauses(model, sat.assignment))
-        assertEquals(1L, sat.stats.openHints.produced)
-        assertEquals(3L, sat.stats.openHints.hintedVars)
-        assertTrue(sat.stats.openHints.steeredSplits > 0)
-    }
-
-    @Test
-    fun `the allowance should be spent only once the split threshold is reached`() {
-        val model = clausedDifferenceModel()
-        val plan = model.componentPlan()
-        val state = OpenTheorySolveState(hinted(minSplits = 3))
-        val hints = state.candidateHints(plan, model, ExecutionControl.Never)
-
-        hints.preferredBool(0)
-        hints.preferredBool(1)
-        val beforeThreshold = state.hints.draws
-        hints.preferredBool(2)
-
-        assertEquals(0L, beforeThreshold)
-        assertEquals(1L, state.hints.draws)
-    }
-
-    @Test
-    fun `a hint the theory refutes should fall back to the complete search model`() {
-        val parsed = modelOf(
-            """
-                (declare-const p Bool) (declare-const q Bool)
-                (declare-const x Int) (declare-const y Int)
-                (assert (or p q))
-                (assert (=> p (= (+ (* 2 x) (* 4 y)) 1)))
-            """.trimIndent(),
-        )
-        val p = parsed.boolVarNames.getValue("p")
-        val q = parsed.boolVarNames.getValue("q")
-
-        val result = OpenTheoryEngine(parsed.model, parsed.model.sourceRoute()).solve(hinted())
-
-        val sat = assertIs<OpenTheoryResult.Sat>(result)
-        assertEquals(false, sat.assignment.boolValue(p))
-        assertEquals(true, sat.assignment.boolValue(q))
-        assertEquals(1L, sat.stats.openHints.produced)
-    }
-
-    @Test
-    fun `one hint should serve every feasibility round of a descent`() {
-        // The row under p tells p and q apart, so ordering them cannot settle the exactly-one while probing.
-        val parsed = modelOf(
-            """
-                (declare-const p Bool) (declare-const q Bool)
-                (declare-const x Int)
-                (assert (or p q))
-                (assert (or (not p) (not q)))
-                (assert (>= x 3))
-                (assert (=> p (>= x 4)))
-            """.trimIndent(),
-        )
-        val x = parsed.intVarNames.getValue("x")
-        val objective = LinearObjective(intCoefficients = LongArray(parsed.model.numIntVars).also { it[x] = 1L })
-
-        val result = OpenTheoryMinimizer(parsed.model, objective).minimize(hinted())
-
-        val optimal = assertIs<OpenTheoryOptimum.Optimal>(result)
-        assertEquals("3", optimal.value.toString())
-        assertEquals(1L, optimal.stats.openHints.draws)
-    }
-
-    @Test
-    fun `a cancelled draw should steer nothing`() {
-        val model = clausedDifferenceModel()
-        val state = OpenTheorySolveState(hinted())
-
-        val hints = state.candidateHints(model.componentPlan(), model, ExecutionControl { true })
-
-        assertNull(hints.preferredBool(0))
-        assertEquals(1L, state.hints.draws)
-        assertEquals(0L, state.hints.produced)
-        assertEquals(0L, state.hints.steeredSplits)
-    }
-
-    @Test
-    fun `the moves a draw spends should be charged against the work budget`() {
-        val model = refutedClauseModel()
-        val state = OpenTheorySolveState(hinted(flips = 64))
-
-        state.candidateHints(model.componentPlan(), model, ExecutionControl.Never).preferredBool(0)
-
-        val charged = state.work.snapshot().openWork
-        assertTrue(charged > 0)
-        assertEquals(state.hints.moves, charged)
-    }
 }

@@ -79,7 +79,7 @@ internal class LinearAuthorityTraversal(
     private val gap: OptimalityGap? = null,
     private val useSourceGap: Boolean = true,
     private val gapTolerance: OptimalityTolerance? = source.semantics?.effective?.optimalityTolerance,
-    private val proofLearning: SourceProofLearning = SourceProofLearning.Disabled,
+    private val proofLearning: Boolean = false,
     private val numerical: NumericalLinearSearch? = null,
     private val onNodeCheck: () -> Boolean = { true },
 ) : BnbNodeAdapter, AutoCloseable {
@@ -102,7 +102,7 @@ internal class LinearAuthorityTraversal(
     private val frontierRefutations = budget.funding?.takeIf {
         val semantics = source.semantics
         val exactFeasibility = semantics?.relaxesFeasibility != true && semantics?.usesFeasibilityEnvelope != true
-        numerical == null && proofLearning != SourceProofLearning.Disabled && ownsAuthority &&
+        numerical == null && proofLearning && ownsAuthority &&
             !source.hasBooleanCoordinates && !source.scope.condition.hasIntegerRows &&
             exactFeasibility && integerCoordinates.isNotEmpty()
     }?.let { CompactFrontierRefutations(source, budget, it, cancellation) }
@@ -310,17 +310,13 @@ internal class LinearAuthorityTraversal(
             pNode.frontierRefutationMiss = frontierRefutations.completeMiss
             if (stop() || cancellation()) return BnbPropagationOutcome.Indeterminate(TerminationReason.Cancelled)
             if (learned != null) {
-                if (proofLearning == SourceProofLearning.Withheld) {
-                    observe("numericalProofLearningWithheld")
-                } else {
-                    pNode.result = LinearAuthorityResult(evidence = learned)
-                    pending--
-                    frontierRefutations.consumed()
-                    observe("numericalProofLearningInfeasibleClosure")
-                    observe("numericalClosedLeaves")
-                    observe("numericalAvoidedQueries")
-                    return BnbPropagationOutcome.Infeasible(learned)
-                }
+                pNode.result = LinearAuthorityResult(evidence = learned)
+                pending--
+                frontierRefutations.consumed()
+                observe("numericalProofLearningInfeasibleClosure")
+                observe("numericalClosedLeaves")
+                observe("numericalAvoidedQueries")
+                return BnbPropagationOutcome.Infeasible(learned)
             }
         }
         return BnbPropagationOutcome.Consistent()

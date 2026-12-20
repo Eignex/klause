@@ -16,14 +16,12 @@ import com.eignex.klause.solver.incumbent.CompletedEngineResult
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.EvidenceCertificate
 import com.eignex.klause.solver.incumbent.EvidenceKind
-import com.eignex.klause.solver.incumbent.IncumbentExchange
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.OptimalityGap
 import com.eignex.klause.solver.pipeline.WeightedClauseRelaxation
 import com.eignex.klause.solver.pipeline.WeightedClauseSearch
 import com.eignex.klause.solver.result.MinimizeResult
-import com.eignex.klause.solver.result.SharingChannel
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.util.ExecutionControl
 
@@ -60,15 +58,6 @@ class PortfolioWorker private constructor(
 
     // In the pool's objective units; null closes bounds exactly.
     internal var optimalityGap: OptimalityGap? = null
-
-    internal var publicationExchange: IncumbentExchange<Sample, Double>? = null
-
-    internal fun <T> withPublicationBatch(cancellation: ExecutionControl, action: () -> T): T {
-        val exchange = publicationExchange ?: return action()
-        val meter = checkNotNull(sharingMeter)
-        return exchange.withBufferedOffers(cancellation, meter::incumbentEvent,
-            { block -> meter.timed(SharingChannel.Incumbents, block) }, action)
-    }
 
     internal val signals: Set<Signal>
         get() = (if (withInstructions) COUNTED_SIGNALS else SEARCH_SIGNALS) + sharing.map { it.signal }

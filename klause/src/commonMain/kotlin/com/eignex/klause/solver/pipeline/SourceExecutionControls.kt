@@ -18,7 +18,6 @@ internal class SourceExecutionControls(
     val nodeBudget: NodeBudget?,
     val presolveConfig: PresolveConfig?,
     val prepareOnly: Boolean,
-    val frontierProofLearning: SourceProofLearning,
 )
 
 internal fun bindSourceExecutionControls(
@@ -106,7 +105,6 @@ internal fun bindSourceExecutionControls(
             budget,
             resolvedPresolve,
             prepareOnly,
-            if (companions) reader.frontierProofLearning() else SourceProofLearning.Automatic,
         )
     }
     val decisions = reader[ExecutionOption.maxDecisions] ?: BacktrackParams().maxDecisions
@@ -140,10 +138,8 @@ internal fun bindSourceExecutionControls(
             sharedRestart = reader[ExecutionOption.sharedRestart],
             maxLearnedClauses = reader[ExecutionOption.maxLearned],
             lbdGlue = reader[ExecutionOption.lbdGlue] ?: defaults.lbdGlue,
-            openHintFlips = reader[ExecutionOption.openHintFlips],
             openBranching = reader[ExecutionOption.openBranching] ?: defaults.openBranching,
             openLinearIncremental = reader[ExecutionOption.openLinearIncremental] ?: defaults.openLinearIncremental,
-            openHintMinSplits = reader[ExecutionOption.openHintMinSplits] ?: defaults.openHintMinSplits,
             timeout = timeout, cancellation = stop, nodeBudget = budget,
             alnsIterations = iterations, randomSeed = seed, maxFlips = flips, maxInstructions = instructions,
         ).withSourceCompanionControls(reader)
@@ -210,17 +206,8 @@ internal fun bindSourceExecutionControls(
     reader.finish("source ${kind.name.lowercase()}", "common strategy controls and the selected family's native limits")
     return SourceExecutionControls(
         theory, polynomial, integer, functions, finite, budget, resolvedPresolve, prepareOnly,
-        SourceProofLearning.Automatic,
     )
 }
-
-private fun ExecutionOptionReader.frontierProofLearning(): SourceProofLearning =
-    when (val policy = this[ExecutionOption.sourceProofLearning]) {
-        null, "automatic" -> SourceProofLearning.Automatic
-        "disabled" -> SourceProofLearning.Disabled
-        "withheld" -> SourceProofLearning.Withheld
-        else -> pipelineConfigError("engine param source-proof-learning has unknown value " + policy)
-    }
 
 private fun TheoryParams.withSourceLpLimits(reader: ExecutionOptionReader): TheoryParams = copy(
     sourceLpWorkLimit = reader.defaulted(ExecutionOption.sourceLpWorkLimit,
@@ -286,6 +273,6 @@ private fun ExecutionOptions.withoutSourceCompanionControls(exact: Boolean, nume
         without("source-lp-work-limit", "source-lp-allocation-limit", "source-lp-operations")
     } else this
     return if (exact) limited.without(
-        "source-cuts", "source-proof-learning",
+        "source-cuts",
     ) else limited
 }

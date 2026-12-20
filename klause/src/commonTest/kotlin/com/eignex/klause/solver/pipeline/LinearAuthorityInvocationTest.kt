@@ -280,7 +280,7 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
                     BigFraction.MINUS_ONE))), mapOf(integer to BigFraction.ONE), semantics = interpretation)
 
             val result = LinearAuthorityInvocation(source, TheoryParams(), boundOrdered = true,
-                proofLearning = SourceProofLearning.Automatic).use { it.run { _, _ -> } }
+                proofLearning = true).use { it.run { _, _ -> } }
 
             assertNull(assertNotNull(result.stats.smt.completeSearchStages)["numericalProofLearningWork"])
         }

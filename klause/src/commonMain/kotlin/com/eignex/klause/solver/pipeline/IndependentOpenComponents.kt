@@ -294,7 +294,6 @@ internal fun TheoryParams.independentShare(parts: Int): TheoryParams {
         maxDecisions = maxDecisions.share(),
         maxFlips = maxFlips.share(),
         maxInstructions = maxInstructions?.share(),
-        openHintFlips = openHintFlips?.share(),
         sourceLpWorkLimit = sourceLpWorkLimit.share(),
         sourceLpAllocationLimit = sourceLpAllocationLimit.share(),
         sourceLpOperations = if (sourceLpOperations == Int.MAX_VALUE) Int.MAX_VALUE else sourceLpOperations / parts,

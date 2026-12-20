@@ -127,10 +127,7 @@ internal class CpSatisfactionTraversal(
             params.propagationCancelFloor,
             nativeSat = params.nativeSat ?: true,
             pbLearning = params.pbLearning ?: (problem.numIntVars == 0),
-            attribution = params.propagationAttribution,
-            historicalTables = params.historicalTableReasons,
             costAware = params.costAwarePropagation,
-            reasonPreflight = params.reasonPreflight,
             cumulativeUnarySubsets = problem.numRealVars == 0 && params.useCumulativeUnarySubsets,
             onPropagationWork = onPropagationWork,
             retainedRootClauses = retainedRootClauses,
@@ -138,8 +135,7 @@ internal class CpSatisfactionTraversal(
             if (params.integerRowLearning) it.enableIntegerRowLearning()
             it.configureArithmeticLearning(params.arithmeticLearningWork, params.arithmeticLearningAllocationBytes)
             it.configureIntegerRowAdmission(params.integerRowAdmission, params.integerRowReuse)
-            it.configureAttribution(params.propagationAttribution, params.historicalTableReasons,
-                params.costAwarePropagation, params.reasonPreflight)
+            it.configureScheduling(params.costAwarePropagation)
         },
         branching = CpBranching.None,
     ).also {

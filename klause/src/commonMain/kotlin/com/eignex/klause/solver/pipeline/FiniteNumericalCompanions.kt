@@ -102,10 +102,8 @@ internal class FiniteNumericalCompanions private constructor(
     private val params: TheoryParams,
     private val cancellation: ExecutionControl,
     private val cost: WorkerConstructionCost,
-    private val adaptiveRepair: Boolean = false,
     private val onComparison: ((SearchEvent.CompanionComparison) -> Unit)? = null,
     private val onObservation: ((Long, JointRepairObservation) -> Unit)? = null,
-    private val frontierProofLearning: SourceProofLearning,
     private val reproducible: Boolean = false,
 ) {
     class Preparation(val companions: FiniteNumericalCompanions?, val elapsedNanos: Long)
@@ -208,7 +206,7 @@ internal class FiniteNumericalCompanions private constructor(
         return exactNeighborhoodWorker(FiniteCompanionArms.JOINT_REPAIR, arm, objective,
             limits.cancellation, limits.timeout, { repair.exhausted },
             pendingIncumbentTrial = { repair.incumbentTrialPending },
-            open = { repair.search(adaptive = adaptiveRepair, seed = slot.seed) })
+            open = { repair.search(adaptive = false, seed = slot.seed) })
     }
 
     private fun sharedIncumbent(worker: PortfolioWorker, sharePoints: Boolean, onVersion: (Long) -> Unit): Sample? {
@@ -233,7 +231,7 @@ internal class FiniteNumericalCompanions private constructor(
                     worker.observeLifecycle(PortfolioLifecycleKind.INCUMBENT_CONSUMED, importedVersion)
                 }, observeExternalIncumbents = true, repairGuidance = guidance,
                 gap = gap, useSourceGap = false,
-                proofLearning = frontierProofLearning)
+                proofLearning = true)
             private var result: MinimizeResult? = null
             private var closed = false
             override val isDone: Boolean get() = result != null
@@ -267,18 +265,16 @@ internal class FiniteNumericalCompanions private constructor(
         fun prepare(model: BakedProblem, objective: LinearObjective, params: TheoryParams,
             cancellation: ExecutionControl, cost: WorkerConstructionCost,
             clock: TimeSource = TimeSource.Monotonic,
-            adaptiveRepair: Boolean = false,
             onComparison: ((SearchEvent.CompanionComparison) -> Unit)? = null,
             onObservation: ((Long, JointRepairObservation) -> Unit)? = null,
-            frontierProofLearning: SourceProofLearning = SourceProofLearning.Automatic,
             reproducible: Boolean = false,
         ): Preparation {
             val started = clock.markNow()
             val context = captureContext(model, objective, cancellation)
             val companions = context?.let {
                 FiniteNumericalCompanions(model, objective, it, params, cancellation, cost,
-                    adaptiveRepair = adaptiveRepair, onComparison = onComparison,
-                    onObservation = onObservation, frontierProofLearning = frontierProofLearning,
+                    onComparison = onComparison,
+                    onObservation = onObservation,
                     reproducible = reproducible)
             }
             return Preparation(companions, started.elapsedNow().inWholeNanoseconds)

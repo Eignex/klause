@@ -224,7 +224,7 @@ class OpenTheoryMinimizeTest {
         val values = listOf(2L, 4L).map { decisions ->
             val parsed = stepped()
             val x = parsed.intVarNames.getValue("x")
-            val objective = LinearObjective(intCoefficients = LongArray(parsed.model.numIntVars).also { it[x] = 1L })
+            val objective = LinearObjective(intCoefficients = LongArray(parsed.model.numIntVars).also { it[x] = -1L })
 
             val minimizer = OpenTheoryMinimizer(
                 parsed.model,
@@ -235,7 +235,7 @@ class OpenTheoryMinimizeTest {
                 presolveBudget = null,
             )
             val result = assertIs<OpenTheoryOptimum.Bounded>(
-                minimizer.minimize(TheoryParams(maxDecisions = decisions, openHintFlips = 0L)),
+                minimizer.minimize(TheoryParams(maxDecisions = decisions)),
             )
 
             assertEquals(com.eignex.klause.solver.result.TerminationReason.BudgetExhausted, result.reason)
@@ -244,7 +244,7 @@ class OpenTheoryMinimizeTest {
             val yValue = incumbent.intValue(parsed.intVarNames.getValue("y")).toInt()
             val zValue = incumbent.intValue(parsed.intVarNames.getValue("z")).toInt()
             assertEquals((yValue + zValue).toString(), incumbent.intValue(x))
-            assertEquals(incumbent.intValue(x), value.toString())
+            assertEquals((-yValue - zValue).toString(), value.toString())
             value
         }
         assertTrue(values[1] < values[0])
