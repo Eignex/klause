@@ -257,7 +257,7 @@ private class LuConstruction(
     private val columnMax = DoubleArray(n) { -1.0 }
     private val rowOrder = IntArray(n)
     private val columnOrder = IntArray(n)
-    private val lower = LuEntries()
+    private val lowerTranspose = LuEntries()
     private val upper = LuEntries()
     private val affectedRows = buffers.affectedRows
     private val affectedColumns = buffers.affectedColumns
@@ -290,7 +290,7 @@ private class LuConstruction(
         if (!limited) return true
         cancelled = cancelled || policy.cancelled()
         val units = inputEntries.toLong() + candidates + maximumEntries + schurUpdates +
-            2L * (lower.size + upper.size)
+            2L * (lowerTranspose.size + upper.size)
         workStopped = workStopped || units >= policy.maxWork
         return !cancelled && !workStopped
     }
@@ -343,10 +343,11 @@ private class LuConstruction(
             pivots++
         }
         val symbolic = SymbolicLu(rowOrder, columnOrder)
-        val l = lower.matrix(n, symbolic.rowPosition, null)
-        val u = upper.matrix(n, null, symbolic.columnPosition)
-        val lt = lower.matrix(n, symbolic.rowPosition, null, transpose = true)
-        val ut = upper.matrix(n, null, symbolic.columnPosition, transpose = true)
+        // Pivot order gives both Lᵀ and U ascending row indices within each column.
+        val lt = lowerTranspose.matrix(symbolic.rowPosition)
+        val u = upper.matrix(symbolic.columnPosition)
+        val l = lt.transpose()
+        val ut = u.transpose()
         return LuAttemptResult.Built(LuFactors(basisColumns, unitRows, symbolic, l, u, lt, ut), work())
     }
 
@@ -641,7 +642,7 @@ private class LuConstruction(
             if (!reserveEntry()) return -1
             affectedRows[count] = row
             multipliers[count] = multiplier
-            lower.add(row, pivots, multiplier)
+            lowerTranspose.add(pivots, row, multiplier)
             count++
         }
         return count
@@ -804,7 +805,7 @@ private class LuConstruction(
 
     private fun work() = LuBuildWork(
         inputEntries, pivots, singletonPivots, kernelDimension, candidates, maximumEntries,
-        schurUpdates, fillCreated, lower.size + upper.size,
+        schurUpdates, fillCreated, lowerTranspose.size + upper.size,
     )
 
     private fun rejected(reason: LuBuildRejection) = LuAttemptResult.Rejected(reason, work())
@@ -833,15 +834,9 @@ private class LuEntries {
         columns.add(column)
     }
 
-    fun matrix(n: Int, rowMap: IntArray?, columnMap: IntArray?, transpose: Boolean = false): SparseMatrix {
-        val row = IntArray(size) { rowMap?.get(rows[it]) ?: rows[it] }
-        val column = IntArray(size) { columnMap?.get(columns[it]) ?: columns[it] }
-        return SparseMatrix.ofTriplets(
-            n,
-            n,
-            if (transpose) column else row,
-            if (transpose) row else column,
-            values.copyOf(size),
-        )
+    fun matrix(columnPosition: IntArray): SparseMatrix {
+        val n = columnPosition.size
+        val mappedColumns = IntArray(size) { columnPosition[columns[it]] }
+        return SparseMatrix.ofTriplets(n, n, rows.toIntArray(), mappedColumns, values.copyOf(size))
     }
 }
