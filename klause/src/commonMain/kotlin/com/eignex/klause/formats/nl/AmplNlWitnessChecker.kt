@@ -253,7 +253,7 @@ internal object AmplNlWitnessChecker {
         val coordExact = Array<BigFraction?>(commonLimit) { idx ->
             if (idx < header.variables) BigFraction.ofDouble(values[idx])?.bounded() else null
         }
-        val coordNegZero = BooleanArray(commonLimit) { idx ->
+        val coordNegZero = Array<Boolean?>(commonLimit) { idx ->
             idx < header.variables && values[idx].toRawBits() == Long.MIN_VALUE
         }
         for (idx in header.variables until commonLimit) {
@@ -281,7 +281,12 @@ internal object AmplNlWitnessChecker {
             }
             coordBoxes[idx] = box
             coordExact[idx] = exact
-            coordNegZero[idx] = eval.negativeZero && def.linear.isEmpty()
+            coordNegZero[idx] = if (def.linear.isEmpty()) {
+                eval.negativeZero
+            } else {
+                val mayZero = exact?.isZero ?: (box.lower <= 0.0 && box.upper >= 0.0)
+                if (mayZero) null else false
+            }
         }
 
         // 3. Check algebraic rows C_i + J_i against r_i.
@@ -653,7 +658,7 @@ internal object AmplNlWitnessChecker {
         expr: DirectExpr,
         coords: Array<RealBox>,
         exactCoords: Array<BigFraction?>,
-        negZero: BooleanArray,
+        negZero: Array<Boolean?>,
         tol: Double,
     ): EvalResult = when (expr) {
         is DirectExpr.Const -> EvalResult.Value(
@@ -897,7 +902,7 @@ internal object AmplNlWitnessChecker {
         right: DirectExpr,
         coords: Array<RealBox>,
         exactCoords: Array<BigFraction?>,
-        negZero: BooleanArray,
+        negZero: Array<Boolean?>,
         tol: Double,
         combine: (DirectVal, DirectVal) -> EvalResult,
     ): EvalResult {
@@ -983,7 +988,7 @@ internal object AmplNlWitnessChecker {
         arg: DirectExpr,
         coords: Array<RealBox>,
         exactCoords: Array<BigFraction?>,
-        negZero: BooleanArray,
+        negZero: Array<Boolean?>,
         tol: Double,
     ): EvalResult {
         val r = evalExpr(arg, coords, exactCoords, negZero, tol)
@@ -1126,7 +1131,7 @@ internal object AmplNlWitnessChecker {
         expr: DirectExpr,
         coords: Array<RealBox>,
         exactCoords: Array<BigFraction?>,
-        negZero: BooleanArray,
+        negZero: Array<Boolean?>,
         tol: Double,
     ): CondTruth = when (expr) {
         is DirectExpr.Const -> if (expr.value != 0.0) CondTruth.TRUE else CondTruth.FALSE
@@ -1198,7 +1203,7 @@ internal object AmplNlWitnessChecker {
         right: DirectExpr,
         coords: Array<RealBox>,
         exactCoords: Array<BigFraction?>,
-        negZero: BooleanArray,
+        negZero: Array<Boolean?>,
         tol: Double,
         compare: (DirectVal, DirectVal) -> CondTruth,
     ): CondTruth {

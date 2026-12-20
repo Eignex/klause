@@ -146,6 +146,9 @@ internal class MipNumericalExpressionCapture(
             }
             require(false) { "nonlinear POW requires a nonnegative constant base" }
         }
+        require(base is Value.Column && graph.columnLower(base.index)?.let { it >= SemanticRational.ZERO } == true) {
+            "nonlinear POW with variable exponent requires a nonnegative base"
+        }
         val posBase = comparison(base, PolynomialRelation.GT, BigFraction.ZERO)
         val zeroBase = comparison(base, PolynomialRelation.EQ, BigFraction.ZERO)
         val nonnegExp = comparison(exponent, PolynomialRelation.GE, BigFraction.ZERO)

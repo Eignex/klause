@@ -1270,4 +1270,33 @@ class SpatialCarriedCasesTest {
         """.trimIndent()
         assertIs<AmplNlWitnessCheck.Rejected>(AmplNl.checkWitness(nlNegZeroMul, doubleArrayOf(0.0)))
     }
+
+    @Test
+    fun `ampl nl variable power with possibly negative base is rejected rather than falsely refuted`() {
+        // v0^v1 = 4 with v0 in [-5, 5], v1 in [1, 3] admits (-2)^2 = 4; must reject unsupported input.
+        val nl = """
+            g3 1 1 0
+             2 1 0 0 0 1
+             1 0
+             0 0
+             2 0 0
+             0 0 0 1
+             0 0 0 0 0
+             0 0
+             0 0
+             0 0 0 0 0
+            C0
+            o5
+            v0
+            v1
+            r
+            4 4
+            b
+            0 -5 5
+            0 1 3
+        """.trimIndent()
+        kotlin.test.assertFailsWith<com.eignex.klause.formats.nl.AmplNlFormatException> {
+            AmplNl.parse(nl)
+        }
+    }
 }

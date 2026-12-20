@@ -1,11 +1,13 @@
 package com.eignex.klause.formats.nl
 
 import com.eignex.klause.arithmetic.transcendental.CircularFunction
+import com.eignex.klause.ir.LinearSourceVariable
 import com.eignex.klause.ir.PolynomialDistinct
 import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.PolynomialSelection
+import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceElementaryFunction
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.TranscendentalFunction
@@ -29,6 +31,7 @@ import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.isZero
 import com.eignex.util.numbers.rem
+import com.eignex.util.numbers.signum
 import com.eignex.util.numbers.unaryMinus
 
 internal class NlExpressions(
@@ -48,7 +51,30 @@ internal class NlExpressions(
     private val numericalDefinitions = HashMap<PolynomialRealFormula, NlNumericalDefinition>()
     private val numericalDomainBranches = HashMap<PolynomialRealFormula, NlDomainBranches>()
     private val totalDomains = HashMap<PolynomialRealFormula, Boolean>()
+    private val variablePowerBases = ArrayList<Pair<NlLine, PolynomialExpression>>()
     private var objectiveOrderArguments: MutableMap<PolynomialExpression, PolynomialExpression>? = null
+
+    fun validateVariablePowerBases(variables: List<LinearSourceVariable>) {
+        for ((line, base) in variablePowerBases) {
+            if (!isProvablyNonnegative(base, variables)) {
+                line.error("NL variable powers with possibly negative bases are unsupported")
+            }
+        }
+    }
+
+    private fun isProvablyNonnegative(
+        expression: PolynomialExpression,
+        variables: List<LinearSourceVariable>,
+    ): Boolean = when (expression) {
+        is PolynomialExpression.Constant -> expression.numerator.signum() >= 0
+        is PolynomialExpression.Variable -> expression.id.index in variables.indices &&
+            variables[expression.id.index].lower?.let { it >= SemanticRational.ZERO } == true
+        is PolynomialExpression.Power -> (expression.exponent and 1) == 0 ||
+            isProvablyNonnegative(expression.base, variables)
+        is PolynomialExpression.Sum -> expression.operands.all { isProvablyNonnegative(it, variables) }
+        is PolynomialExpression.Product -> expression.operands.all { isProvablyNonnegative(it, variables) }
+        else -> false
+    }
 
     fun numericalDefinition(domain: PolynomialRealFormula): NlNumericalDefinition? = numericalDefinitions[domain]
 
@@ -237,6 +263,7 @@ internal class NlExpressions(
         val fixedExponent = rational(exponent)
         if (fixedExponent == null) {
             if (fixedBase != null) return fixedBasePower(frame, fixedBase, exponent, domain)
+            variablePowerBases += frame.line to base
             return variablePower(base, exponent, domain)
         }
         val negative = fixedExponent.signum() < 0

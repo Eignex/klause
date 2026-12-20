@@ -26,6 +26,8 @@ internal class QuadraticSourceBuilder(private val source: LinearSourceProblem) {
 
     fun column(name: String): Int? = indices[name]
 
+    fun columnLower(column: Int): SemanticRational? = columns.getOrNull(column)?.lower
+
     fun singletonDeclarations(stop: ExecutionControl): SingletonSourceDeclarations =
         SingletonSourceDeclarations(source, stop)
 

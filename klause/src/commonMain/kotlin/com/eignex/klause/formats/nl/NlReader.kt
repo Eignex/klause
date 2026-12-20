@@ -102,6 +102,7 @@ internal class NlReader(
             complementarity.validate(declarations[complementarity.column])
         }
         validateExpressions()
+        expressions.validateVariablePowerBases(declarations)
         if (!header.affine || bounds.any { it.complementarity != null }) {
             if (!exact) return captureNumericalPolynomial(declarations, binaryColumns, bounds)
             return capturePolynomial(declarations, bounds)
