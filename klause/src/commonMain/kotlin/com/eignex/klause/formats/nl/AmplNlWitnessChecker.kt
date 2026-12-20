@@ -614,7 +614,7 @@ internal object AmplNlWitnessChecker {
         if (a != null && b != null && !b.isZero) (a * b.reciprocal()).bounded() else null
 
     private fun exactIntPower(base: BigFraction?, exp: Int): BigFraction? {
-        if (base == null || abs(exp) > 1024) return null
+        if (base == null || exp < -1024 || exp > 1024) return null
         if (exp == 0) return BigFraction.ONE
         if (exp < 0) {
             if (base.isZero) return null

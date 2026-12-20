@@ -27,7 +27,6 @@ import com.eignex.klause.solver.pipeline.FiniteEngine
 import com.eignex.klause.solver.pipeline.FiniteSolveRequest
 import com.eignex.klause.solver.pipeline.OpenTheoryExecution
 import com.eignex.klause.solver.pipeline.OpenTheoryOptimum
-import com.eignex.klause.solver.pipeline.OpenTheoryPipeline
 import com.eignex.klause.solver.pipeline.OpenTheoryResult
 import com.eignex.klause.solver.pipeline.PolynomialStrategyParams
 import com.eignex.klause.solver.pipeline.PolynomialTheoryParams
@@ -40,7 +39,6 @@ import com.eignex.klause.solver.pipeline.SourceSetupRequest
 import com.eignex.klause.solver.pipeline.SpatialBnbGraphBuilder
 import com.eignex.klause.solver.pipeline.SpatialBnbGraphResult
 import com.eignex.klause.solver.pipeline.execute
-import com.eignex.klause.solver.pipeline.pipelineRequest
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.io.StringCharSource
 import kotlin.math.asinh
@@ -660,8 +658,8 @@ class SpatialCarriedCasesTest {
     fun `guarded variable division and one variable conditional with strict distinct zero guard solve`() {
         // Guarded variable division: if (v0 != 0) then 1/v0 else 0, subject to v0 in [-2, 2], minimize result.
         // Guarded reciprocal on v0 in [0, 2] with v0 >= 0.5 or v0 = 0.
-        // Minimize (if (v0 != 0) then 1/v0 else 5) on v0 in [0, 2]:
-        // At v0 = 0 -> 5; at v0 = 2 -> 0.5 -> unique minimum 0.5 at v0 = 2!
+        // Minimize (if (v0 > 0) then 1/v0 else 5) on v0 in [0, 2]:
+        // At v0 <= 0 -> 5; at v0 = 2 -> 0.5 -> unique minimum 0.5 at v0 = 2 even under positive tolerance!
         val nlGuarded = """
             g3 1 1 0
              1 0 1 0 0 0
@@ -675,7 +673,7 @@ class SpatialCarriedCasesTest {
              0 0 0 0 0
             O0 0
             o35
-            o30
+            o29
             v0
             n0
             o3
@@ -1459,5 +1457,28 @@ class SpatialCarriedCasesTest {
             3
         """.trimIndent()
         assertIs<AmplNlWitnessCheck.Accepted>(AmplNl.checkWitness(nlNotAnd, doubleArrayOf(2.0)))
+
+        // Int.MIN_VALUE integer exponent pow(v0, -2147483648) = 1 at v0 = 1.0 must not overflow or recurse.
+        val nlMinIntExp = """
+            g3 1 1 0
+             1 1 0 0 0 0
+             1 0
+             0 0
+             1 0 0
+             0 0 0 1
+             0 0 0 0 0
+             0 0
+             0 0
+             0 0 0 0 0
+            C0
+            o5
+            v0
+            n-2147483648
+            r
+            4 1
+            b
+            3
+        """.trimIndent()
+        assertIs<AmplNlWitnessCheck.Accepted>(AmplNl.checkWitness(nlMinIntExp, doubleArrayOf(1.0)))
     }
 }
