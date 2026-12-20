@@ -86,7 +86,6 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
     var cancelCountdown = 0
     var lastCheckMs = 0L
     var nextMoveCompletion = 0L
-    val noDecisionVars = problem.numBoolVars == 0 && problem.numIntVars == 0 && problem.numRealVars == 0
     val completesStarts = completion != null && problem.numRealVars > 0
     var checkInitialCompletion = completesStarts
     // Before an incumbent, the model, assumptions and objective bound stay fixed within this run.
@@ -248,7 +247,6 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
                         cancelCountdown = 0
                         continue
                     }
-                    if (noDecisionVars) break
                     val anchor = restartAnchor()
                     restartAndRepair(
                         state, anchor, params, checkpoint, ::reportProgress, freshRootLpSeed(anchor),
@@ -277,12 +275,11 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
                     pooled.publish(solution, solved)
                     reportProgress()
                     yield(MinimizeResult.BestFound(solution, solved, TerminationReason.BudgetExhausted))
-                    if (noDecisionVars) break
                     cancelCountdown = 0
                     continue
                 }
             }
-            if (totalFlips >= maxFlips || noDecisionVars) break
+            if (totalFlips >= maxFlips) break
             if (state.cost != 0L) continue
             when (feasibleMode) {
                 // The objective is an appended `objective ≤ incumbent` factor; cost 0 means it holds, so tighten
@@ -383,7 +380,6 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
                 cancelCountdown = 0
                 continue
             }
-            if (noDecisionVars) break
             val anchor = restartAnchor()
             restartAndRepair(state, anchor, params, checkpoint, ::reportProgress, freshRootLpSeed(anchor))
             checkInitialCompletion = bestSample == null && completesStarts

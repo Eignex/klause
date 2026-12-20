@@ -19,6 +19,7 @@ internal class TheoryCompletion(
 ) : CandidateCompletion, AutoCloseable {
     private val adapter = OpenExactNeighborhood(model, params, preparedSource = preparedSource)
     val stats: SolveStats get() = adapter.stats
+    val declined: Boolean get() = adapter.declined
 
     override fun complete(candidate: Sample, cancellation: ExecutionControl): Completion {
         require(candidate.numBoolVars == model.numBoolVars && candidate.numIntVars == model.numIntVars) {

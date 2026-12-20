@@ -59,7 +59,8 @@ internal class FloatLinearInvariant private constructor(
         )
     }
 
-    private val tolerance: Double = if (exactZero) 0.0 else TOLERANCE_PER_SCALE * scale
+    private val tolerance: Double =
+        (if (exactZero) EXACT_ROUNDING_TOLERANCE else TOLERANCE_PER_SCALE) * scale
     private val unit: Double = UNIT_PER_SCALE * scale
 
     // Double-double accumulator (Knuth TwoSum) with non-finite overflow guard.
@@ -622,6 +623,7 @@ internal class FloatLinearInvariant private constructor(
     }
 
     internal companion object {
+        const val EXACT_ROUNDING_TOLERANCE: Double = 1e-14
         const val TOLERANCE_PER_SCALE: Double = 1e-9
         const val UNIT_PER_SCALE: Double = 1e-6
         const val REPAIR_SAMPLE_CAP: Int = 256

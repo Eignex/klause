@@ -21,7 +21,6 @@ internal fun LocalSearchEngine.streamImpl(
         val progress = LocalSearchProgress(state, params, warm, sink, checkpoint)
         var flipsSinceRestart = 0
         var bestCost = state.cost
-        val noDecisionVars = problem.numBoolVars == 0 && problem.numIntVars == 0 && problem.numRealVars == 0
         // Only the final built-in random policies ignore anchors; custom policies retain their protocol.
         val bestAnchor = if (configuredRestart is FixedCadenceRestart || configuredRestart is LubyRestart) {
             null
@@ -108,7 +107,6 @@ internal fun LocalSearchEngine.streamImpl(
                             yield(null)
                             continue
                         }
-                        if (noDecisionVars) break
                         countedRestart()
                         if (checkpoint?.shouldPause(moves) == true) {
                             reportProgress()
@@ -158,7 +156,6 @@ internal fun LocalSearchEngine.streamImpl(
                         cancelCountdown = 0
                         continue
                     }
-                    if (noDecisionVars) break
                     countedRestart()
                     roundFeedback?.endRound()
                     if (checkpoint?.shouldPause(moves) == true) {
