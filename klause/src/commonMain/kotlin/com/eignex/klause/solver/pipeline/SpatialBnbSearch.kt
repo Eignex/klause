@@ -213,6 +213,8 @@ internal object SpatialBnbGraphBuilder {
                     exactLower = exactLo,
                     exactUpper = exactHi,
                     realVarId = r,
+                    nominalLower = lo,
+                    nominalUpper = hi,
                 ),
             )
         }

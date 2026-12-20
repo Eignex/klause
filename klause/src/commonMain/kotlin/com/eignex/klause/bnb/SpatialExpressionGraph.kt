@@ -33,6 +33,8 @@ internal data class SpatialColumnSpec(
     val realVarId: Int = -1,
     val intVarId: Int = -1,
     val boolVarId: Int = -1,
+    val nominalLower: Double = lower,
+    val nominalUpper: Double = upper,
 ) {
     fun numericalBox(): RealBox = RealBox(lower, upper)
 
@@ -90,13 +92,24 @@ internal class SpatialLinearRow(
         var allBounded = true
         var allUnboundedSignDefinite = true
         var maxMag = BigFraction.ZERO
+        var negExcess = BigFraction.ZERO
+        var posExcess = BigFraction.ZERO
+        val two = BigFraction.ofLong(2L)
         for (k in columns.indices) {
             val col = columns[k]
             val lo = boxLower(col)
             val hi = boxUpper(col)
-            val aMag = coeffs[k].absFraction()
+            val a = coeffs[k]
             if (lo != null && hi != null) {
-                if (allBounded) maxMag += aMag * maxFraction(lo.absFraction(), hi.absFraction())
+                if (allBounded) {
+                    val t1 = a * lo
+                    val t2 = a * hi
+                    val tLo = minFraction(t1, t2)
+                    val tHi = maxFraction(t1, t2)
+                    maxMag += maxFraction(tLo.absFraction(), tHi.absFraction())
+                    if (tLo.signum() < 0) negExcess += two * tLo.negated()
+                    if (tHi.signum() > 0) posExcess += two * tHi
+                }
             } else {
                 allBounded = false
                 val signDefinite = (lo != null && lo.signum() >= 0) || (hi != null && hi.signum() <= 0)
@@ -104,11 +117,29 @@ internal class SpatialLinearRow(
             }
         }
         if (allBounded) {
+            val onePlusRel = BigFraction.ONE + relS
+            val oneMinusRel = BigFraction.ONE - relS
             val effLo = exactLower?.let { lo ->
-                if (strictLower) lo else lo - maxFraction(absS, relS * maxFraction(lo.absFraction(), maxMag))
+                if (strictLower) {
+                    lo
+                } else {
+                    val byMaxMag = lo - maxFraction(absS, relS * maxFraction(lo.absFraction(), maxMag))
+                    val baseLo = minFraction(lo - absS, lo - relS * lo.absFraction())
+                    val byNegExcess = minFraction(baseLo, (lo - relS * negExcess) * onePlusRel.reciprocal())
+                    val byPosExcess = minFraction(baseLo, (lo - relS * posExcess) * oneMinusRel.reciprocal())
+                    maxFraction(maxFraction(byMaxMag, byNegExcess), byPosExcess)
+                }
             }
             val effHi = exactUpper?.let { hi ->
-                if (strictUpper) hi else hi + maxFraction(absS, relS * maxFraction(hi.absFraction(), maxMag))
+                if (strictUpper) {
+                    hi
+                } else {
+                    val byMaxMag = hi + maxFraction(absS, relS * maxFraction(hi.absFraction(), maxMag))
+                    val baseHi = maxFraction(hi + absS, hi + relS * hi.absFraction())
+                    val byNegExcess = maxFraction(baseHi, (hi + relS * negExcess) * oneMinusRel.reciprocal())
+                    val byPosExcess = maxFraction(baseHi, (hi + relS * posExcess) * onePlusRel.reciprocal())
+                    minFraction(minFraction(byMaxMag, byNegExcess), byPosExcess)
+                }
             }
             return listOf(copyWithExactBounds(coeffs, effLo, effHi, strictLower, strictUpper))
         }
@@ -270,6 +301,20 @@ internal fun BigFraction.toOutwardUpperDouble(): Double {
     if (!d.isFinite()) return Double.POSITIVE_INFINITY
     val exact = BigFraction.ofDouble(d)
     return if (exact != null && exact < this) d.nextUp() else d
+}
+
+internal fun BigFraction.toInwardLowerDouble(): Double {
+    val d = toDouble()
+    if (!d.isFinite()) return d
+    val exact = BigFraction.ofDouble(d)
+    return if (exact != null && exact < this) d.nextUp() else d
+}
+
+internal fun BigFraction.toInwardUpperDouble(): Double {
+    val d = toDouble()
+    if (!d.isFinite()) return d
+    val exact = BigFraction.ofDouble(d)
+    return if (exact != null && exact > this) d.nextDown() else d
 }
 
 internal class SpatialOpNode(

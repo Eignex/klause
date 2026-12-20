@@ -1002,7 +1002,7 @@ class SpatialCarriedCasesTest {
             constraint float_exp(x, y);
             solve satisfy;
         """.trimIndent()
-        val res = assertIs<SourceExecutionResult.Polynomial>(executeFlatZinc(fzn, ExecutionOperation.SATISFY))
+        val res = assertIs<SourceExecutionResult.Polynomial>(executeFzn(fzn, ExecutionOperation.SATISFY))
         assertIs<OpenTheoryResult.Sat>(res.result.result)
     }
 
@@ -1015,7 +1015,7 @@ class SpatialCarriedCasesTest {
             constraint float_exp(x, y);
             solve satisfy;
         """.trimIndent()
-        val res = assertIs<SourceExecutionResult.Polynomial>(executeFlatZinc(fzn, ExecutionOperation.SATISFY))
+        val res = assertIs<SourceExecutionResult.Polynomial>(executeFzn(fzn, ExecutionOperation.SATISFY))
         assertIs<OpenTheoryResult.Sat>(res.result.result)
     }
 
@@ -1050,7 +1050,7 @@ class SpatialCarriedCasesTest {
             },
         )
         requireNotNull(adapter)
-        val term = adapter.use { BnbEngine(it).run() }
+        val term = adapter.use { BnbEngine(it).run(ExecutionControl.Never) }
         val opt = assertIs<BnbTerminal.Optimal>(term)
         assertEquals(1.0, opt.witness as Double, 1e-6)
     }
@@ -1101,8 +1101,63 @@ class SpatialCarriedCasesTest {
             constraint float_sin(x, y);
             solve satisfy;
         """.trimIndent()
-        val res = assertIs<SourceExecutionResult.Polynomial>(executeFlatZinc(fzn, ExecutionOperation.SATISFY))
+        val res = assertIs<SourceExecutionResult.Polynomial>(executeFzn(fzn, ExecutionOperation.SATISFY))
         assertIs<OpenTheoryResult.Unsat>(res.result.result)
+    }
+
+    @Test
+    fun `ampl nl free variable complementarity requires zero activity`() {
+        // Constant row body 1.0 complemented with free variable v0 (bound code 3) -> invalid at v0 = 0.0.
+        val nl = """
+            g3 1 1 0
+             1 1 0 0 0 1
+             0 0
+             0 0
+             0 0 0
+             0 0 0 1
+             0 0 0 0 0
+             0 0
+             0 0
+             0 0 0 0 0
+            C0
+            n1
+            r
+            5 0 1
+            b
+            3
+        """.trimIndent()
+        val check = AmplNl.checkWitness(nl, doubleArrayOf(0.0), absoluteTolerance = 1e-7)
+        assertIs<AmplNlWitnessCheck.Rejected>(check)
+    }
+
+    @Test
+    fun `ampl nl piecewise evaluation detects cancellation error at zero tolerance`() {
+        // Piecewise min(v0, 1) with slopes [1, 0], breakpoint [1], evaluated at v0 = 2^54 equals 1, not 0.
+        val nl = """
+            g3 1 1 0
+             1 1 0 0 0 1
+             1 0
+             0 0
+             1 0 0
+             0 0 0 1
+             0 0 0 0 0
+             0 0
+             0 0
+             0 0 0 0 0
+            C0
+            o64
+            2
+            n1
+            n1
+            n0
+            v0
+            r
+            4 0
+            b
+            3
+        """.trimIndent()
+        val check = AmplNl.checkWitness(nl, doubleArrayOf(18014398509481984.0), absoluteTolerance = 0.0)
+        assertIs<AmplNlWitnessCheck.Rejected>(check)
     }
 
     @Test

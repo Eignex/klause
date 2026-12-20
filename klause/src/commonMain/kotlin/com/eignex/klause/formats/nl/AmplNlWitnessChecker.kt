@@ -349,7 +349,7 @@ internal object AmplNlWitnessChecker {
                         )
                         rb.lower -> kleeneOr(if (atLower) actNonneg else CondTruth.FALSE, actZero)
                         rb.upper -> kleeneOr(if (atUpper) actNonpos else CondTruth.FALSE, actZero)
-                        else -> CondTruth.TRUE
+                        else -> actZero
                     }
                     when (compTruth) {
                         CondTruth.TRUE -> Unit
@@ -624,15 +624,18 @@ internal object AmplNlWitnessChecker {
         is DirectExpr.Piecewise -> {
             val xRes = evalExpr(expr.operand, coords, exactCoords, negZero, tol)
             val xVal = (xRes as? EvalResult.Value)?.value ?: return xRes
-            val x = xVal.box.midpoint()
-            var acc = expr.slopes[0] * x
+            var boxAcc = RealBox.point(expr.slopes[0]).timesOutward(xVal.box)
             for (i in expr.breaks.indices) {
                 val bp = expr.breaks[i]
-                val ds = expr.slopes[i + 1] - expr.slopes[i]
-                val hinge = maxOf(x - bp, 0.0) - maxOf(-bp, 0.0)
-                acc += ds * hinge
+                val dsBox = RealBox.point(expr.slopes[i + 1]).minusOutward(RealBox.point(expr.slopes[i]))
+                val xMinusBp = xVal.box.minusOutward(RealBox.point(bp))
+                val posXMinusBp = RealBox(maxOf(xMinusBp.lower, 0.0), maxOf(xMinusBp.upper, 0.0))
+                val zeroShift = RealBox.point(maxOf(-bp, 0.0))
+                val hingeBox = posXMinusBp.minusOutward(zeroShift)
+                boxAcc = boxAcc.plusOutward(dsBox.timesOutward(hingeBox))
             }
-            EvalResult.Value(DirectVal(RealBox.point(acc)))
+            val exactAcc: BigFraction? = evalPiecewiseExact(expr, xVal.exact)
+            EvalResult.Value(DirectVal(boxAcc, exactAcc))
         }
         is DirectExpr.Op -> when (expr.opcode) {
             0, 54 -> {
@@ -811,6 +814,27 @@ internal object AmplNlWitnessChecker {
             79, 85 -> evalUnary(NonlinearOperator.Logistic, expr.args[0], coords, exactCoords, negZero, tol)
             else -> EvalResult.Undefined
         }
+    }
+
+    @Suppress("ReturnCount")
+    private fun evalPiecewiseExact(expr: DirectExpr.Piecewise, xExact: BigFraction?): BigFraction? {
+        val xv = xExact ?: return null
+        val s0 = BigFraction.ofDouble(expr.slopes[0]) ?: return null
+        var acc: BigFraction? = exactMul(s0, xv)
+        for (i in expr.breaks.indices) {
+            val bp = BigFraction.ofDouble(expr.breaks[i]) ?: return null
+            val sCur = BigFraction.ofDouble(expr.slopes[i]) ?: return null
+            val sNext = BigFraction.ofDouble(expr.slopes[i + 1]) ?: return null
+            val ds = exactSub(sNext, sCur) ?: return null
+            val diff = exactSub(xv, bp) ?: return null
+            val leftHinge = if (diff.signum() > 0) diff else BigFraction.ZERO
+            val negBp = bp.negated()
+            val rightHinge = if (negBp.signum() > 0) negBp else BigFraction.ZERO
+            val hinge = exactSub(leftHinge, rightHinge) ?: return null
+            acc = exactAdd(acc, exactMul(ds, hinge))
+            if (acc == null) return null
+        }
+        return acc
     }
 
     private inline fun evalBinary(
