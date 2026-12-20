@@ -386,13 +386,8 @@ class SmtLibSession(
         val prepared: SmtSessionQueries
         val pairs: List<String>
         try {
-            abstracts.forEach { (name, sort) -> sessionScope.modelValue(name, sort) }
-            prepared = prepareSmtSessionQueries(sessionScope, terms.items, cancellation)
-            if (abstracts.isNotEmpty()) {
-                sessionScope.rollback(mark)
-                if (prepared.definitions.isNotEmpty()) {
-                    normalizeSmtSourceCommands(prepared.definitions, sessionScope, cancellation)
-                }
+            prepared = sessionScope.withModelValues(abstracts) {
+                prepareSmtSessionQueries(sessionScope, terms.items, cancellation)
             }
             val definitions = queryDefinitions + prepared.definitions
             pairs = prepared.terms.mapIndexed { index, term ->

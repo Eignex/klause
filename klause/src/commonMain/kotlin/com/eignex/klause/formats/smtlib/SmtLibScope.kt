@@ -349,6 +349,24 @@ internal class SmtLibScope(
         recordGlobal(polynomialSymbol(name), Signature(emptyList(), sort, symbolIdentity++))
     }
 
+    internal fun <T> withModelValues(values: Map<String, SmtSort>, block: () -> T): T {
+        if (values.isEmpty()) return block()
+        val previous = ArrayList<Pair<String, Signature?>>(values.size)
+        for ((name, sort) in values) {
+            require(name.startsWith('@'))
+            val key = polynomialSymbol(name)
+            previous += key to globals.put(key, Signature(emptyList(), sort, symbolIdentity++))
+        }
+        return try {
+            block()
+        } finally {
+            for (index in previous.lastIndex downTo 0) {
+                val (key, prior) = previous[index]
+                if (prior == null) globals.remove(key) else globals[key] = prior
+            }
+        }
+    }
+
     internal fun sourceSort(expression: SExpr, localParameters: Set<String> = emptySet(),
         allowGlobalParameters: Boolean = true, localBindings: Map<String, SmtSort> = emptyMap()): SmtSort {
         val work = ArrayDeque<Pair<SExpr, Boolean>>()

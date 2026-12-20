@@ -316,4 +316,29 @@ class SmtSessionValidationTest {
 
         assertEquals(listOf("sat"), replies)
     }
+
+    @Test
+    fun `named value queries can reference model abstract values without leaking them`() {
+        val replies = ArrayList<String>()
+        val model = object : SmtSessionModel {
+            override fun render(): String = "()"
+            override fun evaluate(term: SExpr): String = "true"
+            override fun abstractValues(): Map<String, SmtSort> = mapOf("@u0" to SmtSort.Uninterpreted("U"))
+        }
+        val session = SmtLibSession({ SmtSessionResult("sat", model) }, replies::add)
+
+        session.execute(SExprReader("""
+            (set-option :produce-models true)
+            (declare-sort U 0)
+            (check-sat)
+            (get-value ((! (= @u0 @u0) :named same_u0)))
+            (get-value (same_u0))
+            (assert (= @u0 @u0))
+        """.trimIndent()))
+
+        assertEquals("sat", replies[0])
+        assertEquals("(((! (= @u0 @u0) :named same_u0) true))", replies[1])
+        assertEquals("((same_u0 true))", replies[2])
+        assertTrue(replies[3].startsWith("(error "))
+    }
 }
