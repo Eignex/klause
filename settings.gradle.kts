@@ -34,3 +34,12 @@ plugins {
 }
 
 include(":klause", ":klause-bench", ":klause-cli")
+
+// Benchmark-only composite. Both revisions build the corresponding upstream util sources.
+includeBuild("util-source") {
+    dependencySubstitution {
+        substitute(module("com.eignex:util")).using(project(":util"))
+        substitute(module("com.eignex:util-jvm")).using(project(":util"))
+        substitute(module("com.eignex:util-linuxx64")).using(project(":util"))
+    }
+}
