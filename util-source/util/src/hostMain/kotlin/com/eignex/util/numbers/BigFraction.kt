@@ -27,7 +27,16 @@ class BigFraction private constructor(
     val num: BigInt get() = bigNum ?: bigIntOf(smallNum).also { bigNum = it }
 
     /** The reduced positive denominator. */
-    val den: BigInt get() = bigDen ?: if (smallDen == 1L) BIG_ONE else bigIntOf(smallDen).also { bigDen = it }
+    val den: BigInt get() = bigDen ?: when {
+        smallDen == 1L -> BIG_ONE
+        smallDen and (smallDen - 1L) == 0L -> BinaryDenominators.values[smallDen.countTrailingZeroBits()]
+        else -> bigIntOf(smallDen).also { bigDen = it }
+    }
+
+    // Finite binary floating-point inputs share just 63 possible compact denominators.
+    private object BinaryDenominators {
+        val values = Array(63) { bigIntOf(1L shl it) }
+    }
 
     /** Whether this fraction is zero. */
     val isZero: Boolean get() = compact && smallNum == 0L
