@@ -542,6 +542,23 @@ class ClauseDbTest {
     }
 
     @Test
+    fun `a learned integer row renumbered by compaction should keep propagating its bound`() {
+        val session = PropagationSession(Problem(0, 3, Array(3) { IntDomain(0, 10) }, Array(3) {
+            Linear(intArrayOf(1), intArrayOf(it), LinearOp.LE, 10)
+        }), nativeSat = false)
+        for (vars in listOf(intArrayOf(0, 1), intArrayOf(1, 2))) {
+            session.addLearnedIntegerRow(requireNotNull(IntegerConflictRow.source(LinearPropagator(intArrayOf(), vars,
+                longArrayOf(1, 1), vars, LinearOp.LE, 10), useLo = true)), 2)
+        }
+        session.forgetLearnedClauses { index, _ -> index == 1 }
+        session.pinIntAtLeast(1, 2)
+
+        session.pinIntAtLeast(1, 7)
+
+        assertEquals(3L, session.intDomain(2).max)
+    }
+
+    @Test
     fun `an integer assertion should wake after its deduction is retracted`() {
         val session = PropagationSession(Problem(1, 1, arrayOf(IntDomain(0, 10)),
             arrayOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 10))))
