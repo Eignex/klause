@@ -5,7 +5,7 @@
     "klause-bench/build/install/klause-bench-cli/lib/*"
   ],
   "buildTasks": [
-    ":klause-cli:linkReleaseExecutableMacosArm64",
+    ":klause-cli:linkLabNativeCli",
     ":klause-bench:installCliHarness"
   ],
   "jvmArgs": [
@@ -29,7 +29,7 @@
     "klause-bench/corpus-features",
     "klause-bench/smoke-corpus",
     "klause-bench/build/install",
-    "klause-cli/build/bin/macosArm64/releaseExecutable",
+    "klause-cli/build/bin",
     "klause-mzn-lib"
   ]
 }

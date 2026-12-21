@@ -358,6 +358,15 @@ afterEvaluate {
     registerNativeInstall("installNative", org.jetbrains.kotlin.gradle.plugin.mpp.NativeBuildType.RELEASE)
     registerNativeInstall("installNativeDebug", org.jetbrains.kotlin.gradle.plugin.mpp.NativeBuildType.DEBUG)
 
+    val hostRelease = kotlin.targets
+        .withType<org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget>()
+        .firstOrNull { it.konanTarget == host }
+        ?.binaries?.filterIsInstance<org.jetbrains.kotlin.gradle.plugin.mpp.Executable>()
+        ?.singleOrNull { it.buildType == org.jetbrains.kotlin.gradle.plugin.mpp.NativeBuildType.RELEASE }
+    tasks.register("linkLabNativeCli") {
+        dependsOn(requireNotNull(hostRelease) { "A Native compiler for the build host is required" }.linkTaskProvider)
+    }
+
     val jvmDistTask = tasks.named<Sync>("installJvmDist")
     tasks.register("installJvm") {
         group = "distribution"

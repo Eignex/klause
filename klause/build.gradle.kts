@@ -86,6 +86,7 @@ kotlin.targets.withType<org.jetbrains.kotlin.gradle.targets.jvm.KotlinJvmTarget>
     main.compileTaskProvider.configure {
         if (fullTargets || hostTarget != null) {
             mustRunAfter("linkLpProfileReleaseExecutableLinuxX64")
+            mustRunAfter(":klause-cli:linkLabNativeCli")
         }
     }
     val profile = compilations.create("lpProfile") {

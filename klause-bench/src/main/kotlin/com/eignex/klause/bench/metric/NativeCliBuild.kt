@@ -5,10 +5,20 @@ import java.io.File
 
 internal object NativeCliBuild {
     private val mac = System.getProperty("os.name").startsWith("Mac")
-    val runtimeName = if (mac) "kotlin-native-macos-arm64" else "kotlin-native-linux-x86_64"
+    private val arm = System.getProperty("os.arch") in setOf("aarch64", "arm64")
+    val runtimeName = when {
+        mac && arm -> "kotlin-native-macos-arm64"
+        mac -> error("The Native macOS benchmark requires Apple Silicon")
+        arm -> "kotlin-native-linux-arm64"
+        else -> "kotlin-native-linux-x86_64"
+    }
 
     fun executable(root: File = CorpusFetcher.workspaceRoot()): File {
-        val target = if (mac) "macosArm64" else "linuxX64"
+        val target = when {
+            mac -> "macosArm64"
+            arm -> "linuxArm64"
+            else -> "linuxX64"
+        }
         val dir = root.resolve("klause-cli/build/bin/$target/releaseExecutable")
         return listOf("klause-cli.kexe", "klause-cli").map(dir::resolve).single { it.isFile }
     }
@@ -65,7 +75,7 @@ internal object NativeCliBuild {
 
     fun harnessIdentity(root: File = CorpusFetcher.workspaceRoot()): Map<String, String> = buildMap {
         val trees = mapOf(
-            "bench" to root.resolve(if (mac) "klause-bench/build/install/klause-bench-cli" else "klause-bench/build/install/klause-bench"),
+            "bench" to root.resolve("klause-bench/build/install/klause-bench-cli"),
             "jvm" to File(System.getProperty("java.home")),
         )
         for ((name, tree) in trees) {
