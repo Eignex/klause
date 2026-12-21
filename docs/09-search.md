@@ -430,15 +430,18 @@ its grants, cache reset and bounded reasons.
 
 Learned integer rows install dynamic bound-event subscriptions distinct from
 static source indexes, so retirement and compaction preserve surviving
-watchers and semantic source IDs.
+watchers and semantic source IDs. Each term watches only the event that raises its
+minimizing bound: the conflict test and every tightening target read the least
+activity and that bound, and the other bound decides only whether a target is new.
+A subscription carries the row and the position of its term.
 
 A compact signed-word row keeps its least activity, the sum of each term's
-minimizing bound, in trailed state. Every bound event reaches the row before it is
-queued, in the seed fixpoint too. The row is queued only when the event moved the
-activity and the slack is below the widest root term span, and a firing tightens
-from the maintained activity. Admission starts the activity from root bounds; the
-first firing, and the first after an undo past it, sums the live bounds.
-Arbitrary-precision rows sum on every firing.
+minimizing bound, in trailed state. Every watched event reaches the row with its
+term before the row is queued, in the seed fixpoint too. The row is queued only when
+the event moved the activity and the slack is below the widest root term span, and
+a firing tightens from the maintained activity. Admission starts the activity from
+root bounds; the first firing, and the first after an undo past it, sums the live
+bounds. Arbitrary-precision rows sum on every firing.
 
 Each clause watch posting keeps a blocking literal beside its factor, for Boolean and
 integer bound-atom literals alike: the clause's other watch when installed, and that
