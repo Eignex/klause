@@ -1383,9 +1383,9 @@ class PropagationSession private constructor(
         return published
     }
 
-    // A general store whose retired slots outnumber its live rows, at a quiescent session root. Compaction there frees at
-    // least half the slots, so funding it whole costs work in proportion to the slots it frees plus one pass over the
-    // model's watch lists and reasons, and that pass recurs only after as many retirements as there are live rows.
+    // A general store whose retired slots outnumber its live rows, at a quiescent session root. Compaction there frees
+    // at least half the slots, so funding it whole costs work in proportion to the slots it frees plus one pass over
+    // the model's watch lists and reasons, and that pass recurs only after as many retirements as there are live rows.
     internal val learnedCompactionDue: Boolean
         get() {
             val state = retainedState ?: return false
