@@ -9,6 +9,42 @@ import kotlin.test.assertTrue
 
 class AmplNlModeTest {
     @Test
+    fun `a common logarithm used only by a free NL row should leave its argument unrestricted`() {
+        val file = File.createTempFile("klause-nl", ".nl").apply {
+            deleteOnExit()
+            writeText(
+                """
+                g3 1 1 0
+                 1 1 0 0 0
+                 1 0
+                 0 0
+                 1 0 0
+                 0 0 0 1
+                 0 0 0 0 0
+                 0 0
+                 0 0
+                 0 0 0 1 0
+                V1 0 1
+                o43
+                v0
+                C0
+                v1
+                r
+                3
+                b
+                4 -1
+                """.trimIndent(),
+            )
+        }
+
+        val output = captureStdout {
+            assertEquals(0, runCli(arrayOf("--exact", "-p", "1", "-e", "cp", file.absolutePath)))
+        }
+
+        assertTrue("v x0=-1" in output.lines(), output)
+    }
+
+    @Test
     fun `the CLI should read a compressed wide binary NL file with a logical row suffix`() {
         val file = File.createTempFile("klause-nl", ".nl.gz").apply {
             deleteOnExit()

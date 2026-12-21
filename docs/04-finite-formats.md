@@ -365,7 +365,10 @@ membership or a product.
 At zero feasibility tolerance, affine float images can also derive exact integer
 predicates and product equalities. With a positive tolerance, an auxiliary integer
 product still records its operands for local search. Its value cannot constrain
-the real result because the defining float rows admit slack.
+the real result because the defining float rows admit slack. A product keeps the
+real operand defined by a scaling row, even when the scale is one. The mixed
+`int2float` row supplies the conversion without an extra finite membership, so
+products of two scaled operands can use numerical polynomial completion.
 
 `float_min`, `float_max`, `array_float_minimum` and `array_float_maximum`
 state extrema over all their operands. Positive tolerance uses linear selector
