@@ -76,22 +76,22 @@ class Xcsp3SelectionTest {
     @Test
     fun `standard and legacy matrix offsets should select the same source entry`() {
         val placements = listOf(
-            "" to "startRowIndex=\"1\" startColIndex=\"1\"",
-            "startRowIndex=\"1\" startColIndex=\"1\"" to "",
-            "startRowIndex=\"1\"" to "startColIndex=\"1\"",
+            """<element><matrix startRowIndex="1" startColIndex="1">""",
+            """<element startRowIndex="1" startColIndex="1"><matrix>""",
+            """<element startRowIndex="1"><matrix startColIndex="1">""",
         )
         val matrices = listOf(
             "" to "(1,2)(3,4)",
             """<var id="a">1</var><var id="b">2</var><var id="c">3</var><var id="d">4</var>""" to "(a,b)(c,d)",
         )
-        for ((parent, matrixAttrs) in placements) {
+        for (opening in placements) {
             for ((extraVars, matrix) in matrices) {
                 val parsed = Xcsp3.parse(
                     """
                     <instance><variables>
                     $extraVars<var id="i">1</var><var id="j">1</var><var id="v">1..4</var>
                     </variables>
-                    <constraints><element $parent><matrix $matrixAttrs>$matrix</matrix>
+                    <constraints>$opening$matrix</matrix>
                     <index>i j</index><value>v</value></element></constraints></instance>
                     """.trimIndent(),
                 )
@@ -109,18 +109,18 @@ class Xcsp3SelectionTest {
     @Test
     fun `conflicting or invalid matrix offsets should be rejected`() {
         val cases = listOf(
-            "startRowIndex=\"1\"" to "startRowIndex=\"2\"",
-            "startColIndex=\"1\"" to "startColIndex=\"2\"",
-            "" to "startRowIndex=\"bad\"",
-            "" to "startColIndex=\"bad\"",
-            "" to "startIndex=\"1\"",
+            """<element startRowIndex="1"><matrix startRowIndex="2">""",
+            """<element startColIndex="1"><matrix startColIndex="2">""",
+            """<element><matrix startRowIndex="bad">""",
+            """<element><matrix startColIndex="bad">""",
+            """<element><matrix startIndex="1">""",
         )
-        for ((parent, matrixAttrs) in cases) {
+        for (opening in cases) {
             assertFailsWith<UnsupportedXcsp3Exception> {
                 Xcsp3.parse(
                     """
                     <instance><variables><var id="i">1..2</var><var id="j">1..2</var><var id="v">1..4</var></variables>
-                    <constraints><element $parent><matrix $matrixAttrs>(1,2)(3,4)</matrix>
+                    <constraints>$opening(1,2)(3,4)</matrix>
                     <index>i j</index><value>v</value></element></constraints></instance>
                     """.trimIndent(),
                 )
