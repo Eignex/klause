@@ -15,6 +15,7 @@ internal fun PropagationState.maintainGeneralCapWindow(
     canDrop: (Int) -> Boolean,
     keep: (Int) -> Boolean,
     references: LearnedReferenceScope? = null,
+    retiredPerMille: Int = 0,
 ): Int {
     learned.capCalls++
     if (incremental || nativeEngine != null || pendingFiniteMutation != null || rootFixpointPending || runCancelled) {
@@ -30,8 +31,7 @@ internal fun PropagationState.maintainGeneralCapWindow(
         budget.visit(0L, 64L)
         // Permanent rows (model blockers, channeling clauses, the objective cutoff) never retire and sit outside the
         // cap; counting them would retire every reducible row once they outgrow it.
-        learned.capRanking.advance(cap, 0, budget,
-            generalCapPolicy(budget, canDrop, keep, references))
+        learned.capRanking.advance(cap, 0, budget, generalCapPolicy(budget, canDrop, keep, references), retiredPerMille)
     } catch (_: ReclamationPreparation.Deferred) {
         // Completed row transactions retain their handles; each resumed row rechecks its current owners.
         false

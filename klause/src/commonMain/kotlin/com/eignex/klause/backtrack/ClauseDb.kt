@@ -48,6 +48,7 @@ internal fun forgetWindow(
     cancelled: () -> Boolean,
     admittedBefore: Long = Long.MAX_VALUE,
     references: LearnedReferenceScope? = null,
+    retiredPerMille: Int = 0,
 ) {
     val retired = session.maintainCapWindow(cap,
         (params.learnedMemoryWork - (session.work - startWork)).coerceAtLeast(0L),
@@ -58,7 +59,8 @@ internal fun forgetWindow(
                     !session.learnedClauseUsedSinceReduction(index)))
         }, nativePolicy = if (session.usesNativeSat) NativeCapConfiguration(
             params.tieredLearnedDb, params.lbdGlueThreshold, params.midLbdThreshold,
-        ) else null, polling = params.cancellation.stopPolling, references = references) { index ->
+        ) else null, polling = params.cancellation.stopPolling, references = references,
+        retiredPerMille = retiredPerMille) { index ->
         val lbd = session.learnedClauseLbd(index)
         if (!params.tieredLearnedDb) {
             lbd <= params.lbdGlueThreshold

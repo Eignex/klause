@@ -43,6 +43,31 @@ class LearnedCapRankingTest {
     }
 
     @Test
+    fun `a pass retiring a share of idle rows should retire the worst of them below the cap`() {
+        val lbds = intArrayOf(4, 9, 3, 8, 12, 5, 2, 7)
+        val kept = setOf(4)
+        val candidates = IntArrayList().apply { repeat(lbds.size) { add(it) } }
+        val alive = BooleanArray(lbds.size) { true }
+        val policy = object : LearnedCapPolicy {
+            override fun alive(index: Int): Boolean = alive[index]
+            override fun lbd(index: Int): Int = lbds[index]
+            override fun prepare(index: Int): Boolean = true
+            override fun keep(index: Int): Boolean = index in kept
+            override fun retire(index: Int): Boolean {
+                alive[index] = false
+                return true
+            }
+            override fun visited() = Unit
+        }
+
+        val completed = LearnedCapRanking(candidates).advance(100, 0,
+            ReclamationPreparation(Long.MAX_VALUE, Long.MAX_VALUE, { false }, {}), policy, retiredPerMille = 500)
+
+        assertTrue(completed)
+        assertContentEquals(booleanArrayOf(true, false, true, false, true, true, true, false), alive)
+    }
+
+    @Test
     fun `a deferred admission comparison should preserve completed row policy`() {
         val candidates = IntArrayList().apply { repeat(3) { add(it) } }
         val ranking = LearnedCapRanking(candidates)

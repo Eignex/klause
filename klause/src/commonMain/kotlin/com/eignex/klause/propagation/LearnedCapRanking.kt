@@ -34,6 +34,11 @@ internal class LearnedCapRanking(private val candidates: IntArrayList) {
     private var cleanupRevision = 0L
     private var cleanupRead = 0
     private var afterCleanup = Stage.Collect
+    // A pass that retires a share of its idle rows ranks every idle row before it retires any, so the share it retires is
+    // the worst of them rather than of a prefix. The share and the idle count belong to the pass and survive its windows.
+    private var idleRetiredPerMille = 0
+    private var idleRows = 0
+    private var idleLimit = Int.MAX_VALUE
     var passes = 0L
         private set
     val hasPending: Boolean get() = read > 0 || stage != Stage.Collect
@@ -57,6 +62,9 @@ internal class LearnedCapRanking(private val candidates: IntArrayList) {
         cleanupRevision = retirementRevision
         cleanupRead = 0
         afterCleanup = Stage.Collect
+        idleRetiredPerMille = 0
+        idleRows = 0
+        idleLimit = Int.MAX_VALUE
     }
 
     fun invalidateRetiredHandles() {
@@ -72,8 +80,18 @@ internal class LearnedCapRanking(private val candidates: IntArrayList) {
         sample.ownedReferences(this, 4L, protected)
     }
 
-    fun advance(cap: Int, fixedFloor: Int, budget: ReclamationPreparation, policy: LearnedCapPolicy): Boolean {
+    // `retiredPerMille` asks a pass that starts here to retire that share of its idle rows, the rows `keep` declines,
+    // besides holding the cap. A continuation keeps the share its pass started with.
+    fun advance(
+        cap: Int,
+        fixedFloor: Int,
+        budget: ReclamationPreparation,
+        policy: LearnedCapPolicy,
+        retiredPerMille: Int = 0,
+    ): Boolean {
+        require(retiredPerMille in 0..PER_MILLE)
         prepared = -1
+        if (stage == Stage.Collect && read == 0 && heapSize == 0) idleRetiredPerMille = retiredPerMille
         while (true) {
             if ((stage == Stage.Collect || stage == Stage.Trim) && observedRetirementRevision != retirementRevision) {
                 afterCleanup = stage
@@ -81,12 +99,16 @@ internal class LearnedCapRanking(private val candidates: IntArrayList) {
                 cleanupRevision = retirementRevision
                 stage = Stage.Clean
             }
-            val limit = (cap.toLong() - fixedFloor - floor).coerceAtLeast(0L).toInt()
+            val limit = minOf((cap.toLong() - fixedFloor - floor).coerceAtLeast(0L).toInt(), idleLimit)
             when (stage) {
                 Stage.Collect -> {
                     if (heapSize > limit) {
                         stage = Stage.Trim
                     } else if (read == candidates.size) {
+                        if (idleRetiredPerMille > 0 && idleLimit == Int.MAX_VALUE) {
+                            idleLimit = idleRows - (idleRows.toLong() * idleRetiredPerMille / PER_MILLE).toInt()
+                            continue
+                        }
                         budget.visit(8L)
                         budget.visit(0L)
                         candidates.truncateTo(write)
@@ -134,6 +156,7 @@ internal class LearnedCapRanking(private val candidates: IntArrayList) {
             stage = Stage.Trim
         } else {
             pending = index
+            idleRows++
             stage = Stage.Admit
         }
         read++
@@ -269,4 +292,8 @@ internal class LearnedCapRanking(private val candidates: IntArrayList) {
     }
 
     private enum class Stage { Collect, Admit, Up, Down, Retire, Trim, Clean }
+
+    private companion object {
+        const val PER_MILLE = 1000
+    }
 }
