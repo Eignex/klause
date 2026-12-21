@@ -13,6 +13,7 @@ internal fun PropagationState.maintainGeneralCapWindow(
     cancelled: () -> Boolean,
     canDrop: (Int) -> Boolean,
     keep: (Int) -> Boolean,
+    references: LearnedReferenceScope? = null,
 ): Int {
     learned.capCalls++
     if (incremental || nativeEngine != null || pendingFiniteMutation != null || rootFixpointPending || runCancelled) {
@@ -29,7 +30,7 @@ internal fun PropagationState.maintainGeneralCapWindow(
         // Permanent rows (model blockers, channeling clauses, the objective cutoff) never retire and sit outside the
         // cap; counting them would retire every reducible row once they outgrow it.
         learned.capRanking.advance(cap, 0, budget,
-            generalCapPolicy(budget, canDrop, keep))
+            generalCapPolicy(budget, canDrop, keep, references))
     } catch (_: ReclamationPreparation.Deferred) {
         // Completed row transactions retain their handles; each resumed row rechecks its current owners.
         false
@@ -42,6 +43,7 @@ private fun PropagationState.generalCapPolicy(
     budget: ReclamationPreparation,
     mayDrop: (Int) -> Boolean,
     retain: (Int) -> Boolean,
+    scope: LearnedReferenceScope?,
 ): LearnedCapPolicy = object : LearnedCapPolicy {
     override fun alive(index: Int): Boolean = !learned.retiredOf(index)
     private var references: BooleanArray? = null
@@ -52,14 +54,18 @@ private fun PropagationState.generalCapPolicy(
             return learned.store[index, GeneralLearnedRows.BOOL_REASONS] > 0 ||
                 learned.store[index, GeneralLearnedRows.STAGES] and 4 != 0
         }
-        if (!budget.supports(learned.size.toLong(), learned.size.toLong())) {
+        val shared = scope?.references?.takeIf { it.size == learned.size }
+        if (shared == null && references == null &&
+            !budget.supports(learned.size.toLong(), learned.size.toLong())
+        ) {
             return hasLearnedReason(baseFactorCount + index, budget)
         }
-        val snapshot = references ?: run {
+        val snapshot = shared ?: references ?: run {
             budget.visit(learned.size.toLong(), learned.size.toLong())
             BooleanArray(learned.size).also {
                 collectLearnedReferences(it) { budget.visit() }
                 references = it
+                scope?.references = it
             }
         }
         return snapshot[index]
@@ -126,4 +132,10 @@ private fun containsLearnedReason(reasons: IntArray, factor: Int, budget: Reclam
         if (reason == factor) return true
     }
     return false
+}
+
+// One reference snapshot shared by the cap windows a caller runs without propagating between them. The snapshot is
+// exact while the trail stays put, and retiring an unreferenced row changes no other row's references.
+internal class LearnedReferenceScope {
+    internal var references: BooleanArray? = null
 }
