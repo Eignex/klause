@@ -72,6 +72,8 @@ interval that may cross a pole leaves its image open.
 Exact general functions, including Euclidean norms, use the
 [real-function theory](19-nonlinear-arithmetic.md#transcendental-real-arithmetic).
 The shared function source retains the ordinary LP or MPS factor view.
+An indicator column keeps an integer coordinate for function arguments,
+objectives and output. A separate Boolean literal activates its guarded rows.
 Euclidean norm enforces its squared equality
 and a nonnegative result. The CLI reports `UNKNOWN` under positive feasibility
 tolerance for functions outside the numerical quadratic lifting. Explicit
@@ -283,8 +285,9 @@ coefficients and bounds beyond the consecutive-integer range of binary64.
 Under zero feasibility tolerance, `toProblem` keeps parsed decimals in exact
 `Linear` rows, clearing denominators without rounding. Real bounds become exact
 rows and integer columns keep integrality. Indicator rows lower to implied `Linear`
-rows over Boolean literals, lowering binary indicator columns directly to Booleans
-and channeling non-binary indicator columns through inequality reifications; numerical rows
+rows over Boolean literals. A binary indicator lowered directly to a Boolean
+retains a unit clause for each value excluded by its bounds. Integer-backed
+indicators use inequality reifications. Numerical rows
 enabled by a Boolean pin retain that premise, so retraction removes their authority.
 Objectives over integer backings have an exact mapping back to their original
 units.

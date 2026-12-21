@@ -170,7 +170,14 @@ internal fun lowerLinearSource(
         stop.charge(1L)
         if (stop()) return null
         val reference = columns[index]
-        if (Term.isBool(reference)) continue
+        if (Term.isBool(reference)) {
+            fun excludes(value: SemanticRational): Boolean =
+                (variable.lower != null && variable.lower > value) || (variable.upper != null && variable.upper < value)
+            val lit = Term.lit(reference)
+            if (excludes(SemanticRational.ZERO)) factors += Clause(intArrayOf(lit))
+            if (excludes(SemanticRational.ONE)) factors += Clause(intArrayOf(Lit.negate(lit)))
+            continue
+        }
         if (floating) {
             val id = Term.realVar(reference)
             variable.lower?.let { realLower[id] = projected(it.fraction()) }

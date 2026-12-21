@@ -49,7 +49,8 @@ internal fun MpsModel.compileQuadratics(
         throw MpsLoweringException("quadratic source feasibility under positive tolerance requires a source attachment")
     }
     val source = checkNotNull(captureQuadraticSource(sections, policy, ExecutionControl.Never, foldDeclarations = true))
-    val view = checkNotNull(lowerQuadraticSource(source, source.linearized, settings, ExecutionControl.Never))
+    val view = checkNotNull(lowerQuadraticSource(source, source.linearized, settings, ExecutionControl.Never,
+        allowBooleanIndicators = !hasFunctionConstraints))
     val columns = source.variables.mapIndexed { index, column ->
         val term = view.columns[index]
         when {
