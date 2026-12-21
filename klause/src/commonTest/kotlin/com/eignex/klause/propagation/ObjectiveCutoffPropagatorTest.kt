@@ -1,8 +1,10 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.bigIntOf
@@ -47,6 +49,31 @@ class ObjectiveCutoffPropagatorTest {
 
         assertEquals(true, session.boolValue(0))
         assertEquals(4L, session.intDomain(0).max)
+    }
+
+    @Test
+    fun `a cutoff over Boolean terms alone pins each term heavier than the slack`() {
+        val session = PropagationSession(Problem(3, 0, emptyArray(), emptyList()))
+        session.holdObjectiveCutoff(longArrayOf(4, 1, 1), longArrayOf())
+
+        session.tightenObjectiveCutoff(bigIntOf(2))
+
+        assertEquals(false, session.boolValue(0))
+        assertNull(session.boolValue(1))
+    }
+
+    @Test
+    fun `a conflict through a Boolean-only cutoff learns the negated decision that caused it`() {
+        val clauses = listOf(Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true))),
+            Clause(intArrayOf(Lit.make(1, true), Lit.make(2, false))))
+        val session = PropagationSession(Problem(3, 0, emptyArray(), clauses))
+        session.holdObjectiveCutoff(longArrayOf(2, 2, 0), longArrayOf())
+        session.tightenObjectiveCutoff(bigIntOf(3))
+
+        val conflict = assertIs<PropagationResult.Unsat>(session.pinBool(0, true))
+
+        val learned = assertIs<ConflictAnalyzer.AnalysisResult.Learned>(conflict.learnedClause)
+        assertEquals(listOf(Lit.make(0, false)), learned.literals.toList())
     }
 
     @Test

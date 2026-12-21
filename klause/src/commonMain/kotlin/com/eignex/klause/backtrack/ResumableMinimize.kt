@@ -601,9 +601,10 @@ internal class ResumableMinimize(
         var intWeighted = false
         var single = -1
         var multiple = false
-        // The cutoff row covers every term or is not held: a term the row leaves out could pay for a larger row sum in
-        // an improving solution. Its integer terms rule out the native SAT lane, which only takes problems without
-        // integer variables.
+        // Every discrete objective holds its incumbent cutoff as a constraint with reasons: a single integer variable
+        // through its bound clause, any other objective through the cutoff row, whatever mix of Boolean and integer
+        // terms it has. The row covers every term or is not held: a term the row leaves out could pay for a larger row
+        // sum in an improving solution.
         var rowBools = 0
         var rowInts = 0
         var uncovered = false
@@ -629,7 +630,7 @@ internal class ResumableMinimize(
         if (!boolWeighted && discreteObjective && single >= 0 && !multiple) {
             singleObj = SingleIntObjective(single, objective.intCoefficientValues[single] > 0L)
         }
-        cutoffRow = discreteObjective && !uncovered && rowInts > 0 && rowBools + rowInts > 1 && singleObj == null
+        cutoffRow = discreteObjective && !uncovered && rowBools + rowInts > 0 && singleObj == null
         if (params.objectiveGuidedValues && (boolWeighted || intWeighted)) {
             params = params.copy(valueSelector = SolutionGuided(IndomainBest(objective)))
         }
@@ -659,6 +660,8 @@ internal class ResumableMinimize(
                 rebindable = rebindable,
             )).also {
                 if (params.integerRowLearning) it.enableIntegerRowLearning()
+                // The native SAT lane keeps clauses only and holds no row; there the cutoff stays with node pruning.
+                if (it.usesNativeSat) cutoffRow = false
                 if (cutoffRow) it.holdObjectiveCutoff(objective.boolWeightValues, objective.intCoefficientValues)
                 // A repair's row rests on its caller's cutoff, which no peer shares.
                 if (cutoffRow && rebindable) it.withholdsExports = true
