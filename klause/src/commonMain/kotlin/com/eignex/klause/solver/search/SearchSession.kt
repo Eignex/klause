@@ -837,6 +837,7 @@ class SearchSession(
     internal val glueClauseCount: Long get() = learning.glueClauses
 
     internal val rootFixedCount: Int get() = trail.rootFixedCount
+    internal val trailSize: Int get() = trail.size
 
     internal fun learnedLifecycle(): Map<String, Long> = learning.lifecycle.snapshot()
 
