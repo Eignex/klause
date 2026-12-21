@@ -90,8 +90,9 @@ internal class IntEventMachinery private constructor(
         return work
     }
 
-    inline fun forEachWatcher(packed: Int, charge: (Long) -> Unit, action: (Int) -> Unit) {
+    inline fun forEachWatcher(packed: Int, includeOverflow: Boolean, charge: (Long) -> Unit, action: (Int) -> Unit) {
         for (k in baseOffsets[packed] until baseOffsets[packed + 1]) action(baseFlat[k])
+        if (!includeOverflow) return
         val index = overflow
         val list = index?.get(packed)
         if (index != null) charge(index.lookupWork)

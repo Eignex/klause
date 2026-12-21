@@ -138,8 +138,8 @@ internal fun PropagationState.prepareReclamation(
         retained[i] = retained[i] || (i != expiredSubtreeIntegerRowIndex && !learned.retiredOf(i) &&
             (learned.store[i, GeneralLearnedRows.PERMANENT] == 1 || keep(i, learned.store[i, GeneralLearnedRows.LBD])))
     }
-    budget.atomic(propQueue.size.toLong() * 3L + atoms.dirtyFactors.size * 3L + learned.pendingAttach.size,
-        (propQueue.size.toLong() + atoms.dirtyFactors.size) * Int.SIZE_BYTES)
+    budget.atomic(factorQueue.size.toLong() * 3L + atoms.dirtyFactors.size * 3L + learned.pendingAttach.size,
+        (factorQueue.size.toLong() + atoms.dirtyFactors.size) * Int.SIZE_BYTES)
     watches.prepareStagedRemap(budget)
     budget.atomic(watches.pos.primitiveCapacityBytes,
         (watches.pos.primitiveCapacityBytes + watches.pos.referenceCapacity * Long.SIZE_BYTES) * 2L)

@@ -24,6 +24,35 @@ import kotlin.test.assertTrue
 
 class PropagationPreparationTest {
     @Test
+    fun `a paused restart after undo should wake learned implications beyond the source factors`() {
+        val problem = Problem(20, 0, emptyArray(), listOf(Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true)))))
+        for (costAware in listOf(false, true)) {
+            var paused = false
+            val preparation = PropagationPreparation(
+                problem, ExecutionControl { paused }, 0, false, costAware = costAware,
+            )
+            val session = assertNotNull((1..1000).firstNotNullOfOrNull { preparation.advance() })
+            for (v in 1 until problem.numBoolVars - 1) {
+                val clause = Clause(intArrayOf(Lit.make(v, false), Lit.make(v + 1, true)))
+                assertIs<PropagationResult.Implied>(session.addLearnedClause(clause, lbd = 2))
+            }
+            assertIs<PropagationResult.Implied>(session.pinBool(0, true))
+            assertIs<PropagationResult.Implied>(session.addLearnedClause(Clause(intArrayOf(Lit.make(0, true))), 1))
+            session.popLast()
+
+            val restart = session.prepareRestartClauseFixpoint()
+            paused = true
+            assertNull(restart.next())
+            assertNull(session.boolValue(19))
+            paused = false
+            assertIs<PropagationResult.Implied>(restart.asSequence().filterNotNull().last())
+
+            assertEquals(0, session.decisionLevel)
+            for (v in 0 until problem.numBoolVars) assertEquals(true, session.boolValue(v))
+        }
+    }
+
+    @Test
     fun `a false lower bound should wake for a true signed term only`() {
         val session = lowerBoundMixedSession(selector = false)
         val before = session.learnedLifecycle()["factorOtherFires"]
@@ -228,7 +257,7 @@ class PropagationPreparationTest {
         cancelled = false
         var session: PropagationSession? = null
         while (session == null) session = preparation.advance()
-        assertNotNull(session.explanationState.propagationSchedule)
+        assertNotNull(session.explanationState.factorQueue.schedule)
         assertFalse(session.fixpointCancelled)
         assertEquals(IntDomain(0, 3), session.intDomain(0))
         assertEquals(IntDomain(0, 3), session.intDomain(1))

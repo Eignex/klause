@@ -110,7 +110,7 @@ class PropagationSession private constructor(
         }).also {
             it.cancelFloor = propagationCancelFloor
             it.cumulativeUnarySubsets = cumulativeUnarySubsets
-            if (costAware) it.propagationSchedule = PropagationSchedule()
+            if (costAware) it.factorQueue.schedule = PropagationSchedule()
         }
     private val state: PropagationState get() = checkNotNull(retainedState) { "propagation session is released" }
     private var retiredWork = 0L
@@ -411,7 +411,7 @@ class PropagationSession private constructor(
     internal val cancelRequested: Boolean get() = state.work >= state.workLimit || cancellation.pollStop()
 
     internal fun extensionalDensities(variable: Int, values: LongArray, maxVisits: Int = 65_536): DoubleArray? {
-        if (fixpointCancelled || state.propQueue.isNotEmpty() || state.dirtyBools.isNotEmpty() ||
+        if (fixpointCancelled || state.factorQueue.pending || state.dirtyBools.isNotEmpty() ||
             state.dirtyInts.isNotEmpty()
         ) {
             return null
@@ -1600,7 +1600,7 @@ class PropagationSession private constructor(
     internal fun learnedLifecycle(): Map<String, Long> = retainedState?.let {
         val counts = it.learned.lifecycle.snapshot() +
             (it.nativeEngine?.capWindowStatistics() ?: it.learned.capWindowStatistics()) +
-            (it.propagationSchedule?.snapshot() ?: emptyMap()) +
+            (it.factorQueue.schedule?.snapshot() ?: emptyMap()) +
             (if (it.learned.retainedQueryUses == 0L) emptyMap()
             else mapOf("coreQueryLearningConsumed" to it.learned.retainedQueryUses)) + conflictAccounting(it)
         if (it.integerRowLearning) counts + IntegerLearningDecline.entries.associate { cause ->
@@ -1648,7 +1648,8 @@ class PropagationSession private constructor(
         retainedState?.preparationStatistics() ?: retiredPreparationStatistics
 
     internal fun configureScheduling(costAware: Boolean = false) {
-        state.propagationSchedule = if (costAware) state.propagationSchedule ?: PropagationSchedule() else null
+        val queue = state.factorQueue
+        queue.schedule = if (costAware) queue.schedule ?: PropagationSchedule() else null
     }
 
     /** Retained learned-constraint slot count, including PB constraints and integer rows.

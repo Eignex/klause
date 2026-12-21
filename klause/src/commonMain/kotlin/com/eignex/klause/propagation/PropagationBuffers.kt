@@ -12,8 +12,7 @@ internal class PropagationBuffers(
     val dirtyBools: IntArrayDeque,
     val dirtyInts: IntArrayDeque,
     val intEvents: IntEventMachinery,
-    val propQueue: IntArrayDeque,
-    val propStamp: IntArray,
+    val factorQueue: PropagationQueue,
     val booleanReasons: BooleanReasons,
     val intLevel: IntArray,
     val intMinLevel: IntArray,
@@ -57,10 +56,9 @@ internal class PropagationBuffers(
             }
             @Suppress("UNCHECKED_CAST")
             val intDomains = domains as Array<IntDomain>
-            val dirtyBoolCapacity = if (projection.mixedClauseWatches) 8 else problem.numBoolVars.coerceAtLeast(8)
-            val dirtyBools = IntArrayDeque(initialCapacity = dirtyBoolCapacity)
+            val dirtyBools = propagationDeque(problem.numBoolVars, projection.mixedClauseWatches)
             yield(null)
-            val dirtyInts = IntArrayDeque(initialCapacity = problem.numIntVars.coerceAtLeast(8))
+            val dirtyInts = propagationDeque(problem.numIntVars)
             yield(null)
             var events: IntEventMachinery? = null
             for (next in IntEventMachinery.preparation(projection)) {
@@ -68,12 +66,11 @@ internal class PropagationBuffers(
                 yield(null)
             }
             val intEvents = checkNotNull(events)
-            // The native sweep does not enqueue its base clauses in the general queue.
-            val propQueueCapacity = if (projection.mixedClauseWatches) 8 else problem.numFactors.coerceAtLeast(8)
-            val propQueue = IntArrayDeque(initialCapacity = propQueueCapacity)
-            yield(null)
-            val propStamp = IntArray(problem.numFactors.coerceAtLeast(8))
-            yield(null)
+            var factorQueue: PropagationQueue? = null
+            for (next in PropagationQueue.preparation(projection)) {
+                if (next != null) factorQueue = next
+                yield(null)
+            }
             val pins = checkNotNull(assignments)
             var booleanReasons: BooleanReasons? = null
             for (next in BooleanReasons.preparation(pins, problem.numBoolVars)) {
@@ -146,8 +143,7 @@ internal class PropagationBuffers(
                 dirtyBools,
                 dirtyInts,
                 intEvents,
-                propQueue,
-                propStamp,
+                checkNotNull(factorQueue),
                 checkNotNull(booleanReasons),
                 intLevel,
                 intMinLevel,

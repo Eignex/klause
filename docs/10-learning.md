@@ -204,7 +204,10 @@ handle after permanent and tier protection. It retains live and pending
 reasons, separates logical retirement from posting and storage release and
 remaps indexes only at compaction. General CP applies the same lifecycle to
 clauses and learned arithmetic rows, including saved integer reasons.
-Interruptions preserve pending cleanup and its charges.
+Interruptions preserve pending cleanup and its charges. A general restart
+defers unfired learned attachments before resetting the worklist. Compaction
+remaps pending factor IDs in both the worklist and the atom wake queue.
+Native clause propagation advances its own trail cursor.
 
 Root simplification retires a pure-Boolean clause it has replaced through an opaque
 admission handle captured before the replacement is admitted. Captured handles hold
