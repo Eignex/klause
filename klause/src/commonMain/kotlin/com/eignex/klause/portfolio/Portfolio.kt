@@ -1633,6 +1633,7 @@ private fun PortfolioWorker.schedulingArm() = SchedulingArm(
     restartingSearch = restartingSearch,
     permitsSourceProofs = permitsSourceProofs,
     canonicalIncumbentIsCutoff = canonicalIncumbentIsCutoff,
+    acceptsInstructionBudget = acceptsInstructionBudget,
     constructionNanos = constructionNanos,
 )
 

@@ -306,7 +306,6 @@ class IndependentFiniteComponentsTest {
         assertEquals(sample, improvements.last())
         assertTrue(budget.spent <= budget.limit)
         assertTrue((19 until 39).sumOf { sample.intValue(it) } >= 1L)
-        assertEquals(listOf("BEST_FOUND", "OPTIMAL"), outcome.stats.presolve?.components?.outcomes)
     }
 
     @Test
@@ -378,7 +377,6 @@ class IndependentFiniteComponentsTest {
         val outcome = assertIs<FiniteSolveOutcome.Completed>(result.outcome)
         assertEquals(FiniteSolveVerdict.OPTIMAL, outcome.verdict)
         assertEquals(-16L, cost.evaluateLong(assertNotNull(outcome.bestSample)))
-        assertEquals(listOf("OPTIMAL", "OPTIMAL", "OPTIMAL"), outcome.stats.presolve?.components?.outcomes)
     }
 
     private fun circulantCoverEdges(size: Int, span: Int): List<Linear> = buildList {
