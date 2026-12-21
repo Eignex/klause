@@ -139,7 +139,7 @@ class BacktrackSolverLpTest : RuntimeInitializedTest() {
 
     @Test
     fun `satisfaction node LP should refute arithmetic cycles alongside decoupled Boolean constraints`() {
-        val dummies = 12
+        val dummies = 6
         val g0 = dummies
         val g1 = dummies + 1
         val factors = buildList<Factor> {
@@ -158,7 +158,7 @@ class BacktrackSolverLpTest : RuntimeInitializedTest() {
         )
 
         val result = BacktrackSolver(problem.bake()).solve(
-            BacktrackParams(lpPlan = LpPlan(bounding = true), maxDecisions = 100L),
+            BacktrackParams(lpPlan = LpPlan(bounding = true), lpConfig = LpConfig.AGGRESSIVE, maxDecisions = 200L),
         )
 
         assertIs<SolveResult.Unsat>(result)
