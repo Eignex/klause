@@ -6,6 +6,7 @@ import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.ProblemSettings
@@ -66,6 +67,7 @@ internal class FlatZincCompiler(
     internal var lowerBooleanZeroSums: Boolean = true
     internal var floatRepresentations: Map<String, FloatRepresentation> = emptyMap()
     internal val floatVars = HashMap<String, FloatCoordinate>()
+    private val narrowedFloats = HashMap<Int, FloatCoordinate>()
     internal val arrays = HashMap<String, FlatZincArray>()
     internal val intDomains = ArrayList<IntDomain>()
     internal val divModRelations = com.eignex.klause.lowering.DivModRelationIndex()
@@ -112,6 +114,18 @@ internal class FlatZincCompiler(
             currentLine = decl.line
             currentCol = decl.col
             processDecl(decl)
+        }
+        if (narrowedFloats.isEmpty()) return
+        // A later alias can narrow a coordinate already captured by several names and arrays.
+        for (entry in floatVars.entries) {
+            narrowedFloats[entry.value.varId]?.let { entry.setValue(it) }
+        }
+        for (entry in arrays.entries) {
+            val array = entry.value as? FlatZincArray.Vars ?: continue
+            val coordinates = array.floatCoordinates ?: continue
+            if (coordinates.any { it.varId in narrowedFloats }) {
+                entry.setValue(array.copy(floatCoordinates = coordinates.map { narrowedFloats[it.varId] ?: it }))
+            }
         }
     }
 
@@ -264,15 +278,30 @@ internal class FlatZincCompiler(
                 intVars[name] = id
             }
 
-            is FznType.FloatRange, FznType.FloatAny -> {
-                val fb = resolveFloatElement(rhs, name)
-                floatVars[name] = fb
-            }
+            is FznType.FloatRange, FznType.FloatAny -> floatVars[name] = resolveFloatAlias(rhs, name, type)
 
             is FznType.SetOfInt, is FznType.Array -> failHere(
                 "`$name`: unexpected aliased type ${type::class.simpleName}",
             )
         }
+    }
+
+    private fun resolveFloatAlias(rhs: FznExpr, name: String, type: FznType): FloatCoordinate {
+        val coordinate = resolveFloatElement(rhs, name)
+        if (type !is FznType.FloatRange) return coordinate
+        val id = coordinate.varId
+        val lo = maxOf(realLo[id], type.lo)
+        val hi = minOf(realHi[id], type.hi)
+        if (lo > hi) {
+            // Disjoint intervals can still overlap within tolerance. Keep the column valid for the LP.
+            postExactFloatLinear(doubleArrayOf(1.0), intArrayOf(id), LinearOp.GE, type.lo)
+            postExactFloatLinear(doubleArrayOf(1.0), intArrayOf(id), LinearOp.LE, type.hi)
+        } else if (lo != realLo[id] || hi != realHi[id]) {
+            realLo[id] = lo
+            realHi[id] = hi
+            narrowedFloats[id] = FloatCoordinate(id, lo, hi)
+        }
+        return coordinate
     }
 
     internal fun recordEnumLabels(d: FznVarDecl) {
@@ -366,7 +395,7 @@ internal class FlatZincCompiler(
             }
             for ((i, e) in value.elements.withIndex()) {
                 if (coordinates != null) {
-                    val fb = resolveFloatElement(e, "$name[${i + 1}]")
+                    val fb = resolveFloatAlias(e, "$name[${i + 1}]", type.element)
                     varIds[i] = fb.varId
                     coordinates.add(fb)
                 } else {

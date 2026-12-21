@@ -219,6 +219,11 @@ stays authoritative. `BoundOverride.Open` keeps a genuinely open side, and the
 finite placeholder endpoints carry no source-bound authority. Rational real
 endpoints must be exactly representable in binary64 and are never rounded.
 
+Scalar float aliases and initialized float arrays share the original real
+coordinate. Their declared ranges intersect on that coordinate. If the intervals
+are disjoint, the alias bounds remain separate rows so the feasibility tolerance
+can still admit a point.
+
 When effective endpoints differ
 from the defaults, the output protocol prints them and withholds default-source
 refutation, unboundedness and optimum markers.
@@ -358,8 +363,9 @@ consumers install alternatives privately; an LP relaxation alone never establish
 membership or a product.
 
 At zero feasibility tolerance, affine float images can also derive exact integer
-predicates. A positive tolerance keeps the real comparison without that substitution:
-the defining float rows admit slack, so their affine image need not be exact.
+predicates and product equalities. With a positive tolerance, an auxiliary integer
+product still records its operands for local search. Its value cannot constrain
+the real result because the defining float rows admit slack.
 
 `float_min`, `float_max`, `array_float_minimum` and `array_float_maximum`
 state extrema over all their operands. Positive tolerance uses linear selector
