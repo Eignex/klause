@@ -1,6 +1,7 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.ir.Lit
+import com.eignex.util.arrays.argsortBy
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigInt
@@ -12,9 +13,7 @@ import com.eignex.util.numbers.toLongExact
 // activity by its magnitude `|weights(k)|`; `byWeight` lists the terms heaviest first.
 internal class CutoffBoolTerms(val vars: IntArray, val weights: LongArray) {
     // Magnitudes compare unsigned, so a weight of Long.MIN_VALUE, whose magnitude 2^63 reads negative, sorts heaviest.
-    val byWeight: IntArray = vars.indices
-        .sortedWith { a, b -> magnitude(b).toULong().compareTo(magnitude(a).toULong()) }
-        .toIntArray()
+    val byWeight: IntArray = argsortBy(vars.size) { a, b -> magnitude(b).toULong().compareTo(magnitude(a).toULong()) }
 
     // Unsigned: Long.MIN_VALUE stands for 2^63.
     fun magnitude(k: Int): Long = if (weights[k] < 0L) -weights[k] else weights[k]
