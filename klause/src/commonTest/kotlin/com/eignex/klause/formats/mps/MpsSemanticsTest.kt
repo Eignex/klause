@@ -420,6 +420,28 @@ class MpsSemanticsTest {
     }
 
     @Test
+    fun `large tolerance should never widen a declared binary column beyond zero and one`() {
+        val text = """
+            ROWS
+             N COST
+            COLUMNS
+             X COST -1
+            BOUNDS
+             BV B X
+            ENDATA
+        """.trimIndent()
+        val source = assertNotNull(Mps.parse(text)
+            .toLinearSourceProblem(SemanticOverrides(
+                feasibilityTolerance = SourceTolerance(absolute = SemanticRational.ONE),
+            )))
+
+        assertNotNull(source.checkMpsWitness(listOf(BigFraction.ZERO)))
+        assertNotNull(source.checkMpsWitness(listOf(BigFraction.ONE)))
+        assertNull(source.checkMpsWitness(listOf(BigFraction.MINUS_ONE)))
+        assertNull(source.checkMpsWitness(listOf(BigFraction.ofLong(2))))
+    }
+
+    @Test
     fun `float checking should preserve wide integer coordinates`() {
         val source = assertNotNull(Mps.parse(
             "ROWS\n E R\nCOLUMNS\n X R 1\nRHS\n RHS R 9007199254740993\n" +

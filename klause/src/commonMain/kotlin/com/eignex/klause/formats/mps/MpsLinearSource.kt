@@ -52,7 +52,10 @@ internal fun MpsModel.captureLinearSource(
 ): LinearSourceProblem? {
     if (cancellation()) return null
     val numbers = sourceNumbers()
-    val binaryNames = extensions?.general?.flatMapTo(HashSet()) { it.binaryColumns }.orEmpty()
+    val binaryNames = buildSet {
+        extensions?.binaryColumns?.let(::addAll)
+        extensions?.general?.forEach { addAll(it.binaryColumns) }
+    }
     val bounds = effectiveVariableBounds(policy, numbers, cancellation, binaryNames) ?: return null
     val magnitudes = policy.effectiveMpsMagnitudes()
     val infinite = magnitudes.infiniteBound.toBigFraction()
@@ -72,7 +75,7 @@ internal fun MpsModel.captureLinearSource(
         declarations += when (variable.name) {
             in binaryNames -> {
                 if (variable.name in semiColumns) {
-                    throw MpsLoweringException("a logical operand cannot be semi-continuous")
+                    throw MpsLoweringException("a binary column cannot be semi-continuous")
                 }
                 checkNotNull(binaryColumns).add(index)
                 declaration.copy(integer = true,
@@ -142,6 +145,7 @@ private fun MpsModel.captureExtensions(
         indices[variable.name] = index
     }
     if (written.semiColumns.any { it !in indices }) throw MpsLoweringException("missing semi-continuous column")
+    if (written.binaryColumns.any { it !in indices }) throw MpsLoweringException("missing binary column")
     for (set in written.orderedSets) {
         val record = "ordered set '${set.name}'"
         target += set.capture { name ->

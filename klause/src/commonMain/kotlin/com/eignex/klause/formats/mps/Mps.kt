@@ -65,6 +65,7 @@ object Mps {
 
     private class Var(val name: String, val index: Int) {
         var integer = false
+        var binary = false
         var lower: MpsSourceNumber? = MpsSourceNumber.ZERO
         var upper: MpsSourceNumber? = null // +infinity by default
         var explicitLower = false
@@ -202,6 +203,10 @@ object Mps {
         }
 
         val semiColumns = vars.filter { it.semiRange }.mapTo(HashSet()) { it.name }
+        val binaryColumns = vars.filter { it.binary }.mapTo(HashSet()) { it.name }
+        for (column in binaryColumns) {
+            if (column in semiColumns) mpsError("column '$column' cannot be both binary and semi-continuous")
+        }
         val ordered = orderedSets?.finish(semiColumns)
         val generalConstraints = general?.finish().orEmpty()
         val functions = general?.functions.orEmpty()
@@ -218,11 +223,12 @@ object Mps {
                 variable.integer = true
             }
         }
-        val hasExtensions = ordered != null || semiColumns.isNotEmpty() || generalConstraints.isNotEmpty() ||
-            functions.isNotEmpty() || expressions != null
+        val hasExtensions = ordered != null || semiColumns.isNotEmpty() || binaryColumns.isNotEmpty() ||
+            generalConstraints.isNotEmpty() || functions.isNotEmpty() || expressions != null
         val extensions = if (hasExtensions) {
             MpsExtensions(
                 semiColumns, ordered?.orderedSets.orEmpty(), generalConstraints, functions.toList(), expressions,
+                binaryColumns,
             )
         } else null
         return build(name, sense, rows, vars, objectiveRow, keepDecimals)
@@ -379,23 +385,30 @@ object Mps {
     private fun readBounds(fields: List<String>, varByName: Map<String, Var>, keepDecimals: Boolean) {
         if (fields.size < 2) throw MpsFormatException("BOUNDS line too short: '${fields.joinToString(" ")}'")
         val type = fields[0].uppercase()
-        // A value-less bound (FR/MI/PL/BV) ends at the column; the rest carry a trailing value. This
-        // tolerates the optional bound-set name between the type and the column.
         val valueless = type == "FR" || type == "MI" || type == "PL" || type == "BV"
         if (!valueless && fields.size < 3) {
             mpsError("BOUNDS $type entry needs a column and a value: '${fields.joinToString(" ")}'")
         }
-        // A value-less type usually ends at the column, but writers do emit a redundant trailing value
-        // (`BV BOUND1 C_000047 1.0`). Resolving by name keeps a column that looks numeric winning over
-        // such a stray value.
+        // Fields are positional: `<type> [bound-set] <column> [value]`. A value-less entry may carry a
+        // redundant trailing value (`BV B x 1`) only when the bound-set field is present.
         val col = when {
-            !valueless -> fields[fields.size - 2]
-            fields.size < 3 || fields.last() in varByName -> fields.last()
-            else -> fields[fields.size - 2]
+            !valueless -> when (fields.size) {
+                3 -> fields[1]
+                4 -> fields[2]
+                else -> mpsError("BOUNDS $type entry has unexpected fields: '${fields.joinToString(" ")}'")
+            }
+
+            fields.size == 2 -> fields[1]
+            fields.size == 3 || fields.size == 4 -> fields[2]
+            else -> mpsError("BOUNDS $type entry has unexpected fields: '${fields.joinToString(" ")}'")
         }
         val v = varByName[col] ?: throw MpsFormatException("BOUNDS references unknown column '$col'")
-        val value = if (valueless) MpsSourceNumber.ZERO
-        else parseNum(fields.last(), "bound value", keepDecimals, marker = true)
+        val value = if (valueless) {
+            if (fields.size == 4) parseNum(fields[3], "bound value", keepDecimals = false, marker = true)
+            MpsSourceNumber.ZERO
+        } else {
+            parseNum(fields.last(), "bound value", keepDecimals, marker = true)
+        }
         applyBound(v, type, value)
     }
 
@@ -438,6 +451,7 @@ object Mps {
 
             "BV" -> {
                 v.integer = true
+                v.binary = true
                 v.lower = MpsSourceNumber.ZERO
                 v.upper = MpsSourceNumber.ONE
                 v.explicitLower = true

@@ -1,5 +1,6 @@
 package com.eignex.klause.formats.mps
 
+import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.ir.BoundOverride
 import com.eignex.klause.ir.BoundsOverride
 import com.eignex.klause.ir.NumericAuthority
@@ -9,9 +10,12 @@ import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.solver.pipeline.ExecutionOperation
+import com.eignex.klause.solver.pipeline.ExecutionOptions
 import com.eignex.klause.solver.pipeline.FiniteEngine
+import com.eignex.klause.solver.pipeline.LinearSourceConclusion
 import com.eignex.klause.solver.pipeline.SourceAttachment
 import com.eignex.klause.solver.pipeline.SourceExecutionKind
+import com.eignex.klause.solver.pipeline.SourceExecutionRequest
 import com.eignex.klause.solver.pipeline.SourceSetup
 import com.eignex.klause.solver.pipeline.SourceSetupRequest
 import com.eignex.klause.solver.pipeline.executionKind
@@ -217,5 +221,46 @@ class MpsLinearSourceTest {
 
         assertNull(captured)
         assertTrue(charged >= 3L)
+    }
+
+    @Test
+    fun `optimizing a declared binary column under large tolerance should stay within zero and one`() {
+        val overrides = SemanticOverrides(feasibilityTolerance = SourceTolerance(absolute = SemanticRational.ONE))
+        val variants = listOf(
+            """
+            ROWS
+             N COST
+            COLUMNS
+             x COST -1
+            BOUNDS
+             BV B x
+            ENDATA
+            """.trimIndent(),
+            """
+            ROWS
+             N COST
+            COLUMNS
+             x COST -1
+             1 COST 0
+            BOUNDS
+             BV B x 1
+            ENDATA
+            """.trimIndent(),
+        )
+        for (text in variants) {
+            val source = assertNotNull(Mps.parse(text, overrides).toLinearSourceProblem())
+            val invocation = SourceSetup.prepare(SourceSetupRequest(
+                SourceAttachment(source, ProblemSettings()), ExecutionOperation.OPTIMIZE, FiniteEngine.BACKTRACK,
+            ))
+
+            val outcome = assertNotNull(SourceSetup.execute(SourceExecutionRequest(
+                invocation, ExecutionOptions(), nodeBudget = NodeBudget(100),
+            )).linearSource)
+
+            assertTrue(0 in source.binaryColumns, text)
+            assertEquals(LinearSourceConclusion.OPTIMAL, outcome.conclusion, text)
+            assertEquals(BigFraction.MINUS_ONE, outcome.incumbent?.objective, text)
+            assertEquals(BigFraction.ONE, outcome.incumbent?.values?.first(), text)
+        }
     }
 }

@@ -6,12 +6,13 @@ import com.eignex.klause.formats.MipGeneralRelation
 import com.eignex.klause.formats.MipOrderedSet
 import com.eignex.util.numbers.BigFraction
 
-internal class MpsExtensions(
+internal data class MpsExtensions(
     val semiColumns: Set<String>,
     val orderedSets: List<MipOrderedSet>,
     val general: List<MipGeneralRelation> = emptyList(),
     val functions: List<MipFunctionalConstraint> = emptyList(),
     val expressions: MipExpressionSections? = null,
+    val binaryColumns: Set<String> = emptySet(),
 )
 
 internal class MpsOrderedSets {

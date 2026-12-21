@@ -360,6 +360,77 @@ class MpsTest {
     }
 
     @Test
+    fun `valueless bounds with a redundant value should bind the positional column`() {
+        val cases = listOf(
+            Triple("BV B x 1", MpsVar("x", integer = true, lower = 0.0, upper = 1.0), true),
+            Triple("FR B x 0", MpsVar("x", integer = false, lower = null, upper = null), false),
+            Triple("MI B x 0", MpsVar("x", integer = false, lower = null, upper = null), false),
+            Triple("PL B x 0", MpsVar("x", integer = false, lower = 0.0, upper = null), false),
+            Triple("BV x", MpsVar("x", integer = true, lower = 0.0, upper = 1.0), true),
+        )
+        for ((bound, expectedX, binaryX) in cases) {
+            val text = """
+                ROWS
+                 N COST
+                COLUMNS
+                 x COST -1
+                 1 COST 0
+                 0 COST 0
+                BOUNDS
+                 $bound
+                ENDATA
+            """.trimIndent()
+            val model = Mps.parse(text)
+            val source = assertNotNull(model.toLinearSourceProblem())
+
+            assertEquals(expectedX, model.variables[0], bound)
+            assertEquals(MpsVar("1", integer = false, lower = 0.0, upper = null), model.variables[1], bound)
+            assertEquals(MpsVar("0", integer = false, lower = 0.0, upper = null), model.variables[2], bound)
+            assertEquals(if (binaryX) setOf(0) else emptySet(), source.binaryColumns, bound)
+        }
+    }
+
+    @Test
+    fun `bounds entries with unexpected fields or non-numeric trailing tokens should be rejected`() {
+        val lines = listOf("BV B x 1 2", "BV B x bad", "UP B x 1 2", "FR B x 0 1")
+        for (line in lines) {
+            val text = """
+                ROWS
+                 N COST
+                COLUMNS
+                 x COST 1
+                 1 COST 0
+                BOUNDS
+                 $line
+                ENDATA
+            """.trimIndent()
+            assertFailsWith<MpsFormatException>(line) { Mps.parse(text) }
+        }
+    }
+
+    @Test
+    fun `a column declared both binary and semi-continuous should be rejected`() {
+        val pairs = listOf(
+            "BV B x\n SC B x 5",
+            "SC B x 5\n BV B x",
+            "BV B x\n SI B x 5",
+            "SI B x 5\n BV B x",
+        )
+        for (bounds in pairs) {
+            val text = """
+                ROWS
+                 N COST
+                COLUMNS
+                 x COST 1
+                BOUNDS
+                 $bounds
+                ENDATA
+            """.trimIndent()
+            assertFailsWith<MpsFormatException>(bounds) { Mps.parse(text) }
+        }
+    }
+
+    @Test
     fun `a variable should default to the zero to positive-infinity range`() {
         val text = """
             ROWS
