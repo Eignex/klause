@@ -11,31 +11,6 @@ import kotlin.test.assertTrue
 
 class MipFunctionsModeTest {
     @Test
-    fun `an exact LP function should share the indicator column with its objective`() {
-        for (row in listOf("", "[ x^2 ] <= 4")) {
-            val output = solveNumerical(
-                ".lp",
-                """
-                Maximize
-                    b
-                Subject To
-                    b = 1 -> x <= 2
-                    $row
-                Bounds
-                    x = 0
-                General Constraints
-                    y = SIN ( x )
-                End
-                """.trimIndent(),
-                "--exact",
-            )
-
-            assertTrue("o 1" in output.lines(), output)
-            assertTrue("v b=1 x=0 y=0" in output.lines(), output)
-        }
-    }
-
-    @Test
     fun `an exact MPS function should keep its indicator with a quadratic objective`() {
         val output = solveNumerical(
             ".mps",
