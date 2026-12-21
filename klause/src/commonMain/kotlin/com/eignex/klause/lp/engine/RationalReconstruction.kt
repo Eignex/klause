@@ -177,9 +177,10 @@ private fun reconstructLongVector(
     var common = 1L
     for (value in values) {
         meter.fraction(value)
-        if (value.num.magnitudeBitLength() > 63 || value.den.magnitudeBitLength() > 63) throw ReconstructionOverflow()
-        var n = value.num.abs().toLongExact()
-        var d = value.den.toLongExact()
+        if (value.maxBitLength() > 63) throw ReconstructionOverflow()
+        val rawNum = value.numeratorLongOrNull() ?: throw ReconstructionOverflow()
+        var n = if (rawNum < 0L) -rawNum else rawNum
+        var d = value.denominatorLongOrNull() ?: throw ReconstructionOverflow()
         var p0 = 0L
         var p1 = 1L
         var q0 = 1L
@@ -204,7 +205,7 @@ private fun reconstructLongVector(
             return null
         }
         parts += meter.fraction(
-            BigFraction.of(bigIntOf(if (value.signum() < 0) -p1 else p1), bigIntOf(q1)),
+            BigFraction.of(if (value.signum() < 0) -p1 else p1, q1),
         )
     }
     return parts.toList()

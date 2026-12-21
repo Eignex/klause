@@ -5,12 +5,10 @@ import com.eignex.klause.simplex.exact.ExactSimplexBound
 import com.eignex.klause.simplex.exact.Frac128
 import com.eignex.klause.simplex.exact.Frac128Ops
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.abs
 import com.eignex.util.numbers.bigIntOf
-import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.magnitudeBitLength
 import com.eignex.util.numbers.mulExactOrNull
 import com.eignex.util.numbers.plus
@@ -66,8 +64,8 @@ private class FixedReconstructionVerifier(
     }
 
     private fun from(value: BigFraction): Frac128 {
-        val numeratorBits = meter.integerBits(value.num)
-        val denominatorBits = meter.integerBits(value.den)
+        val numeratorBits = meter.integerBits(value.numeratorBitLength())
+        val denominatorBits = meter.integerBits(value.denominatorBitLength())
         if (numeratorBits > 127 || denominatorBits > 127) throw ReconstructionOverflow()
         if (ops.overflowed()) throw ReconstructionOverflow()
         meter.admitFixedBits(maxOf(numeratorBits, denominatorBits))
@@ -78,9 +76,10 @@ private class FixedReconstructionVerifier(
                 else -> Frac128.ZERO
             }
         }
-        if (numeratorBits <= 63 && denominatorBits <= 63) {
-            val numerator = value.num.toLong()
-            return Frac128(if (numerator < 0L) -1L else 0L, numerator, 0L, value.den.toLong())
+        val smallNum = value.numeratorLongOrNull()
+        val smallDen = value.denominatorLongOrNull()
+        if (smallNum != null && smallDen != null) {
+            return Frac128(if (smallNum < 0L) -1L else 0L, smallNum, 0L, smallDen)
         }
         val magnitude = value.num.abs()
         val low = magnitude.toLong()
@@ -103,7 +102,7 @@ private class FixedReconstructionVerifier(
                 else -> BigFraction.ofLong(value.nLo)
             }
         } else if (signedLong && value.dHi == 0L && value.dLo > 0L) {
-            BigFraction.of(bigIntOf(value.nLo), bigIntOf(value.dLo))
+            BigFraction.of(value.nLo, value.dLo)
         } else {
             BigFraction.of(
                 (bigIntOf(value.nHi) shl 64) + bigIntOf(value.nLo.toULong()),
@@ -211,8 +210,8 @@ private class FixedReconstructionVerifier(
             }
 
             else -> {
-                if (coefficient.den != BIG_ONE || !coefficient.num.fitsLong()) return null
-                mulExactOrNull(coefficient.num.toLongExact(), coordinate) ?: return null
+                val integer = coefficient.toLongExactOrNull() ?: return null
+                mulExactOrNull(integer, coordinate) ?: return null
             }
         }
         val activity = subExactOrNull(current, product) ?: return null
@@ -823,7 +822,7 @@ private fun reconstructCandidates(
                     next - round,
                 ) {
                     correction = meter.fraction(
-                        correction * BigFraction.of(bigIntOf(11), bigIntOf(10)),
+                        correction * BigFraction.of(11L, 10L),
                     )
                 }
                 round = next
@@ -871,7 +870,7 @@ private fun reconstructRationalEntries(
             meter.entryRejection = ReconstructionEntryRejection(row, value)
             reconstructExactVector(listOf(value), denominator, meter)?.single() ?: return null
         } else {
-            meter.fraction(BigFraction.of(bigIntOf(part.numerator), bigIntOf(part.denominator)))
+            meter.fraction(BigFraction.of(part.numerator, part.denominator))
         }
     }
 }

@@ -16,7 +16,6 @@ import com.eignex.util.collections.MutableIntDoubleMap
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.addExact
 import com.eignex.util.numbers.compareTo
-import com.eignex.util.numbers.magnitudeBitLength
 import com.eignex.util.numbers.mulExact
 import com.eignex.util.numbers.subExact
 import com.eignex.util.numbers.subExactOrNull
@@ -95,7 +94,7 @@ internal class LpModel(
         var widest = 1
         for (j in 0 until n) {
             forEachRationalColumn(j) { _, value ->
-                widest = maxOf(widest, value.num.magnitudeBitLength(), value.den.magnitudeBitLength())
+                widest = maxOf(widest, value.maxBitLength())
             }
         }
         widest

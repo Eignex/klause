@@ -10,7 +10,6 @@ import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.div
-import com.eignex.util.numbers.magnitudeBitLength
 import com.eignex.util.numbers.saturatedAdd
 import com.eignex.util.numbers.shl
 import com.eignex.util.numbers.times
@@ -264,7 +263,7 @@ internal class RefinementMeter(
     }
 
     fun number(value: BigFraction): BigFraction {
-        val bits = maxOf(value.num.magnitudeBitLength(), value.den.magnitudeBitLength())
+        val bits = value.maxBitLength()
         if (bits > limits.maxBits) stop(LpRefinementDecline.BITS)
         charge(bytes = 64L + (bits.toLong() + 7L) / 4L)
         return value
@@ -299,7 +298,7 @@ internal class RefinementMeter(
     }
 
     fun pointVisit(value: BigFraction) {
-        if (maxOf(value.num.magnitudeBitLength(), value.den.magnitudeBitLength()) > limits.maxBits) {
+        if (value.maxBitLength() > limits.maxBits) {
             stop(LpRefinementDecline.BITS)
         }
         charge()
@@ -308,11 +307,14 @@ internal class RefinementMeter(
     fun pointCompare(a: BigFraction, b: BigFraction): Int {
         pointVisit(a)
         pointVisit(b)
-        if (a.den == b.den) return a.num.compareTo(b.num)
         if (a.signum() != b.signum()) return a.signum().compareTo(b.signum())
+        val aDen = a.denominatorLongOrNull()
+        val bDen = b.denominatorLongOrNull()
+        if (aDen != null && aDen == bDen) return a.compareTo(b)
+        if (aDen == null && bDen == null && a.den == b.den) return a.num.compareTo(b.num)
         val bits = maxOf(
-            a.num.magnitudeBitLength() + b.den.magnitudeBitLength(),
-            b.num.magnitudeBitLength() + a.den.magnitudeBitLength(),
+            a.numeratorBitLength() + b.denominatorBitLength(),
+            b.numeratorBitLength() + a.denominatorBitLength(),
         )
         if (bits > limits.maxBits) stop(LpRefinementDecline.BITS)
         val limbs = (bits.toLong() + 63L) / 64L
@@ -357,8 +359,7 @@ internal class RefinementMeter(
     private fun operands(a: BigFraction, b: BigFraction) {
         number(a)
         number(b)
-        val bits = maxOf(a.num.magnitudeBitLength(), a.den.magnitudeBitLength()).toLong() +
-            maxOf(b.num.magnitudeBitLength(), b.den.magnitudeBitLength()) + 1L
+        val bits = a.maxBitLength().toLong() + b.maxBitLength().toLong() + 1L
         if (bits > limits.maxBits) stop(LpRefinementDecline.BITS)
         val limbs = (bits + 63L) / 64L
         charge(limbs * limbs, 128L + 4L * bits)
@@ -624,7 +625,7 @@ private fun BigFraction.absolute(): BigFraction = if (signum() < 0) negated() el
 private fun scaleExponent(violation: BigFraction, previous: Int, meter: RefinementMeter): Int {
     if (violation.isZero) return previous
     meter.number(violation)
-    var exponent = (violation.den.magnitudeBitLength() - violation.num.magnitudeBitLength())
+    var exponent = (violation.denominatorBitLength() - violation.numeratorBitLength())
         .coerceIn(0, minOf(512, previous + 80))
     while (exponent > 0 && meter.multiply(
             violation,

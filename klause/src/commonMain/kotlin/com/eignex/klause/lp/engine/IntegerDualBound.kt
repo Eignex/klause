@@ -125,7 +125,7 @@ internal class IntegerCertificate(
         return matches
     }
 
-    override fun exactReducedCost(col: Int): BigFraction = BigFraction.of(bigIntOf(reduced[col]), bigIntOf(scale))
+    override fun exactReducedCost(col: Int): BigFraction = BigFraction.of(reduced[col], scale)
 
     override fun exactObjectiveBound(): BigFraction = BigFraction.of(
         (bigIntOf(numerator.hi) shl 64) + bigIntOf(numerator.lo.toULong()),
@@ -139,7 +139,7 @@ internal class IntegerCertificate(
 
     override fun exactMultipliers(): List<BigFraction> = mult.indices.map(::exactMultiplier)
 
-    override fun exactMultiplier(row: Int): BigFraction = BigFraction.of(bigIntOf(mult[row]), bigIntOf(scale))
+    override fun exactMultiplier(row: Int): BigFraction = BigFraction.of(mult[row], scale)
 
     override fun dualNonzeroRow(row: Int): Boolean = mult[row] != 0L
 

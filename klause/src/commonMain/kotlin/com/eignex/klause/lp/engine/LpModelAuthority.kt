@@ -2,7 +2,6 @@ package com.eignex.klause.lp.engine
 
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.PollStride
-import com.eignex.util.numbers.BIG_ONE
 
 private const val COMPACT_AUTHORITY_SCALAR_RADIUS = 8
 
@@ -115,12 +114,12 @@ private fun LpModel.logicalIntegrality(cancellation: ExecutionControl): BooleanA
         forEachRationalColumn(column) { row, value ->
             if (stride?.due() == true && cancellation()) return null
             if (!value.isZero) {
-                if (colContinuous[column] || value.den != BIG_ONE) integral[row] = false
+                if (colContinuous[column] || !value.isInteger) integral[row] = false
                 rowOrigins[row] += value * exactShift(column)
             }
         }
     }
-    for (row in 0 until m) integral[row] = integral[row] && (rowOrigins[row].den == BIG_ONE)
+    for (row in 0 until m) integral[row] = integral[row] && rowOrigins[row].isInteger
     return integral
 }
 

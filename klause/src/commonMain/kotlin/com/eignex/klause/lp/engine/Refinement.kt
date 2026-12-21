@@ -720,7 +720,7 @@ private fun exactRecession(
     for (j in full.indices) {
         if (a.source.column(j).integral) {
             val coordinate = if (j < a.source.n) point.primal[j] else full[j]
-            if (coordinate.den != BIG_ONE) return null
+            if (!coordinate.isInteger) return null
             meter.number(ray[j])
             meter.number(BigFraction.of(denominator, BIG_ONE))
             meter.charge()
@@ -731,7 +731,7 @@ private fun exactRecession(
     val scale = meter.number(BigFraction.of(denominator, BIG_ONE))
     val integralRay = ray.map { meter.multiply(it, scale) }
     if (!validDirection(a, integralRay, meter)) return null
-    if (integralRay.indices.any { a.source.column(it).integral && integralRay[it].den != BIG_ONE }) return null
+    if (integralRay.indices.any { a.source.column(it).integral && !integralRay[it].isInteger }) return null
     return ExactLpUnboundedness(point, integralRay.take(a.source.n))
 }
 
