@@ -12,8 +12,9 @@ import kotlin.math.abs
 // Source literal readers admit exact scales within the same representational limit.
 internal const val MAX_EXACT_DECIMAL_SCALE = 100_000
 
-// The caller tokenizes the unsigned decimal. Removing trailing zeros avoids expanding exact integral decimals.
+// Removing trailing zeros avoids expanding exact integral decimals.
 internal fun unsignedDecimalFraction(token: String): BigFraction? {
+    if (!UNSIGNED_DECIMAL.matches(token)) return null
     val exponentAt = token.indexOfFirst { it == 'e' || it == 'E' }
     val mantissa = if (exponentAt < 0) token else token.substring(0, exponentAt)
     val exponent = if (exponentAt < 0) 0L else token.substring(exponentAt + 1).toLongOrNull() ?: return null
@@ -33,6 +34,8 @@ internal fun decimalFraction(significand: BigInt, scale: Int): BigFraction = whe
     scale < 0 -> BigFraction.of(significand, decimalPower(abs(scale)))
     else -> BigFraction.of(significand * decimalPower(scale), BIG_ONE)
 }
+
+private val UNSIGNED_DECIMAL = Regex("(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
 
 private val smallDecimalPowers: Array<BigInt> = Array(19) { index -> bigIntOf(decimalLongPower(index)) }
 
