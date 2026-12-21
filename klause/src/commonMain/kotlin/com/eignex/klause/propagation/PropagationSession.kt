@@ -1556,7 +1556,7 @@ class PropagationSession private constructor(
         val polled = cleanupCancellation(cancelled, polling)
         val retired = state.nativeEngine?.maintainCapWindow(cap, maxWork, maxScratchBytes, polled, canDrop, keep,
             nativePolicy) ?: state.maintainGeneralCapWindow(cap, maxWork, maxScratchBytes, polled, canDrop, keep,
-                references)
+            references)
         if (retired > 0) learnedClauseRevision++
         return retired
     }
