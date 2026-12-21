@@ -826,6 +826,67 @@ class ResumableMinimizeTest {
     }
 
     @Test
+    fun `a clause learned on the native lane under one neighbourhood should not constrain the next`() {
+        val problem = Problem(4, 0, emptyArray(), arrayOf<Factor>(
+            Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true))),
+            Clause(intArrayOf(Lit.make(1, true), Lit.make(3, true))),
+            Clause(intArrayOf(Lit.make(2, true), Lit.make(3, true))),
+        )).bake()
+        val params = BacktrackParams(randomSeed = 0L, nativeSat = true, variableSelector = InputOrder,
+            valueSelector = IndomainMin, objectiveBoundSupplier = { 5.0 })
+
+        ResumableMinimize(BacktrackSolver(problem), LinearObjective(longArrayOf(3, 1, 1, 1)), params,
+            pausable = false, rebindable = true).use {
+            it.rebind(Assumptions.None.withBool(0, true), 100_000L)
+            val refuted = assertIs<MinimizeResult.Unknown>(it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {})
+            assertEquals(TerminationReason.SearchExhausted, refuted.reason)
+            it.rebind(Assumptions.None.withBool(0, false).withBool(1, false), 100_000L)
+            val found = assertIs<MinimizeResult.BestFound>(it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {})
+
+            assertEquals(listOf(false, false, true, true), found.sample.bools.toList())
+        }
+    }
+
+    @Test
+    fun `a repair should reach the optimum its neighbourhood admits past a clause learned above the binding`() {
+        val problem = Problem(4, 0, emptyArray(), arrayOf<Factor>(
+            Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true), Lit.make(3, true))),
+            Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true), Lit.make(3, false))),
+        )).bake()
+        val params = BacktrackParams(randomSeed = 0L, nativeSat = false, variableSelector = InputOrder,
+            valueSelector = IndomainMin, objectiveBoundSupplier = { Double.POSITIVE_INFINITY })
+
+        ResumableMinimize(BacktrackSolver(problem), LinearObjective(longArrayOf(0, 1, 5, 0)), params,
+            pausable = false, rebindable = true).use {
+            it.rebind(Assumptions.None.withBool(0, true), 100_000L)
+            val found = assertIs<MinimizeResult.BestFound>(it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {})
+
+            assertEquals(1.0, found.objective)
+            assertEquals(TerminationReason.SearchExhausted, found.reason)
+        }
+    }
+
+    @Test
+    fun `rebinding a refuted neighbourhood should report it refuted again`() {
+        val problem = Problem(0, 4, Array(4) { IntDomain(0, 3) },
+            arrayOf(AllDifferent(intArrayOf(1, 2, 3), 0, 3))).bake()
+        val params = BacktrackParams(randomSeed = 0L, variableSelector = InputOrder, valueSelector = IndomainMin,
+            objectiveBoundSupplier = { 6.0 })
+
+        ResumableMinimize(BacktrackSolver(problem), LinearObjective(intCoefficients = longArrayOf(1, 1, 1, 1)),
+            params, pausable = false, rebindable = true).use {
+            repeat(2) { _ ->
+                it.rebind(Assumptions.None.withInt(0, 3), 100_000L)
+                val refuted = assertIs<MinimizeResult.Unknown>(
+                    it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {},
+                )
+
+                assertEquals(TerminationReason.SearchExhausted, refuted.reason)
+            }
+        }
+    }
+
+    @Test
     fun `a cancelled repair binding should end without an exhaustion claim`() {
         val problem = Problem(0, 4, Array(4) { IntDomain(0, 3) },
             arrayOf(AllDifferent(intArrayOf(1, 2, 3), 0, 3))).bake()

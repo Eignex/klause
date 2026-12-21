@@ -59,11 +59,12 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
         currentLevel: Int,
         fallback: ConflictAnalyzer.AnalysisResult.Learned,
     ): ConflictAnalyzer.AnalysisResult.LearnedIntegerRow? {
-        if (currentLevel <= 0) return decline(IntegerLearningDecline.Root)
+        if (currentLevel <= state.bindingTop) return decline(IntegerLearningDecline.Root)
         if (!fallback.asserting) return decline(IntegerLearningDecline.FallbackNonasserting)
         if (fallback.literals.isEmpty()) return decline(IntegerLearningDecline.FallbackEmpty)
         if (fallback.backjumpLevel !in 0 until currentLevel) return decline(IntegerLearningDecline.FallbackTarget)
-        val target = fallback.backjumpLevel
+        // Search never retracts below the binding top, so the row must assert on the bounds standing there.
+        val target = maxOf(fallback.backjumpLevel, state.bindingTop)
         val trail = state.integerLearningTrailAtLevel?.invoke(target)
             ?: return decline(IntegerLearningDecline.AssertionUnavailable)
         state.arithmeticLearningTrace?.record("integer.fallback-target", target.toLong(), trail.toLong())
@@ -161,6 +162,12 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
             budget.spend()
             val variable = row.variables[index]
             val lower = row.coefficients[index] > BIG_ZERO
+            if (state.bindingTop > 0 &&
+                (if (lower) state.intMinLevel[variable] else state.intMaxLevel[variable]) <= state.bindingTop
+            ) {
+                endpointDecline(IntegerEndpointDecline.BindingFact)
+                continue
+            }
             val factorId = if (lower) state.intMinReason[variable] else state.intMaxReason[variable]
             if (!state.hasIntegerArithmeticSource(factorId)) {
                 endpointDecline(state.nonArithmeticReason(variable, lower))
@@ -374,9 +381,11 @@ internal fun PropagationState.declineIntegerRow(cause: IntegerLearningDecline) {
 }
 
 // Why an endpoint of a conflicting row could not be eliminated. Entries run from the earliest discovery stage to the
-// latest, so a later entry got closer to a combination. [Other] through [Clause] name a bound reason that is no
-// arithmetic source; the rest name the stage at which an arithmetic reason declined.
+// latest, so a later entry got closer to a combination. [BindingFact] names a bound fixed at or below the binding
+// top, which is never resolved through; [Other] through [Clause] name a bound reason that is no arithmetic source;
+// the rest name the stage at which an arithmetic reason declined.
 internal enum class IntegerEndpointDecline {
+    BindingFact,
     Other,
     Decision,
     ExternalReason,

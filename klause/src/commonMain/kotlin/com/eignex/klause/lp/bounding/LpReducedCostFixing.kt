@@ -172,12 +172,13 @@ private fun LpEngine.applyRowBounds(
             }
             noteNodeOverhead(support.size.toLong() + 1L)
             val clause = intArrayOf(conclusion) + support
-            val learned =
-                if (pool.add(clause, registered = true) ) {
-                    session.addLearnedClause(Clause(clause), lbd = clause.size, permanent = true)
-                } else {
-                    null
-                }
+            val learned = when {
+                !pool.add(clause, registered = true) -> null
+                // Under a repair binding the fixing is conditioned on it and retires with it.
+                session.bindingInForce -> session.bindingScopedClause(clause)?.takeIf { it.isNotEmpty() }
+                    ?.let { session.addLearnedClause(Clause(it), lbd = it.size) }
+                else -> session.addLearnedClause(Clause(clause), lbd = clause.size, permanent = true)
+            }
             if (learned is PropagationResult.Unsat
             ) {
                 sink.lp.observePrune()

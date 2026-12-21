@@ -1835,7 +1835,9 @@ class PropagationSession private constructor(
         maxVisits: Int,
         cancellation: ExecutionControl,
     ): List<RetainedBooleanClause> {
-        if (scopedLearnedAssertion || !seededRestrictions.isEmpty || fixpointCancelled) return emptyList()
+        if (scopedLearnedAssertion || bindingInForce || !seededRestrictions.isEmpty || fixpointCancelled) {
+            return emptyList()
+        }
         val count = learnedClauseCount
         if (count == 0) return emptyList()
         val retained = ArrayList<RetainedBooleanClause>()
@@ -1892,6 +1894,18 @@ class PropagationSession private constructor(
 
     // Set by a search whose learning rests on a bound no peer shares, such as a repair's objective cutoff row.
     internal var withholdsExports = false
+
+    // True while a repair binding conditions what this session learns.
+    internal val bindingInForce: Boolean get() = state.bindingAdmissionStart >= 0
+
+    // Conditions later learning on the binding whose top is native level `top`.
+    internal fun beginBindingScope(top: Int) = state.beginBindingScope(top)
+
+    // Retires everything learned under the binding, once every level a scoped row could explain is retracted.
+    internal fun endBindingScope() = state.endBindingScope()
+
+    // `literals` conditioned on the binding in force, or null when the binding satisfies them.
+    internal fun bindingScopedClause(literals: IntArray): IntArray? = state.bindingScopedClause(literals)
 
     internal fun exportGlueClausesBounded(
         maxLbd: Int,

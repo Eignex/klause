@@ -1009,14 +1009,16 @@ internal class ResumableMinimize(
     }
 
     // LNS repair: asserts new fragment assumptions above the stable root and resets the fragment incumbent, while
-    // learned clauses, integer rows, atom names, LP warm starts and the cutoff row's bound survive. The caller keeps
-    // the cutoff non-increasing, so learning from the row stays valid in every later binding.
+    // atom names, LP warm starts and the cutoff row's bound survive. The caller keeps the cutoff non-increasing, so
+    // the row stays valid in every later binding; what was learned under the previous binding retires with it.
     fun rebind(assumptions: Assumptions, decisionBudget: Long) {
         globalToken = baseCancellation.lifetimeCancellation()
         startRebind(assumptions)
         if (!baseRootExhausted && !baseRootIndeterminate) {
             val desired = assumptionsToDecisions(assumptions)
-            val start = assumptionBinder.prepare(searchSession, desired, forceReset = session.fixpointCancelled)
+            val start = assumptionBinder.prepare(searchSession, desired, forceReset = session.fixpointCancelled,
+                keptLevel = bindingKeptLevel())
+            endBindingScope()
             var status: ComponentResult = ComponentResult.Consistent
             for (index in start until desired.size) {
                 status = assumptionBinder.pushOne(searchSession, desired[index])
@@ -1042,7 +1044,9 @@ internal class ResumableMinimize(
                 return true
             }
             val decisions = assumptionsToDecisions(assumptions)
-            val start = assumptionBinder.prepare(searchSession, decisions, forceReset = session.fixpointCancelled)
+            val start = assumptionBinder.prepare(searchSession, decisions, forceReset = session.fixpointCancelled,
+                keptLevel = bindingKeptLevel())
+            endBindingScope()
             RepairBinding(assumptions, decisions, start).also { repairBinding = it }
         }
         fun spent() = allowance >= 0L && work - before >= allowance
@@ -1116,9 +1120,49 @@ internal class ResumableMinimize(
         }
     }
 
+    // Shared and native levels of the binding top while a binding conditions learning, else -1.
+    private var bindingSharedTop = -1
+    private var bindingNativeTop = -1
+
+    // The highest shared level whose native level lies below the binding top. Retracting to it removes every fact a
+    // row learned under the binding, or a reason that skipped the binding's facts, could have produced.
+    private fun bindingKeptLevel(): Int {
+        if (bindingSharedTop < 0) return Int.MAX_VALUE
+        var level = bindingSharedTop
+        while (level > 0 && cp.nativeLevelOf(level) >= bindingNativeTop) level--
+        return level
+    }
+
+    // Everything learned from here on holds only under the binding just asserted: analysis drops the binding's facts,
+    // and the session withholds its exports until the binding ends. A binding that put no native level above the
+    // root conditions nothing, and its learning stays global as it always was.
+    private fun beginBindingScope() {
+        val sharedTop = searchSession.decisionLevel
+        if (sharedTop == 0) return
+        val nativeTop = cp.nativeLevelOf(sharedTop)
+        if (nativeTop <= cp.nativeLevelOf(0)) return
+        bindingSharedTop = sharedTop
+        bindingNativeTop = nativeTop
+        session.beginBindingScope(nativeTop)
+        searchSession.beginBindingScope()
+        session.withholdsExports = true
+    }
+
+    // The binder has retracted to [bindingKeptLevel], so no row learned under the binding is still a reason.
+    private fun endBindingScope() {
+        if (bindingSharedTop < 0) return
+        check(searchSession.decisionLevel <= bindingKeptLevel())
+        bindingSharedTop = -1
+        bindingNativeTop = -1
+        session.endBindingScope()
+        searchSession.endBindingScope()
+        session.withholdsExports = cutoffRow
+    }
+
     private fun finishRebind(decisionBudget: Long) {
         decisionLimit = decisionBudget
         run.resetAtCurrentLevel()
+        if (!rootIsExhausted && !rootIndeterminate) beginBindingScope()
         inprocessing?.reset()
         learnedMemory.reset()
         firstRun = true
@@ -1887,6 +1931,16 @@ internal class ResumableMinimize(
         val lpNogoods = lpEngine.lpNogoods ?: return false
         for (entry in lpNogoods.drain()) {
             val nogood = entry.literals
+            if (session.bindingInForce) {
+                // Conditioned on the binding like any derivation under it: it retires with the binding and is never
+                // published. A registered nogood entered the session that way when it was found.
+                if (entry.registered) continue
+                val scoped = session.bindingScopedClause(nogood) ?: continue
+                if (scoped.isEmpty()) return true
+                val res = session.addLearnedClause(Clause(scoped), lbd = scoped.size)
+                if (res is PropagationResult.Unsat) return true
+                continue
+            }
             if (!entry.registered) {
                 val res = session.addLearnedClause(Clause(nogood), lbd = nogood.size, permanent = true)
                 if (res is PropagationResult.Unsat) return true

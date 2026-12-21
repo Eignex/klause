@@ -146,9 +146,27 @@ from its cutoff or blockers excludes only points no better than an incumbent it 
 offered or a verified incumbent the pool holds. A worker that exhausts after importing
 such a clause, or under a row that followed a shared incumbent, reports exhaustion
 under a shared bound; the portfolio reads optimality from its own pool once every lane
-has checked its pending incumbents. A neighborhood search holds its row at its
-caller's non-increasing cutoff, so its row-derived learning holds in every later
-binding, and withholds clause exports because no peer shares that cutoff.
+has checked its pending incumbents.
+
+A rebindable neighborhood search scopes its learning to the binding in force. Its
+binding top is the search run's stable root level as the rebind sets it; every fact at
+or below it, a pin, a consequence of one, or a bound atom, holds for the whole binding.
+Conflict analysis therefore drops such a literal instead of citing it or resolving
+through it: clause resolution and minimization skip it, pseudo-Boolean resolution
+substitutes its value, integer row learning does not pivot through a bound fixed there,
+and shared analysis filters it from every resolvent. A conflict that rests on no literal
+above the top refutes the binding, and the search reports it exhausted as it does a root
+conflict. Explanations may skip premises at or below the top for the same reason; the
+linear and cutoff-term explanations do. Clauses built outside conflict analysis while
+the binding holds, LP nogoods and reduced-cost fixings, take the same treatment. Every
+own object admitted under the binding, clause, unit, pseudo-Boolean or integer row,
+native or shared, holds only under it. Ending the binding first retracts to a shared
+level whose native level lies below the top, so no reason names such an object, then
+retires them all in one pass back from the newest admission key. Peer imports,
+structural channeling, permanent rows and the cutoff row with its bound stay, as does
+everything admitted before the first binding. A binding that adds no native level
+conditions nothing. While a binding holds, the search exports no clause and publishes
+no LP nogood; it keeps importing.
 
 Retraction removes assignments, not admitted deductions. Learned units and objects
 whose implications retract are examined again after undo. Pending attachments survive
@@ -297,7 +315,8 @@ rows and integer columns. An explicit `integerRowLearning` setting, recipe pool,
 count or source search annotation uses the configured learning mode. The admission
 and reuse controls apply to the selected workers without changing that scope.
 Neighborhood repair searches keep a stable root and assert fragment pins as named
-assumptions above it, so integer row learning and shared atom names survive rebinds.
+assumptions above it, so shared atom names survive rebinds; rows learned under a
+binding retire with it.
 
 The automatic `selector-switch` route can scope its first admitted nonroot row
 to the publication subtree. Retraction below it retires its propagation and
