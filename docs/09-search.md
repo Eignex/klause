@@ -218,14 +218,28 @@ evaluated exactly from the assignment, never from the gap or the rounded externa
 cutoff. The bound only tightens, and only at the search root: after a model block, at
 a restart or at any node at level 0, so no open level above the root holds a deduction
 made under an older bound. The row filters term domains, pins heavy Boolean terms
-through the shared linear interval kernel and explains every deduction lazily. Node
-pruning skips the domain-sum objective bound for any cutoff the row already enforces.
-A search given shared incumbents reports exhaustion as exhausted under a shared bound.
-The native SAT lane holds clauses only, so a session on it, which a purely clausal
-problem such as WCNF takes, holds no row: there node pruning compares the cutoff with
-an incremental lower bound over the Boolean terms, which carries no reason. `SearchRun`
-counts every node prune and every conflict that no component resolves into a learned
-consequence as a failure without a reason.
+through the shared linear interval kernel and explains every deduction lazily. A
+Boolean deduction records how far its least activity passed the bound; its reason
+leaves out terms set below its own level, lightest first, while their weight stays
+within that overshoot, and keeps every term set at its level, so a conflict clause
+still asserts. Node pruning skips the domain-sum objective bound for any cutoff the
+row already enforces, and a fresher shared cutoff between root visits still prunes
+there. A search given shared incumbents reports exhaustion as exhausted under a shared
+bound.
+
+On the native SAT lane, which a purely clausal problem such as WCNF takes, the
+cutoff is the one constraint the engine holds besides clauses. It reads the bound as
+`penalty ≤ T - 1 - floor`, where the floor sums the negative weights and the penalty,
+the summed magnitude of the terms off their minimizing values, is the trail's
+reversible objective counter. Each time unit propagation reaches a fixpoint the
+cutoff checks it: a penalty past the limit is a conflict whose clause cites the off
+terms, and every open term heavier than the slack is pinned to its cheaper value with
+a lazy reason, after which unit propagation resumes. Terms are kept heaviest first, so
+a check stops at the first term that fits, and a trailed prefix of assigned terms lets
+it skip what an earlier check covered. A limit that does not fit in 64 bits beside the
+term magnitudes sums the penalty exactly instead. `SearchRun` counts every node prune
+and every conflict that no component resolves into a learned consequence as a failure
+without a reason.
 
 A rebindable neighborhood search binds its row to the caller's cutoff,
 `Σ terms ≤ ⌈C - k⌉ - 1` for the exact cutoff `C` and objective constant `k`, at each

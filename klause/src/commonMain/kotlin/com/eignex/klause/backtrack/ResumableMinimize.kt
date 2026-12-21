@@ -661,8 +661,6 @@ internal class ResumableMinimize(
                 rebindable = rebindable,
             )).also {
                 if (params.integerRowLearning) it.enableIntegerRowLearning()
-                // The native SAT lane keeps clauses only and holds no row; there the cutoff stays with node pruning.
-                if (it.usesNativeSat) cutoffRow = false
                 if (cutoffRow) it.holdObjectiveCutoff(objective.boolWeightValues, objective.intCoefficientValues)
                 // A repair's row rests on its caller's cutoff, which no peer shares.
                 if (cutoffRow && rebindable) it.withholdsExports = true
