@@ -247,15 +247,18 @@ class DifferenceSystemPropagatorTest {
     fun `both polarities of a shared guard should activate every edge after rollback`() {
         val problem = problemOf(2, 3, listOf(row(0, 1, 0, 0), row(0, 2, 1, 0), row(1, 2, 0, 1)))
         val state = stateOf(problem)
+        state.currentLevel = 0
         check(runSystem(problem, state))
         val root = state.mark()
-        state.currentLevel = 2
+        state.currentLevel = 1
+        state.levelToDecisionVar.add(0)
         check(state.pinLit(Lit.make(0, true)))
         check(runSystem(problem, state))
         assertEquals(true, state.boolValues[1])
 
         state.undoTo(root)
-        state.currentLevel = 2
+        state.currentLevel = 1
+        state.levelToDecisionVar.add(0)
         check(state.pinLit(Lit.make(0, false)))
 
         assertTrue(runSystem(problem, state))
