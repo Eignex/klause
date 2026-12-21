@@ -164,7 +164,9 @@ class LpModel internal constructor(
                 ?: return DeferredSourceOutcome.Declined(
                     if (cancellation()) TerminationReason.Cancelled else TerminationReason.Unsupported,
                 )
-            return DeferredSourceOutcome.Ready(SourceAttachment(source, settings), metadata = MipPreparedMetadata(names))
+            return DeferredSourceOutcome.Ready(
+                SourceAttachment(source, settings), metadata = MipPreparedMetadata(names),
+            )
         }
         val view = if (captured.isQuadratic) {
             val source = captureQuadraticSource(captured, cancellation, foldDeclarations = true)
@@ -203,7 +205,9 @@ class LpModel internal constructor(
                 ?: return DeferredSourceOutcome.Declined(
                     if (cancellation()) TerminationReason.Cancelled else TerminationReason.Unsupported,
                 )
-            return DeferredSourceOutcome.Ready(SourceAttachment(source, settings), metadata = MipPreparedMetadata(names))
+            return DeferredSourceOutcome.Ready(
+                SourceAttachment(source, settings), metadata = MipPreparedMetadata(names),
+            )
         }
         val source = captureQuadraticSource(captured, cancellation, foldDeclarations = true)
             ?: return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
