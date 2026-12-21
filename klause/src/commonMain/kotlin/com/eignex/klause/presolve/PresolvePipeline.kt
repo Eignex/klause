@@ -15,7 +15,9 @@ import com.eignex.klause.propagation.difference.withDifferenceSystem
 import com.eignex.klause.propagation.reusesBake
 import com.eignex.klause.propagation.rootConstructionEntries
 import com.eignex.klause.solver.PreparedFactorProjections
+import com.eignex.klause.solver.PropagationCapability
 import com.eignex.klause.solver.Sample
+import com.eignex.klause.solver.defaultExecutionCapabilities
 import com.eignex.klause.solver.isClausal
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.LpHarvestReport
@@ -256,6 +258,13 @@ object PresolvePipeline {
             output = { it?.second ?: prebaked },
         ) { token, observation ->
             val selected = projections?.forEngineView(prebaked)
+            val propagationSupported = selected?.supportsPropagation ?: prebaked.factors.all {
+                it.defaultExecutionCapabilities().propagation != PropagationCapability.UNSUPPORTED
+            }
+            if (!propagationSupported) {
+                observation?.outcome = PresolveInvocationOutcome.ELIGIBILITY_SKIP
+                return@observePreparation null
+            }
             val reuse = prebaked is BakedProblem && prebaked.reusesBake(selected?.providers, selected)
             if (!reuse && presolveBudget?.admitsRootConstruction(
                     prebaked, token, nativeWatches = selected?.nativePropagation != false,

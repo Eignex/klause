@@ -521,8 +521,7 @@ internal object PresolveMatrixCodec {
         row.size == 0 -> materializeEmptyRow(row)
         row.isBoolOnly && row !is MatrixRow.DoubleRow -> materializeBoolRow(row)
         row.isIntOnly -> materializeIntRow(row)
-        !row.hasBools -> materializeIntRealRow(row)
-        else -> materializeMixedRow(row)
+        else -> materializeGeneralRow(row)
     }
 
     private fun materializeReifiedDouble(row: MatrixRow.DoubleRow): Linear {
@@ -722,11 +721,7 @@ internal object PresolveMatrixCodec {
             val refs = IntArray(lits.size) { Term.ofLit(lits[it]) }
             val coeffs = List(weights.size) { BigFraction.ofLong(weights[it]) }
             val rhs = BigFraction.ofLong(lower)
-            return if (activator == LinearRow.ALWAYS) {
-                listOf(ExactSearchRow.of(refs, coeffs, LinearOp.NE, rhs))
-            } else {
-                listOf(exactRow(refs, coeffs, LinearOp.NE, rhs, strict = false, activator = activator))
-            }
+            return listOf(exactRow(refs, coeffs, LinearOp.NE, rhs, strict = false, activator = activator))
         }
         val n = lits.size
         if (allUnit && activator == LinearRow.ALWAYS && (hasLower || hasUpper)) {
@@ -883,11 +878,7 @@ internal object PresolveMatrixCodec {
             val refs = IntArray(lits.size) { Term.ofLit(lits[it]) }
             val coeffs = List(weights.size) { BigFraction.of(weights[it], BIG_ONE) }
             val rhs = BigFraction.of(checkNotNull(lower), BIG_ONE)
-            return if (activator == LinearRow.ALWAYS) {
-                listOf(ExactSearchRow.of(refs, coeffs, LinearOp.NE, rhs))
-            } else {
-                listOf(exactRow(refs, coeffs, LinearOp.NE, rhs, strict = false, activator = activator))
-            }
+            return listOf(exactRow(refs, coeffs, LinearOp.NE, rhs, strict = false, activator = activator))
         }
         if (activator != LinearRow.ALWAYS) {
             return emitReifiedBoolWideInterval(activator, lits, weights, lower, upper)
@@ -1054,10 +1045,10 @@ internal object PresolveMatrixCodec {
         }
     }
 
-    private fun materializeIntRealRow(row: MatrixRow): List<Factor> = when (row) {
+    private fun materializeGeneralRow(row: MatrixRow): List<Factor> = when (row) {
         is MatrixRow.LongRow -> {
             val coeffs = List(row.size) { BigFraction.ofLong(row.coeffs[it]) }
-            emitExactIntRealFactors(
+            emitExactLinearFactors(
                 refs = row.refs,
                 coeffs = coeffs,
                 lower = if (row.hasLower || row.excluded) BigFraction.ofLong(row.lower) else null,
@@ -1073,7 +1064,7 @@ internal object PresolveMatrixCodec {
 
         is MatrixRow.WideRow -> {
             val coeffs = List(row.size) { BigFraction.of(row.coeffs[it], BIG_ONE) }
-            emitExactIntRealFactors(
+            emitExactLinearFactors(
                 refs = row.refs,
                 coeffs = coeffs,
                 lower = row.lower?.let { BigFraction.of(it, BIG_ONE) },
@@ -1088,38 +1079,87 @@ internal object PresolveMatrixCodec {
         }
 
         is MatrixRow.DoubleRow -> {
-            val intCount = row.intCount
-            val realCount = row.realCount
-            val intVars = IntArray(intCount) { Term.intVar(row.refs[it]) }
-            val intCoeffs = DoubleArray(intCount) { row.coeffs[it] }
-            val realVars = IntArray(realCount) { Term.realVar(row.refs[intCount + it]) }
-            val realCoeffs = DoubleArray(realCount) { row.coeffs[intCount + it] }
-            if (intCount == 0 && row.hasLower && row.hasUpper && row.lower < row.upper &&
-                !row.lowerStrict && !row.upperStrict
-            ) {
-                listOf(
-                    Linear.realInterval(
-                        emptyIntArray(), emptyDoubleArray(), realVars, realCoeffs, row.lower, row.upper,
-                    ),
+            if (!row.hasReals) {
+                val coeffs = List(row.size) { checkNotNull(BigFraction.ofDouble(row.coeffs[it])) }
+                emitExactLinearFactors(
+                    refs = row.refs,
+                    coeffs = coeffs,
+                    lower = if (row.hasLower || row.excluded) checkNotNull(BigFraction.ofDouble(row.lower)) else null,
+                    upper = if (row.hasUpper) checkNotNull(BigFraction.ofDouble(row.upper)) else null,
+                    lowerStrict = row.lowerStrict,
+                    upperStrict = row.upperStrict,
+                    excluded = row.excluded,
+                    activator = row.activator,
+                    lowerDivisor = BIG_ONE,
+                    upperDivisor = BIG_ONE,
                 )
-            } else if (row.excluded) {
-                listOf(Linear(intVars, intCoeffs, realVars, realCoeffs, LinearOp.NE, row.lower, strict = false))
-            } else if (row.hasLower && row.hasUpper && row.lower == row.upper && !row.lowerStrict && !row.upperStrict) {
-                listOf(Linear(intVars, intCoeffs, realVars, realCoeffs, LinearOp.EQ, row.lower, strict = false))
             } else {
-                buildList {
-                    if (row.hasLower) {
-                        add(Linear(intVars, intCoeffs, realVars, realCoeffs, LinearOp.GE, row.lower, row.lowerStrict))
-                    }
-                    if (row.hasUpper) {
-                        add(Linear(intVars, intCoeffs, realVars, realCoeffs, LinearOp.LE, row.upper, row.upperStrict))
-                    }
+                materializeDoubleRealRow(row)
+            }
+        }
+    }
+
+    private fun materializeDoubleRealRow(row: MatrixRow.DoubleRow): List<Factor> {
+        val boolCount = row.boolCount
+        val intCount = row.intCount
+        val realCount = row.realCount
+        val intStart = boolCount
+        val realStart = intStart + intCount
+        val boolLits = if (boolCount == 0) emptyIntArray() else IntArray(boolCount) { Term.lit(row.refs[it]) }
+        val boolCoeffs = if (boolCount == 0) emptyDoubleArray() else row.coeffs.copyOfRange(0, intStart)
+        val intVars = if (intCount == 0) {
+            emptyIntArray()
+        } else {
+            IntArray(intCount) { Term.intVar(row.refs[intStart + it]) }
+        }
+        val intCoeffs = if (intCount == 0) emptyDoubleArray() else row.coeffs.copyOfRange(intStart, realStart)
+        val realVars = IntArray(realCount) { Term.realVar(row.refs[realStart + it]) }
+        val realCoeffs = row.coeffs.copyOfRange(realStart, row.size)
+        return if (boolCount == 0 && intCount == 0 && row.hasLower && row.hasUpper && row.lower < row.upper &&
+            !row.lowerStrict && !row.upperStrict
+        ) {
+            listOf(
+                Linear.realInterval(
+                    emptyIntArray(), emptyDoubleArray(), realVars, realCoeffs, row.lower, row.upper,
+                ),
+            )
+        } else if (row.excluded) {
+            listOf(
+                Linear.real(
+                    intVars, intCoeffs, realVars, realCoeffs, LinearOp.NE, row.lower,
+                    strict = false, boolLits = boolLits, boolCoeffs = boolCoeffs,
+                ),
+            )
+        } else if (row.hasLower && row.hasUpper && row.lower == row.upper && !row.lowerStrict && !row.upperStrict) {
+            listOf(
+                Linear.real(
+                    intVars, intCoeffs, realVars, realCoeffs, LinearOp.EQ, row.lower,
+                    strict = false, boolLits = boolLits, boolCoeffs = boolCoeffs,
+                ),
+            )
+        } else {
+            buildList {
+                if (row.hasLower) {
+                    add(
+                        Linear.real(
+                            intVars, intCoeffs, realVars, realCoeffs, LinearOp.GE, row.lower, row.lowerStrict,
+                            boolLits = boolLits, boolCoeffs = boolCoeffs,
+                        ),
+                    )
+                }
+                if (row.hasUpper) {
+                    add(
+                        Linear.real(
+                            intVars, intCoeffs, realVars, realCoeffs, LinearOp.LE, row.upper, row.upperStrict,
+                            boolLits = boolLits, boolCoeffs = boolCoeffs,
+                        ),
+                    )
                 }
             }
         }
     }
 
-    private fun emitExactIntRealFactors(
+    private fun emitExactLinearFactors(
         refs: IntArray,
         coeffs: List<BigFraction>,
         lower: BigFraction?,
@@ -1145,41 +1185,12 @@ internal object PresolveMatrixCodec {
         if (lower != null && upper != null && lower == upper && !lowerStrict && !upperStrict) {
             return listOf(exactRow(refs, coeffs, LinearOp.EQ, lower, false, activator))
         }
+        require(activator == LinearRow.ALWAYS || lower == null || upper == null) {
+            "cannot materialize activated two-sided linear interval into equivalent comparisons"
+        }
         return buildList {
             if (lower != null) add(exactRow(refs, coeffs, LinearOp.GE, lower, lowerStrict, activator))
             if (upper != null) add(exactRow(refs, coeffs, LinearOp.LE, upper, upperStrict, activator))
-        }
-    }
-
-    private fun materializeMixedRow(row: MatrixRow): List<Factor> {
-        require(row.activator == LinearRow.ALWAYS) {
-            "cannot materialize activated mixed linear row into unconditional ExactSearchRow"
-        }
-        val coeffs: List<BigFraction> = when (row) {
-            is MatrixRow.LongRow -> List(row.size) { BigFraction.ofLong(row.coeffs[it]) }
-            is MatrixRow.WideRow -> List(row.size) { BigFraction.of(row.coeffs[it], BIG_ONE) }
-            is MatrixRow.DoubleRow -> List(row.size) { checkNotNull(BigFraction.ofDouble(row.coeffs[it])) }
-        }
-        val lower: BigFraction? = when (row) {
-            is MatrixRow.LongRow -> if (row.hasLower || row.excluded) BigFraction.ofLong(row.lower) else null
-            is MatrixRow.WideRow -> row.lower?.let { BigFraction.of(it, BIG_ONE) }
-            is MatrixRow.DoubleRow -> if (row.hasLower ||
-                row.excluded) checkNotNull(BigFraction.ofDouble(row.lower)) else null
-        }
-        val upper: BigFraction? = when (row) {
-            is MatrixRow.LongRow -> if (row.hasUpper) BigFraction.ofLong(row.upper) else null
-            is MatrixRow.WideRow -> row.upper?.let { BigFraction.of(it, BIG_ONE) }
-            is MatrixRow.DoubleRow -> if (row.hasUpper) checkNotNull(BigFraction.ofDouble(row.upper)) else null
-        }
-        if (row.excluded) {
-            return listOf(ExactSearchRow.of(row.refs, coeffs, LinearOp.NE, checkNotNull(lower), false))
-        }
-        if (lower != null && upper != null && lower == upper && !row.lowerStrict && !row.upperStrict) {
-            return listOf(ExactSearchRow.of(row.refs, coeffs, LinearOp.EQ, lower, false))
-        }
-        return buildList {
-            if (lower != null) add(ExactSearchRow.of(row.refs, coeffs, LinearOp.GE, lower, row.lowerStrict))
-            if (upper != null) add(ExactSearchRow.of(row.refs, coeffs, LinearOp.LE, upper, row.upperStrict))
         }
     }
 

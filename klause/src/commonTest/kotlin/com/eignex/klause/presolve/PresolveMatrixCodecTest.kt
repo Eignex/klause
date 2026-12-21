@@ -27,6 +27,8 @@ import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.model.PbOp
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.solver.PropagationCapability
+import com.eignex.klause.solver.defaultExecutionCapabilities
 import com.eignex.klause.solver.result.PresolveLane
 import com.eignex.klause.solver.result.PresolveSizeStats
 import com.eignex.klause.util.ExecutionControl
@@ -396,7 +398,7 @@ class PresolveMatrixCodecTest {
         val impossibleFactor = assertIs<Clause>(PresolveMatrixCodec.materializeRow(impossibleRow).single())
         assertEquals(listOf(Lit.make(3, false)), impossibleFactor.literals.toList())
 
-        // Activated mixed Bool+Int row must not silently drop its activator into ExactSearchRow.
+        // Single-sided activated mixed Bool+Int row preserves its activator in Linear.
         val mixedActivated = MatrixRow.ofLong(
             intArrayOf(Term.ofLit(b0), Term.ofIntVar(0)),
             longArrayOf(1L, 1L),
@@ -406,8 +408,77 @@ class PresolveMatrixCodecTest {
             upper = 2L,
             activator = 3,
         )
+        val mixedFactor = assertIs<Linear>(PresolveMatrixCodec.materializeRow(mixedActivated).single())
+        assertEquals(Linear.Reification.EQUIVALENT, mixedFactor.reification)
+        assertEquals(3, mixedFactor.activatorBoolVar)
+        assertTrue(mixedFactor.defaultExecutionCapabilities().propagation != PropagationCapability.UNSUPPORTED)
+
+        // Two-sided activated mixed Bool+Int interval cannot split into equivalent comparisons.
+        val mixedActivatedRange = MatrixRow.ofLong(
+            intArrayOf(Term.ofLit(b0), Term.ofIntVar(0)),
+            longArrayOf(1L, 1L),
+            hasLower = true,
+            lower = 1L,
+            hasUpper = true,
+            upper = 2L,
+            activator = 3,
+        )
         assertFailsWith<IllegalArgumentException> {
-            PresolveMatrixCodec.materializeRow(mixedActivated)
+            PresolveMatrixCodec.materializeRow(mixedActivatedRange)
+        }
+    }
+
+    @Test
+    fun `modified mixed rows and excluded boolean rows should materialize as propagatable linear factors`() {
+        val b0 = Lit.make(0, true)
+        val b1 = Lit.make(1, true)
+        val rows = listOf(
+            MatrixRow.ofLong(
+                intArrayOf(Term.ofLit(b0), Term.ofIntVar(0)),
+                longArrayOf(2L, 3L),
+                hasLower = false,
+                lower = 0L,
+                hasUpper = true,
+                upper = 5L,
+            ),
+            MatrixRow.ofLong(
+                intArrayOf(Term.ofLit(b0), Term.ofIntVar(0)),
+                longArrayOf(1L, 2L),
+                hasLower = true,
+                lower = 1L,
+                hasUpper = true,
+                upper = 4L,
+            ),
+            MatrixRow.ofLong(
+                intArrayOf(Term.ofLit(b0), Term.ofLit(b1)),
+                longArrayOf(1L, 2L),
+                hasLower = false,
+                lower = 2L,
+                hasUpper = false,
+                upper = 0L,
+                excluded = true,
+            ),
+            MatrixRow.ofDouble(
+                intArrayOf(Term.ofLit(b0), Term.ofIntVar(0)),
+                doubleArrayOf(0.5, 1.0),
+                lower = Double.NEGATIVE_INFINITY,
+                upper = 1.5,
+            ),
+            MatrixRow.ofDouble(
+                intArrayOf(Term.ofLit(b0), Term.ofIntVar(0), Term.ofRealVar(0)),
+                doubleArrayOf(0.5, 1.0, 2.0),
+                lower = Double.NEGATIVE_INFINITY,
+                upper = 3.5,
+            ),
+        )
+
+        for (row in rows) {
+            val emitted = PresolveMatrixCodec.materializeRow(row)
+            assertTrue(emitted.isNotEmpty())
+            for (factor in emitted) {
+                assertIs<Linear>(factor)
+                assertTrue(factor.defaultExecutionCapabilities().propagation != PropagationCapability.UNSUPPORTED)
+            }
         }
     }
 
