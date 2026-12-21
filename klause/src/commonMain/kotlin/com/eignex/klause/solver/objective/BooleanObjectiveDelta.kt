@@ -5,10 +5,10 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.Move
 import com.eignex.klause.solver.Assignment
-import com.eignex.klause.util.ExactIntegerSum
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntLongMap
+import com.eignex.util.numbers.ExactIntSum
 
 internal class PreparedBooleanObjectiveDelta(val evaluator: BooleanObjectiveDelta?)
 
@@ -23,7 +23,7 @@ internal class BooleanObjectiveDelta private constructor(
     private val minimize: Boolean,
 ) {
     fun deltaBoolFlip(assignment: Assignment, variable: Int, poll: () -> Unit): Double {
-        val sum = ExactIntegerSum()
+        val sum = ExactIntSum()
         for (i in offsets[variable] until offsets[variable + 1]) {
             poll()
             val term = readers[i]
@@ -40,7 +40,7 @@ internal class BooleanObjectiveDelta private constructor(
 
     fun delta(assignment: Assignment, move: Move, poll: () -> Unit): Double {
         if (move is Move.BoolFlip) return deltaBoolFlip(assignment, move.varId, poll)
-        val sum = ExactIntegerSum()
+        val sum = ExactIntSum()
         val flipped = IntHashSet()
         fun collect(part: Move) {
             poll()
@@ -82,7 +82,7 @@ internal class BooleanObjectiveDelta private constructor(
                 affected.add(readers[reader])
             }
         }
-        val sum = ExactIntegerSum()
+        val sum = ExactIntSum()
         for (term in affected.toIntArray()) {
             poll()
             val old = value(term, poll) {
