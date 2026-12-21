@@ -20,7 +20,7 @@ class SearchAtomRegistryTest {
         val owner = object : SearchComponent {}
         val session = SearchSession(listOf(owner), atoms = SearchAtomRegistry(2))
         assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(0)))
-        val premise = SearchAtomPremise.All.deferred(assertNotNull(session.premisePrefix(owner))) { context, _ ->
+        val premise = SearchAtomPremise.All.deferred(session.premisePrefix()) { context, _ ->
             SearchAtomPremise.Asserted(SearchDecision.Bool(if (context.boolValue(1) == true) 2 else 0))
         }
         assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(2)))

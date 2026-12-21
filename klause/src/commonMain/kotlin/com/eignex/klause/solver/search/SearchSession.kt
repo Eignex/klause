@@ -89,11 +89,9 @@ class SearchSession(
     override val decisionLevel: Int get() = trail.decisionLevel
     internal fun decisionPrefix(root: Int): List<SearchDecision> = trail.decisionPrefix(root)
 
-    internal fun premisePrefix(owner: SearchComponent): SearchTrail.PremisePrefix? =
-        if (singleComponent === owner && atoms != null) trail.premisePrefix() else null
+    internal fun premisePrefix(): SearchTrail.PremisePrefix = trail.premisePrefix()
 
-    internal fun premiseOwner(prefix: SearchTrail.PremisePrefix): SearchComponent? =
-        singleComponent?.takeIf { trail.retains(prefix) }
+    internal fun retainsPremise(prefix: SearchTrail.PremisePrefix): Boolean = trail.retains(prefix)
 
     internal fun canCiteFrom(prefix: SearchTrail.PremisePrefix, literal: Int): Boolean =
         trail.canCiteFrom(prefix, literal)
