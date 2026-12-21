@@ -148,6 +148,11 @@ caller hints before valid live-point preferences, retaining both alternatives.
 Polynomial and nonlinear integer invocations follow the same scope rule; their
 native units are described in [Part IV](17-theories.md).
 
+A library caller can prepare one source repeatedly with different allowances.
+Execution assumptions belong to each invocation. In an
+[SMT-LIB command session](05-arithmetic-formats.md#command-sessions), the query
+assumptions enter that check's source snapshot before preparation.
+
 ## Resource allowances
 
 One containing deadline and ledger bound preparation, workers, slices and nested

@@ -87,6 +87,13 @@ without integer columns from a numerical source, keep finite execution. Native s
 with explicit `ProblemSettings` and keep their exact formula and objective. Hints are
 described under [source definition materialization](12-local-search.md#source-definition-materialization).
 
+Reuse `SmtLibProblem.source` across calls to `SourceSetup.prepare`. Supply the
+original objective and sense on each request. The optional `boundCancellation`
+can leave products open for exact execution. The containing `cancellation` also
+limits required preparation. Pass each returned invocation to `SourceSetup.execute`
+with its own assumptions and reconstruct its checked assignment through
+`SmtLibProblem.reconstructModel`.
+
 `functions.withFactors(problem)` composes a `TranscendentalProblem` with native
 relations sharing its declaration-ordered Boolean, integer and real IDs. Attach the
 returned source with `SourceAttachment(combined, problem.settings)` and use ordinary

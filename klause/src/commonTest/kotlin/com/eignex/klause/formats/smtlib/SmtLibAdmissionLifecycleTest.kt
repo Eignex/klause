@@ -61,7 +61,8 @@ class SmtLibAdmissionLifecycleTest {
     }
 
     @Test
-    fun `a source cancellation exception should not drain a borrowed stream`() {
+    fun `a source cancellation should preserve its cause without draining the stream`() {
+        val cancellation = CancellationException("source stopped")
         var reads = 0
         val source = object : CharSource {
             private var closed = false
@@ -71,12 +72,13 @@ class SmtLibAdmissionLifecycleTest {
             override fun next(): String? {
                 if (closed) return null
                 if (++reads == 1) return "(declare-const x Real)"
-                throw CancellationException("source stopped")
+                throw cancellation
             }
         }
 
-        assertFailsWith<CancellationException> { SmtLib.parse(source) }
+        val failure = assertFailsWith<CancellationException> { SmtLib.parse(source) }
 
+        assertSame(cancellation, failure)
         assertEquals(2, reads)
     }
 

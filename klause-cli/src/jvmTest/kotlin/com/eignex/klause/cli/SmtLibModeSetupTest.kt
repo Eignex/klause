@@ -20,10 +20,11 @@ class SmtLibModeSetupTest(private val engine: String) {
     }
 
     @Test
-    fun `finite maximization should retain original objective units on its selected source plan`() {
+    fun `product preparation should retain original objective units on its selected source plan`() {
         val file = File.createTempFile("smt-source-setup", ".smt2").apply {
             writeText(
-                "(declare-const i Int) (assert (and (>= i 0) (<= i 2))) " +
+                "(declare-const i Int) (declare-const j Int) (assert (<= 1 i 2)) " +
+                    "(assert (= j (+ i 1))) (assert (<= (* i j) 6)) " +
                     "(maximize (+ 7 (* 2 i))) (check-sat)",
             )
         }
@@ -37,7 +38,7 @@ class SmtLibModeSetupTest(private val engine: String) {
 
         val invocation = assertNotNull(solvable.finiteShape.sourceInvocation)
         val plan = solvable.finiteShape.preparedPlan
-        val sample = Sample(BooleanArray(0), longArrayOf(2))
+        val sample = Sample(BooleanArray(0), longArrayOf(2, 3, 6))
         assertSame(invocation, solvable.sourceInvocation)
         assertSame(invocation.finiteShape(), solvable.finiteShape)
         assertSame(invocation.preparedPlan, plan)

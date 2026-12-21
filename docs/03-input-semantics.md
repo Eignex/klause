@@ -105,9 +105,10 @@ positions. Native projections and selected encodings describe the same source
 equation. Bounded integer/real products keep finite completion when available.
 
 Schema multiplication, FlatZinc `int_times` and XCSP3 `mul` retain repeated operands
-and result aliases. Fixed nonnegative powers from the schema, FlatZinc, bounded
-SMT-LIB and XCSP3 retain `Power`; SMT-LIB polynomial snapshots keep native power
-expressions. MPS, DIMACS and WCNF have no product path. OPB/WBO monomials are
+and result aliases. Fixed nonnegative powers from the schema, FlatZinc, SMT-LIB
+and XCSP3 retain `Power`. SMT-LIB can capture an open integer operand or result
+for bound closure during setup. Polynomial snapshots keep native power expressions.
+MPS, DIMACS and WCNF have no product path. OPB/WBO monomials are
 conjunctions: repeated literals are idempotent and complementary literals make the
 term false.
 
