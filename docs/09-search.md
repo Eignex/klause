@@ -508,7 +508,9 @@ onto a bipartite graph. Mirrored and translated deductions use original-coordina
 explanations and retain sound bounds filtering when complete matching is unavailable.
 Incremental matching rebuilds the affected components in bounded state-owned
 scratch. Undo restores the matching and component labels. Each pass rebuilds
-the compact graph from the current domains.
+the compact graph from the current domains. Full and partial component
+traversals borrow the same state-local Tarjan arrays. Only the current
+graph's labels are valid, and the next traversal overwrites them.
 Incremental and affine matchings reuse bounded rows within a search state.
 Each pass refills the rows from current domains and owns its Hall witnesses.
 Affine matchings also reuse adjacency and traversal buffers. A translation
@@ -569,6 +571,12 @@ task or cell indices. Each pass clears it before use. Explanations retain
 their own data, and large scans use temporary lists.
 
 Each propagation state lends its sort buffers to one scheduling sweep at a time.
+Cumulative and unary sweeps reuse exact-length time and energy arrays.
+The state clears a cached theta tree before reuse and replaces it when the
+task count or capacity changes. Fixed durations and demands come directly
+from the factor. Variable snapshots stay separate from the sweep arrays
+until both directions and time-tabling finish. Large sweeps use temporary
+storage for these buffers.
 The tree consumes the start order before the buffers hold the completion order.
 Only the active task prefix is valid. Explanations keep separate orders because
 they can run during a sweep. Cumulative edge finding orders completion ranks by

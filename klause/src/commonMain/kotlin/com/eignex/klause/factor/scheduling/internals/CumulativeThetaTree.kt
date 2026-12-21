@@ -19,6 +19,8 @@ class CumulativeThetaTree(private val n: Int, capacity: Long) {
 
     private val capacityL: Long = capacity
 
+    internal fun matches(tasks: Int, capacity: Long): Boolean = tasks == n && capacity == capacityL
+
     private val leafBase: Int = run {
         var p = 1
         while (p < n.coerceAtLeast(1)) p = p shl 1

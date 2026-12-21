@@ -15,6 +15,19 @@ import kotlin.test.assertTrue
 class IntDomainTest {
 
     @Test
+    fun `equal sizes and bounds should still distinguish different interior runs`() {
+        val values = longArrayOf(0, 1, 2, 7, 8, 9)
+        val runs = intDomainFromSurvivors(values, DomainStorageSettings(bitsetThreshold = 0))
+        val bits = intDomainFromSurvivors(values)
+        val shifted = intDomainFromSurvivors(longArrayOf(0, 1, 6, 7, 8, 9))
+
+        assertEquals(bits, runs)
+        assertEquals(runs, bits)
+        assertFalse(runs == shifted)
+        assertFalse(shifted == runs)
+    }
+
+    @Test
     fun `excludeValues should split an indexable wide run without copying its survivors`() {
         val upper = Int.MAX_VALUE.toLong() - 1L
         val domain = IntDomain(0L, upper)

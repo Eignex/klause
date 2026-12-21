@@ -2,6 +2,7 @@ package com.eignex.klause.ir.intdomain
 
 import com.eignex.klause.ir.DomainStorageSettings
 import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.forEachValue
 import com.eignex.util.collections.LongArrayList
 
 internal abstract class AbstractIntDomain(val storage: DomainStorageSettings) : IntDomain {
@@ -71,6 +72,7 @@ internal abstract class AbstractIntDomain(val storage: DomainStorageSettings) : 
     }
 
     override fun equals(other: Any?): Boolean {
+        if (this === other) return true
         if (other !is IntDomain) return false
         if (min != other.min || max != other.max) return false
         if (valueCount != other.valueCount) return false
@@ -85,9 +87,8 @@ internal abstract class AbstractIntDomain(val storage: DomainStorageSettings) : 
             return ok
         }
         // Sizes and bounds agree, so `this ⊆ other` ⇒ equal sets.
-        var ok = true
-        span.forEach { v -> if (v !in other) ok = false }
-        return ok
+        span.forEachValue { if (it !in other) return false }
+        return true
     }
 
     override fun hashCode(): Int {

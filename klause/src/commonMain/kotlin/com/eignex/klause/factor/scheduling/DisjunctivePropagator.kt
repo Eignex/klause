@@ -3,6 +3,7 @@ package com.eignex.klause.factor.scheduling
 import com.eignex.klause.factor.arithmetic.internals.collectLinearTightenAntecedents
 import com.eignex.klause.factor.scheduling.internals.CumulativeThetaTree
 import com.eignex.klause.factor.scheduling.internals.MandatoryProfile
+import com.eignex.klause.factor.scheduling.internals.schedulingBuffers
 import com.eignex.klause.factor.scheduling.internals.schedulingSort
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.IntEvent
@@ -79,8 +80,8 @@ internal class DisjunctivePropagator(
 
     // Effective per-task durations, or null while any duration var is unfixed (propagation then waits).
     private fun effDurOrNull(state: PropagationState): LongArray? {
-        if (durationVars.isEmpty()) return LongArray(n) { durations[it] }
-        val out = LongArray(n)
+        if (durationVars.isEmpty()) return durations
+        val out = state.schedulingBuffers().durations(n)
         for (i in 0 until n) {
             val d = state.intDomains[durationVars[i]]
             if (d.min != d.max) return null
@@ -213,7 +214,7 @@ internal class DisjunctivePropagator(
     // τ is tested against it there and at every later τ.
     private fun sweepOverload(state: PropagationState, w: OverloadWindows): Boolean {
         val m = w.tasks.size
-        val tree = CumulativeThetaTree(n = m, capacity = 1L)
+        val tree = state.schedulingBuffers().tree(m, 1L)
         val lctOrder = state.schedulingSort(m).prepareSweep(tree, w.ests, w.lcts)
         val pending = IntArrayList()
         var k = 0
@@ -296,7 +297,7 @@ internal class DisjunctivePropagator(
     // The earliest completion time by which all of `w`'s tasks cannot fit, or null when they fit.
     private fun overloadTime(state: PropagationState, w: OverloadWindows): Long? {
         val m = w.tasks.size
-        val tree = CumulativeThetaTree(n = m, capacity = 1L)
+        val tree = state.schedulingBuffers().tree(m, 1L)
         val lctOrder = state.schedulingSort(m).prepareSweep(tree, w.ests, w.lcts)
         var k = 0
         while (k < m) {
@@ -460,23 +461,24 @@ internal class DisjunctivePropagator(
         if (m < 2) return true
 
         val taskIds = IntArray(m) { active[it] }
-        val durs = LongArray(m) { effDur[taskIds[it]] }
-        val ests = LongArray(m)
-        val lcts = LongArray(m)
+        val buffers = state.schedulingBuffers()
+        val durs = buffers.energies(m)
+        for (i in 0 until m) durs[i] = effDur[taskIds[i]]
+        val ests = buffers.starts(m)
+        val lcts = buffers.completions(m)
         fillWindows(state, taskIds, durs, ests, lcts, reversed)
-        val energies = LongArray(m) { durs[it] }
 
-        val tree = CumulativeThetaTree(n = m, capacity = 1L)
+        val tree = buffers.tree(m, 1L)
         val lctOrder = state.schedulingSort(m).prepareSweep(tree, ests, lcts)
 
-        val sweep = EdgeSweep(tree, taskIds, durs, ests, energies, lctOrder, reversed)
+        val sweep = EdgeSweep(tree, taskIds, durs, ests, lctOrder, reversed)
         var k = 0
         while (k < m) {
             checkSubsetWork(state)
             val tau = lcts[lctOrder[k]]
             while (k < m && lcts[lctOrder[k]] == tau) {
                 val j = lctOrder[k]
-                tree.activate(j, ests[j], energies[j])
+                tree.activate(j, ests[j], durs[j])
                 k++
             }
             val envTheta = tree.envOfTheta()
@@ -498,7 +500,6 @@ internal class DisjunctivePropagator(
         val taskIds: IntArray,
         val durs: LongArray,
         val ests: LongArray,
-        val energies: LongArray,
         val lctOrder: IntArray,
         val reversed: Boolean,
     )
@@ -549,7 +550,7 @@ internal class DisjunctivePropagator(
         for (ki in from until sweep.taskIds.size) {
             checkSubsetWork(state)
             val cand = sweep.lctOrder[ki]
-            tree.activate(cand, sweep.ests[cand], sweep.energies[cand])
+            tree.activate(cand, sweep.ests[cand], sweep.durs[cand])
             val envWith = tree.envOfTheta()
             tree.deactivate(cand)
             if (envWith <= tau) continue
