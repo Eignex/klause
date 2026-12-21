@@ -1,5 +1,6 @@
 package com.eignex.klause.formats.smtlib
 
+import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
@@ -9,6 +10,33 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class SmtSessionValidationTest {
+    @Test
+    fun `failed assertions should preserve the scoped product in the next snapshot`() {
+        val replies = ArrayList<String>()
+        val sources = ArrayList<SmtLibProblem>()
+        val session = SmtLibSession.forSnapshots({
+            sources += it.parse()
+            SmtSessionResult("unknown")
+        }, replies::add)
+
+        session.execute(SExprReader("""
+            (declare-const x Int)
+            (define-fun square ((v Int)) Int (* v v))
+            (assert (= (square x) 4))
+            (assert (= (square missing) 9))
+            (check-sat)
+        """.trimIndent()))
+
+        assertEquals(2, replies.size)
+        assertTrue(replies.first().startsWith("(error "))
+        assertEquals("unknown", replies.last())
+        val source = sources.single()
+        val product = source.model.factors.filterIsInstance<Product>().single()
+        assertEquals(source.intVarNames.getValue("x"), product.a)
+        assertEquals(product.a, product.b)
+        assertTrue(source.model.intBounds.isOpenUpper(product.result))
+    }
+
     @Test
     fun `datatype declaration commands leave the session in start mode`() {
         for ((command, arguments) in listOf(

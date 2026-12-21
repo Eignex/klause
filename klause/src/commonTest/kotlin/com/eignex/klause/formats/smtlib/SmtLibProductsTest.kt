@@ -5,14 +5,46 @@ import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.ir.NonlinearIntegerProblem
+import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.pipeline.OpenTheoryResult
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class SmtLibProductsTest {
+    @Test
+    fun `a hidden product should keep its open operands beside a declared objective`() {
+        val declarations = "(declare-const |left side| Int) (declare-const y Int) " +
+            "(define-fun times ((p Int) (q Int)) Int (* p q)) "
+        for (term in listOf("(let ((v |left side|)) (* v y))", "(times |left side| y)")) {
+            val parsed = SmtLib.parse(declarations +
+                "(assert (= $term 6)) (maximize (+ 7 (* 2 |left side|)))")
+
+            val product = parsed.model.factors.filterIsInstance<Product>().single()
+            val x = parsed.intVarNames.getValue("|left side|")
+            val y = parsed.intVarNames.getValue("y")
+            assertEquals(setOf(x, y), setOf(product.a, product.b))
+            assertTrue(parsed.model.intBounds.isOpenUpper(product.result))
+            assertEquals(ObjectiveSense.MAXIMIZE, parsed.sense)
+            val objective = assertNotNull(parsed.objective)
+            assertEquals(2L, objective.intCoefficients[x])
+            assertEquals(0L, objective.intCoefficients[product.result])
+        }
+    }
+
+    @Test
+    fun `scalar factors and trivial powers should not create nonlinear coordinates`() {
+        for (term in listOf("(* 3 x)", "(* x 3)", "(^ x 0)", "(^ x 1)")) {
+            val parsed = SmtLib.parse("(declare-const x Int) (assert (= $term 1))")
+
+            assertEquals(1, parsed.model.numIntVars)
+            assertTrue(parsed.model.factors.none { it is Product || it is Power })
+        }
+    }
+
     @Test
     fun `bounded product lowering should preserve the complete source solution set`() {
         val parsed = SmtLib.parse(
