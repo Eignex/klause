@@ -374,6 +374,8 @@ internal fun PropagationState.forgetLearnedClauses(
     }
 
     // A learned clause watching a bound atom registers in the atom lists.
+    // Renumbering invalidates every recorded atom watch position; lookups rebuild them on demand.
+    atoms.watchPositions.clear()
     for (literal in atoms.watchersByLit.indices) {
         work++
         val list = atoms.watchersByLit[literal] ?: continue
