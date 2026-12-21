@@ -9,7 +9,6 @@ import com.eignex.klause.ir.SourceRationalPower
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.magnitudeBitLength
 
 internal sealed interface RationalPowerCheck {
     class Accepted(val violation: BigFraction) : RationalPowerCheck
@@ -110,11 +109,11 @@ private class PowerEndpointComparison(
     fun magnitudeUpper(reportedMagnitude: BigFraction): BigFraction? {
         basePower?.let { return larger(BigFraction.ONE, it) }
         var bound = larger(BigFraction.ofLong(2L), reportedMagnitude)
-        while (maxOf(bound.num.magnitudeBitLength(), bound.den.magnitudeBitLength()) <= EXACT_WITNESS_POWER_BITS / 2L) {
+        while (bound.maxBitLength() <= EXACT_WITNESS_POWER_BITS / 2L) {
             if (stop()) return null
             val order = compare(bound)
             if (order != null && order <= 0) return bound
-            stop.charge(bound.num.magnitudeBitLength().toLong() + bound.den.magnitudeBitLength())
+            stop.charge(bound.numeratorBitLength().toLong() + bound.denominatorBitLength())
             bound *= bound
         }
         return null

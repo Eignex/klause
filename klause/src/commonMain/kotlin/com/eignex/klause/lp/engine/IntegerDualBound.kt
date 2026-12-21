@@ -4,10 +4,8 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.Int128
-import com.eignex.util.numbers.abs
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.div
-import com.eignex.util.numbers.magnitudeBitLength
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.shl
 import com.eignex.util.numbers.times
@@ -630,9 +628,14 @@ private fun scaledInteger(value: BigFraction, bits: Int): Long? {
 // denominator up to the headroom the numerator leaves. A denominator with an odd factor admits none.
 private fun scaleRange(value: BigFraction): IntRange {
     if (value.isZero) return 0..MAX_SCALE_BITS
-    val need = value.den.magnitudeBitLength() - 1
-    if (value.den != BIG_ONE shl need) return IntRange.EMPTY
-    return need..(EXACT_INT_BITS + need - value.num.abs().magnitudeBitLength())
+    val need = value.denominatorBitLength() - 1
+    val denominator = value.denominatorLongOrNull()
+    if (denominator != null) {
+        if ((denominator and (denominator - 1L)) != 0L) return IntRange.EMPTY
+    } else if (value.den != BIG_ONE shl need) {
+        return IntRange.EMPTY
+    }
+    return need..(EXACT_INT_BITS + need - value.numeratorBitLength())
 }
 
 private fun IntRange.meet(other: IntRange): IntRange = maxOf(first, other.first)..minOf(last, other.last)

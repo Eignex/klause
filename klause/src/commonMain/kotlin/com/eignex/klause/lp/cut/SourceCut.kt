@@ -91,8 +91,7 @@ internal class CutMappingLimits(val terms: Int = 4096, val bits: Int = 4096) {
     init {
         require(terms > 0 && bits > 0)
     }
-    fun accepts(value: BigFraction): Boolean =
-        value.num.magnitudeBitLength() <= bits && value.den.magnitudeBitLength() <= bits
+    fun accepts(value: BigFraction): Boolean = value.maxBitLength() <= bits
 
     fun accepts(proof: CutProvenance): Boolean {
         var remaining = terms

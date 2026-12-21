@@ -68,7 +68,7 @@ class LinearSourceSemanticsChecker(
             val direction = claim.direction
             if (direction.keys.any { it !in coordinates } || direction.any { (id, value) ->
                     (id.kind == SourceCoordinate.Kind.Boolean && !value.isZero) ||
-                        (id.kind == SourceCoordinate.Kind.Integer && value.den != BIG_ONE)
+                        (id.kind == SourceCoordinate.Kind.Integer && !value.isInteger)
                 }
             ) return@checked SourceEvidenceCheck.Rejected("ray has invalid source coordinates or integer steps")
             for (row in premises) {

@@ -24,7 +24,6 @@ import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableLongIntMap
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.addExactOrNull
@@ -55,7 +54,7 @@ internal fun AllDifferent.affineIntegerOperands(): AffineDistinctOperands? {
     val positions = operands
     if (positions.any {
             it.size != 1 || !Term.isInt(it.references.single()) ||
-                it.coefficients.single() != BigFraction.ONE || it.constant.den != BIG_ONE
+                it.coefficients.single() != BigFraction.ONE || !it.constant.isInteger
         }
     ) {
         return null

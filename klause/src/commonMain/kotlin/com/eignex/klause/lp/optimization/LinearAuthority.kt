@@ -144,7 +144,8 @@ internal class LinearAuthority(
         val funding = budget.funding ?: return null
         val (coordinate, threshold) = candidate.floorSplit()
         val column = parent.coordinates.indexOf(coordinate)
-        if (column < 0 || !threshold.num.fitsLong() || allowance <= 0L || cancellation()) return null
+        val thresholdLong = threshold.toLongExactOrNull()
+        if (column < 0 || thresholdLong == null || allowance <= 0L || cancellation()) return null
         val projectionReserve = minOf(8192L, allowance / 8L)
         val engineWork = allowance - projectionReserve
         val projectionAllocation = 512L + 192L * (parent.cited.size + parent.costs.size.toLong())
@@ -160,7 +161,7 @@ internal class LinearAuthority(
             observe(metrics)
         }
         return lp.withDirectionalBounds(
-            parent, column, threshold.num.toLongExact(), grant, cancellation, minimumGain, ::charge,
+            parent, column, thresholdLong, grant, cancellation, minimumGain, ::charge,
         ) { bounds, packed, emitted, active ->
             val projectionWork = minOf(allowance - (funding.spent - before), funding.availableWork)
             if (projectionWork <= parent.costs.size) return@withDirectionalBounds null
@@ -746,7 +747,7 @@ private fun fractional(
 ): List<Pair<SourceCoordinate, BigFraction>> {
     if (point == null) return emptyList()
     return coordinates.indices.mapNotNull { id ->
-        if (coordinates[id].kind == SourceCoordinate.Kind.Integer && point[id].den != BIG_ONE) {
+        if (coordinates[id].kind == SourceCoordinate.Kind.Integer && !point[id].isInteger) {
             coordinates[id] to point[id]
         } else null
     }

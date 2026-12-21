@@ -43,7 +43,6 @@ import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.magnitudeBitLength
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -1549,7 +1548,7 @@ internal class SpatialBnbAdapter(
         box: ExactBox,
         arithmetic: TranscendentalArithmetic,
     ): BigFraction {
-        if (value.num.magnitudeBitLength() <= 32 && value.den.magnitudeBitLength() <= 32) return value
+        if (value.maxBitLength() <= 32) return value
         val scale = BigFraction.ofLong(1L shl 32)
         val scaled = arithmetic.multiply(value.negated(), scale)
         val rounded = arithmetic.divide(BigFraction.of(scaled.ceilInteger(), BIG_ONE).negated(), scale)
@@ -1907,7 +1906,7 @@ internal class SpatialBnbAdapter(
                     val dom = cp.intDomain(spec.intVarId)
                     if (change.upper) {
                         val fl = boundVal.floorLong()
-                        val isExactInt = boundVal.den == BIG_ONE
+                        val isExactInt = boundVal.isInteger
                         val hi = when {
                             fl != null -> if (change.strict && isExactInt) {
                                 if (fl == Long.MIN_VALUE) return false else fl - 1L
@@ -1922,7 +1921,7 @@ internal class SpatialBnbAdapter(
                         }
                     } else {
                         val ce = boundVal.ceilLong()
-                        val isExactInt = boundVal.den == BIG_ONE
+                        val isExactInt = boundVal.isInteger
                         val lo = when {
                             ce != null -> if (change.strict && isExactInt) {
                                 if (ce == Long.MAX_VALUE) return false else ce + 1L
@@ -2100,8 +2099,7 @@ internal class SpatialBnbAdapter(
         return delta.takeIf { it.isFinite() }
     }
 
-    private fun BigFraction.fitsSpatialLp(): Boolean =
-        num.magnitudeBitLength() <= MAX_LP_BITS && den.magnitudeBitLength() <= MAX_LP_BITS
+    private fun BigFraction.fitsSpatialLp(): Boolean = maxBitLength() <= MAX_LP_BITS
 
     companion object {
         private const val MAX_LP_BITS = 4096

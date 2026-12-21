@@ -18,10 +18,7 @@ import com.eignex.klause.ir.SourceSemanticsOwner
 import com.eignex.klause.ir.Term
 import com.eignex.klause.lowering.lowerLinearSource
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.fitsLong
-import com.eignex.util.numbers.toLongExact
 
 /** Raised when an MPS source model cannot be represented by klause's lowering. */
 class MpsLoweringException(msg: String) : IllegalArgumentException("MPS: $msg")
@@ -171,7 +168,7 @@ private fun MpsModel.compileMpsView(
         if (upper) declaration.upper == SemanticRational.ZERO && literal.upper?.toRawBits() == negativeZero
         else declaration.lower == SemanticRational.ZERO && literal.lower?.toRawBits() == negativeZero
     } ?: return null
-    check(view.objectiveScale.den == BIG_ONE && view.objectiveScale.num.fitsLong()) {
+    val objectiveScale = checkNotNull(view.objectiveScale.toLongExactOrNull()) {
         "shared MPS objective multiplier does not fit a signed word"
     }
     val columns = declarations.mapMpsColumns(view.columns, stop) ?: return null
@@ -180,7 +177,7 @@ private fun MpsModel.compileMpsView(
         view.objective,
         source.objective?.sense == ObjectiveSense.MAXIMIZE,
         columns,
-        view.objectiveScale.num.toLongExact(),
+        objectiveScale,
         declarations.count { !it.integer },
     ).withLinearSource(
         source,

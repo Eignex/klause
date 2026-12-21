@@ -6,7 +6,6 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialTerm
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
-import com.eignex.util.numbers.magnitudeBitLength
 import com.eignex.util.numbers.shl
 
 internal class DyadicWitnessBase(private val arithmetic: PolynomialArithmetic) {
@@ -218,9 +217,9 @@ internal class DyadicWitnessBase(private val arithmetic: PolynomialArithmetic) {
 
     private fun dyadicMargin(positive: BigFraction, negative: BigFraction, count: Int): Long {
         repeat(5) { arithmetic.step() }
-        val coefficientBound = negative.num.magnitudeBitLength().toLong() -
-            (negative.den.magnitudeBitLength() - 1L) -
-            (positive.num.magnitudeBitLength() - 1L) + positive.den.magnitudeBitLength()
+        val coefficientBound = negative.numeratorBitLength().toLong() -
+            (negative.denominatorBitLength() - 1L) -
+            (positive.numeratorBitLength() - 1L) + positive.denominatorBitLength()
         var remaining = count - 1
         var countBits = 0L
         while (remaining > 0) {
@@ -281,6 +280,5 @@ internal class DyadicWitnessBase(private val arithmetic: PolynomialArithmetic) {
 
 internal fun PolynomialArithmetic.admitsWitnessFraction(value: BigFraction): Boolean {
     step()
-    return value.num.magnitudeBitLength() <= MAX_WITNESS_BITS &&
-        value.den.magnitudeBitLength() <= MAX_WITNESS_BITS
+    return value.maxBitLength() <= MAX_WITNESS_BITS
 }

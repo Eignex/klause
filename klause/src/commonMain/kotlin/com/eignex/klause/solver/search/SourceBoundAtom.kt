@@ -3,7 +3,6 @@ package com.eignex.klause.solver.search
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.floorDiv
-import com.eignex.util.numbers.magnitudeBitLength
 
 /** One exact coefficient over an existing source integer or real variable id. */
 data class SourceBoundTerm(
@@ -84,9 +83,9 @@ class SourceBoundAtom private constructor(
             constant: BigFraction = BigFraction.ZERO,
             limits: SourceBoundLimits = SourceBoundLimits(),
         ): SearchTheoryAtom? {
-            if (!value.fits(limits) || !constant.fits(limits) || constant.den != BIG_ONE) return null
+            if (!value.fits(limits) || !constant.fits(limits) || !constant.isInteger) return null
             val normalized = normalize(terms, limits) ?: return null
-            if (normalized.any { it.source !is SearchIntValue || it.coefficient.den != BIG_ONE }) return null
+            if (normalized.any { it.source !is SearchIntValue || !it.coefficient.isInteger }) return null
             val floor = floorDiv(value.num, value.den)
             val upper = BigFraction.of(floor, BIG_ONE) - constant
             val lower = upper + BigFraction.ONE
@@ -141,7 +140,6 @@ class SourceBoundAtom private constructor(
             )
         }
 
-        private fun BigFraction.fits(limits: SourceBoundLimits): Boolean =
-            num.magnitudeBitLength() <= limits.maxBits && den.magnitudeBitLength() <= limits.maxBits
+        private fun BigFraction.fits(limits: SourceBoundLimits): Boolean = maxBitLength() <= limits.maxBits
     }
 }

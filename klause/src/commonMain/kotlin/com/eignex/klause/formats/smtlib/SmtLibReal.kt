@@ -15,11 +15,9 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_TEN
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.magnitudeBitLength
 import com.eignex.util.numbers.parseBigInt
 import com.eignex.util.numbers.signum
 import com.eignex.util.numbers.times
-import com.eignex.util.numbers.toLong
 import com.eignex.util.numbers.unaryMinus
 
 // Source rows retain arbitrary-precision rational coefficients. Numerical consumers choose their
@@ -259,7 +257,7 @@ internal fun Compiler.Builder.realObjective(t: SExpr, negate: Boolean): LinearOb
 }
 
 internal fun BigFraction.toExactLongOrNull(): Long? =
-    if (den == BIG_ONE && num.magnitudeBitLength() <= 63) num.toLong() else null
+    toLongExactOrNull()?.takeIf { it != Long.MIN_VALUE }
 
 private fun BigFraction.toExactDoubleOrNull(): Double? {
     val v = toDouble()

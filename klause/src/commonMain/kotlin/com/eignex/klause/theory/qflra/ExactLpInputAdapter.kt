@@ -9,7 +9,6 @@ import com.eignex.klause.lp.engine.ExactLpObjective
 import com.eignex.klause.lp.engine.ExactLpPremises
 import com.eignex.klause.lp.engine.ExactLpRow
 import com.eignex.klause.lp.engine.ExactLpSide
-import com.eignex.util.numbers.BIG_ONE
 
 // Project the exact theory source declaration without crossing through Double.
 internal fun QfLraRelaxation.toExactLpModel(): ExactLpModel = exactLpModel(sourceColumns, sourceRows)
@@ -51,10 +50,10 @@ internal fun exactLpModel(sourceColumns: List<ExactLpSourceColumn>, sourceRows: 
             ),
         )
         rhs.add(ExactLpNumber.of(bound))
-        val integralSlack = inequality.rhs.den == BIG_ONE &&
+        val integralSlack = inequality.rhs.isInteger &&
             inequality.columns.indices.all { entry ->
                 sourceColumns[inequality.columns[entry]].integral &&
-                    inequality.coefficients[entry].den == BIG_ONE
+                    inequality.coefficients[entry].isInteger
             }
         columns.add(ExactLpColumn(ExactLpBounds(lower = ExactLpSide(zero)), integral = integralSlack))
     }

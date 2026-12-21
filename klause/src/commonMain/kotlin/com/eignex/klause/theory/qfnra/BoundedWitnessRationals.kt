@@ -2,7 +2,6 @@ package com.eignex.klause.theory.qfnra
 
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.magnitudeBitLength
 
 internal class BoundedWitnessRationals(
     private val arithmetic: PolynomialArithmetic,
@@ -10,7 +9,7 @@ internal class BoundedWitnessRationals(
 ) {
     fun admitted(value: BigFraction): Boolean {
         arithmetic.step()
-        return value.num.magnitudeBitLength() <= maximumBits && value.den.magnitudeBitLength() <= maximumBits
+        return value.maxBitLength() <= maximumBits
     }
 
     fun power(value: BigFraction, exponent: Int): BigFraction? {

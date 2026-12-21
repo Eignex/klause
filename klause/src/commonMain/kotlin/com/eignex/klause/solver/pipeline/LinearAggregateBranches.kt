@@ -12,7 +12,6 @@ import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.abs
 import com.eignex.util.numbers.div
 import com.eignex.util.numbers.gcd
-import com.eignex.util.numbers.magnitudeBitLength
 import com.eignex.util.numbers.negate
 
 internal class LinearAggregateBranches(private val budget: SourceLpBudget) {
@@ -24,8 +23,7 @@ internal class LinearAggregateBranches(private val budget: SourceLpBudget) {
         private set
     private var attempts = 0
 
-    private fun fits(value: BigFraction): Boolean =
-        value.num.magnitudeBitLength() <= 512 && value.den.magnitudeBitLength() <= 512
+    private fun fits(value: BigFraction): Boolean = value.maxBitLength() <= 512
 
     private fun minimum(left: BigFraction, right: BigFraction): BigFraction = if (left < right) left else right
 
@@ -57,18 +55,14 @@ internal class LinearAggregateBranches(private val budget: SourceLpBudget) {
         val rows = premises.values.filter { premise ->
             val row = premise.inequality
             premise.integerPins.isEmpty() && premise.guards.all { (id, value) -> condition.bools[id] == value } &&
-                row.supportSize <= 32 && (row.coefficients.values + row.rhs).all {
-                    it.num.magnitudeBitLength() <= 128 && it.den.magnitudeBitLength() <= 128
-                }
+                row.supportSize <= 32 && (row.coefficients.values + row.rhs).all { it.maxBitLength() <= 128 }
         }.map { it.inequality }
         for (row in rows) {
             if (cancellation() || !spend(1)) return null
             val coefficients = row.coefficients
             if (row.strict || coefficients.size !in 2..32 ||
                 coefficients.keys.any { it.kind != SourceCoordinate.Kind.Integer } ||
-                (coefficients.values + row.rhs).any {
-                    it.num.magnitudeBitLength() > 128 || it.den.magnitudeBitLength() > 128
-                }
+                (coefficients.values + row.rhs).any { it.maxBitLength() > 128 }
             ) {
                 continue
             }
@@ -130,7 +124,7 @@ internal class LinearAggregateBranches(private val budget: SourceLpBudget) {
                 if (!fits(formLower) || !fits(formUpper)) return null
                 if (formLower > formUpper) continue
                 val threshold = BigFraction.of(formUpper.negated().ceilInteger().negate(), BIG_ONE)
-                if (formLower <= threshold || threshold.num.magnitudeBitLength() > 128) continue
+                if (formLower <= threshold || threshold.numeratorBitLength() > 128) continue
                 val proposed = SourceInequality(form, threshold)
                 if (proposed in condition.integerRows ||
                     proposed.adjacentIntegerAbove() in condition.integerRows

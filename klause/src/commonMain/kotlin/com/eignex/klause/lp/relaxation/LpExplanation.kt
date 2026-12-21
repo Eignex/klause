@@ -406,7 +406,7 @@ internal object LpExplanation {
     private fun integerEndpoint(value: BigFraction, upper: Boolean, strict: Boolean): BigInt {
         // Integer inequalities use floor for <= and ceil for >=; strict sides use the neighboring lattice point.
         val rounded = when {
-            value.den.compareTo(BIG_ONE) == 0 -> value.num
+            value.isInteger -> value.num
             upper == strict -> value.ceilInteger()
             else -> -value.negated().ceilInteger()
         }

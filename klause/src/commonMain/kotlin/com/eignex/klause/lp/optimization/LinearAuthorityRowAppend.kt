@@ -9,7 +9,6 @@ import com.eignex.klause.lp.engine.ExactLpSide
 import com.eignex.klause.lp.engine.LpScopedRow
 import com.eignex.klause.lp.engine.LpScopedSolver
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.numbers.magnitudeBitLength
 
 internal class LinearAuthorityRowAppend(
     private val budget: SourceLpBudget,
@@ -34,8 +33,8 @@ internal class LinearAuthorityRowAppend(
     }
 
     private fun same(left: ExactLpNumber, right: ExactLpNumber): Boolean {
-        val bits = left.value.num.magnitudeBitLength().toLong() + left.value.den.magnitudeBitLength() +
-            right.value.num.magnitudeBitLength() + right.value.den.magnitudeBitLength()
+        val bits = left.value.numeratorBitLength().toLong() + left.value.denominatorBitLength() +
+            right.value.numeratorBitLength() + right.value.denominatorBitLength()
         return charge(1L + (bits + 63L) / 64L) && left == right
     }
 

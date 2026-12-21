@@ -12,7 +12,6 @@ import com.eignex.klause.ir.linearRows
 import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.solver.result.SourceLpWorkStats
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.magnitudeBitLength
 
@@ -38,7 +37,7 @@ internal fun Problem.objectiveUnboundedBelow(
         if (terms.isEmpty() || descentSidesClosed(terms, coefficients)) return@run false
         val point = List(numRealVars + numIntVars, witness::at)
         if (!point.admittedSourcePoint() ||
-            (numRealVars until point.size).any { point[it].den != BIG_ONE }
+            (numRealVars until point.size).any { !point[it].isInteger }
         ) {
             return@run null
         }
@@ -67,8 +66,8 @@ private fun Problem.admitsDirectionPreparation(token: ExecutionControl): Boolean
     var rows = 0L
     var bits = 0L
     fun admit(value: BigFraction): Boolean {
-        if (token() || value.num.magnitudeBitLength() > 4096 || value.den.magnitudeBitLength() > 4096) return false
-        bits += value.num.magnitudeBitLength().toLong() + value.den.magnitudeBitLength()
+        if (token() || value.maxBitLength() > 4096) return false
+        bits += value.numeratorBitLength().toLong() + value.denominatorBitLength()
         return bits <= 8192L
     }
     for (integer in 0 until numIntVars) {

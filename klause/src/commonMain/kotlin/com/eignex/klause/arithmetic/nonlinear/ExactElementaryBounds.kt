@@ -4,7 +4,6 @@ import com.eignex.klause.arithmetic.transcendental.RationalEnclosure
 import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
 import com.eignex.klause.arithmetic.transcendental.TranscendentalResourceLimit
 import com.eignex.util.numbers.BIG_ONE
-import com.eignex.util.numbers.BIG_TWO
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.magnitudeBitLength
@@ -13,11 +12,10 @@ import com.eignex.util.numbers.unaryMinus
 
 internal const val DEFAULT_EXACT_TERMS = 8
 private val EXACT_DYADIC_SCALE = BigFraction.ofLong(1L shl 32)
-private val HALF = BigFraction.of(BIG_ONE, BIG_TWO)
+private val HALF = BigFraction.of(1L, 2L)
 private val TWO = BigFraction.ofLong(2L)
 
-internal fun BigFraction.fitsExactLp(): Boolean =
-    num.magnitudeBitLength() <= 4096 && den.magnitudeBitLength() <= 4096
+internal fun BigFraction.fitsExactLp(): Boolean = maxBitLength() <= 4096
 
 internal fun TranscendentalArithmetic.roundOutward(value: BigFraction, upper: Boolean): BigFraction {
     val scaled = multiply(if (upper) value else value.negated(), EXACT_DYADIC_SCALE)
@@ -112,7 +110,7 @@ internal fun TranscendentalArithmetic.exactSqrtPoint(
     require(value.signum() >= 0) { "exactSqrt requires nonnegative input" }
     if (value.isZero || value == BigFraction.ONE) return@operation RationalEnclosure.point(value)
     // Scale value by 4^(-k) into [1/4, 4] for fast convergence.
-    val bitDiff = value.num.magnitudeBitLength() - value.den.magnitudeBitLength()
+    val bitDiff = value.numeratorBitLength() - value.denominatorBitLength()
     val halfShift = bitDiff / 2
     val scale = dyadicGrid(halfShift.toLong())
     val scaleSq = multiply(scale, scale)
@@ -151,7 +149,7 @@ internal fun TranscendentalArithmetic.exactPositiveNthRootPoint(
     require(n >= 1 && value.signum() >= 0)
     if (value.isZero || value == BigFraction.ONE || n == 1) return@operation RationalEnclosure.point(value)
     if (n == 2) return@operation exactSqrtPoint(value, terms)
-    val bitDiff = value.num.magnitudeBitLength() - value.den.magnitudeBitLength()
+    val bitDiff = value.numeratorBitLength() - value.denominatorBitLength()
     val shift = bitDiff / n
     val scale = dyadicGrid(shift.toLong())
     val scalePow = power(RationalEnclosure.point(scale), n).lower
@@ -429,13 +427,11 @@ internal fun TranscendentalArithmetic.exactRationalPowerBox(
 ): ExactBox {
     if (box.isEmpty) return ExactBox.EMPTY
     if (exponent.isZero) return ExactBox.ONE
-    if (exponent.den == BIG_ONE) {
-        val intExp = runCatching { exponent.num.toLongExact() }.getOrNull()
-        if (intExp != null && intExp in Int.MIN_VALUE..Int.MAX_VALUE) {
-            return exactIntPowerBox(box, intExp.toInt())
-        }
+    val intExp = exponent.toLongExactOrNull()
+    if (intExp != null && intExp in Int.MIN_VALUE..Int.MAX_VALUE) {
+        return exactIntPowerBox(box, intExp.toInt())
     }
-    if (exponent.num == BIG_ONE && exponent.den == BIG_TWO) return exactSqrtBox(box, terms)
+    if (exponent == HALF) return exactSqrtBox(box, terms)
     val positive = exponent.signum() > 0
     val valid = box.intersect(ExactBox.NONNEGATIVE)
     if (valid.isEmpty) return ExactBox.EMPTY
@@ -480,8 +476,8 @@ internal fun TranscendentalArithmetic.exactVariablePowerBox(
     if (exponent.isPoint && exponent.lower == BigFraction.ZERO) return ExactBox.ONE
     if (base.isPoint && base.lower == BigFraction.ONE) return ExactBox.ONE
     val expPoint = exponent.lower
-    if (exponent.isPoint && expPoint != null && expPoint.den == BIG_ONE && expPoint.num.magnitudeBitLength() <= 30) {
-        return exactIntPowerBox(base, expPoint.num.toLongExact().toInt())
+    if (exponent.isPoint && expPoint != null && expPoint.isInteger && expPoint.numeratorBitLength() <= 30) {
+        return exactIntPowerBox(base, checkNotNull(expPoint.toLongExactOrNull()).toInt())
     }
     var hull = ExactBox.EMPTY
     val nonneg = base.intersect(ExactBox.NONNEGATIVE)

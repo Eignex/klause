@@ -10,7 +10,6 @@ import com.eignex.klause.solver.Sample
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.magnitudeBitLength
 
 /** An original-source inequality, optionally guarded by Boolean and exact integer source pins. */
 class SourcePremise(
@@ -39,7 +38,7 @@ class SourcePremise(
 
     init {
         require(capturedIntegers.all { (id, value) ->
-            id.kind == SourceCoordinate.Kind.Integer && value.den == BIG_ONE
+            id.kind == SourceCoordinate.Kind.Integer && value.isInteger
         })
     }
 }
@@ -273,11 +272,11 @@ class SourceEvidenceVerifier(
                 condition.integerRows.size <= 128 && condition.integerRows.all { validIntegerRow(it) }
 
         private fun validIntegerRow(row: SourceInequality): Boolean =
-            !row.strict && row.supportSize in 1..32 && row.rhs.den == BIG_ONE &&
-                row.rhs.num.magnitudeBitLength() <= 4096 && row.coefficients.all { (id, value) ->
+            !row.strict && row.supportSize in 1..32 && row.rhs.isInteger &&
+                row.rhs.numeratorBitLength() <= 4096 && row.coefficients.all { (id, value) ->
                     step(0)
                     id.kind == SourceCoordinate.Kind.Integer && context.containsCoordinate(id) &&
-                        value.den == BIG_ONE && value.num.magnitudeBitLength() <= 4096
+                        value.isInteger && value.numeratorBitLength() <= 4096
                 }
 
         private fun claim(
@@ -371,7 +370,7 @@ class SourceEvidenceVerifier(
                 is SourceDerivation.IntegerSplit -> {
                     val id = derivation.coordinate
                     if (id.kind != SourceCoordinate.Kind.Integer || !context.containsCoordinate(id) ||
-                        derivation.threshold.den != BIG_ONE
+                        !derivation.threshold.isInteger
                     ) return reject("integer coverage requires a declared integer and integral threshold")
                     return both(
                         claim(claim, derivation.below, scope.copy(condition =
@@ -530,7 +529,7 @@ class SourceEvidenceVerifier(
                     for ((coordinate, coefficient) in coefficients) {
                         step(depth)
                         if (!context.containsCoordinate(coordinate) ||
-                            coordinate.kind != SourceCoordinate.Kind.Integer || coefficient.den != BIG_ONE
+                            coordinate.kind != SourceCoordinate.Kind.Integer || !coefficient.isInteger
                         ) rejectProof("integer rounding requires integral activity over declared integers")
                     }
                     val rhs = if (row.strict) BigFraction.of(row.rhs.ceilInteger(), BIG_ONE) - BigFraction.ONE

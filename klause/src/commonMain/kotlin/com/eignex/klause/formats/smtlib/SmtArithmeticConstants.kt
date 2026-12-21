@@ -88,7 +88,7 @@ internal class SmtArithmeticConstants(private val control: ExecutionControl) {
         fun integer(number: BigInt): SExpr = if (number.signum() < 0) {
             form("-", SExpr.Atom(number.toString().drop(1)))
         } else SExpr.Atom(number.toString())
-        return if (value.den == BIG_ONE) integer(value.num) else form("/", integer(value.num), integer(value.den))
+        return if (value.isInteger) integer(value.num) else form("/", integer(value.num), integer(value.den))
     }
 
     fun fold(operator: String, arguments: List<SExpr>): SExpr? = try {
@@ -138,7 +138,7 @@ internal class SmtArithmeticConstants(private val control: ExecutionControl) {
             )
             "to_real" -> literal(values.single())
             "to_int" -> literal(BigFraction.of(floor(values.single()), BIG_ONE))
-            "is_int" -> SExpr.Atom((values.single().den == BIG_ONE).toString())
+            "is_int" -> SExpr.Atom(values.single().isInteger.toString())
             else -> null
         }
     }
@@ -177,7 +177,7 @@ internal class SmtArithmeticConstants(private val control: ExecutionControl) {
 
     private fun floor(value: BigFraction): BigInt {
         val quotient = value.num / value.den
-        return if (value.num.signum() < 0 && value.num.remainderOf(value.den) != BIG_ZERO) quotient - BIG_ONE
+        return if (value.signum() < 0 && value.num.remainderOf(value.den) != BIG_ZERO) quotient - BIG_ONE
         else quotient
     }
 

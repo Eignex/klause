@@ -10,9 +10,6 @@ import com.eignex.util.io.CharSource
 import com.eignex.util.io.StringCharSource
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.fitsLong
-import com.eignex.util.numbers.magnitudeBitLength
-import com.eignex.util.numbers.toLongExact
 import com.eignex.util.numbers.unaryMinus
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -605,7 +602,7 @@ internal object AmplNlWitnessChecker {
     private enum class CondTruth { TRUE, FALSE, INDETERMINATE, UNDEFINED }
 
     private fun BigFraction.bounded(): BigFraction? =
-        takeIf { num.magnitudeBitLength() <= 4096 && den.magnitudeBitLength() <= 4096 }
+        takeIf { maxBitLength() <= 4096 }
 
     private fun exactAdd(a: BigFraction?, b: BigFraction?): BigFraction? =
         if (a != null && b != null) (a + b).bounded() else null
@@ -934,18 +931,14 @@ internal object AmplNlWitnessChecker {
     @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "ReturnCount")
     private fun evalPower(a: DirectVal, b: DirectVal): EvalResult {
         val isIntegerExp = when {
-            b.exact != null -> b.exact.den == BIG_ONE
+            b.exact != null -> b.exact.isInteger
             b.box.isPoint && b.box.lower.isFinite() && abs(b.box.lower) <= 9007199254740992.0 ->
                 floor(b.box.lower) == b.box.lower
             else -> false
         }
         if (isIntegerExp) {
             val intExp = when {
-                b.exact != null -> if (b.exact.num.fitsLong()) {
-                    b.exact.num.toLongExact().takeIf { it in Int.MIN_VALUE..Int.MAX_VALUE }?.toInt()
-                } else {
-                    null
-                }
+                b.exact != null -> b.exact.toLongExactOrNull()?.takeIf { it in Int.MIN_VALUE..Int.MAX_VALUE }?.toInt()
                 b.box.lower in Int.MIN_VALUE.toDouble()..Int.MAX_VALUE.toDouble() -> b.box.lower.toInt()
                 else -> null
             }

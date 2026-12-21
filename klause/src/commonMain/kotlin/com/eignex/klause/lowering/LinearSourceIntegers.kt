@@ -5,7 +5,6 @@ import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.fitsLong
 
 internal fun LinearSourceProblem.integralRealBounds(
     stop: ExecutionControl,
@@ -53,7 +52,7 @@ internal fun LinearSourceProblem.integralRealBounds(
             if (target < 0 || multiple) continue
             val inverse = requireNotNull(terms[target]).reciprocal()
             val constant = bound * inverse
-            if (constant.den != BIG_ONE) continue
+            if (!constant.isInteger) continue
             var minimum = constant
             var maximum = constant
             var supported = true
@@ -64,7 +63,7 @@ internal fun LinearSourceProblem.integralRealBounds(
                 val weight = (value * inverse).negated()
                 val lo = lower[column]
                 val hi = upper[column]
-                if (weight.den != BIG_ONE || lo == null || hi == null) {
+                if (!weight.isInteger || lo == null || hi == null) {
                     supported = false
                     break
                 }
@@ -81,7 +80,7 @@ internal fun LinearSourceProblem.integralRealBounds(
             if (!supported) continue
             lower[target]?.let { if (it > minimum) minimum = it }
             upper[target]?.let { if (it < maximum) maximum = it }
-            if (!minimum.num.fitsLong() || !maximum.num.fitsLong()) continue
+            if (minimum.numeratorLongOrNull() == null || maximum.numeratorLongOrNull() == null) continue
             integral[target] = true
             lower[target] = minimum
             upper[target] = maximum

@@ -14,7 +14,6 @@ import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceElementaryFunction
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 
 internal fun compareSourceWitnessObjectives(
@@ -88,7 +87,7 @@ private class NonlinearSourcePoint(
         for ((id, variable) in quadratic.affine.variableValues.withIndex()) {
             if (stop()) return LinearSourceCheck.Declined
             val base = originals[id]
-            if (variable.integer && base.den != BIG_ONE) return LinearSourceCheck.Rejected
+            if (variable.integer && !base.isInteger) return LinearSourceCheck.Rejected
             if (id in source.binaryColumns && base != BigFraction.ZERO && base != BigFraction.ONE) {
                 return LinearSourceCheck.Rejected
             }
@@ -221,7 +220,7 @@ private class NonlinearSourcePoint(
 
     private fun evaluateElementary(function: SourceElementaryFunction, arg: ExactRealValue): ExactRealValue? {
         val one = arithmetic.rational(BigFraction.ONE)
-        val half = arithmetic.rational(BigFraction.of(BIG_ONE, com.eignex.util.numbers.BIG_TWO))
+        val half = arithmetic.rational(BigFraction.of(1L, 2L))
         val two = arithmetic.rational(BigFraction.ofLong(2L))
         return when (function) {
             SourceElementaryFunction.LOGISTIC -> {

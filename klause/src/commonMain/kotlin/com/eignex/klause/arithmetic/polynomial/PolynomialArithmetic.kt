@@ -5,7 +5,6 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.MutableIntIntMap
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.magnitudeBitLength
 
 internal class PolynomialInterrupted : RuntimeException()
 
@@ -47,8 +46,8 @@ internal class PolynomialArithmetic(
     fun step(left: BigFraction, right: BigFraction = BigFraction.ZERO) {
         step()
         if (!execution.batching) return
-        val leftBits = maxOf(left.num.magnitudeBitLength(), left.den.magnitudeBitLength()).toLong()
-        val rightBits = maxOf(right.num.magnitudeBitLength(), right.den.magnitudeBitLength()).toLong()
+        val leftBits = left.maxBitLength().toLong()
+        val rightBits = right.maxBitLength().toLong()
         val bits = leftBits + rightBits
         if (bits > 4096) execution.boundary() else execution.pollingCost((bits / Long.SIZE_BITS).toInt())
     }
@@ -192,7 +191,7 @@ internal class PolynomialArithmetic(
     }
 
     fun admitRationalPower(coefficient: BigFraction, exponent: Int) = execution.operation {
-        val minimumBits = maxOf(coefficient.num.magnitudeBitLength(), coefficient.den.magnitudeBitLength()) - 1L
+        val minimumBits = coefficient.maxBitLength() - 1L
         val resultBits = minimumBits * exponent + 1
         if (resultBits > Int.MAX_VALUE) throw PolynomialResourceLimit(PolynomialResource.DEGREE_OVERFLOW)
         if (resultBits > 4096) execution.advance((resultBits / Long.SIZE_BITS).toInt()) {}

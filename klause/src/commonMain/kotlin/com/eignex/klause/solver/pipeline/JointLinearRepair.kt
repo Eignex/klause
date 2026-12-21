@@ -30,9 +30,6 @@ import com.eignex.klause.util.WorkMeter
 import com.eignex.klause.util.workScheduled
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.fitsLong
-import com.eignex.util.numbers.magnitudeBitLength
-import com.eignex.util.numbers.toLongExact
 import kotlin.math.round
 import kotlin.time.TimeSource
 
@@ -435,8 +432,7 @@ internal class JointLinearRepair(
         for (id in integers.indices) {
             if (stop()) return false
             val value = center(id)
-            if (value.den != BIG_ONE || !value.num.fitsLong()) return false
-            integers[id] = value.num.toLongExact()
+            integers[id] = value.toLongExactOrNull() ?: return false
         }
         val rounded = Sample(checked.sample.bools, integers, DoubleArray(model.numRealVars))
         // With every discrete coordinate fixed, a zero continuous objective cannot repair this cutoff.
@@ -689,7 +685,7 @@ internal class JointLinearRepair(
         for (values in listOf(condition.lower, condition.upper)) {
             for (value in values.values) {
                 if (stop() || cancellation() || funding.exhausted) return null
-                val bits = value.num.magnitudeBitLength().toLong() + value.den.magnitudeBitLength()
+                val bits = value.numeratorBitLength().toLong() + value.denominatorBitLength()
                 if (bits > MAX_REFUTATION_SCALAR_BITS) return null
                 work += MAX_REFUTED_CONDITIONS * (1L + bits * bits / 64L)
                 bytes += 64L + (bits + 7L) / 8L

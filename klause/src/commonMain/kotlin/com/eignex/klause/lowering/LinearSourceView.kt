@@ -197,11 +197,19 @@ internal fun lowerLinearSource(
             if (Term.isInt(reference)) {
                 val id = Term.intVar(reference)
                 val derived = integralBounds[index]
-                val lo = (derived?.first?.num ?: variable.lower?.fraction()?.ceilInteger())?.takeIf { it.fitsLong() }
-                val hi = (derived?.second?.num ?: variable.upper?.fraction()?.negated()?.ceilInteger()?.let { -it })
-                    ?.takeIf { it.fitsLong() }
-                if (lo == null) openLower.set(id) else lower[id] = lo.toLongExact()
-                if (hi == null) openUpper.set(id) else upper[id] = hi.toLongExact()
+                val lo = if (derived != null) {
+                    derived.first.numeratorLongOrNull()
+                } else {
+                    variable.lower?.fraction()?.ceilInteger()?.takeIf { it.fitsLong() }?.toLongExact()
+                }
+                val hi = if (derived != null) {
+                    derived.second.numeratorLongOrNull()
+                } else {
+                    variable.upper?.fraction()?.negated()?.ceilInteger()?.let { -it }
+                        ?.takeIf { it.fitsLong() }?.toLongExact()
+                }
+                if (lo == null) openLower.set(id) else lower[id] = lo
+                if (hi == null) openUpper.set(id) else upper[id] = hi
                 if (lo != null && hi != null && lower[id] > upper[id]) upper[id] = lower[id]
             }
         }
@@ -331,11 +339,11 @@ internal fun lowerLinearSource(
             scaledInts.all { it.fitsObjectiveLong() } && scaledBools.all { it.fitsObjectiveLong() }
         ) {
             objectiveScale = scale
-            val boolWeights = LongArray(booleans) { scaledBools[it].num.toLongExact() }
+            val boolWeights = LongArray(booleans) { checkNotNull(scaledBools[it].toLongExactOrNull()) }
             LinearObjectiveSpec(
                 boolWeights = if (boolWeights.any { it != 0L }) boolWeights else emptyLongArray(),
-                intCoefficients = LongArray(integers) { scaledInts[it].num.toLongExact() },
-                constant = constant.num.toLongExact(),
+                intCoefficients = LongArray(integers) { checkNotNull(scaledInts[it].toLongExactOrNull()) },
+                constant = checkNotNull(constant.toLongExactOrNull()),
             )
         } else {
             val auxiliary = reals++
@@ -398,8 +406,10 @@ internal fun lowerLinearSource(
 
 private enum class GuardChannelKind { UPPER_ONLY, LOWER_ONLY, BOTH }
 
-private fun BigFraction.fitsObjectiveLong(): Boolean =
-    den == BIG_ONE && num.fitsLong() && num.toLongExact() != Long.MIN_VALUE
+private fun BigFraction.fitsObjectiveLong(): Boolean {
+    val value = toLongExactOrNull() ?: return false
+    return value != Long.MIN_VALUE
+}
 
 private fun LinearSourceProblem.canProjectToDouble(stop: ExecutionControl): Boolean {
     fun supported(value: SemanticRational?): Boolean {

@@ -7,7 +7,6 @@ import com.eignex.klause.ir.TranscendentalFunction
 import com.eignex.klause.lowering.PolynomialSourceInterrupted
 import com.eignex.klause.lowering.polynomialSourceCheckpoint
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.signum
 import com.eignex.util.numbers.unaryMinus
@@ -118,7 +117,7 @@ internal class MipExactExpressionCapture(
 
     private fun rationalPower(base: TranscendentalExpression, exponent: BigFraction): TranscendentalExpression {
         val negative = exponent.signum() < 0
-        val integer = exponent.den == BIG_ONE
+        val integer = exponent.isInteger
         if (integer && !negative) return widePower(base, exponent.num)
         if (integer) excludeNearZero(base)
         else domains += relation(base, PolynomialRelation.GE, if (negative) DOMAIN_MARGIN else ZERO)

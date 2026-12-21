@@ -11,7 +11,6 @@ import com.eignex.klause.lp.engine.ExactLpSide
 import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.magnitudeBitLength
 
 internal data class SparseSourceLpLimits(val work: Long, val allocation: Long, val scalarBits: Int = 4096) {
     init {
@@ -295,8 +294,8 @@ private class SparsePreparationMeter(private val limits: SparseSourceLpLimits,
 
     fun number(value: BigFraction): Boolean {
         if (!reserve(1L, 0L)) return false
-        val numerator = value.num.magnitudeBitLength()
-        val denominator = value.den.magnitudeBitLength()
+        val numerator = value.numeratorBitLength()
+        val denominator = value.denominatorBitLength()
         if (maxOf(numerator, denominator) > limits.scalarBits) {
             decline = SparseSourceLpDecline.SCALAR_WIDTH
             return false
@@ -330,7 +329,7 @@ private class SparsePreparationMeter(private val limits: SparseSourceLpLimits,
     }
 
     private fun opposite(left: BigFraction, right: BigFraction): Boolean {
-        val bits = right.num.magnitudeBitLength().toLong() + right.den.magnitudeBitLength()
+        val bits = right.numeratorBitLength().toLong() + right.denominatorBitLength()
         if (!reserve(1L + (bits + 63L) / 64L, 64L + (bits + 7L) / 8L)) return false
         return left == right.negated()
     }

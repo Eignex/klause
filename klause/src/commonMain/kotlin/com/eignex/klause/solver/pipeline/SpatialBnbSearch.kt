@@ -731,9 +731,9 @@ internal object SpatialBnbGraphBuilder {
         } else {
             rowAbsTol
         }
-        val integerActivity = factor.realVars.isEmpty() && exactCoeffs.all { it.den == BIG_ONE }
+        val integerActivity = factor.realVars.isEmpty() && exactCoeffs.all { it.isInteger }
         fun complementMargin(bound: BigFraction, complementIsStrict: Boolean): BigFraction =
-            if (complementIsStrict && integerActivity && bound.den == BIG_ONE) BigFraction.ONE else BigFraction.ZERO
+            if (complementIsStrict && integerActivity && bound.isInteger) BigFraction.ONE else BigFraction.ZERO
 
         fun makeRow(
             lo: BigFraction?,

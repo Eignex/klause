@@ -27,7 +27,6 @@ import com.eignex.klause.solver.validation.withinOptimalityGap
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.magnitudeBitLength
 import com.eignex.util.numbers.parseBigInt
 
 /** Conclusion under the captured linear source certification and acceptance policy. */
@@ -241,8 +240,8 @@ private fun PreparedLinearSource.checkCoordinates(
 
 private fun witnessProduct(left: BigFraction, right: BigFraction, stop: ExecutionControl): BigFraction? {
     if (left.isZero || right.isZero) return BigFraction.ZERO
-    val width = left.num.magnitudeBitLength().toLong() + left.den.magnitudeBitLength() +
-        right.num.magnitudeBitLength() + right.den.magnitudeBitLength()
+    val width = left.numeratorBitLength().toLong() + left.denominatorBitLength() +
+        right.numeratorBitLength() + right.denominatorBitLength()
     stop.charge(width)
     if (stop() || width > EXACT_WITNESS_POWER_BITS) return null
     return left * right

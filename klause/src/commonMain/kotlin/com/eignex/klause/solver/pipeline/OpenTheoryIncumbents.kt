@@ -2,7 +2,6 @@ package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.solver.incumbent.IncumbentExchange
 import com.eignex.klause.solver.incumbent.IncumbentSource
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.compareTo
@@ -17,4 +16,4 @@ internal fun minimizingWitnessExchange(): IncumbentExchange<OpenTheoryAssignment
     IncumbentExchange(improves = { candidate, standing -> candidate < standing })
 
 internal fun IncumbentSource<*, BigFraction>.integerBound(): BigInt? =
-    current()?.objective?.let { if (it.den == BIG_ONE) it.num else null }
+    current()?.objective?.let { if (it.isInteger) it.num else null }

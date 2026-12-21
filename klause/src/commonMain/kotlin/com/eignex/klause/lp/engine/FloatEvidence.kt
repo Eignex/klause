@@ -8,7 +8,6 @@ import com.eignex.util.numbers.Int128
 import com.eignex.util.numbers.addExactOrNull
 import com.eignex.util.numbers.mulExact
 import com.eignex.util.numbers.negate
-import com.eignex.util.numbers.signum
 import com.eignex.util.numbers.subExact
 import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toLong
@@ -302,7 +301,7 @@ private fun exactWrong(
 // Null past the double range. `BigFraction.toDouble` divides two doubles, so a denominator past 2^1024 reads a real
 // magnitude as 0; this scales a 60-bit integer quotient by powers of two instead.
 private fun magnitudeAbove(value: BigFraction): Double? =
-    quotientAbove(if (value.num.signum() < 0) value.num.negate() else value.num, value.den)
+    quotientAbove(if (value.signum() < 0) value.num.negate() else value.num, value.den)
 
 // Rows as equalities Σ a(i, j)·z(j) + s(i) = b(i) with their activity extremes, implying a column's range from the
 // other columns' bounds. Implied bounds include the rounding of their operands, so cancellation cannot understate a

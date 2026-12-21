@@ -90,8 +90,9 @@ internal class CompiledSourceBinding(
             }
         }
         fun words(values: Array<BigFraction>): LongArray? {
-            if (values.any { it.den != BIG_ONE || !it.num.fitsLong() }) return null
-            return LongArray(values.size) { values[it].num.toLongExact() }
+            val out = LongArray(values.size)
+            for (i in values.indices) out[i] = values[i].toLongExactOrNull() ?: return null
+            return out
         }
         val boolWeights = words(booleans) ?: return null
         val intWeights = words(integers) ?: return null

@@ -51,7 +51,7 @@ internal class ProbeReconstructionMatrix {
         for (column in matrix) {
             for ((_, value) in column) {
                 meter.step()
-                if (value.den != BIG_ONE && denominators.add(value.den)) {
+                if (!value.isInteger && denominators.add(value.den)) {
                     meter.storage(48L)
                     result = extendScale(result, value.den, meter)
                 }
@@ -199,8 +199,9 @@ private class WideProbeColumns(
             val weight = weights[row]
             if (weight == 0L) continue
             if (weight == Long.MIN_VALUE) return null
-            val numerator = coefficient.num.toLong()
-            val factor = coefficientScale / coefficient.den.toLong()
+            val numerator = coefficient.numeratorLongOrNull() ?: return null
+            val denominator = coefficient.denominatorLongOrNull() ?: return null
+            val factor = coefficientScale / denominator
             if (abs(numerator) > Long.MAX_VALUE / factor) return null
             sum.addProduct(weight, -numerator * factor)
             if (sum.overflow) return null

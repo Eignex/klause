@@ -10,7 +10,6 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
 import com.eignex.klause.arithmetic.polynomial.PolynomialTerm
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.magnitudeBitLength
 
 internal const val MAX_WITNESS_WORK = 65_536L
 internal const val MAX_WITNESS_REALS = 32
@@ -137,9 +136,7 @@ internal class WitnessProbe(
                 if (count > MAX_WITNESS_TERMS - terms) return null
                 for (term in payload) {
                     arithmetic.step()
-                    if (term.coefficient.num.magnitudeBitLength() > MAX_WITNESS_BITS ||
-                        term.coefficient.den.magnitudeBitLength() > MAX_WITNESS_BITS
-                    ) return null
+                    if (term.coefficient.maxBitLength() > MAX_WITNESS_BITS) return null
                     if (!nonlinear) {
                         repeat(realCount + 1) { arithmetic.step() }
                         val variables = term.monomial.variables
@@ -731,8 +728,8 @@ internal class WitnessProbe(
     private fun sameCoupledPoint(left: List<BigFraction>, right: List<BigFraction>): Boolean {
         for (id in left.indices) {
             arithmetic.step()
-            val words = (left[id].num.magnitudeBitLength() + left[id].den.magnitudeBitLength() +
-                right[id].num.magnitudeBitLength() + right[id].den.magnitudeBitLength()) / 64
+            val words = (left[id].numeratorBitLength() + left[id].denominatorBitLength() +
+                right[id].numeratorBitLength() + right[id].denominatorBitLength()) / 64
             repeat(words + 1) { arithmetic.step() }
             if (left[id] != right[id]) return false
         }
@@ -823,8 +820,8 @@ internal class WitnessProbe(
         for (term in polynomial.terms) {
             arithmetic.step()
             repeat(term.monomial.variables.size + 1) { arithmetic.step() }
-            val words = (term.coefficient.num.magnitudeBitLength() +
-                term.coefficient.den.magnitudeBitLength()) / 64
+            val words = (term.coefficient.numeratorBitLength() +
+                term.coefficient.denominatorBitLength()) / 64
             repeat(words + 1) { arithmetic.step() }
         }
     }

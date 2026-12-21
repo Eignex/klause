@@ -5,7 +5,6 @@ import com.eignex.klause.solver.evidence.SourceCoordinate
 import com.eignex.klause.solver.evidence.SourceDerivation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.magnitudeBitLength
 import kotlin.time.TimeSource
 
 internal data class JointRepairObservedBound(
@@ -85,7 +84,7 @@ internal class JointRepairObservationCapture(
 
     private fun scalar(value: BigFraction?): Boolean {
         if (value == null) return true
-        val bits = value.num.magnitudeBitLength().toLong() + value.den.magnitudeBitLength()
+        val bits = value.numeratorBitLength().toLong() + value.denominatorBitLength()
         if (bits > MAX_SCALAR_BITS) {
             decline = "Scalar"
             return false

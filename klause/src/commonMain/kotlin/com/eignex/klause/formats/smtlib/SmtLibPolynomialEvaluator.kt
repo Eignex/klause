@@ -27,12 +27,9 @@ import com.eignex.util.numbers.BIG_TWO
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
-import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.parseBigInt
 import com.eignex.util.numbers.shr
-import com.eignex.util.numbers.signum
-import com.eignex.util.numbers.toLong
 import com.eignex.util.numbers.remainderOf as bigRemainder
 
 internal sealed interface PolynomialValue {
@@ -316,17 +313,20 @@ internal class SmtLibPolynomialEvaluator(
                     if (validateOnly) return PolynomialValue.Real(base, args[0].integral())
                     smtUnsupported("polynomial power requires a constant exponent")
                 }
-                if (value.den != BIG_ONE || value.num.signum() < 0) {
+                if (!value.isInteger || value.signum() < 0) {
                     smtUnsupported("polynomial power requires a nonnegative integer exponent")
                 }
-                if (value.num > bigIntOf(Int.MAX_VALUE) && !allowWidePowers) {
+                val directExponent = value.toLongExactOrNull()?.takeIf { it <= Int.MAX_VALUE }?.toInt()
+                if (directExponent == null && !allowWidePowers) {
                     smtUnsupported("polynomial power exceeds the direct exponent representation")
                 }
-                if (value.num >= bigIntOf(2) && rational(base) == null) hasNonlinearTerms = true
-                val expression = if (value.num <= bigIntOf(Int.MAX_VALUE)) {
-                    if (functions == null) power(base, value.num.toLong().toInt(), cancellation)
-                    else PolynomialExpression.Power(base, value.num.toLong().toInt())
-                } else widePower(base, value.num)
+                if ((directExponent == null || directExponent >= 2) && rational(base) == null) hasNonlinearTerms = true
+                val expression = if (directExponent != null) {
+                    if (functions == null) power(base, directExponent, cancellation)
+                    else PolynomialExpression.Power(base, directExponent)
+                } else {
+                    widePower(base, value.num)
+                }
                 PolynomialValue.Real(expression, args[0].integral())
             }
             "exp", "log", "sin", "cos" -> {

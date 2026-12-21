@@ -40,7 +40,7 @@ internal fun tryPolynomialIntegerRecession(
             value.definingCoefficients[0].negated() * value.definingCoefficients[1].reciprocal()
         } else algebraic.exactInteger(value)?.let { BigFraction.of(it, BIG_ONE) } ?: return null
     }
-    if (integers.any { base[it].den != BIG_ONE }) return null
+    if (integers.any { !base[it].isInteger }) return null
     val bools = (0 until assignment.boolCount).associateWith(assignment::boolValue)
     val conditioned = PolynomialBooleanCondition.apply(formula, bools, arithmetic::step)
     val model = polynomialQuadraticModel(conditioned, objective, base.size, bools, arithmetic, control) ?: return null
@@ -62,7 +62,7 @@ internal fun tryPolynomialIntegerRecession(
             it * BigFraction.of(scale, BIG_ONE)
         }
         val certificate = checker.unbounded(model, base, scaled) ?: return null
-        check(integers.all { certificate.direction[it].den == BIG_ONE })
+        check(integers.all { certificate.direction[it].isInteger })
         arithmetic.step()
         return PolynomialIntegerRecession(formula, objective, integers.toList(), certificate, bools)
     }

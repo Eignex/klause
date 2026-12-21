@@ -458,8 +458,7 @@ internal sealed class NonlinearRealWorkerAdapter : AutoCloseable {
             for (id in 0 until model.source.numIntVars) {
                 val value = neighborhood.lower[id]
                 if (value != null && value == neighborhood.upper[id]) {
-                    val finiteVal = value.num.toLongExact()
-                    check(BigFraction.ofLong(finiteVal) == value)
+                    val finiteVal = checkNotNull(value.toLongExactOrNull())
                     if (assumptions.intValueOrNull(id)?.let { it != finiteVal } ==
                         true) return ExactNeighborhoodResult.Refuted
                     repair = repair.withInt(id, finiteVal)

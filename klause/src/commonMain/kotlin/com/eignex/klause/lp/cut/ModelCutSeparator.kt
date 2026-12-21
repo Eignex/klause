@@ -21,9 +21,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.SparseLongRow
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntLongMap
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.magnitudeBitLength
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -353,9 +351,8 @@ internal object ModelCutSeparator {
     }
 
     private fun exactIntLong(value: BigFraction, limit: Long): Long? {
-        if (value.den != BIG_ONE) return null
-        val n = value.floorLong() ?: return null
-        return if (abs(n) <= limit) n else null
+        val n = value.toLongExactOrNull() ?: return null
+        return if (n in -limit..limit) n else null
     }
 
     // Standard c-MIR separation (Marchand & Wolsey, Oper. Res. 2001):
@@ -729,9 +726,7 @@ internal object ModelCutSeparator {
         }
     }
 
-    private fun withinBitBudget(value: BigFraction): Boolean =
-        value.num.magnitudeBitLength() <= MAX_EXACT_CUT_BITS &&
-            value.den.magnitudeBitLength() <= MAX_EXACT_CUT_BITS
+    private fun withinBitBudget(value: BigFraction): Boolean = value.maxBitLength() <= MAX_EXACT_CUT_BITS
 
     private fun separateZeroHalfPairs(
         model: ExactLpModel,

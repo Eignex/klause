@@ -22,7 +22,6 @@ import com.eignex.klause.bnb.toOutwardUpperDouble
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.magnitudeBitLength
 
 private const val MAX_EXACT_LP_BITS = 4096
 
@@ -367,5 +366,4 @@ private fun exactRootNode(): BnbNode = BnbNode(
     estimate = Double.NEGATIVE_INFINITY,
 )
 
-private fun BigFraction.fitsExactSpatialLp(): Boolean =
-    num.magnitudeBitLength() <= MAX_EXACT_LP_BITS && den.magnitudeBitLength() <= MAX_EXACT_LP_BITS
+private fun BigFraction.fitsExactSpatialLp(): Boolean = maxBitLength() <= MAX_EXACT_LP_BITS

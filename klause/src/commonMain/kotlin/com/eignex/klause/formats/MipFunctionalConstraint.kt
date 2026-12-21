@@ -5,10 +5,8 @@ import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.TranscendentalExpression
 import com.eignex.klause.ir.TranscendentalFormula
 import com.eignex.klause.ir.TranscendentalFunction
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
-import com.eignex.util.numbers.signum
 import com.eignex.util.numbers.unaryMinus
 
 internal enum class MipFunctionKind {
@@ -87,7 +85,7 @@ internal sealed interface MipFunctionalConstraint {
                 MipFunctionKind.POLY -> polynomial
                 MipFunctionKind.POW -> {
                     val exponent = requireNotNull(parameter)
-                    if (exponent.den != BIG_ONE || exponent.num.signum() < 0) return null
+                    if (!exponent.isInteger || exponent.signum() < 0) return null
                     mapOf(exponent.num to BigFraction.ONE)
                 }
                 else -> return null
@@ -168,7 +166,7 @@ private fun rationalPower(
     exponent: BigFraction,
 ): TranscendentalFormula {
     val negative = exponent.signum() < 0
-    val integer = exponent.den == BIG_ONE
+    val integer = exponent.isInteger
     val basePower = widePower(base, if (negative) -exponent.num else exponent.num)
     val resultPower = widePower(result, exponent.den)
     val equality = if (negative) functionEquality(product(resultPower, basePower), ONE)
@@ -206,6 +204,6 @@ internal fun mipFunctionalNorm(
 }
 
 internal fun mipPolynomialDegree(value: BigFraction, error: (String) -> Nothing): BigInt {
-    if (value.den != BIG_ONE || value.signum() < 0) error("POLY requires nonnegative integer powers")
+    if (!value.isInteger || value.signum() < 0) error("POLY requires nonnegative integer powers")
     return value.num
 }

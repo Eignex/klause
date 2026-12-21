@@ -5,7 +5,6 @@ import com.eignex.klause.lp.engine.reconstructRational
 import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.bigIntOf
 import kotlin.math.round
 
 internal fun completeMixedPoint(
@@ -53,7 +52,7 @@ internal fun completeMixedPoint(
             if (stop()) return declined("RECOVERY_STOPPED")
             val value = if (reconstruct) {
                 reconstructRational(primal[real], onStep = { stop.charge(1L) })?.let {
-                    BigFraction.of(bigIntOf(it.numerator), bigIntOf(it.denominator))
+                    BigFraction.of(it.numerator, it.denominator)
                 }
             } else {
                 BigFraction.ofDouble(primal[real])

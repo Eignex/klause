@@ -63,7 +63,6 @@ import com.eignex.klause.theory.requiresRealCompletionSearch
 import com.eignex.klause.theory.statesRealChoices
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayList
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.saturatedAdd
 import kotlin.math.abs
@@ -251,7 +250,7 @@ internal class FiniteBnbAdapter(
                 val dom = session.intDomain(v)
                 if (change.upper) {
                     val exactFloor = boundVal.floorLong()
-                    val isExactInt = boundVal.den == BIG_ONE
+                    val isExactInt = boundVal.isInteger
                     val hi = when {
                         exactFloor != null -> if (change.strict && isExactInt) {
                             if (exactFloor == Long.MIN_VALUE) return false else exactFloor - 1L
@@ -266,7 +265,7 @@ internal class FiniteBnbAdapter(
                     }
                 } else {
                     val exactCeil = boundVal.ceilLong()
-                    val isExactInt = boundVal.den == BIG_ONE
+                    val isExactInt = boundVal.isInteger
                     val lo = when {
                         exactCeil != null -> if (change.strict && isExactInt) {
                             if (exactCeil == Long.MAX_VALUE) return false else exactCeil + 1L

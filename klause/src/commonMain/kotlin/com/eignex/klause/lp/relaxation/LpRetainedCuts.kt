@@ -17,7 +17,6 @@ import com.eignex.klause.lp.engine.LpLayoutRemap
 import com.eignex.klause.lp.engine.LpScopedRow
 import com.eignex.klause.lp.engine.Relation
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 
 internal class LpCutEdit(
@@ -210,7 +209,7 @@ internal class LpRetainedCuts(private val observe: (CutFamily, String) -> Unit =
             ExactLpNumber.of(rhs),
             ExactLpColumn(
                 ExactLpBounds(zero, if (cut.rel == Relation.EQ) zero else null),
-                integral = integralColumns && rhs.den == BIG_ONE,
+                integral = integralColumns && rhs.isInteger,
             ),
             ExactLpRow(global = proof.global),
         )

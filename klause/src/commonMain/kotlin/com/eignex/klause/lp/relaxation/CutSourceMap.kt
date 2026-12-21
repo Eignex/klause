@@ -15,7 +15,6 @@ import com.eignex.klause.lp.engine.LpLayoutWeight
 import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.exactBounds
 import com.eignex.klause.lp.engine.exactShift
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 
 internal data class CutColumnSource(
@@ -146,9 +145,9 @@ internal class CutSourceMap private constructor(
         if (premise is CutPremise.SchedulingResource) return (model as? Problem)?.owns(premise) == true
         return implied(premise, sourceDefinition.globals) ||
             (
-                premise is CutPremise.Integral && premise.expression.constant.den == BIG_ONE &&
+                premise is CutPremise.Integral && premise.expression.constant.isInteger &&
                     premise.expression.terms.all { (source, coefficient) ->
-                        coefficient.den == BIG_ONE &&
+                        coefficient.isInteger &&
                             (source.kind == CutSourceKind.INTEGER || source.kind == CutSourceKind.BOOLEAN)
                     }
                 )

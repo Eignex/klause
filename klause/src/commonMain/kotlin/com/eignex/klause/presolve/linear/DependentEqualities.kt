@@ -290,7 +290,7 @@ internal object DependentEqualities {
                     values.add(BigFraction.ofDouble(row.coeffs[k]) ?: return null)
                 }
                 // Binary64 denominators are powers of two, so the largest clears the entire row.
-                val denominator = values.maxBy { it.den.magnitudeBitLength() }.den
+                val denominator = values.maxBy { it.denominatorBitLength() }.den
                 val bound = values[0].num * (denominator / values[0].den)
                 if (bound.magnitudeBitLength() > limits.maxBits) return null
                 val merged = HashMap<Int, BigInt>(row.size)
@@ -321,7 +321,7 @@ internal object DependentEqualities {
         } else {
             null
         }
-        val denominator = realValues?.maxBy { it.den.magnitudeBitLength() }?.den ?: BIG_ONE
+        val denominator = realValues?.maxBy { it.denominatorBitLength() }?.den ?: BIG_ONE
         val bound = if (constants is IntegralConstants) {
             constants.exactBound
         } else {

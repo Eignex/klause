@@ -13,7 +13,6 @@ import com.eignex.klause.ir.SourcePolynomialFunction
 import com.eignex.klause.ir.SourceRationalPower
 import com.eignex.klause.lp.engine.UNIT_ROUNDOFF
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 
 // Whether `direction`, in declaration order, is a ray of the original source through the accepted `base` along
@@ -42,7 +41,7 @@ internal fun checkLinearSourceRecession(
         val step = direction[index]
         val sign = step.signum()
         val blocking = if (sign < 0) variable.lower else variable.upper
-        if (sign != 0 && (blocking != null || (variable.integer && step.den != BIG_ONE))) return false
+        if (sign != 0 && (blocking != null || (variable.integer && !step.isInteger))) return false
     }
     val values = base.values
     for (row in source.rowValues) {

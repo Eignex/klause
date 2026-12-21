@@ -1800,7 +1800,7 @@ internal class MatrixParallelRows {
         val exactGroups = LinkedHashMap<List<BigFraction>, MutableList<Pair<DoubleEntry, BigFraction>>>()
         for (e in entries) {
             val c0 = BigFraction.ofDouble(e.orientedCoeffs[0]) ?: continue
-            if (c0.num.signum() <= 0) continue
+            if (c0.signum() <= 0) continue
             val invC0 = c0.reciprocal()
             val ratios = List(e.orientedCoeffs.size) { k ->
                 val ck = BigFraction.ofDouble(e.orientedCoeffs[k]) ?: return@reconcileDoubleBucketExact true

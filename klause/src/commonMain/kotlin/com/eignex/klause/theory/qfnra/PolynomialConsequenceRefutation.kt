@@ -6,7 +6,6 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialTerm
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.magnitudeBitLength
 
 internal fun refutePolynomialConsequences(
     formula: PolynomialFormula,
@@ -36,8 +35,7 @@ internal fun preparePolynomialConsequenceRefutation(
         maximumTerms += terms.size
         for (term in terms) {
             arithmetic.step()
-            maximumBits = maxOf(maximumBits, term.coefficient.num.magnitudeBitLength(),
-                term.coefficient.den.magnitudeBitLength())
+            maximumBits = maxOf(maximumBits, term.coefficient.maxBitLength())
         }
         yield(null)
     }
@@ -145,7 +143,7 @@ private class PolynomialConsequenceRefutation(
 
     private fun admitted(value: BigFraction): Boolean {
         arithmetic.step()
-        return value.num.magnitudeBitLength() <= maximumBits && value.den.magnitudeBitLength() <= maximumBits
+        return value.maxBitLength() <= maximumBits
     }
 
     private fun stripNonzero(polynomial: Polynomial): Polynomial {

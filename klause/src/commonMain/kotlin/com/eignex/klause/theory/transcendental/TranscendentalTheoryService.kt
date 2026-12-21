@@ -278,7 +278,7 @@ internal class TranscendentalTheoryService(
         val proposed = List(source.numericCount) { arithmetic.rational(point[it]) }
         certify(proposed, bools, condition)?.let { return it }
         interpolateIncumbent(point, bools, condition)?.let { return it }
-        if (source.integerCoordinates.none { point[it].den != BIG_ONE }) return null
+        if (source.integerCoordinates.all { point[it].isInteger }) return null
         val rounded = proposed.toMutableList()
         for (id in source.integerCoordinates) {
             transcendental.step()

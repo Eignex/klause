@@ -17,7 +17,6 @@ import com.eignex.klause.solver.evidence.SourceProofContext
 import com.eignex.klause.solver.evidence.integerPinBounds
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.magnitudeBitLength
 
 internal class LinearActiveRefutation(
     val conflict: SourceDerivation, val alternatives: Boolean = false,
@@ -191,8 +190,8 @@ internal fun SourceProofContext.activeNumericContext(
         return !cancellation()
     }
     fun scalar(value: BigFraction): Boolean {
-        val numerator = value.num.magnitudeBitLength()
-        val denominator = value.den.magnitudeBitLength()
+        val numerator = value.numeratorBitLength()
+        val denominator = value.denominatorBitLength()
         allocation += 64L + (numerator.toLong() + denominator + 7L) / 8L
         return numerator <= 4096 && denominator <= 4096
     }
