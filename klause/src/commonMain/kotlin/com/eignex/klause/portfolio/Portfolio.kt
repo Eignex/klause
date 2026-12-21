@@ -1324,7 +1324,7 @@ class Portfolio(
             if (scheduler.workLimitReached || activeTurn?.paused(nodeBudget) == true) return@locked null
             for (decision in scheduler.retirements()) retire(decision.arm, decision.cause)
             if (remaining == 0) return@locked null
-            val claim = scheduler.claim(lane, availability, activeTurn?.cap(nodeBudget)) ?: return@locked null
+            val claim = scheduler.claim(lane, activeTurn?.cap(nodeBudget), availability) ?: return@locked null
             busy[claim.arm] = true
             diagnostics?.onEvent?.invoke(PortfolioEvent.Selected(claim.segment, claim.arm,
                 workers[claim.arm].label, claim.sliceWork))

@@ -72,7 +72,7 @@ internal class PortfolioScheduler(
         return firstWitnessArms.filter(roster::free).map { ArmRetirement(it, "first-witness") }
     }
 
-    fun claim(lane: Int, available: ((Int) -> Boolean)? = null, turnCap: TurnCap? = null): PortfolioClaim? {
+    fun claim(lane: Int, turnCap: TurnCap? = null, available: ((Int) -> Boolean)? = null): PortfolioClaim? {
         if (workLimitReached) return null
         val admitted = coverage.eligibleArms(improving, feasibilityComplete)
         val eligible = if (available == null) admitted else admitted.filter(available)
