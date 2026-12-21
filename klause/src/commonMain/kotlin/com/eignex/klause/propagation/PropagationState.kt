@@ -20,13 +20,11 @@ import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.difference.DifferenceSystem
 import com.eignex.klause.util.ContiguousColumnPromotion
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.PagedByteColumn
 import com.eignex.klause.util.ScanMeter
 import com.eignex.klause.util.SharingMemoryObservation
 import com.eignex.klause.util.StopPolling
 import com.eignex.klause.util.monotonicNanos
 import com.eignex.util.arrays.emptyIntArray
-import com.eignex.util.collections.Bits
 import com.eignex.util.collections.DynamicBits
 import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.collections.IntArrayList
@@ -128,25 +126,11 @@ class PropagationState private constructor(
         baseBinaryClauseCount = prepared?.binaryClauseCount ?: binaries
     }
 
-    // `boolValueBits` holds the value when `boolAssigned` is set; packed bits are denser than `Array<Boolean?>`.
-    internal val boolAssigned: Bits = prepared?.boolAssigned ?: (Bits(problem.numBoolVars))
-    internal val boolValueBits: Bits = prepared?.boolValueBits ?: (Bits(problem.numBoolVars))
-
-    // Native BCP reads one byte per lookup instead of testing two packed bitsets. All pin and
-    // undo writes mirror the canonical bits: 0 is open, 1 is false, and 2 is true.
-    internal val nativeBoolTruth = when {
-        usesNativeSat -> PagedByteColumn(problem.numBoolVars, nativeVariablePromotion)
-        projection.mixedClauseWatches -> PagedByteColumn(problem.numBoolVars)
-        else -> null
-    }
-
-    internal var hasDirectBoolWrites: Boolean = false
-        private set
-
-    internal fun clearBoolValue(v: Int) {
-        boolAssigned.clear(v)
-        nativeBoolTruth?.set(v, 0)
-    }
+    internal val assignments = prepared?.assignments ?: BooleanAssignments(
+        problem.numBoolVars,
+        usesNativeSat || projection.mixedClauseWatches,
+        nativeVariablePromotion,
+    )
 
     /** Indexable view of the Boolean assignment: reads `null` when unassigned, and writing `null` unassigns. */
     inner class BoolView {
@@ -157,19 +141,10 @@ class PropagationState private constructor(
         val indices: IntRange get() = 0 until problem.numBoolVars
 
         /** Current value of bool `v`, or null if unassigned. */
-        operator fun get(v: Int): Boolean? = if (boolAssigned.get(v)) boolValueBits.get(v) else null
+        operator fun get(v: Int): Boolean? = assignments[v]
 
         /** Assign bool `v` to [value], or null to unassign. */
-        operator fun set(v: Int, value: Boolean?) {
-            hasDirectBoolWrites = true
-            if (value == null) {
-                clearBoolValue(v)
-                return
-            }
-            if (value) boolValueBits.set(v) else boolValueBits.clear(v)
-            boolAssigned.set(v)
-            nativeBoolTruth?.set(v, (if (value) 2 else 1).toByte())
-        }
+        operator fun set(v: Int, value: Boolean?) = assignments.writeDirect(v, value)
     }
 
     /** Read/write view over the current Boolean assignment. */
@@ -484,7 +459,6 @@ class PropagationState private constructor(
     }
 
     internal fun boolReasonIndexMemory(sample: SharingMemoryObservation): Long {
-        nativeBoolTruth?.observeContiguous(sample)
         nativeBoolLevels?.observeContiguous(sample)
         nativeBoolReasons?.sharingMemory(sample)
         nativeBoolPinPositions?.sharingMemory(sample)
@@ -790,10 +764,10 @@ class PropagationState private constructor(
     fun atomVarEq(intVar: Int, value: Long): Int = allocAtom(intVar, kind = AtomKind.EQ, threshold = value)
 
     /** True iff bool [v] is assigned; a box-free alternative to `boolValues[v]`, paired with [boolValueAt]. */
-    fun boolAssignedAt(v: Int): Boolean = boolAssigned.get(v)
+    fun boolAssignedAt(v: Int): Boolean = assignments.assignedAt(v)
 
     /** Stored value of bool [v]; meaningful only when [boolAssignedAt] is true. */
-    fun boolValueAt(v: Int): Boolean = boolValueBits.get(v)
+    fun boolValueAt(v: Int): Boolean = assignments.valueAt(v)
 
     /** Truth of a bool or atom literal, `null` when undetermined. */
     fun litTruth(lit: Int): Boolean? = readLitTruth(lit, atomWork = 1L)
@@ -826,7 +800,7 @@ class PropagationState private constructor(
         val raw = Lit.isPositive(lit) == expected
         if (v < numBoolVars) {
             work++
-            return boolAssigned.get(v) && boolValueBits.get(v) == raw
+            return assignments.assignedAt(v) && assignments.valueAt(v) == raw
         }
         work += 2L
         return atomCurrentTruth(v - numBoolVars) == raw
@@ -932,8 +906,8 @@ class PropagationState private constructor(
             val w = weights[b]
             if (w == 0L) continue
             val contribution = when {
-                boolValueBits.get(b) && boolAssigned.get(b) -> w
-                boolAssigned.get(b) -> 0L
+                assignments.valueAt(b) && assignments.assignedAt(b) -> w
+                assignments.assignedAt(b) -> 0L
                 w < 0L -> w
                 else -> 0L
             }
@@ -1207,8 +1181,8 @@ class PropagationState private constructor(
             for (i in keys.indices) {
                 val v = keys[i]
                 val value = values[i]
-                if (boolAssigned.get(v)) {
-                    if (boolValueBits.get(v) != value) {
+                if (assignments.assignedAt(v)) {
+                    if (assignments.valueAt(v) != value) {
                         pinBoolImpl(v, value, antecedents = null)
                         return -1
                     }
@@ -1365,7 +1339,7 @@ class PropagationState private constructor(
                 enqueueBoolOccurrence(fid, v)
                 if (++visits % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(Unit)
             }
-            val falseLit = Lit.make(v, !boolValueBits.get(v))
+            val falseLit = Lit.make(v, !assignments.valueAt(v))
             for (i in 0 until watches.postingSize(falseLit)) {
                 work++
                 val blocker = watches.blockerAt(falseLit, i)
@@ -1750,7 +1724,7 @@ class PropagationState private constructor(
         }
         // The literal opposing the pin just became false; the var is assigned, so read the packed bit unboxed.
         val index = initializedWatches ?: return true
-        val falseLit = Lit.make(v, !boolValueBits.get(v))
+        val falseLit = Lit.make(v, !assignments.valueAt(v))
         index.forEach(falseLit, { work += it }) { factor, blocker ->
             // A true blocker means the factor is satisfied: skip the wake and the clause dereference.
             if (blocker == NO_BLOCKER || !litTrue(blocker)) propEnq(factor)

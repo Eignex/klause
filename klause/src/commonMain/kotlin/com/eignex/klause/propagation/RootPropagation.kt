@@ -6,7 +6,6 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.arrays.binarySearchInt
 import com.eignex.util.arrays.emptyBooleanArray
 import com.eignex.util.arrays.emptyIntArray
-import com.eignex.util.collections.Bits
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
 
@@ -105,14 +104,13 @@ private sealed interface RootPropagationCapture {
 
     // Keep only the data that export reads so the fixpoint state can be collected before the arrays are allocated.
     class Deductions(
-        private val assigned: Bits,
-        private val values: Bits,
+        private val pins: BooleanAssignments.RootPins,
         private val integers: PropagationResult.Implied,
     ) : RootPropagationCapture {
         fun export(assumptions: Assumptions): PropagationResult.Implied {
             var count = 0
             if (assumptions.numBools == 0) {
-                count = assigned.cardinality()
+                count = pins.count()
             } else {
                 forEachBool(assumptions) { _, _ -> count++ }
             }
@@ -145,9 +143,8 @@ private sealed interface RootPropagationCapture {
             val seedKeys = assumptions.boolKeys
             val seedValues = assumptions.boolValues
             var seed = 0
-            assigned.forEachSet { variable ->
+            pins.forEach { variable, value ->
                 while (seed < seedKeys.size && seedKeys[seed] < variable) seed++
-                val value = values.get(variable)
                 if (seed >= seedKeys.size || seedKeys[seed] != variable || seedValues[seed] != value) {
                     action(variable, value)
                 }
@@ -160,7 +157,7 @@ internal fun PropagationState.rootDeductions(assumptions: Assumptions): Propagat
     captureRootDeductions(assumptions).export(assumptions)
 
 private fun PropagationState.captureRootDeductions(assumptions: Assumptions): RootPropagationCapture.Deductions =
-    RootPropagationCapture.Deductions(boolAssigned, boolValueBits, rootIntDeductions(assumptions))
+    RootPropagationCapture.Deductions(assignments.rootPins(), rootIntDeductions(assumptions))
 
 private fun PropagationState.rootIntDeductions(assumptions: Assumptions): PropagationResult.Implied {
     if (problem.numIntVars == 0) return PropagationResult.Implied.EMPTY

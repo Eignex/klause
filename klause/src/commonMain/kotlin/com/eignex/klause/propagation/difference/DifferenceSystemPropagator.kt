@@ -330,7 +330,7 @@ internal class DifferenceSystemPropagator(
 
     private fun syncGuardEdges(state: PropagationState, session: Session): Boolean {
         // Direct BoolView writes bypass the pin order, including reassignments of a trailed variable.
-        if (state.hasDirectBoolWrites) session.pins = null
+        if (state.assignments.hasDirectWrites) session.pins = null
         val pins = session.pins
         if (pins == null) {
             retractReleasedEdges(state, session)

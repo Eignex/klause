@@ -11,6 +11,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class PropagationStateTest {
@@ -22,6 +23,70 @@ class PropagationStateTest {
             factors = emptyArray(),
         )
         return PropagationState(p, Assumptions.None)
+    }
+
+    @Test
+    fun `direct Boolean writes should replace and clear both literal polarities`() {
+        val state = PropagationState(Problem(1, 0, emptyArray(), emptyArray()), Assumptions.None)
+        val positive = Lit.make(0, true)
+        val negative = Lit.make(0, false)
+
+        for (value in listOf(true, false, null)) {
+            state.boolValues[0] = value
+
+            assertEquals(value, state.boolValues[0])
+            assertEquals(value != null, state.boolAssignedAt(0))
+            if (value != null) assertEquals(value, state.boolValueAt(0))
+            assertEquals(value, state.litTruth(positive))
+            assertEquals(value?.not(), state.litTruth(negative))
+            assertEquals(value == true, state.litTrue(positive))
+            assertEquals(value == false, state.litFalse(positive))
+        }
+    }
+
+    @Test
+    fun `a conflicting Boolean pin should preserve the first value until undo`() {
+        val state = PropagationState(Problem(2, 0, emptyArray(), emptyArray()), Assumptions.None)
+        state.undoLogging = true
+        assertTrue(state.pinBool(0, false))
+        val mark = state.mark()
+        assertTrue(state.pinLit(Lit.make(1, true)))
+
+        assertFalse(state.pinBool(1, false))
+        assertEquals(true, state.boolValues[1])
+        state.undoTo(mark)
+
+        assertEquals(false, state.boolValues[0])
+        assertNull(state.boolValues[1])
+        assertTrue(state.pinBool(1, false))
+        assertEquals(false, state.boolValues[1])
+    }
+
+    @Test
+    fun `clause propagation should see cleared direct writes and retracted implications`() {
+        val clause = Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true)))
+        val problem = Problem(2, 0, emptyArray(), listOf(clause))
+        val mixed = MixedClausePreparation()
+        val projection = PropagationProblem.preparation(problem, mixedClauses = mixed)
+            .asSequence().filterNotNull().first()
+        val states = listOf(
+            PropagationState(problem, Assumptions.None),
+            PropagationState(problem, Assumptions.None, nativeSat = true),
+            PropagationState.preparation(projection, false, mixed).asSequence().filterNotNull().first(),
+        )
+        for (state in states) {
+            state.boolValues[1] = false
+            state.boolValues[1] = null
+            state.undoLogging = true
+            val mark = state.mark()
+
+            for (v in 0..1) {
+                assertTrue(state.pinBool(v, false))
+                assertNull(state.runToFixpoint(allFactors = false))
+                assertEquals(true, state.boolValues[1 - v])
+                state.undoTo(mark)
+            }
+        }
     }
 
     @Test

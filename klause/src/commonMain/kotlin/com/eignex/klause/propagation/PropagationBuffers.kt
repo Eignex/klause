@@ -2,15 +2,13 @@ package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.IntDomain
-import com.eignex.util.collections.Bits
 import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableLongIntMap
 
 internal class PropagationBuffers(
-    val boolAssigned: Bits,
-    val boolValueBits: Bits,
+    val assignments: BooleanAssignments,
     val rootDomains: Array<IntDomain>,
     val rootDomainsRefuted: Boolean,
     val intDomains: Array<IntDomain>,
@@ -47,10 +45,11 @@ internal class PropagationBuffers(
     companion object {
         fun preparation(projection: PropagationProblem): Sequence<PropagationBuffers?> = sequence {
             val problem = projection.problem
-            val boolAssigned = Bits(problem.numBoolVars)
-            yield(null)
-            val boolValueBits = Bits(problem.numBoolVars)
-            yield(null)
+            var assignments: BooleanAssignments? = null
+            for (next in BooleanAssignments.preparation(problem.numBoolVars, projection.mixedClauseWatches)) {
+                if (next != null) assignments = next
+                yield(null)
+            }
             val baked = problem as? BakedProblem
             val folded = baked?.foldedIntDomains
             val roots = if (folded == null) arrayOfNulls<IntDomain>(problem.numIntVars) else null
@@ -177,8 +176,7 @@ internal class PropagationBuffers(
                 if ((fid + 1) % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
             }
             yield(PropagationBuffers(
-                boolAssigned,
-                boolValueBits,
+                checkNotNull(assignments),
                 rootDomains,
                 baked?.rootDomainsRefuted ?: (reader?.refuted == true),
                 intDomains,

@@ -363,6 +363,7 @@ private fun PropagationState.reasonIndexMemory(sample: SharingMemoryObservation)
         historyBytes += index?.primitiveCapacityBytes ?: 0L
         if (index != null) sample.owned(index, index.primitiveCapacityBytes, true)
     }
+    assignments.observeContiguous(sample)
     val boolIndexBytes = boolReasonIndexMemory(sample)
     for (array in listOf(intMinReason, intMaxReason)) {
         sample.owned(array, array.size.toLong() * Int.SIZE_BYTES, true)

@@ -407,6 +407,13 @@ inside the session fixpoint after unit propagation settles, sharing immutable co
 source rows while keeping its incremental trail-head basis cache per state and
 invalidating it on Boolean undo; see [safe roots](11-search-policies.md#safe-roots).
 
+Each state owns [BooleanAssignments](../klause/src/commonMain/kotlin/com/eignex/klause/propagation/BooleanAssignments.kt).
+The assigned bit gates the value bit. Direct writes through `BoolView`, trailed
+pins and undo update the same packed bits and, for native and mixed clause
+watches, a byte mirror. Direct writes bypass the trail, so difference propagation
+can no longer trust a cached pin prefix. Native promotion shares the state's copy
+budget with reason metadata. Root export borrows only the settled packed bits.
+
 Learned integer rows install dynamic bound-event subscriptions distinct from
 static source indexes, so retirement and compaction preserve surviving
 watchers and semantic source IDs.

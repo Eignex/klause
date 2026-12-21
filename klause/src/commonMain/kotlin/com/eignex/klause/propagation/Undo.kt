@@ -157,6 +157,7 @@ private fun PropagationState.replayVarUndo(undoSize: Int) {
     val unassigned = unassignListener
     val retracting = retractingListener
     val parities = attachedParities
+    val pins = assignments
     val numBool = problem.numBoolVars
     var i = undo.size - 1
     while (i >= undoSize) {
@@ -170,7 +171,7 @@ private fun PropagationState.replayVarUndo(undoSize: Int) {
                 val reason = boolReasonAt(v)
                 recheckRetractedLearning(reason)
                 noteLearnedBoolReason(reason, -1)
-                clearBoolValue(v)
+                pins.clear(v)
                 clearBoolPinMetadata(v)
                 unassigned?.invoke(v)
             }
