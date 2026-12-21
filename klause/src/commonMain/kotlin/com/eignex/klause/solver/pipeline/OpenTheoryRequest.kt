@@ -194,9 +194,8 @@ object OpenTheoryPipeline {
             capturedPlan = request.componentPlan,
         )
         val prepared = source.prepared
-        val sourceStats = prepared.stats
         val planned = source as? OpenSourcePreparation.Planned
-            ?: return OpenPreparation(prepared.problem, sourceStats, closedSides = 0, infeasible = true)
+            ?: return OpenPreparation(prepared.problem, prepared.stats, closedSides = 0, infeasible = true)
         val lpStats = LpStatsSink(LpRoute.STANDALONE)
         val mark = TimeSource.Monotonic.markNow()
         val closed = planned.model.closeOpenBounds(request.presolveCancellation, lpStats)
@@ -206,12 +205,10 @@ object OpenTheoryPipeline {
             prepared.components = planned.plan.factorProjections.forEngineView(closed.spec)
                 .independentLayout(request.presolveCancellation, request.presolveBudget).stats
         }
-        val stats = if (!closingStats.hasActivity()) {
-            prepared.stats
-        } else {
-            val base = prepared.stats
+        val base = prepared.snapshotStats(captureSignature = false)
+        val stats = if (closingStats.hasActivity()) {
             base.copy(lpStats = base.lpStats.mergedWith(closingStats))
-        }
+        } else base
         return when (closed) {
             OpenPresolveResult.Refuted -> OpenPreparation(
                 planned.model,
