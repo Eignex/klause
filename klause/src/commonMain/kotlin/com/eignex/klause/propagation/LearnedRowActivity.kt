@@ -10,7 +10,7 @@ import com.eignex.util.collections.storage.borrowBackingArray
 // It starts from the root bounds and unsynced; the first fire sums the live bounds on the trail, and an undo past that
 // fire leaves it unsynced again instead of summing bounds tighter than the restored ones. Root bounds keep every
 // partial sum within a word, as [LearnedIntegerPropagator] verifies at admission.
-internal class LearnedRowActivity private constructor(
+internal class LearnedRowActivity(
     private val state: PropagationState,
     private val coeffs: LongArray,
     private val vars: IntArray,
@@ -32,6 +32,7 @@ internal class LearnedRowActivity private constructor(
     private val priorMinimum = LongArrayList()
 
     init {
+        state.work += vars.size.toLong()
         for (index in vars.indices) {
             val domain = state.rootDomains[vars[index]]
             val coefficient = coeffs[index]
@@ -47,22 +48,6 @@ internal class LearnedRowActivity private constructor(
         val slack = bound - minimum
         // Overflow of the difference means the activity lies below the bound by more than any term spans.
         return minimum <= bound && (slack >= widest || ((bound xor minimum) and (bound xor slack)) < 0L)
-    }
-
-    fun termOf(variable: Int): Int {
-        var low = 0
-        var high = vars.size - 1
-        while (low <= high) {
-            state.work++
-            val middle = (low + high) ushr 1
-            val value = vars[middle]
-            when {
-                value < variable -> low = middle + 1
-                value > variable -> high = middle - 1
-                else -> return middle
-            }
-        }
-        return -1
     }
 
     // Sum term [term] at its live minimizing bound; false when that bound did not move.
@@ -124,12 +109,5 @@ internal class LearnedRowActivity private constructor(
         private const val SYNC = -1
 
         private fun minimizingBound(coefficient: Long, min: Long, max: Long): Long = if (coefficient > 0L) min else max
-
-        // The activity of a row over strictly increasing [vars], as conflict rows store them, or null otherwise.
-        fun of(state: PropagationState, coeffs: LongArray, vars: IntArray): LearnedRowActivity? {
-            state.work += vars.size.toLong()
-            for (index in 1 until vars.size) if (vars[index] <= vars[index - 1]) return null
-            return LearnedRowActivity(state, coeffs, vars)
-        }
     }
 }
