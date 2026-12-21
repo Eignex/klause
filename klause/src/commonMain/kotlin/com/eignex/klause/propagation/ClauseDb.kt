@@ -10,7 +10,6 @@ import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.solver.search.LearnedKind
 import com.eignex.klause.solver.search.LearnedStage
 import com.eignex.util.arrays.emptyIntArray
-import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.fitsLong
@@ -384,7 +383,8 @@ internal fun PropagationState.forgetLearnedClauses(
     }
 
     // The engine forgets at the restart after a conflict return, so the queues can still hold old fids.
-    remapQueue(propQueue, remap, refBase)
+    work += factorQueue.size * 2L
+    factorQueue.remap(remap, refBase)
     var pending = 0
     for (i in 0 until learned.pendingAttach.size) {
         work++
@@ -392,7 +392,8 @@ internal fun PropagationState.forgetLearnedClauses(
         if (remap[old] >= 0) learned.pendingAttach[pending++] = refBase + remap[old]
     }
     learned.pendingAttach.truncateTo(pending)
-    remapQueue(atoms.dirtyFactors, remap, refBase)
+    work += atoms.dirtyFactors.size * 2L
+    atoms.dirtyFactors.remapFactors(remap, refBase)
     if (intEvents.overflow != null) {
         work += intEvents.remapLearned(remap, refBase)
     }
@@ -449,25 +450,6 @@ internal fun PropagationState.remapReasons(reasons: IntArray, remap: IntArray, r
         if (fid >= refBase) {
             val idx = fid - refBase
             reasons[i] = if (idx < remap.size && remap[idx] >= 0) refBase + remap[idx] else -1
-        }
-    }
-}
-
-internal fun PropagationState.remapQueue(queue: IntArrayDeque, remap: IntArray, refBase: Int) {
-    if (queue.isEmpty()) return
-    val drained = IntArrayList(queue.size)
-    work += queue.size * 2L
-    while (queue.isNotEmpty()) drained.add(queue.removeFirst())
-    for (i in 0 until drained.size) {
-        val fid = drained[i]
-        if (fid < refBase) {
-            queue.addLast(fid)
-        } else {
-            val idx = fid - refBase
-            if (idx < remap.size) {
-                val newLearnedIdx = remap[idx]
-                if (newLearnedIdx >= 0) queue.addLast(refBase + newLearnedIdx)
-            }
         }
     }
 }

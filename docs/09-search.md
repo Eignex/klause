@@ -390,6 +390,14 @@ The finite-domain fixpoint runs watched propagators until no domain changes or a
 conflict appears. [Explanation lifetime](10-learning.md#explanation-lifetime)
 defines the reasons retained for its deductions.
 
+[PropagationQueue](../klause/src/commonMain/kotlin/com/eignex/klause/propagation/PropagationQueue.kt)
+owns the FIFO worklist and suppresses duplicate wakes. A compact Boolean
+root can represent the initial source prefix with a cursor. Retained sessions
+use generation stamps, with separate growth for appended factors in prepared
+Boolean sessions. The state checks factor liveness and charges work. Staged
+and synchronous propagation share watch registration and dirty-variable
+traversal. Preparation can yield between postings without replaying a wake.
+
 The finite worklist uses FIFO scheduling by default. Explicit cost-aware
 scheduling ranks a bounded window by observed mechanism-family work, preserves
 each factor's eventual opportunity, and charges selection to propagation work.

@@ -24,7 +24,6 @@ import com.eignex.klause.util.ScanMeter
 import com.eignex.klause.util.StopPolling
 import com.eignex.klause.util.monotonicNanos
 import com.eignex.util.arrays.emptyIntArray
-import com.eignex.util.collections.DynamicBits
 import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
@@ -102,7 +101,7 @@ class PropagationState private constructor(
     private val compactRootBools: Boolean
     internal val keepsBoolPinOrder: Boolean
     private val baseBinaryClauseCount: Int
-    private val rootQueued: DynamicBits?
+    internal val factorQueue: PropagationQueue
 
     init {
         val provider = projection.selection?.providers?.propagation ?: BuiltInPropagationProjectionProvider
@@ -119,7 +118,7 @@ class PropagationState private constructor(
         }
         compactRootBools = compact
         val compactQueue = compact && !usesNativeSat && problem.numIntVars == 0 && problem.numRealVars == 0
-        rootQueued = if (compactQueue || projection.clausalPresolve) DynamicBits(problem.numFactors) else null
+        factorQueue = prepared?.factorQueue ?: PropagationQueue.create(projection, usesNativeSat, compactQueue)
         keepsBoolPinOrder = !compactQueue || scansPinOrder
         baseBinaryClauseCount = prepared?.binaryClauseCount ?: binaries
     }
@@ -173,96 +172,21 @@ class PropagationState private constructor(
     // Primitive ring buffers avoid autoboxing on every push and poll.
     private val growBoolBuffers = compactRootBools || usesNativeSat || projection.clausalPresolve
     internal val dirtyBools: IntArrayDeque =
-        prepared?.dirtyBools ?: IntArrayDeque(
-            initialCapacity = if (growBoolBuffers) 8 else problem.numBoolVars.coerceAtLeast(8),
-        )
+        prepared?.dirtyBools ?: propagationDeque(problem.numBoolVars, growBoolBuffers)
     internal val dirtyInts: IntArrayDeque =
-        prepared?.dirtyInts ?: (IntArrayDeque(initialCapacity = problem.numIntVars.coerceAtLeast(8)))
+        prepared?.dirtyInts ?: propagationDeque(problem.numIntVars)
 
     internal val intEvents: IntEventMachinery = prepared?.intEvents ?: (IntEventMachinery(projection, incremental))
 
-    // At a one-shot Boolean root the initial FIFO prefix is contiguous. Only subsequent wakes need queue slots.
-    private var rootInitialNext = 0
-    private var rootInitialEnd = 0
-    private val rootInitialPending: Boolean get() = rootInitialNext < rootInitialEnd
+    internal fun propEnq(fid: Int) = enqueue(factorQueue, fid)
 
-    internal val propQueue: IntArrayDeque =
-        prepared?.propQueue ?: IntArrayDeque(
-            initialCapacity = if (usesNativeSat || rootQueued != null) 8 else problem.numFactors.coerceAtLeast(8),
-        )
-
-    // Retained states reset the queue per pin by bumping `propGen`.
-    private var propStamp: IntArray = prepared?.propStamp ?: IntArray(
-        if (usesNativeSat || rootQueued != null) 8 else problem.numFactors.coerceAtLeast(8),
-    )
-    private val splitPropStamps =
-        prepared != null && !usesNativeSat && problem.numIntVars == 0 && problem.numRealVars == 0
-    private var appendedPropStamps = emptyIntArray()
-    internal val propagationQueueStampCapacityBytes: Long
-        get() = (propStamp.size.toLong() + appendedPropStamps.size) * Int.SIZE_BYTES
-    private var propGen: Int = 0
-    internal var propagationSchedule: PropagationSchedule? = null
-
-    private fun propBegin(factorCount: Int) {
-        val queued = rootQueued
-        if (queued == null) {
-            beginPropStamps(factorCount)
-        } else {
-            queued.clear()
-            queued.resize(factorCount)
-            rootInitialNext = 0
-            rootInitialEnd = 0
-        }
-        propQueue.clear()
-        propagationSchedule?.begin()
-    }
-
-    private fun beginPropStamps(factorCount: Int) {
-        if (propStamp.size < factorCount) {
-            if (splitPropStamps) {
-                val additional = factorCount - propStamp.size
-                if (additional > appendedPropStamps.size) {
-                    // This fixpoint starts a new generation, so the appended stamps need no copy.
-                    appendedPropStamps = IntArray(maxOf(8, additional, appendedPropStamps.size * 2))
-                }
-            } else {
-                var n = propStamp.size
-                while (n < factorCount) n *= 2
-                propStamp = propStamp.copyOf(n)
-            }
-        }
-        if (propGen == Int.MAX_VALUE) {
-            propStamp.fill(0)
-            appendedPropStamps.fill(0)
-            propGen = 0
-        }
-        propGen++
-    }
-
-    private fun propStampAt(fid: Int): Int =
-        if (fid < propStamp.size) propStamp[fid] else appendedPropStamps[fid - propStamp.size]
-
-    private fun setPropStamp(fid: Int, generation: Int) {
-        if (fid < propStamp.size) propStamp[fid] = generation
-        else appendedPropStamps[fid - propStamp.size] = generation
-    }
-
-    private fun factorQueued(fid: Int): Boolean {
-        val queued = rootQueued ?: return propStampAt(fid) == propGen
-        return (fid >= rootInitialNext && fid < rootInitialEnd) || queued[fid]
-    }
-
-    internal fun propEnq(fid: Int) {
+    private fun enqueue(queue: PropagationQueue, fid: Int) {
         if (nativeBaseClauseAt(fid)) return
         if (retiredLearnedFactor(fid)) {
             work++
             return
         }
-        if (!factorQueued(fid)) {
-            val queued = rootQueued
-            if (queued == null) setPropStamp(fid, propGen) else queued.set(fid)
-            propQueue.addLast(fid)
-        }
+        queue.enqueue(fid)
     }
 
     internal val booleanReasons = prepared?.booleanReasons ?: BooleanReasons.create(
@@ -927,19 +851,8 @@ class PropagationState private constructor(
             }
             var visits = 0
             for (fid in projection.enginePropagators.indices) {
-                val propagator = projection.enginePropagators[fid]
-                val watchers = propagator.initialBoolWatchers
-                if (watchers != null) {
-                    val blockers = propagator.initialBoolWatcherBlockers
-                    for (i in watchers.indices) {
-                        state.installLitWatch(watchers[i], fid, blockers?.getOrNull(i) ?: NO_BLOCKER,
-                            preparation = true)
-                        if (++visits % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
-                    }
-                }
-                if (state.intEvents.deltaOn && propagator.consumesIntEventDelta) {
-                    state.intEvents.dirtyVars[fid] = IntArrayList()
-                    state.intEvents.dirtyMark[fid] = IntHashSet()
+                state.registerFactor(fid, projection.enginePropagators[fid], preparation = true) {
+                    if (++visits % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
                 }
                 if (++visits % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
             }
@@ -955,7 +868,12 @@ class PropagationState private constructor(
     }
 
     // Shared by construction and by an incremental session registering a factor mid-run.
-    private fun registerFactor(fid: Int, propagator: Propagator, preparation: Boolean = false) {
+    private inline fun registerFactor(
+        fid: Int,
+        propagator: Propagator,
+        preparation: Boolean = false,
+        visit: () -> Unit = {},
+    ) {
         if (propagator === IndexedPresolveClausePropagator) {
             val literals = IndexedPresolveClausePropagator.literalsAt(this, fid)
             installLitWatch(literals[0], fid, if (literals.size == 1) NO_BLOCKER else literals[1], preparation)
@@ -967,6 +885,7 @@ class PropagationState private constructor(
             val blockers = propagator.initialBoolWatcherBlockers
             for (i in watchers.indices) {
                 installLitWatch(watchers[i], fid, blockers?.getOrNull(i) ?: NO_BLOCKER, preparation)
+                visit()
             }
         }
         // Base factors' int-event subscriptions are prebuilt into the CSR at `IntEventMachinery`
@@ -1196,9 +1115,10 @@ class PropagationState private constructor(
         if (!seeded) return@sequence
         conflictSeedFactors.clear()
         flushPendingChanneling()
-        propBegin(totalFactorCount)
+        val queue = factorQueue
+        queue.begin(totalFactorCount)
         for (fid in 0 until totalFactorCount) {
-            propEnq(fid)
+            enqueue(queue, fid)
             if ((fid + 1) % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(Unit)
         }
     }.iterator()
@@ -1212,61 +1132,17 @@ class PropagationState private constructor(
         if (resetQueue) {
             conflictSeedFactors.clear()
             flushPendingChanneling()
-            propBegin(totalFactorCount)
+            factorQueue.begin(totalFactorCount)
         }
         var visits = 0
-        while (true) {
-            val v = pollDirtyBool()
-            if (v < 0) break
-            for (fid in nonBoolWatcherOcc[v]) {
-                work++
-                enqueueBoolOccurrence(fid, v)
-                if (++visits % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(Unit)
-            }
-            val falseLit = Lit.make(v, !assignments.valueAt(v))
-            for (i in 0 until watches.postingSize(falseLit)) {
-                work++
-                val blocker = watches.blockerAt(falseLit, i)
-                if (blocker == NO_BLOCKER || !litTrue(blocker)) propEnq(watches.factorAt(falseLit, i))
-                if (++visits % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(Unit)
-            }
-            if (++visits % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(Unit)
-        }
-        while (true) {
-            val v = pollDirtyInt()
-            if (v < 0) break
-            for (fid in nonIntEventWatcherOcc[v]) {
-                work++
-                propEnq(fid)
-                if (++visits % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(Unit)
-            }
-            if (intEvents.on) {
-                val mask = intEvents.dirtyKinds[v]
-                intEvents.dirtyKinds[v] = 0
-                for (kind in 0 until IntEvent.COUNT) {
-                    if (mask and (1 shl kind) == 0) continue
-                    val packed = IntEvent.pack(v, kind)
-                    for (k in intEvents.baseOffsets[packed] until intEvents.baseOffsets[packed + 1]) {
-                        val fid = intEvents.baseFlat[k]
-                        work++
-                        propEnq(fid)
-                        accumulateDirtyVar(fid, v)
-                        if (++visits % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(Unit)
-                    }
-                }
-            }
-            if (++visits % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(Unit)
-        }
-        while (atoms.dirtyFactors.isNotEmpty()) {
-            val fid = atoms.dirtyFactors.removeFirst()
-            if (fid in 0 until totalFactorCount) propEnq(fid)
+        drainDirty(totalFactorCount, staged = true) {
             if (++visits % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(Unit)
         }
         if (includeLearned) enqueueLearnedAttachments()
     }.iterator()
 
     internal val rootFixpointPending: Boolean
-        get() = rootInitialPending || propQueue.isNotEmpty() || pendingFiniteMutation != null || mixedRootWakesPending
+        get() = factorQueue.pending || pendingFiniteMutation != null || mixedRootWakesPending
 
     private val mixedRootWakesPending: Boolean get() = nativeBaseClauses?.let {
         it.bcpHead < boolPinOrder.size || mixedBaseWakes != null || dirtyBools.isNotEmpty()
@@ -1336,7 +1212,7 @@ class PropagationState private constructor(
         // this safe boundary before snapshotting the factor count.
         flushPendingChanneling()
         val factorCount = totalFactorCount
-        propBegin(factorCount)
+        factorQueue.begin(factorCount)
         val pollable = cancellation !== ExecutionControl.Never
         // Full propagation is one-shot, so it polls from the first fire. The per-node path defers the poll past
         // the fire floor, so a small fixpoint and resumable slicing are never cut mid-propagation.
@@ -1409,14 +1285,13 @@ class PropagationState private constructor(
                 if (boolPinOrder.size > before) drainDirtyIntoQueue(atomFactorCap = Int.MAX_VALUE)
             }
         } while ((native != null && native.bcpHead < boolPinOrder.size) ||
-            (parities != null && (propQueue.isNotEmpty() || dirtyBools.isNotEmpty())))
+            (parities != null && (factorQueue.pending || dirtyBools.isNotEmpty())))
         return null
     }
 
     internal fun deferUnfiredAttachments() {
         // The implicit prefix contains only base factors, which never defer learned attachments.
-        rootInitialNext = rootInitialEnd
-        while (propQueue.isNotEmpty()) deferLearnedAttachment(propQueue.removeFirst())
+        factorQueue.drainExplicit { deferLearnedAttachment(it) }
     }
 
     private fun enqueueLearnedAttachments() {
@@ -1435,8 +1310,8 @@ class PropagationState private constructor(
 
     private fun seedQueue(allFactors: Boolean, factorCount: Int, initialFactor: Int, initialFactors: IntArray) {
         if (allFactors) {
-            if (rootQueued != null && propagationSchedule == null) rootInitialEnd = baseFactorCount
-            for (fid in rootInitialEnd until factorCount) propEnq(fid)
+            val queue = factorQueue
+            for (fid in queue.seedPrefix(baseFactorCount) until factorCount) enqueue(queue, fid)
             return
         }
         // Capped: a stale id from before a forget can linger in the pre-run queue.
@@ -1446,18 +1321,6 @@ class PropagationState private constructor(
         // Seed a batch of freshly-added mid-life factors so each fires once on the next cycle;
         // like `initialFactor`, their watches haven't been triggered yet so they'd sit dormant.
         for (fid in initialFactors) if (fid in 0 until factorCount) propEnq(fid)
-    }
-
-    private fun dequeueFactor(schedule: PropagationSchedule?): Int {
-        if (rootInitialPending) return rootInitialNext++
-        val fid = if (schedule == null) propQueue.removeFirst() else {
-            val selected = schedule.remove(propQueue) { factorAt(it).propagationFamily() }
-            work += schedule.selectionWork
-            selected
-        }
-        val queued = rootQueued
-        if (queued == null) setPropStamp(fid, propGen - 1) else queued.clear(fid)
-        return fid
     }
 
     // The fire loop is its own method so the on-stack compile a long fixpoint triggers covers it alone, not the
@@ -1480,7 +1343,8 @@ class PropagationState private constructor(
             return null
         }
         if (completingMutation) drainDirtyIntoQueue(atomFactorCap = Int.MAX_VALUE)
-        while (rootInitialPending || propQueue.isNotEmpty()) {
+        val queue = factorQueue
+        while (queue.pending) {
             if (runCancelled) return null
             if (maxFires != Int.MAX_VALUE && fireCount >= maxFires) return null
             // Only a runaway fixpoint (an O(span) bound crawl, millions of fires) needs the deadline inside
@@ -1492,8 +1356,8 @@ class PropagationState private constructor(
                 }
             }
             fireCount++
-            val schedule = propagationSchedule
-            val fid = dequeueFactor(schedule)
+            val schedule = queue.schedule
+            val fid = queue.remove({ work += it }) { factorAt(it).propagationFamily() }
             if (fid > rootWakeThrough) rootWakeThrough = fid
             if (retiredLearnedFactor(fid)) {
                 work++
@@ -1522,7 +1386,7 @@ class PropagationState private constructor(
                 f.propagate(this, fid)
             } catch (_: FinitePropagationInterrupted) {
                 (f as? InterruptiblePropagator)?.interrupted(this, fid)
-                propEnq(fid)
+                enqueue(queue, fid)
                 if (pendingFiniteMutation != null) runCancelled = !cancelIsPause
                 else if (!cancelIsPause) runCancelled = true
                 conflictLevels = null
@@ -1532,7 +1396,7 @@ class PropagationState private constructor(
                 schedule?.observe(f.propagationFamily(), work - before)
             }
             if (runCancelled) {
-                propEnq(fid)
+                enqueue(queue, fid)
                 return null
             }
             if (!propagated) {
@@ -1548,19 +1412,30 @@ class PropagationState private constructor(
 
     // `atomFactorCap` bounds atom-woken ids: a stale id from before a forget can linger in the pre-run queue.
     private fun drainDirtyIntoQueue(atomFactorCap: Int) {
+        drainDirty(atomFactorCap, staged = false) {}
+    }
+
+    // Staged work yields between postings. A synchronous drain charges whole occurrence lists at once.
+    private inline fun drainDirty(atomFactorCap: Int, staged: Boolean, visit: () -> Unit) {
+        val queue = factorQueue
+        val pins = assignments
         while (true) {
             val v = pollDirtyBool()
             if (v < 0) break
-            if (!enqueueForBoolChange(v)) return
+            if (!enqueueForBoolChange(queue, pins, v, staged, visit)) return
+            visit()
         }
         while (true) {
             val v = pollDirtyInt()
             if (v < 0) break
-            enqueueForIntChange(v)
+            enqueueForIntChange(queue, v, staged, visit)
+            visit()
         }
-        while (atoms.dirtyFactors.isNotEmpty()) {
-            val fid = atoms.dirtyFactors.removeFirst()
-            if (fid in 0 until atomFactorCap) propEnq(fid)
+        val dirty = atoms.dirtyFactors
+        while (dirty.isNotEmpty()) {
+            val fid = dirty.removeFirst()
+            if (fid in 0 until atomFactorCap) enqueue(queue, fid)
+            visit()
         }
     }
 
@@ -1582,46 +1457,58 @@ class PropagationState private constructor(
         }
     }
 
-    private fun enqueueForBoolChange(v: Int): Boolean {
-        val rootOccurrences = rootBoolWakeOccurrences
-        if (rootOccurrences == null) {
+    private inline fun enqueueForBoolChange(
+        queue: PropagationQueue,
+        pins: BooleanAssignments,
+        v: Int,
+        staged: Boolean,
+        visit: () -> Unit,
+    ): Boolean {
+        if (rootBoolWakeOccurrences == null) {
             val occurrences = nonBoolWatcherOcc[v]
-            work += occurrences.size
-            for (fid in occurrences) enqueueBoolOccurrence(fid, v)
-        } else {
-            try {
-                val occurrences = rootOccurrences.value
-                // Every source occurrence is charged, including repeated mentions and already queued factors.
-                work += occurrences.count(v)
-                val scan = rootWakeScan ?: ScanMeter(finiteWork.cancellation).also { rootWakeScan = it }
-                occurrences.forEachWake(v, rootWakeThrough, scan, { factorQueued(it) }) { propEnq(it) }
-            } catch (_: FinitePropagationInterrupted) {
-                runCancelled = true
-                return false
+            if (!staged) work += occurrences.size
+            for (fid in occurrences) {
+                if (staged) work++
+                enqueueBoolOccurrence(queue, fid, v)
+                visit()
             }
-        }
-        // Mid-life presolve factors waking via occurrence lists; null (no overlay) otherwise.
+        } else if (!enqueueRootOccurrences(queue, v)) return false
         midlife.boolOccurrences?.let {
             val list = it[v]
             work += list.size
-            for (i in 0 until list.size) propEnq(list[i])
+            for (i in 0 until list.size) enqueue(queue, list[i])
         }
-        // The literal opposing the pin just became false; the var is assigned, so read the packed bit unboxed.
-        val index = initializedWatches ?: return true
-        val falseLit = Lit.make(v, !assignments.valueAt(v))
-        index.forEach(falseLit, { work += it }) { factor, blocker ->
-            // A true blocker means the factor is satisfied: skip the wake and the clause dereference.
-            if (blocker == NO_BLOCKER || !litTrue(blocker)) propEnq(factor)
+        val index = if (staged) watches else initializedWatches ?: return true
+        val falseLit = Lit.make(v, !pins.valueAt(v))
+        index.forEach(falseLit, { if (!staged) work += it }) { factor, blocker ->
+            if (staged) work++
+            // A true blocker proves the clause satisfied without dereferencing it.
+            if (blocker == NO_BLOCKER || !litTrue(blocker)) enqueue(queue, factor)
+            visit()
         }
         return true
     }
 
-    private fun enqueueBoolOccurrence(fid: Int, variable: Int) {
+    private fun enqueueRootOccurrences(queue: PropagationQueue, v: Int): Boolean {
+        try {
+            val occurrences = checkNotNull(rootBoolWakeOccurrences).value
+            // Every source occurrence is charged, including repeated mentions and already queued factors.
+            work += occurrences.count(v)
+            val scan = rootWakeScan ?: ScanMeter(finiteWork.cancellation).also { rootWakeScan = it }
+            occurrences.forEachWake(v, rootWakeThrough, scan, { queue.contains(it) }) { enqueue(queue, it) }
+        } catch (_: FinitePropagationInterrupted) {
+            runCancelled = true
+            return false
+        }
+        return true
+    }
+
+    private fun enqueueBoolOccurrence(queue: PropagationQueue, fid: Int, variable: Int) {
         if (nativeBaseClauses != null) {
             val cardinality = baseFactors[fid] as? ReifiedCardinalityPropagator
             if (cardinality?.wakesOnBoolPin(this, variable) == false) return
         }
-        propEnq(fid)
+        enqueue(queue, fid)
     }
 
     // `IntEvent.FIXED_BIT` is added for a singleton result, so a mutator passes only the kind it caused.
@@ -1634,29 +1521,32 @@ class PropagationState private constructor(
     }
 
     // The kind mask is cleared after dispatch so it does not leak into a later change to the same variable.
-    private fun enqueueForIntChange(v: Int) {
-        work += nonIntEventWatcherOcc[v].size
-        for (fid in nonIntEventWatcherOcc[v]) propEnq(fid)
-        // Mid-life presolve factors waking via occurrence lists; null (no overlay) otherwise.
+    private inline fun enqueueForIntChange(queue: PropagationQueue, v: Int, staged: Boolean, visit: () -> Unit) {
+        val occurrences = nonIntEventWatcherOcc[v]
+        if (!staged) work += occurrences.size
+        for (fid in occurrences) {
+            if (staged) work++
+            enqueue(queue, fid)
+            visit()
+        }
         midlife.intOccurrences?.let {
             val list = it[v]
             work += list.size
-            for (i in 0 until list.size) propEnq(list[i])
+            for (i in 0 until list.size) enqueue(queue, list[i])
         }
-        if (intEvents.dirtyKinds.isEmpty()) return
-        val mask = intEvents.dirtyKinds[v]
+        val events = intEvents
+        if (events.dirtyKinds.isEmpty()) return
+        val mask = events.dirtyKinds[v]
         if (mask == 0) return
-        intEvents.dirtyKinds[v] = 0
-        var kind = 0
-        while (kind < IntEvent.COUNT) {
-            if (mask and (1 shl kind) != 0) {
-                intEvents.forEachWatcher(IntEvent.pack(v, kind), { work += it }) { fid ->
-                    work++
-                    propEnq(fid)
-                    accumulateDirtyVar(fid, v)
-                }
+        events.dirtyKinds[v] = 0
+        for (kind in 0 until IntEvent.COUNT) {
+            if (mask and (1 shl kind) == 0) continue
+            events.forEachWatcher(IntEvent.pack(v, kind), !staged, { work += it }) { fid ->
+                work++
+                enqueue(queue, fid)
+                accumulateDirtyVar(fid, v)
+                visit()
             }
-            kind++
         }
     }
 

@@ -226,7 +226,7 @@ class ResumableSatisfactionTest {
             var native: PropagationSession? = null
             val exchange = object : ClauseExchange {
                 override fun onSearchStart(session: PropagationSession) {
-                    assertNotNull(session.explanationState.propagationSchedule)
+                    assertNotNull(session.explanationState.factorQueue.schedule)
                     observed = true
                     native = session
                 }

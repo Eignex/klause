@@ -1,0 +1,169 @@
+package com.eignex.klause.propagation
+
+import com.eignex.klause.util.SharingMemoryObservation
+import com.eignex.util.arrays.emptyIntArray
+import com.eignex.util.collections.DynamicBits
+import com.eignex.util.collections.IntArrayDeque
+import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.storage.primitiveCapacityBytes
+
+internal class PropagationQueue private constructor(
+    private val entries: IntArrayDeque,
+    private var stamps: IntArray,
+    private val rootQueued: DynamicBits?,
+    private val splitStamps: Boolean,
+) {
+    // At a one-shot Boolean root the initial FIFO prefix is contiguous. Only subsequent wakes need queue slots.
+    private var rootInitialNext = 0
+    private var rootInitialEnd = 0
+    private val rootInitialPending: Boolean get() = rootInitialNext < rootInitialEnd
+
+    val pending: Boolean get() = rootInitialPending || entries.isNotEmpty()
+    val size: Int get() = entries.size
+    val capacityBytes: Long get() = entries.primitiveCapacityBytes
+
+    private var appendedStamps = emptyIntArray()
+    val stampCapacityBytes: Long
+        get() = (stamps.size.toLong() + appendedStamps.size) * Int.SIZE_BYTES
+    private var generation: Int = 0
+    var schedule: PropagationSchedule? = null
+
+    fun begin(factorCount: Int) {
+        val queued = rootQueued
+        if (queued == null) {
+            beginStamps(factorCount)
+        } else {
+            queued.clear()
+            queued.resize(factorCount)
+            rootInitialNext = 0
+            rootInitialEnd = 0
+        }
+        entries.clear()
+        schedule?.begin()
+    }
+
+    private fun beginStamps(factorCount: Int) {
+        if (stamps.size < factorCount) {
+            if (splitStamps) {
+                val additional = factorCount - stamps.size
+                if (additional > appendedStamps.size) {
+                    // This fixpoint starts a new generation, so the appended stamps need no copy.
+                    appendedStamps = IntArray(maxOf(8, additional, appendedStamps.size * 2))
+                }
+            } else {
+                var n = stamps.size
+                while (n < factorCount) n *= 2
+                stamps = stamps.copyOf(n)
+            }
+        }
+        if (generation == Int.MAX_VALUE) {
+            stamps.fill(0)
+            appendedStamps.fill(0)
+            generation = 0
+        }
+        generation++
+    }
+
+    private fun stampAt(fid: Int): Int =
+        if (fid < stamps.size) stamps[fid] else appendedStamps[fid - stamps.size]
+
+    private fun setStamp(fid: Int, generation: Int) {
+        if (fid < stamps.size) stamps[fid] = generation
+        else appendedStamps[fid - stamps.size] = generation
+    }
+
+    fun contains(fid: Int): Boolean {
+        val queued = rootQueued ?: return stampAt(fid) == generation
+        return (fid >= rootInitialNext && fid < rootInitialEnd) || queued[fid]
+    }
+
+    fun enqueue(fid: Int) {
+        if (contains(fid)) return
+        val queued = rootQueued
+        if (queued == null) setStamp(fid, generation) else queued.set(fid)
+        entries.addLast(fid)
+    }
+
+    fun seedPrefix(baseCount: Int): Int {
+        if (rootQueued != null && schedule == null) rootInitialEnd = baseCount
+        return rootInitialEnd
+    }
+
+    inline fun remove(charge: (Long) -> Unit, crossinline family: (Int) -> FactorFamily): Int {
+        if (rootInitialPending) return rootInitialNext++
+        val policy = schedule
+        val fid = if (policy == null) entries.removeFirst() else {
+            val selected = policy.remove(entries) { family(it) }
+            charge(policy.selectionWork)
+            selected
+        }
+        val queued = rootQueued
+        if (queued == null) setStamp(fid, generation - 1) else queued.clear(fid)
+        return fid
+    }
+
+    inline fun drainExplicit(action: (Int) -> Unit) {
+        rootInitialNext = rootInitialEnd
+        while (entries.isNotEmpty()) action(entries.removeFirst())
+    }
+
+    fun remap(remap: IntArray, refBase: Int) {
+        entries.remapFactors(remap, refBase)
+    }
+
+    fun observeMemory(sample: SharingMemoryObservation) {
+        sample.owned(entries, capacityBytes, true)
+        schedule?.let { sample.owned(it, it.capacityBytes, true) }
+    }
+
+    companion object {
+        fun create(projection: PropagationProblem, native: Boolean, compactRoot: Boolean): PropagationQueue =
+            build(projection, native, compactRoot, staged = false) {}
+
+        fun preparation(projection: PropagationProblem): Sequence<PropagationQueue?> = sequence {
+            val queue = build(projection, native = false, compactRoot = false, staged = true) { yield(null) }
+            yield(queue)
+        }
+
+        private inline fun build(
+            projection: PropagationProblem,
+            native: Boolean,
+            compactRoot: Boolean,
+            staged: Boolean,
+            checkpoint: () -> Unit,
+        ): PropagationQueue {
+            val problem = projection.problem
+            val compact = compactRoot || projection.clausalPresolve
+            val small = !staged && (native || compact)
+            // Mixed base clauses run on the native trail, but stamps still address every source ID.
+            val queue = propagationDeque(problem.numFactors, small || (staged && projection.mixedClauseWatches))
+            checkpoint()
+            val stamps = IntArray(if (small) 8 else problem.numFactors.coerceAtLeast(8))
+            return PropagationQueue(
+                queue, stamps, if (compact) DynamicBits(problem.numFactors) else null,
+                splitStamps = staged && !native && problem.numIntVars == 0 && problem.numRealVars == 0,
+            )
+        }
+    }
+}
+
+internal fun propagationDeque(size: Int, compact: Boolean = false): IntArrayDeque =
+    IntArrayDeque(initialCapacity = if (compact) 8 else size.coerceAtLeast(8))
+
+internal fun IntArrayDeque.remapFactors(remap: IntArray, refBase: Int) {
+    if (isEmpty()) return
+    val drained = IntArrayList(size)
+    while (isNotEmpty()) drained.add(removeFirst())
+    for (i in 0 until drained.size) {
+        val fid = drained[i]
+        if (fid < refBase) {
+            addLast(fid)
+        } else {
+            val idx = fid - refBase
+            if (idx < remap.size) {
+                val newLearnedIdx = remap[idx]
+                if (newLearnedIdx >= 0) addLast(refBase + newLearnedIdx)
+            }
+        }
+    }
+}

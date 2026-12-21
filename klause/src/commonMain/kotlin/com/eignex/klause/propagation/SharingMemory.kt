@@ -290,8 +290,7 @@ private fun PropagationState.learnedSharingMemory(
     }
     sample.ownedReferences(events.dirtyVars, events.dirtyVars.size.toLong(), true)
     sample.ownedReferences(events.dirtyMark, events.dirtyMark.size.toLong(), true)
-    sample.owned(propQueue, propQueue.primitiveCapacityBytes, true)
-    propagationSchedule?.let { sample.owned(it, it.capacityBytes, true) }
+    factorQueue.observeMemory(sample)
     sample.owned(atoms.dirtyFactors, atoms.dirtyFactors.primitiveCapacityBytes, true)
     sample.owned(learned.importUses, learned.importUses.allocatedBytes)
     sample.record(mapOf(
@@ -310,9 +309,9 @@ private fun PropagationState.learnedSharingMemory(
         "learnedIntegerRowIndexBytes" to (learned.integerRows?.size?.toLong() ?: 0L) * Int.SIZE_BYTES,
         "sessionWatchCapacityBytes" to watchers,
         "sessionWatchIndexReferenceSlots" to watches.pos.referenceCapacity,
-        "sessionQueueCapacityBytes" to propQueue.primitiveCapacityBytes + atoms.dirtyFactors.primitiveCapacityBytes,
-        "sessionQueueStampCapacityBytes" to propagationQueueStampCapacityBytes,
-        "propagationScheduleCapacityBytes" to (propagationSchedule?.capacityBytes ?: 0L),
+        "sessionQueueCapacityBytes" to factorQueue.capacityBytes + atoms.dirtyFactors.primitiveCapacityBytes,
+        "sessionQueueStampCapacityBytes" to factorQueue.stampCapacityBytes,
+        "propagationScheduleCapacityBytes" to (factorQueue.schedule?.capacityBytes ?: 0L),
         "pendingAttachments" to learned.pendingAttach.size.toLong(),
         "importUseCapacityBytes" to learned.importUses.allocatedBytes,
         "retainedPeerImports" to peerImports,
