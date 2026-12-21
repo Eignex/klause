@@ -8,6 +8,24 @@ import kotlin.test.assertTrue
 
 class ExtensionalSupportIndexTest {
     @Test
+    fun `column should visit equal wide keys in row order`() {
+        val column = assertNotNull(
+            ExtensionalSupportIndex.buildColumn(130) { row ->
+                when (row) {
+                    0, 129 -> Long.MAX_VALUE
+                    1, 128 -> Long.MIN_VALUE
+                    else -> -1L
+                }
+            },
+        )
+
+        val rows = ArrayList<Int>()
+        column.forEachRow(Long.MIN_VALUE, Long.MAX_VALUE, rows::add)
+
+        assertEquals(listOf(1, 128) + (2..127) + listOf(0, 129), rows)
+    }
+
+    @Test
     fun `mixed sparse and dense supports should visit exactly the requested rows`() {
         val tuples = LongArray(256 * 2) { cell ->
             val row = cell / 2
