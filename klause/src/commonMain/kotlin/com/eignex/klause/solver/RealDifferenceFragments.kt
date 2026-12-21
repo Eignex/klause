@@ -27,14 +27,23 @@ internal fun BakedProblem.withRealDifferenceSystem(
     stop: ExecutionControl,
     onInterrupted: () -> Unit = {},
 ): BakedProblem {
-    if (numRealVars !in 1..10000 || semantics.relaxesFeasibility) return this
-    val system = RealDifferenceFragment(this, stop, onInterrupted).prepare() ?: return this
+    val system = realDifferenceSystem(stop, onInterrupted = onInterrupted) ?: return this
     return withAppendedFactor(system)
+}
+
+internal fun Problem.realDifferenceSystem(
+    stop: ExecutionControl,
+    admitsIndexVar: (Int) -> Boolean = { true },
+    onInterrupted: () -> Unit = {},
+): DifferenceSystem? {
+    if (numRealVars !in 1..10000 || semantics.relaxesFeasibility) return null
+    return RealDifferenceFragment(this, stop, admitsIndexVar, onInterrupted).prepare()
 }
 
 private class RealDifferenceFragment(
     private val model: Problem,
     private val stop: ExecutionControl,
+    private val admitsIndexVar: (Int) -> Boolean,
     private val onInterrupted: () -> Unit,
 ) {
     private class Edge(
@@ -133,6 +142,7 @@ private class RealDifferenceFragment(
     }
 
     private fun append(element: Element): Boolean {
+        if (!admitsIndexVar(element.idx)) return true
         for (index in 0 until element.size) {
             if (!visit(3)) return false
             val selector = DifferenceIndexGuard(element.idx, element.indexOffset.toLong() + index)

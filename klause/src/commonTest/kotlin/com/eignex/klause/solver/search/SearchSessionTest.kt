@@ -853,4 +853,38 @@ class SearchSessionTest {
 
         assertIs<SearchRunEvent.Satisfied>(run.next())
     }
+
+    @Test
+    fun `propagate should drain learned clauses and earlier components before running later ones`() {
+        val earlier = object : SearchComponent {
+            override fun propagate(context: SearchContext): ComponentResult = if (
+                context.boolValue(0) == true && context.boolValue(1) == null
+            ) {
+                context.imply(Lit.make(1, true), SearchExplanation(intArrayOf(Lit.make(0, false))))
+            } else {
+                ComponentResult.Consistent
+            }
+        }
+        val middle = object : SearchComponent {
+            var sawOne = false
+            override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult {
+                if (decision == SearchDecision.Bool(Lit.make(1, true))) sawOne = true
+                return ComponentResult.Consistent
+            }
+
+            override fun propagate(context: SearchContext): ComponentResult =
+                if (sawOne) ComponentResult.Conflict() else ComponentResult.Consistent
+        }
+        val later = object : SearchComponent {
+            override fun propagate(context: SearchContext): ComponentResult = if (context.boolValue(0) == true) {
+                ComponentResult.Indeterminate
+            } else {
+                ComponentResult.Consistent
+            }
+        }
+        val session = SearchSession(listOf(earlier, middle, later))
+        assertIs<ComponentResult.Consistent>(session.initialize())
+
+        assertIs<ComponentResult.Conflict>(session.push(SearchDecision.Bool(Lit.make(0, true))))
+    }
 }

@@ -158,7 +158,8 @@ factors into theory formulas. Each theory lives in its own subpackage:
 A difference constraint `x - y <= c` is an edge from `y` to `x` of weight `c`.
 Integer difference rows use the [linear integer component](18-linear-arithmetic.md#integer-difference-rows).
 Real difference rows use the [certified linear real route](18-linear-arithmetic.md).
-Finite difference propagation follows the shared finite search trail.
+Finite difference propagation follows the shared finite search trail, and open linear searches with a
+finite propagation component attach the exact real-difference fragment to that finite propagator.
 
 ---
 
