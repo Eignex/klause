@@ -6,10 +6,12 @@ import com.eignex.klause.factor.global.internals.computeBoundsAllDifferent
 import com.eignex.klause.factor.global.internals.reginHopcroftKarp
 import com.eignex.klause.factor.global.internals.reginTarjanScc
 import com.eignex.klause.factor.global.internals.reginTryAugment
+import com.eignex.klause.factor.global.internals.retainMatchingRows
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Term
+import com.eignex.klause.ir.forEachValue
 import com.eignex.klause.ir.values
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
@@ -18,11 +20,14 @@ import com.eignex.klause.propagation.domainAt
 import com.eignex.klause.propagation.exclusionLiteral
 import com.eignex.klause.propagation.inDomainAt
 import com.eignex.klause.propagation.lazyReason
+import com.eignex.util.arrays.emptyIntArray
+import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableLongIntMap
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
+import com.eignex.util.numbers.addExactOrNull
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.fitsLong
@@ -33,6 +38,15 @@ import com.eignex.util.numbers.toLongExact
 // Both the number of rows and each row's degree are bounded by the node count.
 // Larger matchings use transient storage without displacing the state's scratch.
 private const val RETAINED_AFFINE_GRAPH_NODES = 512
+
+internal class AffineMatchingScratch(val n: Int) {
+    val sources = Array(n) { emptyLongArray() }
+    val ids = Array(n) { emptyIntArray() }
+    val words = MutableLongIntMap()
+    val matchVar = IntArray(n)
+    val distance = IntArray(n)
+    val queue = IntArray(n)
+}
 
 internal class AffineDistinctOperands(val vars: IntArray, val offsets: List<BigInt>)
 
@@ -58,6 +72,10 @@ internal fun AllDifferent.affinePropagationView(): Propagator? = affineIntegerOp
 
 internal class AffineDistinctPropagator(private val vars: IntArray, private val offsets: List<BigInt>) : Propagator {
     override val expensiveBake: Boolean get() = true
+
+    private val wordOffsets = if (offsets.all { it.fitsLong() }) {
+        LongArray(vars.size) { offsets[it].toLongExact() }
+    } else null
 
     private class Cache {
         var domains: Array<IntDomain>? = null
@@ -179,15 +197,22 @@ internal class AffineDistinctPropagator(private val vars: IntArray, private val 
             return true
         }
         val domains = Array(n) { state.intDomains[vars[it]] }
-        val lo = List(n) { bigIntOf(domains[it].min) + offsets[it] }
-        val hi = List(n) { bigIntOf(domains[it].max) + offsets[it] }
-        val origin = lo.reduce { a, b -> if (a < b) a else b }
-        val ceiling = hi.reduce { a, b -> if (a > b) a else b }
-        val compact = (ceiling - origin).fitsLong()
-        val result = if (domains.any { it.spanOrNull(DEFAULT_DOMAIN_WALK_CAP) == null }) {
-            bounds(state, lo, hi, origin, compact)
+        val enumerable = domains.all { it.spanOrNull(DEFAULT_DOMAIN_WALK_CAP) != null }
+        val result = if (enumerable && wordOffsets != null && translationsFit(domains, wordOffsets)) {
+            matching(state, cache, domains, wordOffsets)
         } else {
-            matching(state, cache, domains, lo, origin, compact)
+            val lo = List(n) { bigIntOf(domains[it].min) + offsets[it] }
+            val hi = List(n) { bigIntOf(domains[it].max) + offsets[it] }
+            val origin = lo.reduce { a, b -> if (a < b) a else b }
+            val ceiling = hi.reduce { a, b -> if (a > b) a else b }
+            val compact = (ceiling - origin).fitsLong()
+            if (enumerable) {
+                // Even translations outside Long can share a compact coordinate system.
+                val bases = if (compact) LongArray(n) { (lo[it] - origin).toLongExact() } else null
+                matching(state, cache, domains, bases, relative = true)
+            } else {
+                bounds(state, lo, hi, origin, compact)
+            }
         }
         cache.domains = if (result && vars.indices.all { domains[it] === state.intDomains[vars[it]] }) domains else null
         return result
@@ -252,41 +277,55 @@ internal class AffineDistinctPropagator(private val vars: IntArray, private val 
         return true
     }
 
+    // Translation is monotone. Checking both endpoints covers every member, including sparse domains.
+    private fun translationsFit(domains: Array<IntDomain>, shifts: LongArray): Boolean =
+        domains.indices.all { i ->
+            addExactOrNull(domains[i].min, shifts[i]) != null && addExactOrNull(domains[i].max, shifts[i]) != null
+        }
+
     private fun matching(
         state: PropagationState,
         cache: Cache,
         domains: Array<IntDomain>,
-        lo: List<BigInt>,
-        origin: BigInt,
-        compact: Boolean,
+        shifts: LongArray?,
+        relative: Boolean = false,
     ): Boolean {
         val n = vars.size
-        val sourceValues = Array(n) { i ->
-            val span = domains[i].values
-            val sources = LongArray(span.size)
-            var index = 0
-            span.forEach { sources[index++] = it }
-            sources
+        val scratch = if (retainMatchingRows(n) { domains[it].values.size }) {
+            state.affineMatchingScratch?.takeIf { it.n == n }
+                ?: AffineMatchingScratch(n).also { state.affineMatchingScratch = it }
+        } else {
+            AffineMatchingScratch(n)
         }
-        val words = MutableLongIntMap()
-        val wide = HashMap<BigInt, Int>()
+        val sourceValues = scratch.sources
+        val values = scratch.ids
+        val words = scratch.words
+        words.clear()
+        val wide = if (shifts == null) HashMap<BigInt, Int>() else null
         var count = 0
-        val values = Array(n) { i ->
-            val base = if (compact) (lo[i] - origin).toLongExact() else 0L
-            IntArray(sourceValues[i].size) { k ->
-                val source = sourceValues[i][k]
-                if (compact) {
-                    val value = base + (source - domains[i].min)
+        for (i in vars.indices) {
+            val span = domains[i].values
+            if (sourceValues[i].size != span.size) {
+                sourceValues[i] = LongArray(span.size)
+                values[i] = IntArray(span.size)
+            }
+            val start = if (relative) domains[i].min else 0L
+            var k = 0
+            span.forEachValue { source ->
+                sourceValues[i][k] = source
+                values[i][k++] = if (shifts != null) {
+                    val value = shifts[i] + (source - start)
                     val old = words.getOrDefault(value, -1)
                     if (old >= 0) old else count++.also { words.put(value, it) }
                 } else {
-                    wide.getOrPut(bigIntOf(source) + offsets[i]) { count++ }
+                    checkNotNull(wide).getOrPut(bigIntOf(source) + offsets[i]) { count++ }
                 }
             }
         }
         val all = IntArray(n) { it }
         if (count < n) return fail(state, all, hall = true)
-        val matchVar = IntArray(n) { -1 }
+        val matchVar = scratch.matchVar
+        matchVar.fill(-1)
         val matchVal = IntArray(count) { -1 }
         cache.matched?.let { old ->
             for (i in vars.indices) {
@@ -298,7 +337,7 @@ internal class AffineDistinctPropagator(private val vars: IntArray, private val 
                 matchVal[id] = i
             }
         }
-        if (!reginHopcroftKarp(n, values, matchVar, matchVal, IntArray(n), IntArray(n))) {
+        if (!reginHopcroftKarp(n, values, matchVar, matchVal, scratch.distance, scratch.queue)) {
             val first = matchVar.indexOf(-1)
             val visited = BooleanArray(count)
             reginTryAugment(first, values, matchVar, matchVal, visited)

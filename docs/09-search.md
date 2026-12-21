@@ -509,8 +509,11 @@ explanations and retain sound bounds filtering when complete matching is unavail
 Incremental matching rebuilds the affected components in bounded state-owned
 scratch. Undo restores the matching and component labels. Each pass rebuilds
 the compact graph from the current domains.
-Affine matchings share bounded adjacency storage within a search state. Each
-matching rebuilds its edges and saves independent Hall witnesses for explanations.
+Incremental and affine matchings reuse bounded rows within a search state.
+Each pass refills the rows from current domains and owns its Hall witnesses.
+Affine matchings also reuse adjacency and traversal buffers. A translation
+uses signed words when both endpoints of every operand fit after shifting.
+Wider translations use exact arithmetic.
 
 Extensional support ordering (`val-selector=max-sd`) derives candidate priorities
 from current table or diagram support. The `propagation-guided` recipe can instead

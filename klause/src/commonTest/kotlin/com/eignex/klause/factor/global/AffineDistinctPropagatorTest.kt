@@ -26,6 +26,27 @@ import kotlin.test.assertTrue
 
 class AffineDistinctPropagatorTest {
     @Test
+    fun `a translated upper endpoint should not wrap into a fixed minimum`() {
+        val factor = AllDifferent(
+            listOf(
+                AllDifferent.Operand(intArrayOf(Term.ofIntVar(0)), listOf(BigFraction.ONE), BigFraction.ONE),
+                AllDifferent.Operand(intArrayOf(Term.ofIntVar(1)), listOf(BigFraction.ONE)),
+                AllDifferent.Operand(intArrayOf(Term.ofIntVar(2)), listOf(BigFraction.ONE)),
+            ),
+        )
+        val domains = arrayOf(
+            IntDomain(Long.MAX_VALUE - 1, Long.MAX_VALUE),
+            IntDomain(Long.MIN_VALUE, Long.MIN_VALUE),
+            IntDomain(Long.MAX_VALUE, Long.MAX_VALUE),
+        )
+
+        val session = PropagationSession(Problem(0, 3, domains, arrayOf(factor)))
+
+        assertFalse(session.isUnsatAtRoot)
+        assertEquals(Long.MAX_VALUE, session.intDomain(0).min)
+    }
+
+    @Test
     fun `matching should rebuild the smaller graph on each side of an undo`() {
         val factor = AllDifferent(
             (0..2).map { AllDifferent.Operand(intArrayOf(Term.ofIntVar(it)), listOf(BigFraction.ONE)) }

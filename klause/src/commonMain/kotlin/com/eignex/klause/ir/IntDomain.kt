@@ -1,7 +1,9 @@
 package com.eignex.klause.ir
 
 import com.eignex.klause.ir.intdomain.AbstractIntDomain
+import com.eignex.klause.ir.intdomain.BitsetDomain
 import com.eignex.klause.ir.intdomain.ContiguousDomain
+import com.eignex.klause.ir.intdomain.RunsDomain
 import kotlin.random.Random
 
 /** Primitive-`Long` visitor for the `IntDomain` iteration methods; a `fun interface` rather than
@@ -226,6 +228,15 @@ interface IntSpan {
 
     /** Invoke [action] for each value, ascending. */
     fun forEach(action: IntConsumer)
+}
+
+// Support early exits without repeatedly scanning the prefix of a bitset or run list in valueAt.
+internal inline fun IntSpan.forEachValue(visit: (Long) -> Unit) {
+    when (this) {
+        is BitsetDomain -> walkValues(visit)
+        is RunsDomain -> walkValues(visit)
+        else -> for (i in 0 until size) visit(valueAt(i))
+    }
 }
 
 internal fun IntDomain.withStorage(settings: DomainStorageSettings): IntDomain =
