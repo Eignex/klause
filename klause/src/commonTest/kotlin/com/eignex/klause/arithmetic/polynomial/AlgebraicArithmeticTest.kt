@@ -1063,6 +1063,27 @@ class AlgebraicArithmeticTest {
     }
 
     @Test
+    fun `shared extension evaluation should power high exponents logarithmically`() {
+        val x = arithmetic.roots(RationalPolynomial.of(-2, 0, 1)).last()
+        val y = arithmetic.roots(RationalPolynomial.of(-3, 0, 1)).last()
+        val r = arithmetic.rational(BigFraction.ONE)
+        val highRationalPower = Polynomial.of(
+            listOf(
+                PolynomialTerm(Monomial.of(mapOf(0 to 1)), BigFraction.ONE),
+                PolynomialTerm(Monomial.of(mapOf(1 to 1)), BigFraction.ONE),
+                PolynomialTerm(Monomial.of(mapOf(2 to 1_000_000_000)), BigFraction.ONE),
+            ),
+        )
+        val relation = polynomial.subtract(Polynomial.variable(3), highRationalPower)
+        val budget = ArithmeticBudget(ExecutionControl.Never, 200_000)
+        val bounded = AlgebraicArithmetic(PolynomialArithmetic(budget))
+
+        val root = bounded.roots(bounded.specialize(relation, 3, mapOf(0 to x, 1 to y, 2 to r))).single()
+
+        assertEquals(0, arithmetic.compare(root, arithmetic.add(arithmetic.add(x, y), r)))
+    }
+
+    @Test
     fun `cancelled algebraic lifting should publish no partial root list`() {
         val x = arithmetic.roots(RationalPolynomial.of(-2, 0, 1)).last()
         val specialized = arithmetic.polynomial(

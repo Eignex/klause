@@ -727,18 +727,50 @@ internal class AlgebraicArithmetic(val arithmetic: PolynomialArithmetic = Polyno
         var result = RationalPolynomial.ZERO
         for (term in coefficient.terms) {
             arithmetic.step()
-            var product = RationalPolynomial(listOf(term.coefficient))
+            var scalar = term.coefficient
+            var product = RationalPolynomial.ONE
             for (id in term.monomial.variables) {
                 arithmetic.step()
-                val expression = coordinateExpressions.getOrPut(id) {
-                    resolveExtensionCoordinate(coordinates.getValue(id), origins, originExpressions, modulus)
-                }
-                repeat(term.monomial.exponent(id)) {
-                    arithmetic.step()
-                    product = univariate.divide(univariate.multiply(product, expression), modulus).second
+                val exponent = term.monomial.exponent(id)
+                val value = coordinates.getValue(id)
+                val rationalValue = value.rational
+                if (rationalValue != null) {
+                    scalar *= rationalPower(rationalValue, exponent)
+                    if (scalar.isZero) break
+                } else {
+                    val expression = coordinateExpressions.getOrPut(id) {
+                        resolveExtensionCoordinate(value, origins, originExpressions, modulus)
+                    }
+                    val factor = modularPower(expression, exponent, modulus)
+                    product = univariate.divide(univariate.multiply(product, factor), modulus).second
                 }
             }
-            result = univariate.add(result, product)
+            if (!scalar.isZero) {
+                val scaled = if (scalar == BigFraction.ONE) product else univariate.scale(product, scalar)
+                result = univariate.add(result, scaled)
+            }
+        }
+        return result
+    }
+
+    private fun modularPower(
+        base: RationalPolynomial,
+        exponent: Int,
+        modulus: RationalPolynomial,
+    ): RationalPolynomial {
+        require(exponent >= 0)
+        var result = RationalPolynomial.ONE
+        var factor = base
+        var remaining = exponent
+        while (remaining != 0) {
+            arithmetic.step()
+            if (remaining and 1 != 0) {
+                result = univariate.divide(univariate.multiply(result, factor), modulus).second
+            }
+            remaining = remaining ushr 1
+            if (remaining != 0) {
+                factor = univariate.divide(univariate.multiply(factor, factor), modulus).second
+            }
         }
         return result
     }
@@ -749,7 +781,6 @@ internal class AlgebraicArithmetic(val arithmetic: PolynomialArithmetic = Polyno
         originExpressions: List<RationalPolynomial>?,
         modulus: RationalPolynomial,
     ): RationalPolynomial {
-        value.rational?.let { return RationalPolynomial(listOf(it)) }
         if (originExpressions == null) return value.image?.polynomial ?: RationalPolynomial.X
         val origin = value.image?.base ?: value
         val originIndex = origins.indexOfFirst { sameIndexedRoot(it, origin) }
