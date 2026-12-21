@@ -64,5 +64,5 @@ internal object NativeCliBuild {
 
     private fun hash(file: File): String = SolveEvidence.fileHashes(mapOf("file" to file)).getValue("file")
 
-    private val LIBRARY_PATH = Regex("(?:=>\\s+)?(/\\S+)\\s+\\(")
+    private val LIBRARY_PATH = Regex("""(?:=>\s+)?(/\S+)\s+\(""")
 }

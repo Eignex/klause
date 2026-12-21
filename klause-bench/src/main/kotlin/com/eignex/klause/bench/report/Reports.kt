@@ -1,6 +1,5 @@
 package com.eignex.klause.bench.report
 
-import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
 

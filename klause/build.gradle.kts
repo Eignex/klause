@@ -42,7 +42,7 @@ eignexPublish {
 val fullTargets = providers.gradleProperty("targets.full").isPresent
 val hostTarget = org.jetbrains.kotlin.konan.target.HostManager.hostOrNull
 
-val skemaPin = "0.4.1-20261215.102552-4"
+val skemaPin = "0.4.1-ci.50741204791.1-20261221.061428-1"
 
 kotlin {
     jvm()

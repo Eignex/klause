@@ -1,0 +1,96 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>StringShouldBeRawString:ComparisonProvenanceTest.kt:ComparisonProvenanceTest$"\"-Xmx2560m\"\n" + "$quote-XX:StartFlightRecording=filename=/local/cases/1/out/report/cli.jfr," + "settings=profile,dumponexit=true$quote"</ID>
+    <ID>StringShouldBeRawString:CorpusFeaturesTest.kt:CorpusFeaturesTest$"NAME t\nROWS\n N obj\nCOLUMNS\n M 'MARKER' 'INTORG'\n" + " x obj 1\n M 'MARKER' 'INTEND'\nENDATA\n"</ID>
+    <ID>StringShouldBeRawString:CorpusFeaturesTest.kt:CorpusFeaturesTest$"include \"curriculum.mzn.model\";\nconstraint total >= 0;\n"</ID>
+    <ID>StringShouldBeRawString:CorpusFeaturesTest.kt:CorpusFeaturesTest$"var 1..4: x;\nconstraint x > 1;\nsolve satisfy;\n"</ID>
+    <ID>StringShouldBeRawString:CorpusFilesTest.kt:CorpusFilesTest$"NAME inst\nROWS\n N obj\nCOLUMNS\nRHS\nENDATA\n"</ID>
+    <ID>StringShouldBeRawString:CorpusIndexTest.kt:CorpusIndexTest$"fixture\tmodel\t${entry.sha256}\t${entry.bytes}\tinputs/fixture/model.cnf\n"</ID>
+    <ID>StringShouldBeRawString:CorpusZipCollectionTest.kt:CorpusZipCollectionTest$"NAME NEOS\nROWS\n N OBJECTIVE\nENDATA\n"</ID>
+    <ID>StringShouldBeRawString:GbdHashTest.kt:GbdHashTest$"c x\np cnf 2 2\n1 -2 0\n2 0\n"</ID>
+    <ID>StringShouldBeRawString:IndexedPlanningTest.kt:IndexedPlanningTest$"(set-logic QF_LRA)\n(assert true)\n(check-sat)\n"</ID>
+    <ID>StringShouldBeRawString:IndexedPlanningTest.kt:IndexedPlanningTest$"set/family-b/three.cnf" to "p cnf 1 2\n1 0\n-1 0\n"</ID>
+    <ID>StringShouldBeRawString:InstanceClassifierTest.kt:InstanceClassifierTest$"(set-logic ALL)\n(declare-const x Int)\n(assert (= (* x x) 2))\n(check-sat)"</ID>
+    <ID>StringShouldBeRawString:InstanceClassifierTest.kt:InstanceClassifierTest$"(set-logic ALL)\n(declare-const x Int)\n(assert (= (^ x 3) 27))\n(check-sat)"</ID>
+    <ID>StringShouldBeRawString:InstanceClassifierTest.kt:InstanceClassifierTest$"(set-logic ALL)\n(declare-const x Real)\n(assert (= (exp x) 2))\n(check-sat)"</ID>
+    <ID>StringShouldBeRawString:InstanceClassifierTest.kt:InstanceClassifierTest$"(set-logic QF_LIA)\n(declare-fun x () Int)\n(assert (>= x 0))\n(check-sat)"</ID>
+    <ID>StringShouldBeRawString:InstanceClassifierTest.kt:InstanceClassifierTest$"ROWS\n N INTORG\nCOLUMNS\n x INTORG 1\n y INTORG 2 $ MARKER INTORG\nENDATA"</ID>
+    <ID>StringShouldBeRawString:InstanceClassifierTest.kt:InstanceClassifierTest$"ROWS\n N obj\nCOLUMNS\n x obj 1\nBOUNDS\n $bound\nENDATA"</ID>
+    <ID>StringShouldBeRawString:InstanceClassifierTest.kt:InstanceClassifierTest$"include \"shared.mzn.model\";\nconstraint total >= 0;\n"</ID>
+    <ID>StringShouldBeRawString:InstanceClassifierTest.kt:InstanceClassifierTest$"var bool: a;\nvar bool: b;\nconstraint a \\/ b;"</ID>
+    <ID>StringShouldBeRawString:LabSelectionsTest.kt:LabSelectionsTest$"[{\"out\":\"escape\"}]"</ID>
+    <ID>StringShouldBeRawString:LibminizincExpectedTest.kt:LibminizincExpectedTest$"/***\n!Test\nexpected:\n- !Result\n status: SATISFIED\n***/\nvar 1..3: x;"</ID>
+    <ID>StringShouldBeRawString:LibminizincExpectedTest.kt:LibminizincExpectedTest$"/***\nexpected:\n status: UNSATISFIABLE\n***/\n"</ID>
+    <ID>StringShouldBeRawString:LibminizincExpectedTest.kt:LibminizincExpectedTest$"/***\nstatus: OPTIMAL_SOLUTION\n***/\n"</ID>
+    <ID>StringShouldBeRawString:LibminizincExpectedTest.kt:LibminizincExpectedTest$"/***\nstatus: OPTIMAL_SOLUTION\nobjective: 42\n***/\n"</ID>
+    <ID>StringShouldBeRawString:LocalSearchTrajectorySourceTest.kt:LocalSearchTrajectorySourceTest$"&lt;instance format=\"XCSP3\" type=\"CSP\"/>"</ID>
+    <ID>StringShouldBeRawString:MakeSetsTest.kt:MakeSetsTest$"# linear: open-int, linear-real\n@open-int\n@linear-real\n"</ID>
+    <ID>StringShouldBeRawString:MakeSetsTest.kt:MakeSetsTest$"collection,problem,feasible,proven,elapsed_ms\r\n" + "c,\"a,\"\"b\"\"\",1,1,5\r\n\r\nc,p,,0,7\n"</ID>
+    <ID>StringShouldBeRawString:MpsObjectiveTest.kt:MpsObjectiveTest$"* N comment\nROWS\n L row\nCOLUMNS\n x row 1"</ID>
+    <ID>StringShouldBeRawString:MpsObjectiveTest.kt:MpsObjectiveTest$"NAME example\n$body\nENDATA\n"</ID>
+    <ID>StringShouldBeRawString:MpsObjectiveTest.kt:MpsObjectiveTest$"NAME example\n$directive\nROWS\n N cost\nCOLUMNS\n invalid columns\nENDATA\n"</ID>
+    <ID>StringShouldBeRawString:MpsObjectiveTest.kt:MpsObjectiveTest$"NAME example\n$rows\nENDATA\n"</ID>
+    <ID>StringShouldBeRawString:MpsObjectiveTest.kt:MpsObjectiveTest$"NAME example\nOBJSENSE MAX\nROWS\n N cost\nENDATA\n"</ID>
+    <ID>StringShouldBeRawString:MpsObjectiveTest.kt:MpsObjectiveTest$"ROWS\n $ N comment\n L row\nENDATA\nROWS\n N ignored"</ID>
+    <ID>StringShouldBeRawString:MpsObjectiveTest.kt:MpsObjectiveTest$"ROWS\n L row\nUSERCUTS\n N ignored"</ID>
+    <ID>StringShouldBeRawString:OrLibraryTest.kt:OrLibraryTest$"1\n2 1 0\n3 4\n1 2\n2\n"</ID>
+    <ID>StringShouldBeRawString:OrLibraryTest.kt:OrLibraryTest$"1\nu0\n10 20 10\n" + List(20) { "5" }.joinToString(" ")</ID>
+    <ID>StringShouldBeRawString:OrLibraryTest.kt:OrLibraryTest$"2 3\n1 2 3\n2 1 2\n1 3\n"</ID>
+    <ID>StringShouldBeRawString:OrLibraryTest.kt:OrLibraryTest$"2\n1 2\n5 6\n1 1\n2\n1 1\n7\n3\n4\n"</ID>
+    <ID>StringShouldBeRawString:ProblemFormatTest.kt:ProblemFormatTest$"(set-logic QF_LIA)\n(declare-const x Int)\n(assert (&lt;= x 3))\n(maximize x)\n(check-sat)"</ID>
+    <ID>StringShouldBeRawString:ProblemSetsTest.kt:ProblemSetsTest$"# a\nhakank/x/x\nsatlib/uf20-01 # one\n"</ID>
+    <ID>StringShouldBeRawString:ProblemSetsTest.kt:ProblemSetsTest$"@a\nhakank/x/x\nmiplib2017/air04\n"</ID>
+    <ID>StringShouldBeRawString:RunnerTest.kt:RunnerTest$"NAME example\nOBJSENSE $sense\nROWS\n N cost\nCOLUMNS\n invalid columns\nENDATA\n"</ID>
+    <ID>StringShouldBeRawString:RunnerTest.kt:RunnerTest$"NAME example\nOBJSENSE MAX\nROWS\n N cost\n L capacity\n" + "COLUMNS\n x cost 3 capacity 1\nRHS\n rhs cost -5 capacity 2\nBOUNDS\n UI bounds x 2\nENDATA\n"</ID>
+    <ID>StringShouldBeRawString:RunnerTest.kt:RunnerTest$"p wcnf 2 3 100\n5 1 0\n7 -2 0\n11 0\n"</ID>
+    <ID>StringShouldBeRawString:RunnerTest.kt:RunnerTest.Companion$"NAME init\nROWS\n N cost\nCOLUMNS\n x cost 1\nBOUNDS\n UI bounds x 2\nENDATA\n"</ID>
+    <ID>StringShouldBeRawString:SmtModelInputTest.kt:SmtModelInputTest$"(set-option :produce-models true)\n(check-sat)\n(get-model)\n(exit)"</ID>
+    <ID>StringShouldBeRawString:SmtModelInputTest.kt:SmtModelInputTest$"; (check-sat)\n(set-logic QF_LIA)\n" + "(set-info :notes \"quoted \"\"(check-sat)\"\"\")\n" + "(declare-const |x (check-sat)| Int)\n(assert (= |x (check-sat)| 3))\n(check-sat)\n(exit)\n"</ID>
+    <ID>StringShouldBeRawString:SmtModelInputTest.kt:SmtModelInputTest$"\n(check-sat)\n(get-model)\n\n"</ID>
+    <ID>StringShouldBeRawString:SmtModelInputTest.kt:SmtModelInputTest$"sat\n(\n)\n"</ID>
+    <ID>StringShouldBeRawString:SmtObjectiveTest.kt:SmtObjectiveTest$"(declare-const x Real)\n(; metadata\n ${sense.name.lowercase()} (* x x))\n(check-sat)"</ID>
+    <ID>StringShouldBeRawString:SmtObjectiveTest.kt:SmtObjectiveTest$"(set-info :source \"quoted \"\" (maximize x)\")\n(check-sat)"</ID>
+    <ID>StringShouldBeRawString:SolveEvidenceTest.kt:SolveEvidenceTest$" x = 2;\ny = [1, 2];\n_objective = 3;\n" + "% klause-exact: x = 3/2;\n% klause-coordinate: X_INTRODUCED_4_ = 7;\n% klause-float-grid: 0.5"</ID>
+    <ID>StringShouldBeRawString:SolveEvidenceTest.kt:SolveEvidenceTest$"$metadata$model\n; solveTime=0.01\n; solutions=1\n"</ID>
+    <ID>StringShouldBeRawString:SolveEvidenceTest.kt:SolveEvidenceTest$"% Generated by MiniZinc 2.10.1\n% Solver library: $path\n" + "% Command line invocation: $path/tmp.fzn\n$body"</ID>
+    <ID>StringShouldBeRawString:SolveEvidenceTest.kt:SolveEvidenceTest$"% klause-exact: x = 1/3;\n% klause-coordinate: y = 2;\n----------\n"</ID>
+    <ID>StringShouldBeRawString:SolveEvidenceTest.kt:SolveEvidenceTest$"% started\nx = 1;\n----------\n" + "% klause-exact: x = 3/2;\n x = 2;\n% note\ny = [1, 2];\n" + "% klause-coordinate: X_INTRODUCED_4_ = 7;\n% klause-float-grid: 0.5\n_objective = 3;\n" + "----------\n==========\n% solveTime=0.1\n"</ID>
+    <ID>StringShouldBeRawString:SolveEvidenceTest.kt:SolveEvidenceTest$"((define-fun |x\nunsat\ny| () String \"parenthesis ) \"\"quoted\"\" ; (\"))"</ID>
+    <ID>StringShouldBeRawString:SolveEvidenceTest.kt:SolveEvidenceTest$"; ignored (\nsat\n$model\n"</ID>
+    <ID>StringShouldBeRawString:SolveEvidenceTest.kt:SolveEvidenceTest$"; objective=-2/3\nsat\n; optimizationStatus=$it\n"</ID>
+    <ID>StringShouldBeRawString:SolveEvidenceTest.kt:SolveEvidenceTest$"X_INTRODUCED_3_ = 1.0;\n----------\n$report\n" + assignments.joinToString("\n") + "\n$comments\n----------\nX_INTRODUCED_3_ = 3.0;\n"</ID>
+    <ID>StringShouldBeRawString:SolveEvidenceTest.kt:SolveEvidenceTest$"model_x = 7;\n% klause-assignment-begin: flatzinc-integer-v1\n" + "% klause-assignment: hidden = 14;\n% klause-assignment-end"</ID>
+    <ID>StringShouldBeRawString:SolveEvidenceTest.kt:SolveEvidenceTest$"noise line\nx = [\n 1, 2\n];\n=====UNSAT=====\n----------\n"</ID>
+    <ID>StringShouldBeRawString:SolveEvidenceTest.kt:SolveEvidenceTest$"s SATISFIABLE\nv\nc solutions=1\n"</ID>
+    <ID>StringShouldBeRawString:SolveEvidenceTest.kt:SolveEvidenceTest$"sat\n ()\n $model\n"</ID>
+    <ID>StringShouldBeRawString:SolveEvidenceTest.kt:SolveEvidenceTest$"sat\n(\n (define-fun x () Int 1)\n)\n$status\n(error \"no current model\")\n"</ID>
+    <ID>StringShouldBeRawString:SolveEvidenceTest.kt:SolveEvidenceTest$"sat\n(\n (define-fun x () Int 1)\n)\nsat\n$model\n(\n (define-fun x () Int 3)\n"</ID>
+    <ID>StringShouldBeRawString:SolveEvidenceTest.kt:SolveEvidenceTest$"sat\n(\n (define-fun x () Int 2)\n)\n)\n"</ID>
+    <ID>StringShouldBeRawString:SolveEvidenceTest.kt:SolveEvidenceTest$"sat\n(\n (define-fun x () Real (/ 1.0 3.0))\n"</ID>
+    <ID>StringShouldBeRawString:SolveEvidenceTest.kt:SolveEvidenceTest$"sat\n(\n discarded\n(\n (define-fun x () Int 2)\n)\n"</ID>
+    <ID>StringShouldBeRawString:SolveEvidenceTest.kt:SolveEvidenceTest$"sat\n(\n)\n$model\n"</ID>
+    <ID>StringShouldBeRawString:SolveEvidenceTest.kt:SolveEvidenceTest$"sat\n(\n)\n; solveTime=0.01\n"</ID>
+    <ID>StringShouldBeRawString:SolveEvidenceTest.kt:SolveEvidenceTest$"sat\n(error \"model production is disabled\")\n"</ID>
+    <ID>StringShouldBeRawString:SolveEvidenceTest.kt:SolveEvidenceTest$"sat\n(error \"no model ) (\")\n"</ID>
+    <ID>StringShouldBeRawString:SolveEvidenceTest.kt:SolveEvidenceTest$"string: x = \"% Command line invocation: source\";\r\nsolve satisfy;\r\n"</ID>
+    <ID>StringShouldBeRawString:SolveEvidenceTest.kt:SolveEvidenceTest$"v &lt;instantiation type='solution' cost='3'>\n &lt;list> x y &lt;/list>\n &lt;values> 1 2 &lt;/values>\n" + "&lt;/instantiation>"</ID>
+    <ID>StringShouldBeRawString:SolveEvidenceTest.kt:SolveEvidenceTest$"v &lt;instantiation>&lt;/instantiation>\n" + "v &lt;instantiation>\nv &lt;list> x y &lt;/list>\nv &lt;values> 1 2 &lt;/values>\nv &lt;/instantiation>\n"</ID>
+    <ID>StringShouldBeRawString:SolveEvidenceTest.kt:SolveEvidenceTest$"v &lt;instantiation>&lt;list>x&lt;/list>&lt;values>1&lt;/values>&lt;/instantiation>\n" + "v $model\nv &lt;instantiation>\nv &lt;list>x&lt;/list>\n"</ID>
+    <ID>StringShouldBeRawString:SolveEvidenceTest.kt:SolveEvidenceTest$"v &lt;instantiation>&lt;list>x&lt;/list>&lt;values>1&lt;/values>&lt;/instantiation>\no 4\n" + "v &lt;instantiation type='solution' cost='3'>\nv &lt;list> x y &lt;/list>\n" + "v &lt;values> 1 2 &lt;/values>\nv &lt;/instantiation>\ns OPTIMUM FOUND\n"</ID>
+    <ID>StringShouldBeRawString:SolveEvidenceTest.kt:SolveEvidenceTest$"v x1\no 2\nv -x1 x2\nc solveTime=1\n"</ID>
+    <ID>StringShouldBeRawString:SolveEvidenceTest.kt:SolveEvidenceTest$"x = 1;\n% klause-assignment: hidden = 2;\n----------\n" + "x = 7;\n% klause-assignment-begin: flatzinc-integer-v1\n" + "% klause-assignment: hidden = 14;\n% klause-assignment-end\n----------\n"</ID>
+    <ID>StringShouldBeRawString:SolveEvidenceTest.kt:SolveEvidenceTest$"x = 1;\n----------\nX_INTRODUCED_3_ = [1, 2];\n% klause-float-component: none\n----------\n"</ID>
+    <ID>StringShouldBeRawString:SolveEvidenceTest.kt:SolveEvidenceTest$"x = 1;\n----------\nx = 2;\n----------\nx = 3;\n"</ID>
+    <ID>StringShouldBeRawString:SolveMetricTest.kt:SolveMetricTest$"sat\n(\n)\n"</ID>
+    <ID>StringShouldBeRawString:SolveMetricTest.kt:SolveMetricTest$"{\"declared\":{\"absolute\":\"1/10000000\",\"relative\":\"1/10000\"},\"effective\":null}"</ID>
+    <ID>StringShouldBeRawString:SolveMetricTest.kt:SolveMetricTest$"{\"schema\":\"mps-decimal-semantics-v1\",\"effective\":{\"objective\":\"exact\"}}"</ID>
+    <ID>StringShouldBeRawString:SolverInvocationCaptureTest.kt:SolverInvocationCaptureTest$"x = 2;\n_objective = 2;\n----------\n"</ID>
+    <ID>StringShouldBeRawString:SolverInvocationTest.kt:SolverInvocationTest$"% objective=1.0000000999999998\n" + "_objective = 1.0000000999999998;\n% klause-exact: _objective = 10000001/10000000;\n----------\n" + "% objective=2.0\n_objective = 2.0;\n% klause-exact: _objective = 2;"</ID>
+    <ID>StringShouldBeRawString:SolverInvocationTest.kt:SolverInvocationTest$"; objective=7\nsat\n; optimizationStatus=optimal\n$status\n"</ID>
+    <ID>StringShouldBeRawString:SolverInvocationTest.kt:SolverInvocationTest$"WARNING: Using incubator modules\n" + "% WARNING: portfolio arm ls/a quarantined: int 3 = 7 conflicts\n" + "% WARNING: portfolio arm bt/b quarantined: claimed infeasible against a verified incumbent\n"</ID>
+    <ID>StringShouldBeRawString:SolverInvocationTest.kt:SolverInvocationTest$"x\n; objective=7\n; optimizationStatus=optimal\ny"</ID>
+    <ID>StringShouldBeRawString:SolverInvocationTest.kt:SolverInvocationTest$"x\r\n; objective=7\r\n; optimizationStatus=optimal\r\ny"</ID>
+  </CurrentIssues>
+</SmellBaseline>

@@ -23,7 +23,6 @@ import com.eignex.klause.bench.source.CorpusFiles
 import com.eignex.klause.bench.source.SourceStaging
 import com.eignex.klause.bench.target.collectionOf
 import com.eignex.lab.bench.*
-import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.JsonObject
 import java.io.File
 import java.nio.file.Files

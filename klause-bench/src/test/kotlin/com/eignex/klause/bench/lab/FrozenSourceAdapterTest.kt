@@ -5,7 +5,6 @@ import com.eignex.lab.bench.BenchInput
 import com.eignex.lab.bench.BenchInputRoot
 import com.eignex.lab.bench.BenchProtocol
 import com.eignex.lab.bench.BenchRequest
-import kotlinx.serialization.encodeToString
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import kotlin.test.Test
