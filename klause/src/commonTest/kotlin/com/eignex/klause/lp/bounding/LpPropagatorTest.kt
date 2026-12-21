@@ -792,6 +792,28 @@ class LpPropagatorTest {
     }
 
     @Test
+    fun `stopped scope change should retain authority for later resume`() {
+        var paused = false
+        val source = ExactLpModel(
+            listOf(emptyList()),
+            emptyList(),
+            listOf(ExactLpColumn(ExactLpBounds(ExactLpSide(ExactLpNumber.of(0L)), ExactLpSide(ExactLpNumber.of(5L))))),
+            emptyList(),
+            ExactLpObjective(listOf(ExactLpNumber.of(1L))),
+        )
+        LpPropagator(object : LpSearchPolicy {}, cancellation = ExecutionControl { paused }).use { lp ->
+            assertTrue(lp.install(Any(), source))
+            assertNotNull(lp.solve())
+            paused = true
+            assertFalse(lp.atLevel(1))
+            assertNotNull(lp.state)
+            paused = false
+            assertTrue(lp.atLevel(1))
+            assertEquals(BigFraction.ZERO, assertNotNull(lp.solve()).witness?.objective)
+        }
+    }
+
+    @Test
     fun `row budget decline should not become a feasible neutral check`() {
         val source = ExactLpModel(
             listOf(emptyList()),

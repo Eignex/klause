@@ -267,24 +267,30 @@ internal class LpPropagator(
 
     fun atLevel(depth: Int, token: ExecutionControl = cancellation): Boolean {
         val current = owner ?: return false
-        if (depth < current.state.depth) {
+        if (depth == current.state.depth) return true
+        if (token.pollStop()) return false
+        return if (depth < current.state.depth) {
             onEdit(current.state.model.numVars.toLong())
-            if (!popScope(current, depth, token)) return false
-        }
-        if (current.state.depth < depth) {
+            popScope(current, depth, token)
+        } else {
             val width = current.state.model.numVars.toLong()
             val markWork = emptyScopeCharge(current.componentOwnerIdentity, width)
             val advanced = current.pushToDepth(depth, token) { requiresSnapshot ->
                 onEdit(if (requiresSnapshot) width else markWork)
             }
-            if (!advanced) return invalidate()
+            when {
+                advanced -> true
+                token() || token.admission?.exhausted == true -> false
+                else -> invalidate()
+            }
         }
-        return true
     }
 
     private fun popScope(current: LpScopedSolver, depth: Int, token: ExecutionControl): Boolean {
         val assertions = current.state.assertionView
-        if (!current.pop(depth, token)) return invalidate()
+        if (!current.pop(depth, token)) {
+            return if (token() || token.admission?.exhausted == true) false else invalidate()
+        }
         // The exact trail keeps the former assertion prefix when it pops scopes.
         for (index in current.state.assertionView.size until assertions.size) {
             witnesses.remove(assertions[index].witness)
