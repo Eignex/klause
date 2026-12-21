@@ -125,19 +125,15 @@ Clauses attributed to another origin keep it and are not re-exported. PB and int
 rows are not clause-portable. Shared component clauses remain session-local; source
 refutations import only into conditions that imply their recorded support.
 The objective cutoff row of a minimization belongs to that scope too. The session
-registers it permanent ahead of every learned object and outside the lifecycle
-stages; compaction keeps it and every object before it, so its lazy reasons keep
-naming it. A clause a minimization worker learns from its cutoff or its blockers
-excludes only points no better than an incumbent that worker has already offered
-to the portfolio or a verified incumbent the pool already holds; the row bound comes
-from that incumbent's assignment, never from a rounded or gap-adjusted cutoff. A
-worker that exhausts after importing such a clause, or under a row that followed a
-shared incumbent, reports its search exhausted under a shared bound, and the
-portfolio reads optimality from its own incumbent pool once every lane has checked
-its pending incumbents.
-A neighborhood search instead holds its row at its caller's cutoff, which only
-tightens across rebinds, so its row-derived learning holds in every later binding;
-its session withholds clause exports, because no peer shares that cutoff.
+registers it permanent ahead of every learned object and outside the lifecycle stages,
+so compaction keeps it and its lazy reasons keep naming it. A clause a worker learns
+from its cutoff or blockers excludes only points no better than an incumbent it has
+offered or a verified incumbent the pool holds. A worker that exhausts after importing
+such a clause, or under a row that followed a shared incumbent, reports exhaustion
+under a shared bound; the portfolio reads optimality from its own pool once every lane
+has checked its pending incumbents. A neighborhood search holds its row at its
+caller's non-increasing cutoff, so its row-derived learning holds in every later
+binding, and withholds clause exports because no peer shares that cutoff.
 
 Retraction removes assignments, not admitted deductions. Learned units and objects
 whose implications retract are examined again after undo. Pending attachments survive
@@ -324,27 +320,16 @@ per cause: `Root`, `FallbackNonasserting`, `FallbackEmpty`, `FallbackTarget`,
 causes `Work` and `Allocation`, and `Overflow`. `learningIntegerUnusable` counts derived
 rows whose mapped assertion or shared premises are unavailable, once per row.
 
-`learningIntegerEndpointDecline{Cause}` splits `NoQualifiedEndpoint` by the last endpoint
-discovery: each decline counts once, under the latest stage any endpoint of the row reached,
-so the causes sum to the decline total. In stage order, a bound reason that is no arithmetic
-source is `Other`, `Decision`, `ExternalReason` (an eager reason no factor owns),
-`RelaxationPremise`, `OtherFactor`, `UnsupportedLinear` (a linear factor without an integer
-source projection), `ElementSupport`, `RetainedIneligible`, `CutoffBooleanTerms`,
-`PseudoBoolean`, `LearnedClause` or `Clause`. An arithmetic reason then declines for missing
-deduction `History`, an endpoint `Used` earlier in the derivation, a `Source` guard or
-projection, a `SourceShape`, an unsupported `RawEndpoint`, a `CombinationShape`, or a
-combination that stays `Nonconflicting` after reason rounding.
-`learningIntegerEndpointPresent{Cause}` counts the declines in which any endpoint reached each
-stage. `learningIntegerEndpointAfterPivot`, `learningIntegerEndpointAfterUnasserted` and
-`learningIntegerEndpointAfterDuplicate` count declines whose derivation had already eliminated
-an endpoint, produced a nonasserting row or produced a duplicate row.
-`learningIntegerUnusable{Cause}` splits `learningIntegerUnusable` by the first failed check:
-`SharedContext`, `TargetTrail`, `MappedAssertion`, `GuardShape`, `GuardPremise`, a bound
-premise that exceeds its node allowance (`BoundPremiseLimit`, a deferred replay included) or is
-`BoundPremiseUnavailable`, `BoundPremiseUncited`, a deferred bound replay whose owner or prefix
-order fails (`BoundPremiseReplayOwner`, `BoundPremiseReplayOrder`), whose publishing state has
-since been undone (`BoundPremiseReplayHistory`) or whose rebuild fails otherwise
-(`BoundPremiseReplayBuild`), `Cancelled` and `Overflow`. Zero counts are omitted.
+`learningIntegerEndpointDecline{Cause}` splits `NoQualifiedEndpoint` by the latest discovery
+stage any endpoint of the row reached, one count per decline, so the causes sum to the
+decline total; `IntegerEndpointDecline` lists the stages in order, from bound reasons
+that are no arithmetic source to arithmetic reasons that decline on history, guards,
+shape or rounding. `learningIntegerEndpointPresent{Cause}` counts declines in which any
+endpoint reached each stage, and `learningIntegerEndpointAfter{Pivot,Unasserted,Duplicate}`
+count declines whose derivation had already eliminated an endpoint or produced a
+nonasserting or duplicate row. `learningIntegerUnusable{Cause}` splits
+`learningIntegerUnusable` by the first failed check, one cause per `IntegerRowUnusable`
+entry. Zero counts are omitted.
 
 `integerRowReuse=false` keeps retained rows' propagation, historical clausal
 explanations and lifetime, and excludes those rows as arithmetic seeds and endpoint
@@ -450,23 +435,15 @@ waits for the next restart before aging tiers again, and reaching the active quo
 completes the pending pass without starting another tier epoch. Below the cap,
 retired-slot cleanup uses the containing grant without aging tier policy.
 
-The general store also reduces between restarts, so the cap holds whether or not the
-search restarts. Its cap counts only rows that may retire: permanent rows (model
-blockers, channeling clauses, the objective cutoff row) never enter the ranking and
-take no share of the cap. At each node boundary, after propagation reaches its
-fixpoint, a window a restart started runs to completion; otherwise a pass starts once
-those rows exceed the cap and a tenth of the cap has been admitted since the previous
-completed pass, spreading one pass's work over a proportional number of conflicts.
-The pass takes funded steps until it completes, stops advancing or observes
-cancellation. A stalled pass waits for another tenth of the cap, and a cancelled one
-keeps its window pending for the next boundary. Steps run at any decision level: the
-general policy protects every row that a current Boolean reason, integer bound
-reason, saved undo reason or pending first attachment names. With a peer exchange, a
-step between restarts retires only rows admitted before the last glue export, so
-every own row is still offered to export. A completed pass runs the
-handle-preserving retired-row cleanup; compaction stays at restarts and roots. The
-native lane counts every active clause against its cap and reduces only at restart
-boundaries.
+The general store also reduces between restarts, so its cap holds without restarts.
+The cap counts only rows that may retire; permanent rows (model blockers, channeling
+clauses, the objective cutoff row) take no share of it. At a node boundary after the
+fixpoint, a pass starts once those rows exceed the cap and a tenth of the cap has been
+admitted since the last completed pass, and takes funded steps at any decision level:
+the general policy protects every row a current reason, saved undo reason or pending
+first attachment names. With a peer exchange, such a step retires only rows admitted
+before the last glue export. Compaction stays at restarts and roots. The native lane
+counts every active clause against its cap and reduces only at restarts.
 
 The SAT preset enables capped tiered retention:
 

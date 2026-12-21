@@ -202,43 +202,32 @@ until it completes; see
 
 ## Traversal and branching
 
-An exact Boolean objective can install a permanent pseudo-Boolean strict-improvement
-cutoff at a root even when other integer coordinates remain. Signed normalization
-uses exact arithmetic; a cutoff outside the learned word-sized kernel declines
-without changing ordinary objective bounds.
-
 A minimization whose discrete objective has more than one term with at least one
-integer term holds one objective cutoff row in its propagation session. The session
-registers the row before search, inactive, and binds it only at the search root. A
-non-rebindable search binds `Σ terms ≤ T - 1`, where `T` is the working terms,
-without the constant, of the best incumbent the search knows, evaluated exactly from
-its assignment. That incumbent is its own or one of the verified shared incumbents
-`BacktrackParams.sharedIncumbents` carries. The row reads neither the gap nor the
-rounded external cutoff, and each later bound only tightens it. It follows an
-improvement after the model block and a better shared incumbent at the next visit to
-the search root: a restart, a model block or any node at decision level 0. No level
-above the root is open when the bound moves, so every deduction above the root was
-made under the bound in force since that level opened. Until then the shared
-incumbent prunes only through the external cutoff. The row filters term domains and
-pins heavy Boolean terms through the shared linear interval kernel, explains every
-deduction lazily, and feeds conflict analysis like any CP factor. Node pruning then
-skips the domain-sum objective bound for any cutoff at or above the row's refuted
-value, which the row already enforces, and keeps it for a tighter gap or external
-cutoff. A search given shared incumbents reports exhaustion as exhausted under a
-shared bound. `SearchRun` counts every node prune and every conflict that no component
-resolves into a learned consequence as a failure without a reason.
+integer term holds one objective cutoff row in its propagation session, registered
+inactive before search. A non-rebindable search binds `Σ terms ≤ T - 1`, where `T`
+is the working terms, without the constant, of the best incumbent it knows: its own
+or a verified one from `BacktrackParams.sharedIncumbents`, evaluated exactly from
+the assignment, never from the gap or the rounded external cutoff. The bound only
+tightens, and only at the search root: after a model block, at a restart or at any
+node at level 0, so no open level above the root holds a deduction made under an
+older bound. The row filters term domains, pins heavy Boolean terms through the
+shared linear interval kernel and explains every deduction lazily. Node pruning skips
+the domain-sum objective bound for any cutoff the row already enforces. A search given
+shared incumbents reports exhaustion as exhausted under a shared bound. A pure Boolean
+objective holds no cutoff constraint: node pruning compares the cutoff with an
+incremental lower bound over its Boolean terms, which carries no reason. `SearchRun`
+counts every node prune and every conflict that no component resolves into a learned
+consequence as a failure without a reason.
 
-A rebindable neighborhood search binds its row at the first root of each binding to
-the caller's cutoff: `Σ terms ≤ ⌈C - k⌉ - 1`, where `C` is the exact cutoff, or the
-exact value of a floating one, and `k` the objective constant, so the row admits
-exactly the points incumbent admission accepts. The caller keeps its cutoff
-non-increasing over the search's life and the search rejects a cutoff that would
-loosen the row, so everything derived from the row (learned objects, root facts on
-retained pins, relaxation reasons) holds in every later binding. Fragment incumbents
-never bind the row, since a later binding's cutoff may admit points no better than
-them; within a binding they prune through the dominance bound and strict-improvement
-admission, without a reason. The search exports no clause and no global nogood:
-its row rests on a cutoff no peer shares.
+A rebindable neighborhood search binds its row to the caller's cutoff,
+`Σ terms ≤ ⌈C - k⌉ - 1` for the exact cutoff `C` and objective constant `k`, at each
+binding's conditioned root, the level above its assumption pins. The binder may pop
+the level the row last ran at, so every rebind re-runs the row there. The caller keeps
+its cutoff non-increasing and the search rejects one that would loosen the row, so
+everything derived from the row, including learned objects kept across bindings,
+holds in every later binding. Fragment incumbents never bind the row, since a later
+binding's cutoff may admit points no better than them. The search exports no clause
+and no global nogood: its row rests on a cutoff no peer shares.
 
 Branch proposals determine the next exhaustive split. Component hints order its
 alternatives; source-bound atoms give arithmetic decisions stable Boolean names.
