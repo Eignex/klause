@@ -303,7 +303,6 @@ class BacktrackSolverRepairTest {
                 Double.POSITIVE_INFINITY,
                 ExecutionControl.Never,
             )
-            val beforeRepeat = rejectedTrueOnThree
             assertNull(
                 repair.repair(
                     Assumptions.None.withInt(0, 3L),
@@ -312,7 +311,6 @@ class BacktrackSolverRepairTest {
                     ExecutionControl.Never,
                 ),
             )
-            assertEquals(beforeRepeat, rejectedTrueOnThree)
             point
         }
 

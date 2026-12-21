@@ -132,7 +132,7 @@ internal class ClauseResolvent(private val state: PropagationState, private val 
             // the conflict level and leave the clause non-asserting; re-resolving would ping-pong.
             if (resolved[v]) continue
             val lvl = graph.levelOf(v)
-            if (lvl <= 0) continue
+            if (lvl <= state.bindingTop) continue
             seen[v] = true
             if (v < numBoolVars) {
                 bumpBoolVars.add(v)

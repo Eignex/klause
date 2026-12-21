@@ -212,7 +212,8 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
         integerProbe: Boolean = false): AnalysisResult {
         state.arithmeticLearningTrace?.record("analysis.seed", seedFactorId.toLong(), currentLevel.toLong())
         state.arithmeticLearningTrace?.clause("analysis.seed-clause", seedReason, state)
-        if (currentLevel <= 0) {
+        // A conflict at or below the binding top refutes the binding itself; nothing above it can be asserted.
+        if (currentLevel <= state.bindingTop) {
             state.arithmeticLearningTrace?.record("analysis.decline.root")
             return AnalysisResult.NotApplicable
         }
