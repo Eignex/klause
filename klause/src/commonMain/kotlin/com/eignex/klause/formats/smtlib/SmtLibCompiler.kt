@@ -166,12 +166,18 @@ internal object Compiler {
             }
         }
 
-        override fun newBool(): Int = nextBool++
+        override fun newBool(): Int {
+            if (inferringBounds) smtUnsupported("speculative bound inference cannot allocate Boolean variables")
+            return nextBool++
+        }
+
         internal fun newInt(): Int {
             val bounds = requireNotNull(semantics.effective.undeclaredIntegers)
             return newInt(bounds.lower, bounds.upper)
         }
+
         internal fun newInt(lo: Long?, hi: Long?): Int {
+            if (inferringBounds) smtUnsupported("speculative bound inference cannot allocate integer variables")
             intDomains.add(openOrFinite(lo, hi))
             return nextInt++
         }
