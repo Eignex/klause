@@ -5,6 +5,7 @@ import com.eignex.klause.factor.scheduling.internals.CumulativeEff
 import com.eignex.klause.factor.scheduling.internals.CumulativeThetaTree
 import com.eignex.klause.factor.scheduling.internals.EdgeFindingOmegas
 import com.eignex.klause.factor.scheduling.internals.MandatoryProfile
+import com.eignex.klause.factor.scheduling.internals.schedulingBuffers
 import com.eignex.klause.factor.scheduling.internals.schedulingSort
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.IntEvent
@@ -124,20 +125,16 @@ internal class CumulativePropagator(
     }
 
     private fun effectiveSnapshot(state: PropagationState): CumulativeEff? {
-        val dur = LongArray(n)
-        val res = LongArray(n)
+        val dur = if (durationVars.isEmpty()) durations else state.schedulingBuffers().durations(n)
+        val res = if (resourceVars.isEmpty()) resources else state.schedulingBuffers().demands(n)
         for (i in 0 until n) {
             state.checkFiniteWork()
-            if (durationVars.isEmpty()) {
-                dur[i] = durations[i]
-            } else {
+            if (durationVars.isNotEmpty()) {
                 val d = state.intDomains[durationVars[i]]
                 if (d.min != d.max) return null
                 dur[i] = d.min
             }
-            if (resourceVars.isEmpty()) {
-                res[i] = resources[i]
-            } else {
+            if (resourceVars.isNotEmpty()) {
                 val d = state.intDomains[resourceVars[i]]
                 if (d.min != d.max) return null
                 res[i] = d.min
@@ -269,8 +266,15 @@ internal class CumulativePropagator(
         }
         val m = ids.size
         if (m == 0) return true
-        val est = LongArray(m) { state.intDomains[starts[ids[it]]].min }
-        val lct = LongArray(m) { addExact(state.intDomains[starts[ids[it]]].max, maxDur(state, ids[it])) }
+        val buffers = state.schedulingBuffers()
+        val est = buffers.starts(m)
+        val lct = buffers.completions(m)
+        for (k in 0 until m) {
+            val i = ids[k]
+            val domain = state.intDomains[starts[i]]
+            est[k] = domain.min
+            lct[k] = addExact(domain.max, maxDur(state, i))
+        }
         val order = state.schedulingSort(m).byTime(lct)
         val camax = capMax(state)
         var xMin = Long.MAX_VALUE
@@ -363,8 +367,9 @@ internal class CumulativePropagator(
         val m = taskIds.size
         if (m < 2) return true
 
-        val ests = LongArray(m)
-        val lcts = LongArray(m)
+        val buffers = state.schedulingBuffers()
+        val ests = buffers.starts(m)
+        val lcts = buffers.completions(m)
         try {
             for (i in 0 until m) {
                 state.checkFiniteWork()
@@ -376,14 +381,17 @@ internal class CumulativePropagator(
         } catch (_: CheckedLongOverflowException) {
             return true
         }
-        val energies = LongArray(m) { effDur[taskIds[it]] * effRes[taskIds[it]] }
-        val cs = LongArray(m) { effRes[taskIds[it]] }
+        val energies = buffers.energies(m)
+        for (i in 0 until m) {
+            val task = taskIds[i]
+            energies[i] = effDur[task] * effRes[task]
+        }
         if (reverse) {
             try {
                 var totalEnergy = 0L
                 for (i in 0 until m) {
                     state.checkFiniteWork()
-                    totalEnergy = addExact(totalEnergy, mulExact(effDur[taskIds[i]], cs[i]))
+                    totalEnergy = addExact(totalEnergy, mulExact(effDur[taskIds[i]], effRes[taskIds[i]]))
                     if (mulExact(effCap, ests[i]) <= CumulativeThetaTree.NO_ENV) return true
                     addExact(mulExact(effCap, lcts[i]), totalEnergy)
                 }
@@ -395,7 +403,7 @@ internal class CumulativePropagator(
             }
         }
 
-        return scanEdgeWindows(state, effDur, effCap, reverse, taskIds, ests, lcts, energies, cs)
+        return scanEdgeWindows(state, effDur, effCap, reverse, taskIds, ests, lcts, energies, effRes)
     }
 
     @Suppress("LongParameterList")
@@ -408,10 +416,10 @@ internal class CumulativePropagator(
         ests: LongArray,
         lcts: LongArray,
         energies: LongArray,
-        cs: LongArray,
+        effRes: LongArray,
     ): Boolean {
         val m = taskIds.size
-        val tree = CumulativeThetaTree(n = m, capacity = effCap)
+        val tree = state.schedulingBuffers().tree(m, effCap)
         val sorting = state.schedulingSort(m)
         val lctOrder = sorting.prepareSweep(tree, ests, lcts)
         var omegas: EdgeFindingOmegas? = null
@@ -442,9 +450,10 @@ internal class CumulativePropagator(
                 if (envWith <= effCap * tau) continue
                 val windows = omegas ?: EdgeFindingOmegas(
                     lctOrder, sorting.descendingStartRanks(lctOrder, ests), ests, lcts, energies,
+                    state.schedulingBuffers().omegas(m),
                 ).also { omegas = it }
-                val newEst = windows.earliestStartAfter(k, cs[i], effCap) ?: continue
                 val task = taskIds[i]
+                val newEst = windows.earliestStartAfter(k, effRes[task], effCap) ?: continue
                 if (reverse) {
                     val newMax = try {
                         subExact(subExact(0, newEst), effDur[task])

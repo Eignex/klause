@@ -264,7 +264,7 @@ internal class NValuePropagator(
             val vNode = nv + vId
             if (m.valToVar[vId] == -1) adj[vNode].add(sink) else adj[sink].add(vNode)
         }
-        val scc = reginTarjanScc(adj, total)
+        val scc = state.reginTarjanScc(adj, total)
         // Every maximum matching is used, as the count's lower bound demands as many values as one covers; an
         // edge left in no maximum matching stays out because nothing reachable from it leads back, which only
         // the domains of what it reaches can change.

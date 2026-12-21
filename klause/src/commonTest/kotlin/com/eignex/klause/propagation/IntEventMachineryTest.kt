@@ -13,6 +13,22 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class IntEventMachineryTest {
+    @Test
+    fun `aliased bounds should subscribe once per variable and bound kind`() {
+        val scopes = listOf(
+            intArrayOf(3, 0, 3, 1, 0),
+            intArrayOf(8, 2, 5, 1, 2, 4, 8, 0, 6, 3),
+            IntArray(9) { it },
+        )
+        for (scope in scopes) {
+            val expected = scope.distinct().flatMap { v ->
+                listOf(IntEvent.pack(v, IntEvent.LB_RAISED), IntEvent.pack(v, IntEvent.UB_LOWERED))
+            }
+
+            assertEquals(expected.sorted(), IntEvent.boundEventWatches(scope).sorted())
+        }
+    }
+
     private class WakeCounter(val v: Int, val kind: Int) :
         Factor,
         Propagator {

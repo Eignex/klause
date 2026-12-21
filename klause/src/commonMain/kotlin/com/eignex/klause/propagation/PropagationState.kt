@@ -7,6 +7,8 @@ import com.eignex.klause.factor.bool.IndexedPresolveClausePropagator
 import com.eignex.klause.factor.global.AffineMatchingScratch
 import com.eignex.klause.factor.global.internals.ReginDirtyScratch
 import com.eignex.klause.factor.global.internals.ReginGraphScratch
+import com.eignex.klause.factor.global.internals.ReginTarjanScratch
+import com.eignex.klause.factor.scheduling.internals.SchedulingScratch
 import com.eignex.klause.factor.scheduling.internals.SchedulingSortScratch
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
@@ -585,6 +587,10 @@ class PropagationState private constructor(
     internal var reginValueRows: Array<IntArray> = emptyArray()
 
     internal var reginDirtyScratch: ReginDirtyScratch? = null
+
+    internal var reginTarjanScratch: ReginTarjanScratch? = null
+
+    internal var schedulingScratch: SchedulingScratch? = null
 
     private var activeIndexScratch: IntArrayList? = null
 

@@ -381,7 +381,7 @@ internal class AffineDistinctPropagator(private val vars: IntArray, private val 
                 queue[tail++] = next
             }
         }
-        val scc = reginTarjanScc(adj, total)
+        val scc = state.reginTarjanScc(adj, total)
         val reasons = if (state.currentLevel == 0) null else HashMap<Int, IntArray?>()
         for (i in vars.indices) {
             for (k in values[i].indices) {

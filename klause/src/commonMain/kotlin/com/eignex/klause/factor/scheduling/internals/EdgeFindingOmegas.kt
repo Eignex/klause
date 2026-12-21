@@ -1,5 +1,11 @@
 package com.eignex.klause.factor.scheduling.internals
 
+internal class OmegaScratch(n: Int) {
+    val est = LongArray(n)
+    val energy = LongArray(n)
+    val lct = LongArray(n)
+}
+
 // The est-suffixes Ω of the edge-finding set Θ. Once `Θ ≺ i`, Ω's energy beyond what fits beside `i` over
 // its window, `rest(Ω, c_i) = e_Ω − (C − c_i)(lct_Ω − est_Ω)`, must run before `i` starts, so a positive
 // rest gives `est_i ≥ est_Ω + ⌈rest / c_i⌉`. Only a positive rest licenses the bound, so it is taken per Ω
@@ -10,10 +16,11 @@ internal class EdgeFindingOmegas(
     private val ests: LongArray,
     private val lcts: LongArray,
     private val energies: LongArray,
+    scratch: OmegaScratch = OmegaScratch(ests.size),
 ) {
-    private val est = LongArray(ests.size)
-    private val energy = LongArray(ests.size)
-    private val lct = LongArray(ests.size)
+    private val est = scratch.est
+    private val energy = scratch.energy
+    private val lct = scratch.lct
     private var thetaSize = 0
 
     // Filtering the stable order of completion ranks keeps equal starts in completion
