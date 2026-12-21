@@ -6,6 +6,7 @@ import com.eignex.klause.theory.qfnra.PolynomialFormula.Companion.FALSE
 import com.eignex.klause.theory.qfnra.PolynomialFormula.Companion.TRUE
 import com.eignex.klause.theory.qfnra.PolynomialFormula.Companion.UNASSIGNED
 import com.eignex.util.collections.IntArrayDeque
+import com.eignex.util.collections.IntArrayList
 
 internal data class PolynomialBooleanRegion(val atoms: Map<Int, Boolean>, val bools: Map<Int, Boolean>)
 
@@ -21,6 +22,10 @@ internal class PolynomialBooleanRegions(
     private val state = PolynomialBooleanPropagation(nodes, root, arithmetic,
         skipConfirmedParents = true, trackWitnesses = true)
     private val exclusions = ArrayList<Exclusion>()
+    private val watches = arrayOfNulls<IntArrayList>(nodes.size * 2)
+    private val activeDeferred = ArrayList<IntArrayList>()
+    private val pendingExclusions = IntArrayDeque()
+    private var exclusionTrailCursor = 0
     private val signs = PolynomialBooleanSigns(nodes, atoms, state, arithmetic)
     private var partialAvailable = arithmeticPruning
     private var partialSigns: PolynomialSignPropagation? = null
@@ -37,6 +42,7 @@ internal class PolynomialBooleanRegions(
             arithmetic.step()
             if (!propagate()) {
                 if (!state.backtrack()) return@sequence
+                onBacktrack()
                 yield(null)
                 continue
             }
@@ -57,7 +63,7 @@ internal class PolynomialBooleanRegions(
                 yield(proof.region)
                 arithmetic.step()
                 // Exclusions record visited regions; only the numeric caller can certify their exhaustion.
-                exclusions.add(Exclusion(proof.literals, ExclusionKind.Region))
+                addExclusion(proof.literals, ExclusionKind.Region)
             }
             yield(null)
         }
@@ -81,38 +87,199 @@ internal class PolynomialBooleanRegions(
     private fun propagate(): Boolean {
         while (true) {
             arithmetic.step()
-            val mark = state.trailSize
             if (!state.propagate()) return false
-            for (excluded in exclusions) {
-                arithmetic.step()
-                if (!propagate(excluded)) return false
+            if (!propagatePendingExclusions()) return false
+            if (!propagateWatches()) return false
+            if (!state.hasPending && pendingExclusions.isEmpty() && exclusionTrailCursor == state.trailSize) {
+                return true
             }
-            if (state.trailSize == mark) return true
         }
     }
 
-    private fun propagate(excluded: Exclusion): Boolean {
-        var unknowns = 0
-        var pending: Literal? = null
-        for (literal in excluded.literals) {
+    private fun propagatePendingExclusions(): Boolean {
+        while (pendingExclusions.isNotEmpty()) {
             arithmetic.step()
-            val value = state.value(literal.node)
+            val excluded = exclusions[pendingExclusions.removeFirst()]
+            if (!propagateExclusionScan(excluded)) return false
+        }
+        return true
+    }
+
+    private fun propagateExclusionScan(excluded: Exclusion): Boolean {
+        var unknowns = 0
+        var pendingNode = -1
+        var pendingValue = -1
+        val literalNodes = excluded.nodes
+        val literalValues = excluded.values
+        for (i in literalNodes.indices) {
+            arithmetic.step()
+            val value = state.value(literalNodes[i])
             if (value == UNASSIGNED) {
                 unknowns++
-                pending = literal
-            } else if (value != literal.value) return true
+                if (unknowns > 1) return true
+                pendingNode = literalNodes[i]
+                pendingValue = literalValues[i]
+            } else if (value != literalValues[i]) return true
         }
         if (unknowns == 0) {
             used(excluded)
             return false
         }
-        if (unknowns == 1) {
-            used(excluded)
-            val literal = checkNotNull(pending)
-            return state.assign(literal.node, TRUE - literal.value)
+        used(excluded)
+        return state.assign(pendingNode, TRUE - pendingValue)
+    }
+
+    private fun propagateWatches(): Boolean {
+        while (exclusionTrailCursor < state.trailSize) {
+            arithmetic.step()
+            val node = state.trailAt(exclusionTrailCursor++)
+            val assignedValue = state.value(node)
+            val list = watches[watchKey(node, assignedValue)] ?: continue
+            var read = 0
+            var write = 0
+            val count = list.size
+            while (read < count) {
+                val id = list[read++]
+                val excluded = exclusions[id]
+                arithmetic.step()
+                if (excluded.nodes[0] == node) excluded.swap(0, 1)
+                val otherNode = excluded.nodes[0]
+                val otherForbidden = excluded.values[0]
+                val otherValue = state.value(otherNode)
+                if (otherValue != UNASSIGNED && otherValue != otherForbidden) {
+                    list[write++] = id
+                    continue
+                }
+                var relocated = false
+                for (j in 2 until excluded.nodes.size) {
+                    arithmetic.step()
+                    val candidateValue = state.value(excluded.nodes[j])
+                    if (candidateValue == UNASSIGNED || candidateValue != excluded.values[j]) {
+                        excluded.swap(1, j)
+                        watch(excluded.nodes[1], excluded.values[1], id)
+                        relocated = true
+                        break
+                    }
+                }
+                if (relocated) continue
+                list[write++] = id
+                if (otherValue == UNASSIGNED) {
+                    used(excluded)
+                    if (!state.assign(otherNode, TRUE - otherForbidden)) {
+                        compactWatchList(list, read, write)
+                        return false
+                    }
+                } else {
+                    used(excluded)
+                    compactWatchList(list, read, write)
+                    return false
+                }
+            }
+            trimWatchList(list, write)
         }
         return true
     }
+
+    private fun compactWatchList(list: IntArrayList, readStart: Int, writeStart: Int) {
+        var read = readStart
+        var write = writeStart
+        while (read < list.size) {
+            list[write++] = list[read++]
+        }
+        trimWatchList(list, write)
+    }
+
+    private fun trimWatchList(list: IntArrayList, size: Int) {
+        list.truncateTo(size)
+    }
+
+    private fun addExclusion(literals: List<Literal>, kind: ExclusionKind) {
+        val id = exclusions.size
+        val count = literals.size
+        val literalNodes = IntArray(count)
+        val literalValues = IntArray(count)
+        for (i in 0 until count) {
+            arithmetic.step()
+            literalNodes[i] = literals[i].node
+            literalValues[i] = literals[i].value
+        }
+        val excluded = Exclusion(literalNodes, literalValues, kind)
+        exclusions.add(excluded)
+        if (count >= 2) {
+            placeHighestLevelsFirst(excluded)
+            watch(excluded.nodes[0], excluded.values[0], id)
+            watch(excluded.nodes[1], excluded.values[1], id)
+            val secondLevel = state.decisionLevel(excluded.nodes[1])
+            if (secondLevel < state.currentLevel || secondLevel == 0) {
+                defer(secondLevel, id)
+            }
+        } else {
+            defer(0, id)
+        }
+        pendingExclusions.addLast(id)
+    }
+
+    private fun placeHighestLevelsFirst(excluded: Exclusion) {
+        var first = 0
+        var firstLevel = state.decisionLevel(excluded.nodes[0])
+        var second = 1
+        var secondLevel = state.decisionLevel(excluded.nodes[1])
+        if (secondLevel > firstLevel) {
+            first = 1
+            firstLevel = secondLevel
+            second = 0
+            secondLevel = state.decisionLevel(excluded.nodes[0])
+        }
+        for (i in 2 until excluded.nodes.size) {
+            arithmetic.step()
+            val level = state.decisionLevel(excluded.nodes[i])
+            if (level > firstLevel) {
+                second = first
+                secondLevel = firstLevel
+                first = i
+                firstLevel = level
+            } else if (level > secondLevel) {
+                second = i
+                secondLevel = level
+            }
+        }
+        excluded.swap(0, first)
+        if (second == 0) second = first
+        excluded.swap(1, second)
+    }
+
+    private fun onBacktrack() {
+        val poppedLevel = state.currentLevel
+        exclusionTrailCursor = state.trailSize - 1
+        pendingExclusions.clear()
+        while (activeDeferred.size > poppedLevel) {
+            arithmetic.step()
+            activeDeferred.removeAt(activeDeferred.lastIndex)
+        }
+        for (level in 0 until activeDeferred.size) {
+            val bucket = activeDeferred[level]
+            for (i in 0 until bucket.size) {
+                arithmetic.step()
+                pendingExclusions.addLast(bucket[i])
+            }
+        }
+    }
+
+    private fun watch(node: Int, forbiddenValue: Int, id: Int) {
+        val key = watchKey(node, forbiddenValue)
+        val list = watches[key] ?: IntArrayList().also { watches[key] = it }
+        list.add(id)
+    }
+
+    private fun defer(level: Int, id: Int) {
+        while (activeDeferred.size <= level) {
+            arithmetic.step()
+            activeDeferred.add(IntArrayList())
+        }
+        activeDeferred[level].add(id)
+    }
+
+    private fun watchKey(node: Int, forbiddenValue: Int): Int = (node shl 1) or forbiddenValue
 
     private fun used(exclusion: Exclusion) {
         if (exclusion.kind == ExclusionKind.Region) return
@@ -180,7 +347,7 @@ internal class PolynomialBooleanRegions(
             if (conflict) {
                 discardPartial()
                 // A completed arithmetic contradiction excludes these signed predicates under every Boolean prefix.
-                exclusions.add(Exclusion(premises, ExclusionKind.Sign))
+                addExclusion(premises, ExclusionKind.Sign)
                 progress?.let {
                     it.partialConflicts++
                     it.partialConflictPremises += premises.size
@@ -267,6 +434,16 @@ internal class PolynomialBooleanRegions(
 
     private class Literal(val node: Int, val value: Int)
     private enum class ExclusionKind { Region, Sign }
-    private class Exclusion(val literals: List<Literal>, val kind: ExclusionKind, var uses: Long = 0)
+    private class Exclusion(val nodes: IntArray, val values: IntArray, val kind: ExclusionKind, var uses: Long = 0) {
+        fun swap(left: Int, right: Int) {
+            if (left == right) return
+            val node = nodes[left]
+            nodes[left] = nodes[right]
+            nodes[right] = node
+            val value = values[left]
+            values[left] = values[right]
+            values[right] = value
+        }
+    }
     private class Proof(val region: PolynomialBooleanRegion, val literals: List<Literal>)
 }

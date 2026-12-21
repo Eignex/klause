@@ -109,6 +109,7 @@ internal class QfNraQuery(
     private var envelopeSpent = 0L
     private var firstAdvance = true
     private var acceptingWitness = false
+    private val subresultantCache = ProjectionSubresultantCache()
     private var preparation: Iterator<QfNraResult?>? = sequence<QfNraResult?> {
         val algebraic = AlgebraicArithmetic(arithmetic)
         try {
@@ -261,6 +262,7 @@ internal class QfNraQuery(
     override fun close() {
         envelopePruning?.close()
         envelopePruning = null
+        subresultantCache.clear()
         preparation = null
         acceptingWitness = false
     }
@@ -441,6 +443,7 @@ internal class QfNraQuery(
                                 val roots = checkNotNull(work.equationalRootLevels)
                                 work.equationalRootLevels = roots + minOf(1L, Long.MAX_VALUE - roots)
                             },
+                            subresultantCache = subresultantCache,
                         ) {
                             val sections = checkNotNull(work.equationalSections)
                             work.equationalSections = sections + minOf(1L, Long.MAX_VALUE - sections)

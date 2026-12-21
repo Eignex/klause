@@ -5,6 +5,7 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -127,5 +128,44 @@ class PolynomialAffineReductionTest {
         stopped = true
 
         assertFailsWith<PolynomialInterrupted> { pending.next() }
+    }
+
+    @Test
+    fun `affine elimination skips unaffected atoms across unrelated inequalities`() {
+        val build = PolynomialArithmetic()
+        val equationCount = 60
+        val unrelatedCount = 240
+        val z0 = Polynomial.variable(2 * equationCount)
+        val z1 = Polynomial.variable(2 * equationCount + 1)
+        val z0Cube = build.power(z0, 3)
+        val z1Cube = build.power(z1, 3)
+        val realCount = 2 * equationCount + 2
+        val atoms = ArrayList<PolynomialAtom>(equationCount + unrelatedCount)
+        for (i in 0 until equationCount) {
+            val left = Polynomial.variable(2 * i)
+            val right = Polynomial.variable(2 * i + 1)
+            atoms.add(PolynomialAtom(build.subtract(left, build.add(right, Polynomial.ONE)), PolynomialRelation.EQ))
+        }
+        for (j in 1..unrelatedCount) {
+            val weight = BigFraction.ofLong(j.toLong())
+            val poly = build.subtract(build.add(z0Cube, build.scale(z1Cube, weight)), Polynomial.constant(weight))
+            atoms.add(PolynomialAtom(poly, PolynomialRelation.GT))
+        }
+        val formula = PolynomialFormula.conjunction(atoms, build)
+        val region = PolynomialBooleanRegion(formula.atoms.indices.associateWith { true }, emptyMap())
+        var spent = 0L
+        val meter = WorkMeter { spent += it }
+        val cancellation = object : ExecutionControl() {
+            override fun isCancelled(): Boolean = spent >= 100_000L
+            override val accounting: WorkMeter get() = meter
+        }
+
+        val reduction = PolynomialAffineReduction.prepare(
+            formula, region, realCount, PolynomialArithmetic(cancellation),
+        ).asSequence().filterNotNull().single()
+
+        assertFalse(reduction.inconsistent)
+        assertEquals(equationCount, reduction.eliminatedCount)
+        assertEquals(unrelatedCount, reduction.atoms.size)
     }
 }

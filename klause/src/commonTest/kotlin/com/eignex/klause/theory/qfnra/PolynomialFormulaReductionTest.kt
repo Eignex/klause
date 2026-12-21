@@ -6,6 +6,7 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
 import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -328,5 +329,38 @@ class PolynomialFormulaReductionTest {
         stopped = true
 
         assertFailsWith<PolynomialInterrupted> { preparing.next() }
+    }
+
+    @Test
+    fun `multivariate equation chains eliminate in one indexed batch without rescanning unaffected atoms`() {
+        val chainLength = 40
+        val unrelatedCount = 160
+        val decls = (0..chainLength).joinToString(" ") { "(declare-const x$it Real)" } + " " +
+            (0 until unrelatedCount).joinToString(" ") { "(declare-const y$it Real)" } +
+            " (declare-const b Bool)"
+        val eqs = (0 until chainLength).joinToString(" ") { "(= x$it (+ x${it + 1} 1))" }
+        val guards = (0 until unrelatedCount).joinToString(" ") { "(or b (> (* y$it y$it) 1))" }
+        val source = SmtLibPolynomial.parse("$decls (assert (and $eqs $guards))")
+        val formula = PolynomialFormula.normalize(source.formula, PolynomialArithmetic())
+        var spent = 0L
+        val meter = WorkMeter { spent += it }
+        val cancellation = object : ExecutionControl() {
+            override fun isCancelled(): Boolean = spent >= 80_000L
+            override val accounting: WorkMeter get() = meter
+        }
+
+        val reduction = PolynomialFormulaReduction.prepare(
+            formula, source.realCount, PolynomialArithmetic(cancellation),
+        ).asSequence().filterNotNull().single()
+
+        assertFalse(reduction.inconsistent)
+        assertEquals(chainLength, reduction.eliminatedCount)
+        val algebraic = AlgebraicArithmetic(PolynomialArithmetic())
+        val baseValues = List(source.realCount) { algebraic.rational(BigFraction.ZERO) }
+        val point = reduction.reconstruct(QfNraAssignment(booleanArrayOf(true), baseValues),
+            PolynomialArithmetic(), algebraic)
+        for (i in 0 until chainLength) {
+            assertEquals(BigFraction.ONE, point.getValue(i).rational!! - point.getValue(i + 1).rational!!)
+        }
     }
 }

@@ -6,6 +6,7 @@ import com.eignex.klause.arithmetic.polynomial.Monomial
 import com.eignex.klause.arithmetic.polynomial.Polynomial
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.ir.PolynomialRelation
+import com.eignex.util.collections.IntArrayList
 
 internal class PolynomialAffineReduction private constructor(
     val atoms: List<PolynomialAtom>,
@@ -74,6 +75,7 @@ internal class PolynomialAffineReduction private constructor(
             var normalizeConjunction = true
             var graphChanges = false
             var predicatesChanged = false
+            var indexed: IndexedAffineAtoms? = null
             while (true) {
                 if (normalizeConjunction) {
                     val preparation = preparePolynomialConjunction(current, arithmetic)
@@ -89,41 +91,33 @@ internal class PolynomialAffineReduction private constructor(
                     if (inconsistent || (!changed && graphChanges)) break
                     normalizeConjunction = false
                     graphChanges = false
+                    indexed = IndexedAffineAtoms(current, realCount, arithmetic)
+                    if (indexed.inconsistent) {
+                        inconsistent = true
+                        break
+                    }
                 }
-                val equations = current.mapNotNull { atom ->
-                    arithmetic.step()
-                    if (atom.relation == PolynomialRelation.EQ) atom.polynomial else null
-                }
-                if (inconsistentEquations(equations, arithmetic) || zeroContradiction(current, arithmetic)) {
-                    inconsistent = true
-                    break
-                }
-                val graph = equationalSection(equations, current.map {
-                    arithmetic.step()
-                    it.polynomial
-                }, arithmetic)
+                val table = checkNotNull(indexed)
+                val graph = table.nextSection()
                 if (graph == null) {
+                    current = table.compact()
+                    indexed = null
                     if (!graphChanges) break
                     normalizeConjunction = true
                     continue
                 }
-                val rewritten = ArrayList<PolynomialAtom>()
-                for (atom in current) {
-                    arithmetic.step()
-                    val polynomial = if (graph.variable in atom.polynomial.variables) {
-                        arithmetic.substitute(atom.polynomial, graph.variable, graph.replacement)
-                    } else atom.polynomial
-                    if (polynomial.isZero && atom.holds(0)) continue
-                    rewritten.add(PolynomialAtom(polynomial, atom.relation))
-                    yield(null)
+                val ok = substituteIndexed(table, graph.variable, graph.replacement)
+                onGraph?.invoke()
+                if (!ok) {
+                    inconsistent = true
+                    break
                 }
                 arithmetic.step()
                 fibres.add(AffineFibre(graph.variable, graph.replacement, emptyList(), emptyList()))
-                current = rewritten
                 graphChanges = true
-                onGraph?.invoke()
                 yield(null)
             }
+            if (!inconsistent && indexed != null) current = indexed.compact()
             if (!inconsistent) {
                 val deriving = preparePolynomialAffineConsequences(current, arithmetic)
                 var consequences: List<PolynomialAtom>? = null
@@ -203,6 +197,155 @@ internal class PolynomialAffineReduction private constructor(
     }
 }
 
+private class IndexedAffineAtoms(
+    initial: List<PolynomialAtom>,
+    realCount: Int,
+    private val arithmetic: PolynomialArithmetic,
+) {
+    private val atoms = ArrayList<PolynomialAtom?>(initial.size)
+    private val byVariable = Array(realCount) { IntArrayList() }
+    private val occurrences = IntArray(realCount)
+    private val linearEquations = IntArrayList()
+    private val isLinearEquation = BooleanArray(initial.size)
+    var inconsistent: Boolean = false
+        private set
+
+    init {
+        for ((slot, atom) in initial.withIndex()) {
+            arithmetic.step()
+            val polynomial = atom.polynomial
+            if (polynomial.isZero) {
+                if (!atom.holds(0)) {
+                    inconsistent = true
+                    break
+                }
+                atoms.add(null)
+                continue
+            }
+            if (polynomial.variables.isEmpty()) {
+                if (!atom.holds(polynomial.coefficient(Monomial.ONE).signum())) {
+                    inconsistent = true
+                    break
+                }
+                atoms.add(null)
+                continue
+            }
+            atoms.add(atom)
+            for (variable in polynomial.variables) {
+                arithmetic.step()
+                occurrences[variable]++
+                byVariable[variable].add(slot)
+            }
+            if (atom.relation == PolynomialRelation.EQ && hasLinearPivot(polynomial, arithmetic)) {
+                isLinearEquation[slot] = true
+                linearEquations.add(slot)
+            }
+        }
+    }
+
+    fun nextSection(): PolynomialEquationalProjection? {
+        val equations = ArrayList<Polynomial>(linearEquations.size)
+        var write = 0
+        for (read in 0 until linearEquations.size) {
+            arithmetic.step()
+            val slot = linearEquations[read]
+            if (!isLinearEquation[slot]) continue
+            val atom = atoms[slot] ?: continue
+            linearEquations[write++] = slot
+            equations.add(atom.polynomial)
+        }
+        linearEquations.truncateTo(write)
+        return equationalSection(equations, { occurrences[it] }, arithmetic)
+    }
+
+    fun affectedSlots(variable: Int): IntArrayList = byVariable[variable]
+
+    fun substituteSlot(
+        slot: Int,
+        variable: Int,
+        replacement: Polynomial,
+        cache: HashMap<Polynomial, Polynomial>,
+    ): SlotSubstitution {
+        val atom = atoms[slot] ?: return SlotSubstitution.SKIPPED
+        val oldPoly = atom.polynomial
+        if (variable !in oldPoly.variables) return SlotSubstitution.SKIPPED
+        val newPoly = cache[oldPoly] ?: arithmetic.substitute(oldPoly, variable, replacement).also {
+            cache[oldPoly] = it
+        }
+        for (oldVar in oldPoly.variables) {
+            arithmetic.step()
+            occurrences[oldVar]--
+        }
+        if (newPoly.isZero) {
+            atoms[slot] = null
+            isLinearEquation[slot] = false
+            if (!atom.holds(0)) {
+                inconsistent = true
+                return SlotSubstitution.INCONSISTENT
+            }
+            return SlotSubstitution.UPDATED
+        }
+        if (newPoly.variables.isEmpty()) {
+            atoms[slot] = null
+            isLinearEquation[slot] = false
+            if (!atom.holds(newPoly.coefficient(Monomial.ONE).signum())) {
+                inconsistent = true
+                return SlotSubstitution.INCONSISTENT
+            }
+            return SlotSubstitution.UPDATED
+        }
+        atoms[slot] = PolynomialAtom(newPoly, atom.relation)
+        for (newVar in newPoly.variables) {
+            arithmetic.step()
+            occurrences[newVar]++
+            if (newVar !in oldPoly.variables) byVariable[newVar].add(slot)
+        }
+        if (atom.relation == PolynomialRelation.EQ) {
+            val pivotable = hasLinearPivot(newPoly, arithmetic)
+            if (pivotable && !isLinearEquation[slot]) {
+                isLinearEquation[slot] = true
+                linearEquations.add(slot)
+            } else if (!pivotable) {
+                isLinearEquation[slot] = false
+            }
+        }
+        return SlotSubstitution.UPDATED
+    }
+
+    fun clearVariable(variable: Int) {
+        byVariable[variable].truncateTo(0)
+    }
+
+    fun compact(): List<PolynomialAtom> {
+        val result = ArrayList<PolynomialAtom>(atoms.size)
+        for (atom in atoms) {
+            arithmetic.step()
+            if (atom != null) result.add(atom)
+        }
+        return result
+    }
+}
+
+private enum class SlotSubstitution { SKIPPED, UPDATED, INCONSISTENT }
+
+private suspend fun SequenceScope<PolynomialAffineReduction?>.substituteIndexed(
+    table: IndexedAffineAtoms,
+    variable: Int,
+    replacement: Polynomial,
+): Boolean {
+    val affected = table.affectedSlots(variable)
+    val cache = HashMap<Polynomial, Polynomial>()
+    for (i in 0 until affected.size) {
+        when (table.substituteSlot(affected[i], variable, replacement, cache)) {
+            SlotSubstitution.SKIPPED -> Unit
+            SlotSubstitution.UPDATED -> yield(null)
+            SlotSubstitution.INCONSISTENT -> return false
+        }
+    }
+    table.clearVariable(variable)
+    return true
+}
+
 private class AffineBound(val polynomial: Polynomial, val strict: Boolean)
 private class AffineFibre(
     val variable: Int,
@@ -211,14 +354,6 @@ private class AffineFibre(
     val upper: List<AffineBound>,
 )
 private class AffineEndpoint(val value: AlgebraicReal, val strict: Boolean)
-
-private fun zeroContradiction(atoms: List<PolynomialAtom>, arithmetic: PolynomialArithmetic): Boolean {
-    for (atom in atoms) {
-        arithmetic.step()
-        if (atom.polynomial.isZero && !atom.holds(0)) return true
-    }
-    return false
-}
 
 private fun endpoint(
     bounds: List<AffineBound>,

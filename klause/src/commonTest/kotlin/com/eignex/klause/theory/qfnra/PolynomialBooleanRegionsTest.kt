@@ -91,6 +91,27 @@ class PolynomialBooleanRegionsTest {
     }
 
     @Test
+    fun `enumerating many disjoint pair regions stays within bounded exclusion work`() {
+        val length = 8
+        val declarations = (0 until 2 * length).joinToString(" ") { "(declare-const b$it Bool)" }
+        val pairs = (0 until length).joinToString(" ") { "(or b${2 * it} b${2 * it + 1})" }
+        val source = SmtLibPolynomial.parse("$declarations (assert (and $pairs))")
+        val formula = PolynomialFormula.normalize(source.formula, PolynomialArithmetic())
+        var spent = 0L
+        val meter = WorkMeter { spent += it }
+        val cancellation = object : ExecutionControl() {
+            override fun isCancelled(): Boolean = spent >= 500_000L
+            override val accounting: WorkMeter get() = meter
+        }
+
+        val regions = formula.booleanRegions(PolynomialArithmetic(cancellation))
+            .asSequence().filterNotNull().toList()
+
+        assertEquals(1 shl length, regions.size)
+        assertEquals(1 shl length, regions.map { it.bools }.toSet().size)
+    }
+
+    @Test
     fun `shared compound supports retain their first child tie order after retraction`() {
         val source = SmtLibPolynomial.parse(
             "(declare-const a Bool) (declare-const b Bool) (declare-const c Bool) (declare-const d Bool) " +
