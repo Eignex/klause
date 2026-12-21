@@ -35,7 +35,6 @@ import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.fitsLong
-import com.eignex.util.numbers.floorDiv
 import com.eignex.util.numbers.magnitudeBitLength
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.negate
@@ -398,7 +397,7 @@ internal class ExactReducedLiraSystem(private val reduction: ExactLiraReduction.
                 return@run ExactReducedSearchResult.Split(
                     rooted,
                     integer,
-                    floorDiv(value.num, value.den),
+                    value.floorInteger(),
                 )
             }
             reduction.extend(values, token)?.takeIf { source ->
@@ -469,7 +468,7 @@ private fun ExactLiraReduction.Bounded.extend(
             if (token()) return@run null
             if (index < realFree.size) value else {
                 val shiftedValue = value + half
-                floorDiv(shiftedValue.num, shiftedValue.den).asFraction()
+                shiftedValue.floor()
             }
         }
         if (!extension.satisfiesSourceRows(extensionRows, token)) return@run null

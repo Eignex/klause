@@ -17,6 +17,7 @@ import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.PolynomialSelection
 import com.eignex.klause.ir.requireVariableCounts
+import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
 
 internal class ConvexPolynomialOptimum(
@@ -76,7 +77,7 @@ internal fun tryConvexPolynomialOptimum(
         }
         check(source.truth(truth, atoms, arithmetic) == PolynomialFormula.TRUE)
         val originalObjective = PolynomialFormula.normalize(PolynomialRealFormula.Atom(
-            objective, PolynomialRelation.EQ, PolynomialExpression.Constant.of(BigFraction.ZERO.num),
+            objective, PolynomialRelation.EQ, PolynomialExpression.Constant.of(BIG_ZERO),
         ), arithmetic).atoms.single().polynomial
         check(algebraic.compare(
             algebraic.evaluate(originalObjective, coordinates), algebraic.rational(bound.value),
@@ -98,7 +99,7 @@ internal fun polynomialQuadraticModel(
     control.matrix(dimension)
     val rows = affineRows(formula, dimension, bools, arithmetic) ?: return null
     val polynomial = PolynomialFormula.normalize(PolynomialRealFormula.Atom(
-        objective, PolynomialRelation.EQ, PolynomialExpression.Constant.of(BigFraction.ZERO.num),
+        objective, PolynomialRelation.EQ, PolynomialExpression.Constant.of(BIG_ZERO),
     ), arithmetic).atoms.single().polynomial
     val linear = MutableList(dimension) { BigFraction.ZERO }
     val hessian = List(dimension) { MutableList(dimension) { BigFraction.ZERO } }

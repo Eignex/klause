@@ -135,8 +135,8 @@ private fun FloatInterval.toRealBox(): RealBox = RealBox(lo, hi)
 private fun LinearSourceVariable.finiteInterval(): FloatInterval? {
     val lowerBound = lower?.fraction() ?: return null
     val upperBound = upper?.fraction() ?: return null
-    val lo = (if (integer) lowerBound.integerCeiling() else lowerBound).outwardInterval()?.lo ?: return null
-    val hi = (if (integer) upperBound.integerFloor() else upperBound).outwardInterval()?.hi ?: return null
+    val lo = (if (integer) lowerBound.ceil() else lowerBound).outwardInterval()?.lo ?: return null
+    val hi = (if (integer) upperBound.floor() else upperBound).outwardInterval()?.hi ?: return null
     return finiteFloatInterval(lo, hi)
 }
 

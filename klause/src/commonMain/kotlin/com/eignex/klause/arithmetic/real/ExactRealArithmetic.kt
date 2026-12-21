@@ -2,7 +2,6 @@ package com.eignex.klause.arithmetic.real
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.polynomial.AlgebraicReal
-import com.eignex.klause.arithmetic.polynomial.ceilInteger
 import com.eignex.klause.arithmetic.transcendental.RationalEnclosure
 import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
 import com.eignex.klause.arithmetic.transcendental.TranscendentalResourceLimit
@@ -13,7 +12,6 @@ import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.remainderOf
 import com.eignex.util.numbers.shr
-import com.eignex.util.numbers.unaryMinus
 
 internal class RealCertificationUnavailable : RuntimeException()
 internal class RealDomainInvalid : RuntimeException()
@@ -324,8 +322,8 @@ internal class ExactRealArithmetic(
             val shift = precision + denominatorBits - numeratorBits
             val grid = transcendental.dyadicGrid(shift)
             val scaled = transcendental.multiply(value, grid)
-            val rounded = if (upper) scaled.ceilInteger() else -scaled.negated().ceilInteger()
-            return transcendental.divide(BigFraction.of(rounded, BIG_ONE), grid)
+            val rounded = if (upper) scaled.ceil() else scaled.floor()
+            return transcendental.divide(rounded, grid)
         }
         return try {
             RationalEnclosure(round(lower, upper = false), round(upper, upper = true))

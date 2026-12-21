@@ -59,7 +59,6 @@ import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.toLongExact
-import com.eignex.util.numbers.unaryMinus
 
 /**
  * Optimize a quadratic objective over exact open integer and real source coordinates.
@@ -538,8 +537,7 @@ internal class QuadraticIntegerOptimization(
         }
         val proposed = source.integerCoordinates.associateWith { id ->
             val value = assignment?.realValue(id)?.let(algebraic::ceilInteger)
-                ?: condition.lower[id]?.ceilInteger() ?: condition.upper[id]?.let { -it.negated().ceilInteger() }
-                ?: bigIntOf(0)
+                ?: condition.lower[id]?.ceilInteger() ?: condition.upper[id]?.floorInteger() ?: bigIntOf(0)
             BigFraction.of(value, BIG_ONE)
         }
         val candidate = resumeRelaxation(intersect(condition, proposed, proposed), stop, own)

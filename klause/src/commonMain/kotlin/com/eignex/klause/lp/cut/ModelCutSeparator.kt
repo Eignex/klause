@@ -14,8 +14,6 @@ import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.LpScopedRow
 import com.eignex.klause.lp.engine.Relation
 import com.eignex.klause.lp.engine.TableauCutRequest
-import com.eignex.klause.lp.engine.ceilLong
-import com.eignex.klause.lp.engine.floorLong
 import com.eignex.klause.lp.engine.integerTableauCuts
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.SparseLongRow
@@ -596,10 +594,10 @@ internal object ModelCutSeparator {
                     break
                 }
                 val loExact = cb.lower?.number?.value?.let { b ->
-                    if (colSpec.integral) b.ceilLong()?.let(BigFraction::ofLong) else b
+                    if (colSpec.integral) b.ceilLongOrNull()?.let(BigFraction::ofLong) else b
                 }
                 val hiExact = cb.upper?.number?.value?.let { b ->
-                    if (colSpec.integral) b.floorLong()?.let(BigFraction::ofLong) else b
+                    if (colSpec.integral) b.floorLongOrNull()?.let(BigFraction::ofLong) else b
                 }
                 if (loExact != null && hiExact != null && loExact > hiExact) {
                     validShift = false
@@ -649,7 +647,7 @@ internal object ModelCutSeparator {
 
                 val dInv = d.reciprocal()
                 val bScaled = shiftedRhs * dInv
-                val floorBLong = bScaled.floorLong() ?: continue
+                val floorBLong = bScaled.floorLongOrNull() ?: continue
                 val floorB = BigFraction.ofLong(floorBLong)
                 val f0 = bScaled - floorB
                 if (f0 <= BigFraction.ZERO || f0 >= BigFraction.ONE || !withinBitBudget(f0)) continue
@@ -666,7 +664,7 @@ internal object ModelCutSeparator {
                     val col = row.cols[i]
                     val scaled = shiftedCoeff[i] * dInv
                     val alphaZ = if (model.column(col).integral) {
-                        val flLong = scaled.floorLong()
+                        val flLong = scaled.floorLongOrNull()
                         if (flLong == null) {
                             ok = false
                             break
@@ -859,7 +857,7 @@ internal object ModelCutSeparator {
         val lower = model.column(col).bounds.lower ?: return null
         if (lower.strict) return null
         return if (!numericalMode) {
-            val ceiled = lower.number.value.ceilLong() ?: return null
+            val ceiled = lower.number.value.ceilLongOrNull() ?: return null
             if (abs(ceiled) <= MAX_EXACT_INT_COEFF) ceiled else null
         } else {
             val d = lower.number.approximation

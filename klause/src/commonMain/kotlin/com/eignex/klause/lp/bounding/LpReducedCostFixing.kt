@@ -13,14 +13,12 @@ import com.eignex.klause.lp.engine.LpRowBound
 import com.eignex.klause.lp.engine.LpSolvePhase
 import com.eignex.klause.lp.engine.MixedCertificateMeter
 import com.eignex.klause.lp.engine.acceptNullable
-import com.eignex.klause.lp.engine.ceilLong
 import com.eignex.klause.lp.engine.exactBits
 import com.eignex.klause.lp.engine.exactBounds
 import com.eignex.klause.lp.engine.exactConstant
 import com.eignex.klause.lp.engine.exactCost
 import com.eignex.klause.lp.engine.exactShift
 import com.eignex.klause.lp.engine.finiteExactInput
-import com.eignex.klause.lp.engine.floorLong
 import com.eignex.klause.lp.engine.hasIntegralObjective
 import com.eignex.klause.lp.engine.mixedRowBounds
 import com.eignex.klause.lp.engine.sourceObjective
@@ -262,7 +260,7 @@ internal fun LpEngine.applySparseReducedCostFixing(
         null
     }
     val reasonSupport = if (learn && objectiveVar >= 0 && objectiveAscending && sourceRange != null) {
-        reducedCostFixingReasons(relaxation, cert, session, objectiveVar, checkNotNull(improvingMax.floorLong()),
+        reducedCostFixingReasons(relaxation, cert, session, objectiveVar, checkNotNull(improvingMax.floorLongOrNull()),
             sink.lp.certificationObserver(LpRoute.NODE))
             .also { sink.observeReason("FIXING", it != null) }
     } else {
@@ -429,7 +427,7 @@ internal fun reducedCostFixingReasons(
 ): ReducedCostFixingReasons? {
     if (!cert.belongsTo(relaxation.model, observer)) return null
     val objectiveVarMax = relaxation.objectiveVariableValue(objectiveVar, BigFraction.ofLong(improvingMax))
-        ?.floorLong() ?: return null
+        ?.floorLongOrNull() ?: return null
     if (session.intDomain(objectiveVar).max > objectiveVarMax) return null
     val supportCols = IntArrayList()
     val supportLits = IntArrayList()
@@ -549,7 +547,7 @@ internal fun LpEngine.sourceObjectiveCutoff(
 }
 
 internal fun LpRelaxation.objectiveVariableLowerBound(variable: Int, lower: BigFraction): Long? =
-    objectiveVariableValue(variable, lower)?.ceilLong()
+    objectiveVariableValue(variable, lower)?.ceilLongOrNull()
 
 private fun LpRelaxation.objectiveVariableValue(variable: Int, value: BigFraction): BigFraction? {
     val column = intColOf.getOrNull(variable) ?: return null

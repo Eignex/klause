@@ -1205,10 +1205,10 @@ internal object MatrixRowSweep {
         if (Term.isInt(ref)) {
             val v = Term.intVar(ref)
             val bound = if (tightenUpperSide) {
-                val q = floorDiv(ratio.num, ratio.den)
+                val q = ratio.floorInteger()
                 if (strict && ratio.isInteger) q - BIG_ONE else q
             } else {
-                val q = ceilDiv(ratio.num, ratio.den)
+                val q = ratio.ceilInteger()
                 if (strict && ratio.isInteger) q + BIG_ONE else q
             }
             if (bound.fitsLong()) {

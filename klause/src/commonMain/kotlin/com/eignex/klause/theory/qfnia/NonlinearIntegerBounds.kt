@@ -10,7 +10,6 @@ import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.plus
-import com.eignex.util.numbers.unaryMinus
 
 internal fun NonlinearIntegerProblem.integerBounds(
     condition: PolynomialCondition,
@@ -30,7 +29,7 @@ internal fun NonlinearIntegerProblem.integerBounds(
         ) return
         val value = BigFraction.of(constant.numerator, constant.denominator)
         val ceiling = value.ceilInteger()
-        val floor = -value.negated().ceilInteger()
+        val floor = value.floorInteger()
         when (relation) {
             PolynomialRelation.EQ -> {
                 bound(variable.id.index, BigFraction.of(ceiling, BIG_ONE), true)
@@ -45,8 +44,8 @@ internal fun NonlinearIntegerProblem.integerBounds(
     }
     for (id in integers) {
         arithmetic.step()
-        condition.lower[id]?.let { bound(id, BigFraction.of(it.ceilInteger(), BIG_ONE), true) }
-        condition.upper[id]?.let { bound(id, BigFraction.of(-it.negated().ceilInteger(), BIG_ONE), false) }
+        condition.lower[id]?.let { bound(id, it.ceil(), true) }
+        condition.upper[id]?.let { bound(id, it.floor(), false) }
     }
     val work = ArrayDeque<PolynomialRealFormula>()
     work.addLast(formula)

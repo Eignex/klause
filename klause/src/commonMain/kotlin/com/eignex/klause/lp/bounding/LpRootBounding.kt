@@ -22,7 +22,6 @@ import com.eignex.klause.lp.engine.ReconstructionLimits
 import com.eignex.klause.lp.engine.ResumableLpSolver
 import com.eignex.klause.lp.engine.RevisedSimplex
 import com.eignex.klause.lp.engine.TableauCutSolver
-import com.eignex.klause.lp.engine.ceilLong
 import com.eignex.klause.lp.engine.certifyLpBoundOnly
 import com.eignex.klause.lp.engine.certifyLpIntegerBoundOnly
 import com.eignex.klause.lp.engine.hasIntegralObjective
@@ -428,7 +427,7 @@ private fun LpEngine.retainedRootLowerBound(
     ) ?: return null
     if (cancellation.pollStop()) return null
     val lower = if (model.hasIntegralObjective()) {
-        checked.ceilLong()?.let(BigFraction::ofLong) ?: checked
+        checked.ceilLongOrNull()?.let(BigFraction::ofLong) ?: checked
     } else checked
     return lower.lowerBoundDouble()
 }

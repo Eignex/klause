@@ -1,8 +1,6 @@
 package com.eignex.klause.solver.search
 
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.floorDiv
 
 /** One exact coefficient over an existing source integer or real variable id. */
 data class SourceBoundTerm(
@@ -86,8 +84,7 @@ class SourceBoundAtom private constructor(
             if (!value.fits(limits) || !constant.fits(limits) || !constant.isInteger) return null
             val normalized = normalize(terms, limits) ?: return null
             if (normalized.any { it.source !is SearchIntValue || !it.coefficient.isInteger }) return null
-            val floor = floorDiv(value.num, value.den)
-            val upper = BigFraction.of(floor, BIG_ONE) - constant
+            val upper = value.floor() - constant
             val lower = upper + BigFraction.ONE
             if (!upper.fits(limits) || !lower.fits(limits)) return null
             return context.registerAtom(

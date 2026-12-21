@@ -3,7 +3,6 @@ package com.eignex.klause.lowering
 import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 
 internal fun LinearSourceProblem.integralRealBounds(
@@ -18,8 +17,8 @@ internal fun LinearSourceProblem.integralRealBounds(
         stop.charge(1L)
         if (stop()) return null
         integral[id] = variable.integer
-        lower[id] = variable.lower?.fraction()?.integerCeiling()
-        upper[id] = variable.upper?.fraction()?.integerFloor()
+        lower[id] = variable.lower?.fraction()?.ceil()
+        upper[id] = variable.upper?.fraction()?.floor()
     }
     val definitions = ArrayList<Pair<Map<Int, BigFraction>, BigFraction>>()
     for (row in rowValues) {
@@ -92,5 +91,3 @@ internal fun LinearSourceProblem.integralRealBounds(
 }
 
 private fun SemanticRational.fraction(): BigFraction = BigFraction.of(numerator, denominator)
-internal fun BigFraction.integerCeiling(): BigFraction = BigFraction.of(ceilInteger(), BIG_ONE)
-internal fun BigFraction.integerFloor(): BigFraction = negated().integerCeiling().negated()

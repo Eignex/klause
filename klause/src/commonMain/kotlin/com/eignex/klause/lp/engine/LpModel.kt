@@ -315,7 +315,7 @@ internal class LpDoubleView(
     // Rounded down when `outward`, else up; null past Long.
     fun integerLower(j: Int, outward: Boolean): Long? {
         shifts.value.lower(j)?.let { exact ->
-            return if (outward) exact.floorLongSafe() else exact.ceilLong()
+            return if (outward) exact.floorLongOrNull() else exact.ceilLongOrNull()
         }
         val rounded = if (outward) floor(lower[j]) else ceil(lower[j])
         val inLong = rounded >= Long.MIN_VALUE.toDouble() && rounded < Long.MAX_VALUE.toDouble()
@@ -325,7 +325,7 @@ internal class LpDoubleView(
     // Rounded up when `outward`, else down; null past Long.
     fun integerUpper(j: Int, outward: Boolean): Long? {
         shifts.value.upper(j)?.let { exact ->
-            return if (outward) exact.ceilLong() else exact.floorLongSafe()
+            return if (outward) exact.ceilLongOrNull() else exact.floorLongOrNull()
         }
         val rounded = if (outward) ceil(upper[j]) else floor(upper[j])
         val inLong = rounded >= Long.MIN_VALUE.toDouble() && rounded < Long.MAX_VALUE.toDouble()
@@ -344,14 +344,6 @@ internal class LpDoubleView(
         }
         return exact
     }
-}
-
-private val MIN_LONG_FRACTION: BigFraction = BigFraction.ofLong(Long.MIN_VALUE)
-
-private fun BigFraction.floorLongSafe(): Long? {
-    if (this == MIN_LONG_FRACTION) return Long.MIN_VALUE
-    val negCeil = negated().ceilLong() ?: return null
-    return if (negCeil == Long.MIN_VALUE) null else -negCeil
 }
 
 // Exact values wherever binary64 rounded a right-hand side or bound; unlisted entries are exact as stored.

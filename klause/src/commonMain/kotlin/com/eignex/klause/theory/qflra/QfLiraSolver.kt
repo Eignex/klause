@@ -92,10 +92,7 @@ import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.abs
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
-import com.eignex.util.numbers.fitsLong
-import com.eignex.util.numbers.floorDiv
 import com.eignex.util.numbers.minus
-import com.eignex.util.numbers.toLongExact
 import kotlin.time.TimeSource
 
 /** An exact integer/rational witness for an open QF_LIRA or QF_LIA model. */
@@ -2991,9 +2988,7 @@ class ExactLiraSearchComponent internal constructor(
             val value = point[model.numRealVars + integer]
             if (value.isInteger) continue
             if (integer in finiteIntVars) {
-                val floor = floorDiv(value.num, value.den)
-                if (!floor.fitsLong() || floor >= bigIntOf(Long.MAX_VALUE)) return null
-                val threshold = floor.toLongExact()
+                val threshold = value.floorLongOrNull()?.takeIf { it < Long.MAX_VALUE } ?: return null
                 val lower = context.intLowerBound(integer) ?: return null
                 val upper = context.intUpperBound(integer) ?: return null
                 if (threshold < lower || threshold >= upper) return null

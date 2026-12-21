@@ -18,9 +18,6 @@ import com.eignex.klause.solver.search.completedSearchSample
 import com.eignex.klause.solver.search.explainAtoms
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.fitsLong
-import com.eignex.util.numbers.toLongExact
-import com.eignex.util.numbers.unaryMinus
 
 internal class PolynomialSearchComponent(
     private val service: PolynomialTheoryService,
@@ -166,21 +163,15 @@ internal class PolynomialSearchBounds(
         if (bounds.stopped) return ComponentResult.Indeterminate
         if (bounds.infeasible) return ComponentResult.Conflict(context.explainAtoms(premise))
         for ((source, column) in integerColumns) {
-            val lower = bounds.lower[column]?.ceilInteger()
-            if (lower != null && lower.fitsLong()) {
-                val value = lower.toLongExact()
-                if (current.lower[column]?.let { value > it } != false) {
-                    val result = context.publish(SearchDecision.IntAtLeast(source, value), premise)
-                    if (result != ComponentResult.Consistent) return result
-                }
+            val lower = bounds.lower[column]?.ceilLongOrNull()
+            if (lower != null && current.lower[column]?.let { lower > it } != false) {
+                val result = context.publish(SearchDecision.IntAtLeast(source, lower), premise)
+                if (result != ComponentResult.Consistent) return result
             }
-            val upper = bounds.upper[column]?.negated()?.ceilInteger()?.let { -it }
-            if (upper != null && upper.fitsLong()) {
-                val value = upper.toLongExact()
-                if (current.upper[column]?.let { value < it } != false) {
-                    val result = context.publish(SearchDecision.IntAtMost(source, value), premise)
-                    if (result != ComponentResult.Consistent) return result
-                }
+            val upper = bounds.upper[column]?.floorLongOrNull()
+            if (upper != null && current.upper[column]?.let { upper < it } != false) {
+                val result = context.publish(SearchDecision.IntAtMost(source, upper), premise)
+                if (result != ComponentResult.Consistent) return result
             }
         }
         boundSignature = current

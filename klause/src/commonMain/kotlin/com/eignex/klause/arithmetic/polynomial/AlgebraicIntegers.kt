@@ -6,7 +6,6 @@ import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.plus
-import com.eignex.util.numbers.unaryMinus
 
 internal fun AlgebraicArithmetic.ceilInteger(value: AlgebraicReal): BigInt {
     arithmetic.step()
@@ -15,7 +14,7 @@ internal fun AlgebraicArithmetic.ceilInteger(value: AlgebraicReal): BigInt {
     var upper = value.upperBound.ceilInteger()
     while (lower < upper) {
         arithmetic.step()
-        val middle = -BigFraction.of(-(lower + upper), BIG_TWO).ceilInteger()
+        val middle = BigFraction.of(lower + upper, BIG_TWO).floorInteger()
         if (compare(value, rational(BigFraction.of(middle, BIG_ONE))) <= 0) upper = middle
         else lower = middle + BIG_ONE
     }

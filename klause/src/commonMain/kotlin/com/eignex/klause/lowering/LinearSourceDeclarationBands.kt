@@ -61,7 +61,7 @@ internal class SingletonSourceDeclarations(private val source: LinearSourceProbl
 
 private data class DeclarationRange(val lower: BigFraction?, val upper: BigFraction?) {
     fun coordinates(integer: Boolean): DeclarationRange = if (integer) {
-        DeclarationRange(lower?.integerCeiling(), upper?.integerFloor())
+        DeclarationRange(lower?.ceil(), upper?.floor())
     } else this
 
     fun intersect(other: DeclarationRange): DeclarationRange = DeclarationRange(

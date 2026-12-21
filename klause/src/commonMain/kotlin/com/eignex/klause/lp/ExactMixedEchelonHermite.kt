@@ -12,7 +12,6 @@ import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.div
-import com.eignex.util.numbers.floorDiv
 import com.eignex.util.numbers.gcd
 import com.eignex.util.numbers.isZero
 import com.eignex.util.numbers.minus
@@ -118,7 +117,7 @@ internal fun exactMixedTriangularBounds(system: ExactMixedEchelonHermite): Exact
             val (lower, upper) = divideRange(productLower, productUpper, coefficient)
             val integer = pivot - system.realColumns
             integerLower[integer] = lower?.ceilInteger()
-            integerUpper[integer] = upper?.let { floorDiv(it.num, it.den) }
+            integerUpper[integer] = upper?.floorInteger()
         }
     }
     return ExactMixedTriangularBounds(realLower, realUpper, integerLower, integerUpper)

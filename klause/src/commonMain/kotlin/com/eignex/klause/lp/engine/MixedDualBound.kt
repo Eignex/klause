@@ -567,7 +567,8 @@ internal class MixedDualBound(
     override fun exactObjectiveBound(): BigFraction = bound
     override fun dualNonzeroRow(row: Int): Boolean = !multipliers[row].isZero
     override fun reducedCostSign(col: Int): Int = reduced[col].signum()
-    override fun objectiveBoundCeil(extraConstant: Long): Long? = (bound + BigFraction.ofLong(extraConstant)).ceilLong()
+    override fun objectiveBoundCeil(extraConstant: Long): Long? =
+        (bound + BigFraction.ofLong(extraConstant)).ceilLongOrNull()
     override fun improvingGapNonNegative(improvingMax: Long, sourceConstant: Long): Boolean =
         gap(improvingMax, sourceConstant) >= BigFraction.ZERO
 
@@ -580,7 +581,7 @@ internal class MixedDualBound(
     override fun fixSteps(col: Int, improvingMax: Long, sourceConstant: Long): Long? {
         if (!authority.model.column(col).integral || reduced[col].isZero) return null
         val cost = if (reduced[col].signum() < 0) reduced[col].negated() else reduced[col]
-        return (gap(improvingMax, sourceConstant) * cost.reciprocal()).floorLong()
+        return (gap(improvingMax, sourceConstant) * cost.reciprocal()).floorLongOrNull()
     }
 
     private fun gap(improvingMax: Long, sourceConstant: Long): BigFraction =

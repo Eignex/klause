@@ -12,7 +12,6 @@ import com.eignex.klause.lp.engine.CutProvenance
 import com.eignex.klause.lp.engine.CutSource
 import com.eignex.klause.lp.engine.CutSourceKind
 import com.eignex.klause.lp.engine.Relation
-import com.eignex.klause.lp.engine.ceilLong
 import com.eignex.klause.lp.relaxation.CutSourceMap
 import com.eignex.klause.util.SparseLongRow
 import com.eignex.klause.util.sortedRowColumns
@@ -208,7 +207,7 @@ private class CompletionCutSearch(
         val cap = bigIntOf(capacity)
         val twiceCap = cap + cap
         val numerator = energy * (energy + twiceCap * bigIntOf(prefix.release)) + cap * durationMoment
-        val rhs = BigFraction.of(numerator, twiceCap * gcd).ceilLong() ?: return null
+        val rhs = BigFraction.of(numerator, twiceCap * gcd).ceilLongOrNull() ?: return null
         if (rhs == Long.MIN_VALUE) return null
         val columns = sortedRowColumns(weights)
         val coefficients = try {

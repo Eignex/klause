@@ -8,7 +8,6 @@ import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.plus
-import com.eignex.util.numbers.unaryMinus
 
 internal sealed interface LpBoundBatchResult {
     val count: Int
@@ -430,7 +429,7 @@ internal class LpBoundTrail(initial: LpExactState) {
         val lo = lower.number.value + source.origin.value
         val hi = upper.number.value + source.origin.value
         var minimum = lo.ceilInteger()
-        var maximum = -hi.negated().ceilInteger()
+        var maximum = hi.floorInteger()
         if (lower.strict && lo.isInteger) minimum += BIG_ONE
         if (upper.strict && hi.isInteger) maximum -= BIG_ONE
         return minimum <= maximum

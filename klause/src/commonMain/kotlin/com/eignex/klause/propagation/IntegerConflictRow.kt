@@ -10,6 +10,7 @@ import com.eignex.util.arrays.binarySearchInt
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigInt
+import com.eignex.util.numbers.ExactIntSum
 import com.eignex.util.numbers.abs
 import com.eignex.util.numbers.addExactOrNull
 import com.eignex.util.numbers.bigIntOf
@@ -407,31 +408,26 @@ internal class IntegerConflictRow private constructor(
 
         private fun activity(variables: IntArray, coefficients: Array<BigInt>, size: Int, state: PropagationState,
             trail: Int?, maximum: Boolean, budget: ArithmeticLearningBudget?, excluded: Int = -1): BigInt {
-            var narrow = 0L
-            var wide: BigInt? = null
+            val sum = ExactIntSum()
             for (i in 0 until size) {
                 visit(state, budget)
                 if (i == excluded) continue
                 val domain = domain(state, variables[i], trail)
                 val coefficient = coefficients[i]
                 val endpoint = if ((coefficient > BIG_ZERO) != maximum) domain.min else domain.max
-                if (wide == null && coefficient.fitsLong()) {
+                if (coefficient.fitsLong()) {
                     state.checkIntegerWordWork(budget)
-                    val contribution = mulExactOrNull(coefficient.toLongExact(), endpoint)
-                    val next = contribution?.let { addExactOrNull(narrow, it) }
-                    if (next != null) {
-                        narrow = next
-                        continue
-                    }
+                    sum.addProduct(coefficient.toLongExact(), endpoint)
+                    continue
                 }
-                val sum = wide ?: bigIntOf(narrow)
-                scalar(state, budget, coefficient, bigIntOf(endpoint))
-                val contribution = coefficient * bigIntOf(endpoint)
-                scalar(state, budget, sum, contribution)
-                wide = sum + contribution
+                val endpointBig = bigIntOf(endpoint)
+                scalar(state, budget, coefficient, endpointBig)
+                val contribution = coefficient * endpointBig
+                scalar(state, budget, sum.toBigInt(), contribution)
+                sum.add(contribution)
             }
-            if (wide == null) budget?.spend(bytes = 48)
-            return wide ?: bigIntOf(narrow)
+            if (sum.fitsLong()) budget?.spend(bytes = 48)
+            return sum.toBigInt()
         }
 
         private fun domain(state: PropagationState, variable: Int, trail: Int?): IntDomain =

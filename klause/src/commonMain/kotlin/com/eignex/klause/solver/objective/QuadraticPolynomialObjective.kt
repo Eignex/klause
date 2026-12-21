@@ -6,12 +6,14 @@ import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.ir.QuadraticVariable
 import com.eignex.klause.solver.Sample
+import com.eignex.util.numbers.BIG_ONE
+import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
 
 internal fun QuadraticObjectiveSpec.polynomialFor(finite: Sample): PolynomialExpression {
     fun coordinate(variable: QuadraticVariable): PolynomialExpression = when (variable) {
         is QuadraticVariable.Bool -> PolynomialExpression.Constant.of(
-            if (finite.boolValue(variable.id.index)) BigFraction.ONE.num else BigFraction.ZERO.num,
+            if (finite.boolValue(variable.id.index)) BIG_ONE else BIG_ZERO,
         )
         is QuadraticVariable.Int -> PolynomialExpression.Constant.of(finite.exactIntValue(variable.id.index))
         is QuadraticVariable.Real -> PolynomialExpression.Variable(variable.id)
@@ -33,7 +35,7 @@ internal fun QuadraticObjectiveSpec.evaluateExact(sample: Sample, arithmetic: Al
                 if (sample.boolValue(variable.id.index)) BigFraction.ONE else BigFraction.ZERO,
             )
             is QuadraticVariable.Int -> arithmetic.rational(
-                BigFraction.of(sample.exactIntValue(variable.id.index), BigFraction.ONE.den),
+                BigFraction.of(sample.exactIntValue(variable.id.index), BIG_ONE),
             )
             is QuadraticVariable.Real -> sample.algebraicReals?.get(variable.id.index)
                 ?: arithmetic.rational(requireNotNull(sample.exactReals?.get(variable.id.index)) {

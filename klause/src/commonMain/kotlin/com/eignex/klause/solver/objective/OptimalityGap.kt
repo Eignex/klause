@@ -4,9 +4,7 @@ import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.polynomial.AlgebraicReal
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.OptimalityTolerance
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.ceilDiv
 import kotlin.math.ceil
 import kotlin.math.nextDown
 import kotlin.math.nextUp
@@ -41,8 +39,7 @@ class OptimalityGap(
     internal fun closes(incumbent: BigFraction, bound: BigFraction): Boolean =
         bound <= incumbent && proved(bound) >= floor(incumbent)
 
-    internal fun proved(bound: BigFraction): BigFraction =
-        if (integral) BigFraction.of(ceilDiv(bound.num, bound.den), BIG_ONE) else bound
+    internal fun proved(bound: BigFraction): BigFraction = if (integral) bound.ceil() else bound
 
     // What a proved working bound proves about every feasible working value.
     internal fun proved(bound: Double): Double = if (integral) ceil(bound) else bound

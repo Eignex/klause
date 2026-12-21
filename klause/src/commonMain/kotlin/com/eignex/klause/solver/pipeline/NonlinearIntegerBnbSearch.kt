@@ -58,7 +58,6 @@ import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.saturatedAdd
 import com.eignex.util.numbers.toLongExact
-import com.eignex.util.numbers.unaryMinus
 import kotlin.math.floor
 
 internal data class VerifiedNonlinearWitness(
@@ -387,11 +386,11 @@ private class NonlinearIntegerBnbAdapter(
                 for (id in source.integerCoordinates) {
                     arithmetic.step()
                     bounds.lower[id]?.let {
-                        val bound = BigFraction.of(it.ceilInteger(), BIG_ONE)
+                        val bound = it.ceil()
                         if (lower[id]?.let { prev -> bound > prev } != false) lower[id] = bound
                     }
                     bounds.upper[id]?.let {
-                        val bound = BigFraction.of(-it.negated().ceilInteger(), BIG_ONE)
+                        val bound = it.floor()
                         if (upper[id]?.let { prev -> bound < prev } != false) upper[id] = bound
                     }
                 }

@@ -8,11 +8,8 @@ import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.Int128
 import com.eignex.util.numbers.bigIntOf
-import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.shl
-import com.eignex.util.numbers.toLongExact
-import com.eignex.util.numbers.unaryMinus
 
 internal fun certifyLpBound(
     model: LpModel,
@@ -581,18 +578,6 @@ internal fun LpModel.hasIntegralObjective(): Boolean {
         sourceConstant -= c * exactShift(j)
     }
     return sourceConstant.isInteger
-}
-
-internal fun BigFraction.ceilLong(): Long? {
-    val ceiling = ceilInteger()
-    if (ceiling < bigIntOf(Long.MIN_VALUE) || ceiling > bigIntOf(Long.MAX_VALUE)) return null
-    return ceiling.toLongExact()
-}
-
-internal fun BigFraction.floorLong(): Long? {
-    val floor = -negated().ceilInteger()
-    if (floor < bigIntOf(Long.MIN_VALUE) || floor > bigIntOf(Long.MAX_VALUE)) return null
-    return floor.toLongExact()
 }
 
 // A bounded value snapshot prevents sibling, objective and premise changes from reusing counters.

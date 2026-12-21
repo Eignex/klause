@@ -34,7 +34,6 @@ import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.bigIntOf
-import com.eignex.util.numbers.ceilDiv
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.plus
@@ -389,7 +388,7 @@ class OpenTheoryMinimizer internal constructor(
             val bound = external ?: own
             val gapFloor = if (external == null && own != null) gapTolerance
                 ?.takeUnless { it.isExact }?.let { OptimalityGap(it).floor(own.asFraction()) } else null
-            val cutoff = gapFloor?.let { ceilDiv(it.num, it.den) } ?: bound
+            val cutoff = gapFloor?.ceilInteger() ?: bound
             roundGapBound = cutoff?.takeIf { own != null && it < own }?.asFraction()
             // The opening round decides the model itself, so the row leaves plan and spec together until a
             // witness gives it a bound to state.

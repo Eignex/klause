@@ -27,7 +27,6 @@ import com.eignex.klause.lp.engine.TableauCutSolver
 import com.eignex.klause.lp.engine.UNIT_ROUNDOFF
 import com.eignex.klause.lp.engine.acceptNullable
 import com.eignex.klause.lp.engine.authoritativeModel
-import com.eignex.klause.lp.engine.ceilLong
 import com.eignex.klause.lp.engine.certifiedTightObjectiveLowerBound
 import com.eignex.klause.lp.engine.certifyLpFarkas
 import com.eignex.klause.lp.engine.checkedLpConflict
@@ -710,8 +709,12 @@ internal fun LpEngine.sparseSafePrune(
             val words = (maxOf(Long.SIZE_BITS, exactBits(listOf(lower, rationalCutoff))) + 63L) / 64L
             noteNodeOverhead(4L * words * words)
             val certFull = lower + BigFraction.ofLong(boundRel.objectiveConstant)
-            val integralCutoff = if (permitsIntegralObjectiveCutoff(cert)) enclosingCutoff(bound)?.ceilLong() else null
-            if ((integralCutoff != null && certFull.ceilLong()?.let { it >= integralCutoff } == true) ||
+            val integralCutoff = if (permitsIntegralObjectiveCutoff(cert)) {
+                enclosingCutoff(bound)?.ceilLongOrNull()
+            } else {
+                null
+            }
+            if ((integralCutoff != null && certFull.ceilLongOrNull()?.let { it >= integralCutoff } == true) ||
                 certFull >= rationalCutoff
             ) {
                 recordPruneBound(certFull.floorDouble())

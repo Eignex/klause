@@ -116,7 +116,7 @@ internal class CertifiedLpResult(
     val exactPrimal: List<BigFraction>? get() = witness?.primal
 
     // This ceiling concerns the integer source objective, not attainment of the continuous relaxation.
-    val integerObjectiveLowerBound: Long? get() = if (integralObjective) lowerBound?.ceilLong() else null
+    val integerObjectiveLowerBound: Long? get() = if (integralObjective) lowerBound?.ceilLongOrNull() else null
     val safeLowerBound: Double? by lazy(safeBound)
 }
 

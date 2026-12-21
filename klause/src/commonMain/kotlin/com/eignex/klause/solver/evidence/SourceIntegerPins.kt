@@ -1,7 +1,6 @@
 package com.eignex.klause.solver.evidence
 
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 
 internal enum class IntegerPinStatus { Established, Inactive, Unresolved }
@@ -38,8 +37,8 @@ internal fun SourceProofContext.integerPinBounds(
     val upper = linkedMapOf<SourceCoordinate, BigFraction>()
     fun bound(id: SourceCoordinate, value: BigFraction, isUpper: Boolean, strict: Boolean = false) {
         if (id.kind != SourceCoordinate.Kind.Integer) return
-        val ceiling = BigFraction.of(value.ceilInteger(), BIG_ONE)
-        val floor = BigFraction.of(value.negated().ceilInteger(), BIG_ONE).negated()
+        val ceiling = value.ceil()
+        val floor = value.floor()
         val rounded = if (isUpper) {
             if (strict) ceiling - BigFraction.ONE else floor
         } else if (strict) floor + BigFraction.ONE else ceiling

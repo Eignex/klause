@@ -129,7 +129,7 @@ internal fun LpModel.exactObjectiveLowerBoundCeil(y: DoubleArray, observer: LpCe
         null
     } else if (exactState != null) {
         integerDualLowerBoundCeil(this, y, observer = observer)
-            ?: certifyLpBound(this, y, observer)?.value?.ceilLong()
+            ?: certifyLpBound(this, y, observer)?.value?.ceilLongOrNull()
     } else if (hasContinuous) {
         rationalizedDualLowerBoundCeil(this, y, observer = observer)
     } else {

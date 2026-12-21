@@ -8,7 +8,6 @@ import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 
 /** An original-source inequality, optionally guarded by Boolean and exact integer source pins. */
@@ -532,8 +531,7 @@ class SourceEvidenceVerifier(
                             coordinate.kind != SourceCoordinate.Kind.Integer || !coefficient.isInteger
                         ) rejectProof("integer rounding requires integral activity over declared integers")
                     }
-                    val rhs = if (row.strict) BigFraction.of(row.rhs.ceilInteger(), BIG_ONE) - BigFraction.ONE
-                    else BigFraction.of(row.rhs.negated().ceilInteger(), BIG_ONE).negated()
+                    val rhs = if (row.strict) row.rhs.ceil() - BigFraction.ONE else row.rhs.floor()
                     SourceInequality(coefficients, rhs)
                 }
                 is SourceDerivation.MixedIntegerRounding -> {

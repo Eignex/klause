@@ -29,8 +29,6 @@ import com.eignex.util.numbers.div
 import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.gcd
 import com.eignex.util.numbers.times
-import com.eignex.util.numbers.toLongExact
-import com.eignex.util.numbers.unaryMinus
 
 internal class LinearSourceView(
     val source: LinearSourceProblem,
@@ -86,7 +84,7 @@ internal fun lowerLinearSource(
         if (index in source.binaryColumns) return true
         if (!binaryTolerance) return false
         val lo = variable.lower?.fraction()?.ceilInteger() ?: return false
-        val hi = variable.upper?.fraction()?.negated()?.ceilInteger()?.let { -it } ?: return false
+        val hi = variable.upper?.fraction()?.floorInteger() ?: return false
         return lo == BIG_ZERO && hi == BIG_ONE
     }
     var booleans = 0
@@ -200,13 +198,12 @@ internal fun lowerLinearSource(
                 val lo = if (derived != null) {
                     derived.first.numeratorLongOrNull()
                 } else {
-                    variable.lower?.fraction()?.ceilInteger()?.takeIf { it.fitsLong() }?.toLongExact()
+                    variable.lower?.fraction()?.ceilLongOrNull()
                 }
                 val hi = if (derived != null) {
                     derived.second.numeratorLongOrNull()
                 } else {
-                    variable.upper?.fraction()?.negated()?.ceilInteger()?.let { -it }
-                        ?.takeIf { it.fitsLong() }?.toLongExact()
+                    variable.upper?.fraction()?.floorLongOrNull()
                 }
                 if (lo == null) openLower.set(id) else lower[id] = lo
                 if (hi == null) openUpper.set(id) else upper[id] = hi

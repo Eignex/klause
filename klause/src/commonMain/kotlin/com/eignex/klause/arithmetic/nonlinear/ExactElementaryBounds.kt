@@ -8,7 +8,6 @@ import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.magnitudeBitLength
 import com.eignex.util.numbers.toLongExact
-import com.eignex.util.numbers.unaryMinus
 
 internal const val DEFAULT_EXACT_TERMS = 8
 private val EXACT_DYADIC_SCALE = BigFraction.ofLong(1L shl 32)
@@ -19,7 +18,7 @@ internal fun BigFraction.fitsExactLp(): Boolean = maxBitLength() <= 4096
 
 internal fun TranscendentalArithmetic.roundOutward(value: BigFraction, upper: Boolean): BigFraction {
     val scaled = multiply(if (upper) value else value.negated(), EXACT_DYADIC_SCALE)
-    val rounded = BigFraction.of(scaled.ceilInteger(), BIG_ONE)
+    val rounded = scaled.ceil()
     return divide(if (upper) rounded else rounded.negated(), EXACT_DYADIC_SCALE)
 }
 
@@ -524,7 +523,7 @@ private fun TranscendentalArithmetic.exactNegativeBaseVariablePowerBox(
         return if (mag.isEmpty) ExactBox.EMPTY else ExactBox(mag.upper?.negated(), mag.upper)
     }
     val kLoInt = exponent.lower.ceilInteger()
-    val kHiInt = exponent.upper.negated().ceilInteger().unaryMinus()
+    val kHiInt = exponent.upper.floorInteger()
     if (kLoInt > kHiInt) return ExactBox.EMPTY
     if (kLoInt == kHiInt && kLoInt.magnitudeBitLength() <= 30) {
         return exactIntPowerBox(neg, kLoInt.toLongExact().toInt())
