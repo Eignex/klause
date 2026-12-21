@@ -20,15 +20,29 @@ internal fun Compiler.Builder.selectionTerm(condition: Int, whenTrue: Int, whenF
     return IntComb.Narrow(LinComb(mapOf(result to 1L), 0L))
 }
 
-internal fun selectionOffset(element: XmlElement): Int {
-    val standard = element.child("list")?.attr("startIndex").orEmpty()
-    val legacy = element.attr("startIndex")
-    val value = standard.ifBlank { legacy }.ifBlank { "0" }.toIntOrNull()
-        ?: throw UnsupportedXcsp3Exception("selection: invalid startIndex")
-    if (standard.isNotBlank() && legacy.isNotBlank() && legacy.toIntOrNull() != value) {
-        throw UnsupportedXcsp3Exception("selection: conflicting startIndex attributes")
+internal fun selectionOffset(element: XmlElement): Int =
+    axisOffset(element, element.child("list"), "startIndex")
+
+internal fun matrixAxisOffsets(element: XmlElement, matrix: XmlElement): Pair<Int, Int> {
+    if (element.attr("startIndex").isNotBlank() || matrix.attr("startIndex").isNotBlank()) {
+        throw UnsupportedXcsp3Exception("selection: matrix element does not support startIndex")
     }
-    return value
+    return axisOffset(element, matrix, "startRowIndex") to axisOffset(element, matrix, "startColIndex")
+}
+
+private fun axisOffset(element: XmlElement, child: XmlElement?, attribute: String): Int {
+    val standard = parseAxisOffset(child?.attr(attribute), attribute)
+    val legacy = parseAxisOffset(element.attr(attribute), attribute)
+    if (standard != null && legacy != null && standard != legacy) {
+        throw UnsupportedXcsp3Exception("selection: conflicting $attribute attributes")
+    }
+    return standard ?: legacy ?: 0
+}
+
+private fun parseAxisOffset(raw: String?, attribute: String): Int? {
+    val text = raw.orEmpty().trim()
+    if (text.isEmpty()) return null
+    return text.toIntOrNull() ?: throw UnsupportedXcsp3Exception("selection: invalid $attribute")
 }
 
 internal fun requireAnySelectionRank(element: XmlElement) {

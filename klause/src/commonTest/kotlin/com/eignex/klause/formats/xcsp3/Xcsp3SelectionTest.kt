@@ -74,6 +74,61 @@ class Xcsp3SelectionTest {
     }
 
     @Test
+    fun `standard and legacy matrix offsets should select the same source entry`() {
+        val placements = listOf(
+            """<element><matrix startRowIndex="1" startColIndex="1">""",
+            """<element startRowIndex="1" startColIndex="1"><matrix>""",
+            """<element startRowIndex="1"><matrix startColIndex="1">""",
+        )
+        val matrices = listOf(
+            "" to "(1,2)(3,4)",
+            """<var id="a">1</var><var id="b">2</var><var id="c">3</var><var id="d">4</var>""" to "(a,b)(c,d)",
+        )
+        for (opening in placements) {
+            for ((extraVars, matrix) in matrices) {
+                val parsed = Xcsp3.parse(
+                    """
+                    <instance><variables>
+                    $extraVars<var id="i">1</var><var id="j">1</var><var id="v">1..4</var>
+                    </variables>
+                    <constraints>$opening$matrix</matrix>
+                    <index>i j</index><value>v</value></element></constraints></instance>
+                    """.trimIndent(),
+                )
+
+                val sample = assertIs<SolveResult.Sat>(
+                    BacktrackSolver(parsed.problem.bake())
+                        .solve(BacktrackParams(randomSeed = 0)),
+                ).assignment
+
+                assertEquals(1L, sample.intValue(parsed.intVarNames.getValue("v")))
+            }
+        }
+    }
+
+    @Test
+    fun `conflicting or invalid matrix offsets should be rejected`() {
+        val cases = listOf(
+            """<element startRowIndex="1"><matrix startRowIndex="2">""",
+            """<element startColIndex="1"><matrix startColIndex="2">""",
+            """<element><matrix startRowIndex="bad">""",
+            """<element><matrix startColIndex="bad">""",
+            """<element><matrix startIndex="1">""",
+        )
+        for (opening in cases) {
+            assertFailsWith<UnsupportedXcsp3Exception> {
+                Xcsp3.parse(
+                    """
+                    <instance><variables><var id="i">1..2</var><var id="j">1..2</var><var id="v">1..4</var></variables>
+                    <constraints>$opening(1,2)(3,4)</matrix>
+                    <index>i j</index><value>v</value></element></constraints></instance>
+                    """.trimIndent(),
+                )
+            }
+        }
+    }
+
+    @Test
     fun `constant matrix selection should prevent a column from aliasing another row`() {
         for ((matrix, invalidRow, invalidColumn) in listOf(
             Triple("(4,9)(9,4)", 2L, 5L),
