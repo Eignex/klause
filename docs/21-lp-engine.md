@@ -230,9 +230,9 @@ stall heuristics only schedule work; they never authorize proofs.
 
 Primal-only reconstruction checks the complete current region and retains its exact
 state identity. Reconstruction with dual or ray input also admits the premises
-needed to cite supporting rows and bounds. Fixed-width rational work may promote
-retained exact continuation to arbitrary precision, or restart other checks from
-authority. Every attempt is charged against the same containing limits.
+needed to cite supporting rows and bounds. Exact checks and continuation run directly
+on `BigFraction`, with compact 64-bit fast paths escalating internally to arbitrary
+precision. Every attempt is charged against the same containing limits.
 
 A fully imported exact feasibility tableau can retain its own basis across bound
 assertions and retraction when the source matrix, right-hand side and objective

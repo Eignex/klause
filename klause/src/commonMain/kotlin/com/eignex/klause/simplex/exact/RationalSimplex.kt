@@ -1,7 +1,5 @@
 package com.eignex.klause.simplex.exact
 
-import com.eignex.util.numbers.BIG_ONE
-import com.eignex.util.numbers.BIG_TWO
 import com.eignex.util.numbers.BigFraction
 
 // Multipliers orient the equality so its RHS is below the minimum selected by the cited bounds.
@@ -13,66 +11,6 @@ internal class BigRationalConflict(
 )
 
 internal data class ExactSimplexBound(val column: Int, val upper: Boolean)
-
-// A fixed-width level latches overflowed() on exhaustion, voiding its results so the caller escalates;
-// ofDouble returns null for a value the level cannot represent.
-internal interface FracOps<F> {
-    val zero: F
-    val one: F
-    val minusOne: F
-    val half: F
-
-    fun ofLong(v: Long): F
-
-    fun ofDouble(v: Double): F?
-
-    fun plus(a: F, b: F): F
-
-    fun minus(a: F, b: F): F
-
-    fun times(a: F, b: F): F
-
-    fun reciprocal(a: F): F
-
-    fun signum(a: F): Int
-
-    fun compare(a: F, b: F): Int
-
-    fun toDouble(a: F): Double
-
-    fun overflowed(): Boolean
-
-    fun isZero(a: F): Boolean = signum(a) == 0
-}
-
-internal object BigFracOps : FracOps<BigFraction> {
-    override val zero: BigFraction = BigFraction.ZERO
-    override val one: BigFraction = BigFraction.ONE
-    override val minusOne: BigFraction = BigFraction.MINUS_ONE
-    override val half: BigFraction = BigFraction.of(BIG_ONE, BIG_TWO)
-
-    override fun ofLong(v: Long): BigFraction = BigFraction.ofLong(v)
-
-    override fun ofDouble(v: Double): BigFraction? = BigFraction.ofDouble(v)
-
-    override fun plus(a: BigFraction, b: BigFraction): BigFraction = a + b
-
-    override fun minus(a: BigFraction, b: BigFraction): BigFraction = a - b
-
-    override fun times(a: BigFraction, b: BigFraction): BigFraction = a * b
-
-    override fun reciprocal(a: BigFraction): BigFraction = a.reciprocal()
-
-    override fun signum(a: BigFraction): Int = a.signum()
-
-    override fun compare(a: BigFraction, b: BigFraction): Int = a.compareTo(b)
-
-    override fun toDouble(a: BigFraction): Double = a.toDouble()
-
-    override fun overflowed(): Boolean = false
-
-    override fun isZero(a: BigFraction): Boolean = a.isZero
-}
 
 internal interface ExactSimplexModel {
     val n: Int

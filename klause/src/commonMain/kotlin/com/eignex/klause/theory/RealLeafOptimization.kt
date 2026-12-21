@@ -98,10 +98,7 @@ internal class RealLeafOptimization(
     private var pending: LpSolveCursor<RealOptimizationResult>? = null
     private var invocation = ExecutionControl.Never
     private var caller = ExecutionControl.Never
-    private val limits = context.exactContinuationLimits ?: CELL_CONTINUATION.copy(
-        startArbitraryPrecision = context.startArbitraryPrecision,
-        preserveOverflowCheckpoint = context.preserveOverflowCheckpoint,
-    )
+    private val limits = context.exactContinuationLimits ?: CELL_CONTINUATION
     private val funding = SourceLpFunding(limits.maxWork, limits.maxAllocation)
     private var exactTimeNs = 0L
     private var spentPivots = 0

@@ -1,18 +1,8 @@
 package com.eignex.klause.simplex.basis
 
-import com.eignex.klause.simplex.exact.Frac128
-import com.eignex.klause.simplex.exact.Frac128Ops
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.PollStride
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.abs
-import com.eignex.util.numbers.bigIntOf
-import com.eignex.util.numbers.plus
-import com.eignex.util.numbers.shl
-import com.eignex.util.numbers.shr
-import com.eignex.util.numbers.toLong
-import com.eignex.util.numbers.toLongExact
-import com.eignex.util.numbers.unaryMinus
 import kotlin.time.Duration
 import kotlin.time.TimeSource
 
@@ -114,8 +104,7 @@ internal abstract class RationalBasisFactors {
 private class DenseRationalBasisFactors(
     private val original: Array<BigFraction>,
     private val layout: RationalLayout,
-    private val fixed: Array<Frac128>?,
-    private val big: Array<BigFraction>?,
+    private val values: Array<BigFraction>,
 ) : RationalBasisFactors() {
     override val dimension: Int get() = layout.n
 
@@ -126,28 +115,12 @@ private class DenseRationalBasisFactors(
         val source = Array(dimension) { i -> meter.visit(rhs[i]) }
         // Retained inputs and factors are subject to this solve's limits as well.
         for (value in original) meter.visit(value)
-        return if (fixed != null) {
-            try {
-                var fill = 0
-                for (value in fixed) {
-                    meter.visit(value)
-                    if (!value.isZero) meter.fill(++fill)
-                }
-                solveFixed(fixed, layout, source, transpose, meter)
-            } catch (_: RationalOverflow) {
-                meter.restarts++
-                val rebuilt = buildBig(original, dimension, layout.order(), meter)
-                solveBig(rebuilt.values, rebuilt.layout, source, transpose, meter)
-            }
-        } else {
-            val values = checkNotNull(big)
-            var fill = 0
-            for (value in values) {
-                meter.visit(value)
-                if (!value.isZero) meter.fill(++fill)
-            }
-            solveBig(values, layout, source, transpose, meter)
+        var fill = 0
+        for (value in values) {
+            meter.visit(value)
+            if (!value.isZero) meter.fill(++fill)
         }
+        return solveBig(values, layout, source, transpose, meter)
     }
 }
 
@@ -173,17 +146,12 @@ internal fun buildDenseRationalBasis(
     n: Int,
     order: RationalBasisOrder?,
     meter: RationalMeter,
-): RationalBasisFactors = try {
-    val result = buildFixed(original, n, order, meter)
-    DenseRationalBasisFactors(original, result.layout, result.values, null)
-} catch (_: RationalOverflow) {
-    meter.restarts++
+): RationalBasisFactors {
     val result = buildBig(original, n, order, meter)
-    DenseRationalBasisFactors(original, result.layout, null, result.values)
+    return DenseRationalBasisFactors(original, result.layout, result.values)
 }
 
 internal class RationalStop(val reason: RationalBasisDecline) : RuntimeException()
-private class RationalOverflow : RuntimeException()
 internal class RationalHintFailure : RuntimeException()
 internal class RationalRank(val rank: Int) : RuntimeException()
 
@@ -273,68 +241,12 @@ internal class RationalMeter(val limits: RationalBasisLimits, private val cancel
         return value
     }
 
-    fun visit(value: Frac128): Frac128 {
-        step()
-        bits(value.bits())
-        return value
-    }
-
     fun snapshot() = RationalBasisStats(
         work, allocation, peakFill, maxBits, maxIntermediateBits, builds, proposedAttempts, fallbacks, restarts,
     )
 }
 
 private fun BigFraction.bits(): Int = maxBitLength()
-
-private fun wordBits(high: ULong, low: ULong): Int = if (high == 0uL) {
-    64 - low.countLeadingZeroBits()
-} else {
-    128 - high.countLeadingZeroBits()
-}
-
-private fun Frac128.bits(): Int {
-    val low = if (nHi < 0) 0uL - nLo.toULong() else nLo.toULong()
-    val high = if (nHi < 0) nHi.toULong().inv() + if (nLo == 0L) 1uL else 0uL else nHi.toULong()
-    return maxOf(wordBits(high, low), wordBits(dHi.toULong(), dLo.toULong()))
-}
-
-private fun toFixed(value: BigFraction, meter: RationalMeter): Frac128 {
-    meter.visit(value)
-    val numeratorBits = value.numeratorBitLength()
-    val negative = value.signum() < 0
-    if (numeratorBits > 128 || (numeratorBits == 128 && !negative) || value.denominatorBitLength() > 127) {
-        throw RationalOverflow()
-    }
-    meter.arithmetic(value.bits().toLong())
-    val smallNum = value.numeratorLongOrNull()
-    val smallDen = value.denominatorLongOrNull()
-    if (smallNum != null && smallDen != null) {
-        return Frac128(if (smallNum < 0L) -1L else 0L, smallNum, 0L, smallDen)
-    }
-    val magnitude = value.num.abs()
-    val low = magnitude.toLong()
-    val high = (magnitude shr 64).toLong()
-    if (numeratorBits == 128 && (high != Long.MIN_VALUE || low != 0L)) throw RationalOverflow()
-    return Frac128(
-        if (negative) high.inv() + if (low == 0L) 1L else 0L else high,
-        if (negative) -low else low,
-        (value.den shr 64).toLongExact(),
-        value.den.toLong(),
-    )
-}
-
-private fun toBig(value: Frac128, meter: RationalMeter): BigFraction {
-    meter.arithmetic(value.bits().toLong())
-    val negative = value.nHi < 0
-    val low = if (negative) 0uL - value.nLo.toULong() else value.nLo.toULong()
-    val high = if (negative) value.nHi.toULong().inv() + if (value.nLo == 0L) 1uL else 0uL else value.nHi.toULong()
-    val magnitude = (bigIntOf(high) shl 64) + bigIntOf(low)
-    val result = BigFraction.of(
-        if (negative) -magnitude else magnitude,
-        (bigIntOf(value.dHi) shl 64) + bigIntOf(value.dLo.toULong()),
-    )
-    return meter.visit(result)
-}
 
 internal fun copyOrder(order: RationalBasisOrder, n: Int, meter: RationalMeter): RationalBasisOrder {
     require(order.rows.size == n && order.columns.size == n) { "order dimension mismatch" }
@@ -417,30 +329,6 @@ private class RationalLayout(val n: Int, order: RationalBasisOrder?, meter: Rati
     }
 }
 
-private class FixedArithmetic(private val meter: RationalMeter) {
-    private val ops = Frac128Ops()
-
-    private fun checked(value: Frac128): Frac128 {
-        if (ops.overflowed()) throw RationalOverflow()
-        return meter.visit(value)
-    }
-
-    fun times(a: Frac128, b: Frac128): Frac128 {
-        meter.arithmetic(a.bits().toLong() + b.bits())
-        return checked(ops.times(a, b))
-    }
-
-    fun minus(a: Frac128, b: Frac128): Frac128 {
-        meter.arithmetic(a.bits().toLong() + b.bits() + 1)
-        return checked(ops.minus(a, b))
-    }
-
-    fun reciprocal(a: Frac128): Frac128 {
-        meter.arithmetic(a.bits().toLong())
-        return checked(ops.reciprocal(a))
-    }
-}
-
 internal class BigArithmetic(private val meter: RationalMeter) {
     fun times(a: BigFraction, b: BigFraction): BigFraction {
         meter.arithmetic(a.bits().toLong() + b.bits())
@@ -456,101 +344,6 @@ internal class BigArithmetic(private val meter: RationalMeter) {
         meter.arithmetic(a.bits().toLong())
         return meter.visit(a.reciprocal())
     }
-}
-
-private class FixedRationalLu(val values: Array<Frac128>, val layout: RationalLayout)
-
-private fun buildFixed(
-    original: Array<BigFraction>,
-    n: Int,
-    proposed: RationalBasisOrder?,
-    meter: RationalMeter,
-): FixedRationalLu {
-    var order = proposed
-    while (true) {
-        meter.poll()
-        meter.builds++
-        if (order != null) meter.proposedAttempts++
-        val layout = RationalLayout(n, order, meter)
-        val arithmetic = FixedArithmetic(meter)
-        meter.array(original.size)
-        var fill = 0
-        val values = Array(original.size) { i ->
-            val value = original[i]
-            if (!value.isZero) meter.fill(++fill)
-            toFixed(value, meter)
-        }
-        try {
-            for (k in 0 until n) {
-                layout.pivot(k, order != null, meter) { !values[it].isZero }
-                val inverse = arithmetic.reciprocal(values[layout.index(k, k)])
-                for (i in k + 1 until n) {
-                    meter.step()
-                    val lower = layout.index(i, k)
-                    if (values[lower].isZero) continue
-                    val multiplier = arithmetic.times(values[lower], inverse)
-                    values[lower] = multiplier
-                    for (j in k + 1 until n) {
-                        meter.step()
-                        val upper = values[layout.index(k, j)]
-                        if (upper.isZero) continue
-                        val cell = layout.index(i, j)
-                        val old = values[cell]
-                        val value = arithmetic.minus(old, arithmetic.times(multiplier, upper))
-                        val nextFill = fill + (if (old.isZero) 0 else -1) + (if (value.isZero) 0 else 1)
-                        meter.fill(nextFill)
-                        fill = nextFill
-                        values[cell] = value
-                    }
-                }
-            }
-            return FixedRationalLu(values, layout)
-        } catch (_: RationalHintFailure) {
-            meter.fallbacks++
-            order = null
-        }
-    }
-}
-
-private fun solveFixed(
-    values: Array<Frac128>,
-    layout: RationalLayout,
-    rhs: Array<BigFraction>,
-    transpose: Boolean,
-    meter: RationalMeter,
-): List<BigFraction> {
-    val arithmetic = FixedArithmetic(meter)
-    val n = layout.n
-    meter.array(n)
-    val x = Array(n) { i ->
-        val value = rhs[if (transpose) layout.columns[i] else layout.rows[i]]
-        toFixed(value, meter)
-    }
-    for (i in 0 until n) {
-        meter.step()
-        for (j in 0 until i) {
-            meter.step()
-            val entry = values[if (transpose) layout.index(j, i) else layout.index(i, j)]
-            if (!entry.isZero && !x[j].isZero) x[i] = arithmetic.minus(x[i], arithmetic.times(entry, x[j]))
-        }
-        if (transpose) x[i] = arithmetic.times(x[i], arithmetic.reciprocal(values[layout.index(i, i)]))
-    }
-    for (i in n - 1 downTo 0) {
-        meter.step()
-        for (j in i + 1 until n) {
-            meter.step()
-            val entry = values[if (transpose) layout.index(j, i) else layout.index(i, j)]
-            if (!entry.isZero && !x[j].isZero) x[i] = arithmetic.minus(x[i], arithmetic.times(entry, x[j]))
-        }
-        if (!transpose) x[i] = arithmetic.times(x[i], arithmetic.reciprocal(values[layout.index(i, i)]))
-    }
-    meter.array(n)
-    val result = MutableList(n) { BigFraction.ZERO }
-    for (i in 0 until n) {
-        meter.step()
-        result[if (transpose) layout.rows[i] else layout.columns[i]] = toBig(x[i], meter)
-    }
-    return result
 }
 
 private class BigRationalLu(val values: Array<BigFraction>, val layout: RationalLayout)

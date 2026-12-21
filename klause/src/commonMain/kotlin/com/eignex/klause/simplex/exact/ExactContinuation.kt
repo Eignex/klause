@@ -3,20 +3,11 @@ package com.eignex.klause.simplex.exact
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.workScheduled
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.abs
-import com.eignex.util.numbers.bigIntOf
-import com.eignex.util.numbers.compareTo
-import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.saturatedAdd
-import com.eignex.util.numbers.shl
-import com.eignex.util.numbers.shr
-import com.eignex.util.numbers.toLong
-import com.eignex.util.numbers.toLongExact
-import com.eignex.util.numbers.unaryMinus
 import kotlin.time.TimeSource.Monotonic
 
 internal enum class ContinuationStatus { BASIC, LOWER, UPPER, FIXED, FREE }
-internal enum class ContinuationPhase { ADMISSION, INPUT, IMPORT, PROMOTION, REPAIR, FEASIBILITY, VERIFY }
+internal enum class ContinuationPhase { ADMISSION, INPUT, IMPORT, REPAIR, FEASIBILITY, VERIFY }
 internal enum class ContinuationDecline {
     INVALID_INPUT,
     INVALID_BASIS,
@@ -44,8 +35,6 @@ internal data class ExactContinuationLimits(
     val maxTimeNs: Long? = null,
     val maxImportPivots: Int = 128,
     val maxPivots: Int = 10000,
-    val startArbitraryPrecision: Boolean = false,
-    val preserveOverflowCheckpoint: Boolean = true,
 ) {
     init {
         require(maxRows >= 0 && maxColumns >= 0 && maxCells >= 0 && maxBits >= 24)
@@ -116,7 +105,6 @@ internal class ExactContinuationResult(
 )
 
 internal class ContinuationStop(val reason: ContinuationDecline) : RuntimeException()
-private class ContinuationOverflow : RuntimeException()
 
 internal class ContinuationBudget(val limits: ExactContinuationLimits, val token: ExecutionControl) {
     private val started = Monotonic.markNow()
@@ -201,10 +189,9 @@ internal class ContinuationBudget(val limits: ExactContinuationLimits, val token
     }
 }
 
-// Totals belong to one authority, including abandoned fixed-width operations. Tokens are invocation-local.
+// Totals belong to one authority. Tokens are invocation-local.
 internal class ExactContinuation(private var input: ExactContinuationInput) {
-    private var lane: ContinuationLane? = null
-    private var big = false
+    private var lane: RationalContinuationLane? = null
     private var work = 0L
     private var allocation = 0L
     private var elapsed = 0L
@@ -245,55 +232,34 @@ internal class ExactContinuation(private var input: ExactContinuationInput) {
         val oldImports = imports
         val oldPivots = pivots
         var builds = 0
-        var restarts = 0
         var repairs = 0
         var stop: ContinuationDecline? = null
         var result: LaneResult? = null
         try {
             val next = replacement ?: input
             validate(next, budget)
-            restarts += rebind(next, budget)
+            rebind(next, budget)
             eligible = true
-            if (lane == null && limits.startArbitraryPrecision) big = true
-            while (result == null) {
-                try {
-                    val current = lane ?: run {
-                        builds++
-                        (
-                            if (big) {
-                                RationalContinuationLane(input, BigFracOps, budget, ::admitScalarPeak)
-                            } else {
-                                RationalContinuationLane(input, Frac128Ops(), budget, ::admitScalarPeak)
-                            }
-                            ).also { lane = it }
-                    }
-                    result = current.advance(
-                        budget,
-                        beforeImport = {
-                            if (imports >= limits.maxImportPivots) {
-                                throw ContinuationStop(
-                                    ContinuationDecline.IMPORT_LIMIT,
-                                )
-                            }
-                        },
-                        imported = { imports++ },
-                        beforePivot = {
-                            if (pivots >= limits.maxPivots) throw ContinuationStop(ContinuationDecline.PIVOTS)
-                        },
-                        pivoted = { pivots++ },
-                        repaired = { repairs++ },
-                    )
-                } catch (_: ContinuationOverflow) {
-                    check(!big)
-                    val current = lane
-                    admitScalarPeak(current?.normalizedScalarPeak ?: 0)
-                    val promoted = if (limits.preserveOverflowCheckpoint) current?.promote(budget) else null
-                    lane = promoted
-                    big = true
-                    if (promoted != null) builds++
-                    restarts++
-                }
+            val current = lane ?: run {
+                builds++
+                RationalContinuationLane(input, budget, ::admitScalarPeak).also { lane = it }
             }
+            result = current.advance(
+                budget,
+                beforeImport = {
+                    if (imports >= limits.maxImportPivots) {
+                        throw ContinuationStop(
+                            ContinuationDecline.IMPORT_LIMIT,
+                        )
+                    }
+                },
+                imported = { imports++ },
+                beforePivot = {
+                    if (pivots >= limits.maxPivots) throw ContinuationStop(ContinuationDecline.PIVOTS)
+                },
+                pivoted = { pivots++ },
+                repaired = { repairs++ },
+            )
         } catch (declined: ContinuationStop) {
             result = null
             stop = declined.reason
@@ -306,7 +272,7 @@ internal class ExactContinuation(private var input: ExactContinuationInput) {
         }
         account(budget.work, budget.allocation, budget.elapsedNs)
         val metrics = ExactContinuationMetrics(
-            eligible, builds, imports - oldImports, pivots - oldPivots, repairs, restarts,
+            eligible, builds, imports - oldImports, pivots - oldPivots, repairs, 0,
             budget.work, budget.allocation, budget.elapsedNs, budget.phase, stop,
             lane?.pivots ?: 0, lane?.position ?: 0, attempts++ > 0,
             workByPhase = budget.workByPhase.toMap(), allocationByPhase = budget.allocationByPhase.toMap(),
@@ -314,33 +280,21 @@ internal class ExactContinuation(private var input: ExactContinuationInput) {
         return ExactContinuationResult(result?.values, result?.ray, result?.headings, result?.statuses, metrics)
     }
 
-    private fun rebind(next: ExactContinuationInput, budget: ContinuationBudget): Int {
-        if (next === input) return 0
+    private fun rebind(next: ExactContinuationInput, budget: ContinuationBudget) {
+        if (next === input) return
         budget.phase = ContinuationPhase.INPUT
         budget.step(input.m.toLong() + input.total + input.columns.sumOf { it.size.toLong() })
         if (next.columns != input.columns || next.rhs != input.rhs) {
             throw ContinuationStop(ContinuationDecline.INVALID_INPUT)
         }
-        var restarts = 0
         if (next.lower != input.lower || next.upper != input.upper ||
             next.lowerStrict != input.lowerStrict || next.upperStrict != input.upperStrict
         ) {
             val current = lane
             if (current == null || !current.ready) throw ContinuationStop(ContinuationDecline.INVALID_INPUT)
-            try {
-                current.rebind(next, budget)
-            } catch (_: ContinuationOverflow) {
-                check(!big)
-                admitScalarPeak(current.normalizedScalarPeak)
-                val promoted = if (budget.limits.preserveOverflowCheckpoint) current.promote(budget) else null
-                promoted?.rebind(next, budget)
-                lane = promoted
-                big = true
-                restarts++
-            }
+            current.rebind(next, budget)
         }
         input = next
-        return restarts
     }
 
     private fun admitScalarPeak(bits: Int) {
@@ -350,10 +304,8 @@ internal class ExactContinuation(private var input: ExactContinuationInput) {
     @Suppress("ThrowsCount")
     private fun validate(input: ExactContinuationInput, budget: ContinuationBudget) {
         if (normalizedScalarPeak > budget.limits.maxBits) throw ContinuationStop(ContinuationDecline.BITS)
-        var oversized = false
         fun visit(value: BigFraction): BigFraction {
             val bits = value.maxBitLength()
-            if (bits > 127) oversized = true
             return budget.fraction(value).also { admitScalarPeak(bits) }
         }
         budget.step()
@@ -413,7 +365,6 @@ internal class ExactContinuation(private var input: ExactContinuationInput) {
             }
         }
         input.rhs.forEach(::visit)
-        if (lane == null && oversized) big = true
     }
 }
 
@@ -424,137 +375,72 @@ private class LaneResult(
     val statuses: List<ContinuationStatus>? = null,
 )
 
-private interface ContinuationLane {
-    val normalizedScalarPeak: Int
-    val pivots: Int
-    val position: Int
-    val ready: Boolean
-    fun promote(budget: ContinuationBudget): ContinuationLane
-    fun rebind(input: ExactContinuationInput, budget: ContinuationBudget)
-    fun advance(
-        budget: ContinuationBudget,
-        beforeImport: () -> Unit,
-        imported: () -> Unit,
-        beforePivot: () -> Unit,
-        pivoted: () -> Unit,
-        repaired: () -> Unit,
-    ): LaneResult
-}
-
-private class ContinuationCheckpoint<F>(
-    val table: List<MutableList<F>>,
-    val headings: MutableList<Int>,
-    val seats: MutableList<F>,
-    val seatEpsilon: MutableList<F>?,
-    val statuses: MutableList<ContinuationStatus>,
-    val lower: List<F?>,
-    val upper: List<F?>,
-    val position: Int,
-    val pivots: Int,
-    val ordered: Boolean,
-    val scalarPeak: Int,
-)
-
 // Bounded-variable feasibility simplex with Bland's smallest-index rule on both the leaving and entering choice
 // (R. G. Bland, "New finite pivoting rules for the simplex method", Math. Oper. Res. 2(2), 1977,
 // https://doi.org/10.1287/moor.2.2.103). Strict sides carry a symbolic infinitesimal as in B. Dutertre and
 // L. de Moura, "A fast linear-arithmetic solver for DPLL(T)", CAV 2006, https://doi.org/10.1007/11817963_11.
-private class RationalContinuationLane<F>(
+private class RationalContinuationLane(
     private var input: ExactContinuationInput,
-    private val ops: FracOps<F>,
     budget: ContinuationBudget,
     private val admitScalarPeak: (Int) -> Unit,
-    checkpoint: ContinuationCheckpoint<F>? = null,
-) : ContinuationLane {
+) {
     private val width = input.total + 1
-    private var table: List<MutableList<F>>
+    private var table: List<MutableList<BigFraction>>
     private var headings: MutableList<Int>
-    private var seats: MutableList<F>
-    private var seatEpsilon: MutableList<F>?
+    private var seats: MutableList<BigFraction>
+    private var seatEpsilon: MutableList<BigFraction>?
     private var statuses: MutableList<ContinuationStatus>
-    private var lower: List<F?>
-    private var upper: List<F?>
-    override var position = 0
+    private var lower: List<BigFraction?>
+    private var upper: List<BigFraction?>
+    var position = 0
         private set
-    override var pivots = 0
+    var pivots = 0
         private set
     private var ordered = false
-    override val ready get() = position == input.m && ordered
+    val ready get() = position == input.m && ordered
     private var scalarPeak = 0
         set(value) {
             field = value
             admitScalarPeak(value)
         }
-    override val normalizedScalarPeak get() = scalarPeak
+    val normalizedScalarPeak get() = scalarPeak
 
     init {
-        if (checkpoint != null) {
-            table = checkpoint.table
-            headings = checkpoint.headings
-            seats = checkpoint.seats
-            seatEpsilon = checkpoint.seatEpsilon
-            statuses = checkpoint.statuses
-            lower = checkpoint.lower
-            upper = checkpoint.upper
-            position = checkpoint.position
-            pivots = checkpoint.pivots
-            ordered = checkpoint.ordered
-            scalarPeak = checkpoint.scalarPeak
-        } else {
-            budget.step(input.m.toLong() * width, input.m.toLong() * width * 8L + input.total * 48L)
-            headings = MutableList(input.m) { input.n + it }
-            statuses = MutableList(input.total, ::canonical)
-            lower = input.lower.map { it?.let { value -> fromBig(value, budget) } }
-            upper = input.upper.map { it?.let { value -> fromBig(value, budget) } }
-            table = List(input.m) { row ->
-                MutableList(width) { j ->
-                    when (j) {
-                        input.n + row -> ops.one
-                        width - 1 -> fromBig(input.rhs[row], budget)
-                        else -> ops.zero
-                    }
+        budget.step(input.m.toLong() * width, input.m.toLong() * width * 8L + input.total * 48L)
+        headings = MutableList(input.m) { input.n + it }
+        statuses = MutableList(input.total, ::canonical)
+        lower = input.lower.map { it?.let { value -> admit(value, budget) } }
+        upper = input.upper.map { it?.let { value -> admit(value, budget) } }
+        table = List(input.m) { row ->
+            MutableList(width) { j ->
+                when (j) {
+                    input.n + row -> BigFraction.ONE
+                    width - 1 -> admit(input.rhs[row], budget)
+                    else -> BigFraction.ZERO
                 }
             }
-            for (j in input.columns.indices) {
-                for ((row, value) in input.columns[j]) table[row][j] = fromBig(value, budget)
-            }
-            seats = MutableList(input.total) { j ->
-                val status = input.statuses[j].takeUnless { it == ContinuationStatus.BASIC } ?: canonical(j)
-                statuses[j] = if (j >= input.n) ContinuationStatus.BASIC else status
-                endpoint(j, status)
-            }
-            seatEpsilon = if (input.hasStrictSides) {
-                budget.step(input.total.toLong(), input.total * 8L)
-                MutableList(input.total) { j -> endpointEpsilon(j, statuses[j]) }
-            } else {
-                null
-            }
+        }
+        for (j in input.columns.indices) {
+            for ((row, value) in input.columns[j]) table[row][j] = admit(value, budget)
+        }
+        seats = MutableList(input.total) { j ->
+            val status = input.statuses[j].takeUnless { it == ContinuationStatus.BASIC } ?: canonical(j)
+            statuses[j] = if (j >= input.n) ContinuationStatus.BASIC else status
+            endpoint(j, status)
+        }
+        seatEpsilon = if (input.hasStrictSides) {
+            budget.step(input.total.toLong(), input.total * 8L)
+            MutableList(input.total) { j -> endpointEpsilon(j, statuses[j]) }
+        } else {
+            null
         }
     }
 
-    override fun promote(budget: ContinuationBudget): ContinuationLane {
-        check(ops !== BigFracOps)
-        budget.phase = ContinuationPhase.PROMOTION
-        // Pivots and rebinds publish atomically, so overflow leaves this checkpoint authoritative.
-        budget.step(input.m.toLong() * width + input.total * 6L, input.m.toLong() * width * 8L + input.total * 64L)
-        val checkpoint = ContinuationCheckpoint(
-            table.map { row -> row.map { toBig(it, budget) }.toMutableList() },
-            headings.toMutableList(),
-            seats.map { toBig(it, budget) }.toMutableList(),
-            seatEpsilon?.map { toBig(it, budget) }?.toMutableList(),
-            statuses.toMutableList(),
-            lower.map { it?.let { value -> toBig(value, budget) } },
-            upper.map { it?.let { value -> toBig(value, budget) } },
-            position, pivots, ordered, scalarPeak,
-        )
-        return RationalContinuationLane(input, BigFracOps, budget, admitScalarPeak, checkpoint)
-    }
-
-    override fun rebind(input: ExactContinuationInput, budget: ContinuationBudget) {
+    fun rebind(input: ExactContinuationInput, budget: ContinuationBudget) {
         check(ready)
         budget.step(input.total.toLong() * 6L, input.total * 64L)
-        val nextLower = input.lower.map { it?.let { value -> fromBig(value, budget) } }
-        val nextUpper = input.upper.map { it?.let { value -> fromBig(value, budget) } }
+        val nextLower = input.lower.map { it?.let { value -> admit(value, budget) } }
+        val nextUpper = input.upper.map { it?.let { value -> admit(value, budget) } }
         val nextStatuses = statuses.mapIndexed { j, status ->
             if (status == ContinuationStatus.BASIC) status else when {
                 input.lower[j] != null && input.lower[j] == input.upper[j] -> ContinuationStatus.FIXED
@@ -568,15 +454,15 @@ private class RationalContinuationLane<F>(
             when (status) {
                 ContinuationStatus.LOWER, ContinuationStatus.FIXED -> requireNotNull(nextLower[j])
                 ContinuationStatus.UPPER -> requireNotNull(nextUpper[j])
-                else -> ops.zero
+                else -> BigFraction.ZERO
             }
         }.toMutableList()
         val nextEpsilon = if (input.hasStrictSides) {
             nextStatuses.mapIndexed { j, status ->
                 when {
-                    status == ContinuationStatus.LOWER && input.lowerIsStrict(j) -> ops.one
-                    status == ContinuationStatus.UPPER && input.upperIsStrict(j) -> ops.minusOne
-                    else -> ops.zero
+                    status == ContinuationStatus.LOWER && input.lowerIsStrict(j) -> BigFraction.ONE
+                    status == ContinuationStatus.UPPER && input.upperIsStrict(j) -> BigFraction.MINUS_ONE
+                    else -> BigFraction.ZERO
                 }
             }.toMutableList()
         } else null
@@ -589,7 +475,7 @@ private class RationalContinuationLane<F>(
         seatEpsilon = nextEpsilon
     }
 
-    override fun advance(
+    fun advance(
         budget: ContinuationBudget,
         beforeImport: () -> Unit,
         imported: () -> Unit,
@@ -606,7 +492,7 @@ private class RationalContinuationLane<F>(
             if (target !in headings) {
                 val row = headings.indices.firstOrNull {
                     budget.step()
-                    headings[it] !in input.headings && !ops.isZero(table[it][target])
+                    headings[it] !in input.headings && !table[it][target].isZero
                 }
                 if (row == null) {
                     budget.phase = ContinuationPhase.REPAIR
@@ -666,7 +552,12 @@ private class RationalContinuationLane<F>(
         return null
     }
 
-    private fun violation(row: Int, values: List<F>, epsilon: List<F>?, budget: ContinuationBudget): Int {
+    private fun violation(
+        row: Int,
+        values: List<BigFraction>,
+        epsilon: List<BigFraction>?,
+        budget: ContinuationBudget,
+    ): Int {
         val column = headings[row]
         val value = values[column]
         if (lower[column]?.let {
@@ -680,14 +571,18 @@ private class RationalContinuationLane<F>(
         return 0
     }
 
-    private fun compare(a: F, b: F, budget: ContinuationBudget): Int {
-        preflight(a, b, budget)
-        val result = ops.compare(a, b)
-        if (ops.overflowed()) throw ContinuationOverflow()
-        return result
+    private fun compare(a: BigFraction, b: BigFraction, budget: ContinuationBudget): Int {
+        budget.preflight(a, b)
+        return a.compareTo(b)
     }
 
-    private fun compareValue(value: F, epsilon: F?, bound: F, boundEpsilon: F, budget: ContinuationBudget): Int {
+    private fun compareValue(
+        value: BigFraction,
+        epsilon: BigFraction?,
+        bound: BigFraction,
+        boundEpsilon: BigFraction,
+        budget: ContinuationBudget,
+    ): Int {
         val comparison = compare(value, bound, budget)
         return if (comparison == 0 && epsilon != null) compare(epsilon, boundEpsilon, budget) else comparison
     }
@@ -696,7 +591,7 @@ private class RationalContinuationLane<F>(
         for (j in 0 until input.total) {
             budget.step()
             if (statuses[j] == ContinuationStatus.BASIC) continue
-            val sign = ops.signum(table[row][j])
+            val sign = table[row][j].signum()
             if (sign == 0) continue
             val increasing = -sign == direction
             val movable = if (increasing) {
@@ -709,14 +604,14 @@ private class RationalContinuationLane<F>(
         return null
     }
 
-    private fun values(budget: ContinuationBudget): List<F> {
+    private fun values(budget: ContinuationBudget): List<BigFraction> {
         budget.step(bytes = input.total * 8L)
         val result = seats.toMutableList()
         for (row in headings.indices) {
             var value = table[row][width - 1]
             for (j in 0 until input.total) {
                 budget.step()
-                if (statuses[j] != ContinuationStatus.BASIC && !ops.isZero(seats[j])) {
+                if (statuses[j] != ContinuationStatus.BASIC && !seats[j].isZero) {
                     value = subtract(value, multiply(table[row][j], seats[j], budget), budget)
                 }
             }
@@ -725,15 +620,15 @@ private class RationalContinuationLane<F>(
         return result
     }
 
-    private fun epsilonValues(budget: ContinuationBudget): List<F>? {
+    private fun epsilonValues(budget: ContinuationBudget): List<BigFraction>? {
         val epsilon = seatEpsilon ?: return null
         budget.step(bytes = input.total * 8L)
         val result = epsilon.toMutableList()
         for (row in headings.indices) {
-            var value = ops.zero
+            var value = BigFraction.ZERO
             for (j in 0 until input.total) {
                 budget.step()
-                if (statuses[j] != ContinuationStatus.BASIC && !ops.isZero(epsilon[j])) {
+                if (statuses[j] != ContinuationStatus.BASIC && !epsilon[j].isZero) {
                     value = subtract(value, multiply(table[row][j], epsilon[j], budget), budget)
                 }
             }
@@ -742,9 +637,13 @@ private class RationalContinuationLane<F>(
         return result
     }
 
-    private fun materialize(values: List<F>, epsilon: List<F>?, budget: ContinuationBudget): List<BigFraction> {
-        if (epsilon == null) return values.map { toBig(it, budget) }
-        var step = ops.one
+    private fun materialize(
+        values: List<BigFraction>,
+        epsilon: List<BigFraction>?,
+        budget: ContinuationBudget,
+    ): List<BigFraction> {
+        if (epsilon == null) return values.map { budget.fraction(it) }
+        var step = BigFraction.ONE
         for (j in values.indices) {
             budget.step()
             lower[j]?.let {
@@ -752,7 +651,7 @@ private class RationalContinuationLane<F>(
             }
             upper[j]?.let {
                 step = finiteStep(
-                    step, subtract(it, values[j], budget), multiply(ops.minusOne, epsilon[j], budget),
+                    step, subtract(it, values[j], budget), multiply(BigFraction.MINUS_ONE, epsilon[j], budget),
                     input.upperIsStrict(j), budget,
                 )
             }
@@ -772,20 +671,26 @@ private class RationalContinuationLane<F>(
                     throw ContinuationStop(ContinuationDecline.CANDIDATE)
                 }
             }
-            toBig(point, budget)
+            budget.fraction(point)
         }
     }
 
-    private fun finiteStep(step: F, slack: F, slope: F, strict: Boolean, budget: ContinuationBudget): F {
-        val sign = compare(slack, ops.zero, budget)
-        val direction = compare(slope, ops.zero, budget)
+    private fun finiteStep(
+        step: BigFraction,
+        slack: BigFraction,
+        slope: BigFraction,
+        strict: Boolean,
+        budget: ContinuationBudget,
+    ): BigFraction {
+        val sign = compare(slack, BigFraction.ZERO, budget)
+        val direction = compare(slope, BigFraction.ZERO, budget)
         if (sign < 0 || (sign == 0 && (direction < 0 || (strict && direction == 0)))) {
             throw ContinuationStop(ContinuationDecline.CANDIDATE)
         }
         if (sign == 0 || direction >= 0) return step
         // Stay below every slack crossing, preserving both strict and closed source sides.
-        val crossing = multiply(slack, reciprocal(multiply(ops.minusOne, slope, budget), budget), budget)
-        val limit = multiply(ops.half, crossing, budget)
+        val crossing = multiply(slack, reciprocal(multiply(BigFraction.MINUS_ONE, slope, budget), budget), budget)
+        val limit = multiply(HALF, crossing, budget)
         return if (compare(limit, step, budget) < 0) limit else step
     }
 
@@ -793,7 +698,7 @@ private class RationalContinuationLane<F>(
         ray = List(input.m) { i ->
             // Transformed logical columns are B^-1 I, including when a logical enters the basis.
             val value = table[row][input.n + i]
-            toBig(if (direction > 0) multiply(ops.minusOne, value, budget) else value, budget)
+            budget.fraction(if (direction > 0) multiply(BigFraction.MINUS_ONE, value, budget) else value)
         },
     )
 
@@ -804,7 +709,7 @@ private class RationalContinuationLane<F>(
         val inverse = reciprocal(table[row][enter], budget)
         for (j in 0 until width) next[row][j] = multiply(table[row][j], inverse, budget)
         for (i in headings.indices) {
-            if (i == row || ops.isZero(table[i][enter])) continue
+            if (i == row || table[i][enter].isZero) continue
             for (j in 0 until width) {
                 next[i][j] = subtract(table[i][j], multiply(table[i][enter], next[row][j], budget), budget)
             }
@@ -826,107 +731,49 @@ private class RationalContinuationLane<F>(
         else -> ContinuationStatus.FREE
     }
 
-    private fun endpoint(j: Int, status: ContinuationStatus): F = when (status) {
+    private fun endpoint(j: Int, status: ContinuationStatus): BigFraction = when (status) {
         ContinuationStatus.LOWER, ContinuationStatus.FIXED -> requireNotNull(lower[j])
         ContinuationStatus.UPPER -> requireNotNull(upper[j])
-        else -> ops.zero
+        else -> BigFraction.ZERO
     }
 
-    private fun lowerEpsilon(j: Int): F = if (input.lowerIsStrict(j)) ops.one else ops.zero
-    private fun upperEpsilon(j: Int): F = if (input.upperIsStrict(j)) ops.minusOne else ops.zero
+    private fun lowerEpsilon(j: Int): BigFraction = if (input.lowerIsStrict(j)) BigFraction.ONE else BigFraction.ZERO
+    private fun upperEpsilon(j: Int): BigFraction =
+        if (input.upperIsStrict(j)) BigFraction.MINUS_ONE else BigFraction.ZERO
 
-    private fun endpointEpsilon(j: Int, status: ContinuationStatus): F = when (status) {
+    private fun endpointEpsilon(j: Int, status: ContinuationStatus): BigFraction = when (status) {
         ContinuationStatus.LOWER -> lowerEpsilon(j)
         ContinuationStatus.UPPER -> upperEpsilon(j)
-        else -> ops.zero
+        else -> BigFraction.ZERO
     }
 
-    private fun checked(value: F, budget: ContinuationBudget): F {
-        if (ops.overflowed()) throw ContinuationOverflow()
-        if (value is BigFraction) {
-            budget.fraction(value)
-            scalarPeak = maxOf(scalarPeak, value.maxBitLength())
-        } else {
-            value as Frac128
-            val negative = value.nHi < 0L
-            val low = if (negative) 0uL - value.nLo.toULong() else value.nLo.toULong()
-            val high = if (negative) value.nHi.toULong().inv() + if (low == 0uL) 1uL else 0uL else value.nHi.toULong()
-            fun bits(hi: ULong, lo: ULong) = if (hi == 0uL) {
-                64 - lo.countLeadingZeroBits()
-            } else {
-                128 - hi.countLeadingZeroBits()
-            }
-            val size = maxOf(bits(high, low), bits(value.dHi.toULong(), value.dLo.toULong()))
-            if (size > budget.limits.maxBits) {
-                throw ContinuationStop(ContinuationDecline.BITS)
-            }
-            budget.step(bytes = 48L)
-            scalarPeak = maxOf(scalarPeak, size)
-        }
+    private fun admit(value: BigFraction, budget: ContinuationBudget): BigFraction {
+        budget.fraction(value)
+        scalarPeak = maxOf(scalarPeak, value.maxBitLength())
         return value
     }
 
-    private fun preflight(a: F, b: F, budget: ContinuationBudget) {
-        if (a is BigFraction && b is BigFraction) budget.preflight(a, b) else budget.step()
+    private fun multiply(a: BigFraction, b: BigFraction, budget: ContinuationBudget): BigFraction {
+        budget.preflight(a, b)
+        return admit(a * b, budget)
     }
 
-    private fun multiply(a: F, b: F, budget: ContinuationBudget): F {
-        preflight(a, b, budget)
-        return checked(ops.times(a, b), budget)
+    private fun subtract(a: BigFraction, b: BigFraction, budget: ContinuationBudget): BigFraction {
+        budget.preflight(a, b)
+        return admit(a - b, budget)
     }
 
-    private fun subtract(a: F, b: F, budget: ContinuationBudget): F {
-        preflight(a, b, budget)
-        return checked(ops.minus(a, b), budget)
+    private fun add(a: BigFraction, b: BigFraction, budget: ContinuationBudget): BigFraction {
+        budget.preflight(a, b)
+        return admit(a + b, budget)
     }
 
-    private fun add(a: F, b: F, budget: ContinuationBudget): F {
-        preflight(a, b, budget)
-        return checked(ops.plus(a, b), budget)
+    private fun reciprocal(a: BigFraction, budget: ContinuationBudget): BigFraction {
+        budget.preflight(a, a)
+        return admit(a.reciprocal(), budget)
     }
 
-    private fun reciprocal(a: F, budget: ContinuationBudget): F {
-        preflight(a, a, budget)
-        return checked(ops.reciprocal(a), budget)
-    }
-
-    @Suppress("UNCHECKED_CAST")
-    private fun fromBig(value: BigFraction, budget: ContinuationBudget): F {
-        budget.fraction(value)
-        val bits = value.maxBitLength()
-        scalarPeak = maxOf(scalarPeak, bits)
-        if (ops === BigFracOps) return value as F
-        if (bits > 127) throw ContinuationOverflow()
-        val smallNum = value.numeratorLongOrNull()
-        val smallDen = value.denominatorLongOrNull()
-        if (smallNum != null && smallDen != null) {
-            return Frac128(if (smallNum < 0L) -1L else 0L, smallNum, 0L, smallDen) as F
-        }
-        val negative = value.signum() < 0
-        val magnitude = value.num.abs()
-        val low = magnitude.toLong()
-        val high = (magnitude shr 64).toLong()
-        return Frac128(
-            if (negative) high.inv() + if (low == 0L) 1L else 0L else high,
-            if (negative) -low else low,
-            (value.den shr 64).toLongExact(),
-            value.den.toLong(),
-        ) as F
-    }
-
-    private fun toBig(value: F, budget: ContinuationBudget): BigFraction {
-        if (value is BigFraction) return budget.fraction(value)
-        value as Frac128
-        val negative = value.nHi < 0
-        val low = if (negative) 0uL - value.nLo.toULong() else value.nLo.toULong()
-        val high = if (negative) value.nHi.toULong().inv() + if (value.nLo == 0L) 1uL else 0uL else value.nHi.toULong()
-        budget.step(256, 256)
-        val magnitude = (bigIntOf(high) shl 64) + bigIntOf(low)
-        return budget.fraction(
-            BigFraction.of(
-                if (negative) -magnitude else magnitude,
-                (bigIntOf(value.dHi) shl 64) + bigIntOf(value.dLo.toULong()),
-            ),
-        )
+    private companion object {
+        val HALF: BigFraction = BigFraction.of(1L, 2L)
     }
 }

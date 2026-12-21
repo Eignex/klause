@@ -323,7 +323,7 @@ class ReconstructedCertificateTest {
     }
 
     @Test
-    fun `fixed arithmetic overflow should restart the full point from rational authority`() {
+    fun `wide point coordinates should verify directly from rational authority`() {
         val huge = BigFraction.of(BIG_ONE shl 100, BIG_ONE)
         val one = ExactLpNumber.of(1L)
         val h = ExactLpNumber.of(huge)
@@ -342,7 +342,7 @@ class ReconstructedCertificateTest {
 
         assertEquals(BigFraction.ONE, result.witness?.objective)
         assertEquals(listOf(huge, huge), result.witness?.primal)
-        assertTrue(result.metrics.verificationRestarts > 0)
+        assertEquals(0, result.metrics.verificationRestarts)
     }
 
     @Test

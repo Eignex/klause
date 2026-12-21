@@ -146,8 +146,6 @@ internal data class LpSolveContext(
     val certificationPolicy: LpCertificationPolicy = ProductionLpCertificationPolicy,
     val onRefinementBasisVerification: ((ExactBasisMetrics) -> Unit)? = null,
     val sparsePointRecovery: Boolean = false,
-    val startArbitraryPrecision: Boolean = false,
-    val preserveOverflowCheckpoint: Boolean = true,
     val onQuery: ((LpQueryObservation) -> Unit)? = null,
     // Deductions consume float results within tolerances. The finite pipeline selects this mode from source semantics.
     val numericalDeductions: Boolean = false,
@@ -156,10 +154,7 @@ internal data class LpSolveContext(
     val reconstructionLimits: ReconstructionLimits = ReconstructionLimits(),
     val basisLimits: ExactBasisLimits = ExactBasisLimits(),
 ) {
-    val continuationLimits get() = exactContinuationLimits ?: ExactContinuationLimits(
-        startArbitraryPrecision = startArbitraryPrecision,
-        preserveOverflowCheckpoint = preserveOverflowCheckpoint,
-    )
+    val continuationLimits get() = exactContinuationLimits ?: ExactContinuationLimits()
 
     companion object {
         val Production = LpSolveContext()

@@ -231,35 +231,32 @@ class LpClaimTest {
 
     @Test
     fun `unchanged real leaves should consume a compatible checked optimum`() {
-        for (arbitrary in listOf(false, true)) {
-            val parsed = Mps.parse(
-                "NAME CLAIM\nROWS\n N COST\n E ROW\nCOLUMNS\n X COST 1 ROW 2\n" +
-                    "RHS\n R ROW 3\nBOUNDS\n UP B X 10\nENDATA",
-            )
-            val compiled = parsed.toProblem()
-            val source = assertNotNull(parsed.toLinearSourceProblem())
-            val problem = compiled.model
-            val objective = assertNotNull(compiled.objective).toLinearObjective()
-            val sink = LpStatsSink(LpRoute.STANDALONE)
-            val sample = Sample(booleanArrayOf(), longArrayOf())
+        val parsed = Mps.parse(
+            "NAME CLAIM\nROWS\n N COST\n E ROW\nCOLUMNS\n X COST 1 ROW 2\n" +
+                "RHS\n R ROW 3\nBOUNDS\n UP B X 10\nENDATA",
+        )
+        val compiled = parsed.toProblem()
+        val source = assertNotNull(parsed.toLinearSourceProblem())
+        val problem = compiled.model
+        val objective = assertNotNull(compiled.objective).toLinearObjective()
+        val sink = LpStatsSink(LpRoute.STANDALONE)
+        val sample = Sample(booleanArrayOf(), longArrayOf())
 
-            val context = LpSolveContext(startArbitraryPrecision = arbitrary)
-            LeafRealSolver(problem, objective, context = context, sink = sink).use { owner ->
-                repeat(2) {
-                    val result = owner.solve(sample)
-                    assertEquals(LpVerdict.ATTAINED_OPTIMUM, result.verdict)
-                    val reals = assertNotNull(result.exactReals)
-                    assertEquals(BigFraction.ofLong(3L) * BigFraction.ofLong(2L).reciprocal(),
-                        assertNotNull(source.checkMpsWitness(listOf(reals[compiled.columns.single().id])))
-                            .values.single())
-                }
+        LeafRealSolver(problem, objective, context = LpSolveContext(), sink = sink).use { owner ->
+            repeat(2) {
+                val result = owner.solve(sample)
+                assertEquals(LpVerdict.ATTAINED_OPTIMUM, result.verdict)
+                val reals = assertNotNull(result.exactReals)
+                assertEquals(BigFraction.ofLong(3L) * BigFraction.ofLong(2L).reciprocal(),
+                    assertNotNull(source.checkMpsWitness(listOf(reals[compiled.columns.single().id])))
+                        .values.single())
             }
-
-            val phases = sink.snapshot().phases
-            assertEquals(1L, assertNotNull(phases["CLAIM_ATTAINED_OPTIMUM_STANDALONE"]).outcomes["REUSED"])
-            assertEquals(mapOf("ATTAINED_OPTIMUM" to 2L),
-                assertNotNull(phases["CLAIM_CONSUMPTION_STANDALONE"]).outcomes)
         }
+
+        val phases = sink.snapshot().phases
+        assertEquals(1L, assertNotNull(phases["CLAIM_ATTAINED_OPTIMUM_STANDALONE"]).outcomes["REUSED"])
+        assertEquals(mapOf("ATTAINED_OPTIMUM" to 2L),
+            assertNotNull(phases["CLAIM_CONSUMPTION_STANDALONE"]).outcomes)
     }
 
     @Test
