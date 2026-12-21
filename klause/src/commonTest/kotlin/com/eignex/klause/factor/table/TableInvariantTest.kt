@@ -24,6 +24,25 @@ import kotlin.test.assertTrue
 class TableInvariantTest {
 
     @Test
+    fun `a probe between dense and sparse supports should preserve the original distances`() {
+        val tuples = LongArray(130 * 2) { cell ->
+            val row = cell / 2
+            if (cell % 2 == 1) row.toLong() else if (row == 129) 1L else 0L
+        }
+        val table = Table(intArrayOf(0, 1), tuples)
+        val problem = Problem(0, 2, arrayOf(IntDomain(0, 1), IntDomain(0, 129)), arrayOf<Factor>(table))
+        val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
+        state.assignment.setInt(0, 0)
+        state.assignment.setInt(1, 129)
+        state.recompute()
+
+        val delta = state.factors[0].deltaIfIntSet(state, 0, 0, 1L)
+
+        assertEquals(-1, delta)
+        assertEquals(1, state.factors[0].violationDegree(state, 0))
+    }
+
+    @Test
     fun `indexed and interval scores should remain exact across repeated coordinates and compound probes`() {
         val xs = intArrayOf(0, 1, 0)
         val tuples = longArrayOf(0, 0, 0, 1, 2, 1, 2, 1, 2, 0, 2, 1, 1, 1, 1)

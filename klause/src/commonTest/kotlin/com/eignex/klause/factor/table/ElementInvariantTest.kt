@@ -22,6 +22,22 @@ import kotlin.test.assertTrue
 
 class ElementInvariantTest {
     @Test
+    fun `an index probe should read its new value when the selected cell aliases the index`() {
+        val element = Element(0, 1, longArrayOf(2, 0), true, 0)
+        val problem = Problem(0, 3, Array(3) { IntDomain(0, 1) }, arrayOf<Factor>(element))
+        val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
+        state.assignment.setInt(0, 0)
+        state.assignment.setInt(1, 1)
+        state.assignment.setInt(2, 0)
+        state.recompute()
+
+        val delta = state.factors[0].deltaIfIntSet(state, 0, 0, 1L)
+
+        assertEquals(-1, delta)
+        assertEquals(1, state.factors[0].violationDegree(state, 0))
+    }
+
+    @Test
     fun `grading probes should retain the next matching index scan window`() {
         val cells = LongArray(65) { if (it == 1 || it == 40 || it == 64) 1L else 0L }
         val problem = Problem(

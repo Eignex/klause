@@ -138,7 +138,7 @@ internal class ElementInvariant(
     }
 }
 
-internal fun elementDegreeAt(
+private inline fun elementDegreeAt(
     idxVal: Long,
     resultVal: Long,
     len: Int,

@@ -80,7 +80,7 @@ internal class ExtensionalSupportIndex private constructor(val columns: Array<Co
             return if (end < starts.size) starts[end] else rows.size
         }
 
-        fun forEachRow(lower: Long, upper: Long, visit: (Int) -> Unit, poll: () -> Unit = {}) {
+        inline fun forEachRow(lower: Long, upper: Long, visit: (Int) -> Unit, poll: () -> Unit = {}) {
             var bucket = lowerBound(lower)
             while (bucket < values.size && values[bucket] <= upper) {
                 poll()

@@ -333,8 +333,8 @@ internal class TablePropagator(
             state.checkFiniteWork()
             state.domainAt(xs[it], atTrail)
         }
-        private val carves = Array(xs.size) { MutableLongIntMap() }
-        private val holes = Array(xs.size) { MutableLongIntMap() }
+        private val carves = arrayOfNulls<MutableLongIntMap>(xs.size)
+        private val holes = arrayOfNulls<MutableLongIntMap>(xs.size)
         private val lower = IntArray(xs.size) { -1 }
         private val upper = IntArray(xs.size) { -1 }
 
@@ -349,18 +349,20 @@ internal class TablePropagator(
         }
 
         fun holeLiteral(col: Int, value: Long): Int {
-            val cached = holes[col].getOrDefault(value, -1)
+            val cache = holes[col] ?: MutableLongIntMap().also { holes[col] = it }
+            val cached = cache.getOrDefault(value, -1)
             if (cached >= 0) return cached
             val lit = Lit.make(state.atomVarEq(xs[col], value), true)
-            holes[col].put(value, lit)
+            cache.put(value, lit)
             return lit
         }
 
         fun carvedAt(col: Int, value: Long): Int {
-            val cached = carves[col].getOrDefault(value, -2)
+            val cache = carves[col] ?: MutableLongIntMap().also { carves[col] = it }
+            val cached = cache.getOrDefault(value, -2)
             if (cached != -2) return cached
             val pos = state.carvedAt(xs[col], value)
-            carves[col].put(value, pos)
+            cache.put(value, pos)
             return pos
         }
     }
@@ -462,10 +464,17 @@ internal class TablePropagator(
         return fresh
     }
 
-    private fun cellFeasible(state: PropagationState, row: Int, col: Int, d: IntDomain): Boolean {
-        val lo = cellLo(row, col)
-        val hiC = cellHi(row, col)
-        return if (lo == hiC) lo in d else domainOverlapsRange(state, d, lo, hiC)
+    private fun rowFeasible(state: PropagationState, row: Int): Boolean {
+        for (col in 0 until arity) {
+            state.checkFiniteWork()
+            val domain = state.intDomains[xs[col]]
+            val lo = cellLo(row, col)
+            val upper = cellHi(row, col)
+            if (lo == upper) {
+                if (lo !in domain) return false
+            } else if (!domainOverlapsRange(state, domain, lo, upper)) return false
+        }
+        return true
     }
 
     private fun propagateBitset(state: PropagationState, s: TableStr2State): Boolean {
@@ -494,10 +503,7 @@ internal class TablePropagator(
             val feasible = if (delta) {
                 requireNotNull(s.live)[row ushr 6] and (1L shl (row and 63)) != 0L
             } else {
-                (0 until arity).all { col ->
-                    state.checkFiniteWork()
-                    cellFeasible(state, row, col, state.intDomains[xs[col]])
-                }
+                rowFeasible(state, row)
             }
             if (!feasible) {
                 if (!delta) s.rejectRow(row)
@@ -611,10 +617,7 @@ internal class TablePropagator(
             val feasible = if (delta) {
                 requireNotNull(s.live)[row ushr 6] and (1L shl (row and 63)) != 0L
             } else {
-                (0 until arity).all { col ->
-                    state.checkFiniteWork()
-                    cellFeasible(state, row, col, state.intDomains[xs[col]])
-                }
+                rowFeasible(state, row)
             }
             if (!feasible) {
                 if (!delta) s.rejectRow(row)
