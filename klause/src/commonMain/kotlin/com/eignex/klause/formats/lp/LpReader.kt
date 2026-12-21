@@ -58,8 +58,12 @@ private fun LpToken?.sense(): Sense? = when (this?.text) {
     else -> null
 }
 
+private enum class ColumnType { GENERAL, BINARY, SEMI }
+
 private class Column(val name: String, val index: Int) {
-    var type = LpColumnType.DEFAULT
+    var general = false
+    var declaredBinary = false
+    var semi = false
     var logicalBinary = false
     var guard: LpToken? = null
     var lower: BigFraction? = BigFraction.ZERO
@@ -77,11 +81,12 @@ private class Column(val name: String, val index: Int) {
         hasUpper = true
     }
 
-    fun validateGuard(semantics: EffectiveSourceSemantics) {
+    fun validate(semantics: EffectiveSourceSemantics, error: (String) -> Nothing) {
+        if (logicalBinary && semi) error("a logical operand cannot be semi-continuous")
+        if (declaredBinary && semi) error("column '$name' cannot be both binary and semi-continuous")
         val trigger = guard ?: return
-        val effectiveType = if (logicalBinary && type != LpColumnType.SEMI) LpColumnType.BINARY else type
-        if (effectiveType == LpColumnType.SEMI) trigger.error("indicator guard '$name' must be binary")
-        if (effectiveType != LpColumnType.GENERAL) return
+        if (semi) trigger.error("indicator guard '$name' must be binary")
+        if (!general || declaredBinary || logicalBinary) return
         val lo = if (hasLower || hasUpper) lower?.semantic()
         else requireNotNull(semantics.effective.undeclaredIntegers).lower?.let(SemanticRational::ofLong)
         val hi = if (hasLower || hasUpper) upper?.semantic()
@@ -94,7 +99,7 @@ private class Column(val name: String, val index: Int) {
     }
 
     fun snapshot(): LpParsedColumn =
-        LpParsedColumn(name, index, type, lower, upper, hasLower, hasUpper, guard != null)
+        LpParsedColumn(name, index, general, declaredBinary, semi, lower, upper, hasLower, hasUpper, guard != null)
 }
 
 private class Expression {
@@ -152,9 +157,9 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
                 }
 
                 Section.BOUNDS -> readBounds()
-                Section.GENERAL -> readTypes(LpColumnType.GENERAL)
-                Section.BINARY -> readTypes(LpColumnType.BINARY)
-                Section.SEMI -> readTypes(LpColumnType.SEMI)
+                Section.GENERAL -> readTypes(ColumnType.GENERAL)
+                Section.BINARY -> readTypes(ColumnType.BINARY)
+                Section.SEMI -> readTypes(ColumnType.SEMI)
                 Section.SOS -> readOrderedSets()
                 Section.GENERAL_CONSTRAINTS -> readGeneralConstraints()
                 Section.NONLINEAR_OBJECTIVE -> {
@@ -178,7 +183,7 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
         val expressions = MipExpressionSections(nonlinearObjective, nonlinearRows).takeUnless { it.isEmpty }
         if (nonlinearObjective == null) emptyObjective?.error("missing LP objective expression")
         val parsedColumns = columns.values.map { column ->
-            column.validateGuard(semantics)
+            column.validate(semantics, tokens::error)
             column.snapshot()
         }
         return LpModel(
@@ -650,8 +655,15 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
         return (type == "S1" || type == "S2") && tokens.peek(offset + 1)?.text == "::"
     }
 
-    private fun readTypes(type: LpColumnType) {
-        while (moreInSection()) readColumn().type = type
+    private fun readTypes(type: ColumnType) {
+        while (moreInSection()) {
+            val column = readColumn()
+            when (type) {
+                ColumnType.GENERAL -> column.general = true
+                ColumnType.BINARY -> column.declaredBinary = true
+                ColumnType.SEMI -> column.semi = true
+            }
+        }
     }
 
     private fun readColumn(): Column {

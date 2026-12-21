@@ -1,5 +1,6 @@
 package com.eignex.klause.formats.lp
 
+import com.eignex.klause.ir.LinearSourceExtension
 import com.eignex.klause.ir.LinearSourceIndicator
 import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.LinearSourceTerm
@@ -22,7 +23,10 @@ import com.eignex.klause.solver.pipeline.SourceSetup
 import com.eignex.klause.solver.pipeline.SourceSetupRequest
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.solver.validation.LinearSourceCheck
+import com.eignex.klause.solver.validation.checkLinearSourceWitness
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -386,6 +390,104 @@ class LpTest {
                     """.trimIndent(),
                 )
             }
+        }
+    }
+
+    @Test
+    fun `a semi integer column should preserve integrality and semi range in either section order`() {
+        val sections = listOf(
+            """
+            Generals
+              x
+            Semi-Continuous
+              x
+            """.trimIndent(),
+            """
+            Semi-Continuous
+              x
+            Generals
+              x
+            """.trimIndent(),
+        )
+        for (declaration in sections) {
+            val source = Lp.parse(
+                """
+                Subject To
+                Bounds
+                  2 <= x <= 3
+                $declaration
+                End
+                """.trimIndent(),
+            ).preparedLinear()
+
+            assertEquals(listOf(LinearSourceVariable("x", true, ofLong(0), ofLong(3))), source.variables)
+            val semi = assertIs<LinearSourceExtension.SemiRange>(source.extensions.single())
+            assertEquals(0, semi.column)
+            assertEquals(ofLong(2), semi.lower)
+            assertEquals(ofLong(3), semi.upper)
+            for (valid in listOf(0L, 2L, 3L)) {
+                assertIs<LinearSourceCheck.Accepted>(
+                    checkLinearSourceWitness(source, listOf(BigFraction.ofLong(valid)), ExecutionControl.Never),
+                )
+            }
+            for (invalid in listOf(BigFraction.ONE, BigFraction.of(bigIntOf(5), bigIntOf(2)))) {
+                assertIs<LinearSourceCheck.Rejected>(
+                    checkLinearSourceWitness(source, listOf(invalid), ExecutionControl.Never),
+                )
+            }
+        }
+    }
+
+    @Test
+    fun `a column declared in both binary and generals should remain binary`() {
+        val sections = listOf(
+            """
+            Subject To
+            Binary
+              b
+            Generals
+              b
+            End
+            """.trimIndent(),
+            """
+            Subject To
+            Generals
+              b
+            Binary
+              b
+            End
+            """.trimIndent(),
+        )
+        for (input in sections) {
+            val source = Lp.parse(input).preparedLinear()
+
+            assertEquals(listOf(LinearSourceVariable("b", true, ofLong(0), ofLong(1))), source.variables)
+            assertTrue(0 in source.binaryColumns)
+        }
+    }
+
+    @Test
+    fun `a column declared in both binary and semi continuous should be rejected`() {
+        val sections = listOf(
+            """
+            Subject To
+            Binary
+              x
+            Semi-Continuous
+              x
+            End
+            """.trimIndent(),
+            """
+            Subject To
+            Semi-Continuous
+              x
+            Binary
+              x
+            End
+            """.trimIndent(),
+        )
+        for (input in sections) {
+            assertFailsWith<LpFormatException> { Lp.parse(input) }
         }
     }
 

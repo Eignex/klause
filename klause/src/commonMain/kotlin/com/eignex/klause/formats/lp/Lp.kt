@@ -60,12 +60,12 @@ val lpSemantics: SourceSemantics = SourceSemantics(
     optimalityTolerance = numericalOptimalityTolerance,
 )
 
-internal enum class LpColumnType { DEFAULT, GENERAL, BINARY, SEMI }
-
 internal class LpParsedColumn(
     val name: String,
     val index: Int,
-    val type: LpColumnType,
+    val general: Boolean,
+    val declaredBinary: Boolean,
+    val semi: Boolean,
     val lower: BigFraction?,
     val upper: BigFraction?,
     val hasLower: Boolean,
@@ -231,14 +231,17 @@ class LpModel internal constructor(
             if (cancellation()) return null
             columnIndices[column.name] = column.index
             val logicalBinary = column.name in logicalBinaries
-            if (logicalBinary && column.type == LpColumnType.SEMI) {
+            if (logicalBinary && column.semi) {
                 lpError("a logical operand cannot be semi-continuous")
             }
-            val effectiveType = if (logicalBinary) LpColumnType.BINARY else column.type
-            val binary = effectiveType == LpColumnType.BINARY || column.guarded
+            val declaredBinary = column.declaredBinary || logicalBinary
+            if (declaredBinary && column.semi) {
+                lpError("column '${column.name}' cannot be both binary and semi-continuous")
+            }
+            val binary = declaredBinary || column.guarded
             if (binary) binaryColumns.add(column.index)
-            val declaration = columnDeclaration(column, effectiveType, binary)
-            variables += if (effectiveType == LpColumnType.SEMI) {
+            val declaration = columnDeclaration(column, declaredBinary, binary)
+            variables += if (column.semi) {
                 declaration.captureSemiRange(column.index, extensions, ::lpError)
             } else declaration
         }
@@ -315,15 +318,15 @@ class LpModel internal constructor(
 
     private fun columnDeclaration(
         column: LpParsedColumn,
-        effectiveType: LpColumnType,
+        declaredBinary: Boolean,
         binary: Boolean,
     ): LinearSourceVariable {
-        if (!binary) return nonbinaryDeclaration(column, effectiveType)
-        val general = if (effectiveType == LpColumnType.GENERAL) {
-            nonbinaryDeclaration(column, LpColumnType.GENERAL)
+        if (!binary) return nonbinaryDeclaration(column)
+        val integerDeclaration = if (column.general && !declaredBinary) {
+            nonbinaryDeclaration(column)
         } else null
-        val lower = general?.lower ?: column.lower?.semantic()
-        val upper = general?.upper ?: column.upper?.semantic()
+        val lower = integerDeclaration?.lower ?: column.lower?.semantic()
+        val upper = integerDeclaration?.upper ?: column.upper?.semantic()
         return LinearSourceVariable(
             column.name,
             true,
@@ -332,8 +335,8 @@ class LpModel internal constructor(
         )
     }
 
-    private fun nonbinaryDeclaration(column: LpParsedColumn, type: LpColumnType): LinearSourceVariable {
-        val integer = type == LpColumnType.GENERAL
+    private fun nonbinaryDeclaration(column: LpParsedColumn): LinearSourceVariable {
+        val integer = column.general
         if (column.hasLower || column.hasUpper) {
             return LinearSourceVariable(column.name, integer, column.lower?.semantic(), column.upper?.semantic())
         }
