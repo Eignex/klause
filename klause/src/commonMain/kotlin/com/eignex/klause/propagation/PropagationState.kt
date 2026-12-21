@@ -3,6 +3,7 @@ package com.eignex.klause.propagation
 import com.eignex.klause.factor.arithmetic.ReifiedCardinalityPropagator
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.ClausePropagator
+import com.eignex.klause.factor.bool.GaussianXor
 import com.eignex.klause.factor.bool.IndexedPresolveClausePropagator
 import com.eignex.klause.factor.global.internals.ReginGraphScratch
 import com.eignex.klause.factor.scheduling.internals.SchedulingSortScratch
@@ -950,6 +951,24 @@ class PropagationState private constructor(
     // Seed reason stashed on a native conflict, so 1UIP needs no factor lookup.
     internal var nativeConflictReason: IntArray? = null
 
+    // Per-session GaussianXor components attached during root inprocessing.
+    internal var attachedParities: ArrayList<AttachedParity>? = null
+        private set
+
+    internal fun setAttachedParities(parities: List<GaussianXor>) {
+        if (parities.isEmpty()) {
+            attachedParities = null
+            return
+        }
+        val list = ArrayList<AttachedParity>(parities.size)
+        for (parity in parities) list.add(AttachedParity(parity))
+        attachedParities = list
+    }
+
+    internal fun clearAttachedParities() {
+        attachedParities = null
+    }
+
     init {
         // The native lane owns its watches and skips general base-factor registration.
         if (prepared == null && nativeEngine == null) {
@@ -1445,8 +1464,43 @@ class PropagationState private constructor(
         return fireSharedFixpoint(pollable, floor, cancellation, skipExpensiveBake)
     }
 
-    private fun fireNative(native: NativeSatState, allFactors: Boolean, cancellation: ExecutionControl): IntArray? =
-        native.propagate(allFactors, cancellation)
+    internal fun runAttachedParityFixpoint(cancellation: ExecutionControl): IntArray? {
+        val start = monotonicNanos()
+        val previousFloor = cancelFloor
+        cancelFloor = 0
+        finiteWork.cancellation = cancellation
+        try {
+            return drainFixpoint(false, -1, emptyIntArray(), cancellation, false)
+        } finally {
+            cancelFloor = previousFloor
+            propagationNanos += monotonicNanos() - start
+        }
+    }
+
+    private fun propagateAttachedParities(
+        parities: ArrayList<AttachedParity>,
+        cancellation: ExecutionControl,
+    ): IntArray? {
+        for (i in parities.indices) {
+            val conflict = parities[i].propagate(this, cancellation)
+            if (conflict != null || runCancelled) return conflict
+        }
+        return null
+    }
+
+    private fun fireNative(native: NativeSatState, allFactors: Boolean, cancellation: ExecutionControl): IntArray? {
+        val parities = attachedParities ?: return native.propagate(allFactors, cancellation)
+        var initial = allFactors
+        while (true) {
+            val conflict = native.propagate(initial, cancellation)
+            if (conflict != null || runCancelled) return conflict
+            initial = false
+            val before = boolPinOrder.size
+            val parityConflict = propagateAttachedParities(parities, cancellation)
+            if (parityConflict != null || runCancelled) return parityConflict
+            if (boolPinOrder.size == before) return null
+        }
+    }
 
     private fun fireSharedFixpoint(
         pollable: Boolean,
@@ -1455,16 +1509,24 @@ class PropagationState private constructor(
         skipExpensiveBake: Boolean,
     ): IntArray? {
         val native = nativeBaseClauses
+        val parities = attachedParities
         do {
             if (native != null && native.bcpHead < boolPinOrder.size && !runCancelled) {
-                val conflict = fireNative(native, false, cancellation)
+                val conflict = native.propagate(false, cancellation)
                 if (conflict != null) return conflict
                 if (runCancelled) return null
                 drainDirtyIntoQueue(atomFactorCap = Int.MAX_VALUE)
             }
             val conflict = fireQueue(pollable, floor, cancellation, skipExpensiveBake)
             if (conflict != null || runCancelled) return conflict
-        } while (native != null && native.bcpHead < boolPinOrder.size)
+            if (parities != null && !runCancelled) {
+                val before = boolPinOrder.size
+                val parityConflict = propagateAttachedParities(parities, cancellation)
+                if (parityConflict != null || runCancelled) return parityConflict
+                if (boolPinOrder.size > before) drainDirtyIntoQueue(atomFactorCap = Int.MAX_VALUE)
+            }
+        } while ((native != null && native.bcpHead < boolPinOrder.size) ||
+            (parities != null && (propQueue.isNotEmpty() || dirtyBools.isNotEmpty())))
         return null
     }
 

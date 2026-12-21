@@ -42,7 +42,7 @@ class AffineXorPropagatorTest {
     }
 
     @Test
-    fun `affine pins should require bounded assigned support`() {
+    fun `affine pins should explain wide assigned support without truncation`() {
         for (width in listOf(64, 65)) {
             val coordinates = IntArray(width + 1) { if (it < width) -it - 1 else 0 }
             val dependencies = LongArray((width + 63) / 64) { if (it == 0) -1L else 1L }
@@ -55,8 +55,8 @@ class AffineXorPropagatorTest {
 
             assertTrue(AffineXorPropagator(seed).propagate(state, 0))
 
-            if (width == 64) assertEquals(false, state.boolValues[width])
-            else assertNull(state.boolValues[width])
+            assertEquals(false, state.boolValues[width])
+            assertEquals(width, state.boolAntecedentsAt(width)?.size)
         }
     }
 

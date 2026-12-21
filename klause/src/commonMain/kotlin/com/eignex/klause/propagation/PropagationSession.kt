@@ -347,6 +347,28 @@ class PropagationSession private constructor(
         if (inprocessingRootPending) PropagationResult.Implied.EMPTY else impliedSince(base)
     }
 
+    internal fun markRootUnsat() {
+        check(canSimplifyRoot)
+        bakedUnsat = PropagationResult.Unsat(conflictLevels = emptyIntArray())
+        setLevelMark(levelTop - 1, state.mark())
+    }
+
+    internal val attachedParityCount: Int get() = state.attachedParities?.size ?: 0
+
+    internal fun attachRootParities(parities: List<GaussianXor>): PropagationResult =
+        withRequiredInprocessingCancellation {
+            check(canSimplifyRoot)
+            val base = state.undoTop
+            state.setAttachedParities(parities)
+            val conflict = state.runAttachedParityFixpoint(cancellation)
+            inprocessingRootPending = state.runCancelled
+            if (conflict != null) {
+                return@withRequiredInprocessingCancellation revertAndUnsat(conflict).also { bakedUnsat = it }
+            }
+            if (!inprocessingRootPending) setLevelMark(levelTop - 1, state.mark())
+            if (inprocessingRootPending) PropagationResult.Implied.EMPTY else impliedSince(base)
+        }
+
     internal fun retireRootSource(factor: Int, literals: IntArray) {
         check(canSimplifyRoot && factor < problem.numFactors)
         val retired = simplifiedRootSources ?: HashSet<Int>().also { simplifiedRootSources = it }

@@ -393,9 +393,9 @@ class RootInprocessingSearchTest {
     @Test
     fun `a completed probing contradiction should close the real root`() {
         for (native in listOf(false, true)) {
-            val unsat = Problem(4, 0, emptyArray(), arrayOf<Factor>(
-                Clause(intArrayOf(0, 2)), Clause(intArrayOf(4, 6)), Clause(intArrayOf(4, 7)),
-                Clause(intArrayOf(5, 6)), Clause(intArrayOf(5, 7)),
+            val unsat = Problem(5, 0, emptyArray(), arrayOf<Factor>(
+                Clause(intArrayOf(0, 2)), Clause(intArrayOf(4, 6)), Clause(intArrayOf(5, 6)),
+                Clause(intArrayOf(7, 8)), Clause(intArrayOf(7, 9)),
             ))
             var retained: PropagationSession? = null
             val exchange = object : ClauseExchange {

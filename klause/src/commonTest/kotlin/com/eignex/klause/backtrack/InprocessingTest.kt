@@ -103,8 +103,10 @@ class InprocessingTest {
 
     @Test
     fun `from should build a loop only for an unseeded search with a pass enabled`() {
-        assertNull(Inprocessing.from(BacktrackParams()))
-        assertNotNull(Inprocessing.from(BacktrackParams(vivification = true)))
+        assertNull(Inprocessing.from(BacktrackParams(inprocessingWork = 0L)))
+        assertNull(Inprocessing.from(BacktrackParams(inprocessingRootWork = 0L)))
+        assertNotNull(Inprocessing.from(BacktrackParams()))
+        assertNotNull(Inprocessing.from(BacktrackParams(vivification = true, inprocessingRootWork = 0L)))
         assertNull(
             Inprocessing.from(
                 BacktrackParams(vivification = true, assumptions = Assumptions(bools = mapOf(0 to true))),

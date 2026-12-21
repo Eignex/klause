@@ -123,10 +123,14 @@ internal fun PropagationState.undoTo(mark: PropagationState.LevelMark) {
     // already propagated, so resume from its end. Any stashed conflict reason belonged to the
     // rewound state.
     learned.unitsPending = learned.units.size > 0
+    nativeConflictReason = null
     nativeEngine?.let {
         it.onRetraction()
         it.bcpHead = boolPinOrder.size
-        nativeConflictReason = null
+    }
+    attachedParities?.let { parities ->
+        val pinSize = boolPinOrder.size
+        for (i in parities.indices) parities[i].onTrailTruncated(pinSize)
     }
     rewindMixedBaseClauses()
     // Copied again so a later undo to the same mark returns to the same logical state.
@@ -152,6 +156,7 @@ private fun PropagationState.replayVarUndo(undoSize: Int) {
     // Captured once so the no-listener case stays a single null check.
     val unassigned = unassignListener
     val retracting = retractingListener
+    val parities = attachedParities
     val numBool = problem.numBoolVars
     var i = undo.size - 1
     while (i >= undoSize) {
@@ -159,6 +164,9 @@ private fun PropagationState.replayVarUndo(undoSize: Int) {
             0 -> { // bool pin — prior state is always unassigned
                 val v = undo.variableAt(i)
                 retracting?.invoke(v)
+                if (parities != null) {
+                    for (p in parities.indices) parities[p].onBoolUnassigned(v)
+                }
                 val reason = boolReasonAt(v)
                 recheckRetractedLearning(reason)
                 noteLearnedBoolReason(reason, -1)
