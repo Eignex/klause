@@ -694,7 +694,7 @@ class SearchRun internal constructor(
                 return SearchLearnedConflictResult.Chronological
             }
             learnedApplied = true
-            params.restart.recordConflict(conflict.lbd, session.decisionLevel)
+            params.restart.recordConflict(conflict.lbd, session.trailSize)
             observer.onLearnedConflict(conflict)
             session.popTo(target)
             while (frames.isNotEmpty() && frames.last().level >= target) frames.removeLast()
