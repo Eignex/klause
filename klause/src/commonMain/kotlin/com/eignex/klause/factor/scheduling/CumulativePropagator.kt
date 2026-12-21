@@ -4,7 +4,6 @@ import com.eignex.klause.factor.arithmetic.internals.collectLinearTightenAnteced
 import com.eignex.klause.factor.scheduling.internals.CumulativeEff
 import com.eignex.klause.factor.scheduling.internals.CumulativeThetaTree
 import com.eignex.klause.factor.scheduling.internals.EdgeFindingOmegas
-import com.eignex.klause.factor.scheduling.internals.MandatoryProfile
 import com.eignex.klause.factor.scheduling.internals.schedulingBuffers
 import com.eignex.klause.factor.scheduling.internals.schedulingSort
 import com.eignex.klause.ir.Lit
@@ -177,7 +176,7 @@ internal class CumulativePropagator(
         }
         if (!edgeFindingPass(state, effDur, effRes, effCap)) return false
         if (!edgeFindingPass(state, effDur, effRes, effCap, reverse = true)) return false
-        val profile = MandatoryProfile()
+        val profile = state.schedulingBuffers().profile(n)
         for (i in 0 until n) {
             state.checkFiniteWork()
             if (!OptionalPresence.isDefinitelyPresent(presents, i, state)) continue
@@ -328,7 +327,7 @@ internal class CumulativePropagator(
     private fun profileHeightPass(state: PropagationState): Boolean {
         if (resourceVars.isEmpty()) return true
         val cap = capMax(state)
-        val profile = MandatoryProfile()
+        val profile = state.schedulingBuffers().profile(n)
         for (i in 0 until n) {
             state.checkFiniteWork()
             if (!OptionalPresence.isDefinitelyPresent(presents, i, state)) continue

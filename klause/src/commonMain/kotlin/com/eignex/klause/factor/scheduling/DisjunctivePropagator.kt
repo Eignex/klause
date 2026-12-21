@@ -345,7 +345,7 @@ internal class DisjunctivePropagator(
     // The profile's build and each task's shave are separate methods so each compiles apart: in one body every loop
     // entered on-stack recompiled the whole of it.
     private fun mandatoryProfile(state: PropagationState, effDur: LongArray): MandatoryProfile {
-        val profile = MandatoryProfile()
+        val profile = state.schedulingBuffers().profile(n)
         for (i in 0 until n) {
             checkSubsetWork(state)
             if (!OptionalPresence.isDefinitelyPresent(presents, i, state)) continue

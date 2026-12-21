@@ -4,9 +4,9 @@ import com.eignex.klause.factor.arithmetic.internals.collectHoleAndBoundAntecede
 import com.eignex.klause.factor.table.internals.MddExplainer
 import com.eignex.klause.factor.table.internals.MddIncrementalState
 import com.eignex.klause.factor.table.internals.MddTransitionIndex
-import com.eignex.klause.factor.table.internals.allEventWatches
 import com.eignex.klause.propagation.ExtensionalSupportCounts
 import com.eignex.klause.propagation.ExtensionalSupportProvider
+import com.eignex.klause.propagation.IntEvent
 import com.eignex.klause.propagation.InterruptiblePropagator
 import com.eignex.klause.propagation.PropagationState
 
@@ -39,7 +39,7 @@ internal class MddPropagator(
 
     override val expensiveBake: Boolean get() = true
 
-    override val initialIntEventWatches: IntArray = allEventWatches(intVars)
+    override val initialIntEventWatches: IntArray = IntEvent.allEventWatches(intVars)
 
     override val consumesIntEventDelta: Boolean = true
 

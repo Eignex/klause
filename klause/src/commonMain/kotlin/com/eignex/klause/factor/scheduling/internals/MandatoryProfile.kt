@@ -1,6 +1,7 @@
 package com.eignex.klause.factor.scheduling.internals
 
 import com.eignex.util.arrays.emptyLongArray
+import com.eignex.util.collections.LongArrayList
 import kotlin.math.max
 import kotlin.math.min
 
@@ -9,7 +10,9 @@ import kotlin.math.min
 // "Extending CHIP in order to solve complex scheduling and placement problems",
 // Math. Comput. Modelling 17(7), 1993, https://doi.org/10.1016/0895-7177(93)90068-A.
 internal class MandatoryProfile {
-    private val events = ArrayList<LongArray>()
+    private val times = LongArrayList()
+    private val deltas = LongArrayList()
+    private var sort = SchedulingSortScratch(0)
     private var segFromA = emptyLongArray()
     private var segToA = emptyLongArray()
     private var segLevelA = emptyLongArray()
@@ -21,36 +24,52 @@ internal class MandatoryProfile {
     var overloadTime = 0L
         private set
 
+    fun clear() {
+        times.clear()
+        deltas.clear()
+        segCount = 0
+        overloadTime = 0L
+    }
+
     fun addTask(lst: Long, ect: Long, resource: Long) {
         if (lst < ect) {
-            events.add(longArrayOf(lst, resource))
-            events.add(longArrayOf(ect, -resource))
+            times.add(lst)
+            deltas.add(resource)
+            times.add(ect)
+            deltas.add(-resource)
         }
     }
 
     // False as soon as a level exceeds cap.
     fun build(cap: Long): Boolean {
-        // (time asc, delta desc): at equal time, additions (+r) precede subtractions (−r).
-        events.sortWith(compareBy({ it[0] }, { -it[1] }))
-        if (segFromA.size < events.size) {
-            segFromA = LongArray(events.size)
-            segToA = LongArray(events.size)
-            segLevelA = LongArray(events.size)
-        }
         segCount = 0
+        val count = times.size
+        if (count == 0) return true
+        if (sort.capacity < count) {
+            val capacity = maxOf(count, sort.capacity * 2)
+            sort = SchedulingSortScratch(capacity)
+            segFromA = LongArray(capacity)
+            segToA = LongArray(capacity)
+            segLevelA = LongArray(capacity)
+        }
+        val order = sort.sort(count) { a, b ->
+            val byTime = times[a].compareTo(times[b])
+            if (byTime != 0) byTime else deltas[b].compareTo(deltas[a])
+        }
         var level = 0L
-        var cursor = if (events.isEmpty()) 0L else events[0][0]
-        for ((idx, ev) in events.withIndex()) {
-            val t = ev[0]
+        var cursor = times[order[0]]
+        for (idx in 0 until count) {
+            val event = order[idx]
+            val t = times[event]
             if (t > cursor && level > 0) {
                 segFromA[segCount] = cursor
                 segToA[segCount] = t
                 segLevelA[segCount] = level
                 segCount++
             }
-            level += ev[1]
+            level += deltas[event]
             cursor = t
-            if (idx == events.size - 1 || events[idx + 1][0] != t) {
+            if (idx == count - 1 || times[order[idx + 1]] != t) {
                 if (level > cap) {
                     overloadTime = t
                     return false

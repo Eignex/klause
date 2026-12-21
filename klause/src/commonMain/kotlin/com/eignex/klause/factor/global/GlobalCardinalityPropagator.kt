@@ -6,10 +6,10 @@ import com.eignex.klause.factor.global.internals.GccAssignmentReplay
 import com.eignex.klause.factor.global.internals.GccCover
 import com.eignex.klause.factor.global.internals.GccIncrementalState
 import com.eignex.klause.factor.global.internals.GccPropCache
-import com.eignex.klause.factor.table.internals.allEventWatches
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.values
+import com.eignex.klause.propagation.IntEvent
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.RevIntArray
@@ -45,7 +45,7 @@ internal class GlobalCardinalityPropagator(
     // Without presence literals a fire re-blocks only the var→cover edges of the changed variables. The
     // optional path keeps occurrence-list wakeup because presence bools are not int events.
     override val initialIntEventWatches: IntArray? =
-        if (presents.isEmpty()) allEventWatches(intVars) else null
+        if (presents.isEmpty()) IntEvent.allEventWatches(intVars) else null
 
     override val consumesIntEventDelta: Boolean = presents.isEmpty()
 

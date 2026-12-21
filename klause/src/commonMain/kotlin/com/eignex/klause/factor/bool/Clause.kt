@@ -19,6 +19,7 @@ import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.ir.hashRemappedKey
 import com.eignex.klause.ir.materializeKey
 import com.eignex.util.arrays.binarySearchInt
+import com.eignex.util.arrays.emptyIntArray
 
 /**
  * Disjunction of Boolean [literals].
@@ -81,7 +82,11 @@ class Clause(literals: IntArray) :
 
     override fun remap(mapping: VarRemap): Factor = Clause(mapping.lits(literals))
 
-    override val variables: VarList get() = BoolVars(clauseVariables(literals, sorted, tautological))
+    // Occurrence scans ask for integer columns even on Boolean-only factors. Keep the compact
+    // literal payload without decoding a Boolean scope just to report an empty integer scope.
+    override val intVars: IntArray get() = emptyIntArray()
+    override val boolVars: IntArray get() = clauseVariables(literals, sorted, tautological)
+    override val variables: VarList get() = BoolVars(boolVars)
 
     /** True iff every literal is a plain bool var (variable id `< numBoolVars`), memoised. */
     fun allLiteralsBool(numBoolVars: Int): Boolean {
