@@ -22,7 +22,10 @@ assignment and metadata before notifying the variable picker.
 
 Reasons can be constructed lazily from historical domains and antecedents.
 Each completed reason owns its premises, including the holes and guards needed
-to justify the deduction. Propagator projections share immutable source
+to justify the deduction. Crossed atoms can share an immutable one-literal
+reason for the same frontier. Each state caches only the last such reason,
+and replacing it leaves earlier trail entries intact.
+Propagator projections share immutable source
 structure while retaining mutable explanation state in each session.
 Bound-atom composition and linear explanations use separate scratch storage
 within that session. Each retains buffers for up to 4,096 input terms.

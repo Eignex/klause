@@ -30,12 +30,17 @@ internal class MddExplainer(
 ) {
     private val n = seq.size
 
+    // A primitive SAM avoids boxing each edge. Native cannot inline this traversal inside Cut.
+    private fun interface RecordVisitor {
+        operator fun invoke(src: Int, sym: Long, dst: Int, weight: Long)
+    }
+
     fun prune(state: PropagationState, pos: Int, atTrail: Int, value: Long? = null): IntArray {
         val cut = Cut(state, atTrail)
         val idx = index()
         if (value != null) {
             val symbols = idx.symbolSupports(transitions) { state.checkFiniteWork() }
-            val explain: (Int, Long, Int, Long) -> Unit = { src, sym, dst, _ ->
+            val explain = RecordVisitor { src, sym, dst, _ ->
                 if (cut.contains(pos, sym)) {
                     check(!cut.fwd[pos][src] || !cut.bwd[pos + 1][dst]) {
                         "a removed mdd value must have no historical support"
@@ -135,8 +140,7 @@ internal class MddExplainer(
 
         fun contains(pos: Int, sym: Long): Boolean = state.inDomainAt(seq[pos], sym, atTrail, domains[pos])
 
-        // Not inline: the native backend fails to generate the inlined body inside this inner class.
-        fun forEachRecord(layer: Int, action: (src: Int, sym: Long, dst: Int, weight: Long) -> Unit) {
+        fun forEachRecord(layer: Int, action: RecordVisitor) {
             val head = idx.fwdHead[layer]
             val ptr = idx.fwdPtr[layer]
             val numN = numStatesPerLayer[layer + 1]

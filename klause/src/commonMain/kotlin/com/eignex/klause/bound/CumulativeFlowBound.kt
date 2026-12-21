@@ -70,7 +70,7 @@ internal class CumulativeFlowBound(
 
         val source = 0
         val sink = n + intervals + 1
-        val flow = MaxFlow(sink + 1)
+        val flow = MaxFlow(edgeDegrees(bps, est, deadline, active))
         val cap = view.capacity
         for (i in 0 until n) {
             if (!active[i]) continue
@@ -88,6 +88,30 @@ internal class CumulativeFlowBound(
             }
         }
         return subExact(totalWork, flow.solve(source, sink))
+    }
+
+    // Each active task covers a contiguous run of intervals. Count interval degrees by a prefix sum
+    // of starts and ends, including the reverse edge at the other end of every connection.
+    private fun edgeDegrees(bps: LongArray, est: LongArray, deadline: LongArray, active: BooleanArray): IntArray {
+        val firstInterval = active.size + 1
+        val sink = firstInterval + bps.lastIndex
+        val degrees = IntArray(sink + 1)
+        for (i in active.indices) {
+            if (!active[i]) continue
+            val start = bps.binarySearch(est[i])
+            val end = bps.binarySearch(deadline[i])
+            degrees[0]++
+            degrees[i + 1] = 1 + end - start
+            degrees[firstInterval + start]++
+            degrees[firstInterval + end]--
+        }
+        var covering = 0
+        for (node in firstInterval until sink) {
+            covering += degrees[node]
+            degrees[node] = covering + 1
+        }
+        degrees[sink] = bps.lastIndex
+        return degrees
     }
 
     private fun breakpoints(est: LongArray, deadline: LongArray, active: BooleanArray): LongArray {
@@ -119,10 +143,12 @@ internal class CumulativeFlowBound(
 }
 
 // Dinic (1970) max flow.
-private class MaxFlow(private val numNodes: Int) {
-    private val to = IntArrayList()
-    private val cap = LongArrayList()
-    private val head = Array(numNodes) { IntArrayList() }
+private class MaxFlow(degrees: IntArray) {
+    private val numNodes = degrees.size
+    private val edgeCount = degrees.sum()
+    private val to = IntArrayList(edgeCount)
+    private val cap = LongArrayList(edgeCount)
+    private val head = Array(numNodes) { IntArrayList(degrees[it]) }
 
     fun addEdge(u: Int, v: Int, c: Long) {
         head[u].add(to.size)
@@ -137,7 +163,8 @@ private class MaxFlow(private val numNodes: Int) {
         var total = 0L
         val level = IntArray(numNodes)
         val iter = IntArray(numNodes)
-        while (bfs(s, t, level)) {
+        val queue = IntArray(numNodes)
+        while (bfs(s, t, level, queue)) {
             for (i in iter.indices) iter[i] = 0
             while (true) {
                 val f = dfs(s, t, Long.MAX_VALUE, level, iter)
@@ -148,20 +175,20 @@ private class MaxFlow(private val numNodes: Int) {
         return total
     }
 
-    private fun bfs(s: Int, t: Int, level: IntArray): Boolean {
+    private fun bfs(s: Int, t: Int, level: IntArray, queue: IntArray): Boolean {
         for (i in level.indices) level[i] = -1
         level[s] = 0
-        val queue = IntArrayList()
-        queue.add(s)
+        queue[0] = s
+        var size = 1
         var qi = 0
-        while (qi < queue.size) {
+        while (qi < size) {
             val u = queue[qi++]
             val edges = head[u]
             for (j in 0 until edges.size) {
                 val e = edges[j]
                 if (cap[e] > 0L && level[to[e]] < 0) {
                     level[to[e]] = level[u] + 1
-                    queue.add(to[e])
+                    queue[size++] = to[e]
                 }
             }
         }
