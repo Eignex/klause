@@ -1944,9 +1944,9 @@ class ExactLiraSearchComponent internal constructor(
         }
         partialNumericalCheckDeferred = false
         val complete = completeTraversalObserved && unassignedBooleans == 0
-        val partialConflictOnly = !complete && unassignedBooleans > 0 &&
-            solveContext.certificationPolicy === ProductionLpCertificationPolicy &&
-            !(firstNumericalQuery && context.decisionLevel == 0 && pointHintRows != null)
+        val partialConflictOnly = completeTraversalObserved && unassignedBooleans > 0 &&
+            context.decisionLevel > 0 &&
+            solveContext.certificationPolicy === ProductionLpCertificationPolicy
         val sourcePolarity = useSourcePolarityAtOpening && firstNumericalQuery && !complete &&
             context.decisionLevel == 0 && solveContext.certificationPolicy === ProductionLpCertificationPolicy
         firstNumericalQuery = false
