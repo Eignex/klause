@@ -247,6 +247,7 @@ private fun PropagationState.learnedSharingMemory(
     }
     sample.owned(watches.pos, watches.pos.primitiveCapacityBytes, protectedWatchIndex)
     sample.ownedReferences(watches.pos, watches.pos.referenceCapacity, protectedWatchIndex)
+    sample.owned(atoms.watchPositions, atoms.watchPositions.primitiveCapacityBytes, true)
     for (literal in atoms.watchersByLit.indices) {
         sample.step()
         val posting = atoms.watchersByLit[literal] ?: continue

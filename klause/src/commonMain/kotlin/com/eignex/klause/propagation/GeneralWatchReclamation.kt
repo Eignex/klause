@@ -96,6 +96,7 @@ private fun PropagationState.removeRetiredWatch(
         swapPopWatch(posting, watches.blockersByLit[literal], position)
     } else {
         budget.visit(0L)
+        dropAtomWatchPosition(posting[position], literal - boolCount, posting, position)
         swapPopWatch(posting, checkNotNull(atoms.blockersByLit[literal - boolCount]), position)
     }
     return true
