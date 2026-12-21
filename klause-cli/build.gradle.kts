@@ -148,8 +148,13 @@ kotlin {
     if (fullTargets || hostTarget == org.jetbrains.kotlin.konan.target.KonanTarget.LINUX_ARM64) {
         linuxArm64()
     }
-    if (fullTargets || hostTarget == org.jetbrains.kotlin.konan.target.KonanTarget.MACOS_ARM64) {
-        macosArm64()
+    if (fullTargets || System.getProperty("os.name").startsWith("Mac")) {
+        macosArm64 {
+            binaries.executable("lab", listOf(org.jetbrains.kotlin.gradle.plugin.mpp.NativeBuildType.RELEASE)) {
+                entryPoint = "com.eignex.klause.cli.main"
+                baseName = "klause-cli"
+            }
+        }
     }
 
     sourceSets {
@@ -357,6 +362,19 @@ afterEvaluate {
 
     registerNativeInstall("installNative", org.jetbrains.kotlin.gradle.plugin.mpp.NativeBuildType.RELEASE)
     registerNativeInstall("installNativeDebug", org.jetbrains.kotlin.gradle.plugin.mpp.NativeBuildType.DEBUG)
+
+    tasks.register("linkLabNativeCli") {
+        val os = System.getProperty("os.name")
+        val arch = System.getProperty("os.arch")
+        val target = when {
+            os.startsWith("Mac") && arch in setOf("arm64", "aarch64") -> "MacosArm64"
+            os == "Linux" && arch in setOf("x86_64", "amd64") -> "LinuxX64"
+            os == "Linux" && arch in setOf("arm64", "aarch64") -> "LinuxArm64"
+            else -> error("Unsupported Native compiler platform $os $arch")
+        }
+        logger.lifecycle("Native release target $target, Kotlin/Native host $host")
+        dependsOn(if (target == "MacosArm64") "linkLabReleaseExecutableMacosArm64" else "linkReleaseExecutable$target")
+    }
 
     val jvmDistTask = tasks.named<Sync>("installJvmDist")
     tasks.register("installJvm") {
