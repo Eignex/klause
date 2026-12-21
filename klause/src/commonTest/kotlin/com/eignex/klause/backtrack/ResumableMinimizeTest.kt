@@ -9,6 +9,7 @@ import com.eignex.klause.backtrack.selector.VariableSelector
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.scheduling.Diffn
 import com.eignex.klause.ir.Factor
@@ -34,6 +35,7 @@ import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.PersistentLpSolver
 import com.eignex.klause.lp.engine.ProductionLpEngineFactory
 import com.eignex.klause.lp.engine.RecordingLpEngineFactory
+import com.eignex.klause.model.PbOp
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.ClauseExchange
 import com.eignex.klause.propagation.PropagationResult
@@ -297,6 +299,55 @@ class ResumableMinimizeTest {
         }
 
         assertTrue(applied)
+    }
+
+    @Test
+    fun `a shared incumbent should hold a heavy Boolean objective term at its cheaper value before any branch`() {
+        val shared = IncumbentSource {
+            VerifiedIncumbent(Sample(booleanArrayOf(false, true, true, true), LongArray(0)), 3.0, 1L)
+        }
+        var observed: PropagationSession? = null
+        val values = ArrayList<Boolean?>()
+        val attempts = object : SearchBranchAttemptObserver {
+            override fun onAttempt(decision: SearchDecision, context: SearchContext) {
+                values += observed?.boolValue(0)
+            }
+        }
+
+        weightedCoverMinimize(BacktrackParams(randomSeed = 0L, variableSelector = InputOrder,
+            valueSelector = IndomainMax, objectiveBoundSupplier = { 3.0 }, sharedIncumbents = shared,
+            branchObserver = attempts, clauseExchange = onSearchStart { observed = it }))
+
+        assertTrue(values.isNotEmpty() && values.all { it == false }, "$values")
+    }
+
+    @Test
+    fun `an all-Boolean objective should reach its optimum through the cutoff row`() {
+        val result = weightedCoverMinimize(BacktrackParams(randomSeed = 0L, variableSelector = InputOrder,
+            valueSelector = IndomainMax))
+
+        assertEquals(2.0, assertIs<MinimizeResult.Optimal>(result).objective)
+    }
+
+    @Test
+    fun `an all-Boolean objective over clauses alone should reach its optimum on the native lane`() {
+        val problem = Problem(3, 0, emptyArray(), arrayOf<Factor>(
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(2, true))),
+        )).bake()
+
+        val result = BacktrackSolver(problem).minimize(LinearObjective(longArrayOf(3, 1, 1)),
+            BacktrackParams(randomSeed = 0L, nativeSat = true, variableSelector = InputOrder,
+                valueSelector = IndomainMax))
+
+        assertEquals(2.0, assertIs<MinimizeResult.Optimal>(result).objective)
+    }
+
+    // Minimize 5·b0 + b1 + b2 + b3 subject to 2·b0 + b1 + b2 + b3 ≥ 2; the optimum is 2.
+    private fun weightedCoverMinimize(params: BacktrackParams): MinimizeResult {
+        val cover = PseudoBoolean(longArrayOf(2, 1, 1, 1), IntArray(4) { Lit.make(it, true) }, PbOp.GE, 2)
+        val problem = Problem(4, 0, emptyArray(), arrayOf<Factor>(cover)).bake()
+        return BacktrackSolver(problem).minimize(LinearObjective(longArrayOf(5, 1, 1, 1)), params)
     }
 
     @Test
