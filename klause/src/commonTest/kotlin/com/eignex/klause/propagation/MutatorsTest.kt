@@ -175,6 +175,22 @@ class MutatorsTest {
     }
 
     @Test
+    fun `an unexplained tightening that snaps past a hole should leave the requested bound unexplained`() {
+        val s = freshState(hi = 5)
+        s.levelToDecisionVar.add(s.problem.numBoolVars)
+        s.currentLevel = s.levelToDecisionVar.size
+        check(s.excludeIntValue(0, 3, null))
+        s.levelToDecisionVar.add(s.problem.numBoolVars)
+        s.currentLevel = s.levelToDecisionVar.size
+
+        check(s.tightenIntMin(0, 3, null))
+
+        val requested = s.atomVarGe(0, 3)
+        assertEquals(4L, s.intDomains[0].min)
+        assertNull(s.atomAntecedentsDerived(requested - s.problem.numBoolVars))
+    }
+
+    @Test
     fun `a value a bound decision sweeps past should cite the decided bound`() {
         val s = freshState(hi = 5)
         val eq = s.atomVarEq(0, 2)
