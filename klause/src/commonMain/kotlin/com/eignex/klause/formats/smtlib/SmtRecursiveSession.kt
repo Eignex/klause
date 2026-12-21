@@ -61,7 +61,7 @@ internal fun solveSmtRecursiveCommands(
         }
         if (value != null) observations += "objective=${smtRationalValue(value, cancellation)?.rational ?: value}"
         observations += "optimizationStatus=best-found"
-        return result.copy(observations = observations)
+        return result.copy(observations = observations, objectiveValue = value ?: result.objectiveValue)
     }
     val names = definitions.map { it.name }.toSet()
     val used = HashSet<String>()
@@ -204,7 +204,8 @@ internal fun solveSmtRecursiveCommands(
                     false
                 }
                 if (accepted) {
-                    return witnessed(SmtSessionResult("sat", checked, observations = relaxation.observations))
+                    return witnessed(SmtSessionResult("sat", checked, observations = relaxation.observations,
+                        statistics = relaxation.statistics, objectiveValue = relaxation.objectiveValue))
                 }
             }
         }

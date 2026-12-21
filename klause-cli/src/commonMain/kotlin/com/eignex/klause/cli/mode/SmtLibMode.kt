@@ -61,16 +61,22 @@ internal object SmtLibMode : CliMode {
             try {
                 session = SmtLibSession.forSnapshots(
                     solve = { snapshot ->
-                        context.resetInvocationStatistics()
-                        context.sourceSemantics = null
+                        val queryContext = sessionQueryContext(context, session)
                         val started = nowMillis()
-                        val solvable = loadSource(path, context, snapshot)
-                        context.loadElapsedMs = nowMillis() - started
+                        val solvable = loadSource(path, queryContext, snapshot)
+                        queryContext.loadElapsedMs = nowMillis() - started
                         val observations = ArrayList<String>()
-                        val captured = SmtSessionOutput({ latestInterpretation }, observations::add,
-                            { latestSourceObjective })
-                        SolveCore.solve(solvable, context,
-                            captured.sourceQualified(context.sourceSemantics, ";", observations::add))
+                        val captured = SmtSessionOutput(
+                            interpretation = { latestInterpretation },
+                            comment = observations::add,
+                            objective = { latestSourceObjective },
+                            emitStatistics = context.statistics,
+                        )
+                        SolveCore.solve(
+                            solvable,
+                            queryContext,
+                            captured.sourceQualified(queryContext.sourceSemantics, ";", observations::add),
+                        )
                         captured.result().copy(observations = observations)
                     },
                     respond = ::println,
@@ -141,7 +147,48 @@ internal object SmtLibMode : CliMode {
         }
 
         override fun output(context: RunContext): OutputProtocol = SmtLibOutput { latestSourceObjective }
+
+        private fun sessionQueryContext(base: RunContext, session: SmtLibSession): RunContext {
+            val seed = session.randomSeed ?: base.options.randomSeed
+            val verbose = session.verbosity?.let { it > 0L } ?: base.options.verbose
+            val limit = session.reproducibleResourceLimit
+            val engineParams = if (limit > 0L) {
+                base.options.engineParams.filterNot { entry ->
+                    entry.substringBefore('=') in REPRODUCIBLE_LIMIT_PARAMS
+                } + listOf(
+                    "node-limit=$limit",
+                    "presolve-work-limit=$limit",
+                    "reproducible=true",
+                )
+            } else {
+                base.options.engineParams
+            }
+            val queryOptions = base.options.copy(
+                randomSeed = seed,
+                verbose = verbose,
+                statistics = true,
+                reproducible = base.options.reproducible || limit > 0L,
+                parallel = if (limit > 0L) 1 else base.options.parallel,
+                engineParams = engineParams,
+            )
+            return RunContext(
+                options = queryOptions,
+                config = base.config,
+                deadlineAtMs = base.deadlineAtMs,
+                deadline = base.invocationDeadline,
+                diagnostic = base.diagnostic,
+                commentPrefix = base.commentPrefix,
+                debugEnabledByEnv = base.debugStats != null,
+                nodeBudgetOverride = if (limit > 0L) null else base.nodeBudget,
+            )
+        }
     }
+
+    private val REPRODUCIBLE_LIMIT_PARAMS = setOf(
+        "node-limit",
+        "presolve-work-limit",
+        "reproducible",
+    )
 }
 
 // Real values are the sample's certified exact reals.

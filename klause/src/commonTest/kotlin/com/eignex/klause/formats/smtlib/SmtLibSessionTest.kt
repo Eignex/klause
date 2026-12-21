@@ -383,4 +383,311 @@ class SmtLibSessionTest {
         assertTrue("(assert (> x 2))" in snapshots.single())
         assertTrue("(assert (or true false))" in snapshots.single())
     }
+
+    @Test
+    fun `numeral session options store configured values and reset to zero`() {
+        for (option in listOf(":random-seed", ":reproducible-resource-limit", ":verbosity")) {
+            val replies = ArrayList<String>()
+            val session = SmtLibSession({ SmtSessionResult("sat") }, replies::add)
+
+            session.execute(SExprReader("(set-option $option 7) (get-option $option) (reset) (get-option $option)"))
+
+            assertEquals(listOf("7", "0"), replies, option)
+        }
+    }
+
+    @Test
+    fun `random seed rejects changes after start mode`() {
+        val replies = ArrayList<String>()
+        val session = SmtLibSession({ SmtSessionResult("sat") }, replies::add)
+
+        session.execute(SExprReader("""
+            (set-option :random-seed 7)
+            (declare-const p Bool)
+            (set-option :random-seed 9)
+            (get-option :random-seed)
+        """.trimIndent()))
+
+        assertTrue(replies[0].startsWith("(error "))
+        assertEquals("7", replies[1])
+        assertEquals(7L, session.randomSeed)
+    }
+
+    @Test
+    fun `reproducible resource limit and verbosity accept updates after start mode`() {
+        for (option in listOf(":reproducible-resource-limit", ":verbosity")) {
+            val replies = ArrayList<String>()
+            val session = SmtLibSession({ SmtSessionResult("sat") }, replies::add)
+
+            session.execute(SExprReader("(declare-const p Bool) (set-option $option 5) (get-option $option)"))
+
+            assertEquals(listOf("5"), replies, option)
+        }
+    }
+
+    @Test
+    fun `numeral session options reject non numeral values`() {
+        for (option in listOf(":random-seed", ":reproducible-resource-limit", ":verbosity")) {
+            val replies = ArrayList<String>()
+            val session = SmtLibSession({ SmtSessionResult("sat") }, replies::add)
+
+            session.execute(SExprReader("(set-option $option (- 1)) (set-option $option true) (get-option $option)"))
+
+            assertTrue(replies[0].startsWith("(error "), option)
+            assertTrue(replies[1].startsWith("(error "), option)
+            assertEquals("0", replies[2], option)
+        }
+    }
+
+    @Test
+    fun `all statistics info formats statistics after a check`() {
+        val replies = ArrayList<String>()
+        val session = SmtLibSession({
+            SmtSessionResult(
+                status = "sat",
+                statistics = listOf("nodes" to "12", "solveTime" to "0.25", "route" to "finite"),
+            )
+        }, replies::add)
+
+        session.execute(SExprReader("(check-sat) (get-info :all-statistics)"))
+
+        assertEquals(listOf("sat", "(:nodes 12 :solveTime 0.25 :route \"finite\")"), replies)
+    }
+
+    @Test
+    fun `all statistics info reports an error outside an active query context`() {
+        for (prefix in listOf("", "(check-sat) (push 1)")) {
+            val replies = ArrayList<String>()
+            val session = SmtLibSession({ SmtSessionResult("sat") }, replies::add)
+
+            session.execute(SExprReader("$prefix (get-info :all-statistics)"))
+
+            assertTrue(replies.last().startsWith("(error "), prefix)
+        }
+    }
+
+    @Test
+    fun `get objectives reports the active objective value`() {
+        val replies = ArrayList<String>()
+        val model = object : SmtSessionModel {
+            override fun render(): String = "((define-fun x () Int 3))"
+            override fun evaluate(term: SExpr): String = "3"
+        }
+        val session = SmtLibSession({ SmtSessionResult("sat", model) }, replies::add)
+
+        session.execute(SExprReader("(declare-const x Int) (minimize (! x :named obj)) (check-sat) (get-objectives)"))
+
+        assertEquals(listOf("sat", "(objectives ((! x :named obj) 3))"), replies)
+    }
+
+    @Test
+    fun `get objectives returns an empty list when no objective is active`() {
+        val replies = ArrayList<String>()
+        val session = SmtLibSession({ SmtSessionResult("sat") }, replies::add)
+
+        session.execute(SExprReader("(check-sat) (get-objectives)"))
+
+        assertEquals(listOf("sat", "(objectives)"), replies)
+    }
+
+    @Test
+    fun `get objectives reports an error without a sat check result`() {
+        for ((script, status) in listOf("(get-objectives)" to "sat", "(check-sat) (get-objectives)" to "unsat")) {
+            val replies = ArrayList<String>()
+            val session = SmtLibSession({ SmtSessionResult(status) }, replies::add)
+
+            session.execute(SExprReader(script))
+
+            assertTrue(replies.last().startsWith("(error "), script)
+        }
+    }
+
+    @Test
+    fun `unsat core minimizes named stack assertions and preserves definitions`() {
+        val replies = ArrayList<String>()
+        val session = SmtLibSession({ snapshot ->
+            val lines = snapshot.lines()
+            val unsat = "(assert p)" in lines && "(assert (not a))" in lines
+            SmtSessionResult(if (unsat) "unsat" else "sat")
+        }, replies::add)
+
+        session.execute(SExprReader("""
+            (set-option :produce-unsat-cores true)
+            (declare-const p Bool)
+            (declare-const q Bool)
+            (assert (! p :named a))
+            (assert (! q :named extra))
+            (assert (! (not a) :named b))
+            (check-sat)
+            (get-unsat-core)
+        """.trimIndent()))
+
+        assertEquals(listOf("unsat", "(a b)"), replies)
+    }
+
+    @Test
+    fun `unsat core retains candidates conservatively when a subprobe is unknown`() {
+        val replies = ArrayList<String>()
+        var calls = 0
+        val session = SmtLibSession({
+            calls++
+            SmtSessionResult(if (calls == 1) "unsat" else "unknown")
+        }, replies::add)
+
+        session.execute(SExprReader("""
+            (set-option :produce-unsat-cores true)
+            (declare-const p Bool)
+            (assert (! p :named a))
+            (assert (! (not p) :named b))
+            (check-sat)
+            (get-unsat-core)
+        """.trimIndent()))
+
+        assertEquals(listOf("unsat", "(a b)"), replies)
+    }
+
+    @Test
+    fun `unsat core ignores nested names and popped assertions`() {
+        val replies = ArrayList<String>()
+        val session = SmtLibSession({ snapshot ->
+            val lines = snapshot.lines()
+            val unsat = "(assert p)" in lines && "(assert (not p))" in lines
+            SmtSessionResult(if (unsat) "unsat" else "sat")
+        }, replies::add)
+
+        session.execute(SExprReader("""
+            (set-option :global-declarations true)
+            (set-option :produce-unsat-cores true)
+            (declare-const p Bool)
+            (declare-const q Bool)
+            (push 1)
+            (assert (! q :named popped))
+            (pop 1)
+            (assert (and (! p :named inner) true))
+            (assert (! p :named keep_a))
+            (assert (! (not p) :named keep_b))
+            (check-sat)
+            (get-unsat-core)
+        """.trimIndent()))
+
+        assertEquals(listOf("unsat", "(keep_a keep_b)"), replies)
+    }
+
+    @Test
+    fun `unsat assumptions minimize conflicting query assumptions`() {
+        val replies = ArrayList<String>()
+        val session = SmtLibSession({ snapshot ->
+            val lines = snapshot.lines()
+            val unsat = "(assert p)" in lines && "(assert (not p))" in lines
+            SmtSessionResult(if (unsat) "unsat" else "sat")
+        }, replies::add)
+
+        session.execute(SExprReader("""
+            (set-option :produce-unsat-assumptions true)
+            (declare-const p Bool)
+            (declare-const q Bool)
+            (assert p)
+            (check-sat-assuming (q (not p) true))
+            (get-unsat-assumptions)
+        """.trimIndent()))
+
+        assertEquals(listOf("unsat", "((not p))"), replies)
+    }
+
+    @Test
+    fun `unsat assumptions return empty when stack assertions are already unsatisfiable`() {
+        val replies = ArrayList<String>()
+        val session = SmtLibSession({ snapshot ->
+            val lines = snapshot.lines()
+            val unsat = "(assert p)" in lines && "(assert (not p))" in lines
+            SmtSessionResult(if (unsat) "unsat" else "sat")
+        }, replies::add)
+
+        session.execute(SExprReader("""
+            (set-option :produce-unsat-assumptions true)
+            (declare-const p Bool)
+            (declare-const q Bool)
+            (assert p)
+            (assert (not p))
+            (check-sat-assuming (q))
+            (get-unsat-assumptions)
+        """.trimIndent()))
+
+        assertEquals(listOf("unsat", "()"), replies)
+    }
+
+    @Test
+    fun `unsat assumptions report an error after plain check sat`() {
+        val replies = ArrayList<String>()
+        val session = SmtLibSession({ SmtSessionResult("unsat") }, replies::add)
+
+        session.execute(SExprReader("""
+            (set-option :produce-unsat-assumptions true)
+            (declare-const p Bool)
+            (assert p)
+            (check-sat)
+            (get-unsat-assumptions)
+        """.trimIndent()))
+
+        assertEquals("unsat", replies[0])
+        assertTrue(replies[1].startsWith("(error "))
+    }
+
+    @Test
+    fun `unsat core and assumption production reject late enables after start mode`() {
+        for (option in listOf(":produce-unsat-cores", ":produce-unsat-assumptions")) {
+            val replies = ArrayList<String>()
+            val session = SmtLibSession({ SmtSessionResult("unsat") }, replies::add)
+
+            session.execute(SExprReader("(declare-const p Bool) (set-option $option true) (get-option $option)"))
+
+            assertTrue(replies[0].startsWith("(error "), option)
+            assertEquals("false", replies[1], option)
+        }
+    }
+
+    @Test
+    fun `unsat core and assumption queries report errors when disabled`() {
+        for (query in listOf("get-unsat-core", "get-unsat-assumptions")) {
+            val replies = ArrayList<String>()
+            val session = SmtLibSession({ SmtSessionResult("unsat") }, replies::add)
+
+            session.execute(SExprReader("(declare-const p Bool) (check-sat-assuming (p)) ($query)"))
+
+            assertEquals("unsat", replies[0], query)
+            assertTrue(replies[1].startsWith("(error "), query)
+        }
+    }
+
+    @Test
+    fun `combined unsat core and unsat assumptions stay jointly unsatisfiable in either query order`() {
+        for (queries in listOf(
+            "(get-unsat-core) (get-unsat-assumptions)",
+            "(get-unsat-assumptions) (get-unsat-core)",
+        )) {
+            val replies = ArrayList<String>()
+            val session = SmtLibSession({ snapshot ->
+                val lines = snapshot.lines()
+                val unsat = ("(assert p)" in lines && "(assert (not p))" in lines) ||
+                    ("(assert q)" in lines && "(assert (not q))" in lines)
+                SmtSessionResult(if (unsat) "unsat" else "sat")
+            }, replies::add)
+
+            session.execute(SExprReader("""
+                (set-option :produce-unsat-cores true)
+                (set-option :produce-unsat-assumptions true)
+                (declare-const p Bool)
+                (declare-const q Bool)
+                (assert (! p :named a))
+                (assert (! q :named b))
+                (check-sat-assuming ((not q) (not p)))
+                $queries
+            """.trimIndent()))
+
+            assertEquals("unsat", replies[0], queries)
+            val pair = replies.drop(1).toSet()
+            assertTrue(pair == setOf("(a)", "((not p))") || pair == setOf("(b)", "((not q))"),
+                "expected matching core and assumption pair, got $replies for $queries")
+        }
+    }
 }

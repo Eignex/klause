@@ -9022,6 +9022,13 @@ final class com.eignex.klause.formats.smtlib/SmtLibProblem : com.eignex.klause.i
 final class com.eignex.klause.formats.smtlib/SmtLibSession : kotlin/AutoCloseable { // com.eignex.klause.formats.smtlib/SmtLibSession|null[0]
     constructor <init>(kotlin/Function1<kotlin/String, com.eignex.klause.formats.smtlib/SmtSessionResult>, kotlin/Function1<kotlin/String, kotlin/Unit>, com.eignex.klause.util/ExecutionControl = ..., kotlin/Function1<kotlin/String, kotlin/Unit> = ..., kotlin/Function1<kotlin/String, com.eignex.klause.formats.smtlib/SmtSessionSink> = ..., kotlin/String = ..., kotlin/String = ..., kotlin/Function2<kotlin.collections/List<com.eignex.klause.formats.smtlib/SExpr>, com.eignex.klause.util/ExecutionControl, kotlin/Unit> = ...) // com.eignex.klause.formats.smtlib/SmtLibSession.<init>|<init>(kotlin.Function1<kotlin.String,com.eignex.klause.formats.smtlib.SmtSessionResult>;kotlin.Function1<kotlin.String,kotlin.Unit>;com.eignex.klause.util.ExecutionControl;kotlin.Function1<kotlin.String,kotlin.Unit>;kotlin.Function1<kotlin.String,com.eignex.klause.formats.smtlib.SmtSessionSink>;kotlin.String;kotlin.String;kotlin.Function2<kotlin.collections.List<com.eignex.klause.formats.smtlib.SExpr>,com.eignex.klause.util.ExecutionControl,kotlin.Unit>){}[0]
 
+    final val randomSeed // com.eignex.klause.formats.smtlib/SmtLibSession.randomSeed|{}randomSeed[0]
+        final fun <get-randomSeed>(): kotlin/Long? // com.eignex.klause.formats.smtlib/SmtLibSession.randomSeed.<get-randomSeed>|<get-randomSeed>(){}[0]
+    final val reproducibleResourceLimit // com.eignex.klause.formats.smtlib/SmtLibSession.reproducibleResourceLimit|{}reproducibleResourceLimit[0]
+        final fun <get-reproducibleResourceLimit>(): kotlin/Long // com.eignex.klause.formats.smtlib/SmtLibSession.reproducibleResourceLimit.<get-reproducibleResourceLimit>|<get-reproducibleResourceLimit>(){}[0]
+    final val verbosity // com.eignex.klause.formats.smtlib/SmtLibSession.verbosity|{}verbosity[0]
+        final fun <get-verbosity>(): kotlin/Long? // com.eignex.klause.formats.smtlib/SmtLibSession.verbosity.<get-verbosity>|<get-verbosity>(){}[0]
+
     final fun close() // com.eignex.klause.formats.smtlib/SmtLibSession.close|close(){}[0]
     final fun comment(kotlin/String) // com.eignex.klause.formats.smtlib/SmtLibSession.comment|comment(kotlin.String){}[0]
     final fun diagnose(kotlin/String) // com.eignex.klause.formats.smtlib/SmtLibSession.diagnose|diagnose(kotlin.String){}[0]
@@ -9035,14 +9042,18 @@ final class com.eignex.klause.formats.smtlib/SmtLibSession : kotlin/AutoCloseabl
 }
 
 final class com.eignex.klause.formats.smtlib/SmtSessionResult { // com.eignex.klause.formats.smtlib/SmtSessionResult|null[0]
-    constructor <init>(kotlin/String, com.eignex.klause.formats.smtlib/SmtSessionModel? = ..., kotlin/String? = ..., kotlin.collections/List<kotlin/String> = ...) // com.eignex.klause.formats.smtlib/SmtSessionResult.<init>|<init>(kotlin.String;com.eignex.klause.formats.smtlib.SmtSessionModel?;kotlin.String?;kotlin.collections.List<kotlin.String>){}[0]
+    constructor <init>(kotlin/String, com.eignex.klause.formats.smtlib/SmtSessionModel? = ..., kotlin/String? = ..., kotlin.collections/List<kotlin/String> = ..., kotlin.collections/List<kotlin/Pair<kotlin/String, kotlin/String>> = ..., kotlin/String? = ...) // com.eignex.klause.formats.smtlib/SmtSessionResult.<init>|<init>(kotlin.String;com.eignex.klause.formats.smtlib.SmtSessionModel?;kotlin.String?;kotlin.collections.List<kotlin.String>;kotlin.collections.List<kotlin.Pair<kotlin.String,kotlin.String>>;kotlin.String?){}[0]
 
     final val model // com.eignex.klause.formats.smtlib/SmtSessionResult.model|{}model[0]
         final fun <get-model>(): com.eignex.klause.formats.smtlib/SmtSessionModel? // com.eignex.klause.formats.smtlib/SmtSessionResult.model.<get-model>|<get-model>(){}[0]
+    final val objectiveValue // com.eignex.klause.formats.smtlib/SmtSessionResult.objectiveValue|{}objectiveValue[0]
+        final fun <get-objectiveValue>(): kotlin/String? // com.eignex.klause.formats.smtlib/SmtSessionResult.objectiveValue.<get-objectiveValue>|<get-objectiveValue>(){}[0]
     final val observations // com.eignex.klause.formats.smtlib/SmtSessionResult.observations|{}observations[0]
         final fun <get-observations>(): kotlin.collections/List<kotlin/String> // com.eignex.klause.formats.smtlib/SmtSessionResult.observations.<get-observations>|<get-observations>(){}[0]
     final val reasonUnknown // com.eignex.klause.formats.smtlib/SmtSessionResult.reasonUnknown|{}reasonUnknown[0]
         final fun <get-reasonUnknown>(): kotlin/String? // com.eignex.klause.formats.smtlib/SmtSessionResult.reasonUnknown.<get-reasonUnknown>|<get-reasonUnknown>(){}[0]
+    final val statistics // com.eignex.klause.formats.smtlib/SmtSessionResult.statistics|{}statistics[0]
+        final fun <get-statistics>(): kotlin.collections/List<kotlin/Pair<kotlin/String, kotlin/String>> // com.eignex.klause.formats.smtlib/SmtSessionResult.statistics.<get-statistics>|<get-statistics>(){}[0]
     final val status // com.eignex.klause.formats.smtlib/SmtSessionResult.status|{}status[0]
         final fun <get-status>(): kotlin/String // com.eignex.klause.formats.smtlib/SmtSessionResult.status.<get-status>|<get-status>(){}[0]
 
@@ -9050,7 +9061,9 @@ final class com.eignex.klause.formats.smtlib/SmtSessionResult { // com.eignex.kl
     final fun component2(): com.eignex.klause.formats.smtlib/SmtSessionModel? // com.eignex.klause.formats.smtlib/SmtSessionResult.component2|component2(){}[0]
     final fun component3(): kotlin/String? // com.eignex.klause.formats.smtlib/SmtSessionResult.component3|component3(){}[0]
     final fun component4(): kotlin.collections/List<kotlin/String> // com.eignex.klause.formats.smtlib/SmtSessionResult.component4|component4(){}[0]
-    final fun copy(kotlin/String = ..., com.eignex.klause.formats.smtlib/SmtSessionModel? = ..., kotlin/String? = ..., kotlin.collections/List<kotlin/String> = ...): com.eignex.klause.formats.smtlib/SmtSessionResult // com.eignex.klause.formats.smtlib/SmtSessionResult.copy|copy(kotlin.String;com.eignex.klause.formats.smtlib.SmtSessionModel?;kotlin.String?;kotlin.collections.List<kotlin.String>){}[0]
+    final fun component5(): kotlin.collections/List<kotlin/Pair<kotlin/String, kotlin/String>> // com.eignex.klause.formats.smtlib/SmtSessionResult.component5|component5(){}[0]
+    final fun component6(): kotlin/String? // com.eignex.klause.formats.smtlib/SmtSessionResult.component6|component6(){}[0]
+    final fun copy(kotlin/String = ..., com.eignex.klause.formats.smtlib/SmtSessionModel? = ..., kotlin/String? = ..., kotlin.collections/List<kotlin/String> = ..., kotlin.collections/List<kotlin/Pair<kotlin/String, kotlin/String>> = ..., kotlin/String? = ...): com.eignex.klause.formats.smtlib/SmtSessionResult // com.eignex.klause.formats.smtlib/SmtSessionResult.copy|copy(kotlin.String;com.eignex.klause.formats.smtlib.SmtSessionModel?;kotlin.String?;kotlin.collections.List<kotlin.String>;kotlin.collections.List<kotlin.Pair<kotlin.String,kotlin.String>>;kotlin.String?){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.formats.smtlib/SmtSessionResult.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // com.eignex.klause.formats.smtlib/SmtSessionResult.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // com.eignex.klause.formats.smtlib/SmtSessionResult.toString|toString(){}[0]

@@ -103,4 +103,149 @@ class SmtLibSessionCliTest {
             destination.delete()
         }
     }
+
+    @Test
+    fun `unsat core isolates conflicting named arithmetic assertions`() {
+        val source = File.createTempFile("smt-unsat-core", ".smt2")
+        source.writeText("""
+            (set-option :produce-unsat-cores true)
+            (declare-const x Int)
+            (declare-const y Int)
+            (assert (! (>= x 10) :named lo))
+            (assert (! (>= y 0) :named unrelated))
+            (assert (! (<= x 5) :named hi))
+            (check-sat)
+            (get-unsat-core)
+        """.trimIndent())
+
+        val output = try {
+            captureStdout { assertEquals(0, runCli(arrayOf("-e", "cp", source.absolutePath))) }
+        } finally {
+            source.delete()
+        }
+
+        assertEquals(listOf("unsat", "(lo hi)"), output.trim().lines())
+    }
+
+    @Test
+    fun `unsat assumptions isolate conflicting query assumptions`() {
+        val source = File.createTempFile("smt-unsat-assumptions", ".smt2")
+        source.writeText("""
+            (set-option :produce-unsat-assumptions true)
+            (declare-const z Int)
+            (assert (> z 0))
+            (check-sat-assuming ((= z 5) (< z 0) (> z 1)))
+            (get-unsat-assumptions)
+        """.trimIndent())
+
+        val output = try {
+            captureStdout { assertEquals(0, runCli(arrayOf("-e", "cp", source.absolutePath))) }
+        } finally {
+            source.delete()
+        }
+
+        assertEquals(listOf("unsat", "((< z 0))"), output.trim().lines())
+    }
+
+    @Test
+    fun `get objectives returns the checked optimal objective value`() {
+        val source = File.createTempFile("smt-objectives", ".smt2")
+        source.writeText("""
+            (declare-const x Int)
+            (assert (<= 2 x 5))
+            (minimize x)
+            (check-sat)
+            (get-objectives)
+        """.trimIndent())
+
+        val output = try {
+            captureStdout { assertEquals(0, runCli(arrayOf("-e", "cp", source.absolutePath))) }
+        } finally {
+            source.delete()
+        }
+        val lines = output.trim().lines().filterNot { it.startsWith(";") }
+
+        assertEquals(listOf("sat", "(objectives (x 2))"), lines)
+    }
+
+    @Test
+    fun `get info all statistics returns a keyword value list after check sat`() {
+        val source = File.createTempFile("smt-stats", ".smt2")
+        source.writeText("""
+            (declare-const x Int)
+            (assert (<= 2 x 5))
+            (check-sat)
+            (get-info :all-statistics)
+        """.trimIndent())
+
+        val output = try {
+            captureStdout { assertEquals(0, runCli(arrayOf("-e", "cp", source.absolutePath))) }
+        } finally {
+            source.delete()
+        }
+        val lines = output.trim().lines()
+
+        assertEquals("sat", lines[0])
+        assertTrue(lines[1].startsWith("(:"))
+        assertTrue(lines[1].endsWith(")"))
+    }
+
+    @Test
+    fun `verbosity option enables diagnostics on the selected diagnostic channel`() {
+        val source = File.createTempFile("smt-verbosity", ".smt2")
+        val diagnostics = File.createTempFile("smt-diag", ".txt")
+        source.writeText("""
+            (set-option :verbosity 1)
+            (set-option :diagnostic-output-channel "${diagnostics.absolutePath}")
+            (declare-const p Bool)
+            (assert p)
+            (check-sat)
+        """.trimIndent())
+
+        try {
+            val output = captureStdout { assertEquals(0, runCli(arrayOf("-e", "cp", source.absolutePath))) }
+
+            assertEquals("sat", output.trim())
+            assertTrue(diagnostics.readText().isNotBlank())
+        } finally {
+            source.delete()
+            diagnostics.delete()
+        }
+    }
+
+    @Test
+    fun `reproducible resource limit stops search until disabled`() {
+        val source = File.createTempFile("smt-reproducible-limit", ".smt2")
+        val script = buildString {
+            for (pigeon in 0 until 4) {
+                for (hole in 0 until 3) {
+                    appendLine("(declare-const p_${pigeon}_$hole Bool)")
+                }
+            }
+            for (pigeon in 0 until 4) {
+                appendLine("(assert (or p_${pigeon}_0 p_${pigeon}_1 p_${pigeon}_2))")
+            }
+            for (hole in 0 until 3) {
+                for (first in 0 until 4) {
+                    for (second in first + 1 until 4) {
+                        appendLine("(assert (or (not p_${first}_$hole) (not p_${second}_$hole)))")
+                    }
+                }
+            }
+            appendLine("(set-option :reproducible-resource-limit 1)")
+            appendLine("(check-sat)")
+            appendLine("(set-option :reproducible-resource-limit 0)")
+            appendLine("(check-sat)")
+        }
+        source.writeText(script)
+
+        val output = try {
+            captureStdout { assertEquals(0, runCli(arrayOf("-e", "cp", source.absolutePath))) }
+        } finally {
+            source.delete()
+        }
+        val lines = output.trim().lines().filterNot { it.startsWith(";") }
+
+        assertEquals(listOf("unknown", "unsat"), lines)
+    }
 }

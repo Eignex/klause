@@ -108,7 +108,8 @@ CLI transcript tests own actual output and file-channel routing. The one-query
 | `get-model`, `get-value` | Enabled model inspection of one fixed latest model, original symbols, exact and composite values |
 | `get-assertions` | Enabled inspection of current original assertions, preserving `:named`/`:pattern` annotations |
 | `get-assignment` | Enabled inspection of Boolean named terms, excluding numeric names; disabled query is an error |
-| `get-proof`, `get-unsat-core`, `get-unsat-assumptions` | Optional capabilities; unsupported enabling options decline; disabled or wrong-mode queries do not fabricate evidence |
+| `get-proof` | Optional capability; unsupported enabling option declines; disabled or wrong-mode queries do not fabricate evidence |
+| `get-unsat-core`, `get-unsat-assumptions` | Enabled extraction of proven-unsat subsets of top-level `:named` assertions or `check-sat-assuming` assumptions; disabled or wrong-mode queries report errors |
 | `set-option`, `get-option` | Required options implemented; supported options validate types/modes; unsupported standard options retain/default on query; unknown options report unsupported |
 | `set-info`, `get-info` | Script metadata distinct from solver information; required solver flags supported; unsupported optional flags explicit |
 | `echo` | Return original string token, including enclosing quotes and doubled embedded quotes |
@@ -123,10 +124,11 @@ CLI transcript tests own actual output and file-channel routing. The one-query
 | `:produce-assertions`, deprecated `:interactive-mode` | Optional, false; start only; aliases when implemented |
 | `:produce-models` | Optional standard capability selected for this frontend, false; start only |
 | `:produce-assignments` | Optional standard capability selected for this frontend, false; start only |
-| `:produce-proofs`, `:produce-unsat-assumptions`, `:produce-unsat-cores` | Optional, false; start only; unsupported enables return unsupported without changing default |
+| `:produce-proofs` | Optional, false; start only; unsupported enable returns unsupported without changing default |
+| `:produce-unsat-assumptions`, `:produce-unsat-cores` | Optional, false; start only |
 | `:random-seed` | Optional, 0; start only |
-| `:reproducible-resource-limit` | Optional, 0 disables; deterministic bounded checks when implemented |
-| `:verbosity` | Optional, no standard default; diagnostics only |
+| `:reproducible-resource-limit` | Optional, 0 disables; per-query deterministic bounded checks |
+| `:verbosity` | Optional, 0; diagnostics only |
 
 Required solver information is `:authors`, `:error-behavior`, `:name` and
 `:version`. Optional `:all-statistics` is query-mode only;

@@ -48,19 +48,13 @@ class SmtQfCommandConformanceTest {
 
     @Test
     fun `disabled optional proof queries report errors after declined enablement`() {
-        for ((option, query) in listOf(
-            ":produce-proofs" to "get-proof",
-            ":produce-unsat-cores" to "get-unsat-core",
-            ":produce-unsat-assumptions" to "get-unsat-assumptions",
-        )) {
-            val replies = ArrayList<String>()
-            val session = SmtLibSession({ error("unexpected solve") }, replies::add)
+        val replies = ArrayList<String>()
+        val session = SmtLibSession({ error("unexpected solve") }, replies::add)
 
-            session.execute(SExprReader("(set-option $option true) (get-option $option) ($query)"))
+        session.execute(SExprReader("(set-option :produce-proofs true) (get-option :produce-proofs) (get-proof)"))
 
-            assertEquals(listOf("unsupported", "false"), replies.take(2), query)
-            assertTrue(replies[2].startsWith("(error "), query)
-        }
+        assertEquals(listOf("unsupported", "false"), replies.take(2))
+        assertTrue(replies[2].startsWith("(error "))
     }
 
     @Test

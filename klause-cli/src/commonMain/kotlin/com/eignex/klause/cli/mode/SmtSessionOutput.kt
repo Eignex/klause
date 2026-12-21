@@ -27,16 +27,21 @@ internal class SmtSessionOutput(
     private val interpretation: () -> SmtSessionModel?,
     private val comment: (String) -> Unit,
     private val objective: () -> BigFraction?,
+    private val emitStatistics: Boolean = true,
 ) : ArithmeticOutput {
     private var witnessed = false
     private var status = "unknown"
     private var reason: String? = null
     private var optimize = false
+    private var maximize = false
+    private var unbounded = false
     private var quadraticResult: QuadraticOptimizationResult? = null
     private var linearResult: LinearOptimizationResult? = null
+    private val statistics = ArrayList<Pair<String, String>>()
 
     override fun begin(optimize: Boolean, maximize: Boolean) {
         this.optimize = optimize
+        this.maximize = maximize
     }
     override fun onSolution(rendered: String, objective: Long?, continuousObjective: Double?) {
         witnessed = true
@@ -102,6 +107,7 @@ internal class SmtSessionOutput(
             Verdict.UNKNOWN -> "unknown"
             else -> "sat"
         }
+        unbounded = optimize && verdict == Verdict.UNBOUNDED
         if (optimize) {
             val limit = linearResult?.terminal?.claim is SourceClaim.Limit ||
                 quadraticResult is QuadraticOptimizationResult.UnattainedLimit
@@ -114,22 +120,27 @@ internal class SmtSessionOutput(
         if (status == "unknown") reason?.let(comment)
     }
     override fun onStatistics(stats: SolveStats, solveTimeMs: Long, solutions: Long) {
-        comment("solveTime=${solveTimeMs / 1000.0}")
-        comment("solutions=$solutions")
-        val pairs = presolveStatPairs(stats) + searchStatPairs(stats) + caStatPairs(stats) +
+        val pairs = listOf("solveTime" to "${solveTimeMs / 1000.0}", "solutions" to "$solutions") +
+            presolveStatPairs(stats) + searchStatPairs(stats) + caStatPairs(stats) +
             openTheoryStatPairs(stats, solveTimeMs) + lpStatPairs(stats) + lsStatPairs(stats, solveTimeMs) +
             portfolioStatPairs(stats)
         onAllowanceStatistics(pairs)
     }
     override fun onAllowanceStatistics(pairs: List<Pair<String, String>>) {
-        pairs.forEach { (key, value) -> comment("$key=$value") }
+        statistics += pairs
+        if (emitStatistics) pairs.forEach { (key, value) -> comment("$key=$value") }
     }
     override fun onImprovement(arm: String, objective: Long, continuousObjective: Double?, elapsedMs: Long) {
-        comment("arm=$arm objective=${continuousObjective ?: objective} time=$elapsedMs")
+        if (emitStatistics) comment("arm=$arm objective=${continuousObjective ?: objective} time=$elapsedMs")
     }
     override fun onImprovement(arm: String, objective: BigFraction, elapsedMs: Long) {
-        comment("arm=$arm objective=$objective time=$elapsedMs")
+        if (emitStatistics) comment("arm=$arm objective=$objective time=$elapsedMs")
     }
-    fun result(): SmtSessionResult = SmtSessionResult(status,
-        interpretation().takeIf { witnessed && status != "unsat" }, reason?.takeIf { status == "unknown" })
+    fun result(): SmtSessionResult = SmtSessionResult(
+        status = status,
+        model = interpretation().takeIf { witnessed && status != "unsat" },
+        reasonUnknown = reason?.takeIf { status == "unknown" },
+        statistics = statistics.toList(),
+        objectiveValue = if (unbounded) (if (maximize) "oo" else "(- oo)") else null,
+    )
 }

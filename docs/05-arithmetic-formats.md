@@ -583,13 +583,20 @@ restores the initial state, including options. `:print-success` defaults to fals
 and model production must be enabled in start mode. `get-model` and `get-value`
 read the same checked interpretation until the context changes. `get-assertions`
 and `get-assignment` require their respective production options. Assignments
-give the values of Boolean named terms. One arithmetic objective may be active
-across the entire stack. `pop` removes an objective declared at a removed level,
-and `reset-assertions` and `reset` clear the objective. The session responds
-`unsupported` to `get-objectives`. Enabling optional proof,
-core or unsat-assumption production also responds `unsupported`. Querying disabled
-production is a protocol error. Unsupported standard options retain their specified
-default in `get-option`.
+give the values of Boolean named terms. One arithmetic objective may be active across the entire stack. `pop` removes an
+objective declared at a removed level, and `reset-assertions` and `reset` clear
+the objective. `get-objectives` reports the active objective's value after a
+non-unsat check. `:produce-unsat-cores` and `:produce-unsat-assumptions` are
+start-mode options; when enabled, `get-unsat-core` extracts a proven-unsat subset
+of top-level `:named` stack assertions and `get-unsat-assumptions` extracts a
+proven-unsat subset of the preceding `check-sat-assuming` assumptions using
+QuickXplain over the session's snapshot solver. `:random-seed` (start-mode only),
+`:reproducible-resource-limit` (per-query deterministic resource limit, `0`
+disables) and `:verbosity` (diagnostic channel verbosity) are supported numeral
+options. `get-info :all-statistics` reports statistics from the latest unchanged
+query context. Enabling optional proof production responds `unsupported`.
+Querying disabled production is a protocol error. Unsupported standard options
+retain their specified default in `get-option`.
 
 Each command validates syntax, declaration order and expression sorts before it
 changes the session. Protocol errors preserve the previous assertion context and
