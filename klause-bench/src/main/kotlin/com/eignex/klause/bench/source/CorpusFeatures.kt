@@ -44,6 +44,8 @@ internal data class CorpusFeatureTable(
 
 // `<DIRECTORY>/<id>.tsv.gz`: `path<TAB>structure<TAB>logic<TAB>themes` for model files in collections whose themes
 // depend on source bytes (MiniZinc, XCSP3, MPS, generated SMT). Planning reads these offline without fetching sources.
+// Explicit tab escapes make the TSV field boundaries visible.
+@Suppress("StringShouldBeRawString")
 internal object CommittedCorpusFeatures {
     const val DIRECTORY = "klause-bench/corpus-features"
     private const val HEADER = "path\tstructure\tlogic\tthemes"

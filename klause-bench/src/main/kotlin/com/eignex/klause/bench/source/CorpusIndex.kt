@@ -86,6 +86,8 @@ internal class IndexedCollection(val index: CorpusIndex, val root: File) {
 // `<DIRECTORY>/<id>.tsv.gz`: a header line, then one `path<TAB>sha256<TAB>bytes` line per input. fromSources hashes
 // original bytes, not their compressed encoding, so recompression preserves identity. Planning reads these, so it needs
 // no network; a stale entry cannot admit wrong bytes because the lab verifies every case input by hash.
+// Explicit tab escapes make the TSV field boundaries visible.
+@Suppress("StringShouldBeRawString")
 internal object CommittedCorpusIndexes {
     const val DIRECTORY = "klause-bench/corpus-index"
     private const val HEADER = "path\tsha256\tbytes"

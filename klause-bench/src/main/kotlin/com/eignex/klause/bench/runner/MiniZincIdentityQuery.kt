@@ -2,7 +2,6 @@ package com.eignex.klause.bench.runner
 
 import com.eignex.klause.bench.report.Reports
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
 import java.io.IOException

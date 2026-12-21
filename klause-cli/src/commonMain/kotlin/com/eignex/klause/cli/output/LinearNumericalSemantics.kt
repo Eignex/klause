@@ -7,12 +7,12 @@ import com.eignex.klause.ir.SourceSemantics
 
 // Existing source checkers require these policy keys. The optimality gap has its own record.
 internal fun linearNumericalSemantics(semantics: EffectiveSourceSemantics): String =
-    "{\"schema\":\"${semantics.effective.format.schemaPrefix}-decimal-semantics-v1\"," +
-        "\"declared\":${linearPolicy(semantics.declared)}," +
-        "\"effective\":${linearPolicy(semantics.effective)}}"
+    """{"schema":"${semantics.effective.format.schemaPrefix}-decimal-semantics-v1",""" +
+        """"declared":${linearPolicy(semantics.declared)},""" +
+        """"effective":${linearPolicy(semantics.effective)}}"""
 
 internal fun linearOptimalityTolerance(semantics: EffectiveSourceSemantics): String =
-    "{\"declared\":${linearGap(semantics.declared)},\"effective\":${linearGap(semantics.effective)}}"
+    """{"declared":${linearGap(semantics.declared)},"effective":${linearGap(semantics.effective)}}"""
 
 // The equilibrated scale of the rows a witness needs it for, as its own record beside the fixed semantics block:
 // `2^p` times row `r` is the row acceptance measures, and a row absent from `exponents` keeps `p = 0`, the absolute
@@ -23,7 +23,7 @@ internal fun linearFeasibilityRowScale(format: SourceFormat, rowNames: List<Stri
             val key = if (format == SourceFormat.MPS) rowNames[index] else index.toString()
             "${jsonString(key)}:$exponent"
         }
-    return "{\"schema\":\"${format.schemaPrefix}-row-scale-v1\",\"base\":2,\"exponents\":{$entries}}"
+    return """{"schema":"${format.schemaPrefix}-row-scale-v1","base":2,"exponents":{$entries}}"""
 }
 
 private val SourceFormat.schemaPrefix: String get() = name.lowercase().replace('_', '-')
@@ -45,7 +45,7 @@ private fun rational(value: SemanticRational?): String = value?.let {
 } ?: "null"
 
 private fun linearGap(policy: SourceSemantics): String = policy.optimalityTolerance?.let {
-    "{\"absolute\":${rational(it.absolute)},\"relative\":${rational(it.relative)}}"
+    """{"absolute":${rational(it.absolute)},"relative":${rational(it.relative)}}"""
 } ?: "null"
 
 private fun linearPolicy(policy: SourceSemantics): String {
@@ -53,12 +53,12 @@ private fun linearPolicy(policy: SourceSemantics): String {
     val integers = policy.undeclaredIntegers
     val reals = policy.undeclaredReals
     fun integer(value: Long?): String = value?.let { "\"$it\"" } ?: "null"
-    val intBounds = integers?.let { "{\"lower\":${integer(it.lower)},\"upper\":${integer(it.upper)}}" }
-    val realBounds = reals?.let { "{\"lower\":${rational(it.lower)},\"upper\":${rational(it.upper)}}" }
-    return "{\"numericAuthority\":\"${policy.numericAuthority}\"," +
-        "\"feasibilityTolerance\":{\"absolute\":${rational(tolerance.absolute)}," +
-        "\"relative\":${rational(tolerance.relative)}}," +
-        "\"undeclaredIntegers\":$intBounds," +
-        "\"undeclaredReals\":$realBounds," +
-        "\"integrality\":\"exact\",\"objective\":\"exact\"}"
+    val intBounds = integers?.let { """{"lower":${integer(it.lower)},"upper":${integer(it.upper)}}""" }
+    val realBounds = reals?.let { """{"lower":${rational(it.lower)},"upper":${rational(it.upper)}}""" }
+    return """{"numericAuthority":"${policy.numericAuthority}",""" +
+        """"feasibilityTolerance":{"absolute":${rational(tolerance.absolute)},""" +
+        """"relative":${rational(tolerance.relative)}},""" +
+        """"undeclaredIntegers":$intBounds,""" +
+        """"undeclaredReals":$realBounds,""" +
+        """"integrality":"exact","objective":"exact"}"""
 }

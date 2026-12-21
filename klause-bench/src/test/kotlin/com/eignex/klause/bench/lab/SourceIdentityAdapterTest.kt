@@ -9,7 +9,6 @@ import com.eignex.lab.bench.BenchProtocol
 import com.eignex.lab.bench.BenchRequest
 import com.eignex.lab.bench.BenchStatus
 import com.github.luben.zstd.Zstd
-import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource

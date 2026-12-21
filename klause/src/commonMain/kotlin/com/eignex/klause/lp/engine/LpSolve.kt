@@ -403,8 +403,8 @@ private fun certifyAuthoritativeSolve(
 }
 
 // Observer failures cannot replace an exception from the numerical operation.
-@Suppress("TooGenericExceptionCaught")
 // Certifies only the supplied solve and its current basis; source solves import authority before allocation.
+@Suppress("TooGenericExceptionCaught")
 internal fun certifyLpResult(
     model: LpModel,
     solver: LpSolver,
