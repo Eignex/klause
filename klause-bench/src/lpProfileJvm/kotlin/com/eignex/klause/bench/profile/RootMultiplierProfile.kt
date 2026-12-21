@@ -34,7 +34,6 @@ import com.eignex.klause.lp.engine.LpSolveStep
 import com.eignex.klause.lp.engine.ReconstructionLimits
 import com.eignex.klause.lp.engine.RevisedSimplex
 import com.eignex.klause.lp.engine.authoritativeModel
-import com.eignex.klause.lp.engine.ceilLong
 import com.eignex.klause.lp.engine.certifyLpBoundOnly
 import com.eignex.klause.lp.engine.certifyLpIntegerBoundOnly
 import com.eignex.klause.lp.engine.hasIntegralObjective
@@ -375,7 +374,7 @@ private class BoundConsumer(
             if (result.bound == null && result.metrics.dualRejection != null) openDeclines++
             result.bound?.value
         } ?: return null
-        return if (integral) exact.ceilLong()?.let(BigFraction::ofLong) ?: exact else exact
+        return if (integral) exact.ceilLongOrNull()?.let(BigFraction::ofLong) ?: exact else exact
     }
 
     fun report() {
