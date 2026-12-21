@@ -285,9 +285,7 @@ private fun Problem.pipelineRouteObserved(
     if (initial?.decline == PreparedPlanDecline.RESOURCE) {
         return SourceProblemRoute.UnsupportedOpen(null, this, initial)
     }
-    val boundsStop = boundCancellation.withPreparationStop(preparationCancellation) else {
-        boundCancellation or preparationCancellation
-    }
+    val boundsStop = boundCancellation.withPreparationStop(preparationCancellation)
     val boundedModel = when (val bounded = probeSourceBounds(boundsStop, onLpStats, numericalLp)) {
         OpenPresolveResult.Refuted -> return SourceProblemRoute.Refuted
         is OpenPresolveResult.Tightened -> bounded.spec.withProvedDomains(this)
