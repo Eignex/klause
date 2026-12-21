@@ -529,11 +529,16 @@ internal fun PropagationState.referencedLearned(count: Int): BooleanArray {
     return retained
 }
 
-internal fun PropagationState.collectLearnedReferences(retained: BooleanArray, visit: () -> Unit) {
+internal fun PropagationState.collectLearnedReferences(retained: BooleanArray, visit: () -> Unit) =
+    forEachLearnedReference(retained.size, visit) { retained[it] = true }
+
+// Each learned row index below [count] that a current reason, bound reason or unattached pending row names, with
+// repeats.
+internal fun PropagationState.forEachLearnedReference(count: Int, visit: () -> Unit, reference: (Int) -> Unit) {
     fun protect(fid: Int) {
         visit()
         val index = fid - baseFactorCount
-        if (index in retained.indices) retained[index] = true
+        if (index in 0 until count) reference(index)
     }
     booleanReasons.forEachFactorPage(visit) { it.forEach(::protect) }
     intMinReason.forEach(::protect)
