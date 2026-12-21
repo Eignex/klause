@@ -191,11 +191,19 @@ class BigFraction private constructor(
         if (sign != otherSign || sign == 0) return sign.compareTo(otherSign)
         if (compact && other.compact) {
             if (smallDen == other.smallDen) return smallNum.compareTo(other.smallNum)
-            val left = checkedMul(smallNum, other.smallDen) { return compareWide(other) }
-            val right = checkedMul(other.smallNum, smallDen) { return compareWide(other) }
+            val left = checkedMul(smallNum, other.smallDen) { return compareProducts(other) }
+            val right = checkedMul(other.smallNum, smallDen) { return compareProducts(other) }
             return left.compareTo(right)
         }
         return compareWide(other)
+    }
+
+    private fun compareProducts(other: BigFraction): Int {
+        val leftHigh = multiplyHigh(smallNum, other.smallDen)
+        val rightHigh = multiplyHigh(other.smallNum, smallDen)
+        if (leftHigh != rightHigh) return leftHigh.compareTo(rightHigh)
+        // Equal signed high words leave the low words to compare as unsigned magnitudes.
+        return (smallNum * other.smallDen).toULong().compareTo((other.smallNum * smallDen).toULong())
     }
 
     private fun compareWide(other: BigFraction): Int {

@@ -32,29 +32,7 @@ class Int128 {
     /** Add the exact 128-bit product `a · b` of two signed 64-bit integers. */
     fun addProduct(a: Long, b: Long) {
         if (a == 0L || b == 0L) return
-        // Unsigned magnitudes also represent |Long.MIN_VALUE|.
-        val ua = if (a < 0L) 0uL - a.toULong() else a.toULong()
-        val ub = if (b < 0L) 0uL - b.toULong() else b.toULong()
-        // Unsigned 64×64 → 128 schoolbook over 32-bit halves.
-        val aLo = ua and 0xFFFFFFFFuL
-        val aHi = ua shr 32
-        val bLo = ub and 0xFFFFFFFFuL
-        val bHi = ub shr 32
-        val ll = aLo * bLo
-        val lh = aLo * bHi
-        val hl = aHi * bLo
-        val hh = aHi * bHi
-        val cross = (ll shr 32) + (lh and 0xFFFFFFFFuL) + (hl and 0xFFFFFFFFuL)
-        val prodLo = (cross shl 32) or (ll and 0xFFFFFFFFuL)
-        val prodHi = hh + (lh shr 32) + (hl shr 32) + (cross shr 32)
-        if ((a < 0L) != (b < 0L)) {
-            val negLo = (0uL - prodLo)
-            val borrow = if (prodLo != 0uL) 1uL else 0uL
-            val negHi = (prodHi.inv() + (1uL - borrow))
-            add128(negHi.toLong(), negLo.toLong())
-        } else {
-            add128(prodHi.toLong(), prodLo.toLong())
-        }
+        add128(multiplyHigh(a, b), a * b)
     }
 
     private fun add128(bHi: Long, bLo: Long) {
@@ -209,4 +187,17 @@ class Int128 {
         if (qHi != 0uL) return null
         return result(qLo, rem)
     }
+}
+
+// Signed high word of a 64 × 64 product. Only the high halves carry signs.
+// Split the two middle terms so their sum never needs more than 64 bits.
+internal fun multiplyHigh(a: Long, b: Long): Long {
+    val mask = 0xFFFF_FFFFL
+    val aHi = a shr 32
+    val aLo = a and mask
+    val bHi = b shr 32
+    val bLo = b and mask
+    val first = aHi * bLo + ((aLo * bLo) ushr 32)
+    val second = aLo * bHi + (first and mask)
+    return aHi * bHi + (first shr 32) + (second shr 32)
 }
