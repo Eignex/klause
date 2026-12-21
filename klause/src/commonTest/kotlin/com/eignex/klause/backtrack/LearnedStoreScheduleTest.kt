@@ -43,6 +43,22 @@ class LearnedStoreScheduleTest {
     }
 
     @Test
+    fun `a rebindable search that withholds exports should still reduce its store under a peer exchange`() {
+        val (problem, objective) = unplacedPigeons(4)
+        var sweeps = 0
+        val params = BacktrackParams(randomSeed = 1L, nativeSat = false, maxLearnedClauses = 2,
+            clauseExchange = onSearchStart {}, onEvent = {
+                if (it is SearchEvent.LearnedDbSweep && it.dropped > 0) sweeps++
+            })
+
+        val result = ResumableMinimize(BacktrackSolver(problem.bake()), objective, params, pausable = false,
+            rebindable = true).use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} }
+
+        assertEquals(1.0, assertIs<MinimizeResult.Optimal>(result).objective)
+        assertTrue(sweeps > 0)
+    }
+
+    @Test
     fun `a clause that is a reason on the trail should survive a reduction`() {
         val session = PropagationSession(Problem(6, 0, emptyArray(),
             arrayOf(Clause(intArrayOf(Lit.make(5, true), Lit.make(4, true))))), nativeSat = false)
