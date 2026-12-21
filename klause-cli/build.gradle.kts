@@ -358,13 +358,17 @@ afterEvaluate {
     registerNativeInstall("installNative", org.jetbrains.kotlin.gradle.plugin.mpp.NativeBuildType.RELEASE)
     registerNativeInstall("installNativeDebug", org.jetbrains.kotlin.gradle.plugin.mpp.NativeBuildType.DEBUG)
 
-    val hostRelease = kotlin.targets
-        .withType<org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget>()
-        .firstOrNull { it.konanTarget == host }
-        ?.binaries?.filterIsInstance<org.jetbrains.kotlin.gradle.plugin.mpp.Executable>()
-        ?.singleOrNull { it.buildType == org.jetbrains.kotlin.gradle.plugin.mpp.NativeBuildType.RELEASE }
     tasks.register("linkLabNativeCli") {
-        dependsOn(requireNotNull(hostRelease) { "A Native compiler for the build host is required" }.linkTaskProvider)
+        val os = System.getProperty("os.name")
+        val arch = System.getProperty("os.arch")
+        val target = when {
+            os.startsWith("Mac") && arch in setOf("arm64", "aarch64") -> "MacosArm64"
+            os == "Linux" && arch in setOf("x86_64", "amd64") -> "LinuxX64"
+            os == "Linux" && arch in setOf("arm64", "aarch64") -> "LinuxArm64"
+            else -> error("Unsupported Native compiler platform $os $arch")
+        }
+        logger.lifecycle("Native release target $target, Kotlin/Native host $host")
+        dependsOn("linkReleaseExecutable$target")
     }
 
     val jvmDistTask = tasks.named<Sync>("installJvmDist")
