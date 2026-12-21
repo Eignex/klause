@@ -318,16 +318,16 @@ internal class Lowering(
     }
 
     fun reifyIntCompare(expr: IntCompare): Int {
-        val (op, normBound) = normalize(expr.op, 0)
+        val (op, normBound) = normalize(expr.op, 0L)
         val combined = subtract(affine(lift(expr.left)), affine(lift(expr.right)))
         val coeffs = combined.coeffs
-        val bound = normBound - combined.constant
+        val bound = normBound - combined.constant.toLong()
         if (coeffs.isEmpty()) {
             val holds = when (op) {
-                IntCmpOp.LE -> 0 <= bound
-                IntCmpOp.GE -> 0 >= bound
-                IntCmpOp.EQ -> 0 == bound
-                IntCmpOp.NE -> 0 != bound
+                IntCmpOp.LE -> 0L <= bound
+                IntCmpOp.GE -> 0L >= bound
+                IntCmpOp.EQ -> 0L == bound
+                IntCmpOp.NE -> 0L != bound
                 IntCmpOp.LT, IntCmpOp.GT -> error("normalized away")
             }
             return if (holds) trueLit() else falseLit()
@@ -356,7 +356,7 @@ internal class Lowering(
         return Lit.make(aux, positive = true)
     }
 
-    internal fun reifySingleVar(name: String, coeff: Int, op: IntCmpOp, bound: Int): Int {
+    internal fun reifySingleVar(name: String, coeff: Int, op: IntCmpOp, bound: Long): Int {
         // Normalize so the var has unit coefficient when possible; else fall back to a reified Linear.
         val (effectiveOp, effectiveBound) = when (coeff) {
             1 -> op to bound
@@ -384,14 +384,16 @@ internal class Lowering(
 
                     IntCmpOp.NE -> {
                         factors += Linear.reified(
-                            Lit.make(aux, true), intArrayOf(coeff), intArrayOf(varId), LinearOp.EQ, bound,
+                            Lit.make(aux, true), longArrayOf(coeff.toLong()), intArrayOf(varId), LinearOp.EQ, bound,
                         )
                         return Lit.make(aux, positive = false)
                     }
 
                     IntCmpOp.LT, IntCmpOp.GT -> error("normalized away")
                 }
-                factors += Linear.reified(Lit.make(aux, true), intArrayOf(coeff), intArrayOf(varId), linOp, bound)
+                factors += Linear.reified(
+                    Lit.make(aux, true), longArrayOf(coeff.toLong()), intArrayOf(varId), linOp, bound,
+                )
                 return Lit.make(aux, positive = true)
             }
         }
@@ -404,7 +406,7 @@ internal class Lowering(
             IntCmpOp.NE -> LinearOp.NE
             IntCmpOp.LT, IntCmpOp.GT -> error("normalized away")
         }
-        factors += Linear.reified(Lit.make(aux, true), intArrayOf(1), intArrayOf(v), linOp, effectiveBound)
+        factors += Linear.reified(Lit.make(aux, true), longArrayOf(1L), intArrayOf(v), linOp, effectiveBound)
         return Lit.make(aux, positive = true)
     }
 
@@ -418,9 +420,9 @@ internal class Lowering(
         else -> Not(expr)
     }
 
-    fun normalize(op: IntCmpOp, bound: Int): Pair<IntCmpOp, Int> = when (op) {
-        IntCmpOp.LT -> IntCmpOp.LE to (bound - 1)
-        IntCmpOp.GT -> IntCmpOp.GE to (bound + 1)
+    fun normalize(op: IntCmpOp, bound: Long): Pair<IntCmpOp, Long> = when (op) {
+        IntCmpOp.LT -> IntCmpOp.LE to (bound - 1L)
+        IntCmpOp.GT -> IntCmpOp.GE to (bound + 1L)
         else -> op to bound
     }
 

@@ -465,20 +465,20 @@ internal fun Lowering.assertRegular(expr: RegularExpr) {
 }
 
 internal fun Lowering.assertIntCompare(expr: IntCompare) {
-    val (op, normBound) = normalize(expr.op, 0)
+    val (op, normBound) = normalize(expr.op, 0L)
     val combined = subtract(affine(lift(expr.left)), affine(lift(expr.right)))
     val coeffs = combined.coeffs
-    val bound = normBound - combined.constant
+    val bound = normBound - combined.constant.toLong()
     emitTopLevelCmp(coeffs, op, bound)
 }
 
-internal fun Lowering.emitTopLevelCmp(coeffs: Map<String, Int>, op: IntCmpOp, bound: Int) {
+internal fun Lowering.emitTopLevelCmp(coeffs: Map<String, Int>, op: IntCmpOp, bound: Long) {
     if (coeffs.isEmpty()) {
         val holds = when (op) {
-            IntCmpOp.LE -> 0 <= bound
-            IntCmpOp.GE -> 0 >= bound
-            IntCmpOp.EQ -> 0 == bound
-            IntCmpOp.NE -> 0 != bound
+            IntCmpOp.LE -> 0L <= bound
+            IntCmpOp.GE -> 0L >= bound
+            IntCmpOp.EQ -> 0L == bound
+            IntCmpOp.NE -> 0L != bound
             IntCmpOp.LT, IntCmpOp.GT -> error("LT/GT should have been normalized away")
         }
         if (!holds) {
@@ -513,7 +513,7 @@ internal fun Lowering.emitTopLevelCmp(coeffs: Map<String, Int>, op: IntCmpOp, bo
     }
 }
 
-internal fun Lowering.emitSingleVar(name: String, coeff: Int, op: IntCmpOp, bound: Int) {
+internal fun Lowering.emitSingleVar(name: String, coeff: Int, op: IntCmpOp, bound: Long) {
     // For c ≠ ±1 a Linear factor avoids dividing the bound by c.
     if (coeff == 1) {
         emitSingleVarCanonical(name, op, bound)
@@ -532,12 +532,12 @@ internal fun Lowering.emitSingleVar(name: String, coeff: Int, op: IntCmpOp, boun
         return
     }
     val varId = intVarOf(name)
-    factors += Linear(intArrayOf(coeff), intArrayOf(varId), op.toLinearOp(), bound)
+    factors += Linear(longArrayOf(coeff.toLong()), intArrayOf(varId), op.toLinearOp(), bound)
 }
 
-internal fun Lowering.emitSingleVarCanonical(name: String, op: IntCmpOp, bound: Int) {
+internal fun Lowering.emitSingleVarCanonical(name: String, op: IntCmpOp, bound: Long) {
     val v = intVarOf(name)
-    factors += Linear(intArrayOf(1), intArrayOf(v), op.toLinearOp(), bound)
+    factors += Linear(longArrayOf(1L), intArrayOf(v), op.toLinearOp(), bound)
 }
 
 internal fun IntCmpOp.toLinearOp(): LinearOp = when (this) {

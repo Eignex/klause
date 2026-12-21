@@ -223,13 +223,13 @@ internal fun Lowering.subtract(left: Affine, right: Affine): Affine {
     )
 }
 
-internal fun Lowering.coeffsToArrays(coeffs: Map<String, Int>): Pair<IntArray, IntArray> {
+internal fun Lowering.coeffsToArrays(coeffs: Map<String, Int>): Pair<IntArray, LongArray> {
     val varIds = IntArray(coeffs.size)
-    val coeffArr = IntArray(coeffs.size)
+    val coeffArr = LongArray(coeffs.size)
     var i = 0
     for ((name, c) in coeffs) {
         varIds[i] = intVarOf(name)
-        coeffArr[i] = c
+        coeffArr[i] = c.toLong()
         i++
     }
     return varIds to coeffArr

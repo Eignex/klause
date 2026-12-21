@@ -11,11 +11,14 @@ import com.eignex.klause.model.BoolRef
 import com.eignex.klause.model.BoolSpec
 import com.eignex.klause.model.FloatLinearConstraint
 import com.eignex.klause.model.FloatSpec
+import com.eignex.klause.model.Iff
 import com.eignex.klause.model.IntCmpOp
 import com.eignex.klause.model.IntCompare
 import com.eignex.klause.model.IntLit
 import com.eignex.klause.model.IntRef
+import com.eignex.klause.model.IntScale
 import com.eignex.klause.model.IntSpec
+import com.eignex.klause.model.IntSum
 import com.eignex.klause.model.NamedConstraint
 import com.eignex.klause.model.Not
 import com.eignex.klause.model.SchemaEntry
@@ -239,5 +242,94 @@ class CompilerTest {
 
         assertEquals(listOf(false, true, true), problem.impliedFactorMask?.toList())
         assertTrue(problem.hasSymmetryBreaking)
+    }
+
+    @Test
+    fun `top level comparisons should admit valid assignments beyond signed int bounds`() {
+        val comparisons = listOf(
+            "unit" to IntCompare(IntSum(listOf(IntRef("x"), IntLit(Int.MIN_VALUE))), IntCmpOp.LE, IntLit(0)),
+            "multi" to IntCompare(
+                IntSum(listOf(IntRef("x"), IntRef("y"), IntLit(Int.MIN_VALUE))),
+                IntCmpOp.LE,
+                IntLit(0),
+            ),
+            "constant" to IntCompare(IntLit(Int.MIN_VALUE), IntCmpOp.LE, IntLit(0)),
+        )
+        for ((label, comparison) in comparisons) {
+            val compiled = SchemaDef<SchemaEntry>(
+                mapOf("x" to IntSpec(0, 0), "y" to IntSpec(0, 0), "c" to NamedConstraint(comparison)),
+            ).compile()
+
+            val result = BacktrackSolver(compiled.problem.bake()).solve(BacktrackParams(randomSeed = 0))
+
+            assertIs<SolveResult.Sat>(result, label)
+        }
+    }
+
+    @Test
+    fun `top level negated comparison should reject invalid assignments beyond signed int bounds`() {
+        val comparison = IntCompare(
+            IntSum(listOf(IntScale(-1, IntRef("x")), IntLit(Int.MAX_VALUE))),
+            IntCmpOp.LT,
+            IntLit(0),
+        )
+        val compiled = SchemaDef<SchemaEntry>(
+            mapOf("x" to IntSpec(0, 0), "c" to NamedConstraint(comparison)),
+        ).compile()
+
+        val result = BacktrackSolver(compiled.problem.bake()).solve(BacktrackParams(randomSeed = 0))
+
+        assertIs<SolveResult.Unsat>(result)
+    }
+
+    @Test
+    fun `reified comparisons should preserve truth values beyond signed int bounds`() {
+        val cases = listOf(
+            Triple(
+                "unit",
+                IntCompare(IntSum(listOf(IntRef("x"), IntLit(Int.MIN_VALUE))), IntCmpOp.LE, IntLit(0)),
+                true,
+            ),
+            Triple(
+                "multi",
+                IntCompare(
+                    IntSum(listOf(IntRef("x"), IntRef("y"), IntLit(Int.MIN_VALUE))),
+                    IntCmpOp.LE,
+                    IntLit(0),
+                ),
+                true,
+            ),
+            Triple(
+                "constant",
+                IntCompare(IntLit(Int.MIN_VALUE), IntCmpOp.LE, IntLit(0)),
+                true,
+            ),
+            Triple(
+                "negated",
+                IntCompare(
+                    IntSum(listOf(IntScale(-1, IntRef("x")), IntLit(Int.MAX_VALUE))),
+                    IntCmpOp.LT,
+                    IntLit(0),
+                ),
+                false,
+            ),
+        )
+        for ((label, comparison, expected) in cases) {
+            val compiled = SchemaDef<SchemaEntry>(
+                mapOf(
+                    "x" to IntSpec(0, 0),
+                    "y" to IntSpec(0, 0),
+                    "flag" to BoolSpec,
+                    "c" to NamedConstraint(Iff(BoolRef("flag"), comparison)),
+                ),
+            ).compile()
+
+            val sample = assertIs<SolveResult.Sat>(
+                BacktrackSolver(compiled.problem.bake()).solve(BacktrackParams(randomSeed = 0)),
+                label,
+            ).assignment
+
+            assertEquals(expected, sample.boolValue(compiled.boolVarIdByName.getValue("flag")), label)
+        }
     }
 }
