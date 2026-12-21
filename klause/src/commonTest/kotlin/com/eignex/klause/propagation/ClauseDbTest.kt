@@ -230,6 +230,28 @@ class ClauseDbTest {
     }
 
     @Test
+    fun `windows sharing a reference snapshot should retire unreferenced rows and protect a live bound reason`() {
+        val session = PropagationSession(Problem(3, 1, arrayOf(IntDomain(0, 10)), emptyArray()), nativeSat = false)
+        val atom = session.explanationState.atomVarLe(0, 5)
+        val index = session.learnedClauseCount
+        session.addLearnedClause(Clause(intArrayOf(0, Lit.make(atom, true))), 9)
+        session.addLearnedClause(Clause(intArrayOf(1)), 1, permanent = true)
+        for (threshold in 1L..4L) {
+            val open = session.explanationState.atomVarGe(0, threshold)
+            session.addLearnedClause(Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true), Lit.make(open, true))), 9)
+        }
+        val references = LearnedReferenceScope()
+
+        var retired = 0
+        repeat(16) {
+            retired += session.maintainCapWindow(1, 256L, 1_048_576L, { false }, references = references) { false }
+        }
+
+        assertEquals(4, retired)
+        assertTrue(session.isLearnedClause(index))
+    }
+
+    @Test
     fun `general window retirement should protect a historical integer bound reason`() {
         val session = PropagationSession(Problem(1, 1, arrayOf(IntDomain(0, 10)), emptyArray()), nativeSat = false)
         val atom = session.explanationState.atomVarLe(0, 5)
