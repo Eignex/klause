@@ -321,6 +321,8 @@ internal fun PropagationState.forgetLearnedClauses(
         rows.reset()
     }
     work += learned.resetCapIndex()
+    work += learned.retiredBitWords
+    learned.clearRetiredBits()
     var w = 0
     for (i in 0 until n) {
         work++
@@ -335,6 +337,7 @@ internal fun PropagationState.forgetLearnedClauses(
             work += learned.store.move(i, w)
             if (learned.retiredOf(w)) {
                 learned.retiredCount++
+                learned.markRetiredBit(w)
                 learned.enqueueRetiredMetadata(w)
             } else {
                 work += learned.trackCapObject(w, learned.store[w, GeneralLearnedRows.PERMANENT] == 1, learnedKind(w))
