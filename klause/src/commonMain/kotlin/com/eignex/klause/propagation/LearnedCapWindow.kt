@@ -5,7 +5,7 @@ import com.eignex.util.collections.IntHashSet
 
 internal fun PropagationState.retiredLearnedFactor(factor: Int): Boolean =
     learned.retiredCount > 0 && !incremental && nativeEngine == null && factor >= baseFactorCount &&
-        factor - baseFactorCount < learned.size && learned.retiredOf(factor - baseFactorCount)
+        learned.retiredBit(factor - baseFactorCount)
 
 internal fun PropagationState.maintainGeneralCapWindow(
     cap: Int,

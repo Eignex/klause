@@ -170,6 +170,7 @@ internal fun PropagationState.prepareReclamation(
         }
     }
     learned.store.prepareRemap(budget)
+    budget.atomic(learned.retiredBitWords)
     for (column in listOf(learned.units, learned.pendingAttach, learned.capCandidates)) {
         budget.atomic(
             column.borrowBackingArray().size.toLong(),
