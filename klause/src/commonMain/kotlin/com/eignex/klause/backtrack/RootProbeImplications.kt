@@ -38,6 +38,7 @@ internal class RootProbeImplications {
             return
         }
         reasonGeneration = session.learnedRetirementGeneration
+        val reasons = session.explanationState.booleanReasons
         for (offset in 1..minOf(2, pins.size - priorPins - 1)) {
             val variable = pins[pins.size - offset]
             if (variable >= session.problem.numBoolVars || variable == Lit.variable(literal)) {
@@ -48,10 +49,10 @@ internal class RootProbeImplications {
             val pair = key(Lit.negate(literal), Lit.make(variable, value))
             if (pending == 0L) {
                 pending = pair
-                reason = session.explanationState.boolReasonAt(variable)
+                reason = reasons.factorAt(variable)
             } else if (pair != pending) {
                 alternative = pair
-                alternativeReason = session.explanationState.boolReasonAt(variable)
+                alternativeReason = reasons.factorAt(variable)
                 budget.note("ImplicationAlternatives")
             }
             budget.note("ImplicationCandidates")

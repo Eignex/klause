@@ -11,6 +11,15 @@ undo lifetime can be deeper than the effective level of its reason: Boolean pins
 the deeper of that level and the current decision depth, so an asserting backjump
 retains its consequence.
 
+[BooleanReasons](../klause/src/commonMain/kotlin/com/eignex/klause/propagation/BooleanReasons.kt)
+owns each pin's level, forcing factor, antecedents and trail position. A compact
+root records only forcing factors and derives levels from assignments unless
+seeded. Retained sessions use dense arrays or native pages sharing the assignment
+promotion budget. Public metadata arrays remain live after materialization.
+Reclamation protects live factors and remaps their handles in the same storage.
+Undo notifies retraction listeners before releasing the reason, then clears the
+assignment and metadata before notifying the variable picker.
+
 Reasons can be constructed lazily from historical domains and antecedents.
 Each completed reason owns its premises, including the holes and guards needed
 to justify the deduction. Propagator projections share immutable source

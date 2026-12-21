@@ -205,14 +205,14 @@ internal class ArithmeticLearningTrace(
             when (index % 5) {
                 0 -> literal.toLong()
                 1 -> when {
-                    atom < 0 -> state.boolLevelAt(variable).toLong()
+                    atom < 0 -> state.booleanReasons.levelAt(variable).toLong()
                     knownAtom -> state.atoms.lvl[atom].toLong()
                     else -> -1L
                 }
                 2 -> if (knownAtom) state.atoms.intVar[atom].toLong() else -1L
                 3 -> if (knownAtom) state.atoms.kind[atom].ordinal.toLong() else -1L
                 else -> when {
-                    atom < 0 -> state.boolReasonAt(variable).toLong()
+                    atom < 0 -> state.booleanReasons.factorAt(variable).toLong()
                     knownAtom -> state.atoms.threshold[atom]
                     else -> -1L
                 }

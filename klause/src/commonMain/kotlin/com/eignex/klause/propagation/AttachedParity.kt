@@ -58,7 +58,7 @@ internal class AttachedParity(val factor: GaussianXor) {
         if (reason == null || reason.isEmpty()) return emptyIntArray()
         val levels = IntHashSet()
         for (literal in reason) {
-            val level = state.boolLevelAt(Lit.variable(literal))
+            val level = state.booleanReasons.levelAt(Lit.variable(literal))
             if (level > 0) levels.add(level)
         }
         return levels.toIntArray()

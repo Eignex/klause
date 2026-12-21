@@ -113,8 +113,8 @@ internal fun PropagationState.pinBoolImpl(v: Int, value: Boolean, antecedents: I
     if (pins.assignedAt(v)) {
         if (pins.valueAt(v) == value) return true
         // Record `v` so the analyzer can seed a clause from the prior pin when a decision contradicts it.
-        recordConflictLevels(boolLevelAt(v), currentLevel)
-        seedConflictFactor(boolReasonAt(v))
+        recordConflictLevels(booleanReasons.levelAt(v), currentLevel)
+        seedConflictFactor(booleanReasons.factorAt(v))
         seedConflictFactor(currentFactor)
         if (currentFactor < 0) lastDecisionConflictVar = v
         return false
@@ -127,7 +127,7 @@ internal fun PropagationState.pinBoolImpl(v: Int, value: Boolean, antecedents: I
     val level = maxOf(currentLevel, levelToDecisionVar.size)
     noteLearnedUse(currentFactor)
     noteLearnedBoolReason(currentFactor, 1)
-    recordBoolPinMetadata(v, level, antecedents)
+    booleanReasons.record(v, level, currentFactor, antecedents)
     arithmeticLearningTrace?.pin(currentFactor, v, if (value) 1 else 0, "bool", level)
     if (keepsBoolPinOrder) boolPinOrder.add(v)
     bumpObjectiveBoolBound(v, value)

@@ -92,13 +92,13 @@ internal class ReifiedCardinalityPropagator(
         val upperSlack = max.toLong() - trueCount
         val lowerSlack = maxPossible - min.toLong()
         if (upperSlack == 0L) {
-            val ant = if (state.needsBoolPinAntecedents) {
+            val ant = if (state.booleanReasons.storesAntecedents) {
                 directionalCardReason(state, auxAntecedent, citeTrue = true, limit = max.toLong())
             } else null
             return pinAllUnassigned(state, pinTrue = false, ant)
         }
         if (lowerSlack == 0L) {
-            val ant = if (state.needsBoolPinAntecedents) {
+            val ant = if (state.booleanReasons.storesAntecedents) {
                 directionalCardReason(state, auxAntecedent, citeTrue = false, limit = falseCount)
             } else null
             return pinAllUnassigned(state, pinTrue = true, ant)
@@ -119,12 +119,12 @@ internal class ReifiedCardinalityPropagator(
             if (state.boolValues[v] != null) continue
             val w = weights.at(i)
             if (w > upperSlack) {
-                val ant = if (state.needsBoolPinAntecedents) {
+                val ant = if (state.booleanReasons.storesAntecedents) {
                     directionalCardReason(state, auxAntecedent, citeTrue = true, limit = max.toLong() - w + 1L)
                 } else null
                 if (!state.pinBool(v, !Lit.isPositive(lit), ant)) return false
             } else if (w > lowerSlack) {
-                val ant = if (state.needsBoolPinAntecedents) {
+                val ant = if (state.booleanReasons.storesAntecedents) {
                     directionalCardReason(
                         state, auxAntecedent, citeTrue = false, limit = count.toLong() - min.toLong() - w + 1L,
                     )
@@ -221,7 +221,7 @@ internal class ReifiedCardinalityPropagator(
     }
 
     private fun falseLowerBoundReason(state: PropagationState, auxAntecedent: Int, requiredWeight: Long): IntArray? {
-        if (!state.needsBoolPinAntecedents) return null
+        if (!state.booleanReasons.storesAntecedents) return null
         if (requiredWeight <= 0L) return intArrayOf(auxAntecedent)
 
         val reason = state.pbAntecedentBuf

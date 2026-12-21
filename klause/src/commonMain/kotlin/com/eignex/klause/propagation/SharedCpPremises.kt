@@ -118,8 +118,10 @@ internal fun PropagationSession.sharedBooleanPremise(
     context: SearchContext,
     sourceIntId: (Int) -> Int,
     rootLevel: Int,
-): SearchAtomPremise? = explanationState.reasonOf(explanationState.boolAntecedentsAt(variable))?.let { antecedents ->
-    explanationState.sharedPremise(
+): SearchAtomPremise? {
+    val state = explanationState
+    val antecedents = state.reasonOf(state.booleanReasons.antecedentsAt(variable)) ?: return null
+    return state.sharedPremise(
         IntArray(antecedents.size) { antecedents[it] xor 1 },
         context,
         sourceIntId,

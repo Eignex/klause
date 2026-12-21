@@ -56,7 +56,7 @@ class AffineXorPropagatorTest {
             assertTrue(AffineXorPropagator(seed).propagate(state, 0))
 
             assertEquals(false, state.boolValues[width])
-            assertEquals(width, state.boolAntecedentsAt(width)?.size)
+            assertEquals(width, state.booleanReasons.antecedentsAt(width)?.size)
         }
     }
 

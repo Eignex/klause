@@ -69,7 +69,7 @@ class BoolWatcherIndexTest {
 
         assertEquals(null, state.runToFixpoint(allFactors = true))
 
-        assertEquals(0, state.boolReasonAt(Lit.variable(implied)))
+        assertEquals(0, state.booleanReasons.factorAt(Lit.variable(implied)))
     }
 
     @Test

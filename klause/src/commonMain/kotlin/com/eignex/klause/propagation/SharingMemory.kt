@@ -23,7 +23,7 @@ internal fun PropagationState.sharingMemory(sample: SharingMemoryObservation) {
             if (sample.retain(reasons, reason)) reasonBytes += reason.size.toLong() * Int.SIZE_BYTES
         }
     }
-    forEachBoolAntecedent(sample::step, ::add)
+    booleanReasons.forEachAntecedent(sample::step, ::add)
     intMinAntecedents.forEach(::add)
     intMaxAntecedents.forEach(::add)
     atoms.ant.forEach(::add)
@@ -121,7 +121,7 @@ private fun PropagationState.protectedLearnedMemory(
         val index = fid - baseFactorCount
         if (index in 0 until count) sample.retain(protected, index)
     }
-    forEachBoolReasonPage(sample::step) { it.forEach(::protect) }
+    booleanReasons.forEachFactorPage(sample::step) { it.forEach(::protect) }
     intMinReason.forEach(::protect)
     intMaxReason.forEach(::protect)
     for (i in 0 until undo.size) {
@@ -364,11 +364,11 @@ private fun PropagationState.reasonIndexMemory(sample: SharingMemoryObservation)
         if (index != null) sample.owned(index, index.primitiveCapacityBytes, true)
     }
     assignments.observeContiguous(sample)
-    val boolIndexBytes = boolReasonIndexMemory(sample)
+    val boolIndexBytes = booleanReasons.indexMemory(sample)
     for (array in listOf(intMinReason, intMaxReason)) {
         sample.owned(array, array.size.toLong() * Int.SIZE_BYTES, true)
     }
-    boolAntecedentMemory(sample)
+    booleanReasons.antecedentMemory(sample)
     for (refs in listOf(intMinAntecedents, intMaxAntecedents)) {
         sample.ownedReferences(refs, refs.size.toLong(), true)
     }

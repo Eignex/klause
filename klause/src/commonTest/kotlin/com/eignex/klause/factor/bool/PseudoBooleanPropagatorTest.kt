@@ -124,7 +124,7 @@ class PseudoBooleanPropagatorTest {
         assertTrue(state.factorAt(0).propagate(state, 0))
 
         assertEquals(false, state.boolValues[3])
-        val reason = state.boolAntecedentsAt(3)?.toList().orEmpty()
+        val reason = state.booleanReasons.antecedentsAt(3)?.toList().orEmpty()
         assertEquals(listOf(Lit.make(1, false)), reason)
     }
 

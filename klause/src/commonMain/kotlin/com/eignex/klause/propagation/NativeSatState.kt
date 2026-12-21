@@ -25,6 +25,7 @@ internal class NativeSatState(
     private val baseFactors = state.problem.factors
     private val baseCount = baseFactors.size
     private val boolTruth = checkNotNull(state.assignments.nativeTruth)
+    private val reasons = state.booleanReasons
     private val sourceOnly = (preparedSeed != null).also { check(it == (preparedPositions != null)) }
 
     private fun litTrue(lit: Int): Boolean {
@@ -357,7 +358,7 @@ internal class NativeSatState(
         val levels = IntHashSet()
         val len = clauseLen(h)
         for (k in 0 until len) {
-            val lvl = state.boolLevelAt(Lit.variable(litOf(h, k)))
+            val lvl = reasons.levelAt(Lit.variable(litOf(h, k)))
             if (lvl > 0) levels.add(lvl)
         }
         state.conflictLevels = levels.toIntArray()
@@ -431,7 +432,7 @@ internal class NativeSatState(
         var level = -1
         for (k in 0 until clauseLen(h)) {
             if (k == excluded) continue
-            val candidate = state.boolLevelAt(Lit.variable(litOf(h, k)))
+            val candidate = reasons.levelAt(Lit.variable(litOf(h, k)))
             if (best < 0 || candidate > level) {
                 best = k
                 level = candidate
@@ -968,7 +969,7 @@ internal class NativeSatState(
                 learnedPayloads.release(i)
             }
         }
-        state.remapNativeBoolReasons(remap)
+        reasons.remapNativeFactors(remap, baseCount) { state.work++ }
         var queued = 0
         for (i in recheckHead until rechecks.size) {
             state.work++

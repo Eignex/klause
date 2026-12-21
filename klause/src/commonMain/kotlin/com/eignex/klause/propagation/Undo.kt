@@ -5,7 +5,7 @@ import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableIntObjectMap
 
 internal fun PropagationState.logBoolPin(v: Int) {
-    recordBoolPinPosition(v, undo.size)
+    booleanReasons.recordPosition(v, undo.size)
     undo.add(0, v)
     if (problem.numIntVars == 0) return
     undo.level.add(0)
@@ -158,6 +158,7 @@ private fun PropagationState.replayVarUndo(undoSize: Int) {
     val retracting = retractingListener
     val parities = attachedParities
     val pins = assignments
+    val reasons = booleanReasons
     val numBool = problem.numBoolVars
     var i = undo.size - 1
     while (i >= undoSize) {
@@ -168,11 +169,11 @@ private fun PropagationState.replayVarUndo(undoSize: Int) {
                 if (parities != null) {
                     for (p in parities.indices) parities[p].onBoolUnassigned(v)
                 }
-                val reason = boolReasonAt(v)
+                val reason = reasons.factorAt(v)
                 recheckRetractedLearning(reason)
                 noteLearnedBoolReason(reason, -1)
                 pins.clear(v)
-                clearBoolPinMetadata(v)
+                reasons.clear(v)
                 unassigned?.invoke(v)
             }
 

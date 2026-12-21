@@ -33,10 +33,10 @@ class PropagationPreparationTest {
         assertEquals(before, session.learnedLifecycle()["factorOtherFires"])
         val implied = assertIs<PropagationResult.Implied>(session.pinBool(1, false))
         assertEquals(false, implied.boolValueOrNull(2))
-        assertEquals(2, session.explanationState.boolLevelAt(2))
+        assertEquals(2, session.explanationState.booleanReasons.levelAt(2))
         assertContentEquals(
             intArrayOf(Lit.make(3, true), Lit.make(1, true)),
-            session.explanationState.boolAntecedentsAt(2),
+            session.explanationState.booleanReasons.antecedentsAt(2),
         )
 
         session.popLast()
@@ -113,7 +113,7 @@ class PropagationPreparationTest {
         assertEquals(true, forward.boolValueOrNull(1))
         assertEquals(false, forward.boolValueOrNull(2))
         assertEquals(true, forward.boolValueOrNull(3))
-        assertEquals(listOf(0, 1, 2), (1..3).map(session.explanationState::boolReasonAt))
+        assertEquals(listOf(0, 1, 2), (1..3).map(session.explanationState.booleanReasons::factorAt))
 
         session.popLast()
         val reverse = assertIs<PropagationResult.Implied>(session.pinBool(3, false))
@@ -121,7 +121,7 @@ class PropagationPreparationTest {
         assertEquals(true, reverse.boolValueOrNull(2))
         assertEquals(false, reverse.boolValueOrNull(1))
         assertEquals(false, reverse.boolValueOrNull(0))
-        assertEquals(listOf(0, 1, 2), (0..2).map(session.explanationState::boolReasonAt))
+        assertEquals(listOf(0, 1, 2), (0..2).map(session.explanationState.booleanReasons::factorAt))
     }
 
     @Test
@@ -173,7 +173,7 @@ class PropagationPreparationTest {
 
         assertEquals(true, deductions.boolValueOrNull(7))
         assertEquals(listOf(problem.numFactors, problem.numFactors, problem.numFactors + 1),
-            (5..7).map(session.explanationState::boolReasonAt))
+            (5..7).map(session.explanationState.booleanReasons::factorAt))
     }
 
     @Test
