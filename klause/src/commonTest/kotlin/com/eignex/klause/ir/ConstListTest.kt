@@ -1,6 +1,7 @@
 package com.eignex.klause.ir
 
 import com.eignex.util.numbers.bigIntOf
+import com.eignex.util.numbers.times
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith

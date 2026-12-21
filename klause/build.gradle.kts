@@ -59,7 +59,7 @@ kotlin {
 
     sourceSets {
         commonMain.dependencies {
-            api("com.eignex:util:0.0.1-ci.50738956085.1-20261221.060240-1")
+            api("com.eignex:util:0.0.1-ci.50783989922.1-20261221.105015-1")
             compileOnly("org.jetbrains.kotlinx:kotlinx-serialization-core")
             implementation("org.jetbrains.kotlinx:kotlinx-serialization-json")
             api("com.eignex:skema:$skemaPin") {

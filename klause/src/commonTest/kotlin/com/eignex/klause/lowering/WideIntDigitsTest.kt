@@ -2,7 +2,9 @@ package com.eignex.klause.lowering
 
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.bigIntOf
+import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.parseBigInt
+import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toLongExact
 import kotlin.test.Test
 import kotlin.test.assertEquals

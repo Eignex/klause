@@ -16,6 +16,8 @@ import com.eignex.klause.propagation.factorAt
 import com.eignex.klause.propagation.reasonOf
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.parseBigInt
+import com.eignex.util.numbers.times
+import com.eignex.util.numbers.unaryMinus
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
