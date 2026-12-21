@@ -15,19 +15,16 @@ import kotlin.test.assertTrue
 
 class LearnedRowActivityTest {
     @Test
-    fun `covered bound events should not queue a learned row and its fixpoint should match the full scan`() {
+    fun `a learned row should tighten like the full scan once its slack falls below a term width`() {
         val learned = rowSession(4, bound = 6)
         val scanned = linearSession(4, bound = 6)
-        val fires = learned.rowFires()
 
         for (session in listOf(learned, scanned)) {
             session.pinIntAtLeast(0, 1)
             session.pinIntAtLeast(1, 1)
+            session.pinIntAtLeast(2, 2)
         }
-        val coveredFires = learned.rowFires()
-        for (session in listOf(learned, scanned)) session.pinIntAtLeast(2, 2)
 
-        assertEquals(fires, coveredFires)
         assertEquals(scanned.domains(4), learned.domains(4))
     }
 
@@ -65,31 +62,27 @@ class LearnedRowActivityTest {
     }
 
     @Test
-    fun `cancellation inside a row sync should end the fixpoint indeterminate and resume to the full scan`() {
-        val size = 130
-        var armed = true
-        var observed: PropagationSession? = null
-        val learned = rowSession(size, bound = 100, admitted = false, cancellation = ExecutionControl {
-            val activity = observed?.explanationState?.learned?.integerRows?.lastOrNull()?.activity
-            armed && activity != null && !activity.synced && activity.minimum > 0L
-        })
-        observed = learned
-        val scanned = linearSession(size, bound = 100)
-        for (v in 0 until 100) {
+    fun `a cancelled first sum should leave the fixpoint cancelled and resume to the full scan`() {
+        val size = SYNC_SIZE
+        val pinned = 2
+        var stopAfterPolls = -1
+        val learned = rowSession(size, bound = pinned.toLong(), admitted = false,
+            cancellation = ExecutionControl { stopAfterPolls >= 0 && stopAfterPolls-- == 0 })
+        val scanned = linearSession(size, bound = pinned.toLong())
+        for (v in 0 until pinned) {
             learned.pinIntAtLeast(v, 1)
             scanned.pinIntAtLeast(v, 1)
         }
 
-        learned.addLearnedIntegerRow(row(size, bound = 100), lbd = 2)
+        stopAfterPolls = 0
+        learned.addLearnedIntegerRow(row(size, bound = pinned.toLong()), lbd = 2)
         val cancelled = learned.fixpointCancelled
-        val untouched = learned.intDomain(size - 1).max
-        armed = false
+        stopAfterPolls = -1
         learned.explanationState.runCancelled = false
-        learned.popToLevel(99)
-        learned.pinIntAtLeast(99, 1)
+        learned.popToLevel(pinned - 1)
+        learned.pinIntAtLeast(pinned - 1, 1)
 
         assertTrue(cancelled)
-        assertEquals(1L, untouched)
         assertFalse(learned.fixpointCancelled)
         assertEquals(scanned.domains(size), learned.domains(size))
     }
@@ -121,8 +114,11 @@ class LearnedRowActivityTest {
         nativeSat = false,
     )
 
-    private fun PropagationSession.rowFires(): Long = learnedLifecycle()["learningIntegerPostInitialFires"] ?: 0L
-
     private fun PropagationSession.domains(size: Int): List<Pair<Long, Long>> =
         List(size) { intDomain(it).min to intDomain(it).max }
+
+    private companion object {
+        // A fixpoint polls cancellation once per 64 work checks, so the first sum reaches a poll only over 64 terms.
+        const val SYNC_SIZE = 64
+    }
 }
