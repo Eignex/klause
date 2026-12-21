@@ -213,7 +213,10 @@ retains the input zero signs at the cut. Its source check evaluates the angle
 from both reported operands.
 `AmplNl.checkWitness` evaluates a candidate coordinate vector directly against
 the raw parsed NL file (variable bounds, algebraic and logical rows, expression
-DAGs and objective) independently of solver lowering.
+DAGs and objective) independently of solver lowering. Binary columns intersect
+their written bounds with `[0, 1]`, including at complementarity endpoints.
+Free rows impose no domain conditions. Common expressions used by bounded rows,
+complementarity, logical constraints or the objective still require evaluation.
 Other analytic functions and partial domains require zero feasibility tolerance.
 Unsupported operations and suffixes are input errors.
 
