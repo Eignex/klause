@@ -221,15 +221,21 @@ candidate.
 
 #### Strategies
 
-Candidate traversal enumerates integer tuples around zero and source constants,
-then widens; these are search choices, never source bounds. Heuristic strategies
-release one coordinate for local repair or two for a block repair, use rounded
-completion proposals, and escape repeated candidates. The public pipeline also uses
-the [shared exact neighborhood hook](12-local-search.md) for LS and adaptive ALNS,
-under the callback allowance. Heuristic failure and
-finite candidate exhaustion produce UNKNOWN.
+Complete nonlinear integer satisfaction runs on the shared branch-and-bound engine
+([BnbEngine](09-search.md#modular-branch-and-bound)) through `NonlinearIntegerBnbSearch`.
+Each node checks its conditioned real relaxation through the
+[polynomial theory](#polynomial-real-arithmetic). An integral relaxation point passes the
+exact original-source check and finishes immediately; a fractional integer coordinate
+splits into exhaustive floor (`x <= floor`) and ceiling (`x >= ceil`) children at
+arbitrary precision. Cheap rounded point checks can supply a witness without adding
+refutation authority.
 
-MIXED supplies retained whole-source traversal, LS and ALNS factories to the
+Heuristic strategies (`NonlinearIntegerCursor` and the
+[shared exact neighborhood hook](12-local-search.md) for LS and adaptive ALNS) enumerate
+or repair fixed integer candidates under the callback allowance. Heuristic failure and
+candidate exhaustion produce UNKNOWN.
+
+MIXED supplies the retained branch-and-bound traversal, LS and ALNS factories to the
 [common invocation](14-portfolio.md).
 
 ### Results and proof authority
@@ -240,9 +246,12 @@ expression DAG with exact rational and algebraic arithmetic; a stop or
 representation decline withholds the witness. Rounding selects proposals; it never
 replaces an exact coordinate.
 
-Only a completed real-relaxation refutation, an infeasible certified envelope or an
-empty intersection of proved bounds refutes the whole source. Each applies within
-the caller's Boolean and numeric assumptions. No finite-box exhaustion claims UNSAT.
+Whole-source UNSAT requires a certified refutation at the root (empty proved bounds,
+infeasible certified envelope, or refuted real relaxation) or certified refutations of
+both children across every integer floor/ceiling split in the branch-and-bound tree.
+Each applies within the caller's Boolean and numeric assumptions. Any unresolved branch,
+node-budget exhaustion, work stop or representation decline leaves the result UNKNOWN.
+No finite-box or heuristic exhaustion claims UNSAT.
 
 With a finite peer, shared traversal can refute the source when every finite
 branch has a proof under its own conditions. An undecided nonlinear completion
@@ -304,9 +313,10 @@ the same caller node allowance when supplied.
 ### Implementation
 
 `theory.qfnia` owns integer proposals, exact bounds and source checking.
-`solver.pipeline.NonlinearIntegerTheoryRequest` adapts them to the shared strategy
-and verdict surface. `QuadraticIntegerComponent` owns trailed integer predicates and
-delegates bound classification to the quadratic pipeline policy.
+`solver.pipeline.NonlinearIntegerTheoryRequest` and
+`solver.pipeline.NonlinearIntegerBnbSearch` adapt them to the shared branch-and-bound
+engine, strategy and verdict surface. `QuadraticIntegerComponent` owns trailed integer
+predicates and delegates bound classification to the quadratic pipeline policy.
 
 ## Polynomial real arithmetic
 

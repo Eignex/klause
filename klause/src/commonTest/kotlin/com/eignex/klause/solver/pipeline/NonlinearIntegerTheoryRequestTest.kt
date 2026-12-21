@@ -1,24 +1,31 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.formats.smtlib.SmtLib
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
 import com.eignex.klause.formats.smtlib.integerSource
 import com.eignex.klause.propagation.Assumptions
+import com.eignex.klause.solver.Sample
+import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.CompletedEnginePublication
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.theory.qfnra.PolynomialCondition
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
+import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.parseBigInt
 import com.eignex.util.numbers.times
+import com.eignex.util.numbers.toLongExact
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
@@ -224,6 +231,161 @@ class NonlinearIntegerTheoryRequestTest {
             assertEquals("3", sat.assignment.intValue(0))
             assertEquals("7", sat.assignment.intValue(1))
             assertEquals(4, sat.stats.portfolio.arms.size)
+        }
+    }
+
+    @Test
+    fun `shared integer branching should refute fractional nonlinear real relaxations`() {
+        val sources = listOf(
+            "(declare-const n Int) (assert (= (* n n n) 2))",
+            "(declare-const x Int) (declare-const y Int) " +
+                "(assert (and (>= x 0) (>= y 0) (= (+ (* x x) (* y y)) 6)))",
+            "(declare-const n Int) (declare-const p Bool) " +
+                "(assert (or (and p (= (* n n) 5)) (and (not p) (= (* n n n) 2))))",
+        ).map { smt ->
+            SmtLibPolynomial.parse(smt, allowIntegers = true).integerSource()
+        }
+
+        for (source in sources) {
+            for (engine in listOf(FiniteEngine.BACKTRACK, FiniteEngine.FIXED, FiniteEngine.MIXED)) {
+                val execution = OpenTheoryPipeline.execute(source.pipelineRequest(), engine = engine)
+
+                assertIs<OpenTheoryResult.Unsat>(execution.result)
+            }
+        }
+    }
+
+    @Test
+    fun `shared integer branching should refute wide arbitrary precision fractional relaxations`() {
+        val source = SmtLibPolynomial.parse(
+            "(declare-const n Int) (assert (= (* n n) 10000000000000000000000000000000000000001))",
+            allowIntegers = true,
+        ).integerSource()
+
+        val execution = OpenTheoryPipeline.execute(source.pipelineRequest(), engine = FiniteEngine.MIXED)
+
+        assertIs<OpenTheoryResult.Unsat>(execution.result)
+    }
+
+    @Test
+    fun `unresolved branches after node budget exhaustion should remain unknown`() {
+        val sources = listOf(
+            "(declare-const n Int) (assert (= (* n n n) 2))" to 1L,
+            "(declare-const x Int) (declare-const y Int) " +
+                "(assert (and (>= x 0) (>= y 0) (= (+ (* x x) (* y y)) 6)))" to 1L,
+            "(declare-const x Int) (declare-const y Int) (assert (= (* 2 (* x x)) (+ (* 2 (* y y)) 1)))" to 6L,
+        )
+
+        for ((smt, limit) in sources) {
+            val source = SmtLibPolynomial.parse(smt, allowIntegers = true).integerSource()
+            for (engine in listOf(FiniteEngine.BACKTRACK, FiniteEngine.MIXED)) {
+                val execution = OpenTheoryPipeline.execute(
+                    source.pipelineRequest(),
+                    NonlinearIntegerTheoryParams(maximumCandidates = limit, nodeBudget = NodeBudget(limit)),
+                    engine = engine,
+                )
+
+                val unknown = assertIs<OpenTheoryResult.Unknown>(execution.result)
+                assertEquals(TerminationReason.BudgetExhausted, unknown.reason)
+            }
+        }
+    }
+
+    @Test
+    fun `shared integer branching should find checked witnesses across fractional relaxations`() {
+        val mixed = SmtLibPolynomial.parse(
+            "(declare-const n Int) (declare-const r Real) " +
+                "(assert (and (>= n 1) (>= (* n n) 2) (= (* r r) (+ (to_real n) 0.5))))",
+            allowIntegers = true,
+        ).integerSource()
+
+        for (engine in listOf(FiniteEngine.BACKTRACK, FiniteEngine.MIXED)) {
+            val execution = OpenTheoryPipeline.execute(mixed.pipelineRequest(), engine = engine)
+
+            val witness = assertIs<OpenTheoryResult.Sat>(execution.result).assignment
+            val n = parseBigInt(witness.intValue(0))
+            assertTrue(n >= parseBigInt("2"))
+            assertNotNull(witness.algebraicRealValue(0))
+        }
+    }
+
+    @Test
+    fun `resumable branch and bound slices should pause and resume to refutation`() {
+        val source = SmtLibPolynomial.parse(
+            "(declare-const n Int) (assert (= (* n n n) 2))",
+            allowIntegers = true,
+        ).integerSource()
+        val search = NonlinearIntegerBnbSearch(
+            source = source,
+            pins = PolynomialCondition(),
+            polynomial = PolynomialTheoryParams(),
+            maxNodes = 64L,
+            external = ExecutionControl.Never,
+            nodeAllowance = null,
+            buildSample = { assignment, ints ->
+                Sample(
+                    assignment.bools,
+                    LongArray(ints.size) { ints[it].toLongExact() },
+                    doubleArrayOf(),
+                    exactInts = ints,
+                )
+            },
+            onProgress = { _, _, _ -> },
+        )
+
+        search.use { bnb ->
+            val first = bnb.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 1L)
+            assertNull(first)
+            val workAfterFirst = bnb.work
+            assertTrue(workAfterFirst > 0L)
+
+            var terminal: SolveResult? = null
+            var slices = 1
+            while (terminal == null && slices < 100) {
+                slices++
+                terminal = bnb.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 1L)
+            }
+            assertIs<SolveResult.Unsat>(terminal)
+            assertTrue(bnb.work >= workAfterFirst)
+        }
+    }
+
+    @Test
+    fun `already funded node should resume after slice pause when node allowance is exhausted`() {
+        val source = SmtLibPolynomial.parse(
+            "(declare-const n Int) (assert (= (* n n) 4))",
+            allowIntegers = true,
+        ).integerSource()
+        val budget = NodeBudget(1L)
+        val search = NonlinearIntegerBnbSearch(
+            source = source,
+            pins = PolynomialCondition(),
+            polynomial = PolynomialTheoryParams(),
+            maxNodes = 1L,
+            external = ExecutionControl.Never,
+            nodeAllowance = budget.allowance,
+            buildSample = { assignment, ints ->
+                Sample(
+                    assignment.bools,
+                    LongArray(ints.size) { ints[it].toLongExact() },
+                    doubleArrayOf(),
+                    exactInts = ints,
+                )
+            },
+            onProgress = { _, _, _ -> },
+        )
+
+        search.use { bnb ->
+            var terminal: SolveResult? = null
+            var slices = 0
+            while (terminal == null && slices < 100) {
+                slices++
+                terminal = bnb.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 1L)
+            }
+            val sat = assertIs<SolveResult.Sat>(terminal)
+            val value = sat.assignment.exactIntValue(0)
+            assertEquals(parseBigInt("4"), value * value)
+            assertEquals(1L, budget.spent)
         }
     }
 }

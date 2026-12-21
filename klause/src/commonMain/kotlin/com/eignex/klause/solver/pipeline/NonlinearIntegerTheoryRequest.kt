@@ -2,12 +2,10 @@ package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
 import com.eignex.klause.backtrack.NodeBudget
-import com.eignex.klause.backtrack.SliceBudget
 import com.eignex.klause.ir.NonlinearIntegerProblem
 import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.portfolio.ArmFamily
 import com.eignex.klause.portfolio.PortfolioWorker
-import com.eignex.klause.solver.ResumableSolve
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.incumbent.CompletedEnginePublication
@@ -15,10 +13,8 @@ import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.EvidenceCertificate
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.result.RunStats
-import com.eignex.klause.solver.result.SearchStats
 import com.eignex.klause.solver.result.SolveStats
 import com.eignex.klause.solver.result.TerminationReason
-import com.eignex.klause.theory.qfnia.NonlinearIntegerCursor
 import com.eignex.klause.theory.qfnia.NonlinearIntegerParams
 import com.eignex.klause.theory.qfnia.NonlinearIntegerStrategy
 import com.eignex.klause.theory.qfnia.integerSeeds
@@ -30,9 +26,9 @@ import com.eignex.klause.theory.qfnra.QfNraParams
 import com.eignex.klause.theory.qfnra.QfNraResult
 import com.eignex.klause.theory.qfnra.QfNraStats
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.kumulant.stat.summary.SumResult
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.saturatedAdd
 import com.eignex.util.numbers.toLongExact
@@ -151,11 +147,6 @@ internal class NonlinearIntegerInvocation(
     }
 
     fun execute(): PolynomialTheoryExecution {
-        val candidates = minOf(
-            params.maximumCandidates,
-            polynomial.strategy.backtrack.maxDecisions,
-            polynomial.strategy.backtrack.maxInstructions ?: Long.MAX_VALUE,
-        )
         val moves = minOf(
             params.maximumMoves,
             polynomial.strategy.localSearch.maxFlips,
@@ -164,13 +155,14 @@ internal class NonlinearIntegerInvocation(
         val reason = { incompleteReason() }
         var result: OpenTheoryResult? = null
         var heuristicStats = SolveStats.EMPTY
-        fun search(cap: Long, nativeCap: Long? = null) {
-            if (result != null || stop()) return
-            val allowed = minOf(cap, nodeBudget?.allowance?.decisionsLeft() ?: Long.MAX_VALUE)
-            when (val checked = query(pins, allowed, nativeCap = nativeCap)) {
-                is QfNraResult.Satisfiable -> result = OpenTheoryResult.Sat(capture(checked.assignment), searchStats)
-                is QfNraResult.Unsatisfiable -> result = OpenTheoryResult.Unsat(searchStats)
-                is QfNraResult.Unknown -> Unit
+        fun search() {
+            val solved = openBnbSearch().use { bnb ->
+                requireNotNull(bnb.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L))
+            }
+            result = when (solved) {
+                is SolveResult.Sat -> OpenTheoryResult.Sat(capture(solved.assignment), solved.stats)
+                is SolveResult.Unsat -> OpenTheoryResult.Unsat(solved.stats)
+                is SolveResult.Unknown -> OpenTheoryResult.Unknown(solved.reason, solved.stats)
             }
         }
         fun walk(adaptive: Boolean, cap: Long) {
@@ -195,7 +187,7 @@ internal class NonlinearIntegerInvocation(
             if (solved is SolveResult.Sat) result = OpenTheoryResult.Sat(capture(solved.assignment), solved.stats)
         }
         when (engine) {
-            FiniteEngine.BACKTRACK, FiniteEngine.FIXED -> search(candidates)
+            FiniteEngine.BACKTRACK, FiniteEngine.FIXED -> search()
             FiniteEngine.LOCAL_SEARCH -> walk(false, moves)
             FiniteEngine.ALNS -> walk(true, minOf(moves, polynomial.strategy.alnsIterations.toLong()))
             FiniteEngine.MIXED -> error("mixed execution requires the shared invocation")
@@ -207,14 +199,19 @@ internal class NonlinearIntegerInvocation(
                 external(),
             )
         )
-        val published = if (stop()) {
-            OpenTheoryResult.Unknown(incompleteReason(), stats)
-        } else {
-            when (val solved = result) {
-                is OpenTheoryResult.Sat -> solved.copy(stats = stats)
-                is OpenTheoryResult.Unsat -> solved.copy(stats = stats)
-                else -> OpenTheoryResult.Unknown(incompleteReason(), stats)
+        val published = when (val solved = result) {
+            is OpenTheoryResult.Sat -> if (external()) {
+                OpenTheoryResult.Unknown(incompleteReason(), stats)
+            } else {
+                solved.copy(stats = stats)
             }
+            is OpenTheoryResult.Unsat -> if (external()) {
+                OpenTheoryResult.Unknown(incompleteReason(), stats)
+            } else {
+                solved.copy(stats = stats)
+            }
+            is OpenTheoryResult.Unknown -> solved.copy(stats = stats)
+            null -> OpenTheoryResult.Unknown(incompleteReason(), stats)
         }
         return PolynomialTheoryExecution(
             published,
@@ -237,7 +234,7 @@ internal class NonlinearIntegerInvocation(
             return PortfolioWorker.ofSolve(
                 "bt+exact-nia",
                 arm,
-                resumable = { retainedSearch(slot) },
+                resumable = ::openBnbSearch,
             ) { _, _ -> error("nonlinear traversal runs by slice") }
                 .bindEvidence(identity)
         }
@@ -272,71 +269,24 @@ internal class NonlinearIntegerInvocation(
         ).bindEvidence(identity, provesResults = false)
     }
 
-    private fun retainedSearch(slot: PortfolioWorkerSlot): ResumableSolve = object : ResumableSolve {
-        private val cursor = NonlinearIntegerCursor(
-            source,
-            NonlinearIntegerParams(
-                arithmetic = QfNraParams(
-                    stop, polynomial.maximumWork,
-                    PolynomialLimits(polynomial.maximumDenseCoefficients, polynomial.maximumMatrixCells),
-                ),
-                maximumCandidates = minOf(
-                    params.maximumCandidates,
-                    polynomial.strategy.backtrack.maxDecisions,
-                    polynomial.strategy.backtrack.maxInstructions ?: Long.MAX_VALUE,
-                ),
-                strategy = NonlinearIntegerStrategy.SEARCH,
-                seed = slot.seed,
-            ),
-            pins,
-        )
-        private val slice: SliceBudget = SliceBudget({
-            saturatedAdd(cursor.stats.candidates, cursor.stats.polynomial.workSpent)
-        }, { 0L }, { 0L })
-        private var result: SolveResult? = null
-        override val isDone: Boolean get() = result != null
-        override val stats: SolveStats get() = searchStats
-        override val work: Long get() = slice.spent()
-
-        override fun runSlice(global: ExecutionControl, sliceMillis: Long, sliceNodes: Long): SolveResult? {
-            result?.let { return it }
-            if (!slice.begin(sliceMillis, sliceNodes)) return null
-            val segment = global or ExecutionControl { slice.expired() }
-            val before = cursor.stats.candidates
-            val offered = if (sliceNodes < 0) Long.MAX_VALUE else sliceNodes
-            val cap = minOf(offered, nodeBudget?.allowance?.decisionsLeft() ?: Long.MAX_VALUE)
-            val checked = cursor.runSlice(segment, cap)
-            native = cursor.stats.polynomial
-            searchStats = searchStats.copy(search = SearchStats(nodes = SumResult(cursor.stats.candidates.toDouble())))
-            var charged = cursor.stats.candidates - before
-            while (charged > 0) {
-                nodeBudget?.allowance?.spend()
-                charged--
-            }
-            (checked?.result as? QfNraResult.Unknown)?.resource?.let { declined ->
-                resource = when (declined) {
-                    com.eignex.klause.arithmetic.polynomial.PolynomialResource.DENSE_COEFFICIENTS ->
-                        PolynomialTheoryResource.DenseCoefficients
-
-                    com.eignex.klause.arithmetic.polynomial.PolynomialResource.MATRIX_CELLS ->
-                        PolynomialTheoryResource.MatrixCells
-
-                    com.eignex.klause.arithmetic.polynomial.PolynomialResource.DEGREE_OVERFLOW ->
-                        PolynomialTheoryResource.DegreeOverflow
-                }
-            }
-            result = when (val verdict = checked?.result) {
-                is QfNraResult.Satisfiable -> SolveResult.Sat(sample(verdict.assignment), stats)
-                is QfNraResult.Unsatisfiable -> SolveResult.Unsat(stats = stats)
-                is QfNraResult.Unknown -> SolveResult.Unknown(incompleteReason(), stats)
-                null -> if (stop() || global()) SolveResult.Unknown(incompleteReason(), stats) else null
-            }
-            slice.noteOverspend()
-            return result
-        }
-
-        override fun close() = cursor.close()
-    }
+    private fun openBnbSearch(): NonlinearIntegerBnbSearch = NonlinearIntegerBnbSearch(
+        source = source,
+        pins = pins,
+        polynomial = polynomial,
+        maxNodes = minOf(
+            params.maximumCandidates,
+            polynomial.strategy.backtrack.maxDecisions,
+            polynomial.strategy.backtrack.maxInstructions ?: Long.MAX_VALUE,
+        ),
+        external = external,
+        nodeAllowance = nodeBudget?.allowance,
+        buildSample = ::sample,
+        onProgress = { stats, declined, progress ->
+            native = stats
+            if (declined != null && resource == null) resource = declined
+            searchStats = progress
+        },
+    )
 
     override fun check(condition: ExactNeighborhoodCondition, cancellation: ExecutionControl): ExactNeighborhoodResult {
         require(condition.cutoff == null) { "nonlinear integer satisfaction has no objective cutoff" }
@@ -364,7 +314,7 @@ internal class NonlinearIntegerInvocation(
             intersect(remap(condition.lower), pins.lower, true),
             intersect(remap(condition.upper), pins.upper, false),
         )
-        val checked = query(constrained, minOf(params.maximumCandidates, 16), cancellation, heuristic = true)
+        val checked = query(constrained, minOf(params.maximumCandidates, 16), cancellation)
         return when (val result = checked) {
             is QfNraResult.Satisfiable -> ExactNeighborhoodResult.Witness(sample(result.assignment))
             is QfNraResult.Unsatisfiable -> ExactNeighborhoodResult.Refuted
@@ -376,15 +326,8 @@ internal class NonlinearIntegerInvocation(
         condition: PolynomialCondition,
         cap: Long,
         cancellation: ExecutionControl = ExecutionControl.Never,
-        heuristic: Boolean = false,
-        nativeCap: Long? = null,
     ): QfNraResult {
-        val totalRemaining = polynomial.maximumWork?.let { (it - native.workSpent).coerceAtLeast(0) }
-        val remaining = when {
-            nativeCap == null -> totalRemaining
-            totalRemaining == null -> nativeCap
-            else -> minOf(nativeCap, totalRemaining)
-        }
+        val remaining = polynomial.maximumWork?.let { (it - native.workSpent).coerceAtLeast(0) }
         val execution = solveNonlinearIntegers(
             source,
             NonlinearIntegerParams(
@@ -393,7 +336,7 @@ internal class NonlinearIntegerInvocation(
                     PolynomialLimits(polynomial.maximumDenseCoefficients, polynomial.maximumMatrixCells),
                 ),
                 maximumCandidates = cap,
-                strategy = if (heuristic && source.integerCoordinates.count {
+                strategy = if (source.integerCoordinates.count {
                         condition.lower[it] == null || condition.lower[it] != condition.upper[it]
                     } > 1
                 ) {
@@ -444,27 +387,11 @@ internal class NonlinearIntegerInvocation(
                     PolynomialTheoryResource.DegreeOverflow
             }
         } ?: resource
-        if (!heuristic) {
-            searchStats = searchStats.copy(
-                search = SearchStats(
-                    nodes = SumResult(
-                        searchStats.search.nodes.sum + execution.stats.candidates,
-                    )
-                )
-            )
-            if (nodeBudget != null) {
-                var decisions = execution.stats.candidates
-                while (decisions > 0) {
-                    nodeBudget.allowance.spend()
-                    decisions--
-                }
-            }
-        }
         return execution.result
     }
 
-    private fun sample(assignment: QfNraAssignment): Sample {
-        val integers = (0 until plan.sourceIntCount).map {
+    private fun sample(assignment: QfNraAssignment, exactInts: List<BigInt>? = null): Sample {
+        val integers = exactInts ?: (0 until plan.sourceIntCount).map {
             requireNotNull(assignment.realValue(plan.integerCoordinate(it)).rational).num
         }
         val reals = (0 until plan.sourceRealCount).map { assignment.realValue(plan.realCoordinate(it)) }
@@ -484,7 +411,6 @@ internal class NonlinearIntegerInvocation(
         }
     }
 
-    private fun capture(assignment: QfNraAssignment): OpenTheoryAssignment = capture(sample(assignment))
     private fun capture(sample: Sample): OpenTheoryAssignment = nonlinearIntegerAssignment(sample)
     private fun incompleteReason(): TerminationReason = when {
         polynomial.timeout() -> TerminationReason.Timeout
