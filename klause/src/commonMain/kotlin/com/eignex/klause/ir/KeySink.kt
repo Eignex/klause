@@ -1,28 +1,54 @@
 package com.eignex.klause.ir
 
-// One declaration of a factor's structural key, consumed twice: MaterializingKeySink builds the key and
-// HashingKeySink folds the hash the key would have after a variable remap, allocating neither. Both emit
-// the identical word sequence for the same remap. Variable and literal methods are remapped by the
-// hashing sink; `const*` and scalar methods carry values verbatim.
-internal interface KeySink {
+import com.eignex.util.collections.LongConsumer
+
+// Tables and diagrams have a known word count and can stream their payloads in declaration order.
+internal interface OrderedKeySink {
     fun int(value: Int)
-    fun long(value: Long)
-    fun bool(value: Boolean)
-    fun enum(value: Enum<*>)
-
     fun constInts(xs: IntArray)
-
     fun constLongs(xs: LongArray)
 
     // A pre-built fragment with no variable ids inside, spliced verbatim.
     fun constWords(fragment: LongArray)
 
-    fun intVar(id: Int)
-
     // A negative sentinel, such as an absent count variable, is carried verbatim.
     fun intVarOrSelf(id: Int)
-
     fun intVars(ids: IntArray)
+}
+
+internal class StreamingKeySink(private val sink: LongConsumer) : OrderedKeySink {
+    fun header(kind: FactorKind, size: Int) {
+        int(kind.ordinal)
+        int(size)
+    }
+
+    override fun int(value: Int) = sink.accept(value.toLong())
+    override fun intVarOrSelf(id: Int) = int(id)
+    override fun intVars(ids: IntArray) = constInts(ids)
+
+    override fun constInts(xs: IntArray) {
+        int(xs.size)
+        for (x in xs) int(x)
+    }
+
+    override fun constLongs(xs: LongArray) {
+        int(xs.size)
+        constWords(xs)
+    }
+
+    override fun constWords(fragment: LongArray) {
+        for (word in fragment) sink.accept(word)
+    }
+}
+
+// One declaration of a factor's structural key drives materialization and hashing after a variable
+// remap. The hashing sink remaps variable and literal methods, keeping constants and scalars verbatim.
+internal interface KeySink : OrderedKeySink {
+    fun long(value: Long)
+    fun bool(value: Boolean)
+    fun enum(value: Enum<*>)
+
+    fun intVar(id: Int)
 
     fun sortedIntVars(ids: IntArray)
 

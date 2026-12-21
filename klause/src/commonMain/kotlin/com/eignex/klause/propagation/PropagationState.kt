@@ -578,6 +578,15 @@ class PropagationState private constructor(
         return indices
     }
 
+    private var elementExclusionScratch: LongArrayList? = null
+
+    // Only bounded domain walks borrow this list. Trail entries and lazy reasons own their arrays.
+    internal fun elementExclusions(): LongArrayList {
+        val values = elementExclusionScratch ?: LongArrayList().also { elementExclusionScratch = it }
+        values.clear()
+        return values
+    }
+
     internal var schedulingSortScratch: SchedulingSortScratch? = null
 
     // Reuse scratch when building pseudo-Boolean reasons that a consumer will read.

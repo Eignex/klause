@@ -76,6 +76,22 @@ class ElementPropagatorTest {
     }
 
     @Test
+    fun `result and selected cell should retain separate reasons when both lose values`() {
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = 3,
+            intDomains = arrayOf(IntDomain(0, 0), IntDomain(0, 4), IntDomain(0, 4)),
+            factors = arrayOf<Factor>(Element(0, 1, longArrayOf(2), true, 0)),
+        )
+
+        val outcome = PropagationReasonOracle.assertReasonsImply(problem, "element mutual exclusions") { state ->
+            state.excludeIntValue(2, 1) && state.excludeIntValue(2, 2) && state.excludeIntValue(1, 3)
+        }
+
+        assertEquals(Outcome.DEDUCTION, outcome)
+    }
+
+    @Test
     fun `selected-cell exclusions should retain the index premise when another cell aliases the result`() {
         val problem = Problem(
             numBoolVars = 0,

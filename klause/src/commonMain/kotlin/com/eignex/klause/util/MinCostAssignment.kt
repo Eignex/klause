@@ -13,7 +13,7 @@ import com.eignex.util.numbers.subExact
 // Solved as successive-shortest-paths min-cost flow with SPFA (Bellman–Ford queue), so the negative option costs
 // Lagrangian multipliers produce are handled directly. An overflow surfaces as `CheckedLongOverflowException`,
 // for the caller to skip the bound at this node.
-internal class MinCostAssignment(private val numVars: Int, private val numValues: Int) {
+internal class MinCostAssignment(private val numVars: Int, private val numValues: Int, optionCount: Int = 0) {
     private val source = 0
     private val sink = 1
     private val nodeCount = 2 + numVars + numValues
@@ -22,10 +22,11 @@ internal class MinCostAssignment(private val numVars: Int, private val numValues
     private fun valueNode(j: Int) = 2 + numVars + j
 
     // Residual graph as parallel edge arrays; edge e and e xor 1 are forward/back partners.
-    private val to = IntArrayList()
-    private val cap = IntArrayList()
-    private val cost = LongArrayList()
-    private val nextEdge = IntArrayList()
+    private val edgeCapacity = 2 * (numVars + numValues + optionCount)
+    private val to = IntArrayList(edgeCapacity)
+    private val cap = IntArrayList(edgeCapacity)
+    private val cost = LongArrayList(edgeCapacity)
+    private val nextEdge = IntArrayList(edgeCapacity)
     private val head = IntArray(nodeCount) { -1 }
 
     init {
@@ -60,13 +61,13 @@ internal class MinCostAssignment(private val numVars: Int, private val numValues
     // Infeasible when fewer than numVars variables can be matched, which proves an AllDifferent node infeasible.
     fun solve(): Result {
         var total = 0L
-        val prevEdge = IntArray(nodeCount)
+        val path = PathScratch(nodeCount)
         repeat(numVars) {
-            val dist = shortestPath(prevEdge) ?: return Result.infeasible()
-            total = addExact(total, dist)
+            if (!shortestPath(path)) return Result.infeasible()
+            total = addExact(total, path.dist[sink])
             var v = sink
             while (v != source) {
-                val e = prevEdge[v]
+                val e = path.prevEdge[v]
                 cap[e] = cap[e] - 1
                 cap[e xor 1] = cap[e xor 1] + 1
                 v = to[e xor 1]
@@ -88,14 +89,20 @@ internal class MinCostAssignment(private val numVars: Int, private val numValues
         return Result(true, total, assigned)
     }
 
-    // SPFA shortest path from source by cost, filling prevEdge; null if the sink is unreachable.
-    private fun shortestPath(prevEdge: IntArray): Long? {
+    private class PathScratch(nodeCount: Int) {
+        val prevEdge = IntArray(nodeCount)
         val dist = LongArray(nodeCount)
         val reached = BooleanArray(nodeCount)
         val inQueue = BooleanArray(nodeCount)
+        val queue = IntArrayDeque(nodeCount)
+    }
+
+    private fun shortestPath(path: PathScratch): Boolean = with(path) {
+        // A completed traversal drains the queue and clears every inQueue flag. Only reached
+        // authorizes reading a distance or predecessor from this augmentation.
+        reached.fill(false)
         dist[source] = 0L
         reached[source] = true
-        val queue = IntArrayDeque()
         queue.addLast(source)
         inQueue[source] = true
         while (queue.isNotEmpty()) {
@@ -119,6 +126,6 @@ internal class MinCostAssignment(private val numVars: Int, private val numValues
                 e = nextEdge[e]
             }
         }
-        return if (reached[sink]) dist[sink] else null
+        reached[sink]
     }
 }

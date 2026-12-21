@@ -61,10 +61,12 @@ internal class AssignmentObjectiveCut(private val intCoef: LongArray) : CutSepar
     private fun assignmentMin(vars: IntArray, session: PropagationSession): Long? {
         val valueIndex = MutableLongIntMap()
         val values = LongArrayList()
+        var optionCount = 0
         for (v in vars) {
             // Abort before enumerating a domain wider than the cap.
-            if (session.intDomain(v).spanOrNull(MAX_VALUES.toLong()) == null) return null
-            session.intDomain(v).values.forEach { value ->
+            val span = session.intDomain(v).spanOrNull(MAX_VALUES.toLong()) ?: return null
+            optionCount += span.size
+            span.forEach { value ->
                 if (!valueIndex.containsKey(value)) {
                     valueIndex.put(value, values.size)
                     values.add(value)
@@ -73,7 +75,7 @@ internal class AssignmentObjectiveCut(private val intCoef: LongArray) : CutSepar
         }
         if (values.size > MAX_VALUES || values.size < vars.size) return null
         return try {
-            val assign = MinCostAssignment(vars.size, values.size)
+            val assign = MinCostAssignment(vars.size, values.size, optionCount)
             for (i in vars.indices) {
                 val c = intCoef.getOrElse(vars[i]) { 0L }
                 session.intDomain(vars[i]).values.forEach { value ->

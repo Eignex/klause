@@ -7,9 +7,10 @@ import com.eignex.klause.ir.FactorReduction
 import com.eignex.klause.ir.FactorReduction.Rewrite
 import com.eignex.klause.ir.FactorReduction.Unchanged
 import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.ir.KeySink
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.OrderedKeySink
 import com.eignex.klause.ir.SpanIntVars
+import com.eignex.klause.ir.StreamingKeySink
 import com.eignex.klause.ir.StructuralKey
 import com.eignex.klause.ir.VarList
 import com.eignex.klause.ir.VarRemap
@@ -125,11 +126,18 @@ class Table private constructor(
         return (0 until numTuples).any { r -> cols.all { c -> (tuples[r * arity + c] - offset) % scale == 0L } }
     }
 
-    override fun structuralKey(): StructuralKey = materializeKey(FactorKind.TABLE, structuralKeyWeight, ::buildKey)
+    private val keySize: Int get() = 1 + xs.size + tupleKey().size
+
+    override fun structuralKey(): StructuralKey = materializeKey(FactorKind.TABLE, keySize, ::buildKey)
+
+    internal fun writeStructuralKey(sink: StreamingKeySink) {
+        sink.header(FactorKind.TABLE, keySize)
+        buildKey(sink)
+    }
 
     override fun remapStructuralHash(mapping: VarRemap): Int = hashRemappedKey(FactorKind.TABLE, mapping, ::buildKey)
 
-    private fun buildKey(sink: KeySink) {
+    private fun buildKey(sink: OrderedKeySink) {
         sink.intVars(xs)
         sink.constWords(tupleKey())
     }

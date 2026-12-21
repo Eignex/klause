@@ -166,7 +166,7 @@ internal class CumulativeEnergeticBound(
     private fun mandatoryOverlap(est: Long, lst: Long, dur: Long, t1: Long, t2: Long): Long {
         val left = subExact(addExact(est, dur), t1)
         val right = subExact(t2, lst)
-        val m = minOf(dur, subExact(t2, t1), left, right)
+        val m = minOf(minOf(dur, subExact(t2, t1)), minOf(left, right))
         return if (m > 0L) m else 0L
     }
 
