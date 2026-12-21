@@ -336,11 +336,11 @@ Each strategy uses the plan in its own way:
 - **Backtracking** publishes certified integer bounds at partial states and uses
   exact completions at fixed finite branches.
 - **Local search** pins finite candidates in a theory query before publication.
-  Pure-real sources use exact coordinate neighborhoods around rational centers.
 - **ALNS** uses the same completion in bootstrap, finite repair and its inner local
   search.
 - **The mixed pool** shares one finite projection across these workers; only the
-  complete worker receives proof admission.
+  complete worker receives proof admission, and sources with no free discrete
+  variables run only the complete worker.
 
 Rejected heuristic candidates never establish a global refutation.
 
