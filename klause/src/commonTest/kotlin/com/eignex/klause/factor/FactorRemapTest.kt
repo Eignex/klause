@@ -50,6 +50,23 @@ class FactorRemapTest {
     private fun pos(v: Int) = Lit.make(v, true)
     private fun neg(v: Int) = Lit.make(v, false)
 
+    @Test
+    fun `literal scopes should keep extras first and fold both polarities in encounter order`() {
+        val literals = intArrayOf(neg(6), pos(4), neg(2), pos(6), pos(1))
+
+        assertEquals(listOf(4, 3, 6, 2, 1), literals.litVars(4, 3, 4).toList())
+        assertEquals(listOf(4, 3, 6, 2, 1), literals.litVars(4, 3, 4, 3).toList())
+    }
+
+    @Test
+    fun `clause scope views should agree on distinct Boolean variables in source order`() {
+        val clause: Factor = Clause(intArrayOf(neg(6), pos(4), pos(6), neg(2)))
+
+        assertEquals(listOf(6, 4, 2), clause.boolVars.toList())
+        assertEquals(clause.variables.boolVars.toList(), clause.boolVars.toList())
+        assertEquals(emptyList(), clause.intVars.toList())
+    }
+
     private fun assertVarsShifted(name: String, f: Factor) {
         val out = f.remap(mapping)
         assertEquals(f.intVars.map { mapping.int(it) }.toSet(), out.intVars.toSet(), "$name int vars")

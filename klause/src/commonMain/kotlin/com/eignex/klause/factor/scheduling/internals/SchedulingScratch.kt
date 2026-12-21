@@ -14,6 +14,14 @@ internal class SchedulingScratch {
     private var demands = emptyLongArray()
     private var theta: CumulativeThetaTree? = null
     private var omega: OmegaScratch? = null
+    private var mandatory: MandatoryProfile? = null
+
+    fun profile(n: Int): MandatoryProfile {
+        if (n > RETAINED_TASKS) return MandatoryProfile()
+        val profile = mandatory ?: MandatoryProfile().also { mandatory = it }
+        profile.clear()
+        return profile
+    }
 
     fun starts(n: Int) = borrow(n, starts) { starts = it }
     fun completions(n: Int) = borrow(n, completions) { completions = it }

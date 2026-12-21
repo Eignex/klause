@@ -1,8 +1,8 @@
 package com.eignex.klause.factor.global
 
-import com.eignex.klause.factor.table.internals.allEventWatches
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.FinitePropagationInterrupted
+import com.eignex.klause.propagation.IntEvent
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.RevInt
@@ -42,7 +42,7 @@ internal class SingleValueCountPropagator(factor: GlobalCardinality) : Propagato
         maxWeight = weights.maxOrNull() ?: 0
     }
 
-    override val initialIntEventWatches = allEventWatches(factor.intVars)
+    override val initialIntEventWatches = IntEvent.allEventWatches(factor.intVars)
     override val consumesIntEventDelta = true
 
     override fun conflictReason(state: PropagationState, factorId: Int): IntArray? =

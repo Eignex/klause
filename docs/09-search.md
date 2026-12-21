@@ -576,7 +576,10 @@ The state clears a cached theta tree before reuse and replaces it when the
 task count or capacity changes. Fixed durations and demands come directly
 from the factor. Variable snapshots stay separate from the sweep arrays
 until both directions and time-tabling finish. Large sweeps use temporary
-storage for these buffers.
+storage for these buffers. The mandatory profile borrows its own event and
+segment buffers from the state. Each pass clears the profile before collecting
+tasks and checks capacity only after applying every event at the same time.
+Failure explanations capture the overload before the next pass reuses the profile.
 The tree consumes the start order before the buffers hold the completion order.
 Only the active task prefix is valid. Explanations keep separate orders because
 they can run during a sweep. Cumulative edge finding orders completion ranks by

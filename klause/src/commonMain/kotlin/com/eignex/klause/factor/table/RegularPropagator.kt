@@ -3,7 +3,7 @@ package com.eignex.klause.factor.table
 import com.eignex.klause.factor.arithmetic.internals.collectHoleAndBoundAntecedents
 import com.eignex.klause.factor.table.internals.RegularExplainer
 import com.eignex.klause.factor.table.internals.RegularIncrementalState
-import com.eignex.klause.factor.table.internals.allEventWatches
+import com.eignex.klause.propagation.IntEvent
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
 import com.eignex.util.arrays.emptyIntArray
@@ -23,7 +23,7 @@ internal class RegularPropagator(
 
     // GAC over interior domains needs every event kind; the incremental state recomputes only the layers a
     // changed position reaches.
-    override val initialIntEventWatches: IntArray = allEventWatches(seq)
+    override val initialIntEventWatches: IntArray = IntEvent.allEventWatches(seq)
 
     override val consumesIntEventDelta: Boolean = true
 

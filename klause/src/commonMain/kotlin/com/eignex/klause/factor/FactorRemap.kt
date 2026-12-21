@@ -18,7 +18,9 @@ internal fun IntArray.sortedLitVars(): IntArray {
 }
 
 internal fun IntArray.litVars(vararg extra: Int): IntArray {
-    if (size.toLong() + extra.size > MAX_PRIMITIVE_SCOPE_KEYS) return orderedLitVars(extra)
+    val count = size.toLong() + extra.size
+    if (count <= 8) return smallLitVars(extra)
+    if (count > MAX_PRIMITIVE_SCOPE_KEYS) return orderedLitVars(extra)
     val seen = IntHashSet()
     val variables = IntArrayList()
     for (variable in extra) {
@@ -29,6 +31,17 @@ internal fun IntArray.litVars(vararg extra: Int): IntArray {
         if (seen.add(variable)) variables.add(variable)
     }
     return variables.toIntArray()
+}
+
+private fun IntArray.smallLitVars(extra: IntArray): IntArray {
+    val vars = IntArray(extra.size + size)
+    var count = 0
+    outer@ for (i in vars.indices) {
+        val variable = if (i < extra.size) extra[i] else Lit.variable(this[i - extra.size])
+        for (j in 0 until count) if (vars[j] == variable) continue@outer
+        vars[count++] = variable
+    }
+    return if (count == vars.size) vars else vars.copyOf(count)
 }
 
 private fun IntArray.orderedLitVars(extra: IntArray): IntArray {

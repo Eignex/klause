@@ -4,12 +4,12 @@ import com.eignex.klause.config.DEFAULT_DOMAIN_WALK_CAP
 import com.eignex.klause.factor.arithmetic.internals.collectHoleAndBoundAntecedents
 import com.eignex.klause.factor.table.internals.TableGroupCache
 import com.eignex.klause.factor.table.internals.TableStr2State
-import com.eignex.klause.factor.table.internals.allEventWatches
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.values
 import com.eignex.klause.propagation.ExtensionalSupportCounts
 import com.eignex.klause.propagation.ExtensionalSupportProvider
+import com.eignex.klause.propagation.IntEvent
 import com.eignex.klause.propagation.InterruptiblePropagator
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.carvedAt
@@ -111,7 +111,7 @@ internal class TablePropagator(
     }
 
     // STR2 is hole-aware GAC, so it watches every event kind.
-    override val initialIntEventWatches: IntArray = allEventWatches(xs)
+    override val initialIntEventWatches: IntArray = IntEvent.allEventWatches(xs)
 
     override val consumesIntEventDelta: Boolean = true
 

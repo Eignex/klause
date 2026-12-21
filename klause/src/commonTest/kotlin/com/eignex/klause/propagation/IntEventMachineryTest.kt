@@ -29,6 +29,23 @@ class IntEventMachineryTest {
         }
     }
 
+    @Test
+    fun `all event watches should subscribe once per distinct variable and kind`() {
+        val scopes = listOf(
+            intArrayOf(),
+            intArrayOf(5, 0, 5, 0),
+            IntArray(9) { it },
+            intArrayOf(8, 2, 5, 1, 2, 4, 8, 0, 6, 3),
+        )
+        for (scope in scopes) {
+            val expected = scope.distinct().flatMap { v ->
+                (0 until IntEvent.COUNT).map { kind -> IntEvent.pack(v, kind) }
+            }
+
+            assertEquals(expected.sorted(), IntEvent.allEventWatches(scope).sorted())
+        }
+    }
+
     private class WakeCounter(val v: Int, val kind: Int) :
         Factor,
         Propagator {

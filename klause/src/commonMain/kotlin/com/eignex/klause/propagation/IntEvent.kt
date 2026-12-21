@@ -33,27 +33,30 @@ internal object IntEvent {
 
     // For a propagator that reads only each variable's bounds: it wakes on bound moves but not on interior carves
     // it could not act on. Duplicate ids subscribe once.
-    fun boundEventWatches(vars: IntArray): IntArray {
+    fun boundEventWatches(vars: IntArray): IntArray = watches(vars, 2)
+
+    fun allEventWatches(vars: IntArray): IntArray = watches(vars, COUNT)
+
+    // The bound kinds are the first two slots of each variable's event block.
+    private fun watches(vars: IntArray, kinds: Int): IntArray {
         if (vars.isEmpty()) return emptyIntArray()
         val small = vars.size <= 8
         if (small || strictlyIncreasing(vars)) {
-            val out = IntArray(vars.size * 2)
+            val out = IntArray(vars.size * kinds)
             var w = 0
             for (i in vars.indices) {
                 if (small && seenEarlier(vars, i)) continue
                 val v = vars[i]
-                out[w++] = pack(v, LB_RAISED)
-                out[w++] = pack(v, UB_LOWERED)
+                for (kind in 0 until kinds) out[w++] = pack(v, kind)
             }
             return if (w == out.size) out else out.copyOf(w)
         }
         val distinct = IntHashSet(minOf(vars.size, 1024))
         for (v in vars) distinct.add(v)
-        val out = IntArray(distinct.size * 2)
+        val out = IntArray(distinct.size * kinds)
         var w = 0
         distinct.forEach { v ->
-            out[w++] = pack(v, LB_RAISED)
-            out[w++] = pack(v, UB_LOWERED)
+            for (kind in 0 until kinds) out[w++] = pack(v, kind)
         }
         return out
     }

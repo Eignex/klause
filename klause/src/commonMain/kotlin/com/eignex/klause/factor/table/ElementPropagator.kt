@@ -4,11 +4,11 @@ import com.eignex.klause.config.DEFAULT_DOMAIN_WALK_CAP
 import com.eignex.klause.factor.arithmetic.internals.collectHoleAndBoundAntecedents
 import com.eignex.klause.factor.table.internals.ElementCache
 import com.eignex.klause.factor.table.internals.ElementConstState
-import com.eignex.klause.factor.table.internals.allEventWatches
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.forEachValue
 import com.eignex.klause.ir.values
+import com.eignex.klause.propagation.IntEvent
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.boundLiteral
@@ -32,7 +32,7 @@ internal class ElementPropagator(
     val indexOffset: Int,
 ) : Propagator {
 
-    override val initialIntEventWatches: IntArray? = if (!arrIsVars) null else allEventWatches(intVars)
+    override val initialIntEventWatches: IntArray? = if (!arrIsVars) null else IntEvent.allEventWatches(intVars)
 
     override val consumesIntEventDelta: Boolean = arrIsVars
 
