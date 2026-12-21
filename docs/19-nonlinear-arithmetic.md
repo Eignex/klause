@@ -174,10 +174,11 @@ the [polynomial theory](#polynomial-real-arithmetic).
 `theory.qfnia` searches `ir.NonlinearIntegerProblem`, a neutral polynomial source
 snapshot with separate original integer, real and Boolean identities. The snapshot
 keeps the source expression DAG; products and fixed powers are not expanded, and
-integer arithmetic stays arbitrary precision. SMT admission keeps the snapshot
-through `SmtLibProblem.source`.
+integer arithmetic stays arbitrary precision.
 
-Library setup can also project a factor model with open integer declarations.
+`SmtLibProblem.source` can carry this snapshot or a factor model. When bound
+closure leaves an integer product or power open, setup projects its exact
+relation from the factor model into nonlinear integer execution.
 Every factor requires an exact owner. When a finite factor needs native checking,
 the compact CP peer owns finite integer domains, holes and finite factors.
 Arithmetic owns open integers, reals and their encoded relations, and embeds the

@@ -188,7 +188,8 @@ routing rounds a conservative floating dual bound on the integer lattice. If a
 reduced cost touches a side with no finite bound, its cancellation must be free of
 binary64 rounding before it can establish a finite range. Exact routing certifies
 the bounds against the original rows.
-Invocation-local pins never become permanent source bounds.
+Each preparation starts from the attached source. Invocation-local pins and
+proved sides never become permanent source bounds.
 
 After linear tightening, integer products and powers with bounded operands can
 close missing result bounds. Each newly closed side wakes its dependent relations,

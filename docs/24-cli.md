@@ -83,8 +83,10 @@ decompressor processes with the same lifetime.
 
 SMT-LIB scripts execute commands in order. Every `check-sat` or
 `check-sat-assuming` receives an independent active assertion snapshot through
-the shared solve driver. Status responses belong to the check command; enabled
-`get-model` and `get-value` requests inspect its retained interpretation. Stack
+the shared solve driver. The CLI binds objectives in source coordinates before
+preparation and clears the previous interpretation at each load. Status responses
+belong to the check command. Enable `:produce-models` before setting the logic
+to inspect the result with `get-model` or `get-value`. Stack
 operations, resets, model-production options and optional capability responses
 belong to the [SMT session](05-arithmetic-formats.md#command-sessions). Regular and
 diagnostic output channels can append to files; the session closes its owned

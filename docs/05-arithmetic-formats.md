@@ -574,9 +574,11 @@ the source function name and concrete rank of every returned instance.
 `SmtLibSession` owns command-stream state separately from single-source admission.
 It supports repeated `check-sat` and `check-sat-assuming` calls, `push`, `pop`,
 `reset` and `reset-assertions`. Each check rebuilds one active assertion snapshot.
-The CLI uses `SmtLibSession.forSnapshots` to pass parsed commands through recursive
-checks and single-source admission. Text callbacks receive rendered commands.
-Assumptions last for that check only. Assertion levels scope declarations and definitions as well as assertions.
+The CLI uses `SmtLibSession.forSnapshots` to admit the captured commands through
+the same reductions as a streamed source. Text callbacks receive rendered commands.
+The session retains lexical validation across checks. Each check prepares its own
+bounds and route from the active assertions and that query's assumptions.
+Assertion levels scope declarations and definitions as well as assertions.
 Global declarations enter the base signature in source order and survive stack
 operations and `reset-assertions`; `reset`
 restores the initial state, including options. `:print-success` defaults to false,

@@ -56,6 +56,37 @@ class SmtLibSessionCliTest {
     }
 
     @Test
+    fun `product checks should drop local bounds and assumptions before reconstructing the next model`() {
+        val source = File.createTempFile("smt-products", ".smt2")
+        source.writeText("""
+            (set-option :produce-models true)
+            (declare-const x Int)
+            (declare-const y Int)
+            (assert (= (* x y) 6))
+            (push 1)
+            (assert (<= 1 x 2))
+            (assert (= y (+ x 1)))
+            (check-sat)
+            (get-value (x y))
+            (check-sat-assuming ((= x 3)))
+            (pop 1)
+            (check-sat-assuming ((= x 3) (= y 2)))
+            (get-value (x y))
+            (check-sat-assuming ((= x 1) (= y 6)))
+            (get-value (x y))
+        """.trimIndent())
+
+        val output = try {
+            captureStdout { assertEquals(0, runCli(arrayOf("-e", "cp", source.absolutePath))) }
+        } finally {
+            source.delete()
+        }
+
+        assertEquals(listOf("sat", "((x 2) (y 3))", "unsat", "sat", "((x 3) (y 2))", "sat", "((x 1) (y 6))"),
+            output.trim().lines())
+    }
+
+    @Test
     fun `one script can query checked models across assertion stack changes`() {
         val source = File.createTempFile("smt-session", ".smt2")
         source.writeText("""

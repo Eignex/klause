@@ -74,8 +74,7 @@ data class SmtLibProblem(
             { sample.smtRealValue(it, cancellation) }, cancellation,
             { sample.smtExactRealValue(it, cancellation) })
 
-    internal val model: Problem get() = source.originalSource as? Problem
-        ?: error("SMT source retains an exact formula")
+    internal val model: Problem get() = source.problem
 
     internal constructor(
         model: Problem,
@@ -136,7 +135,7 @@ object SmtLib {
         settings: ProblemSettings = KlauseConfig.current.problemSettings(),
         cancellation: ExecutionControl = ExecutionControl.Never,
         semanticOverrides: SemanticOverrides = SemanticOverrides(),
-    ): SmtLibProblem = parseSmtLibSource(
-        openSource, unboundedIntLo, unboundedIntHi, settings, cancellation, semanticOverrides,
-    ) ?: throw CancellationException("SMT source admission interrupted")
+    ): SmtLibProblem = admitSmtSource(
+        unboundedIntLo, unboundedIntHi, settings, cancellation, semanticOverrides,
+    ) { readSmtCommands(openSource(), cancellation) }
 }

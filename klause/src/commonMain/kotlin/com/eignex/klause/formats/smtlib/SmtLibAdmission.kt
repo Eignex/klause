@@ -10,48 +10,43 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.io.CharSource
 import kotlin.coroutines.cancellation.CancellationException
 
-internal fun parseSmtLibSource(
-    openSource: () -> CharSource,
+internal fun readSmtCommands(source: CharSource, cancellation: ExecutionControl): List<SExpr> {
+    val input = AdmissionSource(source, cancellation)
+    try {
+        val reader = SExprReader(input)
+        val commands = ArrayList<SExpr>()
+        while (true) {
+            cancellation.polynomialSourceCheckpoint(1)
+            commands.add(reader.readCommandOrNull() ?: return commands)
+        }
+    } finally {
+        input.close()
+    }
+}
+
+internal fun admitSmtSource(
     unboundedIntLo: Long,
     unboundedIntHi: Long,
     settings: ProblemSettings,
     cancellation: ExecutionControl,
     semanticOverrides: SemanticOverrides,
-): SmtLibProblem? {
-    val semantics = resolveSmtLibSemantics(unboundedIntLo, unboundedIntHi, semanticOverrides)
-    if (cancellation()) return null
-    return try {
-        val commands = withSource(openSource) { source ->
-            val reader = SExprReader(AdmissionSource(source, cancellation))
-            val commands = ArrayList<SExpr>()
-            while (true) {
-                cancellation.polynomialSourceCheckpoint(1)
-                commands.add(reader.readCommandOrNull() ?: break)
-            }
-            commands
-        }
-        admitSmtCommands(commands, unboundedIntLo, unboundedIntHi, settings, cancellation, semantics)
-    } catch (_: PolynomialSourceInterrupted) {
-        null
-    }
-}
-
-internal fun admitSmtCommands(
-    commands: List<SExpr>,
-    unboundedIntLo: Long,
-    unboundedIntHi: Long,
-    settings: ProblemSettings,
-    cancellation: ExecutionControl,
-    semantics: EffectiveSourceSemantics,
+    commands: () -> List<SExpr>,
 ): SmtLibProblem {
-    val polymorphic = reduceSmtPolymorphism(captureSmtSource(commands, cancellation), cancellation)
-    val exposed = if (needsSmtGroundExposure(polymorphic, cancellation)) {
-        exposeSmtGroundFunctions(polymorphic, cancellation)
-    } else polymorphic
-    val arrays = reduceSmtGroundArrays(exposed, cancellation)
-    val ground = reduceSmtGroundFunctions(arrays, cancellation)
-    val reduction = lowerSmtBitVectors(ground, cancellation)
-    return lowerSmtReduction(reduction, unboundedIntLo, unboundedIntHi, settings, cancellation, semantics)
+    val semantics = resolveSmtLibSemantics(unboundedIntLo, unboundedIntHi, semanticOverrides)
+    return try {
+        if (cancellation()) throw PolynomialSourceInterrupted()
+        val captured = captureSmtSource(commands(), cancellation)
+        val polymorphic = reduceSmtPolymorphism(captured, cancellation)
+        val exposed = if (needsSmtGroundExposure(polymorphic, cancellation)) {
+            exposeSmtGroundFunctions(polymorphic, cancellation)
+        } else polymorphic
+        val arrays = reduceSmtGroundArrays(exposed, cancellation)
+        val ground = reduceSmtGroundFunctions(arrays, cancellation)
+        val reduction = lowerSmtBitVectors(ground, cancellation)
+        lowerSmtReduction(reduction, unboundedIntLo, unboundedIntHi, settings, cancellation, semantics)
+    } catch (_: PolynomialSourceInterrupted) {
+        throw CancellationException("SMT source admission interrupted")
+    }
 }
 
 internal fun lowerSmtReduction(
@@ -132,39 +127,15 @@ private fun captureFactors(
         sourceCancellation = cancellation, semantics = semantics, semanticDeclarations = semanticDeclarations)
     for (command in commands) builder.accept(command)
     if (builder.objectiveSpec == null) return builder.build()
-    var captureFailure: UnsupportedSmtException? = null
     val objective = try {
         captureSmtFormula(commands, cancellation, semantics, semanticDeclarations, objectiveOnly = true).also {
             if (it.transcendental != null) smtUnsupported("function objective requires its source expression")
             if (it.objective == null) smtUnsupported("objective requires an exact source expression")
         }
     } catch (unsupported: UnsupportedSmtException) {
-        captureFailure = unsupported
-        null
-    }
-    if (objective == null) {
         val source = builder.build()
-        if (!source.hasDeclaredAffineObjective()) throw requireNotNull(captureFailure)
+        if (!source.hasDeclaredAffineObjective()) throw unsupported
         return source
     }
     return objective.bindObjective(builder.buildSource(), cancellation)
-}
-
-private fun <T> withSource(
-    openSource: () -> CharSource,
-    read: (CharSource) -> T,
-): T {
-    val source = openSource()
-    var interrupted = false
-    val outcome = try {
-        runCatching { read(source) }.also {
-            if (it.exceptionOrNull() is PolynomialSourceInterrupted ||
-                it.exceptionOrNull() is CancellationException
-            ) interrupted = true
-        }
-    } finally {
-        source.close()
-    }
-    if (interrupted) throw PolynomialSourceInterrupted()
-    return outcome.getOrThrow()
 }

@@ -323,6 +323,32 @@ class CliModeSmtTest {
     }
 
     @Test
+    fun `a product with shared quotient and remainder should reconstruct only declarations without bound proof`() {
+        val source = File.createTempFile("smt-open-product", ".smt2")
+        source.writeText("""
+            (set-option :produce-models true)
+            (declare-const |x value| Int) (declare-const y Int)
+            (assert (= |x value| 2)) (assert (= y (+ |x value| 1)))
+            (assert (= (* |x value| y) 6))
+            (assert (= (div y 2) 1)) (assert (= (mod y 2) 1))
+            (check-sat) (get-model)
+        """.trimIndent())
+
+        val output = try {
+            captureStdout {
+                assertEquals(0, runCli(arrayOf("-e", "cp", "--param", "open-bound-proof=false", source.absolutePath)))
+            }
+        } finally {
+            source.delete()
+        }
+
+        assertTrue(output.startsWith("sat\n"), output)
+        assertTrue("(define-fun |x value| () Int 2)" in output, output)
+        assertTrue("(define-fun y () Int 3)" in output, output)
+        assertEquals(2, output.split("(define-fun ").size - 1)
+    }
+
+    @Test
     fun `SMT-LIB statistics should include exact theory counters`() {
         val smt = File.createTempFile("cli", ".smt2").apply {
             writeText(

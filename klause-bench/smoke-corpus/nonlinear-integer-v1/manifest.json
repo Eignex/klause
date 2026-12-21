@@ -58,7 +58,7 @@
       "suite": "smtlib-nonlinear-integer-v1",
       "name": "boolean-product-conditional",
       "path": "klause-bench/smoke-corpus/nonlinear-integer-v1/boolean-product-conditional.smt2",
-      "sha256": "1fc6de5453b7a146513b0e2c7c8fda97f5e35fddcf06a239c7de964a8c8c6df5",
+      "sha256": "cbb2e66ff0f97d5451613c7ed7761412866a3b92856e6a66b00508e10f5c257d",
       "expected": "sat",
       "license": "Apache-2.0",
       "attribution": "Self-authored Eignex Klause regression fixture"

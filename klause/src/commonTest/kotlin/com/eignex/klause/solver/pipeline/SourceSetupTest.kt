@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.table.Element
@@ -8,6 +9,7 @@ import com.eignex.klause.formats.flatzinc.linearObjective
 import com.eignex.klause.formats.flatzinc.parseFlatZinc
 import com.eignex.klause.formats.flatzinc.sourceAttachment
 import com.eignex.klause.formats.smtlib.SmtLib
+import com.eignex.klause.formats.smtlib.SmtValue
 import com.eignex.klause.ir.BoolFoldDefinition
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -23,6 +25,7 @@ import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.retainedCoordinates
+import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.Assignment
 import com.eignex.klause.solver.FactorProjectionProviders
@@ -46,6 +49,48 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class SourceSetupTest {
+    @Test
+    fun `one product source should isolate optional bounds and assumptions across preparations`() {
+        val source = SmtLib.parse(
+            "(declare-const |x value| Int) (declare-const y Int) " +
+                "(assert (<= 1 |x value| 2)) (assert (= y (+ |x value| 1))) (assert (<= (* |x value| y) 6))",
+        )
+        val x = source.intVarNames.getValue("|x value|")
+        val y = source.intVarNames.getValue("y")
+        val optional = PresolveBudget(1).orSpent(ExecutionControl.Never)
+        val finite = SourceSetupRequest(source.source, ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK)
+        val open = SourceSetupRequest(source.source, ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK,
+            boundCancellation = optional)
+
+        val first = SourceSetup.prepare(finite)
+        val second = SourceSetup.prepare(open)
+        val last = SourceSetup.prepare(finite)
+
+        assertIs<SourceProblemRoute.NativeFormula>(second.route)
+        assertSame(source.model, assertNotNull(second.preparedPlan).originalSource)
+        val params = NonlinearIntegerTheoryParams(polynomial = PolynomialTheoryParams(
+            strategy = PolynomialStrategyParams(assumptions = Assumptions.None.withInt(x, 1L)),
+        ))
+        val execution = assertIs<SourceExecutionResult.Polynomial>(
+            SourceSetup.execute(SourceExecutionRequest(second, params)))
+        val point = assertIs<OpenTheoryResult.Sat>(execution.result.result).assignment
+        assertEquals(listOf(SmtValue.Integer("1"), SmtValue.Integer("2")),
+            source.reconstructModel(point).values.map { it.second })
+
+        for (invocation in listOf(first, last)) {
+            val route = assertIs<SourceProblemRoute.Finite>(invocation.route)
+            assertSame(source.model, route.preparedPlan.originalSource)
+            val pins = BacktrackParams(assumptions = Assumptions.None.withInt(x, 2L))
+            val result = SourceSetup.execute(SourceExecutionRequest(invocation,
+                finiteRequest = { FiniteSolveRequest(it, SourceFiniteControls.Backtrack(pins)) }))
+            val completed = assertIs<FiniteSolveOutcome.Completed>(assertIs<SourceExecutionResult.Finite>(result)
+                .result.outcome)
+            assertEquals(listOf(SmtValue.Integer("2"), SmtValue.Integer("3")),
+                source.reconstructModel(assertNotNull(completed.bestSample)).values.map { it.second })
+        }
+        assertTrue(source.model.intBounds.isOpenUpper(y))
+    }
+
     @Test
     fun `optional bound exhaustion should leave an exact product with its original witness`() {
         val source = SmtLib.parse(

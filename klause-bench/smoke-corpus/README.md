@@ -95,7 +95,9 @@ is admitted or decided.
 pins self-authored Apache-2.0 inputs covering bounded products, powers,
 Int/Real composition, Boolean correlation, lexical helpers and assumptions,
 arbitrary-width arithmetic, Euclidean division and open integer search limits.
-The named set retains the original twelve cases. SAT/UNSAT expectations describe source mathematics, and
+The named set selects twelve cases. The conditional query enables model production
+before setting its logic so a session can return its assumption-scoped witness.
+SAT/UNSAT expectations describe source mathematics, and
 incomplete search can return UNKNOWN, including the integer equation `n*n = 2`.
 Every manifest entry pins the exact original bytes, attribution and license.
 
