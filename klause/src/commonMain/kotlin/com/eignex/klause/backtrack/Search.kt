@@ -521,7 +521,7 @@ private class CpSatisfactionTraversalPolicy(
     private val lp: () -> LpFeasibilityComponent?,
 ) : SearchTraversalPolicy,
     SearchRunLifecycle {
-    private val restart = RestartSchedule.from(params)
+    private val restart = ConflictCountingRestart(RestartSchedule.from(params))
     var retainedRoot = false
     var clauseExchangeEnded = false
 
@@ -649,7 +649,7 @@ private class CpSatisfactionTraversalPolicy(
     }
 
     private fun simplify(context: SearchContext, restart: Boolean): SearchRunDisposition {
-        learnedMemory.run(session, params, inprocessing, sink?.search)
+        learnedMemory.run(session, params, inprocessing, sink?.search, this.restart.conflicts)
         if (context.decisionLevel != 0) return SearchRunDisposition.Continue
         val refresh = if (restart) inprocessing?.onRestart(session, params) else inprocessing?.onRoot(session, params)
         if (session.isUnsatAtRoot) return SearchRunDisposition.Exhausted

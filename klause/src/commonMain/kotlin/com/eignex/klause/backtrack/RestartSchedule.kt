@@ -27,6 +27,17 @@ internal interface RestartSchedule : SearchRestartPolicy {
     }
 }
 
+// Counts the conflicts the traversal records, so the learned store can schedule its reductions on them.
+internal class ConflictCountingRestart(val schedule: RestartSchedule) : RestartSchedule by schedule {
+    var conflicts = 0L
+        private set
+
+    override fun recordConflict(lbd: Int, trailSize: Int) {
+        conflicts++
+        schedule.recordConflict(lbd, trailSize)
+    }
+}
+
 internal object NoRestartSchedule : RestartSchedule {
     override fun shouldRestart(decisionsThisRun: Long): Boolean = false
 }

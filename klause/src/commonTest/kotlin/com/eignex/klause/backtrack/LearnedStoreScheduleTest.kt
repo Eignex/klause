@@ -59,6 +59,21 @@ class LearnedStoreScheduleTest {
     }
 
     @Test
+    fun `a store below its cap should retire idle rows once a conflict interval has passed`() {
+        val session = PropagationSession(Problem(5, 0, emptyArray(), arrayOf<Factor>()), nativeSat = false)
+        repeat(8) {
+            session.addLearnedClause(Clause(intArrayOf(Lit.make(2, true), Lit.make(3, true), Lit.make(4, true))), 9)
+        }
+        val maintenance = LearnedMemoryMaintenance()
+        val params = BacktrackParams(maxLearnedClauses = 100, tieredLearnedDb = true)
+        maintenance.run(session, params, null, null, 0L)
+
+        maintenance.run(session, params, null, null, 1_000_000L)
+
+        assertTrue(session.activeLearnedClauseCount in 1 until 8)
+    }
+
+    @Test
     fun `a clause that is a reason on the trail should survive a reduction`() {
         val session = PropagationSession(Problem(6, 0, emptyArray(),
             arrayOf(Clause(intArrayOf(Lit.make(5, true), Lit.make(4, true))))), nativeSat = false)
@@ -69,7 +84,7 @@ class LearnedStoreScheduleTest {
         session.addLearnedClause(Clause(reason), 9)
         session.pinBool(0, true)
 
-        LearnedMemoryMaintenance().run(session, BacktrackParams(maxLearnedClauses = 2), null, null)
+        LearnedMemoryMaintenance().run(session, BacktrackParams(maxLearnedClauses = 2), null, null, 0L)
 
         assertEquals(2, session.activeLearnedClauseCount)
         assertTrue(session.isLearnedClause(8))
@@ -89,7 +104,7 @@ class LearnedStoreScheduleTest {
             session.addLearnedClause(Clause(intArrayOf(Lit.make(2, true), Lit.make(3, true), Lit.make(4, true))), 9)
         }
 
-        LearnedMemoryMaintenance().run(session, BacktrackParams(maxLearnedClauses = 2), null, null)
+        LearnedMemoryMaintenance().run(session, BacktrackParams(maxLearnedClauses = 2), null, null, 0L)
 
         assertEquals(6, session.activeLearnedClauseCount)
     }
