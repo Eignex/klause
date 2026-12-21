@@ -71,12 +71,12 @@ internal fun PropagationState.setIntAsDecision(v: Int, value: Long): Boolean {
     currentFactor = -1
     val d = intDomains[v]
     if (!undoLogging || value !in d || d.min == d.max) return setIntImpl(v, value, null)
-    val reason = stampDecision(atomVarEq(v, value))
+    val reason = stampUnexplained(atomVarEq(v, value))
     return tightenIntMinImpl(v, value, reason) && tightenIntMaxImpl(v, value, reason)
 }
 
 // Stamped ahead of the moves it causes, so their wakes find it already true and leave it unexplained.
-private fun PropagationState.stampDecision(atom: Int): IntArray {
+private fun PropagationState.stampUnexplained(atom: Int): IntArray {
     val atomId = atom - problem.numBoolVars
     recordAtomTruthChange(atomId)
     boolPinOrder.add(atom)
@@ -95,7 +95,7 @@ internal fun PropagationState.setIntMaxAsDecision(v: Int, hi: Long): Boolean {
     currentLevel = levelToDecisionVar.size
     currentFactor = -1
     val d = intDomains[v]
-    if (undoLogging && hi in d.min until d.max) stampDecision(atomVarLe(v, hi))
+    if (undoLogging && hi in d.min until d.max) stampUnexplained(atomVarLe(v, hi))
     return tightenIntMaxImpl(v, hi, null)
 }
 
@@ -104,7 +104,7 @@ internal fun PropagationState.setIntMinAsDecision(v: Int, lo: Long): Boolean {
     currentLevel = levelToDecisionVar.size
     currentFactor = -1
     val d = intDomains[v]
-    if (undoLogging && lo in (d.min + 1)..d.max) stampDecision(atomVarGe(v, lo))
+    if (undoLogging && lo in (d.min + 1)..d.max) stampUnexplained(atomVarGe(v, lo))
     return tightenIntMinImpl(v, lo, null)
 }
 
@@ -231,13 +231,17 @@ private inline fun PropagationState.tightenBoundImpl(
     // Preserves interior holes.
     val newDomain = if (isMin) d.withMinAtLeast(bound) else d.withMaxAtMost(bound)
     // A landing value inside a hole snaps further, so the bound also rests on the crossed holes. The requested
-    // bound atom is cited only for a decision move: a propagation's antecedents already imply it, and the atom
+    // bound atom is cited only for an unexplained move: a propagation's antecedents already imply it, and the atom
     // resolves back to this bound, a same-var cycle 1UIP cannot collapse.
     val snapped = if (isMin) newDomain.min > bound else newDomain.max < bound
     val ant = if (snapped) {
-        val priorLit = Lit.make(if (isMin) atomVarGe(v, bound) else atomVarLe(v, bound), false)
+        val requested = if (isMin) atomVarGe(v, bound) else atomVarLe(v, bound)
+        val priorLit = Lit.make(requested, false)
         val root = rootDomains[v]
         val cite = (if (isMin) bound > root.min else bound < root.max) && antecedents == null
+        // Stamped before the crossing so the requested bound stays the move's unexplained premise: woken by the
+        // crossing, it would cite the landed bound that cites it.
+        if (cite && undoLogging && atoms.truth[requested - problem.numBoolVars] == 0) stampUnexplained(requested)
         val crossed = if (isMin) bound until newDomain.min else (newDomain.max + 1)..bound
         appendPriorBound(priorLit, cite, antecedentsAcrossHoles(v, crossed, antecedents))
     } else {
