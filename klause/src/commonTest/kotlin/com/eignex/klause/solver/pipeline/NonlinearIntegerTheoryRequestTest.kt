@@ -17,6 +17,7 @@ import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.theory.qfnra.PolynomialCondition
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
+import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.parseBigInt
 import com.eignex.util.numbers.times
 import kotlin.test.Test
@@ -241,7 +242,7 @@ class NonlinearIntegerTheoryRequestTest {
             "(declare-const n Int) (declare-const p Bool) " +
                 "(assert (or (and p (= (* n n) 5)) (and (not p) (= (* n n n) 2))))",
         ).map { smt ->
-            assertIs<NonlinearIntegerProblem>(SmtLib.parse(smt).source.originalSource)
+            SmtLibPolynomial.parse(smt, allowIntegers = true).integerSource()
         }
 
         for (source in sources) {
@@ -255,11 +256,10 @@ class NonlinearIntegerTheoryRequestTest {
 
     @Test
     fun `shared integer branching should refute wide arbitrary precision fractional relaxations`() {
-        val source = assertIs<NonlinearIntegerProblem>(
-            SmtLib.parse(
-                "(declare-const n Int) (assert (= (* n n) 10000000000000000000000000000000000000001))",
-            ).source.originalSource,
-        )
+        val source = SmtLibPolynomial.parse(
+            "(declare-const n Int) (assert (= (* n n) 10000000000000000000000000000000000000001))",
+            allowIntegers = true,
+        ).integerSource()
 
         val execution = OpenTheoryPipeline.execute(source.pipelineRequest(), engine = FiniteEngine.MIXED)
 
@@ -274,7 +274,7 @@ class NonlinearIntegerTheoryRequestTest {
         )
 
         for ((smt, limit) in sources) {
-            val source = assertIs<NonlinearIntegerProblem>(SmtLib.parse(smt).source.originalSource)
+            val source = SmtLibPolynomial.parse(smt, allowIntegers = true).integerSource()
             for (engine in listOf(FiniteEngine.BACKTRACK, FiniteEngine.MIXED)) {
                 val execution = OpenTheoryPipeline.execute(
                     source.pipelineRequest(),
@@ -290,12 +290,11 @@ class NonlinearIntegerTheoryRequestTest {
 
     @Test
     fun `shared integer branching should find checked witnesses across fractional relaxations`() {
-        val mixed = assertIs<NonlinearIntegerProblem>(
-            SmtLib.parse(
-                "(declare-const n Int) (declare-const r Real) " +
-                    "(assert (and (>= n 1) (>= (* n n) 2) (= (* r r) (+ (to_real n) 0.5))))",
-            ).source.originalSource,
-        )
+        val mixed = SmtLibPolynomial.parse(
+            "(declare-const n Int) (declare-const r Real) " +
+                "(assert (and (>= n 1) (>= (* n n) 2) (= (* r r) (+ (to_real n) 0.5))))",
+            allowIntegers = true,
+        ).integerSource()
 
         for (engine in listOf(FiniteEngine.BACKTRACK, FiniteEngine.MIXED)) {
             val execution = OpenTheoryPipeline.execute(mixed.pipelineRequest(), engine = engine)
@@ -309,9 +308,10 @@ class NonlinearIntegerTheoryRequestTest {
 
     @Test
     fun `resumable branch and bound slices should pause and resume to refutation`() {
-        val source = assertIs<NonlinearIntegerProblem>(
-            SmtLib.parse("(declare-const n Int) (assert (= (* n n n) 2))").source.originalSource,
-        )
+        val source = SmtLibPolynomial.parse(
+            "(declare-const n Int) (assert (= (* n n n) 2))",
+            allowIntegers = true,
+        ).integerSource()
         val search = NonlinearIntegerBnbSearch(
             source = source,
             pins = PolynomialCondition(),
@@ -344,9 +344,10 @@ class NonlinearIntegerTheoryRequestTest {
 
     @Test
     fun `already funded node should resume after slice pause when node allowance is exhausted`() {
-        val source = assertIs<NonlinearIntegerProblem>(
-            SmtLib.parse("(declare-const n Int) (assert (= (* n n) 4))").source.originalSource,
-        )
+        val source = SmtLibPolynomial.parse(
+            "(declare-const n Int) (assert (= (* n n) 4))",
+            allowIntegers = true,
+        ).integerSource()
         val budget = NodeBudget(1L)
         val search = NonlinearIntegerBnbSearch(
             source = source,
