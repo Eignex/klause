@@ -74,6 +74,8 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, private val c
         data class Retain(val arguments: List<Value>) : Frame
     }
 
+    private data class WordOpKey(val operator: String, val operands: List<List<SExpr>>)
+
     private val boolType = Type.Scalar("Bool")
     private val intType = Type.Scalar("Int")
     private val realType = Type.Scalar("Real")
@@ -87,42 +89,52 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, private val c
     private var workCount = 0L
     private val checks = ArrayList<SmtBitVectorCheck>()
     private val gateCache = HashMap<SExpr, SExpr>()
+    private val negated = HashMap<SExpr, SExpr>()
+    private val wordOpCache = HashMap<WordOpKey, Value>()
     private val zero = atom("false")
     private val one = atom("true")
     private val gates = object : BitVectorGates<SExpr> {
         override val zero get() = this@SmtBitVectorReducer.zero
         override val one get() = this@SmtBitVectorReducer.one
+        override fun step() {
+            chargeEncodingWork(1)
+        }
         override fun not(value: SExpr): SExpr = checked {
             when (value) {
                 zero -> one
                 one -> zero
-                else -> if (head(value) == "not") (value as SExpr.SList).items[1] else gate("not", value)
+                else -> negated[value] ?: if (head(value) == "not") {
+                    (value as SExpr.SList).items[1]
+                } else {
+                    gate("not", value).also { result -> negated[result] = value }
+                }
             }
         }
         override fun and(left: SExpr, right: SExpr): SExpr = checked {
             when {
-                left == zero || right == zero -> zero
+                left == zero || right == zero || isComplement(left, right) -> zero
                 left == one -> right
                 right == one || left == right -> left
-                else -> gate("and", left, right)
+                else -> commutativeGate("and", left, right)
             }
         }
         override fun or(left: SExpr, right: SExpr): SExpr = checked {
             when {
-                left == one || right == one -> one
+                left == one || right == one || isComplement(left, right) -> one
                 left == zero -> right
                 right == zero || left == right -> left
-                else -> gate("or", left, right)
+                else -> commutativeGate("or", left, right)
             }
         }
         override fun xor(left: SExpr, right: SExpr): SExpr = checked {
             when {
                 left == right -> zero
+                isComplement(left, right) -> one
                 left == zero -> right
                 right == zero -> left
                 left == one -> not(right)
                 right == one -> not(left)
-                else -> gate("xor", left, right)
+                else -> commutativeGate("xor", left, right)
             }
         }
         override fun ite(condition: SExpr, yes: SExpr, no: SExpr): SExpr = checked {
@@ -367,18 +379,28 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, private val c
             if (arguments.size < 2) smtUnsupported("bitvector equality requires at least two arguments")
             val bits = arguments.map(::bits)
             if (bits.any { it.size != bits[0].size }) smtUnsupported("bitvector width mismatch")
+            val cacheKey = if (bits.size == 2) {
+                WordOpKey(operator, canonicalOperands(operator, bits))
+            } else null
+            if (cacheKey != null) {
+                wordOpCache[cacheKey]?.let { cached ->
+                    chargeEncodingWork(1)
+                    return cached
+                }
+            }
             val comparisons = ArrayList<SExpr>()
             if (operator == "=") {
-                for (i in 1 until bits.size) comparisons.add(circuit.equal(bits[i - 1], bits[i]))
+                for (i in 1 until bits.size) comparisons.add(equalBits(bits[i - 1], bits[i]))
             } else {
                 for (i in bits.indices) {
                     for (j in i + 1 until bits.size) {
-                        comparisons.add(gates.not(circuit.equal(bits[i], bits[j])))
+                        comparisons.add(gates.not(equalBits(bits[i], bits[j])))
                     }
                 }
             }
             val result = bool(comparisons.fold(one, gates::and))
             record(operator, emptyList(), arguments, result)
+            if (cacheKey != null) wordOpCache[cacheKey] = result
             return result
         }
         if (operator == "ite" && arguments.any { it is Value.Bits }) {
@@ -423,6 +445,11 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, private val c
         val left = operands[0]
         val right = operands.getOrNull(1) ?: left
         if (operator != "concat" && operands.any { it.size != left.size }) smtUnsupported("bitvector width mismatch")
+        val cacheKey = WordOpKey(operator, canonicalOperands(operator, operands))
+        wordOpCache[cacheKey]?.let { cached ->
+            chargeEncodingWork(1)
+            return cached
+        }
         val result = when (operator) {
             "concat" -> {
                 checkWidth(left.size.toLong() + right.size)
@@ -471,10 +498,14 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, private val c
                     else -> smtUnsupported("unknown bitvector operator '$operator'")
                 })
                 record(operator, emptyList(), arguments, result)
+                wordOpCache[cacheKey] = result
                 return result
             }
         }
-        return Value.Bits(result).also { record(operator, emptyList(), arguments, it) }
+        return Value.Bits(result).also {
+            record(operator, emptyList(), arguments, it)
+            wordOpCache[cacheKey] = it
+        }
     }
 
     private fun indexedOperation(indexed: SExpr.SList, arguments: List<Value>): Value {
@@ -606,6 +637,39 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, private val c
             checkWidth(width.toLong())
             Type.Bits(width)
         }
+    }
+
+    private fun equalBits(left: List<SExpr>, right: List<SExpr>): SExpr {
+        if (left == right) {
+            chargeEncodingWork(1)
+            return one
+        }
+        return circuit.equal(left, right)
+    }
+
+    private fun commutativeGate(operator: String, left: SExpr, right: SExpr): SExpr =
+        if (left is SExpr.Atom && right is SExpr.Atom && left.text > right.text) gate(operator, right, left)
+        else gate(operator, left, right)
+
+    private fun isComplement(left: SExpr, right: SExpr): Boolean =
+        negated[left] == right || negated[right] == left
+
+    private fun canonicalOperands(operator: String, operands: List<List<SExpr>>): List<List<SExpr>> {
+        if (operands.size != 2 || operator !in COMMUTATIVE_BINARY_OPS) return operands
+        return if (compareWords(operands[0], operands[1]) > 0) listOf(operands[1], operands[0]) else operands
+    }
+
+    private fun compareWords(left: List<SExpr>, right: List<SExpr>): Int {
+        val sizeCompare = left.size.compareTo(right.size)
+        if (sizeCompare != 0) return sizeCompare
+        for (i in left.indices) {
+            val a = left[i]
+            val b = right[i]
+            if (a == b) continue
+            if (a is SExpr.Atom && b is SExpr.Atom) return a.text.compareTo(b.text)
+            return a.hashCode().compareTo(b.hashCode())
+        }
+        return 0
     }
 
     private fun gate(operator: String, vararg arguments: SExpr): SExpr {
@@ -751,5 +815,10 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, private val c
         const val MAX_WIDTH = 1_000_000
         const val MAX_GATES = 1_000_000
         const val MAX_WORK = 10_000_000
+        val COMMUTATIVE_BINARY_OPS = setOf(
+            "=", "distinct",
+            "bvand", "bvor", "bvxor", "bvnand", "bvnor", "bvxnor",
+            "bvadd", "bvmul", "bvcomp", "bvuaddo", "bvsaddo", "bvumulo", "bvsmulo",
+        )
     }
 }

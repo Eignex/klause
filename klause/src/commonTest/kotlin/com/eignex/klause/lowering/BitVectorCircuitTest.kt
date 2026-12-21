@@ -210,6 +210,28 @@ class BitVectorCircuitTest {
         assertEquals(List(129) { false }, circuit.shiftLeft(wide, List(129) { it == 128 }))
     }
 
+    @Test
+    fun `wide sparse shifted and carrying multiplications should agree with modular arithmetic`() {
+        val width = 16
+        val mask = (1 shl width) - 1
+        val cases = listOf(
+            0 to 0x8001, // zero operand
+            0x8001 to 0, // zero right operand
+            16 to 0x1234, // power-of-two shift
+            0x1234 to 5, // sparse right multiplier
+            5 to 0x1234, // sparse left multiplier swapped to sparser operand
+            0x0f00 to 0x0013, // low-zero multiplicand prefix skipped
+            0x00ff to 0x0101, // carry rippling past multiplicand high bit
+            0xffff to 0xffff, // full carry propagation and modular truncation
+        )
+        for ((a, b) in cases) {
+            assertEquals((a * b) and mask, value(circuit.multiply(bits(a, width), bits(b, width))))
+        }
+        assertEquals((0x00ff + 0x0001) and mask, value(circuit.add(bits(0x00ff, width), bits(0x0001, width))))
+        assertEquals((0x0000 - 0x0001) and mask, value(circuit.subtract(bits(0x0000, width), bits(0x0001, width))))
+        assertEquals((-0x0100) and mask, value(circuit.negate(bits(0x0100, width))))
+    }
+
     private fun bits(value: Int, width: Int): List<Boolean> = List(width) { value and (1 shl it) != 0 }
 
     private fun value(bits: List<Boolean>): Int = bits.indices.sumOf { if (bits[it]) 1 shl it else 0 }
