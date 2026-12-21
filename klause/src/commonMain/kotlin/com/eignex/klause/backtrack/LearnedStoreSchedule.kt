@@ -1,5 +1,6 @@
 package com.eignex.klause.backtrack
 
+import com.eignex.klause.propagation.LearnedReferenceScope
 import com.eignex.klause.propagation.LearnedSweep
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.util.pollStop
@@ -52,10 +53,12 @@ internal class LearnedStoreSchedule {
         // session that withholds exports never offers one, so its rows need no such protection.
         val admittedBefore = if (params.clauseExchange == null || session.withholdsExports) Long.MAX_VALUE
         else session.exportedLearnedAdmissions
+        // No propagation runs between the windows below, so they share one reference snapshot.
+        val references = LearnedReferenceScope()
         while (true) {
             val passes = session.generalCapPasses
             val position = session.generalCapPosition
-            forgetWindow(session, params, cap, session.work, cancelled, admittedBefore)
+            forgetWindow(session, params, cap, session.work, cancelled, admittedBefore, references)
             if (session.generalCapPasses != passes) break
             if (session.generalCapPosition == position) {
                 if (!params.cancellation()) resumeAt = session.learnedAdmissions + interval(cap)
