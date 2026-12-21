@@ -163,6 +163,18 @@ class MutatorsTest {
     }
 
     @Test
+    fun `an unexplained batch exclusion of the lower bound should leave the raised bound unexplained`() {
+        val s = freshState(hi = 5)
+        check(s.setIntMinAsDecision(0, 2))
+
+        check(s.excludeIntValues(0, longArrayOf(2, 3), null))
+
+        val raised = s.atomVarGe(0, 4)
+        assertEquals(4L, s.intDomains[0].min)
+        assertNull(s.atomAntecedentsDerived(raised - s.problem.numBoolVars))
+    }
+
+    @Test
     fun `a value a bound decision sweeps past should cite the decided bound`() {
         val s = freshState(hi = 5)
         val eq = s.atomVarEq(0, 2)
