@@ -248,7 +248,7 @@ private inline fun SearchContext.visitAtomPremises(
                 val children = if (replay == null) current.premises else {
                     if (search == null) return AtomPremiseVisit.ReplayOwner
                     if (search.cancelled()) return AtomPremiseVisit.Cancelled
-                    if (search.premiseOwner(replay.prefix) == null) return AtomPremiseVisit.ReplayOwner
+                    if (!search.retainsPremise(replay.prefix)) return AtomPremiseVisit.ReplayOwner
                     // A replay can use earlier publications, including on the same Boolean prefix.
                     if (origin != null && (replay.prefix.serial >= origin.serial || replay.prefix.pins > origin.pins)) {
                         return AtomPremiseVisit.ReplayOrder

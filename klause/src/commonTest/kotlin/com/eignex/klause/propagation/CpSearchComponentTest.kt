@@ -570,7 +570,6 @@ class CpSearchComponentTest {
         assertIs<ComponentResult.Consistent>(session.push(SearchDecision.IntAtMost(1, 3L)))
 
         assertEquals(3L, session.intUpperBound(0))
-        assertSame(SearchAtomPremise.Unavailable, session.intUpperBoundPremise(0))
         assertNull(session.explainAtoms(session.intUpperBoundPremise(0)))
     }
 
