@@ -9,6 +9,7 @@ import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
 import com.eignex.klause.presolve.PresolveConfig
+import com.eignex.klause.presolve.presolvedModelSignature
 import com.eignex.klause.solver.evidence.SourceClaim
 import com.eignex.klause.solver.evidence.SourceCoordinate
 import com.eignex.klause.solver.evidence.SourceInequality
@@ -165,6 +166,7 @@ class OpenTheoryRequestTest {
 
         assertEquals(4, preparation.closedSides)
         val stats = assertNotNull(preparation.stats)
+        assertEquals(presolvedModelSignature(preparation.model, null), stats.modelSignature)
         assertTrue(
             stats.lpStats.standalonePasses.sum + stats.lpStats.componentPasses.sum > 0.0,
             "the LP solve that closed the side must be reported",

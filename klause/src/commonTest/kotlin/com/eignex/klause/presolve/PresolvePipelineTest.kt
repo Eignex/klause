@@ -32,6 +32,17 @@ import kotlin.test.assertTrue
 
 class PresolvePipelineTest {
     @Test
+    fun `standalone presolve should retain the source signature when baking is deferred`() {
+        val problem = Problem(2, 0, emptyArray(), listOf(Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true)))))
+
+        val outcome = PresolvePipeline.run(
+            problem, null, PresolveConfig.NONE, false, presolveBudget = PresolveBudget(0L),
+        )
+
+        assertEquals(presolvedModelSignature(problem, null), outcome.stats.modelSignature)
+    }
+
+    @Test
     fun `root bake should defer when native watches exceed its remaining allowance`() {
         val problem = Problem(2, 0, emptyArray(), listOf(Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true)))))
         val budget = PresolveBudget(300L)

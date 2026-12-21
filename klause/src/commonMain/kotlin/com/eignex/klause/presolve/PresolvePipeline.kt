@@ -162,6 +162,7 @@ object PresolvePipeline {
         projections: PreparedFactorProjections? = null,
         sourcePreparation: LpSourcePreparation = LpSourcePreparation.ADMITTED,
         numericalLp: Boolean = false,
+        captureSourceSignature: Boolean = true,
     ): PresolveOutcome {
         val problem = prepared.source
         val sourceProblem = prepared.problem
@@ -212,12 +213,13 @@ object PresolvePipeline {
         }
         // A refutation before the bake is the verdict; the bake and rounds would only re-derive it at O(span).
         if (prepared.infeasible || rootInfeasible.infeasible) {
+            val stats = prepared.snapshotStats(captureSourceSignature)
             return PresolveOutcome(
                 sourceProblem,
                 { it },
-                prepared.stats.copy(
+                stats.copy(
                     infeasible = true,
-                    lpStats = prepared.stats.lpStats.mergedWith(rootInfeasible.stats),
+                    lpStats = stats.lpStats.mergedWith(rootInfeasible.stats),
                 ),
                 changed = true,
                 objective = refit(currentObjective, sourceProblem),
@@ -245,7 +247,7 @@ object PresolvePipeline {
             LpRootBoundsResult(sourceProblem, LpStats())
         }
         val prebaked = rootBounds.problem
-        val prebakeLpStats = prepared.stats.lpStats.mergedWith(rootInfeasible.stats).mergedWith(rootBounds.stats)
+        val prebakeLpStats = rootInfeasible.stats.mergedWith(rootBounds.stats)
 
         // Step 0: the deferred base bake, after the pre-bake LP steps that must precede it. A no-op for an
         // reusable baked projection.
@@ -303,7 +305,10 @@ object PresolvePipeline {
             return PresolveOutcome(
                 prebaked,
                 { mapping.reconstructFrom(prebaked, it) },
-                prepared.stats.copy(lpStats = prebakeLpStats, bakeElapsed = bakeElapsed),
+                prepared.snapshotStats(captureSourceSignature).copy(
+                    lpStats = prebakeLpStats,
+                    bakeElapsed = bakeElapsed,
+                ),
                 changed = prebaked !== problem,
                 objective = refit(currentObjective, prebaked),
             ).also { it.mapping = mapping }

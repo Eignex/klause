@@ -196,11 +196,9 @@ object FinitePipeline {
                 prepared.problem,
                 preparedObjective,
                 { mapping.reconstructFrom(prepared.problem, it) },
-                prepared.stats.copy(
+                prepared.snapshotStats(captureSignature = false).copy(
                     effort = config.effortStats(request.presolveBudget, start.elapsedNow()),
-                    modelSignature = presolvedModelSignature(
-                        prepared.problem, preparedObjective, prepared.stats.infeasible,
-                    ),
+                    modelSignature = presolvedModelSignature(prepared.problem, preparedObjective, prepared.infeasible),
                 ),
             ).also {
                 it.sourceMapping = mapping
@@ -220,6 +218,7 @@ object FinitePipeline {
             plan.factorProjections,
             request.sourcePreparation,
             request.numericalLp,
+            captureSourceSignature = false,
         )
         val sourceToPresolved = sourceMapping?.then(outcome.mapping) ?: outcome.mapping
         var unsupportedModelPlan: PreparedSourcePlan? = null

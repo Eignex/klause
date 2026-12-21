@@ -40,13 +40,16 @@ internal class PreparedSource(
         else RetainedFactors.between(source, problem, cancellation)
 
     // This phase alone, in the shape every route reports.
-    val stats: PresolveStats get() = PresolveStats(
+    val stats: PresolveStats get() = snapshotStats(captureSignature = true)
+
+    // A route that signs its final model can skip walking every source factor for an intermediate snapshot.
+    fun snapshotStats(captureSignature: Boolean): PresolveStats = PresolveStats(
         components = components,
         passes = passesFired.map { it.id },
         constraintsRemoved = source.factors.size - problem.factors.size,
         infeasible = infeasible,
         effort = config.effortStats(budget, elapsed),
-        modelSignature = presolvedModelSignature(problem, objective, infeasible),
+        modelSignature = if (captureSignature) presolvedModelSignature(problem, objective, infeasible) else null,
     )
 
     companion object {

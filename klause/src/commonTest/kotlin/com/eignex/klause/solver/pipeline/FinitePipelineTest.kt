@@ -23,6 +23,7 @@ import com.eignex.klause.lp.relaxation.LpSourcePreparation
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.PresolvePipeline
+import com.eignex.klause.presolve.presolvedModelSignature
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.BuiltInPropagationProjectionProvider
 import com.eignex.klause.propagation.NoPropagator
@@ -490,6 +491,26 @@ class FinitePipelineTest {
         assertFalse(preparation.problem is BakedProblem)
         assertFailsWith<IllegalArgumentException> { preparation.executableProblem() }
         assertTrue(cancellationPolls > 0)
+    }
+
+    @Test
+    fun `finite preparation should sign the engine model after a deferred bake`() {
+        val problem = binaryDisjunction()
+        val spent = PresolveBudget(0L)
+
+        val prepared = FinitePipeline.prepare(
+            FinitePipelineRequest(
+                problem = problem,
+                engine = FiniteEngine.BACKTRACK,
+                presolveConfig = PresolveConfig.NONE,
+                cancellation = spent.orSpent(ExecutionControl.Never),
+                solveCancellation = ExecutionControl.Never,
+                presolveBudget = spent,
+            ),
+        )
+
+        val expected = presolvedModelSignature(prepared.executableProblem(), prepared.objective)
+        assertEquals(expected, assertNotNull(prepared.presolve).modelSignature)
     }
 
     @Test
