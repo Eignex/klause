@@ -301,9 +301,10 @@ retains its decision prefix for the retry pass before reporting incomplete cover
 ### Modular branch-and-bound
 
 Finite LP optimization arms (`lp-default`, `lp-aggressive`, `lp-lbtree`), open linear
-authority search (`LinearAuthorityInvocation`) and numerical nonlinear real search
+authority search (`LinearAuthorityInvocation`), numerical nonlinear real search
 ([SpatialBnbAdapter](../klause/src/commonMain/kotlin/com/eignex/klause/bnb/SpatialBnbAdapter.kt))
-share the modular branch-and-bound engine in
+and nonlinear integer satisfaction (`NonlinearIntegerBnbSearch`) share the modular
+branch-and-bound engine in
 [BnbEngine](../klause/src/commonMain/kotlin/com/eignex/klause/bnb/BnbEngine.kt). The engine
 owns an explicit open-node best-bound tree ([BnbTree](../klause/src/commonMain/kotlin/com/eignex/klause/bnb/BnbTree.kt))
 whose global dual bound persists monotonically across restarts, cut rounds and incumbent
