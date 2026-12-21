@@ -34,6 +34,7 @@ internal class LearnedIntegerPropagator(
     internal val activity: LearnedRowActivity? = if (!wordSafe) null else {
         LearnedRowActivity(checkNotNull(admissionState), checkNotNull(compact).coeffs, intVars)
     }
+
     // The conflict test reads only the least activity, and each tightening target only the activity and its term's
     // minimizing bound. The other bound decides just whether a target is new, and lowering it can only make a target
     // redundant, so each term watches the one event that raises its minimum.
