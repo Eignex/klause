@@ -31,6 +31,22 @@ class MinCostAssignmentTest {
     }
 
     @Test
+    fun `a later augmentation can reroute a cheaper earlier match`() {
+        val assignment = MinCostAssignment(3, 3, optionCount = 5)
+        assignment.addOption(0, 0, -5)
+        assignment.addOption(0, 1, 2)
+        assignment.addOption(1, 1, -3)
+        assignment.addOption(1, 2, 4)
+        assignment.addOption(2, 0, 1)
+
+        val result = assignment.solve()
+
+        assertTrue(result.feasible)
+        assertEquals(7L, result.cost)
+        assertEquals(listOf(1, 2, 0), result.assignedValue.toList())
+    }
+
+    @Test
     fun `assignment should handle negative costs`() {
         val a = MinCostAssignment(2, 3)
         a.addOption(0, 0, -3)

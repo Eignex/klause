@@ -161,12 +161,14 @@ internal class LagrangianBound(
 
         val blockValueIndex = Array(numBlocks) { MutableLongIntMap() }
         val blockValueList = Array(numBlocks) { LongArrayList() }
+        val optionCounts = IntArray(numBlocks)
         for (j in 0 until numBlocks) {
             val index = blockValueIndex[j]
             val list = blockValueList[j]
             for (pos in blockStart[j] until blockStart[j + 1]) {
-                if (session.intDomain(vars[pos]).spanOrNull(MAX_VALUES.toLong()) == null) return null
-                session.intDomain(vars[pos]).values.forEach { value ->
+                val span = session.intDomain(vars[pos]).spanOrNull(MAX_VALUES.toLong()) ?: return null
+                optionCounts[j] += span.size
+                span.forEach { value ->
                     if (!index.containsKey(value)) {
                         index.put(value, list.size)
                         list.add(value)
@@ -193,7 +195,7 @@ internal class LagrangianBound(
             val rest = trivialRest(session)
             val steps = if (incumbent.isFinite()) iterations else 1
             repeat(steps) {
-                val eval = evaluate(session, blockValueIndex, blockValueList, p)
+                val eval = evaluate(session, blockValueIndex, blockValueList, optionCounts, p)
                 if (!eval.feasible) return LagrangianResult(true, 0L, Q, p)
                 // L = (Σ_blocks M_block − Σ_r p_r·b_r + Q·rest) / Q.
                 var num = eval.cost
@@ -215,6 +217,7 @@ internal class LagrangianBound(
         session: PropagationSession,
         blockValueIndex: Array<MutableLongIntMap>,
         blockValueList: Array<LongArrayList>,
+        optionCounts: IntArray,
         p: LongArray,
     ): Eval {
         val values = LongArray(vars.size)
@@ -222,7 +225,7 @@ internal class LagrangianBound(
         for (j in 0 until numBlocks) {
             val lo = blockStart[j]
             val size = blockStart[j + 1] - lo
-            val assign = MinCostAssignment(size, blockValueList[j].size)
+            val assign = MinCostAssignment(size, blockValueList[j].size, optionCounts[j])
             for (idx in 0 until size) {
                 val varId = vars[lo + idx]
                 var w = mulExact(Q, intCoef[varId])

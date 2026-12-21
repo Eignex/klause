@@ -573,8 +573,11 @@ the original task indices, duration minima, presences and historical bounds.
 Optional tasks sharing a signed presence literal can be considered jointly.
 
 Cumulative and variable-array Element borrow one state-local list for active
-task or cell indices. Each pass clears it before use. Explanations retain
-their own data, and large scans use temporary lists.
+task or cell indices. Element consumes rejected positions before reusing the
+list for active cells. Its bounded domain walks borrow a separate list for
+result exclusions and then selected-cell exclusions. Each pass clears its
+list before use. Explanations retain their own data, and large index scans
+use temporary lists.
 
 Each propagation state lends its sort buffers to one scheduling sweep at a time.
 Cumulative and unary sweeps reuse exact-length time and energy arrays.

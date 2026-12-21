@@ -29,6 +29,22 @@ class TableTest {
     private val allPairs = Table(intArrayOf(0, 1), longArrayOf(0, 0, 0, 1, 1, 0, 1, 1))
 
     @Test
+    fun `streamed keys should match materialized keys for sorted point and interval rows`() {
+        val xs = intArrayOf(2, 0, 2)
+        val rows = longArrayOf(3, -1, 3, 1, Long.MIN_VALUE, 1, 3, -1, 3)
+        val upper = longArrayOf(4, 0, 4, 1, Long.MAX_VALUE, 1, 3, -1, 3)
+        for (table in listOf(Table(xs, rows), Table(xs, rows, upper))) {
+            val streamed = mutableListOf<Long>()
+            val materialized = mutableListOf<Long>()
+
+            table.writeStructuralKey { streamed.add(it) }
+            table.structuralKey().writeTo { materialized.add(it) }
+
+            assertEquals(materialized, streamed)
+        }
+    }
+
+    @Test
     fun `reduction should preserve survivor order duplicates and repeated columns`() {
         val expected = longArrayOf(2, 1, 2, 0, 2, 0, 2, 1, 2, 1, 0, 1)
         val xs = intArrayOf(1, 0, 1)

@@ -65,7 +65,8 @@ class Mdd(
         if (cost >= 0) mapping.int(cost) else cost,
     )
 
-    override fun structuralKey(): StructuralKey = materializeKey(FactorKind.MDD, structuralKeyWeight, ::buildKey)
+    // Three scalar words and five array lengths precede or separate the payloads.
+    override fun structuralKey(): StructuralKey = materializeKey(FactorKind.MDD, structuralKeyWeight + 8, ::buildKey)
 
     // The key splices the whole diagram, so the arity-derived default would badly under-size the builder.
     override val structuralKeyWeight: Int

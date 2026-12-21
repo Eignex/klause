@@ -30,7 +30,7 @@ class StructuralKey internal constructor(private val kind: FactorKind, private v
     /** A stable, injective rendering (`kind:p0,p1,…`) for diagnostics; distinct keys render distinctly. */
     override fun toString(): String = "${kind.ordinal}:" + payload.joinToString(",")
 
-    internal fun writeTo(sink: (Long) -> Unit) {
+    internal inline fun writeTo(sink: (Long) -> Unit) {
         sink(kind.ordinal.toLong())
         sink(payload.size.toLong())
         for (word in payload) sink(word)
@@ -140,7 +140,8 @@ internal class StructuralKeyBuilder(expectedWords: Int = 0) {
     fun longs(xs: LongArray) {
         append(xs.size.toLong())
         reserve(xs.size)
-        for (x in xs) buf[size++] = x
+        xs.copyInto(buf, size)
+        size += xs.size
     }
 
     fun sortedInts(xs: IntArray) {

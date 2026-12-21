@@ -7,7 +7,6 @@ import com.eignex.klause.factor.table.internals.ElementConstState
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.forEachValue
-import com.eignex.klause.ir.values
 import com.eignex.klause.propagation.IntEvent
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
@@ -195,6 +194,11 @@ internal class ElementPropagator(
         return true
     }
 
+    private fun resultPayload(values: LongArrayList): IntArray = IntArray(2 * values.size) { k ->
+        val v = values[k / 2]
+        if (k % 2 == 0) (v ushr 32).toInt() else v.toInt()
+    }
+
     // Domains wider than the walk cap filter by bounds overlap only.
     private fun elementPropagateVarArray(state: PropagationState): Boolean {
         state.propagatorFailures.remove(this)
@@ -203,18 +207,18 @@ internal class ElementPropagator(
         val resultDom = state.intDomains[result]
         val idxDom = state.intDomains[idx]
         // Walk array positions, so a wide index domain is tested by membership, never enumerated.
-        var toExclude: LongArrayList? = null
+        var toExclude: IntArrayList? = null
         for (pos in 0 until len) {
             val iv = indexOffset + pos.toLong()
             if (iv in idxDom && !elementDomainsIntersect(state.intDomains[arr[pos].toInt()], resultDom)) {
-                (toExclude ?: LongArrayList().also { toExclude = it }).add(iv)
+                (toExclude ?: state.activeIndices(len).also { toExclude = it }).add(pos)
             }
         }
         toExclude?.let { ex ->
             for (i in 0 until ex.size) {
-                val cell = arr[(ex[i] - indexOffset).toInt()].toInt()
+                val cell = arr[ex[i]].toInt()
                 val ant = if (atRoot) null else Lits().apply { disjoint(state, cell) }.toArray()
-                if (!state.excludeIntValue(idx, ex[i], ant)) {
+                if (!state.excludeIntValue(idx, indexOffset + ex[i].toLong(), ant)) {
                     state.propagatorFailures[this] = Lits().apply {
                         addAll(ant)
                         addAll(ownDomain(state, idx))
@@ -235,31 +239,22 @@ internal class ElementPropagator(
 
         var resExclude: LongArrayList? = null
         // Skipping a domain too large to walk is sound: the scan resumes once it narrows, and leaves are singletons.
-        if (state.intDomains[result].spanOrNull(DEFAULT_DOMAIN_WALK_CAP) != null) {
-            state.intDomains[result].values.forEach { rv ->
-                var supported = false
-                for (k in 0 until positions.size) {
-                    if (rv in state.intDomains[arr[positions[k]].toInt()]) {
-                        supported = true
-                        break
-                    }
-                }
-                if (!supported) (resExclude ?: LongArrayList().also { resExclude = it }).add(rv)
+        state.intDomains[result].spanOrNull(DEFAULT_DOMAIN_WALK_CAP)?.forEachValue { rv ->
+            for (k in 0 until positions.size) {
+                if (rv in state.intDomains[arr[positions[k]].toInt()]) return@forEachValue
             }
+            (resExclude ?: state.elementExclusions().also { resExclude = it }).add(rv)
         }
         resExclude?.let { ex ->
-            val payload = IntArray(2 * ex.size) { k ->
-                val v = ex[k / 2]
-                if (k % 2 == 0) (v ushr 32).toInt() else v.toInt()
-            }
+            val payload = if (atRoot) null else resultPayload(ex)
             val ant = when {
-                atRoot -> null
+                payload == null -> null
                 state.undoLogging -> state.lazyReason(payload)
                 else -> Lits().apply { resultUnsupported(state, payload, state.undo.size) }.toArray()
             }
             if (!state.excludeIntValues(result, ex.toLongArray(), ant)) {
                 state.propagatorFailures[this] = Lits().apply {
-                    resultUnsupported(state, payload, state.undo.size)
+                    resultUnsupported(state, payload ?: resultPayload(ex), state.undo.size)
                     addAll(ownDomain(state, result))
                 }.toArray()
                 return false
@@ -273,10 +268,8 @@ internal class ElementPropagator(
                 val sel = arr[pos.toInt()].toInt()
                 val resD = state.intDomains[result]
                 var selExclude: LongArrayList? = null
-                if (state.intDomains[sel].spanOrNull(DEFAULT_DOMAIN_WALK_CAP) != null) {
-                    state.intDomains[sel].values.forEach { v ->
-                        if (v !in resD) (selExclude ?: LongArrayList().also { selExclude = it }).add(v)
-                    }
+                state.intDomains[sel].spanOrNull(DEFAULT_DOMAIN_WALK_CAP)?.forEachValue { v ->
+                    if (v !in resD) (selExclude ?: state.elementExclusions().also { selExclude = it }).add(v)
                 }
                 selExclude?.let { ex ->
                     // The index selects this cell, and the result lacks each value it loses.

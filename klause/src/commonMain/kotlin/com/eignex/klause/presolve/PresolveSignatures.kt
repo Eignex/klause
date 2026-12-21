@@ -1,5 +1,6 @@
 package com.eignex.klause.presolve
 
+import com.eignex.klause.factor.table.Table
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.BakedProblem
@@ -53,7 +54,11 @@ internal fun presolvedModelSignature(
         }
     }
     for (factor in problem.factors) {
-        factor.structuralKey().writeTo(hasher::updateLong)
+        if (factor is Table) {
+            factor.writeStructuralKey(hasher::updateLong)
+        } else {
+            factor.structuralKey().writeTo(hasher::updateLong)
+        }
     }
     hasher.updateBoolean(objective != null)
     if (objective != null) {

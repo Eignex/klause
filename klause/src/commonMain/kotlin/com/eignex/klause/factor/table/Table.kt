@@ -125,7 +125,19 @@ class Table private constructor(
         return (0 until numTuples).any { r -> cols.all { c -> (tuples[r * arity + c] - offset) % scale == 0L } }
     }
 
-    override fun structuralKey(): StructuralKey = materializeKey(FactorKind.TABLE, structuralKeyWeight, ::buildKey)
+    override fun structuralKey(): StructuralKey = materializeKey(FactorKind.TABLE, keySize(tupleKey()), ::buildKey)
+
+    private fun keySize(words: LongArray): Int = 1 + xs.size + words.size
+
+    // Presolve can consume the sorted tuple fragment directly without copying it into every table key.
+    internal inline fun writeStructuralKey(sink: (Long) -> Unit) {
+        val words = tupleKey()
+        sink(FactorKind.TABLE.ordinal.toLong())
+        sink(keySize(words).toLong())
+        sink(xs.size.toLong())
+        for (x in xs) sink(x.toLong())
+        for (word in words) sink(word)
+    }
 
     override fun remapStructuralHash(mapping: VarRemap): Int = hashRemappedKey(FactorKind.TABLE, mapping, ::buildKey)
 
