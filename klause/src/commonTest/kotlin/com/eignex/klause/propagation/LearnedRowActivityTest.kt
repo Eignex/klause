@@ -62,6 +62,22 @@ class LearnedRowActivityTest {
     }
 
     @Test
+    fun `a learned row should match the full scan when non minimizing bounds move first`() {
+        val coefficients = intArrayOf(2, -1, 1, 1)
+        val learned = rowSession(4, bound = 3, coefficients = coefficients)
+        val scanned = linearSession(4, bound = 3, coefficients = coefficients)
+
+        for (session in listOf(learned, scanned)) {
+            session.pinIntAtMost(0, 2)
+            session.pinIntAtLeast(1, 1)
+            session.pinIntAtLeast(2, 3)
+            session.pinIntAtLeast(3, 2)
+        }
+
+        assertEquals(scanned.domains(4), learned.domains(4))
+    }
+
+    @Test
     fun `a cancelled first sum should leave the fixpoint cancelled and resume to the full scan`() {
         val size = SYNC_SIZE
         val pinned = 2
@@ -87,9 +103,10 @@ class LearnedRowActivityTest {
         assertEquals(scanned.domains(size), learned.domains(size))
     }
 
-    private fun row(size: Int, bound: Long): IntegerConflictRow {
+    private fun row(size: Int, bound: Long, coefficients: IntArray = IntArray(size) { 1 }): IntegerConflictRow {
         val terms = IntArray(size) { it }
-        val linear = LinearPropagator(intArrayOf(), terms, LongArray(size) { 1L }, terms, LinearOp.LE, bound)
+        val weights = LongArray(size) { coefficients[it].toLong() }
+        val linear = LinearPropagator(intArrayOf(), terms, weights, terms, LinearOp.LE, bound)
         return requireNotNull(IntegerConflictRow.source(linear, useLo = true))
     }
 
@@ -102,17 +119,18 @@ class LearnedRowActivityTest {
         bound: Long,
         admitted: Boolean = true,
         cancellation: ExecutionControl = ExecutionControl.Never,
+        coefficients: IntArray = IntArray(size) { 1 },
     ): PropagationSession {
         val session = PropagationSession(problem(size, emptyList()), cancellation = cancellation, nativeSat = false)
         session.enableIntegerRowLearning()
-        if (admitted) session.addLearnedIntegerRow(row(size, bound), lbd = 2)
+        if (admitted) session.addLearnedIntegerRow(row(size, bound, coefficients), lbd = 2)
         return session
     }
 
-    private fun linearSession(size: Int, bound: Long): PropagationSession = PropagationSession(
-        problem(size, listOf(Linear(IntArray(size) { 1 }, IntArray(size) { it }, LinearOp.LE, bound.toInt()))),
-        nativeSat = false,
-    )
+    private fun linearSession(size: Int, bound: Long, coefficients: IntArray = IntArray(size) { 1 }): PropagationSession {
+        val linear = Linear(coefficients, IntArray(size) { it }, LinearOp.LE, bound.toInt())
+        return PropagationSession(problem(size, listOf(linear)), nativeSat = false)
+    }
 
     private fun PropagationSession.domains(size: Int): List<Pair<Long, Long>> =
         List(size) { intDomain(it).min to intDomain(it).max }

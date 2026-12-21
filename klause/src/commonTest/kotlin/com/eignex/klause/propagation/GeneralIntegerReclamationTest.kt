@@ -136,7 +136,7 @@ class GeneralIntegerReclamationTest {
             assertTrue(session.work - work <= 256L)
         }
 
-        assertEquals(4, events.size)
+        assertEquals(2, events.size)
         assertEquals(bytes, events.primitiveCapacityBytes)
         assertEquals(references, events.referenceCapacity)
         assertEquals(reason, state.intMaxReason[0])
@@ -176,7 +176,7 @@ class GeneralIntegerReclamationTest {
                 maintenance.run(session, params, null, null)
                 assertTrue(session.work - work <= 32_768L)
             }
-            assertEquals(4, events.size)
+            assertEquals(2, events.size)
             assertEquals(bytes, events.primitiveCapacityBytes)
             assertEquals(references, events.referenceCapacity)
             assertEquals(20_001, session.activeLearnedClauseCount)

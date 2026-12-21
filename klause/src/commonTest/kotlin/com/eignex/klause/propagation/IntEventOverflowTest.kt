@@ -1,5 +1,7 @@
 package com.eignex.klause.propagation
 
+import com.eignex.klause.factor.arithmetic.LinearPropagator
+import com.eignex.klause.ir.LinearOp
 import com.eignex.util.collections.storage.borrowBackingArray
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -8,30 +10,21 @@ import kotlin.test.assertTrue
 
 class IntEventOverflowTest {
     @Test
-    fun `paired bound subscriptions should retain separate ordered postings`() {
+    fun `learned row subscriptions should keep their terms through cleanup and renumbering`() {
+        val row = LearnedIntegerPropagator(assertNotNull(IntegerConflictRow.source(LinearPropagator(intArrayOf(),
+            intArrayOf(0), longArrayOf(1), intArrayOf(0), LinearOp.LE, 10), useLo = true)))
         val index = IntEventOverflow()
-        val lower = IntEvent.pack(3, IntEvent.LB_RAISED)
-        val upper = IntEvent.pack(3, IntEvent.UB_LOWERED)
-        index.subscribe(lower, 10)
+        for (term in 0..3) index.subscribe(7, 10 + term, row, term)
+        index.subscribe(7, 20)
 
-        index.subscribeBounds(3, 11)
-        index.subscribe(upper, 12)
-        index.subscribeBounds(3, 13)
+        index.sweep(1, ReclamationPreparation(4096L, 4096L, { false }, {})) { it == 11 }
+        val renumbered = assertNotNull(index.remap(IntArray(11) { if (it == 1) -1 else it + 1 }, base = 10).first)
 
-        assertEquals(listOf(10, 11, 13), assertNotNull(index[lower]).toIntArray().toList())
-        assertEquals(listOf(11, 12, 13), assertNotNull(index[upper]).toIntArray().toList())
-    }
-
-    @Test
-    fun `paired bound subscriptions should reuse the populated search path`() {
-        val paired = IntEventOverflow()
-        val separate = IntEventOverflow()
-        for (key in 0..15) {
-            paired.subscribe(key, 0)
-            separate.subscribe(key, 0)
+        val posting = assertNotNull(renumbered[7])
+        val entries = (0 until posting.size).associate { i ->
+            posting.factor(i) to if (posting.advisor(i) === row) posting.term(i) else null
         }
-
-        assertTrue(paired.subscribeBounds(3, 1) < separate.subscribe(12, 1) + separate.subscribe(13, 1))
+        assertEquals(mapOf(11 to 0, 13 to 2, 14 to 3, 21 to null), entries)
     }
 
     @Test
@@ -53,7 +46,7 @@ class IntEventOverflowTest {
         assertEquals(1, index.size)
         assertEquals(bytes, index.primitiveCapacityBytes)
         assertEquals(references, index.referenceCapacity)
-        assertEquals(listOf(0), assertNotNull(index[0]).toIntArray().toList())
+        assertEquals(listOf(0), assertNotNull(index[0]).factors.toIntArray().toList())
     }
 
     @Test
@@ -68,8 +61,8 @@ class IntEventOverflowTest {
                 index.sweep(1, budget) { it >= 128 }
             } catch (_: ReclamationPreparation.Deferred) { }
         }
-        assertEquals(128, assertNotNull(index[4]).size)
-        assertEquals(256, assertNotNull(index[4]).borrowBackingArray().size)
+        assertEquals(128, assertNotNull(index[4]).factors.size)
+        assertEquals(256, assertNotNull(index[4]).factors.borrowBackingArray().size)
         repeat(8) {
             val budget = ReclamationPreparation(512L, 1024L, { false }, {})
             try {
@@ -77,8 +70,8 @@ class IntEventOverflowTest {
             } catch (_: ReclamationPreparation.Deferred) { }
         }
 
-        assertEquals(128, assertNotNull(index[4]).borrowBackingArray().size)
-        assertEquals((0 until 128).toSet(), assertNotNull(index[4]).toSet())
+        assertEquals(128, assertNotNull(index[4]).factors.borrowBackingArray().size)
+        assertEquals((0 until 128).toSet(), assertNotNull(index[4]).factors.toSet())
     }
 
     @Test
@@ -88,14 +81,14 @@ class IntEventOverflowTest {
         index.subscribe(0, 100)
         for (factor in 1..64) index.subscribe(1000, factor)
         repeat(8) {
-            if (assertNotNull(index[0]).size > 1) {
+            if (assertNotNull(index[0]).factors.size > 1) {
                 val budget = ReclamationPreparation(40L, 256L, { false }, {})
                 try {
                     index.sweep(1, budget) { it >= 100 }
                 } catch (_: ReclamationPreparation.Deferred) { }
             }
         }
-        assertEquals(1, assertNotNull(index[0]).size)
+        assertEquals(1, assertNotNull(index[0]).factors.size)
         index.subscribe(0, 101)
         var retry = true
 
@@ -109,7 +102,7 @@ class IntEventOverflowTest {
             }
         }
 
-        assertEquals(listOf(0), assertNotNull(index[0]).toIntArray().toList())
-        assertEquals((1..64).toSet(), assertNotNull(index[1000]).toSet())
+        assertEquals(listOf(0), assertNotNull(index[0]).factors.toIntArray().toList())
+        assertEquals((1..64).toSet(), assertNotNull(index[1000]).factors.toSet())
     }
 }
