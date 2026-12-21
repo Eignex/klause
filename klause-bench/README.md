@@ -538,7 +538,7 @@ appends the override to the solver JVM's launcher options and retains it in the
 case record. The preflight keeps the installation's launcher default. An omitted
 tier uses the installed launcher options.
 
-Profile mains live in [bench/profile/](src/main/kotlin/com/eignex/klause/bench/profile/)
+Profile mains live in [bench/profile/](src/profiles/kotlin/com/eignex/klause/bench/profile/)
 and run as lab profile jobs; consult the selected main for its arguments and
 retain its output through `$OUT`.
 

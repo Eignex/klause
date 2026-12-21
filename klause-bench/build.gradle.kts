@@ -1,4 +1,5 @@
 import com.eignex.gradle.LabSdkRepository
+import org.jetbrains.kotlin.gradle.tasks.KotlinJvmCompile
 import java.io.FileOutputStream
 import java.security.MessageDigest
 import java.util.HexFormat
@@ -98,19 +99,32 @@ application {
     mainClass.set("com.eignex.klause.bench.target.BenchCli")
 }
 
+// The main compilation is the CLI harness. Profiles can use its internal helpers.
+val profiles = sourceSets.create("profiles")
+kotlin.target.compilations {
+    val main = getByName("main")
+    val profileCompilation = getByName(profiles.name) { associateWith(main) }
+    // The full jar includes profiles, so compilation must read the harness classes directly.
+    tasks.named<KotlinJvmCompile>(profileCompilation.compileKotlinTaskName) {
+        friendPaths.setFrom(main.output.classesDirs)
+    }
+    getByName("test") { associateWith(profileCompilation) }
+}
+
+// ComparisonProvenance fingerprints the single jar that contains the harness.
+tasks.named<Jar>("jar") {
+    from(profiles.output)
+}
+
+tasks.named<JavaExec>("run") {
+    classpath(profiles.output)
+}
+
 val cliHarnessJar = tasks.register<Jar>("cliHarnessJar") {
     archiveBaseName.set("klause-bench-cli")
     isPreserveFileTimestamps = false
     isReproducibleFileOrder = true
-    from(sourceSets["main"].output) {
-        val profiles = "com/eignex/klause/bench/profile/"
-        val shared = setOf("HarnessRecording", "SourcePreparationCapture")
-        exclude { file ->
-            !file.isDirectory && file.path.startsWith(profiles) &&
-                file.path.removePrefix(profiles).substringBefore('$').removeSuffix(".class") !in shared
-        }
-        includeEmptyDirs = false
-    }
+    from(sourceSets["main"].output)
 }
 
 val cliHarnessDirectory = layout.buildDirectory.dir("install/klause-bench-cli")
@@ -129,6 +143,9 @@ tasks.named<Test>("test") {
     dependsOn(installCliHarness)
     inputs.dir(cliHarnessDirectory)
     systemProperty("klause.bench.cliHarness", cliHarnessDirectory.get().asFile.absolutePath)
+    val fullBench = tasks.named<Sync>("installDist")
+    inputs.files(fullBench)
+    systemProperty("klause.bench.fullBench", fullBench.get().destinationDir.absolutePath)
 }
 
 // Forwards `-Dklause.*` props to the child JVM; doFirst keeps the property snapshot config-cache safe.
@@ -146,6 +163,7 @@ tasks.register<JavaExec>("bench") {
     group = "bench"
     description = "Run a bench command. Use --args=\"help\" to list them."
     classpath = sourceSets["main"].runtimeClasspath
+    classpath(profiles.output)
     mainClass.set("com.eignex.klause.bench.target.BenchCli")
     val workspaceRoot = rootDir.absolutePath
     forwardBenchProps()

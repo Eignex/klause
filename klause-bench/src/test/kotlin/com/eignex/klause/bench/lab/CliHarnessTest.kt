@@ -10,13 +10,13 @@ import java.util.jar.JarFile
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertNotNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class CliHarnessTest {
     companion object {
         private lateinit var loader: URLClassLoader
+        private lateinit var fullLoader: URLClassLoader
         private lateinit var libraries: List<File>
         private lateinit var benchClasses: List<Pair<File, String>>
         private lateinit var implicitClasspaths: List<String>
@@ -39,6 +39,9 @@ class CliHarnessTest {
             }
             loader = URLClassLoader(libraries.map { it.toURI().toURL() }.toTypedArray(),
                 ClassLoader.getPlatformClassLoader())
+            val full = File(requireNotNull(System.getProperty("klause.bench.fullBench")))
+            fullLoader = URLClassLoader(requireNotNull(full.resolve("lib").listFiles())
+                .map { it.toURI().toURL() }.toTypedArray(), ClassLoader.getPlatformClassLoader())
             suite = Class.forName("com.eignex.klause.bench.lab.KlauseLabSuite", true, loader)
         }
 
@@ -46,6 +49,7 @@ class CliHarnessTest {
         @JvmStatic
         fun closeInstalledHarness() {
             loader.close()
+            fullLoader.close()
         }
     }
 
@@ -62,14 +66,28 @@ class CliHarnessTest {
 
     @ParameterizedTest
     @ValueSource(strings = [
-        "FixedWorkSatMeasurement", "OrdinaryArithmeticLearningProfile", "PreparedArithmeticLearningProfile",
-        "FinitePortfolioLpCapture", "MpsLpAdmission", "MpsLpQuery",
+        "profile.FixedWorkSatMeasurement", "profile.OrdinaryArithmeticLearningProfile",
+        "profile.PreparedArithmeticLearningProfile", "profile.FinitePortfolioLpCapture", "profile.MpsLpAdmission",
+        "profile.MpsLpQuery", "lab.CorpusStagingAdapterKt", "lab.FixedWorkSatAdapterKt", "lab.FixedWorkRow",
+        "lab.FixedWorkFacets", "lab.FixedWorkComparison",
     ])
-    fun `standalone profile programs remain outside the CLI runtime`(name: String) {
-        val qualified = "com.eignex.klause.bench.profile.$name"
-        assertNotNull(Class.forName(qualified, false, javaClass.classLoader))
+    fun `standalone profiles and their adapters remain outside the CLI runtime`(name: String) {
+        val qualified = "com.eignex.klause.bench.$name"
+        assertSame(fullLoader, Class.forName(qualified, false, fullLoader).classLoader)
 
         assertFailsWith<ClassNotFoundException> { Class.forName(qualified, false, loader) }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = [
+        "lab.LabAdapterKt", "lab.CorpusStagingAdapterKt", "lab.FixedWorkSatAdapterKt", "lab.FixedWorkComparisonKt",
+        "profile.FixedWorkSatMeasurement", "profile.CorpusStagingProfile", "profile.FinitePortfolioLpCapture",
+    ])
+    fun `full installation fingerprints the harness and profiles together`(name: String) {
+        val provenance = Class.forName("com.eignex.klause.bench.lab.ComparisonProvenance", false, fullLoader)
+        val entry = Class.forName("com.eignex.klause.bench.$name", false, fullLoader)
+
+        assertEquals(provenance.protectionDomain.codeSource.location, entry.protectionDomain.codeSource.location)
     }
 
     @Test
