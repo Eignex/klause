@@ -417,8 +417,10 @@ internal fun PropagationState.excludeIntValues(v: Int, values: LongArray, antece
     }
     if (currentFactor >= 0) propagations += excluded
 
+    // An unexplained batch leaves each moved bound unexplained, as folding its unexplained edge exclusions would: the
+    // prior bound and crossed holes alone do not imply the move.
     val root = rootDomains[v]
-    val antMin = if (newMin != d.min) {
+    val antMin = if (newMin != d.min && antecedents != null) {
         citeCrossedSearchHoles(
             v,
             d.min,
@@ -429,7 +431,7 @@ internal fun PropagationState.excludeIntValues(v: Int, values: LongArray, antece
     } else {
         null
     }
-    val antMax = if (newMax != d.max) {
+    val antMax = if (newMax != d.max && antecedents != null) {
         citeCrossedSearchHoles(
             v,
             newMax + 1,
