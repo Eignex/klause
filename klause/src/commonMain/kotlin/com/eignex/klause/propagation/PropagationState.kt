@@ -958,6 +958,12 @@ class PropagationState private constructor(
     // Excludes the objective constant and integer terms; valid only once installed.
     internal fun objectiveBoolLowerBound(): Long = objBoolBaseConst + (objBoolPenalty?.value ?: 0L)
 
+    // Whether the installed counter sums the terms of [weights], so its reading bounds that objective.
+    internal fun objectiveBoolBoundTracks(weights: LongArray): Boolean {
+        val installed = objBoolWeights ?: return false
+        return installed === weights || installed.contentEquals(weights)
+    }
+
     /** Current undo-log size; [PropagationSession] diffs a push by the variables mutated since a position. */
     val undoTop: Int get() = undo.size
 

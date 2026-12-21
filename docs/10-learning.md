@@ -126,7 +126,10 @@ rows are not clause-portable. Shared component clauses remain session-local; sou
 refutations import only into conditions that imply their recorded support.
 The objective cutoff row of a minimization belongs to that scope too. The session
 registers it permanent ahead of every learned object and outside the lifecycle stages,
-so compaction keeps it and its lazy reasons keep naming it. A clause a worker learns
+so compaction keeps it and its lazy reasons keep naming it. The native lane holds the
+cutoff in its engine, outside the clause store, so compaction and retirement never
+reach it; its lazy reasons name it through a reserved reason slot, not a handle, and
+its pins and conflicts feed clause analysis like a clause's. A clause a worker learns
 from its cutoff or blockers excludes only points no better than an incumbent it has
 offered or a verified incumbent the pool holds. A worker that exhausts after importing
 such a clause, or under a row that followed a shared incumbent, reports exhaustion
@@ -202,7 +205,9 @@ and uses the model's factor indices as clause handles. Compatible workers borrow
 immutable index of source-order handles and units from their propagation projection.
 Workers keep private watch changes, metadata and learned payloads.
 Propagation is two-watched-literal unit propagation driven directly by the
-trail, sharing the general pins, antecedents and conflict analyzer.
+trail, sharing the general pins, antecedents and conflict analyzer. A minimization's
+objective cutoff runs at each unit-propagation fixpoint (see
+[traversal](09-search.md#traversal-and-branching)).
 A satisfied blocker settles a posting before the clause is scanned.
 
 Reduction ranks native learned clauses in a bounded window by LBD and stable

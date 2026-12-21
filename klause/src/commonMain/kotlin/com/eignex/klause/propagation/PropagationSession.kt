@@ -1240,12 +1240,19 @@ class PropagationSession private constructor(
 
     // Registered before search, ahead of every learned object, and bound only by [tightenObjectiveCutoff]. Every
     // nonzero term must name a variable of this problem: a row over part of the objective would cut off improvements.
+    // The native lane, whose models have no integer variables, holds it in its engine beside the clauses.
     internal fun holdObjectiveCutoff(boolWeights: LongArray, intCoefficients: LongArray) {
-        check(objectiveCutoff == null && decisionLevel == 0)
+        val native = state.nativeEngine
+        check(objectiveCutoff == null && native?.objectiveCutoff == null && decisionLevel == 0)
         val bools = boolWeights.indices.filter { boolWeights[it] != 0L }
         val ints = intCoefficients.indices.filter { intCoefficients[it] != 0L }
         require(bools.all { it < problem.numBoolVars } && ints.all { it < problem.numIntVars }) {
             "an objective cutoff row must cover every objective term"
+        }
+        if (native != null) {
+            val terms = CutoffBoolTerms(bools.toIntArray(), LongArray(bools.size) { boolWeights[bools[it]] })
+            native.objectiveCutoff = NativeObjectiveCutoff(state, terms, boolWeights)
+            return
         }
         val row = ObjectiveCutoffPropagator(
             bools.toIntArray(), LongArray(bools.size) { boolWeights[bools[it]] },
@@ -1264,14 +1271,16 @@ class PropagationSession private constructor(
      * keeps the bound, which stays sound, until a later call propagates it.
      */
     internal fun tightenObjectiveCutoff(bound: BigInt): PropagationResult? {
-        val row = checkNotNull(objectiveCutoff) { "no objective cutoff is held" }
+        val native = state.nativeEngine?.objectiveCutoff
+        val row = objectiveCutoff
+        check(row != null || native != null) { "no objective cutoff is held" }
         bakedUnsat?.let { return it }
-        val first = row.bound == null
-        if (row.tighten(bound)) recordScopedAssertion()
+        val first = row != null && row.bound == null
+        if (row?.tighten(bound) ?: checkNotNull(native).tighten(bound)) recordScopedAssertion()
         state.finiteWork.cancellation = cancellation
         val base = state.undoTop
         val before = state.mark()
-        if (first) state.subscribeObjectiveCutoff(row, objectiveCutoffFactor)
+        if (first) state.subscribeObjectiveCutoff(checkNotNull(row), objectiveCutoffFactor)
         val conflict = state.runToFixpoint(allFactors = false, initialFactor = objectiveCutoffFactor,
             cancellation = cancellation)
         if (conflict != null) return revertAndUnsat(conflict)

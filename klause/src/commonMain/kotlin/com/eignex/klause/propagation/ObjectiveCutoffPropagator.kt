@@ -13,6 +13,7 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.abs
@@ -63,6 +64,7 @@ internal class ObjectiveCutoffPropagator(
         Array(coefficients.size) { bigIntOf(coefficients[it]) }
     }
     private val weightMagnitude: BigInt = weights.fold(BIG_ZERO) { total, w -> total + bigIntOf(w).abs() }
+    private val terms = CutoffBoolTerms(boolVars, weights)
 
     val integerOnly: Boolean get() = boolVars.isEmpty()
 
@@ -74,7 +76,7 @@ internal class ObjectiveCutoffPropagator(
     // A Boolean term raises the least activity when it leaves its minimizing value, which falsifies this literal.
     override val initialBoolWatchers: IntArray = IntArray(boolVars.size) { minimizingLiteral(it) }
 
-    private fun minimizingLiteral(k: Int): Int = Lit.make(boolVars[k], weights[k] < 0L)
+    private fun minimizingLiteral(k: Int): Int = terms.minimizingLiteral(k)
 
     /** Hold `activity ≤ next`; false when [next] does not tighten the bound in force. */
     fun tighten(next: BigInt): Boolean {
@@ -107,10 +109,13 @@ internal class ObjectiveCutoffPropagator(
     override fun conflictReason(state: PropagationState, factorId: Int): IntArray? {
         linear?.let { return it.conflictReason(state, factorId) }
         wide?.let { return it.conflictReason(state, factorId) }
-        return if (compact) mixedConflictReason(state) else exactReason(state, -1, -1)
+        if (compact) return mixedConflictReason(state)
+        val overshoot = exactMinimum(state, polled = false) - checkNotNull(bound) - BIG_ONE
+        return exactReason(state, -1, -1, cutoffExcess(overshoot))
     }
 
-    // Integer targets carry the Linear helper's payload; a Boolean target carries its term alone.
+    // Integer targets carry the Linear helper's payload; their bound read every Boolean term, so each is cited. A
+    // Boolean target carries its term and the overshoot its Boolean premises may leave uncited.
     override fun explain(
         state: PropagationState,
         factorId: Int,
@@ -124,22 +129,14 @@ internal class ObjectiveCutoffPropagator(
         if (integerOnly) return integers
         val out = IntArrayList()
         integers?.let { for (literal in it) out.add(literal) }
-        boolPremises(state, atTrail, boolTarget, out)
+        val excess = if (boolTarget < 0) 0L else readCutoffExcess(payload, 1)
+        terms.premises(state, atTrail, atLevel, boolTarget, excess, out)
         return out.toIntArray()
     }
 
-    // The Boolean terms off their minimizing value, each cited by its false minimizing literal. Root values drop out.
-    private fun boolPremises(state: PropagationState, atTrail: Int, excluded: Int, out: IntArrayList) {
-        for (k in boolVars.indices) {
-            state.work++
-            if (k == excluded) continue
-            val v = boolVars[k]
-            val value = state.boolValues[v] ?: continue
-            if (value != weights[k] > 0L || state.boolLevel[v] <= 0) continue
-            if (atTrail >= 0 && !state.boolPinnedAt(v, atTrail)) continue
-            out.add(minimizingLiteral(k))
-        }
-    }
+    // A reason built now: every term set at the current decision level stays cited.
+    private fun boolPremises(state: PropagationState, excluded: Int, excess: Long, out: IntArrayList): Long =
+        terms.premises(state, -1, state.levelToDecisionVar.size, excluded, excess, out)
 
     // Propagation polls cancellation per term; a conflict reason, built during analysis, only counts work.
     private fun boolMinimum(state: PropagationState, polled: Boolean): Long {
@@ -171,9 +168,11 @@ internal class ObjectiveCutoffPropagator(
             val v = boolVars[k]
             if (state.boolValues[v] != null) continue
             val w = weights[k]
-            if ((if (w < 0L) -w else w) <= slack) continue
+            val magnitude = if (w < 0L) -w else w
+            if (magnitude <= slack) continue
             val reason = if (rootFact) null else state.lazyReasonSlots(BOOL_TARGET_PAYLOAD, factorId).also {
                 it[LAZY_PAYLOAD] = k
+                writeCutoffExcess(it, LAZY_PAYLOAD + 1, magnitude - slack - 1)
             }
             if (!state.pinBool(v, w < 0L, reason)) return false
         }
@@ -193,20 +192,19 @@ internal class ObjectiveCutoffPropagator(
     }
 
     // As the Linear factor's `≤` reason, over the integer terms, beside the Boolean terms off their minimizing value.
+    // The Boolean terms left uncited spend part of the overshoot; the integer terms lift only by what remains.
     private fun mixedConflictReason(state: PropagationState): IntArray {
         val out = IntArrayList()
-        boolPremises(state, -1, -1, out)
         val upper = compactBound - boolMinimum(state, polled = false)
         val range = linearSumRange(state, coefficients, intVars)
-        val integers = if (range[0] == Long.MIN_VALUE && range[1] == Long.MAX_VALUE) {
-            collectLinearTightenAntecedents(state, intVars, excludeIdx = -1, extraLit = 0)
-        } else {
-            val slack = range[0] - upper - 1
-            if (slack < 0) {
+        val unbounded = range[0] == Long.MIN_VALUE && range[1] == Long.MAX_VALUE
+        val overshoot = if (unbounded) -1L else range[0] - upper - 1
+        val slack = overshoot - boolPremises(state, -1, if (overshoot < 0) 0L else overshoot, out)
+        val integers = when {
+            unbounded -> collectLinearTightenAntecedents(state, intVars, excludeIdx = -1, extraLit = 0)
+            slack < 0 ->
                 collectLinearDirAntecedents(state, coefficients, intVars, excludeIdx = -1, extraLit = 0, useLo = true)
-            } else {
-                collectLinearLiftedAntecedents(state, coefficients, intVars, useLo = true, slack = slack)
-            }
+            else -> collectLinearLiftedAntecedents(state, coefficients, intVars, useLo = true, slack = slack)
         }
         integers?.let { for (literal in it) out.add(literal) }
         return out.toIntArray()
@@ -216,22 +214,7 @@ internal class ObjectiveCutoffPropagator(
     // it is exact.
     private fun propagateExact(state: PropagationState): Boolean {
         val limit = checkNotNull(bound)
-        var minimum = BIG_ZERO
-        for (k in boolVars.indices) {
-            state.checkFiniteWork()
-            val w = weights[k]
-            when (state.boolValues[boolVars[k]]) {
-                true -> minimum += bigIntOf(w)
-                false -> Unit
-                null -> if (w < 0L) minimum += bigIntOf(w)
-            }
-        }
-        for (j in intVars.indices) {
-            state.checkFiniteWork()
-            val d = state.intDomains[intVars[j]]
-            val c = coefficients[j]
-            minimum += wideCoefficients[j] * bigIntOf(if (c > 0L) d.min else d.max)
-        }
+        val minimum = exactMinimum(state, polled = true)
         if (minimum > limit) return false
         val slack = limit - minimum
         val rootFact = state.currentLevel == 0
@@ -244,36 +227,59 @@ internal class ObjectiveCutoffPropagator(
             if (c > 0L) {
                 val next = bigIntOf(d.min) + step
                 if (!next.fitsLong() || next.toLongExact() >= d.max) continue
-                if (!state.tightenIntMax(v, next.toLongExact(), if (rootFact) null else exactReason(state, j, -1))) {
-                    return false
-                }
+                val reason = if (rootFact) null else exactReason(state, j, -1, 0L)
+                if (!state.tightenIntMax(v, next.toLongExact(), reason)) return false
             } else {
                 val next = bigIntOf(d.max) - step
                 if (!next.fitsLong() || next.toLongExact() <= d.min) continue
-                if (!state.tightenIntMin(v, next.toLongExact(), if (rootFact) null else exactReason(state, j, -1))) {
-                    return false
-                }
+                val reason = if (rootFact) null else exactReason(state, j, -1, 0L)
+                if (!state.tightenIntMin(v, next.toLongExact(), reason)) return false
             }
         }
         for (k in boolVars.indices) {
             state.checkFiniteWork()
             val v = boolVars[k]
-            if (state.boolValues[v] != null || bigIntOf(weights[k]).abs() <= slack) continue
-            if (!state.pinBool(v, weights[k] < 0L, if (rootFact) null else exactReason(state, -1, k))) return false
+            val magnitude = bigIntOf(weights[k]).abs()
+            if (state.boolValues[v] != null || magnitude <= slack) continue
+            val reason = if (rootFact) null else exactReason(state, -1, k, cutoffExcess(magnitude - slack - BIG_ONE))
+            if (!state.pinBool(v, weights[k] < 0L, reason)) return false
         }
         return true
     }
 
-    private fun exactReason(state: PropagationState, excludedInt: Int, excludedBool: Int): IntArray {
+    // Propagation polls cancellation per term; a conflict reason, built during analysis, only counts work.
+    private fun exactMinimum(state: PropagationState, polled: Boolean): BigInt {
+        var minimum = BIG_ZERO
+        for (k in boolVars.indices) {
+            if (polled) state.checkFiniteWork() else state.work++
+            val w = weights[k]
+            when (state.boolValues[boolVars[k]]) {
+                true -> minimum += bigIntOf(w)
+                false -> Unit
+                null -> if (w < 0L) minimum += bigIntOf(w)
+            }
+        }
+        for (j in intVars.indices) {
+            if (polled) state.checkFiniteWork() else state.work++
+            val d = state.intDomains[intVars[j]]
+            val c = coefficients[j]
+            minimum += wideCoefficients[j] * bigIntOf(if (c > 0L) d.min else d.max)
+        }
+        return minimum
+    }
+
+    // The integer terms stay cited at their least-activity bounds, so only Boolean terms spend [excess].
+    private fun exactReason(state: PropagationState, excludedInt: Int, excludedBool: Int, excess: Long): IntArray {
         val out = IntArrayList()
-        boolPremises(state, -1, excludedBool, out)
+        boolPremises(state, excludedBool, excess, out)
         wideSideReason(state, intVars, wideCoefficients, useLo = true, excludeIdx = excludedInt, auxLit = null)
             ?.let { for (literal in it) out.add(literal) }
         return out.toIntArray()
     }
 
     private companion object {
-        const val BOOL_TARGET_PAYLOAD = 1
+        // The term, then the high and low words of the overshoot its reason may leave uncited.
+        const val BOOL_TARGET_PAYLOAD = 3
 
         // Every integer term's least-activity bound, as it stood, with no term excluded and no lifting.
         val MIN_SIDE_PAYLOAD = intArrayOf(-1, 1, 0, 0, 0, 0)

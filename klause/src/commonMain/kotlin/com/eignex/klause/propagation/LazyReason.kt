@@ -25,6 +25,9 @@ private const val EXTENDED = -1
 // The factor slot of a lazy reason an external deduction recorded from its premise list ([premiseReason]).
 private const val PREMISES = -3
 
+// The factor slot of a lazy reason for a pin the native lane's objective cutoff made ([objectiveCutoffReason]).
+private const val OBJECTIVE_CUTOFF = -4
+
 // A premise bound takes three payload slots: the variable and side, then the endpoint's high and low words.
 private const val PREMISE_BOUND_SLOTS = 3
 
@@ -145,6 +148,18 @@ internal fun PropagationState.premiseReason(payload: IntArray): IntArray {
     return out
 }
 
+// The term the native lane's objective cutoff pinned, and the overshoot its reason may leave uncited.
+internal fun PropagationState.objectiveCutoffReason(term: Int, excess: Long): IntArray {
+    val out = IntArray(HEADER + 3)
+    out[0] = LAZY_MARKER
+    out[1] = OBJECTIVE_CUTOFF
+    out[2] = undo.size
+    out[3] = currentLevel
+    out[LAZY_PAYLOAD] = term
+    writeCutoffExcess(out, LAZY_PAYLOAD + 1, excess)
+    return out
+}
+
 // A bound the root domain implies needs no premise.
 internal fun PropagationState.premiseLiterals(payload: IntArray, from: Int = 0): IntArray {
     val count = payload[from]
@@ -211,6 +226,10 @@ private fun PropagationState.buildLazyReason(marker: IntArray): IntArray {
         if (base == null) extra else base + extra
     } else if (fid == PREMISES) {
         premiseLiterals(marker, LAZY_PAYLOAD)
+    } else if (fid == OBJECTIVE_CUTOFF) {
+        checkNotNull(nativeEngine?.objectiveCutoff).explain(
+            marker[LAZY_PAYLOAD], readCutoffExcess(marker, LAZY_PAYLOAD + 1), marker[2], marker[3],
+        )
     } else {
         // A lazily recorded deduction is never a decision, so a reason with no literals (every premise a root
         // fact) is an empty clause body, not the null that marks a decision.
