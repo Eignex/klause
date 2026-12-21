@@ -30,9 +30,13 @@ internal fun forgetIfOverCap(
         forgetWindow(session, params, cap, startWork, cancelled)
     }
     if (session.learnedClauseCount > session.activeLearnedClauseCount) {
+        // A due compaction is funded whole: its preflight scales with the slots it frees, and a window-sized grant
+        // never covers a store that has outgrown one window, so retired slots would otherwise accumulate for good.
+        val due = session.learnedCompactionDue
         session.compactLearnedClauses(
-            (params.learnedMemoryWork - (session.work - startWork)).coerceAtLeast(0L),
-            params.learnedMemoryScratchBytes, cancelled, polling = params.cancellation.stopPolling) { _, _ -> true }
+            if (due) Long.MAX_VALUE else (params.learnedMemoryWork - (session.work - startWork)).coerceAtLeast(0L),
+            if (due) Long.MAX_VALUE else params.learnedMemoryScratchBytes, cancelled,
+            polling = params.cancellation.stopPolling) { _, _ -> true }
     }
 }
 
