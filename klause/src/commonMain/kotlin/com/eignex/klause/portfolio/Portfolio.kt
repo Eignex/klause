@@ -1288,7 +1288,11 @@ class Portfolio(
 
     // The time slice, or probeSliceMillis for a counted arm's probe, capped at remainingShare of the time the run has
     // left so the probes and a few grown slices cannot spend a short budget before the policy gets to choose.
-    private fun segmentToken(worker: PortfolioWorker, cancellation: ExecutionControl, claim: PortfolioClaim): ExecutionControl {
+    private fun segmentToken(
+        worker: PortfolioWorker,
+        cancellation: ExecutionControl,
+        claim: PortfolioClaim,
+    ): ExecutionControl {
         if (diagnostics != null || reproducible || cancellation.workScheduled()) return cancellation
         if (claim.whole) return cancellation
         val slice = if (claim.probing && worker.acceptsInstructionBudget) probeSliceMillis else claim.sliceMillis
