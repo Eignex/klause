@@ -9,7 +9,7 @@ internal class AlgebraicSpecialization(val base: AlgebraicReal, coefficients: Li
     val degree: Int get() = captured.lastIndex
 }
 
-private typealias FieldPolynomial = List<RationalPolynomial>
+internal typealias FieldPolynomial = List<RationalPolynomial>
 
 internal class CorrelatedAlgebraicRoots(private val algebraic: AlgebraicArithmetic) {
     private val arithmetic = algebraic.arithmetic
@@ -33,6 +33,17 @@ internal class CorrelatedAlgebraicRoots(private val algebraic: AlgebraicArithmet
                 check(remainder.isZero)
                 modulus = quotient
             }
+            // Remove unselected conjugates where the leading coefficient vanishes so degree cannot drop.
+            if (coefficients.isNotEmpty()) {
+                val leadCommon = resumeArithmetic(rational.prepareGcd(modulus, coefficients.last()))
+                if (leadCommon.degree > 0 && leadCommon.degree < modulus.degree &&
+                    algebraic.signAt(coefficients.last(), specialization.base) != 0
+                ) {
+                    val (quotient, remainder) = resumeArithmetic(rational.prepareDivision(modulus, leadCommon))
+                    check(remainder.isZero)
+                    modulus = quotient
+                }
+            }
             val reduced = coefficients.map {
                 arithmetic.step()
                 resumeArithmetic(rational.prepareDivision(it, modulus)).second
@@ -50,7 +61,7 @@ internal class CorrelatedAlgebraicRoots(private val algebraic: AlgebraicArithmet
             }
             if (reduced.size == 2) {
                 try {
-                    val field = RootField(specialization.base, modulus)
+                    val field = AlgebraicRootField(algebraic, specialization.base, modulus)
                     val expression = resumeArithmetic(field.prepareLinearRoot(reduced[0], reduced[1]))
                     yield(listOf(resumeArithmetic(algebraic.prepareEvaluation(expression, specialization.base))))
                     return@sequence
@@ -78,7 +89,7 @@ internal class CorrelatedAlgebraicRoots(private val algebraic: AlgebraicArithmet
                 arithmetic.step()
                 it.coefficient(Monomial.ONE)
             })
-            val field = RootField(specialization.base, modulus)
+            val field = AlgebraicRootField(algebraic, specialization.base, modulus)
             val sequence = resumeArithmetic(field.prepareSturm(reduced))
             val candidates = resumeArithmetic(algebraic.prepareRoots(annihilator))
             val checked = ArrayList<AlgebraicReal>()
@@ -86,170 +97,210 @@ internal class CorrelatedAlgebraicRoots(private val algebraic: AlgebraicArithmet
                 arithmetic.step()
                 val matches = candidate.rational?.let { field.sign(field.evaluate(reduced, it)) == 0 }
                     ?: (field.countOpen(sequence, candidate.interval) == 1)
-                if (matches) checked.add(candidate)
+                if (matches) {
+                    val lifted = if (candidate.rational == null) {
+                        AlgebraicReal(
+                            candidate.definingPolynomial,
+                            candidate.rootIndex,
+                            candidate.interval,
+                            lift = AlgebraicLift(specialization.base, reduced),
+                        )
+                    } else candidate
+                    checked.add(lifted)
+                }
                 if ((index + 1) % 32 == 0) yield(null)
             }
             yield(checked)
         }.iterator())
+}
 
-    private inner class RootField(private val base: AlgebraicReal, private var modulus: RationalPolynomial) {
-        private fun reduce(value: RationalPolynomial): RationalPolynomial = rational.divide(value, modulus).second
+internal class AlgebraicRootField(
+    private val algebraic: AlgebraicArithmetic,
+    private val base: AlgebraicReal,
+    private var modulus: RationalPolynomial,
+) {
+    private val arithmetic = algebraic.arithmetic
+    private val rational = RationalPolynomialArithmetic(arithmetic)
 
-        fun sign(value: RationalPolynomial): Int {
-            arithmetic.step()
-            val reduced = reduce(value)
-            if (reduced.degree <= 0) return reduced[0].signum()
-            val result = algebraic.signAt(reduced, base)
-            if (result == 0) {
-                // Defining polynomials need not be irreducible; keep the factors containing this root.
-                modulus = rational.gcd(modulus, reduced)
-            }
-            return result
+    val currentModulus: RationalPolynomial get() = modulus
+
+    fun reduce(value: RationalPolynomial): RationalPolynomial = rational.divide(value, modulus).second
+
+    fun sign(value: RationalPolynomial): Int {
+        arithmetic.step()
+        val reduced = reduce(value)
+        if (reduced.degree <= 0) return reduced[0].signum()
+        val result = algebraic.signAt(reduced, base)
+        if (result == 0) {
+            // Defining polynomials need not be irreducible; keep the factors containing this root.
+            modulus = rational.gcd(modulus, reduced)
         }
+        return result
+    }
 
-        private fun add(left: RationalPolynomial, right: RationalPolynomial): RationalPolynomial =
-            reduce(rational.add(left, right))
+    private fun add(left: RationalPolynomial, right: RationalPolynomial): RationalPolynomial =
+        reduce(rational.add(left, right))
 
-        private fun negate(value: RationalPolynomial): RationalPolynomial =
-            rational.scale(value, BigFraction.MINUS_ONE)
+    private fun negate(value: RationalPolynomial): RationalPolynomial =
+        rational.scale(value, BigFraction.MINUS_ONE)
 
-        private fun multiply(left: RationalPolynomial, right: RationalPolynomial): RationalPolynomial =
-            reduce(rational.multiply(reduce(left), reduce(right)))
+    private fun multiply(left: RationalPolynomial, right: RationalPolynomial): RationalPolynomial =
+        reduce(rational.multiply(reduce(left), reduce(right)))
 
-        private fun prepareInverse(value: RationalPolynomial): Iterator<RationalPolynomial?> =
-            arithmetic.execution.iterator(sequence {
-                require(sign(value) != 0)
-                while (true) {
+    private fun prepareInverse(value: RationalPolynomial): Iterator<RationalPolynomial?> =
+        arithmetic.execution.iterator(sequence {
+            require(sign(value) != 0)
+            while (true) {
+                arithmetic.step()
+                var a = modulus
+                var b = reduce(value)
+                var first = RationalPolynomial.ZERO
+                var second = RationalPolynomial.ONE
+                while (!b.isZero) {
                     arithmetic.step()
-                    var a = modulus
-                    var b = reduce(value)
-                    var first = RationalPolynomial.ZERO
-                    var second = RationalPolynomial.ONE
-                    while (!b.isZero) {
-                        arithmetic.step()
-                        val (quotient, remainder) = resumeArithmetic(rational.prepareDivision(a, b))
-                        val next = rational.add(first, negate(rational.multiply(quotient, second)))
-                        a = b
-                        b = remainder
-                        first = second
-                        second = next
-                        yield(null)
-                    }
-                    if (a.degree == 0) {
-                        yield(reduce(rational.scale(first, a[0].reciprocal())))
-                        return@sequence
-                    }
-                    // value is nonzero at base, so the common factor cannot contain the selected root.
-                    modulus = rational.divideExact(modulus, a)
+                    val (quotient, remainder) = resumeArithmetic(rational.prepareDivision(a, b))
+                    val next = rational.add(first, negate(rational.multiply(quotient, second)))
+                    a = b
+                    b = remainder
+                    first = second
+                    second = next
                     yield(null)
                 }
-            }.iterator())
-
-        fun prepareLinearRoot(
-            constant: RationalPolynomial,
-            leading: RationalPolynomial,
-        ): Iterator<RationalPolynomial?> =
-            arithmetic.execution.iterator(sequence {
-                yield(negate(multiply(constant, resumeArithmetic(prepareInverse(leading)))))
-            }.iterator())
-
-        private fun normalize(value: FieldPolynomial): FieldPolynomial {
-            arithmetic.step()
-            arithmetic.denseSize(value.lastIndex)
-            var size = value.size
-            while (size > 0 && sign(value[size - 1]) == 0) size--
-            return value.take(size)
-        }
-
-        private fun derivative(value: FieldPolynomial): FieldPolynomial = normalize(
-            (1 until value.size).map {
-                arithmetic.step()
-                rational.scale(value[it], BigFraction.ofLong(it.toLong()))
-            },
-        )
-
-        private suspend fun SequenceScope<List<FieldPolynomial>?>.remainder(
-            left: FieldPolynomial,
-            right: FieldPolynomial,
-        ): FieldPolynomial {
-            val divisor = normalize(right)
-            require(divisor.isNotEmpty())
-            val leadingInverse = resumeArithmetic(prepareInverse(divisor.last()))
-            var remaining = normalize(left)
-            while (remaining.size >= divisor.size) {
-                arithmetic.step()
-                val shift = remaining.size - divisor.size
-                val coefficient = multiply(remaining.last(), leadingInverse)
-                val next = remaining.toMutableList()
-                for (index in divisor.indices) {
-                    arithmetic.step()
-                    next[index + shift] = add(next[index + shift], negate(multiply(coefficient, divisor[index])))
+                if (a.degree == 0) {
+                    yield(reduce(rational.scale(first, a[0].reciprocal())))
+                    return@sequence
                 }
-                remaining = normalize(next)
+                // value is nonzero at base, so the common factor cannot contain the selected root.
+                modulus = rational.divideExact(modulus, a)
                 yield(null)
             }
-            return remaining
-        }
+        }.iterator())
 
-        fun prepareSturm(value: FieldPolynomial): Iterator<List<FieldPolynomial>?> =
-            arithmetic.execution.iterator(sequence {
-                val polynomial = normalize(value)
-                require(polynomial.size > 1)
-                val sequence = mutableListOf(polynomial, derivative(polynomial))
-                while (true) {
-                    arithmetic.step()
-                    val next = remainder(sequence[sequence.lastIndex - 1], sequence.last())
-                    if (next.isEmpty()) {
-                        yield(sequence)
-                        return@sequence
-                    }
-                    sequence.add(next.map {
-                        arithmetic.step()
-                        negate(it)
-                    })
-                    yield(null)
-                }
-            }.iterator())
+    fun prepareLinearRoot(
+        constant: RationalPolynomial,
+        leading: RationalPolynomial,
+    ): Iterator<RationalPolynomial?> =
+        arithmetic.execution.iterator(sequence {
+            yield(negate(multiply(constant, resumeArithmetic(prepareInverse(leading)))))
+        }.iterator())
 
-        fun evaluate(value: FieldPolynomial, at: BigFraction): RationalPolynomial {
-            var result = RationalPolynomial.ZERO
-            for (coefficient in value.asReversed()) {
-                arithmetic.step()
-                result = add(rational.scale(result, at), coefficient)
-            }
-            return result
-        }
+    fun linearRoot(constant: RationalPolynomial, leading: RationalPolynomial): RationalPolynomial {
+        val iterator = prepareLinearRoot(constant, leading)
+        while (true) iterator.next()?.let { return it }
+    }
 
-        private fun sideSign(value: FieldPolynomial, at: BigFraction, fromRight: Boolean): Int {
-            var polynomial = value
-            var order = 0
-            while (polynomial.isNotEmpty()) {
-                arithmetic.step()
-                val sign = sign(evaluate(polynomial, at))
-                if (sign != 0) return if (fromRight || order % 2 == 0) sign else -sign
-                polynomial = derivative(polynomial)
-                order++
-            }
-            error("zero polynomial in Sturm sequence")
-        }
+    fun normalize(value: FieldPolynomial): FieldPolynomial {
+        arithmetic.step()
+        arithmetic.denseSize(value.lastIndex)
+        var size = value.size
+        while (size > 0 && sign(value[size - 1]) == 0) size--
+        return value.take(size)
+    }
 
-        private fun variations(sequence: List<FieldPolynomial>, at: BigFraction, fromRight: Boolean): Int {
-            var previous = 0
-            var count = 0
-            for (polynomial in sequence) {
-                arithmetic.step()
-                val sign = sideSign(polynomial, at, fromRight)
-                if (previous != 0 && sign != previous) count++
-                previous = sign
-            }
-            return count
-        }
-
-        fun countOpen(sequence: List<FieldPolynomial>, interval: RationalInterval): Int {
+    private fun derivative(value: FieldPolynomial): FieldPolynomial = normalize(
+        (1 until value.size).map {
             arithmetic.step()
-            val count = variations(sequence, interval.lower, true) - variations(sequence, interval.upper, false)
-            check(count in 0..1) { "specialized roots escaped their annihilator" }
-            return count
+            rational.scale(value[it], BigFraction.ofLong(it.toLong()))
+        },
+    )
+
+    private suspend fun <T : Any> SequenceScope<T?>.remainder(
+        left: FieldPolynomial,
+        right: FieldPolynomial,
+    ): FieldPolynomial {
+        val divisor = normalize(right)
+        require(divisor.isNotEmpty())
+        val leadingInverse = resumeArithmetic(prepareInverse(divisor.last()))
+        var remaining = normalize(left)
+        while (remaining.size >= divisor.size) {
+            arithmetic.step()
+            val shift = remaining.size - divisor.size
+            val coefficient = multiply(remaining.last(), leadingInverse)
+            val next = remaining.toMutableList()
+            for (index in divisor.indices) {
+                arithmetic.step()
+                next[index + shift] = add(next[index + shift], negate(multiply(coefficient, divisor[index])))
+            }
+            remaining = normalize(next)
+            yield(null)
         }
+        return remaining
+    }
+
+    fun gcd(left: FieldPolynomial, right: FieldPolynomial): FieldPolynomial {
+        val iterator = arithmetic.execution.iterator(sequence {
+            var a = normalize(left)
+            var b = normalize(right)
+            while (b.isNotEmpty()) {
+                arithmetic.step()
+                val rem = remainder(a, b)
+                a = b
+                b = rem
+                yield(null)
+            }
+            yield(a)
+        }.iterator())
+        while (true) iterator.next()?.let { return it }
+    }
+
+    fun prepareSturm(value: FieldPolynomial): Iterator<List<FieldPolynomial>?> =
+        arithmetic.execution.iterator(sequence {
+            val polynomial = normalize(value)
+            require(polynomial.size > 1)
+            val sequence = mutableListOf(polynomial, derivative(polynomial))
+            while (true) {
+                arithmetic.step()
+                val next = remainder(sequence[sequence.lastIndex - 1], sequence.last())
+                if (next.isEmpty()) {
+                    yield(sequence)
+                    return@sequence
+                }
+                sequence.add(next.map {
+                    arithmetic.step()
+                    negate(it)
+                })
+                yield(null)
+            }
+        }.iterator())
+
+    fun evaluate(value: FieldPolynomial, at: BigFraction): RationalPolynomial {
+        var result = RationalPolynomial.ZERO
+        for (coefficient in value.asReversed()) {
+            arithmetic.step()
+            result = add(rational.scale(result, at), coefficient)
+        }
+        return result
+    }
+
+    private fun sideSign(value: FieldPolynomial, at: BigFraction, fromRight: Boolean): Int {
+        var polynomial = value
+        var order = 0
+        while (polynomial.isNotEmpty()) {
+            arithmetic.step()
+            val sign = sign(evaluate(polynomial, at))
+            if (sign != 0) return if (fromRight || order % 2 == 0) sign else -sign
+            polynomial = derivative(polynomial)
+            order++
+        }
+        error("zero polynomial in Sturm sequence")
+    }
+
+    private fun variations(sequence: List<FieldPolynomial>, at: BigFraction, fromRight: Boolean): Int {
+        var previous = 0
+        var count = 0
+        for (polynomial in sequence) {
+            arithmetic.step()
+            val sign = sideSign(polynomial, at, fromRight)
+            if (previous != 0 && sign != previous) count++
+            previous = sign
+        }
+        return count
+    }
+
+    fun countOpen(sequence: List<FieldPolynomial>, interval: RationalInterval): Int {
+        arithmetic.step()
+        val count = variations(sequence, interval.lower, true) - variations(sequence, interval.upper, false)
+        check(count in 0..1) { "specialized roots escaped their annihilator" }
+        return count
     }
 }

@@ -9,6 +9,7 @@ class AlgebraicReal internal constructor(
     val rootIndex: Int,
     internal val interval: RationalInterval,
     internal val image: AlgebraicImage? = null,
+    internal val lift: AlgebraicLift? = null,
 ) {
     /** Exact rational value when the root is represented by a point interval; otherwise null. */
     val rational: BigFraction? get() = if (interval.isPoint) interval.lower else null
@@ -60,6 +61,8 @@ class AlgebraicReal internal constructor(
 }
 
 internal class AlgebraicImage(val base: AlgebraicReal, val polynomial: RationalPolynomial)
+
+internal class AlgebraicLift(val base: AlgebraicReal, val relation: List<RationalPolynomial>)
 
 internal class AlgebraicPolynomial private constructor(
     private val captured: List<AlgebraicReal>?,

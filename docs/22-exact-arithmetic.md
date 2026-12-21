@@ -131,8 +131,10 @@ comparison in their common field. The caller owns evaluation caches and work.
 
 Specialization for CAD lifting substitutes earlier exact coordinates and trims
 vanishing coefficients using exact sign. Rational coefficients use direct root
-isolation. Correlated algebraic images use their common root field and unrelated
-irrational coordinates use joint elimination and exact candidate checking. Every
+isolation. Correlated algebraic images and multi-coordinate irrational
+specializations construct a shared primitive-element field when admitted by
+caller limits, reusing lifted relations via back-substitution, and fall back to
+individual coefficient elimination and candidate checking otherwise. Every
 route returns all and only the distinct specialized real roots.
 
 ### Invocation resources

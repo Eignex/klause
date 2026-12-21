@@ -6,6 +6,7 @@ import com.eignex.klause.arithmetic.polynomial.AlgebraicReal
 import com.eignex.klause.arithmetic.polynomial.Polynomial
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
+import com.eignex.klause.arithmetic.polynomial.PolynomialTerm
 import com.eignex.klause.theory.qfnra.PolynomialSigns.ALL_SIGNS
 import com.eignex.klause.theory.qfnra.PolynomialSigns.NEGATIVE_SIGN
 import com.eignex.klause.theory.qfnra.PolynomialSigns.POSITIVE_SIGN
@@ -205,35 +206,42 @@ private fun partialRegionSigns(
     arithmetic: PolynomialArithmetic,
     algebraic: AlgebraicArithmetic,
 ): Int {
-    var constant = algebraic.rational(BigFraction.ZERO)
+    val constantTerms = ArrayList<PolynomialTerm>()
     var positiveTerms = false
     var negativeTerms = false
-    for ((monomial, coefficient) in polynomial.terms) {
+    for (term in polynomial.terms) {
         arithmetic.step()
-        var value = algebraic.rational(coefficient)
+        val monomial = term.monomial
         var pending = false
         var odd = false
         for (variable in monomial.variables) {
             arithmetic.step()
-            val exponent = monomial.exponent(variable)
-            val coordinate = coordinates[variable]
-            if (coordinate == null) {
+            if (coordinates[variable] == null) {
                 pending = true
-                if (exponent and 1 != 0) odd = true
-            } else {
-                value = algebraic.multiply(value, algebraic.power(coordinate, exponent))
+                if (monomial.exponent(variable) and 1 != 0) odd = true
             }
         }
-        val sign = algebraic.sign(value)
-        if (sign == 0) continue
         if (!pending) {
-            constant = algebraic.add(constant, value)
-        } else {
-            if (odd) return ALL_SIGNS
-            if (sign > 0) positiveTerms = true else negativeTerms = true
+            constantTerms.add(term)
+            continue
         }
+        var sign = term.coefficient.signum()
+        for (variable in monomial.variables) {
+            arithmetic.step()
+            val coordinate = coordinates[variable] ?: continue
+            val coordSign = algebraic.sign(coordinate)
+            if (coordSign == 0) {
+                sign = 0
+                break
+            }
+            if (monomial.exponent(variable) and 1 != 0 && coordSign < 0) sign = -sign
+        }
+        if (sign == 0) continue
+        if (odd) return ALL_SIGNS
+        if (sign > 0) positiveTerms = true else negativeTerms = true
     }
-    return evenCompletionSigns(algebraic.sign(constant), positiveTerms, negativeTerms)
+    val constantSign = if (constantTerms.isEmpty()) 0 else algebraic.signAt(Polynomial.of(constantTerms), coordinates)
+    return evenCompletionSigns(constantSign, positiveTerms, negativeTerms)
 }
 
 private fun evenCompletionSigns(constant: Int, positiveTerms: Boolean, negativeTerms: Boolean): Int = when {
