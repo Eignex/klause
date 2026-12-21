@@ -178,7 +178,8 @@ private fun reginSccReachPrune(
     val total = inc.total
     val (adj, radj) = cache.graph.buffers(total)
     orientMatchedGraph(inc, valuesPerVar, adj, radj)
-    val reached = reachedFromFreeValues(inc, radj)
+    val reached = ReginReachability(inc.n, total)
+    reached.markFreePaths(radj) { inc.matchVal[it] == -1 }
     relabelScc(state, adj, inc, dirtyLabels)
     return pruneUnsupportedEdges(state, vars, cache, inc, valuesPerVar, adj, reached, premises, mirror)
 }
@@ -204,34 +205,6 @@ private fun orientMatchedGraph(
             }
         }
     }
-}
-
-// Reachability from free (unmatched) values over the reverse graph.
-private fun reachedFromFreeValues(inc: ReginIncrementalState, radj: Array<IntArrayList>): BooleanArray {
-    val n = inc.n
-    val total = inc.total
-    val reached = BooleanArray(total)
-    val queue = IntArray(total)
-    var qHead = 0
-    var qTail = 0
-    for (vid in 0 until inc.valueCap) {
-        if (inc.matchVal[vid] == -1) {
-            reached[n + vid] = true
-            queue[qTail++] = n + vid
-        }
-    }
-    while (qHead < qTail) {
-        val u = queue[qHead++]
-        val r = radj[u]
-        for (k in 0 until r.size) {
-            val w = r[k]
-            if (!reached[w]) {
-                reached[w] = true
-                queue[qTail++] = w
-            }
-        }
-    }
-    return reached
 }
 
 // Canonical min-node labels are written reversibly, a no-op for unchanged components. An empty dirtyLabels
@@ -262,7 +235,7 @@ private fun pruneUnsupportedEdges(
     inc: ReginIncrementalState,
     valuesPerVar: Array<IntArray>,
     adj: Array<IntArrayList>,
-    reached: BooleanArray,
+    reached: ReginReachability,
     premises: IntArray,
     mirror: ReginDeletionMirror?,
 ): IntArray? {
@@ -275,7 +248,7 @@ private fun pruneUnsupportedEdges(
             val vNode = n + vid
             if (inc.sccId[i] == inc.sccId[vNode]) continue
             if (reached[vNode]) continue
-            val hall = sccHallVars.getOrPut(inc.sccId[vNode]) { reginHallVarsFrom(vNode, adj, vars) }
+            val hall = sccHallVars.getOrPut(inc.sccId[vNode]) { reached.hall(vNode, adj, vars) }
             val ant = hallReasons.getOrPut(inc.sccId[vNode]) { hallReason(state, hall, premises) }
             val value = cache.valueOfId[vid]
             if (!state.excludeIntValue(vars[i], value, ant) || mirror?.remove(i, value, ant) == false) {
