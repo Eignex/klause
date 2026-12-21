@@ -764,6 +764,14 @@ A source outside the factor representation keeps an exact expression snapshot wi
 its original names; the same attachment carries factor sources and the exact real,
 integer-polynomial and function snapshots.
 
+[SmtScalarCapture](../klause/src/commonMain/kotlin/com/eignex/klause/formats/smtlib/SmtScalarCapture.kt)
+binds the selected representation after all column remapping. Each arithmetic
+reduction has its own scalar declarations, including private coordinates used
+by its reconstruction checks. The public name maps expose only original
+declarations, with their source spelling. An open product already names its
+operands and result in the captured factors, so the exact open encoder can use
+the same coordinates when preparation cannot prove finite bounds.
+
 `ir.PolynomialExpression` retains exact rational leaves, source real identities,
 sums, products and nonnegative integer powers, and `ir.PolynomialRealFormula` adds
 Boolean structure over polynomial relations. Normalization belongs to the
