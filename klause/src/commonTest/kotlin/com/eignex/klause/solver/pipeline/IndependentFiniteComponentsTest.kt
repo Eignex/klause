@@ -285,4 +285,121 @@ class IndependentFiniteComponentsTest {
         assertEquals(FiniteSolveVerdict.OPTIMAL, outcome.verdict)
         assertEquals(8L, cost.evaluateLong(assertNotNull(outcome.bestSample)))
     }
+
+    @Test
+    fun `branch and bound hard first block yields after its first point so later blocks join`() {
+        val problem = hardFirstSortedBlockProblem()
+        val cost = hardFirstSortedBlockObjective()
+        val shape = FiniteSolveShape(problem, true, false, null, cost, null, null)
+        val budget = NodeBudget(30L)
+        val request = SourceExecutionPolicy(portfolioArms = 1).finiteRequest(
+            shape, FiniteEngine.BACKTRACK, presolveConfig = PresolveConfig.NONE, nodeBudget = budget,
+            executionOptions = ExecutionOptions.parse(listOf("bt-arm=lp-default")), randomSeed = 17L,
+        )
+        val improvements = ArrayList<Sample>()
+
+        val result = FinitePipeline.solve(request, FiniteSolveCallbacks({}, { improvements.add(it.sample) }))
+
+        val outcome = assertIs<FiniteSolveOutcome.Completed>(result.outcome)
+        assertEquals(FiniteSolveVerdict.BEST_FOUND, outcome.verdict)
+        val sample = assertNotNull(outcome.bestSample)
+        assertEquals(sample, improvements.last())
+        assertTrue(budget.spent <= budget.limit)
+        assertTrue((19 until 39).sumOf { sample.intValue(it) } >= 1L)
+        assertEquals(listOf("BEST_FOUND", "OPTIMAL"), outcome.stats.presolve?.components?.outcomes)
+    }
+
+    @Test
+    fun `mixed portfolio hard first block resumes across turns to complete and prove cheap blocks`() {
+        val problem = hardFirstSortedBlockProblem()
+        val cost = hardFirstSortedBlockObjective()
+        val shape = FiniteSolveShape(problem, true, false, null, cost, null, null)
+        val budget = NodeBudget(30L)
+        val request = SourceExecutionPolicy().finiteRequest(
+            shape, FiniteEngine.MIXED, presolveConfig = PresolveConfig.NONE, nodeBudget = budget, randomSeed = 17L,
+        )
+        val improvements = ArrayList<Sample>()
+
+        val result = FinitePipeline.solve(request, FiniteSolveCallbacks({}, { improvements.add(it.sample) }))
+
+        val outcome = assertIs<FiniteSolveOutcome.Completed>(result.outcome)
+        assertEquals(FiniteSolveVerdict.BEST_FOUND, outcome.verdict)
+        val sample = assertNotNull(outcome.bestSample)
+        assertEquals(sample, improvements.last())
+        assertTrue((19 until 39).sumOf { sample.intValue(it) } >= 1L)
+    }
+
+    @Test
+    fun `hard first block followed by a larger refuted block returns unsat under a node cap`() {
+        val factors = ArrayList<Factor>()
+        factors.addAll(circulantCoverEdges(19, 3))
+        for (i in 0 until 20) {
+            factors.add(Clause(intArrayOf(Lit.make(i, true), Lit.make((i + 1) % 20, true))))
+        }
+        factors.add(Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))))
+        factors.add(Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false))))
+        factors.add(Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false))))
+        val problem = Problem.of(20, 19, Array(19) { IntDomain(0, 1) }, factors.toTypedArray())
+        val cost = LinearObjective(boolWeights = LongArray(20) { 1L }, intCoefficients = LongArray(19) { 1L })
+        val shape = FiniteSolveShape(problem, true, false, null, cost, null, null)
+        val budget = NodeBudget(30L)
+        val request = SourceExecutionPolicy(portfolioArms = 1).finiteRequest(
+            shape, FiniteEngine.BACKTRACK, presolveConfig = PresolveConfig.NONE, nodeBudget = budget,
+            executionOptions = ExecutionOptions.parse(listOf("bt-arm=lp-default")), randomSeed = 17L,
+        )
+
+        val result = FinitePipeline.solve(
+            request,
+            FiniteSolveCallbacks({ error("partial sample") }, { error("partial improvement") }),
+        )
+
+        val outcome = assertIs<FiniteSolveOutcome.Completed>(result.outcome)
+        assertEquals(FiniteSolveVerdict.UNSAT, outcome.verdict)
+        assertTrue(budget.spent <= budget.limit)
+    }
+
+    @Test
+    fun `resumed branch and bound blocks prove exact joint optimum across turns`() {
+        val problem = Problem.of(0, 9, Array(9) { IntDomain(0, 1) }, arrayOf(
+            Linear(intArrayOf(2, 3, 4), intArrayOf(0, 1, 2), LinearOp.LE, 5),
+            Linear(intArrayOf(2, 3, 4), intArrayOf(3, 4, 5), LinearOp.LE, 5),
+            Linear(intArrayOf(2, 3, 4), intArrayOf(6, 7, 8), LinearOp.LE, 5),
+        ))
+        val cost = LinearObjective(intCoefficients = longArrayOf(-3, -4, -7, -3, -4, -7, -3, -4, -7), constant = 5)
+        val shape = FiniteSolveShape(problem, true, false, null, cost, null, null)
+        val budget = NodeBudget(500L)
+        val request = SourceExecutionPolicy(portfolioArms = 1).finiteRequest(
+            shape, FiniteEngine.BACKTRACK, presolveConfig = PresolveConfig.NONE, nodeBudget = budget,
+            executionOptions = ExecutionOptions.parse(listOf("bt-arm=lp-default")), randomSeed = 17L,
+        )
+
+        val result = FinitePipeline.solve(request, FiniteSolveCallbacks({}, {}))
+
+        val outcome = assertIs<FiniteSolveOutcome.Completed>(result.outcome)
+        assertEquals(FiniteSolveVerdict.OPTIMAL, outcome.verdict)
+        assertEquals(-16L, cost.evaluateLong(assertNotNull(outcome.bestSample)))
+        assertEquals(listOf("OPTIMAL", "OPTIMAL", "OPTIMAL"), outcome.stats.presolve?.components?.outcomes)
+    }
+
+    private fun circulantCoverEdges(size: Int, span: Int): List<Linear> = buildList {
+        for (i in 0 until size) {
+            for (d in 1..span) {
+                add(Linear(intArrayOf(1, 1), intArrayOf(i, (i + d) % size), LinearOp.GE, 1))
+            }
+        }
+    }
+
+    // 19-var hard block sorts ahead of the 20-var trivial block under smallest-first ordering.
+    private fun hardFirstSortedBlockProblem(): Problem = Problem.of(
+        0,
+        39,
+        Array(39) { IntDomain(0, 1) },
+        (circulantCoverEdges(19, 3) + listOf(
+            Linear(IntArray(20) { 1 }, IntArray(20) { 19 + it }, LinearOp.GE, 1),
+        )).toTypedArray(),
+    )
+
+    private fun hardFirstSortedBlockObjective(): LinearObjective = LinearObjective(
+        intCoefficients = LongArray(39) { index -> if (index < 19) 1L else (index - 18).toLong() },
+    )
 }

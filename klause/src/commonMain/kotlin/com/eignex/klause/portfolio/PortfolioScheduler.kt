@@ -8,6 +8,12 @@ internal class ArmRetirement(val arm: Int, val cause: String)
 
 internal class SegmentSettlement(val reward: Double, val retirement: ArmRetirement?)
 
+internal class TurnCap(
+    val workLeft: Long,
+    val decisionLeft: Long,
+    val millisLeft: Long,
+)
+
 // One invocation, serialized by the coordinator. Only the coordinator can change lane or handle ownership.
 internal class PortfolioScheduler(
     private val roster: SchedulingRoster,
@@ -66,7 +72,7 @@ internal class PortfolioScheduler(
         return firstWitnessArms.filter(roster::free).map { ArmRetirement(it, "first-witness") }
     }
 
-    fun claim(lane: Int, available: ((Int) -> Boolean)? = null): PortfolioClaim? {
+    fun claim(lane: Int, available: ((Int) -> Boolean)? = null, turnCap: TurnCap? = null): PortfolioClaim? {
         if (workLimitReached) return null
         val admitted = coverage.eligibleArms(improving, feasibilityComplete)
         val eligible = if (available == null) admitted else admitted.filter(available)
@@ -89,7 +95,7 @@ internal class PortfolioScheduler(
         val initialProbe = !dedicated && !probed[arm]
         if (initialProbe) probed[arm] = true
         val probing = initialProbe || (improving && trials.needsProbe(arm))
-        return grant(arm, eligible, probing, revisiting, reserve)
+        return grant(arm, eligible, probing, revisiting, reserve, turnCap)
     }
 
     private fun priorityPick(eligible: List<Int>): Int? {
@@ -109,6 +115,7 @@ internal class PortfolioScheduler(
         probing: Boolean,
         revisiting: Boolean,
         reserve: DecisionReserve?,
+        turnCap: TurnCap?,
     ): PortfolioClaim {
         val fundedCoverage = coverage.fundedCore() != null && coverage.isCoreCoverageWorker(arm)
         val base = probing || revisiting || workers[arm].auxiliaryProof || fundedCoverage
@@ -117,14 +124,22 @@ internal class PortfolioScheduler(
         val allowance = settings.diagnostics?.let { minOf(ordinary, it.workLimit - chargedWork) } ?: ordinary
         val time = ladder.timeAllowance(base, continuingCore)
         val auxiliary = improving && trials.awaiting(arm)
+        val baseTime = if (auxiliary) trials.capMillis(arm, roster[arm].preparationPending, time) else time
+        val baseWork = if (auxiliary) trials.capWork(arm, allowance) else allowance
+        val cappedWork = if (turnCap == null) baseWork else {
+            if (workers[arm].acceptsInstructionBudget) minOf(baseWork, turnCap.workLeft, turnCap.decisionLeft)
+            else minOf(baseWork, turnCap.workLeft)
+        }
+        val cappedTime = if (turnCap == null || settings.workScheduled) baseTime
+        else minOf(baseTime, turnCap.millisLeft.coerceAtLeast(1L))
         coverage.start(arm)
         return PortfolioClaim(
             settings.timeSource,
             arm,
             probing,
-            if (auxiliary) trials.capMillis(arm, roster[arm].preparationPending, time) else time,
-            if (auxiliary) trials.capWork(arm, allowance) else allowance,
-            whole = dedicated,
+            cappedTime,
+            cappedWork,
+            whole = dedicated && turnCap == null,
             probeFraction = if (probing) initialProbeFraction(arm,
                 eligible.filter { !workers[it].auxiliaryProof }, settings.initialProbeWeights) else 1.0,
             preparationRevisit = revisiting,
@@ -132,6 +147,7 @@ internal class PortfolioScheduler(
             decisionReserve = reserve?.takeIf { arm != it.arm }?.demand,
             decisionStart = settings.continuationBudget?.spent ?: 0L,
             selectedPhase = phase,
+            turnCapped = turnCap != null && (cappedWork < baseWork || cappedTime < baseTime),
         )
     }
 
@@ -166,7 +182,7 @@ internal class PortfolioScheduler(
             publish(idle)
             if (idle.ordinaryReward > 0.0) trials.credit(idle.arm)
         }
-        if (ordinary && !claim.probing && !claim.preparationRevisit) ladder.advance()
+        if (ordinary && !claim.probing && !claim.preparationRevisit && !claim.turnCapped) ladder.advance()
         return SegmentSettlement(reward, trial.trialExit?.let { ArmRetirement(arm, it) })
     }
 

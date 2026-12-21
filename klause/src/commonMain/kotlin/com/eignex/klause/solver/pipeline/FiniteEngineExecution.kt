@@ -38,6 +38,7 @@ import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.ProblemClass
 import com.eignex.klause.solver.ProblemProfile
 import com.eignex.klause.solver.ResumableSearch
+import com.eignex.klause.solver.ResumableSolve
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.objective.IncrementalObjective
@@ -162,16 +163,77 @@ internal class ResumableBlockSearch(
     private val statsProvider: () -> SolveStats,
     private val nativeBoundProvider: () -> FiniteObjectiveBound?,
     private val closeOwner: () -> Unit,
+    val boundsDecisionsDirectly: Boolean = false,
 ) : AutoCloseable {
-    val stats: SolveStats get() = statsProvider()
-    val nativeObjectiveBound: FiniteObjectiveBound? get() = nativeBoundProvider()
+    private var closed = false
+    private var cachedStats: SolveStats? = null
+    private var cachedNativeBound: FiniteObjectiveBound? = null
 
+    val stats: SolveStats get() = cachedStats ?: statsProvider()
+    val nativeObjectiveBound: FiniteObjectiveBound?
+        get() = if (closed) cachedNativeBound else nativeBoundProvider()
+
+    @Suppress("TooGenericExceptionCaught")
     override fun close() {
+        if (closed) return
+        closed = true
+        var failure: Throwable? = null
+        try {
+            cachedNativeBound = nativeBoundProvider()
+        } catch (caught: Throwable) {
+            failure = caught
+        }
         try {
             handle.close()
-        } finally {
-            closeOwner()
+        } catch (caught: Throwable) {
+            if (failure == null) failure = caught else failure.addSuppressed(caught)
         }
+        try {
+            cachedStats = statsProvider()
+        } catch (caught: Throwable) {
+            if (failure == null) failure = caught else failure.addSuppressed(caught)
+        }
+        try {
+            closeOwner()
+        } catch (caught: Throwable) {
+            if (failure == null) failure = caught else failure.addSuppressed(caught)
+        }
+        failure?.let { throw it }
+    }
+}
+
+internal class ResumableBlockSolve(
+    val handle: ResumableSolve,
+    val completeSearchAdmitted: Boolean,
+    private val statsProvider: () -> SolveStats,
+    private val closeOwner: () -> Unit,
+) : AutoCloseable {
+    private var closed = false
+    private var cachedStats: SolveStats? = null
+
+    val stats: SolveStats get() = cachedStats ?: statsProvider()
+
+    @Suppress("TooGenericExceptionCaught")
+    override fun close() {
+        if (closed) return
+        closed = true
+        var failure: Throwable? = null
+        try {
+            handle.close()
+        } catch (caught: Throwable) {
+            failure = caught
+        }
+        try {
+            cachedStats = statsProvider()
+        } catch (caught: Throwable) {
+            if (failure == null) failure = caught else failure.addSuppressed(caught)
+        }
+        try {
+            closeOwner()
+        } catch (caught: Throwable) {
+            if (failure == null) failure = caught else failure.addSuppressed(caught)
+        }
+        failure?.let { throw it }
     }
 }
 
@@ -217,82 +279,69 @@ internal fun FinitePipeline.openResumableOptimize(request: FiniteExecutionReques
             )
         }
 
-        FiniteEngine.BACKTRACK -> {
-            if (request.cores != 1 || request.onPortfolioEvent != null || request.onPortfolioFault != null) return null
-            val plan = planPortfolio(
-                PortfolioPlanRequest(
-                    engine = request.engine,
-                    optimize = true,
-                    cores = 1,
-                    executionOptions = request.executionOptions.without(ExecutionOptionScope.PORTFOLIO_PROOF),
-                    randomSeed = request.randomSeed,
-                    defaultArms = request.defaultArms,
-                    lpCeiling = request.lpConfig,
-                    zeroObjectivePricing = request.zeroObjectivePricing,
-                    nodeBudget = request.nodeBudget,
-                    annotationArm = request.searchHints?.toBacktrackParams(
-                        request.problem.numBoolVars,
-                        request.problem.numIntVars,
-                    ),
-                    toleranceCheck = request.toleranceCheck,
-                ),
-            )
-            if (plan !is PortfolioPlan.Execute) return null
-            val profile = ProblemProfile.of(request.problem, true)
-            val baseScenario = clausalDefaultScenario(
-                plan.scenario.copy(
-                    numericalLp = request.lpSolveContext.numericalDeductions,
-                    optimalityGap = request.optimalityGap,
-                ),
-                profile,
-                request.defaultArms,
-                explicitArms = request.executionOptions.explicitArms,
-            )
-            val scenario = weightedCoreDefaultScenario(
-                baseScenario, request.problem, request.objective,
-                request.executionOptions, request.cancellation,
-            )
-            val executor = portfolioExecutor(
-                request.problem,
-                scenario,
-                objective = request.objective,
-                lsObjective = request.localSearchObjective,
-                definitionalSweep = request.definitionalSweep,
-                onEvent = request.onPortfolioEvent,
-                onFault = request.onPortfolioFault,
-                preparedPlan = request.preparedPlan,
-                cancellation = request.cancellation,
-                numericalCompletion = request.executionOptions.numericalCompletion,
-                onLpQuery = request.onPortfolioLpQuery,
-                onGuidance = request.onPortfolioGuidance,
-                onJointRepair = request.onPortfolioJointRepair,
-                onSession = request.onPortfolioSession,
-                onRootPoint = request.onPortfolioRootPoint,
-                numericalCompanions = request.numericalCompanionParams?.let {
-                    FiniteNumericalOptions(
-                        it,
-                        numericalRepairCheck = request.numericalRepairCheck?.let { check ->
-                            NumericalRepairValidation(
-                                check,
-                                (request.toleranceCheck as? FiniteSourceAcceptance)?.leafToleranceModel,
-                            )
-                        },
-                    )
-                },
-                automaticIntegerRows = request.admitsAutomaticIntegerRows(scenario, profile),
-                weightedSource = request.preparedPlan.weightedClauses,
-            )
+        FiniteEngine.BACKTRACK, FiniteEngine.LOCAL_SEARCH, FiniteEngine.MIXED, FiniteEngine.ALNS -> {
+            val prepared = preparePortfolioExecution(request) as? PreparedPortfolioExecution.Ready ?: return null
+            val executor = prepared.executor
             try {
-                val opened = executor.openSingleResumableSearch(request.cancellation)
-                if (opened == null) executor.close()
-                opened
+                executor.openResumableBlockSearch(request.cancellation)
             } catch (failure: Throwable) {
                 runCatching { executor.close() }.exceptionOrNull()?.let(failure::addSuppressed)
                 throw failure
             }
         }
+    }
+}
 
-        FiniteEngine.LOCAL_SEARCH, FiniteEngine.MIXED, FiniteEngine.ALNS -> null
+@Suppress("TooGenericExceptionCaught") // construction failure closes the allocated portfolio executor
+internal fun FinitePipeline.openResumableSolve(request: FiniteExecutionRequest): ResumableBlockSolve? {
+    if (request.optimize || request.sourceControls != null || request.preparedPlan.weightedClauses != null ||
+        request.allSolutions || (request.solutionCap ?: 1L) > 1L
+    ) return null
+    return when (request.engine) {
+        FiniteEngine.FIXED -> {
+            val plan = planFixedBacktrack(
+                FixedBacktrackPlanRequest(
+                    annotatedParams = request.searchHints?.toBacktrackParams(
+                        request.problem.numBoolVars,
+                        request.problem.numIntVars,
+                    ),
+                    executionOptions = request.executionOptions,
+                    randomSeed = request.randomSeed,
+                    cancellation = request.cancellation,
+                    nodeBudget = request.nodeBudget,
+                    solveBudgetMillis = request.solveBudgetMillis,
+                    lpConfig = request.lpConfig,
+                    zeroObjectivePricing = request.zeroObjectivePricing,
+                    onEvent = request.onEvent,
+                ),
+            )
+            if (plan.dryRun) return null
+            val params = plan.params.copy(toleranceCheck = request.toleranceCheck)
+            val handle = BacktrackSolver(request.problem, request.lpSolveContext).resumableSolve(params)
+            ResumableBlockSolve(
+                handle = handle,
+                completeSearchAdmitted = true,
+                statsProvider = { handle.stats },
+                closeOwner = {},
+            )
+        }
+
+        FiniteEngine.BACKTRACK, FiniteEngine.LOCAL_SEARCH, FiniteEngine.MIXED, FiniteEngine.ALNS -> {
+            val prepared = preparePortfolioExecution(request) as? PreparedPortfolioExecution.Ready ?: return null
+            val executor = prepared.executor
+            try {
+                val handle = executor.openSolve(request.cancellation)
+                ResumableBlockSolve(
+                    handle = handle,
+                    completeSearchAdmitted = executor.completeSearchAdmitted,
+                    statsProvider = { handle.stats },
+                    closeOwner = executor::close,
+                )
+            } catch (failure: Throwable) {
+                runCatching { executor.close() }.exceptionOrNull()?.let(failure::addSuppressed)
+                throw failure
+            }
+        }
     }
 }
 
@@ -685,10 +734,13 @@ private fun executeFixedOptimize(
     )
 }
 
-private fun executePortfolio(
-    request: FiniteExecutionRequest,
-    callbacks: FiniteExecutionCallbacks,
-): FiniteExecutionResult {
+private sealed class PreparedPortfolioExecution {
+    class Immediate(val result: FiniteExecutionResult) : PreparedPortfolioExecution()
+    class Enumerate(val scenario: PortfolioScenario) : PreparedPortfolioExecution()
+    class Ready(val executor: PortfolioInvocation) : PreparedPortfolioExecution()
+}
+
+private fun preparePortfolioExecution(request: FiniteExecutionRequest): PreparedPortfolioExecution {
     val requestedBooleanTasks = request.executionOptions.bound[ExecutionOption.booleanProofTasks]
     val booleanTaskScope = !request.optimize && request.cores == 1 &&
         (request.engine == FiniteEngine.MIXED || request.engine == FiniteEngine.BACKTRACK)
@@ -727,26 +779,20 @@ private fun executePortfolio(
         pipelineConfigError("portfolio proof coverage requires a curated recipe pool")
     }
     when (plan) {
-        is PortfolioPlan.LocalSearchDryRun -> return localSearchDryRun(plan.pool)
+        is PortfolioPlan.LocalSearchDryRun ->
+            return PreparedPortfolioExecution.Immediate(localSearchDryRun(plan.pool))
 
         is PortfolioPlan.BacktrackDryRun ->
-            return backtrackDryRun(
-                request.problem, request.lpSolveContext, plan.pool, plan.kind, plan.zeroObjectivePricing,
+            return PreparedPortfolioExecution.Immediate(
+                backtrackDryRun(
+                    request.problem, request.lpSolveContext, plan.pool, plan.kind, plan.zeroObjectivePricing,
+                ),
             )
 
         is PortfolioPlan.Execute -> Unit
     }
     if (!request.optimize && (request.allSolutions || (request.solutionCap ?: 1L) > 1L)) {
-        val scenario = plan.scenario
-        val recipe = (scenario.btPool?.first()?.invoke() ?: BacktrackCatalog.ranked(Kind.CSP).first())
-            .editing(scenario.btEdit).capLp(request.lpConfig)
-        val params = recipe.build(request.randomSeed ?: 0L, request.onEvent).copy(
-            cancellation = request.cancellation, nodeBudget = request.nodeBudget,
-            solveBudgetMillis = request.solveBudgetMillis, toleranceCheck = request.toleranceCheck,
-            zeroObjectivePricing = request.zeroObjectivePricing,
-        )
-        return executeFixedSatisfy(BacktrackSolver(request.problem, request.lpSolveContext), params,
-            request, callbacks, TimeSource.Monotonic.markNow()).withCompleteSearch(true)
+        return PreparedPortfolioExecution.Enumerate(plan.scenario)
     }
     val profile = ProblemProfile.of(request.problem, request.optimize)
     val baseScenario = clausalDefaultScenario(
@@ -804,21 +850,45 @@ private fun executePortfolio(
         automaticIntegerRows = request.admitsAutomaticIntegerRows(scenario, profile),
         weightedSource = request.preparedPlan.weightedClauses,
     )
-    val start = TimeSource.Monotonic.markNow()
-    executor.use {
-        val completed = if (request.optimize) {
-            var streamed = 0L
-            val onImprovement: (AttributedImprovement) -> Unit = { improvement ->
-                callbacks.onImprovement(improvement.toFiniteImprovement(Duration.ZERO))
-                streamed++
+    return PreparedPortfolioExecution.Ready(executor)
+}
+
+private fun executePortfolio(
+    request: FiniteExecutionRequest,
+    callbacks: FiniteExecutionCallbacks,
+): FiniteExecutionResult = when (val prepared = preparePortfolioExecution(request)) {
+    is PreparedPortfolioExecution.Immediate -> prepared.result
+
+    is PreparedPortfolioExecution.Enumerate -> {
+        val scenario = prepared.scenario
+        val recipe = (scenario.btPool?.first()?.invoke() ?: BacktrackCatalog.ranked(Kind.CSP).first())
+            .editing(scenario.btEdit).capLp(request.lpConfig)
+        val params = recipe.build(request.randomSeed ?: 0L, request.onEvent).copy(
+            cancellation = request.cancellation, nodeBudget = request.nodeBudget,
+            solveBudgetMillis = request.solveBudgetMillis, toleranceCheck = request.toleranceCheck,
+            zeroObjectivePricing = request.zeroObjectivePricing,
+        )
+        executeFixedSatisfy(BacktrackSolver(request.problem, request.lpSolveContext), params,
+            request, callbacks, TimeSource.Monotonic.markNow()).withCompleteSearch(true)
+    }
+
+    is PreparedPortfolioExecution.Ready -> {
+        val start = TimeSource.Monotonic.markNow()
+        prepared.executor.use {
+            val completed = if (request.optimize) {
+                var streamed = 0L
+                val onImprovement: (AttributedImprovement) -> Unit = { improvement ->
+                    callbacks.onImprovement(improvement.toFiniteImprovement(Duration.ZERO))
+                    streamed++
+                }
+                val result = it.minimize(request.cancellation, onImprovement)
+                executePortfolioOptimize(result, streamed, callbacks, start)
+            } else {
+                executePortfolioSatisfy(it.solve(request.cancellation), callbacks, start)
             }
-            val result = it.minimize(request.cancellation, onImprovement)
-            executePortfolioOptimize(result, streamed, callbacks, start)
-        } else {
-            executePortfolioSatisfy(it.solve(request.cancellation), callbacks, start)
+            completed.nativeObjectiveBound = finiteObjectiveBound(it.nativeObjectiveBound, request.sourceMapping)
+            completed.withCompleteSearch(it.completeSearchAdmitted)
         }
-        completed.nativeObjectiveBound = finiteObjectiveBound(it.nativeObjectiveBound, request.sourceMapping)
-        return completed.withCompleteSearch(it.completeSearchAdmitted)
     }
 }
 

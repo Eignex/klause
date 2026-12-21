@@ -20,6 +20,7 @@ internal class PortfolioClaim(
     val selectedPhase: PortfolioPhase,
     val decisionStart: Long,
     private val decisionReserve: Long? = null,
+    val turnCapped: Boolean = false,
 ) {
     // A negative allowance leaves the bound to the run's token.
     val handleNodes: Long get() = if (whole) -1L else sliceWork
@@ -41,6 +42,7 @@ internal class PortfolioClaim(
     var initializationNanos = 0L
     var initializationWork = 0L
     var includesWorkRepayment = false
+    var repaidWork = 0L
     var continuationCeiling = 0L
 
     fun verified(verdict: Verification<*, *>?) {
