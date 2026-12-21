@@ -48,8 +48,10 @@ internal class LearnedStoreSchedule {
 
     private fun reduce(session: PropagationSession, params: BacktrackParams, cap: Int) {
         val cancelled = { params.cancellation() }
-        // A peer exchange offers a row to export at the first restart after its admission; until then it stays.
-        val admittedBefore = if (params.clauseExchange == null) Long.MAX_VALUE else session.exportedLearnedAdmissions
+        // A peer exchange offers a row to export at the first restart after its admission; until then it stays. A
+        // session that withholds exports never offers one, so its rows need no such protection.
+        val admittedBefore = if (params.clauseExchange == null || session.withholdsExports) Long.MAX_VALUE
+        else session.exportedLearnedAdmissions
         while (true) {
             val passes = session.generalCapPasses
             val position = session.generalCapPosition
