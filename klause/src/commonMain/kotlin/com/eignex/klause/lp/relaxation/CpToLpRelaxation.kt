@@ -140,13 +140,16 @@ internal class CpToLpRelaxation(
     private val assertedRowsOnly: Boolean = false,
 ) {
     private val elementIndexes = elementIndexes?.toSet()
+
     // When a feasibility LP has arithmetic rows over integers/reals that never share columns with
     // pure-Boolean factors, native CP/SAT propagation already handles the Boolean subsystem while
     // omitting those rows keeps the arithmetic feasibility LP small enough to run at every node.
     private val skipPureBooleanFactors: Boolean = assertedRowsOnly && !realResidual &&
         projections?.builtInRelaxation != false &&
         problem.factors.any { it is Linear && (it.vars.isNotEmpty() || it.realVars.isNotEmpty()) } &&
-        problem.factors.none { it is Linear && it.boolLits.isNotEmpty() && (it.vars.isNotEmpty() || it.realVars.isNotEmpty()) }
+        problem.factors.none {
+            it is Linear && it.boolLits.isNotEmpty() && (it.vars.isNotEmpty() || it.realVars.isNotEmpty())
+        }
 
     private fun isPureBooleanFactor(factor: Factor): Boolean = factor is Clause ||
         factor is Cardinality ||
@@ -154,6 +157,7 @@ internal class CpToLpRelaxation(
         factor is ReifiedCardinality ||
         factor is ReifiedPseudoBoolean ||
         (factor is Linear && factor.vars.isEmpty() && factor.realVars.isEmpty())
+
     private val linearProjection = LinearLpProjection()
     internal var preparationTemplates: LpPreparationTemplates? = null
         private set

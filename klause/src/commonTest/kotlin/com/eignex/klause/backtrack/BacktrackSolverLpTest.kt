@@ -131,7 +131,7 @@ class BacktrackSolverLpTest : RuntimeInitializedTest() {
         )
 
         val result = BacktrackSolver(problem.bake()).solve(
-            BacktrackParams(lpConfig = LpConfig.DEFAULT, maxDecisions = 30L),
+            BacktrackParams(lpConfig = LpConfig.AUTO, maxDecisions = 30L),
         )
 
         assertIs<SolveResult.Unsat>(result)
@@ -158,7 +158,7 @@ class BacktrackSolverLpTest : RuntimeInitializedTest() {
         )
 
         val result = BacktrackSolver(problem.bake()).solve(
-            BacktrackParams(lpConfig = LpConfig.DEFAULT, maxDecisions = 30L),
+            BacktrackParams(lpConfig = LpConfig.AUTO, maxDecisions = 30L),
         )
 
         assertIs<SolveResult.Unsat>(result)
@@ -180,7 +180,7 @@ class BacktrackSolverLpTest : RuntimeInitializedTest() {
         )
 
         val result = BacktrackSolver(problem.bake()).solve(
-            BacktrackParams(lpConfig = LpConfig.DEFAULT, maxDecisions = 50L),
+            BacktrackParams(lpConfig = LpConfig.AUTO, maxDecisions = 50L),
         )
 
         val sat = assertIs<SolveResult.Sat>(result)
