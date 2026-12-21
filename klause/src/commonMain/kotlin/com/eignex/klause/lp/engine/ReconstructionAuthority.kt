@@ -196,9 +196,15 @@ internal class ReconstructionMeter(
         admitIntegerBits(1)
     }
 
+    fun integerBits(bits: Int): Int {
+        step()
+        admitIntegerBits(bits)
+        return bits
+    }
+
     fun fraction(value: BigFraction): BigFraction {
-        integerBits(value.num)
-        integerBits(value.den)
+        integerBits(value.numeratorBitLength())
+        integerBits(value.denominatorBitLength())
         return value
     }
 
@@ -312,8 +318,8 @@ internal class ReconstructionAuthority private constructor(
             if (probeMatrix == null) {
                 meter.fraction(value)
             } else {
-                val numeratorBits = meter.integerBits(value.num)
-                val denominatorBits = meter.integerBits(value.den)
+                val numeratorBits = meter.integerBits(value.numeratorBitLength())
+                val denominatorBits = meter.integerBits(value.denominatorBitLength())
                 maximumBits = maxOf(maximumBits, numeratorBits, denominatorBits)
             }
         }

@@ -6,7 +6,6 @@ import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.abs
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
-import com.eignex.util.numbers.magnitudeBitLength
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.saturatedAdd
 import com.eignex.util.numbers.shl
@@ -181,21 +180,24 @@ internal class ContinuationBudget(val limits: ExactContinuationLimits, val token
 
     fun fraction(value: BigFraction): BigFraction {
         step()
-        val bits = maxOf(value.num.magnitudeBitLength(), value.den.magnitudeBitLength())
+        val bits = value.maxBitLength()
         if (bits > limits.maxBits) throw ContinuationStop(ContinuationDecline.BITS)
-        step(bytes = 64L + (bits.toLong() + 7L) / 4L)
+        // Compact BigFraction stores two Longs without BigInt allocation; wide adds two BigInts.
+        val bytes = if (bits <= 63) 40L else 64L + (bits.toLong() + 7L) / 4L
+        step(bytes = bytes)
         return value
     }
 
     fun preflight(a: BigFraction, b: BigFraction) {
-        val bits = maxOf(a.num.magnitudeBitLength(), a.den.magnitudeBitLength()).toLong() +
-            maxOf(b.num.magnitudeBitLength(), b.den.magnitudeBitLength()) + 2L
+        val bits = a.maxBitLength().toLong() + b.maxBitLength().toLong() + 2L
         if (bits > limits.maxBits * 2L + 2L) throw ContinuationStop(ContinuationDecline.BITS)
         if (bits > 4096L) checkpoint()
         // Multiplying and gcd-normalising a fraction costs about the square of its word length, so a charge linear
         // in bits lets the work limit admit far more wall time on wide values than on narrow ones.
         val words = bits / Long.SIZE_BITS + 1L
-        step(bits + words * words, 128L + bits / 2L)
+        // Compact Long arithmetic allocates no BigInt intermediates; the output itself is charged in fraction().
+        val bytes = if (bits <= Long.SIZE_BITS.toLong()) 0L else 128L + bits / 2L
+        step(bits + words * words, bytes)
     }
 }
 
@@ -350,10 +352,9 @@ internal class ExactContinuation(private var input: ExactContinuationInput) {
         if (normalizedScalarPeak > budget.limits.maxBits) throw ContinuationStop(ContinuationDecline.BITS)
         var oversized = false
         fun visit(value: BigFraction): BigFraction {
-            if (value.num.magnitudeBitLength() > 127 || value.den.magnitudeBitLength() > 127) oversized = true
-            return budget.fraction(value).also {
-                admitScalarPeak(maxOf(it.num.magnitudeBitLength(), it.den.magnitudeBitLength()))
-            }
+            val bits = value.maxBitLength()
+            if (bits > 127) oversized = true
+            return budget.fraction(value).also { admitScalarPeak(bits) }
         }
         budget.step()
         val limits = budget.limits
@@ -844,7 +845,7 @@ private class RationalContinuationLane<F>(
         if (ops.overflowed()) throw ContinuationOverflow()
         if (value is BigFraction) {
             budget.fraction(value)
-            scalarPeak = maxOf(scalarPeak, value.num.magnitudeBitLength(), value.den.magnitudeBitLength())
+            scalarPeak = maxOf(scalarPeak, value.maxBitLength())
         } else {
             value as Frac128
             val negative = value.nHi < 0L
@@ -892,10 +893,16 @@ private class RationalContinuationLane<F>(
     @Suppress("UNCHECKED_CAST")
     private fun fromBig(value: BigFraction, budget: ContinuationBudget): F {
         budget.fraction(value)
-        scalarPeak = maxOf(scalarPeak, value.num.magnitudeBitLength(), value.den.magnitudeBitLength())
+        val bits = value.maxBitLength()
+        scalarPeak = maxOf(scalarPeak, bits)
         if (ops === BigFracOps) return value as F
+        if (bits > 127) throw ContinuationOverflow()
+        val smallNum = value.numeratorLongOrNull()
+        val smallDen = value.denominatorLongOrNull()
+        if (smallNum != null && smallDen != null) {
+            return Frac128(if (smallNum < 0L) -1L else 0L, smallNum, 0L, smallDen) as F
+        }
         val negative = value.signum() < 0
-        if (value.num.magnitudeBitLength() > 127 || value.den.magnitudeBitLength() > 127) throw ContinuationOverflow()
         val magnitude = value.num.abs()
         val low = magnitude.toLong()
         val high = (magnitude shr 64).toLong()

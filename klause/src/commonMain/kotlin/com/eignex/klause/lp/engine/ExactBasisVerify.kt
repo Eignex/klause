@@ -341,7 +341,7 @@ private fun projectBasisConflict(rows: Int, conflict: BigRationalConflict, meter
     for (value in conflict.multipliers) {
         meter.fraction(BigFraction.of(denominator, BIG_ONE))
         meter.fraction(value)
-        val bits = denominator.magnitudeBitLength().toLong() + value.den.magnitudeBitLength()
+        val bits = denominator.magnitudeBitLength().toLong() + value.denominatorBitLength()
         meter.charge((bits + 63L) / 64L, 1024L + bits * 64L)
         denominator = denominator / denominator.gcd(value.den) * value.den
         meter.fraction(BigFraction.of(denominator, BIG_ONE))
@@ -352,7 +352,7 @@ private fun projectBasisConflict(rows: Int, conflict: BigRationalConflict, meter
     val upper = bigIntOf(Long.MAX_VALUE)
     for (i in conflict.rows.indices) {
         val value = conflict.multipliers[i]
-        val bits = denominator.magnitudeBitLength().toLong() + value.num.magnitudeBitLength()
+        val bits = denominator.magnitudeBitLength().toLong() + value.numeratorBitLength()
         meter.charge((bits + 63L) / 64L, 1024L + bits * 64L)
         val scaled = -(denominator / value.den * value.num)
         meter.fraction(BigFraction.of(scaled, BIG_ONE))

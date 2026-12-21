@@ -6,7 +6,6 @@ import com.eignex.klause.util.pollStop
 import com.eignex.util.arrays.binarySearchInt
 import com.eignex.util.collections.LongHashSet
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.magnitudeBitLength
 import com.eignex.util.numbers.minus
 
 internal data class LpMatrixProjectionStatus(val underflows: Int, val overflows: Int)
@@ -142,7 +141,7 @@ internal class LpExactState internal constructor(
         var bits = Long.SIZE_BITS
         fun include(number: ExactLpNumber?) {
             if (number != null) {
-                bits = maxOf(bits, number.value.num.magnitudeBitLength(), number.value.den.magnitudeBitLength())
+                bits = maxOf(bits, number.value.maxBitLength())
             }
         }
         include(model.column(column).origin)

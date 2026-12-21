@@ -9,7 +9,6 @@ import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.Int128
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
-import com.eignex.util.numbers.magnitudeBitLength
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.shl
 import com.eignex.util.numbers.toLongExact
@@ -345,7 +344,7 @@ internal fun checkedLpUnboundedness(
     val point = checkedLpWitness(model, witness.primal) ?: return null
     val state = model.exactState
     if (state != null && point.primal.indices.any {
-            state.model.column(it).integral && point.primal[it].den != BIG_ONE
+            state.model.column(it).integral && !point.primal[it].isInteger
         }
     ) {
         return null
@@ -354,7 +353,7 @@ internal fun checkedLpUnboundedness(
     if (state != null && ray.indices.any {
             state.model.column(
                 it,
-            ).integral && ray[it].den != BIG_ONE
+            ).integral && !ray[it].isInteger
         }
     ) {
         return null
@@ -375,14 +374,14 @@ internal fun checkedLpUnboundedness(
     if (state != null) {
         for (row in slackRay.indices) {
             if (!state.model.column(model.n + row).integral) continue
-            if (slackRay[row].den != BIG_ONE) return null
+            if (!slackRay[row].isInteger) return null
             var slackPoint = model.exactRhs(row)
             for (j in point.primal.indices) {
                 model.forEachRationalColumn(j) { i, a ->
                     if (i == row) slackPoint -= a * (point.primal[j] - model.exactShift(j))
                 }
             }
-            if (slackPoint.den != BIG_ONE) return null
+            if (!slackPoint.isInteger) return null
         }
     }
     return if (improvement.signum() < 0) ExactLpUnboundedness(point, ray) else null
@@ -568,20 +567,20 @@ internal fun LpModel.hasIntegralObjective(): Boolean {
         for (j in 0 until numVars) {
             val c = source.objective.cost(j).value * scale
             if (c.isZero) continue
-            if (j >= n || !source.column(j).integral || c.den != BIG_ONE) return false
+            if (j >= n || !source.column(j).integral || !c.isInteger) return false
             constant -= c * source.column(j).origin.value
         }
-        return constant.den == BIG_ONE
+        return constant.isInteger
     }
     if (doubleView == null) return cost.indices.all { cost[it] == 0L || (it < n && !colContinuous[it]) }
     var sourceConstant = exactConstant()
     for (j in 0 until numVars) {
         val c = exactCost(j)
         if (c.isZero) continue
-        if (j >= n || colContinuous[j] || c.den != BIG_ONE) return false
+        if (j >= n || colContinuous[j] || !c.isInteger) return false
         sourceConstant -= c * exactShift(j)
     }
-    return sourceConstant.den == BIG_ONE
+    return sourceConstant.isInteger
 }
 
 internal fun BigFraction.ceilLong(): Long? {
@@ -657,7 +656,7 @@ internal class LpCounterResults {
         if (units > MAX_COUNTER_KEY_VALUES) return false
         var bytes = units * 8L
         fun admits(value: BigFraction): Boolean {
-            bytes += (value.num.magnitudeBitLength().toLong() + value.den.magnitudeBitLength() + 7L) / 8L
+            bytes += (value.numeratorBitLength().toLong() + value.denominatorBitLength() + 7L) / 8L
             return bytes <= 64L * 1024L
         }
         if (result.witness?.let { point -> !admits(point.objective) || point.primal.any { !admits(it) } } == true) {

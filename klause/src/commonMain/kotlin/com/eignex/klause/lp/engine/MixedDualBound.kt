@@ -3,7 +3,6 @@ package com.eignex.klause.lp.engine
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.PollStride
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.magnitudeBitLength
 
 internal fun nodeDualCertificate(
     model: LpModel,
@@ -635,7 +634,7 @@ internal class MixedCertificateMeter(private val cancellation: ExecutionControl)
     }
 
     fun read(value: BigFraction): BigFraction {
-        val bits = maxOf(value.num.magnitudeBitLength(), value.den.magnitudeBitLength())
+        val bits = value.maxBitLength()
         if (bits > 128) {
             reason = "SCALAR_WIDTH"
             throw LpProjectionStop()

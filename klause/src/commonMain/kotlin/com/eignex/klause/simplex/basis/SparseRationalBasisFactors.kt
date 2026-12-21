@@ -203,7 +203,7 @@ private class FractionFreeElimination(
             meter.step()
             for ((row, value) in column) {
                 meter.visit(value)
-                inputBits = maxOf(inputBits, value.num.magnitudeBitLength(), value.den.magnitudeBitLength())
+                inputBits = maxOf(inputBits, value.maxBitLength())
                 denominators[row] = integer.lcm(denominators[row], value.den)
                 contents[row] = integer.gcd(contents[row], value.num)
             }

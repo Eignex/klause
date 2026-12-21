@@ -7,7 +7,6 @@ import com.eignex.klause.simplex.basis.RationalBasisStats
 import com.eignex.klause.simplex.basis.factorRationalColumns
 import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.magnitudeBitLength
 import kotlin.math.abs
 
 private class BasisDualStop(val reason: String) : RuntimeException()
@@ -321,7 +320,7 @@ private class BasisDualRun(
                 meter.step()
                 val column = local[row]
                 if (column < 0) continue
-                val words = (value.num.magnitudeBitLength().toLong() + value.den.magnitudeBitLength() + 63L) / 64L
+                val words = (value.numeratorBitLength().toLong() + value.denominatorBitLength() + 63L) / 64L
                 meter.step(1L + words * words)
                 val scalar = value.toDouble()
                 if (!scalar.isFinite()) return null

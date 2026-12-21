@@ -7,7 +7,6 @@ import com.eignex.klause.util.PollStride
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.abs
 import com.eignex.util.numbers.bigIntOf
-import com.eignex.util.numbers.magnitudeBitLength
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.shl
 import com.eignex.util.numbers.shr
@@ -285,7 +284,7 @@ internal class RationalMeter(val limits: RationalBasisLimits, private val cancel
     )
 }
 
-private fun BigFraction.bits(): Int = maxOf(num.magnitudeBitLength(), den.magnitudeBitLength())
+private fun BigFraction.bits(): Int = maxBitLength()
 
 private fun wordBits(high: ULong, low: ULong): Int = if (high == 0uL) {
     64 - low.countLeadingZeroBits()
@@ -301,12 +300,17 @@ private fun Frac128.bits(): Int {
 
 private fun toFixed(value: BigFraction, meter: RationalMeter): Frac128 {
     meter.visit(value)
-    val numeratorBits = value.num.magnitudeBitLength()
+    val numeratorBits = value.numeratorBitLength()
     val negative = value.signum() < 0
-    if (numeratorBits > 128 || (numeratorBits == 128 && !negative) || value.den.magnitudeBitLength() > 127) {
+    if (numeratorBits > 128 || (numeratorBits == 128 && !negative) || value.denominatorBitLength() > 127) {
         throw RationalOverflow()
     }
     meter.arithmetic(value.bits().toLong())
+    val smallNum = value.numeratorLongOrNull()
+    val smallDen = value.denominatorLongOrNull()
+    if (smallNum != null && smallDen != null) {
+        return Frac128(if (smallNum < 0L) -1L else 0L, smallNum, 0L, smallDen)
+    }
     val magnitude = value.num.abs()
     val low = magnitude.toLong()
     val high = (magnitude shr 64).toLong()

@@ -6,7 +6,6 @@ import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.Int128
 import com.eignex.util.numbers.addExactOrNull
-import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.mulExact
 import com.eignex.util.numbers.negate
 import com.eignex.util.numbers.signum
@@ -977,13 +976,13 @@ private fun foldExactly(
         model.forEachRationalColumn(column) { row, a -> if (row == implied.row) coefficient = a }
         if (coefficient.isZero) return current
         val weight = combination * coefficient.reciprocal()
-        if (!weight.num.fitsLong() || !weight.den.fitsLong()) return null
-        val scale = weight.den.toLong()
+        val weightNum = weight.numeratorLongOrNull() ?: return null
+        val scale = weight.denominatorLongOrNull() ?: return null
         if (cancellation()) return null
         onScanWork?.invoke(model.m.toLong())
         current = try {
             LongArray(current.size) { mulExact(current[it], scale) }.also {
-                it[implied.row] = subExact(it[implied.row], weight.num.toLong())
+                it[implied.row] = subExact(it[implied.row], weightNum)
             }
         } catch (_: CheckedLongOverflowException) {
             return null

@@ -4,7 +4,6 @@ import com.eignex.klause.lp.engine.Cut
 import com.eignex.klause.simplex.basis.BasisOperationWork
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.magnitudeBitLength
 
 // Engine-local: consumers adapt it into their own statistics rather than making the kernel depend on solver results.
 internal enum class LpCertifier { INTEGER, SAFE_OBJECTIVE, EXACT_BASIS, EXACT_FARKAS, EXACT_POINT, RATIONAL }
@@ -38,7 +37,7 @@ internal class LpScanCount(private val model: LpModel) {
 }
 
 internal fun exactBits(values: Iterable<BigFraction>): Int =
-    values.fold(1) { widest, value -> maxOf(widest, value.num.magnitudeBitLength(), value.den.magnitudeBitLength()) }
+    values.fold(1) { widest, value -> maxOf(widest, value.maxBitLength()) }
 
 internal enum class LpRefactorReason {
     INITIAL,

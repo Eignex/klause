@@ -431,8 +431,8 @@ internal class LpBoundTrail(initial: LpExactState) {
         val hi = upper.number.value + source.origin.value
         var minimum = lo.ceilInteger()
         var maximum = -hi.negated().ceilInteger()
-        if (lower.strict && lo.den == BIG_ONE) minimum += BIG_ONE
-        if (upper.strict && hi.den == BIG_ONE) maximum -= BIG_ONE
+        if (lower.strict && lo.isInteger) minimum += BIG_ONE
+        if (upper.strict && hi.isInteger) maximum -= BIG_ONE
         return minimum <= maximum
     }
 
