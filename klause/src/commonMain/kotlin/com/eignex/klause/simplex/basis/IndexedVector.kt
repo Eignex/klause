@@ -112,6 +112,23 @@ internal class IndexedVector(val size: Int) {
         )
     }
 
+    // Accumulates alpha * source into stored positions; indices within the slice must be unique.
+    @Suppress("LongParameterList")
+    fun addScaledStored(
+        alpha: Double,
+        indices: IntArray,
+        indexOffset: Int,
+        source: DoubleArray,
+        valueOffset: Int,
+        count: Int,
+    ) {
+        if (alpha == 0.0 || count == 0) return
+        this.count = SparseSlices.scatterAxpyUnchecked(
+            alpha, indices, indexOffset, source, valueOffset, count,
+            values, stored, 1, this.indices, 0, this.count,
+        )
+    }
+
     fun scatter(dense: DoubleArray) {
         require(dense.size == size)
         clear()

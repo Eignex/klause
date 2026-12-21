@@ -103,6 +103,25 @@ class IndexedVectorTest {
         }
     }
 
+    @Test
+    fun `addScaledStored should accumulate overlapping and disjoint positions without duplicates`() {
+        val vector = IndexedVector(5)
+        val firstIndices = intArrayOf(1, 3)
+        val firstValues = doubleArrayOf(2.0, -4.0)
+        val secondIndices = intArrayOf(3, 4)
+        val secondValues = doubleArrayOf(3.0, 5.0)
+
+        vector.addScaledStored(-2.0, firstIndices, 0, firstValues, 0, 2)
+        vector.addScaledStored(3.0, secondIndices, 0, secondValues, 0, 2)
+        vector.addScaledStored(0.0, intArrayOf(0), 0, doubleArrayOf(9.0), 0, 1)
+
+        assertEquals(3, vector.count)
+        assertContentEquals(doubleArrayOf(0.0, -4.0, 0.0, 17.0, 15.0), vector.toDoubleArray())
+        vector.clear()
+        assertEquals(0, vector.count)
+        assertContentEquals(DoubleArray(5), vector.toDoubleArray())
+    }
+
     private fun referenceNorm(values: DoubleArray): Double {
         var maxAbs = 0.0
         for (v in values) maxAbs = maxOf(maxAbs, abs(v))

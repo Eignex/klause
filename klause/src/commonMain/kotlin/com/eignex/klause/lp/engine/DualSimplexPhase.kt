@@ -90,6 +90,7 @@ internal class DualSimplexPhase(
         termination = null
         var useCached = cachedValues
         var valueUpdates = 0
+        var valueDrift = 0.0
         val carryValues = !artificialBounds.active
         leavingPricing.begin(carryValues)
         reducedPricing.clear()
@@ -124,6 +125,7 @@ internal class DualSimplexPhase(
             if (!useCached) {
                 operations.basicValues(beta)
                 valueUpdates = 0
+                valueDrift = 0.0
             }
             useCached = false
             when (operations.refactorAtSafePoint()) {
@@ -272,7 +274,7 @@ internal class DualSimplexPhase(
             }
             val choice = entering as EnteringChoice.Selected
             val q = choice.column
-            if ((valueUpdates > 0 || reducedPricing.carried) && (q == null || choice.flipCount > 0)) {
+            if ((valueUpdates > 0 || reducedPricing.carried) && q == null) {
                 reducedPricing.clear()
                 progress.dualIterations--
                 continue
@@ -340,13 +342,19 @@ internal class DualSimplexPhase(
                 return DualPhaseResult.NUMERICAL_FAILURE
             }
             val leaving = basicVar[r]
-            if (reducedPricing.carried) progress.dualCarriedPricingUsed = true
-            if (choice.flipCount == 0) {
-                profiled(SimplexProfilePhase.PRICING) {
-                    reducedPricing.advance(pivotRow, pivotRowNorm, epoch, touchedCount, q, leaving, spikePivot)
-                }
+            val flipDelta = if (carryValues && choice.flipCount > 0) {
+                operations.flipDelta(elig, choice.flipCount)
             } else {
-                reducedPricing.clear()
+                null
+            }
+            val expectedFlipRow = if (flipDelta != null) {
+                expectedFlipRowChange(numerical, elig, choice.flipCount, pivotRowEntry)
+            } else {
+                0.0
+            }
+            if (reducedPricing.carried) progress.dualCarriedPricingUsed = true
+            profiled(SimplexProfilePhase.PRICING) {
+                reducedPricing.advance(pivotRow, pivotRowNorm, epoch, touchedCount, q, leaving, spikePivot)
             }
             flipPassedBreakpoints(elig, choice.flipCount)
             if (choice.ministep) observations.lastHarrisMinistepSelections++
@@ -366,18 +374,28 @@ internal class DualSimplexPhase(
             } else {
                 progress.dualStallPressure = maxOf(0, progress.dualStallPressure - DUAL_STALL_RELIEF)
             }
-            val enteringSeat = if (carryValues && choice.flipCount == 0 &&
-                valueUpdates < DUAL_VALUE_REFRESH_INTERVAL - 1
-            ) seat(numerical, status[q], q) else Double.NaN
+            val canCarryValues = carryValues && (choice.flipCount == 0 || flipDelta != null)
+            val enteringSeat = if (canCarryValues) seat(numerical, status[q], q) else Double.NaN
             val leavingSide = sideStatus(model, leaving, upper = !belowLower)
-            val carried = enteringSeat.isFinite() &&
-                carryPivotValues(beta, spike, r, seat(numerical, leavingSide, leaving), enteringSeat)
+            val nextDrift = if (enteringSeat.isFinite()) {
+                carryPivotValues(
+                    beta, spike, flipDelta, expectedFlipRow, pivotRowEntry[q], r,
+                    seat(numerical, leavingSide, leaving), enteringSeat, valueDrift,
+                )
+            } else {
+                Double.NaN
+            }
+            val carried = nextDrift.isFinite()
             status[leaving] = leavingSide
             basicVar[r] = q
             status[q] = VarStatus.BASIC
             betaCurrent = false
             if (carried) {
+                valueDrift = nextDrift
                 profiled(SimplexProfilePhase.PRICING) {
+                    if (flipDelta != null) {
+                        leavingPricing.update(flipDelta, numerical, beta, enforced, finiteLower, finiteUpper)
+                    }
                     leavingPricing.update(spike, numerical, beta, enforced, finiteLower, finiteUpper)
                 }
             }
@@ -411,30 +429,102 @@ internal class DualSimplexPhase(
         VarStatus.BASIC, VarStatus.FREE -> 0.0
     }
 
+    private fun expectedFlipRowChange(
+        numerical: LpScalingView,
+        elig: IntArrayList,
+        flipCount: Int,
+        pivotRowEntry: DoubleArray,
+    ): Double {
+        var total = 0.0
+        for (f in 0 until flipCount) {
+            val column = elig[f]
+            val delta = when (status[column]) {
+                VarStatus.AT_LOWER -> numerical.lowerD(column) - numerical.upperD(column)
+                VarStatus.AT_UPPER -> numerical.upperD(column) - numerical.lowerD(column)
+                else -> return Double.NaN
+            }
+            total += delta * pivotRowEntry[column]
+        }
+        return total
+    }
+
+    @Suppress("CyclomaticComplexMethod", "LongMethod", "LongParameterList", "NestedBlockDepth", "ReturnCount")
     private fun carryPivotValues(
         beta: DoubleArray,
         spike: IndexedVector,
+        flipDelta: IndexedVector?,
+        expectedFlipRow: Double,
+        alpha: Double,
         row: Int,
         leavingSeat: Double,
         enteringSeat: Double,
-    ): Boolean {
-        val step = (beta[row] - leavingSeat) / spike[row]
+        accumulatedDrift: Double,
+    ): Double {
+        val spikePivot = spike[row]
+        val pivotError = abs(alpha - spikePivot)
+        val driftAllowance = 0.25 * tolerance
+        val remainingDrift = driftAllowance - accumulatedDrift
+        if (!spikePivot.isFinite() || !alpha.isFinite() ||
+            pivotError > abs(alpha) * PIVOT_RELATIVE_ERROR || remainingDrift < 0.0
+        ) return Double.NaN
+        val relativePivotError = pivotError / abs(spikePivot)
+        val flipRowDelta: Double
+        val flipRowError: Double
+        val rowErrorScale: Double
+        if (flipDelta != null) {
+            flipRowDelta = flipDelta[row]
+            if (!flipRowDelta.isFinite() || !expectedFlipRow.isFinite()) return Double.NaN
+            flipRowError = abs(flipRowDelta - expectedFlipRow)
+            if (flipRowError > remainingDrift) return Double.NaN
+            rowErrorScale = flipRowError / abs(spikePivot)
+        } else {
+            flipRowDelta = 0.0
+            flipRowError = 0.0
+            rowErrorScale = 0.0
+        }
+        val prePivotRowValue = beta[row] + flipRowDelta
+        val step = (prePivotRowValue - leavingSeat) / spikePivot
         val entered = enteringSeat + step
-        if (!entered.isFinite()) return false
+        if (!prePivotRowValue.isFinite() || !step.isFinite() || !entered.isFinite()) return Double.NaN
+        val rowRound = if (flipRowDelta == 0.0) 0.0 else maxOf(abs(beta[row]), abs(flipRowDelta)) * ROUNDING_MARGIN
+        val enteredRound = if (step == 0.0) 0.0 else maxOf(abs(enteringSeat), abs(step)) * ROUNDING_MARGIN
+        var stepDrift = rowRound + enteredRound + abs(step) * relativePivotError + rowErrorScale
+        if (!stepDrift.isFinite() || stepDrift > remainingDrift) return Double.NaN
         val next = workspace.boundChange
-        work.add(2L * spike.count + 1L)
+        work.add(2L * ((flipDelta?.count ?: 0) + spike.count) + 1L)
         var finite = true
-        spike.forEachStored { i, coefficient ->
-            if (i != row) {
-                val value = beta[i] - step * coefficient
-                next[i] = value
-                finite = finite && value.isFinite()
+        if (flipDelta != null) {
+            flipDelta.forEachStored { i, delta ->
+                if (i != row) {
+                    val mid = beta[i] + delta
+                    next[i] = mid
+                    if (!mid.isFinite()) finite = false
+                    val drift = (if (delta == 0.0) 0.0 else maxOf(abs(beta[i]), abs(delta)) * ROUNDING_MARGIN) +
+                        flipRowError
+                    if (drift > stepDrift) stepDrift = drift
+                }
             }
         }
-        if (!finite) return false
+        spike.forEachStored { i, coefficient ->
+            if (i != row) {
+                val flipEntry = flipDelta?.get(i) ?: 0.0
+                val mid = beta[i] + flipEntry
+                val change = step * coefficient
+                val value = mid - change
+                next[i] = value
+                if (!value.isFinite()) finite = false
+                val flipRound = if (flipEntry == 0.0) 0.0 else maxOf(abs(beta[i]), abs(flipEntry)) * ROUNDING_MARGIN
+                val pivotRound = if (change == 0.0) 0.0 else maxOf(abs(mid), abs(change)) * ROUNDING_MARGIN
+                val drift = flipRound + pivotRound + abs(change) * relativePivotError +
+                    abs(coefficient) * rowErrorScale
+                if (drift > stepDrift) stepDrift = drift
+            }
+        }
+        if (!finite || !stepDrift.isFinite() || stepDrift > remainingDrift) return Double.NaN
+        flipDelta?.forEachStored { i, _ -> if (i != row) beta[i] = next[i] }
         spike.forEachStored { i, _ -> if (i != row) beta[i] = next[i] }
         beta[row] = entered
-        return true
+        return accumulatedDrift + stepDrift
     }
 
     /*
@@ -864,7 +954,8 @@ internal class DualSimplexPhase(
         const val MIX_MULTIPLIER_1: Long = -4658895280553007687L
         const val MIX_MULTIPLIER_2: Long = -7723592293110705685L
         const val CANCEL_POLL: Int = 32
-        const val DUAL_VALUE_REFRESH_INTERVAL: Int = 8
+        const val PIVOT_RELATIVE_ERROR: Double = 1e-7
+        const val ROUNDING_MARGIN: Double = 1.0e-14
 
         // Widening rounds before the basis goes to the primal: past 1e15 a seat swamps double precision.
         const val MAX_ARTIFICIAL_WIDENINGS: Int = 2

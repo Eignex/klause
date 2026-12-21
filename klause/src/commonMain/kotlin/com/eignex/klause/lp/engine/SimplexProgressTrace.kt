@@ -14,7 +14,14 @@ internal enum class SimplexProfilePhase {
 
 internal enum class SimplexPhase { DUAL, BOXED_DUAL, PRIMAL_FEASIBILITY, PRIMAL_OBJECTIVE }
 
-internal enum class SimplexBasisOperation { DENSE_FTRAN, DENSE_BTRAN, ENTERING_FTRAN, PIVOTAL_BTRAN, WEIGHT_FTRAN }
+internal enum class SimplexBasisOperation {
+    DENSE_FTRAN,
+    DENSE_BTRAN,
+    ENTERING_FTRAN,
+    FLIP_FTRAN,
+    PIVOTAL_BTRAN,
+    WEIGHT_FTRAN,
+}
 
 internal data class SimplexDualStart(
     val column: Int,

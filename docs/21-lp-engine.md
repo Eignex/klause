@@ -42,9 +42,10 @@ the active costs. Dual simplex uses exact steepest-edge weights from all-logical
 starts and carried bases (persisted across refactorizations, factor copies, and
 extended cut bases), falling back to verified Devex when weight solves stay
 dense or carried weights are unavailable, paired with bound-flipping ratio
-selection. Sparse spikes and pivotal rows update values and prices across
-pivots, with fresh solves required before terminal feasibility and pricing
-claims. Budget stops may retain an iterate for downstream bound checking.
+selection. Sparse spikes, bound-flip updates and pivotal rows update values and prices
+across pivots until refactorization or drift triggers a refresh, with fresh
+solves required before terminal feasibility and pricing claims. Budget stops
+may retain an iterate for downstream bound checking.
 
 Power-of-two scaling guards lost nonzeros, overflow and underflow, and results map
 back to unscaled authority. Its equilibration kernel lives in `util` and rounds each
