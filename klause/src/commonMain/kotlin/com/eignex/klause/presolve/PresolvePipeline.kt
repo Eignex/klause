@@ -8,6 +8,7 @@ import com.eignex.klause.lp.bounding.presolveComponentProof
 import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.lp.relaxation.LpSourcePreparation
 import com.eignex.klause.propagation.BakedProblem
+import com.eignex.klause.propagation.BuiltInPropagationProjectionProvider
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.baked
@@ -15,9 +16,7 @@ import com.eignex.klause.propagation.difference.withDifferenceSystem
 import com.eignex.klause.propagation.reusesBake
 import com.eignex.klause.propagation.rootConstructionEntries
 import com.eignex.klause.solver.PreparedFactorProjections
-import com.eignex.klause.solver.PropagationCapability
 import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.defaultExecutionCapabilities
 import com.eignex.klause.solver.isClausal
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.LpHarvestReport
@@ -259,7 +258,7 @@ object PresolvePipeline {
         ) { token, observation ->
             val selected = projections?.forEngineView(prebaked)
             val propagationSupported = selected?.supportsPropagation ?: prebaked.factors.all {
-                it.defaultExecutionCapabilities().propagation != PropagationCapability.UNSUPPORTED
+                BuiltInPropagationProjectionProvider.select(it) != null
             }
             if (!propagationSupported) {
                 observation?.outcome = PresolveInvocationOutcome.ELIGIBILITY_SKIP

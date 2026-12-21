@@ -11,6 +11,7 @@ import com.eignex.klause.propagation.BuiltInPropagationProjectionProvider
 import com.eignex.klause.propagation.PropagationProblem
 import com.eignex.klause.propagation.PropagationProjection
 import com.eignex.klause.propagation.PropagationProjectionProvider
+import com.eignex.klause.propagation.propagatorProjection
 import com.eignex.klause.solver.AssignmentCheckCapability
 import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.PropagationCapability
@@ -113,7 +114,7 @@ class OpenWitnessTest {
             check(selecting)
             if (factor is Product) {
                 PropagationProjection(PropagationCapability.SOUND_FILTERING, AssignmentCheckCapability.EXACT) { view ->
-                    BuiltInPropagationProjectionProvider.create(view, null)
+                    view.propagatorProjection()
                 }
             } else BuiltInPropagationProjectionProvider.select(factor)
         })

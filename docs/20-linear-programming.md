@@ -528,8 +528,12 @@ rows. A custom emitter must preserve every source solution and is rebuilt agains
 live domains, which disables retained layouts. A sound relaxation supplies bounds
 and refutations, not feasibility: real leaf completion keeps the original built-in
 source rows, and omitting a row never removes its constraint from the witness check.
-Circuit arcs, Boolean RLT rows and scheduling families use only factors that keep
-their built-in descriptors.
+The built-in sound descriptor also admits structured rows emitted across
+factors. Circuit, Cumulative, Diffn, non-affine AllDifferent and
+SymmetricAllDifferent retain this descriptor even when the per-factor emitter
+has no rows. Omitting their relaxation disables the corresponding structured
+rows. Boolean RLT rows also require built-in selection. The LP preparation cache
+follows source and row-layout identity independently of descriptor reuse.
 
 Regular and MDD projections share layered-flow row buffers and emission; each provider
 owns arc enumeration, auxiliary identities and preparation admission. GCC and NValue

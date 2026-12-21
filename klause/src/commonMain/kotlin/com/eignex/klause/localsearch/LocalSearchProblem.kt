@@ -8,7 +8,6 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.PreparedFactorProjections
 import com.eignex.klause.solver.ScoringCapability
-import com.eignex.klause.solver.defaultExecutionCapabilities
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.pollStop
 import com.eignex.util.arrays.emptyIntArray
@@ -137,7 +136,8 @@ class LocalSearchProblem private constructor(
             val steps = sequence<LocalSearchOccurrences?> {
                 val occurrences = collectOccurrences(problem, cancellation) { fid, _ ->
                     val scoring = selection?.capabilities(fid)?.scoring
-                        ?: problem.factors[fid].defaultExecutionCapabilities().scoring
+                        ?: BuiltInScoringProjectionProvider.select(problem.factors[fid])?.capability
+                        ?: ScoringCapability.UNSUPPORTED
                     check(scoring != ScoringCapability.UNSUPPORTED) { "unsupported local-search route for factor $fid" }
                     scoring != ScoringCapability.INERT
                 }

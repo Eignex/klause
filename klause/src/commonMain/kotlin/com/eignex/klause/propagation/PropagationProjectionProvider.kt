@@ -1,10 +1,19 @@
 package com.eignex.klause.propagation
 
+import com.eignex.klause.factor.arithmetic.*
+import com.eignex.klause.factor.bool.*
+import com.eignex.klause.factor.circuit.Circuit
+import com.eignex.klause.factor.global.*
+import com.eignex.klause.factor.objective.ObjectiveBoundFactor
+import com.eignex.klause.factor.scheduling.*
+import com.eignex.klause.factor.symmetry.SymmetryHandling
+import com.eignex.klause.factor.table.*
+import com.eignex.klause.factor.tree.RootedTree
 import com.eignex.klause.ir.Factor
+import com.eignex.klause.propagation.difference.DifferenceSystem
 import com.eignex.klause.solver.AssignmentCheckCapability
-import com.eignex.klause.solver.FactorExecutionCapabilities
+import com.eignex.klause.solver.CONTINUOUS_ENFORCEMENT
 import com.eignex.klause.solver.PropagationCapability
-import com.eignex.klause.solver.defaultExecutionCapabilities
 
 /** Selects a deductive implementation from immutable source data; null refuses the finite route. */
 fun interface PropagationProjectionProvider {
@@ -50,25 +59,67 @@ class PropagationProjection internal constructor(
 
 /** Default finite deduction, including compatibility with custom factors implementing [Propagator]. */
 object BuiltInPropagationProjectionProvider : PropagationProjectionProvider {
-    internal fun create(factor: Factor, preparation: FactorProjectionPreparation?): Propagator {
-        val capabilities = factor.defaultExecutionCapabilities()
-        check(capabilities.propagation != PropagationCapability.UNSUPPORTED) {
-            "unsupported propagation route for ${factor::class.simpleName}"
-        }
-        return factor.buildPropagatorProjection(preparation).also {
-            check((it === NoPropagator) == (capabilities.propagation == PropagationCapability.INERT)) {
-                "propagation capability disagrees with projection"
-            }
-        }
-    }
+    private val filtering = finite(PropagationCapability.SOUND_FILTERING)
+    private val bounds = finite(PropagationCapability.BOUNDS_FILTERING)
+    private val domain = finite(PropagationCapability.DOMAIN_FILTERING)
+    private val realIndex = PropagationProjection(
+        PropagationCapability.BOUNDS_FILTERING, AssignmentCheckCapability.SOURCE_CERTIFICATION, null,
+        { view, _ -> RealElementPropagator(view as Element) }, true,
+    )
+    private val continuous = PropagationProjection(
+        PropagationCapability.INERT, AssignmentCheckCapability.SOURCE_CERTIFICATION, CONTINUOUS_ENFORCEMENT,
+        { _, _ -> NoPropagator }, true,
+    )
+    private val objective = PropagationProjection(
+        PropagationCapability.INERT, AssignmentCheckCapability.UNSUPPORTED,
+        "Objective cuts are enforced by the search objective, outside factor propagation.",
+        { _, _ -> NoPropagator }, true,
+    )
+    private val custom = PropagationProjection(
+        PropagationCapability.SOUND_FILTERING, AssignmentCheckCapability.UNSUPPORTED, null,
+        { view, _ -> view as Propagator }, true,
+    )
 
-    override fun select(factor: Factor): PropagationProjection? = select(factor.defaultExecutionCapabilities())
+    private fun finite(capability: PropagationCapability) = PropagationProjection(
+        capability, AssignmentCheckCapability.EXACT, null,
+        { view, preparation -> view.buildPropagatorProjection(preparation) }, true,
+    )
 
-    internal fun select(capabilities: FactorExecutionCapabilities): PropagationProjection? {
-        if (capabilities.propagation == PropagationCapability.UNSUPPORTED) return null
-        return PropagationProjection(
-            capabilities.propagation, capabilities.propagationCheck, capabilities.inertReason,
-            { view, preparation -> view.buildPropagatorProjection(preparation) }, true,
-        )
+    override fun select(factor: Factor): PropagationProjection? = when (factor) {
+        is Clause, is Cardinality, is PseudoBoolean, is ReifiedCardinality, is ReifiedPseudoBoolean -> filtering
+        is ArrayMinMax -> when {
+            !factor.isReal -> bounds
+            factor.leafEnforced -> continuous
+            else -> null
+        }
+        is Element -> if (factor.isReal) realIndex else domain
+        is AllDifferent -> when {
+            factor.isAffine -> if (factor.variables.reals.isEmpty()) filtering else continuous
+            factor.boundsConsistent && factor.presents.isEmpty() && factor.exceptSet.isEmpty() -> bounds
+            else -> domain
+        }
+        is Abs -> when {
+            factor.isReal -> continuous
+            factor.isAffine -> bounds
+            else -> domain
+        }
+        is DivMod -> if (factor.isWide) bounds else domain
+        is Power -> if (factor.base is Power.Coordinate.Integer) domain else continuous
+        is Product -> if (factor.isInteger) bounds else continuous
+        is Linear -> when {
+            factor.hasRealStorage || factor.realVars.isNotEmpty() -> continuous
+            factor.boolLits.isNotEmpty() || (factor.isImplied && factor.isRange) -> filtering
+            else -> bounds
+        }
+        is RealFiniteDomain -> if (factor.size == 0) filtering else continuous
+        is RealFunction -> continuous
+        is ObjectiveBoundFactor -> objective
+        is Increasing -> bounds
+        is Table, is RootedTree, is Mdd, is Regular, is GlobalCardinality, is NValue,
+        is SymmetricAllDifferent, is Inverse, is ValuePrecede -> domain
+        is Circuit, is Cumulative, is Diffn, is ComparisonClause, is Xor, is LexLess, is Sort,
+        is AllDifferentTuples, is GaussianXor, is DifferenceSystem, is SymmetryHandling -> filtering
+        is Propagator -> custom
+        else -> null
     }
 }
