@@ -16,7 +16,7 @@ private sealed interface AssertionFrame {
 
 // An explicit worklist keeps deep `and`/`let` nesting off the stack. Relations, arithmetic equalities and
 // `distinct` post directly; everything else is reified and forced true.
-internal fun Compiler.Builder.assert(top: SExpr) {
+internal fun Compiler.Builder.assert(top: SExpr) = withScopedBindings {
     val work = ArrayDeque<AssertionFrame>()
     work.addLast(AssertionFrame.Visit(top))
     while (work.isNotEmpty()) {

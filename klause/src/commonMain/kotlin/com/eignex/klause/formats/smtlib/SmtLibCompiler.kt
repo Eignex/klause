@@ -155,6 +155,17 @@ internal object Compiler {
             }
         }
 
+        internal inline fun <T> withScopedBindings(block: () -> T): T {
+            val savedScope = bindingScope
+            val savedDepth = savedScope.scopeNames.size
+            return try {
+                block()
+            } finally {
+                bindingScope = savedScope
+                while (bindingScope.scopeNames.size > savedDepth) popLetScope()
+            }
+        }
+
         override fun newBool(): Int = nextBool++
         internal fun newInt(): Int {
             val bounds = requireNotNull(semantics.effective.undeclaredIntegers)

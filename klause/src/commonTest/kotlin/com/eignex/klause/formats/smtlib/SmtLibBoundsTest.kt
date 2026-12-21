@@ -59,4 +59,25 @@ class SmtLibBoundsTest {
         assertEquals(4L, route.problem.intBounds.upper(y))
         assertTrue(source.model.intBounds.isOpenUpper(y))
     }
+
+    @Test
+    fun `failed bound inference inside a let body should not leak shadowed bindings`() {
+        val cases = listOf(
+            "real body" to "(declare-const x Int) (assert (= (let ((x 1)) 0.0) 0.0)) (assert (= x 2))",
+            "nonlinear body" to
+                "(declare-const x Int) (declare-const y Int) (assert (= (let ((x 1)) (* y y)) 4)) (assert (= x 2))",
+            "disjunction real body" to
+                "(declare-const x Int) (assert (or (= (let ((x 1)) 0.0) 0.0) (= x 3))) (assert (= x 2))",
+        )
+        for ((label, smt) in cases) {
+            val source = SmtLib.parse(smt)
+
+            val assignment = assertIs<OpenTheoryResult.Sat>(
+                BacktrackSolver.source(source.model).solve(),
+                label,
+            ).assignment
+
+            assertEquals("2", assignment.intValue(source.intVarNames.getValue("x")), label)
+        }
+    }
 }
