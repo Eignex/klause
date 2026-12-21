@@ -1,6 +1,5 @@
 package com.eignex.klause.propagation
 
-import com.eignex.klause.factor.bool.AffineXorPropagator
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.ClausePropagator
 import com.eignex.klause.factor.bool.GaussianXor
@@ -346,6 +345,28 @@ class PropagationSession private constructor(
         if (!inprocessingRootPending) setLevelMark(levelTop - 1, state.mark())
         if (inprocessingRootPending) PropagationResult.Implied.EMPTY else impliedSince(base)
     }
+
+    internal fun markRootUnsat() {
+        check(canSimplifyRoot)
+        bakedUnsat = PropagationResult.Unsat(conflictLevels = emptyIntArray())
+        setLevelMark(levelTop - 1, state.mark())
+    }
+
+    internal val attachedParityCount: Int get() = state.attachedParities?.size ?: 0
+
+    internal fun attachRootParities(parities: List<GaussianXor>): PropagationResult =
+        withRequiredInprocessingCancellation {
+            check(canSimplifyRoot)
+            val base = state.undoTop
+            state.setAttachedParities(parities)
+            val conflict = state.runAttachedParityFixpoint(cancellation)
+            inprocessingRootPending = state.runCancelled
+            if (conflict != null) {
+                return@withRequiredInprocessingCancellation revertAndUnsat(conflict).also { bakedUnsat = it }
+            }
+            if (!inprocessingRootPending) setLevelMark(levelTop - 1, state.mark())
+            if (inprocessingRootPending) PropagationResult.Implied.EMPTY else impliedSince(base)
+        }
 
     internal fun retireRootSource(factor: Int, literals: IntArray) {
         check(canSimplifyRoot && factor < problem.numFactors)
@@ -1622,16 +1643,6 @@ class PropagationSession private constructor(
         "learningPbDeclinedOverflow" to state.pbDeclinesOverflow,
         "learningPbDeclinedResource" to state.pbDeclinesResource,
     ).filterValues { it != 0L }
-
-    internal fun affineParityStatistics(factorId: Int): Map<String, Long> {
-        val owner = retainedState ?: return emptyMap()
-        check((problem.factors[factorId] as? GaussianXor)?.affineSeed != null)
-        return (owner.refPayload[factorId] as? AffineXorPropagator.Cache)?.observations() ?: mapOf(
-            "Fires" to 0L, "Resets" to 0L, "InsertedRows" to 0L, "Reductions" to 0L,
-            "Pins" to 0L, "Conflicts" to 0L, "WideReasons" to 0L, "InitializationWork" to 0L,
-            "ExpressionRowsUpdated" to 0L, "ExpressionRowsSkipped" to 0L,
-        )
-    }
 
     internal fun preparationStatistics(): Map<String, Long> =
         retainedState?.preparationStatistics() ?: retiredPreparationStatistics

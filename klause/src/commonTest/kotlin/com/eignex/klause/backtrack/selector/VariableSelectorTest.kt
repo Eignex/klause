@@ -52,14 +52,14 @@ class VariableSelectorTest {
     @Test
     fun `onConflict should fire on a propagation conflict`() {
         val problem = Problem(
-            numBoolVars = 2,
+            numBoolVars = 3,
             numIntVars = 0,
             intDomains = emptyArray(),
             factors = arrayOf<Factor>(
                 Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false))),
                 Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false))),
+                Clause(intArrayOf(Lit.make(1, false), Lit.make(2, true))),
+                Clause(intArrayOf(Lit.make(1, false), Lit.make(2, false))),
             ),
         )
         val h = CountingSelectors()

@@ -101,6 +101,13 @@ internal fun PropagationState.sharingMemory(sample: SharingMemoryObservation) {
         "pendingChannelingReferenceSlots" to pendingChanneling.size.toLong(),
         "atomCount" to atoms.intVar.size.toLong(),
     ))
+    attachedParities?.let { parities ->
+        sample.ownedReferences(parities, parities.size.toLong(), true)
+        for (i in parities.indices) {
+            sample.step()
+            parities[i].sharingMemory(sample)
+        }
+    }
     reasonIndexMemory(sample)
 }
 

@@ -59,6 +59,17 @@ against permanent root facts. It reuses the source-occurrence index when availab
 and retains progress across slices, invalidating candidates as relevant facts or
 learned generations change.
 
+Parity recovery (`ParityInprocessingPass`) runs at the first unconditional complete
+root and again only after new permanent Boolean pins arrive, subject to
+`inprocessingWork` and `inprocessingRootWork`. It scans source clauses and learned
+binaries under a bounded scratch budget for binary and ternary parity encodings,
+decomposes connected components, and performs compact GF(2) elimination per component.
+Derived root contradictions close the root directly; derived unit pins enter the
+shared clause database as permanent root facts; and surviving coupled components
+attach compact `AffineXorSeed` (`GaussianXor`) propagators to the active
+[PropagationSession](../klause/src/commonMain/kotlin/com/eignex/klause/propagation/PropagationSession.kt)
+while leaving source clauses and variable IDs intact.
+
 A shortened source clause enters as a permanent session-local replacement before
 its watches retire. The immutable source stays available for reasons. A shortened
 learned clause keeps its imported origin and a stable

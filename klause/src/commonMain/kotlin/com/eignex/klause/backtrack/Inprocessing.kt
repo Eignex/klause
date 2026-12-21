@@ -43,6 +43,8 @@ internal interface InprocessingPass {
 
     fun rootPublished() = Unit
 
+    fun needsInitialRoot(session: PropagationSession): Boolean = false
+
     fun hasContinuation(session: PropagationSession): Boolean = false
 
     fun continueAtRoot(
@@ -198,7 +200,8 @@ internal class Inprocessing(
             session.learnedClauseCount.toLong() - lastCount >= params.inprocessingGrowth
         val ordinaryDue = !warming && (restartDue || intervalDue || growthDue) &&
             elapsed >= params.inprocessingCooldown
-        if (!ordinaryDue && passes.none { it.hasContinuation(session) }) return false
+        val initialDue = !ordinaryDue && passes.any { it.needsInitialRoot(session) }
+        if (!ordinaryDue && !initialDue && passes.none { it.hasContinuation(session) }) return false
         if (ordinaryDue) {
             lastWork = work
             lastCount = session.learnedClauseCount
@@ -207,6 +210,7 @@ internal class Inprocessing(
         val offered = params.inprocessingWork - repaid
         if (offered == 0L || params.cancellation() || session.cancelRequested) return false
         val trigger = when {
+            initialDue -> "inprocessInitialRootTriggers"
             !ordinaryDue -> "inprocessRetirementContinuationTriggers"
             restartDue -> "inprocessRestartTriggers"
             else -> "inprocessWorkTriggers"
@@ -225,9 +229,12 @@ internal class Inprocessing(
                         }
                         val containingWork = (offered - (session.work - start)).coerceAtLeast(0L)
                         if (containingWork == 0L) return@withInprocessingCancellation
-                        val pass = passes[nextPass]
-                        nextPass = (nextPass + 1) % passes.size
+                        val pass = if (initialDue) passes[it] else passes[nextPass].also {
+                            nextPass = (nextPass + 1) % passes.size
+                        }
                         if (ordinaryDue && pass.optionalWorkDue(work, params)) {
+                            pass.run(session, params, stats, containingWork)
+                        } else if (pass.needsInitialRoot(session)) {
                             pass.run(session, params, stats, containingWork)
                         } else if (pass.hasContinuation(session)) {
                             pass.continueAtRoot(session, params, stats, containingWork)
@@ -282,6 +289,8 @@ internal class Inprocessing(
         fun from(params: BacktrackParams, stats: SearchStatsSink? = null): Inprocessing? {
             if (!params.assumptions.isEmpty || !params.assumptions.deductions.isEmpty) return null
             val passes = buildList {
+                // Parity recovery runs first so GF(2) root units and GaussianXor systems exist before other passes.
+                if (params.inprocessingWork > 0L && params.inprocessingRootWork > 0L) add(ParityInprocessingPass())
                 // Subsumption before vivification: it only shrinks the database, so vivification probes the
                 // surviving clauses instead of ones about to be dropped.
                 if (params.rootProbeBatch > 0) add(RootProbingPass())

@@ -388,9 +388,7 @@ propagation and conflict accounting.
 ## Worker recipes
 
 Recipes select workers from model structure. Explicit pools, heuristic backtrack
-edits and source annotations retain their composition. Private parity preparation
-in a curated clausal pool respects caller scratch, private-byte and work limits
-without expanding its roster or learned-memory allowance. Defaults live in
+edits and source annotations retain their composition. Defaults live in
 [portfolio construction](../klause/src/commonMain/kotlin/com/eignex/klause/portfolio).
 
 ### Roles and the mixed roster

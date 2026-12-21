@@ -660,139 +660,92 @@ class FiniteExecutionTest {
         }
     }
 
+    private fun clausalParityBase(): List<Clause> = (0 until 128).flatMap { row ->
+        listOf(1, 2, 4, 7).map { mask ->
+            Clause(IntArray(3) { Lit.make(row + 2 * (row / 16) + it, mask and (1 shl it) == 0) })
+        }
+    } + Clause(IntArray(8) { Lit.make(18 * it, true) })
+
+    private fun clausalParityPortfolios(): List<Pair<FiniteEngine, ExecutionOptions>> = listOf(
+        FiniteEngine.MIXED to ExecutionOptions(ExecutionOption.sliceWork(1_000L)),
+        FiniteEngine.BACKTRACK to ExecutionOptions(
+            ExecutionOption.arms(2),
+            ExecutionOption.backtrackArmsByLabel(listOf("first-fail")),
+        ),
+    )
+
     @Test
-    fun `private rebuild budgets should preserve the default clausal source pool`() {
-        for (options in listOf(
-            ExecutionOptions(ExecutionOption.privateRebuildBytes(4_194_304L)),
-            ExecutionOptions.parse(listOf("private-rebuild-bytes=4194304")),
-            ExecutionOptions(ExecutionOption.privateRebuildWork(0L)),
-            ExecutionOptions.parse(listOf("private-rebuild-work=0")),
-            ExecutionOptions(ExecutionOption.learnedMemoryScratchBytes(4_194_304L)),
-            ExecutionOptions.parse(listOf("learned-memory-scratch-bytes=4194304")),
-            ExecutionOptions(ExecutionOption.privateRebuildWork(0L),
-                ExecutionOption.learnedMemoryScratchBytes(4_194_304L)),
-            ExecutionOptions.parse(listOf("private-rebuild-work=0", "learned-memory-scratch-bytes=4194304")),
-            ExecutionOptions(ExecutionOption.privateRebuildWork(-1L),
-                ExecutionOption.learnedMemoryScratchBytes(4_194_304L)),
-            ExecutionOptions.parse(listOf("private-rebuild-work=-1", "learned-memory-scratch-bytes=4194304")),
-        )) {
-            val problem = Problem.of(2, 0, emptyArray(), arrayOf(
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-            ))
-            val shape = FiniteSolveShape(problem, false, false, null, null, 0, null)
+    fun `in-search parity should find valid witnesses for clausal parity models across portfolios`() {
+        val satClauses = clausalParityBase() + Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true)))
+        val satProblem = Problem.of(144, 0, emptyArray(), satClauses.toTypedArray())
+
+        for ((engine, options) in clausalParityPortfolios()) {
+            val samples = mutableListOf<Sample>()
             val request = SourceExecutionPolicy(lpCeiling = LpConfig.OFF).finiteRequest(
-                shape, FiniteEngine.MIXED, presolveConfig = PresolveConfig.NONE,
-                executionOptions = options, nodeBudget = NodeBudget(8),
+                FiniteSolveShape(satProblem, false, false, null, null, 0, null),
+                engine,
+                presolveConfig = PresolveConfig.NONE,
+                executionOptions = options,
+                nodeBudget = NodeBudget(5_000),
             )
-
-            val result = FinitePipeline.solve(request, FiniteSolveCallbacks({}, {}))
-
-            val completed = assertIs<FiniteSolveOutcome.Completed>(result.outcome)
+            val completed = assertIs<FiniteSolveOutcome.Completed>(
+                FinitePipeline.solve(request, FiniteSolveCallbacks({ samples += it }, {})).outcome,
+            )
             assertEquals(FiniteSolveVerdict.SAT, completed.verdict)
-            assertEquals(listOf("ls/probsat/plain", "bt/clausal-balanced"),
-                completed.stats.portfolio.arms.map { it.label })
+            assertTrue(samples.isNotEmpty())
+            for (sample in samples) {
+                assertEquals(satProblem.numBoolVars, sample.numBoolVars)
+                assertTrue(satClauses.all { clause ->
+                    clause.literals.any { Lit.evaluate(it, sample.boolValue(Lit.variable(it))) }
+                })
+            }
             assertTrue(completed.stats.portfolio.arms.all { it.faults == 0L && it.failures == 0L })
+            if (engine == FiniteEngine.MIXED) {
+                assertEquals(
+                    listOf("ls/probsat/plain", "bt/clausal-balanced"),
+                    completed.stats.portfolio.arms.map { it.label },
+                )
+            }
         }
     }
 
     @Test
-    fun `ordinary private defaults should honor explicit work controls`() {
-        for ((enabled, options) in listOf(
-            true to ExecutionOptions(ExecutionOption.sliceWork(1_000L)),
-            false to ExecutionOptions(ExecutionOption.sliceWork(1_000L), ExecutionOption.privateRebuildWork(0L),
-                ExecutionOption.privateRebuildBytes(4_194_304L)),
-            false to ExecutionOptions.parse(listOf("slice-work=1000",
-                "private-rebuild-work=0", "private-rebuild-bytes=4194304")),
-        )) {
-            val parity = (0 until 128).flatMap { row ->
-                listOf(1, 2, 4, 7).map { mask ->
-                    Clause(IntArray(3) { Lit.make(row + 2 * (row / 16) + it, mask and (1 shl it) == 0) })
-                }
-            } + Clause(IntArray(8) { Lit.make(18 * it, true) })
-            val contradiction = listOf(
+    fun `in-search parity should prove unsat for inconsistent clausal parity models across portfolios`() {
+        val unsatProblem = Problem.of(
+            144,
+            0,
+            emptyArray(),
+            (clausalParityBase() + listOf(
                 Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
                 Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false))),
                 Clause(intArrayOf(Lit.make(0, false), Lit.make(2, true))),
                 Clause(intArrayOf(Lit.make(0, false), Lit.make(2, false))),
-            )
-            val problem = Problem.of(144, 0, emptyArray(), (parity + contradiction).toTypedArray())
-            val shape = FiniteSolveShape(problem, false, false, null, null, 0, null)
+            )).toTypedArray(),
+        )
+
+        for ((engine, options) in clausalParityPortfolios()) {
             val request = SourceExecutionPolicy(lpCeiling = LpConfig.OFF).finiteRequest(
-                shape, FiniteEngine.MIXED, presolveConfig = PresolveConfig.NONE,
-                executionOptions = options, nodeBudget = NodeBudget(50_000),
+                FiniteSolveShape(unsatProblem, false, false, null, null, 0, null),
+                engine,
+                presolveConfig = PresolveConfig.NONE,
+                executionOptions = options,
+                nodeBudget = NodeBudget(5_000),
             )
-
-            val result = FinitePipeline.solve(request, FiniteSolveCallbacks({}, {}))
-
-            val completed = assertIs<FiniteSolveOutcome.Completed>(result.outcome)
+            val completed = assertIs<FiniteSolveOutcome.Completed>(
+                FinitePipeline.solve(request, FiniteSolveCallbacks({}, {})).outcome,
+            )
             assertEquals(FiniteSolveVerdict.UNSAT, completed.verdict)
-            val learning = completed.stats.search.learning
-            val consumers = if (enabled) 1L else 0L
-            assertEquals(consumers, learning["privateRebuildParityJointFactors"] ?: 0L)
-            assertEquals(consumers, learning["privateRebuildAutomaticAttempts"] ?: 0L)
-            assertEquals(if (enabled) 4_194_304L else 0L,
-                learning["privateRebuildAutomaticByteLimit"] ?: 0L)
-            assertEquals(if (enabled) 1_048_576L else 0L,
-                learning["privateRebuildAutomaticCanonicalScratchLimit"] ?: 0L)
-            assertEquals(consumers, learning["privateRebuildConsumers"] ?: 0L)
-            assertEquals(consumers, learning["privateRebuildRetired"] ?: 0L)
-            assertEquals(listOf("ls/probsat/plain", "bt/clausal-balanced"),
-                completed.stats.portfolio.arms.map { it.label })
             assertTrue(completed.stats.portfolio.arms.all { it.faults == 0L && it.failures == 0L })
         }
     }
 
     @Test
-    fun `automatic private rebuilding should reach the source portfolio`() {
+    fun `explicit source proof tasks should decline incompatible backtrack recipes`() {
         for (options in listOf(
             ExecutionOptions(ExecutionOption.arms(2),
                 ExecutionOption.backtrackArmsByLabel(listOf("first-fail")),
-                ExecutionOption.privateRebuildWork(-1L), ExecutionOption.learnedMemoryScratchBytes(4_194_304L)),
-            ExecutionOptions.parse(listOf("arms=2", "bt-arm=first-fail", "private-rebuild-work=-1",
-                "learned-memory-scratch-bytes=4194304")),
-        )) {
-            val clauses = (0 until 128).flatMap { row ->
-                listOf(1, 2, 4, 7).map { mask ->
-                    Clause(IntArray(3) { Lit.make(row + 2 * (row / 16) + it, mask and (1 shl it) == 0) })
-                }
-            } + Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))) +
-                Clause(IntArray(8) { Lit.make(18 * it, true) })
-            val problem = Problem.of(144, 0, emptyArray(), clauses.toTypedArray())
-            val shape = FiniteSolveShape(problem, false, false, null, null, 0, null)
-            val request = SourceExecutionPolicy(lpCeiling = LpConfig.OFF).finiteRequest(
-                shape, FiniteEngine.BACKTRACK, presolveConfig = PresolveConfig.NONE,
-                executionOptions = options, nodeBudget = NodeBudget(5_000),
-            )
-            val samples = mutableListOf<Sample>()
-
-            val result = FinitePipeline.solve(request, FiniteSolveCallbacks({ samples += it }, {}))
-
-            val completed = assertIs<FiniteSolveOutcome.Completed>(result.outcome)
-            assertEquals(FiniteSolveVerdict.SAT, completed.verdict)
-            assertTrue(samples.isNotEmpty())
-            for (sample in samples) {
-                assertEquals(problem.numBoolVars, sample.numBoolVars)
-                assertTrue(clauses.all { clause ->
-                    clause.literals.any { Lit.evaluate(it, sample.boolValue(Lit.variable(it))) }
-                })
-            }
-            val learning = completed.stats.search.learning
-            assertTrue(learning.getValue("privateRebuildAutomaticAdmitted") > 0L)
-            assertTrue(learning.getValue("privateRebuildConsumers") > 0L)
-            assertTrue(learning.getValue("privateRebuildSourceAccepted") > 0L)
-            assertEquals(learning.getValue("privateRebuildConsumers"), learning["privateRebuildRetired"])
-            assertTrue(completed.stats.portfolio.booleanProof.isEmpty())
-            assertTrue(completed.stats.portfolio.arms.all { it.faults == 0L && it.failures == 0L })
-        }
-    }
-
-    @Test
-    fun `explicit source proof tasks should decline private rebuild recipes`() {
-        for (options in listOf(
-            ExecutionOptions(ExecutionOption.arms(2),
-                ExecutionOption.backtrackArmsByLabel(listOf("first-fail")),
-                ExecutionOption.privateRebuildWork(65_536L), ExecutionOption.booleanProofTasks(true)),
-            ExecutionOptions.parse(listOf("arms=2", "bt-arm=first-fail", "private-rebuild-work=65536",
+                ExecutionOption.luby(8L), ExecutionOption.booleanProofTasks(true)),
+            ExecutionOptions.parse(listOf("arms=2", "bt-arm=first-fail", "luby=8",
                 "boolean-proof-tasks=true")),
         )) {
             val problem = Problem.of(2, 0, emptyArray(), arrayOf(

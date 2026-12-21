@@ -8,7 +8,7 @@ import com.eignex.klause.util.pollStop
 import com.eignex.util.numbers.saturatedAdd
 import kotlin.time.TimeSource
 
-internal enum class InprocessingKind { Root, Probe, Subsumption, Vivification }
+internal enum class InprocessingKind { Root, Probe, Subsumption, Vivification, Parity }
 
 internal class InprocessingSpending(private val kind: InprocessingKind) {
     private var debt = 0L
@@ -26,6 +26,7 @@ internal class InprocessingSpending(private val kind: InprocessingKind) {
             InprocessingKind.Probe -> params.inprocessingProbeWork
             InprocessingKind.Subsumption -> params.inprocessingSubsumeWork
             InprocessingKind.Vivification -> params.inprocessingVivifyWork
+            InprocessingKind.Parity -> minOf(params.inprocessingRootWork, ParityInprocessingPass.DEFAULT_WORK_CAP)
         }
         val repaid = minOf(debt, limit)
         debt -= repaid

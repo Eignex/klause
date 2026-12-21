@@ -169,8 +169,6 @@ internal fun backtrackOverride(p: ExecutionOptionReader, allowSelectors: Boolean
     val inprocessingCadence = p[ExecutionOption.inprocessingCadence]
     val rootSimplification = p[ExecutionOption.rootSimplification]
     val rootSimplifyBatch = p[ExecutionOption.rootSimplifyBatch]
-    val privateRebuildWork = p[ExecutionOption.privateRebuildWork]
-    val privateRebuildBytes = p[ExecutionOption.privateRebuildBytes]
     val rootProbeBatch = p[ExecutionOption.rootProbeBatch]
     val rootProbeWork = p[ExecutionOption.rootProbeWork]
     val rootProbeImplications = p[ExecutionOption.rootProbeImplications]
@@ -213,7 +211,6 @@ internal fun backtrackOverride(p: ExecutionOptionReader, allowSelectors: Boolean
         learnedMemoryBytes, learnedMemoryWork, learnedMemoryScratchBytes,
         subsumption, subsumeBatch, inprocessingCadence, rootSimplification, rootSimplifyBatch, rootProbeBatch, rootProbeWork,
         rootProbeImplications, rootProbeBinaryGate, rootProbeGeneralGate,
-        privateRebuildWork, privateRebuildBytes,
         inprocessingWork, inprocessingRootWork, inprocessingProbeWork, inprocessingSubsumeWork,
         inprocessingVivifyWork, inprocessingInterval, inprocessingGrowth, inprocessingCooldown,
         inprocessingWarmupWork, inprocessingProbeInterval,
@@ -250,8 +247,6 @@ internal fun backtrackOverride(p: ExecutionOptionReader, allowSelectors: Boolean
         inprocessingCadence?.let { out = out.copy(inprocessingCadence = it) }
         rootSimplification?.let { out = out.copy(rootSimplification = it) }
         rootSimplifyBatch?.let { out = out.copy(rootSimplifyBatch = it) }
-        privateRebuildWork?.let { out = out.copy(privateRebuildWork = it) }
-        privateRebuildBytes?.let { out = out.copy(privateRebuildBytes = it) }
         rootProbeBatch?.let { out = out.copy(rootProbeBatch = it) }
         rootProbeWork?.let { out = out.copy(rootProbeWork = it) }
         rootProbeImplications?.let { out = out.copy(rootProbeImplications = it) }

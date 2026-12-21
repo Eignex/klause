@@ -26,8 +26,8 @@ internal enum class ExecutionOptionScope(select: ExecutionOption.Companion.() ->
             rephaseInterval, maxLearned, lbdGlue, tieredDb, learnedMemoryBytes, learnedMemoryWork,
             learnedMemoryScratchBytes, midLbd, vivification, vivifyBatch, subsumption, subsumeBatch,
             inprocessingCadence, rootSimplification, rootSimplifyBatch, rootProbeBatch, rootProbeWork,
-            rootProbeImplications, rootProbeBinaryGate, rootProbeGeneralGate, privateRebuildWork,
-            privateRebuildBytes, inprocessingWork, inprocessingRootWork, inprocessingProbeWork,
+            rootProbeImplications, rootProbeBinaryGate, rootProbeGeneralGate, inprocessingWork,
+            inprocessingRootWork, inprocessingProbeWork,
             inprocessingSubsumeWork, inprocessingVivifyWork, inprocessingInterval, inprocessingGrowth,
             inprocessingCooldown, inprocessingWarmupWork, inprocessingProbeInterval, lpAutoOffReprobe,
             lpComponentSplit, lpComponentReuse, lpAdaptiveWork, lpBranching, lpDirectionalAdvice, lpRootCuts,
@@ -37,7 +37,6 @@ internal enum class ExecutionOptionScope(select: ExecutionOption.Companion.() ->
         )
     }),
     BACKTRACK_SELECTORS({ setOf(variableSelector, valueSelector) }),
-    REBUILD_BUDGET({ setOf(privateRebuildWork, privateRebuildBytes, learnedMemoryScratchBytes) }),
     BACKTRACK_POOL({ setOf(backtrackArmsByLabel) }),
     LOCAL_SEARCH({
         setOf(

@@ -36,8 +36,8 @@ import kotlin.test.assertTrue
 
 class BooleanProofPortfolioTest {
     private val context = BooleanProofContext(SourceScope(SourceRevision("fixture", "exact-cnf")), "identity:0")
-    private val problem = Problem(5, 0, emptyArray(), Array(8) { mask ->
-        Clause(IntArray(3) { bit -> Lit.make(bit + 2, mask and (1 shl bit) != 0) })
+    private val problem = Problem(6, 0, emptyArray(), Array(16) { mask ->
+        Clause(IntArray(4) { bit -> Lit.make(bit + 2, mask and (1 shl bit) != 0) })
     }).bake()
 
     @Test
@@ -53,7 +53,7 @@ class BooleanProofPortfolioTest {
 
     @Test
     fun `a separate baked generation should decline despite identical clause objects`() {
-        val foreign = Problem(5, 0, emptyArray(), problem.factors).bake()
+        val foreign = Problem(problem.numBoolVars, 0, emptyArray(), problem.factors).bake()
         val invocation = EngineInvocation(foreign.prepareExecutionPlan(), ModelIdentity.of(problem))
         val scenario = PortfolioScenario(1, 2, Kind.CSP, EngineMix.BACKTRACK,
             btPool = listOf { BacktrackCatalog.byLabel("first-fail") })
@@ -211,7 +211,12 @@ class BooleanProofPortfolioTest {
 
     @Test
     fun `a source probe should split a live decision beyond caller and root pins`() {
-        val pinned = Problem(5, 0, emptyArray(), problem.factors + Clause(intArrayOf(Lit.make(1, true)))).bake()
+        val pinned = Problem(
+            problem.numBoolVars,
+            0,
+            emptyArray(),
+            problem.factors + Clause(intArrayOf(Lit.make(1, true))),
+        ).bake()
         val pins = mapOf(0 to true)
         val scoped = context.copy(scope = context.scope.copy(condition = SourceCondition(bools = pins)))
         val params = List(2) {

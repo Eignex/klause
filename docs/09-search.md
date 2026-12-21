@@ -402,10 +402,10 @@ stateless propagation projections and occurrence indexes; incremental payloads,
 scratch, watchers and failure contexts belong to each state. Undo discards pending
 failure context, and fresh presolve rebuilds keep the originating cancellation token;
 see [presolve](07-presolve.md).
-An owned affine seed lets joint parity propagation share immutable source rows
-while keeping its assigned-fact basis and observations per state. The
-[private worker contract](07-presolve.md#private-worker-qualification) defines
-its grants, cache reset and bounded reasons.
+An attached `AffineXorSeed` (`GaussianXor`) runs joint parity propagation directly
+inside the session fixpoint after unit propagation settles, sharing immutable compact
+source rows while keeping its incremental trail-head basis cache per state and
+invalidating it on Boolean undo; see [safe roots](11-search-policies.md#safe-roots).
 
 Learned integer rows install dynamic bound-event subscriptions distinct from
 static source indexes, so retirement and compaction preserve surviving
