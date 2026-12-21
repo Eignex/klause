@@ -184,7 +184,7 @@ class ExecutionOption<T> private constructor(
 
         /** Shared decision and heuristic instruction allowance; null means unlimited. */
         val nodeLimit: ExecutionOption<Long?> = ExecutionOption(
-            "node-limit",
+            NODE_LIMIT_KEY,
             ValueKind.ALLOWANCE,
             CAT_GENERAL,
             "Shared decision and heuristic instruction allowance.",
@@ -1249,7 +1249,14 @@ class ExecutionOption<T> private constructor(
                 booleanProofTasks,
                 reseedStaleThreshold,
                 lsResiduals, lsPhaseTimes, backtrackArmsByLabel,
-            ).associateBy { it.id }
+            ).let { options ->
+                val indexed = options.associateBy { it.id }
+                check(indexed.size == options.size) { "duplicate execution option ID" }
+                check(options.all { option -> ExecutionOptionScope.entries.any { option in it } }) {
+                    "execution option without a consumer"
+                }
+                indexed
+            }
         }
     }
 }
@@ -1282,15 +1289,12 @@ class ExecutionOptions private constructor(
     fun withNumericalCompletion(): ExecutionOptions = ExecutionOptions(values, malformed, originalPairs, true)
 
     /** Whether an arm count or engine-mix count was supplied explicitly. */
-    val explicitArms: Boolean get() = listOf("arms", "ls", "bt").any { it in values }
+    val explicitArms: Boolean get() = ExecutionOptionScope.ARM_COUNTS.keys.any { it in values }
 
     internal val privateRebuildBudgetOnly: Boolean
         get() {
-            val overrides = values.keys.filter { it in BACKTRACK_OVERRIDE_KEYS }
-            return overrides.isNotEmpty() && overrides.all {
-                it == "private-rebuild-work" || it == "private-rebuild-bytes" ||
-                    it == "learned-memory-scratch-bytes"
-            }
+            val overrides = values.keys.filter { it in ExecutionOptionScope.BACKTRACK.keys }
+            return overrides.isNotEmpty() && overrides.all { it in ExecutionOptionScope.REBUILD_BUDGET.keys }
         }
 
     internal fun reader(): ExecutionOptionReader {
@@ -1298,8 +1302,15 @@ class ExecutionOptions private constructor(
         return CapturedExecutionOptionReader(values.toMutableMap())
     }
 
-    internal fun without(vararg keys: String): ExecutionOptions = ExecutionOptions(
-        values - keys.toSet(),
+    internal fun without(vararg options: ExecutionOption<*>): ExecutionOptions =
+        excluding(options.mapTo(mutableSetOf()) { it.id })
+
+    internal fun without(scope: ExecutionOptionScope): ExecutionOptions = excluding(scope.keys)
+
+    internal fun without(vararg keys: String): ExecutionOptions = excluding(keys.toSet())
+
+    private fun excluding(keys: Set<String>): ExecutionOptions = ExecutionOptions(
+        values - keys,
         malformed,
         originalPairs.filter { it.substringBefore('=') !in keys },
         numericalCompletion,

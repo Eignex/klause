@@ -14,6 +14,15 @@ import kotlin.test.assertTrue
 
 class EngineParamsTest {
     @Test
+    fun `ineffective numeric settings should retain input order and unknown keys`() {
+        val provided = listOf("smooth-prob", "noise", "unknown", "initial-temp", "cb", "smooth-prob")
+
+        val unused = ineffectiveNumerics("walksat", setOf("sa"), provided)
+
+        assertEquals(listOf("smooth-prob", "unknown", "cb", "smooth-prob"), unused)
+    }
+
+    @Test
     fun `row admission should reach workers independently of integer learning`() {
         for (admission in listOf(false, true)) {
             val base = com.eignex.klause.backtrack.BacktrackParams(
