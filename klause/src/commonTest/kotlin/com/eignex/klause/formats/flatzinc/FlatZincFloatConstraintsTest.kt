@@ -72,4 +72,30 @@ class FlatZincFloatConstraintsTest {
             }
         }
     }
+
+    @Test
+    fun `float range should reject an unrepresentable integer upper endpoint`() {
+        for (upper in listOf("9007199254740993", "9007199254740995", "9223372036854775807")) {
+            assertFailsWith<UnsupportedFlatZincException> {
+                parseFlatZinc(
+                    "var 0.0..$upper: x; constraint float_eq(x, 9007199254740996.0); solve satisfy;",
+                    exactFloats = true,
+                )
+            }
+        }
+    }
+
+    @Test
+    fun `float range should accept an exact binary64 integer upper endpoint`() {
+        val program = parseFlatZinc(
+            "var 0.0..9007199254740994: x; constraint float_eq(x, 9007199254740994.0); solve satisfy;",
+            exactFloats = true,
+        )
+
+        val result = assertIs<SolveResult.Sat>(
+            BacktrackSolver(program.problem.bake()).solve(BacktrackParams(randomSeed = 0L)),
+        )
+
+        assertEquals(9007199254740994.0, result.assignment.reals[0])
+    }
 }

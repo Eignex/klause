@@ -361,8 +361,13 @@ internal class FlatZincParser(private val lexer: FlatZincLexer) {
         }
 
         is FznToken.IntLit -> {
+            val converted = exactBinary64OrNull(t.value) ?: throw UnsupportedFlatZincException(
+                "Integer literal in float range is not exactly representable in binary64",
+                t.line,
+                t.col,
+            )
             advance()
-            t.value.toDouble()
+            converted
         }
 
         else -> failHere("expected float literal")

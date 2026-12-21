@@ -328,10 +328,10 @@ internal fun FlatZincCompiler.resolveVarRef(e: FznExpr, declaredElement: FznType
     is FznType.Array -> unsupportedHere("nested arrays not supported")
 }
 
-internal fun FlatZincCompiler.exactFloatInteger(value: Long): Double {
+internal fun exactBinary64OrNull(value: Long): Double? {
     val converted = value.toDouble()
-    if (BigFraction.ofDouble(converted) != BigFraction.ofLong(value)) {
-        unsupportedHere("Integer literal in float arithmetic is not exactly representable in binary64")
-    }
-    return converted
+    return converted.takeIf { BigFraction.ofDouble(it) == BigFraction.ofLong(value) }
 }
+
+internal fun FlatZincCompiler.exactFloatInteger(value: Long): Double = exactBinary64OrNull(value)
+    ?: unsupportedHere("Integer literal in float arithmetic is not exactly representable in binary64")
