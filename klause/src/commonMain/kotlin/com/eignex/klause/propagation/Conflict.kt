@@ -34,11 +34,12 @@ internal fun PropagationState.maxLevelForVars(boolVars: IntArray, intVars: IntAr
     var max = 0
     // With no decisions pushed (root bake, presolve) the result is pinned to `cap`: skip the O(arity) scan.
     if (max >= cap) return cap
+    val reasons = booleanReasons
     for (v in boolVars) {
         work++
         // boolVars may include atom-var ids when a Clause has atom-lits.
         val l = if (v < problem.numBoolVars) {
-            boolLevelAt(v)
+            reasons.levelAt(v)
         } else {
             atomLevelForConflict(v - problem.numBoolVars)
         }
@@ -63,10 +64,11 @@ internal fun PropagationState.maxLevelForClause(literals: IntArray): Int {
     val cap = levelToDecisionVar.size
     var max = 0
     if (max >= cap) return cap
+    val reasons = booleanReasons
     for (lit in literals) {
         work++
         val v = Lit.variable(lit)
-        val l = if (v < problem.numBoolVars) boolLevelAt(v) else atomLevelForConflict(v - problem.numBoolVars)
+        val l = if (v < problem.numBoolVars) reasons.levelAt(v) else atomLevelForConflict(v - problem.numBoolVars)
         if (l > max) {
             max = l
             if (max >= cap) return cap
@@ -79,9 +81,10 @@ internal fun PropagationState.maxLevelForClause(literals: IntArray): Int {
 internal fun PropagationState.collectLevelsForVars(boolVars: IntArray, intVars: IntArray): IntArray {
     levelScratch.clear()
     val numBool = problem.numBoolVars
+    val reasons = booleanReasons
     for (v in boolVars) {
         work++
-        val l = if (v < numBool) boolLevelAt(v) else atomLevelForConflict(v - numBool)
+        val l = if (v < numBool) reasons.levelAt(v) else atomLevelForConflict(v - numBool)
         if (l > 0) levelScratch.add(l)
     }
     for (v in intVars) {
@@ -120,6 +123,7 @@ internal fun PropagationState.extractConflictFactors(): IntArray {
     if (conflictSeedFactors.isEmpty()) return emptyIntArray()
     val scratch = conflictFactorScratch
     scratch.clear()
+    val reasons = booleanReasons
     val frontier = scratch.frontier
     conflictSeedFactors.forEach { fid ->
         scratch.add(fid)
@@ -137,14 +141,14 @@ internal fun PropagationState.extractConflictFactors(): IntArray {
         if (fid >= baseFactorCount && !incremental && native != null) {
             val index = fid - baseFactorCount
             for (i in 0 until native.literalCountOf(index)) {
-                val r = boolReasonAt(native.variableOf(index, i))
+                val r = reasons.factorAt(native.variableOf(index, i))
                 if (r >= 0) scratch.add(r)
             }
         } else {
             for (v in factorBoolVars(fid)) {
                 // Atom causation is captured by the underlying integer endpoint reasons.
                 if (v >= problem.numBoolVars) continue
-                val r = boolReasonAt(v)
+                val r = reasons.factorAt(v)
                 if (r >= 0) scratch.add(r)
             }
         }

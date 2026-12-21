@@ -49,7 +49,7 @@ class UndoLogTest {
         assertEquals((1_031 downTo 1_000).toList(), retracted)
         assertEquals(true, state.boolValues[999])
         assertNull(state.boolValues[1_024])
-        assertEquals(1_000, state.boolPinPositionAt(1_031))
+        assertEquals(1_000, state.booleanReasons.positionAt(1_031))
         assertTrue(state.undoIsBoolAt(1_000))
         assertEquals(1_031, state.undoVarAt(1_000))
     }

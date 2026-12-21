@@ -8,6 +8,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.values
 import kotlin.random.Random
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -23,6 +24,71 @@ class PropagationStateTest {
             factors = emptyArray(),
         )
         return PropagationState(p, Assumptions.None)
+    }
+
+    @Test
+    fun `public Boolean metadata should remain live through pinning and undo`() {
+        val clause = Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true)))
+        val problem = Problem(2, 0, emptyArray(), listOf(clause))
+        for (native in listOf(false, true)) {
+            val state = PropagationState(problem, Assumptions.None, nativeSat = native)
+            state.undoLogging = true
+            assertTrue(state.pinBoolAsDecision(0, false))
+            val mark = state.mark()
+            val levels = state.boolLevel
+            val factors = state.boolReason
+            val premises = state.boolAntecedents
+
+            assertNull(state.runToFixpoint(allFactors = false))
+
+            assertEquals(1, levels[1])
+            assertEquals(0, factors[1])
+            val antecedents = intArrayOf(Lit.make(0, true))
+            premises[1] = antecedents
+            assertContentEquals(antecedents, state.booleanReasons.antecedentsAt(1))
+            levels[1] = 2
+            assertEquals(2, state.booleanReasons.levelAt(1))
+            factors[1] = -1
+            assertEquals(-1, state.booleanReasons.factorAt(1))
+            state.undoTo(mark)
+            assertEquals(-1, levels[1])
+            assertNull(premises[1])
+            assertEquals(1, levels[0])
+        }
+    }
+
+    @Test
+    fun `undo listeners should observe a forced pin before and after its reason is cleared`() {
+        val clause = Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true)))
+        val problem = Problem(2, 0, emptyArray(), listOf(clause))
+        for (native in listOf(false, true)) {
+            val state = PropagationState(problem, Assumptions.None, nativeSat = native)
+            state.undoLogging = true
+            assertTrue(state.pinBoolAsDecision(0, false))
+            val mark = state.mark()
+            assertNull(state.runToFixpoint(allFactors = false))
+            val seen = mutableListOf<Pair<Boolean?, Int>>()
+            state.retractingListener = { v -> seen.add(state.boolValues[v] to state.booleanReasons.factorAt(v)) }
+            state.unassignListener = { v -> seen.add(state.boolValues[v] to state.booleanReasons.factorAt(v)) }
+
+            state.undoTo(mark)
+
+            assertEquals(listOf(true to 0, null to -1), seen)
+            assertEquals(false, state.boolValues[0])
+        }
+    }
+
+    @Test
+    fun `unseeded root levels should distinguish forced and open variables`() {
+        val clause = Clause(intArrayOf(Lit.make(0, false)))
+        val projection = PropagationProblem(Problem(2, 0, emptyArray(), listOf(clause)))
+        val state = PropagationState.root(projection, Assumptions.None)
+
+        assertNull(state.runToFixpoint(allFactors = true))
+
+        assertEquals(0, state.booleanReasons.levelAt(0))
+        assertEquals(0, state.booleanReasons.factorAt(0))
+        assertEquals(-1, state.booleanReasons.levelAt(1))
     }
 
     @Test

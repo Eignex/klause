@@ -69,7 +69,7 @@ class ReifiedCardinalityPropagatorTest {
         assertIs<PropagationResult.Implied>(session.pinBool(0, false))
 
         assertEquals(true, session.boolValue(2))
-        assertContentEquals(intArrayOf(selector), session.explanationState.boolAntecedentsAt(2))
+        assertContentEquals(intArrayOf(selector), session.explanationState.booleanReasons.antecedentsAt(2))
     }
 
     @Test
@@ -88,14 +88,14 @@ class ReifiedCardinalityPropagatorTest {
         session.pinBool(1, false)
         assertIs<PropagationResult.Implied>(session.pinBool(0, false))
         assertEquals(true, session.boolValue(3))
-        val firstReason = state.boolAntecedentsAt(3)
+        val firstReason = state.booleanReasons.antecedentsAt(3)
         session.popToLevel(baseline)
         assertNull(session.boolValue(3))
         session.pinBool(1, true)
         assertIs<PropagationResult.Implied>(session.pinBool(0, false))
 
         assertContentEquals(intArrayOf(selector, positive), firstReason)
-        assertContentEquals(intArrayOf(selector, negative), state.boolAntecedentsAt(3))
+        assertContentEquals(intArrayOf(selector, negative), state.booleanReasons.antecedentsAt(3))
     }
 
     @Test
@@ -113,7 +113,7 @@ class ReifiedCardinalityPropagatorTest {
 
         assertEquals(false, session.boolValue(3))
         assertContentEquals(intArrayOf(selector, Lit.negate(trueInput), falseInput),
-            session.explanationState.boolAntecedentsAt(3))
+            session.explanationState.booleanReasons.antecedentsAt(3))
     }
 
     @Test

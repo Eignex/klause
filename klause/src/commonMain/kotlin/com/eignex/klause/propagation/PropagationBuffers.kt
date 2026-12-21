@@ -17,11 +17,10 @@ internal class PropagationBuffers(
     val intEvents: IntEventMachinery,
     val propQueue: IntArrayDeque,
     val propStamp: IntArray,
-    val boolLevel: IntArray,
+    val booleanReasons: BooleanReasons,
     val intLevel: IntArray,
     val intMinLevel: IntArray,
     val intMaxLevel: IntArray,
-    val boolReason: IntArray,
     val intMinReason: IntArray,
     val intMaxReason: IntArray,
     val holeHistAnt: Array<ArrayList<IntArray?>?>,
@@ -33,10 +32,8 @@ internal class PropagationBuffers(
     val holeHistLvl: Array<IntArrayList?>,
     val holeHistPos: Array<IntArrayList?>,
     val rootHoleHist: Array<RootHoleHistory?>,
-    val boolAntecedents: Array<IntArray?>,
     val intMinAntecedents: Array<IntArray?>,
     val intMaxAntecedents: Array<IntArray?>,
-    val boolPinPos: IntArray,
     val atoms: AtomStore,
     val watches: BoolWatcherIndex,
     val refPayloadStore: ArrayList<Any?>,
@@ -88,11 +85,11 @@ internal class PropagationBuffers(
             yield(null)
             val propStamp = IntArray(problem.numFactors.coerceAtLeast(8))
             yield(null)
-            val boolLevel = IntArray(problem.numBoolVars)
-            yield(null)
-            for (v in boolLevel.indices) {
-                boolLevel[v] = -1
-                if ((v + 1) % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
+            val pins = checkNotNull(assignments)
+            var booleanReasons: BooleanReasons? = null
+            for (next in BooleanReasons.preparation(pins, problem.numBoolVars)) {
+                if (next != null) booleanReasons = next
+                yield(null)
             }
             val intLevel = IntArray(problem.numIntVars)
             yield(null)
@@ -110,12 +107,6 @@ internal class PropagationBuffers(
             yield(null)
             for (v in intMaxLevel.indices) {
                 intMaxLevel[v] = -1
-                if ((v + 1) % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
-            }
-            val boolReason = IntArray(problem.numBoolVars)
-            yield(null)
-            for (v in boolReason.indices) {
-                boolReason[v] = -1
                 if ((v + 1) % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
             }
             val intMinReason = IntArray(problem.numIntVars)
@@ -148,13 +139,9 @@ internal class PropagationBuffers(
             yield(null)
             val rootHoleHist = arrayOfNulls<RootHoleHistory>(problem.numIntVars)
             yield(null)
-            val boolAntecedents = arrayOfNulls<IntArray>(problem.numBoolVars)
-            yield(null)
             val intMinAntecedents = arrayOfNulls<IntArray>(problem.numIntVars)
             yield(null)
             val intMaxAntecedents = arrayOfNulls<IntArray>(problem.numIntVars)
-            yield(null)
-            val boolPinPos = IntArray(problem.numBoolVars)
             yield(null)
             val atoms = AtomStore(problem.numIntVars)
             yield(null)
@@ -176,7 +163,7 @@ internal class PropagationBuffers(
                 if ((fid + 1) % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
             }
             yield(PropagationBuffers(
-                checkNotNull(assignments),
+                pins,
                 rootDomains,
                 baked?.rootDomainsRefuted ?: (reader?.refuted == true),
                 intDomains,
@@ -185,11 +172,10 @@ internal class PropagationBuffers(
                 intEvents,
                 propQueue,
                 propStamp,
-                boolLevel,
+                checkNotNull(booleanReasons),
                 intLevel,
                 intMinLevel,
                 intMaxLevel,
-                boolReason,
                 intMinReason,
                 intMaxReason,
                 holeHistAnt,
@@ -201,10 +187,8 @@ internal class PropagationBuffers(
                 holeHistLvl,
                 holeHistPos,
                 rootHoleHist,
-                boolAntecedents,
                 intMinAntecedents,
                 intMaxAntecedents,
-                boolPinPos,
                 atoms,
                 checkNotNull(watcherIndex),
                 refPayloadStore,

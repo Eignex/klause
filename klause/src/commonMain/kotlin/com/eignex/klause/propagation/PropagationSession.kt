@@ -765,7 +765,9 @@ class PropagationSession private constructor(
      */
     fun rootFixedVariableCount(): Int {
         var fixed = 0
-        for (v in 0 until problem.numBoolVars) if (state.boolValues[v] != null && state.boolLevelAt(v) <= 0) fixed++
+        val reasons = state.booleanReasons
+        val pins = state.assignments
+        for (v in 0 until problem.numBoolVars) if (pins.assignedAt(v) && reasons.levelAt(v) <= 0) fixed++
         for (v in 0 until problem.numIntVars) {
             val d = state.intDomains[v]
             if (d.min == d.max && state.intLevel[v] <= 0) fixed++
@@ -1456,7 +1458,7 @@ class PropagationSession private constructor(
      * literal instead of stopping at it.
      */
     fun boolReasonClause(v: Int): IntArray? {
-        val antecedents = state.reasonOf(state.boolAntecedentsAt(v)) ?: return null
+        val antecedents = state.reasonOf(state.booleanReasons.antecedentsAt(v)) ?: return null
         val assigned = state.boolValues[v] ?: return null
         val reason = IntArray(antecedents.size + 1)
         reason[0] = Lit.make(v, assigned)

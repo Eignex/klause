@@ -131,7 +131,7 @@ internal fun PropagationState.prepareReclamation(
     nativeEngine?.prepareReclamationStorage(budget)
     val retained = BooleanArray(count)
     collectLearnedReferences(retained) { budget.visit() }
-    budget.atomic(boolReasonScanWork + intMinReason.size + intMaxReason.size + undo.size * 3L)
+    budget.atomic(booleanReasons.scanWork + intMinReason.size + intMaxReason.size + undo.size * 3L)
     nativeEngine?.prepareReclamation(budget, retained, keep)?.let { return retained }
     for (i in 0 until count) {
         budget.visit()

@@ -286,7 +286,7 @@ internal fun pbPinAntecedents(
     literals: IntArray,
     excludeVar: Int,
     extraLit: Int,
-): IntArray? = if (state.needsBoolPinAntecedents) {
+): IntArray? = if (state.booleanReasons.storesAntecedents) {
     pbFalseFormAntecedents(state, literals, excludeVar, extraLit)
 } else {
     null
@@ -359,7 +359,8 @@ internal fun pbDirectionalAntecedents(
     }
     val allowLift = slack > 0L && !hasDuplicates && cited.size > 0
     val order = if (allowLift) {
-        argsortByIntKey(cited.size) { -state.boolLevelAt(Lit.variable(literals[cited[it]])) }
+        val reasons = state.booleanReasons
+        argsortByIntKey(cited.size) { -reasons.levelAt(Lit.variable(literals[cited[it]])) }
     } else {
         null
     }
@@ -449,7 +450,7 @@ internal fun pbReifiedPinAntecedents(
     alwaysHolds: Boolean,
     excludeVar: Int,
 ): IntArray? {
-    if (!state.needsBoolPinAntecedents) return null
+    if (!state.booleanReasons.storesAntecedents) return null
     return if (alwaysHolds) {
         when (op) {
             PbOp.LE -> pbDirectionalAntecedents(state, coefficients, literals, useLo = false,
@@ -497,7 +498,7 @@ internal fun propagatePbBounds(
     // fire cite only the pre-fire state that produced `sumLo`/`sumHi`.
     var assignedSnapshot: ByteArray? = null
     var snapshotHasDuplicates = false
-    val needsAntecedents = state.needsBoolPinAntecedents
+    val needsAntecedents = state.booleanReasons.storesAntecedents
     for (i in 0 until literals.size) {
         val w = coefficients.at(i)
         if (w == 0L) continue

@@ -187,7 +187,7 @@ internal fun PropagationState.exclusionLiteral(
 }
 
 internal fun PropagationState.boolPinnedAt(v: Int, atTrail: Int): Boolean =
-    boolValues[v] != null && (atTrail >= undo.size || boolPinPositionAt(v) < atTrail)
+    boolValues[v] != null && (atTrail >= undo.size || booleanReasons.positionAt(v) < atTrail)
 
 // `Lit.NONE` when the root domain guarantees `need`. A bound established below `atLevel` lifts to `need` freely,
 // since only the learned clause cites it; one at `atLevel` lifts only when it is that level's decision, the one

@@ -521,7 +521,7 @@ internal fun PropagationState.collectLearnedReferences(retained: BooleanArray, v
         val index = fid - baseFactorCount
         if (index in retained.indices) retained[index] = true
     }
-    forEachBoolReasonPage(visit) { it.forEach(::protect) }
+    booleanReasons.forEachFactorPage(visit) { it.forEach(::protect) }
     intMinReason.forEach(::protect)
     intMaxReason.forEach(::protect)
     for (i in 0 until undo.size) {
