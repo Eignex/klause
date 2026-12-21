@@ -1945,7 +1945,7 @@ class ExactLiraSearchComponent internal constructor(
         partialNumericalCheckDeferred = false
         val complete = completeTraversalObserved && unassignedBooleans == 0
         val partialConflictOnly = completeTraversalObserved && unassignedBooleans > 0 &&
-            context.decisionLevel > 0 &&
+            context.decisionLevel > 0 && model.numRealVars > 0 &&
             solveContext.certificationPolicy === ProductionLpCertificationPolicy
         val sourcePolarity = useSourcePolarityAtOpening && firstNumericalQuery && !complete &&
             context.decisionLevel == 0 && solveContext.certificationPolicy === ProductionLpCertificationPolicy

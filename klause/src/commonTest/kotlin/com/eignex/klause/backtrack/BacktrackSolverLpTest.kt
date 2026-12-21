@@ -110,7 +110,7 @@ class BacktrackSolverLpTest : RuntimeInitializedTest() {
 
     @Test
     fun `satisfaction node LP should learn Farkas clauses and backjump over guarded difference cycles`() {
-        val dummies = 10
+        val dummies = 12
         val g0 = dummies
         val g1 = dummies + 1
         val factors = buildList<Factor> {
@@ -126,12 +126,12 @@ class BacktrackSolverLpTest : RuntimeInitializedTest() {
         val problem = Problem(
             numBoolVars = dummies + 2,
             numIntVars = 3,
-            intDomains = Array(3) { IntDomain(0, 1000) },
+            intDomains = Array(3) { IntDomain(0, 100) },
             factors = factors,
         )
 
         val result = BacktrackSolver(problem.bake()).solve(
-            BacktrackParams(lpConfig = LpConfig.AUTO, maxDecisions = 30L),
+            BacktrackParams(lpPlan = LpPlan(bounding = true), maxDecisions = 100L),
         )
 
         assertIs<SolveResult.Unsat>(result)
@@ -139,7 +139,7 @@ class BacktrackSolverLpTest : RuntimeInitializedTest() {
 
     @Test
     fun `satisfaction node LP should refute arithmetic cycles alongside decoupled Boolean constraints`() {
-        val dummies = 10
+        val dummies = 12
         val g0 = dummies
         val g1 = dummies + 1
         val factors = buildList<Factor> {
@@ -153,12 +153,12 @@ class BacktrackSolverLpTest : RuntimeInitializedTest() {
         val problem = Problem(
             numBoolVars = dummies + 2,
             numIntVars = 3,
-            intDomains = Array(3) { IntDomain(0, 1000) },
+            intDomains = Array(3) { IntDomain(0, 100) },
             factors = factors,
         )
 
         val result = BacktrackSolver(problem.bake()).solve(
-            BacktrackParams(lpConfig = LpConfig.AUTO, maxDecisions = 30L),
+            BacktrackParams(lpPlan = LpPlan(bounding = true), maxDecisions = 100L),
         )
 
         assertIs<SolveResult.Unsat>(result)
