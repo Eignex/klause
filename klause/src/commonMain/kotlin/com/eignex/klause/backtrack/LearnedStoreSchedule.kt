@@ -105,8 +105,8 @@ internal class LearnedStoreSchedule {
 
     private companion object {
         const val CAP_ADMISSION_DIVISOR = 10
-        const val FIRST_REDUCTION_CONFLICTS = 2_000L
+        const val FIRST_REDUCTION_CONFLICTS = 300L
         const val REDUCTION_INTERVAL_INCREMENT = 300L
-        const val IDLE_RETIRED_PER_MILLE = 500
+        const val IDLE_RETIRED_PER_MILLE = 750
     }
 }
