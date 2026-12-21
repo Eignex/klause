@@ -52,7 +52,7 @@ private sealed interface Frame {
 
 // A heap work-stack, since formulas nest thousands of operators deep. `let` scoping runs through
 // `Frame.MakeScope`/`Frame.PopScope` frames, so `let` chains stay off the call stack too.
-internal fun Compiler.Builder.evalTerm(root: SExpr, sort: Sort): Res {
+internal fun Compiler.Builder.evalTerm(root: SExpr, sort: Sort): Res = withScopedBindings {
     val work = ArrayDeque<Frame>()
     val vals = ArrayDeque<Res>()
     work.addLast(Frame.Eval(root, sort))
@@ -126,7 +126,7 @@ internal fun Compiler.Builder.evalTerm(root: SExpr, sort: Sort): Res {
             }
         }
     }
-    return vals.removeLast()
+    vals.removeLast()
 }
 
 private fun Compiler.Builder.scheduleLet(node: SExpr.SList, sort: Sort, work: ArrayDeque<Frame>) {
