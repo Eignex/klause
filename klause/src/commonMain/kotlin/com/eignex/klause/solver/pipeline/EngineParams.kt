@@ -132,29 +132,9 @@ class EngineParams(pairs: List<String>) {
 }
 
 /** The backtrack override keys consumed by [backtrackOverride]; `seed` is owned by the caller. */
-val BACKTRACK_OVERRIDE_KEYS = listOf(
-    "max-decisions", "luby", "adaptive-restart", "ema-restart", "phase-saving",
-    "target-phasing", "solution-phasing", "rephase-interval", "max-learned", "lbd-glue", "tiered-db",
-    "learned-memory-bytes", "learned-memory-work", "learned-memory-scratch-bytes",
-    "mid-lbd", "vivification", "vivify-batch", "subsumption", "subsume-batch", "inprocessing-cadence",
-    "root-simplification", "root-simplify-batch", "root-probe-batch", "root-probe-work", "root-probe-implications",
-    "root-probe-binary-gate", "root-probe-general-gate",
-    "private-rebuild-work", "private-rebuild-bytes",
-    "inprocessing-work", "inprocessing-root-work", "inprocessing-probe-work", "inprocessing-subsume-work",
-    "inprocessing-vivify-work", "inprocessing-interval", "inprocessing-growth", "inprocessing-cooldown",
-    "inprocessing-warmup-work", "inprocessing-probe-interval",
-    "lp-auto-off-reprobe",
-    "lp-component-split", "lp-component-reuse",
-    "lp-adaptive-work",
-    "lp-branching", "lp-directional-advice", "lp-root-cuts",
-    "pb-learning", "integer-row-learning", "integer-row-admission", "integer-row-reuse",
-    "arithmetic-learning-work", "arithmetic-learning-allocation-bytes",
-    "cost-aware-propagation",
-    "objective-guided-values",
-    "var-selector", "val-selector",
-)
+val BACKTRACK_OVERRIDE_KEYS: List<String> = ExecutionOptionScope.BACKTRACK.keys.toList()
 
-private val BACKTRACK_SELECTOR_KEYS = setOf("var-selector", "val-selector")
+private val BACKTRACK_SELECTOR_KEYS = ExecutionOptionScope.BACKTRACK_SELECTORS.keys
 
 /**
  * Reads the backtrack overrides in [BACKTRACK_OVERRIDE_KEYS] once into an edit applied to each arm of a
@@ -329,7 +309,7 @@ internal fun applyFixedBacktrackParams(
     p[ExecutionOption.seed]?.let { out = out.copy(randomSeed = it) }
     backtrackOverride(p, allowSelectors)?.let { out = it(out) }
     val accepted = if (allowSelectors) BACKTRACK_OVERRIDE_KEYS else BACKTRACK_OVERRIDE_KEYS - BACKTRACK_SELECTOR_KEYS
-    p.finish("fixed", "seed, ${accepted.joinToString()}")
+    p.finish("fixed", "${ExecutionOption.seed.id}, ${accepted.joinToString()}")
     return out
 }
 
@@ -513,14 +493,14 @@ internal fun resolveLocalSearchRecipes(p: ExecutionOptionReader): LsResolution {
         canonicalBase(strategyName),
         acceptance.map { it.value.lowercase() }.toSet(),
         provided = listOfNotNull(
-            noiseRaw?.let { "noise" },
-            cbRaw?.let { "cb" },
-            initTempRaw?.let { "initial-temp" },
-            coolRateRaw?.let { "cooling-rate" },
-            minTempRaw?.let { "min-temp" },
-            smoothProbRaw?.let { "smooth-prob" },
-            smoothFactorRaw?.let { "smooth-factor" },
-            tabuRaw?.let { "tabu-tenure" },
+            noiseRaw?.let { ExecutionOption.noise.id },
+            cbRaw?.let { ExecutionOption.cb.id },
+            initTempRaw?.let { ExecutionOption.initialTemp.id },
+            coolRateRaw?.let { ExecutionOption.coolingRate.id },
+            minTempRaw?.let { ExecutionOption.minTemp.id },
+            smoothProbRaw?.let { ExecutionOption.smoothProb.id },
+            smoothFactorRaw?.let { ExecutionOption.smoothFactor.id },
+            tabuRaw?.let { ExecutionOption.tabuTenure.id },
         ),
     )
 
@@ -581,18 +561,20 @@ private val LS_TABU_BASES = setOf("cbls", "walksat", "probsat", "sa", "bare")
 fun ineffectiveNumerics(canonical: String, acceptanceValues: Set<String>, provided: List<String>): List<String> {
     if (canonical !in LS_KNOWN_BASES) return emptyList()
     val consumed = buildSet {
-        if (canonical == "cbls" || canonical == "walksat" || "walksat" in acceptanceValues) add("noise")
+        if (canonical == "cbls" || canonical == "walksat" || "walksat" in acceptanceValues) {
+            add(ExecutionOption.noise.id)
+        }
         if (canonical == "cbls") {
-            add("smooth-prob")
-            add("smooth-factor")
+            add(ExecutionOption.smoothProb.id)
+            add(ExecutionOption.smoothFactor.id)
         }
-        if (canonical == "probsat" || "probsat" in acceptanceValues) add("cb")
+        if (canonical == "probsat" || "probsat" in acceptanceValues) add(ExecutionOption.cb.id)
         if (canonical == "sa" || "sa" in acceptanceValues) {
-            add("initial-temp")
-            add("cooling-rate")
-            add("min-temp")
+            add(ExecutionOption.initialTemp.id)
+            add(ExecutionOption.coolingRate.id)
+            add(ExecutionOption.minTemp.id)
         }
-        if (canonical in LS_TABU_BASES) add("tabu-tenure")
+        if (canonical in LS_TABU_BASES) add(ExecutionOption.tabuTenure.id)
     }
     return provided.filterNot { it in consumed }
 }
@@ -685,7 +667,7 @@ internal fun buildPortfolioScenario(
     if (sliceGrowth != null && (!sliceGrowth.isFinite() || sliceGrowth < 1.0)) {
         pipelineConfigError("slice-growth must be finite and >= 1")
     }
-    p.finish("portfolio", "arms, ls, bt, seed, lambda, clause-share-lbd, clause-share-len, slice-work, slice-max-work, slice-growth, portfolio-work, reproducible, root-maintenance, sharing-memory-bytes, portfolio-progress, core-early, companion-active-ms, core-refinement, phase-retention, reseed-stale-threshold, ls-residuals, ls-phase-times")
+    p.finish("portfolio", ExecutionOptionScope.PORTFOLIO.keys.joinToString())
     if (armsParam != null && (ls != null || bt != null)) {
         pipelineConfigError("portfolio: set either `arms=N` or `ls=/bt=`, not both")
     }
