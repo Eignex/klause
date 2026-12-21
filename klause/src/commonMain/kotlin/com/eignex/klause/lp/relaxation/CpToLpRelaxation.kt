@@ -140,15 +140,20 @@ internal class CpToLpRelaxation(
     private val assertedRowsOnly: Boolean = false,
 ) {
     private val elementIndexes = elementIndexes?.toSet()
-    // At a CP fixpoint every unpinned Clause is satisfied by x = 0.5, so Clauses cannot contribute
-    // to feasibility infeasibility unless another factor emits Boolean columns.
-    private val skipClauses: Boolean = assertedRowsOnly && !realResidual &&
+    // When a feasibility LP has arithmetic rows over integers/reals that never share columns with
+    // pure-Boolean factors, native CP/SAT propagation already handles the Boolean subsystem while
+    // omitting those rows keeps the arithmetic feasibility LP small enough to run at every node.
+    private val skipPureBooleanFactors: Boolean = assertedRowsOnly && !realResidual &&
         projections?.builtInRelaxation != false &&
-        problem.factors.none { factor ->
-            factor is PseudoBoolean || factor is Cardinality ||
-                factor is ReifiedPseudoBoolean || factor is ReifiedCardinality ||
-                (factor is Linear && factor.boolLits.isNotEmpty())
-        }
+        problem.factors.any { it is Linear && (it.vars.isNotEmpty() || it.realVars.isNotEmpty()) } &&
+        problem.factors.none { it is Linear && it.boolLits.isNotEmpty() && (it.vars.isNotEmpty() || it.realVars.isNotEmpty()) }
+
+    private fun isPureBooleanFactor(factor: Factor): Boolean = factor is Clause ||
+        factor is Cardinality ||
+        factor is PseudoBoolean ||
+        factor is ReifiedCardinality ||
+        factor is ReifiedPseudoBoolean ||
+        (factor is Linear && factor.vars.isEmpty() && factor.realVars.isEmpty())
     private val linearProjection = LinearLpProjection()
     internal var preparationTemplates: LpPreparationTemplates? = null
         private set
@@ -349,7 +354,7 @@ internal class CpToLpRelaxation(
             for (id in problem.factors.indices) {
                 val factor = problem.factors[id]
                 if (realResidual && !touchesReals(factor)) continue
-                if (skipClauses && factor is Clause) continue
+                if (skipPureBooleanFactors && isPureBooleanFactor(factor)) continue
                 add(LpEmissionRegion(LpEmissionKind.FACTOR, id))
             }
             if (booleanRlt) add(LpEmissionRegion(LpEmissionKind.BOOLEAN_RLT))
@@ -855,7 +860,7 @@ internal class CpToLpRelaxation(
                     yield(Unit)
                 }
                 if (realResidual && !touchesReals(factor)) continue
-                if (skipClauses && factor is Clause) continue
+                if (skipPureBooleanFactors && isPureBooleanFactor(factor)) continue
                 currentFactorId = factorId
                 currentEmissionRoute = 0L
                 if (gated && factor is Linear && factor.isEquivalent && factor.hasRealStorage &&

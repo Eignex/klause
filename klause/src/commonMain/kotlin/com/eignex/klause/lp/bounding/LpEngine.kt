@@ -2491,7 +2491,7 @@ internal class LpEngine(
             emptyList()
         }
         lpLadder = LpEffortLadder(
-            top = LpEffort.ceiling(cutsPermitted = params.lpPlan.cuts),
+            top = LpEffort.ceiling(cutsPermitted = params.lpPlan.cuts && !feasibilityOnly),
             reprobeBase = if (params.lpPlan.autoOffReprobe) LpEffortLadder.DEFAULT_REPROBE_BASE else Int.MAX_VALUE,
         )
         lpSeparatorGate = LpSeparatorGate(
