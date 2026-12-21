@@ -3,6 +3,7 @@ package com.eignex.klause.lowering
 internal interface BitVectorGates<T> {
     val zero: T
     val one: T
+    fun step() {}
     fun not(value: T): T
     fun and(left: T, right: T): T
     fun or(left: T, right: T): T
@@ -22,7 +23,18 @@ internal class BitVectorCircuit<T>(private val gates: BitVectorGates<T>) {
 
     fun xor(left: List<T>, right: List<T>): List<T> = zip(left, right, gates::xor)
 
-    fun ite(condition: T, yes: List<T>, no: List<T>): List<T> = zip(yes, no) { a, b -> gates.ite(condition, a, b) }
+    fun ite(condition: T, yes: List<T>, no: List<T>): List<T> {
+        requireSameWidth(yes, no)
+        if (condition == one) {
+            gates.step()
+            return yes
+        }
+        if (condition == zero) {
+            gates.step()
+            return no
+        }
+        return zip(yes, no) { a, b -> gates.ite(condition, a, b) }
+    }
 
     fun equal(left: List<T>, right: List<T>): T =
         xor(left, right).fold(one) { acc, bit -> gates.and(acc, gates.not(bit)) }
@@ -41,18 +53,68 @@ internal class BitVectorCircuit<T>(private val gates: BitVectorGates<T>) {
         return gates.ite(gates.xor(left.last(), right.last()), left.last(), unsignedLess(left, right))
     }
 
-    fun add(left: List<T>, right: List<T>): List<T> = addWithCarry(left, right).first
+    fun add(left: List<T>, right: List<T>): List<T> = addWithCarry(left, right, needCarryOut = false).first
 
-    fun negate(value: List<T>): List<T> = addWithCarry(not(value), List(value.size) { zero }, one).first
+    fun negate(value: List<T>): List<T> =
+        addWithCarry(not(value), List(value.size) { zero }, one, needCarryOut = false).first
 
-    fun subtract(left: List<T>, right: List<T>): List<T> = addWithCarry(left, not(right), one).first
+    fun subtract(left: List<T>, right: List<T>): List<T> =
+        addWithCarry(left, not(right), one, needCarryOut = false).first
 
     fun multiply(left: List<T>, right: List<T>): List<T> {
         requireSameWidth(left, right)
-        var result = List(left.size) { zero }
-        for (i in right.indices) {
-            val row = List(left.size) { j -> if (j < i) zero else gates.and(left[j - i], right[i]) }
-            result = add(result, row)
+        val width = left.size
+        var leftNonZero = 0
+        for (bit in left) {
+            gates.step()
+            if (bit != zero) leftNonZero++
+        }
+        var rightNonZero = 0
+        for (bit in right) {
+            gates.step()
+            if (bit != zero) rightNonZero++
+        }
+        if (leftNonZero == 0 || rightNonZero == 0) return List(width) { zero }
+        val multiplicand: List<T>
+        val multiplier: List<T>
+        if (leftNonZero < rightNonZero) {
+            multiplicand = right
+            multiplier = left
+        } else {
+            multiplicand = left
+            multiplier = right
+        }
+        val firstMultiplicandBit = multiplicand.indexOfFirst { it != zero }
+        val lastMultiplicandBit = multiplicand.indexOfLast { it != zero }
+        val result = MutableList(width) { zero }
+        var hasResult = false
+        for (i in multiplier.indices) {
+            val multiplierBit = multiplier[i]
+            if (multiplierBit == zero) {
+                gates.step()
+                continue
+            }
+            val start = i + firstMultiplicandBit
+            if (start >= width) break
+            val rowEnd = minOf(width - 1, i + lastMultiplicandBit)
+            if (!hasResult) {
+                for (j in start..rowEnd) {
+                    result[j] = andBit(multiplicand[j - i], multiplierBit)
+                }
+                hasResult = true
+                continue
+            }
+            var carry = zero
+            for (j in start until width) {
+                val rowBit = if (j <= rowEnd) andBit(multiplicand[j - i], multiplierBit) else zero
+                if (rowBit == zero && carry == zero) {
+                    if (j > rowEnd) break
+                    gates.step()
+                    continue
+                }
+                val needCarry = j < width - 1
+                result[j] = addBit(result[j], rowBit, carry, needCarry) { carry = it }
+            }
         }
         return result
     }
@@ -182,16 +244,106 @@ internal class BitVectorCircuit<T>(private val gates: BitVectorGates<T>) {
         return ite(oversized, List(value.size) { fill }, result)
     }
 
-    private fun addWithCarry(left: List<T>, right: List<T>, initialCarry: T = zero): Pair<List<T>, T> {
+    private fun addWithCarry(
+        left: List<T>,
+        right: List<T>,
+        initialCarry: T = zero,
+        needCarryOut: Boolean = true,
+    ): Pair<List<T>, T> {
         requireSameWidth(left, right)
         var carry = initialCarry
+        val lastIndex = left.lastIndex
         val sum = List(left.size) { i ->
-            val differing = gates.xor(left[i], right[i])
-            val bit = gates.xor(differing, carry)
-            carry = gates.or(gates.and(left[i], right[i]), gates.and(differing, carry))
-            bit
+            addBit(left[i], right[i], carry, needCarryOut || i < lastIndex) { carry = it }
         }
         return sum to carry
+    }
+
+    private inline fun addBit(left: T, right: T, carry: T, needCarry: Boolean, onCarry: (T) -> Unit): T {
+        if (carry == zero) {
+            if (left == zero) {
+                gates.step()
+                onCarry(zero)
+                return right
+            }
+            if (right == zero) {
+                gates.step()
+                onCarry(zero)
+                return left
+            }
+            val sum = xorBit(left, right)
+            onCarry(if (needCarry) andBit(left, right) else zero)
+            return sum
+        }
+        if (left == zero && right == zero) {
+            gates.step()
+            onCarry(zero)
+            return carry
+        }
+        if (left == zero) {
+            val sum = xorBit(right, carry)
+            onCarry(if (needCarry) andBit(right, carry) else zero)
+            return sum
+        }
+        if (right == zero) {
+            val sum = xorBit(left, carry)
+            onCarry(if (needCarry) andBit(left, carry) else zero)
+            return sum
+        }
+        val differing = xorBit(left, right)
+        val bit = xorBit(differing, carry)
+        onCarry(if (needCarry) orBit(andBit(left, right), andBit(differing, carry)) else zero)
+        return bit
+    }
+
+    private fun andBit(left: T, right: T): T = when {
+        left == zero || right == zero -> {
+            gates.step()
+            zero
+        }
+        left == one -> {
+            gates.step()
+            right
+        }
+        right == one -> {
+            gates.step()
+            left
+        }
+        else -> gates.and(left, right)
+    }
+
+    private fun orBit(left: T, right: T): T = when {
+        left == one || right == one -> {
+            gates.step()
+            one
+        }
+        left == zero -> {
+            gates.step()
+            right
+        }
+        right == zero -> {
+            gates.step()
+            left
+        }
+        else -> gates.or(left, right)
+    }
+
+    private fun xorBit(left: T, right: T): T = when {
+        left == right -> {
+            gates.step()
+            zero
+        }
+        left == zero -> {
+            gates.step()
+            right
+        }
+        right == zero -> {
+            gates.step()
+            left
+        }
+        left == one -> gates.not(right)
+        right == one -> gates.not(left)
+        else -> gates.xor(left, right)
     }
 
     private fun zip(left: List<T>, right: List<T>, operation: (T, T) -> T): List<T> {

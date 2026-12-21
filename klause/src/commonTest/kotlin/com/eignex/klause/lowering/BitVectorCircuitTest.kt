@@ -210,6 +210,22 @@ class BitVectorCircuitTest {
         assertEquals(List(129) { false }, circuit.shiftLeft(wide, List(129) { it == 128 }))
     }
 
+    @Test
+    fun `wide sparse and shifted multiplications should agree with modular arithmetic`() {
+        val width = 16
+        val mask = (1 shl width) - 1
+        val operands = listOf(0, 1, 2, 3, 5, 16, 255, 256, 0x0f00, 0x8001, 0xffff)
+        for (a in operands) {
+            for (b in operands) {
+                val expected = (a * b) and mask
+                assertEquals(expected, value(circuit.multiply(bits(a, width), bits(b, width))))
+                assertEquals((a + b) and mask, value(circuit.add(bits(a, width), bits(b, width))))
+                assertEquals((a - b) and mask, value(circuit.subtract(bits(a, width), bits(b, width))))
+                assertEquals((-a) and mask, value(circuit.negate(bits(a, width))))
+            }
+        }
+    }
+
     private fun bits(value: Int, width: Int): List<Boolean> = List(width) { value and (1 shl it) != 0 }
 
     private fun value(bits: List<Boolean>): Int = bits.indices.sumOf { if (bits[it]) 1 shl it else 0 }

@@ -2,7 +2,9 @@ package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.solver.pipeline.OpenTheoryResult
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkMeter
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -146,6 +148,59 @@ class SmtBitVectorReductionTest {
 
         val assignment = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(parsed.model).solve()).assignment
 
+        assertTrue(reduced.checks.all { check ->
+            check.check(
+                { assignment.boolValue(parsed.encodingBoolVarNames.getValue(it)) },
+                { assignment.intValue(parsed.encodingIntVarNames.getValue(it)) },
+            )
+        })
+    }
+
+    @Test
+    fun `wide sparse multiplication should reduce within a bounded work budget`() {
+        val source = "(declare-const x (_ BitVec 64)) " +
+            "(assert (= x (_ bv7 64))) " +
+            "(assert (= (bvmul x (_ bv5 64)) (_ bv35 64))) " +
+            "(assert (= (bvmul (_ bv5 64) x) (_ bv35 64)))"
+        var work = 0L
+        val meter = WorkMeter { work += it }
+        val reduced = reduceSmtBitVectors(
+            SExprReader(source).readAll(),
+            ExecutionControl(Cancellation { work >= 8_000 }, meter),
+        )
+        val parsed = SmtLib.parse(source)
+
+        val assignment = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(parsed.model).solve()).assignment
+
+        assertEquals(SmtValue.BitVector("0".repeat(61) + "111"),
+            parsed.reconstructModel(assignment).values.single().second)
+        assertTrue(reduced.checks.all { check ->
+            check.check(
+                { assignment.boolValue(parsed.encodingBoolVarNames.getValue(it)) },
+                { assignment.intValue(parsed.encodingIntVarNames.getValue(it)) },
+            )
+        })
+    }
+
+    @Test
+    fun `repeated word multiplications should reuse prior circuits within a bounded work budget`() {
+        val repeated = List(40) { "(assert (= (bvmul x y) (_ bv6 16)))" }.joinToString(" ")
+        val source = "(declare-const x (_ BitVec 16)) (declare-const y (_ BitVec 16)) " +
+            "(assert (= x (_ bv2 16))) (assert (= y (_ bv3 16))) $repeated"
+        var work = 0L
+        val meter = WorkMeter { work += it }
+        val reduced = reduceSmtBitVectors(
+            SExprReader(source).readAll(),
+            ExecutionControl(Cancellation { work >= 10_000 }, meter),
+        )
+        val parsed = SmtLib.parse(source)
+
+        val assignment = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(parsed.model).solve()).assignment
+
+        assertEquals(
+            listOf(SmtValue.BitVector("0".repeat(14) + "10"), SmtValue.BitVector("0".repeat(14) + "11")),
+            parsed.reconstructModel(assignment).values.map { it.second },
+        )
         assertTrue(reduced.checks.all { check ->
             check.check(
                 { assignment.boolValue(parsed.encodingBoolVarNames.getValue(it)) },
