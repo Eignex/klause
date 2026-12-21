@@ -1,5 +1,10 @@
 package com.eignex.klause.formats.smtlib
 
+import com.eignex.klause.solver.pipeline.ExecutionOperation
+import com.eignex.klause.solver.pipeline.FiniteEngine
+import com.eignex.klause.solver.pipeline.SourceProblemRoute
+import com.eignex.klause.solver.pipeline.SourceSetup
+import com.eignex.klause.solver.pipeline.SourceSetupRequest
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
@@ -8,9 +13,31 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class SmtLibSessionTest {
+    @Test
+    fun `inconsistent product premises should refute a validated session snapshot during preparation`() {
+        val replies = ArrayList<String>()
+        val session = SmtLibSession.forSnapshots({ snapshot ->
+            val parsed = snapshot.parse()
+            val invocation = SourceSetup.prepare(SourceSetupRequest(parsed.source, ExecutionOperation.SATISFY,
+                FiniteEngine.BACKTRACK))
+            assertIs<SourceProblemRoute.Refuted>(invocation.route)
+            SmtSessionResult("unsat")
+        }, replies::add)
+
+        session.execute(SExprReader("""
+            (declare-const x Int) (declare-const y Int)
+            (assert (= (* x y) 0))
+            (assert (= (* 2 x) (+ (* 2 y) 1)))
+            (check-sat)
+        """.trimIndent()))
+
+        assertEquals(listOf("unsat"), replies)
+    }
+
     @Test
     fun `retained parsed snapshots preserve scoped declarations after a pop`() {
         val snapshots = ArrayList<SmtSessionSnapshot>()

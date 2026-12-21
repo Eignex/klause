@@ -3,17 +3,17 @@ package com.eignex.klause.solver.pipeline
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.presolve.OpenPresolveResult
 import com.eignex.klause.presolve.PresolveConfig
-import com.eignex.klause.presolve.closeOpenBounds
 import com.eignex.klause.presolve.observePreparation
 import com.eignex.klause.presolve.preparationInterrupted
 import com.eignex.klause.presolve.presolveBudget
 import com.eignex.klause.solver.PreparedFactorProjections
-import com.eignex.klause.solver.hasFiniteIntegerRanges
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.toQuadraticObjectiveSpec
+import com.eignex.klause.solver.result.LpStats
 import com.eignex.klause.solver.result.PresolveLane
 import com.eignex.klause.solver.result.PresolvePreparationStage
 import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.solver.withPreparationStop
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.includingStop
 
@@ -22,22 +22,21 @@ internal fun prepareFactorQuadratic(
     projections: PreparedFactorProjections,
     polynomialStop: ExecutionControl,
     stop: ExecutionControl,
+    onLpStats: ((LpStats) -> Unit)?,
 ): SourceProblemRoute {
     val source = request.source.problem
-    val bounded = if (source.hasFiniteIntegerRanges()) {
-        source
-    } else {
-        when (val result = source.closeOpenBounds(request.boundCancellation or stop)) {
-            // A typed quadratic result requires its producing engine's completion certificate.
-            OpenPresolveResult.Refuted -> if (request.requiresQuadraticCompletion) {
-                source
-            } else {
-                return SourceProblemRoute.Refuted
-            }
-
-            is OpenPresolveResult.Tightened -> result.spec
+    val boundsStop = request.boundCancellation.withPreparationStop(stop)
+    val bounded = when (val result = source.probeSourceBounds(boundsStop, onLpStats)) {
+        // A typed quadratic result requires its producing engine's completion certificate.
+        OpenPresolveResult.Refuted -> if (request.requiresQuadraticCompletion) {
+            source
+        } else {
+            return SourceProblemRoute.Refuted
         }
+
+        is OpenPresolveResult.Tightened -> result.spec
     }
+    if (stop()) return SourceProblemRoute.NativeFormula(null)
     val plan = request.boundCancellation.presolveBudget().observePreparation(
         PresolvePreparationStage.SOURCE_ENCODER, PresolveLane.SOURCE, bounded, polynomialStop,
     ) { token, observation ->

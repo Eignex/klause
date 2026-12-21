@@ -151,6 +151,12 @@ private fun PreparedFactorProjections.acceptsIntegerCondition(id: SourceIntId, v
 internal fun ExecutionControl.encodingPreparationScope(): ExecutionControl =
     if (this is EncodingPreparationCancellation) this else EncodingPreparationCancellation(this)
 
+// Polling the parent before its scope can consume a transient stop without latching it.
+internal fun ExecutionControl.withPreparationStop(stop: ExecutionControl): ExecutionControl {
+    if (this === stop || (stop is EncodingPreparationCancellation && this === stop.containingStop)) return stop
+    return this or stop
+}
+
 @OptIn(ExperimentalAtomicApi::class)
 private class EncodingPreparationCancellation(private val parent: ExecutionControl) : ExecutionControl(parent) {
     override val containingStop get() = parent

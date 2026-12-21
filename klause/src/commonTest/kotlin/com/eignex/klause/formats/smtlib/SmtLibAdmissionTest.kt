@@ -1,5 +1,6 @@
 package com.eignex.klause.formats.smtlib
 
+import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.global.AllDifferent
@@ -15,13 +16,20 @@ import com.eignex.klause.ir.QuadraticVariable
 import com.eignex.klause.ir.SourceBoolId
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.TranscendentalProblem
+import com.eignex.klause.solver.pipeline.ExecutionOperation
 import com.eignex.klause.solver.pipeline.FiniteEngine
+import com.eignex.klause.solver.pipeline.FiniteSolveOutcome
+import com.eignex.klause.solver.pipeline.FiniteSolveRequest
 import com.eignex.klause.solver.pipeline.OpenTheoryPipeline
 import com.eignex.klause.solver.pipeline.OpenTheoryResult
+import com.eignex.klause.solver.pipeline.SourceExecutionRequest
+import com.eignex.klause.solver.pipeline.SourceExecutionResult
+import com.eignex.klause.solver.pipeline.SourceFiniteControls
 import com.eignex.klause.solver.pipeline.SourceProblemRoute
+import com.eignex.klause.solver.pipeline.SourceSetup
+import com.eignex.klause.solver.pipeline.SourceSetupRequest
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.pipeline.pipelineRequest
-import com.eignex.klause.solver.pipeline.pipelineRoute
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.util.io.StringCharSource
 import com.eignex.util.numbers.bigIntOf
@@ -113,7 +121,10 @@ class SmtLibAdmissionTest {
                     "(assert (= (+ x1 x2) 8)) (assert (= x1 (* 3 x3))) (assert (= x2 (* 6 x4))) $product",
             )
 
-            assertIs<SourceProblemRoute.Refuted>(source.model.pipelineRoute())
+            val invocation = SourceSetup.prepare(SourceSetupRequest(source.source, ExecutionOperation.SATISFY,
+                FiniteEngine.BACKTRACK))
+
+            assertIs<SourceProblemRoute.Refuted>(invocation.route)
         }
     }
 
@@ -148,7 +159,10 @@ class SmtLibAdmissionTest {
                 "(assert (= (* 2 x) (+ (* 2 y) 2))) (assert (= (* x y) 0))",
         )
 
-        assertIs<SourceProblemRoute.NativeFormula>(source.model.pipelineRoute())
+        val invocation = SourceSetup.prepare(SourceSetupRequest(source.source, ExecutionOperation.SATISFY,
+            FiniteEngine.BACKTRACK))
+
+        assertIs<SourceProblemRoute.NativeFormula>(invocation.route)
     }
 
     @Test
@@ -257,23 +271,30 @@ class SmtLibAdmissionTest {
     }
 
     @Test
-    fun `proved operand bounds should retain native products and finite distinctness before lowering`() {
-        val input = SmtLib.parse(
+    fun `proved operand bounds should retain native products and finite distinctness during setup`() {
+        val source = SmtLib.parse(
             "(declare-const n Int) (declare-const m Int) (declare-const k Int) " +
                 "(declare-const x Real) (declare-const y Real) " +
                 "(assert (and (>= m 0) (<= m 1) (>= k 0) (<= k 2) (or (= k 0) (= k 2)) (= n (+ m 1)))) " +
                 "(assert (distinct n m k)) (assert (= x 2)) (assert (= y 4)) " +
                 "(assert (= (* (to_real n) x) y)) (check-sat)",
         )
-        val source = (input)
 
-        val witness = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(source.model).solve()).assignment
+        val invocation = SourceSetup.prepare(SourceSetupRequest(source.source, ExecutionOperation.SATISFY,
+            FiniteEngine.BACKTRACK))
+        val result = SourceSetup.execute(SourceExecutionRequest(invocation,
+            finiteRequest = { FiniteSolveRequest(it, SourceFiniteControls.Backtrack(BacktrackParams())) }))
+
+        val route = assertIs<SourceProblemRoute.Finite>(invocation.route)
+        assertSame(source.model, route.preparedPlan.originalSource)
+        val execution = assertIs<SourceExecutionResult.Finite>(result)
+        val witness = assertNotNull(assertIs<FiniteSolveOutcome.Completed>(execution.result.outcome).bestSample)
 
         assertTrue(source.model.factors.any { it is Product && it.isMixed })
         assertTrue(source.model.factors.any { it is AllDifferent })
-        assertEquals("2", witness.intValue(source.intVarNames.getValue("n")))
-        assertEquals("1", witness.intValue(source.intVarNames.getValue("m")))
-        assertEquals("0", witness.intValue(source.intVarNames.getValue("k")))
+        assertEquals(2L, witness.intValue(source.intVarNames.getValue("n")))
+        assertEquals(1L, witness.intValue(source.intVarNames.getValue("m")))
+        assertEquals(0L, witness.intValue(source.intVarNames.getValue("k")))
     }
 
     @Test
@@ -283,7 +304,10 @@ class SmtLibAdmissionTest {
                 "(assert (>= n 0)) (assert (= x 2)) (assert (= (* (to_real n) x) y)) (check-sat)",
         )
 
-        val route = assertIs<SourceProblemRoute.NativeFormula>(source.model.pipelineRoute())
+        val invocation = SourceSetup.prepare(SourceSetupRequest(source.source, ExecutionOperation.SATISFY,
+            FiniteEngine.BACKTRACK))
+
+        val route = assertIs<SourceProblemRoute.NativeFormula>(invocation.route)
 
         assertNotNull(route.preparedPlan)
 

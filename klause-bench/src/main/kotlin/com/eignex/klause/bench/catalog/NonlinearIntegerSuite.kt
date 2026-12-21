@@ -13,6 +13,9 @@ internal object NonlinearIntegerSuite {
         vendored("bounded-power-chain", expected = Expected.Sat,
             relPath = "nonlinear-integer-v1/bounded-power-chain.smt2", tags = setOf("nonlinear-integer"),
         )
+        vendored("product-divmod", expected = Expected.Sat,
+            relPath = "nonlinear-integer-v1/product-divmod.smt2", tags = setOf("nonlinear-integer"),
+        )
         vendored("mixed-finite-product", expected = Expected.Sat,
             relPath = "nonlinear-integer-v1/mixed-finite-product.smt2", tags = setOf("nonlinear-integer"),
         )

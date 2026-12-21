@@ -20,6 +20,7 @@ import com.eignex.klause.solver.result.LpRoute
 import com.eignex.klause.solver.result.LpStats
 import com.eignex.klause.solver.result.LpStatsSink
 import com.eignex.klause.solver.validation.readsToleranceSlack
+import com.eignex.klause.solver.withPreparationStop
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.ScanMeter
 
@@ -284,17 +285,10 @@ private fun Problem.pipelineRouteObserved(
     if (initial?.decline == PreparedPlanDecline.RESOURCE) {
         return SourceProblemRoute.UnsupportedOpen(null, this, initial)
     }
-    val lpStats = onLpStats?.let { LpStatsSink(LpRoute.STANDALONE) }
-    val boundsStop = if (boundCancellation === preparationCancellation) {
-        boundCancellation
-    } else {
-        boundCancellation or preparationCancellation
-    }
-    val bounded = proveBounded(boundsStop, lpStats, numericalLp)
-    if (lpStats != null) onLpStats(lpStats.snapshot())
-    val boundedModel = when (bounded) {
-        BoundedRouting.Refuted -> return SourceProblemRoute.Refuted
-        is BoundedRouting.Proved -> bounded.problem
+    val boundsStop = boundCancellation.withPreparationStop(preparationCancellation)
+    val boundedModel = when (val bounded = probeSourceBounds(boundsStop, onLpStats, numericalLp)) {
+        OpenPresolveResult.Refuted -> return SourceProblemRoute.Refuted
+        is OpenPresolveResult.Tightened -> bounded.spec.withProvedDomains(this)
     }
     val linked = if (source != null && !numericalLp) boundedModel.withAffineRealLinks(boundsStop) else null
     val routed = linked ?: boundedModel
@@ -473,43 +467,26 @@ private fun Problem.nativeFiniteSource(projections: PreparedFactorProjections, s
     }
 }
 
-// Replaces every open integer side by a bound optimization-based tightening proves.
-//
-// A model every side of which is proved finite is a finite model the finite lane owns; handing it to the
-// exact theory wastes the proof and can spend the whole budget inside one exact reduction.
-//
-// A partial closure is kept too: `componentPlan` owns a column CP or THEORY by whether its sides are
-// stated, and an open column a CP-only factor reads refuses the model outright. Tightening only closes
-// sides, so keeping it can move a column to CP or admit a complete fragment, never the reverse.
-private fun Problem.proveBounded(
+internal fun Problem.probeSourceBounds(
     cancellation: ExecutionControl,
-    lpStats: LpStatsSink?,
-    numericalLp: Boolean,
-): BoundedRouting {
-    if (hasFiniteIntegerRanges()) return BoundedRouting.Proved(this)
-    // A refutation is an exact decision of the rows, which a source read within a slack does not admit.
-    val closed = when (val outcome = closeOpenBounds(cancellation, lpStats,
-        refutes = !readsToleranceSlack(), numericalLp = numericalLp)
-    ) {
-        OpenPresolveResult.Refuted -> return BoundedRouting.Refuted
-        is OpenPresolveResult.Tightened -> outcome
+    onLpStats: ((LpStats) -> Unit)?,
+    numericalLp: Boolean = semantics.effective.feasibilityTolerance?.isExact == false,
+): OpenPresolveResult {
+    val stats = onLpStats?.let { LpStatsSink(LpRoute.STANDALONE) }
+    val result = if (hasFiniteIntegerRanges()) {
+        OpenPresolveResult.Tightened(this, closedSides = 0)
+    } else {
+        // An exact row refutation cannot rule out points admitted by a source tolerance.
+        closeOpenBounds(cancellation, stats, refutes = !readsToleranceSlack(), numericalLp = numericalLp)
     }
-    val spec = closed.spec
-    // State the proved range as each column's value set, once every side is closed. A source that declared
-    // bounds alone leaves `SourceIntDomains` with nothing stated, and the finite lane reads declared value
-    // sets throughout — the pre-bake root LP check reaches one before anything has baked. A column still
-    // open has no value set to state, so a partial closure travels as the bounds it proved.
-    return BoundedRouting.Proved(
-        if (spec.hasFiniteIntegerRanges()) spec.withIntDomains(spec.finiteIntDomains()) else spec,
-    )
+    if (stats != null) onLpStats(stats.snapshot())
+    return result
 }
 
-private sealed interface BoundedRouting {
-    // The model as far as bounding could prove it, which is the model the lane is chosen from.
-    class Proved(val problem: Problem) : BoundedRouting
-
-    data object Refuted : BoundedRouting
-}
+// The finite lane needs value sets even before baking. Partial proofs still let the component plan
+// assign newly bounded columns to CP without inventing a value set for an open arithmetic column.
+private fun Problem.withProvedDomains(original: Problem): Problem =
+    if (this !== original && hasFiniteIntegerRanges()) withIntDomains(finiteIntDomains()) else this
 
 /**
  * Inspect finite and linear component ownership without selecting a source invocation. Prefers finite

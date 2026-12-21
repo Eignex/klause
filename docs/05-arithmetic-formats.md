@@ -754,8 +754,10 @@ ground results and a total default for later fixed-model queries.
 Scalar multiplication stays linear. Products retain their integer, mixed or
 real operands in `Product`, and fixed powers above one retain `Power`.
 Capture reads direct declaration bounds and gives compound integer operands
-exact defining equalities. Missing bounds stay open, including on auxiliary
-results. [Shared preparation](08-presolve-reductions.md#source-routing-and-encoder-selection)
+exact defining equalities. Immediately after parsing, a result can still have
+open bounds even when other assertions imply a finite range. Its column already
+exists, so a client can bind an objective before choosing an execution route.
+[Shared preparation](08-presolve-reductions.md#source-routing-and-encoder-selection)
 can prove the missing bounds or refute the premises after the entire input
 has been validated. Open or overflowing integers keep arbitrary-precision
 coordinates for [nonlinear integer execution](19-nonlinear-arithmetic.md).

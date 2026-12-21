@@ -2,6 +2,13 @@ package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.presolve.PresolveBudget
+import com.eignex.klause.solver.pipeline.FiniteEngine
+import com.eignex.klause.solver.pipeline.SourceExecutionRequest
+import com.eignex.klause.solver.pipeline.SourceExecutionResult
+import com.eignex.klause.solver.pipeline.SourceSetup
+import com.eignex.klause.solver.pipeline.SourceSetupRequest
+import com.eignex.klause.solver.pipeline.execute
+import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.klause.util.withBoundedPolling
@@ -12,6 +19,9 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class SmtLibAdmissionLifecycleTest {
@@ -71,35 +81,20 @@ class SmtLibAdmissionLifecycleTest {
     }
 
     @Test
-    fun `cancellation during nonlinear bound closure should withhold source admission`() {
-        var work = 0L
-        var capturedWork: Long? = null
-        val stop = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = capturedWork?.let { work > it } == true
-            override val accounting: WorkMeter get() = WorkMeter { work += it }
-        }
+    fun `quadratic objective setup should honor a containing stop after bound probing`() {
+        val source = SmtLib.parse(
+            "(declare-const x Int) (declare-const y Int) " +
+                "(assert (<= 1 x 3)) (assert (= y (+ x 1))) (maximize (* y y))",
+        )
+        var stopped = false
+        val request = SourceSetupRequest(source.source, FiniteEngine.BACKTRACK,
+            assertNotNull(source.quadraticObjective), source.sense, cancellation = ExecutionControl { stopped })
 
-        val input = runCatching {
-            SmtLib.parse(
-                {
-                    val source = StringCharSource(
-                        "(declare-const n Int) (declare-const m Int) (declare-const x Real) " +
-                            "(assert (and (>= m 0) (<= m 1) (= n (+ m 1)))) " +
-                            "(assert (= (* (to_real n) x) 4)) (check-sat)",
-                    )
-                    object : CharSource {
-                        override fun next(): String? = source.next()
-                        override fun close() {
-                            capturedWork = work
-                        }
-                    }
-                },
-                cancellation = stop,
-            )
-        }
+        val invocation = SourceSetup.prepare(request, onLpStats = { stopped = true })
 
-        assertIs<CancellationException>(input.exceptionOrNull())
-        assertTrue(work > requireNotNull(capturedWork))
+        assertNull(invocation.preparedPlan)
+        val result = assertIs<SourceExecutionResult.Declined>(SourceSetup.execute(SourceExecutionRequest(invocation)))
+        assertEquals(TerminationReason.Cancelled, result.reason)
     }
 
     @Test

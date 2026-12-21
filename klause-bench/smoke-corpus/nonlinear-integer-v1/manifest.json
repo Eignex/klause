@@ -2,6 +2,15 @@
   "cases": [
     {
       "suite": "smtlib-nonlinear-integer-v1",
+      "name": "product-divmod",
+      "path": "klause-bench/smoke-corpus/nonlinear-integer-v1/product-divmod.smt2",
+      "sha256": "183f0c03ce1ce7f39a12bb92b1fc9b6513dade72de15981676dde21c00ca78a8",
+      "expected": "sat",
+      "license": "Apache-2.0",
+      "attribution": "Self-authored Eignex Klause regression fixture"
+    },
+    {
+      "suite": "smtlib-nonlinear-integer-v1",
       "name": "bounded-product-sat",
       "path": "klause-bench/smoke-corpus/nonlinear-integer-v1/bounded-product-sat.smt2",
       "sha256": "e2e12371fbcaa5020dfc577a182feb3bd47900dd0e33257556f65abb88ae28e9",

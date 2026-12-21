@@ -193,13 +193,18 @@ Invocation-local pins never become permanent source bounds.
 After linear tightening, integer products and powers with bounded operands can
 close missing result bounds. Each newly closed side wakes its dependent relations,
 including affine rows between nonlinear terms. A range that overflows the integer
-representation leaves its result open. The same closure serves satisfaction and
-optimization without changing source coordinates.
+representation leaves its result open. Satisfaction and optimization, including
+factor sources with quadratic objectives, share this probe and report its LP
+work to the setup caller. Exact sources use exact LP bounds. A typed quadratic
+result still needs its own engine's completion certificate.
 
 Optional passes and bound closing run under the presolve phase token, while required
 component installation runs under the containing invocation token. Exhausting the
 phase can forgo reductions, but never skips a required encoder or turns an uncovered
-source into a supported fragment. Source rewrites reselect encoders against the new
+source into a supported fragment. A stopped optional probe can retain certified
+sides and leave the rest open for exact arithmetic. When the two allowances
+coincide, setup polls through one scope so even a transient containing stop
+interrupts required preparation. Source rewrites reselect encoders against the new
 canonical factors; original value sets, reconstruction and assertion premises stay
 authoritative after selection.
 
