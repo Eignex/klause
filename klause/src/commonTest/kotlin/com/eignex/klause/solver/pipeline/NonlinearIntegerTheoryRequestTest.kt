@@ -20,6 +20,7 @@ import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.parseBigInt
 import com.eignex.util.numbers.times
+import com.eignex.util.numbers.toLongExact
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -236,9 +237,9 @@ class NonlinearIntegerTheoryRequestTest {
     @Test
     fun `shared integer branching should refute fractional nonlinear real relaxations`() {
         val sources = listOf(
-            "(declare-const n Int) (assert (= (* n n) 5))",
+            "(declare-const n Int) (assert (= (* n n n) 2))",
             "(declare-const x Int) (declare-const y Int) " +
-                "(assert (and (>= x 0) (>= y 0) (= (+ (* x x) (* y y)) 3)))",
+                "(assert (and (>= x 0) (>= y 0) (= (+ (* x x) (* y y)) 6)))",
             "(declare-const n Int) (declare-const p Bool) " +
                 "(assert (or (and p (= (* n n) 5)) (and (not p) (= (* n n n) 2))))",
         ).map { smt ->
@@ -269,7 +270,9 @@ class NonlinearIntegerTheoryRequestTest {
     @Test
     fun `unresolved branches after node budget exhaustion should remain unknown`() {
         val sources = listOf(
-            "(declare-const n Int) (assert (= (* n n) 5))" to 1L,
+            "(declare-const n Int) (assert (= (* n n n) 2))" to 1L,
+            "(declare-const x Int) (declare-const y Int) " +
+                "(assert (and (>= x 0) (>= y 0) (= (+ (* x x) (* y y)) 6)))" to 1L,
             "(declare-const x Int) (declare-const y Int) (assert (= (* 2 (* x x)) (+ (* 2 (* y y)) 1)))" to 6L,
         )
 
@@ -320,7 +323,12 @@ class NonlinearIntegerTheoryRequestTest {
             external = ExecutionControl.Never,
             nodeAllowance = null,
             buildSample = { assignment, ints ->
-                Sample(assignment.bools, longArrayOf(), doubleArrayOf(), exactInts = ints)
+                Sample(
+                    assignment.bools,
+                    LongArray(ints.size) { ints[it].toLongExact() },
+                    doubleArrayOf(),
+                    exactInts = ints,
+                )
             },
             onProgress = { _, _, _ -> },
         )
@@ -357,7 +365,12 @@ class NonlinearIntegerTheoryRequestTest {
             external = ExecutionControl.Never,
             nodeAllowance = budget.allowance,
             buildSample = { assignment, ints ->
-                Sample(assignment.bools, longArrayOf(), doubleArrayOf(), exactInts = ints)
+                Sample(
+                    assignment.bools,
+                    LongArray(ints.size) { ints[it].toLongExact() },
+                    doubleArrayOf(),
+                    exactInts = ints,
+                )
             },
             onProgress = { _, _, _ -> },
         )

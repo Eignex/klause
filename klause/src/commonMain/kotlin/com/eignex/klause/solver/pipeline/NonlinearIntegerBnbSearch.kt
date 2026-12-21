@@ -96,7 +96,7 @@ internal class NonlinearIntegerBnbSearch(
     private var searchStats: SolveStats = SolveStats.EMPTY
 
     private val slice = SliceBudget(
-        nodeCount = { engine?.stats?.nodesProcessed ?: retainedNodes },
+        nodeCount = { adapter?.completedNodes ?: retainedNodes },
         lpWork = { adapter?.workSpent ?: retainedWork },
         propagationWork = { 0L },
     )
@@ -230,7 +230,7 @@ internal class NonlinearIntegerBnbSearch(
     }
 
     private fun closeResources() {
-        engine?.let { retainedNodes = it.stats.nodesProcessed }
+        retainedNodes = adapter?.completedNodes ?: engine?.stats?.nodesProcessed ?: retainedNodes
         adapter?.let {
             retainedWork = it.workSpent
             retainedNative = it.snapshotStats()
@@ -238,6 +238,14 @@ internal class NonlinearIntegerBnbSearch(
             it.close()
         }
         adapter = null
+    }
+
+    override fun onNodeClosed(node: BnbNode, prunedByBound: Boolean, exactEvidence: Any?) {
+        completedNodes++
+    }
+
+    override fun onNodeSplit(node: BnbNode, branch: BnbBranch, children: List<BnbNode>) {
+        completedNodes++
     }
 
     override fun close() {
@@ -291,6 +299,8 @@ private class NonlinearIntegerBnbAdapter(
 
     var sliceExpired: () -> Boolean = { false }
     var resource: PolynomialTheoryResource? = null
+        private set
+    var completedNodes: Long = 0L
         private set
 
     val workSpent: Long get() = work.spent
@@ -523,6 +533,7 @@ private class NonlinearIntegerBnbAdapter(
             return try {
                 if (checkNonlinearSource(source.formula, payload.assignment, arithmetic)) {
                     val ints = List(numColumns) { requireNotNull(payload.exactInts[it]) }
+                    completedNodes++
                     BnbIncumbentCheck.Feasible(
                         objective = 0.0,
                         exactObjective = BigFraction.ZERO,
@@ -542,12 +553,15 @@ private class NonlinearIntegerBnbAdapter(
 
         // Cheap primal check of rounded integer points; rejected candidates never refute the node.
         when (val rounded = tryRoundedWitnesses(payload)) {
-            is RoundedOutcome.Found -> return BnbIncumbentCheck.Feasible(
-                objective = 0.0,
-                exactObjective = BigFraction.ZERO,
-                witness = rounded.witness,
-                canCloseLeaf = true,
-            )
+            is RoundedOutcome.Found -> {
+                completedNodes++
+                return BnbIncumbentCheck.Feasible(
+                    objective = 0.0,
+                    exactObjective = BigFraction.ZERO,
+                    witness = rounded.witness,
+                    canCloseLeaf = true,
+                )
+            }
             is RoundedOutcome.Stopped -> return BnbIncumbentCheck.Indeterminate(rounded.reason)
             RoundedOutcome.None -> Unit
         }
@@ -717,6 +731,14 @@ private class NonlinearIntegerBnbAdapter(
             PolynomialResource.MATRIX_CELLS -> PolynomialTheoryResource.MatrixCells
             PolynomialResource.DEGREE_OVERFLOW -> PolynomialTheoryResource.DegreeOverflow
         }
+    }
+
+    override fun onNodeClosed(node: BnbNode, prunedByBound: Boolean, exactEvidence: Any?) {
+        completedNodes++
+    }
+
+    override fun onNodeSplit(node: BnbNode, branch: BnbBranch, children: List<BnbNode>) {
+        completedNodes++
     }
 
     override fun close() {
