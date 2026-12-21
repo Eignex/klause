@@ -169,8 +169,6 @@ class PropagationSession private constructor(
         val level: Int,
         val levelStamp: Long,
         val root: Int,
-        val rootStamp: Long,
-        val assertionRevision: Long,
     )
 
     internal fun premiseOrigin(root: Int): PremiseOrigin? {
@@ -181,18 +179,14 @@ class PropagationSession private constructor(
             mark.pinOrderSize != native.boolPinOrder.size
         ) return null
         val level = levelTop - 1
-        return PremiseOrigin(mark.undoSize, level, levelStamp[level], root, levelStamp[root], assertionRevision)
+        return PremiseOrigin(mark.undoSize, level, levelStamp[level], root)
     }
 
+    // The journal below a live level only grows: a later mark of the same level extends it past the origin, and
+    // rewinding below the origin pops its level. The stamp renews on push, so a retained stamp proves the prefix up
+    // to the origin unchanged, and with it the root beneath.
     internal fun premiseState(origin: PremiseOrigin): PropagationState? = retainedState?.takeIf {
-        origin.level < levelTop && levelStamp[origin.level] == origin.levelStamp &&
-            levelStamp[origin.root] == origin.rootStamp && origin.assertionRevision == assertionRevision &&
-            origin.position <= it.undoTop
-    }
-
-    private fun setLevelMark(level: Int, mark: PropagationState.LevelMark) {
-        levelStates[level] = mark
-        levelStamp[level] = ++nextLevelStamp
+        origin.level < levelTop && levelStamp[origin.level] == origin.levelStamp && origin.position <= it.undoTop
     }
 
     private fun levelPush(m: PropagationState.LevelMark) {
@@ -200,7 +194,8 @@ class PropagationSession private constructor(
             levelStates = levelStates.copyOf(levelStates.size * 2)
             levelStamp = levelStamp.copyOf(levelStates.size)
         }
-        setLevelMark(levelTop++, m)
+        levelStates[levelTop] = m
+        levelStamp[levelTop++] = ++nextLevelStamp
     }
     private fun levelPop() {
         levelTop--
@@ -224,7 +219,6 @@ class PropagationSession private constructor(
     private val trail: IntArrayList = IntArrayList()
     private var seededRestrictions: DeducedRestrictions = DeducedRestrictions.None
     private var scopedLearnedAssertion = false
-    private var assertionRevision = 0L
 
     private fun decisionBoolPin(variable: Int): Int {
         val native = nativeBoolPins
@@ -239,7 +233,6 @@ class PropagationSession private constructor(
 
     private fun recordScopedAssertion() {
         scopedLearnedAssertion = true
-        assertionRevision++
     }
 
     private var scopeNextIntegerRow = false
@@ -264,7 +257,7 @@ class PropagationSession private constructor(
         val conflict = state.inprocessingFixpoint(-1, cancellation)
         if (conflict != null) bakedUnsat = PropagationResult.Unsat(conflictLevels = conflict)
         inprocessingRootPending = state.runCancelled
-        if (!inprocessingRootPending) setLevelMark(levelTop - 1, state.mark())
+        if (!inprocessingRootPending) levelStates[levelTop - 1] = state.mark()
         true
     }
 
@@ -343,14 +336,14 @@ class PropagationSession private constructor(
         if (conflict != null) {
             return@withRequiredInprocessingCancellation revertAndUnsat(conflict).also { bakedUnsat = it }
         }
-        if (!inprocessingRootPending) setLevelMark(levelTop - 1, state.mark())
+        if (!inprocessingRootPending) levelStates[levelTop - 1] = state.mark()
         if (inprocessingRootPending) PropagationResult.Implied.EMPTY else impliedSince(base)
     }
 
     internal fun markRootUnsat() {
         check(canSimplifyRoot)
         bakedUnsat = PropagationResult.Unsat(conflictLevels = emptyIntArray())
-        setLevelMark(levelTop - 1, state.mark())
+        levelStates[levelTop - 1] = state.mark()
     }
 
     internal val attachedParityCount: Int get() = state.attachedParities?.size ?: 0
@@ -365,7 +358,7 @@ class PropagationSession private constructor(
             if (conflict != null) {
                 return@withRequiredInprocessingCancellation revertAndUnsat(conflict).also { bakedUnsat = it }
             }
-            if (!inprocessingRootPending) setLevelMark(levelTop - 1, state.mark())
+            if (!inprocessingRootPending) levelStates[levelTop - 1] = state.mark()
             if (inprocessingRootPending) PropagationResult.Implied.EMPTY else impliedSince(base)
         }
 
@@ -721,7 +714,7 @@ class PropagationSession private constructor(
             mark = marks.next()
             if (mark == null) yield(null)
         }
-        setLevelMark(levelTop - 1, mark)
+        levelStates[levelTop - 1] = mark
         yield(impliedSince(base))
     }.iterator()
 
@@ -1242,7 +1235,7 @@ class PropagationSession private constructor(
         // the next failed pin's revert rewinds them while the constraint stays registered, and search can
         // re-derive the same conflict forever.
         if (state.runCancelled) return PropagationResult.Implied.EMPTY
-        setLevelMark(levelTop - 1, state.mark())
+        levelStates[levelTop - 1] = state.mark()
         return impliedSince(base)
     }
 
@@ -1311,7 +1304,7 @@ class PropagationSession private constructor(
             state.runCancelled = false
             return null
         }
-        setLevelMark(levelTop - 1, state.mark())
+        levelStates[levelTop - 1] = state.mark()
         return impliedSince(base)
     }
 
@@ -1353,7 +1346,7 @@ class PropagationSession private constructor(
     internal fun premiseLiterals(premises: IntArray): IntArray = state.premiseLiterals(premises)
 
     private fun implyAtCurrentLevel(apply: () -> Boolean): PropagationResult {
-        if (decisionLevel == 0) recordScopedAssertion() else assertionRevision++
+        if (decisionLevel == 0) recordScopedAssertion()
         bakedUnsat?.let { return it }
         val base = state.undoTop
         state.currentFactor = -1
@@ -1368,7 +1361,7 @@ class PropagationSession private constructor(
         // Fold into the current level's baseline so a later same-level revert keeps it, and so
         // popLast of this level — and only this level — discards it. Mirrors addLearnedClause.
         if (state.runCancelled) return PropagationResult.Implied.EMPTY
-        setLevelMark(levelTop - 1, state.mark())
+        levelStates[levelTop - 1] = state.mark()
         return impliedSince(base)
     }
 
