@@ -227,4 +227,26 @@ class ParityInprocessingPassTest {
 
         assertEquals(false, session.isUnsatAtRoot)
     }
+
+    @Test
+    fun `wide root-falsified clauses should charge literal scans against root work budget`() {
+        val falsifiedCount = 256
+        val factors = ArrayList<Factor>()
+        for (v in 0 until falsifiedCount) {
+            factors.add(Clause(intArrayOf(Lit.make(v, false))))
+        }
+        val prefix = IntArray(falsifiedCount) { Lit.make(it, true) }
+        val p0 = falsifiedCount
+        val p1 = falsifiedCount + 1
+        val p2 = falsifiedCount + 2
+        for (clause in xor3Clauses(p0, p1, p2, 0) + xor3Clauses(p0, p1, p2, 1)) {
+            factors.add(Clause(prefix + clause.literals))
+        }
+        val problem = Problem(falsifiedCount + 3, 0, emptyArray(), factors.toTypedArray()).bake()
+        val session = PropagationSession(problem, nativeSat = true)
+
+        ParityInprocessingPass().run(session, BacktrackParams(inprocessingRootWork = 1_200L), null)
+
+        assertEquals(false, session.isUnsatAtRoot)
+    }
 }

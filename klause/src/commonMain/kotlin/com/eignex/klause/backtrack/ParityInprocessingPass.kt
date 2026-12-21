@@ -164,25 +164,38 @@ internal class ParityInprocessingPass : InprocessingPass {
         var a = 0
         var b = 0
         var c = 0
+        var scanned = 0
         for (i in literals.indices) {
+            scanned++
+            if ((scanned and 63) == 0 && !budget.visit(64)) return false
             val lit = literals[i]
             val v = Lit.variable(lit)
-            if (v >= numBoolVars) return true
+            if (v >= numBoolVars) {
+                val rem = scanned and 63
+                return rem == 0 || budget.visit(rem)
+            }
             val value = session.boolValue(v)
             if (value != null) {
-                if (Lit.evaluate(lit, value)) return true
+                if (Lit.evaluate(lit, value)) {
+                    val rem = scanned and 63
+                    return rem == 0 || budget.visit(rem)
+                }
                 continue
             }
             when (width) {
                 0 -> a = lit
                 1 -> b = lit
                 2 -> c = lit
-                else -> return true
+                else -> {
+                    val rem = scanned and 63
+                    return rem == 0 || budget.visit(rem)
+                }
             }
             width++
         }
+        val rem = scanned and 63
+        if (rem > 0 && !budget.visit(rem)) return false
         if (width < 2) return true
-        if (!budget.visit(4)) return false
         if (width == 2) {
             if (Lit.variable(a) > Lit.variable(b)) {
                 val tmp = a
