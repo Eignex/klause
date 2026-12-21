@@ -9,7 +9,7 @@ import com.eignex.klause.propagation.Propagator
 internal class WideDivModPropagator(private val relation: DivMod) : Propagator {
     private val rows = wideDivModRows(relation).map { row ->
         val constants = checkNotNull(row.integralConstants)
-        WideLinearPropagator(row.intVars, row.vars, Array(row.vars.size) { constants.exactCoeff(it) },
+        LinearPropagator(row.intVars, row.vars, Array(row.vars.size) { constants.exactCoeff(it) },
             row.op, constants.exactBound)
     }
     override val initialIntEventWatches: IntArray = IntEvent.boundEventWatches(relation.intVars)

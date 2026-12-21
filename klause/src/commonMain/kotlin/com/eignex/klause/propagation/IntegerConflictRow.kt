@@ -310,10 +310,13 @@ internal class IntegerConflictRow private constructor(
     companion object {
         fun source(factor: LinearPropagator, useLo: Boolean, guard: Int = Lit.NONE,
             budget: ArithmeticLearningBudget? = null): IntegerConflictRow? {
+            val wide = factor.wideCoeffsOrNull
+            if (wide != null) return source(factor.vars, wide, factor.exactBound, useLo, guard, budget)
+            val compact = factor.coeffs
             budget?.spend(bytes = factor.vars.size.toLong() * 40)
-            val coefficients = Array(factor.coeffs.size) {
+            val coefficients = Array(compact.size) {
                 budget?.spend()
-                bigIntOf(factor.coeffs[it])
+                bigIntOf(compact[it])
             }
             return source(factor.vars, coefficients, bigIntOf(factor.bound), useLo, guard, budget)
         }

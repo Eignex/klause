@@ -9,10 +9,8 @@ import com.eignex.klause.model.PbOp
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
 import com.eignex.util.numbers.BIG_ZERO
-import com.eignex.util.numbers.BigInt
+import com.eignex.util.numbers.ExactIntSum
 import com.eignex.util.numbers.compareTo
-import com.eignex.util.numbers.minus
-import com.eignex.util.numbers.plus
 
 internal class ExactPseudoBooleanPropagator(
     val constants: IntegralConstants,
@@ -23,18 +21,35 @@ internal class ExactPseudoBooleanPropagator(
     private val body = ExactBooleanSum(constants, literals)
 
     override fun propagate(state: PropagationState, factorId: Int): Boolean {
-        var lo = BIG_ZERO
-        var hi = BIG_ZERO
-        for (k in body.vars.indices) {
-            val coefficient = body.coeffs[k]
-            when (state.boolValues[body.vars[k]]) {
-                true -> {
-                    lo += coefficient
-                    hi += coefficient
+        val lo = ExactIntSum()
+        val hi = ExactIntSum()
+        val lc = body.longCoeffs
+        if (lc != null) {
+            for (k in body.vars.indices) {
+                val coefficient = lc[k]
+                when (state.boolValues[body.vars[k]]) {
+                    true -> {
+                        lo.add(coefficient)
+                        hi.add(coefficient)
+                    }
+
+                    false -> Unit
+
+                    null -> if (coefficient < 0L) lo.add(coefficient) else hi.add(coefficient)
                 }
-                false -> Unit
-                null -> {
-                    if (coefficient < BIG_ZERO) lo += coefficient else hi += coefficient
+            }
+        } else {
+            for (k in body.vars.indices) {
+                val coefficient = body.coeffs[k]
+                when (state.boolValues[body.vars[k]]) {
+                    true -> {
+                        lo.add(coefficient)
+                        hi.add(coefficient)
+                    }
+
+                    false -> Unit
+
+                    null -> if (coefficient < BIG_ZERO) lo.add(coefficient) else hi.add(coefficient)
                 }
             }
         }
@@ -50,14 +65,32 @@ internal class ExactPseudoBooleanPropagator(
         val wanted = if (auxBoolVar < 0) true else state.boolValues[auxBoolVar] ?: return true
         if (!possible(lo, hi, wanted)) return false
         val auxReason = if (auxBoolVar < 0) Lit.NONE else Lit.make(auxBoolVar, !wanted)
+        val withoutLo = ExactIntSum()
+        val withoutHi = ExactIntSum()
+        val trueLo = ExactIntSum()
+        val trueHi = ExactIntSum()
         for (k in body.vars.indices) {
             val variable = body.vars[k]
             if (state.boolValues[variable] != null) continue
-            val coefficient = body.coeffs[k]
-            val withoutLo = lo - if (coefficient < BIG_ZERO) coefficient else BIG_ZERO
-            val withoutHi = hi - if (coefficient > BIG_ZERO) coefficient else BIG_ZERO
+            withoutLo.copyFrom(lo)
+            withoutHi.copyFrom(hi)
+            if (lc != null) {
+                val coefficient = lc[k]
+                if (coefficient < 0L) withoutLo.subtract(coefficient) else withoutHi.subtract(coefficient)
+                trueLo.copyFrom(withoutLo)
+                trueHi.copyFrom(withoutHi)
+                trueLo.add(coefficient)
+                trueHi.add(coefficient)
+            } else {
+                val coefficient = body.coeffs[k]
+                if (coefficient < BIG_ZERO) withoutLo.subtract(coefficient) else withoutHi.subtract(coefficient)
+                trueLo.copyFrom(withoutLo)
+                trueHi.copyFrom(withoutHi)
+                trueLo.add(coefficient)
+                trueHi.add(coefficient)
+            }
             val falseOk = possible(withoutLo, withoutHi, wanted)
-            val trueOk = possible(withoutLo + coefficient, withoutHi + coefficient, wanted)
+            val trueOk = possible(trueLo, trueHi, wanted)
             if (!falseOk && !trueOk) return false
             if (falseOk == trueOk) continue
             val reason = pbPinAntecedents(state, literals, variable, auxReason)
@@ -66,17 +99,21 @@ internal class ExactPseudoBooleanPropagator(
         return true
     }
 
-    private fun possible(lo: BigInt, hi: BigInt, truth: Boolean): Boolean = if (truth) {
-        when (op) {
-            PbOp.LE -> lo <= body.bound
-            PbOp.GE -> hi >= body.bound
-            PbOp.EQ -> lo <= body.bound && hi >= body.bound
-        }
-    } else {
-        when (op) {
-            PbOp.LE -> hi > body.bound
-            PbOp.GE -> lo < body.bound
-            PbOp.EQ -> lo != body.bound || hi != body.bound
+    private fun possible(lo: ExactIntSum, hi: ExactIntSum, truth: Boolean): Boolean {
+        val loCmp = if (body.longCoeffs != null) lo.compareTo(body.longBound) else lo.compareTo(body.bound)
+        val hiCmp = if (body.longCoeffs != null) hi.compareTo(body.longBound) else hi.compareTo(body.bound)
+        return if (truth) {
+            when (op) {
+                PbOp.LE -> loCmp <= 0
+                PbOp.GE -> hiCmp >= 0
+                PbOp.EQ -> loCmp <= 0 && hiCmp >= 0
+            }
+        } else {
+            when (op) {
+                PbOp.LE -> hiCmp > 0
+                PbOp.GE -> loCmp < 0
+                PbOp.EQ -> loCmp != 0 || hiCmp != 0
+            }
         }
     }
 

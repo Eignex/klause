@@ -168,7 +168,7 @@ class ImpliedLinearPropagatorTest {
         val problem = Problem(1, 1, arrayOf(IntDomain(0L, 5L)), arrayOf<Factor>(factor))
 
         val activeState = PropagationState(problem, Assumptions.None)
-        assertIs<WideImpliedLinearPropagator>(activeState.factorAt(0))
+        assertTrue(assertIs<ImpliedLinearPropagator>(activeState.factorAt(0)).isWide)
         assertTrue(activeState.pinBool(0, true))
         assertNull(activeState.runToFixpoint(allFactors = true))
         assertEquals(2L, activeState.intDomains[0].max)
