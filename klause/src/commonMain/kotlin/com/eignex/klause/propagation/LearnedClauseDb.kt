@@ -56,6 +56,27 @@ internal class LearnedClauseDb(
     internal val activeCount: Int get() = size - retiredCount
 
     internal fun retiredOf(index: Int): Boolean = store[index, GeneralLearnedRows.STAGES] and RETIRED != 0
+
+    // One bit per slot mirrors the retired stage, so the propagation path tests retirement without reading the row
+    // page. Bits at or past `size` stay clear: retirement sets one below it, and compaction clears the set and marks
+    // only the retired survivors.
+    private var retiredBits = LongArray(0)
+
+    internal val retiredBitWords: Long get() = retiredBits.size.toLong()
+
+    internal fun retiredBit(index: Int): Boolean {
+        val word = index ushr 6
+        return word < retiredBits.size && retiredBits[word] and (1L shl index) != 0L
+    }
+
+    internal fun markRetiredBit(index: Int) {
+        val word = index ushr 6
+        if (word >= retiredBits.size) retiredBits = retiredBits.copyOf(maxOf(word + 1, retiredBits.size * 2))
+        retiredBits[word] = retiredBits[word] or (1L shl index)
+    }
+
+    internal fun clearRetiredBits() = retiredBits.fill(0L)
+
     internal fun usedOf(index: Int): Boolean = store[index, GeneralLearnedRows.STAGES] and RECENT_USED != 0
     internal fun markUsed(index: Int) {
         store[index, GeneralLearnedRows.STAGES] = store[index, GeneralLearnedRows.STAGES] or RECENT_USED
@@ -102,6 +123,7 @@ internal class LearnedClauseDb(
     internal fun retire(index: Int, kind: LearnedKind) {
         check(store[index, GeneralLearnedRows.PERMANENT] == 0 && !retiredOf(index))
         store[index, GeneralLearnedRows.STAGES] = store[index, GeneralLearnedRows.STAGES] or RETIRED
+        markRetiredBit(index)
         retiredCount++
         enqueueRetiredMetadata(index)
         if (kind != LearnedKind.Clause) nonClauseCount--
