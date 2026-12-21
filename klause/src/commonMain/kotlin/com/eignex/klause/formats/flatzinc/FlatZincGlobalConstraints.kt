@@ -65,6 +65,10 @@ internal fun FlatZincCompiler.emitMember(c: FznConstraint) {
     expectArity(c, 2)
     val xs = evalIntVarArray(c.args[0])
     val y = resolveIntVar(c.args[1])
+    if (xs.isEmpty()) {
+        postFalseFactor()
+        return
+    }
     val eqLits = IntArray(xs.size) {
         val aux = allocBool("__member_eq_$numBoolVars")
         factors.add(Linear.reified(Lit.make(aux, true), intArrayOf(1, -1), intArrayOf(xs[it], y), LinearOp.EQ, 0))

@@ -17,7 +17,12 @@ internal fun FlatZincCompiler.emitBoolClause(c: FznConstraint) {
     expectArity(c, 2)
     val pos = evalBoolVarArray(c.args[0])
     val neg = evalBoolVarArrayNegated(c.args[1])
-    factors.add(Clause(pos + neg))
+    val lits = pos + neg
+    if (lits.isEmpty()) {
+        postFalseFactor()
+        return
+    }
+    factors.add(Clause(lits))
 }
 
 internal fun FlatZincCompiler.evalBoolVarArrayNegated(e: FznExpr): IntArray {
@@ -62,6 +67,10 @@ internal fun FlatZincCompiler.emitBoolAndOr(c: FznConstraint, and: Boolean) {
 internal fun FlatZincCompiler.emitArrayBoolXor(c: FznConstraint) {
     expectArity(c, 1)
     val lits = evalBoolVarArray(c.args[0])
+    if (lits.isEmpty()) {
+        postFalseFactor()
+        return
+    }
     factors.add(Xor(lits, targetParity = 1))
 }
 

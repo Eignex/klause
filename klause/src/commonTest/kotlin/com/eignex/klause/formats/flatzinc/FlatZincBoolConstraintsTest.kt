@@ -1,13 +1,18 @@
 package com.eignex.klause.formats.flatzinc
 
+import com.eignex.klause.backtrack.BacktrackParams
+import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Xor
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.propagation.bake
+import com.eignex.klause.solver.SolveResult
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 
 class FlatZincBoolConstraintsTest {
 
@@ -88,6 +93,22 @@ class FlatZincBoolConstraintsTest {
 
             assertEquals(listOf(program.boolVarsByName.getValue("a")), ordinaryChannelVars, "$symmetryFirst")
             assertEquals(3, problem.factors.count { it is Linear && it.isEquivalent }, "$symmetryFirst")
+        }
+    }
+
+    @Test
+    fun `empty clause xor and membership constraints should lower to unsatisfiable contradictions`() {
+        val cases = listOf(
+            "empty bool_clause" to "constraint bool_clause([], []);\nsolve satisfy;",
+            "empty array_bool_xor" to "constraint array_bool_xor([]);\nsolve satisfy;",
+            "empty member_int" to "var 1..3: x;\nconstraint member_int([], x);\nsolve satisfy;",
+        )
+        for ((label, source) in cases) {
+            val program = parseFlatZinc(source)
+
+            val result = BacktrackSolver(program.problem.bake()).solve(BacktrackParams(randomSeed = 0L))
+
+            assertIs<SolveResult.Unsat>(result, label)
         }
     }
 }
