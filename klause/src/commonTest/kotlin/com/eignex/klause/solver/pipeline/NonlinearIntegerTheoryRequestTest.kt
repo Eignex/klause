@@ -341,4 +341,37 @@ class NonlinearIntegerTheoryRequestTest {
             assertTrue(bnb.work >= workAfterFirst)
         }
     }
+
+    @Test
+    fun `already funded node should resume after slice pause when node allowance is exhausted`() {
+        val source = assertIs<NonlinearIntegerProblem>(
+            SmtLib.parse("(declare-const n Int) (assert (= (* n n) 4))").source.originalSource,
+        )
+        val budget = NodeBudget(1L)
+        val search = NonlinearIntegerBnbSearch(
+            source = source,
+            pins = PolynomialCondition(),
+            polynomial = PolynomialTheoryParams(),
+            maxNodes = 1L,
+            external = ExecutionControl.Never,
+            nodeAllowance = budget.allowance,
+            buildSample = { assignment, ints ->
+                Sample(assignment.bools, longArrayOf(), doubleArrayOf(), exactInts = ints)
+            },
+            onProgress = { _, _, _ -> },
+        )
+
+        search.use { bnb ->
+            var terminal: SolveResult? = null
+            var slices = 0
+            while (terminal == null && slices < 100) {
+                slices++
+                terminal = bnb.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 1L)
+            }
+            val sat = assertIs<SolveResult.Sat>(terminal)
+            val value = sat.assignment.exactIntValue(0)
+            assertEquals(parseBigInt("4"), value * value)
+            assertEquals(1L, budget.spent)
+        }
+    }
 }

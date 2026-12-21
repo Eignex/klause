@@ -46,6 +46,8 @@ import com.eignex.klause.util.ArithmeticBudget
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.kumulant.stat.summary.MaxResult
 import com.eignex.kumulant.stat.summary.SumResult
+import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.MutableLongObjectMap
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
@@ -114,7 +116,9 @@ internal class NonlinearIntegerBnbSearch(
             if (external() || global()) {
                 return finish(SolveResult.Unknown(stopReason(), buildStats()))
             }
-            if (maxNodes == 0L || polynomial.maximumWork == 0L || nodeAllowance?.exhausted() == true) {
+            if (maxNodes == 0L || polynomial.maximumWork == 0L ||
+                (adapter == null && nodeAllowance?.exhausted() == true)
+            ) {
                 return finish(SolveResult.Unknown(TerminationReason.BudgetExhausted, buildStats()))
             }
             if (!slice.begin(sliceMillis, sliceNodes)) return null
@@ -254,7 +258,8 @@ private class NonlinearBnbNode(
 private class RelaxationPayload(
     val assignment: QfNraAssignment,
     val exactInts: Array<BigInt?>,
-    val fractionalFloors: Map<Int, BigInt>,
+    val fractionalFloors: Array<BigInt?>,
+    val fractionalColumns: IntArrayList,
 )
 
 @Suppress("LongParameterList", "TooManyFunctions")
@@ -281,7 +286,7 @@ private class NonlinearIntegerBnbAdapter(
     private var activeCondition: PolynomialCondition = pins
     private var nodesStarted = 0L
     private var completedStats = QfNraStats(0, 0, 0)
-    private val activeQueries = HashMap<Long, QfNraQuery>()
+    private val activeQueries = MutableLongObjectMap<QfNraQuery>()
     private var closed = false
 
     var sliceExpired: () -> Boolean = { false }
@@ -308,7 +313,7 @@ private class NonlinearIntegerBnbAdapter(
 
     fun snapshotStats(): QfNraStats {
         var total = combineQfNraStats(completedStats, boundsInvocation.stats)
-        for (query in activeQueries.values) {
+        activeQueries.forEach { _, query ->
             total = combineQfNraStats(total, query.stats)
         }
         return total.copy(workSpent = work.spent)
@@ -415,7 +420,7 @@ private class NonlinearIntegerBnbAdapter(
             state.condition,
         ).also {
             state.pendingQuery = it
-            activeQueries[node.id] = it
+            activeQueries.put(node.id, it)
         }
 
         while (true) {
@@ -471,7 +476,8 @@ private class NonlinearIntegerBnbAdapter(
     private fun buildOptimalResult(assignment: QfNraAssignment): BnbNodeLpResult {
         try {
             val exactInts = arrayOfNulls<BigInt>(numColumns)
-            val fractionalFloors = LinkedHashMap<Int, BigInt>()
+            val fractionalFloors = arrayOfNulls<BigInt>(numColumns)
+            val fractionalColumns = IntArrayList()
             val primal = DoubleArray(numColumns)
             for (col in 0 until numColumns) {
                 val coord = source.integerCoordinates[col]
@@ -483,6 +489,7 @@ private class NonlinearIntegerBnbAdapter(
                 } else {
                     val floorVal = algebraic.ceilInteger(realVal) - BIG_ONE
                     fractionalFloors[col] = floorVal
+                    fractionalColumns.add(col)
                     primal[col] = fractionalDouble(realVal.guideDouble, floorVal)
                 }
             }
@@ -494,7 +501,7 @@ private class NonlinearIntegerBnbAdapter(
                 duals = DoubleArray(0),
                 basis = null,
                 iterations = 1,
-                exactEvidence = RelaxationPayload(assignment, exactInts, fractionalFloors),
+                exactEvidence = RelaxationPayload(assignment, exactInts, fractionalFloors, fractionalColumns),
             )
         } catch (_: PolynomialInterrupted) {
             return BnbNodeLpResult.Indeterminate(reason = workStopReason())
@@ -512,7 +519,7 @@ private class NonlinearIntegerBnbAdapter(
     ): BnbIncumbentCheck {
         val payload = result.exactEvidence as? RelaxationPayload
             ?: return BnbIncumbentCheck.Indeterminate(TerminationReason.Unsupported)
-        if (payload.fractionalFloors.isEmpty()) {
+        if (payload.fractionalColumns.isEmpty()) {
             return try {
                 if (checkNonlinearSource(source.formula, payload.assignment, arithmetic)) {
                     val ints = List(numColumns) { requireNotNull(payload.exactInts[it]) }
@@ -545,13 +552,19 @@ private class NonlinearIntegerBnbAdapter(
             RoundedOutcome.None -> Unit
         }
 
-        val hasDoubleCandidate = payload.fractionalFloors.keys.any { col ->
-            isDoubleBranchable(col, result.primal[col])
+        var hasDoubleCandidate = false
+        for (i in 0 until payload.fractionalColumns.size) {
+            val col = payload.fractionalColumns[i]
+            if (isDoubleBranchable(col, result.primal[col])) {
+                hasDoubleCandidate = true
+                break
+            }
         }
         if (hasDoubleCandidate) {
             return BnbIncumbentCheck.NeedsBranching(null)
         }
-        val (col, floorVal) = payload.fractionalFloors.entries.first()
+        val col = payload.fractionalColumns[0]
+        val floorVal = requireNotNull(payload.fractionalFloors[col])
         return BnbIncumbentCheck.NeedsBranching(createExactBranch(node, col, floorVal))
     }
 
@@ -566,7 +579,7 @@ private class NonlinearIntegerBnbAdapter(
         val candidates = LinkedHashSet<List<BigInt>>(3)
         fun roundedList(pickUpper: (Int, BigInt) -> Boolean): List<BigInt> = List(numColumns) { col ->
             payload.exactInts[col] ?: run {
-                val floorVal = payload.fractionalFloors.getValue(col)
+                val floorVal = requireNotNull(payload.fractionalFloors[col])
                 if (pickUpper(col, floorVal)) floorVal + BIG_ONE else floorVal
             }
         }
@@ -617,7 +630,7 @@ private class NonlinearIntegerBnbAdapter(
         preferUpper: Boolean,
     ): List<BnbBranchChild> {
         val payload = result.exactEvidence as? RelaxationPayload
-        val exactFloor = payload?.fractionalFloors?.get(column) ?: bigIntOf(floorValue)
+        val exactFloor = payload?.fractionalFloors?.getOrNull(column) ?: bigIntOf(floorValue)
         val frac = (value - floor(value)).let { if (it.isFinite() && it > 0.0 && it < 1.0) it else 0.5 }
         return buildChildren(node, column, exactFloor, frac, preferUpper)
     }
@@ -628,8 +641,9 @@ private class NonlinearIntegerBnbAdapter(
         stop: ExecutionControl,
     ): BnbBranch? {
         val payload = result.exactEvidence as? RelaxationPayload ?: return null
-        val (col, floorVal) = payload.fractionalFloors.entries.firstOrNull() ?: return null
-        return createExactBranch(node, col, floorVal)
+        if (payload.fractionalColumns.isEmpty()) return null
+        val col = payload.fractionalColumns[0]
+        return createExactBranch(node, col, requireNotNull(payload.fractionalFloors[col]))
     }
 
     private fun createExactBranch(node: BnbNode, column: Int, exactFloor: BigInt): BnbBranch = BnbBranch(
@@ -708,7 +722,7 @@ private class NonlinearIntegerBnbAdapter(
     override fun close() {
         if (closed) return
         closed = true
-        for (query in activeQueries.values) {
+        activeQueries.forEach { _, query ->
             completedStats = combineQfNraStats(completedStats, query.stats)
             query.close()
         }
