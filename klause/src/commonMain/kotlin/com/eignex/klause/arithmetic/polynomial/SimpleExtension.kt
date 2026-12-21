@@ -24,6 +24,7 @@ private class ExtensionBuilder(
     private val univariate = RationalPolynomialArithmetic(arithmetic)
     private val generators = bases.toMutableList()
     private val bindings = MutableList(bases.size) { index -> GeneratorBinding(index, RationalPolynomial.X) }
+    private val attemptedLifts = HashSet<Pair<AlgebraicReal, AlgebraicReal>>()
 
     fun build(): SimpleExtension? {
         collapseEquivalentGenerators()
@@ -95,8 +96,7 @@ private class ExtensionBuilder(
     }
 
     private fun collapseLiftedGenerators() {
-        val attempted = HashSet<Pair<AlgebraicReal, AlgebraicReal>>()
-        while (generators.size > 1 && mergeOneLift(attempted)) {
+        while (generators.size > 1 && mergeOneLift(attemptedLifts)) {
             arithmetic.step()
         }
     }
@@ -152,6 +152,8 @@ private class ExtensionBuilder(
                 }
             }
             generators.removeAt(drop)
+            collapseEquivalentGenerators()
+            collapseLiftedGenerators()
         }
         return true
     }

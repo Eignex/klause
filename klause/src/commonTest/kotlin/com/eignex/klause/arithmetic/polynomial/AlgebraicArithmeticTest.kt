@@ -1011,7 +1011,7 @@ class AlgebraicArithmeticTest {
 
         assertEquals(2, roots.size)
         for (root in roots) {
-            assertEquals(0, arithmetic.signAt(relation, mapOf(0 to x, 1 to y, 2 to root)))
+            assertEquals(0, limited.signAt(relation, mapOf(0 to x, 1 to y, 2 to root)))
         }
     }
 
