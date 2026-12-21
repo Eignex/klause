@@ -343,6 +343,56 @@ class ResumableMinimizeTest {
         assertEquals(2.0, assertIs<MinimizeResult.Optimal>(result).objective)
     }
 
+    @Test
+    fun `a shared incumbent should hold a heavy Boolean term at its cheaper value before any native branch`() {
+        val shared = IncumbentSource {
+            VerifiedIncumbent(Sample(booleanArrayOf(false, true, true, true), LongArray(0)), 3.0, 1L)
+        }
+        var observed: PropagationSession? = null
+        val values = ArrayList<Boolean?>()
+        val attempts = object : SearchBranchAttemptObserver {
+            override fun onAttempt(decision: SearchDecision, context: SearchContext) {
+                values += observed?.boolValue(0)
+            }
+        }
+
+        val result = BacktrackSolver(clausalCover()).minimize(LinearObjective(longArrayOf(5, 1, 1, 1)),
+            BacktrackParams(randomSeed = 0L, nativeSat = true, variableSelector = InputOrder,
+                valueSelector = IndomainMax, objectiveBoundSupplier = { 3.0 }, sharedIncumbents = shared,
+                branchObserver = attempts, clauseExchange = onSearchStart { observed = it }))
+
+        assertEquals(2.0, assertIs<MinimizeResult.BestFound>(result).objective)
+        assertTrue(values.isNotEmpty() && values.all { it == false }, "$values")
+    }
+
+    @Test
+    fun `a rebindable native search should hold a heavy Boolean term at its cheaper value at its root`() {
+        var observed: PropagationSession? = null
+        val values = ArrayList<Boolean?>()
+        val attempts = object : SearchBranchAttemptObserver {
+            override fun onAttempt(decision: SearchDecision, context: SearchContext) {
+                values += observed?.boolValue(0)
+            }
+        }
+        val params = BacktrackParams(randomSeed = 0L, nativeSat = true, variableSelector = InputOrder,
+            valueSelector = IndomainMax, objectiveBoundSupplier = { 3.0 }, branchObserver = attempts,
+            clauseExchange = onSearchStart { observed = it })
+
+        val result = ResumableMinimize(BacktrackSolver(clausalCover()), LinearObjective(longArrayOf(5, 1, 1, 1)),
+            params, pausable = false, rebindable = true).use {
+            it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {}
+        }
+
+        assertEquals(2.0, assertIs<MinimizeResult.BestFound>(result).objective)
+        assertTrue(values.isNotEmpty() && values.all { it == false }, "$values")
+    }
+
+    // Clauses (b0 ∨ b1 ∨ b2) and (b0 ∨ b3): under 5·b0 + b1 + b2 + b3 the optimum 2 leaves b0 false.
+    private fun clausalCover() = Problem(4, 0, emptyArray(), arrayOf<Factor>(
+        Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true))),
+        Clause(intArrayOf(Lit.make(0, true), Lit.make(3, true))),
+    )).bake()
+
     // Minimize 5·b0 + b1 + b2 + b3 subject to 2·b0 + b1 + b2 + b3 ≥ 2; the optimum is 2.
     private fun weightedCoverMinimize(params: BacktrackParams): MinimizeResult {
         val cover = PseudoBoolean(longArrayOf(2, 1, 1, 1), IntArray(4) { Lit.make(it, true) }, PbOp.GE, 2)
