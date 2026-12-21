@@ -169,7 +169,7 @@ internal fun prepareLinearSource(
     // The lowered view takes the same route as any factor source; the source overlay only qualifies its claims.
     // Source bands can admit zero or nonzero values outside the nominal rows and declarations.
     val route = view.model.pipelineRoute(requireNotNull(projections), objective,
-        sense == ObjectiveSense.MAXIMIZE, request.boundCancellation or stop, stop, onLpStats = onLpStats,
+        sense == ObjectiveSense.MAXIMIZE, request.boundCancellation, stop, onLpStats = onLpStats,
         routePureRealToTheory = openExtensions, numericalLp = numerical && !prepared.acceptedModelExact,
         routeLinearToTheory = openExtensions)
     if (stop()) return interrupted()

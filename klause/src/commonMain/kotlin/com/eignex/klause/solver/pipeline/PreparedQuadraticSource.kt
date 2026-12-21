@@ -68,7 +68,7 @@ internal fun prepareNumericalQuadraticSource(
     // The open numerical lane can find an interior point for a strict real comparison.
     val route = view.model.pipelineRoute(
         projections, objective, source.objective?.sense == ObjectiveSense.MAXIMIZE,
-        request.boundCancellation or stop, stop,
+        request.boundCancellation, stop,
         onLpStats = onLpStats, routePureRealToTheory = hasRealLogic || hasConstantExponential, numericalLp = true,
         routeLinearToTheory = hasRealLogic || hasConstantExponential,
         spatialSource = quadratic.takeIf { hasSpatialFunctions },

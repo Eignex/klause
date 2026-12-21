@@ -7,6 +7,7 @@ import com.eignex.klause.formats.dimacs.Dimacs
 import com.eignex.klause.formats.flatzinc.linearObjective
 import com.eignex.klause.formats.flatzinc.parseFlatZinc
 import com.eignex.klause.formats.flatzinc.sourceAttachment
+import com.eignex.klause.formats.smtlib.SmtLib
 import com.eignex.klause.ir.BoolFoldDefinition
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -19,6 +20,7 @@ import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.localsearch.Move
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.engine.LpZeroObjectivePricing
+import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.retainedCoordinates
 import com.eignex.klause.propagation.bake
@@ -27,6 +29,7 @@ import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.evaluateCost
+import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.theory.BuiltInEncoderProvider
 import com.eignex.klause.theory.EncoderProvider
 import com.eignex.klause.theory.EncodingTarget
@@ -43,6 +46,73 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class SourceSetupTest {
+    @Test
+    fun `optional bound exhaustion should leave an exact product with its original witness`() {
+        val source = SmtLib.parse(
+            "(declare-const x Int) (declare-const y Int) " +
+                "(assert (= x 2)) (assert (= y (+ x 1))) (assert (= (* x y) 6)) " +
+                "(assert (= (div y 2) 1)) (assert (= (mod y 2) 1))",
+        )
+        val budget = PresolveBudget(1)
+        val optional = budget.orSpent(ExecutionControl.Never)
+        val invocation = SourceSetup.prepare(SourceSetupRequest(source.source, ExecutionOperation.SATISFY,
+            FiniteEngine.BACKTRACK, boundCancellation = optional))
+
+        assertTrue(optional())
+        assertIs<SourceProblemRoute.NativeFormula>(invocation.route)
+        assertSame(source.model, assertNotNull(invocation.preparedPlan).originalSource)
+        val result = SourceSetup.execute(SourceExecutionRequest(invocation))
+        val execution = assertIs<SourceExecutionResult.Polynomial>(result)
+        val point = assertIs<OpenTheoryResult.Sat>(execution.result.result).assignment
+        assertEquals("2", point.intValue(source.intVarNames.getValue("x")))
+        assertEquals("3", point.intValue(source.intVarNames.getValue("y")))
+    }
+
+    @Test
+    fun `a containing stop during product bounding should prevent required admission`() {
+        val source = SmtLib.parse(
+            "(declare-const n Int) (declare-const m Int) (declare-const x Real) " +
+                "(assert (and (>= m 0) (<= m 1) (= n (+ m 1)))) " +
+                "(assert (= (* (to_real n) x) 4))",
+        )
+        var stopped = false
+        val optional = object : ExecutionControl() {
+            override val accounting = WorkMeter { stopped = true }
+        }
+        val invocation = SourceSetup.prepare(SourceSetupRequest(source.source, ExecutionOperation.SATISFY,
+            FiniteEngine.BACKTRACK, cancellation = ExecutionControl { stopped }, boundCancellation = optional))
+
+        assertTrue(stopped)
+        val plan = assertNotNull(invocation.preparedPlan)
+        assertEquals(PreparedPlanDecline.RESOURCE, plan.decline)
+        assertSame(source.model, plan.originalSource)
+    }
+
+    @Test
+    fun `a transient containing stop during optional closure should remain visible to required setup`() {
+        val source = SmtLib.parse(
+            "(declare-const x Int) (declare-const y Int) " +
+                "(assert (<= 1 x 3)) (assert (= y (+ x 1))) (maximize (* y y))",
+        )
+        var charged = false
+        var interrupted = false
+        val control = object : ExecutionControl() {
+            override val accounting = WorkMeter { charged = true }
+            override fun isCancelled(): Boolean {
+                if (!charged || interrupted) return false
+                interrupted = true
+                return true
+            }
+        }
+
+        val invocation = SourceSetup.prepare(SourceSetupRequest(source.source, FiniteEngine.BACKTRACK,
+            assertNotNull(source.quadraticObjective), source.sense, cancellation = control))
+
+        assertTrue(interrupted)
+        val result = assertIs<SourceExecutionResult.Declined>(SourceSetup.execute(SourceExecutionRequest(invocation)))
+        assertEquals(TerminationReason.Cancelled, result.reason)
+    }
+
     @Test
     fun `guarded unit penalties preserve exact costs through source reconstruction`() {
         val source = Dimacs.parseWcnfSource(StringCharSource("h 1 2 0\n2 0\n5 1 0\n7 -2 0\n3 -1 0\n"))

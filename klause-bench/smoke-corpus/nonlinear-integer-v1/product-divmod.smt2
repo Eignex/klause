@@ -1,0 +1,11 @@
+; Self-authored integer product with shared quotient and remainder. Apache-2.0.
+(set-logic QF_NIA)
+(declare-const x Int)
+(declare-const y Int)
+(assert (= x 2))
+(assert (= y (+ x 1)))
+(assert (= (* x y) 6))
+(assert (= (div y 2) 1))
+(assert (= (mod y 2) 1))
+(check-sat)
+(get-model)

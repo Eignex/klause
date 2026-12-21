@@ -13,6 +13,7 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.LpStats
 import com.eignex.klause.solver.validation.statesStrictMargin
 import com.eignex.klause.solver.validation.strictMargin
+import com.eignex.klause.solver.withPreparationStop
 import com.eignex.klause.util.ExecutionControl
 
 /** One operation binding over an attached source and its containing preparation allowance. */
@@ -164,6 +165,7 @@ object SourceSetup {
             }) return SourceRouteSelection(request, prepareExactRealSource(request, stop), stop)
         val projections = (problem as? BakedProblem)?.factorProjections
             ?.takeIf { it.providers === request.providers } ?: request.providers.prepare(problem)
+        val polynomialStop = polynomialCancellation.withPreparationStop(stop)
         val exactNormalization = request.maximize && request.objective?.let { objective ->
             objective.constant == Long.MIN_VALUE || objective.intCoefficientValues.any { it == Long.MIN_VALUE } ||
                 objective.boolWeightValues.any { it == Long.MIN_VALUE }
@@ -171,7 +173,7 @@ object SourceSetup {
         if (request.quadraticObjective != null || exactNormalization) {
             return SourceRouteSelection(
                 request,
-                prepareFactorQuadratic(request, projections, polynomialCancellation or stop, stop),
+                prepareFactorQuadratic(request, projections, polynomialStop, stop, onLpStats),
                 stop,
             )
         }
@@ -187,7 +189,7 @@ object SourceSetup {
             maximize = request.maximize,
             boundCancellation = request.boundCancellation,
             preparationCancellation = stop,
-            polynomialCancellation = polynomialCancellation or stop,
+            polynomialCancellation = polynomialStop,
             onLpStats = onLpStats,
             routePureRealToTheory = problem.semantics.effective.feasibilityTolerance?.isExact != false ||
                 request.operation == ExecutionOperation.ENUMERATE || problem.statesOpenRealComparison(),
