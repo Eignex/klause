@@ -175,7 +175,10 @@ Inverse sine and cosine use their principal branches on the closed unit interval
 Exact logistic and direct inverse hyperbolic sine and tangent objectives can
 check strict improvement in operand order. The original expression still determines
 the checked objective. Inverse hyperbolic tangent has the open domain `(-1, 1)`.
-Free algebraic rows impose no domain constraints.
+Free algebraic rows impose no domain constraints. Exact capture attaches a common
+definition's equality and domain to its uses, including references in the linear
+part of another definition. A bounded row, complementarity condition, logical row
+or objective can still require a definition shared with a free row.
 Function objectives use a private real coordinate linked to the source expression.
 Exact optimization carries the evaluated value through the strict cutoff and
 reports algebraic and symbolic objective values in original units.
