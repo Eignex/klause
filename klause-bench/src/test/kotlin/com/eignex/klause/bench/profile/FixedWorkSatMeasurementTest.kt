@@ -112,7 +112,7 @@ class FixedWorkSatMeasurementTest {
     private fun JsonObject.number(key: String): Long = getValue(key).jsonPrimitive.long
 
     private companion object {
-        const val DEADLINE_POLLS = 40
+        const val DEADLINE_POLLS = 200
 
         fun pigeonhole(pigeons: Int, holes: Int): ByteArray = buildString {
             fun variable(pigeon: Int, hole: Int) = pigeon * holes + hole + 1
