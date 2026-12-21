@@ -76,6 +76,7 @@ internal class FlatZincCompiler(
         }
 
     internal val numRealVars get() = builder.numRealVars
+    internal val integerFloatSources = HashMap<Int, Int>()
     internal val finiteFloatChoices = HashMap<Int, DoubleArray>()
     internal val finiteFloatElements = HashMap<Int, FiniteFloatDomain>()
     internal val floatValueLiterals = HashMap<Pair<Int, Double>, Int>()

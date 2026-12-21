@@ -28,6 +28,7 @@ import com.eignex.util.numbers.BigFraction
 
 internal class NlPolynomialModel(
     private val declarations: List<LinearSourceVariable>,
+    commonExpressions: Int,
     private val lowering: PolynomialRealLowering,
 ) {
     private val assertions = ArrayList<PolynomialRealFormula>()
@@ -40,11 +41,7 @@ internal class NlPolynomialModel(
             names[column.name] = index
             addBounds(variable(index), column.lower?.fraction(), column.upper?.fraction())
         }
-    }
-
-    fun define(index: Int, expression: PolynomialExpression) {
-        reals["common${index - declarations.size}"] = index
-        assertions += relation(variable(index), PolynomialRelation.EQ, expression)
+        repeat(commonExpressions) { reals["common$it"] = declarations.size + it }
     }
 
     fun addRow(body: PolynomialExpression, bounds: NlBounds) {

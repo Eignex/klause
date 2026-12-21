@@ -227,6 +227,17 @@ internal fun FlatZincCompiler.emitFloatTimes(c: FznConstraint) {
         )
         return
     }
+    // Only a direct int2float conversion names an integer operand. A scaling row, even at
+    // unit scale, admits its own slack before multiplication.
+    if (aRef is FloatRef.Var && bRef is FloatRef.Var && cRef is FloatRef.Var) {
+        val first = integerFloatSources[aRef.bk.varId]
+        val integer = first ?: integerFloatSources[bRef.bk.varId]
+        if (integer != null) {
+            val real = if (first != null) bRef else aRef
+            factors.add(Product.mixed(integer, real.bk.varId, cRef.bk.varId))
+            return
+        }
+    }
     emitFiniteFloatProduct(aRef, bRef, cRef)
 }
 

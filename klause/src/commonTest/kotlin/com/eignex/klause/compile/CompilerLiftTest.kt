@@ -12,7 +12,6 @@ import com.eignex.klause.formats.flatzinc.parseFlatZinc
 import com.eignex.klause.formats.smtlib.SmtLib
 import com.eignex.klause.formats.xcsp3.Xcsp3
 import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.localsearch.DefinitionalSweep
@@ -537,7 +536,9 @@ class CompilerLiftTest {
                 exactFloats = exact,
             )
             val source = program.problem.factors.filterIsInstance<Product>().single()
-            assertEquals(source.a, source.b)
+            assertEquals(program.floatVarsByName.getValue("x").varId, source.b)
+            if (source.isReal) assertEquals(source.a, source.b)
+            else assertEquals(program.intVarsByName.getValue("n"), source.intOperand)
             val route = assertIs<SourceProblemRoute.Finite>(program.problem.pipelineRoute())
             val problem = route.problem
             val product = problem.factors.filterIsInstance<Product>().single { it.isInteger }
@@ -551,18 +552,9 @@ class CompilerLiftTest {
             for (id in 0 until problem.numBoolVars) {
                 state.assignment.setBool(id, session.boolValue(id) ?: false)
             }
-            if (!exact) {
-                val real = problem.factors.filterIsInstance<Product>().single { it.isReal }
-                val choices = assertNotNull(real.finiteChoices)
-                for (i in 0 until choices.size) {
-                    val literal = choices.literalAt(i)
-                    val chosen = choices.valueAt(i) == 2.0
-                    state.assignment.setBool(Lit.variable(literal), Lit.isPositive(literal) == chosen)
-                }
-            }
             state.assignment.setInt(product.a, 2)
             state.assignment.setInt(product.result, 4)
-            state.assignment.setReal(source.a, 2.0)
+            state.assignment.setReal(source.b, 2.0)
             state.assignment.setReal(source.result, 4.0)
             state.recompute()
             assertEquals(0L, state.cost)

@@ -27,7 +27,7 @@ internal fun Problem.withIntegerRealImages(control: ExecutionControl): Problem? 
         if (!linked) return null
         if (semantics.relaxesFeasibility && factors.none {
                 if (!scan.visit(1)) return null
-                it is Product && it.isReal
+                it is Product && !it.isInteger
             }
         ) return null
         for (i in 0 until numIntVars) {
@@ -80,8 +80,8 @@ private class IntegerRealImages(private val source: Problem, private val scan: S
                     for (id in factor.realVars) await(index, id)
                     if (remaining[index] == 1) ready.add(index)
                 }
-                factor is Product && factor.isReal -> {
-                    await(index, factor.a)
+                factor is Product && (factor.isReal || (factor.isMixed && source.semantics.relaxesFeasibility)) -> {
+                    if (factor.isReal) await(index, factor.a)
                     await(index, factor.b)
                     if (remaining[index] == 0) ready.add(index)
                 }
@@ -171,7 +171,8 @@ private class IntegerRealImages(private val source: Problem, private val scan: S
         if (id < source.numIntVars) source.finiteIntDomain(id) else domains[id - source.numIntVars]
 
     private fun multiply(index: Int, product: Product): Image? {
-        val left = checkNotNull(images[product.a])
+        val left = if (product.isMixed) Image(mapOf(product.intOperand to BigFraction.ONE))
+        else checkNotNull(images[product.a])
         val right = checkNotNull(images[product.b])
         if (left.terms.isEmpty()) return scaled(right, left.constant)
         if (right.terms.isEmpty()) return scaled(left, right.constant)

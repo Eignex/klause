@@ -367,7 +367,10 @@ At zero feasibility tolerance, [route preparation](07-presolve.md#pipeline)
 can derive integer predicates and product equalities from affine float images.
 With a positive tolerance, the private finite view keeps auxiliary integer
 products for local search. Their values cannot constrain the real results
-because the defining float rows admit slack.
+because the defining float rows admit slack. A product keeps the
+real operand defined by a scaling row, even when the scale is one. The mixed
+`int2float` row supplies the conversion without an extra finite membership, so
+products of two scaled operands can use numerical polynomial completion.
 
 `float_min`, `float_max`, `array_float_minimum` and `array_float_maximum`
 retain real `ArrayMinMax` across tolerances. Finite numerical satisfaction and

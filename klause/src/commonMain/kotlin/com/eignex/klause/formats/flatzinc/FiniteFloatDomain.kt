@@ -30,6 +30,12 @@ internal fun FlatZincCompiler.collectFiniteFloatDomains(): List<FiniteFloatDomai
             val variable = (resolveFloatVarOrConst(c.args[1]) as? FloatRef.Var)?.bk
                 ?: return@mapIndexedNotNull null
             val source = resolveIntVar(c.args[0])
+            // The mixed row already relates the float to its integer. A separate membership
+            // would impose another tolerance test and obstruct numerical polynomial completion.
+            if (sourceSemantics.relaxesFeasibility) {
+                integerFloatSources[variable.varId] = source
+                return@mapIndexedNotNull null
+            }
             val domain = intDomains[source]
             // Every integer in this range has an exact binary64 representation.
             if (domain.min < -9007199254740992L || domain.max > 9007199254740992L) {

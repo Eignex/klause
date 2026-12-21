@@ -123,11 +123,11 @@ internal class NlExpressions(
 
             'v' -> {
                 val id = line.recordIndex(coordinateLimit)
-                val negativeZero = if (id < declarations) FALSE else {
+                val coordinate = PolynomialExpression.Variable(SourceRealId(id))
+                if (id < declarations) NlExpressionValue.Number(coordinate) else {
                     val common = commonValue(id) ?: line.error("undefined NL common expression $id")
-                    common.negativeZero
+                    if (exact) common else NlExpressionValue.Number(coordinate, negativeZero = common.negativeZero)
                 }
-                NlExpressionValue.Number(PolynomialExpression.Variable(SourceRealId(id)), negativeZero = negativeZero)
             }
 
             else -> line.error("unsupported NL expression '${line.tag}'")
