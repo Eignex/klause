@@ -30,7 +30,8 @@ class NativeLpAdapterTest {
         val case = NativeLpSuite.plan(request).single()
 
         assertEquals(format, case.attributes["format"])
-        assertEquals("kotlin-native-linux-x86_64", case.attributes["cliRuntime"])
+        val runtime = if (System.getProperty("os.name").startsWith("Mac")) "kotlin-native-macos-arm64" else "kotlin-native-linux-x86_64"
+        assertEquals(runtime, case.attributes["cliRuntime"])
         assertEquals(1, case.resources.cpus)
         assertEquals("model", case.inputs.single().role)
     }

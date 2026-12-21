@@ -1,0 +1,35 @@
+{
+  "main": "com.eignex.klause.bench.lab.NativeLpAdapterKt",
+  "sourceHistory": "snapshot",
+  "classpath": [
+    "klause-bench/build/install/klause-bench-cli/lib/*"
+  ],
+  "buildTasks": [
+    ":klause-cli:linkReleaseExecutableMacosArm64",
+    ":klause-bench:installCliHarness"
+  ],
+  "jvmArgs": [
+    "-Xmx512m",
+    "--enable-native-access=ALL-UNNAMED",
+    "-XX:ActiveProcessorCount=1"
+  ],
+  "runtime": {
+    "java": 25,
+    "tools": [
+      "time"
+    ],
+    "environment": {}
+  },
+  "workspaceInputs": [
+    ".git",
+    "klause-bench/lab",
+    "klause-bench/scripts",
+    "klause-bench/sets",
+    "klause-bench/corpus-index",
+    "klause-bench/corpus-features",
+    "klause-bench/smoke-corpus",
+    "klause-bench/build/install",
+    "klause-cli/build/bin/macosArm64/releaseExecutable",
+    "klause-mzn-lib"
+  ]
+}
