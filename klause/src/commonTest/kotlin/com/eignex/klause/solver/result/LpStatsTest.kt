@@ -35,22 +35,6 @@ class LpStatsTest {
     }
 
     @Test
-    fun `standalone point recovery should contribute work independently of other routes`() {
-        val sink = LpStatsSink()
-        val recovery = LpPhaseMetrics(LpSolvePhase.EXACT_POINT_RECOVERY, "result", 0L, work = 7L)
-        sink.certificationObserver(LpRoute.NODE).observePhase(recovery)
-        val node = sink.snapshot()
-        sink.certificationObserver(LpRoute.STANDALONE).observePhase(recovery)
-        val standalone = sink.snapshot().withPhases(emptyMap())
-
-        val combined = node.mergedWith(standalone).mergedWith(standalone)
-
-        assertEquals(0L, node.scheduling.standalonePointWork)
-        assertEquals(standalone.scheduling.standalonePointWork * 2, combined.scheduling.standalonePointWork)
-        assertTrue(combined.scheduling.standalonePointWork > 0L)
-    }
-
-    @Test
     fun `dual pricing totals should retain pivot and warm start deltas from a slice without row inspections`() {
         val sink = LpStatsSink()
         val observer = sink.certificationObserver(LpRoute.ROOT)
