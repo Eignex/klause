@@ -3,9 +3,6 @@ package com.eignex.klause.propagation
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.IntDomain
 import com.eignex.util.collections.IntArrayDeque
-import com.eignex.util.collections.IntArrayList
-import com.eignex.util.collections.LongArrayList
-import com.eignex.util.collections.MutableLongIntMap
 
 internal class PropagationBuffers(
     val assignments: BooleanAssignments,
@@ -23,15 +20,7 @@ internal class PropagationBuffers(
     val intMaxLevel: IntArray,
     val intMinReason: IntArray,
     val intMaxReason: IntArray,
-    val holeHistAnt: Array<ArrayList<IntArray?>?>,
-    val boundMoves: Array<IntArrayList?>,
-    val boundMovePriorMin: Array<LongArrayList?>,
-    val boundMovePriorMax: Array<LongArrayList?>,
-    val holeHistVal: Array<LongArrayList?>,
-    val holeHistIndex: Array<MutableLongIntMap?>,
-    val holeHistLvl: Array<IntArrayList?>,
-    val holeHistPos: Array<IntArrayList?>,
-    val rootHoleHist: Array<RootHoleHistory?>,
+    val boundHistory: BoundHistory,
     val intMinAntecedents: Array<IntArray?>,
     val intMaxAntecedents: Array<IntArray?>,
     val atoms: AtomStore,
@@ -121,24 +110,11 @@ internal class PropagationBuffers(
                 intMaxReason[v] = -1
                 if ((v + 1) % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
             }
-            val holeHistAnt = arrayOfNulls<ArrayList<IntArray?>>(problem.numIntVars)
-            yield(null)
-            val boundMoves = arrayOfNulls<IntArrayList>(problem.numIntVars)
-            yield(null)
-            val boundMovePriorMin = arrayOfNulls<LongArrayList>(problem.numIntVars)
-            yield(null)
-            val boundMovePriorMax = arrayOfNulls<LongArrayList>(problem.numIntVars)
-            yield(null)
-            val holeHistVal = arrayOfNulls<LongArrayList>(problem.numIntVars)
-            yield(null)
-            val holeHistIndex = arrayOfNulls<MutableLongIntMap>(problem.numIntVars)
-            yield(null)
-            val holeHistLvl = arrayOfNulls<IntArrayList>(problem.numIntVars)
-            yield(null)
-            val holeHistPos = arrayOfNulls<IntArrayList>(problem.numIntVars)
-            yield(null)
-            val rootHoleHist = arrayOfNulls<RootHoleHistory>(problem.numIntVars)
-            yield(null)
+            var boundHistory: BoundHistory? = null
+            for (next in BoundHistory.preparation(problem.numIntVars)) {
+                if (next != null) boundHistory = next
+                yield(null)
+            }
             val intMinAntecedents = arrayOfNulls<IntArray>(problem.numIntVars)
             yield(null)
             val intMaxAntecedents = arrayOfNulls<IntArray>(problem.numIntVars)
@@ -178,15 +154,7 @@ internal class PropagationBuffers(
                 intMaxLevel,
                 intMinReason,
                 intMaxReason,
-                holeHistAnt,
-                boundMoves,
-                boundMovePriorMin,
-                boundMovePriorMax,
-                holeHistVal,
-                holeHistIndex,
-                holeHistLvl,
-                holeHistPos,
-                rootHoleHist,
+                checkNotNull(boundHistory),
                 intMinAntecedents,
                 intMaxAntecedents,
                 atoms,

@@ -30,14 +30,7 @@ internal fun PropagationState.sharingMemory(sample: SharingMemoryObservation) {
     atoms.undoAnt.forEach(::add)
     undo.minAnt.forEach(::add)
     undo.maxAnt.forEach(::add)
-    sample.ownedReferences(holeHistAnt, holeHistAnt.size.toLong(), true)
-    holeHistAnt.forEach {
-        sample.step()
-        if (it != null) {
-            sample.ownedReferences(it, it.size.toLong(), true)
-            it.forEach(::add)
-        }
-    }
+    boundHistory.observeReasons(sample, ::add)
     sample.ownedReferences(lazyReasonMemo, lazyReasonMemo.size.toLong() * 2L, true)
     lazyReasonMemo.forEach { (marker, reason) ->
         sample.step()
@@ -338,31 +331,7 @@ private fun PropagationState.reasonIndexMemory(sample: SharingMemoryObservation)
         journalBytes += column.borrowBackingArray().size.toLong() * Int.SIZE_BYTES
         sample.owned(column.borrowBackingArray(), column.borrowBackingArray().size.toLong() * Int.SIZE_BYTES, true)
     }
-    var historyBytes = 0L
-    for (columns in listOf(boundMoves, holeHistLvl, holeHistPos)) {
-        for (column in columns) {
-            sample.step()
-            historyBytes += (column?.borrowBackingArray()?.size?.toLong() ?: 0L) * Int.SIZE_BYTES
-            if (column != null)
-                sample.owned(
-                    column.borrowBackingArray(),
-                    column.borrowBackingArray().size.toLong() * Int.SIZE_BYTES,
-                    true,
-                )
-        }
-    }
-    for (columns in listOf(boundMovePriorMin, boundMovePriorMax, holeHistVal)) {
-        for (column in columns) {
-            sample.step()
-            historyBytes += column?.primitiveCapacityBytes ?: 0L
-            if (column != null) sample.owned(column, column.primitiveCapacityBytes, true)
-        }
-    }
-    for (index in holeHistIndex) {
-        sample.step()
-        historyBytes += index?.primitiveCapacityBytes ?: 0L
-        if (index != null) sample.owned(index, index.primitiveCapacityBytes, true)
-    }
+    val historyBytes = boundHistory.indexMemory(sample)
     assignments.observeContiguous(sample)
     val boolIndexBytes = booleanReasons.indexMemory(sample)
     for (array in listOf(intMinReason, intMaxReason)) {
@@ -375,13 +344,7 @@ private fun PropagationState.reasonIndexMemory(sample: SharingMemoryObservation)
     for (refs in listOf(atoms.ant, atoms.undoAnt, undo.minAnt, undo.maxAnt)) {
         sample.ownedReferences(refs, refs.size.toLong(), true)
     }
-    for (refs in listOf(boundMoves, holeHistLvl, holeHistPos)) {
-        sample.ownedReferences(refs, refs.size.toLong(), true)
-    }
-    for (refs in listOf(boundMovePriorMin, boundMovePriorMax, holeHistVal)) {
-        sample.ownedReferences(refs, refs.size.toLong(), true)
-    }
-    sample.ownedReferences(holeHistIndex, holeHistIndex.size.toLong(), true)
+    val historySlots = boundHistory.observeReferences(sample)
     sample.ownedReferences(undo.domain, undo.domain.size.toLong(), true)
     sample.ownedReferences(undo.revTrail, undo.revTrail.size.toLong(), true)
     sample.record(mapOf(
@@ -389,8 +352,6 @@ private fun PropagationState.reasonIndexMemory(sample: SharingMemoryObservation)
             boolIndexBytes + (intMinReason.size.toLong() + intMaxReason.size) * Int.SIZE_BYTES,
         "reasonJournalCapacityBytes" to journalBytes,
         "reasonHistoryCapacityBytes" to historyBytes,
-        "reasonHistoryReferenceSlots" to boundMoves.size.toLong() + holeHistLvl.size + holeHistPos.size +
-            boundMovePriorMin.size + boundMovePriorMax.size + holeHistVal.size + holeHistIndex.size +
-            undo.domain.size + undo.revTrail.size,
+        "reasonHistoryReferenceSlots" to historySlots + undo.domain.size + undo.revTrail.size,
     ))
 }

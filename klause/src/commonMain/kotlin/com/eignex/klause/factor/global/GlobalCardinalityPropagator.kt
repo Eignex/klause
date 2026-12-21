@@ -17,7 +17,6 @@ import com.eignex.klause.propagation.SurvivorRestrictionHistory
 import com.eignex.klause.propagation.boundLiteral
 import com.eignex.klause.propagation.exclusionLiteral
 import com.eignex.klause.propagation.isLazyReason
-import com.eignex.klause.propagation.latestSurvivorRestriction
 import com.eignex.klause.propagation.restrictIntToSurvivors
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
@@ -94,7 +93,7 @@ internal class GlobalCardinalityPropagator(
         }
 
         fun lacksOutside(x: Int) {
-            val latest = state.latestSurvivorRestriction(x) ?: return lacksOutsideAfterBoundsAndHoles(x)
+            val latest = state.boundHistory.latestSurvivorRestriction(x) ?: return lacksOutsideAfterBoundsAndHoles(x)
             val membership = latest.eagerMembershipProof() ?: return lacksOthers(x)
 
             fun citeOutside(value: Long) {
@@ -112,10 +111,8 @@ internal class GlobalCardinalityPropagator(
         private fun lacksOutsideAfterBoundsAndHoles(x: Int) {
             bounds(x)
             val d = state.intDomains[x]
-            val holes = state.holeHistVal[x] ?: return
-            for (i in 0 until holes.size) {
+            state.boundHistory.forEachHole(x) { value ->
                 state.work++
-                val value = holes[i]
                 if (value in d.min..d.max && !coverIndexByValue.containsKey(value)) lacks(x, value)
             }
         }
@@ -180,7 +177,7 @@ internal class GlobalCardinalityPropagator(
     // would need to enumerate its exclusions across a wide domain.
     private fun needsOutsideEdgeForExplanation(state: PropagationState, x: Int, domain: IntDomain): Boolean {
         if (domain.holeCount <= DEFAULT_DOMAIN_WALK_CAP) return false
-        val history = state.latestSurvivorRestriction(x) ?: return false
+        val history = state.boundHistory.latestSurvivorRestriction(x) ?: return false
         val root = state.rootDomains[x]
         return root.spanOrNull(DEFAULT_DOMAIN_WALK_CAP) == null && history.eagerMembershipProof() == null &&
             mayHaveOutsideValue(root, cover.size.toLong())

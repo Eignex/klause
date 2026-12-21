@@ -1,7 +1,5 @@
 package com.eignex.klause.propagation
 
-import com.eignex.util.collections.IntArrayList
-import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableIntObjectMap
 
 internal fun PropagationState.logBoolPin(v: Int) {
@@ -22,10 +20,7 @@ internal fun PropagationState.logBoolPin(v: Int) {
 
 // Must be called before the mutation.
 internal fun PropagationState.logIntChange(v: Int) {
-    (boundMoves[v] ?: IntArrayList(initialCapacity = 4).also { boundMoves[v] = it }).add(undo.size)
-    val prior = intDomains[v]
-    (boundMovePriorMin[v] ?: LongArrayList(initialCapacity = 4).also { boundMovePriorMin[v] = it }).add(prior.min)
-    (boundMovePriorMax[v] ?: LongArrayList(initialCapacity = 4).also { boundMovePriorMax[v] = it }).add(prior.max)
+    boundHistory.recordMove(v, undo.size, intDomains[v])
     undo.add(1, v)
     undo.level.add(intLevel[v])
     undo.minLvl.add(intMinLevel[v])
@@ -36,7 +31,7 @@ internal fun PropagationState.logIntChange(v: Int) {
     undo.domain.add(intDomains[v])
     undo.minAnt.add(intMinAntecedents[v])
     undo.maxAnt.add(intMaxAntecedents[v])
-    undo.holeHistLen.add(holeHistVal[v]?.size ?: 0)
+    undo.holeHistLen.add(boundHistory.holeCount(v))
 }
 
 // Replay re-inserts the carved value: restoring a retained domain snapshot would cost O(holes) per carve and make
@@ -48,7 +43,7 @@ internal fun PropagationState.logIntCarve(v: Int, value: Long) {
     undo.minLvl.add(intMinLevel[v])
     undo.maxLvl.add(intMaxLevel[v])
     undo.minReason.add(0)
-    undo.maxReason.add(holeHistVal[v]?.size ?: 0)
+    undo.maxReason.add(boundHistory.holeCount(v))
     undo.carved.add(value)
     undo.domain.add(null)
     undo.minAnt.add(null)
@@ -159,6 +154,7 @@ private fun PropagationState.replayVarUndo(undoSize: Int) {
     val parities = attachedParities
     val pins = assignments
     val reasons = booleanReasons
+    val history = boundHistory
     val numBool = problem.numBoolVars
     var i = undo.size - 1
     while (i >= undoSize) {
@@ -177,7 +173,7 @@ private fun PropagationState.replayVarUndo(undoSize: Int) {
                 unassigned?.invoke(v)
             }
 
-            1, 2 -> replayIntVarUndo(i, tag, numBool, retracting, unassigned)
+            1, 2 -> replayIntVarUndo(i, tag, numBool, history, retracting, unassigned)
 
             else -> error("unknown undo tag")
         }
@@ -189,6 +185,7 @@ private fun PropagationState.replayIntVarUndo(
     i: Int,
     tag: Int,
     numBool: Int,
+    history: BoundHistory,
     retracting: ((Int) -> Unit)?,
     unassigned: ((Int) -> Unit)?,
 ) {
@@ -198,9 +195,7 @@ private fun PropagationState.replayIntVarUndo(
             retracting?.invoke(numBool + v)
             recheckRetractedLearning(intMinReason[v])
             recheckRetractedLearning(intMaxReason[v])
-            boundMoves[v]?.let { it.truncateTo(it.size - 1) }
-            boundMovePriorMin[v]?.let { it.truncateTo(it.size - 1) }
-            boundMovePriorMax[v]?.let { it.truncateTo(it.size - 1) }
+            history.popMove(v)
             unassigned?.invoke(numBool + v)
             intDomains[v] = requireNotNull(undo.domain[i])
             intLevel[v] = undo.level[i]
@@ -212,7 +207,7 @@ private fun PropagationState.replayIntVarUndo(
             intMaxAntecedents[v] = undo.maxAnt[i]
             // Truncate the interior-hole carve history back to its pre-mutation length so
             // the (value, level, reason) records stay aligned with the restored domain.
-            truncateHoleHistory(v, undo.holeHistLen[i])
+            history.truncateHoles(v, undo.holeHistLen[i])
         }
 
         2 -> { // interior carve — re-insert the carved value
@@ -223,7 +218,7 @@ private fun PropagationState.replayIntVarUndo(
             intLevel[v] = undo.level[i]
             intMinLevel[v] = undo.minLvl[i]
             intMaxLevel[v] = undo.maxLvl[i]
-            truncateHoleHistory(v, undo.maxReason[i])
+            history.truncateHoles(v, undo.maxReason[i])
         }
 
         else -> error("unknown undo tag")

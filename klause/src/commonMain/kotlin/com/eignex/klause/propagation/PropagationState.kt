@@ -30,7 +30,6 @@ import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableIntObjectMap
-import com.eignex.util.collections.MutableLongIntMap
 
 internal const val NO_CARVE: Long = Long.MIN_VALUE
 
@@ -281,36 +280,11 @@ class PropagationState private constructor(
     internal val intMinLevel: IntArray = prepared?.intMinLevel ?: (IntArray(problem.numIntVars) { -1 })
     internal val intMaxLevel: IntArray = prepared?.intMaxLevel ?: (IntArray(problem.numIntVars) { -1 })
 
-    // Interior-hole carve history: an eq atom materialized after the carve reads its level and reason here. Bound
-    // moves need none, since order literals carry their own.
-    internal val holeHistAnt: Array<ArrayList<IntArray?>?> = prepared?.holeHistAnt ?: (arrayOfNulls(problem.numIntVars))
-
-    // Per int var, the undo-log positions of its bound-move records on the current path, oldest first, so a
-    // bound's history is searched without walking the whole log. Appended by `logIntChange`, popped as the
-    // undo replay passes each record.
-    internal val boundMoves: Array<IntArrayList?> = prepared?.boundMoves ?: (arrayOfNulls(problem.numIntVars))
-
-    // The bounds each of those moves started from, parallel to `boundMoves`: a search over a bound's history reads
-    // these contiguous values, not the prior-domain snapshot of every record it probes, scattered over the heap.
-    internal val boundMovePriorMin: Array<LongArrayList?> =
-        prepared?.boundMovePriorMin ?: (arrayOfNulls(problem.numIntVars))
-    internal val boundMovePriorMax: Array<LongArrayList?> =
-        prepared?.boundMovePriorMax ?: (arrayOfNulls(problem.numIntVars))
+    internal val boundHistory = prepared?.boundHistory ?: BoundHistory(problem.numIntVars)
 
     // Built lazy reasons, keyed by their marker array (identity); see `reasonOf`.
     // Diagnostic iteration must visit entries without scanning spare hash-table capacity.
     internal val lazyReasonMemo = LinkedHashMap<IntArray, IntArray?>()
-    internal val holeHistVal: Array<LongArrayList?> = prepared?.holeHistVal ?: (arrayOfNulls(problem.numIntVars))
-    internal val holeHistIndex: Array<MutableLongIntMap?> = prepared?.holeHistIndex ?: arrayOfNulls(problem.numIntVars)
-    internal val holeHistLvl: Array<IntArrayList?> = prepared?.holeHistLvl ?: (arrayOfNulls(problem.numIntVars))
-
-    // The undo-log size when each carve was recorded, so a lazy reason can tell a hole that predates its
-    // deduction from one carved after it (`carvedAt`).
-    internal val holeHistPos: Array<IntArrayList?> = prepared?.holeHistPos ?: (arrayOfNulls(problem.numIntVars))
-
-    // Untrailed unconditional root carves retain their exact membership and position across every pop.
-    internal val rootHoleHist: Array<RootHoleHistory?> = prepared?.rootHoleHist ?: arrayOfNulls(problem.numIntVars)
-    internal var survivorRestrictionHistory: MutableMap<Int, RevRef<SurvivorRestrictionHistory?>>? = null
 
     // Index `lvl-1` holds a bool var id or `numBoolVars + intVar`.
     internal val levelToDecisionVar: IntArrayList =

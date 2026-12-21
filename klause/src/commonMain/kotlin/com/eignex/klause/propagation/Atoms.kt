@@ -586,20 +586,17 @@ internal fun PropagationState.boundAtomEstablishment(atomId: Int, truth: Boolean
 // it, a back edge that leaves 1UIP stranded on an unexplained literal.
 internal fun PropagationState.boundEstablishment(v: Int, k: Long, lower: Boolean): BoundEstablishment? {
     if (!undoLogging) return null
-    val moves = boundMoves[v]
-    val count = moves?.size ?: 0
-    val lo = movesBefore(v, k, lower)
-    // Moves [lo, count) start already at k; lo == 0 means k held before any logged move, a root fact.
-    if (lo == 0) return BoundEstablishment(0, null)
-    val next = lo
+    val history = boundHistory
+    val next = history.movesBefore(v, k, lower)
+    if (next == 0) return BoundEstablishment(0, null)
+    val i = history.movePosition(v, next)
     val postLevel: Int
     val postReason: IntArray?
     val postBound: Long
-    if (next < count) {
-        val i = requireNotNull(moves)[next]
+    if (i >= 0) {
         postLevel = if (lower) undo.minLvl[i] else undo.maxLvl[i]
         postReason = reasonOf(if (lower) undo.minAnt[i] else undo.maxAnt[i])
-        postBound = requireNotNull(if (lower) boundMovePriorMin[v] else boundMovePriorMax[v])[next]
+        postBound = history.priorBound(v, lower, next)
     } else {
         postLevel = if (lower) intMinLevel[v] else intMaxLevel[v]
         postReason = reasonOf(if (lower) intMinAntecedents[v] else intMaxAntecedents[v])
@@ -611,32 +608,16 @@ internal fun PropagationState.boundEstablishment(v: Int, k: Long, lower: Boolean
 // Reason-free variant of `boundEstablishment` for the learned-clause level read on the propagation path.
 internal fun PropagationState.boundEstablishmentLevel(v: Int, k: Long, lower: Boolean): Int? {
     if (!undoLogging) return null
-    val lo = movesBefore(v, k, lower)
-    if (lo == 0) return 0
-    val moves = boundMoves[v]
-    val level = if (lo < (moves?.size ?: 0)) {
-        val i = requireNotNull(moves)[lo]
+    val history = boundHistory
+    val next = history.movesBefore(v, k, lower)
+    if (next == 0) return 0
+    val i = history.movePosition(v, next)
+    val level = if (i >= 0) {
         if (lower) undo.minLvl[i] else undo.maxLvl[i]
     } else {
         if (lower) intMinLevel[v] else intMaxLevel[v]
     }
     return level.coerceAtLeast(0)
-}
-
-// The number of `v`'s logged bound moves that came before its lower (`lower`) or upper bound reached `k`. The
-// bound only tightens along the path, so the records whose prior bound already reached k form a suffix; the one
-// just before it is the move that reached k, and its post-move state is the next record's prior state, or the
-// live one.
-private fun PropagationState.movesBefore(v: Int, k: Long, lower: Boolean): Int {
-    val priors = (if (lower) boundMovePriorMin[v] else boundMovePriorMax[v]) ?: return 0
-    var lo = 0
-    var hi = priors.size
-    while (lo < hi) {
-        val mid = (lo + hi) ushr 1
-        val prior = priors[mid]
-        if (if (lower) prior >= k else prior <= k) hi = mid else lo = mid + 1
-    }
-    return lo
 }
 
 // A move with no reason is a decision. The decided bound itself has none either, but a weaker one follows from

@@ -207,19 +207,8 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
     }
 
     private fun eagerEndpointTrail(variable: Int, lower: Boolean): Int? {
-        val moves = state.boundMoves[variable] ?: return null
-        val previous =
-            (if (lower) state.boundMovePriorMin[variable] else state.boundMovePriorMax[variable]) ?: return null
         val live = state.intDomains[variable].let { if (lower) it.min else it.max }
-        var lo = 0
-        var hi = moves.size
-        while (lo < hi) {
-            budget.spend()
-            val mid = (lo + hi) ushr 1
-            if (if (lower) previous[mid] < live else previous[mid] > live) lo = mid + 1 else hi = mid
-        }
-        if (lo == 0) return null
-        return moves[lo - 1]
+        return state.boundHistory.endpointTrail(variable, lower, live, budget)
     }
 
     private fun eagerEndpoint(variable: Int, lower: Boolean, trail: Int): IntArray? {
