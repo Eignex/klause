@@ -3,6 +3,7 @@ package com.eignex.klause.backtrack
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.ClauseTier
+import com.eignex.klause.propagation.LearnedReferenceScope
 import com.eignex.klause.propagation.NativeCapConfiguration
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
@@ -42,6 +43,7 @@ internal fun forgetWindow(
     startWork: Long,
     cancelled: () -> Boolean,
     admittedBefore: Long = Long.MAX_VALUE,
+    references: LearnedReferenceScope? = null,
 ) {
     val retired = session.maintainCapWindow(cap,
         (params.learnedMemoryWork - (session.work - startWork)).coerceAtLeast(0L),
@@ -52,7 +54,7 @@ internal fun forgetWindow(
                     !session.learnedClauseUsedSinceReduction(index)))
         }, nativePolicy = if (session.usesNativeSat) NativeCapConfiguration(
             params.tieredLearnedDb, params.lbdGlueThreshold, params.midLbdThreshold,
-        ) else null, polling = params.cancellation.stopPolling) { index ->
+        ) else null, polling = params.cancellation.stopPolling, references = references) { index ->
         val lbd = session.learnedClauseLbd(index)
         if (!params.tieredLearnedDb) {
             lbd <= params.lbdGlueThreshold
