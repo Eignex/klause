@@ -31,8 +31,8 @@ import kotlin.test.assertTrue
 
 class BooleanProofSchedulerTest {
     private val context = BooleanProofContext(SourceScope(SourceRevision("fixture", "exact-cnf")), "identity:0")
-    private val contradiction = Problem(5, 0, emptyArray(), Array(8) { mask ->
-        Clause(IntArray(3) { bit -> Lit.make(bit + 2, mask and (1 shl bit) != 0) })
+    private val contradiction = Problem(6, 0, emptyArray(), Array(16) { mask ->
+        Clause(IntArray(4) { bit -> Lit.make(bit + 2, mask and (1 shl bit) != 0) })
     }).bake()
 
     @Test
@@ -85,7 +85,7 @@ class BooleanProofSchedulerTest {
 
     @Test
     fun `a foreign source probe should decline adoption without leasing coverage`() {
-        val foreign = Problem(5, 0, emptyArray(), contradiction.factors).bake()
+        val foreign = Problem(contradiction.numBoolVars, 0, emptyArray(), contradiction.factors).bake()
         val params = BacktrackParams(nativeSat = false)
         BacktrackSolver(foreign).openBooleanProof(params).use { search ->
             search.begin(Assumptions.None, params.maxDecisions, Double.POSITIVE_INFINITY, ExecutionControl.Never)
