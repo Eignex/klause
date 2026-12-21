@@ -164,7 +164,7 @@ internal fun collectLinearLiftedAntecedents(
         val d = state.intDomains[v]
         bound[j] = if (citeMin) d.min else d.max
         level[j] = if (citeMin) state.intMinLevel[v] else state.intMaxLevel[v]
-        aboveRoot[j] = state.intLevel[v] > 0
+        aboveRoot[j] = state.intLevel[v] > state.bindingTop
         lift[j] = liftable(state, v, citeMin, level[j])
     }
     liftedAntecedents(
@@ -202,18 +202,25 @@ internal fun explainLinearBound(
     aboveRoot.fill(false, toIndex = n)
     val decisions = state.levelToDecisionVar
     val numBools = state.problem.numBoolVars
+    val top = state.bindingTop
+    // Above the binding top nothing at or below it moves, so a term whose live bound was set there still has it.
+    val frozenTerms = top > 0 && atLevel > top
     for (j in 0 until n) {
         state.work++
         if (j == excludeIdx || coeffs[j] == 0L) continue
         val v = vars[j]
         val citeMin = if (useLo) coeffs[j] > 0 else coeffs[j] < 0
+        if (frozenTerms && (if (citeMin) state.intMinLevel[v] else state.intMaxLevel[v]) <= top) {
+            bound[j] = if (citeMin) state.intDomains[v].min else state.intDomains[v].max
+            continue
+        }
         val root = state.rootDomains[v]
         val b = state.boundAt(v, citeMin, atTrail)
         bound[j] = b
         if (if (citeMin) b <= root.min else b >= root.max) continue
         val l = state.boundEstablishmentLevel(v, b, citeMin) ?: 0
         level[j] = l
-        aboveRoot[j] = l > 0
+        aboveRoot[j] = l > top
         // As `liftable`, against the deduction's level: below it any weaker atom serves; at it, only a decision.
         // Only a level decided on this very variable can be one, so only then is the move's reason built.
         val decided = l in 1..decisions.size && decisions[l - 1] == numBools + v &&

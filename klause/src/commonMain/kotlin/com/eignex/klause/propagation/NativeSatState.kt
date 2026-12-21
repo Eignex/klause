@@ -828,6 +828,11 @@ internal class NativeSatState(
             metadata[index, NativeLearnedMetadata.BOOL_REASONS] > 0 ||
             metadata[index, NativeLearnedMetadata.STAGES] and 2 != 0
         ) return LearnedRetirementResult(LearnedRetirementStatus.ProtectedFloor)
+        retireRow(index, budget)
+        return LearnedRetirementResult(LearnedRetirementStatus.Retired, payloadReleased = true)
+    }
+
+    private fun retireRow(index: Int, budget: ReclamationPreparation) {
         val owner = defaultCapIndex
         if (owner?.hasIndexedRows == true) owner.prepareUntrackedRetirement(retiredCount + 1, budget)
         budget.visit(40L + (owner?.retiredHandleInvalidationWork(index) ?: 0L))
@@ -842,7 +847,43 @@ internal class NativeSatState(
         val capIndex = defaultCapIndex
         if (capIndex?.hasIndexedRows == false) defaultCapIndex = null
         else capIndex?.invalidateRetiredHandle(index)
-        return LearnedRetirementResult(LearnedRetirementStatus.Retired, payloadReleased = true)
+    }
+
+    // Retires every own derivation admitted from [start] on, units and rows awaiting a recheck included. The caller
+    // has retracted every level at which one of them could be a reason.
+    internal fun retireAdmittedSince(start: Long) {
+        val budget = ReclamationPreparation(Long.MAX_VALUE, Long.MAX_VALUE, { false }) { state.work += it }
+        var units = false
+        withOwnershipBudget(budget) {
+            var index = learnedCount - 1
+            while (index >= 0 && metadata.admission(index) >= start) {
+                state.work++
+                if (!retiredOf(index) && metadata[index, NativeLearnedMetadata.PERMANENT] == 0 &&
+                    metadata[index, NativeLearnedMetadata.ORIGIN] == OWN_ORIGIN
+                ) {
+                    check(metadata[index, NativeLearnedMetadata.BOOL_REASONS] == 0)
+                    if (literalCountOf(index) == 1) units = true
+                    retireRow(index, budget)
+                }
+                index--
+            }
+        }
+        if (units) {
+            var kept = 0
+            for (i in 0 until learnedUnits.size) {
+                state.work++
+                if (!isRetired(learnedUnits[i])) learnedUnits[kept++] = learnedUnits[i]
+            }
+            learnedUnits.truncateTo(kept)
+        }
+        var pending = 0
+        for (i in recheckHead until rechecks.size) {
+            state.work++
+            if (!isRetired(rechecks[i])) rechecks[pending++] = rechecks[i]
+        }
+        rechecks.truncateTo(pending)
+        recheckHead = 0
+        unitsPending = learnedUnits.size > 0
     }
 
     internal fun capWindowStatistics(): Map<String, Long> = buildMap {

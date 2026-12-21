@@ -341,6 +341,14 @@ class PropagationState private constructor(
     internal var pbDeclinesOverflow = 0L
     internal var pbDeclinesResource = 0L
 
+    // While a repair binding is in force, the level of its top: every fact at or below it holds for the whole
+    // binding, so conflict analysis neither cites nor resolves through one, and whatever is learned holds only
+    // under the binding. Zero outside a binding, where the root alone plays that part.
+    internal var bindingTop = 0
+
+    // Admission key of the first row admitted under the binding in force, or -1 outside one.
+    internal var bindingAdmissionStart = -1L
+
     // Learned index of the session's objective cutoff row, or -1. Every index up to it survives compaction.
     internal var objectiveCutoffIndex = -1
     internal var subtreeIntegerRowIndex = -1

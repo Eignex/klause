@@ -246,10 +246,12 @@ A rebindable neighborhood search binds its row to the caller's cutoff,
 binding's conditioned root, the level above its assumption pins. The binder may pop
 the level the row last ran at, so every rebind re-runs the row there. The caller keeps
 its cutoff non-increasing and the search rejects one that would loosen the row, so
-everything derived from the row, including learned objects kept across bindings,
-holds in every later binding. Fragment incumbents never bind the row, since a later
-binding's cutoff may admit points no better than them. The search exports no clause
-and no global nogood: its row rests on a cutoff no peer shares.
+the row itself holds in every later binding. What the search learns under a binding
+holds only under it and retires when it ends; see
+[binding scope](10-learning.md#learned-object-authority-and-lifetime). Fragment incumbents never
+bind the row, since a later binding's cutoff may admit points no better than them. The
+search exports no clause and no global nogood: its row rests on a cutoff no peer
+shares, and its learning on a binding no peer holds.
 
 Branch proposals determine the next exhaustive split. Component hints order its
 alternatives; source-bound atoms give arithmetic decisions stable Boolean names.

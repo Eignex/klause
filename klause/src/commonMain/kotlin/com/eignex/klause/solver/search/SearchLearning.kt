@@ -240,6 +240,48 @@ internal class SearchLearning(
 
     private fun ownedBytes(): Long = learned.ownedBytes + reasons.ownedBytes + 48L
 
+    // First row index learned under the repair binding in force, or -1 outside one.
+    private var bindingStart = -1
+
+    fun beginBindingScope() {
+        check(bindingStart < 0)
+        bindingStart = learned.lastIndex + 1
+    }
+
+    // Retires every row learned under the binding, units and rows awaiting attachment included. The caller has
+    // retracted every level at which one of them could be a reason.
+    fun endBindingScope() {
+        val start = bindingStart
+        if (start < 0) return
+        bindingStart = -1
+        val budget = SharedReclamationBudget(Long.MAX_VALUE, Long.MAX_VALUE, { false }, {})
+        learned.finishRetirement(budget)
+        var row = learned.next(start - 1L)
+        while (row != null) {
+            check(row.reasonCount == 0)
+            if (row.stages and 4 != 0) unlinkAttach(row)
+            removeRecheck(row)
+            learned.retireScoped(row, budget)
+            learned.finishRetirement(budget)
+            lifecycle.note(LearnedKind.Clause, LearnedStage.Retired)
+            ownershipRevision++
+            row = learned.next(row.index.toLong())
+        }
+        mutationEpoch++
+        unitsPending = learned.unitCount > 0
+    }
+
+    private fun unlinkAttach(row: SharedLearnedStore.Row) {
+        row.attachPrevious?.attachNext = row.attachNext
+        row.attachNext?.attachPrevious = row.attachPrevious
+        if (firstAttach === row) firstAttach = row.attachNext
+        if (lastAttach === row) lastAttach = row.attachPrevious
+        row.attachPrevious = null
+        row.attachNext = null
+        row.stages = row.stages and 4.inv()
+        pendingCount--
+    }
+
     private fun retire(row: SharedLearnedStore.Row, budget: SharedReclamationBudget) {
         learned.retire(row, budget)
         removeRecheck(row)

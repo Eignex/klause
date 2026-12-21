@@ -192,6 +192,21 @@ internal class PbAccumulator {
         }
     }
 
+    // Substitutes every variable [fixedValue] names, keeping the rest; the result holds wherever those values do.
+    fun substitute(fixedValue: (Int) -> Boolean?) {
+        val iterator = coefficients.iterator()
+        while (iterator.hasNext()) {
+            val (variable, coefficient) = iterator.next()
+            budget?.spend()
+            val value = fixedValue(variable) ?: continue
+            if (value) {
+                budget?.scalar(rhs, coefficient)
+                rhs -= coefficient
+            }
+            iterator.remove()
+        }
+    }
+
     fun divideRoundUp(divisor: Long) = divideRoundUp(bigIntOf(divisor))
 
     fun divideRoundUp(divisor: BigInt) {

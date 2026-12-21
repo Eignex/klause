@@ -694,6 +694,10 @@ class CpSearchComponent(
         else -> learned
     }
 
+    // Native level standing for shared level `sharedLevel`.
+    fun nativeLevelOf(sharedLevel: Int): Int =
+        if (sharedLevel < nativeLevelBySharedLevel.size) nativeLevelBySharedLevel[sharedLevel] else sharedRootLevel
+
     /** Shared level corresponding to the latest native level not above [nativeLevel]. */
     fun sharedLevelForNative(nativeLevel: Int): Int {
         // A rejected native pin has already undone its own level; its shared scope still awaits retraction.
