@@ -86,6 +86,90 @@ class DimacsTest {
     }
 
     @Test
+    fun `a pre-header percent comment should not suppress a following empty cnf clause`() {
+        val inputs = listOf(
+            """
+            % pre-header comment
+            p cnf 1 1
+            0
+            """.trimIndent(),
+            """
+            % pre-header comment
+            p cnf 1 1
+            0
+            %
+            0
+            """.trimIndent(),
+        )
+        for (text in inputs) {
+            val doc = Dimacs.parse(text)
+
+            assertTrue(doc.triviallyUnsat, text)
+            assertEquals(1, doc.numBoolVars, text)
+            assertTrue(doc.clauses.isEmpty(), text)
+        }
+    }
+
+    @Test
+    fun `a cnf trailer after percent should not close an unterminated clause`() {
+        val text = """
+            p cnf 1 1
+            1
+            %
+            0
+        """.trimIndent()
+
+        assertFailsWith<DimacsFormatException> { Dimacs.parse(text) }
+    }
+
+    @Test
+    fun `a late or repeated wcnf header should be rejected`() {
+        val malformed = listOf(
+            """
+            1 2 0
+            p wcnf 1 1 10
+            """.trimIndent(),
+            """
+            h 1 0
+            p wcnf 1 1 10
+            """.trimIndent(),
+            """
+            p wcnf 1 1 10
+            1 1 0
+            p wcnf 1 1 10
+            """.trimIndent(),
+        )
+        for (text in malformed) {
+            assertFailsWith<DimacsFormatException>(text) { Dimacs.parseWcnf(text) }
+        }
+    }
+
+    @Test
+    fun `wcnf parsing should accept pre-header percent comments and a trailing percent block`() {
+        val inputs = listOf(
+            """
+            % pre-header comment
+            p wcnf 2 1 10
+            10 1 2 0
+            %
+            0
+            """.trimIndent(),
+            """
+            % pre-header comment
+            h 1 2 0
+            %
+            0
+            """.trimIndent(),
+        )
+        for (text in inputs) {
+            val w = prepareWcnf(text)
+
+            assertEquals(2, w.numOriginalBoolVars, text)
+            assertEquals(1, w.problem.factors.size, text)
+        }
+    }
+
+    @Test
     fun `old wcnf format with top weight should parse`() {
         val text = """
             c sample wcnf
