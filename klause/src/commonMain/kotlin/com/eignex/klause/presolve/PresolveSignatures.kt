@@ -1,8 +1,10 @@
 package com.eignex.klause.presolve
 
+import com.eignex.klause.factor.table.Mdd
 import com.eignex.klause.factor.table.Table
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.StreamingKeySink
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.solver.objective.LinearObjective
@@ -53,11 +55,12 @@ internal fun presolvedModelSignature(
             hasher.hashDomain(baked.rootIntDomain(v))
         }
     }
+    val keys = StreamingKeySink(hasher::updateLong)
     for (factor in problem.factors) {
-        if (factor is Table) {
-            factor.writeStructuralKey(hasher::updateLong)
-        } else {
-            factor.structuralKey().writeTo(hasher::updateLong)
+        when (factor) {
+            is Table -> factor.writeStructuralKey(keys)
+            is Mdd -> factor.writeStructuralKey(keys)
+            else -> factor.structuralKey().writeTo(hasher::updateLong)
         }
     }
     hasher.updateBoolean(objective != null)

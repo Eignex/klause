@@ -7,6 +7,7 @@ import com.eignex.klause.ir.FactorReduction
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.StreamingKeySink
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.Move
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
@@ -37,7 +38,7 @@ class TableTest {
             val streamed = mutableListOf<Long>()
             val materialized = mutableListOf<Long>()
 
-            table.writeStructuralKey { streamed.add(it) }
+            table.writeStructuralKey(StreamingKeySink { streamed.add(it) })
             table.structuralKey().writeTo { materialized.add(it) }
 
             assertEquals(materialized, streamed)

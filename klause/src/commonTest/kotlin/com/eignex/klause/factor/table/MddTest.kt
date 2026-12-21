@@ -6,6 +6,7 @@ import com.eignex.klause.backtrack.selector.Vsids
 import com.eignex.klause.ir.FactorReduction
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.StreamingKeySink
 import com.eignex.klause.propagation.bake
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -33,6 +34,29 @@ class MddTest {
         return BacktrackSolver(
             problem.bake(),
         ).enumerate(params).take(100_000).map { it.ints.map { v -> v.toInt() } }.toHashSet()
+    }
+
+    @Test
+    fun `streamed keys should match materialized keys for plain and weighted diagrams`() {
+        val weighted = Mdd(
+            seq = intArrayOf(1),
+            numStatesPerLayer = intArrayOf(1, 1),
+            layerStarts = intArrayOf(0, 8),
+            transitions = longArrayOf(0, Long.MIN_VALUE, 0, -2, 0, Long.MAX_VALUE, 0, 5),
+            initial = 0,
+            accepting = intArrayOf(0),
+            recordStride = 4,
+            cost = 0,
+        )
+        for (diagram in listOf(mdd(), weighted)) {
+            val streamed = mutableListOf<Long>()
+            val materialized = mutableListOf<Long>()
+
+            diagram.writeStructuralKey(StreamingKeySink { streamed.add(it) })
+            diagram.structuralKey().writeTo { materialized.add(it) }
+
+            assertEquals(materialized, streamed)
+        }
     }
 
     @Test

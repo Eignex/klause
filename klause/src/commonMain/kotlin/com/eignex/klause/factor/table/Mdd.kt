@@ -6,8 +6,9 @@ import com.eignex.klause.ir.FactorReduction
 import com.eignex.klause.ir.FactorReduction.Rewrite
 import com.eignex.klause.ir.FactorReduction.Unchanged
 import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.ir.KeySink
+import com.eignex.klause.ir.OrderedKeySink
 import com.eignex.klause.ir.SpanIntVars
+import com.eignex.klause.ir.StreamingKeySink
 import com.eignex.klause.ir.StructuralKey
 import com.eignex.klause.ir.VarList
 import com.eignex.klause.ir.VarRemap
@@ -66,7 +67,14 @@ class Mdd(
     )
 
     // Three scalar words and five array lengths precede or separate the payloads.
-    override fun structuralKey(): StructuralKey = materializeKey(FactorKind.MDD, structuralKeyWeight + 8, ::buildKey)
+    private val keySize: Int get() = structuralKeyWeight + 8
+
+    override fun structuralKey(): StructuralKey = materializeKey(FactorKind.MDD, keySize, ::buildKey)
+
+    internal fun writeStructuralKey(sink: StreamingKeySink) {
+        sink.header(FactorKind.MDD, keySize)
+        buildKey(sink)
+    }
 
     // The key splices the whole diagram, so the arity-derived default would badly under-size the builder.
     override val structuralKeyWeight: Int
@@ -74,7 +82,7 @@ class Mdd(
 
     override fun remapStructuralHash(mapping: VarRemap): Int = hashRemappedKey(FactorKind.MDD, mapping, ::buildKey)
 
-    private fun buildKey(sink: KeySink) {
+    private fun buildKey(sink: OrderedKeySink) {
         sink.int(initial)
         sink.int(recordStride)
         sink.intVarOrSelf(cost)
