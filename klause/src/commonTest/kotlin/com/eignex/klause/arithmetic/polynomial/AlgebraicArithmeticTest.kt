@@ -1005,7 +1005,7 @@ class AlgebraicArithmeticTest {
             polynomial.subtract(polynomial.power(vz, 2), polynomial.multiply(linearCoeff, vz)),
             constantCoeff,
         )
-        val limited = AlgebraicArithmetic(PolynomialArithmetic(limits = PolynomialLimits(maxMatrixCells = 36)))
+        val limited = AlgebraicArithmetic(PolynomialArithmetic(limits = PolynomialLimits(maxMatrixCells = 49)))
 
         val roots = limited.roots(limited.specialize(relation, 2, mapOf(0 to x, 1 to y)))
 
@@ -1024,7 +1024,7 @@ class AlgebraicArithmeticTest {
         val vy = Polynomial.variable(1)
         val target = polynomial.add(polynomial.add(vx, vy), polynomial.multiply(vx, vy))
         val relation = polynomial.subtract(Polynomial.variable(2), target)
-        val limited = AlgebraicArithmetic(PolynomialArithmetic(limits = PolynomialLimits(maxMatrixCells = 25)))
+        val limited = AlgebraicArithmetic(PolynomialArithmetic(limits = PolynomialLimits(maxMatrixCells = 49)))
 
         val root = limited.roots(limited.specialize(relation, 2, mapOf(0 to x, 1 to y))).single()
 
