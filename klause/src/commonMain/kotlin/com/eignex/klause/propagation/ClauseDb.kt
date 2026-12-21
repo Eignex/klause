@@ -185,7 +185,8 @@ internal fun PropagationState.addLearnedIntegerRow(row: IntegerConflictRow, lbd:
     rows.admit(propagator)
     arithmeticLearningTrace?.stored(factor, "integer")
 
-    for (variable in row.variables) work += intEvents.subscribeMidlifeBounds(variable, factor)
+    val watches = propagator.initialIntEventWatches
+    for (term in watches.indices) work += intEvents.subscribeLearnedRow(watches[term], factor, propagator, term)
     if (row.guard != Lit.NONE) installLitWatch(row.guard xor 1, factor)
     return factor
 }
