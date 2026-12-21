@@ -80,4 +80,35 @@ class SmtLibBoundsTest {
             assertEquals("2", assignment.intValue(source.intVarNames.getValue("x")), label)
         }
     }
+
+    @Test
+    fun `nullary macros and side effecting let bindings should not allocate during bound inference`() {
+        val cases = listOf(
+            Triple(
+                "nullary abs equality",
+                "(declare-const x Int) (define-fun y () Int (abs x)) (assert (= y 1))",
+                setOf("-1", "1"),
+            ),
+            Triple(
+                "nullary abs disjunction",
+                "(declare-const x Int) (define-fun y () Int (abs x)) (assert (or (= y 1) (= y 2)))",
+                setOf("-2", "-1", "1", "2"),
+            ),
+            Triple(
+                "boolean let binding in equality",
+                "(declare-const x Int) (assert (= (let ((b (= x 1))) x) 2))",
+                setOf("2"),
+            ),
+        )
+        for ((label, smt, expected) in cases) {
+            val source = SmtLib.parse(smt)
+
+            val assignment = assertIs<OpenTheoryResult.Sat>(
+                BacktrackSolver.source(source.model).solve(),
+                label,
+            ).assignment
+
+            assertTrue(assignment.intValue(source.intVarNames.getValue("x")) in expected, label)
+        }
+    }
 }
