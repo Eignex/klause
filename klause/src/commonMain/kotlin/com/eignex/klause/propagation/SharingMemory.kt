@@ -269,11 +269,16 @@ private fun PropagationState.learnedSharingMemory(
     }
     var protectedEvents = false
     overflow?.forEach({ units -> repeat(units.toInt()) { sample.step() } }) { _, posting ->
-        val array = posting.borrowBackingArray()
-        val retained = protectedPosting(sample, posting, protected)
+        val array = posting.factors.borrowBackingArray()
+        val retained = protectedPosting(sample, posting.factors, protected)
         protectedEvents = protectedEvents || retained
         eventBytes += array.size.toLong() * Int.SIZE_BYTES
         sample.owned(array, array.size.toLong() * Int.SIZE_BYTES, retained)
+        posting.termArray?.let { terms ->
+            eventBytes += terms.size.toLong() * Int.SIZE_BYTES
+            sample.owned(terms, terms.size.toLong() * Int.SIZE_BYTES, retained)
+            sample.ownedReferences(posting, posting.advisorCapacity.toLong(), retained)
+        }
     }
     eventBytes += overflow?.primitiveCapacityBytes ?: 0L
     if (overflow != null) {
