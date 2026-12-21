@@ -90,36 +90,38 @@ class ParityInprocessingPassTest {
         }
     }
 
-    @Test
-    fun `mixed parity and clause system should attach GaussianXor and solve sat and unsat`() {
-        for (forcingUnsat in listOf(false, true)) {
-            val n = 24
-            val factors = ArrayList<Factor>()
-            // 20 coupled 3-XOR equations leaving 4 free coordinates.
-            for (i in 0 until n - 4) {
-                factors.addAll(xor3Clauses(i, i + 1, i + 4, i and 1))
-            }
-            // Extra non-XOR clauses constraining the free coordinates and pivots.
-            factors.add(Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))))
-            factors.add(Clause(intArrayOf(Lit.make(2, false), Lit.make(3, true))))
-            if (forcingUnsat) {
-                // Force x_0 = x_1 = x_4 = 0, contradicting x_0 ^ x_1 ^ x_4 = 0 only when rhs=1:
-                // instead add a direct clause contradicting the parity sum over (0, 1, 2, 3).
-                factors.addAll(xor3Clauses(0, 1, 4, 1))
-            }
-            val problem = Problem(n, 0, emptyArray(), factors.toTypedArray()).bake()
+    private fun mixedParityProblem(contradictory: Boolean): Problem {
+        val n = 24
+        val factors = ArrayList<Factor>()
+        for (i in 0 until n - 4) {
+            factors.addAll(xor3Clauses(i, i + 1, i + 4, i and 1))
+        }
+        factors.add(Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))))
+        factors.add(Clause(intArrayOf(Lit.make(2, false), Lit.make(3, true))))
+        if (contradictory) {
+            factors.addAll(xor3Clauses(0, 1, 4, 1))
+        }
+        return Problem(n, 0, emptyArray(), factors.toTypedArray())
+    }
 
-            for (native in listOf(true, false)) {
-                val result = BacktrackSolver(problem).solve(
-                    BacktrackParams(nativeSat = native),
-                )
-                if (forcingUnsat) {
-                    assertIs<SolveResult.Unsat>(result)
-                } else {
-                    val sat = assertIs<SolveResult.Sat>(result)
-                    assertTrue(satisfiesAll(problem, sat.assignment))
-                }
-            }
+    @Test
+    fun `mixed parity and clause system should attach GaussianXor and find a valid witness`() {
+        val problem = mixedParityProblem(contradictory = false).bake()
+
+        for (native in listOf(false, true)) {
+            val result = BacktrackSolver(problem).solve(BacktrackParams(nativeSat = native))
+            val sat = assertIs<SolveResult.Sat>(result)
+            assertTrue(satisfiesAll(problem, sat.assignment))
+        }
+    }
+
+    @Test
+    fun `mixed inconsistent parity and clause system should prove unsat`() {
+        val problem = mixedParityProblem(contradictory = true).bake()
+
+        for (native in listOf(false, true)) {
+            val result = BacktrackSolver(problem).solve(BacktrackParams(nativeSat = native))
+            assertIs<SolveResult.Unsat>(result)
         }
     }
 
@@ -151,7 +153,6 @@ class ParityInprocessingPassTest {
         // Build a 70-free-variable parity constraint plus an extra clause forcing a conflict
         // whose minimal parity explanation exceeds 64 literals.
         val free = 66
-        val total = free + 2
         val factors = ArrayList<Factor>()
         // Chain: p_0 = x_0 ^ x_1, p_k = p_{k-1} ^ x_{k+1} via fresh auxiliaries.
         val vars = 2 * free
@@ -198,22 +199,32 @@ class ParityInprocessingPassTest {
     }
 
     @Test
-    fun `zero work or cancelled parity pass should leave session consistent`() {
+    fun `zero root work budget should skip parity recovery without altering session`() {
         val factors = ArrayList<Factor>()
         factors.addAll(xor3Clauses(0, 1, 2, 0))
         factors.addAll(xor3Clauses(0, 1, 2, 1))
         val problem = Problem(3, 0, emptyArray(), factors.toTypedArray()).bake()
+        val session = PropagationSession(problem, nativeSat = true)
 
-        val zeroSession = PropagationSession(problem, nativeSat = true)
-        ParityInprocessingPass().run(zeroSession, BacktrackParams(inprocessingRootWork = 0L), null)
-        assertEquals(false, zeroSession.isUnsatAtRoot)
+        ParityInprocessingPass().run(session, BacktrackParams(inprocessingRootWork = 0L), null)
 
-        val cancelledSession = PropagationSession(problem, nativeSat = true)
+        assertEquals(false, session.isUnsatAtRoot)
+    }
+
+    @Test
+    fun `cancelled parity pass should stop cleanly without altering session`() {
+        val factors = ArrayList<Factor>()
+        factors.addAll(xor3Clauses(0, 1, 2, 0))
+        factors.addAll(xor3Clauses(0, 1, 2, 1))
+        val problem = Problem(3, 0, emptyArray(), factors.toTypedArray()).bake()
+        val session = PropagationSession(problem, nativeSat = true)
+
         ParityInprocessingPass().run(
-            cancelledSession,
+            session,
             BacktrackParams(cancellation = ExecutionControl { true }),
             null,
         )
-        assertEquals(false, cancelledSession.isUnsatAtRoot)
+
+        assertEquals(false, session.isUnsatAtRoot)
     }
 }

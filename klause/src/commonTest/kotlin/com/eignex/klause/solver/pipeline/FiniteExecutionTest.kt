@@ -660,72 +660,82 @@ class FiniteExecutionTest {
         }
     }
 
+    private fun clausalParityBase(): List<Clause> = (0 until 128).flatMap { row ->
+        listOf(1, 2, 4, 7).map { mask ->
+            Clause(IntArray(3) { Lit.make(row + 2 * (row / 16) + it, mask and (1 shl it) == 0) })
+        }
+    } + Clause(IntArray(8) { Lit.make(18 * it, true) })
+
+    private fun clausalParityPortfolios(): List<Pair<FiniteEngine, ExecutionOptions>> = listOf(
+        FiniteEngine.MIXED to ExecutionOptions(ExecutionOption.sliceWork(1_000L)),
+        FiniteEngine.BACKTRACK to ExecutionOptions(
+            ExecutionOption.arms(2),
+            ExecutionOption.backtrackArmsByLabel(listOf("first-fail")),
+        ),
+    )
+
     @Test
-    fun `in-search parity should solve clausal parity models through default mixed and backtrack portfolios`() {
-        val parity = (0 until 128).flatMap { row ->
-            listOf(1, 2, 4, 7).map { mask ->
-                Clause(IntArray(3) { Lit.make(row + 2 * (row / 16) + it, mask and (1 shl it) == 0) })
-            }
-        } + Clause(IntArray(8) { Lit.make(18 * it, true) })
-        val satClauses = parity + Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true)))
+    fun `in-search parity should find valid witnesses for clausal parity models across portfolios`() {
+        val satClauses = clausalParityBase() + Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true)))
         val satProblem = Problem.of(144, 0, emptyArray(), satClauses.toTypedArray())
-        val unsatProblem = Problem.of(
-            144,
-            0,
-            emptyArray(),
-            (parity + listOf(
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false))),
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(2, true))),
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(2, false))),
-            )).toTypedArray(),
-        )
-        for ((engine, options) in listOf(
-            FiniteEngine.MIXED to ExecutionOptions(ExecutionOption.sliceWork(1_000L)),
-            FiniteEngine.BACKTRACK to ExecutionOptions(
-                ExecutionOption.arms(2),
-                ExecutionOption.backtrackArmsByLabel(listOf("first-fail")),
-            ),
-        )) {
-            val satSamples = mutableListOf<Sample>()
-            val satRequest = SourceExecutionPolicy(lpCeiling = LpConfig.OFF).finiteRequest(
+
+        for ((engine, options) in clausalParityPortfolios()) {
+            val samples = mutableListOf<Sample>()
+            val request = SourceExecutionPolicy(lpCeiling = LpConfig.OFF).finiteRequest(
                 FiniteSolveShape(satProblem, false, false, null, null, 0, null),
                 engine,
                 presolveConfig = PresolveConfig.NONE,
                 executionOptions = options,
                 nodeBudget = NodeBudget(5_000),
             )
-            val satCompleted = assertIs<FiniteSolveOutcome.Completed>(
-                FinitePipeline.solve(satRequest, FiniteSolveCallbacks({ satSamples += it }, {})).outcome,
+            val completed = assertIs<FiniteSolveOutcome.Completed>(
+                FinitePipeline.solve(request, FiniteSolveCallbacks({ samples += it }, {})).outcome,
             )
-            assertEquals(FiniteSolveVerdict.SAT, satCompleted.verdict)
-            assertTrue(satSamples.isNotEmpty())
-            for (sample in satSamples) {
+            assertEquals(FiniteSolveVerdict.SAT, completed.verdict)
+            assertTrue(samples.isNotEmpty())
+            for (sample in samples) {
                 assertEquals(satProblem.numBoolVars, sample.numBoolVars)
                 assertTrue(satClauses.all { clause ->
                     clause.literals.any { Lit.evaluate(it, sample.boolValue(Lit.variable(it))) }
                 })
             }
-            assertTrue(satCompleted.stats.portfolio.arms.all { it.faults == 0L && it.failures == 0L })
+            assertTrue(completed.stats.portfolio.arms.all { it.faults == 0L && it.failures == 0L })
             if (engine == FiniteEngine.MIXED) {
                 assertEquals(
                     listOf("ls/probsat/plain", "bt/clausal-balanced"),
-                    satCompleted.stats.portfolio.arms.map { it.label },
+                    completed.stats.portfolio.arms.map { it.label },
                 )
             }
+        }
+    }
 
-            val unsatRequest = SourceExecutionPolicy(lpCeiling = LpConfig.OFF).finiteRequest(
+    @Test
+    fun `in-search parity should prove unsat for inconsistent clausal parity models across portfolios`() {
+        val unsatProblem = Problem.of(
+            144,
+            0,
+            emptyArray(),
+            (clausalParityBase() + listOf(
+                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false))),
+                Clause(intArrayOf(Lit.make(0, false), Lit.make(2, true))),
+                Clause(intArrayOf(Lit.make(0, false), Lit.make(2, false))),
+            )).toTypedArray(),
+        )
+
+        for ((engine, options) in clausalParityPortfolios()) {
+            val request = SourceExecutionPolicy(lpCeiling = LpConfig.OFF).finiteRequest(
                 FiniteSolveShape(unsatProblem, false, false, null, null, 0, null),
                 engine,
                 presolveConfig = PresolveConfig.NONE,
                 executionOptions = options,
                 nodeBudget = NodeBudget(5_000),
             )
-            val unsatCompleted = assertIs<FiniteSolveOutcome.Completed>(
-                FinitePipeline.solve(unsatRequest, FiniteSolveCallbacks({}, {})).outcome,
+            val completed = assertIs<FiniteSolveOutcome.Completed>(
+                FinitePipeline.solve(request, FiniteSolveCallbacks({}, {})).outcome,
             )
-            assertEquals(FiniteSolveVerdict.UNSAT, unsatCompleted.verdict)
-            assertTrue(unsatCompleted.stats.portfolio.arms.all { it.faults == 0L && it.failures == 0L })
+            assertEquals(FiniteSolveVerdict.UNSAT, completed.verdict)
+            assertTrue(completed.stats.portfolio.arms.all { it.faults == 0L && it.failures == 0L })
         }
     }
 
