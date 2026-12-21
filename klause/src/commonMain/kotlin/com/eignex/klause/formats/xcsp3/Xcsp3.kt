@@ -86,12 +86,10 @@ object Xcsp3 {
 
                     "constraints" -> if (reader.enterPeeked()) streamConstraints(reader)
 
-                    // Only the first objective is taken; drain the rest to keep the outer cursor aligned.
                     "objectives" -> if (reader.enterPeeked()) {
-                        var first = true
                         while (reader.nextChildTag() != null) {
-                            if (first) objective(reader.materializeChild()) else reader.materializeChild()
-                            first = false
+                            if (objective != null) throw UnsupportedXcsp3Exception("multiple objectives")
+                            objective(reader.materializeChild())
                         }
                     }
 
