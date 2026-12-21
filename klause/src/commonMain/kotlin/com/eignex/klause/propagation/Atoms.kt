@@ -430,8 +430,10 @@ internal fun PropagationState.propagateAtomsForSetRestriction(
 
 // A decision moves its bound with no reason, yet each value it sweeps past is still ruled out by the decided
 // frontier bound, which the crossing stamps first; citing it keeps the decision the level's one unexplained literal.
-private fun PropagationState.decidedFrontier(frontier: Int): IntArray? =
-    if (frontier >= 0 && currentLevel > 0) atoms.frontierReason(Lit.make(problem.numBoolVars + frontier, false)) else null
+private fun PropagationState.decidedFrontier(frontier: Int): IntArray? {
+    if (frontier < 0 || currentLevel <= 0) return null
+    return atoms.frontierReason(Lit.make(problem.numBoolVars + frontier, false))
+}
 
 // A value killed below the requested raised min (or above the lowered max) is ruled out by that bound alone,
 // whose reason cites other variables: `antNear ⟹ v ≥ reqMin ⟹ v ≠ k`. Recording it at the first death lets a

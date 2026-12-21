@@ -4,6 +4,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.relaxation.SchedulingView
 import com.eignex.klause.lp.relaxation.schedulingViews
 import com.eignex.klause.propagation.PropagationSession
+import com.eignex.util.arrays.binarySearchLong
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.LongHashSet
@@ -98,8 +99,8 @@ internal class CumulativeFlowBound(
         val degrees = IntArray(sink + 1)
         for (i in active.indices) {
             if (!active[i]) continue
-            val start = bps.binarySearch(est[i])
-            val end = bps.binarySearch(deadline[i])
+            val start = bps.binarySearchLong(est[i])
+            val end = bps.binarySearchLong(deadline[i])
             degrees[0]++
             degrees[i + 1] = 1 + end - start
             degrees[firstInterval + start]++
