@@ -5,6 +5,11 @@ import com.eignex.util.arrays.argsortBy
 private const val SUPPORT_TRAVERSAL_BATCH = 256
 
 internal class ExtensionalSupportIndex private constructor(val columns: Array<Column>, val retainedBytes: Long) {
+    // Sorting reads two rows per comparison. Keep both the row and its value unboxed.
+    internal fun interface ColumnValue {
+        operator fun invoke(row: Int): Long
+    }
+
     internal class Column(
         private val values: LongArray,
         private val starts: IntArray,
@@ -171,7 +176,7 @@ internal class ExtensionalSupportIndex private constructor(val columns: Array<Co
             count: Int,
             maxBytes: Long = MAX_BYTES,
             poll: () -> Unit = {},
-            value: (Int) -> Long,
+            value: ColumnValue,
         ): Column? {
             poll()
             if (count.toLong() * 8 > maxBytes) return null
@@ -186,8 +191,9 @@ internal class ExtensionalSupportIndex private constructor(val columns: Array<Co
             var i = 0
             while (i < count) {
                 poll()
+                val key = value(order[i])
                 var end = i + 1
-                while (end < count && value(order[end]) == value(order[i])) {
+                while (end < count && value(order[end]) == key) {
                     poll()
                     end++
                 }
