@@ -64,10 +64,9 @@ class ObjectiveCutoffPropagatorTest {
 
     @Test
     fun `a conflict through a Boolean-only cutoff learns the negated decision that caused it`() {
-        val clauses = listOf(Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true))),
-            Clause(intArrayOf(Lit.make(1, true), Lit.make(2, false))))
+        val clauses = listOf(Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true))))
         val session = PropagationSession(Problem(3, 0, emptyArray(), clauses))
-        session.holdObjectiveCutoff(longArrayOf(2, 2, 0), longArrayOf())
+        session.holdObjectiveCutoff(longArrayOf(2, 2, 2), longArrayOf())
         session.tightenObjectiveCutoff(bigIntOf(3))
 
         val conflict = assertIs<PropagationResult.Unsat>(session.pinBool(0, true))
