@@ -551,6 +551,117 @@ internal class DualSimplexPhase(
         numerical: LpScalingView,
         zeroObjective: Boolean,
     ): EnteringChoice = profiled(SimplexProfilePhase.PRICING) {
+        var leadingCol = elig[0]
+        var leadingRatio = ratioBuf[leadingCol]
+        var secondRatio = Double.POSITIVE_INFINITY
+        var leadingMag = abs(pivotRowEntry[leadingCol])
+        // Every column's relaxed bound is at least its own ratio, so the global minimum across
+        // all eligible columns matches the running Harris bound of a ratio-sorted prefix scan.
+        var harrisBound = maxOf(minimumDelta / leadingMag, leadingRatio + harrisTolerance / leadingMag)
+        for (i in 1 until elig.size) {
+            val cand = elig[i]
+            val ratio = ratioBuf[cand]
+            if (ratio < leadingRatio) {
+                secondRatio = leadingRatio
+                leadingRatio = ratio
+                leadingCol = cand
+                leadingMag = abs(pivotRowEntry[cand])
+            } else if (ratio < secondRatio) {
+                secondRatio = ratio
+            }
+            if (ratio < harrisBound) {
+                val mag = abs(pivotRowEntry[cand])
+                val relaxed = maxOf(minimumDelta / mag, ratio + harrisTolerance / mag)
+                if (relaxed < harrisBound) harrisBound = relaxed
+            }
+        }
+        val leadingRange = artificialBounds.boundRange(model, numerical, leadingCol)
+        val leadingCanFlip =
+            elig.size > 1 && leadingRange < Double.MAX_VALUE && leadingMag * leadingRange < delta - tolerance
+        if (!leadingCanFlip) {
+            val remaining = maxOf(delta, 0.0)
+            val best = if (secondRatio > harrisBound) {
+                singleHarrisCandidate(leadingCol, leadingMag, leadingRange, remaining, theoryCandidates)
+            } else {
+                harrisFinishingColumnLinear(
+                    elig, harrisBound, remaining, theoryCandidates, ratioBuf, pivotRowEntry, model, numerical,
+                )
+            }
+            finalizeEntering(
+                best, leadingRatio, 0, theoryCandidates, ratioBuf, leavingRow, enforced, zeroObjective,
+            )
+        } else {
+            chooseBoundFlippingEntering(
+                elig, ordered, theoryCandidates, ratioBuf, pivotRowEntry, delta, leavingRow, enforced, model,
+                numerical, zeroObjective,
+            )
+        }
+    }
+
+    private fun singleHarrisCandidate(
+        column: Int,
+        magnitude: Double,
+        range: Double,
+        remaining: Double,
+        theoryCandidates: IntArrayList,
+    ): Int {
+        theoryCandidates.clear()
+        val canFinish = range == Double.MAX_VALUE || magnitude * range >= remaining - tolerance
+        if (!canFinish) return -1
+        if (magnitude >= THEORY_PIVOT_MAGNITUDE_FLOOR) theoryCandidates.add(column)
+        return column
+    }
+
+    // Linear-time Harris scan matching [harrisFinishingColumn] from index 0: tie-breaking prefers
+    // smaller ratio and then earlier eligibility position, matching the stable ratio sort.
+    @Suppress("LongParameterList")
+    private fun harrisFinishingColumnLinear(
+        elig: IntArrayList,
+        harrisBound: Double,
+        remaining: Double,
+        theoryCandidates: IntArrayList,
+        ratioBuf: DoubleArray,
+        pivotRowEntry: DoubleArray,
+        model: LpModel,
+        numerical: LpScalingView,
+    ): Int {
+        var best = -1
+        var bestMag = -1.0
+        var bestRatio = Double.POSITIVE_INFINITY
+        theoryCandidates.clear()
+        for (k in 0 until elig.size) {
+            val cand = elig[k]
+            val ratio = ratioBuf[cand]
+            if (ratio > harrisBound) continue
+            val mag = abs(pivotRowEntry[cand])
+            val candRange = artificialBounds.boundRange(model, numerical, cand)
+            val canFinish = candRange == Double.MAX_VALUE || mag * candRange >= remaining - tolerance
+            if (canFinish) {
+                if (mag > bestMag || (mag == bestMag && ratio < bestRatio)) {
+                    bestMag = mag
+                    bestRatio = ratio
+                    best = cand
+                }
+                if (mag >= THEORY_PIVOT_MAGNITUDE_FLOOR) theoryCandidates.add(cand)
+            }
+        }
+        return best
+    }
+
+    @Suppress("LongParameterList")
+    private fun chooseBoundFlippingEntering(
+        elig: IntArrayList,
+        ordered: IntArray,
+        theoryCandidates: IntArrayList,
+        ratioBuf: DoubleArray,
+        pivotRowEntry: DoubleArray,
+        delta: Double,
+        leavingRow: Int,
+        enforced: BooleanArray?,
+        model: LpModel,
+        numerical: LpScalingView,
+        zeroObjective: Boolean,
+    ): EnteringChoice {
         sortByRatio(elig, ordered, ratioBuf)
         var acc = 0.0
         var flipCount = 0
@@ -567,25 +678,39 @@ internal class DualSimplexPhase(
                 val best = harrisFinishingColumn(
                     elig, idx, remaining, theoryCandidates, ratioBuf, pivotRowEntry, model, numerical,
                 )
-                if (best != -1) {
-                    val minimizeBoundSupport =
-                        pricing.zeroObjective == LpZeroObjectivePricing.MIN_BOUND_SUPPORT && zeroObjective
-                    val selected = if (minimizeBoundSupport) {
-                        when (val theory = chooseTheoryEntering(theoryCandidates, leavingRow, enforced)) {
-                            EnteringChoice.ResourceStopped -> return@profiled theory
-                            is EnteringChoice.Selected -> theory.column ?: best
-                        }
-                    } else {
-                        best
-                    }
-                    return@profiled EnteringChoice.Selected(
-                        selected, flipCount, ministep = ratioBuf[selected] > maxOf(0.0, ratioBuf[j]) + harrisTolerance,
-                    )
-                }
-                return@profiled EnteringChoice.Selected(null)
+                return finalizeEntering(
+                    best, ratioBuf[j], flipCount, theoryCandidates, ratioBuf, leavingRow, enforced, zeroObjective,
+                )
             }
         }
-        return@profiled EnteringChoice.Selected(null) // defensive: the loop handles the last element
+        return EnteringChoice.Selected(null) // defensive: the loop handles the last element
+    }
+
+    @Suppress("LongParameterList", "ReturnCount")
+    private fun finalizeEntering(
+        best: Int,
+        breakpointRatio: Double,
+        flipCount: Int,
+        theoryCandidates: IntArrayList,
+        ratioBuf: DoubleArray,
+        leavingRow: Int,
+        enforced: BooleanArray?,
+        zeroObjective: Boolean,
+    ): EnteringChoice {
+        if (best == -1) return EnteringChoice.Selected(null)
+        val minimizeBoundSupport =
+            pricing.zeroObjective == LpZeroObjectivePricing.MIN_BOUND_SUPPORT && zeroObjective
+        val selected = if (minimizeBoundSupport) {
+            when (val theory = chooseTheoryEntering(theoryCandidates, leavingRow, enforced)) {
+                EnteringChoice.ResourceStopped -> return theory
+                is EnteringChoice.Selected -> theory.column ?: best
+            }
+        } else {
+            best
+        }
+        return EnteringChoice.Selected(
+            selected, flipCount, ministep = ratioBuf[selected] > maxOf(0.0, breakpointRatio) + harrisTolerance,
+        )
     }
 
     // Stable, so ratio ties keep their eligibility order.

@@ -287,6 +287,109 @@ class DualSimplexPhaseTest {
         assertEquals(assertNotNull(checked.bound).value.toDouble(), primalResult.objective, 1e-9)
     }
 
+    @Test
+    fun `single step Harris entering selection should prefer smaller ratio when equal pivots tie`() {
+        val builder = LpBuilder()
+        val slightlyHigher = builder.addRealVar(0.0, 10.0, cost = 1.0 + 2e-8)
+        val firstMinimum = builder.addRealVar(0.0, 10.0, cost = 1.0)
+        val secondMinimum = builder.addRealVar(0.0, 10.0, cost = 1.0)
+        builder.addRealRow(
+            intArrayOf(slightlyHigher, firstMinimum, secondMinimum),
+            doubleArrayOf(1.0, 1.0, 1.0),
+            Relation.GE,
+            1.0,
+        )
+        val model = builder.build(Sense.MINIMIZE)
+
+        val result = RevisedSimplex(model, scalingOptions = LpScalingOptions(enabled = false)).use {
+            assertNotNull(it.solve())
+        }
+
+        assertTrue(result.optimal)
+        assertEquals(firstMinimum, result.basis.basicVars.single())
+        assertEquals(1.0, result.objective, 1e-12)
+    }
+
+    @Test
+    fun `single step Harris entering selection should tighten bound across non finishing columns`() {
+        val builder = LpBuilder()
+        val lateWide = builder.addRealVar(0.0, 20.0, cost = 1.5e-7)
+        val lead = builder.addRealVar(0.0, 20.0, cost = 0.0)
+        val shortBox = builder.addRealVar(0.0, 0.1, cost = 1e-7)
+        builder.addRealRow(
+            intArrayOf(lateWide, lead, shortBox),
+            doubleArrayOf(5.0, 1.0, 10.0),
+            Relation.GE,
+            10.0,
+        )
+        val model = builder.build(Sense.MINIMIZE)
+
+        val result = RevisedSimplex(model, scalingOptions = LpScalingOptions(enabled = false)).use {
+            assertNotNull(it.solve())
+        }
+
+        assertTrue(result.optimal)
+        assertEquals(lead, result.basis.basicVars.single())
+        assertEquals(10.0, result.primal[lead], 1e-9)
+        assertEquals(0.0, result.objective, 1e-12)
+    }
+
+    @Test
+    fun `single step Harris entering selection should pick larger pivot from unordered candidates`() {
+        val builder = LpBuilder()
+        val stable = builder.addRealVar(0.0, 2.0, cost = 1.0005)
+        val narrow = builder.addRealVar(0.0, 2_000_000.0, cost = 1e-6)
+        builder.addRealRow(intArrayOf(stable, narrow), doubleArrayOf(1.0, 1e-6), Relation.GE, 1.0)
+        val model = builder.build(Sense.MINIMIZE)
+
+        val result = RevisedSimplex(model, scalingOptions = LpScalingOptions(enabled = false)).use {
+            assertNotNull(it.solve())
+        }
+
+        assertTrue(result.optimal)
+        assertEquals(stable, result.basis.basicVars.single())
+        assertEquals(1.0, result.primal[stable], 1e-9)
+    }
+
+    @Test
+    fun `single eligible column unable to cover leaving violation should report infeasibility`() {
+        val model = LpBuilder().apply {
+            val x = addVar(0L, 5L, cost = 1L)
+            addRow(intArrayOf(x), longArrayOf(1L), Relation.GE, 10L)
+        }.build(Sense.MINIMIZE)
+
+        RevisedSimplex(model, scalingOptions = LpScalingOptions(enabled = false)).use { solver ->
+            assertNull(solver.solve())
+
+            assertEquals(LpFloatTermination.INFEASIBLE_CANDIDATE, solver.lastTermination)
+            val ray = assertNotNull(solver.infeasibleRay)
+            assertNotNull(
+                integerFarkasRay(model, ray, basis = solver.infeasibleBasis, basisRow = solver.infeasibleRow),
+            )
+        }
+    }
+
+    @Test
+    fun `unsorted bound flipping step should flip leading column and enter finishing column`() {
+        val builder = LpBuilder()
+        val finishing = builder.addVar(0L, 20L, cost = 2L)
+        val flip = builder.addVar(0L, 1L, cost = 1L)
+        builder.addRow(intArrayOf(finishing, flip), longArrayOf(1L, 1L), Relation.GE, 10L)
+        val model = builder.build(Sense.MINIMIZE)
+
+        val result = RevisedSimplex(model, scalingOptions = LpScalingOptions(enabled = false)).use {
+            assertNotNull(it.solve())
+        }
+
+        assertTrue(result.optimal)
+        assertEquals(finishing, result.basis.basicVars.single())
+        assertEquals(VarStatus.AT_UPPER, result.basis.status[flip])
+        assertEquals(1.0, result.primal[flip], 1e-9)
+        assertEquals(9.0, result.primal[finishing], 1e-9)
+        assertEquals(19.0, result.objective, 1e-9)
+        assertEquals(19L, integerDualLowerBoundCeil(model, result.duals))
+    }
+
     private fun exactInverseRowWeights(matrix: SparseMatrix, basicVars: IntArray): DoubleArray {
         val m = basicVars.size
         val probe = IndexedVector(m)
