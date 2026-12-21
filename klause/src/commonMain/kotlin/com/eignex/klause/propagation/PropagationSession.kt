@@ -1562,6 +1562,7 @@ class PropagationSession private constructor(
         nativePolicy: NativeCapConfiguration? = null,
         polling: StopPolling? = null,
         references: LearnedReferenceScope? = null,
+        retiredPerMille: Int = 0,
         keep: (Int) -> Boolean,
     ): Int {
         // The general policy protects every row a current or saved reason names, at any level; native protection
@@ -1572,7 +1573,7 @@ class PropagationSession private constructor(
         val polled = cleanupCancellation(cancelled, polling)
         val retired = state.nativeEngine?.maintainCapWindow(cap, maxWork, maxScratchBytes, polled, canDrop, keep,
             nativePolicy) ?: state.maintainGeneralCapWindow(cap, maxWork, maxScratchBytes, polled, canDrop, keep,
-            references)
+            references, retiredPerMille)
         if (retired > 0) learnedClauseRevision++
         return retired
     }

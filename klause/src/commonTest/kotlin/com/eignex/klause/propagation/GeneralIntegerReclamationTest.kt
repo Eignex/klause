@@ -173,7 +173,7 @@ class GeneralIntegerReclamationTest {
             repeat(8) { session.maintainCapWindow(0, 32_768L, 4096L, { false }) { false } }
             repeat(64) {
                 val work = session.work
-                maintenance.run(session, params, null, null)
+                maintenance.run(session, params, null, null, 0L)
                 assertTrue(session.work - work <= 32_768L)
             }
             assertEquals(2, events.size)
