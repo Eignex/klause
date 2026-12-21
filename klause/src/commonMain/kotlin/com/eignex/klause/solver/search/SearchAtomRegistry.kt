@@ -119,6 +119,10 @@ sealed interface SearchAtomPremise {
     data object Unavailable : SearchAtomPremise
 }
 
+// A replay walks native history as an eager publication built its proof, under the same allowance. The reader's
+// node allowance counts only the terms the replay yields, so a proof reads at the cost of its eager form.
+private const val PREMISE_REPLAY_VISITS = 4096
+
 internal class SearchPremiseReplayBudget(var remaining: Int) {
     // Whether the publication's historical state no longer reproduces the replayed bound.
     var historyLost = false
@@ -228,6 +232,7 @@ private inline fun SearchContext.visitAtomPremises(
     var reconstructed: MutableMap<DeferredSearchPremise, List<SearchAtomPremise>>? = null
     val search = this as? SearchSession
     val expanded = HashSet<SearchAtomPremise.All>()
+    var expandedUnder: HashSet<Pair<SearchAtomPremise.All, SearchTrail.PremisePrefix>>? = null
     var remaining = maxNodes
     while (pending.isNotEmpty()) {
         if (remaining-- <= 0) return AtomPremiseVisit.Limit
@@ -243,6 +248,12 @@ private inline fun SearchContext.visitAtomPremises(
 
             is SearchAtomPremise.All -> {
                 if (origin == null && !expanded.add(current)) continue
+                // Citation checks depend only on the node and its replay prefix, so one visit per pair decides them.
+                if (origin != null) {
+                    val seen = expandedUnder ?: HashSet<Pair<SearchAtomPremise.All, SearchTrail.PremisePrefix>>()
+                        .also { expandedUnder = it }
+                    if (!seen.add(current to origin)) continue
+                }
                 val replay = current.replay
                 val childOrigin = replay?.prefix ?: origin
                 val children = if (replay == null) current.premises else {
@@ -253,8 +264,7 @@ private inline fun SearchContext.visitAtomPremises(
                     if (origin != null && (replay.prefix.serial >= origin.serial || replay.prefix.pins > origin.pins)) {
                         return AtomPremiseVisit.ReplayOrder
                     }
-                    val available = remaining - pending.size
-                    val budget = SearchPremiseReplayBudget(available)
+                    val budget = SearchPremiseReplayBudget(PREMISE_REPLAY_VISITS)
                     val rebuilt = replay.terms ?: reconstructed?.get(replay) ?: run {
                         val terms = replay.build(search, budget)
                             ?: return when {
@@ -267,7 +277,6 @@ private inline fun SearchContext.visitAtomPremises(
                         unsettled[replay] = terms
                         terms
                     }
-                    remaining -= available - budget.remaining
                     if (pendingOrigins == null) {
                         pendingOrigins = ArrayDeque<SearchTrail.PremisePrefix?>(pending.size).apply {
                             repeat(pending.size) { addLast(null) }

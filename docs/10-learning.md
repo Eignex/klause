@@ -388,16 +388,18 @@ first-UIP clause's native backjump and at the
 mapped shared target, preserving clausal backjump selection. The raw assertion target
 must have been a member of its historical domain: a later carve cannot remove that
 earlier membership, and a historical hole cannot supply a raw bound assertion.
-For a sole finite component with named integer decisions, shared bound publications
-can retain the establishment position and the shared decision prefix until a reader
-needs the proof. Only the live owning component can resolve the native checkpoint,
-scoped root and assertion revision. Native graph visits and shared premise visits
-spend one proof allowance. Native reason construction follows the propagation work
-and cancellation limits. Inherited publications must precede the proof that cites
-them, and named facts must have been active at publication. The shared walk caches
-the reconstructed terms after validating the complete proof. A missing historical
-reason or retracted prefix leaves the shared premise unavailable. Other component
-configurations freeze the proof at publication.
+A finite component publishes each integer bound above its root as a handle: the
+native establishment position and level, and the shared decision prefix. A reader
+expands the handle into the proof the first time it needs it. The handle stays valid
+while the native level and the shared prefix stay on their trails, since a later
+mark of a live level only extends the journal past the position. The replay checks
+that the bound held at the position and was established at the published level. Each
+replay walks native history under the allowance an eager proof had, and the reader's
+proof allowance counts the terms it yields. Native reason construction follows the
+propagation work and cancellation limits. Inherited publications must precede the
+proof that cites them, and named facts must have been active at publication. The
+shared walk caches the reconstructed terms after validating the complete proof. A
+missing historical reason or retracted prefix leaves the shared premise unavailable.
 
 Foreign unavailable bound premises keep clause analysis. Retained rows
 deduplicate only compatible guards and normalized terms with a stronger bound.

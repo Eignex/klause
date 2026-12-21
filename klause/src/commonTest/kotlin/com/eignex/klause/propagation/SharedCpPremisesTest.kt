@@ -41,35 +41,58 @@ class SharedCpPremisesTest {
     }
 
     @Test
-    fun `a deferred bound should decline after a new scoped assertion`() {
+    fun `a deferred bound should explain after a later assertion at its level`() {
         val native = PropagationSession(Problem(0, 3, Array(3) { IntDomain(0, 10) },
             arrayOf(Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0))), pbLearning = false)
-        native.enableIntegerRowLearning()
         val shared = SearchSession(listOf(CpSearchComponent(native)), atoms = SearchAtomRegistry(0))
         assertIs<ComponentResult.Consistent>(shared.initialize())
-        assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.IntAtLeast(0, 3)))
+        val cause = SearchDecision.IntAtLeast(0, 3)
+        assertIs<ComponentResult.Consistent>(shared.push(cause))
         val premise = shared.intLowerBoundPremise(1)
-        assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.IntAtLeast(2, 1)))
         assertIs<PropagationResult.Implied>(native.assertObjectiveBound(2, 4, atMost = true))
 
-        assertNull(shared.explainAtoms(premise))
+        val explanation = assertNotNull(shared.explainAtoms(premise))
+
+        assertContentEquals(intArrayOf(assertNotNull(shared.atomLiteral(cause)) xor 1), explanation.literals)
     }
 
     @Test
-    fun `a deferred bound should respect the caller proof allowance`() {
-        val native = PropagationSession(Problem(0, 2, Array(2) { IntDomain(0, 10) },
-            arrayOf(Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0))), pbLearning = false)
-        native.enableIntegerRowLearning()
+    fun `a deferred bound should read within an allowance its native walk exceeds`() {
+        val native = PropagationSession(Problem(0, 6, Array(6) { IntDomain(0, 10) },
+            Array(5) { Linear(intArrayOf(1, -1), intArrayOf(it, it + 1), LinearOp.LE, 0) }), pbLearning = false)
         val shared = SearchSession(listOf(CpSearchComponent(native)), atoms = SearchAtomRegistry(0))
         assertIs<ComponentResult.Consistent>(shared.initialize())
-        assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.IntAtLeast(0, 3)))
-        val premise = shared.intLowerBoundPremise(1)
-        val before = native.work
+        val cause = SearchDecision.IntAtLeast(0, 3)
+        assertIs<ComponentResult.Consistent>(shared.push(cause))
+        val premise = shared.intLowerBoundPremise(5)
 
-        assertNull(shared.explainAtoms(premise, maxNodes = 2))
+        val explanation = assertNotNull(shared.explainAtoms(premise, maxNodes = 8))
 
-        assertEquals(before, native.work)
-        assertNotNull(shared.explainAtoms(premise))
+        assertContentEquals(intArrayOf(assertNotNull(shared.atomLiteral(cause)) xor 1), explanation.literals)
+    }
+
+    @Test
+    fun `a deferred bound should read a shared native subproof once`() {
+        val diamonds = 6
+        val factors = (0 until diamonds).flatMap { d ->
+            val (base, left, right, join) = intArrayOf(3 * d, 3 * d + 1, 3 * d + 2, 3 * d + 3)
+            listOf(
+                Linear(intArrayOf(1, -1), intArrayOf(base, left), LinearOp.LE, 0),
+                Linear(intArrayOf(1, -1), intArrayOf(base, right), LinearOp.LE, 0),
+                Linear(intArrayOf(1, 1, -1), intArrayOf(left, right, join), LinearOp.LE, 3),
+            )
+        }
+        val native = PropagationSession(Problem(0, 3 * diamonds + 1, Array(3 * diamonds + 1) { IntDomain(0, 10) },
+            factors), pbLearning = false)
+        val shared = SearchSession(listOf(CpSearchComponent(native)), atoms = SearchAtomRegistry(0))
+        assertIs<ComponentResult.Consistent>(shared.initialize())
+        val cause = SearchDecision.IntAtLeast(0, 3)
+        assertIs<ComponentResult.Consistent>(shared.push(cause))
+        val premise = shared.intLowerBoundPremise(3 * diamonds)
+
+        val explanation = assertNotNull(shared.explainAtoms(premise, maxNodes = 64))
+
+        assertContentEquals(intArrayOf(assertNotNull(shared.atomLiteral(cause)) xor 1), explanation.literals)
     }
 
     @Test
