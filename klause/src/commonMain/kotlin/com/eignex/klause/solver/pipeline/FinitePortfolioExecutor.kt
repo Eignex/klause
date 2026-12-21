@@ -82,7 +82,6 @@ internal fun FinitePipeline.portfolioExecutor(
     numericalCompanions: FiniteNumericalOptions? = null,
     improvementProofShare: Double = 0.5,
     booleanProofTasks: Boolean? = false,
-    privateRebuildBudgetOnly: Boolean = false,
     onLpQuery: ((String, Double?, LpQueryObservation) -> Unit)? = null,
     onGuidance: ((String, PooledGuidanceObservation) -> Unit)? = null,
     onJointRepair: ((String, Long, JointRepairObservation) -> Unit)? = null,
@@ -168,7 +167,7 @@ internal fun FinitePipeline.portfolioExecutor(
         preparationStages = companionArms.preparationStages,
         objectiveBound = companionArms.objectiveBound,
     ) { workers ->
-        val proofShares = clausalProofShares(scenario, profile, workers.map { it.label }, privateRebuildBudgetOnly)
+        val proofShares = clausalProofShares(scenario, profile, workers.map { it.label })
         val shares = if (proofShares.isEmpty()) {
             continuousLpShares(
                 scenario,
@@ -211,11 +210,10 @@ internal fun clausalProofShares(
     scenario: PortfolioScenario,
     profile: ProblemProfile,
     labels: List<String>,
-    privateRebuildBudgetOnly: Boolean = false,
 ): DoubleArray {
     if (scenario.cores != 1 || scenario.kind != Kind.CSP || scenario.engine != EngineMix.MIXED ||
         profile.problemClass != ProblemClass.Sat || scenario.btPool != null || scenario.lsPool != null ||
-        (scenario.btEdit != null && !privateRebuildBudgetOnly) || scenario.annotationArm != null
+        scenario.btEdit != null || scenario.annotationArm != null
     ) {
         return DoubleArray(0)
     }

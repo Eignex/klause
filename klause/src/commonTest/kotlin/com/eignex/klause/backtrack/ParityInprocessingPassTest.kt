@@ -63,7 +63,7 @@ class ParityInprocessingPassTest {
 
         for (native in listOf(true, false)) {
             val result = BacktrackSolver(problem).solve(
-                BacktrackParams(nativeSat = native, privateRebuildWork = 0L),
+                BacktrackParams(nativeSat = native),
             )
             val sat = assertIs<SolveResult.Sat>(result)
             assertTrue(satisfiesAll(problem, sat.assignment))
@@ -83,7 +83,7 @@ class ParityInprocessingPassTest {
 
         for (native in listOf(true, false)) {
             val result = BacktrackSolver(problem).solve(
-                BacktrackParams(nativeSat = native, privateRebuildWork = 0L),
+                BacktrackParams(nativeSat = native),
             )
             val unsat = assertIs<SolveResult.Unsat>(result)
             assertEquals(0L, unsat.stats.search.nodes.sum.toLong())
@@ -111,7 +111,7 @@ class ParityInprocessingPassTest {
 
             for (native in listOf(true, false)) {
                 val result = BacktrackSolver(problem).solve(
-                    BacktrackParams(nativeSat = native, privateRebuildWork = 0L),
+                    BacktrackParams(nativeSat = native),
                 )
                 if (forcingUnsat) {
                     assertIs<SolveResult.Unsat>(result)
@@ -141,7 +141,7 @@ class ParityInprocessingPassTest {
         ParityInprocessingPass().run(session, BacktrackParams(), null)
 
         assertEquals(1, session.attachedParityCount)
-        val result = BacktrackSolver(problem).solve(BacktrackParams(privateRebuildWork = 0L))
+        val result = BacktrackSolver(problem).solve(BacktrackParams())
         val sat = assertIs<SolveResult.Sat>(result)
         assertTrue(satisfiesAll(problem, sat.assignment))
     }
@@ -169,7 +169,7 @@ class ParityInprocessingPassTest {
         val problem = Problem(vars + 1, 0, emptyArray(), factors.toTypedArray()).bake()
 
         val result = BacktrackSolver(problem).solve(
-            BacktrackParams(nativeSat = true, privateRebuildWork = 0L),
+            BacktrackParams(nativeSat = true),
         )
         val sat = assertIs<SolveResult.Sat>(result)
         assertTrue(satisfiesAll(problem, sat.assignment))

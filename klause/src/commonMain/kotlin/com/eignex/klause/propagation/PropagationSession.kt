@@ -1,6 +1,5 @@
 package com.eignex.klause.propagation
 
-import com.eignex.klause.factor.bool.AffineXorPropagator
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.ClausePropagator
 import com.eignex.klause.factor.bool.GaussianXor
@@ -1644,16 +1643,6 @@ class PropagationSession private constructor(
         "learningPbDeclinedOverflow" to state.pbDeclinesOverflow,
         "learningPbDeclinedResource" to state.pbDeclinesResource,
     ).filterValues { it != 0L }
-
-    internal fun affineParityStatistics(factorId: Int): Map<String, Long> {
-        val owner = retainedState ?: return emptyMap()
-        check((problem.factors[factorId] as? GaussianXor)?.affineSeed != null)
-        return (owner.refPayload[factorId] as? AffineXorPropagator.Cache)?.observations() ?: mapOf(
-            "Fires" to 0L, "Resets" to 0L, "InsertedRows" to 0L, "Reductions" to 0L,
-            "Pins" to 0L, "Conflicts" to 0L, "WideReasons" to 0L, "InitializationWork" to 0L,
-            "ExpressionRowsUpdated" to 0L, "ExpressionRowsSkipped" to 0L,
-        )
-    }
 
     internal fun preparationStatistics(): Map<String, Long> =
         retainedState?.preparationStatistics() ?: retiredPreparationStatistics

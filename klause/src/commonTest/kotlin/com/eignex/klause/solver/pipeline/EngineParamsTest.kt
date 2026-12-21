@@ -37,12 +37,9 @@ class EngineParamsTest {
             "learned-memory-bytes=4096", "learned-memory-work=1234", "learned-memory-scratch-bytes=789",
         )
 
-        val fixed = applyFixedBacktrackParams(base, EngineParams(settings + "private-rebuild-bytes=456"),
-            allowSelectors = true)
+        val fixed = applyFixedBacktrackParams(base, EngineParams(settings), allowSelectors = true)
         val worker = applyBacktrackParams(base, EngineParams(settings))
 
-        assertEquals(456L, fixed.privateRebuildBytes)
-        assertEquals(null, base.privateRebuildBytes)
         assertEquals(null, base.learnedMemoryBytes)
         for (configured in listOf(fixed, worker)) {
             assertEquals(4096L, configured.learnedMemoryBytes)
@@ -86,11 +83,9 @@ class EngineParamsTest {
             "root-probe-implications=false",
             "root-probe-binary-gate=true",
             "root-probe-general-gate=true",
-            "private-rebuild-work=65536",
         )))
         assertEquals(true, configured.rootSimplification)
         assertEquals(7, configured.rootSimplifyBatch)
-        assertEquals(65_536L, configured.privateRebuildWork)
         assertEquals(3, configured.rootProbeBatch)
         assertEquals(256L, configured.rootProbeWork)
         assertEquals(false, configured.rootProbeImplications)

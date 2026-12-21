@@ -33,8 +33,6 @@ internal class ResumableSatisfaction(
     preparedSession: PropagationSession? = null,
     preparedSeed: PropagationResult? = null,
     private val rebindable: Boolean = false,
-    atRoot: ((PropagationSession) -> Boolean)? = null,
-    private val affineFactorId: Int = -1,
     onPropagationWork: ((() -> Long) -> Unit)? = null,
     private val containingSlice: ExecutionControl = ExecutionControl.Never,
     retainedRootClauses: List<RetainedBooleanClause> = emptyList(),
@@ -66,7 +64,6 @@ internal class ResumableSatisfaction(
         },
     )
     private var assumptions = params0.assumptions
-    private var retiredAffineStatistics: Map<String, Long> = emptyMap()
     private val traversal: CpSatisfactionTraversal = CpSatisfactionTraversal(
         solver.problem,
         params,
@@ -83,14 +80,7 @@ internal class ResumableSatisfaction(
         onPropagationWork = onPropagationWork,
         retainedRootClauses = retainedRootClauses,
         onCompletedQuery = onCompletedQuery,
-        onRelease = if (affineFactorId < 0) {
-            null
-        } else {
-            { session ->
-                retiredAffineStatistics = session.affineParityStatistics(affineFactorId)
-            }
-        },
-        slice = TraversalSlice(pauses = { !globalToken() }, atRoot = atRoot, beforeBranch = {
+        slice = TraversalSlice(pauses = { !globalToken() }, beforeBranch = {
             slice.charge()
             slice.workExpired()
         }, remainingLpWork = slice::remainingLpWork),
@@ -114,12 +104,6 @@ internal class ResumableSatisfaction(
     )
 
     override val initialWork: Long = slice.spent()
-
-    internal fun affineParityStatistics(): Map<String, Long> = when {
-        affineFactorId < 0 -> emptyMap()
-        retiredAffineStatistics.isNotEmpty() -> retiredAffineStatistics
-        else -> traversal.affineParityStatistics(affineFactorId)
-    }
 
     init {
         try {

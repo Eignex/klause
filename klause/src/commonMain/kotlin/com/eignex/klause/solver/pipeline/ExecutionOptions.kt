@@ -533,24 +533,6 @@ class ExecutionOption<T> private constructor(
             "256",
         )
 
-        /** Private Boolean work; -1 selects bounded automatic parity admission and zero disables it. */
-        val privateRebuildWork: ExecutionOption<Long> = ExecutionOption(
-            "private-rebuild-work",
-            ValueKind.LONG,
-            CAT_BACKTRACK,
-            "Private Boolean rebuild work (-1 automatic, 0 disabled).",
-            "0",
-        )
-
-        /** Private modeled-byte grant, separate from canonical learned-memory scratch. */
-        val privateRebuildBytes: ExecutionOption<Long> = ExecutionOption(
-            "private-rebuild-bytes",
-            ValueKind.LONG,
-            CAT_BACKTRACK,
-            "Private modeled-byte budget for Boolean rebuilds.",
-            "shared",
-        )
-
         /** Failed-literal probes per scheduled restart; zero disables probing. */
         val rootProbeBatch: ExecutionOption<Int> = ExecutionOption(
             "root-probe-batch",
@@ -1225,7 +1207,6 @@ class ExecutionOption<T> private constructor(
                 learnedMemoryBytes, learnedMemoryWork, learnedMemoryScratchBytes,
                 lbdGlue, tieredDb, midLbd, vivification, vivifyBatch,
                 subsumption, subsumeBatch, inprocessingCadence, rootSimplification, rootSimplifyBatch,
-                privateRebuildWork, privateRebuildBytes,
                 rootProbeBatch, rootProbeImplications, rootProbeBinaryGate, rootProbeGeneralGate, rootProbeWork,
                 inprocessingWork, inprocessingRootWork, inprocessingProbeWork, inprocessingProbeInterval,
                 inprocessingSubsumeWork, inprocessingVivifyWork, inprocessingInterval, inprocessingGrowth,
@@ -1283,15 +1264,6 @@ class ExecutionOptions private constructor(
 
     /** Whether an arm count or engine-mix count was supplied explicitly. */
     val explicitArms: Boolean get() = listOf("arms", "ls", "bt").any { it in values }
-
-    internal val privateRebuildBudgetOnly: Boolean
-        get() {
-            val overrides = values.keys.filter { it in BACKTRACK_OVERRIDE_KEYS }
-            return overrides.isNotEmpty() && overrides.all {
-                it == "private-rebuild-work" || it == "private-rebuild-bytes" ||
-                    it == "learned-memory-scratch-bytes"
-            }
-        }
 
     internal fun reader(): ExecutionOptionReader {
         malformed?.let { pipelineConfigError(it) }

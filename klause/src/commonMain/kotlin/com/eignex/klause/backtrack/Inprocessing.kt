@@ -290,9 +290,7 @@ internal class Inprocessing(
             if (!params.assumptions.isEmpty || !params.assumptions.deductions.isEmpty) return null
             val passes = buildList {
                 // Parity recovery runs first so GF(2) root units and GaussianXor systems exist before other passes.
-                if (params.inprocessingWork > 0L && params.inprocessingRootWork > 0L &&
-                    params.privateRebuildWork == 0L
-                ) add(ParityInprocessingPass())
+                if (params.inprocessingWork > 0L && params.inprocessingRootWork > 0L) add(ParityInprocessingPass())
                 // Subsumption before vivification: it only shrinks the database, so vivification probes the
                 // surviving clauses instead of ones about to be dropped.
                 if (params.rootProbeBatch > 0) add(RootProbingPass())

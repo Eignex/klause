@@ -88,7 +88,6 @@ internal sealed interface SearchOutcome {
 internal class TraversalSlice(
     val pauses: () -> Boolean,
     val beforeBranch: () -> Boolean,
-    val atRoot: ((PropagationSession) -> Boolean)? = null,
     val remainingLpWork: () -> Long? = { null },
 )
 
@@ -113,7 +112,6 @@ internal class CpSatisfactionTraversal(
     preparedSession: PropagationSession? = null,
     preparedSeed: PropagationResult? = null,
     private val rebindable: Boolean = false,
-    onRelease: ((PropagationSession) -> Unit)? = null,
     onPropagationWork: ((() -> Long) -> Unit)? = null,
     retainedRootClauses: List<RetainedBooleanClause> = emptyList(),
     private val onCompletedQuery: ((PropagationSession, Boolean) -> Unit)? = null,
@@ -217,7 +215,6 @@ internal class CpSatisfactionTraversal(
                     cp.session.sharedLearningPosition = null
                 }
             })
-            onRelease?.let { capture -> resources.own(AutoCloseable { capture(cp.session) }) }
             cp.useEnforcingPeers(components.filterIsInstance<FiniteFactorEnforcer>()
                 .flatMap { it.enforcingFiniteFactors(problem) }.toSet())
             deferredRoot = deferredInitialization &&
@@ -288,8 +285,6 @@ internal class CpSatisfactionTraversal(
     val initializationCancelled: Boolean get() = cp.session.fixpointCancelled
 
     fun propagationWork(): Long = cp.session.work
-
-    fun affineParityStatistics(factorId: Int): Map<String, Long> = cp.session.affineParityStatistics(factorId)
 
     fun splitLiteral(): Int? {
         check(rebindable && !closed)
@@ -642,7 +637,7 @@ private class CpSatisfactionTraversalPolicy(
         if (context.decisionLevel != 0) return SearchRunDisposition.Continue
         val refresh = if (restart) inprocessing?.onRestart(session, params) else inprocessing?.onRoot(session, params)
         if (session.isUnsatAtRoot) return SearchRunDisposition.Exhausted
-        if (refresh != true) return rootDisposition()
+        if (refresh != true) return SearchRunDisposition.Continue
         val result = checkNotNull(inprocessing).refreshRoot(cp, context, params)
         if (result == null) {
             return if (slice != null) SearchRunDisposition.Pause else SearchRunDisposition.Indeterminate
@@ -655,13 +650,7 @@ private class CpSatisfactionTraversalPolicy(
                 SearchRunDisposition.Indeterminate
             }
         }
-        return rootDisposition()
-    }
-
-    private fun rootDisposition(): SearchRunDisposition {
-        val observer = slice?.atRoot ?: return SearchRunDisposition.Continue
-        return if (session.canSimplifyRoot && observer(session)) SearchRunDisposition.Pause
-        else SearchRunDisposition.Continue
+        return SearchRunDisposition.Continue
     }
 
     override fun onRestart(context: SearchContext): SearchRunDisposition {

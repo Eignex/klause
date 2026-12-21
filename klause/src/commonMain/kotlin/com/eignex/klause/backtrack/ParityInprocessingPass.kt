@@ -350,7 +350,8 @@ internal class ParityInprocessingPass : InprocessingPass {
             rowCount.toLong() * Int.SIZE_BYTES * 2L +
             cols.toLong() * Int.SIZE_BYTES * 2L
         if (matrixBytes > scratchLimit) return ComponentOutcome(unsat = false, gaussian = null, attachedBytes = 0L)
-        if (!budget.visit(minOf(Int.MAX_VALUE.toLong(), rowCount.toLong() * words + cols.toLong() * rowWords).toInt())) {
+        val setupWork = minOf(Int.MAX_VALUE.toLong(), rowCount.toLong() * words + cols.toLong() * rowWords).toInt()
+        if (!budget.visit(setupWork)) {
             return null
         }
 

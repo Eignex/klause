@@ -247,14 +247,9 @@ internal fun FinitePipeline.openResumableOptimize(request: FiniteExecutionReques
                 profile,
                 request.defaultArms,
                 explicitArms = request.executionOptions.explicitArms,
-                privateRebuildBudgetOnly = request.executionOptions.privateRebuildBudgetOnly,
-            )
-            val privateScenario = privateRebuildDefaultScenario(
-                baseScenario, request.problem, profile, request.executionOptions,
-                enumerating = request.allSolutions || (request.solutionCap ?: 1L) > 1L,
             )
             val scenario = weightedCoreDefaultScenario(
-                privateScenario, request.problem, request.objective,
+                baseScenario, request.problem, request.objective,
                 request.executionOptions, request.cancellation,
             )
             val executor = portfolioExecutor(
@@ -284,8 +279,6 @@ internal fun FinitePipeline.openResumableOptimize(request: FiniteExecutionReques
                         },
                     )
                 },
-                privateRebuildBudgetOnly = request.executionOptions.privateRebuildBudgetOnly ||
-                    privateScenario !== baseScenario,
                 automaticIntegerRows = request.admitsAutomaticIntegerRows(scenario, profile),
                 weightedSource = request.preparedPlan.weightedClauses,
             )
@@ -762,14 +755,10 @@ private fun executePortfolio(
         profile,
         request.defaultArms,
         explicitArms = request.executionOptions.explicitArms,
-        privateRebuildBudgetOnly = request.executionOptions.privateRebuildBudgetOnly,
     )
-    val privateScenario = privateRebuildDefaultScenario(
-        baseScenario, request.problem, profile, request.executionOptions,
-        enumerating = request.allSolutions || (request.solutionCap ?: 1L) > 1L)
-    val scenario = weightedCoreDefaultScenario(privateScenario, request.problem, request.objective,
+    val scenario = weightedCoreDefaultScenario(baseScenario, request.problem, request.objective,
         request.executionOptions, request.cancellation)
-    if (scenario !== privateScenario) {
+    if (scenario !== baseScenario) {
         request.onPortfolioEvent?.invoke("portfolio", SearchEvent.WorkerAdmission("core-guided/weighted-default",
             admitted = true, requirements = "bounded early trial with historical-reason refinement",
             declines = emptyList(), selected = true))
@@ -812,8 +801,6 @@ private fun executePortfolio(
         },
         improvementProofShare = proofShare ?: 0.5,
         booleanProofTasks = booleanProofTasks,
-        privateRebuildBudgetOnly = request.executionOptions.privateRebuildBudgetOnly ||
-            privateScenario !== baseScenario,
         automaticIntegerRows = request.admitsAutomaticIntegerRows(scenario, profile),
         weightedSource = request.preparedPlan.weightedClauses,
     )
@@ -858,12 +845,11 @@ internal fun clausalDefaultScenario(
     profile: ProblemProfile,
     defaultArms: Int,
     explicitArms: Boolean,
-    privateRebuildBudgetOnly: Boolean = false,
 ): PortfolioScenario {
     if (explicitArms || defaultArms != autoArms(1) || scenario.arms != defaultArms) return scenario
     if (scenario.cores != 1 || scenario.kind != Kind.CSP || scenario.engine != EngineMix.MIXED) return scenario
     if (profile.problemClass != ProblemClass.Sat || scenario.btPool != null || scenario.lsPool != null ||
-        (scenario.btEdit != null && !privateRebuildBudgetOnly) || scenario.annotationArm != null
+        scenario.btEdit != null || scenario.annotationArm != null
     ) {
         return scenario
     }
