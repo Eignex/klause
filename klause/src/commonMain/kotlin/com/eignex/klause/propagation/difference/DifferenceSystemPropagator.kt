@@ -17,7 +17,7 @@ import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
-import com.eignex.util.collections.MutableIntObjectMap
+import com.eignex.util.collections.MutableIntIntMap
 
 // Open heads per sweep, each costing at most one shortest-path search. Deferred heads stay queued; a
 // delayed refutation leaves its edge open for Boolean search, so soundness is unaffected.
@@ -70,20 +70,36 @@ internal class DifferenceSystemPropagator(
     private val revEdge: IntArray
     private val booleanGuards: BooleanGuardIndex?
 
-    private class BooleanGuardIndex(guards: IntArray) {
-        val edges = MutableIntObjectMap<IntArrayList>()
-        var count = 0
-            private set
-        var lastVariable = -1
-            private set
+    // Link positions in the guarded-edge buckets. Singleton guards need only the map entry.
+    private class BooleanGuardIndex(guards: IntArray, private val edges: IntArray) {
+        private val first = MutableIntIntMap()
+        private val next: IntArray?
+        val count: Int get() = edges.size
+        val lastVariable: Int
 
         init {
-            for (e in guards.indices) {
-                val guard = guards[e]
-                if (guard == DifferenceEdge.ALWAYS) continue
-                edges.getOrPut(guard) { IntArrayList(1) }.add(e)
-                count++
-                lastVariable = maxOf(lastVariable, Lit.variable(guard))
+            var links: IntArray? = null
+            var last = -1
+            for (i in edges.indices) {
+                val guard = guards[edges[i]]
+                val previous = first.getOrDefault(guard, -1)
+                if (previous >= 0) {
+                    if (links == null) links = IntArray(edges.size) { -1 }
+                    links[i] = previous
+                }
+                first.put(guard, i)
+                last = maxOf(last, Lit.variable(guard))
+            }
+            next = links
+            lastVariable = last
+        }
+
+        // The caller sorts the complete batch by source edge before asserting it.
+        inline fun forEachEdge(guard: Int, visit: (Int) -> Unit) {
+            var i = first.getOrDefault(guard, -1)
+            while (i >= 0) {
+                visit(edges[i])
+                i = next?.get(i) ?: -1
             }
         }
     }
@@ -208,7 +224,6 @@ internal class DifferenceSystemPropagator(
             bound[i] = e.bound
             hub[i] = e.domainBound
         }
-        booleanGuards = if (indexGuards.isEmpty()) BooleanGuardIndex(guards) else null
 
         val counts = IntArray(nodes.size + 2)
         var guarded = 0
@@ -225,6 +240,7 @@ internal class DifferenceSystemPropagator(
             if (guards[i] == DifferenceEdge.ALWAYS && i !in indexGuards) continue
             bucketEdge[fill[head[i]]++] = i
         }
+        booleanGuards = if (indexGuards.isEmpty()) BooleanGuardIndex(guards, bucketEdge) else null
         val vertices = IntArrayList()
         for (v in 0..nodes.size) {
             if (bucketStart[v] < bucketStart[v + 1] || v in extentsByHead) vertices.add(v)
@@ -358,9 +374,7 @@ internal class DifferenceSystemPropagator(
         for (i in pins.cursor.value until end) {
             val v = state.boolPinOrder[i]
             if (v >= state.problem.numBoolVars) continue
-            val edges = pins.index.edges[Lit.make(v, state.boolValueAt(v))] ?: continue
-            for (j in 0 until edges.size) {
-                val e = edges[j]
+            pins.index.forEachEdge(Lit.make(v, state.boolValueAt(v))) { e ->
                 if (!session.graph.isActive(e)) pins.pending[size++] = e
             }
         }

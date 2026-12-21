@@ -257,15 +257,14 @@ internal class CumulativePropagator(
 
     @Suppress("ReturnCount")
     private fun energeticPrefixPass(state: PropagationState): Boolean {
-        val act = IntArrayList()
+        val ids = state.activeIndices(n)
         for (i in 0 until n) {
             state.checkFiniteWork()
             if (!OptionalPresence.isDefinitelyPresent(presents, i, state)) continue
-            if (minDur(state, i) > 0 && minHeight(state, i) >= 0) act.add(i)
+            if (minDur(state, i) > 0 && minHeight(state, i) >= 0) ids.add(i)
         }
-        val m = act.size
+        val m = ids.size
         if (m == 0) return true
-        val ids = IntArray(m) { act[it] }
         val est = LongArray(m) { state.intDomains[starts[ids[it]]].min }
         val lct = LongArray(m) { addExact(state.intDomains[starts[ids[it]]].max, maxDur(state, ids[it])) }
         val order = state.schedulingSort(m).byTime(lct)
@@ -346,16 +345,15 @@ internal class CumulativePropagator(
         reverse: Boolean = false,
     ): Boolean {
         if (n < 2 || effCap == 0L) return true
-        val active = IntArrayList()
+        val taskIds = state.activeIndices(n)
         for (i in 0 until n) {
             state.checkFiniteWork()
             if (!OptionalPresence.isDefinitelyPresent(presents, i, state)) continue
-            if (effDur[i] > 0 && effRes[i] > 0) active.add(i)
+            if (effDur[i] > 0 && effRes[i] > 0) taskIds.add(i)
         }
-        val m = active.size
+        val m = taskIds.size
         if (m < 2) return true
 
-        val taskIds = IntArray(m) { active[it] }
         val ests = LongArray(m)
         val lcts = LongArray(m)
         try {
@@ -397,7 +395,7 @@ internal class CumulativePropagator(
         effDur: LongArray,
         effCap: Long,
         reverse: Boolean,
-        taskIds: IntArray,
+        taskIds: IntArrayList,
         ests: LongArray,
         lcts: LongArray,
         energies: LongArray,

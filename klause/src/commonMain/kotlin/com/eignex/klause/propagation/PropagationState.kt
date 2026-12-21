@@ -4,6 +4,7 @@ import com.eignex.klause.factor.arithmetic.ReifiedCardinalityPropagator
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.ClausePropagator
 import com.eignex.klause.factor.bool.IndexedPresolveClausePropagator
+import com.eignex.klause.factor.global.internals.ReginDirtyScratch
 import com.eignex.klause.factor.global.internals.ReginGraphScratch
 import com.eignex.klause.factor.scheduling.internals.SchedulingSortScratch
 import com.eignex.klause.ir.Factor
@@ -577,6 +578,19 @@ class PropagationState private constructor(
     internal var linearBoundReasonScratch: LinearBoundReasonScratch? = null
 
     internal var affineDistinctGraph: ReginGraphScratch? = null
+
+    internal var reginDirtyScratch: ReginDirtyScratch? = null
+
+    private var activeIndexScratch: IntArrayList? = null
+
+    // A single propagation pass borrows these indices. Explanations must own their witnesses.
+    internal fun activeIndices(maxCount: Int): IntArrayList {
+        // Retain at most 64 KiB of indices. Sparse scans grow only as positions qualify.
+        if (maxCount > 16_384) return IntArrayList()
+        val indices = activeIndexScratch ?: IntArrayList().also { activeIndexScratch = it }
+        indices.clear()
+        return indices
+    }
 
     internal var schedulingSortScratch: SchedulingSortScratch? = null
 

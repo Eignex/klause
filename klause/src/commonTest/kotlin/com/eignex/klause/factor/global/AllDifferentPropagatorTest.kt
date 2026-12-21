@@ -12,8 +12,10 @@ import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.factorAt
+import com.eignex.klause.propagation.mark
 import com.eignex.klause.propagation.propagate
 import com.eignex.klause.propagation.reasonOf
+import com.eignex.klause.propagation.undoTo
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -115,6 +117,32 @@ class AllDifferentPropagatorTest {
             factors = arrayOf<Factor>(factor),
         )
         return PropagationState(problem, Assumptions.None)
+    }
+
+    @Test
+    fun `a split matching component should prune each sibling independently`() {
+        val factor = AllDifferent(intArrayOf(0, 1, 2, 3), boundsConsistent = false)
+        val state = stateWithAD(factor, Array(4) { IntDomain(0, 3) })
+        state.currentFactor = 0
+        val projection = state.factorAt(0)
+        check(projection.propagate(state, 0))
+        check(state.tightenIntMax(0, 1) && state.tightenIntMax(1, 1))
+        check(projection.propagate(state, 0))
+        state.undoLogging = true
+        val split = state.mark()
+        state.currentLevel = 1
+        check(state.tightenIntMax(0, 0))
+        check(projection.propagate(state, 0))
+        assertEquals(1L, state.intDomains[1].min)
+
+        state.undoTo(split)
+        state.currentFactor = 0
+        state.currentLevel = 1
+        check(state.tightenIntMax(2, 2))
+
+        assertTrue(projection.propagate(state, 0))
+        assertEquals(3L, state.intDomains[3].min)
+        assertEquals(0L, state.intDomains[1].min)
     }
 
     @Test
