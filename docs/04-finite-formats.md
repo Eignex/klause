@@ -91,11 +91,11 @@ with exact integers; only the final coefficients and constant must fit signed
 `Xcsp3.parse` streams the XML instance in one forward pass, materializing only one
 variable, constraint or objective subtree at a time. Variables are integer `var`
 and `array` declarations; arrays declare one variable per cell, named `x[i][j]`,
-and may give different cells different domains. Only the first objective is
-used: `minimize` or `maximize` over a `sum` (with optional coefficients), a
-`minimum`/`maximum` through an `ArrayMinMax` auxiliary, or an `nValues` count.
-Any other variable kind, constraint or objective type is rejected with
-`UnsupportedXcsp3Exception`; the frontend never drops a constraint it cannot encode.
+and may give different cells different domains. The frontend accepts at most one
+`minimize` or `maximize` objective. A `sum` carries its coefficients directly.
+For `minimum`, `maximum` and `nValues`, each optional constant coefficient scales
+its term before `ArrayMinMax` or `NValue` reads it. Multiple objectives and
+unsupported variable kinds, constraints and objectives raise `UnsupportedXcsp3Exception`.
 
 Constraints keep their global structure where Klause has a matching factor:
 
@@ -218,6 +218,11 @@ explicit source range or value set, including one introduced by a ranged alias,
 stays authoritative. `BoundOverride.Open` keeps a genuinely open side, and the
 finite placeholder endpoints carry no source-bound authority. Rational real
 endpoints must be exactly representable in binary64 and are never rounded.
+
+Scalar float aliases and initialized float arrays share the original real
+coordinate. Their declared ranges intersect on that coordinate. If the intervals
+are disjoint, the alias bounds remain separate rows so the feasibility tolerance
+can still admit a point.
 
 When effective endpoints differ
 from the defaults, the output protocol prints them and withholds default-source
@@ -358,8 +363,9 @@ consumers install alternatives privately; an LP relaxation alone never establish
 membership or a product.
 
 At zero feasibility tolerance, affine float images can also derive exact integer
-predicates. A positive tolerance keeps the real comparison without that substitution:
-the defining float rows admit slack, so their affine image need not be exact.
+predicates and product equalities. With a positive tolerance, an auxiliary integer
+product still records its operands for local search. Its value cannot constrain
+the real result because the defining float rows admit slack.
 
 `float_min`, `float_max`, `array_float_minimum` and `array_float_maximum`
 state extrema over all their operands. Positive tolerance uses linear selector

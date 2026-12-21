@@ -7,6 +7,7 @@ import com.eignex.klause.factor.table.internals.ElementConstState
 import com.eignex.klause.factor.table.internals.allEventWatches
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.forEachValue
 import com.eignex.klause.ir.values
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
@@ -223,7 +224,7 @@ internal class ElementPropagator(
             }
         }
 
-        val positions = IntArrayList()
+        val positions = state.activeIndices(len)
         for (pos in 0 until len) {
             if (indexOffset + pos.toLong() in idxDom) positions.add(pos)
         }
@@ -304,10 +305,10 @@ internal class ElementPropagator(
 internal fun elementDomainsIntersect(a: IntDomain, b: IntDomain): Boolean {
     if (a.max < b.min || b.max < a.min) return false
     // Past the walk cap, overlapping bounds count as an intersection: it can only leave an index unpruned.
-    if (a.spanOrNull(DEFAULT_DOMAIN_WALK_CAP) == null || b.spanOrNull(DEFAULT_DOMAIN_WALK_CAP) == null) return true
-    val small = if (a.values.size <= b.values.size) a else b
-    val large = if (a.values.size <= b.values.size) b else a
-    var found = false
-    small.values.forEach { v -> if (v in large) found = true }
-    return found
+    val left = a.spanOrNull(DEFAULT_DOMAIN_WALK_CAP) ?: return true
+    val right = b.spanOrNull(DEFAULT_DOMAIN_WALK_CAP) ?: return true
+    val smaller = if (left.size <= right.size) left else right
+    val larger = if (left.size <= right.size) b else a
+    smaller.forEachValue { if (it in larger) return true }
+    return false
 }

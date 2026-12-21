@@ -8,10 +8,15 @@ import com.eignex.klause.ir.LinearSourceTerm
 import com.eignex.klause.ir.LinearSourceVariable
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.ir.SourceFormat
+import com.eignex.klause.ir.SourceSemantics
+import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.portfolio.EngineMix
 import com.eignex.klause.portfolio.Kind
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.BIG_ONE
+import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -89,6 +94,69 @@ class SourceExecutionControlsTest {
             val request = SourceExecutionRequest(invocation, ExecutionOptions.parse(options))
 
             assertEquals(expected, request.theory.openLinearIncremental)
+        }
+    }
+
+    @Test
+    fun `companion and numerical repair limits should stop at the finite source boundary`() {
+        for (numerical in listOf(false, true)) {
+            val tolerance = if (numerical) SemanticRational.of(BIG_ONE, bigIntOf(10_000_000)) else SemanticRational.ZERO
+            val source = LinearSourceProblem(
+                listOf(
+                    LinearSourceVariable("i", true, SemanticRational.ZERO, SemanticRational.ONE),
+                    LinearSourceVariable("r", false, SemanticRational.ZERO, SemanticRational.ONE),
+                ),
+                emptyList(),
+                LinearSourceObjective(listOf(LinearSourceTerm(1, SemanticRational.ONE))),
+                SourceSemantics(SourceFormat.MPS,
+                    feasibilityTolerance = SourceTolerance(absolute = tolerance)).resolve(),
+            )
+            val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, ProblemSettings()),
+                ExecutionOperation.OPTIMIZE, FiniteEngine.MIXED))
+            assertEquals(numerical, invocation.requestsNumericalJointRepair)
+            assertEquals(!numerical, invocation.requestsFiniteNumericalCompanions)
+            val options = ExecutionOptions.parse(listOf(
+                "max-flips=11", "max-instructions=17", "source-lp-operations=4", "seed=7",
+            ))
+            for (supplied in listOf(false, true)) {
+                val request = SourceExecutionRequest(invocation, options, finiteRequest = if (supplied) {
+                    { shape ->
+                        SourceExecutionPolicy().finiteRequest(shape, FiniteEngine.MIXED, executionOptions = options)
+                    }
+                } else null)
+                val finite = assertNotNull(request.finiteRequest).invoke(invocation.finiteShape())
+
+                val scenario = buildPortfolioScenario(finite.executionOptions.reader(), finite.randomSeed,
+                    finite.cores, Kind.COP, EngineMix.MIXED, finite.defaultArms)
+
+                assertEquals(11L, request.theory.maxFlips)
+                assertEquals(17L, request.theory.maxInstructions)
+                assertEquals(4, request.theory.sourceLpOperations)
+                assertEquals(7L, scenario.seed)
+            }
+        }
+    }
+
+    @Test
+    fun `finite execution should reject limits without an applicable companion`() {
+        val source = SmtLib.parse("(declare-const b Bool) (assert b)").source
+        val invocation = SourceSetup.prepare(SourceSetupRequest(source, ExecutionOperation.SATISFY, FiniteEngine.MIXED))
+        for (pair in listOf("max-flips=1", "max-instructions=1", "alns-iterations=1", "source-lp-operations=4",
+            "source-cuts=false")) {
+            val options = ExecutionOptions.parse(listOf(pair))
+            for (supplied in listOf(false, true)) {
+                val request = SourceExecutionRequest(invocation, options, finiteRequest = if (supplied) {
+                    { shape ->
+                        SourceExecutionPolicy().finiteRequest(shape, FiniteEngine.MIXED, executionOptions = options)
+                    }
+                } else null)
+                val finite = assertNotNull(request.finiteRequest).invoke(invocation.finiteShape())
+
+                assertFailsWith<PipelineConfigException> {
+                    buildPortfolioScenario(finite.executionOptions.reader(), finite.randomSeed,
+                        finite.cores, Kind.CSP, EngineMix.MIXED, finite.defaultArms)
+                }
+            }
         }
     }
 

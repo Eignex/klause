@@ -111,13 +111,17 @@ internal class CumulativePropagator(
         domainOf(v)
     }
 
-    private fun tightenMin(state: PropagationState, v: Int, bound: Long, payload: IntArray): Boolean =
-        bound <= state.intDomains[v].min || state.tightenIntMin(v, bound, reasonFor(state, payload)) ||
-            failTighten(state, v, payload)
+    private inline fun tightenMin(state: PropagationState, v: Int, bound: Long, build: () -> IntArray): Boolean {
+        if (bound <= state.intDomains[v].min) return true
+        val payload = build()
+        return state.tightenIntMin(v, bound, reasonFor(state, payload)) || failTighten(state, v, payload)
+    }
 
-    private fun tightenMax(state: PropagationState, v: Int, bound: Long, payload: IntArray): Boolean =
-        bound >= state.intDomains[v].max || state.tightenIntMax(v, bound, reasonFor(state, payload)) ||
-            failTighten(state, v, payload)
+    private inline fun tightenMax(state: PropagationState, v: Int, bound: Long, build: () -> IntArray): Boolean {
+        if (bound >= state.intDomains[v].max) return true
+        val payload = build()
+        return state.tightenIntMax(v, bound, reasonFor(state, payload)) || failTighten(state, v, payload)
+    }
 
     private fun effectiveSnapshot(state: PropagationState): CumulativeEff? {
         val dur = LongArray(n)
@@ -210,7 +214,7 @@ internal class CumulativePropagator(
                     break
                 }
             }
-            if (newMin != oldMin && !tightenMin(state, v, newMin, packed(TIME_TABLE, i, 1, newMin))) return false
+            if (newMin != oldMin && !tightenMin(state, v, newMin) { packed(TIME_TABLE, i, 1, newMin) }) return false
             var newMax = state.intDomains[v].max
             while (newMax >= state.intDomains[v].min) {
                 state.checkFiniteWork()
@@ -220,7 +224,7 @@ internal class CumulativePropagator(
                     break
                 }
             }
-            if (newMax != oldMax && !tightenMax(state, v, newMax, packed(TIME_TABLE, i, 0, newMax))) return false
+            if (newMax != oldMax && !tightenMax(state, v, newMax) { packed(TIME_TABLE, i, 0, newMax) }) return false
         }
         val subset = unarySubset?.takeIf { state.cumulativeUnarySubsets } ?: return true
         subset.clearFailure(state)
@@ -257,15 +261,14 @@ internal class CumulativePropagator(
 
     @Suppress("ReturnCount")
     private fun energeticPrefixPass(state: PropagationState): Boolean {
-        val act = IntArrayList()
+        val ids = state.activeIndices(n)
         for (i in 0 until n) {
             state.checkFiniteWork()
             if (!OptionalPresence.isDefinitelyPresent(presents, i, state)) continue
-            if (minDur(state, i) > 0 && minHeight(state, i) >= 0) act.add(i)
+            if (minDur(state, i) > 0 && minHeight(state, i) >= 0) ids.add(i)
         }
-        val m = act.size
+        val m = ids.size
         if (m == 0) return true
-        val ids = IntArray(m) { act[it] }
         val est = LongArray(m) { state.intDomains[starts[ids[it]]].min }
         val lct = LongArray(m) { addExact(state.intDomains[starts[ids[it]]].max, maxDur(state, ids[it])) }
         val order = state.schedulingSort(m).byTime(lct)
@@ -285,18 +288,23 @@ internal class CumulativePropagator(
                 if (availSurf < 0L) return fail(state) { energyReason(-1, OVERLOAD, xMin, xMax) }
                 val md = minDur(state, i)
                 if (resourceVars.isNotEmpty() && md > 0) {
-                    val payload = packed(ENERGY, i, RESOURCE, xMin, xMax)
-                    if (!tightenMax(state, resourceVars[i], availSurf / md, payload)) return false
+                    val upper = availSurf / md
+                    if (!tightenMax(state, resourceVars[i], upper) { packed(ENERGY, i, RESOURCE, xMin, xMax) }) {
+                        return false
+                    }
                 }
                 val mh = minHeight(state, i)
                 if (durationVars.isNotEmpty() && mh > 0) {
-                    val payload = packed(ENERGY, i, DURATION, xMin, xMax)
-                    if (!tightenMax(state, durationVars[i], availSurf / mh, payload)) return false
+                    val upper = availSurf / mh
+                    if (!tightenMax(state, durationVars[i], upper) { packed(ENERGY, i, DURATION, xMin, xMax) }) {
+                        return false
+                    }
                 }
                 if (capacityVar >= 0) {
-                    val payload = packed(ENERGY, -1, CAPACITY, xMin, xMax)
                     val required = surface / len + if (surface % len == 0L) 0L else 1L
-                    if (!tightenMin(state, capacityVar, required, payload)) return false
+                    if (!tightenMin(state, capacityVar, required) { packed(ENERGY, -1, CAPACITY, xMin, xMax) }) {
+                        return false
+                    }
                 }
             }
             surface = addExact(surface, mulExact(minDur(state, i), minHeight(state, i)))
@@ -333,7 +341,7 @@ internal class CumulativePropagator(
             val ect = state.intDomains[starts[i]].min + minDur(state, i)
             if (lst >= ect) continue
             val newUb = cap - (profile.maxLevelOver(lst, ect) - minHeight(state, i))
-            if (!tightenMax(state, resourceVars[i], newUb, intArrayOf(HEIGHT, i))) return false
+            if (!tightenMax(state, resourceVars[i], newUb) { intArrayOf(HEIGHT, i) }) return false
         }
         return true
     }
@@ -346,16 +354,15 @@ internal class CumulativePropagator(
         reverse: Boolean = false,
     ): Boolean {
         if (n < 2 || effCap == 0L) return true
-        val active = IntArrayList()
+        val taskIds = state.activeIndices(n)
         for (i in 0 until n) {
             state.checkFiniteWork()
             if (!OptionalPresence.isDefinitelyPresent(presents, i, state)) continue
-            if (effDur[i] > 0 && effRes[i] > 0) active.add(i)
+            if (effDur[i] > 0 && effRes[i] > 0) taskIds.add(i)
         }
-        val m = active.size
+        val m = taskIds.size
         if (m < 2) return true
 
-        val taskIds = IntArray(m) { active[it] }
         val ests = LongArray(m)
         val lcts = LongArray(m)
         try {
@@ -397,7 +404,7 @@ internal class CumulativePropagator(
         effDur: LongArray,
         effCap: Long,
         reverse: Boolean,
-        taskIds: IntArray,
+        taskIds: IntArrayList,
         ests: LongArray,
         lcts: LongArray,
         energies: LongArray,
@@ -444,9 +451,9 @@ internal class CumulativePropagator(
                     } catch (_: CheckedLongOverflowException) {
                         continue
                     }
-                    if (!tightenMax(state, starts[task], newMax, intArrayOf(REVERSE_EDGE))) return false
+                    if (!tightenMax(state, starts[task], newMax) { intArrayOf(REVERSE_EDGE) }) return false
                 } else {
-                    if (!tightenMin(state, starts[task], newEst, packed(EDGE, task, tau))) return false
+                    if (!tightenMin(state, starts[task], newEst) { packed(EDGE, task, tau) }) return false
                 }
             }
         }

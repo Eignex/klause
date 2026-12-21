@@ -147,15 +147,20 @@ proof. A representation decline does not mean that a search budget was exhausted
 
 ## Flags
 
-Solver-control flags apply to `solve` (and direct shorthand); `--help` lists root subcommands and
+Solver-control flags apply to `solve` (and direct shorthand). `--help` lists root subcommands and
 `solve --help` lists every flag. Unknown flags exit with status 2. Verbose `-v` diagnostics on
 stderr use the active format's comment prefix (`%` for MiniZinc, `;` for SMT-LIB, `c` for others).
 
+`CliEngineParams` separates CLI allowances and pricing from forwarded parameters
+and captures one `ExecutionOptions` per run. The driver executes the bound source
+request with its original controls and callbacks.
+
 The `source-cuts` Boolean parameter configures
-[source cut selection](20-linear-programming.md#cuts) in admitted numerical
-companions of linear sources and enables checked tableau trials in
+[source cut selection](20-linear-programming.md#cuts) in exact companions
+of finite linear sources and enables checked tableau trials in
 [open integer feasibility](18-linear-arithmetic.md#linear-integer-arithmetic).
-Finite worker recipes have their own cut controls.
+Numerical joint repair accepts source LP limits, `max-flips` and `max-instructions`,
+and rejects `source-cuts`. Finite worker recipes have their own cut controls.
 
 `--param luby=N` requires a strictly positive integer. Zero and negative units
 produce a configuration error before worker execution, including when an adaptive

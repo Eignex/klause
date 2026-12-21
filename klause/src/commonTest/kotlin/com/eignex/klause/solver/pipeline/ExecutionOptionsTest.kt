@@ -21,6 +21,44 @@ import kotlin.test.assertTrue
 
 class ExecutionOptionsTest {
     @Test
+    fun `companion strategy limits should leave shared decisions and open strategy controls intact`() {
+        for (options in listOf(
+            ExecutionOptions(
+                ExecutionOption.maxDecisions(3), ExecutionOption.maxFlips(2),
+                ExecutionOption.maxInstructions(1), ExecutionOption.alnsIterations(0),
+            ),
+            ExecutionOptions.parse(listOf("max-decisions=3", "max-flips=2", "max-instructions=1", "alns-iterations=0")),
+        )) {
+            val remaining = options.without(ExecutionOptionScope.COMPANION_STRATEGY).reader()
+
+            assertEquals(3L, remaining[ExecutionOption.maxDecisions])
+            assertEquals(0, remaining[ExecutionOption.alnsIterations])
+            remaining.finish("strategy", "")
+        }
+    }
+
+    @Test
+    fun `identical repeated allowances should retain an explicit zero`() {
+        for (options in listOf(
+            ExecutionOptions(ExecutionOption.nodeLimit(0), ExecutionOption.nodeLimit(0)),
+            ExecutionOptions.parse(listOf("node-limit=00", "node-limit=0")),
+        )) {
+            assertEquals(0L, options.reader().defaulted(ExecutionOption.nodeLimit, 7L))
+        }
+    }
+
+    @Test
+    fun `removing a malformed setting should preserve other deferred failures`() {
+        val options = ExecutionOptions.parse(listOf("ls=bad", "bt=bad"))
+
+        val remaining = options.without(ExecutionOption.localSearchArms)
+
+        assertTrue(remaining.explicitArms)
+        assertFailsWith<PipelineConfigException> { remaining.reader()[ExecutionOption.backtrackArms] }
+        assertFalse(remaining.without(ExecutionOption.backtrackArms).explicitArms)
+    }
+
+    @Test
     fun `numerical component reuse settings should preserve independent root guidance policy`() {
         for (enabled in listOf(false, true)) {
             val options = ExecutionOptions.parse(listOf("lp-component-reuse=$enabled"))

@@ -110,12 +110,14 @@ internal class BitsetDomain(
         return BitsetDomain(min, max, newBits, bitsetLo, storage)
     }
 
-    override fun forEach(action: IntConsumer) {
+    override fun forEach(action: IntConsumer) = walkValues { action.accept(it) }
+
+    internal inline fun walkValues(visit: (Long) -> Unit) {
         for (w in bitset.indices) {
             var word = bitset[w]
             while (word != 0L) {
                 val lsb = word.countTrailingZeroBits()
-                action.accept(bitsetLo + (w shl 6) + lsb)
+                visit(bitsetLo + (w shl 6) + lsb)
                 word = word and (word - 1L)
             }
         }

@@ -184,7 +184,7 @@ class ExecutionOption<T> private constructor(
 
         /** Shared decision and heuristic instruction allowance; null means unlimited. */
         val nodeLimit: ExecutionOption<Long?> = ExecutionOption(
-            "node-limit",
+            NODE_LIMIT_KEY,
             ValueKind.ALLOWANCE,
             CAT_GENERAL,
             "Shared decision and heuristic instruction allowance.",
@@ -1230,7 +1230,14 @@ class ExecutionOption<T> private constructor(
                 booleanProofTasks,
                 reseedStaleThreshold,
                 lsResiduals, lsPhaseTimes, backtrackArmsByLabel,
-            ).associateBy { it.id }
+            ).let { options ->
+                val indexed = options.associateBy { it.id }
+                check(indexed.size == options.size) { "duplicate execution option ID" }
+                check(options.all { option -> ExecutionOptionScope.entries.any { option in it } }) {
+                    "execution option without a consumer"
+                }
+                indexed
+            }
         }
     }
 }
@@ -1263,19 +1270,29 @@ class ExecutionOptions private constructor(
     fun withNumericalCompletion(): ExecutionOptions = ExecutionOptions(values, malformed, originalPairs, true)
 
     /** Whether an arm count or engine-mix count was supplied explicitly. */
-    val explicitArms: Boolean get() = listOf("arms", "ls", "bt").any { it in values }
+    val explicitArms: Boolean get() = ExecutionOptionScope.ARM_COUNTS.keys.any { it in values }
 
-    internal fun reader(): ExecutionOptionReader {
-        malformed?.let { pipelineConfigError(it) }
-        return CapturedExecutionOptionReader(values.toMutableMap())
+    internal val bound = BoundExecutionOptions(values, malformed)
+
+    internal fun reader(): ExecutionOptionReader = bound.plan()
+
+    internal fun without(vararg options: ExecutionOption<*>): ExecutionOptions =
+        excluding(options.mapTo(mutableSetOf()) { it.id })
+
+    internal fun without(scope: ExecutionOptionScope): ExecutionOptions = excluding(scope.keys)
+
+    internal fun without(scopes: Set<ExecutionOptionScope>): ExecutionOptions =
+        excluding(scopes.flatMapTo(mutableSetOf()) { it.keys })
+
+    private fun excluding(keys: Set<String>): ExecutionOptions {
+        if (malformed == null && values.keys.none { it in keys }) return this
+        return ExecutionOptions(
+            values - keys,
+            malformed,
+            originalPairs.filter { it.substringBefore('=') !in keys },
+            numericalCompletion,
+        )
     }
-
-    internal fun without(vararg keys: String): ExecutionOptions = ExecutionOptions(
-        values - keys.toSet(),
-        malformed,
-        originalPairs.filter { it.substringBefore('=') !in keys },
-        numericalCompletion,
-    )
 
     internal fun overriddenBy(other: ExecutionOptions): ExecutionOptions = ExecutionOptions(
         values + other.values,
@@ -1283,15 +1300,6 @@ class ExecutionOptions private constructor(
         originalPairs + other.originalPairs,
         numericalCompletion || other.numericalCompletion,
     )
-
-    internal fun validateKnown() {
-        val reader = reader()
-        for (key in values.keys) {
-            val option = ExecutionOption.byId[key] ?: continue
-            reader[option]
-        }
-        reader.finish("source", ExecutionOption.byId.keys.joinToString())
-    }
 
     /** Frontend syntax capture for immutable execution settings. */
     companion object {
@@ -1366,27 +1374,37 @@ class ExecutionOptions private constructor(
 internal sealed class OptionValue {
     data object Automatic : OptionValue()
     class Valid(val value: Any?) : OptionValue()
-    class Invalid(val message: String, val configuration: Boolean) : OptionValue()
+    class Invalid(val message: String, val configuration: Boolean) : OptionValue() {
+        fun reject(): Nothing {
+            if (configuration) pipelineConfigError(message)
+            throw IllegalArgumentException(message)
+        }
+    }
 }
 
-internal abstract class ExecutionOptionReader {
-    abstract operator fun <T> get(option: ExecutionOption<T>): T?
-    open fun <T> defaulted(option: ExecutionOption<T>, default: T): T = get(option) ?: default
+internal interface ExecutionOptionValues {
+    operator fun <T> get(option: ExecutionOption<T>): T?
+    fun <T> defaulted(option: ExecutionOption<T>, default: T): T = get(option) ?: default
+}
+
+internal abstract class ExecutionOptionReader : ExecutionOptionValues {
     abstract fun finish(engine: String, valid: String)
 }
 
-private class CapturedExecutionOptionReader(private val values: MutableMap<String, OptionValue>) :
-    ExecutionOptionReader() {
+// The values are decoded at capture. Policies can inspect explicit overrides without consuming a recipe's keys.
+internal class BoundExecutionOptions(
+    private val values: Map<String, OptionValue>,
+    private val malformed: String?,
+) : ExecutionOptionValues {
     @Suppress("UNCHECKED_CAST")
-    override operator fun <T> get(option: ExecutionOption<T>): T? = when (val entry = values.remove(option.id)) {
-        null, OptionValue.Automatic -> null
+    override operator fun <T> get(option: ExecutionOption<T>): T? {
+        malformed?.let { pipelineConfigError(it) }
+        return when (val entry = values[option.id]) {
+            null, OptionValue.Automatic -> null
 
-        is OptionValue.Valid -> entry.value as T?
+            is OptionValue.Valid -> entry.value as T?
 
-        is OptionValue.Invalid -> if (entry.configuration) {
-            pipelineConfigError(entry.message)
-        } else {
-            throw IllegalArgumentException(entry.message)
+            is OptionValue.Invalid -> entry.reject()
         }
     }
 
@@ -1394,9 +1412,31 @@ private class CapturedExecutionOptionReader(private val values: MutableMap<Strin
     override fun <T> defaulted(option: ExecutionOption<T>, default: T): T =
         if (values[option.id] is OptionValue.Valid) get(option) as T else get(option) ?: default
 
-    override fun finish(engine: String, valid: String) {
-        if (values.isNotEmpty()) {
-            pipelineConfigError("unknown $engine engine param(s) ${values.keys.joinToString()}; valid keys: $valid")
+    fun validateKnown() {
+        malformed?.let { pipelineConfigError(it) }
+        for (entry in values.values) if (entry is OptionValue.Invalid) entry.reject()
+        val unknown = values.keys - ExecutionOption.byId.keys
+        if (unknown.isNotEmpty()) rejectUnused("source", unknown, ExecutionOption.byId.keys.joinToString())
+    }
+
+    // Only a plan needs a consumption ledger. A dry run may finish before unrelated settings are examined.
+    fun plan(): ExecutionOptionReader {
+        malformed?.let { pipelineConfigError(it) }
+        return object : ExecutionOptionReader() {
+            private val remaining = values.keys.toMutableSet()
+
+            override fun <T> get(option: ExecutionOption<T>): T? =
+                if (remaining.remove(option.id)) this@BoundExecutionOptions[option] else null
+
+            override fun <T> defaulted(option: ExecutionOption<T>, default: T): T =
+                if (remaining.remove(option.id)) this@BoundExecutionOptions.defaulted(option, default) else default
+
+            override fun finish(engine: String, valid: String) {
+                if (remaining.isNotEmpty()) rejectUnused(engine, remaining, valid)
+            }
         }
     }
+
+    private fun rejectUnused(engine: String, keys: Set<String>, valid: String): Nothing =
+        pipelineConfigError("unknown $engine engine param(s) ${keys.joinToString()}; valid keys: $valid")
 }

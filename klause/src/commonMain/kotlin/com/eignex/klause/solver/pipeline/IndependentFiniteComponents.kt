@@ -836,7 +836,7 @@ private fun FiniteExecutionRequest.separable(): Boolean {
         numericalRepairCheck != null || onPortfolioSession != null || onPortfolioRootPoint != null ||
         onPortfolioJointRepair != null || problem.rootDeductions !is PropagationResult.Implied
     ) return false
-    val options = executionOptions.reader()
+    val options = executionOptions.bound
     return options[ExecutionOption.dryRunSolver] != true && options[ExecutionOption.maxDecisions] == null &&
         options[ExecutionOption.maxInstructions] == null && options[ExecutionOption.maxFlips] == null &&
         options[ExecutionOption.portfolioWork] == null && options[ExecutionOption.alnsIterations] == null

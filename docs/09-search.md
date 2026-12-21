@@ -480,7 +480,9 @@ and table index atoms enter the graph directly, so a contradictory selection is
 excluded before all discrete columns are fixed. A consistent graph supplies no
 model; all original factors and source checks remain.
 
-Guard changes activate difference edges with reversible state. Paths can
+Guard changes activate difference edges with reversible state. Boolean guards
+index positions in the immutable edge buckets. Each state sorts its pending
+edges into source order before asserting them. Paths can
 tighten finite task or rectangle extents when affine definitions link them
 to graph endpoints. The corresponding defining rows and path guards remain
 premises of the deduction. Each shortest-path query marks the live endpoints
@@ -504,8 +506,14 @@ tuple support and diagram reachability stay state-owned.
 Inverse channels and unguarded affine integer `AllDifferent` can project support
 onto a bipartite graph. Mirrored and translated deductions use original-coordinate
 explanations and retain sound bounds filtering when complete matching is unavailable.
-Affine matchings share bounded adjacency storage within a search state. Each
-matching rebuilds its edges and saves independent Hall witnesses for explanations.
+Incremental matching rebuilds the affected components in bounded state-owned
+scratch. Undo restores the matching and component labels. Each pass rebuilds
+the compact graph from the current domains.
+Incremental and affine matchings reuse bounded rows within a search state.
+Each pass refills the rows from current domains and owns its Hall witnesses.
+Affine matchings also reuse adjacency and traversal buffers. A translation
+uses signed words when both endpoints of every operand fit after shifting.
+Wider translations use exact arithmetic.
 
 Extensional support ordering (`val-selector=max-sd`) derives candidate priorities
 from current table or diagram support. The `propagation-guided` recipe can instead
@@ -555,6 +563,10 @@ can be enabled by worker policy for fixed-data mandatory cumulative tasks when
 LP is disabled. The original cumulative remains enforcing. Reasons retain
 the original task indices, duration minima, presences and historical bounds.
 Optional tasks sharing a signed presence literal can be considered jointly.
+
+Cumulative and variable-array Element borrow one state-local list for active
+task or cell indices. Each pass clears it before use. Explanations retain
+their own data, and large scans use temporary lists.
 
 Each propagation state lends its sort buffers to one scheduling sweep at a time.
 The tree consumes the start order before the buffers hold the completion order.

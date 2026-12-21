@@ -224,7 +224,7 @@ internal fun FinitePipeline.openResumableOptimize(request: FiniteExecutionReques
                     engine = request.engine,
                     optimize = true,
                     cores = 1,
-                    executionOptions = request.executionOptions.without("portfolio-proof-share", "boolean-proof-tasks"),
+                    executionOptions = request.executionOptions.without(ExecutionOptionScope.PORTFOLIO_PROOF),
                     randomSeed = request.randomSeed,
                     defaultArms = request.defaultArms,
                     lpCeiling = request.lpConfig,
@@ -689,14 +689,14 @@ private fun executePortfolio(
     request: FiniteExecutionRequest,
     callbacks: FiniteExecutionCallbacks,
 ): FiniteExecutionResult {
-    val requestedBooleanTasks = request.executionOptions.reader()[ExecutionOption.booleanProofTasks]
+    val requestedBooleanTasks = request.executionOptions.bound[ExecutionOption.booleanProofTasks]
     val booleanTaskScope = !request.optimize && request.cores == 1 &&
         (request.engine == FiniteEngine.MIXED || request.engine == FiniteEngine.BACKTRACK)
     if (requestedBooleanTasks == true && !booleanTaskScope) {
         pipelineConfigError("boolean-proof-tasks requires single-core finite satisfaction")
     }
     val booleanProofTasks = if (booleanTaskScope) requestedBooleanTasks else false
-    val proofShare = request.executionOptions.reader()[ExecutionOption.portfolioProofShare]
+    val proofShare = request.executionOptions.bound[ExecutionOption.portfolioProofShare]
     if (proofShare != null && (!proofShare.isFinite() || proofShare !in 0.5..1.0)) {
         pipelineConfigError("portfolio-proof-share must be finite and in [0.5, 1]")
     }
@@ -709,7 +709,7 @@ private fun executePortfolio(
             engine = request.engine,
             optimize = request.optimize,
             cores = request.cores,
-            executionOptions = request.executionOptions.without("portfolio-proof-share", "boolean-proof-tasks"),
+            executionOptions = request.executionOptions.without(ExecutionOptionScope.PORTFOLIO_PROOF),
             randomSeed = request.randomSeed,
             defaultArms = request.defaultArms,
             lpCeiling = request.lpConfig,
@@ -834,7 +834,7 @@ private fun FiniteExecutionRequest.admitsAutomaticIntegerRows(
     if (preparedPlan.sourceIntCount == 0 || preparedPlan.sourceBoolCount != 0 ||
         preparedPlan.sourceRealCount != 0
     ) return false
-    if (executionOptions.reader()[ExecutionOption.integerRowLearning] != null) return false
+    if (executionOptions.bound[ExecutionOption.integerRowLearning] != null) return false
     val source = preparedPlan.sourceModel ?: return false
     return source.factors.isNotEmpty() &&
         source.factors.all { it is Linear && it.isUnconditional }

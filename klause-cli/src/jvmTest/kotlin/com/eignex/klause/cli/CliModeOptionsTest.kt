@@ -21,6 +21,15 @@ import kotlin.test.assertTrue
 
 class CliModeOptionsTest {
     @Test
+    fun `preparation sampling should follow the last solver setting`() {
+        val params = CliOptions(engineParams = listOf("dry-run-presolve=no", "seed=2", "dry-run-presolve=on"))
+            .resolveParams()
+
+        assertTrue(params.dryRunPresolve)
+        assertEquals(listOf("dry-run-presolve=no", "seed=2", "dry-run-presolve=on"), params.solverParams)
+    }
+
+    @Test
     fun `finite source CLI should accept inprocessing warmup`() {
         val source = File.createTempFile("inprocessing-warmup", ".cnf").apply {
             writeText("p cnf 1 1\n1 0\n")

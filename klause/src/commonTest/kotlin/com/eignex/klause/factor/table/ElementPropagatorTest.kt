@@ -11,6 +11,7 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.intdomain.intDomainFromSurvivors
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.AtomKind
 import com.eignex.klause.propagation.PropagationState
@@ -28,6 +29,37 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ElementPropagatorTest {
+    @Test
+    fun `intersection should find support in the last run at the signed limit`() {
+        val end = Long.MAX_VALUE
+        val runs = intDomainFromSurvivors(longArrayOf(0, 1, end - 1, end))
+        val cells = intDomainFromSurvivors(longArrayOf(end - 6, end - 5, end - 3, end - 2, end))
+
+        assertTrue(elementDomainsIntersect(runs, cells))
+        assertTrue(!elementDomainsIntersect(runs, cells.excludeValue(end)))
+    }
+
+    @Test
+    fun `a shorter variable array should ignore positions of the preceding element`() {
+        val problem = Problem(
+            0, 7,
+            arrayOf(
+                IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 0), IntDomain(1, 1),
+                IntDomain(2, 2), IntDomain(5, 6), IntDomain(0, 2),
+            ),
+            arrayOf<Factor>(
+                Element(0, 1, longArrayOf(2, 3, 4), true, 0),
+                Element(5, 6, longArrayOf(2, 4), true, 5),
+            ),
+        )
+        val state = PropagationState(problem, Assumptions.None)
+        check(state.factorAt(0).propagate(state, 0))
+
+        assertTrue(state.factorAt(1).propagate(state, 1))
+        assertTrue(1L !in state.intDomains[6])
+        assertTrue(1L in state.intDomains[1])
+    }
+
     @Test
     fun `variable-array result exclusions should retain their lazy support reasons`() {
         val problem = Problem(
