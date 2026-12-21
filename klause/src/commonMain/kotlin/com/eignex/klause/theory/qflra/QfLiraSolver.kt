@@ -206,24 +206,28 @@ class ExactLiraSearchComponent internal constructor(
     private val indexGuardedDisjunctions: List<IndexGuardedDisjunction> = collectIndexGuardedDisjunctions()
     private val indexGuardedByFactor: Map<Int, IndexGuardedDisjunction> =
         if (indexGuardedDisjunctions.isEmpty()) emptyMap() else indexGuardedDisjunctions.associateBy { it.factor }
-    private val indexGuardedByIntVar: Array<List<IndexGuardedDisjunction>> =
-        if (indexGuardedDisjunctions.isEmpty()) emptyArray() else Array(model.numIntVars) { variable ->
-            indexGuardedDisjunctions.filter { it.intVar == variable }
+    private val indexGuardedByIntVar: Array<ArrayList<IndexGuardedDisjunction>?> =
+        if (indexGuardedDisjunctions.isEmpty()) {
+            emptyArray()
+        } else {
+            arrayOfNulls<ArrayList<IndexGuardedDisjunction>>(model.numIntVars).also { buckets ->
+                for (guarded in indexGuardedDisjunctions) {
+                    val intVar = guarded.intVar
+                    if (intVar in buckets.indices) {
+                        (buckets[intVar] ?: ArrayList<IndexGuardedDisjunction>().also { buckets[intVar] = it })
+                            .add(guarded)
+                    }
+                }
+            }
         }
     private val changedIntVars = IntArrayList()
     private val changedIntVarMarks = BooleanArray(model.numIntVars)
     private var allIntVarsPending = indexGuardedDisjunctions.isNotEmpty()
-    private val rowIndexByAddress: Map<RowAddress, Int> =
-        if (!hasSourceDisjunctions && preparedRows.none {
-                it.row.relation == LinearOp.EQ || it.row.relation == LinearOp.NE
-            }
-        ) {
-            emptyMap()
-        } else {
-            HashMap<RowAddress, Int>(preparedRows.size).also { map ->
-                for (index in preparedRows.indices) map[preparedRows[index].address] = index
-            }
+    private val rowIndexByAddress: Map<RowAddress, Int> by lazy {
+        HashMap<RowAddress, Int>(preparedRows.size).also { map ->
+            for (index in preparedRows.indices) map[preparedRows[index].address] = index
         }
+    }
     private val sourceAssertionLevels = IntArray(preparedRows.size) { -1 }
     private val scopedSourceAssertions = IntArrayList()
     private var incrementalSourceRows = false
@@ -1933,8 +1937,7 @@ class ExactLiraSearchComponent internal constructor(
             val varCount = if (checkAll) model.numIntVars else changedIntVars.size
             for (pos in 0 until varCount) {
                 val intVar = if (checkAll) pos else changedIntVars[pos]
-                val entries = indexGuardedByIntVar[intVar]
-                if (entries.isEmpty()) continue
+                val entries = indexGuardedByIntVar[intVar] ?: continue
                 val lo = context.intLowerBound(intVar) ?: continue
                 val hi = context.intUpperBound(intVar) ?: continue
                 if (lo != hi) continue
