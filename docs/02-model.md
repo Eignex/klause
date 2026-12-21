@@ -158,9 +158,9 @@ Frontends share outputs only for identical operands and convention. Schema,
 FlatZinc and XCSP3 compilation use a private `lowering.DivModRelationIndex`, keyed
 by dividend, divisor coordinate or constant, and convention. Additional outputs get
 equality aliases; the index is discarded before solving.
-`lowering.DivModEncoding` owns the formulas: linear encoding requires a literal or
-fixed divisor, polynomial encoding retains every sign case, and difference encoding
-is unsupported. [Local search](12-local-search.md#definitions-and-repairs) maintains
+`theory.DivModEncoding` builds linear formulas for literal or fixed divisors and
+polynomial formulas for every sign case. Difference encoding is unsupported.
+[Local search](12-local-search.md#definitions-and-repairs) maintains
 eligible outputs and correlated repairs.
 
 ### Absolute-value relations
@@ -191,11 +191,15 @@ assignments.
 
 ### Linear relations
 
-`factor.arithmetic.Linear` is the single linear factor kind. Terms span separate
+`factor.arithmetic.Linear` represents source linear rows. Terms span separate
 Boolean, integer and real column namespaces, stored in canonical column order with
 repeated columns summed and zero-sum terms dropped; empty rows are permitted.
 Binary64 coefficients retain their authored contributions so exact arithmetic and
 source-tolerance checks read the appropriate source magnitudes.
+
+Presolve, theory encoders and search share `factor.arithmetic.ExactSearchRow`
+for internal rational rows. It clears denominators across both sides and retains
+the relation and strictness when coordinates are remapped.
 
 The right-hand side is either an interval with at least one finite endpoint (optional
 lower and upper bounds, each with a strictness flag) or an excluded point (`!=`).
