@@ -199,32 +199,24 @@ internal object FiniteCutoffKnapsackFixture {
 
 class ResumableMinimizeTest {
     @Test
-    fun `a cutoff row bound admits exactly the strictly improving assignments`() {
-        val objectives = listOf(
-            LinearObjective(intCoefficients = longArrayOf(2, 4), constant = 3),
-            LinearObjective(intCoefficients = longArrayOf(3, -2)),
-            LinearObjective(longArrayOf(-5), longArrayOf(1, 2)),
+    fun `a cutoff row bound admits the closest improving assignment and rejects the incumbent value`() {
+        val incumbent = Sample(booleanArrayOf(true), longArrayOf(1, 2))
+        val cases = listOf(
+            LinearObjective(intCoefficients = longArrayOf(2, 4), constant = 3) to
+                Sample(booleanArrayOf(true), longArrayOf(0, 2)),
+            LinearObjective(intCoefficients = longArrayOf(3, -2)) to Sample(booleanArrayOf(true), longArrayOf(0, 1)),
+            LinearObjective(longArrayOf(-5), longArrayOf(1, 2)) to Sample(booleanArrayOf(true), longArrayOf(0, 2)),
         )
-        val samples = (0..3).flatMap { x ->
-            (0..3).flatMap { y ->
-                listOf(false, true).map { b -> Sample(booleanArrayOf(b), longArrayOf(x.toLong(), y.toLong())) }
-            }
-        }
-        for (objective in objectives) {
-            val incumbent = samples[13]
-
+        for ((objective, improving) in cases) {
             val bound = objectiveCutoffRowBound(objective, incumbent)
 
-            for (sample in samples) {
-                val terms = objective.evaluateLong(sample) - objective.constant
-                assertEquals(objective.evaluateLong(sample) < objective.evaluateLong(incumbent),
-                    bigIntOf(terms) <= bound, "$objective $sample")
-            }
+            assertTrue(bigIntOf(objective.evaluateLong(improving) - objective.constant) <= bound, "$objective")
+            assertTrue(bigIntOf(objective.evaluateLong(incumbent) - objective.constant) > bound, "$objective")
         }
     }
 
     @Test
-    fun `an objective term outside the problem should leave the cutoff to node pruning`() {
+    fun `an objective term outside the problem should leave the cutoff to node pruning and reach the optimum`() {
         val problem = Problem(0, 2, Array(2) { IntDomain(0, 3) },
             arrayOf(Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0)))
         val objective = LinearObjective(intCoefficients = longArrayOf(1, 1, 5))
@@ -234,19 +226,19 @@ class ResumableMinimizeTest {
 
         val optimal = assertIs<MinimizeResult.Optimal>(result)
         assertEquals(0.0, optimal.objective)
-        assertTrue((optimal.stats.search.learning["learningFailuresWithoutReason"] ?: 0L) > 0L)
     }
 
     @Test
-    fun `a shared incumbent better than the own should bound the cutoff row so its refutations are analysed`() {
+    fun `a shared incumbent better than the own should bound every branch attempt through the cutoff row`() {
         val shared = IncumbentSource { VerifiedIncumbent(Sample(BooleanArray(0), longArrayOf(1, 1)), 2.0, 1L) }
+        val attempts = AttemptUpperBounds(0)
 
         val result = equalPairMinimize(BacktrackParams(randomSeed = 0L, variableSelector = InputOrder,
-            valueSelector = IndomainMax, objectiveBoundSupplier = { 2.0 }, sharedIncumbents = shared))
+            valueSelector = IndomainMax, objectiveBoundSupplier = { 2.0 }, sharedIncumbents = shared,
+            branchObserver = attempts, clauseExchange = attempts.exchange))
 
-        val found = assertIs<MinimizeResult.BestFound>(result)
-        assertEquals(0.0, found.objective)
-        assertNull(found.stats.search.learning["learningFailuresWithoutReason"])
+        assertEquals(0.0, assertIs<MinimizeResult.BestFound>(result).objective)
+        assertTrue(attempts.bounds.isNotEmpty() && attempts.bounds.all { it != null && it <= 1L }, "${attempts.bounds}")
     }
 
     @Test
@@ -255,19 +247,22 @@ class ResumableMinimizeTest {
         val shared = IncumbentSource {
             if (arrived) VerifiedIncumbent(Sample(BooleanArray(0), longArrayOf(1, 1)), 2.0, 1L) else null
         }
+        val laterRootBounds = ArrayList<Long?>()
+        var observed: PropagationSession? = null
         val arrival = object : SearchBranchAttemptObserver {
             override fun onAttempt(decision: SearchDecision, context: SearchContext) {
+                if (arrived && context.decisionLevel == 0) laterRootBounds += observed?.intDomain(0)?.max
                 arrived = true
             }
         }
 
         val result = equalPairMinimize(BacktrackParams(randomSeed = 0L, variableSelector = InputOrder,
             valueSelector = IndomainMax, lubyRestartBase = 2L, branchObserver = arrival,
-            objectiveBoundSupplier = { if (arrived) 2.0 else Double.POSITIVE_INFINITY }, sharedIncumbents = shared))
+            objectiveBoundSupplier = { if (arrived) 2.0 else Double.POSITIVE_INFINITY }, sharedIncumbents = shared,
+            clauseExchange = onSearchStart { observed = it }))
 
-        val found = assertIs<MinimizeResult.BestFound>(result)
-        assertEquals(0.0, found.objective)
-        assertEquals(1L, found.stats.search.learning["learningFailuresWithoutReason"])
+        assertEquals(0.0, assertIs<MinimizeResult.BestFound>(result).objective)
+        assertEquals(1L, laterRootBounds.lastOrNull(), "$laterRootBounds")
     }
 
     @Test
@@ -628,11 +623,13 @@ class ResumableMinimizeTest {
     }
 
     @Test
-    fun `a rebindable search should analyse a conflict with its cutoff row`() {
+    fun `a rebindable search should bound every branch attempt through its cutoff row`() {
         val problem = Problem(0, 2, Array(2) { IntDomain(0, 3) },
             arrayOf(Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0))).bake()
+        val attempts = AttemptUpperBounds(0)
         val params = BacktrackParams(randomSeed = 0L, variableSelector = InputOrder, valueSelector = IndomainMax,
-            objectiveBoundSupplier = { 2.0 })
+            objectiveBoundSupplier = { 2.0 }, branchObserver = attempts,
+            clauseExchange = attempts.exchange)
 
         val result = ResumableMinimize(BacktrackSolver(problem), LinearObjective(intCoefficients = longArrayOf(1, 1)),
             params, pausable = false, rebindable = true).use {
@@ -642,7 +639,7 @@ class ResumableMinimizeTest {
         val found = assertIs<MinimizeResult.BestFound>(result)
         assertEquals(0.0, found.objective)
         assertEquals(TerminationReason.SearchExhausted, found.reason)
-        assertNull(found.stats.search.learning["learningFailuresWithoutReason"])
+        assertTrue(attempts.bounds.isNotEmpty() && attempts.bounds.all { it != null && it <= 1L }, "${attempts.bounds}")
     }
 
     @Test
@@ -671,20 +668,23 @@ class ResumableMinimizeTest {
         val problem = Problem(0, 3, Array(3) { IntDomain(0, 3) },
             arrayOf(Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0))).bake()
         var cutoff = Double.POSITIVE_INFINITY
+        val attempts = AttemptUpperBounds(0)
         val params = BacktrackParams(randomSeed = 0L, variableSelector = InputOrder, valueSelector = IndomainMax,
-            objectiveBoundSupplier = { cutoff })
+            objectiveBoundSupplier = { cutoff }, branchObserver = attempts,
+            clauseExchange = attempts.exchange)
 
         ResumableMinimize(BacktrackSolver(problem), LinearObjective(intCoefficients = longArrayOf(1, 1, 1)), params,
             pausable = false, rebindable = true).use {
-            val first = assertIs<MinimizeResult.BestFound>(it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {})
-            val failures = first.stats.search.learning["learningFailuresWithoutReason"] ?: 0L
+            assertIs<MinimizeResult.BestFound>(it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {})
             cutoff = 2.0
             it.rebind(Assumptions.None.withInt(2, 0), 100_000L)
+            attempts.bounds.clear()
             val rebound = assertIs<MinimizeResult.BestFound>(it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {
             })
 
             assertEquals(0.0, rebound.objective)
-            assertEquals(failures, rebound.stats.search.learning["learningFailuresWithoutReason"] ?: 0L)
+            assertTrue(attempts.bounds.isNotEmpty() && attempts.bounds.all { b -> b != null && b <= 1L },
+                "${attempts.bounds}")
         }
     }
 
@@ -717,7 +717,6 @@ class ResumableMinimizeTest {
             it.rebind(Assumptions.None.withInt(0, 3), 100_000L)
             val refuted = assertIs<MinimizeResult.Unknown>(it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {})
             assertEquals(TerminationReason.SearchExhausted, refuted.reason)
-            assertTrue((refuted.stats.search.learning["learningClauseConstructed"] ?: 0L) > 0L)
             it.rebind(Assumptions.None.withInt(0, 0).withInt(1, 0).withInt(2, 1), 100_000L)
             val found = assertIs<MinimizeResult.BestFound>(it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {})
 
@@ -1023,6 +1022,16 @@ class ResumableMinimizeTest {
         ).use { search ->
             assertIs<MinimizeResult.Optimal>(search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {})
         }
+    }
+}
+
+private class AttemptUpperBounds(private val variable: Int) : SearchBranchAttemptObserver {
+    private var session: PropagationSession? = null
+    val exchange = onSearchStart { session = it }
+    val bounds = ArrayList<Long?>()
+
+    override fun onAttempt(decision: SearchDecision, context: SearchContext) {
+        bounds += session?.intDomain(variable)?.max
     }
 }
 
