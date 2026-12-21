@@ -234,10 +234,11 @@ class CpSearchComponent(
             val publication = context.publish(Lit.make(variable, value))
             if (publication !is ComponentResult.Consistent) return publication
         }
+        val premises = CpPublicationPremises(this, context, sharedRootLevel)
         for (variable in 0 until session.problem.numIntVars) {
             checkPublication()
             val domain = session.intDomain(variable)
-            val lowerPremise = session.sharedBoundPremise(variable, false, context, ::sourceIntId, sharedRootLevel)
+            val lowerPremise = premises.bound(variable, upper = false)
             checkCompleteFixpoint()
             val lower = context.publish(
                 SearchDecision.IntAtLeast(sourceIntId(variable), domain.min),
@@ -245,7 +246,7 @@ class CpSearchComponent(
             )
             if (lower !is ComponentResult.Consistent) return lower
             checkPublication()
-            val upperPremise = session.sharedBoundPremise(variable, true, context, ::sourceIntId, sharedRootLevel)
+            val upperPremise = premises.bound(variable, upper = true)
             checkCompleteFixpoint()
             val upper = context.publish(
                 SearchDecision.IntAtMost(sourceIntId(variable), domain.max),
@@ -277,12 +278,13 @@ class CpSearchComponent(
                 return@sequence
             }
         }
+        val premises = CpPublicationPremises(this@CpSearchComponent, context, sharedRootLevel)
         for (variable in 0 until session.problem.numIntVars) {
             if ((variable + 1) % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
             val domain = session.intDomain(variable)
             val lower = context.publish(
                 SearchDecision.IntAtLeast(sourceIntId(variable), domain.min),
-                session.sharedBoundPremise(variable, false, context, ::sourceIntId, sharedRootLevel),
+                premises.bound(variable, upper = false),
             )
             if (lower !is ComponentResult.Consistent) {
                 yield(lower)
@@ -290,7 +292,7 @@ class CpSearchComponent(
             }
             val upper = context.publish(
                 SearchDecision.IntAtMost(sourceIntId(variable), domain.max),
-                session.sharedBoundPremise(variable, true, context, ::sourceIntId, sharedRootLevel),
+                premises.bound(variable, upper = true),
             )
             if (upper !is ComponentResult.Consistent) {
                 yield(upper)
@@ -541,8 +543,7 @@ class CpSearchComponent(
         if (booleans !is ComponentResult.Consistent) return booleans
         if (session.problem.numIntVars == 0) return ComponentResult.Consistent
         // Queued assertions are delivered after this callback, keeping the native point fixed.
-        val premises = cursor?.premises ?: CpPublicationPremises(session, context, ::sourceIntId, sharedRootLevel,
-            owner = this).also { cursor?.premises = it }
+        val premises = CpPublicationPremises(this, context, sharedRootLevel)
         val integers = publishFacts(result.intKeys, result.boolKeys.size, cursor) { variable, index ->
             val value = result.intValues[index]
             val source = sourceIntId(variable)
@@ -598,7 +599,6 @@ class CpSearchComponent(
 
     private class PublicationCursor {
         var next = 0
-        var premises: CpPublicationPremises? = null
     }
 
     override val retainsOwnExplanations: Boolean get() = true
