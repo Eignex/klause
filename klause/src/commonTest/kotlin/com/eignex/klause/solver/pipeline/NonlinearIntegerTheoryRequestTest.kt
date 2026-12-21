@@ -2,7 +2,8 @@ package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.formats.smtlib.SmtLib
-import com.eignex.klause.ir.NonlinearIntegerProblem
+import com.eignex.klause.formats.smtlib.SmtLibPolynomial
+import com.eignex.klause.formats.smtlib.integerSource
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.CompletedEnginePublication
@@ -24,11 +25,11 @@ import kotlin.test.assertTrue
 class NonlinearIntegerTheoryRequestTest {
     @Test
     fun `a nonlinear request should keep the prepared source declaration mapping`() {
-        val source = assertIs<NonlinearIntegerProblem>((
-            SmtLib.parse(
-                "(declare-const x Real) (declare-const n Int) " +
-                    "(assert (= (* n n) 4)) (assert (= (* x x) (to_real n)))",
-            )).source.originalSource)
+        val source = SmtLibPolynomial.parse(
+            "(declare-const x Real) (declare-const n Int) " +
+                "(assert (= (* n n) 4)) (assert (= (* x x) (to_real n)))",
+            allowIntegers = true,
+        ).integerSource()
 
         val request = source.pipelineRequest()
 
@@ -40,10 +41,10 @@ class NonlinearIntegerTheoryRequestTest {
 
     @Test
     fun `every engine should find a checked open integer square witness`() {
-        val source = assertIs<NonlinearIntegerProblem>((
-            SmtLib.parse(
-                "(declare-const n Int) (assert (= (* n n) 4))",
-            )).source.originalSource)
+        val source = SmtLibPolynomial.parse(
+            "(declare-const n Int) (assert (= (* n n) 4))",
+            allowIntegers = true,
+        ).integerSource()
 
         val engines = listOf(FiniteEngine.BACKTRACK, FiniteEngine.LOCAL_SEARCH, FiniteEngine.ALNS, FiniteEngine.MIXED)
         for (engine in engines) {
@@ -58,11 +59,11 @@ class NonlinearIntegerTheoryRequestTest {
 
     @Test
     fun `heuristic neighborhoods should preserve arbitrary width integer output`() {
-        val source = assertIs<NonlinearIntegerProblem>((
-            SmtLib.parse(
-                "(declare-const n Int) (assert (= n 100000000000000000000)) " +
-                    "(assert (= (* n n) 10000000000000000000000000000000000000000))",
-            )).source.originalSource)
+        val source = SmtLibPolynomial.parse(
+            "(declare-const n Int) (assert (= n 100000000000000000000)) " +
+                "(assert (= (* n n) 10000000000000000000000000000000000000000))",
+            allowIntegers = true,
+        ).integerSource()
 
         for (engine in listOf(FiniteEngine.LOCAL_SEARCH, FiniteEngine.ALNS)) {
             val execution = OpenTheoryPipeline.execute(source.pipelineRequest(), engine = engine)
@@ -75,11 +76,11 @@ class NonlinearIntegerTheoryRequestTest {
 
     @Test
     fun `mixed output mapping should separate interleaved real and integer declarations`() {
-        val source = assertIs<NonlinearIntegerProblem>((
-            SmtLib.parse(
-                "(declare-const x Real) (declare-const n Int) " +
-                    "(assert (= (* n n) 4)) (assert (> n 0)) (assert (= (* x x) (to_real n)))",
-            )).source.originalSource)
+        val source = SmtLibPolynomial.parse(
+            "(declare-const x Real) (declare-const n Int) " +
+                "(assert (= (* n n) 4)) (assert (> n 0)) (assert (= (* x x) (to_real n)))",
+            allowIntegers = true,
+        ).integerSource()
 
         val execution = OpenTheoryPipeline.execute(source.pipelineRequest(), engine = FiniteEngine.BACKTRACK)
 
@@ -90,11 +91,11 @@ class NonlinearIntegerTheoryRequestTest {
 
     @Test
     fun `nonlinear neighborhoods should publish their source binding and coordinate mapping`() {
-        val source = assertIs<NonlinearIntegerProblem>((
-            SmtLib.parse(
-                "(declare-const x Real) (declare-const n Int) " +
-                    "(assert (= (* n n) 4)) (assert (= (* x x) (to_real n)))",
-            )).source.originalSource)
+        val source = SmtLibPolynomial.parse(
+            "(declare-const x Real) (declare-const n Int) " +
+                "(assert (= (* n n) 4)) (assert (= (* x x) (to_real n)))",
+            allowIntegers = true,
+        ).integerSource()
         val request = source.pipelineRequest()
         val params = NonlinearIntegerTheoryParams(
             polynomial = PolynomialTheoryParams(
@@ -140,10 +141,10 @@ class NonlinearIntegerTheoryRequestTest {
 
     @Test
     fun `failed exact integer neighborhoods should keep unknown proof status`() {
-        val source = assertIs<NonlinearIntegerProblem>((
-            SmtLib.parse(
-                "(declare-const n Int) (assert (= (* n n) 2))",
-            )).source.originalSource)
+        val source = SmtLibPolynomial.parse(
+            "(declare-const n Int) (assert (= (* n n) 2))",
+            allowIntegers = true,
+        ).integerSource()
 
         val execution = OpenTheoryPipeline.execute(
             source.pipelineRequest(),
@@ -160,10 +161,10 @@ class NonlinearIntegerTheoryRequestTest {
 
     @Test
     fun `Boolean invocation assumptions should stay local to the source call`() {
-        val source = assertIs<NonlinearIntegerProblem>((
-            SmtLib.parse(
-                "(declare-const n Int) (declare-const p Bool) (assert (= (* n n) 4)) (assert p)",
-            )).source.originalSource)
+        val source = SmtLibPolynomial.parse(
+            "(declare-const n Int) (declare-const p Bool) (assert (= (* n n) 4)) (assert p)",
+            allowIntegers = true,
+        ).integerSource()
         val rejected = NonlinearIntegerTheoryParams(
             polynomial = PolynomialTheoryParams(
                 strategy = PolynomialStrategyParams(assumptions = Assumptions.None.withBool(0, false)),
@@ -179,10 +180,10 @@ class NonlinearIntegerTheoryRequestTest {
 
     @Test
     fun `native work charges should stay cumulative across heuristic callbacks`() {
-        val source = assertIs<NonlinearIntegerProblem>((
-            SmtLib.parse(
-                "(declare-const n Int) (assert (= (* n n) 2))",
-            )).source.originalSource)
+        val source = SmtLibPolynomial.parse(
+            "(declare-const n Int) (assert (= (* n n) 2))",
+            allowIntegers = true,
+        ).integerSource()
         var charged = 0L
         val cancellation = object : ExecutionControl() {
             override fun isCancelled(): Boolean = false
@@ -205,10 +206,10 @@ class NonlinearIntegerTheoryRequestTest {
 
     @Test
     fun `parallel nonlinear integer workers should preserve the source coordinates`() {
-        val input = assertIs<NonlinearIntegerProblem>((
-            SmtLib.parse(
-                "(declare-const x Int) (declare-const y Int) (assert (= x 3)) (assert (= (* x y) 21))",
-            )).source.originalSource)
+        val input = SmtLibPolynomial.parse(
+            "(declare-const x Int) (declare-const y Int) (assert (= x 3)) (assert (= (* x y) 21))",
+            allowIntegers = true,
+        ).integerSource()
         val request = input.pipelineRequest()
         val params = NonlinearIntegerTheoryParams(
             polynomial = PolynomialTheoryParams(

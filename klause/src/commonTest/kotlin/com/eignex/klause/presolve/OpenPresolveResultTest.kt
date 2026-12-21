@@ -1,6 +1,8 @@
 package com.eignex.klause.presolve
 
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.arithmetic.Power
+import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.global.Increasing
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
@@ -56,6 +58,23 @@ class OpenPresolveResultTest {
         assertEquals(1, result.closedSides)
         assertTrue(result.spec.intBounds.hasUpper(0))
         assertEquals(7L, result.spec.intBounds.upper(0))
+    }
+
+    @Test
+    fun `integer definitions should close in dependency order across zero`() {
+        val spec = fullyOpen(
+            4,
+            Power(2, 2, 3),
+            Product(0, 1, 2),
+            row(0 to -1L, op = LinearOp.LE, bound = 2L),
+            row(0 to 1L, op = LinearOp.LE, bound = 3L),
+            row(1 to 1L, op = LinearOp.EQ, bound = -2L),
+        )
+
+        val result = assertIs<OpenPresolveResult.Tightened>(spec.presolveOpen(PresolveConfig.NONE))
+
+        assertEquals(0L, result.spec.intBounds.lower(3))
+        assertEquals(36L, result.spec.intBounds.upper(3))
     }
 
     @Test

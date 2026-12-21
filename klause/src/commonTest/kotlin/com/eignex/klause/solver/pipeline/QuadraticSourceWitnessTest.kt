@@ -6,9 +6,8 @@ import com.eignex.klause.arithmetic.polynomial.RationalPolynomial
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
-import com.eignex.klause.formats.smtlib.smtLibSemantics
+import com.eignex.klause.formats.smtlib.integerSource
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.NonlinearIntegerProblem
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
@@ -129,10 +128,7 @@ class QuadraticSourceWitnessTest {
         val source = SmtLibPolynomial.parse(
             "(declare-const x Real) (declare-const n Int) (assert (= (* x x) (to_real n)))",
             allowIntegers = true,
-        ).let {
-            NonlinearIntegerProblem(it.formula, it.realCount, it.boolCount,
-                it.intVarNames, it.realVarNames, it.boolVarNames, smtLibSemantics.resolve())
-        }
+        ).integerSource()
         val root = AlgebraicArithmetic().roots(
             RationalPolynomial(
                 listOf(BigFraction.ofLong(-2), BigFraction.ZERO, BigFraction.ONE),
@@ -155,10 +151,7 @@ class QuadraticSourceWitnessTest {
         val source = SmtLibPolynomial.parse(
             "(declare-const x Real) (declare-const n Int) (assert (= (* x x) (to_real n)))",
             allowIntegers = true,
-        ).let {
-            NonlinearIntegerProblem(it.formula, it.realCount, it.boolCount,
-                it.intVarNames, it.realVarNames, it.boolVarNames, smtLibSemantics.resolve())
-        }
+        ).integerSource()
         val point = Sample(
             booleanArrayOf(),
             longArrayOf(2),
@@ -182,10 +175,7 @@ class QuadraticSourceWitnessTest {
             "(declare-const n Int) (declare-const x Real) " +
                 "(assert (= n 9223372036854775808)) (assert (= (* x x) 2))",
             allowIntegers = true,
-        ).let {
-            NonlinearIntegerProblem(it.formula, it.realCount, it.boolCount,
-                it.intVarNames, it.realVarNames, it.boolVarNames, smtLibSemantics.resolve())
-        }
+        ).integerSource()
         val request = source.pipelineRequest()
         val objective = QuadraticObjectiveSpec(
             listOf(

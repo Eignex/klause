@@ -35,7 +35,6 @@ class SmtLibConditionalEqualityTest {
         val builder = Compiler.Builder(
             Long.MIN_VALUE,
             Long.MAX_VALUE,
-            false,
             conditionalEqualities = SmtLibConditionalEquality(workLimit = 6),
         )
         val reader =
@@ -69,7 +68,6 @@ class SmtLibConditionalEqualityTest {
         val builder = Compiler.Builder(
             Long.MIN_VALUE,
             Long.MAX_VALUE,
-            false,
             conditionalEqualities = SmtLibConditionalEquality(workLimit = 3),
         )
         val reader =
@@ -99,7 +97,6 @@ class SmtLibConditionalEqualityTest {
         val builder = Compiler.Builder(
             Long.MIN_VALUE,
             Long.MAX_VALUE,
-            false,
             conditionalEqualities = SmtLibConditionalEquality(workLimit = 128),
         )
         val reader =
@@ -160,7 +157,6 @@ class SmtLibConditionalEqualityTest {
         val builder = Compiler.Builder(
             Long.MIN_VALUE,
             Long.MAX_VALUE,
-            false,
             conditionalEqualities = images,
             sourceCancellation = stop,
         )
@@ -193,7 +189,6 @@ class SmtLibConditionalEqualityTest {
                 val builder = Compiler.Builder(
                     Long.MIN_VALUE,
                     Long.MAX_VALUE,
-                    false,
                     conditionalEqualities = SmtLibConditionalEquality(workLimit = 0),
                 )
                 val reader = SExprReader(
@@ -254,7 +249,6 @@ class SmtLibConditionalEqualityTest {
         val builder = Compiler.Builder(
             Long.MIN_VALUE,
             Long.MAX_VALUE,
-            false,
             conditionalEqualities = SmtLibConditionalEquality(workLimit = 0),
         )
         val reader = SExprReader(
@@ -281,7 +275,6 @@ class SmtLibConditionalEqualityTest {
         val builder = Compiler.Builder(
             Long.MIN_VALUE,
             Long.MAX_VALUE,
-            false,
             conditionalEqualities = SmtLibConditionalEquality(workLimit = 0),
         )
         val reader = SExprReader(
@@ -314,7 +307,6 @@ class SmtLibConditionalEqualityTest {
         val builder = Compiler.Builder(
             Long.MIN_VALUE,
             Long.MAX_VALUE,
-            false,
             conditionalEqualities = SmtLibConditionalEquality(workLimit = 3),
         )
         val reader = SExprReader(
@@ -343,7 +335,6 @@ class SmtLibConditionalEqualityTest {
             val builder = Compiler.Builder(
                 Long.MIN_VALUE,
                 Long.MAX_VALUE,
-                false,
                 conditionalEqualities = SmtLibConditionalEquality(workLimit = 0),
             )
             val reader = SExprReader(

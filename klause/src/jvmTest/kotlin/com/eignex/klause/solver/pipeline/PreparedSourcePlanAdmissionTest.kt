@@ -10,7 +10,6 @@ import com.eignex.klause.formats.smtlib.realSource
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.ir.NonlinearIntegerProblem
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.lp.bounding.LpConfig
@@ -107,13 +106,14 @@ class PreparedSourcePlanAdmissionTest(private val engine: FiniteEngine) {
     @Test
     fun `admitted strategy should solve a nonlinear integer source`() {
         val captured = SmtLib.parse("(declare-const n Int) (assert (= (* n n) 4))")
-        val input = assertIs<NonlinearIntegerProblem>(captured.source.originalSource)
+        val route = assertIs<SourceProblemRoute.NativeFormula>(captured.model.pipelineRoute())
+        val request = assertIs<NativeSourceExecution.IntegerPolynomial>(route.execution).request
 
-        val execution = OpenTheoryPipeline.execute(input.pipelineRequest(), engine = engine)
+        val execution = OpenTheoryPipeline.execute(request, engine = engine)
 
         val value = parseBigInt(assertIs<OpenTheoryResult.Sat>(execution.result).assignment.intValue(0))
         assertEquals(parseBigInt("4"), value * value)
-        assertAdmitted(input.prepareExecutionPlan(), execution.result.stats)
+        assertAdmitted(request.preparedPlan, execution.result.stats)
     }
 
     @Test

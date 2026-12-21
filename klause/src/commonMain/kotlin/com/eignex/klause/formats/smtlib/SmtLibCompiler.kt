@@ -1,11 +1,9 @@
 package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.config.KlauseConfig
-import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearObjectiveSpec
-import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.ProblemSettings
@@ -13,18 +11,14 @@ import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.lowering.CnfLowering
 import com.eignex.klause.lowering.IntComb
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.numbers.BigFraction
 
 internal fun smtUnsupported(msg: String): Nothing = throw UnsupportedSmtException(msg)
-
-internal data class Rel(val vars: IntArray, val coeffs: LongArray, val op: LinearOp, val bound: Long)
 
 internal object Compiler {
     // Compilation steps are `Compiler.Builder` extensions in the sibling `SmtLib*.kt` files.
     internal class Builder(
         val unboundedIntLo: Long,
         val unboundedIntHi: Long,
-        val strictBounds: Boolean,
         internal val settings: ProblemSettings = KlauseConfig.current.problemSettings(),
         internal val conditionalEqualities: SmtLibConditionalEquality = SmtLibConditionalEquality(),
         internal val sourceCancellation: ExecutionControl = ExecutionControl.Never,
@@ -39,8 +33,6 @@ internal object Compiler {
         internal var nextInt = 0
         internal var nextReal = 0
         internal var inferringBounds = false
-        internal val boundPremises = ArrayList<Rel>()
-        internal var productBoundsClosed = false
 
         internal val intDomains = ArrayList<PresolveDomain>()
         internal val divModTerms = HashMap<SmtDivModKey, Pair<IntComb, IntComb>>()
@@ -226,7 +218,6 @@ internal object Compiler {
         private fun build(includeObjective: Boolean): SmtLibProblem {
             inferBounds()
             retainDeclarationBounds()
-            if (hasOpenProductOperand()) closeProductBounds()
             for (a in asserts) assert(a)
             lowerOpenIteChains()
             val compiledObjective = if (includeObjective) objectiveSpec?.let { (t, _) ->
@@ -238,20 +229,12 @@ internal object Compiler {
                 factors, intNames.values, boolNames.values, compiledObjective,
             )
             val objective = compactConditionalColumns(removed, compiledObjective)
-            return sourceProblem(objective, factors.toTypedArray())
-        }
-
-        internal fun refutedSource(premises: Problem): SmtLibProblem = sourceProblem(null,
-            // Open-bound routing reads rows with source coordinates.
-            premises.factors + Linear.exact(intArrayOf(), emptyList(), LinearOp.EQ, BigFraction.ONE))
-
-        private fun sourceProblem(objective: LinearObjectiveSpec?, sourceFactors: Array<Factor>): SmtLibProblem {
             val model = Problem(
                 settings = settings,
                 semantics = semantics,
                 numBoolVars = nextBool,
                 intBounds = modelIntBounds(),
-                factors = sourceFactors,
+                factors = factors.toTypedArray(),
                 numRealVars = nextReal,
                 realLower = DoubleArray(nextReal) { Double.NEGATIVE_INFINITY },
                 realUpper = DoubleArray(nextReal) { Double.POSITIVE_INFINITY },

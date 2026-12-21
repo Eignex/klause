@@ -1,7 +1,6 @@
 package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.ir.EffectiveSourceSemantics
-import com.eignex.klause.ir.NonlinearIntegerProblem
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.lowering.PolynomialSourceInterrupted
@@ -104,10 +103,7 @@ internal fun lowerSmtReduction(
                     sourceNames(functions.intVarNames), sourceNames(functions.boolVarNames),
                     sourceNames(functions.realVarNames), functions.objectiveSense)
             } else if (captured.intVarNames.isNotEmpty()) {
-                val source = NonlinearIntegerProblem(
-                    captured.formula, captured.realCount, captured.boolCount,
-                    captured.intVarNames, captured.realVarNames, captured.boolVarNames, semantics,
-                )
+                val source = captured.integerSource(semantics)
                 SmtLibProblem(SourceAttachment(source, settings), null,
                     sourceNames(source.intVarNames), sourceNames(source.boolVarNames),
                     sourceNames(source.realVarNames),
@@ -170,29 +166,9 @@ private fun parseLinearAdmission(
     semantics: EffectiveSourceSemantics,
     semanticDeclarations: Set<String>,
 ): SmtLibProblem {
-    val builder = Compiler.Builder(unboundedIntLo, unboundedIntHi, strictBounds = false, settings = settings,
+    val builder = Compiler.Builder(unboundedIntLo, unboundedIntHi, settings = settings,
         sourceCancellation = cancellation, semantics = semantics, semanticDeclarations = semanticDeclarations)
     for (command in commands) builder.accept(command)
-    return try {
-        buildLinearAdmission(builder, commands, cancellation, semantics, semanticDeclarations)
-    } catch (refuted: SmtLibRefutedPremises) {
-        // Refutation does not excuse unsupported syntax elsewhere in the source.
-        val captured = captureSmtFormula(commands, cancellation, semantics, semanticDeclarations)
-        if (captured.transcendental?.hasObjective == true) {
-            smtUnsupported("function objective requires its source expression")
-        }
-        val source = builder.refutedSource(refuted.premises)
-        if (captured.objective != null) captured.bindObjective(source, cancellation) else source
-    }
-}
-
-private fun buildLinearAdmission(
-    builder: Compiler.Builder,
-    commands: List<SmtScalarCommand>,
-    cancellation: ExecutionControl,
-    semantics: EffectiveSourceSemantics,
-    semanticDeclarations: Set<String>,
-): SmtLibProblem {
     if (builder.objectiveSpec == null) return builder.build()
     var captureFailure: UnsupportedSmtException? = null
     val objective = try {

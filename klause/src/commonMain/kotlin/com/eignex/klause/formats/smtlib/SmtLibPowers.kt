@@ -39,11 +39,13 @@ internal fun Compiler.Builder.integerPower(base: IntComb, power: IntComb): IntCo
         return IntComb.Narrow(LinComb(emptyMap(), value))
     }
     if (inferringBounds) smtUnsupported("power requires source lowering")
-    val (lo, hi) = finiteProductRange(term)
-    val bounds = powerBounds(lo, hi, exponent) ?: smtUnsupported("power exceeds signed word range")
-    if (bounds.first == Long.MIN_VALUE) smtUnsupported("power requires exact source lowering")
-    val result = newInt(bounds.first, bounds.last)
-    factors.add(Power(productIntColumn(term), exponent, result))
+    val operand = productRange(term)
+    val bounds = operand?.let { range ->
+        powerBounds(range.first, range.last, exponent)?.takeUnless { it.first == Long.MIN_VALUE }
+            ?: smtUnsupported("power exceeds signed word range")
+    }
+    val result = newInt(bounds?.first, bounds?.last)
+    factors.add(Power(productIntColumn(term, operand), exponent, result))
     return IntComb.Narrow(LinComb(mapOf(result to 1L), 0L))
 }
 

@@ -190,6 +190,12 @@ binary64 rounding before it can establish a finite range. Exact routing certifie
 the bounds against the original rows.
 Invocation-local pins never become permanent source bounds.
 
+After linear tightening, integer products and powers with bounded operands can
+close missing result bounds. Each newly closed side wakes its dependent relations,
+including affine rows between nonlinear terms. A range that overflows the integer
+representation leaves its result open. The same closure serves satisfaction and
+optimization without changing source coordinates.
+
 Optional passes and bound closing run under the presolve phase token, while required
 component installation runs under the containing invocation token. Exhausting the
 phase can forgo reductions, but never skips a required encoder or turns an uncovered

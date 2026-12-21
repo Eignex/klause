@@ -1,6 +1,7 @@
 package com.eignex.klause.theory
 
 import com.eignex.klause.factor.arithmetic.ExactSearchRow
+import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.ir.IntSpan
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.SourceBoolId
@@ -8,6 +9,7 @@ import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.Term
 import com.eignex.klause.lowering.LinearEncodingInterrupted
 import com.eignex.klause.lowering.LinearFormulaLowering
+import com.eignex.klause.lowering.powerBounds
 import com.eignex.klause.solver.PreparedFactorProjections
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
@@ -37,8 +39,11 @@ private fun PreparedFactorProjections.conditionedLinearDomains(
         if (id.index !in 0 until problem.numIntVars || !problem.intBounds.hasLower(id.index) ||
             !problem.intBounds.hasUpper(id.index)
         ) return null
-        val domain = problem.declaredIntDomains.finiteDomain(id.index)
-            .spanOrNull(MAX_CONDITIONED_LINEAR_CASES.toLong()) ?: return null
+        val values = problem.declaredIntDomains.finiteDomain(id.index)
+        // The conditioned power encoder needs a representable result for every base it pins.
+        val factor = problem.factors[index]
+        if (factor is Power && powerBounds(values.min, values.max, factor.exponent) == null) return null
+        val domain = values.spanOrNull(MAX_CONDITIONED_LINEAR_CASES.toLong()) ?: return null
         cases *= domain.size.toLong()
         if (cases > MAX_CONDITIONED_LINEAR_CASES) return null
         id to domain

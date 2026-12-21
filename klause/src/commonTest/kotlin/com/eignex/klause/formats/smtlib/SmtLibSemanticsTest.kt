@@ -161,7 +161,7 @@ class SmtLibSemanticsTest {
         try {
             KlauseConfig.current = saved.copy(largeSpanThreshold = 17)
 
-            val source = Compiler.Builder(Long.MIN_VALUE, Long.MAX_VALUE, false).build()
+            val source = Compiler.Builder(Long.MIN_VALUE, Long.MAX_VALUE).build()
 
             assertEquals(SmtLib.parse("").model.settings, source.model.settings)
             assertEquals(17L, source.model.settings.largeSpanThreshold)
