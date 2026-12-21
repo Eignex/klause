@@ -30,8 +30,10 @@ internal class RegularInvariant(
     }
 
     override fun initialize(state: LocalSearchState, factorId: Int) {
-        val st = buildState(state)
-        state.refPayload[factorId] = st
+        val st = state.refPayload[factorId] as? RegularLsState ?: RegularLsState(seq.size, numStates).also {
+            state.refPayload[factorId] = it
+        }
+        rebuild(state, st)
         state.factorDegree[factorId] = compressViolation(st.distance.toLong(), state.violationSoftCap)
     }
 
@@ -54,9 +56,9 @@ internal class RegularInvariant(
         // Apply runs once per accepted move, so it can afford a full forward/backward rebuild (O(n·Q·Σ)); that
         // keeps the per-candidate delta at O(Q·Σ).
         val before = state.factorDegree[factorId]
-        val rebuilt = buildState(state)
-        state.refPayload[factorId] = rebuilt
-        return compressViolation(rebuilt.distance.toLong(), state.violationSoftCap) - before
+        val st = state.refPayload[factorId] as RegularLsState
+        rebuild(state, st)
+        return compressViolation(st.distance.toLong(), state.violationSoftCap) - before
     }
 
     private fun fullDegree(state: LocalSearchState): Int = compressViolation(
@@ -66,11 +68,14 @@ internal class RegularInvariant(
         state.violationSoftCap,
     )
 
-    private fun buildState(state: LocalSearchState): RegularLsState {
-        val getSym = { i: Int -> state.assignment.intValue(seq[i]) }
-        val forward = regularForwardLayers(seq.size, numStates, alphabetSize, transitions, q0, getSym)
-        val backward = regularBackwardLayers(seq.size, numStates, alphabetSize, transitions, acceptingSet, getSym)
-        return RegularLsState(forward, backward, acceptingDistance(forward))
+    private fun rebuild(state: LocalSearchState, st: RegularLsState) {
+        regularForwardLayers(st.forward, numStates, alphabetSize, transitions, q0) {
+            state.assignment.intValue(seq[it])
+        }
+        regularBackwardLayers(st.backward, numStates, alphabetSize, transitions, acceptingSet) {
+            state.assignment.intValue(seq[it])
+        }
+        st.distance = acceptingDistance(st.forward)
     }
 
     private fun distanceWith(state: LocalSearchState, st: RegularLsState, intVar: Int, newValue: Long): Int {
@@ -346,19 +351,24 @@ internal fun regularRepairPath(
 }
 
 // Kept so a single-symbol move recombines one column in O(Q·Σ) instead of resweeping the DP.
-internal class RegularLsState(val forward: Array<IntArray>, val backward: Array<IntArray>, var distance: Int)
+private class RegularLsState(n: Int, numStates: Int) {
+    val forward = Array(n + 1) { IntArray(numStates + 1) }
+    val backward = Array(n + 1) { IntArray(numStates + 1) }
+    var distance = 0
+}
 
 // `forward(i)(q)`: min symbol changes over positions `0 until i` to reach `q` from `q0`.
-internal fun regularForwardLayers(
-    n: Int,
+private inline fun regularForwardLayers(
+    fwd: Array<IntArray>,
     numStates: Int,
     alphabetSize: Int,
     transitions: LongArray,
     q0: Int,
     getSym: (Int) -> Long,
-): Array<IntArray> {
+) {
+    val n = fwd.lastIndex
     val inf = n + 1
-    val fwd = Array(n + 1) { IntArray(numStates + 1) { inf } }
+    for (layer in fwd) layer.fill(inf)
     if (q0 in 1..numStates) fwd[0][q0] = 0
     for (i in 0 until n) {
         val cur = getSym(i)
@@ -373,20 +383,20 @@ internal fun regularForwardLayers(
             }
         }
     }
-    return fwd
 }
 
 // `backward(i)(q)`: min symbol changes over positions `i until n` to drive `q` to an accepting state.
-internal fun regularBackwardLayers(
-    n: Int,
+private inline fun regularBackwardLayers(
+    bwd: Array<IntArray>,
     numStates: Int,
     alphabetSize: Int,
     transitions: LongArray,
     acceptingSet: IntHashSet,
     getSym: (Int) -> Long,
-): Array<IntArray> {
+) {
+    val n = bwd.lastIndex
     val inf = n + 1
-    val bwd = Array(n + 1) { IntArray(numStates + 1) { inf } }
+    for (layer in bwd) layer.fill(inf)
     for (q in 1..numStates) if (q in acceptingSet) bwd[n][q] = 0
     for (i in n - 1 downTo 0) {
         val cur = getSym(i)
@@ -401,5 +411,4 @@ internal fun regularBackwardLayers(
             bwd[i][q] = best
         }
     }
-    return bwd
 }

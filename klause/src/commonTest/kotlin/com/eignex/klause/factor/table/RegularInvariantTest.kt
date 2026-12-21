@@ -25,6 +25,22 @@ class RegularInvariantTest {
     )
 
     @Test
+    fun `reinitialization should forget accepting paths from the previous assignment`() {
+        val problem = Problem(0, 2, Array(2) { IntDomain(1, 2) }, arrayOf(endsWith2Factor(2)))
+        val state = LocalSearchState(problem.bake(), Random(7))
+        state.assignment.setInt(0, 1)
+        state.assignment.setInt(1, 2)
+        state.recompute()
+
+        state.assignment.setInt(1, 1)
+        state.recompute()
+
+        assertEquals(1L, state.cost)
+        assertEquals(0, state.factors[0].deltaIfIntSet(state, 0, 0, 2))
+        assertEquals(-1, state.factors[0].deltaIfIntSet(state, 0, 1, 2))
+    }
+
+    @Test
     fun `incremental degree and delta should match a full recompute over a stream of moves`() {
         val n = 5
         val problem = Problem(

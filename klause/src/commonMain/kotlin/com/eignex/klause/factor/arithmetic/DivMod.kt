@@ -182,7 +182,12 @@ class DivMod private constructor(
     }
 
     internal fun wordOutputs(a: Long, b: Long): Pair<Long, Long>? {
-        if (b == 0L || (a == Long.MIN_VALUE && b == -1L)) return null
+        withWordOutputs(a, b) { quotient, remainder -> return quotient to remainder }
+        return null
+    }
+
+    internal inline fun withWordOutputs(a: Long, b: Long, consume: (Long, Long) -> Unit) {
+        if (b == 0L || (a == Long.MIN_VALUE && b == -1L)) return
         var quotient = a / b
         var remainder = a % b
         if (convention == DivisionConvention.EUCLIDEAN && remainder < 0L) {
@@ -194,7 +199,7 @@ class DivMod private constructor(
                 remainder -= b
             }
         }
-        return quotient to remainder
+        consume(quotient, remainder)
     }
 
     internal fun outputs(a: BigInt, b: BigInt): Pair<BigInt, BigInt>? = integerDivMod(a, b, convention)

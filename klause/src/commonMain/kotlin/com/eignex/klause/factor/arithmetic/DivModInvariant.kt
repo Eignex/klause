@@ -21,20 +21,24 @@ import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toLongExact
 
 internal class DivModInvariant(private val relation: DivMod) : Invariant {
-    private fun grade(state: LocalSearchState, value: (Int) -> Long): Int {
+    private fun error(expected: BigInt, actual: Long): Long =
+        if (expected.fitsLong()) saturatedDistance(expected.toLongExact(), actual) else Long.MAX_VALUE
+
+    private inline fun grade(state: LocalSearchState, value: (Int) -> Long): Int {
         val wordDivisor = relation.divisor?.let(value)
             ?: relation.constantDivisor?.takeIf { it.fitsLong() }?.toLongExact()
         if (wordDivisor != null) {
-            val outputs = relation.wordOutputs(value(relation.dividend), wordDivisor)
-                ?: return compressViolation(Long.MAX_VALUE, state.violationSoftCap)
-            return compressViolation(saturatedAdd(saturatedDistance(outputs.first, value(relation.quotient)),
-                saturatedDistance(outputs.second, value(relation.remainder))), state.violationSoftCap)
+            relation.withWordOutputs(value(relation.dividend), wordDivisor) { quotient, remainder ->
+                val error = saturatedAdd(
+                    saturatedDistance(quotient, value(relation.quotient)),
+                    saturatedDistance(remainder, value(relation.remainder)),
+                )
+                return compressViolation(error, state.violationSoftCap)
+            }
+            return compressViolation(Long.MAX_VALUE, state.violationSoftCap)
         }
-        val outputs = relation.outputs(bigIntOf(value(relation.dividend)),
-            relation.divisor?.let { bigIntOf(value(it)) } ?: checkNotNull(relation.constantDivisor))
-            ?: return compressViolation(Long.MAX_VALUE, state.violationSoftCap)
-        fun error(expected: BigInt, actual: Long): Long =
-            if (expected.fitsLong()) saturatedDistance(expected.toLongExact(), actual) else Long.MAX_VALUE
+        val outputs = checkNotNull(relation.outputs(bigIntOf(value(relation.dividend)),
+            checkNotNull(relation.constantDivisor)))
         return compressViolation(saturatedAdd(error(outputs.first, value(relation.quotient)),
             error(outputs.second, value(relation.remainder))), state.violationSoftCap)
     }

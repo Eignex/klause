@@ -9,6 +9,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
+import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.toLongExact
 
 internal class DivModDefinition(private val relation: DivMod, override val out: Int) : SweepNode {
@@ -18,11 +19,20 @@ internal class DivModDefinition(private val relation: DivMod, override val out: 
         ?: intArrayOf(relation.dividend)
 
     override fun eval(assignment: Assignment, domains: Array<IntDomain>): Long {
-        val outputs = relation.outputs(bigIntOf(assignment.intValue(relation.dividend)),
-            relation.divisor?.let { bigIntOf(assignment.intValue(it)) } ?: checkNotNull(relation.constantDivisor))
+        val a = assignment.intValue(relation.dividend)
+        val domain = domains[out]
+        val b = relation.divisor?.let(assignment::intValue)
+            ?: relation.constantDivisor?.takeIf { it.fitsLong() }?.toLongExact()
+        if (b != null) {
+            relation.withWordOutputs(a, b) { quotient, remainder ->
+                return domain.clamp(if (out == relation.quotient) quotient else remainder)
+            }
+        }
+        // MIN_VALUE / -1 has a wide quotient but a representable remainder.
+        val divisor = b?.let { bigIntOf(it) } ?: checkNotNull(relation.constantDivisor)
+        val outputs = relation.outputs(bigIntOf(a), divisor)
             ?: return SweepNode.NO_WRITE
         val exact = if (out == relation.quotient) outputs.first else outputs.second
-        val domain = domains[out]
         val value = when {
             exact < bigIntOf(domain.min) -> domain.min
             exact > bigIntOf(domain.max) -> domain.max

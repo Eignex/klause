@@ -93,6 +93,26 @@ class AffineDistinctInvariantTest {
     }
 
     @Test
+    fun `a collision above the signed word range should survive a reversible probe`() {
+        val offsets = longArrayOf(Long.MAX_VALUE, Long.MAX_VALUE - 1, Long.MIN_VALUE)
+        val factor = AllDifferent(offsets.indices.map { i ->
+            AllDifferent.Operand(intArrayOf(Term.ofIntVar(i)), listOf(BigFraction.ONE), BigFraction.ofLong(offsets[i]))
+        })
+        val source = Problem(0, 3, Array(3) { IntDomain(0, 2) }, arrayOf(factor))
+        val state = LocalSearchState(LocalSearchModel.open(source), Random(3))
+        state.assignment.setInt(0, 1)
+        state.assignment.setInt(1, 2)
+        state.assignment.setInt(2, 0)
+        state.recompute()
+        val move = Move.IntSet(0, 0)
+
+        assertEquals(1L, state.cost)
+        assertEquals(-1L, state.netDelta(move))
+        state.apply(move)
+        assertEquals(0L, state.cost)
+    }
+
+    @Test
     fun `incremental affine deltas should agree with exact grading across aliases and wide offsets`() {
         val wide = BigFraction.of(parseBigInt("1000000000000000000000000000001"), BIG_ONE)
         for (base in listOf(BigFraction.ZERO, wide)) {
