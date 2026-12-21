@@ -3,14 +3,9 @@ package com.eignex.klause.formats.smtlib
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.Power
-import com.eignex.klause.ir.NonlinearIntegerProblem
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.pipeline.FiniteEngine
-import com.eignex.klause.solver.pipeline.OpenTheoryPipeline
 import com.eignex.klause.solver.pipeline.OpenTheoryResult
-import com.eignex.klause.solver.pipeline.execute
-import com.eignex.klause.solver.pipeline.pipelineRequest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -39,15 +34,26 @@ class SmtLibPowersTest {
 
     @Test
     fun `wide fixed integer powers should preserve arbitrary precision source values`() {
-        val source = assertIs<NonlinearIntegerProblem>((
-            SmtLib.parse(
-                "(declare-const x Int) (assert (= x 100000000000000000000)) " +
-                    "(assert (= (^ x 2) 10000000000000000000000000000000000000000))",
-            )).source.originalSource)
+        val source = SmtLib.parse(
+            "(declare-const x Int) (assert (= x 100000000000000000000)) " +
+                "(assert (= (^ x 2) 10000000000000000000000000000000000000000))",
+        )
 
-        val execution = OpenTheoryPipeline.execute(source.pipelineRequest(), engine = FiniteEngine.BACKTRACK)
+        val result = BacktrackSolver.source(source.model).solve()
 
-        assertEquals("100000000000000000000", assertIs<OpenTheoryResult.Sat>(execution.result).assignment.intValue(0))
+        assertEquals("100000000000000000000", assertIs<OpenTheoryResult.Sat>(result).assignment.intValue(0))
+    }
+
+    @Test
+    fun `a power beyond signed word range after affine closure should retain its exact witness`() {
+        val source = SmtLib.parse(
+            "(declare-const x Int) (declare-const y Int) " +
+                "(assert (= y 3037000499)) (assert (= x (+ y 1))) (assert (> (^ x 2) 0))",
+        )
+
+        val result = BacktrackSolver.source(source.model).solve()
+
+        assertEquals("3037000500", assertIs<OpenTheoryResult.Sat>(result).assignment.intValue(0))
     }
 
     @Test

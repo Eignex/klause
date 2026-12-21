@@ -3,7 +3,6 @@ package com.eignex.klause.formats.smtlib
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.global.AllDifferent
-import com.eignex.klause.ir.NonlinearIntegerProblem
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
@@ -122,7 +121,7 @@ class SmtLibAdmissionTest {
                 "(assert (= (* 2 x) (+ (* 2 y) 2))) (assert (= (* x y) 0))",
         )
 
-        assertIs<NonlinearIntegerProblem>(source.source.originalSource)
+        assertIs<SourceProblemRoute.NativeFormula>(source.model.pipelineRoute())
     }
 
     @Test
@@ -252,12 +251,14 @@ class SmtLibAdmissionTest {
 
     @Test
     fun `genuine open nonlinear integers should retain the original exact source`() {
-        val input = SmtLib.parse(
+        val source = SmtLib.parse(
             "(declare-const n Int) (declare-const x Real) (declare-const y Real) " +
                 "(assert (>= n 0)) (assert (= x 2)) (assert (= (* (to_real n) x) y)) (check-sat)",
         )
 
-        val source = assertIs<NonlinearIntegerProblem>((input).source.originalSource)
+        val route = assertIs<SourceProblemRoute.NativeFormula>(source.model.pipelineRoute())
+
+        assertNotNull(route.preparedPlan)
 
         assertEquals(mapOf("n" to 0), source.intVarNames)
         assertEquals(mapOf("x" to 0, "y" to 1), source.realVarNames)

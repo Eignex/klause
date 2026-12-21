@@ -3,10 +3,11 @@ package com.eignex.klause.formats.smtlib
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.solver.pipeline.OpenTheoryResult
+import com.eignex.klause.solver.pipeline.SourceProblemRoute
+import com.eignex.klause.solver.pipeline.pipelineRoute
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -45,24 +46,17 @@ class SmtLibBoundsTest {
     }
 
     @Test
-    fun `scalar multiplication and trivial powers should not require product bound closure`() {
-        for (term in listOf("(* 3 x)", "(* x 3)", "(* (- 3) x)", "(* (+ 1 2) x)",
-            "(* 3 (* 2 x))", "(^ x 0)", "(^ x 1)")) {
-            val builder = Compiler.Builder(Long.MIN_VALUE, Long.MAX_VALUE, strictBounds = false)
-            SExprReader("(declare-const x Int) (assert (= $term 6))").readAll().forEach(builder::command)
+    fun `preparation should close products and powers through affine operands`() {
+        val source = SmtLib.parse(
+            "(declare-const x Int) (declare-const y Int) " +
+                "(assert (<= 1 x 3)) (assert (= y (+ x 1))) (assert (>= (^ (+ (* y x) 1) 2) 1))",
+        )
+        val y = source.intVarNames.getValue("y")
 
-            assertFalse(builder.hasOpenProductOperand(), term)
-        }
-    }
+        val route = assertIs<SourceProblemRoute.Finite>(source.model.pipelineRoute())
 
-    @Test
-    fun `nonconstant products and powers should require open operand bounds`() {
-        for (term in listOf("(* x x)", "(* (+ x 1) y)", "(* (to_real x) r)", "(^ x 2)")) {
-            val builder = Compiler.Builder(Long.MIN_VALUE, Long.MAX_VALUE, strictBounds = false)
-            SExprReader("(declare-const x Int) (declare-const y Int) (declare-const r Real) " +
-                "(assert (= $term 6))").readAll().forEach(builder::command)
-
-            assertTrue(builder.hasOpenProductOperand(), term)
-        }
+        assertEquals(2L, route.problem.intBounds.lower(y))
+        assertEquals(4L, route.problem.intBounds.upper(y))
+        assertTrue(source.model.intBounds.isOpenUpper(y))
     }
 }

@@ -751,16 +751,15 @@ ground results and a total default for later fixed-model queries.
 
 ### Polynomial source lowering
 
-Bounded representable products keep `Product` in its integer (Int × Int),
-mixed (Int × Real) or real (Real × Real) kind. To choose the source representation,
-capture calls shared bound closure on exact unconditional linear premises when
-an integer product operand is open. Compound
-integer operands receive exact defining equalities, and bounded fixed powers above
-one retain `Power`. Scalar multiplication stays linear. Refuted integer premises
-retain an explicit contradiction for shared routing after full source validation;
-they do not trigger nonlinear fallback. Open or overflowing integers keep typed arbitrary-precision
-coordinates for [nonlinear integer execution](19-nonlinear-arithmetic.md), and finite
-mixed products compose through [exact polynomial completion](19-nonlinear-arithmetic.md#shared-model-composition).
+Scalar multiplication stays linear. Products retain their integer, mixed or
+real operands in `Product`, and fixed powers above one retain `Power`.
+Capture reads direct declaration bounds and gives compound integer operands
+exact defining equalities. Missing bounds stay open, including on auxiliary
+results. [Shared preparation](08-presolve-reductions.md#source-routing-and-encoder-selection)
+can prove the missing bounds or refute the premises after the entire input
+has been validated. Open or overflowing integers keep arbitrary-precision
+coordinates for [nonlinear integer execution](19-nonlinear-arithmetic.md).
+Finite mixed products compose through [exact polynomial completion](19-nonlinear-arithmetic.md#shared-model-composition).
 A source outside the factor representation keeps an exact expression snapshot with
 its original names; the same attachment carries factor sources and the exact real,
 integer-polynomial and function snapshots.

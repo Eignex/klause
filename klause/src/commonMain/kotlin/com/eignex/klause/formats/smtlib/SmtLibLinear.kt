@@ -15,7 +15,6 @@ import com.eignex.klause.lowering.reifyDifferenceLinear
 import com.eignex.klause.lowering.reifyLinear
 import com.eignex.klause.lowering.trueLit
 import com.eignex.klause.lowering.wideConstHolds
-import com.eignex.util.numbers.addExact
 
 // Head-op matching alone misjudges an int-sorted `ite`/`let` operand, hence the scope-aware `isBoolExpr`.
 internal fun Compiler.Builder.isArithmeticRelation(t: SExpr.SList): Boolean {
@@ -134,32 +133,6 @@ internal fun requireChainableRelation(node: SExpr.SList, op: String) {
     if (node.items.size < 3) {
         throw UnsupportedSmtException("$op with ${node.items.size - 1} operands is not a relation")
     }
-}
-
-// Skips a pair with a wide operand, which its factor enforces.
-internal fun Compiler.Builder.relationToLinear(t: SExpr.SList, out: MutableList<Rel>) {
-    val op = t.atomAt(0, "relation operator")
-    requireChainableRelation(t, op)
-    val terms = (1 until t.items.size).map { linearTerm(t.items[it]) }
-    for (i in 0 until terms.size - 1) {
-        val a = terms[i]
-        val b = terms[i + 1]
-        if (a is IntComb.Narrow && b is IntComb.Narrow) out.add(relFromOperands(op, a.lin, b.lin))
-    }
-}
-
-internal fun Compiler.Builder.relFromOperands(op: String, a: LinComb, b: LinComb): Rel {
-    val (vars, coeffs, baseBound) = diff(a, b)
-    val (linOp, delta) = when (op) {
-        "<=" -> LinearOp.LE to 0
-        ">=" -> LinearOp.GE to 0
-        "=" -> LinearOp.EQ to 0
-        "distinct" -> LinearOp.NE to 0
-        "<" -> LinearOp.LE to -1
-        ">" -> LinearOp.GE to 1
-        else -> throw UnsupportedSmtException("relation '$op'")
-    }
-    return Rel(vars, coeffs, linOp, foldChecked { addExact(baseBound, delta.toLong()) })
 }
 
 internal inline fun <T> foldChecked(block: () -> T): T = try {

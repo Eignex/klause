@@ -6,6 +6,7 @@ import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.ir.NonlinearIntegerProblem
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.solver.pipeline.OpenTheoryResult
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -56,11 +57,19 @@ class SmtLibProductsTest {
     }
 
     @Test
-    fun `word overflowing and open products should retain exact source coordinates`() {
+    fun `an unrestricted square should reconstruct its signed root`() {
+        val source = SmtLib.parse("(declare-const x Int) (assert (= (* x x) 4))")
+
+        val result = BacktrackSolver.source(source.model).solve()
+
+        val x = assertIs<OpenTheoryResult.Sat>(result).assignment.intValue(source.intVarNames.getValue("x"))
+        assertTrue(x == "2" || x == "-2")
+    }
+
+    @Test
+    fun `word overflowing products should retain exact source coordinates`() {
         val sources = listOf(
-            "(declare-const x Int) (assert (= (* x x) 4))",
             "(declare-const x Int) (assert (and (<= 3037000500 x 3037000501) (= (* x x) 1)))",
-            "(declare-const x Int) (declare-const y Real) (assert (= (* (to_real x) y) 1))",
             "(declare-const x Int) (declare-const y Real) (assert (= x 9007199254740993)) " +
                 "(assert (= (* (to_real x) y) 1))",
         )

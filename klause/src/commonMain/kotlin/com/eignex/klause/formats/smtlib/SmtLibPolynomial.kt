@@ -1,6 +1,7 @@
 package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.ir.EffectiveSourceSemantics
+import com.eignex.klause.ir.NonlinearIntegerProblem
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialRealProblem
@@ -55,6 +56,12 @@ internal class SmtLibPolynomialProblem(
     val realVarNames: Map<String, Int> get() = reals.toMap()
     val boolVarNames: Map<String, Int> get() = bools.toMap()
 }
+
+internal fun SmtLibPolynomialProblem.integerSource(
+    semantics: EffectiveSourceSemantics = smtLibSemantics.resolve(),
+): NonlinearIntegerProblem = NonlinearIntegerProblem(
+    formula, realCount, boolCount, intVarNames, realVarNames, boolVarNames, semantics,
+)
 
 internal fun SmtLibPolynomialProblem.realSource(semantics: EffectiveSourceSemantics = smtLibSemantics.resolve()):
     PolynomialRealProblem {

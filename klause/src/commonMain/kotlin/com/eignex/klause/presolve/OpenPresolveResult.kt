@@ -217,6 +217,10 @@ private fun Problem.closeDeclaredIntegerBounds(
     // Both a tightened and a structural bound are necessary conditions on their column, so a pair that
     // crosses has no integer point between them — over the open ranges, not inside a box.
     if (bounds.any { crossed(it) }) return refuted
+    if (bounds.any { it.lo == null || it.hi == null }) {
+        closeIntegerDefinitions(bounds, intRows, cancellation)
+        if (bounds.any { crossed(it) }) return refuted
+    }
     var closed = 0
     for (v in 0 until columns) {
         if (declared[v].lo == null && bounds[v].lo != null) closed++
