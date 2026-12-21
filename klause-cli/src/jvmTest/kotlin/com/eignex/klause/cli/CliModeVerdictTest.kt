@@ -276,6 +276,25 @@ class CliModeVerdictTest {
         "constraint float_times(x,w,z); constraint float_eq(z,0.3);"
 
     @Test
+    fun `a scaled integer operand should retain the slack of its defining float row`() {
+        val source = """
+            var 1..1: i;
+            var float: raw;
+            var 1.00000005..1.00000005: x;
+            var 10.0..10.0: y;
+            var 10.0000005..10.0000005: z :: output_var;
+            constraint int2float(i, raw);
+            constraint float_lin_eq([1.0, -1.0], [raw, x], 0.0);
+            constraint float_times(x, y, z);
+            solve satisfy;
+        """.trimIndent()
+
+        val output = solveFlatZinc(source, "-e", "cp")
+
+        assertTrue("----------" in output.lines(), output)
+    }
+
+    @Test
     fun `incomplete engines should not refute a satisfiable source product`() {
         val outputs = listOf("localsearch", "alns").associateWith {
             solveFlatZinc("$gridProduct solve satisfy;", "-e", it, "--param", "node-limit=64")

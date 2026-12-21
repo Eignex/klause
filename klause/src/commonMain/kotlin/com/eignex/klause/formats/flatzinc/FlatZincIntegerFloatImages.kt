@@ -66,6 +66,8 @@ internal fun FlatZincCompiler.collectIntegerFloatImages(): Map<Int, IntegerFloat
         val target = resolveFloatVarOrConst(c.args[1]) as? FloatRef.Var ?: continue
         images[target.bk.varId] = IntegerFloatImage(resolveIntVar(c.args[0]), 1.0)
     }
+    // A scaled operand can spend the defining row's slack before the product amplifies it.
+    if (sourceSemantics.relaxesFeasibility) return images
     val direct = images.toMap()
     for (c in model.constraints) {
         if (c.name != "float_lin_eq" || c.args.size != 3) continue

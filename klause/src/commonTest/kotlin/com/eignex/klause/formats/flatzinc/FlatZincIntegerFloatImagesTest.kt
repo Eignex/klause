@@ -8,6 +8,7 @@ import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.SolveResult
+import com.eignex.klause.solver.solveSample
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -81,7 +82,7 @@ class FlatZincIntegerFloatImagesTest {
                 exactFloats = exact,
             )
 
-            val result = BacktrackSolver(program.problem.bake()).solve(BacktrackParams(randomSeed = 0L))
+            val result = BacktrackSolver.source(program.problem).solveSample(BacktrackParams(randomSeed = 0L))
 
             val assignment = assertIs<SolveResult.Sat>(result).assignment
             assertTrue("z = 0.1875;" in writeFlatZincSolution(program, assignment))
