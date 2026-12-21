@@ -211,6 +211,13 @@ object Mps {
         }
         val expressions = MipExpressionSections(nonlinearObjective?.finish(::mpsError), expressionRows)
             .takeUnless { it.isEmpty }
+        for (constraint in generalConstraints) {
+            for (columnName in constraint.binaryColumns) {
+                val variable = varByName.getValue(columnName)
+                if (variable.semiRange) mpsError("a logical operand cannot be semi-continuous")
+                variable.integer = true
+            }
+        }
         val hasExtensions = ordered != null || semiColumns.isNotEmpty() || generalConstraints.isNotEmpty() ||
             functions.isNotEmpty() || expressions != null
         val extensions = if (hasExtensions) {

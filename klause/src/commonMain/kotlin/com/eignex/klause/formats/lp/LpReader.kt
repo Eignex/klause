@@ -60,6 +60,7 @@ private fun LpToken?.sense(): Sense? = when (this?.text) {
 
 private class Column(val name: String, val index: Int) {
     var type = LpColumnType.DEFAULT
+    var logicalBinary = false
     var guard: LpToken? = null
     var lower: BigFraction? = BigFraction.ZERO
     var upper: BigFraction? = null
@@ -78,8 +79,9 @@ private class Column(val name: String, val index: Int) {
 
     fun validateGuard(semantics: EffectiveSourceSemantics) {
         val trigger = guard ?: return
-        if (type == LpColumnType.SEMI) trigger.error("indicator guard '$name' must be binary")
-        if (type != LpColumnType.GENERAL) return
+        val effectiveType = if (logicalBinary && type != LpColumnType.SEMI) LpColumnType.BINARY else type
+        if (effectiveType == LpColumnType.SEMI) trigger.error("indicator guard '$name' must be binary")
+        if (effectiveType != LpColumnType.GENERAL) return
         val lo = if (hasLower || hasUpper) lower?.semantic()
         else requireNotNull(semantics.effective.undeclaredIntegers).lower?.let(SemanticRational::ofLong)
         val hi = if (hasLower || hasUpper) upper?.semantic()
@@ -450,8 +452,15 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
             }
             if (tokens.peek()?.firstOnLine == false) tokens.error("unexpected field after general constraint")
             val norm = mipFunctionalNorm(type, result.name, arguments, start::error)
-            if (norm == null) generalConstraints += MipGeneralConstraint(type, result.name, arguments.toList())
-            else functionConstraints += norm
+            if (norm == null) {
+                if (type == MipGeneralType.AND || type == MipGeneralType.OR) {
+                    result.logicalBinary = true
+                    for (argument in arguments) {
+                        if (argument is MipGeneralArgument.Column) columns.getValue(argument.name).logicalBinary = true
+                    }
+                }
+                generalConstraints += MipGeneralConstraint(type, result.name, arguments.toList())
+            } else functionConstraints += norm
         }
     }
 

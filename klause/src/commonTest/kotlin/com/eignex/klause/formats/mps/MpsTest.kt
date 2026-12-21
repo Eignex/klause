@@ -591,6 +591,34 @@ class MpsTest {
             Mps.parse(source).toProblem().model.let { Triple(it.numBoolVars, it.numIntVars, it.factors.size) }
         assertEquals(shape(StringCharSource(text)), shape(perCharSource(text)))
     }
+
+    @Test
+    fun `a logical GENCONS operand should satisfy indicator integrality without an explicit integer section`() {
+        val model = Mps.parse(
+            """
+            NAME LOGICAL_INDICATOR
+            ROWS
+             N COST
+             L CAP
+            COLUMNS
+             B COST 0
+             A COST 0
+             X COST 1 CAP 1
+            RHS
+             RHS CAP 2
+            INDICATORS
+             IF CAP B 1
+            GENCONS
+             AND GATE
+              B
+              A
+            ENDATA
+            """.trimIndent(),
+        )
+
+        assertTrue(model.variables.first { it.name == "B" }.integer)
+        assertNotNull(model.toLinearSourceProblem())
+    }
 }
 
 private val semiIntegerPower = """

@@ -429,4 +429,25 @@ class LpTest {
         val linear = assertIs<LinearSourceProblem>(ready.attachment.originalSource)
         assertEquals(2, linear.extensions.size)
     }
+
+    @Test
+    fun `a logical general constraint should promote a wide general column used as an indicator guard`() {
+        val source = Lp.parse(
+            """
+            Subject To
+                stop: b = 1 -> x <= 2
+            Bounds
+                0 <= b <= 5
+            Generals
+                b
+            General Constraints
+                b = AND ( a )
+            End
+            """.trimIndent(),
+        ).preparedLinear()
+
+        assertTrue(0 in source.binaryColumns)
+        assertEquals(ofLong(0), source.variables[0].lower)
+        assertEquals(ofLong(1), source.variables[0].upper)
+    }
 }
