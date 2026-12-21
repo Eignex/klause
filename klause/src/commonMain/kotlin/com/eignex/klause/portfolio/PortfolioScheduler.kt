@@ -1,0 +1,177 @@
+package com.eignex.klause.portfolio
+
+import com.eignex.klause.solver.result.LpStats
+import com.eignex.klause.solver.result.SolveStats
+import com.eignex.kumulant.bandit.UnivariateBandit
+
+internal class ArmRetirement(val arm: Int, val cause: String)
+
+internal class SegmentSettlement(val reward: Double, val retirement: ArmRetirement?)
+
+// One invocation, serialized by the coordinator. Only the coordinator can change lane or handle ownership.
+internal class PortfolioScheduler(
+    private val roster: SchedulingRoster,
+    private val settings: SchedulerSettings,
+    bandit: UnivariateBandit,
+    private val publish: (PortfolioProgress) -> Unit = {},
+) {
+    private val workers = roster.workers
+    private val coverage = CoveragePolicy(roster, settings)
+    private val continuations = ContinuationPolicy(roster, settings)
+    private val trials = AuxiliaryTrialPolicy(workers.size, settings)
+    private val rewards = RewardSettlement(roster, bandit, settings)
+    private val ladder = SliceLadder(settings.slices)
+    private val dedicated = settings.diagnostics == null && settings.lanes == workers.size &&
+        workers.none { it.startAfterIncumbent }
+    private val earlyCoreTrials = workers.indices.filter { workers[it].earlyCoreTrial }
+    private val firstWitnessArms = workers.indices.filter { workers[it].firstWitnessOnly }
+    private val probed = BooleanArray(workers.size)
+    private var segmentIndex = 0L
+    private var feasibilityComplete = false
+    private val improving get() = rewards.improving
+    private val phase get() = if (feasibilityComplete) PortfolioPhase.IMPROVEMENT else PortfolioPhase.FEASIBILITY
+
+    val chargedWork get() = coverage.chargedWork
+    val workLimitReached get() = settings.diagnostics?.let { chargedWork >= it.workLimit } == true
+
+    fun endFeasibilityCoverage() {
+        feasibilityComplete = true
+    }
+
+    fun incumbentImproved(cutoffChanged: Boolean = true) = coverage.incumbentImproved(cutoffChanged)
+
+    fun startImprovementPhase() = rewards.startImprovementPhase()
+
+    fun recordAcceptedImprovement(claim: PortfolioClaim) = continuations.recordAcceptedImprovement(claim)
+
+    fun paused(claim: PortfolioClaim, openingConsumedSlice: Boolean, noMoves: Boolean) {
+        val arm = claim.arm
+        val snapshot = roster[arm]
+        if ((claim.improved && snapshot.canContinuePreparation) || snapshot.incumbentTrialPending) {
+            continuations.continuePreparation(arm)
+        }
+        val unstarted = workers[arm].family == ArmFamily.LocalSearch && noMoves
+        if (!improving && (openingConsumedSlice || snapshot.preparationPending || unstarted)) {
+            continuations.revisitPreparation(arm)
+        }
+    }
+
+    fun handleClosed(arm: Int) = continuations.releaseDecisions(arm)
+
+    fun reseedAllowed(arm: Int): Boolean = !roster.retired(arm) &&
+        !(feasibilityComplete && workers[arm].firstWitnessOnly) && !(improving && trials.awaiting(arm))
+
+    fun retirements(): List<ArmRetirement> {
+        if (!feasibilityComplete || firstWitnessArms.isEmpty()) return emptyList()
+        return firstWitnessArms.filter(roster::free).map { ArmRetirement(it, "first-witness") }
+    }
+
+    fun claim(lane: Int, available: ((Int) -> Boolean)? = null): PortfolioClaim? {
+        if (workLimitReached) return null
+        val admitted = coverage.eligibleArms(improving, feasibilityComplete)
+        val eligible = if (available == null) admitted else admitted.filter(available)
+        val earlyCore = if (dedicated) null else earlyCoreTrials.firstOrNull { it in eligible && roster.free(it) }
+        val probe = if (dedicated) null else eligible.filter { !probed[it] && roster.free(it) }
+            .minByOrNull { if (workers[it].auxiliaryProof) 1 else 0 }
+        val canRevisit = !dedicated && !improving && earlyCore == null && probe == null
+        val revisit = if (canRevisit && eligible.none { !probed[it] && !roster.retired(it) }) {
+            continuations.revisit(eligible)
+        } else null
+        val priority = if (dedicated) lane else earlyCore ?: probe
+            ?: coverage.owedArm(eligible, improving)
+            ?: coverage.owedCompleteArm(eligible, feasibilityComplete)
+            ?: revisit
+            ?: priorityPick(eligible)
+        val reserve = if (priority == null) continuations.reserve(eligible, ladder.resumptionWork) else null
+        val arm = priority ?: reserve?.takeIf { it.funded }?.arm ?: rewards.pick(eligible, coverage::workOf)
+        if (arm < 0 || !roster.free(arm)) return null
+        val revisiting = continuations.selected(arm, canRevisit)
+        val initialProbe = !dedicated && !probed[arm]
+        if (initialProbe) probed[arm] = true
+        val probing = initialProbe || (improving && trials.needsProbe(arm))
+        return grant(arm, eligible, probing, revisiting, reserve)
+    }
+
+    private fun priorityPick(eligible: List<Int>): Int? {
+        val funded = coverage.fundedCore()
+        if (funded != null && funded !in eligible) {
+            eligible.filter { coverage.isCoreCoverageWorker(it) && roster.free(it) }
+                .minByOrNull(coverage::workOf)?.let { return it }
+        }
+        eligible.firstOrNull { workers[it].auxiliaryProof && roster.free(it) }?.let { return it }
+        if (improving) eligible.firstOrNull { trials.pending(it) && roster.free(it) }?.let { return it }
+        return coverage.owedProofArm(eligible, trials::awaiting) ?: continuations.priority(eligible, segmentIndex)
+    }
+
+    private fun grant(
+        arm: Int,
+        eligible: List<Int>,
+        probing: Boolean,
+        revisiting: Boolean,
+        reserve: DecisionReserve?,
+    ): PortfolioClaim {
+        val fundedCoverage = coverage.fundedCore() != null && coverage.isCoreCoverageWorker(arm)
+        val base = probing || revisiting || workers[arm].auxiliaryProof || fundedCoverage
+        val continuingCore = workers[arm].auxiliaryProof && roster[arm].coreContinuationGrants > 0L
+        val ordinary = ladder.workAllowance(base, continuingCore, reserve?.funded == true)
+        val allowance = settings.diagnostics?.let { minOf(ordinary, it.workLimit - chargedWork) } ?: ordinary
+        val time = ladder.timeAllowance(base, continuingCore)
+        val auxiliary = improving && trials.awaiting(arm)
+        coverage.start(arm)
+        return PortfolioClaim(
+            settings.timeSource,
+            arm,
+            probing,
+            if (auxiliary) trials.capMillis(arm, roster[arm].preparationPending, time) else time,
+            if (auxiliary) trials.capWork(arm, allowance) else allowance,
+            whole = dedicated,
+            probeFraction = if (probing) initialProbeFraction(arm,
+                eligible.filter { !workers[it].auxiliaryProof }, settings.initialProbeWeights) else 1.0,
+            preparationRevisit = revisiting,
+            segment = segmentIndex++,
+            decisionReserve = reserve?.takeIf { arm != it.arm }?.demand,
+            decisionStart = settings.continuationBudget?.spent ?: 0L,
+            selectedPhase = phase,
+        )
+    }
+
+    fun finish(claim: PortfolioClaim, spent: Long) = coverage.finish(claim, spent)
+
+    fun credit(arm: Int, signal: Signal, amount: Double) = rewards.ledgerFor(arm).credit(arm, signal, amount)
+
+    fun settle(
+        claim: PortfolioClaim,
+        stats: SolveStats?,
+        newSearch: Boolean,
+        work: Long,
+        failed: Boolean,
+        initializationCancelled: Boolean,
+    ): SegmentSettlement {
+        val arm = claim.arm
+        if (claim.closedProof) credit(arm, Signal.ProofClosure, 1.0)
+        val charge = coverage.charge(claim, work, failed)
+        rewards.observe(arm, newSearch, stats)
+        if (!failed && claim.fault == null && stats?.lp?.scheduling?.hasVariableCommit == true) {
+            continuations.recordNumericalChoice(claim)
+        }
+        if (!failed) continuations.recordDecisionContinuation(claim, work)
+        val paidWork = if (settings.workScheduled) charge else work
+        val progress = rewards.settle(claim, work, paidWork, failed)
+        publish(progress)
+        val reward = rewards.rewardFor(progress)
+        val trial = trials.settle(claim, progress, charge)
+        val ordinary = trial == TrialSettlement.Ordinary && !workers[arm].auxiliaryProof
+        if (ordinary) rewards.update(claim, progress, paidWork, reward, initializationCancelled)
+        rewards.settleIdle(claim, phase) { idle ->
+            publish(idle)
+            if (idle.ordinaryReward > 0.0) trials.credit(idle.arm)
+        }
+        if (ordinary && !claim.probing && !claim.preparationRevisit) ladder.advance()
+        return SegmentSettlement(reward, trial.trialExit?.let { ArmRetirement(arm, it) })
+    }
+
+    fun foldedLp(lp: LpStats): LpStats = continuations.folded(lp)
+
+    val ledger get() = rewards.ledger
+    val proofLedger get() = rewards.proofLedger ?: rewards.ledger
+}

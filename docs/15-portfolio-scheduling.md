@@ -9,6 +9,20 @@ The scheduler assigns bounded slices, revisits pending preparation and reseeds s
 workers under the containing [allowance](06-sessions.md#resource-allowances).
 Scheduling changes work order, never publication authority.
 
+`PortfolioScheduler` runs under the coordinator's lock. It reads arm traits,
+availability and retained state snapshots and returns claims, settled rewards and
+retirement requests. The coordinator keeps the handles and applies those requests.
+
+- `CoveragePolicy` tracks time, work and node charges. First-witness coverage ends
+  on acceptance. Proof coverage tracks incumbent and cutoff changes separately.
+- `ContinuationPolicy` rotates preparation revisits and tracks pending preparation,
+  decision reservations and numerical continuations. Closing a handle releases
+  its decision reservation before a replacement can run.
+- `AuxiliaryTrialPolicy` caps preparation and search independently. Unproductive
+  trials supply no ordinary reward evidence and leave the `SliceLadder` unchanged.
+- `RewardSettlement` separates ordinary and auxiliary proof credit. Its family and
+  arm policies share one random stream, drawing the family before the arm.
+
 Checked global objective bounds and accepted incumbents close optimality under the
 shared [proof and gap rules](14-portfolio.md#exhaustion-and-metadata). For a captured
 exact linear objective, a verified floor reaching the conservatively rounded

@@ -1,9 +1,16 @@
 # 14. Portfolios
 
 A portfolio schedules retained workers over one source and objective. Workers share
-incumbents and certified deductions; the coordinator owns slice allocation,
-publication admission and cleanup. Prepared capabilities decide which arms can run,
+incumbents and certified deductions. The coordinator owns publication admission,
+lane assignment and cleanup. Prepared capabilities decide which arms can run,
 while proof scope decides which claims they may make.
+
+Each invocation has one `Schedule` coordinator. It serializes calls to the
+[scheduler](15-portfolio-scheduling.md#scheduling) and publishes per-arm preparation,
+resumption and core funding snapshots. Only the claiming lane advances a handle.
+The coordinator closes a retiring handle under the lock before releasing its lane
+claim. After all lanes join, it releases shared index ownership and closes the
+remaining handles, folding each final snapshot once.
 
 When every arm retires undecided, satisfaction and optimization retain the same
 stop reason: `Unsupported` takes precedence over `RepresentationDeclined`, followed
