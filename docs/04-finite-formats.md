@@ -152,9 +152,10 @@ Integer conditionals retain a native `Element` over their else and then values
 with a 0/1 condition channel. Constant and variable matrix selection retain native
 `Element` factors with row-major index equalities and per-axis bounds, so an
 invalid column never selects another row's cell. Vector selection and indexed
-extrema read `list@startIndex`; conflicting offsets and `rank="first"`/`"last"`
-selection decline. Channels preserve each list's index offset in inverse mappings
-and partial implications.
+extrema read `list@startIndex`, and matrix selection reads
+`matrix@startRowIndex` and `matrix@startColIndex`; conflicting offsets and
+`rank="first"`/`"last"` selection decline. Channels preserve each list's index
+offset in inverse mappings and partial implications.
 
 Boolean-valued arithmetic terms use 0/1 channels. Shared equality indicators,
 affine auxiliaries and selection results retain typed definitions, so [local

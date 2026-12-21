@@ -92,9 +92,7 @@ internal fun Compiler.Builder.element(e: XmlElement) {
 @Suppress("ThrowsCount") // one guard per unsupported shape (bad index, empty constant/variable matrix)
 internal fun Compiler.Builder.elementMatrix(e: XmlElement, matrix: XmlElement) {
     requireAnySelectionRank(e)
-    // Matrix element uses per-axis start indices (defaulting to 0), not a single startIndex.
-    val rowOffset = e.attr("startRowIndex").ifBlank { "0" }.toInt()
-    val colOffset = e.attr("startColIndex").ifBlank { "0" }.toInt()
+    val (rowOffset, colOffset) = matrixAxisOffsets(e, matrix)
     val idxTokens = requireNotNull(e.child("index")).textContent.splitWs()
     if (idxTokens.size != 2) throw UnsupportedXcsp3Exception("element: matrix needs a 2-D <index>")
     val i = singleTermVar(idxTokens[0])
