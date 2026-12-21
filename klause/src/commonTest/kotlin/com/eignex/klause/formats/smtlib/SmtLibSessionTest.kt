@@ -358,41 +358,58 @@ class SmtLibSessionTest {
     }
 
     @Test
-    fun `numeral session options validate inputs and respect start mode and reset`() {
+    fun `numeral session options store configured values and reset to zero`() {
+        for (option in listOf(":random-seed", ":reproducible-resource-limit", ":verbosity")) {
+            val replies = ArrayList<String>()
+            val session = SmtLibSession({ SmtSessionResult("sat") }, replies::add)
+
+            session.execute(SExprReader("(set-option $option 7) (get-option $option) (reset) (get-option $option)"))
+
+            assertEquals(listOf("7", "0"), replies, option)
+        }
+    }
+
+    @Test
+    fun `random seed rejects changes after start mode`() {
         val replies = ArrayList<String>()
         val session = SmtLibSession({ SmtSessionResult("sat") }, replies::add)
 
         session.execute(SExprReader("""
             (set-option :random-seed 7)
-            (set-option :reproducible-resource-limit 50)
-            (set-option :verbosity 2)
-            (get-option :random-seed)
-            (get-option :reproducible-resource-limit)
-            (get-option :verbosity)
             (declare-const p Bool)
             (set-option :random-seed 9)
-            (set-option :reproducible-resource-limit 0)
-            (set-option :verbosity 0)
-            (set-option :verbosity (- 1))
-            (get-option :random-seed)
-            (get-option :reproducible-resource-limit)
-            (get-option :verbosity)
-            (reset)
             (get-option :random-seed)
         """.trimIndent()))
 
-        assertEquals("7", replies[0])
-        assertEquals("50", replies[1])
-        assertEquals("2", replies[2])
-        assertTrue(replies[3].startsWith("(error "))
-        assertTrue(replies[4].startsWith("(error "))
-        assertEquals("7", replies[5])
-        assertEquals("0", replies[6])
-        assertEquals("0", replies[7])
-        assertEquals("0", replies[8])
-        assertEquals(null, session.randomSeed)
-        assertEquals(0L, session.reproducibleResourceLimit)
-        assertEquals(null, session.verbosity)
+        assertTrue(replies[0].startsWith("(error "))
+        assertEquals("7", replies[1])
+        assertEquals(7L, session.randomSeed)
+    }
+
+    @Test
+    fun `reproducible resource limit and verbosity accept updates after start mode`() {
+        for (option in listOf(":reproducible-resource-limit", ":verbosity")) {
+            val replies = ArrayList<String>()
+            val session = SmtLibSession({ SmtSessionResult("sat") }, replies::add)
+
+            session.execute(SExprReader("(declare-const p Bool) (set-option $option 5) (get-option $option)"))
+
+            assertEquals(listOf("5"), replies, option)
+        }
+    }
+
+    @Test
+    fun `numeral session options reject non numeral values`() {
+        for (option in listOf(":random-seed", ":reproducible-resource-limit", ":verbosity")) {
+            val replies = ArrayList<String>()
+            val session = SmtLibSession({ SmtSessionResult("sat") }, replies::add)
+
+            session.execute(SExprReader("(set-option $option (- 1)) (set-option $option true) (get-option $option)"))
+
+            assertTrue(replies[0].startsWith("(error "), option)
+            assertTrue(replies[1].startsWith("(error "), option)
+            assertEquals("0", replies[2], option)
+        }
     }
 
     @Test
@@ -552,24 +569,29 @@ class SmtLibSessionTest {
     }
 
     @Test
-    fun `unsat core and assumption production reject disabled queries and late enables`() {
-        val replies = ArrayList<String>()
-        val session = SmtLibSession({ SmtSessionResult("unsat") }, replies::add)
+    fun `unsat core and assumption production reject late enables after start mode`() {
+        for (option in listOf(":produce-unsat-cores", ":produce-unsat-assumptions")) {
+            val replies = ArrayList<String>()
+            val session = SmtLibSession({ SmtSessionResult("unsat") }, replies::add)
 
-        session.execute(SExprReader("""
-            (declare-const p Bool)
-            (set-option :produce-unsat-cores true)
-            (set-option :produce-unsat-assumptions true)
-            (check-sat-assuming (p))
-            (get-unsat-core)
-            (get-unsat-assumptions)
-        """.trimIndent()))
+            session.execute(SExprReader("(declare-const p Bool) (set-option $option true) (get-option $option)"))
 
-        assertTrue(replies[0].startsWith("(error "))
-        assertTrue(replies[1].startsWith("(error "))
-        assertEquals("unsat", replies[2])
-        assertTrue(replies[3].startsWith("(error "))
-        assertTrue(replies[4].startsWith("(error "))
+            assertTrue(replies[0].startsWith("(error "), option)
+            assertEquals("false", replies[1], option)
+        }
+    }
+
+    @Test
+    fun `unsat core and assumption queries report errors when disabled`() {
+        for (query in listOf("get-unsat-core", "get-unsat-assumptions")) {
+            val replies = ArrayList<String>()
+            val session = SmtLibSession({ SmtSessionResult("unsat") }, replies::add)
+
+            session.execute(SExprReader("(declare-const p Bool) (check-sat-assuming (p)) ($query)"))
+
+            assertEquals("unsat", replies[0], query)
+            assertTrue(replies[1].startsWith("(error "), query)
+        }
     }
 
     @Test

@@ -214,40 +214,38 @@ class SmtLibSessionCliTest {
     }
 
     @Test
-    fun `random seed option configures the session query`() {
-        val source = File.createTempFile("smt-seed", ".smt2")
-        source.writeText("""
-            (set-option :random-seed 11)
-            (declare-const x Int)
-            (assert (<= 2 x 5))
-            (check-sat)
-        """.trimIndent())
+    fun `reproducible resource limit stops search until disabled`() {
+        val source = File.createTempFile("smt-reproducible-limit", ".smt2")
+        val script = buildString {
+            for (pigeon in 0 until 4) {
+                for (hole in 0 until 3) {
+                    appendLine("(declare-const p_${pigeon}_$hole Bool)")
+                }
+            }
+            for (pigeon in 0 until 4) {
+                appendLine("(assert (or p_${pigeon}_0 p_${pigeon}_1 p_${pigeon}_2))")
+            }
+            for (hole in 0 until 3) {
+                for (first in 0 until 4) {
+                    for (second in first + 1 until 4) {
+                        appendLine("(assert (or (not p_${first}_$hole) (not p_${second}_$hole)))")
+                    }
+                }
+            }
+            appendLine("(set-option :reproducible-resource-limit 1)")
+            appendLine("(check-sat)")
+            appendLine("(set-option :reproducible-resource-limit 0)")
+            appendLine("(check-sat)")
+        }
+        source.writeText(script)
 
         val output = try {
             captureStdout { assertEquals(0, runCli(arrayOf("-e", "cp", source.absolutePath))) }
         } finally {
             source.delete()
         }
+        val lines = output.trim().lines().filterNot { it.startsWith(";") }
 
-        assertEquals("sat", output.trim())
-    }
-
-    @Test
-    fun `reproducible resource limit option runs bounded checks deterministically`() {
-        val source = File.createTempFile("smt-reproducible", ".smt2")
-        source.writeText("""
-            (set-option :reproducible-resource-limit 500)
-            (declare-const x Int)
-            (assert (<= 2 x 5))
-            (check-sat)
-        """.trimIndent())
-
-        val output = try {
-            captureStdout { assertEquals(0, runCli(arrayOf("-e", "cp", source.absolutePath))) }
-        } finally {
-            source.delete()
-        }
-
-        assertEquals("sat", output.trim())
+        assertEquals(listOf("unknown", "unsat"), lines)
     }
 }
