@@ -95,7 +95,9 @@ internal object OpbFormat : ProblemFormat {
     override fun ingest(file: File): Ingested {
         val settings = KlauseConfig.current.problemSettings()
         return when (val prepared = Opb.parse(CorpusFiles.readText(file)).prepare(settings)) {
-            is DeferredSourceOutcome.Ready -> Ingested(prepared.attachment.originalSource as Problem, prepared.objective)
+            is DeferredSourceOutcome.Ready -> Ingested(
+                prepared.attachment.originalSource as Problem, prepared.objective,
+            )
             is DeferredSourceOutcome.Refuted -> Ingested(refutedBenchProblem(prepared.semantics, settings))
             is DeferredSourceOutcome.Declined -> error("OPB preparation declined: ${prepared.reason}")
         }
