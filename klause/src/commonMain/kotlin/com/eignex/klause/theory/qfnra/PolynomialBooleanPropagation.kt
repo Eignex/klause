@@ -14,6 +14,7 @@ internal class PolynomialBooleanPropagation(
     trackWitnesses: Boolean = false,
 ) {
     private val values = IntArray(nodes.size) { UNASSIGNED }
+    private val levels = IntArray(nodes.size)
     private val parents = List(nodes.size) {
         arithmetic.step()
         ArrayList<Int>()
@@ -27,10 +28,16 @@ internal class PolynomialBooleanPropagation(
     private val witnesses = if (trackWitnesses) PolynomialBooleanWitness(nodes, values, parents, arithmetic) else null
 
     val trailSize: Int get() = trail.size
+    val currentLevel: Int get() = choices.size
+    val hasPending: Boolean get() = pending.isNotEmpty()
     var numericChanges: Long = 0
         private set
 
     fun value(index: Int): Int = values[index]
+
+    fun decisionLevel(index: Int): Int = levels[index]
+
+    fun trailAt(position: Int): Int = trail[position]
 
     fun witnessed(index: Int): Boolean = checkNotNull(witnesses).witnessed(index)
 
@@ -78,6 +85,7 @@ internal class PolynomialBooleanPropagation(
         arithmetic.step()
         if (values[index] != UNASSIGNED) return values[index] == value
         values[index] = value
+        levels[index] = choices.size
         witnesses?.changed(index)
         if (nodes[index] is FormulaNode.Atom) numericChanges++
         trail.add(index)
