@@ -9,25 +9,6 @@ import com.eignex.klause.propagation.RETAINED_REASON_TERMS
 import com.eignex.klause.propagation.boundLiteral
 import com.eignex.klause.propagation.exclusionLiteral
 import com.eignex.util.arrays.emptyIntArray
-import com.eignex.util.collections.IntArrayList
-import com.eignex.util.collections.IntHashSet
-import com.eignex.util.collections.LongHashSet
-
-internal class HallReasonScratch {
-    val values = LongHashSet()
-    val literals = IntArrayList()
-    private val seen = IntHashSet()
-
-    fun add(lit: Int) {
-        if (lit != Lit.NONE && seen.add(lit)) literals.add(lit)
-    }
-
-    fun clear() {
-        values.clear()
-        literals.clear()
-        seen.clear()
-    }
-}
 
 internal inline fun PropagationState.withHallScratch(build: HallReasonScratch.() -> Unit): IntArray {
     val scratch = hallReasonScratch ?: HallReasonScratch()
