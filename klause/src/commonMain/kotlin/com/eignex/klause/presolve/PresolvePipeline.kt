@@ -12,7 +12,6 @@ import com.eignex.klause.propagation.BuiltInPropagationProjectionProvider
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.baked
-import com.eignex.klause.propagation.difference.withDifferenceSystem
 import com.eignex.klause.propagation.reusesBake
 import com.eignex.klause.propagation.rootConstructionEntries
 import com.eignex.klause.solver.PreparedFactorProjections
@@ -389,31 +388,7 @@ object PresolvePipeline {
         // The base bake is not a presolve reduction (the solve boundary re-runs it), so when nothing beyond it
         // changed, report no change and let the caller keep its raw problem.
         val onlyBaseBake = current === seeded && prebaked === sourceProblem && seeded === baked
-        // The joint difference system is appended here rather than by a round pass: it mentions every
-        // variable its edges touch, so between rounds it would hold those variables against affine
-        // elimination. After the fixpoint there is no pass left to block.
-        val reduced = current
-        val posted = if (!infeasible && config.resolved(PresolvePass.POST_DIFFERENCE_SYSTEM, context)) {
-            presolveBudget.observeTransform(
-                PresolvePass.POST_DIFFERENCE_SYSTEM, reduced, cancellation,
-                eligible = { reduced.numBoolVars > 0 && reduced.numIntVars >= 2 },
-                unchanged = { reduced },
-                output = { it },
-            ) {
-                reduced.withDifferenceSystem(cancellation) { extra ->
-                    val admitted = cancellation.presolveBudget()?.admitsRootConstruction(
-                        reduced, cancellation, appendedFactor = extra,
-                    ) != false
-                    if (!admitted) cancellation.interruptPresolveInvocation()
-                    admitted
-                }
-            }
-        } else {
-            reduced
-        }
-        if ((current === sourceProblem || onlyBaseBake) && sourceProblem === problem && !infeasible &&
-            posted === reduced
-        ) {
+        if ((current === sourceProblem || onlyBaseBake) && sourceProblem === problem && !infeasible) {
             // The step-0 bake still ran; reporting its time keeps that cost from being misattributed to
             // the rest of the phase on a no-op presolve.
             return PresolveOutcome(
@@ -425,27 +400,23 @@ object PresolvePipeline {
         }
 
         val passes = firedPasses.toList() +
-            (if (!harvest.isEmpty) listOf("lp-harvest") else emptyList()) +
-            (if (posted !== reduced) listOf(PresolvePass.POST_DIFFERENCE_SYSTEM.id) else emptyList())
+            (if (!harvest.isEmpty) listOf("lp-harvest") else emptyList())
         val stats = PresolveStats(
             passes = passes,
-            // Counted against the reduced problem: the appended system is redundant with the rows it
-            // reads, so it is not a constraint the reductions failed to remove.
-            constraintsRemoved = problem.factors.size - reduced.factors.size,
+            constraintsRemoved = problem.factors.size - current.factors.size,
             infeasible = infeasible || harvest.rootInfeasible,
             lpHarvest = harvest.takeUnless { it.isEmpty },
             componentProofRefuted = componentRefuted,
             lpStats = harvestStats,
             bakeElapsed = bakeElapsed,
         )
-        if (posted !== current) mappings.add(SourceMapping(current, posted, TransformationGuarantees.IDENTITY))
         val mapping = mappings.reduce { acc, next -> acc.then(next) }
         return PresolveOutcome(
-            posted,
-            { mapping.reconstructFrom(posted, it) },
+            current,
+            { mapping.reconstructFrom(current, it) },
             stats,
             changed = true,
-            objective = refit(currentObjective, posted),
+            objective = refit(currentObjective, current),
         ).also { it.mapping = mapping }
     }
 }

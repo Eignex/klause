@@ -21,7 +21,6 @@ import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.validation.FinitePointCheck
 import com.eignex.klause.solver.validation.FiniteSourceAcceptance
 import com.eignex.klause.solver.validation.capturedRealAcceptance
-import com.eignex.klause.solver.withRealDifferenceSystem
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayList
@@ -926,7 +925,7 @@ private fun FiniteExecutionRequest.child(
         modelBounds = model.intBounds, cancellation = childCancellation, settings = model.settings,
         projectionProviders = block.selection.providers, projectionSelection = block.selection::forEngineView,
         semantics = model.semantics,
-    ).withRealDifferenceSystem(childCancellation)
+    )
     if (childCancellation()) return null
     val cost = if (childOptimize) objective?.let(block::objective) else null
     val plan = baked.prepareExecutionPlan(cost, preferFinite = true, cancellation = childCancellation)

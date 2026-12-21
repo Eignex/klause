@@ -11,7 +11,6 @@ import com.eignex.klause.factor.table.*
 import com.eignex.klause.factor.tree.RootedTree
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.impliedLinearRows
-import com.eignex.klause.propagation.difference.DifferenceSystem
 import com.eignex.klause.solver.RelaxationCapability
 
 /** Selects model-facing relaxation emission; null contributes no relaxation. */
@@ -59,7 +58,7 @@ object BuiltInRelaxationProjectionProvider : RelaxationProjectionProvider {
         }
         is DivMod, is Inverse, is ValuePrecede, is RealFunction, is ComparisonClause,
         is Xor, is LexLess, is Sort, is AllDifferentTuples, is RealFiniteDomain, is ObjectiveBoundFactor,
-        is GaussianXor, is DifferenceSystem, is SymmetryHandling -> null
+        is GaussianXor, is SymmetryHandling -> null
         else -> if (factor.impliedLinearRows.isNotEmpty()) sound else null
     }
 }

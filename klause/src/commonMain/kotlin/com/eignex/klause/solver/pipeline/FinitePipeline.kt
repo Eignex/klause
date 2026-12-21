@@ -23,11 +23,9 @@ import com.eignex.klause.propagation.reusesBake
 import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.result.PresolveInvocationOutcome
 import com.eignex.klause.solver.result.PresolveLane
 import com.eignex.klause.solver.result.PresolvePreparationStage
 import com.eignex.klause.solver.result.PresolveStats
-import com.eignex.klause.solver.withRealDifferenceSystem
 import com.eignex.klause.util.ExecutionControl
 import kotlin.time.Duration
 import kotlin.time.TimeSource
@@ -282,27 +280,14 @@ object FinitePipeline {
                 if (unsupportedModelPlan != null) it.executionPlan = unsupportedModelPlan
             }
         }
-        // Difference guidance adds a redundant factor with private vertices spanning the real rows.
         val layout = if (optionalEngineBake || outcome.stats.infeasible) null else {
             val selection = (bakedModel as? BakedProblem)?.factorProjections
                 ?: plan.factorProjections.forEngineView(bakedModel)
             selection.independentLayout(request.solveCancellation, request.presolveBudget, PresolveLane.FINITE)
         }
-        val finiteModel = if (!outcome.stats.infeasible && bakedModel is BakedProblem) {
-            request.presolveBudget.observePreparation(
-                PresolvePreparationStage.REAL_DIFFERENCE, PresolveLane.FINITE, bakedModel,
-                request.solveCancellation, output = { it },
-            ) { token, observation ->
-                bakedModel.withRealDifferenceSystem(token) { observation.preparationInterrupted() }.also {
-                    if (it === bakedModel) observation?.outcome = if (
-                        bakedModel.numRealVars !in 1..10000 || bakedModel.semantics.relaxesFeasibility
-                    ) PresolveInvocationOutcome.ELIGIBILITY_SKIP else PresolveInvocationOutcome.COMPLETE_MISS
-                }
-            }
-        } else bakedModel
+        val finiteModel = bakedModel
         // A no-op presolve retains the unbaked model. A source rewrite still needs to lift the engine's witness.
-        val rebindMapping = finiteModel !== bakedModel ||
-            (sourceMapping != null && sourceToPresolved.target !== finiteModel)
+        val rebindMapping = sourceMapping != null && sourceToPresolved.target !== finiteModel
         val mapping = if (rebindMapping) {
             sourceToPresolved.then(
                 SourceMapping(sourceToPresolved.target, finiteModel, TransformationGuarantees.IDENTITY),

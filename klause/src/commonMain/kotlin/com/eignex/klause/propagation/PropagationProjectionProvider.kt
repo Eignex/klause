@@ -10,7 +10,6 @@ import com.eignex.klause.factor.symmetry.SymmetryHandling
 import com.eignex.klause.factor.table.*
 import com.eignex.klause.factor.tree.RootedTree
 import com.eignex.klause.ir.Factor
-import com.eignex.klause.propagation.difference.DifferenceSystem
 import com.eignex.klause.solver.AssignmentCheckCapability
 import com.eignex.klause.solver.CONTINUOUS_ENFORCEMENT
 import com.eignex.klause.solver.PropagationCapability
@@ -118,7 +117,7 @@ object BuiltInPropagationProjectionProvider : PropagationProjectionProvider {
         is Table, is RootedTree, is Mdd, is Regular, is GlobalCardinality, is NValue,
         is SymmetricAllDifferent, is Inverse, is ValuePrecede -> domain
         is Circuit, is Cumulative, is Diffn, is ComparisonClause, is Xor, is LexLess, is Sort,
-        is AllDifferentTuples, is GaussianXor, is DifferenceSystem, is SymmetryHandling -> filtering
+        is AllDifferentTuples, is GaussianXor, is SymmetryHandling -> filtering
         is Propagator -> custom
         else -> null
     }

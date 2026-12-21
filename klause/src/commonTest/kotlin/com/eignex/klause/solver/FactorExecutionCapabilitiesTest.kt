@@ -1,6 +1,5 @@
 package com.eignex.klause.solver
 
-import com.eignex.klause.arithmetic.difference.DifferenceEdge
 import com.eignex.klause.factor.arithmetic.*
 import com.eignex.klause.factor.bool.*
 import com.eignex.klause.factor.circuit.Circuit
@@ -26,7 +25,6 @@ import com.eignex.klause.lp.relaxation.RootDomains
 import com.eignex.klause.model.PbOp
 import com.eignex.klause.propagation.NoPropagator
 import com.eignex.klause.propagation.Propagator
-import com.eignex.klause.propagation.difference.DifferenceSystem
 import com.eignex.klause.propagation.propagatorProjection
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.util.numbers.BIG_ONE
@@ -147,7 +145,6 @@ class FactorExecutionCapabilitiesTest {
                 MutableObjectiveBound(0),
             ) to objective,
             GaussianXor(listOf(Xor(literals, 1))) to redundant,
-            DifferenceSystem(listOf(DifferenceEdge(0, 1, 0))) to redundant,
             SymmetryHandling(listOf(intArrayOf(1, 0) to intArrayOf(1, 0))) to redundant,
             Abs(0, 1) to domainLp,
             Abs(wide[0], wide[1]) to boundsLp,

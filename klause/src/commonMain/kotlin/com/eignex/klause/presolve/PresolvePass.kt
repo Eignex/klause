@@ -435,19 +435,6 @@ enum class PresolvePass(
         preservesSolutionSet = true,
         autoEligible = true,
     ),
-
-    /**
-     * Posts the reified difference rows as one joint difference-constraint system after the round fixpoint,
-     * since its variable mentions would block affine elimination. Redundant with the rows it reads.
-     */
-    POST_DIFFERENCE_SYSTEM(
-        "difference-system",
-        Stage.EXTERNAL,
-        Capability.FINITE,
-        PresolveTiming.FAST,
-        preservesSolutionSet = true,
-        autoEligible = true,
-    ),
     ;
 
     // Passes whose finite analysis of a model the source lane already analysed rarely reduces more: root

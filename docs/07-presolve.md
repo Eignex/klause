@@ -89,7 +89,7 @@ complexity falls below its configured abort fraction.
 | Boolean | Original-clause subsumption, implication graph, bounded variable elimination, blocked clause elimination, at-most-one clique merging, XOR unit derivation |
 | Symmetry | Symmetry breaking and objective symmetry |
 | Probing | Failed literals, integer bounds and holes, open ranges |
-| Around the rounds | Binary column substitution, LP harvest, difference-system posting |
+| Around the rounds | Binary column substitution, LP harvest |
 
 `PresolveEmphasis` selects elective cost tiers: `off` disables them, `conservative`
 applies the cheap tier once, `default` iterates cheap and moderate tiers to a
@@ -338,8 +338,8 @@ Maintained matrix counts and column changes describe yield.
 
 `PresolvePreparationStats` separately attributes pre-bake LPs, root and engine
 bakes, finite-session construction/materialization, source encoder rebuilding,
-finite exact-real difference assembly and source descriptor selection, row
-installation and ownership, including with elective passes disabled.
+and source descriptor selection, row installation and ownership, including with
+elective passes disabled.
 Nested observations own their time and work exclusively. Pass work, preparation
 phase work and any unattributed remainder account for the phase total.
 

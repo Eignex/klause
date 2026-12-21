@@ -89,7 +89,6 @@ internal enum class FactorKind {
     SYMMETRY_HANDLING,
     OBJECTIVE_BOUND,
     COMPARISON_CLAUSE,
-    DIFFERENCE_SYSTEM,
     ABS,
     GRID_ABS,
     EXACT_SEARCH_ROW,

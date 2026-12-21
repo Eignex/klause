@@ -14,7 +14,6 @@ import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.PresolvePass
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.propagation.difference.DifferenceSystem
 import com.eignex.klause.solver.ProblemProfile
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.pipeline.FiniteEngine
@@ -107,7 +106,7 @@ class ArmNeedsTest {
     }
 
     @Test
-    fun `binary cost channels should retain the linear companion beside difference propagation`() {
+    fun `binary cost channels should retain the linear companion`() {
         val source = Problem(
             0, 3, arrayOf(IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 2)),
             listOf(
@@ -117,7 +116,7 @@ class ArmNeedsTest {
         )
         val objective = LinearObjective(intCoefficients = longArrayOf(3, 5))
         val config = PresolveConfig(overrides = PresolvePass.entries.associateWith {
-            it == PresolvePass.SUBSTITUTE_BINARY_COLUMNS || it == PresolvePass.POST_DIFFERENCE_SYSTEM
+            it == PresolvePass.SUBSTITUTE_BINARY_COLUMNS
         })
         val prepared = FinitePipeline.prepare(FinitePipelineRequest(source, FiniteEngine.MIXED, objective, config))
         val model = prepared.executableProblem()
@@ -125,7 +124,6 @@ class ArmNeedsTest {
 
         val arms = PortfolioComposition.compose(PortfolioScenario.sequential(Kind.COP), facts)
 
-        assertTrue(model.factors.any { it is DifferenceSystem })
         assertTrue(arms.any { it.label == "lp-aggressive" })
         assertTrue(arms.any { it.label == "core-guided" })
     }

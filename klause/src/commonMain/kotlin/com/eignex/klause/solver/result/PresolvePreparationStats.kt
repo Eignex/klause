@@ -25,9 +25,6 @@ enum class PresolvePreparationStage {
     /** Reconstruction of source encoders and component ownership. */
     SOURCE_ENCODER,
 
-    /** Assembly of exact-real difference guidance for a finite projection. */
-    REAL_DIFFERENCE,
-
     /** Descriptor selection and retained-factor validation for source planning. */
     SOURCE_SELECTION,
 
