@@ -39,9 +39,9 @@ internal class AtomStore(numIntVars: Int) {
     // when its watched literal becomes false is satisfied and needs no wake.
     val blockersByLit: ArrayList<IntArrayList?> = ArrayList()
 
-    // Position of a factor in an atom posting, keyed by `packWatch(factor, slot)`. A watch move finds its entry without
-    // scanning a posting that every clause over a common bound shares. An entry is checked against the posting before
-    // use and repaired by a scan, so a path that reorders postings without updating it costs time, never a wrong watch.
+    // Position of a factor in a long atom posting, keyed by `packWatch(factor, slot)`. A watch move finds its entry
+    // without scanning a posting that every clause over a common bound shares. An entry is checked against the posting
+    // before use and repaired by a scan, so a missing or stale entry costs time, never a wrong watch.
     val watchPositions: MutableLongIntMap = MutableLongIntMap()
 
     // Dense by int-var id so the post-tighten wake path pays no boxed hash probe.

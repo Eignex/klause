@@ -118,7 +118,9 @@ internal fun PropagationState.refreshAtomBlocker(factorId: Int, watched: Int, bl
     if (position >= 0) checkNotNull(atoms.blockersByLit[index])[position] = blocker
 }
 
+// A short posting scans faster than a hash probe; a longer one records the position its first scan finds.
 internal fun PropagationState.atomWatchPosition(factorId: Int, slot: Int, posting: IntArrayList): Int {
+    if (posting.size <= SCANNED_ATOM_POSTING) return posting.indexOf(factorId)
     val key = packWatch(factorId, slot)
     val recorded = atoms.watchPositions.getOrDefault(key, -1)
     if (recorded in 0 until posting.size && posting[recorded] == factorId) return recorded
@@ -129,9 +131,12 @@ internal fun PropagationState.atomWatchPosition(factorId: Int, slot: Int, postin
 
 // Runs before the swap-pop at [position], which moves the posting's last factor into that position.
 internal fun PropagationState.dropAtomWatchPosition(factorId: Int, slot: Int, posting: IntArrayList, position: Int) {
+    if (atoms.watchPositions.isEmpty()) return
     atoms.watchPositions.remove(packWatch(factorId, slot))
     val last = posting.size - 1
     if (position == last) return
     val moved = packWatch(posting[last], slot)
     if (atoms.watchPositions.containsKey(moved)) atoms.watchPositions.put(moved, position)
 }
+
+private const val SCANNED_ATOM_POSTING = 16
