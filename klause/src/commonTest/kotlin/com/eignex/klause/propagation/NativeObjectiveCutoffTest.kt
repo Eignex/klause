@@ -34,12 +34,12 @@ class NativeObjectiveCutoffTest {
     @Test
     fun `a term pinned past the slack gives analysis a reason to resolve through`() {
         val session = nativeSession(
-            5,
-            Clause(intArrayOf(Lit.make(0, false), Lit.make(4, true))),
+            4,
             Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true))),
-            Clause(intArrayOf(Lit.make(2, false), Lit.make(4, false))),
+            Clause(intArrayOf(Lit.make(1, true), Lit.make(3, true))),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(2, false), Lit.make(3, false))),
         )
-        session.holdObjectiveCutoff(longArrayOf(3, 3, 0, 0, 0), longArrayOf())
+        session.holdObjectiveCutoff(longArrayOf(3, 3, 0, 0), longArrayOf())
         session.tightenObjectiveCutoff(bigIntOf(4))
 
         val conflict = assertIs<PropagationResult.Unsat>(session.pinBool(0, true))
