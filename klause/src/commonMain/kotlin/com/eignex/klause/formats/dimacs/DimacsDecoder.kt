@@ -2,90 +2,112 @@
 
 package com.eignex.klause.formats.dimacs
 
-import com.eignex.klause.config.KlauseConfig
 import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.ir.BoolFoldDefinition
-import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.Factor
-import com.eignex.klause.ir.LinearObjectiveSpec
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.ProblemSettings
-import com.eignex.klause.ir.SemanticOverrides
-import com.eignex.klause.ir.SourceSemanticsOwner
-import com.eignex.klause.lowering.WeightedUnitCosts
-import com.eignex.klause.lowering.appendClauseViolationDefinition
-import com.eignex.klause.lowering.postContradiction
+import com.eignex.klause.ir.WeightedClauseSource
+import com.eignex.klause.solver.objective.evaluateCost
+import com.eignex.klause.solver.pipeline.DeferredSourceOutcome
+import com.eignex.klause.solver.pipeline.SourceAttachment
+import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.collections.LongArrayList
 
-/** A WCNF document lowered to hard clauses and a weighted soft-clause objective. */
-data class WcnfProblem(
-    /** Compiled solver problem. */
-    val problem: Problem,
-    /** Soft-clause objective. */
-    val objective: LinearObjectiveSpec,
-    /** Number of original, non-relaxation variables. */
-    val numOriginalBoolVars: Int,
-    /** Exact soft-clause violation definitions over original literals. */
-    val boolFolds: List<BoolFoldDefinition> = emptyList(),
-) : SourceSemanticsOwner {
-    /** Effective interpretation captured by the lowered source. */
-    override val semantics: EffectiveSourceSemantics get() = problem.semantics
-
-    /** Construct a problem without soft-clause fold metadata. */
-    constructor(problem: Problem, objective: LinearObjectiveSpec, numOriginalBoolVars: Int) :
-        this(problem, objective, numOriginalBoolVars, emptyList())
-
-    /** Copy the core fields while retaining [boolFolds]. */
-    fun copy(
-        problem: Problem = this.problem,
-        objective: LinearObjectiveSpec = this.objective,
-        numOriginalBoolVars: Int = this.numOriginalBoolVars,
-    ): WcnfProblem = WcnfProblem(problem, objective, numOriginalBoolVars, boolFolds)
+internal fun lowerCnfDocument(
+    document: CnfDocument,
+    settings: ProblemSettings,
+    cancellation: ExecutionControl,
+): DeferredSourceOutcome {
+    if (cancellation()) return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
+    if (document.triviallyUnsat) return DeferredSourceOutcome.Refuted(document.semantics)
+    val factors = ArrayList<Factor>(document.clauses.size)
+    for (clause in document.clauses) {
+        cancellation.charge(clause.size.toLong().coerceAtLeast(1L))
+        if (cancellation()) return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
+        factors.add(Clause(clause))
+    }
+    if (cancellation()) return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
+    val problem = Problem(
+        document.numBoolVars,
+        0,
+        emptyArray(),
+        factors.toTypedArray(),
+        settings = settings,
+        semantics = document.semantics,
+    )
+    return DeferredSourceOutcome.Ready(SourceAttachment(problem))
 }
 
-/** Lower this parsed CNF document to a solver problem. */
-fun CnfDocument.toProblem(
-    settings: ProblemSettings = KlauseConfig.current.problemSettings(),
-    semanticOverrides: SemanticOverrides = SemanticOverrides(),
-): Problem {
-    val semantics = dimacsSemantics.resolve(semanticOverrides)
-    val totalVars = numBoolVars + if (triviallyUnsat) 1 else 0
-    val factors = ArrayList<Factor>(clauses.size + if (triviallyUnsat) 2 else 0)
-    clauses.mapTo(factors, ::Clause)
-    if (triviallyUnsat) factors.postContradiction(numBoolVars)
-    return Problem(totalVars, 0, emptyArray(), factors.toTypedArray(), settings = settings, semantics = semantics)
-}
-
-/** Lower this parsed WCNF document to hard clauses and a weighted soft-clause objective. */
-fun WcnfDocument.toProblem(
-    settings: ProblemSettings = KlauseConfig.current.problemSettings(),
-    semanticOverrides: SemanticOverrides = SemanticOverrides(),
-): WcnfProblem {
-    val semantics = wcnfSemantics.resolve(semanticOverrides)
-    val units = WeightedUnitCosts(numOriginalBoolVars, fixedCost)
-    val direct = BooleanArray(softClauses.size)
-    val unitWeight = softClauses.firstOrNull()?.weight
-    if (softClauses.all { it.weight == unitWeight }) {
-        for ((index, soft) in softClauses.withIndex()) {
-            direct[index] = soft.literals.size == 1 && units.fold(soft.literals[0], soft.weight)
+internal fun lowerWcnfDocument(
+    document: WcnfDocument,
+    settings: ProblemSettings,
+    cancellation: ExecutionControl,
+): DeferredSourceOutcome {
+    if (cancellation()) return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
+    if (document.triviallyUnsat) return DeferredSourceOutcome.Refuted(document.semantics)
+    val hardFactors = ArrayList<Factor>(document.hardClauses.size)
+    for (clause in document.hardClauses) {
+        cancellation.charge(clause.size.toLong().coerceAtLeast(1L))
+        if (cancellation()) return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
+        hardFactors.add(Clause(clause))
+    }
+    val softLiterals = ArrayList<IntArray>(document.softClauses.size)
+    val softWeights = LongArrayList(document.softClauses.size)
+    var fixedCost = document.fixedCost
+    for (soft in document.softClauses) {
+        cancellation.charge(soft.literals.size.toLong().coerceAtLeast(1L))
+        if (cancellation()) return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
+        if (soft.weight == 0L) continue
+        if (soft.literals.isEmpty()) {
+            if (fixedCost > Long.MAX_VALUE - soft.weight) {
+                return DeferredSourceOutcome.Declined(
+                    TerminationReason.RepresentationDeclined,
+                    "DIMACS wcnf fixed objective cost exceeds the supported 64-bit range",
+                )
+            }
+            fixedCost += soft.weight
+            continue
+        }
+        val normalized = normalizedSoftClause(soft.literals.copyOf())
+        if (normalized != null) {
+            softLiterals.add(normalized)
+            softWeights.add(soft.weight)
         }
     }
-    val relaxedClauses = direct.count { !it }
-    val totalVars = numOriginalBoolVars + relaxedClauses + if (triviallyUnsat) 1 else 0
-    val factors = ArrayList<Factor>(hardClauses.size + relaxedClauses + if (triviallyUnsat) 2 else 0)
-    hardClauses.mapTo(factors, ::Clause)
-    units.reserveColumns(totalVars)
-    val boolFolds = ArrayList<BoolFoldDefinition>(relaxedClauses)
-    var relax = numOriginalBoolVars
-    for ((index, soft) in softClauses.withIndex()) {
-        if (direct[index]) continue
-        boolFolds.add(appendClauseViolationDefinition(soft.literals, relax) { factors.add(it) })
-        units.priceGuard(relax++, soft.weight)
-    }
-    if (triviallyUnsat) factors.postContradiction(numOriginalBoolVars + relaxedClauses)
-    return WcnfProblem(
-        Problem(totalVars, 0, emptyArray(), factors.toTypedArray(), settings = settings, semantics = semantics),
-        units.objective(),
-        numOriginalBoolVars,
-        boolFolds,
+    if (cancellation()) return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
+    val problem = Problem(
+        document.numOriginalBoolVars,
+        0,
+        emptyArray(),
+        hardFactors.toTypedArray(),
+        settings = settings,
+        semantics = document.semantics,
     )
+    val weighted = WeightedClauseSource(
+        problem,
+        document.numOriginalBoolVars,
+        softLiterals.toTypedArray(),
+        softWeights.toLongArray(),
+        fixedCost,
+    )
+    return DeferredSourceOutcome.Ready(
+        SourceAttachment(weighted),
+        exactObjectiveValue = weighted::evaluateCost,
+    )
+}
+
+private fun normalizedSoftClause(literals: IntArray): IntArray? {
+    if (literals.size == 1) return literals
+    literals.sort()
+    var size = 1
+    for (i in 1 until literals.size) {
+        val literal = literals[i]
+        val previous = literals[size - 1]
+        if (literal == previous) continue
+        if (literal == Lit.negate(previous)) return null
+        literals[size++] = literal
+    }
+    return if (size == literals.size) literals else literals.copyOf(size)
 }

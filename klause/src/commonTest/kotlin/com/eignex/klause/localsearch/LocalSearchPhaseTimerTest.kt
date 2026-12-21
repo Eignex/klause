@@ -1,7 +1,5 @@
 package com.eignex.klause.localsearch
 
-import com.eignex.klause.formats.dimacs.Dimacs
-import com.eignex.klause.formats.dimacs.toProblem
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.objective.FunctionalObjective
 import com.eignex.klause.solver.objective.LinearObjective
@@ -41,12 +39,24 @@ class LocalSearchPhaseTimerTest {
 
     @Test
     fun `generic functional scoring should report completed evaluator calls`() {
-        val source = Dimacs.parseWcnf("7 1 2 0\n").toProblem()
-        val sweep = assertNotNull(DefinitionalSweep.infer(source.problem, boolFolds = source.boolFolds))
+        val problem = com.eignex.klause.ir.Problem(
+            3,
+            0,
+            emptyArray(),
+            arrayOf(
+                com.eignex.klause.factor.bool.Clause(intArrayOf(0, 2, 4)),
+                com.eignex.klause.factor.bool.Clause(intArrayOf(1, 5)),
+                com.eignex.klause.factor.bool.Clause(intArrayOf(3, 5)),
+            ),
+        )
+        val folds = listOf(
+            com.eignex.klause.ir.BoolFoldDefinition.takeLiterals(2, intArrayOf(1, 3), isAnd = true),
+        )
+        val sweep = assertNotNull(DefinitionalSweep.infer(problem, boolFolds = folds))
         val objective = assertIs<FunctionalObjective>(
             sweep.functionalObjective(LinearObjective(boolWeights = longArrayOf(0L, 0L, 7L))),
         )
-        val state = LocalSearchState(source.problem.bake(), Random(0))
+        val state = LocalSearchState(problem.bake(), Random(0))
         val timer = LocalSearchPhaseTimer { 0L }
         state.phaseTimer = timer
 

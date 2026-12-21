@@ -1,6 +1,5 @@
 package com.eignex.klause.formats.opb
 
-import com.eignex.klause.config.KlauseConfig
 import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
 import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.ir.BoolFoldDefinition
@@ -8,14 +7,18 @@ import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.IntegerConstants
 import com.eignex.klause.ir.LinearObjectiveSpec
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.ProblemSettings
-import com.eignex.klause.ir.SemanticOverrides
-import com.eignex.klause.ir.SourceSemanticsOwner
 import com.eignex.klause.ir.constsOf
 import com.eignex.klause.lowering.ProblemBuilder
 import com.eignex.klause.lowering.tseitinAnd
 import com.eignex.klause.model.PbOp
+import com.eignex.klause.solver.objective.toLinearObjective
+import com.eignex.klause.solver.pipeline.DeferredSourceOutcome
+import com.eignex.klause.solver.pipeline.SourceAttachment
+import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.numbers.BIG_ZERO
@@ -26,47 +29,48 @@ import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.toLongExact
 import com.eignex.util.numbers.unaryMinus
 
-/** An OPB source document lowered to a solver problem. */
-data class OpbProblem(
-    /** Compiled solver problem. */
-    val problem: Problem,
-    /** Objective, or null for satisfaction instances. */
-    val objective: LinearObjectiveSpec?,
-    /** AND-indicator definitions for product terms. */
-    val boolFolds: List<BoolFoldDefinition> = emptyList(),
-    /** Number of source Boolean variables, excluding auxiliary indicators. */
-    val numDeclaredVars: Int = 0,
-) : SourceSemanticsOwner {
-    /** Effective interpretation captured by the lowered source. */
-    override val semantics: EffectiveSourceSemantics get() = problem.semantics
-}
-
-/** Raised when a parsed OPB document cannot be represented by the lowering. */
-class OpbLoweringException(msg: String) : IllegalArgumentException("OPB: $msg")
-
 internal object OpbDecoder {
 
-    fun decode(
+    fun prepare(
         document: OpbDocument,
-        settings: ProblemSettings = KlauseConfig.current.problemSettings(),
-        semantics: EffectiveSourceSemantics = opbSemantics.resolve(),
-    ): OpbProblem {
-        val top = (document.statements.lastOrNull { it is OpbStatement.SoftHeader } as? OpbStatement.SoftHeader)?.top
-        val hasNegativeCost = top != null && top > 0L && document.statements.any {
-            ((it as? OpbStatement.Constraint)?.softCost ?: 0L) < 0L
+        settings: ProblemSettings,
+        cancellation: ExecutionControl,
+    ): DeferredSourceOutcome {
+        if (cancellation()) return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
+        var top: Long? = null
+        var hasNegativeCost = false
+        for (statement in document.statements) {
+            cancellation.charge(1L)
+            if (cancellation()) return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
+            when (statement) {
+                is OpbStatement.SoftHeader -> top = statement.top
+                is OpbStatement.Constraint -> if ((statement.softCost ?: 0L) < 0L) hasNegativeCost = true
+                is OpbStatement.Objective -> Unit
+            }
         }
-        return Lowering(document.numDeclaredVars, settings, semantics, top, !hasNegativeCost).run {
-            document.statements.forEach(::accept)
-            finish()
+        val lowering = Lowering(
+            document.numDeclaredVars,
+            settings,
+            document.semantics,
+            top,
+            nonnegativeCosts = !hasNegativeCost,
+            cancellation = cancellation,
+        )
+        for (statement in document.statements) {
+            if (!lowering.accept(statement)) {
+                return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
+            }
         }
+        return lowering.finish()
     }
 
-    class Lowering(
-        private val numDeclaredVars: Int,
+    private class Lowering(
+        numDeclaredVars: Int,
         settings: ProblemSettings,
         semantics: EffectiveSourceSemantics,
-        private val expectedSoftTop: Long?,
-        nonnegativeCosts: Boolean = true,
+        expectedSoftTop: Long?,
+        nonnegativeCosts: Boolean,
+        private val cancellation: ExecutionControl,
     ) {
         private val builder = ProblemBuilder(settings, semantics).apply { reserveBoolVars(numDeclaredVars) }
         private val boolFolds = ArrayList<BoolFoldDefinition>()
@@ -80,22 +84,27 @@ internal object OpbDecoder {
         private val softCosts = LongArrayList()
         private val softViolations = IntArrayList()
 
-        fun accept(statement: OpbStatement) {
-            when (statement) {
+        fun accept(statement: OpbStatement): Boolean {
+            if (cancellation()) return false
+            return when (statement) {
                 is OpbStatement.Objective -> {
                     hasObjective = true
                     addObjective(statement.terms)
                 }
 
-                is OpbStatement.SoftHeader -> softTop = statement.top
+                is OpbStatement.SoftHeader -> {
+                    cancellation.charge(1L)
+                    softTop = statement.top
+                    !cancellation()
+                }
 
                 is OpbStatement.Constraint -> addConstraint(statement.relation, statement.softCost)
             }
         }
 
-        private fun addConstraint(relation: OpbRelation, softCost: Long?) {
+        private fun addConstraint(relation: OpbRelation, softCost: Long?): Boolean {
             val terms = relation.terms
-            val literals = lowerLiterals(terms)
+            val literals = lowerLiterals(terms) ?: return false
             if (softCost != null) hasObjective = true
             // A single penalty at or above the top excludes a violation even when every other row holds.
             val hardened = softCost != null && hardeningTop != null && softCost >= hardeningTop
@@ -121,41 +130,92 @@ internal object OpbDecoder {
                 softCosts.add(cost)
                 softViolations.add(Lit.make(sat, positive = false))
             }
+            return !cancellation()
         }
 
-        fun finish(): OpbProblem {
+        fun finish(): DeferredSourceOutcome {
+            if (cancellation()) return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
             val top = softTop
-            if (top != expectedSoftTop) throw OpbFormatException("soft top changed between input passes")
             if (top != null && softViolations.size > 0) {
-                if (top == Long.MIN_VALUE) throw OpbLoweringException("OPB soft top is too small: $top")
+                if (top == Long.MIN_VALUE) {
+                    return DeferredSourceOutcome.Declined(
+                        TerminationReason.RepresentationDeclined,
+                        "OPB soft top is too small: $top",
+                    )
+                }
                 builder.factors += PseudoBoolean(softCosts.toLongArray(), softViolations.toIntArray(), PbOp.LE, top - 1)
             }
-            val objective = if (hasObjective) buildObjective() else null
-            return OpbProblem(builder.build(), objective, boolFolds, numDeclaredVars)
+            val objective = if (hasObjective) {
+                when (val built = buildObjective()) {
+                    is ObjectiveResult.Ready -> built.spec
+                    is ObjectiveResult.Declined -> return built.outcome
+                }
+            } else null
+            if (cancellation()) return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
+            val problem = builder.build()
+            val attachment = SourceAttachment(problem, emptyIntArray(), boolFolds)
+            return DeferredSourceOutcome.Ready(
+                attachment = attachment,
+                objective = objective?.toLinearObjective(),
+                sense = if (objective != null) ObjectiveSense.MINIMIZE else null,
+            )
         }
 
-        private fun buildObjective(): LinearObjectiveSpec {
+        private sealed interface ObjectiveResult {
+            class Ready(val spec: LinearObjectiveSpec) : ObjectiveResult
+            class Declined(val outcome: DeferredSourceOutcome.Declined) : ObjectiveResult
+        }
+
+        private fun buildObjective(): ObjectiveResult {
             val weights = LongArray(builder.numBoolVars)
             for (index in 0 until softViolations.size) {
+                cancellation.charge(1L)
+                if (cancellation()) {
+                    return ObjectiveResult.Declined(DeferredSourceOutcome.Declined(TerminationReason.Cancelled))
+                }
                 val variable = Lit.variable(softViolations[index])
                 val cost = softCosts[index]
                 val explicit = objectiveWeights.remove(variable)
                 weights[variable] = if (explicit == null && cost != Long.MIN_VALUE) {
                     -cost
                 } else {
-                    requireLong((explicit ?: BIG_ZERO) + -bigIntOf(cost), "objective coefficient")
+                    val combined = (explicit ?: BIG_ZERO) + -bigIntOf(cost)
+                    if (!combined.fitsLong()) return overflow("objective coefficient", combined)
+                    combined.toLongExact()
                 }
             }
-            objectiveWeights.forEach { (v, w) -> weights[v] = requireLong(w, "objective coefficient") }
-            return LinearObjectiveSpec.takeBoolWeights(weights, requireLong(objectiveConstant, "objective constant"))
+            for ((variable, weight) in objectiveWeights) {
+                cancellation.charge(1L)
+                if (cancellation()) {
+                    return ObjectiveResult.Declined(DeferredSourceOutcome.Declined(TerminationReason.Cancelled))
+                }
+                if (!weight.fitsLong()) return overflow("objective coefficient", weight)
+                weights[variable] = weight.toLongExact()
+            }
+            if (!objectiveConstant.fitsLong()) return overflow("objective constant", objectiveConstant)
+            return ObjectiveResult.Ready(LinearObjectiveSpec.takeBoolWeights(weights, objectiveConstant.toLongExact()))
         }
 
-        private fun addObjective(terms: List<OpbTerm>) {
+        private fun overflow(role: String, value: BigInt): ObjectiveResult.Declined = ObjectiveResult.Declined(
+            DeferredSourceOutcome.Declined(
+                TerminationReason.RepresentationDeclined,
+                "OPB $role exceeds the supported 64-bit range: '$value'",
+            ),
+        )
+
+        private fun addObjective(terms: List<OpbTerm>): Boolean {
             if (terms is OpbTerms) {
-                for (index in terms.indices) addObjectiveTerm(terms.coefficient(index), literalFor(terms, index))
+                for (index in terms.indices) {
+                    val literal = literalFor(terms, index) ?: return false
+                    addObjectiveTerm(terms.coefficient(index), literal)
+                }
             } else {
-                for (term in terms) addObjectiveTerm(term.coefficient, literalFor(term.literals))
+                for (term in terms) {
+                    val literal = literalFor(term.literals) ?: return false
+                    addObjectiveTerm(term.coefficient, literal)
+                }
             }
+            return !cancellation()
         }
 
         private fun addObjectiveTerm(weight: BigInt, literal: Int) {
@@ -169,16 +229,35 @@ internal object OpbDecoder {
             }
         }
 
-        private fun lowerLiterals(terms: List<OpbTerm>): IntArray {
-            if (terms is OpbTerms) return IntArray(terms.size) { literalFor(terms, it) }
-            val iterator = terms.iterator()
-            return IntArray(terms.size) { literalFor(iterator.next().literals) }
+        private fun lowerLiterals(terms: List<OpbTerm>): IntArray? {
+            if (terms.isEmpty()) {
+                cancellation.charge(1L)
+                return if (cancellation()) null else emptyIntArray()
+            }
+            val result = IntArray(terms.size)
+            if (terms is OpbTerms) {
+                for (index in terms.indices) {
+                    result[index] = literalFor(terms, index) ?: return null
+                }
+            } else {
+                val iterator = terms.iterator()
+                for (index in result.indices) {
+                    result[index] = literalFor(iterator.next().literals) ?: return null
+                }
+            }
+            return result
         }
 
-        private fun literalFor(terms: OpbTerms, index: Int): Int =
-            terms.product(index)?.let { literalFor(it) } ?: terms.literal(index)
+        private fun literalFor(terms: OpbTerms, index: Int): Int? {
+            val product = terms.product(index)
+            if (product != null) return literalFor(product)
+            cancellation.charge(1L)
+            return if (cancellation()) null else terms.literal(index)
+        }
 
-        private fun literalFor(literals: IntArray): Int {
+        private fun literalFor(literals: IntArray): Int? {
+            cancellation.charge(literals.size.toLong().coerceAtLeast(1L))
+            if (cancellation()) return null
             if (literals.size == 1) return literals[0]
             val key = literals.sorted()
             return productCache.getOrPut(key) {
@@ -213,17 +292,4 @@ internal object OpbDecoder {
             const val ROW_CACHE_WIDTH = 16
         }
     }
-
-    private fun requireLong(value: BigInt, role: String): Long {
-        if (!value.fitsLong()) {
-            throw OpbLoweringException("OPB $role exceeds the supported 64-bit range: '$value'")
-        }
-        return value.toLongExact()
-    }
 }
-
-/** Lower this parsed OPB document to a solver problem. */
-fun OpbDocument.toProblem(
-    settings: ProblemSettings = KlauseConfig.current.problemSettings(),
-    semanticOverrides: SemanticOverrides = SemanticOverrides(),
-): OpbProblem = OpbDecoder.decode(this, settings, opbSemantics.resolve(semanticOverrides))

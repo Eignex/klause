@@ -14,7 +14,6 @@ import com.eignex.klause.cli.output.parseWcnfWitness
 import com.eignex.klause.formats.dimacs.Dimacs
 import com.eignex.klause.formats.dimacs.wcnfSemantics
 import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.objective.evaluateCost
 import com.eignex.klause.solver.pipeline.SourceAttachment
 import com.eignex.util.io.useSource
 
@@ -26,21 +25,18 @@ internal object WcnfMode : CliMode {
     private class Session : ModeSession {
         override fun load(path: String, context: RunContext): Solvable {
             val overrides = context.sourceOverrides(wcnfSemantics)
-            val parsed = openInputText(path).useSource {
-                Dimacs.parseWcnfSource(it, context.config.problemSettings(), semanticOverrides = overrides)
-            }
+            val document = openInputText(path).useSource { Dimacs.parseWcnf(it, overrides) }
             cliLogger(context.options.verbose, context.diagnostic, context.commentPrefix).v {
-                "parsed ${fileName(path)}: vars=${parsed.numOriginalBoolVars} " +
-                    "auxiliaries=${parsed.problem.numBoolVars - parsed.numOriginalBoolVars} " +
-                    "factors=${parsed.problem.numFactors} soft-clauses=${parsed.numSoftClauses}"
+                "parsed ${fileName(path)}: vars=${document.numOriginalBoolVars} " +
+                    "hard-clauses=${document.hardClauses.size} soft-clauses=${document.softClauses.size}"
             }
-            val render: (Sample) -> String = { s -> renderWcnfModel(parsed.numOriginalBoolVars, s) }
+            val render: (Sample) -> String = { s -> renderWcnfModel(document.numOriginalBoolVars, s) }
             return attachedSourceSolvable(
-                SourceAttachment(parsed), context,
-                { assignment -> renderWcnfModel(parsed.numOriginalBoolVars, assignment::boolValue) },
+                SourceAttachment(document, context.config.problemSettings()),
+                context,
+                { assignment -> renderWcnfModel(document.numOriginalBoolVars, assignment::boolValue) },
                 admissionElapsedMs = 0L,
                 renderFinite = render,
-                exactObjectiveValue = parsed::evaluateCost,
             )
         }
 

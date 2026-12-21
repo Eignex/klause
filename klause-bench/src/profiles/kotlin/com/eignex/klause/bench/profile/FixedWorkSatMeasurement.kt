@@ -5,12 +5,16 @@ import com.eignex.klause.backtrack.selector.ValueSelector
 import com.eignex.klause.backtrack.selector.VariableSelector
 import com.eignex.klause.bench.metric.sha256
 import com.eignex.klause.bench.report.Reports
+import com.eignex.klause.config.KlauseConfig
+import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.formats.dimacs.Dimacs
-import com.eignex.klause.formats.dimacs.toProblem
+import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.Problem
 import com.eignex.klause.portfolio.BacktrackCatalog
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.SolveResult
+import com.eignex.klause.solver.pipeline.DeferredSourceOutcome
 import com.eignex.klause.solver.result.SearchEvent
 import com.eignex.klause.solver.result.SolveStats
 import com.eignex.klause.solver.search.VarRef
@@ -128,7 +132,21 @@ object FixedWorkSatMeasurement {
         val trajectory = Trajectory(request.unit, request.limit, if (writer == null) 0 else request.traceRows, writer)
         val preparation = Meter()
         val model = try {
-            Dimacs.parse(bytes.decodeToString()).toProblem().bake(cancellation = deadline)
+            val settings = KlauseConfig.current.problemSettings()
+            val prepared = Dimacs.parse(bytes.decodeToString()).prepare(settings, deadline)
+            when (prepared) {
+                is DeferredSourceOutcome.Ready -> (prepared.attachment.originalSource as Problem)
+                    .bake(cancellation = deadline)
+                is DeferredSourceOutcome.Refuted -> Problem.of(
+                    1,
+                    0,
+                    emptyArray(),
+                    listOf(Clause(intArrayOf(Lit.make(0, true))), Clause(intArrayOf(Lit.make(0, false)))),
+                    settings = settings,
+                    semantics = prepared.semantics,
+                ).bake(cancellation = deadline)
+                is DeferredSourceOutcome.Declined -> null
+            }
         } catch (failure: CancellationException) {
             if (!deadline()) throw failure
             null

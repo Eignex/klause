@@ -1,12 +1,16 @@
 package com.eignex.klause.portfolio
 
+import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.formats.dimacs.Dimacs
-import com.eignex.klause.formats.dimacs.toProblem
+import com.eignex.klause.ir.BoolFoldDefinition
+import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.ObjectiveGuidance
 import com.eignex.klause.localsearch.strategy.Cbls
 import com.eignex.klause.localsearch.strategy.LocalSearchRecipe
+import com.eignex.klause.lowering.WeightedUnitCosts
+import com.eignex.klause.lowering.appendClauseViolationDefinition
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.Assignment
@@ -40,12 +44,23 @@ class LocalSearchWorkerBooleanCostsTest(
 ) {
     @Test
     fun `selected Boolean cost guidance should preserve the original point and objective`() {
-        val source = Dimacs.parseWcnf("7 1 2 0\n11 -1 2 0\n").toProblem()
-        val attached = if (wcnf) source.problem else Problem(source.problem.numBoolVars, 0,
-            emptyArray(), source.problem.factors)
-        val canonical = source.objective.toLinearObjective().let { if (minimize) it else it.negated() }
+        val doc = Dimacs.parseWcnf("7 1 2 0\n11 -1 2 0\n")
+        val factors = ArrayList<Factor>()
+        doc.hardClauses.mapTo(factors, ::Clause)
+        val costs = WeightedUnitCosts(doc.numOriginalBoolVars, doc.fixedCost)
+        costs.reserveColumns(doc.numOriginalBoolVars + doc.softClauses.size)
+        val boolFolds = ArrayList<BoolFoldDefinition>()
+        var relax = doc.numOriginalBoolVars
+        for (soft in doc.softClauses) {
+            boolFolds.add(appendClauseViolationDefinition(soft.literals, relax) { factors.add(it) })
+            costs.priceGuard(relax++, soft.weight)
+        }
+        val baseProblem = Problem(relax, 0, emptyArray(), factors.toTypedArray(), semantics = doc.semantics)
+        val attached = if (wcnf) baseProblem else Problem(baseProblem.numBoolVars, 0,
+            emptyArray(), baseProblem.factors)
+        val canonical = costs.objective().toLinearObjective().let { if (minimize) it else it.negated() }
         val invocation = SourceSetup.prepare(SourceSetupRequest(
-            SourceAttachment(attached, intArrayOf(), source.boolFolds),
+            SourceAttachment(attached, intArrayOf(), boolFolds),
             ExecutionOperation.OPTIMIZE, FiniteEngine.LOCAL_SEARCH, canonical,
         ))
         val shape = invocation.finiteShape()
@@ -58,7 +73,7 @@ class LocalSearchWorkerBooleanCostsTest(
         assertNull(hints.sweep)
         val gradient = assertNotNull(hints.objective)
         val supplied = if (existingSweep) {
-            assertNotNull(DefinitionalSweep.infer(problem, boolFolds = source.boolFolds.take(1)))
+            assertNotNull(DefinitionalSweep.infer(problem, boolFolds = boolFolds.take(1)))
         } else null
         val recipe = LocalSearchRecipe("boolean-cost", Cbls(), perMoveInvariants = perMove,
             objectiveGuidance = guidance)
@@ -66,7 +81,7 @@ class LocalSearchWorkerBooleanCostsTest(
             problem, 0, 0, 3L, 1.0, canonical, gradient, supplied, null, null,
         )
         val warm = Assignment(problem.numBoolVars, 0).apply {
-            setBool(source.boolFolds.first().out, true)
+            setBool(boolFolds.first().out, true)
         }.snapshot()
 
         val result = worker.use {

@@ -1,22 +1,26 @@
 package com.eignex.klause.formats.opb
 
+import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.ProblemSettings
+import com.eignex.klause.solver.pipeline.DeferredSourceOutcome
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertSame
 
 class OpbSemanticsTest {
     @Test
-    fun `OPB lowering should retain exact declared policy on its source wrapper`() {
+    fun `OPB preparation should retain exact declared policy on its document and lowered problem`() {
         val document = Opb.parse("+1 x1 >= 1 ;")
 
-        val source = document.toProblem()
+        val ready = assertIs<DeferredSourceOutcome.Ready>(document.prepare(ProblemSettings()))
+        val problem = assertIs<Problem>(ready.attachment.originalSource)
 
-        assertEquals(opbSemantics, source.semantics.declared)
-        assertEquals(opbSemantics, source.semantics.effective)
-        assertSame(source.problem.semantics, source.semantics)
-        assertFalse(source.semantics.relaxesFeasibility)
+        assertEquals(opbSemantics, document.semantics.declared)
+        assertEquals(opbSemantics, document.semantics.effective)
+        assertSame(problem.semantics, document.semantics)
+        assertFalse(document.semantics.relaxesFeasibility)
     }
 
     @Test
@@ -24,9 +28,10 @@ class OpbSemanticsTest {
         val settings = ProblemSettings(largeSpanThreshold = 19)
         val document = Opb.parse("+1 x1 >= 1 ;")
 
-        val source = document.toProblem(settings)
+        val ready = assertIs<DeferredSourceOutcome.Ready>(document.prepare(settings))
+        val problem = assertIs<Problem>(ready.attachment.originalSource)
 
-        assertEquals(settings, source.problem.settings)
-        assertEquals(opbSemantics, source.semantics.effective)
+        assertEquals(settings, problem.settings)
+        assertEquals(opbSemantics, problem.semantics.effective)
     }
 }

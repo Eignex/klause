@@ -3,7 +3,7 @@ package com.eignex.klause.cli.mode
 import com.eignex.klause.cli.cliLogger
 import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.cli.driver.Solvable
-import com.eignex.klause.cli.driver.sourceSolvable
+import com.eignex.klause.cli.driver.attachedSourceSolvable
 import com.eignex.klause.cli.fileName
 import com.eignex.klause.cli.openInputText
 import com.eignex.klause.cli.output.BufferedBestOutput
@@ -13,8 +13,8 @@ import com.eignex.klause.cli.output.Verdict
 import com.eignex.klause.cli.output.parseDimacsWitness
 import com.eignex.klause.formats.dimacs.Dimacs
 import com.eignex.klause.formats.dimacs.dimacsSemantics
-import com.eignex.klause.formats.dimacs.toProblem
 import com.eignex.klause.solver.Sample
+import com.eignex.klause.solver.pipeline.SourceAttachment
 import com.eignex.util.io.useSource
 
 internal object DimacsMode : CliMode {
@@ -25,16 +25,17 @@ internal object DimacsMode : CliMode {
     private class Session : ModeSession {
         override fun load(path: String, context: RunContext): Solvable {
             val overrides = context.sourceOverrides(dimacsSemantics)
-            val problem = openInputText(path).useSource { Dimacs.parse(it) }.toProblem(
-                context.config.problemSettings(), semanticOverrides = overrides,
-            )
+            val document = openInputText(path).useSource { Dimacs.parse(it, overrides) }
             cliLogger(context.options.verbose, context.diagnostic, context.commentPrefix).v {
-                "parsed ${fileName(path)}: bool=${problem.numBoolVars} factors=${problem.numFactors}"
+                "parsed ${fileName(path)}: bool=${document.numBoolVars} clauses=${document.clauses.size}"
             }
-            val render: (Sample) -> String = { s -> renderDimacsModel(problem.numBoolVars, s) }
-            return sourceSolvable(
-                problem, null, false, context, render,
-                { assignment -> renderDimacsModel(problem.numBoolVars, assignment::boolValue) },
+            val render: (Sample) -> String = { s -> renderDimacsModel(document.numBoolVars, s) }
+            return attachedSourceSolvable(
+                SourceAttachment(document, context.config.problemSettings()),
+                context,
+                { assignment -> renderDimacsModel(document.numBoolVars, assignment::boolValue) },
+                admissionElapsedMs = 0L,
+                renderFinite = render,
             )
         }
 

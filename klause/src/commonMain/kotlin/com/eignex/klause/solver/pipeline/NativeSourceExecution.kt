@@ -257,5 +257,5 @@ private fun PolynomialTheoryParams.nativeBoundTo(invocation: PreparedSourceInvoc
     timeout = timeout or invocation.nativeDeadline(),
 )
 
-private fun PreparedSourceInvocation.nativeDeadline(): ExecutionControl =
+internal fun PreparedSourceInvocation.nativeDeadline(): ExecutionControl =
     cancellation.deadline()?.let { ExecutionControl.until(it) } ?: ExecutionControl.Never

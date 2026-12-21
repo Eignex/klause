@@ -1,18 +1,10 @@
 package com.eignex.klause.formats.dimacs
 
-import com.eignex.klause.config.KlauseConfig
-import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.formats.FormatException
 import com.eignex.klause.formats.splitWhitespace
-import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.SemanticOverrides
-import com.eignex.klause.ir.WeightedClauseSource
-import com.eignex.klause.lowering.postContradiction
 import com.eignex.util.collections.IntArrayList
-import com.eignex.util.collections.LongArrayList
 import com.eignex.util.io.CharSource
 import com.eignex.util.io.StringCharSource
 import com.eignex.util.io.lineSequence
@@ -44,10 +36,17 @@ object Dimacs {
     private const val HARD_WEIGHT_SENTINEL: Long = Long.MAX_VALUE
 
     /** Parse DIMACS CNF [text] into a [CnfDocument]. */
-    fun parse(text: String): CnfDocument = parse(StringCharSource(text))
+    fun parse(
+        text: String,
+        semanticOverrides: SemanticOverrides = SemanticOverrides(),
+    ): CnfDocument = parse(StringCharSource(text), semanticOverrides)
 
     /** Parse a DIMACS CNF [source] into a [CnfDocument], consuming it line by line. */
-    fun parse(source: CharSource): CnfDocument {
+    fun parse(
+        source: CharSource,
+        semanticOverrides: SemanticOverrides = SemanticOverrides(),
+    ): CnfDocument {
+        val semantics = dimacsSemantics.resolve(semanticOverrides)
         var numVars = -1
         var declaredClauses = -1
         var parsedClauses = 0
@@ -113,62 +112,32 @@ object Dimacs {
         dimacsRequire(parsedClauses == declaredClauses) {
             "DIMACS header declares $declaredClauses clauses, found $parsedClauses"
         }
-        return CnfDocument(numVars, clauses, triviallyUnsat)
+        return CnfDocument(numVars, clauses, triviallyUnsat, semantics)
     }
 
     /** Parse `.wcnf` into a [WcnfDocument]. */
-    fun parseWcnf(text: String): WcnfDocument = parseWcnf(StringCharSource(text))
+    fun parseWcnf(
+        text: String,
+        semanticOverrides: SemanticOverrides = SemanticOverrides(),
+    ): WcnfDocument = parseWcnf(StringCharSource(text), semanticOverrides)
 
     /** Parse a `.wcnf` [source] into a [WcnfDocument], consuming it line by line. */
-    fun parseWcnf(source: CharSource): WcnfDocument {
+    fun parseWcnf(
+        source: CharSource,
+        semanticOverrides: SemanticOverrides = SemanticOverrides(),
+    ): WcnfDocument {
+        val semantics = wcnfSemantics.resolve(semanticOverrides)
         val hardClauses = mutableListOf<IntArray>()
         val softClauses = mutableListOf<WeightedCnfClause>()
         val counts = readWcnf(source, { hardClauses.add(it) }) { weight, literals ->
             softClauses.add(WeightedCnfClause(weight, literals))
         }
-        return WcnfDocument(counts.variables, hardClauses, softClauses, counts.unsatisfiable, counts.fixedCost)
-    }
-
-    /** Capture WCNF hard constraints and weighted soft clauses directly in source coordinates. */
-    fun parseWcnfSource(
-        source: CharSource,
-        settings: ProblemSettings = KlauseConfig.current.problemSettings(),
-        semanticOverrides: SemanticOverrides = SemanticOverrides(),
-    ): WeightedClauseSource {
-        val semantics = wcnfSemantics.resolve(semanticOverrides)
-        val hardClauses = ArrayList<Factor>()
-        val softLiterals = ArrayList<IntArray>()
-        val softWeights = LongArrayList()
-        val counts = readWcnf(source, { hardClauses.add(Clause(it)) }) { weight, literals ->
-            val normalized = normalizedSoftClause(literals)
-            if (normalized != null) {
-                softLiterals.add(normalized)
-                softWeights.add(weight)
-            }
-        }
-        val totalVars = counts.variables + if (counts.unsatisfiable) 1 else 0
-        if (counts.unsatisfiable) hardClauses.postContradiction(counts.variables)
-        return WeightedClauseSource(
-            Problem(totalVars, 0, emptyArray(), hardClauses.toTypedArray(), settings = settings, semantics = semantics),
-            counts.variables, softLiterals.toTypedArray(), softWeights.toLongArray(), counts.fixedCost,
+        return WcnfDocument(
+            counts.variables, hardClauses, softClauses, counts.unsatisfiable, counts.fixedCost, semantics,
         )
     }
 
     private class WcnfCounts(val variables: Int, val unsatisfiable: Boolean, val fixedCost: Long)
-
-    private fun normalizedSoftClause(literals: IntArray): IntArray? {
-        if (literals.size == 1) return literals
-        literals.sort()
-        var size = 1
-        for (i in 1 until literals.size) {
-            val literal = literals[i]
-            val previous = literals[size - 1]
-            if (literal == previous) continue
-            if (literal == Lit.negate(previous)) return null
-            literals[size++] = literal
-        }
-        return if (size == literals.size) literals else literals.copyOf(size)
-    }
 
     private inline fun readWcnf(
         source: CharSource,

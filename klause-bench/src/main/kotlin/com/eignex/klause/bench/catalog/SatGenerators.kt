@@ -1,14 +1,18 @@
 package com.eignex.klause.bench.catalog
 
+import com.eignex.klause.config.KlauseConfig
 import com.eignex.klause.formats.dimacs.Dimacs
-import com.eignex.klause.formats.dimacs.toProblem
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.solver.pipeline.DeferredSourceOutcome
 import kotlin.random.Random
 
 internal object SatGenerators {
-    fun php(n: Int): Problem = Dimacs.parse(phpCnf(n)).toProblem()
-    fun random3Sat(n: Int, ratio: Double = 4.26, seed: Long = 1L): Problem =
-        Dimacs.parse(random3SatCnf(n, ratio, seed)).toProblem()
+    fun php(n: Int): Problem = lowerCnf(phpCnf(n))
+    fun random3Sat(n: Int, ratio: Double = 4.26, seed: Long = 1L): Problem = lowerCnf(random3SatCnf(n, ratio, seed))
+
+    private fun lowerCnf(text: String): Problem =
+        (Dimacs.parse(text).prepare(KlauseConfig.current.problemSettings()) as DeferredSourceOutcome.Ready)
+            .attachment.originalSource as Problem
 
     // Variable `p*n+h+1` means pigeon p sits in hole h.
     private fun phpCnf(n: Int): String {

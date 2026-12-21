@@ -1,14 +1,25 @@
 package com.eignex.klause.formats.dimacs
 
-import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.config.KlauseConfig
+import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.WeightedClauseSource
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.PropagationResult
-import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.propagate
-import com.eignex.klause.solver.SolveResult
+import com.eignex.klause.solver.objective.evaluateCost
+import com.eignex.klause.solver.pipeline.DeferredSourceOutcome
+import com.eignex.klause.solver.pipeline.ExecutionOperation
+import com.eignex.klause.solver.pipeline.FiniteEngine
+import com.eignex.klause.solver.pipeline.SourceAttachment
+import com.eignex.klause.solver.pipeline.SourceExecutionRequest
+import com.eignex.klause.solver.pipeline.SourceExecutionResult
+import com.eignex.klause.solver.pipeline.SourceSetup
+import com.eignex.klause.solver.pipeline.SourceSetupRequest
+import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.util.perCharSource
 import com.eignex.util.io.CharSource
 import com.eignex.util.io.StringCharSource
+import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
@@ -18,9 +29,18 @@ import kotlin.test.assertTrue
 
 class DimacsTest {
 
-    private object Dimacs {
-        fun parse(text: String) = com.eignex.klause.formats.dimacs.Dimacs.parse(text).toProblem()
-        fun parseWcnf(text: String) = com.eignex.klause.formats.dimacs.Dimacs.parseWcnf(text).toProblem()
+    private fun prepareCnf(text: String): Problem {
+        val ready = assertIs<DeferredSourceOutcome.Ready>(
+            Dimacs.parse(text).prepare(KlauseConfig.current.problemSettings()),
+        )
+        return assertIs<Problem>(ready.attachment.originalSource)
+    }
+
+    private fun prepareWcnf(text: String): WeightedClauseSource {
+        val ready = assertIs<DeferredSourceOutcome.Ready>(
+            Dimacs.parseWcnf(text).prepare(KlauseConfig.current.problemSettings()),
+        )
+        return requireNotNull(ready.attachment.weightedClauses)
     }
 
     @Test
@@ -33,7 +53,7 @@ class DimacsTest {
             0
             -1 -2 0
         """.trimIndent()
-        val problem = Dimacs.parse(text)
+        val problem = prepareCnf(text)
         assertEquals(2, problem.numBoolVars)
         assertEquals(2, problem.factors.size)
     }
@@ -41,8 +61,8 @@ class DimacsTest {
     @Test
     fun `malformed cnf input should be rejected`() {
         val malformed = listOf(
-            "1 2 3 0\n", // missing header
-            "p cnf 2 1\n1 2 3 0\n", // literal out of range
+            "1 2 3 0\n",
+            "p cnf 2 1\n1 2 3 0\n",
         )
         for (text in malformed) assertFails(text) { Dimacs.parse(text) }
     }
@@ -61,8 +81,8 @@ class DimacsTest {
             %
             0
         """.trimIndent()
-        val problem = Dimacs.parse(text)
-        assertTrue(problem.factors.size == 1)
+        val problem = prepareCnf(text)
+        assertEquals(1, problem.factors.size)
     }
 
     @Test
@@ -74,15 +94,15 @@ class DimacsTest {
             1 -1 0
             2 -2 0
         """.trimIndent()
-        val w = Dimacs.parseWcnf(text)
+        val w = prepareWcnf(text)
         assertEquals(3, w.numOriginalBoolVars)
-        assertEquals(5, w.problem.numBoolVars)
+        assertEquals(3, w.problem.numBoolVars)
+        assertEquals(2, w.numSoftClauses)
         assertIs<PropagationResult.Unsat>(
             w.problem.propagate(Assumptions(bools = mapOf(0 to false, 1 to false))),
         )
-        assertEquals(0L, w.objective.boolWeights[0])
-        assertEquals(1L, w.objective.boolWeights[3])
-        assertEquals(2L, w.objective.boolWeights[4])
+        val assignment = com.eignex.klause.solver.Sample(booleanArrayOf(true, true, false), longArrayOf())
+        assertEquals(BigFraction.of(3L, 1L), w.evaluateCost(assignment))
     }
 
     @Test
@@ -92,18 +112,18 @@ class DimacsTest {
             9223372036854775807 1 2 0
             1 -1 0
         """.trimIndent()
-        val w = Dimacs.parseWcnf(text)
+        val w = prepareWcnf(text)
         assertEquals(3, w.numOriginalBoolVars)
         assertEquals(w.numOriginalBoolVars, w.problem.numBoolVars)
         assertEquals(1, w.problem.factors.size)
-        assertEquals(1L, w.objective.boolWeights[0])
+        assertEquals(1, w.numSoftClauses)
     }
 
     @Test
     fun `wcnf should reject malformed clause syntax`() {
         val malformed = listOf(
-            "p wcnf 2 1\n1 -1 0 99\n", // trailing tokens after the 0 terminator
-            "p wcnf 2 1\n1 -1 -2\n", // not terminated by 0
+            "p wcnf 2 1\n1 -1 0 99\n",
+            "p wcnf 2 1\n1 -1 -2\n",
         )
         for (text in malformed) assertFails(text) { Dimacs.parseWcnf(text) }
     }
@@ -121,30 +141,30 @@ class DimacsTest {
             5 -1 0
             3 -2 0
         """.trimIndent()
-        val w = Dimacs.parseWcnf(text)
+        val w = prepareWcnf(text)
         assertEquals(2, w.numOriginalBoolVars)
-        assertEquals(4, w.problem.numBoolVars)
+        assertEquals(2, w.problem.numBoolVars)
         assertIs<PropagationResult.Unsat>(
             w.problem.propagate(Assumptions(bools = mapOf(0 to false, 1 to false))),
         )
-        assertEquals(5L, w.objective.boolWeights[2])
-        assertEquals(3L, w.objective.boolWeights[3])
+        val bothTrue = com.eignex.klause.solver.Sample(booleanArrayOf(true, true), longArrayOf())
+        assertEquals(BigFraction.of(8L, 1L), w.evaluateCost(bothTrue))
     }
 
     @Test
     fun `an empty soft clause should become a fixed objective cost`() {
-        val w = Dimacs.parseWcnf("h 1 0\n4 0\n2 -1 0\n")
+        val w = prepareWcnf("h 1 0\n4 0\n2 -1 0\n")
         assertEquals(1, w.numOriginalBoolVars)
-        assertEquals(1, w.problem.numBoolVars)
-        assertEquals(4L, w.objective.constant)
-        assertEquals(2L, w.objective.boolWeights[0])
+        assertEquals(4L, w.fixedCost)
+        val x1True = com.eignex.klause.solver.Sample(booleanArrayOf(true), longArrayOf())
+        assertEquals(BigFraction.of(6L, 1L), w.evaluateCost(x1True))
     }
 
     @Test
     fun `empty soft clauses should preserve the largest representable fixed cost`() {
         val w = Dimacs.parseWcnf("4611686018427387904 0\n4611686018427387903 0\n")
 
-        assertEquals(Long.MAX_VALUE, w.objective.constant)
+        assertEquals(Long.MAX_VALUE, w.fixedCost)
     }
 
     @Test
@@ -165,10 +185,10 @@ class DimacsTest {
 
     @Test
     fun `a zero-weight soft clause should be dropped`() {
-        val w = Dimacs.parseWcnf("h 1 0\n0 -1 0\n")
+        val w = prepareWcnf("h 1 0\n0 -1 0\n")
         assertEquals(1, w.numOriginalBoolVars)
-        assertEquals(1, w.problem.numBoolVars)
-        assertEquals(0L, w.objective.constant)
+        assertEquals(0, w.numSoftClauses)
+        assertEquals(0L, w.fixedCost)
     }
 
     @Test
@@ -190,16 +210,44 @@ class DimacsTest {
     }
 
     @Test
-    fun `an empty hard clause should make the instance unsatisfiable`() {
-        val w = Dimacs.parseWcnf("h 0\n2 -1 0\n")
-        assertTrue(BacktrackSolver(w.problem.bake()).solve() is SolveResult.Unsat)
+    fun `an empty hard clause should refute during preparation without synthetic variables`() {
+        val doc = Dimacs.parseWcnf("h 0\n2 -1 0\n")
+        assertTrue(doc.triviallyUnsat)
+        assertEquals(1, doc.numOriginalBoolVars)
+
+        val invocation = SourceSetup.prepare(
+            SourceSetupRequest(SourceAttachment(doc), ExecutionOperation.OPTIMIZE, FiniteEngine.BACKTRACK),
+        )
+        val result = SourceSetup.execute(SourceExecutionRequest(invocation))
+
+        assertIs<SourceExecutionResult.Refuted>(result)
+    }
+
+    @Test
+    fun `an empty cnf clause should refute during preparation without synthetic variables`() {
+        val doc = Dimacs.parse(
+            """
+            p cnf 2 2
+            1 2 0
+            0
+            """.trimIndent(),
+        )
+        assertTrue(doc.triviallyUnsat)
+        assertEquals(2, doc.numBoolVars)
+
+        val invocation = SourceSetup.prepare(
+            SourceSetupRequest(SourceAttachment(doc), ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK),
+        )
+        val result = SourceSetup.execute(SourceExecutionRequest(invocation))
+
+        assertIs<SourceExecutionResult.Refuted>(result)
     }
 
     @Test
     fun `parse should not depend on source chunk boundaries`() {
         val text = "c comment\r\np cnf 3 2\n1 -2 0\n2 3 0\n"
-        fun shape(source: CharSource) = com.eignex.klause.formats.dimacs.Dimacs.parse(source).toProblem()
-            .let { Triple(it.numBoolVars, it.numIntVars, it.factors.size) }
+        fun shape(source: CharSource) = Dimacs.parse(source)
+            .let { Triple(it.numBoolVars, it.clauses.size, it.triviallyUnsat) }
         assertEquals(shape(StringCharSource(text)), shape(perCharSource(text)))
     }
 }

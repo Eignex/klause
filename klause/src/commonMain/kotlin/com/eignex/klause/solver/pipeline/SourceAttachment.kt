@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.config.KlauseConfig
 import com.eignex.klause.ir.BoolFoldDefinition
 import com.eignex.klause.ir.DefinitionHint
 import com.eignex.klause.ir.EffectiveSourceSemantics
@@ -28,6 +29,7 @@ class SourceAttachment private constructor(
     internal val definitionReferences: SourceDefinitionReferences? = null,
     internal val witnessValidators: List<SourceWitnessValidator> = emptyList(),
     internal val weightedClauses: WeightedClauseSource? = null,
+    internal val deferredSource: DeferredSource? = null,
 ) : SourceSemanticsOwner {
     /** Attach the canonical factor model and its neutral construction hints. */
     constructor(
@@ -75,6 +77,12 @@ class SourceAttachment private constructor(
     constructor(problem: TranscendentalProblem, settings: ProblemSettings) :
         this(null, AttachedSourceFormula.Functions(problem), emptyList(), null, settings)
 
+    /** Attach a parsed source whose lowering runs during budgeted source preparation. */
+    constructor(
+        source: DeferredSource,
+        settings: ProblemSettings = KlauseConfig.current.problemSettings(),
+    ) : this(null, null, emptyList(), null, settings, deferredSource = source)
+
     internal val problem: Problem get() = requireNotNull(factorSource) { "source attachment contains a native formula" }
     internal val factorProblem: Problem? get() = factorSource
     internal val providers: FactorProjectionProviders get() = (factorSource as? BakedProblem)?.projectionProviders
@@ -83,15 +91,16 @@ class SourceAttachment private constructor(
     private val search = searchHints?.captured()
 
     /** Original source identity, borrowed read-only for every attached invocation. */
-    val originalSource: SourceSemanticsOwner = factorSource ?: requireNotNull(formula).source
+    val originalSource: SourceSemanticsOwner = factorSource ?: deferredSource ?: requireNotNull(formula).source
 
     /** Effective interpretation captured from the original source. */
     override val semantics: EffectiveSourceSemantics = originalSource.semantics
 
-    /** Embedded source objective direction, when the formula itself retains an objective. */
-    val embeddedObjectiveSense: ObjectiveSense? = when (formula) {
-        is AttachedSourceFormula.Linear -> formula.problem.objective?.sense
-        is AttachedSourceFormula.Functions -> formula.problem.takeIf { it.hasObjective }?.objectiveSense
+    /** Embedded source objective direction, when the formula or deferred source retains an objective. */
+    val embeddedObjectiveSense: ObjectiveSense? = when {
+        deferredSource != null -> deferredSource.embeddedObjectiveSense
+        formula is AttachedSourceFormula.Linear -> formula.problem.objective?.sense
+        formula is AttachedSourceFormula.Functions -> formula.problem.takeIf { it.hasObjective }?.objectiveSense
         else -> weightedClauses?.let { ObjectiveSense.MINIMIZE }
     }
 
@@ -104,7 +113,7 @@ class SourceAttachment private constructor(
     /** Add an original-source witness check, preserving this attachment and its source identity. */
     fun withWitnessValidator(validator: SourceWitnessValidator): SourceAttachment = SourceAttachment(
         factorSource, formula, definitions, search, settings, definitionReferences, witnessValidators + validator,
-        weightedClauses,
+        weightedClauses, deferredSource,
     )
 }
 

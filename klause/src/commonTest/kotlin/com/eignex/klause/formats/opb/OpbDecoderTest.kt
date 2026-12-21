@@ -1,27 +1,46 @@
 package com.eignex.klause.formats.opb
 
+import com.eignex.klause.config.KlauseConfig
 import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
 import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.ir.Lit
-import com.eignex.util.io.StringCharSource
+import com.eignex.klause.ir.Problem
+import com.eignex.klause.solver.pipeline.DeferredSourceOutcome
+import com.eignex.klause.solver.pipeline.ExecutionOperation
+import com.eignex.klause.solver.pipeline.ExecutionOptions
+import com.eignex.klause.solver.pipeline.FiniteEngine
+import com.eignex.klause.solver.pipeline.FiniteSolveOutcome
+import com.eignex.klause.solver.pipeline.FiniteSolveVerdict
+import com.eignex.klause.solver.pipeline.SourceAttachment
+import com.eignex.klause.solver.pipeline.SourceExecutionRequest
+import com.eignex.klause.solver.pipeline.SourceExecutionResult
+import com.eignex.klause.solver.pipeline.SourceSetup
+import com.eignex.klause.solver.pipeline.SourceSetupRequest
+import com.eignex.klause.solver.pipeline.execute
+import com.eignex.klause.solver.pipeline.sourceObjective
+import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.plus
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class OpbDecoderTest {
 
+    private fun prepareReady(document: OpbDocument): DeferredSourceOutcome.Ready =
+        assertIs(document.prepare(KlauseConfig.current.problemSettings()))
+
     @Test
     fun `hard rows should share their canonical constants across literal orders`() {
         val text = "2 x1 -3 x2 >= 1 ; -3 x4 2 x3 >= 1 ;"
 
-        val (first, second) = Opb.parseProblem({ StringCharSource(text) }).problem.factors
-            .filterIsInstance<PseudoBoolean>()
+        val problem = assertIs<Problem>(prepareReady(Opb.parse(text)).attachment.originalSource)
+        val (first, second) = problem.factors.filterIsInstance<PseudoBoolean>()
 
         assertSame(first.constants, second.constants)
     }
@@ -30,13 +49,14 @@ class OpbDecoderTest {
     fun `hard rows with colliding coefficient hashes should keep distinct constants`() {
         val text = "1 x1 >= 1 ; 4294967296 x2 >= 1 ;"
 
-        val rows = Opb.parseProblem({ StringCharSource(text) }).problem.factors.filterIsInstance<PseudoBoolean>()
+        val problem = assertIs<Problem>(prepareReady(Opb.parse(text)).attachment.originalSource)
+        val rows = problem.factors.filterIsInstance<PseudoBoolean>()
 
         assertEquals(listOf(1L, 4294967296L), rows.map { it.coeff(0) })
     }
 
     @Test
-    fun `unrepresentable normalized objective coefficients should be rejected`() {
+    fun `unrepresentable normalized objective coefficients should decline during preparation`() {
         val objectives = listOf(
             "${Long.MAX_VALUE} x1 ${Long.MAX_VALUE} x1",
             "${Long.MIN_VALUE} x1 -1 x1",
@@ -49,9 +69,12 @@ class OpbDecoderTest {
         for (terms in objectives) {
             val document = Opb.parse("min: $terms ;")
 
-            val error = assertFailsWith<OpbLoweringException>(terms) { document.toProblem() }
+            val declined = assertIs<DeferredSourceOutcome.Declined>(
+                document.prepare(KlauseConfig.current.problemSettings()),
+            )
 
-            assertTrue("objective coefficient" in error.message.orEmpty(), terms)
+            assertEquals(TerminationReason.RepresentationDeclined, declined.reason, terms)
+            assertTrue("objective coefficient" in declined.detail.orEmpty(), terms)
         }
     }
 
@@ -69,9 +92,9 @@ class OpbDecoderTest {
         for ((terms, coefficient, constant) in objectives) {
             val document = Opb.parse("min: $terms ;")
 
-            val objective = assertNotNull(document.toProblem().objective)
+            val objective = assertNotNull(prepareReady(document).objective)
 
-            assertEquals(coefficient, objective.boolWeights.single(), terms)
+            assertEquals(coefficient, objective.boolWeightValues.single(), terms)
             assertEquals(constant, objective.constant, terms)
         }
     }
@@ -94,15 +117,15 @@ class OpbDecoderTest {
         for ((terms, coefficient, constant) in objectives) {
             val document = Opb.parse("min: $terms ;")
 
-            val objective = assertNotNull(document.toProblem().objective)
+            val objective = assertNotNull(prepareReady(document).objective)
 
-            assertEquals(coefficient, objective.boolWeights.single(), terms)
+            assertEquals(coefficient, objective.boolWeightValues.single(), terms)
             assertEquals(constant, objective.constant, terms)
         }
     }
 
     @Test
-    fun `unrepresentable normalized objective offsets should be rejected`() {
+    fun `unrepresentable normalized objective offsets should decline during preparation`() {
         val objectives = listOf(
             "min: ${Long.MAX_VALUE} ~x1 1 ~x2 ;",
             "min: ${Long.MIN_VALUE} ~x1 -1 x1 -1 ~x2 ;",
@@ -113,9 +136,12 @@ class OpbDecoderTest {
         for (text in objectives) {
             val document = Opb.parse(text)
 
-            val error = assertFailsWith<OpbLoweringException>(text) { document.toProblem() }
+            val declined = assertIs<DeferredSourceOutcome.Declined>(
+                document.prepare(KlauseConfig.current.problemSettings()),
+            )
 
-            assertTrue("objective constant" in error.message.orEmpty(), text)
+            assertEquals(TerminationReason.RepresentationDeclined, declined.reason, text)
+            assertTrue("objective constant" in declined.detail.orEmpty(), text)
         }
     }
 
@@ -123,9 +149,9 @@ class OpbDecoderTest {
     fun `objective statements should combine before range checking`() {
         val document = Opb.parse("min: 9223372036854775808 ~x1 ; min: -1 ~x1 ;")
 
-        val objective = assertNotNull(document.toProblem().objective)
+        val objective = assertNotNull(prepareReady(document).objective)
 
-        assertEquals(-Long.MAX_VALUE, objective.boolWeights.single())
+        assertEquals(-Long.MAX_VALUE, objective.boolWeightValues.single())
         assertEquals(Long.MAX_VALUE, objective.constant)
     }
 
@@ -134,11 +160,11 @@ class OpbDecoderTest {
         for (cost in listOf(0L, Long.MAX_VALUE)) {
             val document = Opb.parse("[$cost] 1 x1 >= 1 ;")
 
-            val lowered = document.toProblem()
-
-            val objective = assertNotNull(lowered.objective)
-            val soft = lowered.problem.factors.filterIsInstance<ReifiedPseudoBoolean>().single()
-            assertEquals(-cost, objective.boolWeights[soft.auxBoolVar])
+            val ready = prepareReady(document)
+            val problem = assertIs<Problem>(ready.attachment.originalSource)
+            val objective = assertNotNull(ready.objective)
+            val soft = problem.factors.filterIsInstance<ReifiedPseudoBoolean>().single()
+            assertEquals(-cost, objective.boolWeightValues[soft.auxBoolVar])
             assertEquals(cost, objective.constant)
         }
     }
@@ -150,13 +176,14 @@ class OpbDecoderTest {
                 "${Long.MIN_VALUE} ~x1 -1 x1 ;",
         )
 
-        val lowered = document.toProblem()
-
-        assertEquals(1, lowered.boolFolds.size)
-        val objective = assertNotNull(lowered.objective)
+        val ready = prepareReady(document)
+        val problem = assertIs<Problem>(ready.attachment.originalSource)
+        val folds = assertNotNull(ready.attachment.definitionReferences).folds
+        assertEquals(1, folds.size)
+        val objective = assertNotNull(ready.objective)
         for (mask in 0 until 4) {
-            val assignment = BooleanArray(lowered.problem.numBoolVars) { (mask and (1 shl it)) != 0 }
-            for (fold in lowered.boolFolds) {
+            val assignment = BooleanArray(problem.numBoolVars) { (mask and (1 shl it)) != 0 }
+            for (fold in folds) {
                 assignment[fold.out] = fold.lits.all { Lit.evaluate(it, assignment[Lit.variable(it)]) }
             }
             var sourceValue = BIG_ZERO
@@ -168,7 +195,7 @@ class OpbDecoderTest {
                 }
             }
             var loweredValue = bigIntOf(objective.constant)
-            objective.boolWeights.forEachIndexed { variable, weight ->
+            objective.boolWeightValues.forEachIndexed { variable, weight ->
                 if (assignment[variable]) loweredValue += bigIntOf(weight)
             }
 
@@ -183,21 +210,21 @@ class OpbDecoderTest {
                 "min: -1 ~x1 ;",
         )
 
-        val lowered = document.toProblem()
-
-        val objective = assertNotNull(lowered.objective)
+        val ready = prepareReady(document)
+        val problem = assertIs<Problem>(ready.attachment.originalSource)
+        val objective = assertNotNull(ready.objective)
         assertEquals(Long.MAX_VALUE, objective.constant)
-        val soft = lowered.problem.factors.filterIsInstance<ReifiedPseudoBoolean>()
+        val soft = problem.factors.filterIsInstance<ReifiedPseudoBoolean>()
         for (mask in 0 until 4) {
             val x1 = (mask and 1) != 0
             val x2 = (mask and 2) != 0
-            val assignment = BooleanArray(lowered.problem.numBoolVars)
+            val assignment = BooleanArray(problem.numBoolVars)
             assignment[0] = x1
             assignment[1] = x2
             assignment[soft[0].auxBoolVar] = x1
             assignment[soft[1].auxBoolVar] = x2
             var loweredValue = bigIntOf(objective.constant)
-            objective.boolWeights.forEachIndexed { variable, weight ->
+            objective.boolWeightValues.forEachIndexed { variable, weight ->
                 if (assignment[variable]) loweredValue += bigIntOf(weight)
             }
             val sourceValue = bigIntOf(if (x1) 0L else Long.MAX_VALUE - 1) + bigIntOf(if (x2) 0 else 1)
@@ -213,8 +240,46 @@ class OpbDecoderTest {
         val second = statements[2] as OpbStatement.Constraint
         statements[2] = second.copy(softCost = -4L)
 
-        val lowered = document.copy(statements = statements).toProblem()
+        val ready = prepareReady(document.copy(statements = statements))
+        val problem = assertIs<Problem>(ready.attachment.originalSource)
 
-        assertEquals(2, lowered.problem.factors.filterIsInstance<ReifiedPseudoBoolean>().size)
+        assertEquals(2, problem.factors.filterIsInstance<ReifiedPseudoBoolean>().size)
+    }
+
+    @Test
+    fun `cancelling OPB and WBO preparation should leave the parsed document reusable`() {
+        val text = """
+            soft: 10 ;
+            min: 2 x1 ~x2 +3 x3 ;
+            [4] +1 x1 x2 +1 x3 >= 1 ;
+            +1 x2 +1 x3 >= 1 ;
+        """.trimIndent()
+        val document = Opb.parse(text)
+        assertEquals(3, document.numDeclaredVars)
+        val attachment = SourceAttachment(document)
+        var polls = 0
+        val stop = ExecutionControl { ++polls > 3 }
+
+        val interrupted = SourceSetup.prepare(
+            SourceSetupRequest(attachment, ExecutionOperation.OPTIMIZE, FiniteEngine.BACKTRACK, cancellation = stop),
+        )
+        val declined = assertIs<SourceExecutionResult.Declined>(
+            SourceSetup.execute(SourceExecutionRequest(interrupted, ExecutionOptions())),
+        )
+        assertEquals(TerminationReason.Cancelled, declined.reason)
+
+        val retried = SourceSetup.prepare(
+            SourceSetupRequest(attachment, ExecutionOperation.OPTIMIZE, FiniteEngine.BACKTRACK),
+        )
+        val solved = assertIs<SourceExecutionResult.Finite>(
+            SourceSetup.execute(SourceExecutionRequest(retried, ExecutionOptions())),
+        )
+        val completed = assertIs<FiniteSolveOutcome.Completed>(solved.result.outcome)
+        assertEquals(FiniteSolveVerdict.OPTIMAL, completed.verdict)
+        val sample = assertNotNull(completed.bestSample)
+        assertEquals(0L, assertNotNull(retried.sourceObjective).evaluateLong(sample))
+        assertEquals(true, sample.boolValue(0))
+        assertEquals(true, sample.boolValue(1))
+        assertEquals(false, sample.boolValue(2))
     }
 }

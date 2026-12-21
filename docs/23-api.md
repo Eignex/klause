@@ -78,8 +78,12 @@ visited, including when its size exactly equals the assignment budget.
 
 Source setup is the one dispatcher every frontend and the CLI use. Attach a
 canonical `Problem` with `SourceAttachment(problem, definitionHints, searchHints)`
-and call `SourceSetup.prepare(SourceSetupRequest(...))`; the objective uses original
-direction and units. Setup prefers exact arithmetic for models without integer columns
+or a syntax-only `DeferredSource` (`CnfDocument`, `WcnfDocument`, `OpbDocument`)
+with `SourceAttachment(source, settings)` and call
+`SourceSetup.prepare(SourceSetupRequest(...))`; the objective uses original
+direction and units. A `DeferredSource` runs its lowering inside `SourceSetup.prepare`
+under the caller's `cancellation` and `boundCancellation`, returning `Ready`,
+`Refuted` or `Declined` while leaving the parsed source immutable and reusable. Setup prefers exact arithmetic for models without integer columns
 from a source without a positive feasibility tolerance and for linear integer objectives
 whose range exceeds binary64's exact integers; other finite models, including those
 without integer columns from a numerical source, keep finite execution. Native snapshots (`PolynomialRealProblem`,

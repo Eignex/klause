@@ -26,9 +26,10 @@ end-of-file sentinel rather than a clause. The parser requires exactly one heade
 before the body, literals within the declared variable range, a terminating `0` on
 the last clause and a clause count matching the header.
 
-The resulting `CnfDocument` lowers each clause to a `Clause` factor over 0-based
-Boolean variables. An empty clause lowers to a fresh marker variable constrained
-both true and false, so the contradiction stays an ordinary factor.
+The resulting `CnfDocument` preserves the raw clauses and implements `DeferredSource`.
+Budgeted preparation (`SourceSetup.prepare`) lowers each clause to a `Clause` factor
+over 0-based Boolean variables under the caller's `ExecutionControl`; an empty clause
+refutes directly during preparation without allocating a synthetic marker variable.
 
 ## WCNF
 
@@ -39,25 +40,21 @@ with a header, a weight at or above `top` marks a hard clause. An empty hard cla
 makes the instance unsatisfiable; an empty soft clause is always violated and adds
 its weight to a fixed cost; a zero-weight soft clause imposes nothing.
 
-`Dimacs.parseWcnfSource` captures the hard factors and the weighted clauses in
-original Boolean coordinates. Soft clauses own their distinct literals and a
-weight. Tautologies carry zero cost. The combined fixed cost of empty soft
-clauses fits a signed 64-bit value, and assignment costs sum exactly even when
-they exceed that range.
+`Dimacs.parseWcnf` captures raw hard and soft clauses, weights and fixed cost in a
+`WcnfDocument` implementing `DeferredSource`, without constructing factors, normalizing
+soft clauses or adding contradiction markers during loading. Budgeted preparation
+builds hard `Clause` factors, refutes empty hard clauses directly, normalizes copies of
+the soft clauses (dropping tautologies) and attaches a `WeightedClauseSource` in
+original Boolean coordinates. The combined fixed cost of empty soft clauses fits a
+signed 64-bit value, and assignment costs sum exactly even when they exceed that range.
 
 The source objective remains attached even when the hard model has no clauses.
 Local search can score weighted violations directly. Complete workers can use a
-private linear objective with priced unit channels and guarded soft clauses.
+private linear objective with priced unit channels and guarded soft clauses, sharing
+`WeightedUnitCosts` in `lowering` for uniform unit costs that fit signed 64-bit values.
 Every source point extends at its exact cost. A private point projects to a source
 point of equal or lower cost. The working objective supports ordinary bounds,
 and publication recomputes exact costs in original coordinates.
-
-`Dimacs.parseWcnf` also exposes the document API. Its `toProblem` method and
-the private linear encodings share `WeightedUnitCosts` in `lowering`. A unit
-of a uniformly weighted objective can fold into a source coefficient when
-both the coefficient and the offset fit signed 64-bit values. The document
-encoding gives each remaining clause a violation indicator with equivalence
-clauses and a Boolean fold definition, fixing the cost at every feasible point.
 
 ## OPB and WBO lowering
 
@@ -69,26 +66,28 @@ comments, and the variable count is the largest index referenced. WBO adds a
 `soft:` header with an optional top cost and soft relations prefixed by a bracketed
 nonnegative cost. Coefficients and bounds are parsed at arbitrary integer width.
 
-Regular-file loading streams statements in two passes so source variable IDs
-precede all auxiliary IDs. One-shot streams lower from a parsed source document.
+`Opb.parse` streams statements in one forward pass into an immutable `OpbDocument`
+implementing `DeferredSource`, keeping signed-word single-literal terms in compact
+primitive arrays without Tseitinization, row hardening or dense objective allocation
+during loading.
 
-The decoder reserves source variables in `ProblemBuilder` and uses the shared
-Tseitin encoding for each distinct product. It records each AND indicator as
-a `BoolFoldDefinition` for consumers that maintain Boolean definitions. A hard
-relation becomes `PseudoBoolean`; a soft relation becomes `ReifiedPseudoBoolean`
-with a fresh satisfaction literal, and its cost enters the objective on the negation
-of that literal. A soft top adds the hard relation that the total violated cost
-stays below the top. With a positive top and nonnegative costs, a penalty at
-or above the top rules out a violation. Its predicate enters the hard model
-directly. The remaining soft rows supply the objective penalties and the
-terms of the top constraint.
+Budgeted preparation (`SourceSetup.prepare`) reserves declared variables in
+`ProblemBuilder` and uses the shared Tseitin encoding for each distinct product,
+recording each AND indicator as a `BoolFoldDefinition` for consumers that maintain
+Boolean definitions. A hard relation becomes `PseudoBoolean`; a soft relation becomes
+`ReifiedPseudoBoolean` with a fresh satisfaction literal, and its cost enters the
+objective on the negation of that literal. A soft top adds the hard relation that the
+total violated cost stays below the top. With a positive top and nonnegative costs, a
+penalty at or above the top rules out a violation and enters the hard model directly.
+The remaining soft rows supply the objective penalties and the terms of the top
+constraint.
 
 Coefficient width allocates no integer channels and selects no other relation;
 [weighted Boolean consumers](02-model.md#weighted-boolean-relations)
 choose their arithmetic from the same exact constants. Objective normalization
 combines repeated and complementary literals, negation offsets and soft penalties
-with exact integers; only the final coefficients and constant must fit signed
-64-bit values, or `OpbLoweringException` is thrown.
+with exact integers; when final coefficients or the constant exceed signed 64-bit
+values, preparation returns `Declined` with `RepresentationDeclined`.
 
 ## XCSP3 lowering
 

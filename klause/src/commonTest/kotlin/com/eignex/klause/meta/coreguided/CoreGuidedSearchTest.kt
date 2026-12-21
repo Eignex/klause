@@ -9,9 +9,7 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.formats.dimacs.Dimacs
-import com.eignex.klause.formats.dimacs.toProblem
 import com.eignex.klause.formats.opb.Opb
-import com.eignex.klause.formats.opb.toProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -841,10 +839,17 @@ class CoreGuidedSearchTest {
 
     @Test
     fun `weighted WCNF should preserve hard clauses and fixed cost`() {
-        val source = Dimacs.parseWcnf("p wcnf 2 4 20\n20 -1 -2 0\n5 1 0\n3 2 0\n2 0\n").toProblem()
-        val objective = source.objective.toLinearObjective()
+        val doc = Dimacs.parseWcnf("p wcnf 2 4 20\n20 -1 -2 0\n5 1 0\n3 2 0\n2 0\n")
+        val shape = com.eignex.klause.solver.pipeline.SourceSetup.prepare(
+            com.eignex.klause.solver.pipeline.SourceSetupRequest(
+                com.eignex.klause.solver.pipeline.SourceAttachment(doc),
+                com.eignex.klause.solver.pipeline.ExecutionOperation.OPTIMIZE,
+                com.eignex.klause.solver.pipeline.FiniteEngine.BACKTRACK,
+            ),
+        ).finiteShape()
+        val objective = requireNotNull(shape.linearObjective)
 
-        val result = CoreGuidedSolver(source.problem.bake(), LpSolveContext.Production)
+        val result = CoreGuidedSolver(shape.problem.bake(), LpSolveContext.Production)
             .minimize(objective, BacktrackParams())
 
         val optimal = assertIs<MinimizeResult.Optimal>(result)
@@ -855,10 +860,14 @@ class CoreGuidedSearchTest {
 
     @Test
     fun `normalized OPB should preserve complemented objective constants`() {
-        val source = Opb.parse("min: +5 ~x1 +3 ~x2 ;\n+1 x1 +1 x2 <= 1 ;\n").toProblem()
-        val objective = requireNotNull(source.objective).toLinearObjective()
+        val doc = Opb.parse("min: +5 ~x1 +3 ~x2 ;\n+1 x1 +1 x2 <= 1 ;\n")
+        val ready = assertIs<com.eignex.klause.solver.pipeline.DeferredSourceOutcome.Ready>(
+            doc.prepare(com.eignex.klause.config.KlauseConfig.current.problemSettings()),
+        )
+        val problem = assertIs<Problem>(ready.attachment.originalSource)
+        val objective = requireNotNull(ready.objective)
 
-        val result = CoreGuidedSolver(source.problem.bake(), LpSolveContext.Production)
+        val result = CoreGuidedSolver(problem.bake(), LpSolveContext.Production)
             .minimize(objective, BacktrackParams())
 
         val optimal = assertIs<MinimizeResult.Optimal>(result)

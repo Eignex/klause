@@ -2,19 +2,21 @@ package com.eignex.klause.portfolio
 
 import com.eignex.klause.backtrack.BacktrackPresets
 import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.config.KlauseConfig
 import com.eignex.klause.formats.dimacs.Dimacs
+import com.eignex.klause.ir.WeightedClauseSource
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.objective.WeightedClauseObjective
+import com.eignex.klause.solver.pipeline.DeferredSourceOutcome
 import com.eignex.klause.solver.pipeline.WeightedClauseRelaxation
 import com.eignex.klause.solver.pipeline.prepareExecutionPlan
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.validation.finiteWitnessVerifier
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.io.StringCharSource
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -23,7 +25,11 @@ import kotlin.test.assertNotNull
 class WeightedClauseProofTest {
     @Test
     fun `guarded exhaustion under the improved source cutoff should prove the source optimum`() {
-        val source = Dimacs.parseWcnfSource(StringCharSource("h -1 0\nh -2 0\nh 3 0\n7 1 2 0\n11 2 3 0\n"))
+        val ready = assertIs<DeferredSourceOutcome.Ready>(
+            Dimacs.parseWcnf("h -1 0\nh -2 0\nh 3 0\n7 1 2 0\n11 2 3 0\n")
+                .prepare(KlauseConfig.current.problemSettings()),
+        )
+        val source = assertNotNull(ready.attachment.weightedClauses)
         val hard = source.problem.bake()
         val objective = WeightedClauseObjective(source)
         val stop = ExecutionControl.Never

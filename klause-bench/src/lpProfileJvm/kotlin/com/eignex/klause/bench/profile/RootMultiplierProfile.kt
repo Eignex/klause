@@ -2,6 +2,7 @@ package com.eignex.klause.bench.profile
 
 import com.eignex.klause.backtrack.BacktrackPresets
 import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.config.KlauseConfig
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.formats.mps.Mps
@@ -9,7 +10,6 @@ import com.eignex.klause.formats.mps.checkMpsWitness
 import com.eignex.klause.formats.mps.toLinearSourceProblem
 import com.eignex.klause.formats.mps.toProblem
 import com.eignex.klause.formats.opb.Opb
-import com.eignex.klause.formats.opb.toProblem
 import com.eignex.klause.formats.xcsp3.Xcsp3
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -44,6 +44,7 @@ import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.toLinearObjective
+import com.eignex.klause.solver.pipeline.DeferredSourceOutcome
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.PollStride
@@ -410,12 +411,13 @@ private data class Witness(val objective: BigFraction, val values: String)
 
 private fun parse(format: String, source: String, mpsPolicy: String): Input = when (format) {
     "OPB" -> {
-        val parsed = Opb.parse(source).toProblem()
-        val objective = requireNotNull(parsed.objective).toLinearObjective()
-        Input(parsed.problem, objective) { sample ->
+        val document = Opb.parse(source)
+        val ready = document.prepare(KlauseConfig.current.problemSettings()) as DeferredSourceOutcome.Ready
+        val objective = requireNotNull(ready.objective)
+        Input(ready.attachment.originalSource as Problem, objective) { sample ->
             val values = buildString {
                 append("v")
-                repeat(parsed.numDeclaredVars) { append(if (sample.boolValue(it)) " x${it + 1}" else " -x${it + 1}") }
+                repeat(document.numDeclaredVars) { append(if (sample.boolValue(it)) " x${it + 1}" else " -x${it + 1}") }
             }
             Witness(objective.evaluateExact(sample), values)
         }

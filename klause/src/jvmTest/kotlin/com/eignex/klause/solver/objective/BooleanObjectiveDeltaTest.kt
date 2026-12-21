@@ -1,13 +1,16 @@
 package com.eignex.klause.solver.objective
 
+import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.formats.dimacs.Dimacs
-import com.eignex.klause.formats.dimacs.toProblem
 import com.eignex.klause.ir.BoolFoldDefinition
+import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.LocalSearchPhaseTimer
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.Move
+import com.eignex.klause.lowering.appendClauseViolationDefinition
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.Assignment
 import org.junit.runner.RunWith
@@ -24,9 +27,23 @@ import kotlin.test.assertTrue
 
 @RunWith(Parameterized::class)
 class BooleanObjectiveDeltaTest(private val minimize: Boolean) {
+    private class FoldedWcnf(val problem: Problem, val boolFolds: List<BoolFoldDefinition>)
+
+    private fun relaxedWcnf(text: String): FoldedWcnf {
+        val doc = Dimacs.parseWcnf(text)
+        val factors = ArrayList<Factor>()
+        doc.hardClauses.mapTo(factors, ::Clause)
+        val folds = ArrayList<BoolFoldDefinition>()
+        var relax = doc.numOriginalBoolVars
+        for (soft in doc.softClauses) {
+            folds.add(appendClauseViolationDefinition(soft.literals, relax++) { factors.add(it) })
+        }
+        return FoldedWcnf(Problem(relax, 0, emptyArray(), factors.toTypedArray(), semantics = doc.semantics), folds)
+    }
+
     @Test
     fun `maintained objective preparation should pause before admitting its linear view`() {
-        val source = Dimacs.parseWcnf((1..512).joinToString("\n") { "$it $it 0" }).toProblem()
+        val source = relaxedWcnf((1..512).joinToString("\n") { "$it $it 0" })
         val problem = source.problem
         val sweep = assertNotNull(DefinitionalSweep.infer(problem, boolFolds = source.boolFolds))
         val functional = assertIs<FunctionalObjective>(sweep.functionalObjective(
@@ -48,7 +65,7 @@ class BooleanObjectiveDeltaTest(private val minimize: Boolean) {
 
     @Test
     fun `indexed primitive scores should report preparation and completed candidate calls`() {
-        val source = Dimacs.parseWcnf("7 1 2 0\n11 -1 2 0\n").toProblem()
+        val source = relaxedWcnf("7 1 2 0\n11 -1 2 0\n")
         val sweep = assertNotNull(DefinitionalSweep.infer(source.problem, boolFolds = source.boolFolds))
         val functional = assertIs<FunctionalObjective>(sweep.functionalObjective(
             intArrayOf(), longArrayOf(), 0L, minimize, intArrayOf(2, 3), longArrayOf(7L, 11L),
@@ -69,7 +86,7 @@ class BooleanObjectiveDeltaTest(private val minimize: Boolean) {
 
     @Test
     fun `propagated indexed scores should report completed candidate calls`() {
-        val source = Dimacs.parseWcnf("h 1 3 0\nh -1 -3 0\n7 3 2 0\n11 -3 2 0\n").toProblem()
+        val source = relaxedWcnf("h 1 3 0\nh -1 -3 0\n7 3 2 0\n11 -3 2 0\n")
         val sweep = assertNotNull(DefinitionalSweep.infer(source.problem, boolFolds = source.boolFolds))
         val functional = assertIs<FunctionalObjective>(sweep.functionalObjective(
             intArrayOf(), longArrayOf(), 0L, minimize, intArrayOf(3, 4), longArrayOf(7L, 11L),
@@ -94,7 +111,7 @@ class BooleanObjectiveDeltaTest(private val minimize: Boolean) {
 
     @Test
     fun `a maintained probe should restore its coordinates after scoring soft clauses`() {
-        val source = Dimacs.parseWcnf("h 1 3 0\nh -1 -3 0\n7 3 2 0\n11 -3 2 0\n").toProblem()
+        val source = relaxedWcnf("h 1 3 0\nh -1 -3 0\n7 3 2 0\n11 -3 2 0\n")
         val sweep = assertNotNull(DefinitionalSweep.infer(source.problem, boolFolds = source.boolFolds))
         val functional = assertIs<FunctionalObjective>(sweep.functionalObjective(
             intArrayOf(), longArrayOf(), 0L, minimize, intArrayOf(3, 4), longArrayOf(7L, 11L),
@@ -118,7 +135,7 @@ class BooleanObjectiveDeltaTest(private val minimize: Boolean) {
 
     @Test
     fun `parsed soft clauses should score their exchanged violation through local search`() {
-        val source = Dimacs.parseWcnf("7 1 2 0\n11 -1 2 0\n").toProblem()
+        val source = relaxedWcnf("7 1 2 0\n11 -1 2 0\n")
         val sweep = assertNotNull(DefinitionalSweep.infer(source.problem, boolFolds = source.boolFolds))
         val functional = assertIs<FunctionalObjective>(
             sweep.functionalObjective(

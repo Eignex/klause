@@ -452,7 +452,9 @@ fun SourceSetup.execute(
     callbacks: SourceExecutionCallbacks = SourceExecutionCallbacks(),
 ): SourceExecutionResult {
     val invocation = request.invocation
-    if (invocation.operation == ExecutionOperation.ENUMERATE &&
+    val declinedPreparation = (invocation.engineRoute as? SourceProblemRoute.NativeFormula)
+        ?.let { it.execution == null && invocation.linearSource?.independentChecks == null } == true
+    if (!declinedPreparation && invocation.operation == ExecutionOperation.ENUMERATE &&
         executionKind(invocation) !in setOf(SourceExecutionKind.FINITE, SourceExecutionKind.REFUTED)
     ) return SourceExecutionResult.Declined(invocation, TerminationReason.Unsupported)
     val kind = validateSourceExecution(request)
