@@ -16,17 +16,16 @@ tasks.withType<org.gradle.api.tasks.testing.AbstractTestTask>().configureEach {
 }
 
 // Coverage belongs to this solver; instrumenting dependencies adds startup work unrelated to its report.
-kover {
-    currentProject {
-        instrumentation {
-            includedClasses.add("com.eignex.klause.*")
-        }
+tasks.withType<Test>().configureEach {
+    extensions.configure<org.gradle.testing.jacoco.plugins.JacocoTaskExtension> {
+        includes = listOf("com.eignex.klause.*")
     }
 }
 
 eignexPublish {
     description.set("Kotlin solver for Boolean and integer constraint problems. Finds and samples satisfying solutions, picks the best under a weighted objective, and exports to CNF for external SAT engines.")
     githubRepo.set("Eignex/klause")
+    dokkaSourceLinkRef.set("main")
 }
 
 // Klause is published for the JVM and the Kotlin/Native compute hosts it ships a CLI for; those are
@@ -117,18 +116,6 @@ dependencies {
             add("commonMainApi", "com.eignex:skema-$module:$skemaPin") {
                 version { strictly(skemaPin) }
             }
-        }
-    }
-}
-
-dokka {
-    dokkaSourceSets.configureEach {
-        sourceLink {
-            localDirectory.set(projectDir.resolve("src"))
-            val sub = projectDir.relativeTo(rootDir).invariantSeparatorsPath
-            val prefix = if (sub.isEmpty()) "src" else "$sub/src"
-            remoteUrl("https://github.com/Eignex/${rootProject.name}/blob/main/$prefix")
-            remoteLineSuffix.set("#L")
         }
     }
 }
