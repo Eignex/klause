@@ -208,20 +208,22 @@ until it completes; see
 
 ## Traversal and branching
 
-A minimization whose discrete objective has more than one term with at least one
-integer term holds one objective cutoff row in its propagation session, registered
-inactive before search. A non-rebindable search binds `Σ terms ≤ T - 1`, where `T`
-is the working terms, without the constant, of the best incumbent it knows: its own
-or a verified one from `BacktrackParams.sharedIncumbents`, evaluated exactly from
-the assignment, never from the gap or the rounded external cutoff. The bound only
-tightens, and only at the search root: after a model block, at a restart or at any
-node at level 0, so no open level above the root holds a deduction made under an
-older bound. The row filters term domains, pins heavy Boolean terms through the
-shared linear interval kernel and explains every deduction lazily. Node pruning skips
-the domain-sum objective bound for any cutoff the row already enforces. A search given
-shared incumbents reports exhaustion as exhausted under a shared bound. A pure Boolean
-objective holds no cutoff constraint: node pruning compares the cutoff with an
-incremental lower bound over its Boolean terms, which carries no reason. `SearchRun`
+A minimization holds its incumbent cutoff as a constraint with reasons whenever its
+objective is discrete: a single integer variable through a bound unit clause, and every
+other objective, Boolean, integer or mixed, through one objective cutoff row in its
+propagation session, registered inactive before search. A non-rebindable search binds
+`Σ terms ≤ T - 1`, where `T` is the working terms, without the constant, of the best
+incumbent it knows: its own or a verified one from `BacktrackParams.sharedIncumbents`,
+evaluated exactly from the assignment, never from the gap or the rounded external
+cutoff. The bound only tightens, and only at the search root: after a model block, at
+a restart or at any node at level 0, so no open level above the root holds a deduction
+made under an older bound. The row filters term domains, pins heavy Boolean terms
+through the shared linear interval kernel and explains every deduction lazily. Node
+pruning skips the domain-sum objective bound for any cutoff the row already enforces.
+A search given shared incumbents reports exhaustion as exhausted under a shared bound.
+The native SAT lane holds clauses only, so a session on it, which a purely clausal
+problem such as WCNF takes, holds no row: there node pruning compares the cutoff with
+an incremental lower bound over the Boolean terms, which carries no reason. `SearchRun`
 counts every node prune and every conflict that no component resolves into a learned
 consequence as a failure without a reason.
 
