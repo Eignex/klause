@@ -348,6 +348,22 @@ class LpTest {
     }
 
     @Test
+    fun `a malformed logarithm base should be rejected`() {
+        for (operation in listOf("LOG_2.0.0", "LOG_abc", "LOG_", "LOG_.", "LOG_2e")) {
+            assertFailsWith<LpFormatException> {
+                Lp.parse(
+                    """
+                    Subject To
+                    General Constraints
+                        y = $operation ( x )
+                    End
+                    """.trimIndent(),
+                )
+            }
+        }
+    }
+
+    @Test
     fun `a missing end marker should be rejected`() {
         assertFailsWith<LpFormatException> { Lp.parse("Subject To\n x >= 2") }
     }
