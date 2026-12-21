@@ -127,7 +127,11 @@ class LearnedRowActivityTest {
         return session
     }
 
-    private fun linearSession(size: Int, bound: Long, coefficients: IntArray = IntArray(size) { 1 }): PropagationSession {
+    private fun linearSession(
+        size: Int,
+        bound: Long,
+        coefficients: IntArray = IntArray(size) { 1 },
+    ): PropagationSession {
         val linear = Linear(coefficients, IntArray(size) { it }, LinearOp.LE, bound.toInt())
         return PropagationSession(problem(size, listOf(linear)), nativeSat = false)
     }
