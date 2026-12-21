@@ -4,9 +4,9 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.WeightedClauseSource
 import com.eignex.klause.solver.Assignment
 import com.eignex.klause.solver.Sample
-import com.eignex.util.numbers.ExactIntSum
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.ExactIntSum
 
 /** Evaluate the source cost of an assignment in original Boolean coordinates. */
 fun WeightedClauseSource.evaluateCost(sample: Sample): BigFraction =

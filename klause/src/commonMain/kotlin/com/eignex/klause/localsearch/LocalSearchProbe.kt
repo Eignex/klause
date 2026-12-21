@@ -6,7 +6,6 @@ import com.eignex.klause.solver.objective.BooleanObjectiveDelta
 import com.eignex.klause.solver.objective.FunctionalObjective
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
-import com.eignex.util.numbers.ExactIntSum
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.StopPolling
 import com.eignex.klause.util.WorkMeter
@@ -18,6 +17,7 @@ import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.storage.borrowBackingArray
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigInt
+import com.eignex.util.numbers.ExactIntSum
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.toDouble
 

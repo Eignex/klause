@@ -5,10 +5,10 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.Move
 import com.eignex.klause.solver.Assignment
-import com.eignex.util.numbers.ExactIntSum
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntLongMap
+import com.eignex.util.numbers.ExactIntSum
 
 internal class PreparedBooleanObjectiveDelta(val evaluator: BooleanObjectiveDelta?)
 

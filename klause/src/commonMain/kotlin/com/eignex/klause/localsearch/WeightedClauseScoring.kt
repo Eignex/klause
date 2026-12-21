@@ -7,12 +7,12 @@ import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.IncrementalObjective
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.objective.WeightedClauseObjective
-import com.eignex.util.numbers.ExactIntSum
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.ExactIntSum
 
 internal class WeightedClauseOccurrences private constructor(
     private val rows: Array<IntArray>,
