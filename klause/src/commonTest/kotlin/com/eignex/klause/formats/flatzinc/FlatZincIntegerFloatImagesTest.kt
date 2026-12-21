@@ -12,6 +12,21 @@ import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class FlatZincIntegerFloatImagesTest {
+    @Test
+    fun `products of integer images and singletons should admit residuals within the default tolerance`() {
+        val cases = listOf(
+            "var 0.1..0.1: x; constraint float_times(x, 0.1, 0.01);",
+            "var 1..1: i; var float: x; constraint int2float(i, x); constraint float_times(x, 1.0, 1.00000005);",
+        )
+        for (source in cases) {
+            val program = parseFlatZinc("$source solve satisfy;")
+
+            val result = BacktrackSolver(program.problem.bake()).solve(BacktrackParams(randomSeed = 0L))
+
+            assertIs<SolveResult.Sat>(result, source)
+        }
+    }
+
     // Binary64 `0.01 * 200` exceeds the declared bound `2.0` by `3/72057594037927936`.
     private val roundedBound = """
         var {50, 100, 200}: n;

@@ -12,6 +12,8 @@ import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toLong
 
 internal fun FlatZincCompiler.collectIntegerFloatProduct(c: FznConstraint): Boolean {
+    // The integer product equality would discard slack on the real product and its inputs.
+    if (sourceSemantics.effective.feasibilityTolerance?.isExact == false) return false
     if (c in integerFloatProducts) return false
     val aRef = resolveFloatVarOrConst(c.args[0])
     val bRef = resolveFloatVarOrConst(c.args[1])

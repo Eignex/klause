@@ -23,6 +23,34 @@ import kotlin.test.assertTrue
 
 class FlatZincCompilerTest {
     @Test
+    fun `ranged float aliases should reject excluded values of the original variable`() {
+        val aliases = listOf(
+            "var 0.0..1.0: y = x;",
+            "var float: y = x; var 2.5..3.0: z = y;",
+            "array[1..1] of var 0.0..1.0: ys = [x];",
+        )
+        for (alias in aliases) {
+            val program = parseFlatZinc(
+                "var 0.0..3.0: x; $alias constraint float_eq(x, 2.0); solve satisfy;",
+                exactFloats = true,
+            )
+
+            val result = BacktrackSolver(program.problem.bake()).solve(BacktrackParams(randomSeed = 0L))
+
+            assertIs<SolveResult.Unsat>(result, alias)
+        }
+    }
+
+    @Test
+    fun `a disjoint float alias should be unsatisfiable`() {
+        val program = parseFlatZinc("var 0.0..1.0: x; var 2.0..3.0: y = x; solve satisfy;", exactFloats = true)
+
+        val result = BacktrackSolver(program.problem.bake()).solve(BacktrackParams(randomSeed = 0L))
+
+        assertIs<SolveResult.Unsat>(result)
+    }
+
+    @Test
     fun `integer set aliases should intersect the original domain`() {
         val cases = listOf(
             "1..3" to "3, 1, 3, 4",
