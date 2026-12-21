@@ -9,6 +9,27 @@ import kotlin.test.assertTrue
 
 class IntegerTableauCutsTest {
     @Test
+    fun `a combined cut should retain the two shifted input rows in source order`() {
+        val builder = LpBuilder()
+        val x = builder.addVar(1, 5)
+        val y = builder.addVar(1, 5)
+        val z = builder.addVar(0, 2)
+        builder.addRow(mapOf(x to 1L, y to 1L), Relation.LE, 5)
+        builder.addRow(mapOf(z to 1L), Relation.LE, 2)
+        builder.addRow(mapOf(x to 1L, y to -1L), Relation.LE, 0)
+        val model = builder.build(Sense.MINIMIZE)
+        val basis = Basis(intArrayOf(x, model.slackCol(1), y), Array(model.numVars) { VarStatus.AT_LOWER })
+
+        val cuts = integerTableauCuts(model, basis, doubleArrayOf(2.5, 2.5, 0.0), TableauCutRequest(1, 0))
+
+        val proof = assertNotNull(cuts.gomory.single().tableau)
+        assertEquals(listOf(x, y), proof.columns.map { it.column })
+        assertEquals(listOf(0, 2), proof.rows.map { it.index })
+        assertEquals(listOf(BigFraction.ofLong(5), BigFraction.ZERO), proof.rows.map { it.rhs })
+        assertEquals(listOf(listOf(1L, 1L), listOf(1L, -1L)), proof.rows.map { it.terms.copyCoefficients().toList() })
+    }
+
+    @Test
     fun `retained tableau cuts should match fresh cuts through nested lower bounds and rollback`() {
         for (ieee in listOf(false, true)) {
             val source = assertNotNull(

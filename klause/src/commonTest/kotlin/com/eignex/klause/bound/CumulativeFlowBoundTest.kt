@@ -21,6 +21,15 @@ class CumulativeFlowBoundTest {
         )
 
     @Test
+    fun `flow should route overlapping windows across shared breakpoints and idle intervals`() {
+        val starts = arrayOf(IntDomain(0, 2), IntDomain(0, 0), IntDomain(7, 7), IntDomain(1, 2))
+        val factor = Cumulative(intArrayOf(0, 1, 2, 3), longArrayOf(2, 2, 1, 2), longArrayOf(1, 1, 1, 0), 1)
+        val problem = Problem(0, starts.size, starts, arrayOf<Factor>(factor))
+
+        assertFalse(CumulativeFlowBound(problem).isInfeasible(PropagationSession(problem)))
+    }
+
+    @Test
     fun `flow bound should not flag a feasible cumulative`() {
         val p = problem(2, 5, longArrayOf(2, 2), longArrayOf(1, 1), capacity = 2)
         assertTrue(!CumulativeFlowBound(p).isInfeasible(PropagationSession(p)))

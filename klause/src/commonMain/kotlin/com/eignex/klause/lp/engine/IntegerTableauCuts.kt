@@ -260,7 +260,7 @@ private class IntegerTableauInput(
     val rhs: LongArray,
     val supportedRows: BooleanArray,
 ) {
-    fun forEachCoefficient(column: Int, action: (Int, Long) -> Unit) {
+    inline fun forEachCoefficient(column: Int, action: (Int, Long) -> Unit) {
         check(integers.forEachCoefficient(column, action))
     }
 
@@ -370,6 +370,7 @@ private fun bestRoundedCut(
     val cutCols = IntArrayList()
     val cutVals = LongArrayList()
 
+    val cAcc = Int128()
     var best: Cut? = null
     var bestScore = TABLEAU_MIN_VIOLATION
     for (index in 0 until divisorCount) {
@@ -415,7 +416,7 @@ private fun bestRoundedCut(
                 0L
             }
             if (!ok) break
-            val cAcc = Int128()
+            cAcc.clear()
             cAcc.addLong(fg)
             input.forEachCoefficient(k) { r, a -> if (fw[r] != 0L) cAcc.addProduct(-fw[r], a) }
             if (!cAcc.fitsLong()) {
@@ -490,6 +491,12 @@ private fun ceilDiv(a: Long, b: Long): Long {
     return if (r > 0L) q + 1L else q
 }
 
+private class TableauProofRow(rhs: Long) {
+    val columns = IntArrayList()
+    val values = LongArrayList()
+    var rhs = BigFraction.ofLong(rhs)
+}
+
 private fun tableauProvenance(
     input: IntegerTableauInput,
     weights: LongArray,
@@ -497,32 +504,34 @@ private fun tableauProvenance(
     mir: Boolean,
 ): TableauCutProvenance {
     val model = input.model
-    val touched = HashSet<Int>()
-    val rows = weights.indices.filter { weights[it] != 0L }.map { row ->
-        val cols = ArrayList<Int>()
-        val values = ArrayList<Long>()
-        var rhs = BigFraction.ofLong(input.rhs[row])
-        for (col in 0 until model.n) {
-            input.forEachCoefficient(col) { r, value ->
-                if (r == row) {
-                    cols.add(col)
-                    touched.add(col)
-                    values.add(value)
-                    rhs += BigFraction.ofLong(value) * BigFraction.ofLong(input.origins[col])
-                }
-            }
+    val selected = Array(weights.size) { row ->
+        if (weights[row] == 0L) null else TableauProofRow(input.rhs[row])
+    }
+    val columns = ArrayList<CutColumnPremise>()
+    // Scanning in column order keeps each row sorted and records each touched column once.
+    for (col in 0 until model.n) {
+        var touched = false
+        input.forEachCoefficient(col) { r, value ->
+            val proof = selected[r] ?: return@forEachCoefficient
+            proof.columns.add(col)
+            proof.values.add(value)
+            proof.rhs += BigFraction.ofLong(value) * BigFraction.ofLong(input.origins[col])
+            touched = true
         }
+        if (touched) columns.add(CutColumnPremise(col, input.origins[col], integral = true))
+    }
+    val rows = selected.mapIndexedNotNull { row, proof ->
+        if (proof == null) return@mapIndexedNotNull null
         CutInputRow(
-            SparseLongRow.take(cols.toIntArray(), values.toLongArray()),
+            SparseLongRow.take(proof.columns.toIntArray(), proof.values.toLongArray()),
             row,
             model.exactState?.model?.row(row)?.global ?: model.rowGlobal[row],
             weights[row],
-            rhs,
+            proof.rhs,
             if (model.hasFiniteUpper(model.slackCol(row))) Relation.EQ else Relation.LE,
             model.rowPremises[row],
             model.exactState?.model?.row(row)?.premises,
         )
     }
-    val columns = touched.sorted().map { CutColumnPremise(it, input.origins[it], integral = true) }
     return TableauCutProvenance(model, columns, rows, divisor, mir)
 }

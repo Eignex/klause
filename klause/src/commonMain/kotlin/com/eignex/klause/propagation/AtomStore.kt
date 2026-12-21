@@ -30,6 +30,16 @@ internal class AtomStore(numIntVars: Int) {
     // Reason of the bound move `propagateAtomsForVar` is channeling; `wakeAtom` stores it on each crossed atom.
     var pendingMoveAnt: IntArray? = null
 
+    // Crossed atoms and undo entries can retain this array. Replace it on a miss, never overwrite it.
+    var lastFrontierReason: IntArray? = null
+        private set
+
+    fun frontierReason(literal: Int): IntArray {
+        val cached = lastFrontierReason
+        if (cached != null && cached[0] == literal) return cached
+        return intArrayOf(literal).also { lastFrontierReason = it }
+    }
+
     // Factor ids woken when an atom literal becomes false: positive literal at `atomId*2`, negative at
     // `atomId*2+1`. Array-indexed to avoid a boxed hash probe per wake on the BCP hot path.
     val watchersByLit: ArrayList<IntArrayList?> = ArrayList()

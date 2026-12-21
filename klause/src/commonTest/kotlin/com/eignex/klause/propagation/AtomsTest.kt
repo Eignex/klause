@@ -20,6 +20,27 @@ import kotlin.test.assertTrue
 
 class AtomsTest {
     @Test
+    fun `crossed thresholds should retain their frontier when another bound moves and retracts`() {
+        val state = freshState(numVars = 1, hi = 10, numBoolVars = 1)
+        val lower = state.atomVarGe(0, 2) - state.problem.numBoolVars
+        val opposite = state.atomVarLe(0, 1) - state.problem.numBoolVars
+        val upper = state.atomVarLe(0, 9) - state.problem.numBoolVars
+        state.beginLevel(0, fid = 0)
+        state.tightenIntMin(0, 4, intArrayOf(Lit.make(0, false)))
+        val mark = state.mark()
+        val first = intArrayOf(Lit.make(state.atomVarGe(0, 4), false))
+
+        state.beginLevel(0, fid = 1)
+        state.tightenIntMax(0, 6, null)
+        assertContentEquals(intArrayOf(Lit.make(state.atomVarLe(0, 6), false)), state.atomAntecedentsDerived(upper))
+        state.undoTo(mark)
+
+        assertContentEquals(first, state.atomAntecedentsDerived(lower))
+        assertContentEquals(first, state.atomAntecedentsDerived(opposite))
+        assertNull(state.atomCurrentTruth(upper))
+    }
+
+    @Test
     fun `a bound reason should keep its first occurrence order across later explanations`() {
         val state = freshState(numVars = 3, hi = 10)
         state.tightenIntMax(0, 7)

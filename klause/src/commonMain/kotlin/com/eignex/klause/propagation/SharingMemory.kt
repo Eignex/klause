@@ -39,6 +39,7 @@ internal fun PropagationState.sharingMemory(sample: SharingMemoryObservation) {
     }
     add(nativeConflictReason)
     add(atoms.pendingMoveAnt)
+    add(atoms.lastFrontierReason)
     sample.record(mapOf("reasonPayloadBytes" to reasonBytes, "reasonArrays" to reasons.size.toLong(),
         "reasonReferenceSlots" to reasonSlots))
 
