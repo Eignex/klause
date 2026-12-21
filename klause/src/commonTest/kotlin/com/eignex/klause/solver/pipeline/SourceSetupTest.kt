@@ -190,6 +190,30 @@ class SourceSetupTest {
     }
 
     @Test
+    fun `caller quadratic objective should survive deferred source preparation`() {
+        val document = Dimacs.parse("p cnf 2 1\n1 2 0")
+        val quadratic = com.eignex.klause.ir.QuadraticObjectiveSpec(
+            listOf(
+                com.eignex.klause.ir.QuadraticObjectiveTerm(
+                    com.eignex.klause.ir.QuadraticCoefficient.ONE,
+                    com.eignex.klause.ir.QuadraticVariable.Bool(com.eignex.klause.ir.SourceBoolId(0)),
+                ),
+            ),
+        )
+
+        val invocation = SourceSetup.prepare(
+            SourceSetupRequest(
+                SourceAttachment(document),
+                FiniteEngine.BACKTRACK,
+                quadratic,
+                com.eignex.klause.ir.ObjectiveSense.MINIMIZE,
+            ),
+        )
+
+        assertEquals(quadratic, invocation.sourceQuadraticObjective)
+    }
+
+    @Test
     fun `captured integer orientations should survive caller mutation until heuristic construction`() {
         val source = Problem(0, 2, arrayOf(IntDomain(0, 1), IntDomain(10, 20)),
             arrayOf(Element(0, 1, longArrayOf(10, 20), arrIsVars = false, indexOffset = 0)))

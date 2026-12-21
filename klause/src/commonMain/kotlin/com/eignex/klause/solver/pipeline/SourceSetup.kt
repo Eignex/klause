@@ -245,9 +245,10 @@ object SourceSetup {
         ready: DeferredSourceOutcome.Ready,
         stop: ExecutionControl,
     ): SourceSetupRequest {
-        if (ready.quadraticObjective != null) {
+        val quadratic = ready.quadraticObjective ?: outer.quadraticObjective
+        if (quadratic != null) {
             return SourceSetupRequest(
-                attached, outer.engine, ready.quadraticObjective,
+                attached, outer.engine, quadratic,
                 ready.sense ?: if (outer.maximize) ObjectiveSense.MAXIMIZE else ObjectiveSense.MINIMIZE,
                 outer.providers, stop, outer.boundCancellation, outer.requiresQuadraticCompletion,
             )
