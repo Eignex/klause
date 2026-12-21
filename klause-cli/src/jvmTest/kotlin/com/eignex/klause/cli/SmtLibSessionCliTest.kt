@@ -103,4 +103,65 @@ class SmtLibSessionCliTest {
             destination.delete()
         }
     }
+
+    @Test
+    fun `unsat core and unsat assumptions isolate conflicting arithmetic constraints`() {
+        val source = File.createTempFile("smt-cores", ".smt2")
+        source.writeText("""
+            (set-option :produce-unsat-cores true)
+            (set-option :produce-unsat-assumptions true)
+            (declare-const x Int)
+            (declare-const y Int)
+            (assert (! (>= x 10) :named lo))
+            (assert (! (>= y 0) :named unrelated))
+            (assert (! (<= x 5) :named hi))
+            (check-sat)
+            (get-unsat-core)
+            (reset-assertions)
+            (declare-const z Int)
+            (assert (> z 0))
+            (check-sat-assuming ((= z 5) (< z 0) (> z 1)))
+            (get-unsat-assumptions)
+        """.trimIndent())
+
+        val output = try {
+            captureStdout { assertEquals(0, runCli(arrayOf("-e", "cp", source.absolutePath))) }
+        } finally {
+            source.delete()
+        }
+
+        assertEquals(listOf("unsat", "(lo hi)", "unsat", "((< z 0))"), output.trim().lines())
+    }
+
+    @Test
+    fun `session options configure statistics objectives verbosity and resource limits`() {
+        val source = File.createTempFile("smt-options", ".smt2")
+        val diagnostics = File.createTempFile("smt-diag", ".txt")
+        source.writeText("""
+            (set-option :random-seed 11)
+            (set-option :verbosity 1)
+            (set-option :diagnostic-output-channel "${diagnostics.absolutePath}")
+            (set-option :reproducible-resource-limit 500)
+            (declare-const x Int)
+            (assert (<= 2 x 5))
+            (minimize x)
+            (check-sat)
+            (get-objectives)
+            (get-info :all-statistics)
+        """.trimIndent())
+
+        try {
+            val output = captureStdout { assertEquals(0, runCli(arrayOf("-e", "cp", source.absolutePath))) }
+            val lines = output.trim().lines().filterNot { it.startsWith(";") }
+
+            assertEquals("sat", lines[0])
+            assertEquals("(objectives (x 2))", lines[1])
+            assertTrue(lines[2].startsWith("(:all-statistics ("))
+            assertTrue(lines[2].endsWith("))"))
+            assertTrue(diagnostics.readText().isNotBlank())
+        } finally {
+            source.delete()
+            diagnostics.delete()
+        }
+    }
 }

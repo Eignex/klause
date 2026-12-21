@@ -53,6 +53,7 @@ internal class RunContext(
     val commentPrefix: String = "%",
     debugEnabledByEnv: Boolean = false,
     debugStatsFactory: () -> CliDebugStats = ::platformDebugStats,
+    nodeBudgetOverride: NodeBudget? = null,
 ) {
     val params: CliEngineParams = options.resolveParams()
 
@@ -62,7 +63,7 @@ internal class RunContext(
 
     val reproducible: Boolean get() = params.reproducible
 
-    val nodeBudget: NodeBudget? = when (val setting = params.nodeLimit) {
+    val nodeBudget: NodeBudget? = nodeBudgetOverride ?: when (val setting = params.nodeLimit) {
         AllowanceSetting.Automatic, AllowanceSetting.Unlimited -> null
         is AllowanceSetting.Remaining -> NodeBudget(setting.units)
     }

@@ -139,8 +139,8 @@ Commands	get-option	P04; P06; SmtSessionValidationTest; SmtSessionChannelsTest; 
 Commands	set-info	SmtSessionValidationTest; SmtSessionChannelsTest; SmtLibSessionTest
 Commands	set-option	P04; P06; SmtSessionValidationTest; SmtSessionChannelsTest; SmtLibSessionTest
 Commands	get-proof	P04; SmtLibSessionTest (unsupported optional capability)
-Commands	get-unsat-core	P04; SmtLibSessionTest (unsupported optional capability)
-Commands	get-unsat-assumptions	P04; SmtLibSessionTest (unsupported optional capability)
+Commands	get-unsat-core	SmtLibSessionTest; SmtLibSessionCliTest
+Commands	get-unsat-assumptions	SmtLibSessionTest; SmtLibSessionCliTest
 Commands	echo	P02; SmtLibSessionTest; SmtSessionChannelsTest
 Commands	exit	SmtLibSessionTest; SmtSessionChannelsTest
 Commands	set-logic	P05; SmtLibSessionTest; SmtSessionChannelsTest
@@ -153,15 +153,15 @@ Optional options	:produce-assertions	SmtLibSessionTest; SmtSessionValidationTest
 Optional options	:produce-assignments	SmtLibSessionTest; SmtSessionValidationTest
 Optional options	:produce-models	SmtLibSessionTest; SmtSessionValidationTest
 Optional options	:produce-proofs	SmtLibSessionTest (unsupported enable; default false)
-Optional options	:produce-unsat-assumptions	SmtLibSessionTest (unsupported enable; default false)
-Optional options	:produce-unsat-cores	SmtLibSessionTest (unsupported enable; default false)
-Optional options	:random-seed	SmtSessionValidationTest (unsupported setting; standard query default where defined)
-Optional options	:reproducible-resource-limit	SmtSessionValidationTest (unsupported setting; standard query default where defined)
-Optional options	:verbosity	SmtSessionValidationTest (unsupported setting; standard query default where defined)
+Optional options	:produce-unsat-assumptions	SmtLibSessionTest; SmtLibSessionCliTest
+Optional options	:produce-unsat-cores	SmtLibSessionTest; SmtLibSessionCliTest
+Optional options	:random-seed	SmtLibSessionTest; SmtLibSessionCliTest
+Optional options	:reproducible-resource-limit	SmtLibSessionTest; SmtLibSessionCliTest
+Optional options	:verbosity	SmtLibSessionTest; SmtLibSessionCliTest
 Required solver information	:authors	SmtSessionValidationTest
 Required solver information	:error-behavior	P05; SmtSessionValidationTest
 Required solver information	:name	SmtSessionValidationTest
 Required solver information	:version	SmtSessionValidationTest
-Optional solver information	:all-statistics	SmtLibSessionTest; SmtSessionValidationTest
+Optional solver information	:all-statistics	SmtLibSessionTest; SmtLibSessionCliTest
 Optional solver information	:assertion-stack-levels	P05; SmtLibSessionTest; SmtSessionValidationTest
 Optional solver information	:reason-unknown	P03; SmtLibSessionTest; SmtSessionValidationTest

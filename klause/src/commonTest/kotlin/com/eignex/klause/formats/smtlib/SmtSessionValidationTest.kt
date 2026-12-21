@@ -259,7 +259,7 @@ class SmtSessionValidationTest {
             (get-info :authors)
             (get-info :custom)
             (get-option :random-seed)
-            (set-option :random-seed 0)
+            (set-option :unknown-option 0)
             (get-option :reproducible-resource-limit)
         """.trimIndent()))
 
