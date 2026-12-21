@@ -4,6 +4,7 @@ import com.eignex.klause.factor.arithmetic.internals.ceilDivLong
 import com.eignex.klause.factor.arithmetic.internals.floorDivLong
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.lowering.IntComb
 import com.eignex.klause.lowering.LinRelation
 import com.eignex.klause.lowering.intCombDiff
 import com.eignex.klause.lowering.polynomialSourceCheckpoint
@@ -97,13 +98,20 @@ private fun Compiler.Builder.collectConjunctiveBounds(top: SExpr, accept: (Int, 
                     val terms = (1 until t.items.size).map { linearTerm(t.items[it]) }
                     val delta = strictDelta(op).toLong()
                     for (i in 1 until terms.size) {
-                        val row = intCombDiff(terms[i - 1], terms[i], delta) as? LinRelation.LongRel ?: continue
+                        val row = directBoundRow(terms[i - 1], terms[i], delta) ?: continue
                         if (row.vars.size == 1) accept(row.vars[0], row.coeffs[0], relLinearOp(op), row.bound)
                     }
                 } catch (_: UnsupportedSmtException) { }
             }
         }
     }
+}
+
+// A wide operand can have a narrow difference. Leave its range to the exact source rows
+// so later expressions can retain open coordinates for values beyond the signed word.
+private fun directBoundRow(a: IntComb, b: IntComb, delta: Long): LinRelation.LongRel? {
+    if (a !is IntComb.Narrow || b !is IntComb.Narrow) return null
+    return intCombDiff(a, b, delta) as? LinRelation.LongRel
 }
 
 // `(or (= x k₁) … (= x kₙ))` bounds `x` by its least and greatest constant; the lowering still posts the
@@ -122,7 +130,7 @@ private fun Compiler.Builder.equalityDisjunctionBounds(
         if ((d.items[0] as? SExpr.Atom)?.text != "=") return
         if (!isArithmeticRelation(d) || hasSideEffectingTerm(d)) return
         val r = try {
-            intCombDiff(linearTerm(d.items[1]), linearTerm(d.items[2]), 0L) as? LinRelation.LongRel ?: return
+            directBoundRow(linearTerm(d.items[1]), linearTerm(d.items[2]), 0L) ?: return
         } catch (_: UnsupportedSmtException) {
             return
         }

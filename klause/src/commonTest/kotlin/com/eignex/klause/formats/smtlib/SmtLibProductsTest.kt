@@ -51,9 +51,9 @@ class SmtLibProductsTest {
             "(assert (= x (- 9223372036854775808))) (assert (<= 1 y 2)) " +
             "(assert (= (* (+ (- x) 1) y) 1))"
 
-        val captured = SmtLib.parse(source)
+        val result = BacktrackSolver.source(SmtLib.parse(source).model).solve()
 
-        assertIs<NonlinearIntegerProblem>(captured.source.originalSource)
+        assertIs<OpenTheoryResult.Unsat>(result)
     }
 
     @Test
