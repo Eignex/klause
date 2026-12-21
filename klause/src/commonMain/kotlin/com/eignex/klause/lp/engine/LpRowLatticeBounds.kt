@@ -145,10 +145,10 @@ private fun targetInterval(
 }
 
 private fun integerEndpoint(value: BigFraction, strict: Boolean, upper: Boolean): Long? = when {
-    upper && strict -> value.ceilLong()?.takeIf { it != Long.MIN_VALUE }?.minus(1L)
-    upper -> value.floorLong()
-    strict -> value.floorLong()?.takeIf { it != Long.MAX_VALUE }?.plus(1L)
-    else -> value.ceilLong()
+    upper && strict -> value.ceilLongOrNull()?.takeIf { it != Long.MIN_VALUE }?.minus(1L)
+    upper -> value.floorLongOrNull()
+    strict -> value.floorLongOrNull()?.takeIf { it != Long.MAX_VALUE }?.plus(1L)
+    else -> value.ceilLongOrNull()
 }
 
 private fun rowGcd(left: Long, right: Long, meter: MixedCertificateMeter): Long {

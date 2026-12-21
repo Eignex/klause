@@ -28,10 +28,8 @@ import com.eignex.klause.lp.engine.LpScopedSolver
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.engine.Sense
-import com.eignex.klause.lp.engine.ceilLong
 import com.eignex.klause.lp.engine.certifiedTightObjectiveLowerBound
 import com.eignex.klause.lp.engine.certifyLpBoundOnly
-import com.eignex.klause.lp.engine.floorLong
 import com.eignex.klause.lp.engine.lowerBoundDouble
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
@@ -41,7 +39,6 @@ import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntObjectMap
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -1551,7 +1548,7 @@ internal class SpatialBnbAdapter(
         if (value.maxBitLength() <= 32) return value
         val scale = BigFraction.ofLong(1L shl 32)
         val scaled = arithmetic.multiply(value.negated(), scale)
-        val rounded = arithmetic.divide(BigFraction.of(scaled.ceilInteger(), BIG_ONE).negated(), scale)
+        val rounded = arithmetic.divide(scaled.ceil().negated(), scale)
         return when {
             box.lower != null && rounded < box.lower -> box.lower
             box.upper != null && rounded > box.upper -> box.upper
@@ -1905,7 +1902,7 @@ internal class SpatialBnbAdapter(
                     if (spec.intVarId < 0) continue
                     val dom = cp.intDomain(spec.intVarId)
                     if (change.upper) {
-                        val fl = boundVal.floorLong()
+                        val fl = boundVal.floorLongOrNull()
                         val isExactInt = boundVal.isInteger
                         val hi = when {
                             fl != null -> if (change.strict && isExactInt) {
@@ -1920,7 +1917,7 @@ internal class SpatialBnbAdapter(
                             else -> cp.pinIntAtMost(spec.intVarId, hi)
                         }
                     } else {
-                        val ce = boundVal.ceilLong()
+                        val ce = boundVal.ceilLongOrNull()
                         val isExactInt = boundVal.isInteger
                         val lo = when {
                             ce != null -> if (change.strict && isExactInt) {

@@ -176,11 +176,11 @@ internal class NonlinearIntegerCursor(
             for (id in coordinates) {
                 arithmetic.step()
                 bounds.lower[id]?.let {
-                    val bound = BigFraction.of(it.ceilInteger(), BIG_ONE)
+                    val bound = it.ceil()
                     if (lower[id]?.let { previous -> bound > previous } != false) lower[id] = bound
                 }
                 bounds.upper[id]?.let {
-                    val bound = BigFraction.of(-it.negated().ceilInteger(), BIG_ONE)
+                    val bound = it.floor()
                     if (upper[id]?.let { previous -> bound < previous } != false) upper[id] = bound
                 }
             }
@@ -351,7 +351,7 @@ internal class NonlinearIntegerCursor(
     private fun bounded(index: Int, value: BigInt): BigInt {
         val id = coordinates[index]
         val lower = condition.lower[id]?.ceilInteger()
-        val upper = condition.upper[id]?.let { -it.negated().ceilInteger() }
+        val upper = condition.upper[id]?.floorInteger()
         return when {
             lower != null && value < lower -> lower
             upper != null && value > upper -> upper

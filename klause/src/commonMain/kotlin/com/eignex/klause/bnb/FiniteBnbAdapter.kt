@@ -38,10 +38,8 @@ import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.engine.Relation
 import com.eignex.klause.lp.engine.authoritativeModel
-import com.eignex.klause.lp.engine.ceilLong
 import com.eignex.klause.lp.engine.certifiedTightObjectiveLowerBound
 import com.eignex.klause.lp.engine.certifyLpBoundOnly
-import com.eignex.klause.lp.engine.floorLong
 import com.eignex.klause.lp.engine.hasIntegralObjective
 import com.eignex.klause.lp.engine.lowerBoundDouble
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
@@ -249,7 +247,7 @@ internal class FiniteBnbAdapter(
             } else {
                 val dom = session.intDomain(v)
                 if (change.upper) {
-                    val exactFloor = boundVal.floorLong()
+                    val exactFloor = boundVal.floorLongOrNull()
                     val isExactInt = boundVal.isInteger
                     val hi = when {
                         exactFloor != null -> if (change.strict && isExactInt) {
@@ -264,7 +262,7 @@ internal class FiniteBnbAdapter(
                         else -> session.pinIntAtMost(v, hi)
                     }
                 } else {
-                    val exactCeil = boundVal.ceilLong()
+                    val exactCeil = boundVal.ceilLongOrNull()
                     val isExactInt = boundVal.isInteger
                     val lo = when {
                         exactCeil != null -> if (change.strict && isExactInt) {
@@ -476,7 +474,7 @@ internal class FiniteBnbAdapter(
         if (boundOnly != null) {
             val fullExact = boundOnly + BigFraction.ofLong(relaxation.objectiveConstant)
             val rounded = if (workingModel.hasIntegralObjective()) {
-                fullExact.ceilLong()?.let(BigFraction::ofLong) ?: fullExact
+                fullExact.ceilLongOrNull()?.let(BigFraction::ofLong) ?: fullExact
             } else fullExact
             return (rounded.lowerBoundDouble() ?: Double.NEGATIVE_INFINITY) to rounded
         }

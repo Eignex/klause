@@ -14,7 +14,6 @@ import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.shl
 import com.eignex.util.numbers.shr
 import com.eignex.util.numbers.times
-import com.eignex.util.numbers.unaryMinus
 
 internal class TranscendentalInterrupted : RuntimeException()
 internal class TranscendentalResourceLimit : RuntimeException()
@@ -335,8 +334,8 @@ internal class TranscendentalArithmetic(
         }
         val period = multiply(piBounds, RationalEnclosure.point(q(2)))
         val periodCenter = divide(add(period.lower, period.upper), q(2))
-        val quotient = add(divide(center, periodCenter), divide(BigFraction.MINUS_ONE, q(2))).ceilInteger()
-        val turns = RationalEnclosure.point(BigFraction.of(quotient, BIG_ONE))
+        val quotient = add(divide(center, periodCenter), divide(BigFraction.MINUS_ONE, q(2))).ceil()
+        val turns = RationalEnclosure.point(quotient)
         // The integer turn count is exact, but pi is enclosed; retain that uncertainty in the reduced argument.
         val reduced = add(RationalEnclosure.point(center), negate(multiply(period, turns)))
         val rawArg = divide(add(reduced.lower, reduced.upper), q(2))
@@ -345,7 +344,7 @@ internal class TranscendentalArithmetic(
         val argument = if (magBits > 12) {
             val gridDen = BIG_ONE shl gridBits
             val scaled = multiply(rawArg, BigFraction.of(gridDen, BIG_ONE))
-            val roundedInt = -add(scaled, divide(BigFraction.ONE, q(2))).negated().ceilInteger()
+            val roundedInt = add(scaled, divide(BigFraction.ONE, q(2))).floorInteger()
             val compact = BigFraction.of(roundedInt, gridDen)
             val diff = add(rawArg, compact.negated())
             error = add(error, if (diff.signum() < 0) diff.negated() else diff)

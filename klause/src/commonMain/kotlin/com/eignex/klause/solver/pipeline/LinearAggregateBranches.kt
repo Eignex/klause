@@ -97,8 +97,7 @@ internal class LinearAggregateBranches(private val budget: SourceLpBudget) {
                 val scale = magnitude * BigFraction.ofLong(width).reciprocal()
                 val raw = coefficients.mapValues { (_, value) ->
                     val magnitude = if (value < BigFraction.ZERO) value.negated() else value
-                    val rounded = (magnitude * scale.reciprocal() + BigFraction.ofLong(2).reciprocal())
-                        .negated().ceilInteger().negate()
+                    val rounded = (magnitude * scale.reciprocal() + BigFraction.ofLong(2).reciprocal()).floorInteger()
                     if (value < BigFraction.ZERO) rounded.negate() else rounded
                 }
                 if (raw.values.any { it == BIG_ZERO }) continue
@@ -123,7 +122,7 @@ internal class LinearAggregateBranches(private val budget: SourceLpBudget) {
                 val formUpper = formBase + (row.rhs - base) * minimum.reciprocal()
                 if (!fits(formLower) || !fits(formUpper)) return null
                 if (formLower > formUpper) continue
-                val threshold = BigFraction.of(formUpper.negated().ceilInteger().negate(), BIG_ONE)
+                val threshold = formUpper.floor()
                 if (formLower <= threshold || threshold.numeratorBitLength() > 128) continue
                 val proposed = SourceInequality(form, threshold)
                 if (proposed in condition.integerRows ||

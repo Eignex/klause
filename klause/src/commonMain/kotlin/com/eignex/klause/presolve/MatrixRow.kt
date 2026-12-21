@@ -1511,12 +1511,12 @@ private fun foldSingleIntDouble(
 }
 
 private fun exactIntLower(ratio: BigFraction, strict: Boolean): BigInt {
-    val q = ceilDiv(ratio.num, ratio.den)
+    val q = ratio.ceilInteger()
     return if (strict && ratio.isInteger) q + BIG_ONE else q
 }
 
 private fun exactIntUpper(ratio: BigFraction, strict: Boolean): BigInt {
-    val q = floorDiv(ratio.num, ratio.den)
+    val q = ratio.floorInteger()
     return if (strict && ratio.isInteger) q - BIG_ONE else q
 }
 

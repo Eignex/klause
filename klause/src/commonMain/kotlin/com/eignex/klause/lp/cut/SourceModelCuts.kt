@@ -11,7 +11,6 @@ import com.eignex.klause.solver.evidence.SourceProofContext
 import com.eignex.klause.solver.evidence.SourceRoundingLimit
 import com.eignex.klause.solver.evidence.mixedIntegerRounding
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.isZero
 import com.eignex.util.numbers.magnitudeBitLength
@@ -177,8 +176,7 @@ internal class SourceModelCuts private constructor(
                         continue
                     }
                     val scaled = row.rhs * multiplier
-                    val rhs = if (row.strict) BigFraction.of(scaled.ceilInteger(), BIG_ONE) - BigFraction.ONE
-                    else BigFraction.of(scaled.negated().ceilInteger(), BIG_ONE).negated()
+                    val rhs = if (row.strict) scaled.ceil() - BigFraction.ONE else scaled.floor()
                     if (rhs == scaled && !row.strict) continue
                     val conclusion = SourceInequality(coefficients.mapValues { (_, value) -> value * multiplier }, rhs)
                     val proof = SourceDerivation.IntegerRounding(combination)

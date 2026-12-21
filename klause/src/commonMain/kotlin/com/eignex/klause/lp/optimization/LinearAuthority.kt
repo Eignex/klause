@@ -754,7 +754,7 @@ private fun fractional(
 }
 
 internal fun Pair<SourceCoordinate, BigFraction>.floorSplit(): Pair<SourceCoordinate, BigFraction> =
-    first to BigFraction.of(second.negated().ceilInteger(), BIG_ONE).negated()
+    first to second.floor()
 
 private fun sample(source: SourceProofContext, coordinates: List<SourceCoordinate>, point: List<BigFraction>): Sample {
     val integers = coordinates.indices.filter { coordinates[it].kind == SourceCoordinate.Kind.Integer }

@@ -16,7 +16,6 @@ import com.eignex.klause.lp.engine.LpSolveMetrics
 import com.eignex.klause.lp.engine.LpSolver
 import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.engine.acceptNullable
-import com.eignex.klause.lp.engine.ceilLong
 import com.eignex.klause.lp.engine.exactPointWitness
 import com.eignex.klause.lp.engine.triangularCrashBasis
 import com.eignex.klause.lp.relaxation.LeafRealResult
@@ -200,7 +199,7 @@ internal fun LpEngine.lbTreeSearch(
                                     value >= BigFraction.ONE
                                 ) continue
                             } else {
-                                val upper = value.ceilLong() ?: continue
+                                val upper = value.ceilLongOrNull() ?: continue
                                 val domain = session.intDomain(variable)
                                 if (upper <= domain.min || upper > domain.max) continue
                             }
@@ -237,7 +236,7 @@ internal fun LpEngine.lbTreeSearch(
 }
 
 private fun LpFractionalBranch.nearestIntegerAlternatives(): List<SearchDecision>? {
-    val upper = value.ceilLong() ?: return null
+    val upper = value.ceilLongOrNull() ?: return null
     if (upper == Long.MIN_VALUE) return null
     val lower = upper - 1L
     val down = SearchDecision.IntAtMost(variable, lower)

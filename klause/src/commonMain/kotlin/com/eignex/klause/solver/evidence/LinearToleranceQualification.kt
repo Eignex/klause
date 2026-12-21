@@ -9,7 +9,6 @@ import com.eignex.util.numbers.abs
 import com.eignex.util.numbers.div
 import com.eignex.util.numbers.gcd
 import com.eignex.util.numbers.times
-import com.eignex.util.numbers.unaryMinus
 
 // `absolute` is the absolute tolerance in source units on this row: the declared one on the row's equilibrated scale.
 // The caller transfers the arrays in source order. Repeated columns contribute separate relative slack magnitudes.
@@ -138,13 +137,11 @@ internal class LinearToleranceQualification(
         bound / (if (bound.signum() >= 0) BigFraction.ONE + relative else BigFraction.ONE - relative),
     )
 
-    private fun lowerPoint(value: BigFraction?, integer: Boolean): BigFraction? = if (integer) {
-        value?.let { BigFraction.of(it.ceilInteger(), BIG_ONE) }
-    } else value
+    private fun lowerPoint(value: BigFraction?, integer: Boolean): BigFraction? =
+        if (integer) value?.ceil() else value
 
-    private fun upperPoint(value: BigFraction?, integer: Boolean): BigFraction? = if (integer) {
-        value?.let { BigFraction.of(-it.negated().ceilInteger(), BIG_ONE) }
-    } else value
+    private fun upperPoint(value: BigFraction?, integer: Boolean): BigFraction? =
+        if (integer) value?.floor() else value
 
     private fun rowUnchanged(row: ToleranceLinearRow, ranges: List<Pair<BigFraction?, BigFraction?>>): Boolean {
         if (stopped()) return false
@@ -177,11 +174,11 @@ internal class LinearToleranceQualification(
         }
         // Slack below the first excluded lattice point cannot admit a nominally invalid integer activity.
         if (lo != null) {
-            val below = BigFraction.of((lo / step).ceilInteger(), BIG_ONE) - BigFraction.ONE
+            val below = (lo / step).ceil() - BigFraction.ONE
             if ((permittedSlack(lo, below * step) ?: return false) >= lo - below * step) return false
         }
         if (hi != null) {
-            val above = BigFraction.of(-(hi / step).negated().ceilInteger(), BIG_ONE) + BigFraction.ONE
+            val above = (hi / step).floor() + BigFraction.ONE
             if ((permittedSlack(hi, above * step) ?: return false) >= above * step - hi) return false
         }
         return true

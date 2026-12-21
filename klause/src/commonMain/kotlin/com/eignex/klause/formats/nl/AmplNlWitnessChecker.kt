@@ -8,9 +8,7 @@ import com.eignex.klause.arithmetic.nonlinear.outwardAddUpper
 import com.eignex.util.io.ByteSource
 import com.eignex.util.io.CharSource
 import com.eignex.util.io.StringCharSource
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.unaryMinus
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -798,7 +796,7 @@ internal object AmplNlWitnessChecker {
             13 -> {
                 val r = evalExpr(expr.args[0], coords, exactCoords, negZero, tol)
                 val a = (r as? EvalResult.Value)?.value ?: return r
-                val ex = a.exact?.let { BigFraction.of(-it.negated().ceilInteger(), BIG_ONE) }
+                val ex = a.exact?.floor()
                 EvalResult.Value(DirectVal(RealBox(kotlin.math.floor(a.box.lower), kotlin.math.floor(a.box.upper)), ex))
             }
             15 -> {

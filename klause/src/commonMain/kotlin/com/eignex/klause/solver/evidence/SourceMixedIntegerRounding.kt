@@ -1,7 +1,6 @@
 package com.eignex.klause.solver.evidence
 
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 
 private fun bounded(value: BigFraction): BigFraction {
@@ -46,7 +45,7 @@ internal fun mixedIntegerRounding(
         return null
     }
     onArithmetic(shifted, BigFraction.ONE)
-    val floor = BigFraction.of(shifted.negated().ceilInteger(), BIG_ONE).negated()
+    val floor = shifted.floor()
     onArithmetic(shifted, floor)
     val fraction = shifted - floor
     if (fraction.isZero) return null

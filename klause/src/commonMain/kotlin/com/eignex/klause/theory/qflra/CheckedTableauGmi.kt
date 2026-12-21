@@ -1,6 +1,5 @@
 package com.eignex.klause.theory.qflra
 
-import com.eignex.klause.lp.asFraction
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.ExactBasisAuthority
 import com.eignex.klause.lp.engine.ExactBasisDecline
@@ -25,7 +24,6 @@ import com.eignex.klause.lp.engine.exactBounds
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.floorDiv
 
 internal class CheckedTableauGmi(
     val terms: ExactLpRowTerms,
@@ -326,7 +324,7 @@ private class TableauGmiSeparation(
     }
 
     private fun fractionPart(value: BigFraction): BigFraction =
-        meter.add(value, floorDiv(value.num, value.den).asFraction().negated())
+        meter.add(value, value.floor().negated())
 }
 
 private data class TableauDeviation(

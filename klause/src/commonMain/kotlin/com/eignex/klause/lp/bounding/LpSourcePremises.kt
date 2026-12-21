@@ -5,7 +5,6 @@ import com.eignex.klause.lp.engine.CutPremise
 import com.eignex.klause.lp.engine.CutProvenance
 import com.eignex.klause.lp.engine.CutSource
 import com.eignex.klause.lp.engine.CutSourceKind
-import com.eignex.klause.lp.engine.ceilLong
 import com.eignex.klause.solver.search.RegisteredTheoryDecision
 import com.eignex.klause.solver.search.SearchAtomPremise
 import com.eignex.klause.solver.search.SearchContext
@@ -111,7 +110,7 @@ internal fun lpIntegerBranch(
             value,
         )?.alternatives()
     }
-    val upper = value.ceilLong() ?: return null
+    val upper = value.ceilLongOrNull() ?: return null
     if (upper == Long.MIN_VALUE) return null
     return listOf(SearchDecision.IntAtMost(variable, upper - 1L), SearchDecision.IntAtLeast(variable, upper))
 }

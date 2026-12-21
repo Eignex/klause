@@ -29,7 +29,6 @@ import com.eignex.klause.util.WorkCreditPool
 import com.eignex.klause.util.WorkMeter
 import com.eignex.klause.util.WorkReservation
 import com.eignex.klause.util.reserveWork
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 
@@ -282,7 +281,7 @@ internal class TranscendentalTheoryService(
         val rounded = proposed.toMutableList()
         for (id in source.integerCoordinates) {
             transcendental.step()
-            rounded[id] = arithmetic.rational(BigFraction.of(point[id].ceilInteger(), BIG_ONE))
+            rounded[id] = arithmetic.rational(point[id].ceil())
         }
         return certify(rounded, bools, condition)
     }
@@ -372,7 +371,7 @@ internal class TranscendentalTheoryService(
                         transcendental.divide(transcendental.multiply(width, part), BigFraction.ofLong(8)))
                 } else if (lower != null && point <= lower) point = lower + BigFraction.ONE
                 else if (upper != null && point >= upper) point = upper - BigFraction.ONE
-                if (id in source.integerCoordinates) point = BigFraction.of(point.ceilInteger(), BIG_ONE)
+                if (id in source.integerCoordinates) point = point.ceil()
                 arithmetic.rational(point)
             }
             certify(proposed, bools, condition)?.let { return it }

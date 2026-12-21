@@ -10,7 +10,6 @@ import com.eignex.klause.arithmetic.transcendental.expRelaxation
 import com.eignex.klause.arithmetic.transcendental.logRelaxation
 import com.eignex.klause.arithmetic.transcendental.numericalExponential
 import com.eignex.klause.arithmetic.transcendental.trigRelaxation
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
 import kotlin.math.nextDown
@@ -1827,7 +1826,7 @@ internal object NonlinearFunctionTable {
     private fun roundDyadic(value: BigFraction, upper: Boolean, arithmetic: TranscendentalArithmetic): BigFraction {
         val scale = BigFraction.ofLong(1L shl 32)
         val scaled = arithmetic.multiply(if (upper) value else value.negated(), scale)
-        val ceiled = BigFraction.of(scaled.ceilInteger(), BIG_ONE)
+        val ceiled = scaled.ceil()
         return arithmetic.divide(if (upper) ceiled else ceiled.negated(), scale)
     }
 

@@ -582,16 +582,13 @@ internal class SmtFixedModel(
         return if (sign < 0) arithmetic.negate(inverse) else inverse
     }
     private fun floor(value: ExactRealValue): com.eignex.util.numbers.BigInt {
-        fun rationalFloor(number: BigFraction) = (number.num / number.den).let {
-            if (number.signum() < 0 && !number.num.remainderOf(number.den).isZero()) it - BIG_ONE else it
-        }
-        value.rational?.let { return rationalFloor(it) }
+        value.rational?.let { return it.floorInteger() }
         var terms = 4
         while (true) {
             checkpoint()
             val interval = arithmetic.enclose(value, terms)
-            val low = rationalFloor(interval.lower)
-            val high = rationalFloor(interval.upper)
+            val low = interval.lower.floorInteger()
+            val high = interval.upper.floorInteger()
             if (low == high) return low
             val endpoint = arithmetic.rational(BigFraction.of(high, BIG_ONE))
             if (arithmetic.compare(value, endpoint) == 0) return high

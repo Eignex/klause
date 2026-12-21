@@ -15,7 +15,6 @@ import com.eignex.util.numbers.gcd
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.signum
 import com.eignex.util.numbers.times
-import com.eignex.util.numbers.unaryMinus
 
 internal fun LinearSourceProblem.withRelativeToleranceOnIntegers(stop: ExecutionControl): LinearSourceProblem? {
     if (stop()) return null
@@ -49,9 +48,7 @@ private class RelativeIntegerRows(
             fun widened(side: SemanticRational?, upper: Boolean): BigFraction? = side?.fraction()?.let {
                 val slack = larger(absolute, relative * it.magnitude())
                 val value = if (upper) it + slack else it - slack
-                if (!variable.integer) value else BigFraction.of(
-                    if (upper) value.floorInteger() else value.ceilInteger(), BIG_ONE,
-                )
+                if (!variable.integer) value else if (upper) value.floor() else value.ceil()
             }
             val binary = id in source.binaryColumns
             val widenedLower = widened(variable.lower, upper = false)
@@ -77,8 +74,8 @@ private class RelativeIntegerRows(
         upper: Boolean,
     ): SemanticRational? {
         val nominal = original?.fraction() ?: return null
-        val point = if (upper) nominal.floorInteger() else nominal.ceilInteger()
-        return if (widened?.num == point) original else widened?.semantic()
+        val point = if (upper) nominal.floor() else nominal.ceil()
+        return if (widened == point) original else widened?.semantic()
     }
 
     fun add(row: LinearSourceRow, absolute: BigFraction): Boolean {
@@ -286,8 +283,6 @@ private fun unit(column: Int) = listOf(LinearSourceTerm(column, SemanticRational
 
 private fun List<LinearSourceTerm>.negated(): List<LinearSourceTerm> =
     map { it.copy(coefficient = it.coefficient.fraction().negated().semantic()) }
-
-private fun BigFraction.floorInteger(): BigInt = -negated().ceilInteger()
 
 private fun BigFraction.floorOnGrid(grid: BigInt): BigInt = (this * BigFraction.of(grid, BIG_ONE)).floorInteger()
 

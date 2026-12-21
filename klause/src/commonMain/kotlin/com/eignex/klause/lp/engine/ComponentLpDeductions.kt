@@ -208,7 +208,8 @@ private class CompositeDeduction(
     override fun exactObjectiveBound(): BigFraction = bound
     override fun dualNonzeroRow(row: Int): Boolean = !exactMultiplier(row).isZero
     override fun reducedCostSign(col: Int): Int = exactReducedCost(col).signum()
-    override fun objectiveBoundCeil(extraConstant: Long): Long? = (bound + BigFraction.ofLong(extraConstant)).ceilLong()
+    override fun objectiveBoundCeil(extraConstant: Long): Long? =
+        (bound + BigFraction.ofLong(extraConstant)).ceilLongOrNull()
     override fun improvingGapNonNegative(improvingMax: Long, sourceConstant: Long): Boolean =
         gap(improvingMax, sourceConstant) >= BigFraction.ZERO
     override fun fixSteps(col: Int, improvingMax: Long, sourceConstant: Long): Long? =

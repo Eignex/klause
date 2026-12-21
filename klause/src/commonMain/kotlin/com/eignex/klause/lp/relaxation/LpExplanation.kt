@@ -27,7 +27,6 @@ import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.toLongExact
-import com.eignex.util.numbers.unaryMinus
 
 // Turns LP certificates into learned-clause material over absolute variable-bound atoms. Each artifact is
 // a set of premises, the column bounds the certificate leans on, whose negations form the clause; rows stay
@@ -408,7 +407,7 @@ internal object LpExplanation {
         val rounded = when {
             value.isInteger -> value.num
             upper == strict -> value.ceilInteger()
-            else -> -value.negated().ceilInteger()
+            else -> value.floorInteger()
         }
         return if (!strict) rounded else if (upper) rounded - BIG_ONE else rounded + BIG_ONE
     }

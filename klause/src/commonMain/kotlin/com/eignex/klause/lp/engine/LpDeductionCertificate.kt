@@ -49,7 +49,7 @@ internal interface LpDeductionCertificate {
         val reduced = exactReducedCost(col)
         if (reduced.isZero) return null
         val cost = if (reduced.signum() < 0) reduced.negated() else reduced
-        return (gap * cost.reciprocal()).floorLong()
+        return (gap * cost.reciprocal()).floorLongOrNull()
     }
 
     fun fixStepsAtCutoff(col: Int, cutoff: BigFraction, sourceConstant: Long): Long? =

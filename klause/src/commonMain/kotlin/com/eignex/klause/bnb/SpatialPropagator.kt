@@ -13,9 +13,7 @@ import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.collections.IntArrayList
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.unaryMinus
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -914,8 +912,8 @@ internal object SpatialPropagator {
 
     private fun tightenDiscreteExact(kind: BnbColumnKind, box: ExactBox): ExactBox {
         if (box.isEmpty || kind == BnbColumnKind.REAL) return box
-        var lo = box.lower?.let { BigFraction.of(it.ceilInteger(), BIG_ONE) }
-        var hi = box.upper?.let { BigFraction.of(-it.negated().ceilInteger(), BIG_ONE) }
+        var lo = box.lower?.ceil()
+        var hi = box.upper?.floor()
         if (kind == BnbColumnKind.BOOLEAN) {
             lo = if (lo == null || lo < BigFraction.ZERO) BigFraction.ZERO else lo
             hi = if (hi == null || hi > BigFraction.ONE) BigFraction.ONE else hi
@@ -965,7 +963,7 @@ internal object SpatialPropagator {
         if (value.maxBitLength() <= 64) return value
         val scale = BigFraction.ofLong(1L shl 32)
         val scaled = arithmetic.multiply(if (upper) value else value.negated(), scale)
-        val ceiled = BigFraction.of(scaled.ceilInteger(), BIG_ONE)
+        val ceiled = scaled.ceil()
         return arithmetic.divide(if (upper) ceiled else ceiled.negated(), scale)
     }
 
