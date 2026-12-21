@@ -63,10 +63,20 @@ internal fun IntegerConflictRow.reduced(
     val degree = if (promoted) wide else bigIntOf(narrow)
     if (degree <= BIG_ZERO) return null
     budget?.scalar(degree, divisor)
-    val remainder = degree % divisor
+    val remainder = when {
+        divisor == BIG_ONE -> BIG_ZERO
+        degree < divisor -> degree
+        degree.fitsLong() -> bigIntOf(degree.toLongExact() % divisor.toLongExact())
+        else -> degree % divisor
+    }
     if (remainder == BIG_ZERO && largestWeight <= degree) return this
     budget?.spend(bytes = variables.size.toLong() * 64)
-    val quotient = ceilDiv(degree, divisor)
+    val quotient = when {
+        divisor == BIG_ONE -> degree
+        degree <= divisor -> BIG_ONE
+        degree.fitsLong() -> bigIntOf(1 + (degree.toLongExact() - 1) / divisor.toLongExact())
+        else -> ceilDiv(degree, divisor)
+    }
     budget?.scalar(remainder, quotient)
     val nextDegree = if (remainder == BIG_ZERO) degree else remainder * quotient
     var nextBound = -nextDegree
@@ -76,9 +86,7 @@ internal fun IntegerConflictRow.reduced(
         val origin = if (coefficient > BIG_ZERO) declared.max else declared.min
         budget?.scalar(coefficient, divisor)
         val weight = minOf(coefficient.abs(), degree)
-        // Scaled MIR for nonnegative integer distances from the declared box endpoint.
-        val reduced = if (remainder == BIG_ZERO) weight else
-            remainder * (weight / divisor) + minOf(weight % divisor, remainder)
+        val reduced = reducedWeight(weight, divisor, remainder)
         val signed = if (coefficient > BIG_ZERO) reduced else -reduced
         budget?.scalar(signed, bigIntOf(origin))
         val contribution = signed * bigIntOf(origin)
@@ -87,4 +95,19 @@ internal fun IntegerConflictRow.reduced(
         signed
     }
     return IntegerConflictRow.source(variables, nextCoefficients, nextBound, useLo = true, guard, budget)
+}
+
+// Scaled MIR for nonnegative integer distances from the declared box endpoint.
+private fun reducedWeight(weight: BigInt, divisor: BigInt, remainder: BigInt): BigInt = when {
+    remainder == BIG_ZERO || weight <= remainder -> weight
+    weight <= divisor -> remainder
+    weight.fitsLong() -> {
+        // Both factors fit since 0 < remainder < divisor < weight. Replacing the divisor with
+        // the remainder and clipping the residual can only decrease the reconstructed weight.
+        val w = weight.toLongExact()
+        val d = divisor.toLongExact()
+        val r = remainder.toLongExact()
+        bigIntOf(r * (w / d) + minOf(w % d, r))
+    }
+    else -> remainder * (weight / divisor) + minOf(weight % divisor, remainder)
 }

@@ -76,10 +76,10 @@ object PermutationGroup {
     ): List<IntArray> {
         if (generators.isEmpty()) return generators
         val out = ArrayList<IntArray>()
-        val seen = HashSet<String>()
+        val seen = HashSet<PermutationKey>()
         fun offer(p: IntArray): Boolean {
             if (isIdentity(p)) return false
-            if (!seen.add(key(p))) return false
+            if (!seen.add(PermutationKey(p))) return false
             out.add(p)
             return out.size < cap
         }
@@ -130,9 +130,9 @@ object PermutationGroup {
     }
 
     private fun dedup(list: List<IntArray>): ArrayList<IntArray> {
-        val seen = HashSet<String>()
+        val seen = HashSet<PermutationKey>()
         val out = ArrayList<IntArray>()
-        for (p in list) if (!isIdentity(p) && seen.add(key(p))) out.add(p)
+        for (p in list) if (!isIdentity(p) && seen.add(PermutationKey(p))) out.add(p)
         return out
     }
 
@@ -149,5 +149,11 @@ object PermutationGroup {
         return true
     }
 
-    private fun key(p: IntArray): String = p.joinToString(",")
+    // The sets live only for the traversal, which never mutates a generator.
+    private class PermutationKey(private val images: IntArray) {
+        override fun hashCode(): Int = images.contentHashCode()
+
+        override fun equals(other: Any?): Boolean =
+            this === other || (other is PermutationKey && images.contentEquals(other.images))
+    }
 }
