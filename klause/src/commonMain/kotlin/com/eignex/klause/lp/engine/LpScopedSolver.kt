@@ -378,6 +378,79 @@ internal class LpScopedSolver(
         return certified
     }
 
+    // Partial search nodes only need exact certification on contradictions; a feasible float solution
+    // (with positive margin when strict rows are present) returns without exact primal recovery.
+    @Suppress("TooGenericExceptionCaught")
+    fun solvePartialConflict(
+        token: ExecutionControl = cancellation,
+        strictMarginColumn: Int = -1,
+        counterResults: LpCounterResults? = null,
+        continuationLimits: ExactContinuationLimits = this.continuationLimits,
+        fullContinuation: Boolean = true,
+        observer: LpCertificationObserver? = null,
+        refinementLimits: LpRefinementLimits = context.refinementLimits,
+    ): CertifiedLpResult? {
+        requireAvailable()
+        if (closed || token()) {
+            lastMetrics = LpSolveMetrics()
+            return null
+        }
+        if (state.conflict != null) discardFloatProgress()
+        certifyBoundConflict(state, token, context.certificationPolicy, observer, LpClaim.CONTRADICTION)?.let {
+            if (token()) return null
+            lastResult = it
+            lastMetrics = LpSolveMetrics()
+            lastFloatTermination = null
+            return it
+        }
+        val float = LpPhaseTimer(observer.takeUnless { context.numericalDeductions }, LpSolvePhase.SCOPED_FLOAT)
+        val attempt = solveFloat(null, token)
+        lastFloatTermination?.let { float.finish(it.name, lastMetrics.workOps, lastMetrics.pivots) }
+        if (attempt == null) return null
+        val floatRes = attempt.second
+        val claim = if (floatRes != null) {
+            if (!floatRes.optimal || strictMarginColumn < 0 ||
+                (strictMarginColumn < floatRes.primal.size && floatRes.primal[strictMarginColumn] > 1e-6)
+            ) {
+                return CertifiedLpResult(floatRes, null, null, null, null, false, { null }).also {
+                    lastResult = it
+                }
+            }
+            LpClaim.BOUND
+        } else {
+            LpClaim.CONTRADICTION
+        }
+        val certified = certifyLpResult(
+            requireNotNull(state.ownerWorkingModel()),
+            attempt.first,
+            floatRes,
+            token,
+            policy = context.certificationPolicy,
+            counterResults = counterResults ?: checkedResults,
+            continuationCache = continuationCache,
+            continuationLimits = continuationLimits,
+            fullContinuation = fullContinuation,
+            observer = observer,
+            sparsePointRecovery = false,
+            claim = claim,
+            refinement = LpRefinementRequest(
+                this,
+                refinementCache,
+                refinementLimits,
+                workLimit,
+                iterationLimit,
+                preparationWork,
+                lastMetrics,
+                onBasisVerification = context.onRefinementBasisVerification,
+            ),
+            reconstructionLimits = context.reconstructionLimits,
+            basisLimits = context.basisLimits,
+        )
+        if (token()) return null
+        lastResult = certified
+        return certified
+    }
+
     private fun tryRetainedFeasibility(
         token: ExecutionControl,
         limits: ExactContinuationLimits,

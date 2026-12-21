@@ -155,6 +155,7 @@ internal class LiveQfLraSystem(
 ) {
     private val columns = source.numRealVars + source.numIntVars
     private val marginColumn = columns.takeIf { strictMargin }
+    val marginColumnIndex: Int get() = marginColumn ?: -1
     val pointColumns = columns + if (strictMargin) 1 else 0
     val usesStrictMargin get() = marginColumn != null
     private val sourceColumns = source.exactLpSourceColumns()

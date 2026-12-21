@@ -1,5 +1,6 @@
 package com.eignex.klause.theory.qflra
 
+import com.eignex.klause.ir.IntegerConstants
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
@@ -198,9 +199,16 @@ class ExactLiraSearchComponent internal constructor(
     private val root = SearchNode()
     private val disjunctionAtoms = HashMap<Int, List<DisjunctAtom>>()
     private val disjunctOwner = Any()
+    private class IndexGuardedDisjunction(
+        val intVar: Int,
+        val value: Long,
+        val preparedIndex: Int,
+    )
+
     private val hasSourceDisjunctions = model.factors.any { it.linearForm is LinearForm.Disjunction }
     private val exactForms = preparedSource.exactForms
     private val preparedRows = preparedSource.preparedRows
+    private val indexGuardedDisjunctions: List<IndexGuardedDisjunction> = collectIndexGuardedDisjunctions()
     private val sourceAssertionLevels = IntArray(preparedRows.size) { -1 }
     private val scopedSourceAssertions = IntArrayList()
     private var incrementalSourceRows = false
@@ -603,6 +611,8 @@ class ExactLiraSearchComponent internal constructor(
         var unexplained = 0
         var affineProbes = 0
         var affineDeductions = 0
+        var indexDeductions = 0
+        var terminal: ComponentResult? = null
         val previousUnchanged = partialLinearUnchanged
         val deductions = ArrayList<PartialLinearDeduction>()
         partialLinearInvocations++
@@ -664,13 +674,71 @@ class ExactLiraSearchComponent internal constructor(
                 }
                 operationAccounting?.charge(reason.literals.size.toLong() + rhs.size + 1L)
                 if (lpStop.poll()) break
-                if (current.imply(decision.literal, reason) !is ComponentResult.Consistent) break
-                if (applyLocally && accept(decision, current) !is ComponentResult.Consistent) break
+                val implied = current.imply(decision.literal, reason)
+                if (implied !is ComponentResult.Consistent) {
+                    terminal = implied
+                    break
+                }
+                if (applyLocally) {
+                    val accepted = accept(decision, current)
+                    if (accepted !is ComponentResult.Consistent) {
+                        terminal = accepted
+                        break
+                    }
+                }
                 deductions += PartialLinearDeduction(prepared.address.factor, prepared.address.row,
                     variable, implication.truth, reason.literals.copyOf())
                 if (affine != null) affineDeductions++
             }
-            return PartialLinearProbe(visited, eligible, unexplained, operationStop(), deductions)
+            if (terminal == null && !lpStop.poll()) {
+                for (guarded in indexGuardedDisjunctions) {
+                    if (sourceAssertionLevels[guarded.preparedIndex] >= 0) continue
+                    operationAccounting?.charge(1)
+                    if (lpStop.poll()) break
+                    val lo = current.intLowerBound(guarded.intVar) ?: continue
+                    val hi = current.intUpperBound(guarded.intVar) ?: continue
+                    if (lo >= hi || (guarded.value != lo && guarded.value != hi)) continue
+                    val prepared = preparedRows[guarded.preparedIndex]
+                    val comparison = prepared.form.comparison(true) { bools[it] == LIRA_TRUE }
+                    val affine = if (incrementalLinearPropagation && comparison.ordered.size > 1) {
+                        affineProbes++
+                        system.affineImplication(comparison, operationStop)
+                    } else null
+                    var unavailable = false
+                    val implication = affine ?: partialLinearImplication(comparison, { column, upper ->
+                        val metadata = state.model.column(column)
+                        if (metadata.tag != column || !metadata.origin.value.isZero) null
+                        else state.activeSide(column, upper)?.let { active ->
+                            val premise = lp.activeBoundPremise(column, upper) ?: SearchAtomPremise.Unavailable
+                            if (premise === SearchAtomPremise.Unavailable) unavailable = true
+                            ExplainedLinearBound(active.side.number.value, active.side.strict, premise)
+                        }
+                    }, operationStop)
+                    if (implication == null || implication.truth || unavailable) continue
+                    val boundPremise = if (guarded.value == lo) {
+                        current.intLowerBoundPremise(guarded.intVar)
+                    } else {
+                        current.intUpperBoundPremise(guarded.intVar)
+                    }
+                    if (boundPremise === SearchAtomPremise.Unavailable) continue
+                    val decision = if (guarded.value == lo) {
+                        SearchDecision.IntAtLeast(guarded.intVar, guarded.value + 1L)
+                    } else {
+                        SearchDecision.IntAtMost(guarded.intVar, guarded.value - 1L)
+                    }
+                    val premise = SearchAtomPremise.All(listOf(boundPremise, implication.premise))
+                    val published = current.publish(decision, premise)
+                    if (published !is ComponentResult.Consistent) {
+                        terminal = published
+                        break
+                    }
+                    indexDeductions++
+                    if (affine != null) affineDeductions++
+                }
+            }
+            return PartialLinearProbe(
+                visited, eligible, unexplained, operationStop(), deductions, indexDeductions, terminal,
+            )
         } finally {
             partialLinearVisited += visited
             partialLinearEligible += eligible
@@ -1536,6 +1604,22 @@ class ExactLiraSearchComponent internal constructor(
                 indices.add(index)
             }
         }
+        for (guarded in indexGuardedDisjunctions) {
+            if (sourceAssertionLevels[guarded.preparedIndex] >= 0) continue
+            if (lpStop.poll()) return false
+            if (context.intLowerBound(guarded.intVar) != guarded.value ||
+                context.intUpperBound(guarded.intVar) != guarded.value
+            ) continue
+            val lowerPremise = context.intLowerBoundPremise(guarded.intVar)
+            val upperPremise = context.intUpperBoundPremise(guarded.intVar)
+            if (lowerPremise === SearchAtomPremise.Unavailable || upperPremise === SearchAtomPremise.Unavailable) {
+                continue
+            }
+            val prepared = preparedRows[guarded.preparedIndex]
+            val comparison = prepared.form.comparison(true) { bools[it] == LIRA_TRUE }
+            comparisons += PremisedSmtComparison(comparison, SearchAtomPremise.All(listOf(lowerPremise, upperPremise)))
+            indices.add(guarded.preparedIndex)
+        }
         if (!system.assertComparisons(comparisons, lpStop) { index ->
                 val source = indices[index]
                 if (sourceAssertionLevels[source] < 0 && context.decisionLevel > 0) scopedSourceAssertions.add(source)
@@ -1788,7 +1872,8 @@ class ExactLiraSearchComponent internal constructor(
         // The implied row is not asserted yet; solving now would only be repeated once it is delivered.
         if (impliedDisjunct) return ComponentResult.Consistent
         tryIntegerDifference(context)?.let { return it }
-        if (model.numIntVars > 0 && bools.any { it == UNASSIGNED } && arithmeticRows.none {
+        if (model.numIntVars > 0 && bools.any { it == UNASSIGNED } && indexGuardedDisjunctions.isEmpty() &&
+            arithmeticRows.none {
                 it.truthUnder(bools) != null
             }
         ) {
@@ -1808,10 +1893,22 @@ class ExactLiraSearchComponent internal constructor(
         if (!asserted || operationStop()) {
             return ComponentResult.Indeterminate
         }
+        if (lp.state?.conflict != null) {
+            val certified = solvePrimaryLp(LpClaim.CONTRADICTION) ?: return ComponentResult.Indeterminate
+            if (operationStop()) return ComponentResult.Indeterminate
+            if (certified.verdict == LpVerdict.INFEASIBLE) {
+                val explanation = lp.explainConflict(certified.conflictSupport, context)
+                smtStats?.observeConflict(explanation)
+                outcome = ComponentCheck.Infeasible(explanation)
+                LpClaim.CONTRADICTION.consumed(primaryLpObserver)
+                return ComponentResult.Conflict(explanation)
+            }
+        }
         if (partialLinearPropagation && bools.any { it == UNASSIGNED }) {
             val propagated = derivePartialLinearImplications(context, applyLocally = true)
             if (operationStop()) return ComponentResult.Indeterminate
-            if (propagated.deductions.isNotEmpty()) {
+            propagated.terminal?.let { return it }
+            if (propagated.deductions.isNotEmpty() || propagated.indexDeductions > 0) {
                 partialLinearDeferrals++
                 return ComponentResult.Consistent
             }
@@ -1847,16 +1944,19 @@ class ExactLiraSearchComponent internal constructor(
         }
         partialNumericalCheckDeferred = false
         val complete = completeTraversalObserved && unassignedBooleans == 0
+        val partialConflictOnly = !complete && unassignedBooleans > 0 &&
+            solveContext.certificationPolicy === ProductionLpCertificationPolicy &&
+            !(firstNumericalQuery && context.decisionLevel == 0 && pointHintRows != null)
         val sourcePolarity = useSourcePolarityAtOpening && firstNumericalQuery && !complete &&
             context.decisionLevel == 0 && solveContext.certificationPolicy === ProductionLpCertificationPolicy
         firstNumericalQuery = false
         if (complete) smtStats?.observeCompleteSearchLinearCheck()
         var result = measurePartialLinearPhase({ partialLinearNumericalNs += it }) {
-            solvePrimaryLp(LpClaim.FEASIBLE_COMPLETION)
+            if (partialConflictOnly) solvePartialPrimaryLp() else solvePrimaryLp(LpClaim.FEASIBLE_COMPLETION)
         }
         var projectedWitness: ExactLiraAssignment? = null
-        if (result != null && result.verdict != LpVerdict.INFEASIBLE && system.usesStrictMargin &&
-            !system.hasPositiveMargin(result.exactPrimal) && !operationStop()
+        if (!partialConflictOnly && result != null && result.verdict != LpVerdict.INFEASIBLE &&
+            system.usesStrictMargin && !system.hasPositiveMargin(result.exactPrimal) && !operationStop()
         ) {
             // The auxiliary margin can be zero at a point that satisfies every original strict row.
             if (complete && solveContext.certificationPolicy === ProductionLpCertificationPolicy) {
@@ -1936,6 +2036,53 @@ class ExactLiraSearchComponent internal constructor(
         lp.solve(sparsePointRecovery = true, claim = claim).also {
             primaryLpObserver?.observeDualLeavingPricing(lp.lastMetrics)
         }
+
+    private fun solvePartialPrimaryLp() =
+        lp.solvePartialConflict(strictMarginColumn = system.marginColumnIndex).also {
+            primaryLpObserver?.observeDualLeavingPricing(lp.lastMetrics)
+        }
+
+    private fun collectIndexGuardedDisjunctions(): List<IndexGuardedDisjunction> {
+        if (!hasSourceDisjunctions || model.numIntVars == 0) return emptyList()
+        val result = ArrayList<IndexGuardedDisjunction>()
+        var i = 0
+        while (i < preparedRows.size) {
+            val factor = preparedRows[i].address.factor
+            var end = i + 1
+            while (end < preparedRows.size && preparedRows[end].address.factor == factor) end++
+            if (end - i == 2 && preparedRows[i].disjunction) {
+                extractIndexGuard(preparedRows[i], preparedRows[i + 1], i + 1)?.let { result += it }
+                    ?: extractIndexGuard(preparedRows[i + 1], preparedRows[i], i)?.let { result += it }
+            }
+            i = end
+        }
+        return result
+    }
+
+    private fun extractIndexGuard(
+        guard: PreparedSourceRow,
+        payload: PreparedSourceRow,
+        payloadIndex: Int,
+    ): IndexGuardedDisjunction? {
+        val guardRow = guard.row
+        if (guardRow.activator != LinearRow.ALWAYS || guardRow.relation != LinearOp.NE || guardRow.size != 1) {
+            return null
+        }
+        val ref = guardRow.ref(0)
+        if (!Term.isInt(ref)) return null
+        val constants = guardRow.constants as? IntegerConstants ?: return null
+        val coeff = constants.coeff(0)
+        val value = when {
+            coeff == 1L -> constants.bound
+            coeff == -1L && constants.bound != Long.MIN_VALUE -> -constants.bound
+            else -> return null
+        }
+        val payloadRow = payload.row
+        if (payloadRow.activator != LinearRow.ALWAYS || payload.booleans.isNotEmpty() ||
+            payloadRow.relation == LinearOp.NE
+        ) return null
+        return IndexGuardedDisjunction(Term.intVar(ref), value, payloadIndex)
+    }
 
     private fun tryIntegerDifference(context: SearchContext): ComponentResult? {
         val difference = integerDifference ?: return null
