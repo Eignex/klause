@@ -2,7 +2,6 @@ package com.eignex.klause.factor.bool
 
 import com.eignex.klause.factor.bool.internals.ExactBooleanSum
 import com.eignex.klause.factor.bool.internals.reifiedDegree
-import com.eignex.klause.factor.compressViolation
 import com.eignex.klause.ir.IntegralConstants
 import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
@@ -10,8 +9,6 @@ import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.model.PbOp
 import com.eignex.util.collections.IntIntMap
 import com.eignex.util.numbers.ExactIntSum
-import com.eignex.util.numbers.fitsLong
-import com.eignex.util.numbers.toLong
 
 internal class ExactPseudoBooleanInvariant(
     constants: IntegralConstants,
@@ -21,13 +18,6 @@ internal class ExactPseudoBooleanInvariant(
 ) : Invariant {
     private val body = ExactBooleanSum(constants, literals)
     private val index = IntIntMap.build(body.vars, IntArray(body.vars.size) { it }, absent = -1)
-    private val longCoeffs: LongArray? =
-        if (body.bound.fitsLong() && body.coeffs.all { it.fitsLong() }) {
-            LongArray(body.coeffs.size) { body.coeffs[it].toLong() }
-        } else {
-            null
-        }
-    private val longBound: Long = if (longCoeffs != null) body.bound.toLong() else 0L
 
     private class Sum {
         val value = ExactIntSum()
@@ -37,45 +27,23 @@ internal class ExactPseudoBooleanInvariant(
 
     override fun initialize(state: LocalSearchState, factorId: Int) {
         val sum = Sum().also { state.refPayload[factorId] = it }
-        val acc = sum.value
-        val lc = longCoeffs
-        if (lc != null) {
-            for (k in body.vars.indices) if (state.assignment.boolValue(body.vars[k])) acc.add(lc[k])
-        } else {
-            for (k in body.vars.indices) if (state.assignment.boolValue(body.vars[k])) acc.add(body.coeffs[k])
-        }
+        body.sumInto(sum.value, state.assignment::boolValue)
     }
 
     private fun sumOf(state: LocalSearchState, factorId: Int): Sum = state.refPayload[factorId] as Sum
-
-    private fun holds(value: ExactIntSum): Boolean {
-        val sign = if (longCoeffs != null) value.compareTo(longBound) else value.compareTo(body.bound)
-        return when (op) {
-            PbOp.LE -> sign <= 0
-            PbOp.GE -> sign >= 0
-            PbOp.EQ -> sign == 0
-        }
-    }
-
-    private fun bodyDegree(value: ExactIntSum, scratch: ExactIntSum, softCap: Int): Int {
-        if (holds(value)) return 0
-        scratch.copyFrom(value)
-        if (longCoeffs != null) scratch.subtract(longBound) else scratch.subtract(body.bound)
-        return compressViolation(scratch.saturatedAbsLong(), softCap)
-    }
 
     private fun aux(state: LocalSearchState): Boolean = auxBoolVar < 0 || state.assignment.boolValue(auxBoolVar)
 
     private fun degree(value: ExactIntSum, scratch: ExactIntSum, aux: Boolean, softCap: Int): Int =
         if (auxBoolVar < 0) {
-            bodyDegree(value, scratch, softCap)
+            body.degree(value, scratch, op, softCap)
         } else {
-            reifiedDegree(aux, holds(value)) { bodyDegree(value, scratch, softCap) }
+            reifiedDegree(aux, body.holds(value, op)) { body.degree(value, scratch, op, softCap) }
         }
 
     override fun isViolated(state: LocalSearchState, factorId: Int): Boolean {
         val sum = sumOf(state, factorId).value
-        return if (auxBoolVar < 0) !holds(sum) else aux(state) != holds(sum)
+        return if (auxBoolVar < 0) !body.holds(sum, op) else aux(state) != body.holds(sum, op)
     }
 
     override fun violationDegree(state: LocalSearchState, factorId: Int): Int {
@@ -86,7 +54,7 @@ internal class ExactPseudoBooleanInvariant(
     private fun applyFlipTo(target: ExactIntSum, boolVar: Int, before: Boolean) {
         val k = index[boolVar]
         if (k < 0) return
-        val lc = longCoeffs
+        val lc = body.longCoeffs
         if (lc != null) {
             if (before) target.subtract(lc[k]) else target.add(lc[k])
         } else {

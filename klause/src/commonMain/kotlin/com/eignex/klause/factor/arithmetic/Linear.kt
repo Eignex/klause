@@ -217,7 +217,7 @@ class Linear private constructor(
 
     /**
      * Over-64-bit integer form: coefficients and/or bound beyond the [Long] range, carried exactly as
-     * [BigInt]. The row propagates via [WideLinearPropagator] and emits outer-rounded LP rows when representable.
+     * [BigInt]. The row propagates via [LinearPropagator] and emits outer-rounded LP rows when representable.
      */
     constructor(vars: IntArray, wideCoeffs: Array<BigInt>, op: LinearOp, wideBound: BigInt) : this(
         coalesceWideTerms(vars, wideCoeffs).let {

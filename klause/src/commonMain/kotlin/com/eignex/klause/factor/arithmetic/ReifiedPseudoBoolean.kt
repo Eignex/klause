@@ -24,6 +24,7 @@ import com.eignex.klause.ir.materializeKey
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.model.PbOp
 import com.eignex.util.numbers.BigInt
+import com.eignex.util.numbers.ExactIntSum
 import kotlin.concurrent.Volatile
 
 /**
@@ -117,11 +118,15 @@ class ReifiedPseudoBoolean private constructor(
 
     override fun holdsNow(state: LocalSearchState, factorId: Int): Boolean {
         val body = exactBody
-        return body.holds(body.sum(state.assignment::boolValue), op)
+        val sum = ExactIntSum()
+        body.sumInto(sum, state.assignment::boolValue)
+        return body.holds(sum, op)
     }
 
     override fun residualNow(state: LocalSearchState, factorId: Int, softCap: Int): Int {
         val body = exactBody
-        return body.degree(body.sum(state.assignment::boolValue), op, softCap)
+        val sum = ExactIntSum()
+        body.sumInto(sum, state.assignment::boolValue)
+        return body.degree(sum, ExactIntSum(), op, softCap)
     }
 }

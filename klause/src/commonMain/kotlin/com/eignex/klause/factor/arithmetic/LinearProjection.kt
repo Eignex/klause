@@ -39,7 +39,7 @@ internal fun Linear.propagationView(): Propagator {
             ImpliedLinearPropagator(activatorLit, boolVars, intVars, integer.coeffs, vars, op, integer.bound)
         } else {
             val coefficients = Array(vars.size) { integral.exactCoeff(it) }
-            WideImpliedLinearPropagator(
+            ImpliedLinearPropagator(
                 activatorLit, boolVars, intVars, coefficients, vars, op, integral.exactBound,
             )
         }
@@ -51,7 +51,7 @@ internal fun Linear.propagationView(): Propagator {
             ReifiedLinearPropagator(activatorBoolVar, boolVars, intVars, integer.coeffs, vars, op, integer.bound)
         } else {
             val coefficients = Array(vars.size) { integral.exactCoeff(it) }
-            WideReifiedLinearPropagator(
+            ReifiedLinearPropagator(
                 activatorBoolVar, boolVars, intVars, coefficients, vars, op, integral.exactBound,
             )
         }
@@ -61,11 +61,11 @@ internal fun Linear.propagationView(): Propagator {
         is LinearStorage.Int64 -> if (s.primaryConstants.permitsCompactPropagation(reified = false)) {
             LinearPropagator(boolVars, intVars, s.primaryConstants.coeffs, vars, op, s.primaryConstants.bound)
         } else {
-            WideLinearPropagator(
+            LinearPropagator(
                 intVars, vars, Array(vars.size) { s.exactCoeff(it) }, op, s.primaryConstants.exactBound,
             )
         }
-        is LinearStorage.Wide -> WideLinearPropagator(
+        is LinearStorage.Wide -> LinearPropagator(
             intVars, vars, s.primaryConstants.coefficients.toTypedArray(), op, s.primaryConstants.bound,
         )
         is LinearStorage.Float64 -> NoPropagator
