@@ -3,6 +3,7 @@ package com.eignex.klause.solver.pipeline
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.localsearch.LocalSearchParams
+import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.util.ExecutionControl
@@ -55,46 +56,47 @@ internal fun bindSourceExecutionControls(
     policy.validate(kind, invocation.request.engine, preparation.requested, prepareOnly, preparation.config,
         invocation.canonicalPolynomial)
     val resolvedPresolve = preparation.config.takeIf { presolveConfig != null || preparation.requested }
-    val owner = if ( cancellation.accounting != null) cancellation else invocation.cancellation
+    val owner = if (cancellation.accounting != null) cancellation else invocation.cancellation
     val rawStop = invocation.cancellation.withAccounting(owner).includingStop(cancellation).includingStop(timeout)
     val stop = if (reproducible) rawStop.asWorkScheduled() else rawStop
     val effectivePresolveStop = if (reproducible) presolveCancellation.includingStop(stop).asWorkScheduled()
     else presolveCancellation.includingStop(stop)
-    val companions = invocation.requestsFiniteNumericalCompanions
-    val numericalRepair = invocation.requestsNumericalJointRepair
-    val finiteOptions = options.withoutPresolve().without(
-        "node-limit", "dry-run-presolve", "open-linear-incremental",
-    ).withoutSourceCompanionControls(companions, numericalRepair)
-        .overriddenBy(ExecutionOptions(ExecutionOption.seed(seed)))
+    val selection = FiniteOptionSelection(invocation)
+    val finiteOptions by lazy {
+        selection.select(options).overriddenBy(ExecutionOptions(ExecutionOption.seed(seed)))
+    }
     val finite: (FiniteSolveShape) -> FiniteSolveRequest = { shape ->
         val supplied = finiteRequest?.invoke(shape)
         if (supplied == null) {
-            policy.finiteRequest(
-                shape, invocation.request.engine, resolvedPresolve ?: PresolveConfig.DEFAULT,
-                invocation.operation == ExecutionOperation.ENUMERATE,
-                cancellation = stop, presolveCancellation = effectivePresolveStop,
-                presolveBudget = presolveBudget, cores = cores, executionOptions = finiteOptions,
-                randomSeed = seed, nodeBudget = budget,
-                solveBudgetMillis = null, allSolutions = invocation.operation == ExecutionOperation.ENUMERATE,
-                solutionCap = null, deadlineExceeded = { timeout.isCancelled() },
-                onEvent = null, onPortfolioEvent = null, prepareOnly = prepareOnly,
+            val engine = invocation.request.engine
+            policy.validateCores(engine, cores)
+            val enumerate = invocation.operation == ExecutionOperation.ENUMERATE
+            FiniteSolveRequest(
+                shape, engine, resolvedPresolve ?: PresolveConfig.DEFAULT, policy.explicitPresolve, enumerate,
+                cancellation = stop, presolveCancellation = effectivePresolveStop, presolveBudget = presolveBudget,
+                cores = cores, executionOptions = policy.options(engine, finiteOptions), randomSeed = seed,
+                defaultArms = policy.arms(engine, cores), lpConfig = policy.lpConfig(engine),
+                zeroObjectivePricing = policy.zeroObjectivePricing ?: LpZeroObjectivePricing.MIN_BOUND_SUPPORT,
+                nodeBudget = budget, solveBudgetMillis = null, allSolutions = enumerate, solutionCap = null,
+                deadlineExceeded = { timeout.isCancelled() }, onEvent = null, onPortfolioEvent = null,
+                prepareOnly = prepareOnly,
             )
         } else {
             require(supplied.cores == cores) { "finite factory supplied a different lane count" }
             supplied.withSourceControls(finiteOptions, budget, seed, stop, policy, resolvedPresolve, prepareOnly,
-                numericalCompanions = companions, numericalRepair = numericalRepair, reproducible = reproducible)
+                selection, reproducible)
         }
     }
     if (kind == SourceExecutionKind.FINITE || kind == SourceExecutionKind.REFUTED) {
-        options.validateKnown()
+        options.bound.validateKnown()
         val defaults = TheoryParams(nodeBudget = budget, randomSeed = seed, timeout = timeout,
             cancellation = stop)
-        val theory = if (companions || numericalRepair) defaults.copy(
+        val theory = if (selection.hasCompanionLimits) defaults.copy(
             maxDecisions = reader[ExecutionOption.maxDecisions] ?: defaults.maxDecisions,
             maxFlips = reader[ExecutionOption.maxFlips] ?: defaults.maxFlips,
             maxInstructions = reader[ExecutionOption.maxInstructions],
         ).let {
-            if (companions) it.withSourceCompanionControls(reader) else it.withSourceLpLimits(reader)
+            if (selection.acceptsCuts) it.withSourceCompanionControls(reader) else it.withSourceLpLimits(reader)
         } else defaults
         return SourceExecutionControls(
             theory,
@@ -231,13 +233,12 @@ private fun FiniteSolveRequest.withSourceControls(
     policy: SourceExecutionPolicy,
     resolvedPresolve: PresolveConfig?,
     preparationOnly: Boolean,
-    numericalCompanions: Boolean,
-    numericalRepair: Boolean,
-    reproducible: Boolean = false,
+    selection: FiniteOptionSelection,
+    reproducible: Boolean,
 ): FiniteSolveRequest {
     require(sourceControls == null) { "native finite controls must use the typed source execution constructor" }
     require(nodeBudget == null || nodeBudget === budget) { "finite factory supplied a different node allowance" }
-    require(executionOptions.reader().defaulted(ExecutionOption.nodeLimit, budget?.limit) == budget?.limit) {
+    require(executionOptions.bound.defaulted(ExecutionOption.nodeLimit, budget?.limit) == budget?.limit) {
         "finite factory supplied a conflicting node-limit"
     }
     val effectiveCancel = cancellation.withAccounting(
@@ -251,12 +252,7 @@ private fun FiniteSolveRequest.withSourceControls(
         explicitPresolveConfig || policy.explicitPresolve, solutionSetSensitive,
         cancellation = effectiveCancel, presolveCancellation = effectivePresolve,
         presolveBudget = presolveBudget, cores = cores,
-        executionOptions = policy.options(
-            engine,
-            executionOptions.withoutPresolve().without(
-                "node-limit", "dry-run-presolve", "open-linear-incremental",
-            ).withoutSourceCompanionControls(numericalCompanions, numericalRepair).overriddenBy(options),
-        ),
+        executionOptions = policy.options(engine, selection.select(executionOptions).overriddenBy(options)),
         randomSeed = seed, defaultArms = policy.arms(engine, cores, defaultArms),
         lpConfig = policy.lpConfig(engine, lpConfig),
         zeroObjectivePricing = policy.zeroObjectivePricing ?: zeroObjectivePricing,
@@ -269,11 +265,19 @@ private fun FiniteSolveRequest.withSourceControls(
     )
 }
 
-private fun ExecutionOptions.withoutSourceCompanionControls(exact: Boolean, numerical: Boolean): ExecutionOptions {
-    val limited = if (exact || numerical) {
-        without("source-lp-work-limit", "source-lp-allocation-limit", "source-lp-operations")
-    } else this
-    return if (exact) limited.without(
-        "source-cuts",
-    ) else limited
+private class FiniteOptionSelection(invocation: PreparedSourceInvocation) {
+    val acceptsCuts = invocation.requestsFiniteNumericalCompanions
+    val hasCompanionLimits = acceptsCuts || invocation.requestsNumericalJointRepair
+
+    private val consumed = buildSet {
+        add(ExecutionOptionScope.PRESOLVE)
+        add(ExecutionOptionScope.SOURCE_BOUNDARY)
+        if (hasCompanionLimits) {
+            add(ExecutionOptionScope.SOURCE_LP)
+            add(ExecutionOptionScope.COMPANION_STRATEGY)
+        }
+        if (acceptsCuts) add(ExecutionOptionScope.SOURCE_CUTS)
+    }
+
+    fun select(options: ExecutionOptions): ExecutionOptions = options.without(consumed)
 }

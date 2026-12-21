@@ -32,7 +32,7 @@ internal fun weightedCoreDefaultScenario(
         scenario.btEdit != null || scenario.annotationArm != null || scenario.diagnosticWorkLimit != null ||
         scenario.earlyCoreAdmission || scenario.coreRefinement != CoreRefinementMode.AUTO
     ) return scenario
-    val reader = options.reader()
+    val reader = options.bound
     if (reader[ExecutionOption.coreEarly] != null || reader[ExecutionOption.coreRefinement] != null) return scenario
     if (problem.numBoolVars !in 1..WEIGHTED_CORE_COLUMNS || problem.factors.size > WEIGHTED_CORE_FACTORS ||
         problem.numIntVars != 0 || problem.numRealVars != 0 ||

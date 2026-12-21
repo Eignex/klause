@@ -24,6 +24,7 @@ import com.eignex.klause.solver.pipeline.FinitePipeline
 import com.eignex.klause.solver.pipeline.FiniteSolveCallbacks
 import com.eignex.klause.solver.pipeline.FiniteSolveOutcome
 import com.eignex.klause.solver.pipeline.FiniteSolveRequest
+import com.eignex.klause.solver.pipeline.FiniteSolveResult
 import com.eignex.klause.solver.pipeline.FiniteSolveShape
 import com.eignex.klause.solver.pipeline.FiniteSolveVerdict
 import com.eignex.klause.solver.pipeline.SourceExecutionCallbacks
@@ -67,26 +68,26 @@ internal object SolveCore {
         // enumerates (`-a`) or caps several solutions (`-n N`).
         val solutionSetSensitive = !rawSolvable.optimize && (options.allSolutions || (options.solutionCap ?: 1L) > 1L)
         val reproducible = context.reproducible
-        val openCores = options.parallel ?: 1
-        if (reproducible && openCores != 1) usageError("reproducible mode requires one core")
+        val cores = options.parallel ?: 1
+        if (reproducible && cores != 1) usageError("reproducible mode requires one core")
         // One invocation deadline covers presolve, LP preparation and search. It must stop the driver, not
         // only the engine, or the driver keeps re-entering arms that cancel at their first poll.
         val deadline = context.deadlineAtMs
         val deadlineCancel = context.invocationStop
         val (presolveCancel, presolveBudget) = presolveAllowance(context, deadlineCancel)
-        val solverParams = context.params.solverParams
+        val executionOptions = context.params.executionOptions
         val nodeBudget = context.nodeBudget
         val sourceControls = rawSolvable.sourceInvocation?.let { invocation ->
             SourceExecutionRequest(
-                invocation, policy, ExecutionOptions.parse(solverParams),
+                invocation, policy, executionOptions,
                 finiteRequest = { shape ->
                     finiteRequest(
-                        shape, context, engine, openCores, config, solutionSetSensitive,
-                        presolveCancel, presolveBudget, deadlineCancel, deadline, nodeBudget, policy,
-                        rawSolvable.numericalCompletion, rawSolvable.toleranceCheck,
+                        shape, context, engine, cores, config, solutionSetSensitive,
+                        presolveCancel, presolveBudget, deadlineCancel, deadline, nodeBudget, SourceExecutionPolicy(),
+                        ExecutionOptions(), rawSolvable.numericalCompletion, rawSolvable.toleranceCheck,
                     )
                 },
-                cores = openCores, randomSeed = options.randomSeed, nodeBudget = nodeBudget,
+                cores = cores, randomSeed = options.randomSeed, nodeBudget = nodeBudget,
                 timeout = deadlineCancel, presolveConfig = config,
                 presolveCancellation = presolveCancel, presolveBudget = presolveBudget,
             )
@@ -112,36 +113,24 @@ internal object SolveCore {
                 return
             }
 
-            SourceRendering.FiniteCp -> {
-                if (sourceControls != null) {
-                    executeFinite(
-                        requireNotNull(sourceControls.finiteRequest).invoke(rawSolvable.finiteShape),
-                        rawSolvable, context, output,
-                    )
-                    return
-                }
+            SourceRendering.FiniteCp -> Unit
+        }
+        if (sourceControls != null) {
+            executeFinite(rawSolvable, context, output, engine, requireNotNull(sourceControls.presolveConfig),
+                sourceControls.presolveBudget) { callbacks ->
+                val result = SourceSetup.execute(sourceControls, SourceExecutionCallbacks(finite = callbacks))
+                (result as SourceExecutionResult.Finite).result
             }
+            return
         }
         val cancel = nodeBudget?.let { deadlineCancel or ExecutionControl { it.exhausted() } } ?: deadlineCancel
-        // `-p N` is the core count. Portfolio engines run sequentially at `-p1` and as a parallel pool
-        // otherwise; `fixed` is single-core.
-        val cores = options.parallel ?: 1
-        when (engine) {
-            // A source search annotation decides the heuristic and selector params are rejected; an
-            // unannotated model has no heuristic to preserve, so its run accepts them.
-            FiniteEngine.FIXED -> {
-                runBacktrack(
-                    rawSolvable, context, output, config, solutionSetSensitive, presolveCancel, presolveBudget,
-                    cancel, deadline, nodeBudget, policy,
-                )
-            }
-
-            // A single resolved arm runs as a one-arm pool.
-            FiniteEngine.BACKTRACK, FiniteEngine.LOCAL_SEARCH, FiniteEngine.MIXED, FiniteEngine.ALNS ->
-                runPortfolio(
-                    rawSolvable, context, output, cores, engine, config, solutionSetSensitive, presolveCancel,
-                    presolveBudget, cancel, nodeBudget, policy,
-                )
+        val request = finiteRequest(
+            rawSolvable.finiteShape, context, engine, cores, config, solutionSetSensitive,
+            presolveCancel, presolveBudget, cancel, deadline, nodeBudget, policy,
+            executionOptions, rawSolvable.numericalCompletion, rawSolvable.toleranceCheck,
+        )
+        executeFinite(rawSolvable, context, output, engine, request.presolveConfig, request.presolveBudget) {
+            FinitePipeline.solve(request, it)
         }
     }
 
@@ -168,60 +157,9 @@ internal object SolveCore {
         return (budget?.orSpent(phaseStop) ?: phaseStop) to budget
     }
 
-    private fun runBacktrack(
-        solvable: Solvable,
-        context: RunContext,
-        output: OutputProtocol,
-        presolveConfig: PresolveConfig,
-        solutionSetSensitive: Boolean,
-        presolveCancellation: ExecutionControl,
-        presolveBudget: PresolveBudget?,
-        cancel: ExecutionControl,
-        deadline: Long?,
-        nodeBudget: NodeBudget?,
-        policy: SourceExecutionPolicy,
-    ) {
-        executeFinite(
-            finiteRequest(
-                solvable.finiteShape, context, FiniteEngine.FIXED, context.options.parallel ?: 1, presolveConfig,
-                solutionSetSensitive, presolveCancellation, presolveBudget, cancel, deadline, nodeBudget,
-                policy, solvable.numericalCompletion, solvable.toleranceCheck,
-            ),
-            solvable,
-            context,
-            output,
-        )
-    }
-
     private fun presolveWorkText(budget: PresolveBudget?, before: Long, elapsed: Duration): String = budget?.let {
         ", work ${it.spent() - before} in ${elapsed.inWholeMilliseconds}ms (${it.spent()} of ${it.allowance})"
     }.orEmpty()
-
-    private fun runPortfolio(
-        solvable: Solvable,
-        context: RunContext,
-        output: OutputProtocol,
-        cores: Int,
-        engine: FiniteEngine,
-        presolveConfig: PresolveConfig,
-        solutionSetSensitive: Boolean,
-        presolveCancellation: ExecutionControl,
-        presolveBudget: PresolveBudget?,
-        cancel: ExecutionControl,
-        nodeBudget: NodeBudget?,
-        policy: SourceExecutionPolicy,
-    ) {
-        executeFinite(
-            finiteRequest(
-                solvable.finiteShape, context, engine, cores, presolveConfig,
-                solutionSetSensitive, presolveCancellation, presolveBudget, cancel, null, nodeBudget,
-                policy, solvable.numericalCompletion, solvable.toleranceCheck,
-            ),
-            solvable,
-            context,
-            output,
-        )
-    }
 
     private fun executionPolicy(context: RunContext, explicitPresolve: Boolean): SourceExecutionPolicy {
         fun ceiling(value: String?): LpConfig? = value?.let {
@@ -250,6 +188,7 @@ internal object SolveCore {
         deadline: Long?,
         nodeBudget: NodeBudget?,
         policy: SourceExecutionPolicy,
+        executionOptions: ExecutionOptions,
         numericalCompletion: Boolean = false,
         toleranceCheck: ((Sample) -> Boolean)? = null,
     ): FiniteSolveRequest {
@@ -262,9 +201,9 @@ internal object SolveCore {
             solutionSetSensitive = solutionSetSensitive,
             presolveBudget = presolveBudget,
             cores = cores,
-            executionOptions = ExecutionOptions.parse(context.params.solverParams).let {
-                if (numericalCompletion) it.withNumericalCompletion() else it
-            },
+            executionOptions = if (numericalCompletion) {
+                executionOptions.withNumericalCompletion()
+            } else executionOptions,
             randomSeed = options.randomSeed,
             cancellation = cancel,
             presolveCancellation = presolveCancellation,
@@ -285,12 +224,15 @@ internal object SolveCore {
     }
 
     private fun executeFinite(
-        request: FiniteSolveRequest,
         solvable: Solvable,
         context: RunContext,
         output: OutputProtocol,
+        engine: FiniteEngine,
+        presolveConfig: PresolveConfig,
+        presolveBudget: PresolveBudget?,
+        execute: (FiniteSolveCallbacks) -> FiniteSolveResult,
     ) {
-        val workBefore = request.presolveBudget?.spent() ?: 0L
+        val workBefore = presolveBudget?.spent() ?: 0L
         val callbacks = FiniteSolveCallbacks(
             onSample = { sample -> emit(output, solvable, sample) },
             onImprovement = { improvement ->
@@ -305,27 +247,14 @@ internal object SolveCore {
                 }
             },
         )
-        val invocation = request.shape.sourceInvocation
-        val result = if (invocation == null) {
-            FinitePipeline.solve(request, callbacks)
-        } else {
-            (
-                SourceSetup.execute(
-                    SourceExecutionRequest(invocation, finiteRequest = { shape ->
-                        require(shape === request.shape) { "finite CLI request belongs to another source invocation" }
-                        request
-                    }),
-                    SourceExecutionCallbacks(finite = callbacks),
-                ) as SourceExecutionResult.Finite
-                ).result
-        }
+        val result = execute(callbacks)
         val preparation = result.preparation
         cliLogger(context.options.verbose, context.diagnostic, context.commentPrefix).v {
             val p0 = solvable.finiteProblem
             val p1 = preparation.problem
-            "presolve [${request.engine.id}]: factors ${p0.numFactors}→${p1.numFactors}, " +
+            "presolve [${engine.id}]: factors ${p0.numFactors}→${p1.numFactors}, " +
                 "ints ${p0.numIntVars}→${p1.numIntVars}, bools ${p0.numBoolVars}→${p1.numBoolVars}" +
-                presolveWorkText(request.presolveBudget, workBefore, result.preparationElapsed)
+                presolveWorkText(presolveBudget, workBefore, result.preparationElapsed)
         }
         when (val outcome = result.outcome) {
             FiniteSolveOutcome.PreparedOnly -> {
@@ -364,8 +293,8 @@ internal object SolveCore {
                         outcome.stats.copy(
                             presolve = (outcome.stats.presolve ?: PresolveStats()).copy(
                                 effort = presolveEffortStats(
-                                    request.presolveConfig,
-                                    request.presolveBudget,
+                                    presolveConfig,
+                                    presolveBudget,
                                     result.preparationElapsed,
                                 ),
                             ),

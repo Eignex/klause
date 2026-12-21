@@ -2,7 +2,6 @@ package com.eignex.klause.cli
 import com.eignex.klause.cli.config.AllowanceSetting
 import com.eignex.klause.cli.config.CliOptions
 import com.eignex.klause.cli.config.RunContext
-import com.eignex.klause.cli.config.extractAllowanceSetting
 import com.eignex.klause.cli.driver.SolveCore
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
@@ -18,7 +17,7 @@ class AllowanceSettingTest {
     @Test
     fun `automatic unlimited and zero settings should remain distinct`() {
         val settings = listOf("auto", "unlimited", "0").map {
-            extractAllowanceSetting(listOf("node-limit=$it"), "node-limit").first
+            CliOptions(engineParams = listOf("node-limit=$it")).resolveParams().nodeLimit
         }
 
         assertIs<AllowanceSetting.Automatic>(settings[0])
@@ -30,23 +29,23 @@ class AllowanceSettingTest {
     fun `duplicate equal settings should be consumed once`() {
         val params = listOf("node-limit=7", "seed=3", "node-limit=7")
 
-        val (setting, remaining) = extractAllowanceSetting(params, "node-limit")
+        val resolved = CliOptions(engineParams = params).resolveParams()
 
-        assertEquals(AllowanceSetting.Remaining(7L), setting)
-        assertEquals(listOf("seed=3"), remaining)
+        assertEquals(AllowanceSetting.Remaining(7L), resolved.nodeLimit)
+        assertEquals(listOf("seed=3"), resolved.solverParams)
     }
 
     @Test
     fun `conflicting settings should be rejected`() {
         assertFailsWith<CliUsageException> {
-            extractAllowanceSetting(listOf("node-limit=0", "node-limit=unlimited"), "node-limit")
+            CliOptions(engineParams = listOf("node-limit=0", "node-limit=unlimited")).resolveParams()
         }
     }
 
     @Test
     fun `negative remaining allowance should be rejected`() {
         assertFailsWith<CliUsageException> {
-            extractAllowanceSetting(listOf("node-limit=-1"), "node-limit")
+            CliOptions(engineParams = listOf("node-limit=-1")).resolveParams()
         }
     }
 

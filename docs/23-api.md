@@ -141,6 +141,9 @@ execution over the same source keeps independent validation state.
 `SourceExecutionPolicy` captures both LP technique overrides and source-template
 preparation policy. Finite presolve and consuming workers receive the same captured
 choice; an application default and an explicit invocation use the same capture.
+Pass source limits to `SourceExecutionRequest`. Its optional finite factory supplies
+application defaults and callbacks. Explicit source options override the factory's
+finite settings, and the factory must retain the enclosing node allowance.
 Earned selective admission and retained pump assembly are the default.
 `LpSourcePreparation.INDEX` selects complete-index reuse; explicit policies retain
 their selected preparation route without enabling numerical techniques.

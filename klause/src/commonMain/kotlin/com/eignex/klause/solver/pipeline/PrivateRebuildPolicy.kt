@@ -20,7 +20,7 @@ internal fun privateRebuildDefaultScenario(
         scenario.annotationArm != null || (scenario.btEdit != null && !options.privateRebuildBudgetOnly)
     ) return scenario
     if (problem.numBoolVars !in 128..2_000 || problem.numFactors !in 512..32_768) return scenario
-    val reader = options.reader()
+    val reader = options.bound
     if (reader[ExecutionOption.privateRebuildWork] != null ||
         reader[ExecutionOption.booleanProofTasks] == true) return scenario
     val privateBytes = reader[ExecutionOption.privateRebuildBytes]
