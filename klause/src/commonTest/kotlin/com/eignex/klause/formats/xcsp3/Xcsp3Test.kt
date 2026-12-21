@@ -226,6 +226,66 @@ class Xcsp3Test {
     }
 
     @Test
+    fun `multiple objectives should be rejected`() {
+        val xml = """
+            <instance type="COP"><variables><var id="x">0..1</var><var id="y">0..1</var></variables>
+              <constraints><intension>eq(x,0)</intension></constraints>
+              <objectives combination="lexico"><minimize>x</minimize><maximize>y</maximize></objectives>
+            </instance>
+        """.trimIndent()
+
+        assertFailsWith<UnsupportedXcsp3Exception> { Xcsp3.parse(xml) }
+    }
+
+    @Test
+    fun `objective coefficients should scale each term before aggregation`() {
+        for ((type, coeffs, optimum) in listOf(
+            Triple("maximum", "3 2", 4.0),
+            Triple("minimum", "-3 2", -6.0),
+            Triple("nValues", "2 1", 1.0),
+            Triple("nValues", "0x2", 1.0),
+        )) {
+            val parsed = Xcsp3.parse(
+                """
+                <instance type="COP"><variables><var id="x">1..2</var><var id="y">1..2</var></variables>
+                  <constraints><intension>eq(add(x,y),3)</intension></constraints>
+                  <objectives><minimize type="$type"><list>x y</list><coeffs>$coeffs</coeffs></minimize></objectives>
+                </instance>
+                """.trimIndent(),
+            )
+
+            val result = BacktrackSolver(parsed.problem.bake())
+                .minimize(requireNotNull(parsed.objective).toLinearObjective())
+
+            assertEquals(optimum, assertIs<MinimizeResult.Optimal>(result).objective, type)
+        }
+    }
+
+    @Test
+    fun `unsupported objective coefficients should be rejected`() {
+        for (coeffs in listOf("1", "x y", "1 2 3")) {
+            val xml = """
+                <instance type="COP"><variables><var id="x">1..2</var><var id="y">1..2</var></variables>
+                  <objectives><maximize type="minimum"><list>x y</list><coeffs>$coeffs</coeffs></maximize></objectives>
+                </instance>
+            """.trimIndent()
+
+            assertFailsWith<UnsupportedXcsp3Exception>(coeffs) { Xcsp3.parse(xml) }
+        }
+    }
+
+    @Test
+    fun `a weighted objective term outside the signed word range should be rejected`() {
+        val xml = """
+            <instance type="COP"><variables><var id="x">${Long.MAX_VALUE}</var><var id="y">0</var></variables>
+              <objectives><minimize type="maximum"><list>x y</list><coeffs>2 1</coeffs></minimize></objectives>
+            </instance>
+        """.trimIndent()
+
+        assertFailsWith<UnsupportedXcsp3Exception> { Xcsp3.parse(xml) }
+    }
+
+    @Test
     fun `extremum objectives should preserve both optimization directions`() {
         for ((type, minimizing, maximizing) in listOf(Triple("minimum", 0L, 1L), Triple("maximum", 1L, 2L))) {
             for (sense in listOf("minimize", "maximize")) {

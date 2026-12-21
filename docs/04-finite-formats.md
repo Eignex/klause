@@ -91,11 +91,11 @@ with exact integers; only the final coefficients and constant must fit signed
 `Xcsp3.parse` streams the XML instance in one forward pass, materializing only one
 variable, constraint or objective subtree at a time. Variables are integer `var`
 and `array` declarations; arrays declare one variable per cell, named `x[i][j]`,
-and may give different cells different domains. Only the first objective is
-used: `minimize` or `maximize` over a `sum` (with optional coefficients), a
-`minimum`/`maximum` through an `ArrayMinMax` auxiliary, or an `nValues` count.
-Any other variable kind, constraint or objective type is rejected with
-`UnsupportedXcsp3Exception`; the frontend never drops a constraint it cannot encode.
+and may give different cells different domains. The frontend accepts at most one
+`minimize` or `maximize` objective. A `sum` carries its coefficients directly.
+For `minimum`, `maximum` and `nValues`, each optional constant coefficient scales
+its term before `ArrayMinMax` or `NValue` reads it. Multiple objectives and
+unsupported variable kinds, constraints and objectives raise `UnsupportedXcsp3Exception`.
 
 Constraints keep their global structure where Klause has a matching factor:
 

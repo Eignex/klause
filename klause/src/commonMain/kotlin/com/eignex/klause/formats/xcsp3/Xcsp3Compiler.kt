@@ -355,6 +355,7 @@ internal object Compiler {
         internal class RelParts(val rel: LinRelation, val op: LinearOp)
 
         fun objective(e: XmlElement) {
+            require(e.tag == "minimize" || e.tag == "maximize") { "objective kind '${e.tag}'" }
             val maximize = e.tag == "maximize"
             objectiveMaximize = maximize
             val type = e.attr("type").ifBlank { "sum" }
@@ -362,30 +363,39 @@ internal object Compiler {
             val termVars = listText.splitWs()
                 .flatMap { tok -> expandNames(tok).map { termVar(it, shareIndicators = type == "sum") } }.toIntArray()
             if (termVars.isEmpty()) throw UnsupportedXcsp3Exception("objective: empty <list>")
-            when (type) {
-                "sum" -> {
-                    val coeffs = coeffsOrUnit(e.child("coeffs")?.textContent, termVars.size)
-                    require(coeffs.size == termVars.size) { "objective: <coeffs> length != term count" }
-                    val arr = LongArray(domains.size)
-                    termVars.forEachIndexed { i, v ->
-                        val coefficient = coeffs[i].toLong()
-                        arr[v] += if (maximize) -coefficient else coefficient
-                    }
-                    objective = LinearObjectiveSpec(intCoefficients = arr)
+            val coeffs = coeffsOrUnit(e.child("coeffs")?.textContent, termVars.size)
+            require(coeffs.size == termVars.size) { "objective: <coeffs> length != term count" }
+            if (type == "sum") {
+                val arr = LongArray(domains.size)
+                termVars.forEachIndexed { i, v ->
+                    val coefficient = coeffs[i].toLong()
+                    arr[v] += if (maximize) -coefficient else coefficient
                 }
+                objective = LinearObjectiveSpec(intCoefficients = arr)
+                return
+            }
 
+            for (i in termVars.indices) {
+                termVars[i] = when (val coefficient = coeffs[i]) {
+                    0 -> constVar(0L)
+                    1 -> termVars[i]
+                    else -> materializeVar(scaleIntComb(intVariableTerm(termVars[i]), coefficient.toLong()))
+                }
+            }
+            val result = when (type) {
                 "maximum", "minimum" -> {
                     val m = problemBuilder.newIntExtreme(termVars, max = type == "maximum",
                         domain = selectionBounds(termVars, domains))
                     definedVars.add(m)
                     defineExtreme(m, termVars, type == "maximum")
-                    objective = singleVarObjective(m, maximize)
+                    m
                 }
 
-                "nValues" -> objective = singleVarObjective(distinctCountVar(termVars), maximize)
+                "nValues" -> distinctCountVar(termVars)
 
                 else -> throw UnsupportedXcsp3Exception("objective type '$type'")
             }
+            objective = singleVarObjective(result, maximize)
         }
 
         internal fun singleVarObjective(v: Int, maximize: Boolean): LinearObjectiveSpec {
