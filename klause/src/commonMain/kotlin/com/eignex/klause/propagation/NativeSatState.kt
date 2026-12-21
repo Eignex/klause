@@ -94,6 +94,9 @@ internal class NativeSatState(
     // Every literal in `boolPinOrder[0, bcpHead)` is propagated; backtrack truncates it to the trail size.
     var bcpHead = 0
 
+    // A minimization's incumbent cutoff, held for the session once installed; it runs whenever BCP drains.
+    internal var objectiveCutoff: NativeObjectiveCutoff? = null
+
     private var retiredRootSources: IntHashSet? = null
 
     private fun isRetired(handle: Int): Boolean = if (handle < baseCount) {
@@ -484,6 +487,7 @@ internal class NativeSatState(
             if (metadata[index, NativeLearnedMetadata.STAGES] and 1 == 0) sample.retain(protected, index)
         }
         val protectedRows = protected.size > 0 || permanentCount > 0
+        objectiveCutoff?.sharingMemory(sample)
         capRanking.sharingMemory(sample, protectedRows)
         defaultCapIndex?.sharingMemory(sample, protectedRows)
         sample.ownedReferences(this, 1L, protectedRows)
@@ -1078,6 +1082,7 @@ internal class NativeSatState(
     fun onRetraction() {
         unitsPending = learnedUnits.size > 0
         pendingConflict = false
+        objectiveCutoff?.retract()
     }
 
     fun recheckAfterUndo(fid: Int) {
@@ -1176,21 +1181,27 @@ internal class NativeSatState(
         var fireCount = 0
         val trail = state.boolPinOrder
         val truthPage = boolTruth.borrowContiguous()
-        while (bcpHead < trail.size) {
-            if (pollable) {
-                val due = polling?.due(1) ?: ((fireCount and CANCEL_POLL_MASK) == 0)
-                if (due && cancellation()) {
-                    state.runCancelled = true
-                    return null
+        while (true) {
+            while (bcpHead < trail.size) {
+                if (pollable) {
+                    val due = polling?.due(1) ?: ((fireCount and CANCEL_POLL_MASK) == 0)
+                    if (due && cancellation()) {
+                        state.runCancelled = true
+                        return null
+                    }
+                    fireCount++
                 }
-                fireCount++
+                val v = trail[bcpHead]
+                bcpHead++
+                val falseLit = Lit.make(v, !state.boolValueAt(v))
+                if (!propagateFalse(falseLit, truthPage)) return state.conflictLevels
             }
-            val v = trail[bcpHead]
-            bcpHead++
-            val falseLit = Lit.make(v, !state.boolValueAt(v))
-            if (!propagateFalse(falseLit, truthPage)) return state.conflictLevels
+            // The cutoff checks each clause fixpoint, so its conflicts surface on the level that caused them, and
+            // the terms it pins feed BCP again.
+            val cutoff = objectiveCutoff ?: return null
+            if (!cutoff.propagate(cancellation)) return if (state.runCancelled) null else state.conflictLevels
+            if (bcpHead == trail.size) return null
         }
-        return null
     }
 
     // Returns false on conflict.
