@@ -4,7 +4,7 @@ import com.eignex.klause.presolve.PresolveConfig
 
 internal class SourcePresolveOptions(val config: PresolveConfig, val requested: Boolean)
 
-internal fun ExecutionOptionReader.presolve(base: PresolveConfig): SourcePresolveOptions {
+internal fun ExecutionOptionValues.presolve(base: PresolveConfig): SourcePresolveOptions {
     val pivot = this[ExecutionOption.affinePivotOrder]
     val fraction = this[ExecutionOption.presolveAbortFraction]
     val rounds = this[ExecutionOption.presolveMaxRounds]
@@ -33,11 +33,3 @@ internal fun ExecutionOptionReader.presolve(base: PresolveConfig): SourcePresolv
         true,
     )
 }
-
-internal fun ExecutionOptions.withoutPresolve(): ExecutionOptions = without(
-    "affine-pivot-order",
-    "presolve-abort-fraction",
-    "presolve-max-rounds",
-    "presolve-probe-per-var",
-    "presolve-probe-total",
-)

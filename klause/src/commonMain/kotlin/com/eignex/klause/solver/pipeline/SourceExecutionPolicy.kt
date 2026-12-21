@@ -62,23 +62,28 @@ class SourceExecutionPolicy(
         prepareOnly: Boolean = false,
         toleranceCheck: ((Sample) -> Boolean)? = null,
     ): FiniteSolveRequest {
-        require(cores > 0)
-        if (engine == FiniteEngine.FIXED && cores > 1) {
-            pipelineConfigError("engine 'fixed' is single-core; use 'backtrack' for a parallel pool")
-        }
-        val reader = executionOptions.reader()
-        val preparation = reader.presolve(presolveConfig)
-        val seed = reader[ExecutionOption.seed] ?: randomSeed ?: 0L
-        val preparationOnly = reader[ExecutionOption.dryRunPresolve] == true || prepareOnly
+        validateCores(engine, cores)
+        val bound = executionOptions.bound
+        val preparation = bound.presolve(presolveConfig)
+        val seed = bound[ExecutionOption.seed] ?: randomSeed ?: 0L
+        val preparationOnly = bound[ExecutionOption.dryRunPresolve] == true || prepareOnly
+        val search = executionOptions.without(ExecutionOptionScope.PRESOLVE).without(ExecutionOption.dryRunPresolve)
         return FiniteSolveRequest(
             shape, engine, preparation.config, explicitPresolve, solutionSetSensitive,
             cancellation, presolveCancellation, presolveBudget, cores,
-            options(engine, executionOptions.withoutPresolve().without("dry-run-presolve")),
+            options(engine, search),
             seed, arms(engine, cores), lpConfig(engine),
             zeroObjectivePricing ?: LpZeroObjectivePricing.MIN_BOUND_SUPPORT, nodeBudget,
             solveBudgetMillis.takeIf { engine == FiniteEngine.FIXED }, allSolutions, solutionCap,
             deadlineExceeded, onEvent, onPortfolioEvent, onPortfolioFault, preparationOnly, toleranceCheck,
         )
+    }
+
+    internal fun validateCores(engine: FiniteEngine, cores: Int) {
+        require(cores > 0)
+        if (engine == FiniteEngine.FIXED && cores > 1) {
+            pipelineConfigError("engine 'fixed' is single-core; use 'backtrack' for a parallel pool")
+        }
     }
 
     internal fun validate(

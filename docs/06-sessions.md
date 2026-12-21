@@ -171,6 +171,10 @@ bounds open arithmetic work without changing the shared decision/move allowance.
 Native arithmetic controls keep their own units and defaults. One resolved seed,
 default zero, reaches every selected strategy.
 
+An application-supplied finite request keeps its event hooks and live stop
+conditions. It shares the containing node ledger by identity. Its own deadline
+and presolve cancellation still apply alongside the invocation stop.
+
 `withCancellation` replaces the invocation token while retaining a separately bound
 lifetime scope; `withLifetimeCancellation` adds a persistent token that bounds
 construction and every later invocation or slice. Each retained slice supplies its

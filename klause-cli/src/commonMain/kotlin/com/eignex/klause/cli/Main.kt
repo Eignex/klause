@@ -17,7 +17,6 @@ import com.eignex.klause.cli.output.sourceQualified
 import com.eignex.klause.formats.FormatException
 import com.eignex.klause.formats.mps.MpsLoweringException
 import com.eignex.klause.formats.opb.OpbLoweringException
-import com.eignex.klause.solver.pipeline.EngineParams
 import com.eignex.klause.solver.pipeline.PipelineConfigException
 import com.eignex.klause.solver.result.UnsoundnessException
 import com.eignex.util.process.exitProcess
@@ -126,7 +125,7 @@ private fun executeSolve(options: CliOptions) {
     )
     val session = mode.newSession()
     // The sampler cannot see backwards, so it starts before the parse; only for the dry-run diagnostic.
-    if (EngineParams(context.params.solverParams).bool("dry-run-presolve") == true) startHeapPeakSampler()
+    if (context.params.dryRunPresolve) startHeapPeakSampler()
     context.resetInvocationStatistics()
     if (session.runCommands(path, context)) return
     val loadStart = nowMillis()

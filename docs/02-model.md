@@ -406,9 +406,12 @@ checks between registered arithmetic peers.
 workers and allowances. Library callers bind `ExecutionOption` keys directly;
 frontends parse remaining `key=value` parameters once. Repeated tuning settings
 take the last value. Repeated resource allowances must agree.
-Malformed values keep their diagnostic until a route consumes them. Each plan gets
-a fresh consumption view and produces worker factories, and every worker builds
-its own mutable selectors. Node allowances, cancellation and lane counts remain
+Malformed values keep their diagnostic until the applicable validation step.
+`BoundExecutionOptions` retains explicit overrides without filling in defaults.
+Policies inspect these values after presolve. Each plan tracks its own consumed
+keys, so a dry run can finish early and remapped search annotations can restrict
+selectors. Workers build their own mutable selectors. Node allowances,
+cancellation and lane counts remain
 invocation arguments owned by [resources](06-sessions.md#resource-allowances) and
 [portfolios](14-portfolio.md).
 
@@ -419,8 +422,10 @@ categories and discovery order. A key can belong to several scopes. For example,
 companions and numerical repair. Only nonfinite strategies use `alns-iterations`.
 
 When preparation selects a finite route, `open-linear-incremental` stays at the
-source boundary and is omitted from finite engine settings. This filtering covers
-both default requests and application-supplied finite requests.
+source boundary and is omitted from finite engine settings. `FiniteOptionSelection`
+also consumes source LP and strategy limits for exact companions and numerical
+joint repair. Only exact companions consume `source-cuts` here. The same selection
+applies to default requests and application-supplied finite requests.
 
 ---
 

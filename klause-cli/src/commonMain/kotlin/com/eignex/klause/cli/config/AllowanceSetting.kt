@@ -8,10 +8,8 @@ internal sealed interface AllowanceSetting {
     data class Remaining(val units: Long) : AllowanceSetting
 }
 
-internal fun extractAllowanceSetting(params: List<String>, key: String): Pair<AllowanceSetting, List<String>> {
-    val entries = params.filter { it.startsWith("$key=") }
-    val settings = entries.map { entry ->
-        val raw = entry.substringAfter('=')
+internal fun allowanceSetting(key: String, entries: List<String>): AllowanceSetting {
+    val settings = entries.map { raw ->
         when (raw.lowercase()) {
             "auto" -> AllowanceSetting.Automatic
             "unlimited" -> AllowanceSetting.Unlimited
@@ -25,6 +23,5 @@ internal fun extractAllowanceSetting(params: List<String>, key: String): Pair<Al
         }
     }.distinct()
     if (settings.size > 1) usageError("engine param `$key` cannot be set to conflicting values")
-    val remaining = if (entries.isEmpty()) params else params.filterNot { it.startsWith("$key=") }
-    return (settings.singleOrNull() ?: AllowanceSetting.Automatic) to remaining
+    return settings.singleOrNull() ?: AllowanceSetting.Automatic
 }
