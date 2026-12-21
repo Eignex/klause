@@ -1,6 +1,7 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.bool.ClausePropagator
+import com.eignex.util.collections.IntHashSet
 
 internal fun PropagationState.retiredLearnedFactor(factor: Int): Boolean =
     learned.retiredCount > 0 && !incremental && nativeEngine == null && factor >= baseFactorCount &&
@@ -46,7 +47,8 @@ private fun PropagationState.generalCapPolicy(
     scope: LearnedReferenceScope?,
 ): LearnedCapPolicy = object : LearnedCapPolicy {
     override fun alive(index: Int): Boolean = !learned.retiredOf(index)
-    private var references: BooleanArray? = null
+    private var references: LearnedReferences? = null
+    private var unfunded = false
     private var prepared = -1
     private var protected = false
     private fun retainedReason(index: Int): Boolean {
@@ -54,21 +56,33 @@ private fun PropagationState.generalCapPolicy(
             return learned.store[index, GeneralLearnedRows.BOOL_REASONS] > 0 ||
                 learned.store[index, GeneralLearnedRows.STAGES] and 4 != 0
         }
-        val shared = scope?.references?.takeIf { it.size == learned.size }
-        if (shared == null && references == null &&
-            !budget.supports(learned.size.toLong(), learned.size.toLong())
-        ) {
+        val shared = scope?.references?.takeIf { it.storeSize == learned.size }
+        val scanWork = boolReasonScanWork + intMinReason.size + intMaxReason.size + undo.size * 3L +
+            learned.pendingAttach.size
+        if (unfunded || shared == null && references == null && !budget.supports(scanWork, 0L)) {
             return hasLearnedReason(baseFactorCount + index, budget)
         }
         val snapshot = shared ?: references ?: run {
-            budget.visit(learned.size.toLong(), learned.size.toLong())
-            BooleanArray(learned.size).also {
-                collectLearnedReferences(it) { budget.visit() }
+            // Sized by the trail and reason arrays rather than the store, so a store larger than one window's work
+            // still gets a snapshot instead of a full reason scan per row. A window without the work left for the
+            // whole scan defers before starting it.
+            if (scanWork > budget.remainingWork) budget.visit(scanWork)
+            val rows = IntHashSet()
+            var funded = true
+            forEachLearnedReference(learned.size, { budget.visit() }) {
+                if (funded && rows.add(it) && !budget.tryVisit(0L, REFERENCE_SCRATCH_BYTES)) funded = false
+            }
+            // Scratch too small for the snapshot leaves this window on per-row checks, which need none.
+            if (!funded) {
+                unfunded = true
+                return hasLearnedReason(baseFactorCount + index, budget)
+            }
+            LearnedReferences(learned.size, rows).also {
                 references = it
                 scope?.references = it
             }
         }
-        return snapshot[index]
+        return index in snapshot.rows
     }
     override fun lbd(index: Int): Int = learned.store[index, GeneralLearnedRows.LBD]
     override fun prepare(index: Int): Boolean {
@@ -137,5 +151,9 @@ private fun containsLearnedReason(reasons: IntArray, factor: Int, budget: Reclam
 // One reference snapshot shared by the cap windows a caller runs without propagating between them. The snapshot is
 // exact while the trail stays put, and retiring an unreferenced row changes no other row's references.
 internal class LearnedReferenceScope {
-    internal var references: BooleanArray? = null
+    internal var references: LearnedReferences? = null
 }
+
+internal class LearnedReferences(val storeSize: Int, val rows: IntHashSet)
+
+private const val REFERENCE_SCRATCH_BYTES = 16L
