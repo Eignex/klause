@@ -10,6 +10,7 @@ import com.eignex.klause.solver.PreparedFactorProjections
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.SearchInitializationCancelled
 import com.eignex.klause.solver.SlicePausableSearch
+import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.floorDouble
@@ -25,15 +26,14 @@ import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BigFraction
-import kotlin.time.ComparableTimeMark
-import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
 
 private const val MAX_INDIVIDUAL_OUTCOMES = 64
-private const val PORTFOLIO_PHASE1_GRACE_NODES = 128L
-private const val PORTFOLIO_PHASE1_GRACE_MS = 200L
-private const val RESUMABLE_ROUND_ROBIN_NODES = 512L
-private const val RESUMABLE_ROUND_ROBIN_MS = 1_000L
+private const val INITIAL_SLICE_NODES = 64L
+private const val MIN_WORK_SLICE_NODES = 512L
+private const val MAX_SLICE_NODES = 150_000L
+private const val INITIAL_SLICE_MS = 250L
+private const val MAX_SLICE_MS = 5_000L
 private const val MIN_DEADLINE_SLICE_MS = 50L
 
 internal fun FinitePipeline.executeIndependent(
@@ -324,7 +324,115 @@ internal fun FinitePipeline.executeIndependent(
     val optStates = states.filter { it.hasObjective }
 
     // Feasibility-only blocks run as satisfaction: any single point proves a zero objective contribution.
-    for (state in satStates) {
+    if (satStates.size >= 2 && !request.optimize) {
+        var satRefuted = false
+        var phaseNodes = INITIAL_SLICE_NODES
+        var phaseMillis = INITIAL_SLICE_MS
+        try {
+            while (!satRefuted && !stop() && request.nodeBudget?.exhausted() != true) {
+                val pending = satStates.filter { !it.finished }
+                if (pending.isEmpty()) break
+                val lone = pending.size == 1
+                for (state in pending) {
+                    if (stop() || request.nodeBudget?.exhausted() == true) break
+                    val remaining = satStates.count { !it.finished }.coerceAtLeast(1)
+                    val child = state.child ?: request.child(state.block, root, companions, childOptimize = false)
+                        ?.also { state.child = it }
+                    if (child == null) {
+                        allBlocksDecided = false
+                        state.finished = true
+                        break
+                    }
+                    val resumable = state.resumableSolve ?: try {
+                        openResumableSolve(child)?.also {
+                            state.resumableSolve = it
+                            state.completeAdmitted = it.completeSearchAdmitted
+                        }
+                    } catch (stopped: SearchInitializationCancelled) {
+                        stats = stats.mergedWith(stopped.stats)
+                        reason = reason ?: interruptedReason()
+                        break
+                    }
+                    if (resumable == null) {
+                        var witness: Sample? = null
+                        val result = execute(child, FiniteExecutionCallbacks({ witness = it }, { witness = it.sample }))
+                        if (result !is FiniteExecutionResult.Completed) return result
+                        stats = stats.mergedWith(result.stats)
+                        state.completeAdmitted = result.completeSearchAdmitted == true
+                        state.finished = true
+                        if (result.verdict == FiniteExecutionVerdict.UNSAT) {
+                            satRefuted = true
+                            break
+                        }
+                        val point = result.bestSample ?: witness
+                        if (point != null) {
+                            state.outcome = FiniteExecutionVerdict.SAT.name
+                            state.lowerBound = BigFraction.ZERO
+                            recordPoint(state, point, BigFraction.ZERO, "components", allowAfterStop = true)
+                        } else {
+                            state.outcome = FiniteExecutionVerdict.UNKNOWN.name
+                            allBlocksDecided = false
+                            reason = reason ?: result.terminationReason ?: TerminationReason.BudgetExhausted
+                        }
+                        continue
+                    }
+                    val sliceNodes = when {
+                        lone -> -1L
+                        request.nodeBudget != null -> minOf(
+                            phaseNodes,
+                            (request.nodeBudget.decisionsLeft() + remaining - 1L) / remaining,
+                        ).coerceAtLeast(1L)
+                        else -> phaseNodes
+                    }
+                    val sliceMillis = when {
+                        lone -> Long.MAX_VALUE
+                        request.nodeBudget != null -> deadlineSliceMillis(stop, remaining + 1)
+                        else -> minOf(phaseMillis, deadlineSliceMillis(stop, remaining + 1))
+                    }
+                    val solved = resumable.handle.runSlice(stop, sliceMillis, sliceNodes) ?: continue
+                    resumable.close()
+                    stats = stats.mergedWith(resumable.stats)
+                    state.resumableSolve = null
+                    state.finished = true
+                    when (solved) {
+                        is SolveResult.Unsat -> {
+                            state.outcome = FiniteExecutionVerdict.UNSAT.name
+                            satRefuted = true
+                            break
+                        }
+                        is SolveResult.Sat -> {
+                            state.outcome = FiniteExecutionVerdict.SAT.name
+                            state.lowerBound = BigFraction.ZERO
+                            recordPoint(state, solved.assignment, BigFraction.ZERO, "components", allowAfterStop = true)
+                        }
+                        is SolveResult.Unknown -> {
+                            state.outcome = FiniteExecutionVerdict.UNKNOWN.name
+                            allBlocksDecided = false
+                            reason = reason ?: solved.reason
+                        }
+                    }
+                }
+                phaseNodes = growSlice(phaseNodes, MAX_SLICE_NODES)
+                phaseMillis = growSlice(phaseMillis, MAX_SLICE_MS)
+            }
+        } finally {
+            for (state in satStates) {
+                val open = state.resumableSolve ?: continue
+                state.resumableSolve = null
+                open.close()
+                stats = stats.mergedWith(open.stats)
+            }
+        }
+        if (satRefuted) {
+            outcomes.add(FiniteExecutionVerdict.UNSAT.name)
+            return finish(FiniteExecutionVerdict.UNSAT)
+        }
+        for (state in satStates) {
+            if (!state.finished) allBlocksDecided = false
+            outcomes.add(state.outcome ?: FiniteExecutionVerdict.UNKNOWN.name)
+            complete = complete && state.completeAdmitted
+        }
+    } else for (state in satStates) {
         if (stop() || request.nodeBudget?.exhausted() == true) {
             allBlocksDecided = false
             break
@@ -482,213 +590,167 @@ internal fun FinitePipeline.executeIndependent(
         }
     } else if (optStates.size >= 2) {
         var refuted = false
-        try {
-            // Phase 1: give every objective block a bounded turn to find a point before any block monopolizes proofs.
+
+        fun parentGapClosed(): Boolean {
+            val value = retainedValue ?: return false
+            var sum = bound ?: return false
             for (state in optStates) {
-                if (stop() || request.nodeBudget?.exhausted() == true) break
-                val withoutPoint = optStates.count { !it.hasPoint && !it.finished }
-                val hasOtherUnfinished = optStates.any { it !== state && !it.finished }
-                val sliceNodes = request.nodeBudget?.let { maxOf(1L, it.decisionsLeft() / withoutPoint) } ?: -1L
-                val sliceMillis = deadlineSliceMillis(stop, withoutPoint + 1)
-                val fullChild = request.child(state.block, root, companions, childOptimize = true)
-                if (fullChild == null) {
-                    state.finished = true
-                    break
-                }
-                state.child = fullChild
-                val resumable = try {
-                    openResumableOptimize(fullChild)
-                } catch (stopped: SearchInitializationCancelled) {
-                    stats = stats.mergedWith(stopped.stats)
-                    reason = reason ?: interruptedReason()
-                    break
-                }
-                if (resumable != null) {
-                    state.resumable = resumable
-                    state.completeAdmitted = resumable.completeSearchAdmitted
-                    val runToEnd = !hasOtherUnfinished
-                    var yieldAfterPoint = false
-                    val onIncumbent: (MinimizeResult.WithSample) -> Unit = { inc ->
-                        recordPoint(state, inc.sample, fullChild.objective?.evaluateExact(inc.sample),
-                            resumable.workerLabel, allowAfterStop = false)
-                        if (withoutPoint > 1) yieldAfterPoint = true
-                    }
-                    val terminal = try {
-                        val handle = resumable.handle
-                        if (runToEnd) {
-                            handle.runSlice(stop, Long.MAX_VALUE, -1L, onIncumbent)
-                        } else if (handle is SlicePausableSearch) {
-                            handle.runSliceWithPause(stop, sliceMillis, sliceNodes,
-                                Cancellation { yieldAfterPoint }, onIncumbent)
-                        } else {
-                            handle.runSlice(stop, sliceMillis, sliceNodes, onIncumbent)
-                        }
-                    } catch (_: SearchInitializationCancelled) {
-                        reason = reason ?: interruptedReason()
-                        null
-                    }
-                    if (terminal != null && applyMinimizeTerminal(state, fullChild, resumable, terminal)) {
-                        refuted = true
-                        break
-                    }
-                } else {
-                    val runToEnd = !hasOtherUnfinished
-                    val sliceBudget = if (runToEnd) request.nodeBudget?.trackedChild()
-                    else request.nodeBudget?.trackedChild(sliceNodes.coerceAtLeast(1L))
-                    var graceNodesEnd = Long.MAX_VALUE
-                    var graceDeadline: ComparableTimeMark? = null
-                    val phase1Deadline = if (runToEnd) null else deadlineSliceMark(stop, withoutPoint + 1)
-                    val sliceStop = if (runToEnd) stop else object : ExecutionControl(stop) {
-                        override fun isCancelled(): Boolean {
-                            if (stop()) return true
-                            if (phase1Deadline?.hasPassedNow() == true) return true
-                            if (graceDeadline?.hasPassedNow() == true) return true
-                            if (sliceBudget != null && sliceBudget.spent >= graceNodesEnd) return true
-                            return false
-                        }
-
-                        override fun deadline(): ComparableTimeMark? {
-                            val a = stop.deadline()
-                            val b = phase1Deadline
-                            val c = graceDeadline
-                            var earliest = a
-                            if (b != null && (earliest == null || b < earliest)) earliest = b
-                            if (c != null && (earliest == null || c < earliest)) earliest = c
-                            return earliest
-                        }
-                    }
-                    val sliceChild = if (runToEnd) fullChild else request.child(
-                        state.block, root, companions, childOptimize = true,
-                        childCancellation = sliceStop, childBudget = sliceBudget,
-                    ) ?: continue
-                    fun noteGrace() {
-                        if (withoutPoint <= 1) return
-                        if (sliceBudget != null && graceNodesEnd == Long.MAX_VALUE) {
-                            graceNodesEnd = sliceBudget.spent + minOf(sliceNodes, PORTFOLIO_PHASE1_GRACE_NODES)
-                        }
-                        if (graceDeadline == null) {
-                            stop.deadline()?.let { end ->
-                                val rem = (-end.elapsedNow()).inWholeMilliseconds
-                                if (rem > 0L) {
-                                    val grace = minOf(rem, PORTFOLIO_PHASE1_GRACE_MS)
-                                    graceDeadline = end - (rem - grace).milliseconds
-                                }
-                            }
-                        }
-                    }
-                    val result = execute(
-                        sliceChild,
-                        FiniteExecutionCallbacks(
-                            onSample = { sample ->
-                                recordPoint(state, sample, sliceChild.objective?.evaluateExact(sample),
-                                    "components", allowAfterStop = false)
-                                noteGrace()
-                            },
-                            onImprovement = { improvement ->
-                                recordPoint(state, improvement.sample,
-                                    sliceChild.objective?.evaluateExact(improvement.sample), improvement.workerLabel,
-                                    allowAfterStop = false)
-                                noteGrace()
-                            },
-                        ),
-                    )
-                    if (result !is FiniteExecutionResult.Completed) return result
-                    if (result.verdict == FiniteExecutionVerdict.UNSAT) {
-                        stats = stats.mergedWith(result.stats)
-                        refuted = true
-                        break
-                    }
-                    applyCompleted(state, sliceChild, result)
-                    if (runToEnd) state.finished = true
-                }
+                val lower = state.lowerBound ?: return false
+                sum += lower
             }
+            return value == sum || request.optimalityGap?.closes(value, sum) == true
+        }
 
-            // Phase 2: resume unfinished blocks to improve incumbents and prove optimality.
+        fun ensureResumable(state: ActiveBlockState): ResumableBlockSearch? {
+            state.resumable?.let { return it }
+            val fullChild = state.child ?: request.child(state.block, root, companions, childOptimize = true)
+                ?.also { state.child = it }
+            if (fullChild == null) {
+                state.finished = true
+                allBlocksDecided = false
+                return null
+            }
+            return try {
+                openResumableOptimize(fullChild)?.also {
+                    state.resumable = it
+                    state.completeAdmitted = it.completeSearchAdmitted
+                }
+            } catch (stopped: SearchInitializationCancelled) {
+                stats = stats.mergedWith(stopped.stats)
+                reason = reason ?: interruptedReason()
+                null
+            }
+        }
+
+        fun runBlockTurn(
+            state: ActiveBlockState,
+            decisionCap: Long,
+            sliceMillis: Long,
+            yieldOnPoint: Boolean,
+        ): Boolean {
+            val resumable = ensureResumable(state) ?: return false
+            val fullChild = state.child ?: return false
+            val startSpent = request.nodeBudget?.spent ?: 0L
+            var yieldAfterPoint = false
+            val onIncumbent: (MinimizeResult.WithSample) -> Unit = { inc ->
+                recordPoint(state, inc.sample, fullChild.objective?.evaluateExact(inc.sample),
+                    resumable.workerLabel, allowAfterStop = false)
+                if (yieldOnPoint) yieldAfterPoint = true
+            }
+            val terminal = try {
+                val handle = resumable.handle
+                val sliceNodes = when {
+                    decisionCap < 0L -> -1L
+                    resumable.boundsDecisionsDirectly -> decisionCap
+                    request.nodeBudget != null -> maxOf(decisionCap, MIN_WORK_SLICE_NODES)
+                    else -> decisionCap
+                }
+                if (decisionCap < 0L && sliceMillis == Long.MAX_VALUE && !yieldOnPoint) {
+                    handle.runSlice(stop, Long.MAX_VALUE, -1L, onIncumbent)
+                } else if (handle is SlicePausableSearch) {
+                    val pause = Cancellation {
+                        yieldAfterPoint || (decisionCap >= 0L && !resumable.boundsDecisionsDirectly &&
+                            request.nodeBudget != null && request.nodeBudget.spent - startSpent >= decisionCap)
+                    }
+                    handle.runSliceWithPause(stop, sliceMillis, sliceNodes, pause, onIncumbent)
+                } else {
+                    handle.runSlice(stop, sliceMillis, sliceNodes, onIncumbent)
+                }
+            } catch (_: SearchInitializationCancelled) {
+                reason = reason ?: interruptedReason()
+                null
+            }
+            if (terminal == null) return false
+            val blockRefuted = applyMinimizeTerminal(state, fullChild, resumable, terminal)
+            resumable.close()
+            stats = stats.mergedWith(resumable.stats)
+            if (state.lowerBound == null) state.lowerBound = resumable.nativeObjectiveBound?.value
+            state.resumable = null
+            return blockRefuted
+        }
+
+        try {
+            // Phase 1: give blocks without a point the first slices and pause upon landing a point.
+            var phaseNodes = INITIAL_SLICE_NODES
+            var phaseMillis = INITIAL_SLICE_MS
             while (!refuted && !stop() && request.nodeBudget?.exhausted() != true) {
-                val pending = optStates.filter { !it.finished }
-                if (pending.isEmpty()) break
+                val unpointed = optStates.filter { !it.finished && !it.hasPoint }
+                if (unpointed.isEmpty()) break
+                val lone = unpointed.size == 1
+                val onlyActive = lone && optStates.count { !it.finished } == 1
                 var progressed = false
-                for ((pendingIndex, state) in pending.withIndex()) {
+                for (state in unpointed) {
                     if (stop() || request.nodeBudget?.exhausted() == true) break
-                    val remainingPending = pending.size - pendingIndex
-                    val resumable = state.resumable
-                    if (resumable != null) {
-                        val child = state.child ?: continue
-                        progressed = true
-                        val sliceNodes = when {
-                            pending.size == 1 -> -1L
-                            request.nodeBudget != null -> minOf(
-                                RESUMABLE_ROUND_ROBIN_NODES,
-                                maxOf(1L, request.nodeBudget.decisionsLeft() / remainingPending),
-                            )
-                            else -> RESUMABLE_ROUND_ROBIN_NODES
-                        }
-                        val sliceMillis = when {
-                            pending.size == 1 -> Long.MAX_VALUE
-                            else -> minOf(RESUMABLE_ROUND_ROBIN_MS, deadlineSliceMillis(stop, remainingPending))
-                        }
-                        val terminal = try {
-                            resumable.handle.runSlice(stop, sliceMillis, sliceNodes) { inc ->
-                                recordPoint(state, inc.sample, child.objective?.evaluateExact(inc.sample),
-                                    resumable.workerLabel, allowAfterStop = false)
-                            }
-                        } catch (_: SearchInitializationCancelled) {
-                            reason = reason ?: interruptedReason()
-                            null
-                        }
-                        if (terminal != null && applyMinimizeTerminal(state, child, resumable, terminal)) {
-                            refuted = true
-                            break
-                        }
-                    } else {
-                        progressed = true
-                        val sliceBudget = if (remainingPending == 1) request.nodeBudget?.trackedChild()
-                        else request.nodeBudget?.let {
-                            it.trackedChild(maxOf(1L, it.decisionsLeft() / remainingPending))
-                        }
-                        val sliceStop = if (remainingPending == 1) stop
-                        else stop.shorten(1.0 / remainingPending.toDouble())
-                        val phase2Child = request.child(
-                            state.block, root, companions, childOptimize = true,
-                            childCancellation = sliceStop, childBudget = sliceBudget,
-                        )
-                        if (phase2Child == null) {
-                            state.finished = true
-                            continue
-                        }
-                        val result = execute(
-                            phase2Child,
-                            FiniteExecutionCallbacks(
-                                onSample = { sample ->
-                                    recordPoint(state, sample, phase2Child.objective?.evaluateExact(sample),
-                                        "components", allowAfterStop = false)
-                                },
-                                onImprovement = { improvement ->
-                                    recordPoint(state, improvement.sample,
-                                        phase2Child.objective?.evaluateExact(improvement.sample),
-                                        improvement.workerLabel, allowAfterStop = false)
-                                },
-                            ),
-                        )
-                        if (result !is FiniteExecutionResult.Completed) return result
-                        if (result.verdict == FiniteExecutionVerdict.UNSAT) {
-                            stats = stats.mergedWith(result.stats)
-                            refuted = true
-                            break
-                        }
-                        applyCompleted(state, phase2Child, result)
-                        state.finished = true
+                    val remaining = optStates.count { !it.finished && !it.hasPoint }.coerceAtLeast(1)
+                    val decisionCap = when {
+                        lone -> -1L
+                        request.nodeBudget != null -> minOf(
+                            phaseNodes,
+                            (request.nodeBudget.decisionsLeft() + remaining - 1L) / remaining,
+                        ).coerceAtLeast(1L)
+                        else -> phaseNodes
+                    }
+                    val sliceMillis = when {
+                        lone -> Long.MAX_VALUE
+                        request.nodeBudget != null -> deadlineSliceMillis(stop, remaining + 1)
+                        else -> minOf(phaseMillis, deadlineSliceMillis(stop, remaining + 1))
+                    }
+                    progressed = true
+                    if (runBlockTurn(state, decisionCap, sliceMillis, yieldOnPoint = !onlyActive)) {
+                        refuted = true
+                        break
                     }
                 }
                 if (!progressed) break
+                phaseNodes = growSlice(phaseNodes, MAX_SLICE_NODES)
+                phaseMillis = growSlice(phaseMillis, MAX_SLICE_MS)
+            }
+
+            // Phase 2: resume unfinished blocks with their own cutoffs to improve incumbents and prove optimality.
+            if (!refuted && coveredCount == states.size) {
+                phaseNodes = INITIAL_SLICE_NODES
+                phaseMillis = INITIAL_SLICE_MS
+                while (!refuted && direction == null && !stop() && request.nodeBudget?.exhausted() != true) {
+                    if (parentGapClosed()) break
+                    val pending = optStates.filter { !it.finished }
+                    if (pending.isEmpty()) break
+                    val lone = pending.size == 1
+                    var progressed = false
+                    for (state in pending) {
+                        if (stop() || request.nodeBudget?.exhausted() == true) break
+                        if (direction != null || parentGapClosed()) break
+                        val remaining = optStates.count { !it.finished }.coerceAtLeast(1)
+                        val decisionCap = when {
+                            lone -> -1L
+                            request.nodeBudget != null -> minOf(
+                                phaseNodes,
+                                (request.nodeBudget.decisionsLeft() + remaining - 1L) / remaining,
+                            ).coerceAtLeast(1L)
+                            else -> phaseNodes
+                        }
+                        val sliceMillis = when {
+                            lone -> Long.MAX_VALUE
+                            request.nodeBudget != null -> deadlineSliceMillis(stop, remaining)
+                            else -> minOf(phaseMillis, deadlineSliceMillis(stop, remaining))
+                        }
+                        progressed = true
+                        if (runBlockTurn(state, decisionCap, sliceMillis, yieldOnPoint = false)) {
+                            refuted = true
+                            break
+                        }
+                    }
+                    if (!progressed) break
+                    phaseNodes = growSlice(phaseNodes, MAX_SLICE_NODES)
+                    phaseMillis = growSlice(phaseMillis, MAX_SLICE_MS)
+                }
             }
         } finally {
             for (state in optStates) {
-                state.resumable?.let { handle ->
-                    stats = stats.mergedWith(handle.stats)
-                    if (state.lowerBound == null) state.lowerBound = handle.nativeObjectiveBound?.value
-                    handle.close()
-                }
+                val handle = state.resumable ?: continue
+                state.resumable = null
+                handle.close()
+                stats = stats.mergedWith(handle.stats)
+                if (state.lowerBound == null) state.lowerBound = handle.nativeObjectiveBound?.value
             }
         }
         if (refuted) {
@@ -803,13 +865,8 @@ private fun deadlineSliceMillis(stop: ExecutionControl, parts: Int): Long {
     return maxOf(MIN_DEADLINE_SLICE_MS, remaining / parts.coerceAtLeast(1))
 }
 
-private fun deadlineSliceMark(stop: ExecutionControl, parts: Int): ComparableTimeMark? {
-    val end = stop.deadline() ?: return null
-    val remaining = (-end.elapsedNow()).inWholeMilliseconds
-    if (remaining <= 0L) return end
-    val slice = maxOf(MIN_DEADLINE_SLICE_MS, remaining / parts.coerceAtLeast(1))
-    return end - (remaining - slice).coerceAtLeast(0L).milliseconds
-}
+private fun growSlice(current: Long, cap: Long): Long =
+    if (current >= cap / 2L) cap else current * 2L
 
 private class ActiveBlockState(
     val block: IndependentSourceProjection,
@@ -824,6 +881,7 @@ private class ActiveBlockState(
     var completeAdmitted: Boolean = true
     var child: FiniteExecutionRequest? = null
     var resumable: ResumableBlockSearch? = null
+    var resumableSolve: ResumableBlockSolve? = null
 }
 
 private fun FiniteExecutionRequest.separable(): Boolean {

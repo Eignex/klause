@@ -8,6 +8,12 @@ internal class ArmRetirement(val arm: Int, val cause: String)
 
 internal class SegmentSettlement(val reward: Double, val retirement: ArmRetirement?)
 
+internal class TurnCap(
+    val workLeft: Long,
+    val decisionLeft: Long,
+    val millisLeft: Long,
+)
+
 // One invocation, serialized by the coordinator. Only the coordinator can change lane or handle ownership.
 internal class PortfolioScheduler(
     private val roster: SchedulingRoster,
@@ -26,6 +32,8 @@ internal class PortfolioScheduler(
     private val earlyCoreTrials = workers.indices.filter { workers[it].earlyCoreTrial }
     private val firstWitnessArms = workers.indices.filter { workers[it].firstWitnessOnly }
     private val probed = BooleanArray(workers.size)
+    private val probeWorkLeft = LongArray(workers.size) { settings.slices.baseWork }
+    private val probeMillisLeft = LongArray(workers.size) { settings.slices.baseMillis }
     private var segmentIndex = 0L
     private var feasibilityComplete = false
     private val improving get() = rewards.improving
@@ -66,7 +74,7 @@ internal class PortfolioScheduler(
         return firstWitnessArms.filter(roster::free).map { ArmRetirement(it, "first-witness") }
     }
 
-    fun claim(lane: Int, available: ((Int) -> Boolean)? = null): PortfolioClaim? {
+    fun claim(lane: Int, turnCap: TurnCap? = null, available: ((Int) -> Boolean)? = null): PortfolioClaim? {
         if (workLimitReached) return null
         val admitted = coverage.eligibleArms(improving, feasibilityComplete)
         val eligible = if (available == null) admitted else admitted.filter(available)
@@ -87,9 +95,8 @@ internal class PortfolioScheduler(
         if (arm < 0 || !roster.free(arm)) return null
         val revisiting = continuations.selected(arm, canRevisit)
         val initialProbe = !dedicated && !probed[arm]
-        if (initialProbe) probed[arm] = true
         val probing = initialProbe || (improving && trials.needsProbe(arm))
-        return grant(arm, eligible, probing, revisiting, reserve)
+        return grant(arm, eligible, initialProbe, probing, revisiting, reserve, turnCap)
     }
 
     private fun priorityPick(eligible: List<Int>): Int? {
@@ -103,12 +110,15 @@ internal class PortfolioScheduler(
         return coverage.owedProofArm(eligible, trials::awaiting) ?: continuations.priority(eligible, segmentIndex)
     }
 
+    @Suppress("LongParameterList")
     private fun grant(
         arm: Int,
         eligible: List<Int>,
+        initialProbe: Boolean,
         probing: Boolean,
         revisiting: Boolean,
         reserve: DecisionReserve?,
+        turnCap: TurnCap?,
     ): PortfolioClaim {
         val fundedCoverage = coverage.fundedCore() != null && coverage.isCoreCoverageWorker(arm)
         val base = probing || revisiting || workers[arm].auxiliaryProof || fundedCoverage
@@ -117,14 +127,29 @@ internal class PortfolioScheduler(
         val allowance = settings.diagnostics?.let { minOf(ordinary, it.workLimit - chargedWork) } ?: ordinary
         val time = ladder.timeAllowance(base, continuingCore)
         val auxiliary = improving && trials.awaiting(arm)
+        val baseTime = if (auxiliary) trials.capMillis(arm, roster[arm].preparationPending, time) else time
+        val baseWork = if (auxiliary) trials.capWork(arm, allowance) else allowance
+        val probeWork = if (initialProbe) minOf(baseWork, probeWorkLeft[arm].coerceAtLeast(1L)) else baseWork
+        val probeTime = if (initialProbe && !settings.workScheduled) {
+            minOf(baseTime, probeMillisLeft[arm].coerceAtLeast(1L))
+        } else baseTime
+        val hasDecisionBudget = turnCap != null && turnCap.decisionLeft < Long.MAX_VALUE
+        val whole = dedicated && (turnCap == null || (hasDecisionBudget && !workers[arm].acceptsInstructionBudget))
+        val cappedWork = if (turnCap == null) probeWork else when {
+            workers[arm].acceptsInstructionBudget -> minOf(probeWork, turnCap.workLeft, turnCap.decisionLeft)
+            hasDecisionBudget -> probeWork
+            else -> minOf(probeWork, turnCap.workLeft)
+        }
+        val cappedTime = if (turnCap == null || settings.workScheduled) probeTime
+        else minOf(probeTime, turnCap.millisLeft.coerceAtLeast(1L))
         coverage.start(arm)
         return PortfolioClaim(
             settings.timeSource,
             arm,
             probing,
-            if (auxiliary) trials.capMillis(arm, roster[arm].preparationPending, time) else time,
-            if (auxiliary) trials.capWork(arm, allowance) else allowance,
-            whole = dedicated,
+            cappedTime,
+            cappedWork,
+            whole = whole,
             probeFraction = if (probing) initialProbeFraction(arm,
                 eligible.filter { !workers[it].auxiliaryProof }, settings.initialProbeWeights) else 1.0,
             preparationRevisit = revisiting,
@@ -132,6 +157,9 @@ internal class PortfolioScheduler(
             decisionReserve = reserve?.takeIf { arm != it.arm }?.demand,
             decisionStart = settings.continuationBudget?.spent ?: 0L,
             selectedPhase = phase,
+            turnCapped = turnCap != null && (cappedWork < probeWork || cappedTime < probeTime),
+            initialProbe = initialProbe,
+            fullSliceWork = baseWork,
         )
     }
 
@@ -139,6 +167,7 @@ internal class PortfolioScheduler(
 
     fun credit(arm: Int, signal: Signal, amount: Double) = rewards.ledgerFor(arm).credit(arm, signal, amount)
 
+    @Suppress("LongParameterList")
     fun settle(
         claim: PortfolioClaim,
         stats: SolveStats?,
@@ -146,10 +175,12 @@ internal class PortfolioScheduler(
         work: Long,
         failed: Boolean,
         initializationCancelled: Boolean,
+        turnInterrupted: Boolean = false,
     ): SegmentSettlement {
         val arm = claim.arm
         if (claim.closedProof) credit(arm, Signal.ProofClosure, 1.0)
         val charge = coverage.charge(claim, work, failed)
+        if (claim.initialProbe) settleInitialProbe(claim, charge, failed, initializationCancelled, turnInterrupted)
         rewards.observe(arm, newSearch, stats)
         if (!failed && claim.fault == null && stats?.lp?.scheduling?.hasVariableCommit == true) {
             continuations.recordNumericalChoice(claim)
@@ -166,8 +197,30 @@ internal class PortfolioScheduler(
             publish(idle)
             if (idle.ordinaryReward > 0.0) trials.credit(idle.arm)
         }
-        if (ordinary && !claim.probing && !claim.preparationRevisit) ladder.advance()
+        if (ordinary && !claim.probing && !claim.preparationRevisit && !claim.turnCapped && !turnInterrupted) {
+            ladder.advance()
+        }
         return SegmentSettlement(reward, trial.trialExit?.let { ArmRetirement(arm, it) })
+    }
+
+    private fun settleInitialProbe(
+        claim: PortfolioClaim,
+        charge: Long,
+        failed: Boolean,
+        initializationCancelled: Boolean,
+        turnInterrupted: Boolean,
+    ) {
+        val arm = claim.arm
+        probeWorkLeft[arm] = (probeWorkLeft[arm] - charge).coerceAtLeast(0L)
+        if (!settings.workScheduled) {
+            val elapsedMs = claim.started.elapsedNow().inWholeMilliseconds.coerceAtLeast(0L)
+            probeMillisLeft[arm] = (probeMillisLeft[arm] - elapsedMs).coerceAtLeast(0L)
+        }
+        val probeExhausted = probeWorkLeft[arm] <= 0L ||
+            (!settings.workScheduled && probeMillisLeft[arm] <= 0L)
+        if (!turnInterrupted || failed || initializationCancelled || probeExhausted) {
+            probed[arm] = true
+        }
     }
 
     fun foldedLp(lp: LpStats): LpStats = continuations.folded(lp)

@@ -11,6 +11,8 @@ import com.eignex.klause.portfolio.PortfolioEvent
 import com.eignex.klause.portfolio.PortfolioEvidence
 import com.eignex.klause.portfolio.PortfolioExecutor
 import com.eignex.klause.portfolio.PortfolioIncumbents
+import com.eignex.klause.portfolio.PortfolioMinimizeHandle
+import com.eignex.klause.portfolio.PortfolioSolveHandle
 import com.eignex.klause.portfolio.PortfolioTerminalCheck
 import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.solver.ProblemClass
@@ -20,6 +22,7 @@ import com.eignex.klause.solver.evidence.SourceEvidence
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.result.SolveStats
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.includingStop
 import com.eignex.klause.util.workScheduled
@@ -214,22 +217,58 @@ internal class PortfolioInvocation(
         }
     }
 
-    internal fun openSingleResumableSearch(cancellation: ExecutionControl): ResumableBlockSearch? {
+    internal fun openSolve(cancellation: ExecutionControl): PortfolioSolveHandle {
         check(!closed) { "portfolio invocation is closed" }
-        if (workers.size != 1 || controls.parallelism != 1 || optimizationIncumbents != null) return null
-        val worker = workers[0]
-        if (worker.family != ArmFamily.Backtrack || !worker.permitsSourceProofs ||
-            worker.improvementOnly || worker.auxiliaryProof
-        ) return null
-        val handle = worker.newResumableSearch({ Double.POSITIVE_INFINITY },
-            controls.cancellation.includingStop(cancellation)) ?: return null
+        val inner = portfolio.openSolve(controls.cancellation.includingStop(cancellation))
+        return object : PortfolioSolveHandle {
+            override val isDone: Boolean get() = inner.isDone
+            override val stats: SolveStats get() = withPreparationStats(inner.stats)
+            override val work: Long get() = inner.work
+            override fun runSlice(global: ExecutionControl, sliceMillis: Long, sliceNodes: Long): SolveResult? =
+                inner.runSlice(global, sliceMillis, sliceNodes)?.let(::withPreparationStats)
+            override fun finish(): SolveResult = withPreparationStats(inner.finish())
+            override fun close() = inner.close()
+        }
+    }
+
+    internal fun openMinimize(
+        cancellation: ExecutionControl,
+        onImprovement: ((AttributedImprovement) -> Unit)? = null,
+    ): PortfolioMinimizeHandle {
+        check(!closed) { "portfolio invocation is closed" }
+        val stop = controls.cancellation.includingStop(cancellation)
+        val incumbents = optimizationIncumbents
+        val inner = if (incumbents == null) portfolio.openMinimize(stop, onImprovement)
+        else portfolio.openMinimize(stop, onImprovement, incumbents)
+        return object : PortfolioMinimizeHandle {
+            override val isDone: Boolean get() = inner.isDone
+            override val stats: SolveStats get() = withPreparationStats(inner.stats)
+            override val work: Long get() = inner.work
+            override fun runSliceWithPause(
+                global: ExecutionControl,
+                sliceMillis: Long,
+                sliceNodes: Long,
+                pause: Cancellation,
+                onIncumbent: (MinimizeResult.WithSample) -> Unit,
+            ): MinimizeResult? = inner.runSliceWithPause(global, sliceMillis, sliceNodes, pause, onIncumbent)
+                ?.let(::withPreparationStats)
+            override fun finish(): MinimizeResult = withPreparationStats(inner.finish())
+            override fun close() = inner.close()
+        }
+    }
+
+    internal fun openResumableBlockSearch(cancellation: ExecutionControl): ResumableBlockSearch {
+        check(!closed) { "portfolio invocation is closed" }
+        val label = if (workers.size == 1) workers[0].label else "portfolio"
+        val handle = openMinimize(cancellation)
         return ResumableBlockSearch(
             handle = handle,
-            workerLabel = worker.label,
+            workerLabel = label,
             completeSearchAdmitted = completeSearchAdmitted,
-            statsProvider = { withPreparationStats(handle.stats) },
+            statsProvider = { handle.stats },
             nativeBoundProvider = { finiteObjectiveBound(nativeObjectiveBound, mapping = null) },
             closeOwner = ::close,
+            boundsDecisionsDirectly = true,
         )
     }
 

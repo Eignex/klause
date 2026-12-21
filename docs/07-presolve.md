@@ -119,15 +119,16 @@ units. A missing bound leaves the sum unknown. Enumeration, scoped strategy
 controls and opaque objectives retain whole-model execution because their
 contracts span the parent namespace.
 
-The searches share the containing stop and node allowance. When multiple active
-objective blocks remain, a first-point pass gives every block without a point a
-bounded slice (pausing resumable searches once they land a point) before a
-second pass resumes unfinished blocks to prove optimality. A single block
-refutation suffices. Every block must supply a point before a parent point or
-ray can be published; once complete, each improving joined point is validated,
-retained and streamed immediately, and a validated incumbent survives later
-interruption. Partial search statistics and block outcomes survive an
-interruption.
+The searches share the containing stop and node allowance, charging each
+decision or move once. Active blocks keep resumable handles across turns
+(fixed backtrack, branch-and-bound and multi-arm portfolios): blocks without a
+point receive the first growing slices and pause upon landing a point, and
+unfinished optimization blocks then resume with their own cutoffs to improve
+and prove optima. A single block refutation suffices. Every block must supply
+a point before a parent point or ray can be published; once complete, each
+improving joined point is validated, retained and streamed immediately, and a
+validated incumbent survives later interruption. Partial search statistics and
+block outcomes survive an interruption.
 
 ### Rewrite representation controls
 

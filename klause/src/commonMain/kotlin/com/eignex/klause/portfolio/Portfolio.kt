@@ -32,16 +32,19 @@ import com.eignex.klause.solver.result.SolveStats
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.result.UnsoundnessException
 import com.eignex.klause.solver.withSourceSemantics
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.withStopFlag
 import com.eignex.klause.util.workScheduled
 import com.eignex.kumulant.bandit.UnivariateBandit
 import com.eignex.util.concurrent.Mutex
 import com.eignex.util.concurrent.parallelRun
+import com.eignex.util.numbers.saturatedAdd
 import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.random.Random
+import kotlin.time.ComparableTimeMark
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
@@ -205,26 +208,12 @@ class Portfolio(
      * A backtrack arm's [ResumableSolve] is resumed each time it is scheduled; an arm whose handle reaches a verdict
      * that settles nothing, or fails, is retired. Local-search satisfaction walks resume across counted segments.
      */
-    override fun solve(cancellation: ExecutionControl): SolveResult = qualify(solveRun(cancellation))
-
-    private fun sourceSemantics(): EffectiveSourceSemantics? {
-        val model = workers.firstOrNull()?.evidenceModel ?: return null
-        return model.semantics.takeIf {
-            workers.all { worker -> worker.evidenceModel?.sameModel(model) == true }
+    override fun solve(cancellation: ExecutionControl): SolveResult =
+        openSolve(cancellation).use { handle ->
+            handle.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) ?: handle.finish()
         }
-    }
 
-    private fun qualify(result: SolveResult): SolveResult =
-        sourceSemantics()?.let { result.withSourceSemantics(it) } ?: result
-
-    private fun qualify(result: MinimizeResult): MinimizeResult =
-        sourceSemantics()?.let { result.withSourceSemantics(it) } ?: result
-
-    private fun qualify(result: MinimizeResult.WithSample): MinimizeResult.WithSample =
-        sourceSemantics()?.let { result.withSourceSemantics(it) } ?: result
-
-    @Suppress("TooGenericExceptionCaught")
-    private fun solveRun(cancellation: ExecutionControl): SolveResult {
+    internal fun openSolve(cancellation: ExecutionControl): PortfolioSolveHandle {
         val run = Schedule(cancellation, arrayOfNulls<ResumableSolve>(workers.size), reserveByNodeBudget = true)
         lastBooleanProofTasks = 0
         lastBooleanProofCompleted = 0
@@ -246,143 +235,219 @@ class Portfolio(
         }
         val verdicts = ArrayList<SolveResult>()
         var decided: SolveResult? = null
-        var runFailure: Throwable? = null
-        try {
-            run.execute { claim ->
-                val arm = claim.arm
-                val worker = workers[arm]
-                val opening = run.handles[arm] == null
-                val armToken = segmentToken(worker, run.token, claim)
-                val setup = runTimeSource.markNow()
-                val opened = runCatching {
-                    run.handles[arm] ?: (proofTasks?.open(arm, armToken) ?: worker.newResumableSolve(armToken))
-                        ?.also { run.handles[arm] = it }
+
+        @Suppress("TooGenericExceptionCaught")
+        fun segment(claim: PortfolioClaim) {
+            val arm = claim.arm
+            val worker = workers[arm]
+            val opening = run.handles[arm] == null
+            val armToken = segmentToken(worker, run.token, claim, run.activeTurn)
+            val setup = runTimeSource.markNow()
+            val opened = runCatching {
+                run.handles[arm] ?: (proofTasks?.open(arm, armToken) ?: worker.newResumableSolve(armToken))
+                    ?.also { run.handles[arm] = it }
+            }
+            val handle = opened.getOrNull()
+            val openingFailure = opened.exceptionOrNull()
+            if (opening && (handle != null || openingFailure != null)) {
+                claim.initializationNanos = setup.elapsedNow().inWholeNanoseconds
+                claim.initializationWork = handle?.initialWork
+                    ?: (openingFailure as? SearchInitializationCancelled)?.work ?: 0L
+                run.log.initialized(
+                    arm,
+                    setup.elapsedNow().inWholeMilliseconds,
+                    handle?.initialWork ?: (openingFailure as? SearchInitializationCancelled)?.work ?: 0L,
+                    openingFailure is SearchInitializationCancelled,
+                )
+            }
+            val r: SolveResult?
+            if (openingFailure == null) run.locked { run.firstQuery(arm) }
+            val failure: Throwable?
+            val work: Long
+            if (openingFailure != null) {
+                r = null
+                failure = openingFailure
+                work = (openingFailure as? SearchInitializationCancelled)?.work ?: 0L
+            } else if (handle != null) {
+                val workBefore = handle.work - if (opening) handle.initialWork else 0L
+                val instructionsBefore = if (worker.acceptsInstructionBudget) handle.stats.ls.moves.sum else 0.0
+                val auxiliaryBefore = (handle as? InstructionSlicedSolve)?.auxiliaryWork ?: 0L
+                val turn = run.activeTurn
+                val solveNodes = when {
+                    turn == null -> claim.handleNodes
+                    claim.handleNodes < 0L -> turn.decisionsLeft(nodeBudget)
+                    else -> minOf(claim.handleNodes, turn.decisionsLeft(nodeBudget))
                 }
-                val handle = opened.getOrNull()
-                val openingFailure = opened.exceptionOrNull()
-                if (opening && (handle != null || openingFailure != null)) {
-                    claim.initializationNanos = setup.elapsedNow().inWholeNanoseconds
-                    claim.initializationWork = handle?.initialWork
-                        ?: (openingFailure as? SearchInitializationCancelled)?.work ?: 0L
-                    run.log.initialized(
-                        arm,
-                        setup.elapsedNow().inWholeMilliseconds,
-                        handle?.initialWork ?: (openingFailure as? SearchInitializationCancelled)?.work ?: 0L,
-                        openingFailure is SearchInitializationCancelled,
-                    )
-                }
-                val r: SolveResult?
-                if (openingFailure == null) run.locked { run.firstQuery(arm) }
-                val failure: Throwable?
-                val work: Long
-                if (openingFailure != null) {
-                    r = null
-                    failure = openingFailure
-                    work = (openingFailure as? SearchInitializationCancelled)?.work ?: 0L
-                } else if (handle != null) {
-                    val workBefore = handle.work - if (opening) handle.initialWork else 0L
-                    val instructionsBefore = if (worker.acceptsInstructionBudget) handle.stats.ls.moves.sum else 0.0
-                    val auxiliaryBefore = (handle as? InstructionSlicedSolve)?.auxiliaryWork ?: 0L
-                    val outcome = runCatching {
-                        val millis = remainingMillis(armToken)
-                        if (worker.acceptsInstructionBudget && handle is InstructionSlicedSolve) {
-                            handle.runScheduledSlice(
-                                run.token, millis, instructionsOf(claim), claim.handleNodes, lsInstructionsPerWork,
-                            )
-                        } else {
-                            handle.runSlice(run.token, millis, claim.handleNodes)
-                        }
-                    }
-                    r = outcome.getOrNull()
-                    failure = outcome.exceptionOrNull()
-                    work = if (worker.acceptsInstructionBudget) {
-                        countedInstructions(
-                            claim, handle.stats.ls.moves.sum - instructionsBefore,
-                            ((handle as? InstructionSlicedSolve)?.auxiliaryWork ?: 0L) - auxiliaryBefore,
+                val outcome = runCatching {
+                    val millis = remainingMillis(armToken)
+                    if (worker.acceptsInstructionBudget && handle is InstructionSlicedSolve) {
+                        handle.runScheduledSlice(
+                            run.token, millis, instructionsOf(claim), claim.handleNodes, lsInstructionsPerWork,
                         )
                     } else {
-                        handle.work - workBefore
+                        handle.runSlice(run.token, millis, solveNodes)
                     }
-                } else {
-                    require(diagnostics == null || worker.acceptsInstructionBudget) {
-                        "diagnostic scheduling requires a counted or resumable worker: ${worker.label}"
-                    }
-                    val outcome = runCatching { worker.solve(armToken, instructionsOf(claim)) }
-                    r = outcome.getOrNull()
-                    failure = outcome.exceptionOrNull()
-                    work = countedWork(claim, r?.stats)
                 }
-                val failed = failure != null && failure !is SearchInitializationCancelled
-                // A failing arm leaves the others to answer; an unsound one answered wrongly, so it is quarantined too.
-                if (failure is UnsoundnessException) claim.fault = failure.message
-                val checkingStarted = runTimeSource.markNow()
-                val verification = when (r) {
-                    is SolveResult.Sat -> verifyWitness(worker, r.assignment, null)
-                    is SolveResult.Unsat -> evidenceVerification?.let { verifier ->
-                        worker.evidenceInvocation?.let { invocation ->
-                            verifier.proof(worker, EvidenceKind.Infeasible, CompletedEngineResult.Solve(invocation, r))
-                        } ?: Verification.Indeterminate("worker completion has no runtime invocation")
-                    }
-                    else -> null
-                }
-                claim.verified(verification)
-                if (verification != null) claim.checkingNanos += checkingStarted.elapsedNow().inWholeNanoseconds
-                claim.closedProof = !claim.indeterminate && claim.fault == null && r is SolveResult.Unsat
-                if (!claim.indeterminate && claim.fault == null && r is SolveResult.Sat) {
-                    claim.improved = true
-                    claim.acceptedIncumbents = 1
-                }
-                run.locked {
-                    run.exits?.solved(arm, r, failure)
-                    run.record(
-                        claim,
-                        handle?.stats ?: (failure as? SearchInitializationCancelled)?.stats ?: r?.stats,
-                        cumulative = handle != null,
-                        newSearch = opening,
-                        work = work,
-                        failed = failed,
-                        failure = failure,
-                        phase = when {
-                            openingFailure != null -> FailurePhase.Opening
-                            handle != null -> FailurePhase.Slice
-                            else -> FailurePhase.OneShot
-                        },
+                r = outcome.getOrNull()
+                failure = outcome.exceptionOrNull()
+                work = if (worker.acceptsInstructionBudget) {
+                    countedInstructions(
+                        claim, handle.stats.ls.moves.sum - instructionsBefore,
+                        ((handle as? InstructionSlicedSolve)?.auxiliaryWork ?: 0L) - auxiliaryBefore,
                     )
-                    if (claim.fault != null) {
-                        run.quarantine(claim)
-                        return@locked
-                    }
-                    if ((r is SolveResult.Sat || r is SolveResult.Unsat) && !claim.indeterminate && decided == null) {
-                        decided = r
-                        run.finish()
-                    }
-                    // An arm that threw is retired like one that finished: rescheduling it would only fail again.
-                    if (failure != null || (handle != null && r != null) ||
-                        (claim.indeterminate && (r is SolveResult.Sat || r is SolveResult.Unsat))
-                    ) {
-                        r?.let(verdicts::add)
-                        run.retire(arm, retirementCause(failure))
-                    }
+                } else {
+                    handle.work - workBefore
+                }
+            } else {
+                require(diagnostics == null || worker.acceptsInstructionBudget) {
+                    "diagnostic scheduling requires a counted or resumable worker: ${worker.label}"
+                }
+                val outcome = runCatching { worker.solve(armToken, instructionsOf(claim)) }
+                r = outcome.getOrNull()
+                failure = outcome.exceptionOrNull()
+                work = countedWork(claim, r?.stats)
+            }
+            val failed = failure != null && failure !is SearchInitializationCancelled
+            // A failing arm leaves the others to answer; an unsound one answered wrongly, so it is quarantined too.
+            if (failure is UnsoundnessException) claim.fault = failure.message
+            val checkingStarted = runTimeSource.markNow()
+            val verification = when (r) {
+                is SolveResult.Sat -> verifyWitness(worker, r.assignment, null)
+                is SolveResult.Unsat -> evidenceVerification?.let { verifier ->
+                    worker.evidenceInvocation?.let { invocation ->
+                        verifier.proof(worker, EvidenceKind.Infeasible, CompletedEngineResult.Solve(invocation, r))
+                    } ?: Verification.Indeterminate("worker completion has no runtime invocation")
+                }
+                else -> null
+            }
+            claim.verified(verification)
+            if (verification != null) claim.checkingNanos += checkingStarted.elapsedNow().inWholeNanoseconds
+            claim.closedProof = !claim.indeterminate && claim.fault == null && r is SolveResult.Unsat
+            if (!claim.indeterminate && claim.fault == null && r is SolveResult.Sat) {
+                claim.improved = true
+                claim.acceptedIncumbents = 1
+            }
+            run.locked {
+                run.exits?.solved(arm, r, failure)
+                run.record(
+                    claim,
+                    handle?.stats ?: (failure as? SearchInitializationCancelled)?.stats ?: r?.stats,
+                    cumulative = handle != null,
+                    newSearch = opening,
+                    work = work,
+                    failed = failed,
+                    failure = failure,
+                    phase = when {
+                        openingFailure != null -> FailurePhase.Opening
+                        handle != null -> FailurePhase.Slice
+                        else -> FailurePhase.OneShot
+                    },
+                    turnInterrupted = r == null &&
+                        run.activeTurn?.let { claim.turnCapped || it.paused(nodeBudget) } == true,
+                )
+                if (claim.fault != null) {
+                    run.quarantine(claim)
+                    return@locked
+                }
+                if ((r is SolveResult.Sat || r is SolveResult.Unsat) && !claim.indeterminate && decided == null) {
+                    decided = r
+                    run.finish()
+                }
+                // An arm that threw is retired like one that finished: rescheduling it would only fail again.
+                if (failure != null || (handle != null && r != null) ||
+                    (claim.indeterminate && (r is SolveResult.Sat || r is SolveResult.Unsat))
+                ) {
+                    r?.let(verdicts::add)
+                    run.retire(arm, retirementCause(failure))
                 }
             }
-        } catch (caught: Throwable) {
-            runFailure = caught
         }
-        try {
-            proofTasks?.close()
-        } catch (caught: Throwable) {
-            val primary = runFailure
-            if (primary == null) runFailure = caught else primary.suppressPortfolioFailure(caught)
+
+        return object : PortfolioSolveHandle {
+            private var terminal: SolveResult? = null
+            private var finalStats: SolveStats? = null
+            private var closed = false
+
+            override val isDone: Boolean get() = terminal != null
+            override val stats: SolveStats get() = finalStats ?: foldSolveStats(run, proofTasks)
+            override val work: Long get() = run.locked { run.scheduler.chargedWork }
+
+            @Suppress("TooGenericExceptionCaught")
+            override fun runSlice(global: ExecutionControl, sliceMillis: Long, sliceNodes: Long): SolveResult? {
+                terminal?.let { return it }
+                check(!closed) { "portfolio solve session is closed" }
+                if (sliceNodes == 0L) return null
+                val active = activeTurnFor(sliceMillis, sliceNodes, Cancellation.Never, run.workScheduled)
+                var failure: Throwable? = null
+                try {
+                    run.runTurn(global, active, ::segment)
+                } catch (caught: Throwable) {
+                    failure = caught
+                }
+                if (failure != null) {
+                    closeResources(failure)
+                    throw failure
+                }
+                return if (run.isFinished || run.token() || global() || run.workLimitReached) finish() else null
+            }
+
+            override fun finish(): SolveResult {
+                terminal?.let { return it }
+                closeResources(null)
+                val folded = stats
+                val result = when (val r = decided) {
+                    is SolveResult.Sat -> r.copy(stats = folded)
+
+                    is SolveResult.Unsat -> r.copy(stats = folded)
+
+                    else -> if (run.allRetired) {
+                        SolveResult.Unknown(PortfolioReduction.unsettledReason(
+                            verdicts.filterIsInstance<SolveResult.Unknown>().map { it.reason },
+                        ), folded)
+                    } else {
+                        SolveResult.Unknown(when {
+                            cancellation.deadline()?.hasPassedNow() == true ||
+                                run.token.deadline()?.hasPassedNow() == true -> TerminationReason.Timeout
+                            run.workLimitReached || nodeBudget?.exhausted() == true -> TerminationReason.BudgetExhausted
+                            else -> TerminationReason.Cancelled
+                        }, folded)
+                    }
+                }
+                return qualify(result).also { terminal = it }
+            }
+
+            override fun close() = closeResources(null)
+
+            @Suppress("TooGenericExceptionCaught")
+            private fun closeResources(primaryFailure: Throwable?) {
+                if (closed) return
+                closed = true
+                var failure = primaryFailure
+                try {
+                    run.close(failure)
+                } catch (caught: Throwable) {
+                    if (failure == null) failure = caught else failure.suppressPortfolioFailure(caught)
+                }
+                try {
+                    proofTasks?.close()
+                } catch (caught: Throwable) {
+                    if (failure == null) failure = caught else failure.suppressPortfolioFailure(caught)
+                }
+                lastBooleanProofTasks = proofTasks?.size ?: 0
+                lastBooleanProofCompleted = proofTasks?.completed ?: 0
+                lastBooleanProofWork = proofTasks?.work ?: 0L
+                lastBooleanProofProbeWork = proofTasks?.probeWork ?: 0L
+                lastBooleanProofProbeSegments = proofTasks?.probeSegments ?: 0
+                lastBooleanProofRetainedProbes = proofTasks?.retainedProbes ?: 0
+                lastBooleanProofPartitionLiteral = proofTasks?.partitionLiteral
+                finalStats = foldSolveStats(run, proofTasks)
+                if (primaryFailure == null && failure != null) throw failure
+            }
         }
-        lastBooleanProofTasks = proofTasks?.size ?: 0
-        lastBooleanProofCompleted = proofTasks?.completed ?: 0
-        lastBooleanProofWork = proofTasks?.work ?: 0L
-        lastBooleanProofProbeWork = proofTasks?.probeWork ?: 0L
-        lastBooleanProofProbeSegments = proofTasks?.probeSegments ?: 0
-        lastBooleanProofRetainedProbes = proofTasks?.retainedProbes ?: 0
-        lastBooleanProofPartitionLiteral = proofTasks?.partitionLiteral
-        if (runFailure != null) throw runFailure
-        val stats = run.folded().let { folded ->
+    }
+
+    private fun foldSolveStats(run: Schedule<ResumableSolve>, proofTasks: BooleanProofPortfolio?): SolveStats =
+        run.folded().let { folded ->
             val reportAttempt = disjointBooleanProof && (!automaticBooleanProof || proofTasks != null)
             if (!reportAttempt) folded else folded.copy(portfolio = folded.portfolio.copy(
                 booleanProof = folded.portfolio.booleanProof + BooleanProofStats(
@@ -392,25 +457,42 @@ class Portfolio(
                 ),
             ))
         }
-        return when (val r = decided) {
-            is SolveResult.Sat -> r.copy(stats = stats)
 
-            is SolveResult.Unsat -> r.copy(stats = stats)
+    private fun activeTurnFor(
+        sliceMillis: Long,
+        sliceNodes: Long,
+        pause: Cancellation,
+        workScheduled: Boolean,
+    ): ActiveTurn? {
+        val bounded = sliceNodes >= 0L || sliceMillis != Long.MAX_VALUE || pause !== Cancellation.Never
+        if (!bounded) return null
+        val decisionAllowance = if (sliceNodes >= 0L && nodeBudget != null) sliceNodes else Long.MAX_VALUE
+        val workAllowance = when {
+            sliceNodes < 0L -> Long.MAX_VALUE
+            nodeBudget != null -> maxOf(sliceNodes, MIN_TURN_WORK)
+            else -> sliceNodes
+        }
+        val deadline = if (!workScheduled && sliceMillis != Long.MAX_VALUE) {
+            runTimeSource.markNow() + sliceMillis.milliseconds
+        } else null
+        return ActiveTurn(decisionAllowance, workAllowance, nodeBudget?.spent ?: 0L, deadline, pause)
+    }
 
-            else -> if (run.allRetired) {
-                SolveResult.Unknown(PortfolioReduction.unsettledReason(
-                    verdicts.filterIsInstance<SolveResult.Unknown>().map { it.reason },
-                ), stats)
-            } else {
-                SolveResult.Unknown(when {
-                    cancellation.deadline()?.hasPassedNow() == true ||
-                        run.token.deadline()?.hasPassedNow() == true -> TerminationReason.Timeout
-                    run.workLimitReached -> TerminationReason.BudgetExhausted
-                    else -> TerminationReason.Cancelled
-                }, stats)
-            }
+    private fun sourceSemantics(): EffectiveSourceSemantics? {
+        val model = workers.firstOrNull()?.evidenceModel ?: return null
+        return model.semantics.takeIf {
+            workers.all { worker -> worker.evidenceModel?.sameModel(model) == true }
         }
     }
+
+    private fun qualify(result: SolveResult): SolveResult =
+        sourceSemantics()?.let { result.withSourceSemantics(it) } ?: result
+
+    private fun qualify(result: MinimizeResult): MinimizeResult =
+        sourceSemantics()?.let { result.withSourceSemantics(it) } ?: result
+
+    private fun qualify(result: MinimizeResult.WithSample): MinimizeResult.WithSample =
+        sourceSemantics()?.let { result.withSourceSemantics(it) } ?: result
 
     internal var exactLinearObjective: LinearObjective? = null
 
@@ -443,16 +525,28 @@ class Portfolio(
         incumbents: PortfolioIncumbents<V>,
         terminalCheck: PortfolioTerminalCheck? = null,
         onAccepted: ((AcceptedPortfolioIncumbent<V>) -> Unit)? = null,
-    ): MinimizeResult = qualify(minimizeRun(cancellation, onImprovement, incumbents, terminalCheck, onAccepted))
+    ): MinimizeResult =
+        openMinimize(cancellation, onImprovement, incumbents, terminalCheck, onAccepted).use { handle ->
+            handle.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} ?: handle.finish()
+        }
+
+    internal fun openMinimize(
+        cancellation: ExecutionControl,
+        onImprovement: ((AttributedImprovement) -> Unit)? = null,
+    ): PortfolioMinimizeHandle {
+        val exact = exactLinearObjective
+        return if (exact == null) openMinimize(cancellation, onImprovement, PortfolioIncumbents.floating())
+        else openMinimize(cancellation, onImprovement, PortfolioIncumbents.exact(exact))
+    }
 
     @Suppress("TooGenericExceptionCaught")
-    private fun <V> minimizeRun(
+    internal fun <V> openMinimize(
         cancellation: ExecutionControl,
         onImprovement: ((AttributedImprovement) -> Unit)?,
         incumbents: PortfolioIncumbents<V>,
-        terminalCheck: PortfolioTerminalCheck?,
-        onAccepted: ((AcceptedPortfolioIncumbent<V>) -> Unit)?,
-    ): MinimizeResult {
+        terminalCheck: PortfolioTerminalCheck? = null,
+        onAccepted: ((AcceptedPortfolioIncumbent<V>) -> Unit)? = null,
+    ): PortfolioMinimizeHandle {
         val run = Schedule(cancellation, arrayOfNulls<ResumableSearch>(workers.size))
         val incumbent = incumbents.exchange
         if (incumbent.current() != null) run.locked {
@@ -474,6 +568,7 @@ class Portfolio(
         val stopReasons = ArrayList<TerminationReason>()
         var terminalPublished = false
         var acceptedVersion = 0L
+        var sliceIncumbent: ((MinimizeResult.WithSample) -> Unit)? = null
 
         // Install a strictly-improving incumbent and credit it to `claim`'s arm. Called under the run's lock, so the
         // check, the callback and the install are one step: concurrent lanes report improvements in the order they
@@ -498,6 +593,7 @@ class Portfolio(
                 acceptedVersion++
                 onAccepted?.invoke(AcceptedPortfolioIncumbent(acceptedVersion, r.sample, candidate.objective))
                 onImprovement?.invoke(AttributedImprovement(worker.label, worker.armId, start.elapsedNow(), r))
+                sliceIncumbent?.invoke(r)
             } catch (failure: Throwable) {
                 callbackFailure = failure
                 run.finish()
@@ -544,16 +640,16 @@ class Portfolio(
             if (waiting == null || incumbents.improves(value, waiting.objective)) {
                 pending[claim.arm] = Candidate(r, value)
             }
-            if (run.workScheduled || claim.checkDue()) check(claim)
+            if (incumbent.current() == null || run.workScheduled || claim.checkDue()) check(claim)
         }
 
-        run.execute { claim ->
+        fun segment(claim: PortfolioClaim) {
             val evaluationStarted = runTimeSource.markNow()
             val arm = claim.arm
             val worker = workers[arm]
             claim.hadIncumbent = incumbent.current() != null
             val opening = run.handles[arm] == null
-            val armToken = segmentToken(worker, run.token, claim)
+            val armToken = segmentToken(worker, run.token, claim, run.activeTurn)
             val workerBound = {
                 val current = incumbent.current()
                 val cutoff = incumbents.bound(current)
@@ -613,8 +709,19 @@ class Portfolio(
                     } else {
                         if (atomicHandle) run.locked { run.firstQuery(arm) }
                         offeredMillis = millis
+                        val turn = run.activeTurn
                         val pausable = handle as? SlicePausableSearch
-                        val pause = pausable?.let { claim.decisionPause(nodeBudget) }
+                        val pause = pausable?.let {
+                            val reserve = claim.decisionPause(nodeBudget)
+                            if (turn == null) reserve else Cancellation {
+                                reserve?.isCancelled() == true || turn.paused(nodeBudget)
+                            }
+                        }
+                        val nonPausableNodes = when {
+                            turn == null -> claim.handleNodes
+                            claim.handleNodes < 0L -> turn.decisionsLeft(nodeBudget)
+                            else -> minOf(claim.handleNodes, turn.decisionsLeft(nodeBudget))
+                        }
                         when {
                             pause != null -> pausable.runSliceWithPause(run.token, millis, claim.handleNodes, pause) {
                                 accept(claim, it)
@@ -624,10 +731,11 @@ class Portfolio(
                                     run.token, millis, instructionsOf(claim), claim.handleNodes, lsInstructionsPerWork,
                                 ) { accept(claim, it) }
                             }
-                            else -> handle.runSlice(run.token, millis, claim.handleNodes) { accept(claim, it) }
+                            else -> handle.runSlice(run.token, millis, nonPausableNodes) { accept(claim, it) }
                         }
                     }
                 }
+                claim.repaidWork = (handle as? SliceWorkAccounting)?.repaidWork ?: 0L
                 terminal = outcome.getOrNull()
                 failure = outcome.exceptionOrNull()
                 work = if (worker.acceptsInstructionBudget) {
@@ -741,6 +849,8 @@ class Portfolio(
                         handle != null -> FailurePhase.Slice
                         else -> FailurePhase.OneShot
                     },
+                    turnInterrupted = terminal == null &&
+                        run.activeTurn?.let { claim.turnCapped || it.paused(nodeBudget) } == true,
                 )
                 if (claim.fault != null) {
                     run.quarantine(claim)
@@ -770,7 +880,9 @@ class Portfolio(
                     } else if (work > 0L && (handle as? ReseedGuard)?.canReseed != false &&
                         reseedStaleThreshold > 0
                     ) {
-                        staleCredits[arm] += if (!claim.whole && worker.family == ArmFamily.Backtrack) {
+                        staleCredits[arm] += if (!claim.whole &&
+                            (worker.family == ArmFamily.Backtrack || claim.turnCapped)
+                        ) {
                             minOf(work.toDouble() / baseSliceWork, 1.0)
                         } else 1.0
                         if (staleCredits[arm] >= reseedStaleThreshold) {
@@ -829,29 +941,110 @@ class Portfolio(
                 }
             }
         }
-        val stats = run.folded()
-        unbounded?.let { return it.copy(stats = stats) }
-        // ExecutionControl or retirement stopped a still-open search: keep the incumbent (BestFound) or report Unknown.
-        val reason = when {
-            run.allRetired -> PortfolioReduction.unsettledReason(stopReasons)
-            cancellation.deadline()?.hasPassedNow() == true ||
-                run.token.deadline()?.hasPassedNow() == true -> TerminationReason.Timeout
-            run.workLimitReached -> TerminationReason.BudgetExhausted
-            else -> TerminationReason.Cancelled
+
+        return object : PortfolioMinimizeHandle {
+            private var terminal: MinimizeResult? = null
+            private var finalStats: SolveStats? = null
+            private var closed = false
+
+            override val isDone: Boolean get() = terminal != null
+            override val stats: SolveStats get() = finalStats ?: run.folded()
+            override val work: Long get() = run.locked { run.scheduler.chargedWork }
+
+            override fun runSliceWithPause(
+                global: ExecutionControl,
+                sliceMillis: Long,
+                sliceNodes: Long,
+                pause: Cancellation,
+                onIncumbent: (MinimizeResult.WithSample) -> Unit,
+            ): MinimizeResult? {
+                terminal?.let { return it }
+                check(!closed) { "portfolio minimize session is closed" }
+                if (pause.isCancelled() || sliceNodes == 0L) return null
+                val active = activeTurnFor(sliceMillis, sliceNodes, pause, run.workScheduled)
+                var failure: Throwable? = null
+                sliceIncumbent = onIncumbent
+                try {
+                    run.runTurn(global, active, ::segment)
+                } catch (caught: Throwable) {
+                    failure = caught
+                } finally {
+                    sliceIncumbent = null
+                }
+                if (failure != null) {
+                    closed = true
+                    finalStats = run.folded()
+                    throw failure
+                }
+                return if (run.isFinished || run.token() || global() || run.workLimitReached) finish() else null
+            }
+
+            override fun finish(): MinimizeResult {
+                terminal?.let { return it }
+                close()
+                val folded = stats
+                unbounded?.let { return qualify(it.copy(stats = folded)).also { res -> terminal = res } }
+                // ExecutionControl or retirement stopped a still-open search: keep the incumbent or report Unknown.
+                val reason = when {
+                    run.allRetired -> PortfolioReduction.unsettledReason(stopReasons)
+                    cancellation.deadline()?.hasPassedNow() == true ||
+                        run.token.deadline()?.hasPassedNow() == true -> TerminationReason.Timeout
+                    run.workLimitReached || nodeBudget?.exhausted() == true -> TerminationReason.BudgetExhausted
+                    else -> TerminationReason.Cancelled
+                }
+                val standing = incumbents.projected()
+                val shared = sharedObjectiveBound?.current() ?: Double.NEGATIVE_INFINITY
+                val proved = minOf(maxOf(exhaustionBound, shared), gapFloor)
+                val gapBound = standing?.let {
+                    PortfolioReduction.gapBound(optimalityGap, it.objective, incumbents.bound(), proved)
+                }
+                return qualify(PortfolioReduction.terminal(standing, dirty = !exhausted, reason, folded, gapBound))
+                    .also { terminal = it }
+            }
+
+            override fun close() {
+                if (closed) return
+                closed = true
+                try {
+                    run.close()
+                } finally {
+                    finalStats = run.folded()
+                }
+            }
         }
-        val standing = incumbents.projected()
-        val shared = sharedObjectiveBound?.current() ?: Double.NEGATIVE_INFINITY
-        val proved = minOf(maxOf(exhaustionBound, shared), gapFloor)
-        val gapBound = standing?.let {
-            PortfolioReduction.gapBound(optimalityGap, it.objective, incumbents.bound(), proved)
-        }
-        return PortfolioReduction.terminal(standing, dirty = !exhausted, reason, stats, gapBound)
     }
 
     private fun verifyWitness(worker: PortfolioWorker, sample: Sample, value: Double?): Verification<Sample, Double?> {
         evidenceVerification?.let { return it.witness(worker, sample, value) }
         val reason = witnessCheck?.refute(sample, value)
         return if (reason == null) Verification.Accepted(Candidate(sample, value)) else Verification.Rejected(reason)
+    }
+
+    private class ActiveTurn(
+        val decisionAllowance: Long,
+        val workAllowance: Long,
+        val nodeStart: Long,
+        val deadline: ComparableTimeMark?,
+        val externalPause: Cancellation,
+    ) {
+        var workSpent = 0L
+
+        fun decisionsLeft(budget: NodeBudget?): Long =
+            if (decisionAllowance == Long.MAX_VALUE || budget == null) Long.MAX_VALUE
+            else (decisionAllowance - (budget.spent - nodeStart)).coerceAtLeast(0L)
+
+        fun workLeft(): Long =
+            if (workAllowance == Long.MAX_VALUE) Long.MAX_VALUE
+            else (workAllowance - workSpent).coerceAtLeast(0L)
+
+        fun millisLeft(): Long =
+            deadline?.let { (-it.elapsedNow()).inWholeMilliseconds.coerceAtLeast(0L) } ?: Long.MAX_VALUE
+
+        fun paused(budget: NodeBudget?): Boolean =
+            externalPause.isCancelled() || decisionsLeft(budget) == 0L || workLeft() == 0L ||
+                deadline?.hasPassedNow() == true
+
+        fun cap(budget: NodeBudget?): TurnCap = TurnCap(workLeft(), decisionsLeft(budget), millisLeft())
     }
 
     // The state one `solve` or `minimize` call shares across its lanes. Everything but the handles is touched under
@@ -898,9 +1091,21 @@ class Portfolio(
         private val stopped = AtomicBoolean(false)
 
         val workScheduled: Boolean = diagnostics != null || reproducible || cancellation.workScheduled()
-        private val external = if (!workScheduled) cancellation else object : ExecutionControl() {
-            override val workScheduled: Boolean = true
-            override fun isCancelled(): Boolean = cancellation()
+        private var sliceGlobal: ExecutionControl = ExecutionControl.Never
+        private val external = object : ExecutionControl() {
+            override val workScheduled: Boolean = this@Schedule.workScheduled
+            override fun isCancelled(): Boolean = cancellation() || sliceGlobal()
+            override fun deadline(): ComparableTimeMark? {
+                if (this@Schedule.workScheduled) return null
+                val a = cancellation.deadline()
+                val b = sliceGlobal.deadline()
+                return when {
+                    a == null -> b
+                    b == null -> a
+                    a < b -> a
+                    else -> b
+                }
+            }
             override val accounting get() = cancellation.accounting
             override val admission get() = admissionFrom(cancellation)
             override val stopPolling get() = cancellation.stopPolling
@@ -990,40 +1195,67 @@ class Portfolio(
 
         fun <T> locked(action: () -> T): T = lock.withLock { action() }
 
+        private var startedRun = false
+        private var closedRun = false
+        var activeTurn: ActiveTurn? = null
+            private set
+        val isFinished: Boolean get() = stopped.load()
+
         // Every lane stops at its next poll and claims nothing more.
         fun finish() = stopped.store(true)
 
+        private fun begin() {
+            if (startedRun) return
+            startedRun = true
+            for ((arm, worker) in workers.withIndex()) {
+                worker.onLifecycle = { kind, version ->
+                    if (kind == PortfolioLifecycleKind.INCUMBENT_READ) incumbentRead(arm, version)
+                    else locked { lifecycle(arm, kind, version) }
+                }
+                onProgress?.invoke(PortfolioEvent.Lifecycle(arm, worker.label, PortfolioLifecycleKind.CREATED,
+                    worker.createdNanos, 0))
+            }
+            executing = true
+            if (initialIncumbentVersion > 0) incumbentAvailable(initialIncumbentVersion)
+            diagnostics?.onEvent?.invoke(PortfolioEvent.Started(diagnostics.seed, diagnostics.workLimit))
+            for ((arm, worker) in workers.withIndex()) {
+                if (diagnostics != null) {
+                    worker.sharingMeter?.onImport = { channel, cursor, count ->
+                        diagnostics.onEvent(PortfolioEvent.Imported(arm, channel, cursor, count))
+                    }
+                }
+            }
+        }
+
         // Rethrows the first failure a lane hit after closing every open handle, a close failure suppressed into it.
-        fun execute(segment: (PortfolioClaim) -> Unit) {
+        fun runTurn(global: ExecutionControl, turn: ActiveTurn?, segment: (PortfolioClaim) -> Unit) {
             var failure: Throwable? = null
             try {
-                for ((arm, worker) in workers.withIndex()) {
-                    worker.onLifecycle = { kind, version ->
-                        if (kind == PortfolioLifecycleKind.INCUMBENT_READ) incumbentRead(arm, version)
-                        else locked { lifecycle(arm, kind, version) }
-                    }
-                    onProgress?.invoke(PortfolioEvent.Lifecycle(arm, worker.label, PortfolioLifecycleKind.CREATED,
-                        worker.createdNanos, 0))
-                }
-                executing = true
-                if (initialIncumbentVersion > 0) incumbentAvailable(initialIncumbentVersion)
-                diagnostics?.onEvent?.invoke(PortfolioEvent.Started(diagnostics.seed, diagnostics.workLimit))
-                for ((arm, worker) in workers.withIndex()) {
-                    if (diagnostics != null) {
-                        worker.sharingMeter?.onImport = { channel, cursor, count ->
-                            diagnostics.onEvent(PortfolioEvent.Imported(arm, channel, cursor, count))
-                        }
-                    }
-                }
+                begin()
+                sliceGlobal = global
+                activeTurn = turn
                 parallelRun(List(lanes) { index -> { lane(index, segment) } })
             } catch (caught: Throwable) {
                 failure = caught
+            } finally {
+                activeTurn = null
+                sliceGlobal = ExecutionControl.Never
             }
             val firstLaneFailure = laneFailure.load()
             if (firstLaneFailure != null) {
                 if (failure != null) firstLaneFailure.suppressPortfolioFailure(failure)
                 failure = firstLaneFailure
             }
+            if (failure != null) {
+                close(failure)
+                throw failure
+            }
+        }
+
+        fun close(primaryFailure: Throwable? = null) {
+            if (closedRun) return
+            closedRun = true
+            var failure = primaryFailure
             // The lanes have joined. Open handles hold the immutable indexes they still need.
             for (worker in workers) {
                 worker.nativeProjection?.releaseNativeWatchSeed()
@@ -1040,21 +1272,23 @@ class Portfolio(
                 worker.sharingMeter?.onImport = null
                 worker.onLifecycle = null
             }
-            try {
-                val finished = PortfolioEvent.Finished(when {
-                    failure != null -> "failure"
-                    stopped.load() && remaining > 0 -> "completed"
-                    remaining == 0 -> "retired"
-                    workLimitReached -> "work-limit"
-                    else -> "external-stop"
-                }, locked { scheduler.chargedWork })
-                diagnostics?.onEvent?.invoke(finished)
-                onProgress?.invoke(finished)
-            } catch (reporting: Throwable) {
-                val primary = failure ?: throw reporting
-                primary.suppressPortfolioFailure(reporting)
+            if (startedRun) {
+                try {
+                    val finished = PortfolioEvent.Finished(when {
+                        failure != null -> "failure"
+                        stopped.load() && remaining > 0 -> "completed"
+                        remaining == 0 -> "retired"
+                        workLimitReached -> "work-limit"
+                        else -> "external-stop"
+                    }, locked { scheduler.chargedWork })
+                    diagnostics?.onEvent?.invoke(finished)
+                    onProgress?.invoke(finished)
+                } catch (reporting: Throwable) {
+                    val primary = failure
+                    if (primary == null) failure = reporting else primary.suppressPortfolioFailure(reporting)
+                }
             }
-            if (failure != null) throw failure
+            if (primaryFailure == null && failure != null) throw failure
         }
 
         private val laneFailure = AtomicReference<Throwable?>(null)
@@ -1067,7 +1301,7 @@ class Portfolio(
 
         private fun lane(index: Int, segment: (PortfolioClaim) -> Unit) {
             try {
-                while (!token()) {
+                while (!token() && activeTurn?.paused(nodeBudget) != true) {
                     val claim = claim(index) ?: break
                     val started = runTimeSource.markNow()
                     var segmentFailure: Throwable? = null
@@ -1095,10 +1329,11 @@ class Portfolio(
         }
 
         private fun claim(lane: Int): PortfolioClaim? = locked {
-            if (scheduler.workLimitReached) return@locked null
+            if (scheduler.workLimitReached || activeTurn?.paused(nodeBudget) == true) return@locked null
             for (decision in scheduler.retirements()) retire(decision.arm, decision.cause)
             if (remaining == 0) return@locked null
-            val claim = scheduler.claim(lane, availability) ?: return@locked null
+            val claim = scheduler.claim(lane, activeTurn?.cap(nodeBudget), availability) ?: return@locked null
+            claim.decisionsBefore = nodeBudget?.spent ?: 0L
             busy[claim.arm] = true
             diagnostics?.onEvent?.invoke(PortfolioEvent.Selected(claim.segment, claim.arm,
                 workers[claim.arm].label, claim.sliceWork))
@@ -1132,6 +1367,7 @@ class Portfolio(
             failed: Boolean,
             failure: Throwable?,
             phase: FailurePhase,
+            turnInterrupted: Boolean = false,
         ) {
             val arm = claim.arm
             if (stats != null) {
@@ -1145,8 +1381,19 @@ class Portfolio(
             contributions?.drain { kind, origin, amount ->
                 if (origin in workers.indices) scheduler.credit(origin, kind.signal, amount)
             }
+            val workBefore = scheduler.chargedWork
             val settlement = scheduler.settle(claim, stats, newSearch, work, failed,
-                initializationCancelled = failure is SearchInitializationCancelled)
+                initializationCancelled = failure is SearchInitializationCancelled,
+                turnInterrupted = turnInterrupted)
+            activeTurn?.let { turn ->
+                val budget = nodeBudget
+                val spentDecision = budget != null && budget.spent > claim.decisionsBefore
+                if (budget == null || workers[arm].acceptsInstructionBudget || !spentDecision) {
+                    val charged = (scheduler.chargedWork - workBefore).coerceAtLeast(0L)
+                    val delta = maxOf(charged, claim.repaidWork).coerceAtLeast(if (claim.sliceWork > 0L) 1L else 0L)
+                    turn.workSpent = saturatedAdd(turn.workSpent, delta)
+                }
+            }
             log.record(arm, work, claim.started.elapsedNow().inWholeMilliseconds, settlement.reward, failed)
             if (failed && failure != null && failure !is UnsoundnessException) log.failure(arm, failure, phase)
             settlement.retirement?.let { retire(it.arm, it.cause) }
@@ -1292,10 +1539,15 @@ class Portfolio(
         worker: PortfolioWorker,
         cancellation: ExecutionControl,
         claim: PortfolioClaim,
+        turn: ActiveTurn? = null,
     ): ExecutionControl {
         if (diagnostics != null || reproducible || cancellation.workScheduled()) return cancellation
-        if (claim.whole) return cancellation
-        val slice = if (claim.probing && worker.acceptsInstructionBudget) probeSliceMillis else claim.sliceMillis
+        if (claim.whole) {
+            val left = turn?.millisLeft() ?: Long.MAX_VALUE
+            return if (left == Long.MAX_VALUE) cancellation else until(left.coerceAtLeast(1L)) or cancellation
+        }
+        val base = if (claim.probing && worker.acceptsInstructionBudget) probeSliceMillis else claim.sliceMillis
+        val slice = turn?.let { minOf(base, it.millisLeft().coerceAtLeast(1L)) } ?: base
         return until(slice) or cancellation.shorten(remainingShare(claim))
     }
 
@@ -1399,5 +1651,16 @@ private fun PortfolioWorker.schedulingArm() = SchedulingArm(
     restartingSearch = restartingSearch,
     permitsSourceProofs = permitsSourceProofs,
     canonicalIncumbentIsCutoff = canonicalIncumbentIsCutoff,
+    acceptsInstructionBudget = acceptsInstructionBudget,
     constructionNanos = constructionNanos,
 )
+
+private const val MIN_TURN_WORK = 512L
+
+internal interface PortfolioMinimizeHandle : SlicePausableSearch {
+    fun finish(): MinimizeResult
+}
+
+internal interface PortfolioSolveHandle : ResumableSolve {
+    fun finish(): SolveResult
+}

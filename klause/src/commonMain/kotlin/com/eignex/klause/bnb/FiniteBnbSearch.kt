@@ -9,6 +9,7 @@ import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.GapBoundedSearch
 import com.eignex.klause.solver.ResumableSearch
 import com.eignex.klause.solver.Sample
+import com.eignex.klause.solver.SlicePausableSearch
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.LpRoute
 import com.eignex.klause.solver.result.MinimizeResult
@@ -16,6 +17,7 @@ import com.eignex.klause.solver.result.SolveStats
 import com.eignex.klause.solver.result.SolveStatsSink
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.withSourceSemantics
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.includingStop
 
@@ -37,7 +39,7 @@ internal class FiniteBnbSearch(
         rootCutRounds = lpConfig.resolved(LpTechnique.CUTS),
         boundPruningTolerance = if (solveContext.numericalDeductions) 1e-7 else 0.0,
     ),
-) : ResumableSearch, GapBoundedSearch {
+) : SlicePausableSearch, GapBoundedSearch {
 
     private val sink = SolveStatsSink(backend = "bnb", lpProbeRoute = LpRoute.NODE)
     private var adapter: FiniteBnbAdapter? = null
@@ -81,14 +83,16 @@ internal class FiniteBnbSearch(
     override val stats: SolveStats
         get() = fallback?.stats ?: buildStats()
 
-    override fun runSlice(
+    override fun runSliceWithPause(
         global: ExecutionControl,
         sliceMillis: Long,
         sliceNodes: Long,
+        pause: Cancellation,
         onIncumbent: (MinimizeResult.WithSample) -> Unit,
     ): MinimizeResult? {
         result?.let { return it }
         check(!closed) { "cannot advance a closed branch-and-bound search" }
+        if (pause.isCancelled()) return null
         val stop = params.cancellation.includingStop(global)
 
         pendingCallback = onIncumbent
@@ -158,15 +162,28 @@ internal class FiniteBnbSearch(
             }
 
             fallback?.let { cp ->
-                val done = cp.runSlice(global, sliceMillis, sliceNodes, onIncumbent)
+                val done = if (cp is SlicePausableSearch) {
+                    cp.runSliceWithPause(global, sliceMillis, sliceNodes, pause, onIncumbent)
+                } else {
+                    cp.runSlice(global, sliceMillis, sliceNodes, onIncumbent)
+                }
                 if (done != null) result = done
                 return done
             }
 
+            if (pause.isCancelled() || sliceNodes == 0L) return null
             val eng = checkNotNull(engine)
             val nodesBefore = eng.stats.nodesProcessed
             if (nodesBefore > 0L && params.nodeBudget?.exhausted() == true) {
                 return finish(stopResult(TerminationReason.BudgetExhausted))
+            }
+            var chargedNodes = nodesBefore
+            fun flushNodes() {
+                val delta = eng.stats.nodesProcessed - chargedNodes
+                if (delta > 0L) {
+                    chargedNodes = eng.stats.nodesProcessed
+                    params.nodeBudget?.allowance?.spendWork(delta)
+                }
             }
             // Always allow the root node (node 1, 0 search branches) even if a peer exhausted nodeBudget.
             val budgetedStop = if (params.nodeBudget != null) {
@@ -180,16 +197,12 @@ internal class FiniteBnbSearch(
 
             slice.begin(sliceMillis, sliceNodes)
             val terminal = eng.runSlice(budgetedStop, sliceMillis, effectiveSliceNodes) {
+                flushNodes()
                 slice.charge()
-                slice.workExpired()
+                slice.workExpired() || pause.isCancelled()
             }
             slice.charge()
-            val deltaNodes = eng.stats.nodesProcessed - nodesBefore
-            if (deltaNodes > 0L) {
-                params.nodeBudget?.let { nb ->
-                    repeat(deltaNodes.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()) { nb.spend() }
-                }
-            }
+            flushNodes()
 
             if (terminal == null) {
                 if (params.nodeBudget?.exhausted() == true) {

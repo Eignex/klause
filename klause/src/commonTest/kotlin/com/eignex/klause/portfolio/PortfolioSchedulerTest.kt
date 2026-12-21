@@ -114,4 +114,29 @@ class PortfolioSchedulerTest {
         assertEquals(claim.arm, settlement.retirement?.arm)
         assertTrue(roster.free(claim.arm))
     }
+
+    @Test
+    fun `an initial probe interrupted by a turn cap should resume before probing siblings`() {
+        val probeLimits = SliceLimits(100, 1000, 100, 1000, 1.5)
+        val probeSettings = SchedulerSettings(probeLimits, TestTimeSource(), lanes = 1, workScheduled = true)
+        val scheduler = PortfolioScheduler(roster, probeSettings, fixedBandit(2, 1))
+        val cap = TurnCap(workLeft = 20L, decisionLeft = 20L, millisLeft = Long.MAX_VALUE)
+
+        val first = checkNotNull(scheduler.claim(0, cap))
+        assertEquals(0, first.arm)
+        assertEquals(100L, first.sliceWork)
+        scheduler.settle(first, null, newSearch = true, work = 20L, failed = false,
+            initializationCancelled = false, turnInterrupted = true)
+        scheduler.finish(first, 0)
+
+        val resumed = checkNotNull(scheduler.claim(0, cap))
+        assertEquals(0, resumed.arm)
+        assertEquals(80L, resumed.sliceWork)
+        scheduler.settle(resumed, null, newSearch = false, work = 80L, failed = false,
+            initializationCancelled = false, turnInterrupted = true)
+        scheduler.finish(resumed, 0)
+
+        val sibling = checkNotNull(scheduler.claim(0, cap))
+        assertEquals(1, sibling.arm)
+    }
 }
