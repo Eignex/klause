@@ -34,8 +34,10 @@ internal class LearnedCapRanking(private val candidates: IntArrayList) {
     private var cleanupRevision = 0L
     private var cleanupRead = 0
     private var afterCleanup = Stage.Collect
-    // A pass that retires a share of its idle rows ranks every idle row before it retires any, so the share it retires is
-    // the worst of them rather than of a prefix. The share and the idle count belong to the pass and survive its windows.
+
+    // A pass that retires a share of its idle rows ranks every idle row before it retires any, so the share it
+    // retires is the worst of them rather than of a prefix. The share and the idle count belong to the pass and
+    // survive its windows.
     private var idleRetiredPerMille = 0
     private var idleRows = 0
     private var idleLimit = Int.MAX_VALUE
