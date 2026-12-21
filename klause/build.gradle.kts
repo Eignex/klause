@@ -8,6 +8,11 @@ eignexBuild { jvmToolchain.set(25) }
 // The JVM test job passes -Plint=false because the lint job owns detekt and KDoc checks.
 eignexLint { enabled.set(providers.gradleProperty("lint").map(String::toBoolean).orElse(true)) }
 
+// Preserve exact whitespace and escapes in existing parser fixtures while checking new literals.
+detekt {
+    baseline.set(file("detekt-baseline.xml"))
+}
+
 tasks.withType<org.gradle.api.tasks.testing.AbstractTestTask>().configureEach {
     testLogging.events = testLogging.events + org.gradle.api.tasks.testing.logging.TestLogEvent.STARTED
     testLogging.info.events = testLogging.info.events + org.gradle.api.tasks.testing.logging.TestLogEvent.STARTED
