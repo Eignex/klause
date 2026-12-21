@@ -278,6 +278,11 @@ internal fun PropagationState.excludeIntValueImpl(v: Int, value: Long, anteceden
         seedConflictFactor(currentFactor)
         return false
     }
+    // An unexplained edge exclusion is the bound move past the value, so the moved bound stays the unexplained
+    // premise, as for an unexplained tightening. Citing the prior bound alone would claim the move follows from that
+    // bound and let learned clauses prune feasible assignments.
+    if (antecedents == null && value == d.min) return tightenIntMinImpl(v, value + 1, null)
+    if (antecedents == null && value == d.max) return tightenIntMaxImpl(v, value - 1, null)
     val interior = value > d.min && value < d.max
     if (undoLogging) {
         if (interior) logIntCarve(v, value) else logIntChange(v)
