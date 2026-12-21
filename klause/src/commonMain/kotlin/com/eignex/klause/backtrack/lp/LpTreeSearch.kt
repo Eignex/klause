@@ -38,7 +38,6 @@ import com.eignex.klause.solver.search.SearchNodePolicy
 import com.eignex.klause.solver.search.SearchRunEvent
 import com.eignex.klause.solver.search.SearchSolveParams
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 
 // Only a primal candidate: exhausting the probe proves no verdict, bound or unbounded direction.
@@ -195,7 +194,7 @@ internal fun LpEngine.lbTreeSearch(
                         for (column in relaxation.colVarId.indices) {
                             val variable = relaxation.colVarId[column]
                             val value = point[column]
-                            if (variable < 0 || value.den == BIG_ONE) continue
+                            if (variable < 0 || value.isInteger) continue
                             if (relaxation.colIsBool[column]) {
                                 if (session.boolValue(variable) != null || value <= BigFraction.ZERO ||
                                     value >= BigFraction.ONE

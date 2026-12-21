@@ -31,7 +31,6 @@ import com.eignex.klause.solver.search.SourceBoundAtom
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.sortedRowColumns
 import com.eignex.util.numbers.BIG_ONE
-import com.eignex.util.numbers.BIG_TWO
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.compareTo
@@ -370,7 +369,7 @@ internal class ExactReducedLiraSystem(private val reduction: ExactLiraReduction.
     override fun close() = owner.close()
 
     fun fractionalInteger(values: List<BigFraction>): Int? = (0 until integerColumns).firstOrNull { integer ->
-        reduction.system.boundedColumn(realColumns + integer) && !values[realColumns + integer].isInteger()
+        reduction.system.boundedColumn(realColumns + integer) && !values[realColumns + integer].isInteger
     }
 
     fun solve(node: SearchNode, searched: List<SourceBoundAtom>,
@@ -451,7 +450,7 @@ private fun ExactLiraReduction.Bounded.extend(
             }
             exactRow(coefficients, rhs, transformedRow.strict)
         }
-        val half = BigFraction.of(BIG_ONE, BIG_TWO)
+        val half = BigFraction.of(1L, 2L)
         val shifted = extensionRows.map { row ->
             if (token()) return@run null
             var norm = BigFraction.ZERO

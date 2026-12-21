@@ -5,9 +5,7 @@ import com.eignex.klause.arithmetic.transcendental.circularImage
 import com.eignex.klause.arithmetic.transcendental.halfPiBounds
 import com.eignex.klause.arithmetic.transcendental.numericalExponential
 import com.eignex.klause.arithmetic.transcendental.numericalLogarithmEndpoint
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.toLongExact
 import kotlin.math.abs
 import kotlin.math.acosh
 import kotlin.math.asinh
@@ -400,13 +398,11 @@ internal fun numericalPositiveNthRoot(value: Double, n: Int, upper: Boolean, ste
 internal fun numericalRationalPowerBox(box: RealBox, exponent: BigFraction, step: () -> Unit): RealBox {
     if (box.isEmpty) return RealBox.EMPTY
     if (exponent.isZero) return RealBox.ONE
-    if (exponent.den == BIG_ONE) {
-        val intExp = runCatching { exponent.num.toLongExact() }.getOrNull()
-        if (intExp != null && intExp in Int.MIN_VALUE..Int.MAX_VALUE) {
-            return numericalIntPowerBox(box, intExp.toInt(), step)
-        }
+    val intExp = exponent.toLongExactOrNull()
+    if (intExp != null && intExp in Int.MIN_VALUE..Int.MAX_VALUE) {
+        return numericalIntPowerBox(box, intExp.toInt(), step)
     }
-    if (exponent.num == BIG_ONE && exponent.den == com.eignex.util.numbers.BIG_TWO) {
+    if (exponent.numeratorLongOrNull() == 1L && exponent.denominatorLongOrNull() == 2L) {
         return box.sqrtOutward()
     }
     val positive = exponent.signum() > 0

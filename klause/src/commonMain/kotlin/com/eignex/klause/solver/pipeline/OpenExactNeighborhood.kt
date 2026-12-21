@@ -184,7 +184,7 @@ internal class OpenExactNeighborhood(
                 if (coefficient == bigIntOf(0)) continue
                 val value = BigFraction.of(constants.exactBound, coefficient)
                 val ref = row.ref(0)
-                if (Term.isInt(ref) && value.den == BIG_ONE) centers[Term.intVar(ref)] = value
+                if (Term.isInt(ref) && value.isInteger) centers[Term.intVar(ref)] = value
                 if (Term.isReal(ref)) centers[model.numIntVars + Term.realVar(ref)] = value
             }
         }

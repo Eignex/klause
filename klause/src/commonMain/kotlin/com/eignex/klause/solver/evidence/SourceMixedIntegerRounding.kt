@@ -3,10 +3,9 @@ package com.eignex.klause.solver.evidence
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.magnitudeBitLength
 
 private fun bounded(value: BigFraction): BigFraction {
-    if (value.num.magnitudeBitLength() > 4096 || value.den.magnitudeBitLength() > 4096) throw SourceRoundingLimit()
+    if (value.maxBitLength() > 4096) throw SourceRoundingLimit()
     return value
 }
 
@@ -22,7 +21,7 @@ internal fun mixedIntegerRounding(
     if (coefficients.none { it.key.kind == SourceCoordinate.Kind.Integer } ||
         coefficients.any { (id, value) ->
             id.kind == SourceCoordinate.Kind.Boolean ||
-                (id.kind == SourceCoordinate.Kind.Integer && value.den != BIG_ONE)
+                (id.kind == SourceCoordinate.Kind.Integer && !value.isInteger)
         }) return null
     val sides = linkedMapOf<SourceCoordinate, Pair<BigFraction, Boolean>>()
     var shifted = bounded(row.rhs)

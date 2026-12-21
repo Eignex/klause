@@ -4,11 +4,10 @@ import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.pollStop
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.magnitudeBitLength
 
 internal class MixedPointArithmetic(private val stop: ExecutionControl) {
     fun admitted(value: BigFraction): Boolean {
-        val bits = maxOf(value.num.magnitudeBitLength(), value.den.magnitudeBitLength())
+        val bits = value.maxBitLength()
         stop.charge(1L + bits / Long.SIZE_BITS)
         return bits <= MAX_POINT_BITS && !stop.pollStop()
     }
@@ -27,8 +26,7 @@ internal class MixedPointArithmetic(private val stop: ExecutionControl) {
     }
 
     private fun preflight(left: BigFraction, right: BigFraction): Boolean {
-        val bits = maxOf(left.num.magnitudeBitLength(), left.den.magnitudeBitLength()).toLong() +
-            maxOf(right.num.magnitudeBitLength(), right.den.magnitudeBitLength()) + 2L
+        val bits = left.maxBitLength().toLong() + right.maxBitLength() + 2L
         if (bits > MAX_POINT_BITS * 2L + 2L) return false
         val words = bits / Long.SIZE_BITS + 1L
         stop.charge(bits + words * words)

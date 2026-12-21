@@ -243,7 +243,7 @@ private class SmtArithmeticReducer(private val input: SmtReduction, private val 
             if ((value as? SExpr.Atom)?.text in setOf("true", "false")) fixings[symbol] = value
         } else {
             val number = constants.knownRational(value) ?: return
-            if (declaration.second == "Int" && number.den != com.eignex.util.numbers.BIG_ONE) return
+            if (declaration.second == "Int" && !number.isInteger) return
             fixings[symbol] = constants.literal(number)
         }
     }

@@ -93,7 +93,7 @@ private class TableauGmiSeparation(
         for (slot in authority.headings.indices) {
             meter.charge()
             val column = authority.headings[slot]
-            if (column < model.n && model.column(column).integral && !point[column].isInteger()) slots.add(slot)
+            if (column < model.n && model.column(column).integral && !point[column].isInteger) slots.add(slot)
         }
         if (slots.isEmpty()) return null
         val initial = authority
@@ -201,7 +201,7 @@ private class TableauGmiSeparation(
             if (coefficient.isZero) continue
             if (status == VarStatus.FREE) {
                 // Integral multiples of free integers can be included in the integral pivot expression.
-                if (model.column(column).integral && coefficient.isInteger()) continue
+                if (model.column(column).integral && coefficient.isInteger) continue
                 onFreeColumn(column)
                 return null
             }
@@ -316,7 +316,7 @@ private class TableauGmiSeparation(
         complement: BigFraction,
     ): BigFraction {
         // Removing integer multiples of integral deviations preserves the fractional part of the equation.
-        val adjusted = if (column.integral && seat.isInteger()) {
+        val adjusted = if (column.integral && seat.isInteger) {
             val remainder = fractionPart(coefficient)
             if (remainder <= fraction) remainder else meter.add(remainder, BigFraction.ONE.negated())
         } else coefficient

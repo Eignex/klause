@@ -51,7 +51,6 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.pollStop
 import com.eignex.util.collections.LongHashSet
 import com.eignex.util.collections.MutableIntObjectMap
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 
 internal data class LpEffortProfile(
@@ -697,7 +696,7 @@ internal class LpPropagator(
     override fun nextBranch(context: SearchContext): List<SearchDecision>? {
         if (closed || context.cancelled()) return null
         val candidate = policy.fractionalBranch(context)
-        if (candidate != null && candidate.value.den != BIG_ONE) {
+        if (candidate != null && !candidate.value.isInteger) {
             if (candidate.boolean && candidate.value > BigFraction.ZERO && candidate.value < BigFraction.ONE) {
                 return listOf(
                     SearchDecision.Bool((candidate.variable shl 1) or 1),

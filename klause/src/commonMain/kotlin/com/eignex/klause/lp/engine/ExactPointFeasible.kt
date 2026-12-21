@@ -27,7 +27,7 @@ internal fun exactPointWitness(
                 val denominator = bigIntOf(part.denominator)
                 common = common / common.gcd(denominator) * denominator
                 if (common > limit) return@run null
-                BigFraction.of(bigIntOf(part.numerator), denominator)
+                BigFraction.of(part.numerator, part.denominator)
             }
             scans.scan(exactBits(candidate))
             checkedLpWitness(model, candidate)
@@ -74,12 +74,7 @@ internal fun recoverExactPointWitness(
             meter.charge(64L, 256L)
             val part = reconstructRational(value, maxDenominator = MAX_POINT_DENOMINATOR)
                 ?: meter.stop(LpRefinementDecline.CANDIDATE)
-            candidate += meter.number(
-                BigFraction.of(
-                    bigIntOf(part.numerator),
-                    bigIntOf(part.denominator),
-                ),
-            )
+            candidate += meter.number(BigFraction.of(part.numerator, part.denominator))
         }
         val scan = scanPoint(model, candidate, meter)
         while (scan != null && scan.violations.isNotEmpty() && repairs < MAX_POINT_REPAIRS) {

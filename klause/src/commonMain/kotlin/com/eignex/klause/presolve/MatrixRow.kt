@@ -1439,13 +1439,14 @@ private fun foldSingleIntDouble(
     if (row.excluded) {
         val exactPoint = BigFraction.ofDouble(row.lower) ?: return RowFoldResult.Retain(row)
         val q = exactPoint * exactA.reciprocal()
-        if (q.den != BIG_ONE) return RowFoldResult.Tombstone()
-        if (!q.num.fitsLong()) {
-            val outOfBounds = (q.num.signum() > 0 && columns.hasIntUpper(v)) ||
-                (q.num.signum() < 0 && columns.hasIntLower(v))
+        if (!q.isInteger) return RowFoldResult.Tombstone()
+        val qLong = q.toLongExactOrNull()
+        if (qLong == null) {
+            val outOfBounds = (q.signum() > 0 && columns.hasIntUpper(v)) ||
+                (q.signum() < 0 && columns.hasIntLower(v))
             return if (outOfBounds) RowFoldResult.Tombstone() else RowFoldResult.Retain(row)
         }
-        return when (columns.excludeIntValue(v, q.num.toLongExact(), journal)) {
+        return when (columns.excludeIntValue(v, qLong, journal)) {
             IntExcludeResult.ALREADY_EXCLUDED -> RowFoldResult.Tombstone()
             IntExcludeResult.EXCLUDED, IntExcludeResult.INFEASIBLE -> RowFoldResult.Tombstone(changedInt = v)
             IntExcludeResult.RETAIN_OPEN_INTERIOR -> RowFoldResult.Retain(row)
@@ -1456,7 +1457,7 @@ private fun foldSingleIntDouble(
     if (row.hasLower) {
         val exactLo = BigFraction.ofDouble(row.lower) ?: return RowFoldResult.Retain(row)
         val ratio = exactLo * exactA.reciprocal()
-        if (exactA.num.signum() > 0) {
+        if (exactA.signum() > 0) {
             derivedLo = exactIntLower(ratio, row.lowerStrict)
         } else {
             derivedHi = exactIntUpper(ratio, row.lowerStrict)
@@ -1465,7 +1466,7 @@ private fun foldSingleIntDouble(
     if (row.hasUpper) {
         val exactHi = BigFraction.ofDouble(row.upper) ?: return RowFoldResult.Retain(row)
         val ratio = exactHi * exactA.reciprocal()
-        if (exactA.num.signum() > 0) {
+        if (exactA.signum() > 0) {
             val cand = exactIntUpper(ratio, row.upperStrict)
             derivedHi = if (derivedHi == null || cand < derivedHi) cand else derivedHi
         } else {
@@ -1511,12 +1512,12 @@ private fun foldSingleIntDouble(
 
 private fun exactIntLower(ratio: BigFraction, strict: Boolean): BigInt {
     val q = ceilDiv(ratio.num, ratio.den)
-    return if (strict && ratio.den == BIG_ONE) q + BIG_ONE else q
+    return if (strict && ratio.isInteger) q + BIG_ONE else q
 }
 
 private fun exactIntUpper(ratio: BigFraction, strict: Boolean): BigInt {
     val q = floorDiv(ratio.num, ratio.den)
-    return if (strict && ratio.den == BIG_ONE) q - BIG_ONE else q
+    return if (strict && ratio.isInteger) q - BIG_ONE else q
 }
 
 // Pure float-arithmetic conservative folding for integer bounds under source tolerance; zero exact fallback.

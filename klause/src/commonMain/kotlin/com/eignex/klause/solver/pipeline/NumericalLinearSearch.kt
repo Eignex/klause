@@ -366,7 +366,8 @@ internal class NumericalLinearSearch(
             val value = point[model.numRealVars + id]
             if (value != floor(value)) continue
             val threshold = BigFraction.ofDouble(value) ?: continue
-            if (!threshold.num.fitsLong() || threshold.num.toLongExact() in domain) continue
+            val thresholdLong = threshold.numeratorLongOrNull() ?: continue
+            if (thresholdLong in domain) continue
             val next = threshold + BigFraction.ONE
             if (box.lower[id]?.let { next <= it } == true || box.upper[id]?.let { threshold >= it } == true) continue
             return splitToBnbBranch(condition, NumericalLinearStep.Split(source.coordinate(id), threshold))
@@ -534,8 +535,8 @@ internal class NumericalLinearSearch(
         val integers = LongArray(model.numIntVars)
         for (id in integers.indices) {
             val value = box.lower[id] ?: return NumericalRepairStep.Finished
-            if (value != box.upper[id] || !value.num.fitsLong()) return NumericalRepairStep.Finished
-            integers[id] = value.num.toLongExact()
+            if (value != box.upper[id]) return NumericalRepairStep.Finished
+            integers[id] = value.numeratorLongOrNull() ?: return NumericalRepairStep.Finished
         }
         val bools = BooleanArray(model.numBoolVars) { condition.bools.getValue(it) }
         return NumericalRepairStep.FixedPose(Sample(bools, integers, DoubleArray(model.numRealVars)))
@@ -646,7 +647,7 @@ internal class NumericalLinearSearch(
             val upper = box.upper[id]
             if ((lower != null && value < lower) || (upper != null && value > upper)) return null
             val domain = model.intDomainOrNull(id)
-            if (domain != null && (!value.num.fitsLong() || value.num.toLongExact() !in domain)) return null
+            if (domain != null && value.numeratorLongOrNull()?.let { it in domain } != true) return null
             value.num
         }
         val booleans = BooleanArray(model.numBoolVars) { condition.bools.getValue(it) }
@@ -677,7 +678,7 @@ internal class NumericalLinearSearch(
             val value = point[model.numRealVars + id]
             val threshold = BigFraction.ofDouble(floor(value)) ?: return declined()
             val domain = model.intDomainOrNull(id)
-            val inHole = domain != null && threshold.num.fitsLong() && threshold.num.toLongExact() !in domain
+            val inHole = domain != null && threshold.numeratorLongOrNull()?.let { it !in domain } == true
             if (value == floor(value) && !inHole) continue
             val next = threshold + BigFraction.ONE
             if (box.lower[id]?.let { next <= it } == true || box.upper[id]?.let { threshold >= it } == true) continue
@@ -706,8 +707,8 @@ internal class NumericalLinearSearch(
             if (lo != null && hi != null && lo > hi) return BranchBox(lower, upper, sides, empty = true)
             val domain = model.intDomainOrNull(id)
             if (domain != null && domain.holeCount > 0) {
-                val loValue = checkNotNull(lo).num.toLongExact()
-                val hiValue = checkNotNull(hi).num.toLongExact()
+                val loValue = checkNotNull(lo?.numeratorLongOrNull())
+                val hiValue = checkNotNull(hi?.numeratorLongOrNull())
                 if (loValue !in domain) lo = BigFraction.ofLong(domain.higher(loValue))
                 if (hiValue !in domain) hi = BigFraction.ofLong(domain.lower(hiValue))
                 if (lo > hi) return BranchBox(lower, upper, sides, empty = true)

@@ -11,7 +11,6 @@ import com.eignex.util.numbers.BIG_TWO
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.compareTo
-import com.eignex.util.numbers.magnitudeBitLength
 import com.eignex.util.numbers.remainderOf
 import com.eignex.util.numbers.shr
 import com.eignex.util.numbers.unaryMinus
@@ -86,7 +85,7 @@ internal class ExactRealArithmetic(
         if (function == ExactRealFunction.SIN || function == ExactRealFunction.COS) {
             piMultiple(node)?.let { multiplier ->
                 val twice = transcendental.multiply(multiplier, BigFraction.ofLong(2))
-                if (twice.den == BigFraction.ONE.den) {
+                if (twice.isInteger) {
                     val quadrant = twice.num.toString().let { integer ->
                         // The residue stays small even for arbitrary-width period counts.
                         var residue = 0
@@ -319,8 +318,8 @@ internal class ExactRealArithmetic(
     private fun RationalEnclosure.compactArgument(terms: Int): RationalEnclosure {
         val precision = 3L * terms + 20L
         fun round(value: BigFraction, upper: Boolean): BigFraction {
-            val numeratorBits = value.num.magnitudeBitLength()
-            val denominatorBits = value.den.magnitudeBitLength()
+            val numeratorBits = value.numeratorBitLength()
+            val denominatorBits = value.denominatorBitLength()
             if (value.isZero || denominatorBits <= precision) return value
             val shift = precision + denominatorBits - numeratorBits
             val grid = transcendental.dyadicGrid(shift)
@@ -398,7 +397,7 @@ internal class ExactRealArithmetic(
     private fun integerLogMultiple(node: ExactRealExpression): Pair<BigFraction, BigFraction>? {
         if (node !is ExactRealExpression.Product || node.operands.size != 2) return null
         val coefficient = (node.operands[0] as? ExactRealExpression.Algebraic)?.value?.rational ?: return null
-        if (coefficient.den != BIG_ONE || coefficient.num < BIG_ZERO) return null
+        if (!coefficient.isInteger || coefficient.signum() < 0) return null
         val logarithm = node.operands[1] as? ExactRealExpression.Function ?: return null
         if (logarithm.function != ExactRealFunction.LOG) return null
         val base = (logarithm.argument as? ExactRealExpression.Algebraic)?.value?.rational ?: return null

@@ -19,8 +19,6 @@ import com.eignex.klause.solver.search.SearchTheoryDecision
 import com.eignex.klause.solver.search.SourceBoundAtom
 import com.eignex.klause.solver.search.SourceBoundPredicate
 import com.eignex.util.collections.MutableIntIntMap
-import com.eignex.util.numbers.BIG_ONE
-import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
@@ -235,8 +233,6 @@ internal fun SourceBoundAtom.sourceRows(realColumns: Int): List<ExactRationalIne
     }
     return listOf(exactRow(coefficients, if (upper) threshold else threshold.negated(), strict))
 }
-
-internal fun BigFraction.isInteger(): Boolean = den == BIG_ONE
 
 internal fun maxOfNullable(a: BigInt?, b: BigInt?): BigInt? = if (a == null || b == null) a ?: b else maxOf(a, b)
 

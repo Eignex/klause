@@ -1,7 +1,6 @@
 package com.eignex.klause.theory.qfnra
 
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
-import com.eignex.util.numbers.magnitudeBitLength
 
 internal fun refutePolynomialBooleans(
     nodes: List<FormulaNode>,
@@ -20,8 +19,7 @@ internal fun refutePolynomialBooleans(
         terms += atom.polynomial.terms.size
         for (term in atom.polynomial.terms) {
             arithmetic.step()
-            if (term.coefficient.num.magnitudeBitLength() > maximumBits ||
-                term.coefficient.den.magnitudeBitLength() > maximumBits) return false
+            if (term.coefficient.maxBitLength() > maximumBits) return false
         }
     }
     var references = 0

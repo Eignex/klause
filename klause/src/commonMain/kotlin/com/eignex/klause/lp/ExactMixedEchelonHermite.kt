@@ -224,7 +224,7 @@ private class MutableMixedRow(
         val entries = HashMap<Int, BigInt>()
         for (column in 0 until integerColumns) {
             val value = this[realColumns + column]
-            check(value.den == BIG_ONE) { "integer Hermite tail still has a rational coefficient" }
+            check(value.isInteger) { "integer Hermite tail still has a rational coefficient" }
             if (!value.isZero) entries[column] = value.num
         }
         return sparseIntRow(entries)

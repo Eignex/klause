@@ -7,10 +7,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntIndexedCollection
 import com.eignex.util.collections.storage.borrowBackingArray
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.bigIntOf
-import com.eignex.util.numbers.magnitudeBitLength
 
 internal data class LinearPrimalRecoveryLimits(
     val work: Long = 2_000_000L,
@@ -47,7 +44,7 @@ internal fun recoverLinearPrimal(
         if (coordinates.size != point.size) return null
         for (id in coordinates.indices) {
             meter.number(point[id])
-            if (coordinates[id].kind != SourceCoordinate.Kind.Real && point[id].den != BIG_ONE) {
+            if (coordinates[id].kind != SourceCoordinate.Kind.Real && !point[id].isInteger) {
                 observe("PrimalRecoveryFractional", 1L)
                 return null
             }
@@ -82,8 +79,7 @@ internal fun recoverLinearPrimal(
                 val exactFloating = BigFraction.ofDouble(floating)?.let(meter::number)
                 if (exactFloating != value) value else {
                     val part = reconstructRational(floating, onStep = { meter.reserve(1L) })
-                    part?.let { meter.number(BigFraction.of(bigIntOf(it.numerator), bigIntOf(it.denominator))) }
-                        ?: value
+                    part?.let { meter.number(BigFraction.of(it.numerator, it.denominator)) } ?: value
                 }
             }
         }
@@ -235,7 +231,7 @@ internal fun refineLinearPrimal(
                     columns.add(local[column])
                     coefficients += coefficient
                 } else {
-                    if (point[column].den != BIG_ONE) return null
+                    if (!point[column].isInteger) return null
                     rhs = meter.subtractProduct(rhs, coefficient, point[column])
                 }
             }
@@ -289,15 +285,14 @@ private class LinearPrimalMeter(
     }
 
     fun number(value: BigFraction): BigFraction {
-        val bits = maxOf(value.num.magnitudeBitLength(), value.den.magnitudeBitLength())
+        val bits = value.maxBitLength()
         reserve(1L + bits / 64L, 32L + bits / 4L)
         if (bits > 4096) throw LinearPrimalStop("ScalarLimit")
         return value
     }
 
     private fun arithmetic(left: BigFraction, right: BigFraction) {
-        val bits = maxOf(left.num.magnitudeBitLength(), left.den.magnitudeBitLength()).toLong() +
-            maxOf(right.num.magnitudeBitLength(), right.den.magnitudeBitLength()) + 2L
+        val bits = left.maxBitLength().toLong() + right.maxBitLength() + 2L
         val words = (bits + 63L) / 64L
         reserve(words * words + 1L, 64L + bits / 2L)
     }

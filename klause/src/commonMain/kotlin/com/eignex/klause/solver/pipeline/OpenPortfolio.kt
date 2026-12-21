@@ -44,7 +44,6 @@ import com.eignex.klause.solver.validation.verifyOpenWitness
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.includingStop
 import com.eignex.klause.util.workScheduled
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.abs
 import com.eignex.util.numbers.bigIntOf
@@ -224,7 +223,7 @@ internal class OpenPortfolio(
                     PortfolioArmFactory(preparedPlan, 0, ArmFamily.Backtrack) { slot ->
                         descentWorker(source, slot) {
                             val value = incumbents.exchange.current()?.objective?.execution
-                            value?.takeIf { it.den == BIG_ONE }?.num
+                            value?.takeIf { it.isInteger }?.num
                         }.bindEvidence(ModelIdentity.of(sourceModel, objective))
                     },
                 )

@@ -16,7 +16,6 @@ import com.eignex.klause.lowering.positiveRationalPower
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.magnitudeBitLength
 import com.eignex.util.numbers.shl
 import com.eignex.util.numbers.unaryMinus
 
@@ -169,14 +168,14 @@ internal class MipNumericalExpressionCapture(
     private fun rationalPower(base: Value, exponent: BigFraction): Value {
         if (exponent.isZero) return Value.Constant(BigFraction.ONE)
         val negative = exponent.signum() < 0
-        val integer = exponent.den == BIG_ONE
+        val integer = exponent.isInteger
         if (negative && integer) excludeNearZero(base)
         if (!integer) requireComparison(base, PolynomialRelation.GE,
             if (negative) mipExpressionDomainMargin else BigFraction.ZERO)
         val numerator = if (negative) -exponent.num else exponent.num
         val result = when {
             integer -> graph.integerPower(coordinate(base), numerator, stop)
-            exponent.den == (BIG_ONE shl (exponent.den.magnitudeBitLength() - 1)) ->
+            exponent.den == (BIG_ONE shl (exponent.denominatorBitLength() - 1)) ->
                 graph.positiveRationalPower(coordinate(base), numerator, exponent.den, stop)
             else -> return nonnegativePower(base, Value.Constant(exponent))
         } ?: throw PolynomialSourceInterrupted()

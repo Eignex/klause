@@ -15,7 +15,6 @@ import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.magnitudeBitLength
 import com.eignex.util.numbers.unaryMinus
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -963,7 +962,7 @@ internal object SpatialPropagator {
         upper: Boolean,
         arithmetic: TranscendentalArithmetic,
     ): BigFraction {
-        if (value.num.magnitudeBitLength() <= 64 && value.den.magnitudeBitLength() <= 64) return value
+        if (value.maxBitLength() <= 64) return value
         val scale = BigFraction.ofLong(1L shl 32)
         val scaled = arithmetic.multiply(if (upper) value else value.negated(), scale)
         val ceiled = BigFraction.of(scaled.ceilInteger(), BIG_ONE)

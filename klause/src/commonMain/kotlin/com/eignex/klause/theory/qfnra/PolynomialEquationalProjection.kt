@@ -4,7 +4,6 @@ import com.eignex.klause.arithmetic.polynomial.Polynomial
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialTerm
 import com.eignex.util.collections.MutableIntIntMap
-import com.eignex.util.numbers.magnitudeBitLength
 
 internal class PolynomialEquationalProjection(
     val variable: Int,
@@ -50,7 +49,7 @@ internal fun equationalSection(
             val variable = term.monomial.variables.singleOrNull() ?: continue
             if (term.monomial.exponent(variable) != 1 || counts.getOrDefault(variable, 0) != 1) continue
             val fill = (terms.size - 1).toLong() * (maxOf(1, occurrences(variable)) - 1)
-            val bits = term.coefficient.num.magnitudeBitLength().toLong() + term.coefficient.den.magnitudeBitLength()
+            val bits = term.coefficient.numeratorBitLength().toLong() + term.coefficient.denominatorBitLength()
             val candidate = SectionPivot(polynomial, variable, term, fill, bits)
             if (best == null || candidate.before(best)) best = candidate
         }

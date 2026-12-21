@@ -15,7 +15,6 @@ import com.eignex.klause.solver.evidence.SourceScope
 import com.eignex.klause.solver.evidence.SourceValue
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.magnitudeBitLength
 
 // The fields a feedback consumer reads from a completed query; Full is the inspection archive's shape.
 internal data class LinearAuthorityFeedbackRequest(
@@ -214,7 +213,7 @@ internal class LinearAuthorityCapture(
     }
 
     private fun scalar(value: BigFraction): Boolean = spend(1L,
-        64L + (value.num.magnitudeBitLength().toLong() + value.den.magnitudeBitLength() + 7L) / 8L)
+        64L + (value.numeratorBitLength().toLong() + value.denominatorBitLength() + 7L) / 8L)
 
     private fun row(value: SourceInequality): Boolean = spend(1L + value.supportSize, 96L + value.supportSize * 48L) &&
         scalar(value.rhs) &&
@@ -487,8 +486,8 @@ internal class LinearAuthorityCapture(
         var activity = BigFraction.ZERO
         for ((coordinate, coefficient) in inequality.coefficients) {
             val value = values.getValue(coordinate)
-            if (coefficient.num.magnitudeBitLength() + value.num.magnitudeBitLength() > 4096 ||
-                coefficient.den.magnitudeBitLength() + value.den.magnitudeBitLength() > 4096) return null
+            if (coefficient.numeratorBitLength() + value.numeratorBitLength() > 4096 ||
+                coefficient.denominatorBitLength() + value.denominatorBitLength() > 4096) return null
             evaluatedTerms++
             val product = coefficient * value
             if (!scalar(product) || !canAdd(activity, product)) return null
@@ -500,7 +499,7 @@ internal class LinearAuthorityCapture(
     }
 
     private fun canAdd(left: BigFraction, right: BigFraction): Boolean =
-        left.num.magnitudeBitLength() + right.den.magnitudeBitLength() < 4096 &&
-            left.den.magnitudeBitLength() + right.num.magnitudeBitLength() < 4096 &&
-            left.den.magnitudeBitLength() + right.den.magnitudeBitLength() < 4096
+        left.numeratorBitLength() + right.denominatorBitLength() < 4096 &&
+            left.denominatorBitLength() + right.numeratorBitLength() < 4096 &&
+            left.denominatorBitLength() + right.denominatorBitLength() < 4096
 }

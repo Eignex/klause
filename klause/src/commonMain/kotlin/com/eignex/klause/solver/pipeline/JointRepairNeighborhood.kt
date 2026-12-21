@@ -14,7 +14,6 @@ import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.magnitudeBitLength
 import kotlin.math.abs
 import kotlin.math.round
 
@@ -78,7 +77,7 @@ internal class JointRepairNeighborhood private constructor(
                 eligible?.get(coordinate.id) == false) continue
             val value = condition.lower[coordinate.id] ?: continue
             if (condition.upper[coordinate.id] != value) continue
-            val bits = value.num.magnitudeBitLength().toLong() + value.den.magnitudeBitLength()
+            val bits = value.numeratorBitLength().toLong() + value.denominatorBitLength()
             if (bits > MAX_GUIDANCE_SCALAR_BITS || !payRefutation(budget, token,
                     1L + condition.bools.size + MAX_REFUTED_PINS * (1L + bits),
                     128L + 64L * condition.bools.size)) break
@@ -121,12 +120,12 @@ internal class JointRepairNeighborhood private constructor(
                 return emptyList()
             }
             val center = centers[id]
-            val bits = center.num.magnitudeBitLength().toLong() + center.den.magnitudeBitLength()
+            val bits = center.numeratorBitLength().toLong() + center.denominatorBitLength()
             if (bits > MAX_GUIDANCE_SCALAR_BITS) {
                 clearRefutation()
                 return emptyList()
             }
-            work += 1L + bits + value.num.magnitudeBitLength() + value.den.magnitudeBitLength()
+            work += 1L + bits + value.numeratorBitLength() + value.denominatorBitLength()
         }
         if (!payRefutation(budget, token, work, 256L) || refutedPins.any { (id, value) -> centers[id] != value }) {
             clearRefutation()
@@ -150,7 +149,7 @@ internal class JointRepairNeighborhood private constructor(
         for (index in seeds.indices) {
             if (token()) return false
             val center = centers[seeds[index]]
-            val bits = center.num.magnitudeBitLength().toLong() + center.den.magnitudeBitLength()
+            val bits = center.numeratorBitLength().toLong() + center.denominatorBitLength()
             if (bits > MAX_GUIDANCE_SCALAR_BITS) return false
             val conversion = 1L + bits * bits / 64L
             if (funding.availableWork <= conversion || funding.remainingAllocation <= 8L * bits) return false
@@ -200,7 +199,7 @@ internal class JointRepairNeighborhood private constructor(
         var free = 0
         for (id in inputs?.asIterable() ?: (0 until integers)) {
             val center = centers[id]
-            val bits = center.num.magnitudeBitLength().toLong() + center.den.magnitudeBitLength()
+            val bits = center.numeratorBitLength().toLong() + center.denominatorBitLength()
             if (bits > MAX_GUIDANCE_SCALAR_BITS ||
                 !payRefutation(budget, token, 1L + bits * bits / 64L, 128L + 8L * bits)) return null
             val value = center.toDouble()

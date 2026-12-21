@@ -96,9 +96,7 @@ internal class SourceModelCuts private constructor(
                     val (coordinate, coefficient) = row.coefficients.entries.singleOrNull() ?: continue
                     if (coordinate.kind != SourceCoordinate.Kind.Real ||
                         premise.guards.isNotEmpty() || premise.integerPins.isNotEmpty() ||
-                        listOf(coefficient, row.rhs).any {
-                            it.num.magnitudeBitLength() > 4096 || it.den.magnitudeBitLength() > 4096
-                        }
+                        listOf(coefficient, row.rhs).any { it.maxBitLength() > 4096 }
                     ) continue
                     bounds.getOrPut(coordinate to (coefficient > BigFraction.ZERO)) {
                         row to SourceDerivation.Premise(id)
@@ -120,10 +118,7 @@ internal class SourceModelCuts private constructor(
                         continue
                     }
                     val values = coefficients.values
-                    if ((values + row.rhs).any {
-                            it.num.magnitudeBitLength() > 4096 || it.den.magnitudeBitLength() > 4096
-                        }
-                    ) continue
+                    if ((values + row.rhs).any { it.maxBitLength() > 4096 }) continue
                     val integerValues = coefficients.filterKeys { it.kind == SourceCoordinate.Kind.Integer }.values
                     if (integerValues.isEmpty()) continue
                     if (mixed) observe("MixedRowsVisited")
@@ -172,10 +167,7 @@ internal class SourceModelCuts private constructor(
                             observe("MixedRetentionLimited")
                             continue
                         }
-                        if ((conclusion.coefficients.values + conclusion.rhs).any {
-                                it.num.magnitudeBitLength() > 4096 || it.den.magnitudeBitLength() > 4096
-                            }
-                        ) {
+                        if ((conclusion.coefficients.values + conclusion.rhs).any { it.maxBitLength() > 4096 }) {
                             observe("MixedWidthLimited")
                             continue
                         }

@@ -3,7 +3,6 @@ package com.eignex.klause.backtrack
 import com.eignex.klause.solver.search.SearchBranchAttemptObserver
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.magnitudeBitLength
 
 internal enum class PooledGuidanceKind { IMPORT, LOCAL, ATTEMPT, COMMIT }
 
@@ -34,7 +33,6 @@ internal inline fun SearchBranchAttemptObserver?.observeGuidance(
     if (observer.accepts(kind)) observer.onGuidance(observation())
 }
 
-internal fun BigFraction.guidanceText(): String? =
-    takeIf { num.magnitudeBitLength() <= 2048 && den.magnitudeBitLength() <= 2048 }?.toString()
+internal fun BigFraction.guidanceText(): String? = takeIf { maxBitLength() <= 2048 }?.toString()
 
 internal fun SearchDecision.guidanceText(): String = if (this is SearchDecision.Theory) "Theory" else toString()

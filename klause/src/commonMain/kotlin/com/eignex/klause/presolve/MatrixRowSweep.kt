@@ -1072,7 +1072,7 @@ internal object MatrixRowSweep {
                     colHi = if (columns.hasRealUpper(r)) BigFraction.ofDouble(columns.realUpper(r)) else null
                 }
             }
-            if (c.num.signum() > 0) {
+            if (c.signum() > 0) {
                 if (colLo == null) {
                     infMinCount++
                     infMinIdx = k
@@ -1201,15 +1201,15 @@ internal object MatrixRowSweep {
             return !matrix.infeasible
         }
         val ratio = rem * c.reciprocal()
-        val tightenUpperSide = (c.num.signum() > 0) == isUpper
+        val tightenUpperSide = (c.signum() > 0) == isUpper
         if (Term.isInt(ref)) {
             val v = Term.intVar(ref)
             val bound = if (tightenUpperSide) {
                 val q = floorDiv(ratio.num, ratio.den)
-                if (strict && ratio.den == BIG_ONE) q - BIG_ONE else q
+                if (strict && ratio.isInteger) q - BIG_ONE else q
             } else {
                 val q = ceilDiv(ratio.num, ratio.den)
-                if (strict && ratio.den == BIG_ONE) q + BIG_ONE else q
+                if (strict && ratio.isInteger) q + BIG_ONE else q
             }
             if (bound.fitsLong()) {
                 if (tightenUpperSide) {

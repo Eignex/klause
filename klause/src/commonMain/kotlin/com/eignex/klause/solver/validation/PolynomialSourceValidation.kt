@@ -15,7 +15,6 @@ import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.isZero
-import com.eignex.util.numbers.magnitudeBitLength
 import com.eignex.util.numbers.shr
 import com.eignex.util.numbers.toLong
 
@@ -39,7 +38,7 @@ internal fun exactWitnessPower(base: BigFraction, degree: BigInt, stop: Executio
     if (degree.isZero()) return BigFraction.ONE
     if (base.isZero || base == BigFraction.ONE) return base
     // Both sides of a reduced fraction stay coprime under powers.
-    val minimumBits = maxOf(base.num.magnitudeBitLength(), base.den.magnitudeBitLength()) - 1
+    val minimumBits = base.maxBitLength() - 1
     if (minimumBits > 0 && degree > bigIntOf((EXACT_WITNESS_POWER_BITS - 1) / minimumBits)) return null
     return power(base, degree, BigFraction.ONE, stop) { left, right ->
         if (boundedWitnessOperands(left, right, stop)) left * right else null
@@ -116,7 +115,7 @@ private inline fun <T> power(
     return value
 }
 
-private fun BigFraction.width(): Long = num.magnitudeBitLength().toLong() + den.magnitudeBitLength()
+private fun BigFraction.width(): Long = numeratorBitLength().toLong() + denominatorBitLength()
 
 private val FLOAT_ZERO = FloatInterval(0.0, 0.0)
 private val FLOAT_ONE = FloatInterval(1.0, 1.0)

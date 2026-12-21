@@ -11,7 +11,6 @@ import com.eignex.klause.solver.result.CheckedVariableCommit
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.VarRef
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.numbers.magnitudeBitLength
 import kotlin.math.floor
 import kotlin.math.nextDown
 import kotlin.math.nextUp
@@ -381,8 +380,8 @@ internal class LpCheckedDirectionalHistory(
         if (before === after || before == null || after == null) return 0L
         val a = before.value
         val b = after.value
-        val numeratorBits = maxOf(a.num.magnitudeBitLength(), b.num.magnitudeBitLength())
-        val denominatorBits = maxOf(a.den.magnitudeBitLength(), b.den.magnitudeBitLength())
+        val numeratorBits = maxOf(a.numeratorBitLength(), b.numeratorBitLength())
+        val denominatorBits = maxOf(a.denominatorBitLength(), b.denominatorBitLength())
         return (numeratorBits.toLong() + Int.SIZE_BITS - 1) / Int.SIZE_BITS +
             (denominatorBits.toLong() + Int.SIZE_BITS - 1) / Int.SIZE_BITS
     }

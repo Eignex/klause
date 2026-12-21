@@ -447,9 +447,14 @@ private class Dyadic(val man: BigInt, val exp: Int) {
 
         // Null when the denominator is not a power of two.
         fun of(value: BigFraction): Dyadic? {
-            val den = value.den
-            if (den != BIG_ONE shl (den.magnitudeBitLength() - 1)) return null
-            return Dyadic(value.num, 1 - den.magnitudeBitLength())
+            val bits = value.denominatorBitLength()
+            val denominator = value.denominatorLongOrNull()
+            if (denominator != null) {
+                if ((denominator and (denominator - 1L)) != 0L) return null
+            } else if (value.den != BIG_ONE shl (bits - 1)) {
+                return null
+            }
+            return Dyadic(value.num, 1 - bits)
         }
     }
 }

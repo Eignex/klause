@@ -23,7 +23,6 @@ import com.eignex.klause.lowering.integerPower
 import com.eignex.klause.lowering.logarithmicDeclarationPower
 import com.eignex.klause.lowering.positiveRationalPower
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.isZero
@@ -157,7 +156,7 @@ private fun QuadraticSourceBuilder.rationalPowerRow(
     val result = requireNotNull(column(function.result))
     val exponent = function.exponent
     val negative = exponent.signum() < 0
-    if (!negative && exponent.den == BIG_ONE) return null
+    if (!negative && exponent.isInteger) return null
     constrain(base, lower = SemanticRational.ZERO)
     val logarithmic = logarithmicDeclarationPower(base, exponent)
     val expected = logarithmic ?: run {

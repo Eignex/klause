@@ -9,7 +9,6 @@ import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.div
-import com.eignex.util.numbers.magnitudeBitLength
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.shl
@@ -43,8 +42,7 @@ internal class TranscendentalArithmetic(
         }
     }
 
-    private fun bits(value: BigFraction): Long =
-        maxOf(value.num.magnitudeBitLength(), value.den.magnitudeBitLength()).toLong()
+    private fun bits(value: BigFraction): Long = value.maxBitLength().toLong()
 
     private fun prepare(left: BigFraction, right: BigFraction) {
         step()
@@ -293,7 +291,7 @@ internal class TranscendentalArithmetic(
     private fun atanUnit(value: BigFraction, terms: Int): RationalEnclosure {
         val square = multiply(value, value)
         if (compactArctangentEnclosure && !value.isZero) {
-            val exponentGap = value.den.magnitudeBitLength().toLong() - value.num.magnitudeBitLength()
+            val exponentGap = value.denominatorBitLength().toLong() - value.numeratorBitLength()
             if (exponentGap > 2L * terms + 1) {
                 // Integrating t²/(1+t²) on [0,value] bounds the cubic correction between value³/4 and value³/3.
                 val cube = multiply(value, square)
@@ -328,7 +326,7 @@ internal class TranscendentalArithmetic(
         val center = divide(add(value.lower, value.upper), q(2))
         val radius = divide(add(value.upper, value.lower.negated()), q(2))
         if (radius >= BigFraction.ONE) return RationalEnclosure.UNIT
-        val magBits = (center.num.magnitudeBitLength() - center.den.magnitudeBitLength()).coerceAtLeast(0)
+        val magBits = (center.numeratorBitLength() - center.denominatorBitLength()).coerceAtLeast(0)
         val gridBits = minOf(maxOf(48, 2 * terms + 16), (maximumBits / (4 * terms + 8)).coerceAtLeast(32))
         val piBounds = if (magBits > 12) {
             dyadicPi(magBits + gridBits)
@@ -338,7 +336,7 @@ internal class TranscendentalArithmetic(
         val period = multiply(piBounds, RationalEnclosure.point(q(2)))
         val periodCenter = divide(add(period.lower, period.upper), q(2))
         val quotient = add(divide(center, periodCenter), divide(BigFraction.MINUS_ONE, q(2))).ceilInteger()
-        val turns = RationalEnclosure.point(BigFraction.of(quotient, q(1).den))
+        val turns = RationalEnclosure.point(BigFraction.of(quotient, BIG_ONE))
         // The integer turn count is exact, but pi is enclosed; retain that uncertainty in the reduced argument.
         val reduced = add(RationalEnclosure.point(center), negate(multiply(period, turns)))
         val rawArg = divide(add(reduced.lower, reduced.upper), q(2))

@@ -16,7 +16,6 @@ import com.eignex.klause.ir.SourceRationalPower
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.solver.evidence.SourceValue
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 
 /** Checked declaration-order coordinates and their original source objective value. */
@@ -117,7 +116,7 @@ internal fun checkLinearSourceWitness(
     for ((index, variable) in source.variableValues.withIndex()) {
         if (stoppedAfterVisit()) return LinearSourceCheck.Declined
         val value = values[index]
-        if (variable.integer && value.den != BIG_ONE) return reject()
+        if (variable.integer && !value.isInteger) return reject()
         if (index in source.binaryColumns && value != BigFraction.ZERO && value != BigFraction.ONE) return reject()
         if (!satisfies(value, variable.lower?.fraction(), variable.upper?.fraction(), BigFraction.ZERO, absolute)) {
             return reject()

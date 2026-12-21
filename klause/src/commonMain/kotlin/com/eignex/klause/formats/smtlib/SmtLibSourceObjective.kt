@@ -66,8 +66,7 @@ private fun QuadraticObjectiveSpec.affineObjective(
                 reals[variable.id.index] = value
             }
             is QuadraticVariable.Int, is QuadraticVariable.Bool -> {
-                if (coefficient.den != BIG_ONE || !coefficient.num.fitsLong()) return null
-                val value = coefficient.num.toLongExact()
+                val value = coefficient.toLongExactOrNull() ?: return null
                 if (variable is QuadraticVariable.Int) integers[variable.id.index] = value
                 else booleans[(variable as QuadraticVariable.Bool).id.index] = value
             }

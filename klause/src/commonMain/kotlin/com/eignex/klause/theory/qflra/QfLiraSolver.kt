@@ -94,8 +94,6 @@ import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.floorDiv
-import com.eignex.util.numbers.magnitudeBitLength
-import com.eignex.util.numbers.maxOf
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.toLongExact
 import kotlin.time.TimeSource
@@ -1220,14 +1218,13 @@ class ExactLiraSearchComponent internal constructor(
     }
 
     private fun hintScalar(value: BigFraction): Boolean {
-        val bits = maxOf(value.num.magnitudeBitLength(), value.den.magnitudeBitLength())
+        val bits = value.maxBitLength()
         operationAccounting?.charge(1L + bits / Long.SIZE_BITS)
         return bits <= MAX_POINT_HINT_BITS
     }
 
     private fun hintPreflight(left: BigFraction, right: BigFraction): Boolean {
-        val bits = maxOf(left.num.magnitudeBitLength(), left.den.magnitudeBitLength()).toLong() +
-            maxOf(right.num.magnitudeBitLength(), right.den.magnitudeBitLength()) + 2L
+        val bits = left.maxBitLength().toLong() + right.maxBitLength() + 2L
         if (bits > MAX_POINT_HINT_BITS * 2L + 2L) return false
         val words = bits / Long.SIZE_BITS + 1L
         operationAccounting?.charge(bits + words * words)
@@ -1505,7 +1502,7 @@ class ExactLiraSearchComponent internal constructor(
         var integral = !comparison.strict
         if (integral) {
             for (index in 0 until ordered.size) {
-                if (ordered.columnAt(index) < model.numRealVars || ordered.coefficientAt(index).den != BIG_ONE) {
+                if (ordered.columnAt(index) < model.numRealVars || !ordered.coefficientAt(index).isInteger) {
                     integral = false
                     break
                 }
@@ -2851,7 +2848,7 @@ class ExactLiraSearchComponent internal constructor(
                     value +=
                         coefficients.value[entry].asFraction() * point[model.numRealVars + coefficients.index[entry]]
                 }
-                if (!value.isInteger()) {
+                if (!value.isInteger) {
                     if (completeWithGmiTrial(gmiTrial, context)) return null
                     return registeredSplit(reduced, integer, value, context)
                 }
@@ -2894,7 +2891,7 @@ class ExactLiraSearchComponent internal constructor(
         if (gmiAttempted) return null
         gmiAttempted = true
         operationAccounting?.charge(model.numIntVars.toLong())
-        if ((model.numRealVars until point.size).all { point[it].isInteger() }) return null
+        if ((model.numRealVars until point.size).all { point[it].isInteger }) return null
         val stop = lpStop.shorten(0.25)
         val result = prepareSmtGmi(lp, basis, point, context, solveContext, stop, ::observeCompleteStage)
         return when (result) {
@@ -2961,8 +2958,7 @@ class ExactLiraSearchComponent internal constructor(
             return null
         sourceIntegerSplit(point, context)?.let { return it }
         val value = point[model.numRealVars + variable]
-        if (!value.isInteger() || !value.num.fitsLong()) return null
-        val preferred = value.num.toLongExact()
+        val preferred = value.toLongExactOrNull() ?: return null
         val lower = context.intLowerBound(variable) ?: return null
         val upper = context.intUpperBound(variable) ?: return null
         if (preferred !in lower..upper) return null
@@ -2993,7 +2989,7 @@ class ExactLiraSearchComponent internal constructor(
         if (point.size != model.numRealVars + model.numIntVars) return null
         for (integer in 0 until model.numIntVars) {
             val value = point[model.numRealVars + integer]
-            if (value.isInteger()) continue
+            if (value.isInteger) continue
             if (integer in finiteIntVars) {
                 val floor = floorDiv(value.num, value.den)
                 if (!floor.fitsLong() || floor >= bigIntOf(Long.MAX_VALUE)) return null
@@ -3037,14 +3033,14 @@ class ExactLiraSearchComponent internal constructor(
 
     private fun acceptWitness(point: List<BigFraction>): ExactLiraAssignment? {
         if (point.size != model.numRealVars + model.numIntVars ||
-            (0 until model.numIntVars).any { !point[model.numRealVars + it].isInteger() }
+            (0 until model.numIntVars).any { !point[model.numRealVars + it].isInteger }
         ) {
             return null
         }
         for (variable in 0 until model.numIntVars) {
             val domain = model.intDomainOrNull(variable) ?: continue
-            val value = point[model.numRealVars + variable].num
-            if (!value.fitsLong() || value.toLongExact() !in domain) return null
+            val value = point[model.numRealVars + variable].toLongExactOrNull() ?: return null
+            if (value !in domain) return null
         }
         val token = lpStop
         val bounded = context?.let { ctx ->
@@ -3171,8 +3167,8 @@ private fun LinearRow.activationUnder(bools: IntArray): Boolean? {
 private val WIDE_INTEGER_LIMIT = bigIntOf(1L shl 53)
 
 private fun List<ExactRationalInequality>.hasWideIntegerData(): Boolean = any { row ->
-    (row.rhs.den == BIG_ONE && row.rhs.num.abs() > WIDE_INTEGER_LIMIT) ||
+    (row.rhs.isInteger && row.rhs.num.abs() > WIDE_INTEGER_LIMIT) ||
         row.coefficients.any { coefficient ->
-            coefficient.den == BIG_ONE && coefficient.num.abs() > WIDE_INTEGER_LIMIT
+            coefficient.isInteger && coefficient.num.abs() > WIDE_INTEGER_LIMIT
         }
 }

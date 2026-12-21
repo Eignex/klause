@@ -52,7 +52,7 @@ internal fun QuadraticSourceBuilder.positiveRationalPower(
 }
 
 internal fun QuadraticSourceBuilder.logarithmicDeclarationPower(base: Int, exponent: BigFraction): Int? {
-    val roots = exponent.den.magnitudeBitLength() - 1
+    val roots = exponent.denominatorBitLength() - 1
     // The full logarithmic graph needs at most seven links, including the zero case.
     if (roots <= 7 || exponent.den != (BIG_ONE shl roots) ||
         BigFraction.ofDouble(exponent.toDouble()) != exponent

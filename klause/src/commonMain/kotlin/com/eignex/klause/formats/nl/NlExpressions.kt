@@ -25,7 +25,6 @@ import com.eignex.klause.lowering.PolynomialRealLowering.Companion.product
 import com.eignex.klause.lowering.PolynomialRealLowering.Companion.rational
 import com.eignex.klause.lowering.PolynomialRealLowering.Companion.relation
 import com.eignex.klause.lowering.PolynomialRealLowering.Companion.sum
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.bigIntOf
@@ -186,7 +185,7 @@ internal class NlExpressions(
     ): PolynomialRealFormula? {
         if (base.negativeZero == FALSE) return FALSE
         val degree = rational(exponent) ?: return null
-        if (degree.den != BIG_ONE || degree.signum() <= 0 || degree.num.rem(bigIntOf(2L)).isZero()) return FALSE
+        if (!degree.isInteger || degree.signum() <= 0 || degree.num.rem(bigIntOf(2L)).isZero()) return FALSE
         return base.negativeZero
     }
 
@@ -231,7 +230,7 @@ internal class NlExpressions(
         val numerator = if (negative) -fixedExponent.num else fixedExponent.num
         if (fixedExponent.isZero || fixedBase == BigFraction.ONE) return NlExpressionValue.Number(ONE, domain)
         if (fixedBase?.isZero == true) return NlExpressionValue.Number(ZERO, if (negative) FALSE else domain)
-        if (fixedExponent.den == BIG_ONE) {
+        if (fixedExponent.isInteger) {
             val raised = sourcePower(base, numerator, foldConstant = true)
             val defined = and(listOf(domain, raised.domain))
             return if (negative) divide(ONE, raised.expression, defined)
@@ -239,7 +238,7 @@ internal class NlExpressions(
         }
         if (fixedBase != null && fixedBase.signum() < 0) return NlExpressionValue.Number(ZERO, FALSE)
         if (!exact) {
-            if (fixedExponent.den == com.eignex.util.numbers.BIG_TWO) {
+            if (fixedExponent.denominatorLongOrNull() == 2L) {
                 val root = squareRoot(NlExpressionValue.Number(base, domain))
                 val raised = sourcePower(root.expression, numerator, foldConstant = true)
                 val defined = and(listOf(root.domain, raised.domain))

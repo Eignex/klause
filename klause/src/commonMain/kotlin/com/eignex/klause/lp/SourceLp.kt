@@ -32,7 +32,6 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.cancelledWhen
 import com.eignex.klause.util.workScheduled
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.magnitudeBitLength
 import kotlin.time.ComparableTimeMark
 import kotlin.time.Duration.Companion.nanoseconds
 import kotlin.time.TimeSource.Monotonic
@@ -301,8 +300,8 @@ internal class SourceLpBudget(
             var bits = 0L
             fun admit(number: BigFraction): Boolean {
                 if (token()) return false
-                val numerator = number.num.magnitudeBitLength()
-                val denominator = number.den.magnitudeBitLength()
+                val numerator = number.numeratorBitLength()
+                val denominator = number.denominatorBitLength()
                 if (numerator > 4096 || denominator > 4096) {
                     onDecline("ScalarWidth")
                     return false
@@ -592,8 +591,7 @@ internal class SourceLp(
     }
 }
 
-internal fun BigFraction.admittedSourceScalar(): Boolean =
-    num.magnitudeBitLength() <= 4096 && den.magnitudeBitLength() <= 4096
+internal fun BigFraction.admittedSourceScalar(): Boolean = maxBitLength() <= 4096
 
 internal fun List<BigFraction>.admittedSourcePoint(): Boolean = all { it.admittedSourceScalar() }
 

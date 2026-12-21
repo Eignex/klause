@@ -7,7 +7,6 @@ import com.eignex.klause.solver.search.SearchAtomPremise
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.PollStride
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.magnitudeBitLength
 
 internal data class ExplainedLinearBound(
     val value: BigFraction,
@@ -126,7 +125,7 @@ internal fun partialLinearActivityImplication(
 internal class PartialImplicationArithmetic(private val stop: ExecutionControl) {
     private val stride = PollStride()
     fun admit(value: BigFraction): Boolean {
-        val bits = maxOf(value.num.magnitudeBitLength(), value.den.magnitudeBitLength())
+        val bits = value.maxBitLength()
         stop.charge(1L + bits / Long.SIZE_BITS)
         return bits <= MAX_BITS && !(stride.due() && stop())
     }

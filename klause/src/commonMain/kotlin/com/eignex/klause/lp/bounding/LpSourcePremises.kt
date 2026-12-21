@@ -17,7 +17,6 @@ import com.eignex.klause.solver.search.SourceBoundAtom
 import com.eignex.klause.solver.search.SourceBoundPredicate
 import com.eignex.klause.solver.search.SourceBoundTerm
 import com.eignex.klause.solver.search.explainAtoms
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 
 internal class LpSourcePremises(private val root: Any) {
@@ -104,7 +103,7 @@ internal fun lpIntegerBranch(
     context: SearchContext,
     registered: Boolean,
 ): List<SearchDecision>? {
-    if (value.den == BIG_ONE) return null
+    if (value.isInteger) return null
     if (registered) {
         return SourceBoundAtom.integerSplit(
             context,

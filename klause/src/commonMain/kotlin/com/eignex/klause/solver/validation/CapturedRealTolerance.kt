@@ -38,7 +38,6 @@ import com.eignex.util.collections.IntDisjointSet
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
-import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.div
 import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.magnitudeBitLength
@@ -49,7 +48,7 @@ import com.eignex.util.numbers.toLongExact
 
 internal fun Factor.hasCapturedLinearTolerance(): Boolean = this is Linear
 
-private val STRICT_REAL_MARGIN = BigFraction.of(BIG_ONE, bigIntOf(1_000_000))
+private val STRICT_REAL_MARGIN = BigFraction.of(1L, 1_000_000L)
 
 // A positive tolerance uses MiniZinc's float_lt_EPS margin independently of its feasibility slack.
 internal fun SourceTolerance?.strictMargin(): BigFraction =
@@ -565,7 +564,7 @@ private fun rationalPower(value: BigFraction, exponent: Int, cancellation: Execu
     return result
 }
 
-private fun BigFraction.width(): Long = num.magnitudeBitLength().toLong() + den.magnitudeBitLength()
+private fun BigFraction.width(): Long = numeratorBitLength().toLong() + denominatorBitLength()
 
 // `[lower, upper]` around `magnitude^exponent` for a positive `magnitude`, each product rounded outward to `bits`
 // significant bits; null when cancelled or when the bracket leaves the range a fraction can hold.
@@ -588,7 +587,7 @@ private fun powerBracket(
         val product = Dyadic(left.mantissa * right.mantissa, left.exponent + right.exponent)
         return round(product, up).takeIf { kotlin.math.abs(it.exponent) <= POWER_EXPONENT_RANGE }
     }
-    val shift = magnitude.num.magnitudeBitLength() - magnitude.den.magnitudeBitLength() - bits
+    val shift = magnitude.numeratorBitLength() - magnitude.denominatorBitLength() - bits
     val floor = if (shift >= 0) magnitude.num / (magnitude.den shl shift)
     else (magnitude.num shl -shift) / magnitude.den
     var lowBase = Dyadic(floor, shift.toLong())
@@ -617,7 +616,7 @@ private class Dyadic(val mantissa: BigInt, val exponent: Long) {
 }
 
 // A lower bound on `log2(this)` for a positive fraction, which lies below `2^(log2Floor() + 2)`.
-private fun BigFraction.log2Floor(): Long = num.magnitudeBitLength().toLong() - den.magnitudeBitLength() - 1
+private fun BigFraction.log2Floor(): Long = numeratorBitLength().toLong() - denominatorBitLength() - 1
 
 // Powers up to this many bits are formed exactly; wider ones are bracketed from this many significant bits upward.
 internal const val EXACT_WITNESS_POWER_BITS = 1L shl 16

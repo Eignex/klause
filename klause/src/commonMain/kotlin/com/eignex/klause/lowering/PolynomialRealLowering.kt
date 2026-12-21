@@ -8,7 +8,6 @@ import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.pollStop
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.magnitudeBitLength
 
 internal class PolynomialRealLowering(
     firstAuxiliaryReal: Int,
@@ -89,9 +88,7 @@ internal class PolynomialRealLowering(
                 1 -> base
                 else -> {
                     val coefficient = rational(base) ?: return PolynomialExpression.Power(base, exponent)
-                    val minimumBits = maxOf(
-                        coefficient.num.magnitudeBitLength(), coefficient.den.magnitudeBitLength(),
-                    ) - 1L
+                    val minimumBits = coefficient.maxBitLength() - 1L
                     if (minimumBits * exponent + 1 > Int.MAX_VALUE) return PolynomialExpression.Power(base, exponent)
                     var value = BigFraction.ONE
                     var factor = coefficient

@@ -408,7 +408,7 @@ internal class NonlinearIntegerCursor(
 
     private fun integral(assignment: QfNraAssignment): Boolean = coordinates.all {
         arithmetic.step()
-        assignment.realValue(it).rational?.den == BIG_ONE
+        assignment.realValue(it).rational?.isInteger == true
     }
 
     private fun checked(assignment: QfNraAssignment): Boolean =

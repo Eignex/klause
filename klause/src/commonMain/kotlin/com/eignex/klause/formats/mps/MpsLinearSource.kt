@@ -17,7 +17,6 @@ import com.eignex.klause.solver.validation.LinearSourceCheck
 import com.eignex.klause.solver.validation.LinearSourceWitness
 import com.eignex.klause.solver.validation.checkLinearSourceWitness
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 
 /**
@@ -183,7 +182,7 @@ internal class MpsRowCoefficientPolicy(magnitudes: SourceMagnitudes) {
         }
         val drop = when {
             !dropsSmall -> false
-            smallBelowOne && fraction.den === BIG_ONE -> sign == 0
+            smallBelowOne && fraction.isInteger -> sign == 0
             sign < 0 -> fraction >= negativeSmall
             else -> fraction <= small
         }
