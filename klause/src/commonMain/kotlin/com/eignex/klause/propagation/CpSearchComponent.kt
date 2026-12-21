@@ -695,7 +695,7 @@ class CpSearchComponent(
     }
 
     // Native level standing for shared level `sharedLevel`.
-    fun nativeLevelOf(sharedLevel: Int): Int =
+    internal fun nativeLevelOf(sharedLevel: Int): Int =
         if (sharedLevel < nativeLevelBySharedLevel.size) nativeLevelBySharedLevel[sharedLevel] else sharedRootLevel
 
     /** Shared level corresponding to the latest native level not above [nativeLevel]. */
