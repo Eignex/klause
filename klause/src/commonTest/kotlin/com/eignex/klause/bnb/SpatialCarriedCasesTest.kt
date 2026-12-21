@@ -8,8 +8,6 @@ import com.eignex.klause.formats.flatzinc.linearObjective
 import com.eignex.klause.formats.flatzinc.parseFlatZincWithMetadata
 import com.eignex.klause.formats.lp.Lp
 import com.eignex.klause.formats.mps.Mps
-import com.eignex.klause.formats.mps.numericalFunctionSource
-import com.eignex.klause.formats.mps.toQuadraticSourceProblem
 import com.eignex.klause.formats.nl.AmplNl
 import com.eignex.klause.formats.nl.AmplNlWitnessCheck
 import com.eignex.klause.ir.IntDomain
@@ -58,9 +56,8 @@ class SpatialCarriedCasesTest {
         operation: ExecutionOperation,
         nodeLimit: Long = 10_000L,
     ): SourceExecutionResult {
-        val source = requireNotNull(Lp.parse(lpText).numericalFunctionSource())
         val inv = SourceSetup.prepare(
-            SourceSetupRequest(SourceAttachment(source, ProblemSettings()), operation, FiniteEngine.FIXED),
+            SourceSetupRequest(SourceAttachment(Lp.parse(lpText), ProblemSettings()), operation, FiniteEngine.FIXED),
         )
         return SourceSetup.execute(
             SourceExecutionRequest(
@@ -93,11 +90,8 @@ class SpatialCarriedCasesTest {
         functions: Boolean = false,
     ): SourceExecutionResult {
         val model = Mps.parse(mpsText)
-        val source = requireNotNull(
-            if (functions) model.numericalFunctionSource() else model.toQuadraticSourceProblem(),
-        )
         val inv = SourceSetup.prepare(
-            SourceSetupRequest(SourceAttachment(source, ProblemSettings()), operation, FiniteEngine.FIXED),
+            SourceSetupRequest(SourceAttachment(model, ProblemSettings()), operation, FiniteEngine.FIXED),
         )
         return SourceSetup.execute(
             SourceExecutionRequest(
@@ -1185,10 +1179,9 @@ class SpatialCarriedCasesTest {
         val exactOverrides = com.eignex.klause.ir.SemanticOverrides(
             feasibilityTolerance = com.eignex.klause.ir.SourceTolerance(),
         )
-        val exactSource = requireNotNull(Lp.parse(lp, overrides = exactOverrides).functionSource())
         val exactInv = SourceSetup.prepare(
             SourceSetupRequest(
-                SourceAttachment(exactSource.problem, ProblemSettings()),
+                SourceAttachment(Lp.parse(lp, overrides = exactOverrides), ProblemSettings()),
                 ExecutionOperation.OPTIMIZE,
                 FiniteEngine.BACKTRACK,
             ),

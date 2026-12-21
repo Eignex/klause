@@ -123,7 +123,7 @@ internal class MpsGeneralConstraints {
         if (piecewise) {
             val x = input ?: mpsError("GENCONS is missing the PWL input column")
             val y = result ?: mpsError("GENCONS is missing the PWL result column")
-            constraints += MipPiecewiseLinear(x, y, points, ::mpsError)
+            constraints += MipPiecewiseLinear(x, y, points.toList())
             piecewise = false
             input = null
             points.clear()
@@ -131,7 +131,7 @@ internal class MpsGeneralConstraints {
             val operation = requireNotNull(type)
             val output = result ?: mpsError("GENCONS is missing the result column for $operation")
             val norm = mipFunctionalNorm(operation, output, arguments, ::mpsError)
-            if (norm == null) constraints += MipGeneralConstraint(operation, output, arguments, ::mpsError)
+            if (norm == null) constraints += MipGeneralConstraint(operation, output, arguments.toList())
             else functions += norm
             type = null
             arguments.clear()

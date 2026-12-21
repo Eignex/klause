@@ -3,8 +3,10 @@ package com.eignex.klause.cli.mode
 import com.eignex.klause.cli.config.OutputFormat
 import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.cli.driver.Solvable
+import com.eignex.klause.cli.driver.SourceRendering
 import com.eignex.klause.cli.driver.interruptedSolvable
 import com.eignex.klause.cli.driver.linearSourceSolvable
+import com.eignex.klause.cli.driver.preparedSourceSolvable
 import com.eignex.klause.cli.output.BufferedArithmeticOutput
 import com.eignex.klause.cli.output.OutputProtocol
 import com.eignex.klause.cli.output.ParsedWitness
@@ -14,17 +16,27 @@ import com.eignex.klause.cli.output.linearFeasibilityRowScale
 import com.eignex.klause.cli.output.linearNumericalSemantics
 import com.eignex.klause.cli.output.linearOptimalityTolerance
 import com.eignex.klause.cli.output.parseKeyValueWitness
+import com.eignex.klause.formats.MipPreparedMetadata
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.LinearSourceProblem
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.ir.SourceFormat
+import com.eignex.klause.ir.Term
+import com.eignex.klause.ir.TranscendentalProblem
 import com.eignex.klause.solver.evidence.SourceValue
+import com.eignex.klause.solver.pipeline.DeferredSource
+import com.eignex.klause.solver.pipeline.ExecutionOperation
 import com.eignex.klause.solver.pipeline.FiniteSolveOutcome
 import com.eignex.klause.solver.pipeline.LinearSourceConclusion
 import com.eignex.klause.solver.pipeline.LinearSourceOutcome
+import com.eignex.klause.solver.pipeline.OpenTheoryAssignment
 import com.eignex.klause.solver.pipeline.SourceAttachment
 import com.eignex.klause.solver.pipeline.SourceExecutionResult
+import com.eignex.klause.solver.pipeline.SourceSetup
+import com.eignex.klause.solver.pipeline.SourceSetupRequest
+import com.eignex.klause.solver.result.LpStats
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.solver.result.SolveStats
 import com.eignex.klause.solver.result.TerminationReason
@@ -63,16 +75,95 @@ internal abstract class LinearSourceSession(private val format: SourceFormat) : 
     ): Solvable = solveCapturedSource(SourceAttachment(source, context.config.problemSettings()),
         rowNames, context, elapsedMs)
 
-    protected fun <T : Any> solveExactMip(
+    protected fun solveDeferredMip(
+        model: DeferredSource,
         context: RunContext,
         start: TimeMark,
-        solve: (T, RunContext, Long) -> Solvable,
-        capture: (ExecutionControl) -> T?,
+        analyticOnDecline: Boolean = false,
     ): Solvable {
-        val source = context.routingPreparationCancellation().use { scope -> capture(scope.control) }
-        val elapsed = start.elapsedNow().inWholeMilliseconds
-        if (source == null) return interruptedSolvable(TerminationReason.Timeout, elapsed)
-        return solve(source, context, elapsed)
+        val attachment = SourceAttachment(model, context.config.problemSettings())
+        val operation = when {
+            attachment.embeddedObjectiveSense != null -> ExecutionOperation.OPTIMIZE
+            context.options.allSolutions || (context.options.solutionCap ?: 1L) > 1L -> ExecutionOperation.ENUMERATE
+            else -> ExecutionOperation.SATISFY
+        }
+        var lpStats = LpStats()
+        val invocation = context.routingPreparationCancellation().use { scope ->
+            val request = SourceSetupRequest(
+                attachment,
+                operation,
+                context.resolvedEngine(),
+                maximize = attachment.embeddedObjectiveSense == ObjectiveSense.MAXIMIZE,
+                cancellation = scope.control,
+                boundCancellation = context.routingCancellation(),
+                linearToleranceEnvelope = context.options.sourceOptions.linearToleranceEnvelope,
+            )
+            SourceSetup.prepare(request, onLpStats = { lpStats = it })
+        }
+        val elapsedMs = start.elapsedNow().inWholeMilliseconds
+        context.logRoute(invocation.route, elapsedMs)
+        val metadata = invocation.deferredMetadata as? MipPreparedMetadata
+        describeSource(
+            model.semantics,
+            metadata?.rowNames.orEmpty(),
+            context,
+            analytic = metadata?.analytic ?: analyticOnDecline,
+        )
+        warnDroppedCoefficients(model.semantics, metadata, context.diagnostic)
+        return deferredMipSolvable(invocation, metadata, lpStats, elapsedMs)
+    }
+
+    private fun deferredMipSolvable(
+        invocation: com.eignex.klause.solver.pipeline.PreparedSourceInvocation,
+        metadata: MipPreparedMetadata?,
+        lpStats: LpStats,
+        elapsedMs: Long,
+    ): Solvable {
+        val original = invocation.source.originalSource
+        if (original is LinearSourceProblem || original is QuadraticSourceProblem) {
+            val output = state
+            return Solvable(
+                finite = null,
+                render = { error("linear source publication requires its checked original coordinates") },
+                objectiveValue = null,
+                rendering = SourceRendering.LinearSource(invocation) { witness ->
+                    output.witness = witness
+                    renderLinearSourceWitness(witness)
+                },
+                routingLpStats = lpStats,
+                routingElapsedMs = elapsedMs,
+                sourceInvocation = invocation,
+            )
+        }
+        val functionColumns = metadata?.functionColumnNames
+        if (original is TranscendentalProblem && functionColumns != null) {
+            val render = exactFunctionRenderer(original, functionColumns)
+            return preparedSourceSolvable(
+                invocation,
+                render = { error("source requires its exact coordinate renderer") },
+                renderOpen = render,
+                routingLpStats = lpStats,
+                routingElapsedMs = elapsedMs,
+            )
+        }
+        val exactColumns = metadata?.exactColumns
+        if (exactColumns != null) {
+            val render = exactColumnRenderer(exactColumns)
+            return preparedSourceSolvable(
+                invocation,
+                render = { render(OpenTheoryAssignment.Sampled(it)) },
+                renderOpen = render,
+                routingLpStats = lpStats,
+                routingElapsedMs = elapsedMs,
+            )
+        }
+        return preparedSourceSolvable(
+            invocation,
+            render = { error("declined deferred MIP source has no coordinate renderer") },
+            renderOpen = { error("declined deferred MIP source has no coordinate renderer") },
+            routingLpStats = lpStats,
+            routingElapsedMs = elapsedMs,
+        )
     }
 
     protected fun solveNumericalQuadraticSource(
@@ -144,6 +235,56 @@ internal abstract class LinearSourceSession(private val format: SourceFormat) : 
     }
 
     final override fun parseWitness(rendered: String): ParsedWitness = parseKeyValueWitness(rendered)
+}
+
+private fun warnDroppedCoefficients(
+    semantics: EffectiveSourceSemantics,
+    metadata: MipPreparedMetadata?,
+    diagnostic: (String) -> Unit,
+) {
+    if (metadata == null || metadata.droppedCoefficients <= 0L) return
+    val threshold = semantics.effective.magnitudes?.smallCoefficient ?: return
+    diagnostic(
+        "klause-cli: warning: dropped ${metadata.droppedCoefficients} MPS constraint coefficients of " +
+            "magnitude at most ${threshold.numerator}/${threshold.denominator}; " +
+            "--source-small-coefficient 0 keeps them and " +
+            "--source-small-coefficient <N> sets a higher or lower threshold",
+    )
+}
+
+private fun exactFunctionRenderer(
+    problem: TranscendentalProblem,
+    columnNames: List<String>,
+): (OpenTheoryAssignment) -> String {
+    val integers = problem.intVarNames
+    val reals = problem.realVarNames
+    return { point ->
+        buildString {
+            append("v")
+            for (name in columnNames) {
+                val integer = integers[name]
+                val value = if (integer != null) point.intValue(integer) else point.realValue(reals.getValue(name))
+                append(" $name=$value")
+            }
+        }
+    }
+}
+
+private fun exactColumnRenderer(columns: Map<String, Int>): (OpenTheoryAssignment) -> String = { point ->
+    buildString {
+        append("v")
+        for ((name, column) in columns) {
+            val value = when {
+                Term.isReal(column) -> point.realValue(Term.realVar(column))
+                Term.isBool(column) -> {
+                    val lit = Term.lit(column)
+                    if (Lit.evaluate(lit, point.boolValue(Lit.variable(lit)))) "1" else "0"
+                }
+                else -> point.intValue(Term.intVar(column))
+            }
+            append(" $name=$value")
+        }
+    }
 }
 
 private class LinearSourceOutputState(

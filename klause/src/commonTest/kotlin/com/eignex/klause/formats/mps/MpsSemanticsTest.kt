@@ -217,7 +217,7 @@ class MpsSemanticsTest {
     @Test
     fun `declared range defaults should apply to parsed unranged declarations`() {
         val source = Mps.parse("ROWS\n N COST\nCOLUMNS\n X COST 1\nENDATA").copy(
-            semantics = mpsSemantics.copy(undeclaredReals = UndeclaredRealBounds(lower = SemanticRational.ONE)),
+            declaredSemantics = mpsSemantics.copy(undeclaredReals = UndeclaredRealBounds(lower = SemanticRational.ONE)),
         )
 
         val compiled = source.toProblem()
@@ -225,7 +225,7 @@ class MpsSemanticsTest {
         val linear = assertNotNull(source.toLinearSourceProblem())
         assertNotNull(linear.checkMpsWitness(listOf(BigFraction.ONE)))
         assertNull(linear.checkMpsWitness(listOf(BigFraction.ZERO)))
-        assertSame(source.semantics, compiled.semantics.declared)
+        assertSame(source.declaredSemantics, compiled.semantics.declared)
     }
 
     @Test
@@ -266,9 +266,9 @@ class MpsSemanticsTest {
 
         val compiled = source.toProblem()
 
-        assertEquals(SourceFormat.MPS, source.semantics.format)
-        assertEquals(NumericAuthority.BINARY64_LITERALS, source.semantics.numericAuthority)
-        assertEquals(source.semantics, compiled.semantics.declared)
+        assertEquals(SourceFormat.MPS, source.declaredSemantics.format)
+        assertEquals(NumericAuthority.BINARY64_LITERALS, source.declaredSemantics.numericAuthority)
+        assertEquals(source.declaredSemantics, compiled.semantics.declared)
         assertSame(compiled.semantics, compiled.model.semantics)
         assertTrue(compiled.semantics.relaxesFeasibility)
     }
@@ -296,7 +296,7 @@ class MpsSemanticsTest {
         )
 
         for (policy in policies) {
-            assertFailsWith<IllegalArgumentException> { source.copy(semantics = policy) }
+            assertFailsWith<IllegalArgumentException> { source.copy(declaredSemantics = policy) }
         }
     }
 

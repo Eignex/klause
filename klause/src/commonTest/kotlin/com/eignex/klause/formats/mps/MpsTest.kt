@@ -1,10 +1,13 @@
 package com.eignex.klause.formats.mps
 
 import com.eignex.klause.ir.ObjectiveSense
+import com.eignex.klause.ir.ProblemSettings
+import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SemanticRational.Companion.ofLong
 import com.eignex.klause.ir.SourceTolerance
+import com.eignex.klause.solver.pipeline.DeferredSourceOutcome
 import com.eignex.klause.util.perCharSource
 import com.eignex.util.io.CharSource
 import com.eignex.util.io.StringCharSource
@@ -13,15 +16,21 @@ import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class MpsTest {
 
+    private fun MpsModel.preparedQuadratic(): QuadraticSourceProblem {
+        val ready = assertIs<DeferredSourceOutcome.Ready>(prepare(ProblemSettings()))
+        return assertIs<QuadraticSourceProblem>(ready.attachment.originalSource)
+    }
+
     @Test
     fun `a semiinteger exponent with an empty active lattice should supply zero`() {
-        val source = Mps.parse(semiIntegerPower).numericalFunctionSource()
+        val source = Mps.parse(semiIntegerPower).preparedQuadratic()
 
         assertNotNull(source)
     }
@@ -31,7 +40,7 @@ class MpsTest {
         val tolerance = SourceTolerance(SemanticRational.of(bigIntOf(1), bigIntOf(4)))
         val model = Mps.parse(semiIntegerPower, SemanticOverrides(feasibilityTolerance = tolerance))
 
-        val source = assertNotNull(model.numericalFunctionSource())
+        val source = model.preparedQuadratic()
 
         assertTrue(source.definitions.any { it is com.eignex.klause.ir.QuadraticSourceDefinition.Logarithm })
         assertTrue(source.definitions.any { it is com.eignex.klause.ir.QuadraticSourceDefinition.Exponential })
@@ -59,7 +68,7 @@ class MpsTest {
             """.trimIndent(),
         )
 
-        val source = assertNotNull(model.numericalFunctionSource())
+        val source = model.preparedQuadratic()
 
         assertTrue(source.definitions.any { it is com.eignex.klause.ir.QuadraticSourceDefinition.Logarithm })
         assertTrue(source.definitions.any { it is com.eignex.klause.ir.QuadraticSourceDefinition.Exponential })
@@ -133,7 +142,7 @@ class MpsTest {
             """.trimIndent(),
         )
 
-        val rows = assertNotNull(model.numericalFunctionSource()).linearized.rows
+        val rows = model.preparedQuadratic().linearized.rows
         assertEquals(listOf("FIRST", "PLUS"), model.rowNames)
         assertEquals(listOf(null to ofLong(3), ofLong(4) to ofLong(4)), rows.map { it.lower to it.upper })
     }
@@ -162,9 +171,9 @@ class MpsTest {
                 VARIABLE  x  0
             ENDATA
             """.trimIndent(),
-        ).numericalFunctionSource()
+        ).preparedQuadratic()
 
-        assertEquals(listOf("x", "z"), assertNotNull(source).variables.map { it.name })
+        assertEquals(listOf("x", "z"), source.variables.map { it.name })
     }
 
     @Test

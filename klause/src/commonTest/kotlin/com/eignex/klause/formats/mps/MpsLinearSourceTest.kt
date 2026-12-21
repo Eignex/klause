@@ -164,7 +164,7 @@ class MpsLinearSourceTest {
 
         val captured = assertNotNull(source.toLinearSourceProblem())
 
-        assertEquals(source.semantics.numericAuthority, captured.semantics.declared.numericAuthority)
+        assertEquals(source.declaredSemantics.numericAuthority, captured.semantics.declared.numericAuthority)
         val coefficient = assertNotNull(captured.objective).terms.single().coefficient
         assertEquals(BigFraction.ofDouble(0.1), BigFraction.of(coefficient.numerator, coefficient.denominator))
     }

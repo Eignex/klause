@@ -6,7 +6,7 @@ import com.eignex.klause.formats.MipGeneralRelation
 import com.eignex.klause.formats.MipOrderedSet
 import com.eignex.util.numbers.BigFraction
 
-internal class MpsExtensions(
+internal data class MpsExtensions(
     val semiColumns: Set<String>,
     val orderedSets: List<MipOrderedSet>,
     val general: List<MipGeneralRelation> = emptyList(),
@@ -18,6 +18,8 @@ internal class MpsOrderedSets {
     private val sets = ArrayList<MipOrderedSet>()
     private var name: String? = null
     private var adjacentPair = false
+    private var hasExplicitWeights = false
+    private var hasOmittedWeights = false
     private val members = ArrayList<Pair<String, BigFraction?>>()
 
     fun read(fields: List<String>, offset: Int, columnExists: (String) -> Boolean, weight: (String) -> BigFraction) {
@@ -35,21 +37,23 @@ internal class MpsOrderedSets {
             name = second ?: "SOS${sets.size + 1}"
             adjacentPair = type == "S2"
         } else {
-            if (name == null) mpsError("SOS member '$first' is missing its set declaration")
+            val label = name ?: mpsError("SOS member '$first' is missing its set declaration")
             if (!columnExists(first)) mpsError("SOS references unknown column '$first'")
-            members.add(first to second?.let(weight))
+            val parsedWeight = second?.let(weight)
+            if (parsedWeight != null) hasExplicitWeights = true else hasOmittedWeights = true
+            if (hasExplicitWeights && hasOmittedWeights) {
+                mpsError("ordered set '$label' mixes explicit and omitted weights")
+            }
+            members.add(first to parsedWeight)
         }
     }
 
     fun finishSet() {
         val label = name ?: return
-        val hasWeights = members.any { it.second != null }
-        val ordered = members.mapIndexed { index, (member, weight) ->
-            member to (weight ?: if (!hasWeights) BigFraction.ofLong(index + 1L)
-            else mpsError("ordered set '$label' mixes explicit and omitted weights"))
-        }
-        sets += MipOrderedSet(label, adjacentPair, ordered, ::mpsError)
+        sets += MipOrderedSet(label, adjacentPair, members.toList(), explicitWeights = hasExplicitWeights)
         name = null
+        hasExplicitWeights = false
+        hasOmittedWeights = false
         members.clear()
     }
 

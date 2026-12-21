@@ -19,6 +19,11 @@ import com.eignex.klause.solver.validation.checkLinearSourceWitness
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 
+internal class CapturedMpsLinearSource(
+    val source: LinearSourceProblem,
+    val droppedCoefficients: Long,
+)
+
 /**
  * Capture MPS numbers and effective declarations before constructing an engine view.
  * A parsed model defaults to its parse overrides. Changing between zero and positive tolerance requires reparsing.
@@ -29,9 +34,14 @@ fun MpsModel.toLinearSourceProblem(
     cancellation: ExecutionControl = ExecutionControl.Never,
 ): LinearSourceProblem? {
     if (cancellation()) return null
-    if (hasFunctionConstraints) throw MpsLoweringException("function constraints require functionSource")
-    if (isQuadratic) throw MpsLoweringException("quadratic terms require MpsModel.toProblem")
-    return captureLinearSource(resolveCapture(semanticOverrides), cancellation)
+    if (hasFunctionConstraints) throw MpsLoweringException("function constraints require deferred preparation")
+    when (rawQuadratics?.resolve(cancellation)) {
+        null, MpsQuadraticResolution.Empty -> Unit
+        MpsQuadraticResolution.Cancelled -> return null
+        is MpsQuadraticResolution.Resolved ->
+            throw MpsLoweringException("quadratic terms require MpsModel.toProblem or SourceAttachment")
+    }
+    return captureLinearSource(resolveCapture(semanticOverrides), cancellation)?.source
 }
 
 /**
@@ -49,7 +59,7 @@ fun LinearSourceProblem.checkMpsWitness(
 internal fun MpsModel.captureLinearSource(
     policy: EffectiveSourceSemantics,
     cancellation: ExecutionControl,
-): LinearSourceProblem? {
+): CapturedMpsLinearSource? {
     if (cancellation()) return null
     val numbers = sourceNumbers()
     val binaryNames = extensions?.general?.flatMapTo(HashSet()) { it.binaryColumns }.orEmpty()
@@ -75,15 +85,18 @@ internal fun MpsModel.captureLinearSource(
                     throw MpsLoweringException("a logical operand cannot be semi-continuous")
                 }
                 checkNotNull(binaryColumns).add(index)
-                declaration.copy(integer = true,
+                declaration.copy(
+                    integer = true,
                     lower = maxOf(lowerValue ?: SemanticRational.ZERO, SemanticRational.ZERO),
-                    upper = minOf(upperValue ?: SemanticRational.ONE, SemanticRational.ONE))
+                    upper = minOf(upperValue ?: SemanticRational.ONE, SemanticRational.ONE),
+                )
             }
 
             in semiColumns -> declaration.captureSemiRange(index, extensionRows) { throw MpsLoweringException(it) }
             else -> declaration
         }
     }
+    var droppedCoefficients = 0L
     val rows = ArrayList<LinearSourceRow>(constraints.size)
     for ((index, row) in constraints.withIndex()) {
         cancellation.charge(1L)
@@ -94,7 +107,11 @@ internal fun MpsModel.captureLinearSource(
             cancellation.charge(1L)
             if (cancellation()) return null
             val fraction = if (decimals == null) row.coeffs[entry].binaryMpsFraction() else decimals[entry].fraction
-            val coefficient = coefficients.retained(fraction, variables[row.indices[entry]].name, row.name) ?: continue
+            val coefficient = coefficients.retained(fraction, variables[row.indices[entry]].name, row.name)
+            if (coefficient == null) {
+                droppedCoefficients++
+                continue
+            }
             terms += LinearSourceTerm(row.indices[entry], coefficient)
         }
         val (lower, upper) = numbers?.constraintBounds?.get(index)
@@ -102,8 +119,10 @@ internal fun MpsModel.captureLinearSource(
         val lowerValue = lower.finiteMps(infinite)?.let(SemanticRational::fromFraction)
         val upperValue = if (upper === lower) lowerValue
         else upper.finiteMps(infinite)?.let(SemanticRational::fromFraction)
-        rows += LinearSourceRow(terms, lowerValue, upperValue,
-            row.indicator?.let { LinearSourceIndicator(it.column, it.whenOne) })
+        rows += LinearSourceRow(
+            terms, lowerValue, upperValue,
+            row.indicator?.let { LinearSourceIndicator(it.column, it.whenOne) },
+        )
     }
     val original = objective
     val objective = if (original.name.isEmpty() && original.indices.isEmpty() &&
@@ -122,8 +141,9 @@ internal fun MpsModel.captureLinearSource(
     }
     if (cancellation()) return null
     if (!captureExtensions(extensionRows, cancellation)) return null
-    return LinearSourceProblem(declarations, rows, objective, policy, binaryColumns.orEmpty(), extensionRows)
-        .takeUnless { cancellation() }
+    val source = LinearSourceProblem(declarations, rows, objective, policy, binaryColumns.orEmpty(), extensionRows)
+        .takeUnless { cancellation() } ?: return null
+    return CapturedMpsLinearSource(source, droppedCoefficients)
 }
 
 private fun Double.binaryMpsFraction(): BigFraction = requireNotNull(BigFraction.ofDouble(this)) {
@@ -144,18 +164,22 @@ private fun MpsModel.captureExtensions(
     if (written.semiColumns.any { it !in indices }) throw MpsLoweringException("missing semi-continuous column")
     for (set in written.orderedSets) {
         val record = "ordered set '${set.name}'"
-        target += set.capture { name ->
-            cancellation.charge(1L)
-            if (cancellation()) return false
-            indices.extensionColumn(name, record)
-        }
+        val captured = set.capture(
+            column = { name -> indices.extensionColumn(name, record) },
+            cancellation = cancellation,
+            error = ::mpsError,
+        ) ?: return false
+        target += captured
     }
     for (constraint in written.general) {
         cancellation.charge(1L)
         if (cancellation()) return false
-        target += constraint.capture { name ->
-            indices.extensionColumn(name, "general constraint")
-        }
+        val captured = constraint.capture(
+            column = { name -> indices.extensionColumn(name, "general constraint") },
+            cancellation = cancellation,
+            error = ::mpsError,
+        ) ?: return false
+        target += captured
     }
     return true
 }

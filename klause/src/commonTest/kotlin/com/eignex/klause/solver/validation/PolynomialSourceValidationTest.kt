@@ -1,10 +1,13 @@
 package com.eignex.klause.solver.validation
 
 import com.eignex.klause.formats.lp.Lp
+import com.eignex.klause.ir.ProblemSettings
+import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourcePolynomialFunction
 import com.eignex.klause.ir.SourceTolerance
+import com.eignex.klause.solver.pipeline.DeferredSourceOutcome
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
@@ -33,7 +36,8 @@ class PolynomialSourceValidationTest {
             """.trimIndent(),
             SemanticOverrides(feasibilityTolerance = tolerance),
         )
-        val source = assertNotNull(model.numericalFunctionSource())
+        val ready = assertIs<DeferredSourceOutcome.Ready>(model.prepare(ProblemSettings()))
+        val source = assertIs<QuadraticSourceProblem>(ready.attachment.originalSource)
         val coordinates = listOf(BigFraction.ONE, BigFraction.ofLong(10L))
 
         val result = checkLinearSourceWitness(source.linearized, coordinates, ExecutionControl.Never, source)
@@ -55,7 +59,8 @@ class PolynomialSourceValidationTest {
             End
             """.trimIndent(),
         )
-        val source = assertNotNull(model.numericalFunctionSource())
+        val ready = assertIs<DeferredSourceOutcome.Ready>(model.prepare(ProblemSettings()))
+        val source = assertIs<QuadraticSourceProblem>(ready.attachment.originalSource)
 
         val result = checkLinearSourceWitness(source.linearized, listOf(BigFraction.ofLong(8L)),
             ExecutionControl.Never, source)

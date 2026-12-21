@@ -4,7 +4,6 @@ import com.eignex.klause.arithmetic.nonlinear.NonlinearOperator
 import com.eignex.klause.arithmetic.nonlinear.RealBox
 import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
 import com.eignex.klause.formats.mps.Mps
-import com.eignex.klause.formats.mps.toQuadraticSourceProblem
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.propagation.Assumptions
@@ -366,10 +365,9 @@ class SpatialBnbTest {
                 Y Y 2
             ENDATA
         """.trimIndent()
-        val source = requireNotNull(Mps.parse(mps).toQuadraticSourceProblem())
         val inv = SourceSetup.prepare(
             SourceSetupRequest(
-                SourceAttachment(source, ProblemSettings()),
+                SourceAttachment(Mps.parse(mps), ProblemSettings()),
                 ExecutionOperation.OPTIMIZE,
                 FiniteEngine.FIXED,
             ),

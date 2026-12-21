@@ -165,21 +165,23 @@ object SourceSetup {
         polynomialCancellation: ExecutionControl,
     ): SourceRouteSelection {
         request.source.deferredSource?.let { deferred ->
-            if (stop()) return SourceRouteSelection(request, SourceProblemRoute.NativeFormula(null), stop)
+            if (stop()) {
+                return SourceRouteSelection(request, SourceProblemRoute.NativeFormula(null, stopReason(stop)), stop)
+            }
             return when (val prepared = deferred.prepare(request.source.settings, stop, request.boundCancellation)) {
                 is DeferredSourceOutcome.Declined -> {
-                    val reason = if (stop()) {
-                        val deadline = stop.deadline()
-                        if (deadline != null && deadline.hasPassedNow()) TerminationReason.Timeout
-                        else TerminationReason.Cancelled
-                    } else prepared.reason
+                    val reason = if (stop()) stopReason(stop) else prepared.reason
                     SourceRouteSelection(request, SourceProblemRoute.NativeFormula(null, reason, prepared.detail), stop)
                 }
 
                 is DeferredSourceOutcome.Refuted -> SourceRouteSelection(request, SourceProblemRoute.Refuted, stop)
 
                 is DeferredSourceOutcome.Ready -> {
-                    if (stop()) return SourceRouteSelection(request, SourceProblemRoute.NativeFormula(null), stop)
+                    if (stop()) {
+                        return SourceRouteSelection(
+                            request, SourceProblemRoute.NativeFormula(null, stopReason(stop)), stop,
+                        )
+                    }
                     val attached = request.source.witnessValidators.fold(prepared.attachment) { acc, validator ->
                         acc.withWitnessValidator(validator)
                     }
@@ -278,6 +280,11 @@ object SourceSetup {
             linearToleranceEnvelope = outer.linearToleranceEnvelope,
         )
     }
+}
+
+private fun stopReason(stop: ExecutionControl): TerminationReason {
+    val deadline = stop.deadline()
+    return if (deadline != null && deadline.hasPassedNow()) TerminationReason.Timeout else TerminationReason.Cancelled
 }
 
 // Whether a relation over reals states an open set: a strict row at zero tolerance, a
