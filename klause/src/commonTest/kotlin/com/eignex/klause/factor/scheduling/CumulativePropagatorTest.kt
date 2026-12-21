@@ -33,6 +33,36 @@ import kotlin.test.assertTrue
 class CumulativePropagatorTest {
 
     @Test
+    fun `equal task counts should use the current resource capacity after undo`() {
+        val factor = Cumulative(
+            starts = intArrayOf(0, 1, 2),
+            durations = longArrayOf(2, 2, 2),
+            resources = longArrayOf(2, 2, 3),
+            capacity = 7,
+            capacityVar = 3,
+        )
+        val problem = Problem(
+            0, 4, arrayOf(IntDomain(5, 7), IntDomain(5, 7), IntDomain(5, 15), IntDomain(3, 7)),
+            arrayOf<Factor>(factor),
+        )
+        val state = PropagationState(problem, Assumptions.None)
+        state.undoLogging = true
+        val root = state.mark()
+        state.currentLevel = 1
+        check(state.setInt(3, 7))
+        state.currentFactor = 0
+        check(state.factorAt(0).propagate(state, 0))
+        assertEquals(5L, state.intDomains[2].min)
+
+        state.undoTo(root)
+        state.currentLevel = 1
+        check(state.setInt(3, 3))
+        state.currentFactor = 0
+        assertTrue(state.factorAt(0).propagate(state, 0))
+        assertEquals(8L, state.intDomains[2].min)
+    }
+
+    @Test
     fun `a high demand subset should conflict without compulsory parts`() {
         val problem = Problem(0, 4, arrayOf(
             IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 2), IntDomain(100, 100),

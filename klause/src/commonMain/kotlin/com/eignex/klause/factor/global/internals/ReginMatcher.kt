@@ -185,7 +185,7 @@ private fun reginFallbackFilter(
         }
     }
 
-    val sccId = reginTarjanScc(adj, total)
+    val sccId = state.reginTarjanScc(adj, total)
 
     // An unmatched edge in a different SCC and unreachable from a free value is in no maximum matching.
     val sccHallVars = MutableIntObjectMap<IntArray>()
@@ -440,15 +440,23 @@ internal class ReginTarjanScratch(capacity: Int) {
     val iterStack = IntArray(capacity)
 }
 
-// The first total labels belong to the caller until the next traversal with the same scratch.
+// Seven primitive arrays per traversal. Keep at most 50 KiB of payload per search state.
+private const val RETAINED_TARJAN_NODES = 2048
+
+private fun PropagationState.tarjanScratch(total: Int): ReginTarjanScratch {
+    if (total > RETAINED_TARJAN_NODES) return ReginTarjanScratch(total)
+    val current = reginTarjanScratch
+    if (current != null && current.sccId.size >= total) return current
+    val capacity = maxOf(total, (current?.sccId?.size ?: 0) * 2).coerceAtMost(RETAINED_TARJAN_NODES)
+    return ReginTarjanScratch(capacity).also { reginTarjanScratch = it }
+}
+
+// The first total labels belong to the caller until the next traversal on this state.
 // Iterative to avoid recursion-depth blowup on large graphs.
 // Tarjan, "Depth-first search and linear graph algorithms", SIAM J. Comput. 1(2), 1972,
 // https://doi.org/10.1137/0201010
-internal fun reginTarjanScc(
-    adj: Array<IntArrayList>,
-    total: Int,
-    scratch: ReginTarjanScratch = ReginTarjanScratch(total),
-): IntArray {
+internal fun PropagationState.reginTarjanScc(adj: Array<IntArrayList>, total: Int): IntArray {
+    val scratch = tarjanScratch(total)
     val sccId = scratch.sccId
     val index = scratch.index
     index.fill(-1, 0, total)

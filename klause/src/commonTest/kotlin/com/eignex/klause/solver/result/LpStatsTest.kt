@@ -15,9 +15,25 @@ import com.eignex.kumulant.stat.summary.SumResult
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
 
 class LpStatsTest {
+    @Test
+    fun `a checked variable commit should survive merging and replacing diagnostics`() {
+        for (outcome in CheckedVariableCommit.entries) {
+            val sink = LpStatsSink()
+            val before = sink.snapshot()
+            sink.observeCheckedVariableCommit(outcome)
+
+            val combined = before.mergedWith(sink.snapshot()).withPhases(emptyMap())
+
+            assertFalse(before.scheduling.hasVariableCommit)
+            assertTrue(combined.scheduling.hasVariableCommit)
+        }
+    }
+
     @Test
     fun `dual pricing totals should retain pivot and warm start deltas from a slice without row inspections`() {
         val sink = LpStatsSink()

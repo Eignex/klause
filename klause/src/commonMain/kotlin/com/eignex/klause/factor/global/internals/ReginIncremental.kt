@@ -244,7 +244,7 @@ private fun relabelScc(
 ) {
     val total = inc.total
     if (dirtyLabels == null) {
-        val raw = reginTarjanScc(adj, total)
+        val raw = state.reginTarjanScc(adj, total)
         val canon = IntArray(total) { Int.MAX_VALUE }
         for (node in 0 until total) if (node < canon[raw[node]]) canon[raw[node]] = node
         for (node in 0 until total) inc.sccId[node] = canon[raw[node]]
@@ -295,7 +295,6 @@ internal class ReginDirtyScratch(val capacity: Int) {
     val compact = IntArray(capacity)
     val nodes = IntArrayList()
     val sub = Array(capacity) { IntArrayList() }
-    val traversal = ReginTarjanScratch(capacity)
     val canonical = IntArray(capacity)
 }
 
@@ -337,7 +336,7 @@ private fun reginRecomputeDirtyScc(
             if (inc.sccId[w] == inc.sccId[u]) sub[c].add(compact[w])
         }
     }
-    val rawSub = reginTarjanScc(sub, d, scratch?.traversal ?: ReginTarjanScratch(d))
+    val rawSub = state.reginTarjanScc(sub, d)
     val canonSub = scratch?.canonical ?: IntArray(d)
     canonSub.fill(Int.MAX_VALUE, 0, d)
     for (c in 0 until d) {

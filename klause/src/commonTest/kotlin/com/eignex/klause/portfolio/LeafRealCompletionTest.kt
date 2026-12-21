@@ -77,6 +77,17 @@ class LeafRealCompletionTest {
     }
 
     @Test
+    fun `cancellation after exact point recovery should withhold the witness and charge the attempt`() {
+        var stopped = false
+        val completion = LeafRealCompletion(problem, objective = null)
+        completion.observeLp = { _, _ -> stopped = true }
+
+        val result = completion.complete(candidate(2, 0.4), ExecutionControl { stopped })
+
+        assertTrue(assertIs<Completion.Undecided>(result).work > 0L)
+    }
+
+    @Test
     fun `a refutation should name the rows its proof combines`() {
         // k = 0 forces x = 2.5 through the first row, which the second row's x ≤ 1 forbids.
         val completion = LeafRealCompletion(problem, objective = null).complete(candidate(0, 1.0),

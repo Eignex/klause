@@ -14,6 +14,4 @@ internal class ArmCatalog<A, R>(
     fun labels(order: List<A>): List<String> = order.map(label)
 
     fun ranked(order: List<A>): List<R> = order.map(make)
-
-    fun factories(order: List<A>): List<() -> R> = order.map { arm -> { make(arm) } }
 }

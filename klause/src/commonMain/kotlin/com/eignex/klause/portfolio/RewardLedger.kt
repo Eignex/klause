@@ -175,15 +175,15 @@ internal class ScheduleLog(private val workers: List<PortfolioWorker>) {
     }
 
     @Suppress("TooGenericExceptionCaught")
-    fun failure(arm: Int, failure: Throwable, phase: String) {
-        if (phase == "close") failures[arm]++
+    fun failure(arm: Int, failure: Throwable, phase: FailurePhase) {
+        if (phase == FailurePhase.Close) failures[arm]++
         if (diagnostics[arm] != null) return
         try {
             diagnostics[arm] = ArmFailure(
                 workers[arm].armId,
                 (failure::class.simpleName ?: "Throwable").take(128),
                 failure.message?.take(1024),
-                phase,
+                phase.label,
                 segments[arm],
                 work[arm],
                 failure.stackTraceToString().take(4096),
@@ -240,4 +240,11 @@ internal class ScheduleLog(private val workers: List<PortfolioWorker>) {
             },
         )
     }
+}
+
+internal enum class FailurePhase(val label: String) {
+    Opening("opening"),
+    Slice("slice"),
+    OneShot("one-shot"),
+    Close("close"),
 }

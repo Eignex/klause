@@ -373,6 +373,16 @@ data class LpStats(
     /** Inclusive phase timings and outcomes, keyed by engine phase and consumer route. */
     val phases: Map<String, LpPhaseStats> = emptyMap(),
 ) {
+    internal var scheduling: LpSchedulingStats = LpSchedulingStats.Empty
+        private set
+
+    internal fun withPhases(phases: Map<String, LpPhaseStats>): LpStats =
+        copy(phases = phases).also { it.scheduling = scheduling }
+
+    internal fun recordScheduling(stats: LpSchedulingStats) {
+        scheduling = stats
+    }
+
     /** Combine two workers' LP stats: counts and wall time add, maxima take the larger, and the root bound
      *  keeps the larger finite reading. */
     fun mergedWith(o: LpStats): LpStats = LpStats(
@@ -456,7 +466,31 @@ data class LpStats(
         rationalOutcome = rationalOutcome.mergedWith(o.rationalOutcome),
         exactInputAttempts = SumResult(exactInputAttempts.sum + o.exactInputAttempts.sum),
         exactInputRejections = SumResult(exactInputRejections.sum + o.exactInputRejections.sum),
-    )
+    ).also { it.scheduling = scheduling.mergedWith(o.scheduling) }
+}
+
+internal enum class CheckedVariableCommit(val label: String) {
+    Changed("VARIABLE_COMMIT_CHANGED"),
+    Withheld("VARIABLE_COMMIT_WITHHELD"),
+}
+
+internal class LpSchedulingStats(
+    val changed: Long,
+    val withheld: Long,
+    val standalonePointWork: Long,
+) {
+    val hasVariableCommit: Boolean get() = changed > 0L || withheld > 0L
+
+    fun mergedWith(other: LpSchedulingStats): LpSchedulingStats = when {
+        this === Empty -> other
+        other === Empty -> this
+        else -> LpSchedulingStats(changed + other.changed, withheld + other.withheld,
+            standalonePointWork + other.standalonePointWork)
+    }
+
+    companion object {
+        val Empty = LpSchedulingStats(0, 0, 0)
+    }
 }
 
 internal fun LpStats.hasActivity(): Boolean =

@@ -240,10 +240,12 @@ internal object PortfolioComposition {
         val count = scenario.arms
         val arms = when (scenario.engine) {
             EngineMix.LOCAL_SEARCH ->
-                lsArms(scenario.kind, count, scenario.lsPool, scenario.nodeBudget, facts).map(::declared)
-            EngineMix.BACKTRACK -> btArms(scenario, count, facts).map(::declared)
+                lsArms(scenario.kind, count, scenario.lsPool, scenario.nodeBudget, facts)
+            EngineMix.BACKTRACK -> btArms(scenario, count, facts)
             EngineMix.MIXED -> mixedArms(scenario, facts)
-            EngineMix.ALNS -> alnsArms(count, scenario.nodeBudget).map(::declared)
+            EngineMix.ALNS -> AlnsWorkerConfig.diverse(count, scenario.nodeBudget).map {
+                SeatedArm(it, ArmRole.NeighbourhoodImprovement)
+            }
         }
         val check = scenario.toleranceCheck
         return arms.map { arm ->
@@ -263,36 +265,32 @@ internal object PortfolioComposition {
         }
     }
 
-    private fun declared(config: WorkerConfig): SeatedArm = SeatedArm(config, declaredRole(config))
-
-    // The role a config's catalog arm declares; a recipe the catalogs do not hold declares none.
-    private fun declaredRole(config: WorkerConfig): ArmRole? = when (config) {
-        is BacktrackWorkerConfig ->
-            if (config.label == ANNOTATION) ArmRole.SelectorDiversity else BacktrackCatalog.armOf(config.label)?.role
-        is LocalSearchWorkerConfig -> LocalSearchCatalog.armOf(config.label)?.role
-        is AlnsWorkerConfig -> ArmRole.NeighbourhoodImprovement
-        is CoreGuidedWorkerConfig -> ArmRole.ObjectiveCores
-    }
-
-    private fun alnsArms(count: Int, nodeBudget: NodeBudget?): List<WorkerConfig> =
-        AlnsWorkerConfig.diverse(count, nodeBudget)
-
     private fun lsArms(
         kind: Kind,
         count: Int,
         pool: List<() -> LocalSearchRecipe>?,
         nodeBudget: NodeBudget?,
         facts: ProblemFacts,
-    ): List<WorkerConfig> = if (pool == null) {
-        LocalSearchWorkerConfig.diverse(kind, count, nodeBudget, facts.profile.problemClass)
+    ): List<SeatedArm> = if (pool == null) {
+        val order = LocalSearchCatalog.rankedArms(kind, facts.profile.problemClass)
+        List(count) {
+            val arm = order[it % order.size]
+            SeatedArm(LocalSearchWorkerConfig(LocalSearchCatalog.recipe(arm), nodeBudget), arm.role)
+        }
     } else {
-        List(count) { LocalSearchWorkerConfig(pool[it % pool.size](), nodeBudget) }
+        List(count) {
+            val factory = pool[it % pool.size]
+            SeatedArm(LocalSearchWorkerConfig(factory(), nodeBudget), (factory as? RankedRecipe<*>)?.role)
+        }
     }
 
     // The node budget is applied to the composed pool so that capping a run does not change which pool it composes.
-    private fun btArms(scenario: PortfolioScenario, count: Int, facts: ProblemFacts): List<BacktrackWorkerConfig> {
+    private fun btArms(scenario: PortfolioScenario, count: Int, facts: ProblemFacts): List<SeatedArm> {
         val btPool = scenario.btPool
-        if (btPool != null) return List(count) { injected(scenario, btPool[it % btPool.size]) }
+        if (btPool != null) return List(count) {
+            val config = injected(scenario, btPool[it % btPool.size])
+            SeatedArm(config, config.arm?.role)
+        }
         val base = BacktrackWorkerConfig.diverse(
             scenario.kind,
             count,
@@ -301,9 +299,10 @@ internal object PortfolioComposition {
             scenario.zeroObjectivePricing,
             facts,
             curatedEdit(scenario, facts),
-        )
+        ).map { SeatedArm(it, it.arm?.role) }
         val annotation = annotation(scenario)
-        return if (annotation == null || count < 2) base else base.dropLast(1) + annotation
+        return if (annotation == null || count < 2) base else base.dropLast(1) +
+            SeatedArm(annotation, ArmRole.SelectorDiversity)
     }
 
     // The `--lp` ceiling caps an injected pool too, or `--lp` would be silently ignored whenever the caller
@@ -393,7 +392,7 @@ internal object PortfolioComposition {
         val budget = scenario.nodeBudget
         if (pool != null) {
             return RosterRank(pool.map { recipe ->
-                RosterCandidate(LocalSearchCatalog.armOf(recipe().label)?.role) {
+                RosterCandidate((recipe as? RankedRecipe<*>)?.role) {
                     LocalSearchWorkerConfig(recipe(), budget)
                 }
             }, pinned = true)
@@ -409,7 +408,7 @@ internal object PortfolioComposition {
         val pool = scenario.btPool
         if (pool != null) {
             return RosterRank(pool.map { recipe ->
-                RosterCandidate(BacktrackCatalog.armOf(recipe().label)?.role) { injected(scenario, recipe) }
+                RosterCandidate((recipe as? RankedRecipe<*>)?.role) { injected(scenario, recipe) }
             }, pinned = true)
         }
         val edit = curatedEdit(scenario, facts)

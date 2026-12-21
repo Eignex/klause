@@ -62,6 +62,8 @@ class PortfolioWorker private constructor(
     /** Whether this worker accepts the counted instruction budget used to schedule LS segments. */
     val acceptsInstructionBudget: Boolean get() = withInstructions
 
+    internal var backtrackArm: BacktrackArm? = null
+    internal var companionRole: CompanionRole? = null
     internal var family: ArmFamily = if (withInstructions) ArmFamily.LocalSearch else ArmFamily.Backtrack
 
     internal var restartingSearch: Boolean = false
@@ -223,6 +225,8 @@ class PortfolioWorker private constructor(
                 close()
             },
         ).bindEvidence(model, provesResults = permitsSourceProofs).also { worker ->
+            worker.backtrackArm = backtrackArm
+            worker.companionRole = companionRole
             worker.family = family
             worker.restartingSearch = restartingSearch
             worker.atomicOptimizationOpening = atomicOptimizationOpening
@@ -359,3 +363,5 @@ class PortfolioWorker private constructor(
         )
     }
 }
+
+internal enum class CompanionRole { NumericalTraversal, JointRepair }

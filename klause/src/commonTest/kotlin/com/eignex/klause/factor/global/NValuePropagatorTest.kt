@@ -23,6 +23,28 @@ import kotlin.test.assertTrue
 
 class NValuePropagatorTest {
 
+    @Test
+    fun `a smaller distinct count matching should force its own unique representative`() {
+        val problem = Problem(
+            0, 9,
+            arrayOf(
+                IntDomain(0, 3), IntDomain(0, 3), IntDomain(0, 3), IntDomain(0, 3), IntDomain(4, 4),
+                IntDomain(5, 6), IntDomain(5, 6), IntDomain(5, 7), IntDomain(3, 3),
+            ),
+            arrayOf(
+                NValue(4, intArrayOf(0, 1, 2, 3), NValue.Mode.AtLeast),
+                NValue(8, intArrayOf(5, 6, 7), NValue.Mode.AtLeast),
+            ),
+        )
+        val state = PropagationState(problem, Assumptions.None)
+        state.currentFactor = 0
+        check(state.factorAt(0).propagate(state, 0))
+
+        state.currentFactor = 1
+        assertTrue(state.factorAt(1).propagate(state, 1))
+        assertEquals(7L, state.intDomains[7].min)
+    }
+
     private fun nvalueProblem(xsDomains: Array<IntDomain>, nDomain: IntDomain, mode: NValue.Mode): Problem {
         val k = xsDomains.size
         return Problem(

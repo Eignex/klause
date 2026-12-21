@@ -7,6 +7,7 @@ import com.eignex.klause.lp.engine.ExactLpSide
 import com.eignex.klause.lp.engine.LpProbeDirections
 import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.solver.result.CheckedVariableCommit
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.VarRef
 import com.eignex.klause.util.ExecutionControl
@@ -19,6 +20,7 @@ internal class LpCheckedDirectionalHistory(
     private val apply: Boolean,
     private val observe: (String) -> Unit,
     private val charge: (Long) -> Unit,
+    private val committed: (CheckedVariableCommit) -> Unit,
 ) {
     private class PaidParent(val variable: VarRef, val anchor: Any, val model: ExactLpModel, val bound: Double)
     private class PaidTransition(val previous: PaidParent, val latest: PaidParent, val remainingWork: Long)
@@ -104,7 +106,9 @@ internal class LpCheckedDirectionalHistory(
         if (cancelled()) return
         if (decision === expected) report(if (apply) "SIDE_COMMIT_CHANGED" else "SIDE_COMMIT_WITHHELD")
         if (variableAlternatives?.any { decision === it } == true) {
-            report(if (apply && APPLY_VARIABLE) "VARIABLE_COMMIT_CHANGED" else "VARIABLE_COMMIT_WITHHELD")
+            val outcome = if (apply && APPLY_VARIABLE) CheckedVariableCommit.Changed else CheckedVariableCommit.Withheld
+            committed(outcome)
+            report(outcome.label)
         }
     }
 

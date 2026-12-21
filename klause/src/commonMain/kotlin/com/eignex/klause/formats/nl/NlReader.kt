@@ -10,6 +10,7 @@ import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.PolynomialDistinct
 import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
+import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.lowering.FunctionSourceLowering
@@ -18,6 +19,7 @@ import com.eignex.klause.lowering.PolynomialRealLowering
 import com.eignex.klause.lowering.PolynomialRealLowering.Companion.and
 import com.eignex.klause.lowering.PolynomialRealLowering.Companion.constant
 import com.eignex.klause.lowering.PolynomialRealLowering.Companion.not
+import com.eignex.klause.lowering.PolynomialRealLowering.Companion.relation
 import com.eignex.util.numbers.BigFraction
 
 internal class NlReader(
@@ -294,11 +296,7 @@ internal class NlReader(
         declarations: List<LinearSourceVariable>,
         bounds: List<NlBounds>,
     ): AmplNlModel {
-        val model = NlPolynomialModel(declarations, lowering)
-        common.entries.sortedBy { it.key }.forEach { (index, expression) ->
-            model.addLogical(expression.domain)
-            model.define(index, expression.expression)
-        }
+        val model = NlPolynomialModel(declarations, header.commonExpressions, lowering)
         for ((index, range) in bounds.withIndex()) {
             if (range.lower == null && range.upper == null && range.complementarity == null) continue
             val expression = bodies[index]
@@ -369,7 +367,20 @@ internal class NlReader(
         val combined = combineNlTerms(value.expression, affine)
         val negativeZero = if (affine.isEmpty()) value.negativeZero
         else commonNegativeZero(value, affine, negativeCoefficients)
-        common[index] = value.copy(expression = combined, negativeZero = negativeZero)
+        if (!exact) {
+            common[index] = value.copy(expression = combined, negativeZero = negativeZero)
+            return
+        }
+        // The defining equality and its domain are required only where the reference is evaluated.
+        val coordinate = PolynomialExpression.Variable(SourceRealId(index))
+        val domain = buildList {
+            add(value.domain)
+            for (term in affine) {
+                if (term.coefficient != SemanticRational.ZERO) common[term.column]?.let { add(it.domain) }
+            }
+            add(relation(coordinate, PolynomialRelation.EQ, combined))
+        }
+        common[index] = NlExpressionValue.Number(coordinate, and(domain), negativeZero)
     }
 
     private fun commonNegativeZero(

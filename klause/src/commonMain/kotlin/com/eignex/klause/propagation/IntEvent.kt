@@ -1,5 +1,8 @@
 package com.eignex.klause.propagation
 
+import com.eignex.util.arrays.emptyIntArray
+import com.eignex.util.collections.IntHashSet
+
 // Typed integer-domain change events, the scheduling substrate for advisor-style incremental propagation
 // (M. Z. Lagerkvist, C. Schulte, "Advisors for Incremental Propagation", CP 2007,
 // https://doi.org/10.1007/978-3-540-74970-7_30). A factor subscribed to `(intVar, kind)` wakes only on that
@@ -31,13 +34,37 @@ internal object IntEvent {
     // For a propagator that reads only each variable's bounds: it wakes on bound moves but not on interior carves
     // it could not act on. Duplicate ids subscribe once.
     fun boundEventWatches(vars: IntArray): IntArray {
-        val distinct = vars.toHashSet()
+        if (vars.isEmpty()) return emptyIntArray()
+        val small = vars.size <= 8
+        if (small || strictlyIncreasing(vars)) {
+            val out = IntArray(vars.size * 2)
+            var w = 0
+            for (i in vars.indices) {
+                if (small && seenEarlier(vars, i)) continue
+                val v = vars[i]
+                out[w++] = pack(v, LB_RAISED)
+                out[w++] = pack(v, UB_LOWERED)
+            }
+            return if (w == out.size) out else out.copyOf(w)
+        }
+        val distinct = IntHashSet(minOf(vars.size, 1024))
+        for (v in vars) distinct.add(v)
         val out = IntArray(distinct.size * 2)
         var w = 0
-        for (v in distinct) {
+        distinct.forEach { v ->
             out[w++] = pack(v, LB_RAISED)
             out[w++] = pack(v, UB_LOWERED)
         }
         return out
+    }
+
+    private fun seenEarlier(vars: IntArray, i: Int): Boolean {
+        for (j in 0 until i) if (vars[j] == vars[i]) return true
+        return false
+    }
+
+    private fun strictlyIncreasing(vars: IntArray): Boolean {
+        for (i in 1 until vars.size) if (vars[i - 1] >= vars[i]) return false
+        return true
     }
 }

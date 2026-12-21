@@ -19,6 +19,9 @@ internal class LpStatsSink(private val probeRoute: LpRoute = LpRoute.NODE) {
     private val phases = LinkedHashMap<String, LpPhaseStats>()
     private val directionalOutcomes = LinkedHashMap<String, Long>()
     private var directionalCalls = 0L
+    private var changedCommits = 0L
+    private var withheldCommits = 0L
+    private var standalonePointWork = 0L
     private var componentDeferredBeforePreparation = 0L
     private var componentDeferredAfterPreparation = 0L
     private var componentQueryFundingRestored = 0L
@@ -172,6 +175,13 @@ internal class LpStatsSink(private val probeRoute: LpRoute = LpRoute.NODE) {
     }
 
     fun directionalBranchCount(outcome: String): Long = directionalOutcomes[outcome] ?: 0L
+
+    internal fun observeCheckedVariableCommit(outcome: CheckedVariableCommit) {
+        when (outcome) {
+            CheckedVariableCommit.Changed -> changedCommits++
+            CheckedVariableCommit.Withheld -> withheldCommits++
+        }
+    }
 
     fun observeDirectionalBranch(outcome: String) {
         if (directionalCalls == 0L) phases.getOrPut("DIRECTIONAL_BRANCH_NODE") { LpPhaseStats() }
@@ -381,6 +391,9 @@ internal class LpStatsSink(private val probeRoute: LpRoute = LpRoute.NODE) {
             val route = LpRoute.entries[index]
             object : LpCertificationObserver {
                 override fun observePhase(metrics: LpPhaseMetrics) {
+                    if (route == LpRoute.STANDALONE && metrics.phase == LpSolvePhase.EXACT_POINT_RECOVERY) {
+                        standalonePointWork += metrics.work
+                    }
                     val key = "${metrics.phase.name}_${route.name}"
                     val delta = LpPhaseStats(
                         1L,
@@ -661,7 +674,11 @@ internal class LpStatsSink(private val probeRoute: LpRoute = LpRoute.NODE) {
         rationalOutcome = certifierStats(LpCertifier.RATIONAL),
         exactInputAttempts = SumResult(exactInputAttempts.toDouble()),
         exactInputRejections = SumResult(exactInputRejections.toDouble()),
-    )
+    ).also {
+        if (changedCommits != 0L || withheldCommits != 0L || standalonePointWork != 0L) {
+            it.recordScheduling(LpSchedulingStats(changedCommits, withheldCommits, standalonePointWork))
+        }
+    }
 
     private fun certifierStats(certifier: LpCertifier): LpCertifierStats = certifiers[certifier.ordinal].snapshot()
 }
