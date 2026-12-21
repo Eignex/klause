@@ -703,7 +703,8 @@ class ExactLiraSearchComponent internal constructor(
         val lead = ordered.coefficientAt(0)
         if (lead == BigFraction.ONE) return ordered
         if (lead == BigFraction.MINUS_ONE) return ordered.negated()
-        val scaled = List(ordered.size) { ordered.coefficientAt(it) / lead }
+        val inv = lead.reciprocal()
+        val scaled = List(ordered.size) { ordered.coefficientAt(it) * inv }
         return ExactOrderedTerms(ordered.columns, scaled)
     }
 
@@ -1968,7 +1969,7 @@ class ExactLiraSearchComponent internal constructor(
             val atom = node.sourceBranches[index]
             val premise = SearchAtomPremise.Asserted(branchNames[atom] ?: return false)
             if (!system.assertAtom(atom, premise)) return false
-            system.sourceTerms(atom)?.let(::markPartialLinearComparison)
+            system.sourceTerms(atom)?.let { markPartialLinearComparison(ExactOrderedTerms(it)) }
             node = node.copy(assertedSourceBranchCount = index + 1)
         }
         when (assertPublishedBounds(context)) {
