@@ -11,6 +11,40 @@ import kotlin.test.assertTrue
 
 class MipFunctionsModeTest {
     @Test
+    fun `an exact MPS function should keep its indicator with a quadratic objective`() {
+        val output = solveNumerical(
+            ".mps",
+            """
+            NAME FUNCTION
+            ROWS
+             N OBJ
+             L CAP
+            COLUMNS
+             B OBJ 1
+             X CAP 1
+             Y OBJ 0
+            RHS
+             RHS0 CAP -1
+            BOUNDS
+             BV BND B
+             FX BND X 0
+            INDICATORS
+             IF CAP B 0
+            GENCONS
+             SIN CURVE
+                X Y
+            QUADOBJ
+                X X 2
+            ENDATA
+            """.trimIndent(),
+            "--exact",
+        )
+
+        assertTrue("o 1" in output.lines(), output)
+        assertTrue("v B=1 X=0 Y=0" in output.lines(), output)
+    }
+
+    @Test
     fun `a numerical LP sine should reach an interior maximum`() {
         val output = solveNumerical(
             ".lp",

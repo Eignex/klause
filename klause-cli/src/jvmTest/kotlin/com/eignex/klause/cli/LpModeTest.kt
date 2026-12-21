@@ -8,6 +8,83 @@ import kotlin.test.assertTrue
 
 class LpModeTest {
     @Test
+    fun `an exact quadratic LP should enforce the active row of a fixed indicator`() {
+        val file = File.createTempFile("klause-lp", ".lp").apply {
+            writeText(
+                """
+                Subject To
+                    b = 1 -> x <= 1
+                    [ x^2 ] <= 4
+                Bounds
+                    b = 1
+                    x = 2
+                    i = 0
+                Generals
+                    i
+                End
+                """.trimIndent(),
+            )
+            deleteOnExit()
+        }
+
+        val output = captureStdout {
+            assertEquals(0, runCli(arrayOf("--exact", "-p", "1", "-e", "cp", file.absolutePath)))
+        }
+
+        assertTrue("s UNSATISFIABLE" in output.lines(), output)
+    }
+
+    @Test
+    fun `an exact quadratic LP should reject indicator bounds excluding both binary values`() {
+        val file = File.createTempFile("klause-lp", ".lp").apply {
+            writeText(
+                """
+                Subject To
+                    b = 1 -> x <= 2
+                    [ x^2 ] <= 4
+                Bounds
+                    b = 2
+                    x = 1
+                    i = 0
+                Generals
+                    i
+                End
+                """.trimIndent(),
+            )
+            deleteOnExit()
+        }
+
+        val output = captureStdout {
+            assertEquals(0, runCli(arrayOf("--exact", "-p", "1", "-e", "cp", file.absolutePath)))
+        }
+
+        assertTrue("s UNSATISFIABLE" in output.lines(), output)
+    }
+
+    @Test
+    fun `an exact quadratic LP should render its Boolean guard as a binary value`() {
+        val file = File.createTempFile("klause-lp", ".lp").apply {
+            writeText(
+                """
+                Subject To
+                    b = 0 -> x >= 2
+                    [ x^2 ] <= 4
+                Bounds
+                    0 <= x <= 1
+                End
+                """.trimIndent(),
+            )
+            deleteOnExit()
+        }
+
+        val output = captureStdout {
+            assertEquals(0, runCli(arrayOf("--exact", "-p", "1", "-e", "cp", file.absolutePath)))
+        }
+
+        assertTrue(output.lines().any { it.startsWith("v b=1 x=") }, output)
+    }
+
+    @Test
     fun `an exact LP power with a singleton base of one should have constant value`() {
         val file = File.createTempFile("lp-unit-power-base", ".lp").apply {
             writeText(

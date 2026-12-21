@@ -98,10 +98,10 @@ class LpModel internal constructor(
         }
         val view = if (isQuadratic) {
             val source = captureQuadraticSource(cancellation, foldDeclarations = true) ?: return null
-            lowerQuadraticSource(source, source.linearized, settings, cancellation)
+            lowerQuadraticSource(source, source.linearized, settings, cancellation, allowBooleanIndicators = false)
         } else {
             lowerLinearSource(affineSource, settings, numerical = false, cancellation,
-                allowIntegralRealBounds = false)
+                allowIntegralRealBounds = false, allowBooleanIndicators = false)
         } ?: return null
         if (cancellation()) return null
         val source = mipFunctionSource(

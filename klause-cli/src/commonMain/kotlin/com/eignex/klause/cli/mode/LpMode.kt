@@ -9,6 +9,7 @@ import com.eignex.klause.cli.openInputText
 import com.eignex.klause.formats.lp.Lp
 import com.eignex.klause.formats.lp.LpModel
 import com.eignex.klause.formats.lp.lpSemantics
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.Term
 import com.eignex.klause.solver.objective.toQuadraticObjectiveSpec
@@ -66,8 +67,14 @@ private fun exactQuadraticSolvable(model: LpModel, context: RunContext, start: T
     fun render(point: OpenTheoryAssignment): String = buildString {
         append("v")
         for ((name, column) in compiled.columns) {
-            val value = if (Term.isReal(column)) point.realValue(Term.realVar(column))
-            else point.intValue(Term.intVar(column))
+            val value = when {
+                Term.isReal(column) -> point.realValue(Term.realVar(column))
+                Term.isBool(column) -> {
+                    val lit = Term.lit(column)
+                    if (Lit.evaluate(lit, point.boolValue(Lit.variable(lit)))) "1" else "0"
+                }
+                else -> point.intValue(Term.intVar(column))
+            }
             append(" $name=$value")
         }
     }
