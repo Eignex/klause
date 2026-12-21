@@ -89,8 +89,8 @@ class SmtLibSession private constructor(
     private var objectiveSource: SExpr? = null
     private var objectiveTerm: SExpr? = null
     private var lastCheckAssumptions: List<Pair<SExpr, SExpr>>? = null
-    private var cachedUnsatCore: List<String>? = null
-    private var cachedUnsatAssumptions: List<SExpr>? = null
+    private var cachedUnsatCoreIndices: List<Int>? = null
+    private var cachedUnsatAssumptionIndices: List<Int>? = null
     private var sessionScope = newSessionScope()
     private val queryDefinitions = ArrayList<SExpr.SList>()
 
@@ -366,7 +366,7 @@ class SmtLibSession private constructor(
         val key = command.keyword(1)
         if (key == ":all-statistics") {
             val current = result ?: fail("no check-sat result is available")
-            channels.regular("(:all-statistics ${formatSmtStatistics(current.statistics)})")
+            channels.regular(formatSmtStatistics(current.statistics))
             return
         }
         val value = when (key) {
@@ -429,8 +429,8 @@ class SmtLibSession private constructor(
         }
         result = solved
         lastCheckAssumptions = checkAssumptions
-        cachedUnsatCore = null
-        cachedUnsatAssumptions = null
+        cachedUnsatCoreIndices = null
+        cachedUnsatAssumptionIndices = null
         queryDefinitions.clear()
         started = true
         channels.regular(solved.status)
@@ -505,8 +505,11 @@ class SmtLibSession private constructor(
         if (!enabled(":produce-unsat-cores")) fail(":produce-unsat-cores is disabled")
         val current = result ?: fail("no check-sat result is available")
         if (current.status != "unsat") fail("the last result was not unsat")
-        val core = cachedUnsatCore ?: computeUnsatCore().also { cachedUnsatCore = it }
-        channels.regular(core.joinToString(" ", "(", ")"))
+        val entries = scopes.flatMap { it.entries }
+        val selected = cachedUnsatCoreIndices ?: computeUnsatCoreIndices(entries).also {
+            cachedUnsatCoreIndices = it
+        }
+        channels.regular(selected.joinToString(" ", "(", ")") { requireNotNull(entries[it].assertionName) })
     }
 
     private fun getUnsatAssumptions(command: SExpr.SList) {
@@ -515,17 +518,19 @@ class SmtLibSession private constructor(
         val current = result ?: fail("no check-sat result is available")
         if (current.status != "unsat") fail("the last result was not unsat")
         val assumptions = lastCheckAssumptions ?: fail("the last check was not check-sat-assuming")
-        val core = cachedUnsatAssumptions ?: computeUnsatAssumptions(assumptions).also {
-            cachedUnsatAssumptions = it
+        val selected = cachedUnsatAssumptionIndices ?: computeUnsatAssumptionIndices(assumptions).also {
+            cachedUnsatAssumptionIndices = it
         }
-        channels.regular(core.joinToString(" ", "(", ")") { it.smtText() })
+        channels.regular(selected.joinToString(" ", "(", ")") { assumptions[it].first.smtText() })
     }
 
-    private fun computeUnsatCore(): List<String> {
-        val entries = scopes.flatMap { it.entries }
+    private fun computeUnsatCoreIndices(entries: List<Entry>): List<Int> {
         val candidates = entries.indices.filter { entries[it].assertionName != null }
-        val assumptions = lastCheckAssumptions.orEmpty().map { SExpr.SList(listOf(SExpr.Atom("assert"), it.second)) }
-        val selected = quickXplainUnsatCore(
+        val activeAssumptions = lastCheckAssumptions?.let { all ->
+            val indices = cachedUnsatAssumptionIndices ?: all.indices.toList()
+            indices.map { SExpr.SList(listOf(SExpr.Atom("assert"), all[it].second)) }
+        }.orEmpty()
+        return quickXplainUnsatCore(
             candidates = candidates,
             isUnsat = { subset ->
                 val active = subset.toHashSet()
@@ -539,28 +544,30 @@ class SmtLibSession private constructor(
                         }
                         add(entry.command)
                     }
-                    addAll(assumptions)
+                    addAll(activeAssumptions)
                     add(SExpr.SList(listOf(SExpr.Atom("check-sat"))))
                 }
                 solve(snapshot).status == "unsat"
             },
             checkpoint = ::checkpoint,
         )
-        return selected.map { requireNotNull(entries[it].assertionName) }
     }
 
-    private fun computeUnsatAssumptions(assumptions: List<Pair<SExpr, SExpr>>): List<SExpr> {
+    private fun computeUnsatAssumptionIndices(assumptions: List<Pair<SExpr, SExpr>>): List<Int> {
+        val entries = scopes.flatMap { it.entries }
+        val activeCore = cachedUnsatCoreIndices?.toHashSet()
         val base = buildList {
             logic?.let(::add)
-            for (scope in scopes) {
-                for (entry in scope.entries) {
-                    val head = (entry.command.items.firstOrNull() as? SExpr.Atom)?.text
-                    if (head in setOf("minimize", "maximize") && !containsPartialLog(entry.command.items[1])) continue
-                    add(entry.command)
+            entries.forEachIndexed { index, entry ->
+                if (activeCore != null && entry.assertionName != null && index !in activeCore) return@forEachIndexed
+                val head = (entry.command.items.firstOrNull() as? SExpr.Atom)?.text
+                if (head in setOf("minimize", "maximize") && !containsPartialLog(entry.command.items[1])) {
+                    return@forEachIndexed
                 }
+                add(entry.command)
             }
         }
-        val selected = quickXplainUnsatCore(
+        return quickXplainUnsatCore(
             candidates = assumptions.indices.toList(),
             isUnsat = { subset ->
                 val snapshot = buildList {
@@ -572,7 +579,6 @@ class SmtLibSession private constructor(
             },
             checkpoint = ::checkpoint,
         )
-        return selected.map { assumptions[it].first }
     }
 
     private fun model(requireProduction: Boolean = true): SmtSessionModel {
@@ -596,8 +602,8 @@ class SmtLibSession private constructor(
     private fun invalidate() {
         result = null
         lastCheckAssumptions = null
-        cachedUnsatCore = null
-        cachedUnsatAssumptions = null
+        cachedUnsatCoreIndices = null
+        cachedUnsatAssumptionIndices = null
         queryDefinitions.clear()
     }
     private fun withQueryDefinitions(term: SExpr, definitions: List<SExpr.SList>): SExpr {

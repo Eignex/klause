@@ -105,11 +105,10 @@ class SmtLibSessionCliTest {
     }
 
     @Test
-    fun `unsat core and unsat assumptions isolate conflicting arithmetic constraints`() {
-        val source = File.createTempFile("smt-cores", ".smt2")
+    fun `unsat core isolates conflicting named arithmetic assertions`() {
+        val source = File.createTempFile("smt-unsat-core", ".smt2")
         source.writeText("""
             (set-option :produce-unsat-cores true)
-            (set-option :produce-unsat-assumptions true)
             (declare-const x Int)
             (declare-const y Int)
             (assert (! (>= x 10) :named lo))
@@ -117,7 +116,22 @@ class SmtLibSessionCliTest {
             (assert (! (<= x 5) :named hi))
             (check-sat)
             (get-unsat-core)
-            (reset-assertions)
+        """.trimIndent())
+
+        val output = try {
+            captureStdout { assertEquals(0, runCli(arrayOf("-e", "cp", source.absolutePath))) }
+        } finally {
+            source.delete()
+        }
+
+        assertEquals(listOf("unsat", "(lo hi)"), output.trim().lines())
+    }
+
+    @Test
+    fun `unsat assumptions isolate conflicting query assumptions`() {
+        val source = File.createTempFile("smt-unsat-assumptions", ".smt2")
+        source.writeText("""
+            (set-option :produce-unsat-assumptions true)
             (declare-const z Int)
             (assert (> z 0))
             (check-sat-assuming ((= z 5) (< z 0) (> z 1)))
@@ -130,38 +144,110 @@ class SmtLibSessionCliTest {
             source.delete()
         }
 
-        assertEquals(listOf("unsat", "(lo hi)", "unsat", "((< z 0))"), output.trim().lines())
+        assertEquals(listOf("unsat", "((< z 0))"), output.trim().lines())
     }
 
     @Test
-    fun `session options configure statistics objectives verbosity and resource limits`() {
-        val source = File.createTempFile("smt-options", ".smt2")
-        val diagnostics = File.createTempFile("smt-diag", ".txt")
+    fun `get objectives returns the checked optimal objective value`() {
+        val source = File.createTempFile("smt-objectives", ".smt2")
         source.writeText("""
-            (set-option :random-seed 11)
-            (set-option :verbosity 1)
-            (set-option :diagnostic-output-channel "${diagnostics.absolutePath}")
-            (set-option :reproducible-resource-limit 500)
             (declare-const x Int)
             (assert (<= 2 x 5))
             (minimize x)
             (check-sat)
             (get-objectives)
+        """.trimIndent())
+
+        val output = try {
+            captureStdout { assertEquals(0, runCli(arrayOf("-e", "cp", source.absolutePath))) }
+        } finally {
+            source.delete()
+        }
+        val lines = output.trim().lines().filterNot { it.startsWith(";") }
+
+        assertEquals(listOf("sat", "(objectives (x 2))"), lines)
+    }
+
+    @Test
+    fun `get info all statistics returns a keyword value list after check sat`() {
+        val source = File.createTempFile("smt-stats", ".smt2")
+        source.writeText("""
+            (declare-const x Int)
+            (assert (<= 2 x 5))
+            (check-sat)
             (get-info :all-statistics)
+        """.trimIndent())
+
+        val output = try {
+            captureStdout { assertEquals(0, runCli(arrayOf("-e", "cp", source.absolutePath))) }
+        } finally {
+            source.delete()
+        }
+        val lines = output.trim().lines()
+
+        assertEquals("sat", lines[0])
+        assertTrue(lines[1].startsWith("(:"))
+        assertTrue(lines[1].endsWith(")"))
+    }
+
+    @Test
+    fun `verbosity option enables diagnostics on the selected diagnostic channel`() {
+        val source = File.createTempFile("smt-verbosity", ".smt2")
+        val diagnostics = File.createTempFile("smt-diag", ".txt")
+        source.writeText("""
+            (set-option :verbosity 1)
+            (set-option :diagnostic-output-channel "${diagnostics.absolutePath}")
+            (declare-const p Bool)
+            (assert p)
+            (check-sat)
         """.trimIndent())
 
         try {
             val output = captureStdout { assertEquals(0, runCli(arrayOf("-e", "cp", source.absolutePath))) }
-            val lines = output.trim().lines().filterNot { it.startsWith(";") }
 
-            assertEquals("sat", lines[0])
-            assertEquals("(objectives (x 2))", lines[1])
-            assertTrue(lines[2].startsWith("(:all-statistics ("))
-            assertTrue(lines[2].endsWith("))"))
+            assertEquals("sat", output.trim())
             assertTrue(diagnostics.readText().isNotBlank())
         } finally {
             source.delete()
             diagnostics.delete()
         }
+    }
+
+    @Test
+    fun `random seed option configures the session query`() {
+        val source = File.createTempFile("smt-seed", ".smt2")
+        source.writeText("""
+            (set-option :random-seed 11)
+            (declare-const x Int)
+            (assert (<= 2 x 5))
+            (check-sat)
+        """.trimIndent())
+
+        val output = try {
+            captureStdout { assertEquals(0, runCli(arrayOf("-e", "cp", source.absolutePath))) }
+        } finally {
+            source.delete()
+        }
+
+        assertEquals("sat", output.trim())
+    }
+
+    @Test
+    fun `reproducible resource limit option runs bounded checks deterministically`() {
+        val source = File.createTempFile("smt-reproducible", ".smt2")
+        source.writeText("""
+            (set-option :reproducible-resource-limit 500)
+            (declare-const x Int)
+            (assert (<= 2 x 5))
+            (check-sat)
+        """.trimIndent())
+
+        val output = try {
+            captureStdout { assertEquals(0, runCli(arrayOf("-e", "cp", source.absolutePath))) }
+        } finally {
+            source.delete()
+        }
+
+        assertEquals("sat", output.trim())
     }
 }

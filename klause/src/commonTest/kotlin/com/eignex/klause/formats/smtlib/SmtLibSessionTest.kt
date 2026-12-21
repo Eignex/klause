@@ -415,7 +415,7 @@ class SmtLibSessionTest {
 
         assertTrue(replies[0].startsWith("(error "))
         assertEquals("sat", replies[1])
-        assertEquals("(:all-statistics (:nodes 12 :solveTime 0.25 :route \"finite\"))", replies[2])
+        assertEquals("(:nodes 12 :solveTime 0.25 :route \"finite\")", replies[2])
         assertTrue(replies[3].startsWith("(error "))
     }
 
@@ -570,5 +570,37 @@ class SmtLibSessionTest {
         assertEquals("unsat", replies[2])
         assertTrue(replies[3].startsWith("(error "))
         assertTrue(replies[4].startsWith("(error "))
+    }
+
+    @Test
+    fun `combined unsat core and unsat assumptions stay jointly unsatisfiable in either query order`() {
+        for (queries in listOf(
+            "(get-unsat-core) (get-unsat-assumptions)",
+            "(get-unsat-assumptions) (get-unsat-core)",
+        )) {
+            val replies = ArrayList<String>()
+            val session = SmtLibSession({ snapshot ->
+                val lines = snapshot.lines()
+                val unsat = ("(assert p)" in lines && "(assert (not p))" in lines) ||
+                    ("(assert q)" in lines && "(assert (not q))" in lines)
+                SmtSessionResult(if (unsat) "unsat" else "sat")
+            }, replies::add)
+
+            session.execute(SExprReader("""
+                (set-option :produce-unsat-cores true)
+                (set-option :produce-unsat-assumptions true)
+                (declare-const p Bool)
+                (declare-const q Bool)
+                (assert (! p :named a))
+                (assert (! q :named b))
+                (check-sat-assuming ((not q) (not p)))
+                $queries
+            """.trimIndent()))
+
+            assertEquals("unsat", replies[0], queries)
+            val pair = replies.drop(1).toSet()
+            assertTrue(pair == setOf("(a)", "((not p))") || pair == setOf("(b)", "((not q))"),
+                "expected matching core and assumption pair, got $replies for $queries")
+        }
     }
 }
