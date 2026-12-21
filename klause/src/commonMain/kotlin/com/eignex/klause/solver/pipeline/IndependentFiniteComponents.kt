@@ -384,8 +384,11 @@ internal fun FinitePipeline.executeIndependent(
                         ).coerceAtLeast(1L)
                         else -> phaseNodes
                     }
-                    val sliceMillis = if (lone) Long.MAX_VALUE
-                    else minOf(phaseMillis, deadlineSliceMillis(stop, remaining + 1))
+                    val sliceMillis = when {
+                        lone -> Long.MAX_VALUE
+                        request.nodeBudget != null -> deadlineSliceMillis(stop, remaining + 1)
+                        else -> minOf(phaseMillis, deadlineSliceMillis(stop, remaining + 1))
+                    }
                     val solved = resumable.handle.runSlice(stop, sliceMillis, sliceNodes) ?: continue
                     resumable.close()
                     stats = stats.mergedWith(resumable.stats)
@@ -687,8 +690,11 @@ internal fun FinitePipeline.executeIndependent(
                         ).coerceAtLeast(1L)
                         else -> phaseNodes
                     }
-                    val sliceMillis = if (lone) Long.MAX_VALUE
-                    else minOf(phaseMillis, deadlineSliceMillis(stop, remaining + 1))
+                    val sliceMillis = when {
+                        lone -> Long.MAX_VALUE
+                        request.nodeBudget != null -> deadlineSliceMillis(stop, remaining + 1)
+                        else -> minOf(phaseMillis, deadlineSliceMillis(stop, remaining + 1))
+                    }
                     progressed = true
                     if (runBlockTurn(state, decisionCap, sliceMillis, yieldOnPoint = !onlyActive)) {
                         refuted = true
@@ -722,8 +728,11 @@ internal fun FinitePipeline.executeIndependent(
                             ).coerceAtLeast(1L)
                             else -> phaseNodes
                         }
-                        val sliceMillis = if (lone) Long.MAX_VALUE
-                        else minOf(phaseMillis, deadlineSliceMillis(stop, remaining))
+                        val sliceMillis = when {
+                            lone -> Long.MAX_VALUE
+                            request.nodeBudget != null -> deadlineSliceMillis(stop, remaining)
+                            else -> minOf(phaseMillis, deadlineSliceMillis(stop, remaining))
+                        }
                         progressed = true
                         if (runBlockTurn(state, decisionCap, sliceMillis, yieldOnPoint = false)) {
                             refuted = true

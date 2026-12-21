@@ -273,9 +273,11 @@ class Portfolio(
                 val instructionsBefore = if (worker.acceptsInstructionBudget) handle.stats.ls.moves.sum else 0.0
                 val auxiliaryBefore = (handle as? InstructionSlicedSolve)?.auxiliaryWork ?: 0L
                 val turn = run.activeTurn
-                val solveNodes = if (turn != null) {
-                    minOf(claim.handleNodes, turn.decisionsLeft(nodeBudget))
-                } else claim.handleNodes
+                val solveNodes = when {
+                    turn == null -> claim.handleNodes
+                    claim.handleNodes < 0L -> turn.decisionsLeft(nodeBudget)
+                    else -> minOf(claim.handleNodes, turn.decisionsLeft(nodeBudget))
+                }
                 val outcome = runCatching {
                     val millis = remainingMillis(armToken)
                     if (worker.acceptsInstructionBudget && handle is InstructionSlicedSolve) {
@@ -340,6 +342,8 @@ class Portfolio(
                         handle != null -> FailurePhase.Slice
                         else -> FailurePhase.OneShot
                     },
+                    turnInterrupted = r == null &&
+                        run.activeTurn?.let { claim.turnCapped || it.paused(nodeBudget) } == true,
                 )
                 if (claim.fault != null) {
                     run.quarantine(claim)
@@ -713,9 +717,11 @@ class Portfolio(
                                 reserve?.isCancelled() == true || turn.paused(nodeBudget)
                             }
                         }
-                        val nonPausableNodes = if (turn != null) {
-                            minOf(claim.handleNodes, turn.decisionsLeft(nodeBudget))
-                        } else claim.handleNodes
+                        val nonPausableNodes = when {
+                            turn == null -> claim.handleNodes
+                            claim.handleNodes < 0L -> turn.decisionsLeft(nodeBudget)
+                            else -> minOf(claim.handleNodes, turn.decisionsLeft(nodeBudget))
+                        }
                         when {
                             pause != null -> pausable.runSliceWithPause(run.token, millis, claim.handleNodes, pause) {
                                 accept(claim, it)
@@ -843,6 +849,8 @@ class Portfolio(
                         handle != null -> FailurePhase.Slice
                         else -> FailurePhase.OneShot
                     },
+                    turnInterrupted = terminal == null &&
+                        run.activeTurn?.let { claim.turnCapped || it.paused(nodeBudget) } == true,
                 )
                 if (claim.fault != null) {
                     run.quarantine(claim)
@@ -1325,6 +1333,7 @@ class Portfolio(
             for (decision in scheduler.retirements()) retire(decision.arm, decision.cause)
             if (remaining == 0) return@locked null
             val claim = scheduler.claim(lane, activeTurn?.cap(nodeBudget), availability) ?: return@locked null
+            claim.decisionsBefore = nodeBudget?.spent ?: 0L
             busy[claim.arm] = true
             diagnostics?.onEvent?.invoke(PortfolioEvent.Selected(claim.segment, claim.arm,
                 workers[claim.arm].label, claim.sliceWork))
@@ -1358,6 +1367,7 @@ class Portfolio(
             failed: Boolean,
             failure: Throwable?,
             phase: FailurePhase,
+            turnInterrupted: Boolean = false,
         ) {
             val arm = claim.arm
             if (stats != null) {
@@ -1373,11 +1383,15 @@ class Portfolio(
             }
             val workBefore = scheduler.chargedWork
             val settlement = scheduler.settle(claim, stats, newSearch, work, failed,
-                initializationCancelled = failure is SearchInitializationCancelled)
+                initializationCancelled = failure is SearchInitializationCancelled,
+                turnInterrupted = turnInterrupted)
             activeTurn?.let { turn ->
-                val charged = (scheduler.chargedWork - workBefore).coerceAtLeast(0L)
-                val delta = maxOf(charged, claim.repaidWork).coerceAtLeast(if (claim.sliceWork > 0L) 1L else 0L)
-                turn.workSpent = saturatedAdd(turn.workSpent, delta)
+                val spentDecision = nodeBudget != null && nodeBudget.spent > claim.decisionsBefore
+                if (nodeBudget == null || workers[arm].acceptsInstructionBudget || !spentDecision) {
+                    val charged = (scheduler.chargedWork - workBefore).coerceAtLeast(0L)
+                    val delta = maxOf(charged, claim.repaidWork).coerceAtLeast(if (claim.sliceWork > 0L) 1L else 0L)
+                    turn.workSpent = saturatedAdd(turn.workSpent, delta)
+                }
             }
             log.record(arm, work, claim.started.elapsedNow().inWholeMilliseconds, settlement.reward, failed)
             if (failed && failure != null && failure !is UnsoundnessException) log.failure(arm, failure, phase)
@@ -1527,7 +1541,10 @@ class Portfolio(
         turn: ActiveTurn? = null,
     ): ExecutionControl {
         if (diagnostics != null || reproducible || cancellation.workScheduled()) return cancellation
-        if (claim.whole) return cancellation
+        if (claim.whole) {
+            val left = turn?.millisLeft() ?: Long.MAX_VALUE
+            return if (left == Long.MAX_VALUE) cancellation else until(left.coerceAtLeast(1L)) or cancellation
+        }
         val base = if (claim.probing && worker.acceptsInstructionBudget) probeSliceMillis else claim.sliceMillis
         val slice = turn?.let { minOf(base, it.millisLeft().coerceAtLeast(1L)) } ?: base
         return until(slice) or cancellation.shorten(remainingShare(claim))

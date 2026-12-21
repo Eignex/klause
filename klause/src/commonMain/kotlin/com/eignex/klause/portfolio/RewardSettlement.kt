@@ -105,11 +105,14 @@ internal class RewardSettlement(
         initializationCancelled: Boolean,
     ) {
         val arm = claim.arm
-        val weight = if (progress.failed) maxOf(paidWork, claim.sliceWork) else paidWork
-        updateArm(arm, reward, weight.toDouble() / claim.sliceWork)
+        val denom = claim.fullSliceWork.coerceAtLeast(1L)
+        val weight = if (progress.failed) maxOf(paidWork, denom) else paidWork
+        updateArm(arm, reward, weight.toDouble() / denom)
         val family = policyFamily(arm)
         val observable = family.observable && progress.work > 0L && !claim.preparing && !initializationCancelled
-        families.record(family, progressed = reward > 0.0, plateau = improving || observable)
+        if (reward > 0.0 || !claim.turnCapped || paidWork >= denom) {
+            families.record(family, progressed = reward > 0.0, plateau = improving || observable)
+        }
     }
 
     private fun updateArm(arm: Int, reward: Double, weight: Double) {
