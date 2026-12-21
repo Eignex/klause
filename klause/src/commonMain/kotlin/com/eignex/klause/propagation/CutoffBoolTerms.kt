@@ -26,10 +26,11 @@ internal class CutoffBoolTerms(val vars: IntArray, val weights: LongArray) {
     }
 
     // Append the false minimizing literal of every term off its minimizing value at trail position [atTrail] (now
-    // when negative), except [excluded] and root values, and return the weight left out. A deduction whose least
-    // activity passed its limit by [excess] + 1 still follows from terms weighing [excess] less, so terms set below
-    // [atLevel] are left out, lightest first, while their total stays within [excess]. Every term set at [atLevel]
-    // stays: a learned clause resolves those away, while each one left in from a lower level would enter it.
+    // when negative), except [excluded] and values set at or below the binding top, and return the weight left out.
+    // A deduction whose least activity passed its limit by [excess] + 1 still follows from terms weighing [excess]
+    // less, so terms set below [atLevel] are left out, lightest first, while their total stays within [excess]. Every
+    // term set at [atLevel] stays: a learned clause resolves those away, while each one left in from a lower level
+    // would enter it.
     fun premises(
         state: PropagationState,
         atTrail: Int,
@@ -45,7 +46,7 @@ internal class CutoffBoolTerms(val vars: IntArray, val weights: LongArray) {
             if (k == excluded || !off(state, k)) continue
             val v = vars[k]
             val level = state.booleanReasons.levelAt(v)
-            if (level <= 0 || (atTrail >= 0 && !state.boolPinnedAt(v, atTrail))) continue
+            if (level <= state.bindingTop || (atTrail >= 0 && !state.boolPinnedAt(v, atTrail))) continue
             val magnitude = magnitude(k)
             if (level < atLevel && magnitude in 0L..remaining) {
                 remaining -= magnitude

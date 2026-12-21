@@ -508,8 +508,10 @@ class SearchSession(
         if (!clause.all(::isFalseLiteral)) return null
         var remainingResolutions = trail.booleanCount
         while (true) {
-            val conflictLevel = clause.maxOf { literal -> levelOf(literal) }
-            if (conflictLevel == 0) return SearchConflictResolution.Exhausted
+            clause = withoutBindingFacts(clause)
+            // At or below the binding top the conflict refutes the binding itself, as one at level zero does the root.
+            val conflictLevel = clause.maxOfOrNull { literal -> levelOf(literal) } ?: 0
+            if (conflictLevel <= bindingTop) return SearchConflictResolution.Exhausted
             if (clause.count { literal -> levelOf(literal) == conflictLevel } == 1) {
                 val levels = clause.map { literal -> levelOf(literal) }
                     .distinct()
@@ -862,7 +864,50 @@ class SearchSession(
     }
 
     private fun learn(literals: IntArray) {
-        learning.learn(literals, this)
+        if (bindingTop == 0) {
+            learning.learn(literals, this)
+            return
+        }
+        // A clause satisfied at or below the binding top holds for the whole binding and teaches nothing under it.
+        for (literal in literals) {
+            if (isTrueLiteral(literal) && levelOf(literal) <= bindingTop) return
+        }
+        learning.learn(withoutBindingFacts(literals), this)
+    }
+
+    // The shared level of the repair binding in force: facts at or below it are the binding's, so conflict analysis
+    // drops them, and every clause learned meanwhile holds only under the binding. Zero outside a binding.
+    internal var bindingTop = 0
+        private set
+
+    internal fun beginBindingScope() {
+        check(bindingTop == 0 && decisionLevel > 0)
+        bindingTop = decisionLevel
+        learning.beginBindingScope()
+    }
+
+    // The caller has already retracted to below the binding top, so no clause learned under it is a reason.
+    internal fun endBindingScope() {
+        if (bindingTop == 0) return
+        check(decisionLevel < bindingTop)
+        bindingTop = 0
+        learning.endBindingScope()
+    }
+
+    private fun withoutBindingFacts(clause: IntArray): IntArray {
+        if (bindingTop == 0) return clause
+        var kept = 0
+        for (literal in clause) if (!isFalseLiteral(literal) || levelOf(literal) > bindingTop) kept++
+        if (kept == clause.size) return clause
+        val out = IntArray(kept)
+        kept = 0
+        for (literal in clause) if (!isFalseLiteral(literal) || levelOf(literal) > bindingTop) out[kept++] = literal
+        return out
+    }
+
+    private fun isTrueLiteral(literal: Int): Boolean {
+        val value = boolValue(literal ushr 1) ?: return false
+        return value == (literal and 1 == 0)
     }
 
     private fun runComponents(

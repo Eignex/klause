@@ -133,6 +133,25 @@ internal class SharedLearnedStore(private val charge: (Long) -> Unit) {
         ownershipRevision++
     }
 
+    // Retires a row learned under a binding that has ended, a unit included; nothing may still cite it as a reason.
+    fun retireScoped(row: Row, budget: SharedReclamationBudget) {
+        if (row.attached && checkNotNull(row.literals).size == 1) {
+            var previous: Row? = null
+            var unit = firstUnit
+            while (unit != null && unit !== row) {
+                budget.pay(1L)
+                previous = unit
+                unit = unit.unitNext
+            }
+            checkNotNull(unit)
+            if (previous == null) firstUnit = row.unitNext else previous.unitNext = row.unitNext
+            if (lastUnit === row) lastUnit = previous
+            row.unitNext = null
+            unitCount--
+        }
+        retire(row, budget)
+    }
+
     fun finishRetirement(budget: SharedReclamationBudget) {
         val row = retiring ?: return
         while (true) {

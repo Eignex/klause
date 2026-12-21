@@ -232,6 +232,12 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
 
     override fun finalizeResult(currentLevel: Int): ConflictAnalyzer.AnalysisResult {
         if (failed) return ConflictAnalyzer.AnalysisResult.NotApplicable
+        val top = state.bindingTop
+        if (top > 0) {
+            acc.substitute { v ->
+                if (state.boolAssignedAt(v) && graph.levelOf(v) <= top) state.boolValueAt(v) else null
+            }
+        }
         val m = acc.materialize() ?: run {
             decline("materialization")
             return ConflictAnalyzer.AnalysisResult.NotApplicable
