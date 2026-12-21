@@ -34,3 +34,12 @@ plugins {
 }
 
 include(":klause", ":klause-bench", ":klause-cli")
+
+// Both benchmark arms substitute a source snapshot, including the transitive util dependencies.
+includeBuild("util-source") {
+    dependencySubstitution {
+        for (module in listOf("util", "util-jvm", "util-linuxx64", "util-macosarm64")) {
+            substitute(module("com.eignex:$module")).using(project(":util"))
+        }
+    }
+}
