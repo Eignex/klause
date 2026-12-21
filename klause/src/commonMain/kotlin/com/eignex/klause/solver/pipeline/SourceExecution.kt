@@ -452,6 +452,16 @@ fun SourceSetup.execute(
     callbacks: SourceExecutionCallbacks = SourceExecutionCallbacks(),
 ): SourceExecutionResult {
     val invocation = request.invocation
+    val declinedRoute = invocation.engineRoute as? SourceProblemRoute.NativeFormula
+    if (declinedRoute != null && declinedRoute.execution == null &&
+        invocation.linearSource?.independentChecks == null) {
+        val reason = if (invocation.nativeDeadline()()) {
+            TerminationReason.Timeout
+        } else {
+            requireNotNull(declinedRoute.preparationReason)
+        }
+        return SourceExecutionResult.Declined(invocation, reason)
+    }
     if (invocation.operation == ExecutionOperation.ENUMERATE &&
         executionKind(invocation) !in setOf(SourceExecutionKind.FINITE, SourceExecutionKind.REFUTED)
     ) return SourceExecutionResult.Declined(invocation, TerminationReason.Unsupported)

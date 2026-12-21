@@ -16,7 +16,6 @@ import com.eignex.klause.cli.output.StructuredOutput
 import com.eignex.klause.cli.output.sourceQualified
 import com.eignex.klause.formats.FormatException
 import com.eignex.klause.formats.mps.MpsLoweringException
-import com.eignex.klause.formats.opb.OpbLoweringException
 import com.eignex.klause.solver.pipeline.PipelineConfigException
 import com.eignex.klause.solver.result.UnsoundnessException
 import com.eignex.util.process.exitProcess
@@ -82,9 +81,6 @@ internal fun runCli(args: Array<String>): Int = try {
     printErrorLine(e.message.orEmpty())
     EXIT_ERROR
 } catch (e: MpsLoweringException) {
-    printErrorLine("klause ${e.message.orEmpty()}")
-    EXIT_ERROR
-} catch (e: OpbLoweringException) {
     printErrorLine("klause ${e.message.orEmpty()}")
     EXIT_ERROR
 } catch (e: UnsoundnessException) {

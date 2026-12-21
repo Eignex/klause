@@ -1,5 +1,6 @@
 package com.eignex.klause.formats.opb
 
+import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.model.PbOp
 import com.eignex.util.collections.IntArrayList
@@ -10,58 +11,16 @@ import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.parseBigInt
 
-// Only validates and represents the input; OpbDecoder lowers it.
+// Only validates and represents the input; OpbDecoder lowers it during preparation.
 internal object OpbSyntax {
 
-    fun parse(source: CharSource): OpbDocument {
+    fun parse(source: CharSource, semantics: EffectiveSourceSemantics): OpbDocument {
         val statements = ArrayList<OpbStatement>()
-        val numDeclaredVars = read(source) { statement ->
-            statements += when (statement) {
-                is OpbStatement.Objective -> statement.copy(terms = statement.terms.toList())
-                is OpbStatement.Constraint -> statement.copy(
-                    relation = statement.relation.copy(terms = statement.relation.terms.toList()),
-                )
-                is OpbStatement.SoftHeader -> statement
-            }
-        }
-        return OpbDocument(numDeclaredVars, statements)
+        val numDeclaredVars = read(source) { statement -> statements += statement }
+        return OpbDocument(numDeclaredVars, statements, semantics)
     }
 
-    data class SourceHeader(val numDeclaredVars: Int, val softTop: Long?)
-
-    fun sourceHeader(source: CharSource): SourceHeader {
-        var maxVariableIndex = 0
-        var firstInStatement = true
-        var readTop = false
-        var softTop: Long? = null
-        scan(source) { line, from, to ->
-            when {
-                line[from] == ';' -> {
-                    firstInStatement = true
-                    readTop = false
-                }
-                firstInStatement -> {
-                    firstInStatement = false
-                    readTop = to - from == 5 && line.regionMatches(from, "soft:", 0, 5)
-                    if (readTop) softTop = null
-                }
-                readTop -> {
-                    softTop = parseLongOrNull(from, to) { line[it] }
-                    readTop = false
-                }
-            }
-            val prefix = if (line[from] == '~') from + 1 else from
-            if (prefix < to && line[prefix] == 'x') {
-                val index = parseLongOrNull(prefix + 1, to) { line[it] }
-                if (index != null && index in 1..Int.MAX_VALUE.toLong()) {
-                    maxVariableIndex = maxOf(maxVariableIndex, index.toInt())
-                }
-            }
-        }
-        return SourceHeader(maxVariableIndex, softTop)
-    }
-
-    fun read(source: CharSource, variableCount: Int? = null, onStatement: (OpbStatement) -> Unit): Int {
+    private fun read(source: CharSource, onStatement: (OpbStatement) -> Unit): Int {
         val tokens = StatementTokens()
         var firstToken = 0L
         var numDeclaredVars = 0
@@ -70,9 +29,6 @@ internal object OpbSyntax {
                 if (tokens.size != 0) {
                     val statement = parseStatement(tokens)
                     numDeclaredVars = maxOf(numDeclaredVars, tokens.maxVariableIndex)
-                    opbRequire(variableCount == null || numDeclaredVars <= variableCount) {
-                        "OPB variable range changed between input passes"
-                    }
                     onStatement(statement)
                 }
                 firstToken += tokens.size.toLong() + 1
@@ -82,9 +38,6 @@ internal object OpbSyntax {
             }
         }
         opbRequire(tokens.size == 0) { "OPB statement missing ';' terminator near token index $firstToken" }
-        opbRequire(variableCount == null || numDeclaredVars == variableCount) {
-            "OPB variable range changed between input passes"
-        }
         return numDeclaredVars
     }
 

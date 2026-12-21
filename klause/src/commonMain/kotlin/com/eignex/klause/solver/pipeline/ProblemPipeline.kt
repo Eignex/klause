@@ -46,6 +46,7 @@ sealed interface SourceProblemRoute {
         internal val execution: NativeSourceExecution?,
         internal val preparationReason: com.eignex.klause.solver.result.TerminationReason? =
             if (execution == null) com.eignex.klause.solver.result.TerminationReason.Cancelled else null,
+        internal val preparationDetail: String? = null,
     ) : SourceProblemRoute {
         /** Completed native ownership, absent when source preparation was interrupted. */
         val preparedPlan: PreparedSourcePlan? get() = execution?.preparedPlan

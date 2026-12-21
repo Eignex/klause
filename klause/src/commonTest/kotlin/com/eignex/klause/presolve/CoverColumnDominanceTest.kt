@@ -7,7 +7,6 @@ import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.formats.dimacs.Dimacs
-import com.eignex.klause.formats.dimacs.toProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
@@ -295,10 +294,16 @@ class CoverColumnDominanceTest {
     @Test
     fun `an original WCNF optimum should retain its source witness and objective after cover fixing`() {
         val document = Dimacs.parseWcnf("p wcnf 2 4 10\n10 1 2 0\n1 -1 0\n1 -1 0\n1 -2 0\n")
-        val source = document.toProblem()
-        val objective = assertNotNull(source.objective).toLinearObjective()
+        val shape = com.eignex.klause.solver.pipeline.SourceSetup.prepare(
+            com.eignex.klause.solver.pipeline.SourceSetupRequest(
+                com.eignex.klause.solver.pipeline.SourceAttachment(document),
+                com.eignex.klause.solver.pipeline.ExecutionOperation.OPTIMIZE,
+                com.eignex.klause.solver.pipeline.FiniteEngine.BACKTRACK,
+            ),
+        ).finiteShape()
+        val objective = assertNotNull(shape.linearObjective)
 
-        val prepared = PresolvePipeline.run(source.problem, objective, PresolveConfig.DEFAULT, false)
+        val prepared = PresolvePipeline.run(shape.problem, objective, PresolveConfig.DEFAULT, false)
         val result = BacktrackSolver(prepared.problem.bake()).minimize(
             prepared.objective ?: objective,
             BacktrackParams(randomSeed = 0L),
@@ -318,7 +323,7 @@ class CoverColumnDominanceTest {
                 .filter { !holds(Clause(it.literals), mask) }.sumOf { it.weight }
         )
         val assumptions = Assumptions.None.withBool(0, witness.boolValue(0)).withBool(1, witness.boolValue(1))
-        assertFalse(source.problem.propagate(assumptions) is PropagationResult.Unsat)
+        assertFalse(shape.problem.propagate(assumptions) is PropagationResult.Unsat)
     }
 
     @Test

@@ -11,6 +11,7 @@ import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.encodingPreparationScope
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.LpStats
+import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.validation.statesStrictMargin
 import com.eignex.klause.solver.validation.strictMargin
 import com.eignex.klause.solver.withPreparationStop
@@ -96,6 +97,7 @@ class SourceSetupRequest private constructor(
 
     init {
         require(!linearToleranceEnvelope ||
+            source.deferredSource != null ||
             (source.formula is AttachedSourceFormula.Linear && source.formula.quadratic == null)
         ) {
             "linear tolerance envelopes require a linear source"
@@ -149,8 +151,44 @@ object SourceSetup {
         request: SourceSetupRequest,
         onLpStats: ((LpStats) -> Unit)? = null,
         polynomialCancellation: ExecutionControl = request.cancellation,
+    ): SourceRouteSelection = selectPreparedRoute(
+        request,
+        request.cancellation.encodingPreparationScope(),
+        onLpStats,
+        polynomialCancellation,
+    )
+
+    private fun selectPreparedRoute(
+        request: SourceSetupRequest,
+        stop: ExecutionControl,
+        onLpStats: ((LpStats) -> Unit)?,
+        polynomialCancellation: ExecutionControl,
     ): SourceRouteSelection {
-        val stop = request.cancellation.encodingPreparationScope()
+        request.source.deferredSource?.let { deferred ->
+            if (stop()) return SourceRouteSelection(request, SourceProblemRoute.NativeFormula(null), stop)
+            return when (val prepared = deferred.prepare(request.source.settings, stop, request.boundCancellation)) {
+                is DeferredSourceOutcome.Declined -> {
+                    val reason = if (stop()) {
+                        val deadline = stop.deadline()
+                        if (deadline != null && deadline.hasPassedNow()) TerminationReason.Timeout
+                        else TerminationReason.Cancelled
+                    } else prepared.reason
+                    SourceRouteSelection(request, SourceProblemRoute.NativeFormula(null, reason, prepared.detail), stop)
+                }
+
+                is DeferredSourceOutcome.Refuted -> SourceRouteSelection(request, SourceProblemRoute.Refuted, stop)
+
+                is DeferredSourceOutcome.Ready -> {
+                    if (stop()) return SourceRouteSelection(request, SourceProblemRoute.NativeFormula(null), stop)
+                    val attached = request.source.witnessValidators.fold(prepared.attachment) { acc, validator ->
+                        acc.withWitnessValidator(validator)
+                    }
+                    val resolvedRequest = resolveDeferredRequest(request, attached, prepared, stop)
+                    selectPreparedRoute(resolvedRequest, stop, onLpStats, polynomialCancellation)
+                        .withDeferred(prepared.metadata, prepared.exactObjectiveValue)
+                }
+            }
+        }
         request.source.formula?.let { formula ->
             if (formula is AttachedSourceFormula.Linear) {
                 formula.quadratic?.let { return prepareNumericalQuadraticSource(request, it, stop, onLpStats) }
@@ -199,6 +237,45 @@ object SourceSetup {
             route.copy(preparedPlan = route.preparedPlan.withWeightedClauses(weighted))
         } else route
         return SourceRouteSelection(request, selected, stop)
+    }
+
+    private fun resolveDeferredRequest(
+        outer: SourceSetupRequest,
+        attached: SourceAttachment,
+        ready: DeferredSourceOutcome.Ready,
+        stop: ExecutionControl,
+    ): SourceSetupRequest {
+        if (ready.quadraticObjective != null) {
+            return SourceSetupRequest(
+                attached, outer.engine, ready.quadraticObjective,
+                ready.sense ?: if (outer.maximize) ObjectiveSense.MAXIMIZE else ObjectiveSense.MINIMIZE,
+                outer.providers, stop, outer.boundCancellation, outer.requiresQuadraticCompletion,
+            )
+        }
+        val embedded = attached.embeddedObjectiveSense
+        if (embedded != null) {
+            return SourceSetupRequest(
+                attached, outer.operation, outer.engine,
+                objective = null,
+                maximize = embedded == ObjectiveSense.MAXIMIZE,
+                providers = outer.providers,
+                cancellation = stop,
+                boundCancellation = outer.boundCancellation,
+                linearToleranceEnvelope = outer.linearToleranceEnvelope,
+            )
+        }
+        val objective = ready.objective ?: outer.objective
+        val maximize = ready.sense?.let { it == ObjectiveSense.MAXIMIZE } ?: outer.maximize
+        val operation = if (objective != null) ExecutionOperation.OPTIMIZE else outer.operation
+        return SourceSetupRequest(
+            attached, operation, outer.engine,
+            objective = objective,
+            maximize = maximize,
+            providers = outer.providers,
+            cancellation = stop,
+            boundCancellation = outer.boundCancellation,
+            linearToleranceEnvelope = outer.linearToleranceEnvelope,
+        )
     }
 }
 

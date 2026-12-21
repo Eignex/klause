@@ -3,13 +3,12 @@ package com.eignex.klause.bench
 import com.eignex.klause.bench.catalog.Format
 import com.eignex.klause.bench.source.CorpusFiles
 import com.eignex.klause.compile.compile
+import com.eignex.klause.config.KlauseConfig
 import com.eignex.klause.formats.dimacs.Dimacs
-import com.eignex.klause.formats.dimacs.toProblem
 import com.eignex.klause.formats.json.JsonSchema
 import com.eignex.klause.formats.mps.Mps
 import com.eignex.klause.formats.mps.toProblem
 import com.eignex.klause.formats.opb.Opb
-import com.eignex.klause.formats.opb.toProblem
 import com.eignex.klause.formats.smtlib.SmtLib
 import com.eignex.klause.formats.xcsp3.Xcsp3
 import com.eignex.klause.ir.ObjectiveSense
@@ -18,9 +17,11 @@ import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.hasFiniteIntegerRanges
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.toLinearObjective
+import com.eignex.klause.solver.pipeline.DeferredSourceOutcome
 import com.eignex.klause.solver.pipeline.ExecutionOperation
 import com.eignex.klause.solver.pipeline.FiniteEngine
 import com.eignex.klause.solver.pipeline.ProblemPipeline
+import com.eignex.klause.solver.pipeline.SourceAttachment
 import com.eignex.klause.solver.pipeline.SourceProblemRoute
 import com.eignex.klause.solver.pipeline.SourceSetup
 import com.eignex.klause.solver.pipeline.SourceSetupRequest
@@ -51,15 +52,26 @@ internal interface ProblemFormat {
 internal object DimacsFormat : ProblemFormat {
     override val format = Format.DIMACS
     override val inProcess = true
-    override fun ingest(file: File) = Ingested(Dimacs.parse(CorpusFiles.readText(file)).toProblem())
+    override fun ingest(file: File): Ingested {
+        val ready = Dimacs.parse(CorpusFiles.readText(file))
+            .prepare(KlauseConfig.current.problemSettings()) as DeferredSourceOutcome.Ready
+        return Ingested(ready.attachment.originalSource as Problem)
+    }
 }
 
 internal object WcnfFormat : ProblemFormat {
     override val format = Format.WCNF
     override val inProcess = true
     override fun ingest(file: File): Ingested {
-        val wcnf = Dimacs.parseWcnf(CorpusFiles.readText(file)).toProblem()
-        return Ingested(wcnf.problem, wcnf.objective.toLinearObjective())
+        val doc = Dimacs.parseWcnf(CorpusFiles.readText(file))
+        val shape = SourceSetup.prepare(
+            SourceSetupRequest(
+                SourceAttachment(doc, KlauseConfig.current.problemSettings()),
+                ExecutionOperation.OPTIMIZE,
+                FiniteEngine.BACKTRACK,
+            ),
+        ).finiteShape()
+        return Ingested(shape.problem, shape.linearObjective)
     }
 }
 
@@ -67,8 +79,9 @@ internal object OpbFormat : ProblemFormat {
     override val format = Format.OPB
     override val inProcess = true
     override fun ingest(file: File): Ingested {
-        val opb = Opb.parse(CorpusFiles.readText(file)).toProblem()
-        return Ingested(opb.problem, opb.objective?.toLinearObjective())
+        val ready = Opb.parse(CorpusFiles.readText(file))
+            .prepare(KlauseConfig.current.problemSettings()) as DeferredSourceOutcome.Ready
+        return Ingested(ready.attachment.originalSource as Problem, ready.objective)
     }
 }
 

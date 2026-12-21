@@ -2,9 +2,11 @@ package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.ir.SearchHints
 import com.eignex.klause.ir.SourceFormat
+import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.validation.readsToleranceSlack
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.BigFraction
 
 internal class SourceRouteSelection(
     val request: SourceSetupRequest,
@@ -12,7 +14,20 @@ internal class SourceRouteSelection(
     val cancellation: ExecutionControl,
     val linearSource: PreparedLinearSource? = null,
     val workingDefinitionReferences: SourceDefinitionReferences? = null,
+    val deferredMetadata: Any? = null,
+    val exactObjectiveValue: ((Sample) -> BigFraction)? = null,
 ) {
+    fun withDeferred(
+        metadata: Any?,
+        exactObjective: ((Sample) -> BigFraction)?,
+    ): SourceRouteSelection = if (metadata == null && exactObjective == null) {
+        this
+    } else {
+        SourceRouteSelection(
+            request, route, cancellation, linearSource, workingDefinitionReferences,
+            metadata ?: deferredMetadata, exactObjective ?: exactObjectiveValue,
+        )
+    }
     val source: SourceAttachment get() = request.source
     val operation: ExecutionOperation get() = request.operation
 
@@ -77,6 +92,15 @@ class PreparedSourceInvocation internal constructor(
     /** Captured strategy admission; transformed models retain their own execution admission. */
     val admission: StrategyAdmission? get() = selection.admission
 
+    /** Format-specific immutable metadata produced when preparing a [DeferredSource], if any. */
+    val deferredMetadata: Any? get() = selection.deferredMetadata
+
+    /** Exact original-coordinate objective evaluator supplied by deferred preparation, if any. */
+    val exactObjectiveValue: ((Sample) -> BigFraction)? get() = selection.exactObjectiveValue
+
+    /** Diagnostic detail captured when source preparation declined, if any. */
+    val declineDetail: String? get() = (route as? SourceProblemRoute.NativeFormula)?.preparationDetail
+
     internal val engineRoute: SourceProblemRoute get() = route
 
     internal val enginePlan: PreparedSourcePlan? get() = preparedPlan
@@ -89,7 +113,7 @@ class PreparedSourceInvocation internal constructor(
     }
 
     internal val readsToleranceSlack: Boolean by lazy {
-        (linearSource?.view?.model ?: source.problem).readsToleranceSlack()
+        (linearSource?.view?.model ?: source.factorProblem)?.readsToleranceSlack() == true
     }
 
     internal val canonicalPolynomial: Boolean get() = engineRoute is SourceProblemRoute.PolynomialTheory ||

@@ -5,10 +5,10 @@ import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.bench.metric.InstalledBuild
 import com.eignex.klause.bench.metric.sha256
 import com.eignex.klause.bench.report.Reports
+import com.eignex.klause.config.KlauseConfig
 import com.eignex.klause.formats.flatzinc.parseFlatZinc
 import com.eignex.klause.formats.json.ProblemJson
 import com.eignex.klause.formats.opb.Opb
-import com.eignex.klause.formats.opb.toProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
@@ -19,6 +19,7 @@ import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.SolveResult
+import com.eignex.klause.solver.pipeline.DeferredSourceOutcome
 import com.eignex.klause.solver.pipeline.FiniteEngine
 import com.eignex.klause.solver.pipeline.FinitePipeline
 import com.eignex.klause.solver.pipeline.FinitePipelineRequest
@@ -114,8 +115,10 @@ internal object PreparedArithmeticLearningProfile {
 
     private fun invoke(source: Int, route: Int, learning: Boolean): JsonObject {
         val stop = ExecutionControl.after(2.seconds)
-        val original = if (source == 0) Opb.parse(sources[source]).toProblem().problem
-        else parseFlatZinc(sources[source]).problem
+        val original = if (source == 0) {
+            (Opb.parse(sources[source]).prepare(KlauseConfig.current.problemSettings(), stop)
+                as DeferredSourceOutcome.Ready).attachment.originalSource as Problem
+        } else parseFlatZinc(sources[source]).problem
         val codec = ProblemJson()
         val originalJson = codec.encodeToString(original)
         val prepared = if (route == 0) null else FinitePipeline.prepare(FinitePipelineRequest(

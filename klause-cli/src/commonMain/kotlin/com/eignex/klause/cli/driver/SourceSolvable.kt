@@ -120,16 +120,17 @@ internal fun attachedSourceSolvable(
     val elapsed = start.elapsedNow().inWholeMilliseconds
     context.logRoute(invocation.route, elapsed)
     if (invocation.route is SourceProblemRoute.Finite) {
+        val resolvedObjective = objective ?: invocation.sourceObjective
         return Solvable(
             finite = invocation.finiteShape(),
             render = renderFinite,
-            objectiveValue = objective?.let { linear -> { sample -> linear.evaluateLong(sample) } },
-            continuousObjectiveValue = objective?.takeIf { linear ->
+            objectiveValue = resolvedObjective?.let { linear -> { sample -> linear.evaluateLong(sample) } },
+            continuousObjectiveValue = resolvedObjective?.takeIf { linear ->
                 linear.realCoefficients.any { it != 0.0 }
             }?.let { linear -> { sample -> linear.evaluate(sample) } },
             routingLpStats = lpStats,
             routingElapsedMs = admissionElapsedMs + elapsed,
-            exactObjectiveValue = exactObjectiveValue,
+            exactObjectiveValue = exactObjectiveValue ?: invocation.exactObjectiveValue,
         )
     }
     return preparedSourceSolvable(

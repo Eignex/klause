@@ -160,29 +160,33 @@ class SourceSetupTest {
 
     @Test
     fun `guarded unit penalties preserve exact costs through source reconstruction`() {
-        val source = Dimacs.parseWcnfSource(StringCharSource("h 1 2 0\n2 0\n5 1 0\n7 -2 0\n3 -1 0\n"))
+        val document = Dimacs.parseWcnf("h 1 2 0\n2 0\n5 1 0\n7 -2 0\n3 -1 0\n")
         val guarded = Sample(booleanArrayOf(true, true, false, true, true), longArrayOf())
 
-        val shape = SourceSetup.prepare(SourceSetupRequest(
-            SourceAttachment(source), ExecutionOperation.OPTIMIZE, FiniteEngine.BACKTRACK,
-        )).finiteShape()
+        val invocation = SourceSetup.prepare(SourceSetupRequest(
+            SourceAttachment(document), ExecutionOperation.OPTIMIZE, FiniteEngine.BACKTRACK,
+        ))
+        val shape = invocation.finiteShape()
         val objective = assertNotNull(shape.linearObjective)
         val mapping = assertNotNull(shape.preparedPlan.finiteSourceMapping)
         val witness = mapping.reconstructFrom(shape.problem, guarded)
+        val exactCost = assertNotNull(invocation.exactObjectiveValue)
 
-        assertEquals(source.numOriginalBoolVars, witness.numBoolVars)
-        assertEquals(source.evaluateCost(witness), objective.evaluateExact(guarded))
+        assertEquals(document.numOriginalBoolVars, witness.numBoolVars)
+        assertEquals(exactCost(witness), objective.evaluateExact(guarded))
     }
 
     @Test
     fun `unit costs above double integer precision retain the weighted objective`() {
-        val source = Dimacs.parseWcnfSource(StringCharSource("h 1 2 0\n9007199254740992 0\n1 1 0\n1 -2 0\n"))
+        val document = Dimacs.parseWcnf("h 1 2 0\n9007199254740992 0\n1 1 0\n1 -2 0\n")
 
         val invocation = SourceSetup.prepare(SourceSetupRequest(
-            SourceAttachment(source), ExecutionOperation.OPTIMIZE, FiniteEngine.BACKTRACK,
+            SourceAttachment(document), ExecutionOperation.OPTIMIZE, FiniteEngine.BACKTRACK,
         ))
 
-        assertSame(source, invocation.finiteShape().preparedPlan.weightedClauses)
+        val weighted = assertNotNull(invocation.finiteShape().preparedPlan.weightedClauses)
+        assertEquals(document.numOriginalBoolVars, weighted.numOriginalBoolVars)
+        assertEquals(document.fixedCost, weighted.fixedCost)
     }
 
     @Test

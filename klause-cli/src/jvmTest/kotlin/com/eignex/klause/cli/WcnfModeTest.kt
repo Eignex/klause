@@ -1,39 +1,44 @@
 package com.eignex.klause.cli
-import com.eignex.klause.cli.driver.linearSolvable
 import com.eignex.klause.formats.dimacs.Dimacs
-import com.eignex.klause.formats.dimacs.toProblem
-import com.eignex.klause.localsearch.LocalSearchModel
-import com.eignex.klause.localsearch.LocalSearchState
-import com.eignex.klause.localsearch.Move
+import com.eignex.klause.solver.pipeline.ExecutionOperation
+import com.eignex.klause.solver.pipeline.ExecutionOption
+import com.eignex.klause.solver.pipeline.ExecutionOptions
+import com.eignex.klause.solver.pipeline.FiniteEngine
+import com.eignex.klause.solver.pipeline.FiniteSolveOutcome
+import com.eignex.klause.solver.pipeline.SourceAttachment
+import com.eignex.klause.solver.pipeline.SourceExecutionRequest
+import com.eignex.klause.solver.pipeline.SourceExecutionResult
+import com.eignex.klause.solver.pipeline.SourceSetup
+import com.eignex.klause.solver.pipeline.SourceSetupRequest
+import com.eignex.klause.solver.pipeline.execute
+import com.eignex.util.numbers.BigFraction
 import java.io.File
-import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class WcnfModeTest {
 
     @Test
-    fun `weighted unit moves should update source literals and exact penalties together`() {
-        val decoded = Dimacs.parseWcnf("3 1 0\n7 -2 0\n").toProblem()
-        val solvable = linearSolvable(decoded.problem, decoded.objective, false, { "" }, boolFolds = decoded.boolFolds)
-        val sweep = assertNotNull(solvable.definitionalSweep)
-        val objective = assertNotNull(solvable.linearObjective)
-        val state = LocalSearchState(LocalSearchModel.open(decoded.problem), Random(3))
-        state.invariants = sweep.network(0, decoded.problem.numBoolVars)
-        state.assignment.setBool(1, true)
-        sweep.sweep(state.assignment, state.rootDomains, decoded.problem.factors)
-        state.recompute()
-        val move = Move.BoolFlip(0)
-        assertEquals(-3.0, state.objectiveDelta(assertNotNull(solvable.lsObjective), move))
+    fun `weighted unit local search should find the exact zero-cost assignment`() {
+        val doc = Dimacs.parseWcnf("3 1 0\n7 -2 0\n")
+        val invocation = SourceSetup.prepare(
+            SourceSetupRequest(SourceAttachment(doc), ExecutionOperation.OPTIMIZE, FiniteEngine.LOCAL_SEARCH),
+        )
+        val solved = assertIs<SourceExecutionResult.Finite>(
+            SourceSetup.execute(
+                SourceExecutionRequest(invocation, ExecutionOptions(ExecutionOption.nodeLimit(500L))),
+            ),
+        )
+        val completed = assertIs<FiniteSolveOutcome.Completed>(solved.result.outcome)
+        val sample = assertNotNull(completed.bestSample)
+        val exactCost = assertNotNull(invocation.exactObjectiveValue)
 
-        state.apply(move)
-
-        assertEquals(true, state.assignment.boolValue(0))
-        assertEquals(false, state.assignment.boolValue(decoded.boolFolds.first().out))
-        assertEquals(0L, state.cost)
-        assertEquals(7L, objective.evaluateLong(state.assignment))
+        assertEquals(true, sample.boolValue(0))
+        assertEquals(false, sample.boolValue(1))
+        assertEquals(BigFraction.ZERO, exactCost(sample))
     }
 
     private fun wcnf(text: String): String = File.createTempFile("wcnf", ".wcnf").apply {
