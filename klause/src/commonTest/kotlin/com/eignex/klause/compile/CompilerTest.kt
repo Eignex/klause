@@ -28,9 +28,11 @@ import com.eignex.klause.schema.abs
 import com.eignex.klause.schema.allDifferentExcept
 import com.eignex.klause.schema.eq
 import com.eignex.klause.schema.ge
+import com.eignex.klause.schema.iff
 import com.eignex.klause.schema.implies
 import com.eignex.klause.schema.le
 import com.eignex.klause.schema.lexLeq
+import com.eignex.klause.schema.lt
 import com.eignex.klause.schema.minus
 import com.eignex.klause.schema.not
 import com.eignex.klause.schema.plus
@@ -43,6 +45,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
@@ -239,5 +242,53 @@ class CompilerTest {
 
         assertEquals(listOf(false, true, true), problem.impliedFactorMask?.toList())
         assertTrue(problem.hasSymmetryBreaking)
+    }
+
+    @Test
+    fun `top level comparisons should preserve wide adjusted bounds without wrapping`() {
+        class Valid : VariableSchema() {
+            val x by intVar(0, 0)
+            val y by intVar(0, 0)
+            val unit by constraint { (x + Int.MIN_VALUE) le 0 }
+            val multi by constraint { (x + y + Int.MIN_VALUE) le 0 }
+            val constant by constraint { (x - x + Int.MIN_VALUE) le 0 }
+        }
+
+        class Negated : VariableSchema() {
+            val x by intVar(0, 0)
+            val strict by constraint { ((-1 * x) + Int.MAX_VALUE) lt 0 }
+        }
+
+        val validResult = BacktrackSolver(Valid().compile().problem.bake()).solve(BacktrackParams(randomSeed = 0))
+        val negatedResult = BacktrackSolver(Negated().compile().problem.bake()).solve(BacktrackParams(randomSeed = 0))
+
+        assertIs<SolveResult.Sat>(validResult)
+        assertIs<SolveResult.Unsat>(negatedResult)
+    }
+
+    @Test
+    fun `reified comparisons should preserve wide adjusted bounds without wrapping`() {
+        class Reified : VariableSchema() {
+            val x by intVar(0, 0)
+            val y by intVar(0, 0)
+            val unit by boolVar()
+            val multi by boolVar()
+            val constant by boolVar()
+            val negated by boolVar()
+            val c1 by constraint { unit iff ((x + Int.MIN_VALUE) le 0) }
+            val c2 by constraint { multi iff ((x + y + Int.MIN_VALUE) le 0) }
+            val c3 by constraint { constant iff ((x - x + Int.MIN_VALUE) le 0) }
+            val c4 by constraint { negated iff (((-1 * x) + Int.MAX_VALUE) lt 0) }
+        }
+
+        val compiled = Reified().compile()
+        val sample = assertIs<SolveResult.Sat>(
+            BacktrackSolver(compiled.problem.bake()).solve(BacktrackParams(randomSeed = 0)),
+        ).assignment
+
+        assertTrue(sample.boolValue(compiled.boolVarIdByName.getValue("unit")))
+        assertTrue(sample.boolValue(compiled.boolVarIdByName.getValue("multi")))
+        assertTrue(sample.boolValue(compiled.boolVarIdByName.getValue("constant")))
+        assertFalse(sample.boolValue(compiled.boolVarIdByName.getValue("negated")))
     }
 }
