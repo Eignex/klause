@@ -66,16 +66,18 @@ private fun LpToken?.sense(): Sense? = when (this?.text) {
     else -> null
 }
 
-private enum class ColumnType { DEFAULT, GENERAL, BINARY, SEMI }
+private enum class ColumnType { GENERAL, BINARY, SEMI }
 
 private class Column(val name: String, val index: Int) {
-    var type = ColumnType.DEFAULT
+    var general = false
+    var declaredBinary = false
+    var semi = false
     var guard: LpToken? = null
     var lower: BigFraction? = BigFraction.ZERO
     var upper: BigFraction? = null
     var hasLower = false
     var hasUpper = false
-    val binary: Boolean get() = type == ColumnType.BINARY || guard != null
+    val binary: Boolean get() = declaredBinary || guard != null
 
     fun recordLower(value: BigFraction?) {
         lower = value
@@ -89,12 +91,12 @@ private class Column(val name: String, val index: Int) {
 
     fun declaration(semantics: EffectiveSourceSemantics): LinearSourceVariable {
         if (!binary) return nonbinaryDeclaration(semantics)
-        val general = if (type == ColumnType.GENERAL) nonbinaryDeclaration(semantics) else null
-        if (type == ColumnType.SEMI || (general != null && !general.hasBinaryIntegerDomain())) {
+        val integerDeclaration = if (general && !declaredBinary) nonbinaryDeclaration(semantics) else null
+        if (semi || (integerDeclaration != null && !integerDeclaration.hasBinaryIntegerDomain())) {
             guard?.error("indicator guard '$name' must be binary")
         }
-        val lower = general?.lower ?: lower?.semantic()
-        val upper = general?.upper ?: upper?.semantic()
+        val lower = integerDeclaration?.lower ?: lower?.semantic()
+        val upper = integerDeclaration?.upper ?: upper?.semantic()
         return LinearSourceVariable(name, true,
             maxOf(lower ?: SemanticRational.ZERO, SemanticRational.ZERO),
             minOf(upper ?: SemanticRational.ONE, SemanticRational.ONE))
@@ -105,7 +107,7 @@ private class Column(val name: String, val index: Int) {
             upper?.let { it < SemanticRational.ofLong(2L) } == true
 
     private fun nonbinaryDeclaration(semantics: EffectiveSourceSemantics): LinearSourceVariable {
-        val integer = type == ColumnType.GENERAL
+        val integer = general
         if (hasLower || hasUpper) return LinearSourceVariable(name, integer, lower?.semantic(), upper?.semantic())
         val policy = semantics.effective
         return if (integer) {
@@ -218,8 +220,11 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
     }
 
     private fun captureColumn(column: Column, extensions: MutableList<LinearSourceExtension>): LinearSourceVariable {
+        if (column.declaredBinary && column.semi) {
+            tokens.error("column '${column.name}' cannot be both binary and semi-continuous")
+        }
         val declaration = column.declaration(semantics)
-        if (column.type != ColumnType.SEMI) return declaration
+        if (!column.semi) return declaration
         return declaration.captureSemiRange(column.index, extensions, tokens::error)
     }
 
@@ -454,8 +459,8 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
         for (constraint in generalConstraints) {
             for (name in constraint.binaryColumns) {
                 val column = columns.getValue(name)
-                if (column.type == ColumnType.SEMI) tokens.error("a logical operand cannot be semi-continuous")
-                column.type = ColumnType.BINARY
+                if (column.semi) tokens.error("a logical operand cannot be semi-continuous")
+                column.declaredBinary = true
             }
         }
     }
@@ -692,7 +697,14 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
     }
 
     private fun readTypes(type: ColumnType) {
-        while (moreInSection()) readColumn().type = type
+        while (moreInSection()) {
+            val column = readColumn()
+            when (type) {
+                ColumnType.GENERAL -> column.general = true
+                ColumnType.BINARY -> column.declaredBinary = true
+                ColumnType.SEMI -> column.semi = true
+            }
+        }
     }
 
     private fun readColumn(): Column {
