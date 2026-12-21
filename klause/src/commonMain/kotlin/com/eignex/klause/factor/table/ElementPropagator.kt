@@ -223,7 +223,7 @@ internal class ElementPropagator(
             }
         }
 
-        val positions = IntArrayList()
+        val positions = state.activeIndices(len)
         for (pos in 0 until len) {
             if (indexOffset + pos.toLong() in idxDom) positions.add(pos)
         }

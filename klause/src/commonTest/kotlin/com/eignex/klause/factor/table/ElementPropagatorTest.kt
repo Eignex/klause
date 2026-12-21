@@ -29,6 +29,27 @@ import kotlin.test.assertTrue
 
 class ElementPropagatorTest {
     @Test
+    fun `a shorter variable array should ignore positions of the preceding element`() {
+        val problem = Problem(
+            0, 7,
+            arrayOf(
+                IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 0), IntDomain(1, 1),
+                IntDomain(2, 2), IntDomain(5, 6), IntDomain(0, 2),
+            ),
+            arrayOf<Factor>(
+                Element(0, 1, longArrayOf(2, 3, 4), true, 0),
+                Element(5, 6, longArrayOf(2, 4), true, 5),
+            ),
+        )
+        val state = PropagationState(problem, Assumptions.None)
+        check(state.factorAt(0).propagate(state, 0))
+
+        assertTrue(state.factorAt(1).propagate(state, 1))
+        assertTrue(1L !in state.intDomains[6])
+        assertTrue(1L in state.intDomains[1])
+    }
+
+    @Test
     fun `variable-array result exclusions should retain their lazy support reasons`() {
         val problem = Problem(
             numBoolVars = 0,

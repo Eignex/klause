@@ -244,6 +244,25 @@ class DifferenceSystemPropagatorTest {
     }
 
     @Test
+    fun `both polarities of a shared guard should activate every edge after rollback`() {
+        val problem = problemOf(2, 3, listOf(row(0, 1, 0, 0), row(0, 2, 1, 0), row(1, 2, 0, 1)))
+        val state = stateOf(problem)
+        check(runSystem(problem, state))
+        val root = state.mark()
+        state.currentLevel = 2
+        check(state.pinLit(Lit.make(0, true)))
+        check(runSystem(problem, state))
+        assertEquals(true, state.boolValues[1])
+
+        state.undoTo(root)
+        state.currentLevel = 2
+        check(state.pinLit(Lit.make(0, false)))
+
+        assertTrue(runSystem(problem, state))
+        assertEquals(false, state.boolValues[1])
+    }
+
+    @Test
     fun `a sweep should visit distinct heads before its budget expires`() {
         val rows = (0..64).map { row(it, (it + 1) % 65, it, 0L) } +
             (1..64).map { row(64 + it, it, 0, -1L) }

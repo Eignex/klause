@@ -171,7 +171,7 @@ private fun reginSccReachPrune(
     val (adj, radj) = cache.graph.buffers(total)
     orientMatchedGraph(inc, valuesPerVar, adj, radj)
     val reached = reachedFromFreeValues(inc, radj)
-    relabelScc(adj, inc, dirtyLabels)
+    relabelScc(state, adj, inc, dirtyLabels)
     return pruneUnsupportedEdges(state, vars, cache, inc, valuesPerVar, adj, reached, premises, mirror)
 }
 
@@ -228,7 +228,12 @@ private fun reachedFromFreeValues(inc: ReginIncrementalState, radj: Array<IntArr
 
 // Canonical min-node labels are written reversibly, a no-op for unchanged components. An empty dirtyLabels
 // means no intra-component deletion, so every label is still valid.
-private fun relabelScc(adj: Array<IntArrayList>, inc: ReginIncrementalState, dirtyLabels: IntHashSet?) {
+private fun relabelScc(
+    state: PropagationState,
+    adj: Array<IntArrayList>,
+    inc: ReginIncrementalState,
+    dirtyLabels: IntHashSet?,
+) {
     val total = inc.total
     if (dirtyLabels == null) {
         val raw = reginTarjanScc(adj, total)
@@ -236,7 +241,7 @@ private fun relabelScc(adj: Array<IntArrayList>, inc: ReginIncrementalState, dir
         for (node in 0 until total) if (node < canon[raw[node]]) canon[raw[node]] = node
         for (node in 0 until total) inc.sccId[node] = canon[raw[node]]
     } else if (!dirtyLabels.isEmpty()) {
-        reginRecomputeDirtyScc(adj, total, inc, dirtyLabels)
+        reginRecomputeDirtyScc(state, adj, inc, dirtyLabels)
     }
 }
 
@@ -275,15 +280,38 @@ private fun pruneUnsupportedEdges(
     return null
 }
 
+// A node limit bounds both the retained row count and each row's maximum degree.
+private const val RETAINED_DIRTY_NODES = 512
+
+internal class ReginDirtyScratch(val capacity: Int) {
+    val compact = IntArray(capacity)
+    val nodes = IntArrayList()
+    val sub = Array(capacity) { IntArrayList() }
+    val traversal = ReginTarjanScratch(capacity)
+    val canonical = IntArray(capacity)
+}
+
+private fun PropagationState.dirtyScratch(total: Int): ReginDirtyScratch? {
+    if (total > RETAINED_DIRTY_NODES) return null
+    val current = reginDirtyScratch
+    if (current != null && current.capacity >= total) return current
+    val capacity = maxOf(total, (current?.capacity ?: 0) * 2).coerceAtMost(RETAINED_DIRTY_NODES)
+    return ReginDirtyScratch(capacity).also { reginDirtyScratch = it }
+}
+
 // Keeps only edges between endpoints with the same previous label, so distinct dirty components never merge.
 private fun reginRecomputeDirtyScc(
+    state: PropagationState,
     adj: Array<IntArrayList>,
-    total: Int,
     inc: ReginIncrementalState,
     dirtyLabels: IntHashSet,
 ) {
-    val compact = IntArray(total) { -1 }
-    val dirtyNodes = IntArrayList()
+    val total = inc.total
+    val scratch = state.dirtyScratch(total)
+    // Only nodes in a dirty component are read through compact, and every such slot is overwritten.
+    val compact = scratch?.compact ?: IntArray(total)
+    val dirtyNodes = scratch?.nodes ?: IntArrayList()
+    dirtyNodes.clear()
     for (node in 0 until total) {
         if (dirtyLabels.contains(inc.sccId[node])) {
             compact[node] = dirtyNodes.size
@@ -291,8 +319,9 @@ private fun reginRecomputeDirtyScc(
         }
     }
     val d = dirtyNodes.size
-    val sub = Array(d) { IntArrayList() }
+    val sub = scratch?.sub ?: Array(d) { IntArrayList() }
     for (c in 0 until d) {
+        sub[c].clear()
         val u = dirtyNodes[c]
         val a = adj[u]
         for (k in 0 until a.size) {
@@ -300,8 +329,9 @@ private fun reginRecomputeDirtyScc(
             if (inc.sccId[w] == inc.sccId[u]) sub[c].add(compact[w])
         }
     }
-    val rawSub = reginTarjanScc(sub, d)
-    val canonSub = IntArray(d) { Int.MAX_VALUE }
+    val rawSub = reginTarjanScc(sub, d, scratch?.traversal ?: ReginTarjanScratch(d))
+    val canonSub = scratch?.canonical ?: IntArray(d)
+    canonSub.fill(Int.MAX_VALUE, 0, d)
     for (c in 0 until d) {
         val r = rawSub[c]
         if (dirtyNodes[c] < canonSub[r]) canonSub[r] = dirtyNodes[c]
