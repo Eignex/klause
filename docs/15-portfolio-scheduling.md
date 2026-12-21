@@ -52,6 +52,12 @@ share of a solve-wide decision limit after a productive slice. Owed workers and
 proof and preparation priorities take precedence. Other workers can pause with
 pending work intact. The solve-wide decision ledger remains shared.
 
+The default LP worker can earn one numerical continuation per invocation after
+a charged checked-history variable choice, whether applied or withheld. On one
+lane outside the work diagnostic schedule, the scheduler first gives peers an
+opportunity. Ordinary selection can satisfy the pending continuation. Scheduling
+reads the typed commit counts from LP snapshots. Phase names are for reporting.
+
 Retained Boolean clause walks charge scoring inspections alongside native
 instructions. Backtrack and local-search operations can settle atomic overspend
 from later grants. Repayment never charges the same work twice.
@@ -413,7 +419,9 @@ arms, then remaining slots fill by rank. Seated arms count toward the configured
 pool size, and compatible smaller rosters are prefixes of larger ones.
 
 Each rank comes from its engine catalog, filtered to eligible recipes. An explicit
-pool supplies its own order.
+pool supplies its own order. Catalog factories declare roles before seating, so
+ranking never calls a factory to inspect a label. A custom factory has no declared
+role. Each selected slot constructs its own recipe.
 
 Single-engine pools take the prefix of their engine's rank, without the scheduling
 lead; a backtrack-only pool of at least two arms gives the annotation its last slot.

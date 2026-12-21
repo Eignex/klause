@@ -17,6 +17,7 @@ import kotlin.time.Duration.Companion.milliseconds
 internal fun exactNeighborhoodWorker(
     label: String,
     armId: Int,
+    family: ArmFamily,
     objective: LinearObjective?,
     lifetime: ExecutionControl,
     timeout: ExecutionControl = ExecutionControl.Never,
@@ -66,7 +67,7 @@ internal fun exactNeighborhoodWorker(
                 search.advance(stop(global).bindStopControl(), budget ?: Long.MAX_VALUE)
                 search.solveResult(reason(global))
             }
-        }).also { if (label.startsWith("alns")) it.family = ArmFamily.Lns }
+        }).also { it.family = family }
     return PortfolioWorker.ofMinimize(label, armId, countsInstructions = true,
         resumable = {
             object : InstructionSlicedSearch, ReseedGuard {
@@ -105,5 +106,5 @@ internal fun exactNeighborhoodWorker(
                 search.advance(stop(global).bindStopControl(), budget ?: Long.MAX_VALUE)
                 sequenceOf(search.minimizeResult(reason(global)))
             }
-        }).also { if (label.startsWith("alns")) it.family = ArmFamily.Lns }
+        }).also { it.family = family }
 }

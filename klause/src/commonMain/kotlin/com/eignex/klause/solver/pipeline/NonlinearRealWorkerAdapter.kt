@@ -833,7 +833,7 @@ internal sealed class NonlinearRealWorkerAdapter : AutoCloseable {
                     completeHandle().use { requireNotNull(it.runSlice(global, Long.MAX_VALUE, -1)) }
                 }
             } else exactNeighborhoodWorker(
-                "${armPrefix(arm)}+exact-transcendental", arm,
+                "${armPrefix(arm)}+exact-transcendental", arm, armFamily(arm),
                 objective = null, lifetime = external or params.strategy.localSearch.cancellation,
                 timeout = params.timeout, exhausted = {
                     service.exhausted || nodeBudget?.allowance?.exhausted() == true

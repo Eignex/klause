@@ -84,7 +84,7 @@ object LocalSearchCatalog {
 
     // A pseudo-Boolean model leads with the flip walk over violated constraints and the jump moves that read its
     // linear rows; clausal satisfaction leads with the fixed-break flip walk.
-    private fun rankedArms(kind: Kind, problemClass: ProblemClass): List<LocalSearchArm> {
+    internal fun rankedArms(kind: Kind, problemClass: ProblemClass): List<LocalSearchArm> {
         val lead = when (problemClass) {
             ProblemClass.Sat -> if (kind == Kind.CSP) listOf(LocalSearchArm.ProbsatPlain) else emptyList()
             ProblemClass.PseudoBoolean -> listOf(LocalSearchArm.ProbsatBanditFixed, LocalSearchArm.FeasibilityJumpFixed)
@@ -104,7 +104,9 @@ object LocalSearchCatalog {
 
     internal fun recipe(arm: LocalSearchArm): LocalSearchRecipe = make(arm)
 
-    internal fun armOf(label: String): LocalSearchArm? = LocalSearchArm.entries.firstOrNull { it.label == label }
+    internal fun factory(label: String): RankedRecipe<LocalSearchRecipe> = factory(catalog.fromLabel(label))
+
+    private fun factory(arm: LocalSearchArm) = RankedRecipe(arm.role) { make(arm) }
 
     private val catalog = ArmCatalog(LocalSearchArm.entries, LocalSearchArm::label, ::make)
 
@@ -121,7 +123,7 @@ object LocalSearchCatalog {
     fun ranked(kind: Kind): List<LocalSearchRecipe> = catalog.ranked(rankedArms(kind))
 
     /** Per-arm factories of fresh recipes for [kind], in credit order. */
-    fun factories(kind: Kind): List<() -> LocalSearchRecipe> = catalog.factories(rankedArms(kind))
+    fun factories(kind: Kind): List<() -> LocalSearchRecipe> = rankedArms(kind).map(::factory)
 
     /** The top-[count] prefix of [kind]'s credit-ordered pool, wrapping past the pool size. */
     fun diverse(kind: Kind, count: Int, problemClass: ProblemClass = ProblemClass.FiniteCp): List<LocalSearchRecipe> {

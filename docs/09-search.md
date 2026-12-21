@@ -153,6 +153,12 @@ The guide can order components without dropping any constraints and can
 restore or reacquire suggestions at restart under the remaining allowance.
 Value preferences carry no bound, feasibility or proof authority.
 
+Checked history reports a variable commitment only after the selected alternative
+has been charged and cancellation checked. LP snapshots accumulate applied and
+withheld choices separately for [portfolio scheduling](15-portfolio-scheduling.md).
+Standalone exact point recovery also reports its own work for leaf completion
+accounting, independently of diagnostic phase formatting.
+
 ### Numerical frontier traversal
 
 Numerical frontier traversal orders alternatives by inherited checked bounds

@@ -1,6 +1,7 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.portfolio.ArmFamily
+import com.eignex.klause.portfolio.CompanionRole
 import com.eignex.klause.portfolio.PortfolioIncumbents
 import com.eignex.klause.portfolio.PortfolioScenario
 import com.eignex.klause.portfolio.PortfolioWorker
@@ -64,14 +65,18 @@ internal class FiniteCompanionArms private constructor(
     // Joint repair keeps 30% of scheduled search time before the first incumbent.
     fun reserve(workers: List<PortfolioWorker>, finite: DoubleArray): DoubleArray {
         if (companions == null && numericalRepair == null) return finite
+        val repair = workers.indexOfFirst { it.companionRole == CompanionRole.JointRepair }
+        if (repair < 0) return finite
         val shares = if (finite.isEmpty()) DoubleArray(workers.size) else finite
-        shares[workers.indexOfFirst { it.label == JOINT_REPAIR }] = 0.3
+        shares[repair] = 0.3
         return shares
     }
 
     // The numerical arm gets three initial turns.
     fun probeWeights(workers: List<PortfolioWorker>): IntArray? = if (companions == null) null
-    else IntArray(workers.size) { arm -> if (workers[arm].label == NUMERICAL_TRAVERSAL) 3 else 1 }
+    else IntArray(workers.size) { arm ->
+        if (workers[arm].companionRole == CompanionRole.NumericalTraversal) 3 else 1
+    }
 
     companion object {
         const val NUMERICAL_TRAVERSAL = "numerical/finite-companion"
@@ -175,7 +180,8 @@ private class NumericalRepairArm(
                 incumbents.exchange.current()?.assignment
             }
             val label = FiniteCompanionArms.JOINT_REPAIR
-            val worker = exactNeighborhoodWorker(label, arm, objective, limits.cancellation, limits.timeout,
+            val worker = exactNeighborhoodWorker(label, arm, ArmFamily.LocalSearch, objective,
+                limits.cancellation, limits.timeout,
                 { repair.exhausted }, open = { repair.neighborhood(adaptive = false) })
             val activeMillis = requireNotNull(cost.activeMillis)
             val active = activeMillis.milliseconds
@@ -185,7 +191,7 @@ private class NumericalRepairArm(
                 BoundedCompanionSearch(search, "finiteNumericalJointRepair", activeLimit = active,
                     activeWorkLimit = if (reproducible) activeWork else null)
             }) { _, _, _, _ -> error("numerical joint repair runs only by slice") }
-                .bindEvidence(identity, provesResults = false)
+                .bindEvidence(identity, provesResults = false).also { it.companionRole = CompanionRole.JointRepair }
         }
     }
 }

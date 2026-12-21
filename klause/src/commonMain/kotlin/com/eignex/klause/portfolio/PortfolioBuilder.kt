@@ -38,7 +38,7 @@ import com.eignex.util.concurrent.Mutex
  */
 object PortfolioBuilder {
     private val integerRowOptimizationWorkers = setOf(
-        BacktrackArm.SatOptimized.label, BacktrackArm.SelectorSwitch.label, BacktrackArm.LpDefault.label,
+        BacktrackArm.SatOptimized, BacktrackArm.SelectorSwitch, BacktrackArm.LpDefault,
     )
 
     /**
@@ -121,7 +121,7 @@ object PortfolioBuilder {
         }
         val plan = PortfolioComposition.plan(scenario, facts)
         if (weightedSource == null && scenario.btPool != null &&
-            plan.arms.any { it is BacktrackWorkerConfig && it.label == BacktrackArm.CoreGuided.label } &&
+            plan.arms.any { it is BacktrackWorkerConfig && it.arm == BacktrackArm.CoreGuided } &&
             (objective == null || !CoreGuidedSearch.admits(problem, objective))
         ) {
             pipelineConfigError(
@@ -130,8 +130,8 @@ object PortfolioBuilder {
             )
         }
         val selected = if (automaticIntegerRows) plan.arms.map { config ->
-            if (config is BacktrackWorkerConfig && config.label in integerRowOptimizationWorkers) {
-                config.withIntegerRowLearning(scopeFirstRow = config.label == BacktrackArm.SelectorSwitch.label)
+            if (config is BacktrackWorkerConfig && config.arm in integerRowOptimizationWorkers) {
+                config.withIntegerRowLearning(scopeFirstRow = config.arm == BacktrackArm.SelectorSwitch)
             } else config
         } else plan.arms
         val residuals = if (scenario.reportLsResiduals) selected.map { it.withLsResiduals() } else selected

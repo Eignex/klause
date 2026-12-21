@@ -51,6 +51,21 @@ import kotlin.test.assertTrue
 
 class PortfolioBuilderTest {
     @Test
+    fun `an injected recipe with a core worker name should accept a real objective`() {
+        val scenario = PortfolioScenario.sequential(Kind.COP, engine = EngineMix.BACKTRACK, arms = 1)
+            .copy(btPool = listOf { BacktrackRecipe("core-guided") { _, _ -> BacktrackParams() } })
+
+        val workers = PortfolioBuilder.build(continuous, scenario,
+            objective = LinearObjective(realCoefficients = doubleArrayOf(1.0)))
+
+        try {
+            assertFalse(workers.single().auxiliaryProof)
+        } finally {
+            workers.forEach { it.close() }
+        }
+    }
+
+    @Test
     fun `a native factory should guide its first descent from accepted canonical incumbents`() {
         val problem = Problem(8, 0, emptyArray(), arrayOf<Factor>(
             Cardinality(IntArray(8) { Lit.make(it, true) }, min = 3, max = 8),

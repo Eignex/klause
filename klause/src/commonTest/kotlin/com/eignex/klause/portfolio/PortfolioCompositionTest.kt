@@ -1,6 +1,7 @@
 package com.eignex.klause.portfolio
 
 import com.eignex.klause.backtrack.BacktrackParams
+import com.eignex.klause.backtrack.BacktrackRecipe
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.backtrack.selector.IndomainMin
 import com.eignex.klause.backtrack.selector.SmallestDomain
@@ -13,6 +14,37 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class PortfolioCompositionTest {
+    @Test
+    fun `a custom recipe cannot claim a catalog role by choosing its display name`() {
+        val scenario = PortfolioScenario.sequential(Kind.COP, engine = EngineMix.BACKTRACK, arms = 1)
+            .copy(btPool = listOf { BacktrackRecipe("lp-default") { _, _ -> BacktrackParams() } })
+
+        val plan = PortfolioComposition.plan(scenario, ProblemFacts.assumed(Kind.COP))
+
+        assertEquals(listOf<ArmRole?>(null), plan.roles)
+    }
+
+    @Test
+    fun `mixed ranking should invoke each pinned factory only for seated slots`() {
+        var local = 0
+        var complete = 0
+        val scenario = PortfolioScenario.sequential(Kind.COP, arms = 2).copy(
+            btPool = listOf {
+                complete++
+                BacktrackCatalog.byLabel("lp-default")
+            },
+            lsPool = listOf {
+                local++
+                LocalSearchCatalog.byLabel("cbls/fixed")
+            },
+        )
+
+        PortfolioComposition.compose(scenario)
+
+        assertEquals(1, local)
+        assertEquals(1, complete)
+    }
+
     @Test
     fun `finite satisfaction diversity should spend the containing node allowance`() {
         val budget = NodeBudget(limit = 100)

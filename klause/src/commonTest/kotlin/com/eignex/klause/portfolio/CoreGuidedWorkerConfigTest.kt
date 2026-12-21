@@ -1,7 +1,6 @@
 package com.eignex.klause.portfolio
 
 import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.backtrack.BacktrackRecipe
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.ir.Factor
@@ -60,7 +59,7 @@ class CoreGuidedWorkerConfigTest {
         val objective = LinearObjective(longArrayOf(1, 100, 100))
         var cancelled = false
         val floors = mutableListOf<Double>()
-        val recipe = BacktrackRecipe("core-guided") { _, _ ->
+        val recipe = BacktrackCatalog.recipe(BacktrackArm.CoreGuided).editing {
             BacktrackParams(nativeSat = false, objectiveLowerBoundSink = {
                 floors += it
                 cancelled = true
@@ -100,7 +99,7 @@ class CoreGuidedWorkerConfigTest {
         val objective = LinearObjective(longArrayOf(-1, -1, -1), constant = 3)
         var cancelled = false
         val floors = mutableListOf<Double>()
-        val recipe = BacktrackRecipe("core-guided") { _, _ ->
+        val recipe = BacktrackCatalog.recipe(BacktrackArm.CoreGuided).editing {
             BacktrackParams(objectiveLowerBoundSink = {
                 floors += it
                 if (it == 1.0) cancelled = true

@@ -46,7 +46,7 @@ internal fun linearNeighborhoodInvocation(
             val adapter = slot.own(OpenExactNeighborhood(source, local, objective, prepared,
                 invocation = { worker.evidenceInvocation }))
             worker = exactNeighborhoodWorker(if (adaptive) "alns/exact-neighborhood" else "ls/exact-neighborhood",
-                index,
+                index, if (adaptive) ArmFamily.Lns else ArmFamily.LocalSearch,
                 objective, stop, timeout = params.timeout, exhausted = { adapter.exhausted },
                 declined = { adapter.declined },
                 open = {
