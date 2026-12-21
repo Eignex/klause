@@ -109,9 +109,9 @@ internal fun PropagationState.setIntMinAsDecision(v: Int, lo: Long): Boolean {
 }
 
 internal fun PropagationState.pinBoolImpl(v: Int, value: Boolean, antecedents: IntArray?): Boolean {
-    // Packed bits avoid boxing a Boolean on each propagation pin.
-    if (boolAssigned.get(v)) {
-        if (boolValueBits.get(v) == value) return true
+    val pins = assignments
+    if (pins.assignedAt(v)) {
+        if (pins.valueAt(v) == value) return true
         // Record `v` so the analyzer can seed a clause from the prior pin when a decision contradicts it.
         recordConflictLevels(boolLevelAt(v), currentLevel)
         seedConflictFactor(boolReasonAt(v))
@@ -121,9 +121,7 @@ internal fun PropagationState.pinBoolImpl(v: Int, value: Boolean, antecedents: I
     }
     if (undoLogging) logBoolPin(v)
     if (currentFactor >= 0) propagations++
-    if (value) boolValueBits.set(v) else boolValueBits.clear(v)
-    boolAssigned.set(v)
-    nativeBoolTruth?.set(v, (if (value) 2 else 1).toByte())
+    pins.assign(v, value)
     // The undo mark owns the pin's lifetime, even when its clause cites facts from a shallower level.
     // Dating it before that mark lets an asserting backjump erase several supposedly surviving literals.
     val level = maxOf(currentLevel, levelToDecisionVar.size)

@@ -740,9 +740,7 @@ class PropagationSession private constructor(
     fun boolValue(v: Int): Boolean? = state.boolValues[v]
 
     internal inline fun forEachAssignedBool(action: (Int, Boolean) -> Unit) {
-        val state = explanationState
-        val values = state.boolValueBits
-        state.boolAssigned.forEachSet { v -> action(v, values.get(v)) }
+        explanationState.assignments.forEachAssigned(action)
     }
 
     /** Current int domain after propagation. Always non-empty unless the session is Unsat. */

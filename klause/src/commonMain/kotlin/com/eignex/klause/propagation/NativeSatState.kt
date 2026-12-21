@@ -24,7 +24,7 @@ internal class NativeSatState(
 
     private val baseFactors = state.problem.factors
     private val baseCount = baseFactors.size
-    private val boolTruth = checkNotNull(state.nativeBoolTruth)
+    private val boolTruth = checkNotNull(state.assignments.nativeTruth)
     private val sourceOnly = (preparedSeed != null).also { check(it == (preparedPositions != null)) }
 
     private fun litTrue(lit: Int): Boolean {
