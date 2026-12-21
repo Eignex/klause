@@ -14,6 +14,7 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.Term
 import com.eignex.klause.localsearch.NoInvariant
 import com.eignex.klause.localsearch.invariantProjection
 import com.eignex.klause.model.PbOp
@@ -25,6 +26,7 @@ import com.eignex.klause.propagation.propagate
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.Bits
+import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -637,5 +639,29 @@ class SymmetryBreakingTest {
     @Test
     fun `an open column admitting part of the values should split their orbit`() {
         assertTrue(Presolver.runSource(openColoring(zLow = 1), symConfig).passesFired.isEmpty())
+    }
+
+    @Test
+    fun `symmetry breaking should handle exact mixed boolean and integer linear rows`() {
+        val rowA = Linear.exact(
+            intArrayOf(Term.ofLit(pos(0)), Term.ofIntVar(0)),
+            listOf(BigFraction.ONE, BigFraction.ofLong(2)),
+            LinearOp.LE,
+            BigFraction.ofLong(4),
+        )
+        val rowB = Linear.exact(
+            intArrayOf(Term.ofLit(pos(1)), Term.ofIntVar(1)),
+            listOf(BigFraction.ONE, BigFraction.ofLong(2)),
+            LinearOp.LE,
+            BigFraction.ofLong(4),
+        )
+        val problem = Problem(
+            numBoolVars = 2,
+            numIntVars = 2,
+            intDomains = arrayOf(IntDomain(0, 2), IntDomain(0, 2)),
+            factors = listOf(rowA, rowB),
+        )
+
+        checkSound("mixed bool-int rows", problem, expectReduced = true)
     }
 }

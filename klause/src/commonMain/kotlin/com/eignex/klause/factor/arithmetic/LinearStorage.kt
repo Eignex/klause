@@ -867,6 +867,14 @@ private fun emitFloat64BoundsKey(sink: KeySink, storage: LinearStorage.Float64) 
     }
 }
 
+private class CoalescedLongPairs(
+    val count: Int,
+    val imgs: IntArray,
+    val sums: LongArray,
+)
+
+private val EMPTY_LONG_PAIRS = CoalescedLongPairs(0, emptyIntArray(), longArrayOf())
+
 private fun emitMultiNamespaceLongTerms(
     sink: KeySink,
     boolLits: IntArray,
@@ -875,34 +883,42 @@ private fun emitMultiNamespaceLongTerms(
     coefficients: LongConstList,
     mapping: VarRemap?,
 ) {
-    sink.int(boolLits.size)
-    for (i in boolLits.indices) {
-        sink.boolLit(boolLits[i])
-        sink.long(coefficients.at(i))
-    }
     val intBase = boolLits.size
-    sink.pairsByVarKeyCoalescing(vars) { coefficients.at(intBase + it) }
     val realBase = intBase + vars.size
     if (mapping == null) {
+        sink.int(boolLits.size)
+        for (i in boolLits.indices) {
+            sink.boolLit(boolLits[i])
+            sink.long(coefficients.at(i))
+        }
+        sink.pairsByVarKeyCoalescing(vars) { coefficients.at(intBase + it) }
         sink.int(realVars.size)
         for (i in realVars.indices) {
             sink.realVar(realVars[i])
             sink.long(coefficients.at(realBase + i))
         }
-    } else {
-        emitMappedLongPairs(sink, realVars, mapping::real) { coefficients.at(realBase + it) }
+        return
     }
+    val mappedBools = coalesceMappedLongPairs(boolLits, mapping::lit) { coefficients.at(it) }
+    val mappedReals = coalesceMappedLongPairs(realVars, mapping::real) { coefficients.at(realBase + it) }
+    if (mappedBools.count == 0 && mappedReals.count == 0) {
+        sink.pairsByVarKeyCoalescing(vars) { coefficients.at(intBase + it) }
+        return
+    }
+    emitCoalescedLongPairs(sink, mappedBools)
+    sink.pairsByVarKeyCoalescing(vars) { coefficients.at(intBase + it) }
+    emitCoalescedLongPairs(sink, mappedReals)
 }
 
 // A structural remapping may merge aliases or assign synthetic full-width column IDs.
 // Sort by the image and coalesce exact contributions so equivalent mapped rows share a key.
-private fun emitMappedLongPairs(
-    sink: KeySink,
+private fun coalesceMappedLongPairs(
     vars: IntArray,
     mapVar: (Int) -> Int,
     valueOf: (Int) -> Long,
-) {
+): CoalescedLongPairs {
     val n = vars.size
+    if (n == 0) return EMPTY_LONG_PAIRS
     val packed = LongArray(n) { (mapVar(vars[it]).toLong() shl Int.SIZE_BITS) or (it.toLong() and 0xFFFF_FFFFL) }
     packed.sort()
     val keptImg = IntArray(n)
@@ -924,10 +940,14 @@ private fun emitMappedLongPairs(
         }
         i = j
     }
-    sink.int(distinct)
-    for (k in 0 until distinct) {
-        sink.int(keptImg[k])
-        sink.long(keptSum[k])
+    return CoalescedLongPairs(distinct, keptImg, keptSum)
+}
+
+private fun emitCoalescedLongPairs(sink: KeySink, pairs: CoalescedLongPairs) {
+    sink.int(pairs.count)
+    for (k in 0 until pairs.count) {
+        sink.int(pairs.imgs[k])
+        sink.long(pairs.sums[k])
     }
 }
 
@@ -940,14 +960,14 @@ private fun emitMultiNamespaceWideTerms(
     mapping: VarRemap?,
 ) {
     val digits = storage.primaryConstants.keyDigits
-    sink.int(boolLits.size)
-    for (i in boolLits.indices) {
-        sink.boolLit(boolLits[i])
-        sink.constLongs(digits[i + 1])
-    }
     val intBase = boolLits.size
     val realBase = intBase + vars.size
     if (mapping == null) {
+        sink.int(boolLits.size)
+        for (i in boolLits.indices) {
+            sink.boolLit(boolLits[i])
+            sink.constLongs(digits[i + 1])
+        }
         sink.int(vars.size)
         for (i in vars.indices) {
             sink.intVar(vars[i])
@@ -959,6 +979,7 @@ private fun emitMultiNamespaceWideTerms(
             sink.constLongs(digits[realBase + i + 1])
         }
     } else {
+        emitMappedWidePairs(sink, boolLits, mapping::lit, digits, 0) { storage.exactCoeff(it) }
         emitMappedWidePairs(sink, vars, mapping::int, digits, intBase) { storage.exactCoeff(intBase + it) }
         emitMappedWidePairs(sink, realVars, mapping::real, digits, realBase) { storage.exactCoeff(realBase + it) }
     }

@@ -280,9 +280,9 @@ class Linear private constructor(
 
     override fun structuralKey(): StructuralKey = materializeKey(FactorKind.LINEAR) { emitKey(it, null) }
 
-    // Exact rows without Boolean terms hash directly under colour remappings without allocating or truncating ids.
+    // Exact rows hash directly under colour remappings without allocating or truncating ids.
     override fun remapStructuralHash(mapping: VarRemap): Int =
-        if (storage !is LinearStorage.Float64 && boolLits.isEmpty()) {
+        if (storage !is LinearStorage.Float64) {
             hashRemappedKey(FactorKind.LINEAR, mapping) { emitKey(it, mapping) }
         } else {
             remap(mapping).structuralKey().hashCode()
