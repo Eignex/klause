@@ -561,6 +561,7 @@ internal fun PropagationState.installLitWatch(
         val list = atoms.watchersByLit[idx] ?: IntArrayList(initialCapacity = 2).also { atoms.watchersByLit[idx] = it }
         val blockers = atoms.blockersByLit[idx]
             ?: IntArrayList(initialCapacity = 2).also { atoms.blockersByLit[idx] = it }
+        atoms.watchPositions.put(packWatch(fid, idx), list.size)
         list.add(fid)
         blockers.add(blocker)
         markAtomWatched(atomIdOf(v))

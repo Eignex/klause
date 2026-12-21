@@ -3,6 +3,7 @@ package com.eignex.klause.propagation
 import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
+import com.eignex.util.collections.MutableLongIntMap
 
 // Bound-atom registry for lazy clause generation. An atom `[x ≥ k]`, `[x ≤ k]` or `[x = k]` gets the virtual
 // variable id `numBoolVars + atomId`, so its literals share the Boolean literal encoding. Atoms are allocated
@@ -37,6 +38,11 @@ internal class AtomStore(numIntVars: Int) {
     // Parallel to [watchersByLit]: each posting's blocking literal, or [NO_BLOCKER]. A clause whose blocker is true
     // when its watched literal becomes false is satisfied and needs no wake.
     val blockersByLit: ArrayList<IntArrayList?> = ArrayList()
+
+    // Position of a factor in an atom posting, keyed by `packWatch(factor, slot)`. A watch move finds its entry without
+    // scanning a posting that every clause over a common bound shares. An entry is checked against the posting before
+    // use and repaired by a scan, so a path that reorders postings without updating it costs time, never a wrong watch.
+    val watchPositions: MutableLongIntMap = MutableLongIntMap()
 
     // Dense by int-var id so the post-tighten wake path pays no boxed hash probe.
     val byIntVar: Array<VarAtomIndex?> = arrayOfNulls(numIntVars)
