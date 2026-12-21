@@ -60,7 +60,7 @@ internal class LearnedClauseDb(
     // One bit per slot mirrors the retired stage, so the propagation path tests retirement without reading the row
     // page. Bits at or past `size` stay clear: retirement sets one below it, and compaction clears the set and marks
     // only the retired survivors.
-    private var retiredBits = LongArray(0)
+    private var retiredBits = EMPTY_RETIRED_BITS
 
     internal val retiredBitWords: Long get() = retiredBits.size.toLong()
 
@@ -75,7 +75,11 @@ internal class LearnedClauseDb(
         retiredBits[word] = retiredBits[word] or (1L shl index)
     }
 
-    internal fun clearRetiredBits() = retiredBits.fill(0L)
+    // Compaction re-marks only the retired survivors, so the bitmap restarts empty instead of keeping its high-water
+    // words; a store that shrank releases them.
+    internal fun clearRetiredBits() {
+        retiredBits = EMPTY_RETIRED_BITS
+    }
 
     internal fun usedOf(index: Int): Boolean = store[index, GeneralLearnedRows.STAGES] and RECENT_USED != 0
     internal fun markUsed(index: Int) {
@@ -163,6 +167,7 @@ internal class LearnedClauseDb(
     private companion object {
         const val RETIRED = 8
         const val RECENT_USED = 32
+        val EMPTY_RETIRED_BITS = LongArray(0)
     }
 }
 
