@@ -40,7 +40,7 @@ LP and MPS capture SOS weights in ascending order, with unweighted MPS sets
 using member order. An SOS1 permits one
 nonzero member, and an SOS2 permits two adjacent nonzero members. The shared
 lowering preserves those alternatives and the active range of
-semi-continuous declarations. At positive tolerance the open float route uses
+semi-continuous and semi-integer declarations. At positive tolerance the open float route uses
 source bands for rows and declarations in each region. The inactive range uses
 absolute slack, and the active endpoints use their absolute or relative bound
 slack. An interior float query can supply a checked witness at a numerical
