@@ -30,7 +30,9 @@ import com.eignex.util.numbers.toLongExact
 /**
  * A minimize session's incumbent cutoff `Σ weights(k)·bool(boolVars(k)) + Σ coefficients(j)·int(intVars(j)) ≤ bound`,
  * held as one permanent row. It holds nothing until the first [tighten], and the bound only tightens. No reason reads
- * the bound: each cites term bounds and lifting slack alone, so it stays valid under every tighter bound.
+ * the bound: each cites term bounds and lifting slack alone, so it stays valid under every tighter bound. A row
+ * with Boolean terms runs the mixed pass, whose integer share is empty for an all-Boolean objective: zero activity
+ * and no reason literals, so its reasons are the Boolean terms off their minimizing value.
  */
 internal class ObjectiveCutoffPropagator(
     override val boolVars: IntArray,
@@ -39,7 +41,7 @@ internal class ObjectiveCutoffPropagator(
     private val coefficients: LongArray,
 ) : LearnedPropagator {
     init {
-        require(intVars.isNotEmpty() && boolVars.size + intVars.size > 1)
+        require(boolVars.isNotEmpty() || intVars.isNotEmpty())
     }
 
     var bound: BigInt? = null
