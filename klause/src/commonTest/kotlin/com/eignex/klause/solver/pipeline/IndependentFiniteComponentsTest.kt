@@ -291,7 +291,7 @@ class IndependentFiniteComponentsTest {
         val problem = hardFirstSortedBlockProblem()
         val cost = hardFirstSortedBlockObjective()
         val shape = FiniteSolveShape(problem, true, false, null, cost, null, null)
-        val budget = NodeBudget(30L)
+        val budget = NodeBudget(6L)
         val request = SourceExecutionPolicy(portfolioArms = 1).finiteRequest(
             shape, FiniteEngine.BACKTRACK, presolveConfig = PresolveConfig.NONE, nodeBudget = budget,
             executionOptions = ExecutionOptions.parse(listOf("bt-arm=lp-default")), randomSeed = 17L,
@@ -305,7 +305,7 @@ class IndependentFiniteComponentsTest {
         val sample = assertNotNull(outcome.bestSample)
         assertEquals(sample, improvements.last())
         assertTrue(budget.spent <= budget.limit)
-        assertTrue((19 until 39).sumOf { sample.intValue(it) } >= 1L)
+        assertTrue((21 until 43).sumOf { sample.intValue(it) } >= 1L)
     }
 
     @Test
@@ -325,7 +325,7 @@ class IndependentFiniteComponentsTest {
         assertEquals(FiniteSolveVerdict.BEST_FOUND, outcome.verdict)
         val sample = assertNotNull(outcome.bestSample)
         assertEquals(sample, improvements.last())
-        assertTrue((19 until 39).sumOf { sample.intValue(it) } >= 1L)
+        assertTrue((21 until 43).sumOf { sample.intValue(it) } >= 1L)
     }
 
     @Test
@@ -387,17 +387,17 @@ class IndependentFiniteComponentsTest {
         }
     }
 
-    // 19-var hard block sorts ahead of the 20-var trivial block under smallest-first ordering.
+    // 21-var hard block sorts ahead of the 22-var trivial block under smallest-first ordering.
     private fun hardFirstSortedBlockProblem(): Problem = Problem.of(
         0,
-        39,
-        Array(39) { IntDomain(0, 1) },
-        (circulantCoverEdges(19, 3) + listOf(
-            Linear(IntArray(20) { 1 }, IntArray(20) { 19 + it }, LinearOp.GE, 1),
+        43,
+        Array(43) { IntDomain(0, 1) },
+        (circulantCoverEdges(21, 3) + listOf(
+            Linear(IntArray(22) { 1 }, IntArray(22) { 21 + it }, LinearOp.GE, 1),
         )).toTypedArray(),
     )
 
     private fun hardFirstSortedBlockObjective(): LinearObjective = LinearObjective(
-        intCoefficients = LongArray(39) { index -> if (index < 19) 1L else (index - 18).toLong() },
+        intCoefficients = LongArray(43) { index -> if (index < 21) 1L else (index - 20).toLong() },
     )
 }
