@@ -11,10 +11,12 @@ internal enum class ExecutionOptionScope(select: ExecutionOption.Companion.() ->
     SOURCE_BOUNDARY({ setOf(dryRunPresolve, nodeLimit, openLinearIncremental) }),
     SOURCE_LP({ setOf(sourceLpWorkLimit, sourceLpAllocationLimit, sourceLpOperations) }),
     SOURCE_CUTS({ setOf(sourceCuts) }),
+
     // maxDecisions also reaches finite backtracking, so only these limits stop at the companion boundary.
     COMPANION_STRATEGY({ setOf(maxFlips, maxInstructions) }),
     OPEN_STRATEGY({ setOf(maxDecisions, maxFlips, maxInstructions, alnsIterations, portfolioProgress) }),
     OPEN_LINEAR({ setOf(openWorkLimit, sharedRestart, maxLearned, lbdGlue, openBranching, openLinearIncremental) }),
+
     // Polynomial, nonlinear integer and function routes share these limits with family-specific defaults.
     POLYNOMIAL({ setOf(nraWorkLimit, nraDenseCoefficients, nraMatrixCells) }),
     NONLINEAR_INTEGER({ setOf(niaCandidates, niaMoves) }),

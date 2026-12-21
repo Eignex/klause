@@ -561,7 +561,9 @@ private val LS_TABU_BASES = setOf("cbls", "walksat", "probsat", "sa", "bare")
 fun ineffectiveNumerics(canonical: String, acceptanceValues: Set<String>, provided: List<String>): List<String> {
     if (canonical !in LS_KNOWN_BASES) return emptyList()
     val consumed = buildSet {
-        if (canonical == "cbls" || canonical == "walksat" || "walksat" in acceptanceValues) add(ExecutionOption.noise.id)
+        if (canonical == "cbls" || canonical == "walksat" || "walksat" in acceptanceValues) {
+            add(ExecutionOption.noise.id)
+        }
         if (canonical == "cbls") {
             add(ExecutionOption.smoothProb.id)
             add(ExecutionOption.smoothFactor.id)
