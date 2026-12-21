@@ -225,7 +225,13 @@ class DimacsTest {
 
     @Test
     fun `an empty cnf clause should refute during preparation without synthetic variables`() {
-        val doc = Dimacs.parse("p cnf 2 2\n1 2 0\n0\n")
+        val doc = Dimacs.parse(
+            """
+            p cnf 2 2
+            1 2 0
+            0
+            """.trimIndent(),
+        )
         assertTrue(doc.triviallyUnsat)
         assertEquals(2, doc.numBoolVars)
 

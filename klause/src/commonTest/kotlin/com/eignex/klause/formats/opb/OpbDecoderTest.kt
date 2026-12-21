@@ -248,7 +248,12 @@ class OpbDecoderTest {
 
     @Test
     fun `cancelling OPB and WBO preparation should leave the parsed document reusable`() {
-        val text = "soft: 10 ;\nmin: 2 x1 ~x2 +3 x3 ;\n[4] +1 x1 x2 +1 x3 >= 1 ;\n+1 x2 +1 x3 >= 1 ;\n"
+        val text = """
+            soft: 10 ;
+            min: 2 x1 ~x2 +3 x3 ;
+            [4] +1 x1 x2 +1 x3 >= 1 ;
+            +1 x2 +1 x3 >= 1 ;
+        """.trimIndent()
         val document = Opb.parse(text)
         assertEquals(3, document.numDeclaredVars)
         val attachment = SourceAttachment(document)

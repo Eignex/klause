@@ -6,7 +6,9 @@ import com.eignex.klause.backtrack.selector.VariableSelector
 import com.eignex.klause.bench.metric.sha256
 import com.eignex.klause.bench.report.Reports
 import com.eignex.klause.config.KlauseConfig
+import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.formats.dimacs.Dimacs
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.portfolio.BacktrackCatalog
 import com.eignex.klause.propagation.PropagationSession
@@ -130,12 +132,20 @@ object FixedWorkSatMeasurement {
         val trajectory = Trajectory(request.unit, request.limit, if (writer == null) 0 else request.traceRows, writer)
         val preparation = Meter()
         val model = try {
-            val prepared = Dimacs.parse(bytes.decodeToString())
-                .prepare(KlauseConfig.current.problemSettings(), deadline)
+            val settings = KlauseConfig.current.problemSettings()
+            val prepared = Dimacs.parse(bytes.decodeToString()).prepare(settings, deadline)
             when (prepared) {
                 is DeferredSourceOutcome.Ready -> (prepared.attachment.originalSource as Problem)
                     .bake(cancellation = deadline)
-                else -> null
+                is DeferredSourceOutcome.Refuted -> Problem.of(
+                    1,
+                    0,
+                    emptyArray(),
+                    listOf(Clause(intArrayOf(Lit.make(0, true))), Clause(intArrayOf(Lit.make(0, false)))),
+                    settings = settings,
+                    semantics = prepared.semantics,
+                ).bake(cancellation = deadline)
+                is DeferredSourceOutcome.Declined -> null
             }
         } catch (failure: CancellationException) {
             if (!deadline()) throw failure

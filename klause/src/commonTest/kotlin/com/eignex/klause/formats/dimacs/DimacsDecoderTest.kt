@@ -114,7 +114,15 @@ class DimacsDecoderTest {
 
     @Test
     fun `cancelling CNF preparation should leave the parsed document reusable`() {
-        val doc = Dimacs.parse("p cnf 3 4\n1 2 0\n-1 3 0\n-2 3 0\n1 2 3 0\n")
+        val doc = Dimacs.parse(
+            """
+            p cnf 3 4
+            1 2 0
+            -1 3 0
+            -2 3 0
+            1 2 3 0
+            """.trimIndent(),
+        )
         val attachment = SourceAttachment(doc)
         var polls = 0
         val stop = ExecutionControl { ++polls > 2 }
@@ -157,7 +165,14 @@ class DimacsDecoderTest {
 
     @Test
     fun `cancelling WCNF preparation should preserve raw clauses and leave the document reusable`() {
-        val doc = Dimacs.parseWcnf("h 1 2 0\n5 -1 2 2 0\n3 -2 0\n2 1 -1 0\n")
+        val doc = Dimacs.parseWcnf(
+            """
+            h 1 2 0
+            5 -1 2 2 0
+            3 -2 0
+            2 1 -1 0
+            """.trimIndent(),
+        )
         val firstSoftBefore = doc.softClauses[0].literals.copyOf()
         val attachment = SourceAttachment(doc)
         var polls = 0
