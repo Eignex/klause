@@ -390,6 +390,73 @@ class DualSimplexPhaseTest {
         assertEquals(19L, integerDualLowerBoundCeil(model, result.duals))
     }
 
+    @Test
+    fun `bound flips should carry basic values leaving index and reduced costs across pivots`() {
+        val builder = LpBuilder()
+        val x = builder.addVar(0L, 10L, cost = 1L)
+        val flip1 = builder.addVar(0L, 1L, cost = 1L)
+        val flip2 = builder.addVar(0L, 1L, cost = 2L)
+        val finishing = builder.addVar(0L, 20L, cost = 5L)
+        val backup = builder.addVar(0L, 20L, cost = 10L)
+        builder.addRow(intArrayOf(x), longArrayOf(1L), Relation.GE, 1L)
+        builder.addRow(intArrayOf(x, flip1, flip2, finishing), longArrayOf(-10L, 1L, 1L, 1L), Relation.GE, 0L)
+        builder.addRow(intArrayOf(flip1, backup), longArrayOf(2L, -1L), Relation.LE, 1L)
+        repeat(64) { builder.addRow(intArrayOf(finishing), longArrayOf(1L), Relation.LE, 20L + it) }
+        val compact = builder.build(Sense.MINIMIZE)
+        val exact = assertNotNull(LpExactState(assertNotNull(compact.authoritativeModel())).toWorkingModel())
+
+        for (model in listOf(compact, exact)) {
+            RevisedSimplex(model, scalingOptions = LpScalingOptions(enabled = false)).use { solver ->
+                solver.enableProgressTrace()
+                val result = assertNotNull(solver.solve())
+                val checked = verifyExactBasis(model, result.basis)
+                val trace = assertNotNull(solver.progressTrace)
+
+                assertTrue(result.optimal)
+                assertTrue(checked.complementary)
+                assertEquals(46.0, result.objective, 1e-9)
+                assertEquals(0.5, result.primal[flip1], 1e-9)
+                assertEquals(1.0, result.primal[flip2], 1e-9)
+                assertEquals(8.5, result.primal[finishing], 1e-9)
+                assertEquals(0.0, result.primal[backup], 1e-9)
+                assertTrue(solver.lastMetrics.dualLeavingIndexedSelections >= 2L)
+                assertTrue(solver.lastMetrics.dualLeavingRowsInspected < 3L * model.m)
+                assertEquals(1, trace.basisSolves[SimplexBasisOperation.FLIP_FTRAN])
+                assertEquals(2, trace.basisSolves[SimplexBasisOperation.DENSE_FTRAN])
+                assertTrue(solver.lastMetrics.objectiveTransposeSolves <= 3L)
+            }
+        }
+    }
+
+    @Test
+    fun `carried dual values and reduced costs should persist past eight pivots until refactorization`() {
+        val links = 24
+        val builder = LpBuilder()
+        val vars = IntArray(links + 1) { index ->
+            builder.addVar(if (index == 0) 1L else 0L, 10L, cost = 1L)
+        }
+        for (row in 0 until links) {
+            builder.addRow(intArrayOf(vars[row], vars[row + 1]), longArrayOf(-1L, 1L), Relation.GE, 0L)
+        }
+        repeat(64) { builder.addRow(intArrayOf(vars[0]), longArrayOf(1L), Relation.LE, 10L + it) }
+        val model = builder.build(Sense.MINIMIZE)
+
+        RevisedSimplex(model, scalingOptions = LpScalingOptions(enabled = false)).use { solver ->
+            solver.enableProgressTrace()
+            val result = assertNotNull(solver.solve())
+            val checked = verifyExactBasis(model, result.basis)
+            val trace = assertNotNull(solver.progressTrace)
+
+            assertTrue(result.optimal)
+            assertTrue(checked.complementary)
+            assertEquals((links + 1).toDouble(), result.objective, 1e-9)
+            assertEquals(links, result.pivots)
+            assertEquals(result.refactorizations + 1, trace.basisSolves[SimplexBasisOperation.DENSE_FTRAN])
+            assertTrue(result.refactorizations <= 2)
+            assertTrue(solver.lastMetrics.dualLeavingIndexedSelections >= links.toLong() - result.refactorizations)
+            assertTrue(solver.lastMetrics.objectiveTransposeSolves <= result.refactorizations.toLong() + 1L)
+        }
+    }
     private fun exactInverseRowWeights(matrix: SparseMatrix, basicVars: IntArray): DoubleArray {
         val m = basicVars.size
         val probe = IndexedVector(m)

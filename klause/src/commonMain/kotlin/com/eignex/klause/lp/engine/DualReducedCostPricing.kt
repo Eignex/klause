@@ -21,12 +21,14 @@ internal class DualReducedCostPricing(
     private var active: Columns? = null
     private var duals: DoubleArray? = null
     private var updates = 0
+    private var accumulatedDrift = 0.0
     val carried: Boolean get() = updates > 0
 
     fun clear() {
         duals = null
         active = null
         updates = 0
+        accumulatedDrift = 0.0
     }
 
     fun prepare(carry: Boolean) {
@@ -46,7 +48,7 @@ internal class DualReducedCostPricing(
 
     // y' = y + step * rho, with step = d(entering) / (rho * A(entering)). Keep the same
     // update on known reduced costs. A column first priced after this pivot can use y' directly.
-    @Suppress("LongParameterList", "ReturnCount")
+    @Suppress("CyclomaticComplexMethod", "LongMethod", "LongParameterList", "NestedBlockDepth", "ReturnCount")
     fun advance(
         row: IndexedVector,
         rowNorm: Double,
@@ -57,32 +59,43 @@ internal class DualReducedCostPricing(
         spikePivot: Double,
     ) {
         val cache = active ?: return clear()
-        if (updates == REFRESH_INTERVAL - 1) return clear()
         val entries = workspace.pivotRowEntries
         val alpha = entries[entering]
         val step = cache.values[entering] / alpha
         val pivotError = abs(alpha - spikePivot)
         val driftAllowance = 0.25 * tolerance
+        val remainingDrift = driftAllowance - accumulatedDrift
+        val baseDrift = abs(step) * pivotError +
+            maxOf(1.0, abs(step)) * abs(entries[leaving] - 1.0) +
+            abs(step) * rowNorm * ROUNDING_MARGIN
         if (!step.isFinite() || !spikePivot.isFinite() ||
-            pivotError > abs(alpha) * PIVOT_RELATIVE_ERROR || abs(step) * pivotError > driftAllowance ||
+            pivotError > abs(alpha) * PIVOT_RELATIVE_ERROR ||
             workspace.columnEpochs[leaving] != epoch ||
-            !(abs(entries[leaving] - 1.0) <= driftAllowance / maxOf(1.0, abs(step))) ||
-            !((abs(step) * rowNorm) <= driftAllowance / ROUNDING_MARGIN)
+            !baseDrift.isFinite() || baseDrift > remainingDrift
         ) return clear()
 
         work.add(touched.toLong() + 2L * row.count)
+        var maxBasicLeak = 0.0
+        var maxColumnDrift = 0.0
         for (i in 0 until touched) {
             val column = workspace.touchedColumns[i]
             if (column == leaving || column == entering) continue
             val change = step * entries[column]
             if (!change.isFinite()) return clear()
             if (status[column] == VarStatus.BASIC) {
-                if (abs(change) > driftAllowance) return clear()
+                val leak = abs(change)
+                if (leak > maxBasicLeak) {
+                    maxBasicLeak = leak
+                    if (baseDrift + maxBasicLeak + maxColumnDrift > remainingDrift) return clear()
+                }
             } else if (cache.contains(column)) {
                 val value = cache.values[column]
                 val reduced = value - change
-                if (!reduced.isFinite() || maxOf(abs(value), abs(change)) * ROUNDING_MARGIN > driftAllowance) {
-                    return clear()
+                if (!reduced.isFinite()) return clear()
+                val round = if (change == 0.0) 0.0 else maxOf(abs(value), abs(change)) * ROUNDING_MARGIN
+                if (round > maxColumnDrift) {
+                    maxColumnDrift = round
+                    if (baseDrift + maxBasicLeak + maxColumnDrift > remainingDrift) return clear()
                 }
                 cache.values[column] = reduced
             }
@@ -90,17 +103,24 @@ internal class DualReducedCostPricing(
         val y = checkNotNull(duals)
         // The paused proposal can read this shared vector even if one of the later row updates is rejected.
         val next = workspace.boundChange
+        var maxDualDrift = 0.0
         row.forEachStored { i, rho ->
             val change = step * rho
             val value = y[i] + change
-            if (!value.isFinite() || maxOf(abs(y[i]), abs(change)) * ROUNDING_MARGIN > driftAllowance) {
-                return clear()
+            if (!value.isFinite()) return clear()
+            val round = if (change == 0.0) 0.0 else maxOf(abs(y[i]), abs(change)) * ROUNDING_MARGIN
+            if (round > maxDualDrift) {
+                maxDualDrift = round
+                if (baseDrift + maxBasicLeak + maxOf(maxColumnDrift, maxDualDrift) > remainingDrift) {
+                    return clear()
+                }
             }
             next[i] = value
         }
         row.forEachStored { i, _ -> y[i] = next[i] }
         cache.set(leaving, -step)
         cache.set(entering, 0.0)
+        accumulatedDrift += baseDrift + maxBasicLeak + maxOf(maxColumnDrift, maxDualDrift)
         updates++
     }
 
@@ -126,7 +146,6 @@ internal class DualReducedCostPricing(
     }
 
     private companion object {
-        const val REFRESH_INTERVAL = 8
         const val PIVOT_RELATIVE_ERROR = 1e-7
         const val ROUNDING_MARGIN = 1.0e-14
     }

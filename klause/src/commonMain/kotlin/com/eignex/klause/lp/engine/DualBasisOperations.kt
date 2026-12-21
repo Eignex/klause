@@ -1,6 +1,7 @@
 package com.eignex.klause.lp.engine
 
 import com.eignex.klause.simplex.basis.IndexedVector
+import com.eignex.util.collections.IntArrayList
 
 internal interface DualBasisOperations : SimplexPhasePricing {
     val updateCount: Int
@@ -9,6 +10,7 @@ internal interface DualBasisOperations : SimplexPhasePricing {
     fun pivotalRow(row: Int): IndexedVector
     fun weightFtran(pivotRow: IndexedVector): IndexedVector
     fun spike(column: Int): IndexedVector
+    fun flipDelta(columns: IntArrayList, count: Int): IndexedVector?
     fun refactorAtSafePoint(): SimplexBasisRefactor?
     fun recoverNumerically(): SimplexBasisRefactor
     fun foldPivot(row: Int, entering: Int, leaving: Int): PivotFold

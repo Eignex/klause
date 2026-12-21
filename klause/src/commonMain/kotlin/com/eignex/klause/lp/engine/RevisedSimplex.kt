@@ -16,6 +16,7 @@ import com.eignex.klause.simplex.basis.RationalBasisOrder
 import com.eignex.klause.simplex.basis.SymbolicLu
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.pollStop
+import com.eignex.util.collections.IntArrayList
 import com.eignex.util.linalg.SparseMatrix
 import com.eignex.util.numbers.saturatedAdd
 import kotlin.math.abs
@@ -292,6 +293,8 @@ internal class RevisedSimplex(
             this@RevisedSimplex.spike(column)
             return spikeVec
         }
+        override fun flipDelta(columns: IntArrayList, count: Int): IndexedVector? =
+            this@RevisedSimplex.flipDelta(columns, count)
         override fun refactorAtSafePoint(): SimplexBasisRefactor? = refactorAtQualitySafePoint()
         override fun recoverNumerically(): SimplexBasisRefactor = refactorize(LpRefactorReason.NUMERICAL_RECOVERY)
         override fun foldPivot(row: Int, entering: Int, leaving: Int): PivotFold =
@@ -953,6 +956,34 @@ internal class RevisedSimplex(
     private fun spikeDense(q: Int, out: DoubleArray): DoubleArray {
         spike(q)
         return spikeVec.gather(out)
+    }
+
+    // Δβ = B⁻¹ Σ_{f flipped} (s_f − s_f') A_f in the pre-pivot factorization.
+    @Suppress("ReturnCount")
+    private fun flipDelta(columns: IntArrayList, count: Int): IndexedVector? {
+        rhsVec.clear()
+        for (f in 0 until count) {
+            val column = columns[f]
+            val delta = when (status[column]) {
+                VarStatus.AT_LOWER -> numerical.lowerD(column) - numerical.upperD(column)
+                VarStatus.AT_UPPER -> numerical.upperD(column) - numerical.lowerD(column)
+                else -> return null
+            }
+            if (!delta.isFinite()) return null
+            val nnz = columnNnz(column)
+            work.add(nnz)
+            rhsVec.addScaledStored(delta, rowIdx, colPtr[column], colVal, colPtr[column], nnz)
+        }
+        var finite = true
+        rhsVec.forEachStored { _, value -> if (!value.isFinite()) finite = false }
+        if (!finite) return null
+        if (rhsVec.count == 0) return rhsVec
+        chargeSolve(rhsVec, SimplexBasisOperation.FLIP_FTRAN)
+        val solver = solver()
+        val before = operationWork(solver)
+        profiled(SimplexProfilePhase.FTRAN) { solver.ftran(rhsVec, maxOf(ftranDensity, rhsVec.density)) }
+        refactorPolicy.recordBasisSolve(operationDelta(before, operationWork(solver)) { it.ftran })
+        return rhsVec
     }
 
     // ρ = B⁻ᵀeᵣ, left as the solver filled it.
