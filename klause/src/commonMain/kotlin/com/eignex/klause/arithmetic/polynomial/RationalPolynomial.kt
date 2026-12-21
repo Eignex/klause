@@ -5,11 +5,18 @@ import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.BigInt
+import com.eignex.util.numbers.abs
+import com.eignex.util.numbers.bigIntOf
+import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.div
 import com.eignex.util.numbers.gcd
+import com.eignex.util.numbers.isZero
 import com.eignex.util.numbers.magnitudeBitLength
+import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.times
+import com.eignex.util.numbers.unaryMinus
 
 internal class RationalPolynomial(coefficients: List<BigFraction>) {
     private val captured = capture(coefficients)
@@ -259,23 +266,29 @@ internal class RationalPolynomialArithmetic(val arithmetic: PolynomialArithmetic
         private val quotient = MutableList(arithmetic.denseSize((left.degree - right.degree).coerceAtLeast(-1))) {
             BigFraction.ZERO
         }
-        private var remainder = left
-        val finished: Boolean get() = remainder.isZero || remainder.degree < right.degree
+        private val terms = left.coefficients.toMutableList()
+        private var remDegree = left.degree
+        private val rightLeadInverse = right[right.degree].reciprocal()
+        val finished: Boolean get() = remDegree < right.degree
 
         fun reduce() {
             arithmetic.step()
-            val shift = remainder.degree - right.degree
-            val coefficient = remainder[remainder.degree] * right[right.degree].reciprocal()
+            val shift = remDegree - right.degree
+            val coefficient = terms[remDegree] * rightLeadInverse
             quotient[shift] = coefficient
-            val terms = remainder.coefficients.toMutableList()
-            for (i in 0..right.degree) {
-                arithmetic.step(coefficient, right[i])
-                terms[shift + i] = terms[shift + i] - coefficient * right[i]
+            terms[remDegree] = BigFraction.ZERO
+            for (i in 0 until right.degree) {
+                val rhs = right[i]
+                arithmetic.step(coefficient, rhs)
+                if (!rhs.isZero) terms[shift + i] = terms[shift + i] - coefficient * rhs
             }
-            remainder = RationalPolynomial(terms)
+            while (remDegree >= 0 && terms[remDegree].isZero) remDegree--
         }
 
-        fun result(): Pair<RationalPolynomial, RationalPolynomial> = RationalPolynomial(quotient) to remainder
+        fun result(): Pair<RationalPolynomial, RationalPolynomial> {
+            val remainder = if (remDegree < 0) emptyList() else terms.subList(0, remDegree + 1)
+            return RationalPolynomial(quotient) to RationalPolynomial(remainder)
+        }
     }
 
     private fun copyTerms(value: RationalPolynomial): MutableIntObjectMap<BigFraction> {
@@ -395,6 +408,19 @@ internal class RationalPolynomialArithmetic(val arithmetic: PolynomialArithmetic
 
     fun gcd(left: RationalPolynomial, right: RationalPolynomial): RationalPolynomial = arithmetic.execution.operation {
         arithmetic.step()
+        if (!left.sparse && !right.sparse) {
+            if (left.isZero) return@operation monic(right)
+            if (right.isZero) return@operation monic(left)
+            var a = primitiveIntegers(left)
+            var b = primitiveIntegers(right)
+            while (b.isNotEmpty()) {
+                arithmetic.step()
+                val remainder = primitivePseudoRemainder(a, b)
+                a = b
+                b = remainder
+            }
+            return@operation monic(fromIntegers(a))
+        }
         var a = left
         var b = right
         while (!b.isZero) {
@@ -430,7 +456,25 @@ internal class RationalPolynomialArithmetic(val arithmetic: PolynomialArithmetic
 
     fun sturm(value: RationalPolynomial): List<RationalPolynomial> = arithmetic.execution.operation {
         require(value.degree > 0)
-        val result = mutableListOf(squareFree(value))
+        val base = squareFree(value)
+        if (!base.sparse) {
+            val first = primitiveIntegers(base)
+            val second = primitiveIntegerDerivative(first)
+            val result = mutableListOf(fromIntegers(first), fromIntegers(second))
+            var prev = first
+            var curr = second
+            while (curr.size > 1) {
+                arithmetic.step()
+                val remainder = primitivePseudoRemainder(prev, curr)
+                if (remainder.isEmpty()) break
+                val negated = Array(remainder.size) { -remainder[it] }
+                result.add(fromIntegers(negated))
+                prev = curr
+                curr = negated
+            }
+            return@operation result
+        }
+        val result = mutableListOf(base)
         result.add(derivative(result[0]))
         while (!result.last().isZero) {
             arithmetic.step()
@@ -456,6 +500,27 @@ internal class RationalPolynomialArithmetic(val arithmetic: PolynomialArithmetic
     fun prepareGcd(left: RationalPolynomial, right: RationalPolynomial): Iterator<RationalPolynomial?> =
         arithmetic.execution.iterator(sequence {
             arithmetic.step()
+            if (!left.sparse && !right.sparse) {
+                if (left.isZero) {
+                    yield(monic(right))
+                    return@sequence
+                }
+                if (right.isZero) {
+                    yield(monic(left))
+                    return@sequence
+                }
+                var dividend = primitiveIntegers(left)
+                var divisor = primitiveIntegers(right)
+                while (divisor.isNotEmpty()) {
+                    arithmetic.step()
+                    val remainder = resumeArithmetic(preparePrimitivePseudoRemainder(dividend, divisor))
+                    dividend = divisor
+                    divisor = remainder
+                    yield(null)
+                }
+                yield(monic(fromIntegers(dividend)))
+                return@sequence
+            }
             var dividend = left
             var divisor = right
             while (!divisor.isZero) {
@@ -471,6 +536,25 @@ internal class RationalPolynomialArithmetic(val arithmetic: PolynomialArithmetic
     fun prepareSquareFreeSturm(value: RationalPolynomial): Iterator<List<RationalPolynomial>?> =
         arithmetic.execution.iterator(sequence {
             require(value.degree > 0)
+            if (!value.sparse) {
+                val first = primitiveIntegers(value)
+                val second = primitiveIntegerDerivative(first)
+                val result = mutableListOf(fromIntegers(first), fromIntegers(second))
+                var prev = first
+                var curr = second
+                while (curr.size > 1) {
+                    arithmetic.step()
+                    val remainder = resumeArithmetic(preparePrimitivePseudoRemainder(prev, curr))
+                    if (remainder.isEmpty()) break
+                    val negated = Array(remainder.size) { -remainder[it] }
+                    result.add(fromIntegers(negated))
+                    prev = curr
+                    curr = negated
+                    yield(null)
+                }
+                yield(result)
+                return@sequence
+            }
             val result = mutableListOf(value, derivative(value))
             while (true) {
                 arithmetic.step()
@@ -482,7 +566,149 @@ internal class RationalPolynomialArithmetic(val arithmetic: PolynomialArithmetic
             yield(result)
         }.iterator())
 
-    private fun variations(sequence: List<RationalPolynomial>, at: BigFraction): Int {
+    private fun primitiveIntegers(value: RationalPolynomial): Array<BigInt> {
+        if (value.isZero) return emptyArray()
+        val coefficients = value.coefficients
+        var denominator = BIG_ONE
+        for (coefficient in coefficients) {
+            arithmetic.step(coefficient)
+            if (arithmetic.execution.batching && denominator.magnitudeBitLength() > 4096) arithmetic.checkpoint()
+            denominator = denominator / denominator.gcd(coefficient.den) * coefficient.den
+        }
+        val integers = Array(coefficients.size) { index ->
+            val coefficient = coefficients[index]
+            arithmetic.step(coefficient)
+            coefficient.num * (denominator / coefficient.den)
+        }
+        return normalizePrimitive(integers, integers.lastIndex)
+    }
+
+    private fun primitiveIntegerDerivative(coefficients: Array<BigInt>): Array<BigInt> {
+        if (coefficients.size <= 1) return emptyArray()
+        val derived = Array(coefficients.size - 1) { index ->
+            arithmetic.step()
+            coefficients[index + 1] * bigIntOf((index + 1).toLong())
+        }
+        return normalizePrimitive(derived, derived.lastIndex)
+    }
+
+    private fun normalizePrimitive(values: Array<BigInt>, highest: Int): Array<BigInt> {
+        var degree = highest
+        while (degree >= 0 && values[degree].isZero()) degree--
+        if (degree < 0) return emptyArray()
+        var content = BIG_ZERO
+        for (i in 0..degree) {
+            val value = values[i]
+            if (value.isZero()) continue
+            arithmetic.step()
+            if (arithmetic.execution.batching && content.magnitudeBitLength() > 4096) arithmetic.checkpoint()
+            content = if (content.isZero()) value.abs() else content.gcd(value.abs())
+            if (content == BIG_ONE) break
+        }
+        if (content <= BIG_ONE) {
+            return if (degree == values.lastIndex) values else Array(degree + 1) { values[it] }
+        }
+        return Array(degree + 1) { index ->
+            arithmetic.step()
+            values[index] / content
+        }
+    }
+
+    // Positive-multiplier pseudo-remainder keeps every remainder a primitive integer polynomial
+    // with the exact same sign as the rational remainder at every real point.
+    private fun primitivePseudoRemainder(dividend: Array<BigInt>, divisor: Array<BigInt>): Array<BigInt> {
+        if (dividend.size < divisor.size) return dividend
+        if (divisor.size == 1) return emptyArray()
+        val degB = divisor.lastIndex
+        val lcB = divisor[degB]
+        val absLcB = lcB.abs()
+        val negativeLead = lcB < BIG_ZERO
+        val r = dividend.copyOf()
+        var degR = r.lastIndex
+        while (degR >= degB) {
+            if (!r[degR].isZero()) {
+                eliminateLeadingIntegerTerm(r, degR, divisor, absLcB, negativeLead)
+            }
+            degR--
+            while (degR >= 0 && r[degR].isZero()) degR--
+        }
+        return normalizePrimitive(r, degR)
+    }
+
+    private fun preparePrimitivePseudoRemainder(
+        dividend: Array<BigInt>,
+        divisor: Array<BigInt>,
+    ): Iterator<Array<BigInt>?> = arithmetic.execution.iterator(sequence {
+        if (dividend.size < divisor.size) {
+            yield(dividend)
+            return@sequence
+        }
+        if (divisor.size == 1) {
+            yield(emptyArray())
+            return@sequence
+        }
+        val degB = divisor.lastIndex
+        val lcB = divisor[degB]
+        val absLcB = lcB.abs()
+        val negativeLead = lcB < BIG_ZERO
+        val r = dividend.copyOf()
+        var degR = r.lastIndex
+        var reductions = 0
+        while (degR >= degB) {
+            if (!r[degR].isZero()) {
+                eliminateLeadingIntegerTerm(r, degR, divisor, absLcB, negativeLead)
+                if (++reductions == ROOT_PREPARATION_BATCH) {
+                    reductions = 0
+                    yield(null)
+                }
+            }
+            degR--
+            while (degR >= 0 && r[degR].isZero()) degR--
+        }
+        yield(normalizePrimitive(r, degR))
+    }.iterator())
+
+    private fun eliminateLeadingIntegerTerm(
+        r: Array<BigInt>,
+        degR: Int,
+        divisor: Array<BigInt>,
+        absLcB: BigInt,
+        negativeLead: Boolean,
+    ) {
+        val degB = divisor.lastIndex
+        val lcR = r[degR]
+        arithmetic.step()
+        if (arithmetic.execution.batching && lcR.magnitudeBitLength() > 4096) arithmetic.checkpoint()
+        val g = lcR.abs().gcd(absLcB)
+        val u = absLcB / g
+        val v = lcR / g
+        val shift = degR - degB
+        if (u != BIG_ONE) {
+            for (i in 0 until shift) {
+                arithmetic.step()
+                if (!r[i].isZero()) r[i] = r[i] * u
+            }
+        }
+        for (j in 0 until degB) {
+            arithmetic.step()
+            val leftTerm = if (u == BIG_ONE || r[shift + j].isZero()) r[shift + j] else r[shift + j] * u
+            val bTerm = divisor[j]
+            r[shift + j] = if (bTerm.isZero()) leftTerm else if (negativeLead) {
+                leftTerm + v * bTerm
+            } else {
+                leftTerm - v * bTerm
+            }
+        }
+        r[degR] = BIG_ZERO
+    }
+
+    private fun fromIntegers(coefficients: Array<BigInt>): RationalPolynomial =
+        RationalPolynomial(coefficients.map {
+            arithmetic.step()
+            BigFraction.of(it, BIG_ONE)
+        })
+
+    fun variations(sequence: List<RationalPolynomial>, at: BigFraction): Int {
         var previous = 0
         var result = 0
         for (polynomial in sequence) {
@@ -493,6 +719,36 @@ internal class RationalPolynomialArithmetic(val arithmetic: PolynomialArithmetic
         }
         return result
     }
+
+    fun variationsAtNegativeInfinity(sequence: List<RationalPolynomial>): Int {
+        var previous = 0
+        var result = 0
+        for (polynomial in sequence) {
+            arithmetic.step()
+            val leadSign = polynomial[polynomial.degree].signum()
+            val sign = if (polynomial.degree and 1 == 0) leadSign else -leadSign
+            if (sign == 0) continue
+            if (previous != 0 && previous != sign) result++
+            previous = sign
+        }
+        return result
+    }
+
+    fun variationsAtPositiveInfinity(sequence: List<RationalPolynomial>): Int {
+        var previous = 0
+        var result = 0
+        for (polynomial in sequence) {
+            arithmetic.step()
+            val sign = polynomial[polynomial.degree].signum()
+            if (sign == 0) continue
+            if (previous != 0 && previous != sign) result++
+            previous = sign
+        }
+        return result
+    }
+
+    fun realRootCount(sequence: List<RationalPolynomial>): Int =
+        variationsAtNegativeInfinity(sequence) - variationsAtPositiveInfinity(sequence)
 
     fun countOpen(sequence: List<RationalPolynomial>, interval: RationalInterval): Int =
         arithmetic.execution.operation {
@@ -574,7 +830,14 @@ internal class RationalPolynomialArithmetic(val arithmetic: PolynomialArithmetic
             arithmetic.step()
             if (interval.isPoint) return@operation interval
             val midpoint = (interval.lower + interval.upper) * BigFraction.ofLong(2).reciprocal()
-            if (evaluate(polynomial, midpoint).isZero) return@operation RationalInterval(midpoint, midpoint)
+            val midSign = evaluate(polynomial, midpoint).signum()
+            if (midSign == 0) return@operation RationalInterval(midpoint, midpoint)
+            val lowSign = evaluate(polynomial, interval.lower).signum()
+            val highSign = evaluate(polynomial, interval.upper).signum()
+            if (lowSign != 0 && highSign != 0 && lowSign != highSign) {
+                return@operation if (lowSign != midSign) RationalInterval(interval.lower, midpoint)
+                else RationalInterval(midpoint, interval.upper)
+            }
             val left = RationalInterval(interval.lower, midpoint)
             return@operation if (countOpen(sturm(polynomial), left) == 1) left
             else RationalInterval(midpoint, interval.upper)

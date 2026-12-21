@@ -987,6 +987,82 @@ class AlgebraicArithmeticTest {
     }
 
     @Test
+    fun `specializing across distinct irrational coordinates should preserve a common field`() {
+        val x = arithmetic.roots(RationalPolynomial.of(-2, 0, 1)).last()
+        val y = arithmetic.roots(RationalPolynomial.of(-3, 0, 1)).last()
+        val vx = Polynomial.variable(0)
+        val vy = Polynomial.variable(1)
+        val vz = Polynomial.variable(2)
+        val linearCoeff = polynomial.add(
+            polynomial.add(Polynomial.ONE, polynomial.add(vx, vy)),
+            polynomial.multiply(vx, vy),
+        )
+        val constantCoeff = polynomial.add(
+            polynomial.add(vx, vy),
+            polynomial.multiply(polynomial.power(vx, 2), vy),
+        )
+        val relation = polynomial.add(
+            polynomial.subtract(polynomial.power(vz, 2), polynomial.multiply(linearCoeff, vz)),
+            constantCoeff,
+        )
+        val limited = AlgebraicArithmetic(PolynomialArithmetic(limits = PolynomialLimits(maxMatrixCells = 36)))
+
+        val roots = limited.roots(limited.specialize(relation, 2, mapOf(0 to x, 1 to y)))
+
+        assertEquals(2, roots.size)
+        for (root in roots) {
+            assertEquals(0, arithmetic.signAt(relation, mapOf(0 to x, 1 to y, 2 to root)))
+        }
+    }
+
+    @Test
+    fun `specializing above a quadratic lifted root should reuse the lifted field`() {
+        val x = arithmetic.roots(RationalPolynomial.of(-2, 0, 1)).last()
+        val liftPoly = polynomial.subtract(polynomial.power(Polynomial.variable(1), 2), Polynomial.variable(0))
+        val y = arithmetic.roots(arithmetic.specialize(liftPoly, 1, mapOf(0 to x))).last()
+        val vx = Polynomial.variable(0)
+        val vy = Polynomial.variable(1)
+        val target = polynomial.add(polynomial.add(vx, vy), polynomial.multiply(vx, vy))
+        val relation = polynomial.subtract(Polynomial.variable(2), target)
+        val limited = AlgebraicArithmetic(PolynomialArithmetic(limits = PolynomialLimits(maxMatrixCells = 25)))
+
+        val root = limited.roots(limited.specialize(relation, 2, mapOf(0 to x, 1 to y))).single()
+
+        assertEquals(0, arithmetic.signAt(relation, mapOf(0 to x, 1 to y, 2 to root)))
+    }
+
+    @Test
+    fun `polynomial sign with distinct irrational coordinates should certify exact zero in the common field`() {
+        val x = arithmetic.roots(RationalPolynomial.of(-2, 0, 1)).last()
+        val y = arithmetic.roots(RationalPolynomial.of(-3, 0, 1)).last()
+        val vx = Polynomial.variable(0)
+        val vy = Polynomial.variable(1)
+        val sumSquare = polynomial.power(polynomial.add(vx, vy), 2)
+        val zeroPoly = polynomial.subtract(
+            polynomial.subtract(sumSquare, Polynomial.constant(BigFraction.ofLong(5))),
+            polynomial.multiply(Polynomial.constant(BigFraction.ofLong(2)), polynomial.multiply(vx, vy)),
+        )
+        val limited = AlgebraicArithmetic(PolynomialArithmetic(limits = PolynomialLimits(maxMatrixCells = 16)))
+
+        assertEquals(0, limited.signAt(zeroPoly, mapOf(0 to x, 1 to y)))
+    }
+
+    @Test
+    fun `enclosure root selection should retain exact root index across multiple real roots`() {
+        val x = arithmetic.roots(RationalPolynomial.of(-2, 0, 1)).last()
+        val y = arithmetic.roots(RationalPolynomial.of(-3, 0, 1)).last()
+
+        val sum = arithmetic.add(x, y)
+        val diff = arithmetic.subtract(y, x)
+
+        assertEquals(4, sum.rootIndex)
+        assertEquals(3, diff.rootIndex)
+        assertEquals(1, arithmetic.compare(sum, diff))
+        assertEquals(0, arithmetic.signAt(RationalPolynomial.of(1, 0, -10, 0, 1), sum))
+        assertEquals(0, arithmetic.signAt(RationalPolynomial.of(1, 0, -10, 0, 1), diff))
+    }
+
+    @Test
     fun `cancelled algebraic lifting should publish no partial root list`() {
         val x = arithmetic.roots(RationalPolynomial.of(-2, 0, 1)).last()
         val specialized = arithmetic.polynomial(

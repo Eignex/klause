@@ -207,6 +207,37 @@ class RationalPolynomialTest {
     }
 
     @Test
+    fun `refinement should narrow a simple root without rebuilding its Sturm chain`() {
+        val polynomial = RationalPolynomial.of(1, 0, -10, 0, 1)
+        val initial = arithmetic.isolate(polynomial).last()
+        val budget = ArithmeticBudget(ExecutionControl.Never, 150)
+        val counted = RationalPolynomialArithmetic(PolynomialArithmetic(budget))
+
+        val refined = counted.refine(polynomial, initial)
+
+        assertTrue(refined.upper - refined.lower < initial.upper - initial.lower)
+        assertEquals(1, arithmetic.countOpen(arithmetic.sturm(polynomial), refined))
+    }
+
+    @Test
+    fun `primitive Sturm counting should preserve exact real root counts on fractional polynomials`() {
+        val third = BigFraction.ofLong(3).reciprocal()
+        val fifth = BigFraction.ofLong(5).reciprocal()
+        val polynomial = RationalPolynomial(
+            listOf(fifth, BigFraction.ZERO, BigFraction.ofLong(-10) * fifth, BigFraction.ZERO, third),
+        )
+
+        val chain = arithmetic.sturm(polynomial)
+        val roots = arithmetic.isolate(polynomial)
+
+        assertEquals(4, arithmetic.realRootCount(chain))
+        assertEquals(4, roots.size)
+        for (root in roots) {
+            assertEquals(1, arithmetic.countOpen(chain, root))
+        }
+    }
+
+    @Test
     fun `root count should exclude roots on either endpoint`() {
         val polynomial = RationalPolynomial.of(0, -1, 0, 1)
 
