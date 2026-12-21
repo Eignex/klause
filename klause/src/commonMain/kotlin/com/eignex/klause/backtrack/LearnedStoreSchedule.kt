@@ -5,34 +5,50 @@ import com.eignex.klause.propagation.LearnedSweep
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.util.pollStop
 
-// Reduces the general learned store at node boundaries, so the cap holds whether or not the search restarts:
-// propagation pays for every retained row, and a search that rarely restarts would otherwise keep them all. A window a
-// restart started finishes at the next boundary. Otherwise a pass becomes due once the store exceeds the cap and a
-// tenth of the cap has been admitted since the previous pass, which spreads one pass's work over a proportional number
-// of conflicts. Retirement is logical and its cleanup renumbers nothing, so a pass may run at any decision level. The
+// Reduces the general learned store at node boundaries on a conflict schedule. Propagation pays for every retained
+// row, so a reduction runs once an interval of recorded conflicts has passed, retires a share of the rows idle since
+// the previous one, worst first, and lengthens the interval for the next. The store then grows with about the square
+// root of the conflicts instead of filling to the cap (G. Audemard, L. Simon, "Predicting learnt clauses quality in
+// modern SAT solvers", IJCAI 2009). The cap stays a hard ceiling: once the store exceeds it and a tenth of the cap has
+// been admitted since the previous pass, a pass retires down to it. A window a restart started finishes at the next
+// boundary. Retirement is logical and its cleanup renumbers nothing, so a pass may run at any decision level. The
 // native lane keeps its restart-boundary schedule.
 internal class LearnedStoreSchedule {
     private var observedPasses = -1L
     private var passAdmissions = 0L
     private var resumeAt = 0L
     private var sweepPending = false
+    private var interval = FIRST_REDUCTION_CONFLICTS
+    private var nextReduction = -1L
 
     fun reset() {
         observedPasses = -1L
         passAdmissions = 0L
         resumeAt = 0L
         sweepPending = false
+        interval = FIRST_REDUCTION_CONFLICTS
+        nextReduction = -1L
     }
 
-    fun run(session: PropagationSession, params: BacktrackParams, protectedPublication: Boolean) {
+    fun run(session: PropagationSession, params: BacktrackParams, protectedPublication: Boolean, conflicts: Long) {
         val cap = params.maxLearnedClauses ?: return
         if (protectedPublication || session.usesNativeSat) return
         observePasses(session)
+        if (nextReduction < 0L) nextReduction = conflicts + interval
         val admissions = session.learnedAdmissions
-        if (admissions >= resumeAt && (session.generalCapWindowPending ||
-                (session.reducibleLearnedClauseCount > cap && admissions - passAdmissions >= interval(cap)))
-        ) {
-            reduce(session, params, cap)
+        if (admissions >= resumeAt) {
+            when {
+                session.generalCapWindowPending -> reduce(session, params, cap, 0)
+
+                conflicts >= nextReduction -> {
+                    interval += REDUCTION_INTERVAL_INCREMENT
+                    nextReduction = conflicts + interval
+                    reduce(session, params, cap, IDLE_RETIRED_PER_MILLE)
+                }
+
+                session.reducibleLearnedClauseCount > cap && admissions - passAdmissions >= capInterval(cap) ->
+                    reduce(session, params, cap, 0)
+            }
         }
         if (sweepPending) sweep(session, params)
     }
@@ -47,7 +63,7 @@ internal class LearnedStoreSchedule {
         observedPasses = passes
     }
 
-    private fun reduce(session: PropagationSession, params: BacktrackParams, cap: Int) {
+    private fun reduce(session: PropagationSession, params: BacktrackParams, cap: Int, retiredPerMille: Int) {
         val cancelled = { params.cancellation() }
         // A peer exchange offers a row to export at the first restart after its admission; until then it stays. A
         // session that withholds exports never offers one, so its rows need no such protection.
@@ -58,10 +74,10 @@ internal class LearnedStoreSchedule {
         while (true) {
             val passes = session.generalCapPasses
             val position = session.generalCapPosition
-            forgetWindow(session, params, cap, session.work, cancelled, admittedBefore, references)
+            forgetWindow(session, params, cap, session.work, cancelled, admittedBefore, references, retiredPerMille)
             if (session.generalCapPasses != passes) break
             if (session.generalCapPosition == position) {
-                if (!params.cancellation()) resumeAt = session.learnedAdmissions + interval(cap)
+                if (!params.cancellation()) resumeAt = session.learnedAdmissions + capInterval(cap)
                 return
             }
             if (params.cancellation.pollStop()) return
@@ -85,9 +101,12 @@ internal class LearnedStoreSchedule {
         sweepPending = false
     }
 
-    private fun interval(cap: Int): Long = (cap / CAP_ADMISSION_DIVISOR).coerceAtLeast(1).toLong()
+    private fun capInterval(cap: Int): Long = (cap / CAP_ADMISSION_DIVISOR).coerceAtLeast(1).toLong()
 
     private companion object {
         const val CAP_ADMISSION_DIVISOR = 10
+        const val FIRST_REDUCTION_CONFLICTS = 2_000L
+        const val REDUCTION_INTERVAL_INCREMENT = 300L
+        const val IDLE_RETIRED_PER_MILLE = 500
     }
 }

@@ -547,7 +547,7 @@ internal class ResumableMinimize(
 
     private lateinit var cp: CpSearchComponent
     private val session: PropagationSession get() = cp.session
-    private val restart = RestartSchedule.from(params)
+    private val restart = ConflictCountingRestart(RestartSchedule.from(params))
     private var decisionLimit = minOf(params.maxDecisions, params.maxInstructions ?: Long.MAX_VALUE)
     private lateinit var brancher: BacktrackBrancher
     private lateinit var searchSession: SearchSession
@@ -1580,7 +1580,9 @@ internal class ResumableMinimize(
             rootLayoutPending = !lpEngine.prepareRootLayout(runEndToken(), runToken(includeSlice = true))
             return null
         }
-        if (initialCandidate == null && pausable && !rebindable && externalShared && restart === NoRestartSchedule) {
+        if (initialCandidate == null && pausable && !rebindable && externalShared &&
+            restart.schedule === NoRestartSchedule
+        ) {
             params.pooledIncumbents?.current()?.takeIf { it.version > initialPoolVersion }?.let {
                 initialPoolVersion = it.version
                 initialCandidate = it.assignment
@@ -2214,7 +2216,7 @@ internal class ResumableMinimize(
 
     private fun simplify(context: SearchContext, restart: Boolean): SearchRunDisposition {
         session.retainedInprocessingMemory = inprocessing?.let { it::retainedMemory }
-        learnedMemory.run(session, params, inprocessing, sink.search)
+        learnedMemory.run(session, params, inprocessing, sink.search, this@ResumableMinimize.restart.conflicts)
         if (context.decisionLevel != 0) return SearchRunDisposition.Continue
         val refresh = if (restart) inprocessing?.onRestart(session, params) else inprocessing?.onRoot(session, params)
         if (session.isUnsatAtRoot) return SearchRunDisposition.Exhausted

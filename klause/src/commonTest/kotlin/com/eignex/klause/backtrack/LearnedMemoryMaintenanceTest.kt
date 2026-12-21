@@ -14,14 +14,14 @@ class LearnedMemoryMaintenanceTest {
     fun `a changed maintenance grant should retry unchanged ownership`() {
         val session = PropagationSession(Problem(2, 0, emptyArray(), emptyList()))
         val maintenance = LearnedMemoryMaintenance()
-        maintenance.run(session, BacktrackParams(learnedMemoryBytes = 0L, learnedMemoryWork = 1L), null, null)
+        maintenance.run(session, BacktrackParams(learnedMemoryBytes = 0L, learnedMemoryWork = 1L), null, null, 0L)
         val before = session.work
 
-        maintenance.run(session, BacktrackParams(learnedMemoryBytes = 0L, learnedMemoryWork = 100_000L), null, null)
+        maintenance.run(session, BacktrackParams(learnedMemoryBytes = 0L, learnedMemoryWork = 100_000L), null, null, 0L)
 
         assertTrue(session.work > before)
         val after = session.work
-        maintenance.run(session, BacktrackParams(learnedMemoryBytes = 0L, learnedMemoryWork = 100_000L), null, null)
+        maintenance.run(session, BacktrackParams(learnedMemoryBytes = 0L, learnedMemoryWork = 100_000L), null, null, 0L)
         assertEquals(after, session.work)
     }
 
@@ -36,11 +36,11 @@ class LearnedMemoryMaintenanceTest {
         val params = BacktrackParams(learnedMemoryBytes = 0L, learnedMemoryWork = 100_000L)
         limited = true
         sliceStart = session.work
-        maintenance.run(session, params, null, null)
+        maintenance.run(session, params, null, null, 0L)
         val afterCancelled = session.work
         sliceStart = afterCancelled
 
-        maintenance.run(session, params, null, null)
+        maintenance.run(session, params, null, null, 0L)
 
         assertEquals(afterCancelled, session.work)
         session.reclaimLearnedMemory(0L, 100_000L)
@@ -55,17 +55,17 @@ class LearnedMemoryMaintenanceTest {
         session.sharedLearningPosition = shared::retainedLearningPosition
         val maintenance = LearnedMemoryMaintenance()
         val params = BacktrackParams(learnedMemoryBytes = 0L, learnedMemoryWork = 100_000L)
-        maintenance.run(session, params, null, null)
+        maintenance.run(session, params, null, null, 0L)
         val before = session.work
         val nativePosition = session.ownershipWork
         shared.learn(SearchExplanation(intArrayOf(0, 2)))
         assertEquals(nativePosition, session.ownershipWork)
 
-        maintenance.run(session, params, null, null)
+        maintenance.run(session, params, null, null, 0L)
 
         assertTrue(session.work > before)
         val after = session.work
-        maintenance.run(session, params, null, null)
+        maintenance.run(session, params, null, null, 0L)
         assertEquals(after, session.work)
     }
 
@@ -74,11 +74,11 @@ class LearnedMemoryMaintenanceTest {
         val session = PropagationSession(Problem(2, 0, emptyArray(), emptyList()))
         val maintenance = LearnedMemoryMaintenance()
         val params = BacktrackParams(learnedMemoryBytes = 0L, learnedMemoryWork = 100_000L)
-        maintenance.run(session, params, null, null)
+        maintenance.run(session, params, null, null, 0L)
         session.sharingMemory()
         val afterObservation = session.work
 
-        maintenance.run(session, params, null, null)
+        maintenance.run(session, params, null, null, 0L)
 
         assertEquals(afterObservation, session.work)
     }
@@ -92,11 +92,11 @@ class LearnedMemoryMaintenanceTest {
         session.retainedSharingMemory = { it.owned(owner, bytes, protected = true) }
         val maintenance = LearnedMemoryMaintenance()
         val params = BacktrackParams(learnedMemoryBytes = 0L, learnedMemoryWork = 100_000L)
-        maintenance.run(session, params, null, null)
+        maintenance.run(session, params, null, null, 0L)
         val before = session.work
         bytes = 128L
 
-        maintenance.run(session, params, null, null)
+        maintenance.run(session, params, null, null, 0L)
 
         assertTrue(session.work > before)
     }

@@ -455,11 +455,16 @@ waits for the next restart before aging tiers again, and reaching the active quo
 completes the pending pass without starting another tier epoch. Below the cap,
 retired-slot cleanup uses the containing grant without aging tier policy.
 
-The general store also reduces between restarts, so its cap holds without restarts.
-The cap counts only rows that may retire; permanent rows (model blockers, channeling
-clauses, the objective cutoff row) take no share of it. At a node boundary after the
-fixpoint, a pass starts once those rows exceed the cap and a tenth of the cap has been
-admitted since the last completed pass, and takes funded steps at any decision level:
+The general store reduces between restarts on a conflict schedule. At a node boundary
+after the fixpoint, a pass starts once an interval of recorded conflicts has passed since
+the previous scheduled pass; the interval grows by a fixed increment after each one. Such
+a pass keeps core rows, mid rows, rows used since the previous pass and protected rows,
+ranks every remaining idle row and retires a fixed share of them, worst LBD first, so the
+store grows with the conflicts instead of filling to the cap. The cap stays a hard
+ceiling and counts only rows that may retire; permanent rows (model blockers, channeling
+clauses, the objective cutoff row) take no share of it. Once those rows exceed the cap
+and a tenth of the cap has been admitted since the last completed pass, a pass retires
+down to it. Passes take funded steps at any decision level:
 the general policy protects every row a current reason, saved undo reason or pending
 first attachment names. With a peer exchange, such a step retires only rows admitted
 before the last glue export. Compaction stays at restarts and roots. The native lane
