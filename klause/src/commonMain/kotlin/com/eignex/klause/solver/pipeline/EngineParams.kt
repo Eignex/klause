@@ -58,6 +58,7 @@ import com.eignex.klause.portfolio.EngineMix
 import com.eignex.klause.portfolio.Kind
 import com.eignex.klause.portfolio.LocalSearchCatalog
 import com.eignex.klause.portfolio.PortfolioScenario
+import com.eignex.klause.portfolio.edited
 
 /** Invalid solver-policy configuration. */
 class PipelineConfigException(message: String) : RuntimeException(message)
@@ -515,13 +516,13 @@ internal fun resolveLocalSearchRecipes(p: ExecutionOptionReader): LsResolution {
     ) { Geometric(initTemp, coolRate, minTemp) }
 
     val pool: List<() -> LocalSearchRecipe>? = when {
-        armLabel != null -> listOf({ edit(LocalSearchCatalog.byLabel(armLabel)) })
+        armLabel != null -> listOf(LocalSearchCatalog.factory(armLabel).edited(::edit))
 
         strategyName == "auto" && !hasEdits -> null
 
         // The CLI `auto` pool is the COP superset; the portfolio applies per-kind ordering only to its own
         // curated default.
-        strategyName == "auto" -> LocalSearchCatalog.factories(Kind.COP).map { factory -> { edit(factory()) } }
+        strategyName == "auto" -> LocalSearchCatalog.factories(Kind.COP).map { it.edited(::edit) }
 
         strategyName == "bare" -> {
             if (sources.isEmpty()) pipelineConfigError("ls: strategy=bare needs a sources= spec")
@@ -539,7 +540,7 @@ internal fun resolveLocalSearchRecipes(p: ExecutionOptionReader): LsResolution {
             "objective-guidance requires arm=, a named strategy=, or explicit LS axis edits",
         )
         selected.flatMap { factory ->
-            modes.map { mode -> { factory().withObjectiveGuidance(mode) } }
+            modes.map { mode -> factory.edited { it.withObjectiveGuidance(mode) } }
         }
     } ?: pool
     return LsResolution(guidedPool, dryRunSolver)
@@ -758,7 +759,7 @@ internal fun resolveBtRecipes(p: ExecutionOptionReader, kind: Kind): BtResolutio
             )
         }
     }
-    return BtResolution(labels.map { label -> { BacktrackCatalog.byLabel(label) } }, edit)
+    return BtResolution(labels.map(BacktrackCatalog::factory), edit)
 }
 
 /**

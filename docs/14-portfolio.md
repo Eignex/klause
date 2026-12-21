@@ -14,6 +14,11 @@ including cancellation observed while the final retained handle closes.
 
 ## Invocations and recipes
 
+The catalogs resolve public labels at selection. A catalog backtrack recipe
+carries its arm identity through parameter edits, LP caps, budget binding and
+session observation. Custom recipes and model annotations have no catalog arm.
+Weighted-clause projection retains the worker's scheduling identity and family.
+
 Finite satisfaction enumeration uses one retained backtrack traversal rather than
 independent first-solution workers. The first selected backtrack recipe and its
 parameter edits supply the traversal; a pool without backtrack recipes uses the

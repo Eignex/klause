@@ -7,6 +7,7 @@ import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpScopedRows
 import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.solver.result.CheckedVariableCommit
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.VarRef
 import com.eignex.klause.util.ExecutionControl
@@ -25,11 +26,13 @@ internal class LpHints(
     private val charge: (Long) -> Unit = {},
     private val applyAdvice: Boolean = true,
     numericalCheckedHistory: Boolean = false,
+    committed: (CheckedVariableCommit) -> Unit = {},
 ) : LpHintSink {
     private val collect = directionalGains && numIntVars.toLong() + numBoolVars <= 8192L
     private val history = LpDirectionalHistory(observe, charge = charge)
-    private val checkedHistory = if (numericalCheckedHistory) LpCheckedDirectionalHistory(applyAdvice, observe, charge)
-    else null
+    private val checkedHistory = if (numericalCheckedHistory) {
+        LpCheckedDirectionalHistory(applyAdvice, observe, charge, committed)
+    } else null
     private val passiveChoice = if (collect) LpPassiveVariableChoice(applyAdvice, observe, charge) else null
     private val passiveValues = if (collect) LpPassiveValueChoice(applyAdvice, observe, charge) else null
     private val passiveCollection = if (collect) LpPassiveCollection(observe, charge) else null

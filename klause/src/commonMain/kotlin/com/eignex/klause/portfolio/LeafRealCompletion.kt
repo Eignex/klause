@@ -141,7 +141,7 @@ internal class LeafRealCompletion(
             sourceEncoding = encoded,
         )
         val stats = sink.snapshot()
-        val pointWork = stats.phases["EXACT_POINT_RECOVERY_STANDALONE"]?.work?.toDouble() ?: 0.0
+        val pointWork = stats.scheduling.standalonePointWork.toDouble()
         val work = movesFor(stats.standaloneWorkOps.sum + stats.componentWorkOps.sum + pointWork)
         observeLp?.invoke(real.verdict, stats)
         observeLeaf(real)

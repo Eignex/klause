@@ -70,3 +70,11 @@ internal object PortfolioRoster {
         }
     }
 }
+
+// A caller-supplied factory has no declared role. Ranking it must not construct a throwaway worker.
+internal class RankedRecipe<T>(val role: ArmRole?, private val create: () -> T) : () -> T {
+    override fun invoke(): T = create()
+}
+
+internal fun <T> (() -> T).edited(transform: (T) -> T): RankedRecipe<T> =
+    RankedRecipe((this as? RankedRecipe<*>)?.role) { transform(invoke()) }

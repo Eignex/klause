@@ -15,9 +15,41 @@ import com.eignex.kumulant.stat.summary.SumResult
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
 
 class LpStatsTest {
+    @Test
+    fun `a checked variable commit should survive merging and replacing diagnostics`() {
+        for (outcome in CheckedVariableCommit.entries) {
+            val sink = LpStatsSink()
+            val before = sink.snapshot()
+            sink.observeCheckedVariableCommit(outcome)
+
+            val combined = before.mergedWith(sink.snapshot()).withPhases(emptyMap())
+
+            assertFalse(before.scheduling.hasVariableCommit)
+            assertTrue(combined.scheduling.hasVariableCommit)
+        }
+    }
+
+    @Test
+    fun `standalone point recovery should contribute work independently of other routes`() {
+        val sink = LpStatsSink()
+        val recovery = LpPhaseMetrics(LpSolvePhase.EXACT_POINT_RECOVERY, "result", 0L, work = 7L)
+        sink.certificationObserver(LpRoute.NODE).observePhase(recovery)
+        val node = sink.snapshot()
+        sink.certificationObserver(LpRoute.STANDALONE).observePhase(recovery)
+        val standalone = sink.snapshot().withPhases(emptyMap())
+
+        val combined = node.mergedWith(standalone).mergedWith(standalone)
+
+        assertEquals(0L, node.scheduling.standalonePointWork)
+        assertEquals(standalone.scheduling.standalonePointWork * 2, combined.scheduling.standalonePointWork)
+        assertTrue(combined.scheduling.standalonePointWork > 0L)
+    }
+
     @Test
     fun `dual pricing totals should retain pivot and warm start deltas from a slice without row inspections`() {
         val sink = LpStatsSink()

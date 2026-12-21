@@ -5,6 +5,7 @@ import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.backtrack.SliceBudget
 import com.eignex.klause.ir.NonlinearIntegerProblem
 import com.eignex.klause.ir.SourceFormat
+import com.eignex.klause.portfolio.ArmFamily
 import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.solver.ResumableSolve
 import com.eignex.klause.solver.Sample
@@ -244,6 +245,7 @@ internal class NonlinearIntegerInvocation(
         return exactNeighborhoodWorker(
             if (adaptive) "alns+exact-nia" else "ls+exact-nia",
             arm,
+            family = if (adaptive) ArmFamily.Lns else ArmFamily.LocalSearch,
             objective = null,
             lifetime = stop,
             timeout = polynomial.timeout,

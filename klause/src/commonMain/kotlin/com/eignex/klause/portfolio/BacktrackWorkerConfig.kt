@@ -102,13 +102,14 @@ internal class BacktrackWorkerConfig(
                 delegate.onSessionCreated(session)
             }
         }
-        val observed = BacktrackRecipe(recipe.label) { seed, events ->
+        val observed = BacktrackRecipe(recipe.origin, recipe.label) { seed, events ->
             recipe.build(seed, events).let { it.copy(variableSelector = observing(it.variableSelector)) }
         }
         return BacktrackWorkerConfig(observed, zeroObjectivePricing, toleranceCheck, coreRefinement, onLpQuery,
             onGuidance, numericalLp, optimalityGap, onRootPoint, scopeFirstIntegerRow)
     }
 
+    val arm: BacktrackArm? get() = recipe.arm
     override val label: String get() = recipe.label
 
     override fun materialize(
@@ -176,13 +177,13 @@ internal class BacktrackWorkerConfig(
             }
             params = params.copy(branchObserver = observer)
         }
-        if (recipe.label == BacktrackArm.CoreGuided.label) {
+        if (recipe.arm == BacktrackArm.CoreGuided) {
             val coreParams = params
             val core = CoreGuidedWorkerConfig(params.nodeBudget, coreRefinement = coreRefinement,
                 numericalLp = numericalLp) { coreParams }
             return core.materialize(
                 problem, index, armId, seed, lsLambda, objective, lsObjective, definitionalSweep, onEvent, pools,
-            )
+            ).also { it.backtrackArm = recipe.arm }
         }
         // Shared entries name the worker's position as their origin, so replicas of one arm are credited apart.
         val sharing = HashSet<Contribution>()
@@ -280,9 +281,9 @@ internal class BacktrackWorkerConfig(
             !problem.requiresRealCompletionSearch() &&
             !problem.statesRealChoices() &&
             isLinearBnbModel(problem) &&
-            (recipe.label == BacktrackArm.LpDefault.label ||
-                recipe.label == BacktrackArm.LpAggressive.label ||
-                recipe.label == BacktrackArm.LpLbTree.label) &&
+            (recipe.arm == BacktrackArm.LpDefault ||
+                recipe.arm == BacktrackArm.LpAggressive ||
+                recipe.arm == BacktrackArm.LpLbTree) &&
             LpAutoConfig.resolve(problem, bnbLpConfig, params.lpPlan, objective).bounding
         if (useBnbEngine) {
             val bnbParams = params
@@ -330,10 +331,10 @@ internal class BacktrackWorkerConfig(
                 it.sharingMeter = meter
                 it.optimalityGap = bnbParams.optimalityGap
             }
-            return worker
+            return worker.also { it.backtrackArm = recipe.arm }
         }
         val mixedIntegerBlockFastPath = objective != null &&
-            (label == BacktrackArm.SatOptimized.label || label == BacktrackArm.SelectorSwitch.label)
+            (recipe.arm == BacktrackArm.SatOptimized || recipe.arm == BacktrackArm.SelectorSwitch)
         val solver = BacktrackSolver(
             problem, context, matchedPools?.nativeProjection, mixedIntegerBlockFastPath, scopeFirstIntegerRow,
         )
@@ -367,7 +368,7 @@ internal class BacktrackWorkerConfig(
             it.sharingMeter = meter
             it.optimalityGap = params.optimalityGap
         }
-        return worker
+        return worker.also { it.backtrackArm = recipe.arm }
     }
 
     companion object {
@@ -421,20 +422,21 @@ private fun BacktrackParams.separatesCuts(): Boolean {
 
 // Applied per worker so selector state stays unshared.
 internal fun BacktrackRecipe.editing(edit: ((BacktrackParams) -> BacktrackParams)?): BacktrackRecipe =
-    if (edit == null) this else BacktrackRecipe(label) { seed, onEvent -> edit(build(seed, onEvent)) }
+    if (edit == null) this else BacktrackRecipe(origin, label) { seed, onEvent -> edit(build(seed, onEvent)) }
 
 // Caps each LP arm under the `--lp` ceiling so no arm runs LP above what the user permitted, and the
 // ceiling's per-technique overrides toggle techniques across the pool. Non-LP arms keep no LP, though an
 // explicit preparation policy still reaches their raw LP plans.
-internal fun BacktrackRecipe.capLp(ceiling: LpConfig): BacktrackRecipe = BacktrackRecipe(label) { seed, onEvent ->
-    val p = build(seed, onEvent)
-    val intended = p.lpConfig
-    if (intended != null) p.copy(lpConfig = intended.cappedUnder(ceiling))
-    else if (ceiling.sourcePreparation == null || p.lpPlan.hasDefaultNumericalSettings()) p
-    else p.copy(lpPlan = p.lpPlan.copy(sourcePreparation = ceiling.sourcePreparation))
-}
+internal fun BacktrackRecipe.capLp(ceiling: LpConfig): BacktrackRecipe =
+    BacktrackRecipe(origin, label) { seed, onEvent ->
+        val p = build(seed, onEvent)
+        val intended = p.lpConfig
+        if (intended != null) p.copy(lpConfig = intended.cappedUnder(ceiling))
+        else if (ceiling.sourcePreparation == null || p.lpPlan.hasDefaultNumericalSettings()) p
+        else p.copy(lpPlan = p.lpPlan.copy(sourcePreparation = ceiling.sourcePreparation))
+    }
 
 internal fun BacktrackRecipe.spending(budget: NodeBudget?): BacktrackRecipe {
     if (budget == null) return this
-    return BacktrackRecipe(label) { seed, onEvent -> build(seed, onEvent).copy(nodeBudget = budget) }
+    return BacktrackRecipe(origin, label) { seed, onEvent -> build(seed, onEvent).copy(nodeBudget = budget) }
 }

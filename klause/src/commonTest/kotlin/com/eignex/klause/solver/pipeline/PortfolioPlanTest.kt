@@ -5,6 +5,7 @@ import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.lp.bounding.LpTechnique
 import com.eignex.klause.lp.engine.LpZeroObjectivePricing
+import com.eignex.klause.portfolio.BacktrackArm
 import com.eignex.klause.portfolio.BacktrackCatalog
 import com.eignex.klause.portfolio.EngineMix
 import com.eignex.klause.portfolio.Kind
@@ -112,7 +113,7 @@ class PortfolioPlanTest {
     @Test
     fun `private rebuild budgets should preserve clausal scheduling without overriding explicit recipes`() {
         val profile = ProblemProfile(ProblemClass.Sat, optimizing = false, wide = false, scheduling = false)
-        val labels = listOf("ls/probsat/plain", "bt/clausal-balanced")
+        val identities = listOf(null, BacktrackArm.ClausalBalanced)
         for ((settings, expectedArms, expectedShares) in listOf(
             Triple(listOf("private-rebuild-work=-1", "learned-memory-scratch-bytes=4194304"), 2, listOf(0.0, 0.98)),
             Triple(listOf("private-rebuild-work=0", "arms=6"), 6, listOf(0.0, 0.98)),
@@ -128,7 +129,7 @@ class PortfolioPlanTest {
 
             val resolved = clausalDefaultScenario(scenario, profile, autoArms(1), options.explicitArms,
                 options.privateRebuildBudgetOnly)
-            val shares = clausalProofShares(resolved, profile, labels, options.privateRebuildBudgetOnly)
+            val shares = clausalProofShares(resolved, profile, identities, options.privateRebuildBudgetOnly)
 
             assertEquals(expectedArms, resolved.arms)
             assertEquals(expectedShares, shares.toList())
@@ -139,7 +140,7 @@ class PortfolioPlanTest {
     fun `explicit or non clausal search should keep unreserved scheduling`() {
         val scenario = PortfolioScenario.sequential(Kind.CSP)
         val profile = ProblemProfile(ProblemClass.Sat, optimizing = false, wide = false, scheduling = false)
-        val labels = listOf("ls/probsat/plain", "bt/clausal-balanced")
+        val identities = listOf(null, BacktrackArm.ClausalBalanced)
         val controls = listOf(
             scenario.copy(cores = 2),
             scenario.copy(kind = Kind.COP),
@@ -150,15 +151,15 @@ class PortfolioPlanTest {
             scenario.copy(annotationArm = BacktrackParams()),
         )
 
-        for (control in controls) assertTrue(clausalProofShares(control, profile, labels).isEmpty())
+        for (control in controls) assertTrue(clausalProofShares(control, profile, identities).isEmpty())
         assertTrue(
             clausalProofShares(
                 scenario,
                 profile.copy(problemClass = ProblemClass.PseudoBoolean),
-                labels,
+                identities,
             ).isEmpty(),
         )
-        assertTrue(clausalProofShares(scenario, profile, listOf("bt/satOptimized")).isEmpty())
+        assertTrue(clausalProofShares(scenario, profile, listOf(BacktrackArm.SatOptimized)).isEmpty())
     }
 
     @Test
@@ -204,7 +205,7 @@ class PortfolioPlanTest {
         val shares = continuousLpShares(
             scenario,
             profile,
-            listOf("bt/satOptimized", "bt/lp-default", "ls/cbls/fixed"),
+            listOf(BacktrackArm.SatOptimized, BacktrackArm.LpDefault, null),
             LinearObjective(realCoefficients = doubleArrayOf(1.0)),
         )
 
@@ -215,10 +216,10 @@ class PortfolioPlanTest {
     fun `continuous majority general integers should leave LP time to family scheduling`() {
         val scenario = PortfolioScenario.sequential(Kind.COP)
         val profile = ProblemProfile(ProblemClass.MixedInteger, optimizing = true, wide = false, scheduling = false)
-        val labels = listOf("bt/satOptimized", "bt/lp-default", "ls/cbls/fixed")
+        val identities = listOf(BacktrackArm.SatOptimized, BacktrackArm.LpDefault, null)
         val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
 
-        val shares = continuousLpShares(scenario, profile, labels, objective, continuousMajority = true)
+        val shares = continuousLpShares(scenario, profile, identities, objective, continuousMajority = true)
 
         assertTrue(shares.isEmpty())
     }
@@ -227,13 +228,13 @@ class PortfolioPlanTest {
     fun `continuous majority binary models should keep LP descent reservation`() {
         val scenario = PortfolioScenario.sequential(Kind.COP)
         val profile = ProblemProfile(ProblemClass.MixedInteger, optimizing = true, wide = false, scheduling = false)
-        val labels = listOf("bt/satOptimized", "bt/lp-default", "ls/cbls/fixed")
+        val identities = listOf(BacktrackArm.SatOptimized, BacktrackArm.LpDefault, null)
         val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
 
         val shares = continuousLpShares(
             scenario,
             profile,
-            labels,
+            identities,
             objective,
             continuousMajority = true,
             binaryIntegers = true,
@@ -246,7 +247,7 @@ class PortfolioPlanTest {
     fun `explicit and inapplicable scenarios should keep their requested scheduling`() {
         val scenario = PortfolioScenario.sequential(Kind.COP)
         val profile = ProblemProfile(ProblemClass.MixedInteger, optimizing = true, wide = false, scheduling = false)
-        val labels = listOf("bt/satOptimized", "bt/lp-default")
+        val identities = listOf(BacktrackArm.SatOptimized, BacktrackArm.LpDefault)
         val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
         val scenarios = listOf(
             scenario.copy(cores = 2),
@@ -257,12 +258,12 @@ class PortfolioPlanTest {
             scenario.copy(btPool = listOf { BacktrackCatalog.byLabel("lp-default") }),
         )
 
-        for (explicit in scenarios) assertTrue(continuousLpShares(explicit, profile, labels, objective).isEmpty())
+        for (explicit in scenarios) assertTrue(continuousLpShares(explicit, profile, identities, objective).isEmpty())
         assertTrue(
             continuousLpShares(
                 scenario,
                 profile.copy(problemClass = ProblemClass.FiniteCp),
-                labels,
+                identities,
                 objective,
             ).isEmpty(),
         )
@@ -270,7 +271,7 @@ class PortfolioPlanTest {
             continuousLpShares(
                 scenario,
                 profile,
-                listOf("bt/satOptimized", "bt/conflictDriven"),
+                listOf(BacktrackArm.SatOptimized, BacktrackArm.ConflictDriven),
                 objective,
             ).isEmpty(),
         )
@@ -280,14 +281,14 @@ class PortfolioPlanTest {
     fun `finite objectives should keep unreserved scheduling with continuous constraints`() {
         val scenario = PortfolioScenario.sequential(Kind.COP)
         val profile = ProblemProfile(ProblemClass.MixedInteger, optimizing = true, wide = false, scheduling = false)
-        val labels = listOf("bt/satOptimized", "bt/lp-default")
+        val identities = listOf(BacktrackArm.SatOptimized, BacktrackArm.LpDefault)
 
         for (objective in listOf(
             null,
             LinearObjective(intCoefficients = longArrayOf(1L)),
             LinearObjective(realCoefficients = doubleArrayOf(0.0)),
         )) {
-            assertTrue(continuousLpShares(scenario, profile, labels, objective).isEmpty())
+            assertTrue(continuousLpShares(scenario, profile, identities, objective).isEmpty())
         }
     }
 

@@ -4,6 +4,7 @@ import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.lp.bounding.LpTechnique
 import com.eignex.klause.portfolio.ArmFamily
+import com.eignex.klause.portfolio.CompanionRole
 import com.eignex.klause.portfolio.EngineMix
 import com.eignex.klause.portfolio.Kind
 import com.eignex.klause.portfolio.PortfolioIncumbents
@@ -143,6 +144,7 @@ internal class FiniteNumericalCompanions private constructor(
                             companionWorkAllowance(requireNotNull(cost.activeMillis))
                         } else null)
                 }) { _, _, _, _ -> error("numerical companion runs only by slice") }.bindEvidence(identity)
+                worker.companionRole = CompanionRole.NumericalTraversal
                 worker
             },
             factory(firstArm + 1, ArmFamily.LocalSearch) { slot ->
@@ -163,6 +165,7 @@ internal class FiniteNumericalCompanions private constructor(
                             } else null)
                     }) { _, _, _, _ -> error("joint companion runs only by slice") }
                     .bindEvidence(identity, provesResults = false)
+                companion.companionRole = CompanionRole.JointRepair
                 companion
             },
         )
@@ -203,7 +206,7 @@ internal class FiniteNumericalCompanions private constructor(
                         comparison.cutoff?.toString(), candidate?.toString(), disposition))
                 }
             }))
-        return exactNeighborhoodWorker(FiniteCompanionArms.JOINT_REPAIR, arm, objective,
+        return exactNeighborhoodWorker(FiniteCompanionArms.JOINT_REPAIR, arm, ArmFamily.LocalSearch, objective,
             limits.cancellation, limits.timeout, { repair.exhausted },
             pendingIncumbentTrial = { repair.incumbentTrialPending },
             open = { repair.search(adaptive = false, seed = slot.seed) })

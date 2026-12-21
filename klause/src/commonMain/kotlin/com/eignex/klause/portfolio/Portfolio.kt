@@ -348,9 +348,9 @@ class Portfolio(
                         failed = failed,
                         failure = failure,
                         phase = when {
-                            openingFailure != null -> "opening"
-                            handle != null -> "slice"
-                            else -> "one-shot"
+                            openingFailure != null -> FailurePhase.Opening
+                            handle != null -> FailurePhase.Slice
+                            else -> FailurePhase.OneShot
                         },
                     )
                     if (claim.fault != null) {
@@ -742,9 +742,9 @@ class Portfolio(
                     failed = failed,
                     failure = failure,
                     phase = when {
-                        openingFailure != null -> "opening"
-                        handle != null -> "slice"
-                        else -> "one-shot"
+                        openingFailure != null -> FailurePhase.Opening
+                        handle != null -> FailurePhase.Slice
+                        else -> FailurePhase.OneShot
                     },
                 )
                 if (claim.fault != null) {
@@ -790,7 +790,7 @@ class Portfolio(
                         if (staleCredits[arm] >= reseedStaleThreshold) {
                             val closed = runCatching { run.closeHandle(arm) }
                             closed.onFailure {
-                                run.log.failure(arm, it, "close")
+                                run.log.failure(arm, it, FailurePhase.Close)
                                 run.retire(arm, "close-failure")
                             }
                             if (closed.isSuccess) {
@@ -1559,7 +1559,7 @@ class Portfolio(
             work: Long,
             failed: Boolean,
             failure: Throwable?,
-            phase: String,
+            phase: FailurePhase,
         ) {
             val arm = claim.arm
             val account = ledgerFor(arm)
@@ -1587,12 +1587,9 @@ class Portfolio(
                 }
                 observer.observe(account, arm, stats)
                 if (!numericalContinuationQueued && lanes == 1 && diagnostics == null &&
-                    workers[arm].label == "bt/lp-default" && !failed && claim.fault == null
+                    workers[arm].backtrackArm == BacktrackArm.LpDefault && !failed && claim.fault == null
                 ) {
-                    val advice = stats.lp.phases["DIRECTIONAL_BRANCH_NODE"]?.outcomes.orEmpty()
-                    if (advice.getOrElse("NUMERICAL_CHECKED_HISTORY_VARIABLE_COMMIT_CHANGED") { 0L } > 0L ||
-                        advice.getOrElse("NUMERICAL_CHECKED_HISTORY_VARIABLE_COMMIT_WITHHELD") { 0L } > 0L
-                    ) {
+                    if (stats.lp.scheduling.hasVariableCommit) {
                         numericalContinuationQueued = true
                         numericalContinuationArm = arm
                         // Give peers a chance to consume the slice's shared evidence.
@@ -1713,7 +1710,7 @@ class Portfolio(
         fun folded(): SolveStats {
             val stats = (completedStats.filterNotNull() + liveStats.filterNotNull())
                 .fold(SolveStats.EMPTY) { acc, snapshot -> acc.mergedWith(snapshot) }
-            val lp = if (!numericalContinuationQueued) stats.lp else stats.lp.copy(
+            val lp = if (!numericalContinuationQueued) stats.lp else stats.lp.withPhases(
                 phases = stats.lp.phases + ("BRANCH_CONTINUATION_NODE" to LpPhaseStats(outcomes = mapOf(
                     "QUEUED" to 1L, "OFFERED" to if (numericalContinuationOffered) 1L else 0L,
                     "SATISFIED_ORDINARILY" to if (numericalContinuationSatisfiedOrdinarily) 1L else 0L,

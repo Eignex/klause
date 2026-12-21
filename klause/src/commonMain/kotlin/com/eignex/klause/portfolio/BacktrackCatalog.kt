@@ -3,6 +3,7 @@ package com.eignex.klause.portfolio
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackPresets
 import com.eignex.klause.backtrack.BacktrackRecipe
+import com.eignex.klause.backtrack.BacktrackRecipeOrigin
 import com.eignex.klause.backtrack.SelectorPortfolio
 import com.eignex.klause.backtrack.selector.ActivityBasedSearch
 import com.eignex.klause.backtrack.selector.ConflictOrdering
@@ -20,7 +21,10 @@ import com.eignex.klause.backtrack.selector.Vsids
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpEmphasis
 import com.eignex.klause.solver.ProblemClass
+import com.eignex.klause.solver.result.SearchEvent
 import com.eignex.klause.util.ArmCatalog
+
+private typealias BacktrackBuild = (Long, ((SearchEvent) -> Unit)?) -> BacktrackParams
 
 /**
  * Catalog of backtrack (complete-search) arm recipes, keyed by the labels of the CLI `bt-arm=` option and
@@ -29,13 +33,13 @@ import com.eignex.klause.util.ArmCatalog
 object BacktrackCatalog {
 
     // The pigeonhole guard.
-    private fun satOptimized() = BacktrackRecipe("satOptimized") { seed, onEvent ->
+    private fun satOptimized(): BacktrackBuild = { seed, onEvent ->
         BacktrackPresets.satOptimized(randomSeed = seed, onEvent = onEvent)
             .copy(valueSelector = IndomainCompactDiffnEnds)
     }
 
-    private fun clausal(arm: BacktrackArm, decay: Double, maxLearned: Int = 2000) =
-        BacktrackRecipe(arm.label) { seed, onEvent ->
+    private fun clausal(decay: Double, maxLearned: Int = 2000): BacktrackBuild =
+        { seed, onEvent ->
             BacktrackPresets.satOptimized(randomSeed = seed, inprocess = false, onEvent = onEvent).copy(
                 variableSelector = Vsids(decay = decay),
                 valueSelector = IndomainMax,
@@ -47,25 +51,25 @@ object BacktrackCatalog {
             )
         }
 
-    private fun conflictDriven() = BacktrackRecipe("conflictDriven") { seed, onEvent ->
+    private fun conflictDriven(): BacktrackBuild = { seed, onEvent ->
         BacktrackPresets.conflictDriven(randomSeed = seed, onEvent = onEvent)
     }
 
     // Extensional densities order values when available. The support-only recipe avoids speculative
     // propagation when counters decline; the guided recipe can spend a bounded probe allowance.
-    private fun supportAware() = BacktrackRecipe("support-aware") { seed, onEvent ->
+    private fun supportAware(): BacktrackBuild = { seed, onEvent ->
         BacktrackPresets.conflictDriven(randomSeed = seed, onEvent = onEvent).copy(
             valueSelector = MaxSd(fallback = IndomainRandom),
         )
     }
 
-    private fun propagationGuided() = BacktrackRecipe("propagation-guided") { seed, onEvent ->
+    private fun propagationGuided(): BacktrackBuild = { seed, onEvent ->
         BacktrackPresets.conflictDriven(randomSeed = seed, onEvent = onEvent).copy(
             valueSelector = MaxSd(probeWorkLimit = 262_144L),
         )
     }
 
-    private fun linUcb() = BacktrackRecipe("linucb") { seed, onEvent ->
+    private fun linUcb(): BacktrackBuild = { seed, onEvent ->
         BacktrackParams(
             randomSeed = seed,
             variableSelector = RegressionVariableSelector.linUcb(seed = seed),
@@ -76,12 +80,12 @@ object BacktrackCatalog {
         )
     }
 
-    private fun free() = BacktrackRecipe("free") { seed, onEvent ->
+    private fun free(): BacktrackBuild = { seed, onEvent ->
         BacktrackParams(randomSeed = seed, lubyRestartBase = 256L, onEvent = onEvent)
     }
 
     // The fixed order many FD models are written for.
-    private fun firstFail() = BacktrackRecipe("first-fail") { seed, onEvent ->
+    private fun firstFail(): BacktrackBuild = { seed, onEvent ->
         BacktrackParams(
             randomSeed = seed,
             variableSelector = SmallestDomain,
@@ -91,7 +95,7 @@ object BacktrackCatalog {
         )
     }
 
-    private fun domWdeg() = BacktrackRecipe("domwdeg") { seed, onEvent ->
+    private fun domWdeg(): BacktrackBuild = { seed, onEvent ->
         BacktrackParams(
             randomSeed = seed,
             variableSelector = DomWdeg(),
@@ -102,7 +106,7 @@ object BacktrackCatalog {
         )
     }
 
-    private fun activity() = BacktrackRecipe("activity") { seed, onEvent ->
+    private fun activity(): BacktrackBuild = { seed, onEvent ->
         BacktrackParams(
             randomSeed = seed,
             variableSelector = ActivityBasedSearch(),
@@ -112,18 +116,18 @@ object BacktrackCatalog {
         )
     }
 
-    private fun lpArm(emphasis: LpEmphasis) = BacktrackRecipe("lp-${emphasis.name.lowercase()}") { seed, onEvent ->
+    private fun lpArm(emphasis: LpEmphasis): BacktrackBuild = { seed, onEvent ->
         BacktrackPresets.conflictDriven(randomSeed = seed, onEvent = onEvent).copy(lpConfig = LpConfig(emphasis))
     }
 
-    private fun lpTreeSearchArm() = BacktrackRecipe("lp-lbtree") { seed, onEvent ->
+    private fun lpTreeSearchArm(): BacktrackBuild = { seed, onEvent ->
         val base = BacktrackPresets.conflictDriven(randomSeed = seed, onEvent = onEvent)
         base.copy(lpConfig = LpConfig(LpEmphasis.DEFAULT), lpPlan = base.lpPlan.copy(lbTreeSearch = true))
     }
 
     // Switches its (variable, value) heuristic at every Luby restart under a UCB1 bandit. A fresh portfolio
     // per worker because it holds mutable bandit state.
-    private fun selectorSwitch() = BacktrackRecipe("selector-switch") { seed, onEvent ->
+    private fun selectorSwitch(): BacktrackBuild = { seed, onEvent ->
         val palette = SelectorPortfolio.ucb1(
             listOf(
                 SelectorPortfolio.Arm("vsids+min", Vsids(), IndomainMin),
@@ -141,18 +145,21 @@ object BacktrackCatalog {
         )
     }
 
-    private fun objectiveGuided() = BacktrackRecipe("objective-guided") { seed, onEvent ->
+    private fun objectiveGuided(): BacktrackBuild = { seed, onEvent ->
         BacktrackPresets.conflictDriven(randomSeed = seed, onEvent = onEvent).copy(objectiveGuidedValues = true)
     }
 
-    private fun make(arm: BacktrackArm): BacktrackRecipe = when (arm) {
+    private fun make(arm: BacktrackArm): BacktrackRecipe =
+        BacktrackRecipe(arm, arm.label, template(arm))
+
+    private fun template(arm: BacktrackArm): BacktrackBuild = when (arm) {
         BacktrackArm.SatOptimized -> satOptimized()
-        BacktrackArm.ClausalBalanced -> clausal(arm, 0.975, maxLearned = 4000)
-        BacktrackArm.ClausalStable -> clausal(arm, 0.99)
+        BacktrackArm.ClausalBalanced -> clausal(0.975, maxLearned = 4000)
+        BacktrackArm.ClausalStable -> clausal(0.99)
         BacktrackArm.ConflictDriven -> conflictDriven()
         BacktrackArm.SupportAware -> supportAware()
         BacktrackArm.PropagationGuided -> propagationGuided()
-        BacktrackArm.CoreGuided -> BacktrackRecipe(BacktrackArm.CoreGuided.label) { seed, event ->
+        BacktrackArm.CoreGuided -> { seed, event ->
             BacktrackPresets.satOptimized(randomSeed = seed, inprocess = false, onEvent = event)
         }
         BacktrackArm.LpAggressive -> lpArm(LpEmphasis.AGGRESSIVE)
@@ -240,15 +247,18 @@ object BacktrackCatalog {
 
     internal fun recipe(arm: BacktrackArm): BacktrackRecipe = make(arm)
 
-    internal fun armOf(label: String): BacktrackArm? = BacktrackArm.entries.firstOrNull { it.label == label }
+    internal fun factory(label: String): RankedRecipe<BacktrackRecipe> = factory(catalog.fromLabel(label))
+
+    private fun factory(arm: BacktrackArm) = RankedRecipe(arm.role) { make(arm) }
 
     /** Per-arm factories of fresh recipes for [kind], in credit order. */
-    fun factories(kind: Kind): List<() -> BacktrackRecipe> = catalog.factories(rankedArms(kind))
+    fun factories(kind: Kind): List<() -> BacktrackRecipe> = rankedArms(kind).map(::factory)
 }
 
-// label is the external name (CLI `bt-arm=`, telemetry) and must match the built recipe's label. needs is
-// what the arm needs from a model to differ from the arm it is built on.
-internal enum class BacktrackArm(val label: String, val role: ArmRole, val needs: Set<ArmNeed> = emptySet()) {
+internal val BacktrackRecipe.arm: BacktrackArm? get() = origin as? BacktrackArm
+
+internal enum class BacktrackArm(val label: String, val role: ArmRole, val needs: Set<ArmNeed> = emptySet()) :
+    BacktrackRecipeOrigin {
     SatOptimized("satOptimized", ArmRole.LearningProof),
     ClausalBalanced("clausal-balanced", ArmRole.LearningProof, setOf(ArmNeed.Clausal)),
     ClausalStable("clausal-stable", ArmRole.LearningProof, setOf(ArmNeed.Clausal)),

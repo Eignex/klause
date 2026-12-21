@@ -670,7 +670,7 @@ private fun FiniteSolveOutcome.withPresolve(
         stats.withPresolve(presolve).let { measured ->
             if (acceptedRoot == null) measured else {
                 val phases = measured.lp.phases + ("MPS_ACCEPTED_ROOT" to acceptedRoot)
-                measured.copy(lp = measured.lp.copy(phases = phases))
+                measured.copy(lp = measured.lp.withPhases(phases))
             }
         },
         solutions,

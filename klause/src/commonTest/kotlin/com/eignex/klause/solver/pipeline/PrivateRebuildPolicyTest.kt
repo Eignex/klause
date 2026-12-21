@@ -4,6 +4,7 @@ import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.portfolio.BacktrackArm
 import com.eignex.klause.portfolio.BacktrackCatalog
 import com.eignex.klause.portfolio.EngineMix
 import com.eignex.klause.portfolio.Kind
@@ -31,7 +32,7 @@ class PrivateRebuildPolicyTest {
         assertEquals(1_048_576L, params.learnedMemoryScratchBytes)
         assertEquals(2, selected.arms)
         assertEquals(listOf(0.0, 0.98), clausalProofShares(selected, profile,
-            listOf("ls/probsat/plain", "bt/clausal-balanced"), privateRebuildBudgetOnly = true).toList())
+            listOf(null, BacktrackArm.ClausalBalanced), privateRebuildBudgetOnly = true).toList())
     }
 
     @Test

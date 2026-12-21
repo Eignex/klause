@@ -9,6 +9,7 @@ import com.eignex.klause.lp.bounding.LpTechnique
 import com.eignex.klause.lp.engine.LpQueryObservation
 import com.eignex.klause.portfolio.ArmFamily
 import com.eignex.klause.portfolio.ArmFault
+import com.eignex.klause.portfolio.BacktrackArm
 import com.eignex.klause.portfolio.EngineMix
 import com.eignex.klause.portfolio.Kind
 import com.eignex.klause.portfolio.PortfolioBuilder
@@ -168,12 +169,13 @@ internal fun FinitePipeline.portfolioExecutor(
         preparationStages = companionArms.preparationStages,
         objectiveBound = companionArms.objectiveBound,
     ) { workers ->
-        val proofShares = clausalProofShares(scenario, profile, workers.map { it.label }, privateRebuildBudgetOnly)
+        val arms = workers.map { it.backtrackArm }
+        val proofShares = clausalProofShares(scenario, profile, arms, privateRebuildBudgetOnly)
         val shares = if (proofShares.isEmpty()) {
             continuousLpShares(
                 scenario,
                 profile,
-                workers.map { it.label },
+                arms,
                 objective,
                 problem.continuousMajority,
                 problem.binaryIntegers,
@@ -186,7 +188,7 @@ internal fun FinitePipeline.portfolioExecutor(
         val probes = if (scenario.cores == 1 && scenario.engine == EngineMix.MIXED && scenario.kind == Kind.COP &&
             scenario.btPool == null && scenario.lsPool == null && profile.realColumns && !scenario.explicitArms
         ) {
-            workers.indices.filter { arm -> workers[arm].label == "bt/lp-default" }.toSet()
+            workers.indices.filter { arm -> arms[arm] == BacktrackArm.LpDefault }.toSet()
         } else {
             emptySet()
         }
@@ -210,7 +212,7 @@ internal fun booleanIncumbentShares(workers: List<PortfolioWorker>): DoubleArray
 internal fun clausalProofShares(
     scenario: PortfolioScenario,
     profile: ProblemProfile,
-    labels: List<String>,
+    arms: List<BacktrackArm?>,
     privateRebuildBudgetOnly: Boolean = false,
 ): DoubleArray {
     if (scenario.cores != 1 || scenario.kind != Kind.CSP || scenario.engine != EngineMix.MIXED ||
@@ -219,16 +221,16 @@ internal fun clausalProofShares(
     ) {
         return DoubleArray(0)
     }
-    val proof = labels.indexOf("bt/clausal-balanced")
+    val proof = arms.indexOf(BacktrackArm.ClausalBalanced)
     if (proof < 0) return DoubleArray(0)
     // A refutation supplies no incumbent progress, so family rewards cannot identify its approaching proof.
-    return DoubleArray(labels.size).also { it[proof] = 0.98 }
+    return DoubleArray(arms.size).also { it[proof] = 0.98 }
 }
 
 internal fun continuousLpShares(
     scenario: PortfolioScenario,
     profile: ProblemProfile,
-    labels: List<String>,
+    arms: List<BacktrackArm?>,
     objective: LinearObjective?,
     continuousMajority: Boolean = false,
     binaryIntegers: Boolean = false,
@@ -241,9 +243,9 @@ internal fun continuousLpShares(
     ) {
         return DoubleArray(0)
     }
-    val lp = labels.indexOf("bt/lp-default")
+    val lp = arms.indexOf(BacktrackArm.LpDefault)
     if (lp < 0) return DoubleArray(0)
     // LP is the complete arm that optimizes continuous objective columns. Its expensive first solves can
     // outweigh several cheap slices before it reaches a witness, so reserve time for that descent.
-    return DoubleArray(labels.size).also { it[lp] = 0.5 }
+    return DoubleArray(arms.size).also { it[lp] = 0.5 }
 }
