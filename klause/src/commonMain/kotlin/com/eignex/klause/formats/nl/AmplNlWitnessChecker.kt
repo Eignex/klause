@@ -141,7 +141,7 @@ internal object AmplNlWitnessChecker {
 
         fun readBoundBlock(count: Int, isRow: Boolean): List<DirectBound> {
             val list = ArrayList<DirectBound>(count)
-            repeat(count) {
+            repeat(count) { index ->
                 val rec = records.read("bound", NlRecordKind.BOUND)
                 val code = rec.count(0)
                 val bound = when (code) {
@@ -165,7 +165,11 @@ internal object AmplNlWitnessChecker {
                     }
                     else -> return@readBoundBlock emptyList()
                 }
-                list.add(bound)
+                if (!isRow && index in header.binaryColumns && bound is DirectBound.Range) {
+                    list.add(DirectBound.Range(maxOf(0.0, bound.lower), minOf(1.0, bound.upper)))
+                } else {
+                    list.add(bound)
+                }
             }
             return list
         }
@@ -231,7 +235,8 @@ internal object AmplNlWitnessChecker {
         for (j in 0 until header.variables) {
             val v = values[j]
             if (header.isInteger(j)) {
-                val dist = abs(v - round(v))
+                val nearest = if (j in header.binaryColumns) round(v).coerceIn(0.0, 1.0) else round(v)
+                val dist = abs(v - nearest)
                 if (dist > absTol) {
                     return AmplNlWitnessCheck.Rejected("integer variable x$j = $v violates integrality", dist)
                 }
@@ -250,6 +255,28 @@ internal object AmplNlWitnessChecker {
             if (b.upper.isFinite() && v > b.upper) maxViol = maxOf(maxViol, v - b.upper)
         }
 
+        // A free row imposes no domain restrictions, including through its common expressions.
+        val rBounds = rowBounds.orEmpty()
+        if (rBounds.size != header.rows) return AmplNlWitnessCheck.Unsupported("missing or invalid row bounds")
+        val required = BooleanArray(header.commonExpressions)
+        if (required.isNotEmpty()) {
+            fun mark(index: Int) {
+                if (index in header.variables until commonLimit) required[index - header.variables] = true
+            }
+            for ((i, body) in bodies) {
+                if (!rBounds[i].isFree) body.visitVariables(::mark)
+            }
+            for (expr in logicals.values) expr.visitVariables(::mark)
+            objectiveExpr?.visitVariables(::mark)
+            // Definitions refer to earlier coordinates, so one reverse pass includes transitive uses.
+            for (idx in commonLimit - 1 downTo header.variables) {
+                if (!required[idx - header.variables]) continue
+                val def = commonExprs[idx] ?: continue
+                def.expr.visitVariables(::mark)
+                for ((col, coefficient) in def.linear) if (coefficient != 0.0) mark(col)
+            }
+        }
+
         // 2. Evaluate common expressions in ascending index order.
         val coordBoxes = Array(commonLimit) { idx ->
             if (idx < header.variables) RealBox.point(values[idx]) else RealBox.EMPTY
@@ -261,6 +288,7 @@ internal object AmplNlWitnessChecker {
             idx < header.variables && values[idx].toRawBits() == Long.MIN_VALUE
         }
         for (idx in header.variables until commonLimit) {
+            if (!required[idx - header.variables]) continue
             val def = commonExprs[idx] ?: continue
             val eval = when (val res = evalExpr(def.expr, coordBoxes, coordExact, coordNegZero, absTol)) {
                 is EvalResult.Value -> res.value
@@ -294,10 +322,11 @@ internal object AmplNlWitnessChecker {
         }
 
         // 3. Check algebraic rows C_i + J_i against r_i.
-        val rBounds = rowBounds
         val absTolFrac = BigFraction.ofDouble(absTol) ?: BigFraction.ZERO
         val relTolFrac = BigFraction.ofDouble(relTol) ?: BigFraction.ZERO
         for (i in 0 until header.rows) {
+            val rb = rBounds[i]
+            if (rb.isFree) continue
             val body = bodies[i]
             val bodyVal = if (body != null) {
                 when (val res = evalExpr(body, coordBoxes, coordExact, coordNegZero, absTol)) {
@@ -322,7 +351,6 @@ internal object AmplNlWitnessChecker {
             if (activity.isEmpty || !activity.isBounded) {
                 return AmplNlWitnessCheck.Rejected("row C$i is non-finite", Double.POSITIVE_INFINITY)
             }
-            val rb = rBounds?.getOrNull(i) ?: continue
             when (rb) {
                 is DirectBound.Range -> {
                     val rangeRes = checkAlgebraicRange(
@@ -534,6 +562,9 @@ internal object AmplNlWitnessChecker {
     }
 
     private sealed interface DirectBound {
+        val isFree: Boolean
+            get() = this is Range && lower == Double.NEGATIVE_INFINITY && upper == Double.POSITIVE_INFINITY
+
         data class Range(val lower: Double, val upper: Double) : DirectBound
         data class Complementarity(val column: Int, val lower: Boolean, val upper: Boolean) : DirectBound
     }
@@ -545,6 +576,15 @@ internal object AmplNlWitnessChecker {
         data class Var(val index: Int) : DirectExpr
         data class Op(val opcode: Int, val args: List<DirectExpr>) : DirectExpr
         data class Piecewise(val slopes: DoubleArray, val breaks: DoubleArray, val operand: DirectExpr) : DirectExpr
+    }
+
+    private fun DirectExpr.visitVariables(visit: (Int) -> Unit) {
+        when (this) {
+            is DirectExpr.Const -> Unit
+            is DirectExpr.Var -> visit(index)
+            is DirectExpr.Op -> args.forEach { it.visitVariables(visit) }
+            is DirectExpr.Piecewise -> operand.visitVariables(visit)
+        }
     }
 
     private data class DirectVal(
