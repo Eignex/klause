@@ -541,6 +541,22 @@ internal class LpPropagator(
             ).also { solved = true }
         }
 
+    fun solvePartialConflict(
+        token: ExecutionControl = cancellation,
+        strictMarginColumn: Int = -1,
+    ): CertifiedLpResult? =
+        solveOwned {
+            floatContinuation = 0L
+            val profile = effort()
+            it.solvePartialConflict(
+                token = if (token === cancellation) cancellation else cancellation or token,
+                strictMarginColumn = strictMarginColumn,
+                continuationLimits = profile.continuation,
+                fullContinuation = profile.fullContinuation,
+                observer = certificationObserver,
+            ).also { solved = true }
+        }
+
     private inline fun <T> solveOwned(
         prepareToken: ExecutionControl? = null,
         noinline queryAdmission: ((Boolean) -> Boolean)? = null,

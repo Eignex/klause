@@ -247,6 +247,7 @@ internal class LpEngine(
     rootPointObserver: LpRootPointObserver? = null,
     private val scopedSearch: Boolean = false,
     private val sharedRootLpPoint: SharedRootLpPoint? = null,
+    private val feasibilityOnly: Boolean = false,
 ) : AutoCloseable {
     init {
         projections?.requireSource(problem)
@@ -1181,13 +1182,14 @@ internal class LpEngine(
                 elementIndexes = elementIndexes,
                 templateStats = sink.lp,
                 preparationCancellation = params.cancellation,
-                reuseSourceTemplates = sourcePreparation != LpSourcePreparation.DISABLED,
+                reuseSourceTemplates = !feasibilityOnly && sourcePreparation != LpSourcePreparation.DISABLED,
                 reuseTemplateIndexes = sourcePreparation != LpSourcePreparation.OBJECT,
                 reuseTemplateMetadata = sourcePreparation == LpSourcePreparation.ADMITTED,
                 earnTemplatePreparation = !retainedRootEnabled && !eagerSourcePreparation &&
                     sourcePreparation == LpSourcePreparation.ADMITTED,
                 omitBoundRows = !retainedRootEnabled && sourcePreparation == LpSourcePreparation.ADMITTED,
                 onTemplateWork = ::noteNodeOverhead,
+                assertedRowsOnly = feasibilityOnly,
             )
         } else {
             null
@@ -2489,7 +2491,7 @@ internal class LpEngine(
             emptyList()
         }
         lpLadder = LpEffortLadder(
-            top = LpEffort.ceiling(cutsPermitted = params.lpPlan.cuts),
+            top = LpEffort.ceiling(cutsPermitted = params.lpPlan.cuts && !feasibilityOnly),
             reprobeBase = if (params.lpPlan.autoOffReprobe) LpEffortLadder.DEFAULT_REPROBE_BASE else Int.MAX_VALUE,
         )
         lpSeparatorGate = LpSeparatorGate(

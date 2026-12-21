@@ -166,7 +166,7 @@ Constants keep the width they were built at: 64-bit integers are numbers, wider
 integers and exact rationals are decimal strings such as `"-3/4"`, and binary64
 constants use the shortest exact decimal. `FactorCodecs.builtin` covers every factor a
 source model can hold. Engine projections appended to a prepared model
-(`DifferenceSystem`, `ExactSearchRow`, encoded theory rows and objective bounds) carry
+(`ExactSearchRow`, encoded theory rows and objective bounds) carry
 derived search state and have no codec.
 
 A custom factor persists by registering a codec with a serializable payload class:

@@ -5,7 +5,6 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.SourceLpFunding
 import com.eignex.klause.lp.engine.LpSolveContext
-import com.eignex.klause.propagation.difference.DifferenceSystem
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.evidence.SourceCondition
 import com.eignex.klause.solver.evidence.SourceCoordinate
@@ -51,9 +50,6 @@ internal class NumericalJointRepair(
     private val state = OpenTheorySolveState(params)
     private val budget = SourceLpBudget(params.sourceLpOperations, solveContext = { LpSolveContext.finite(true) },
         onWork = state.smt::observeSourceLp, funding = funding)
-    private val affine by lazy {
-        model.withFactors(model.factors.filterNot { it is DifferenceSystem }.toTypedArray())
-    }
     private var selection: JointRepairNeighborhood? = null
     private var search: NumericalLinearSearch? = null
     private var root: SourceCondition? = null
@@ -156,9 +152,9 @@ internal class NumericalJointRepair(
     private fun capture(slice: ExecutionControl, largerOfferPossible: Boolean): Boolean {
         val capture = spending(lifetime or slice)
         val selectionWasReady = selection != null
-        if (selection == null) selection = JointRepairNeighborhood.prepare(affine, capture)
+        if (selection == null) selection = JointRepairNeighborhood.prepare(model, capture)
         val numerical = if (selection == null) null else
-            NumericalLinearModel.capture(affine, objective, funding, capture, rangedIndicators = true)
+            NumericalLinearModel.capture(model, objective, funding, capture, rangedIndicators = true)
         if (numerical == null || numerical.context.coordinates.any { it.kind == SourceCoordinate.Kind.Boolean }) {
             val selectionReady = !selectionWasReady && selection != null
             declined = funding.exhausted ||

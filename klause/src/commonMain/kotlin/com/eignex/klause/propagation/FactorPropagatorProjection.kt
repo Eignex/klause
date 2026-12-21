@@ -14,8 +14,6 @@ import com.eignex.klause.factor.table.*
 import com.eignex.klause.factor.tree.RootedTree
 import com.eignex.klause.factor.tree.RootedTreePropagator
 import com.eignex.klause.ir.Factor
-import com.eignex.klause.propagation.difference.DifferenceSystem
-import com.eignex.klause.propagation.difference.DifferenceSystemPropagator
 import com.eignex.klause.util.PermutationGroup
 import com.eignex.util.collections.LongHashSet
 
@@ -55,11 +53,6 @@ internal fun Factor.buildPropagatorProjection(preparation: FactorProjectionPrepa
     is ComparisonClause -> ComparisonClausePropagator(vars, ops, consts)
 
     is Cumulative -> cumulativePropagator()
-
-    is DifferenceSystem -> DifferenceSystemPropagator(
-        edges, indexGuards, intVars,
-        if (privateVertices) emptyList() else preparation?.diffnExtents().orEmpty(),
-    )
 
     is Diffn -> DiffnPropagator(
         intVars, xs, ys, widths, heights, widthVars, heightVars, nonStrict, n, varSize, preparation?.diffnEnds(this),

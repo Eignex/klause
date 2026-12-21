@@ -3,8 +3,6 @@ package com.eignex.klause.propagation
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.scheduling.Diffn
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.ir.Problem
-import com.eignex.klause.propagation.difference.DifferenceExtentLink
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.numbers.saturatedAdd
 
@@ -67,35 +65,6 @@ internal class DiffnEndIndex {
         } else if (a != b && row.op == LinearOp.EQ) {
             addOffset(vars[0], vars[1], a, constants.bound, factorId)
             addOffset(vars[1], vars[0], b, constants.bound, factorId)
-        }
-    }
-
-    // The same path bounds every column defined by the admitted endpoints, including separate
-    // dimensions used in arithmetic constraints. Additional columns need no additional graph head.
-    fun prepareExtentAliases(
-        problem: Problem,
-        extents: MutableSet<DifferenceExtentLink>,
-    ): Sequence<Unit> = sequence {
-        if (extents.isEmpty()) return@sequence
-        val dimensionsByEndpoints = HashMap<Long, IntHashSet>()
-        for ((i, extent) in extents.withIndex()) {
-            dimensionsByEndpoints.getOrPut(orderedPair(extent.origin, extent.finish)) { IntHashSet() }
-                .add(extent.dimension)
-            if ((i + 1) % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(Unit)
-        }
-        for ((id, factor) in problem.factors.withIndex()) {
-            val sum = (factor as? Linear)?.let { readSum(id, it) }
-            if (sum != null) {
-                val first = dimensionsByEndpoints[orderedPair(sum.first, sum.end)]
-                val second = dimensionsByEndpoints[orderedPair(sum.second, sum.end)]
-                if (first?.add(sum.second) == true) {
-                    extents.add(DifferenceExtentLink(sum.first, sum.end, sum.second, sum.offset, sum.factor, -1))
-                }
-                if (second?.add(sum.first) == true) {
-                    extents.add(DifferenceExtentLink(sum.second, sum.end, sum.first, sum.offset, sum.factor, -1))
-                }
-            }
-            if ((id + 1) % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(Unit)
         }
     }
 

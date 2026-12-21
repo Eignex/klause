@@ -496,25 +496,6 @@ Propagators guard signed-word arithmetic explicitly and fall back to sound
 bounds or wider arithmetic where required. Complete assignment checks
 enforce the full relation, including integer division, products and powers.
 
-#### Difference systems
-
-The finite difference system is posted after presolve only when its fragment has a
-guarded edge and an edge between two unfixed root integer columns; edges to fixed
-columns act as unary bounds. Finite preparation can also append a redundant
-difference system over exact real rows and real table selections, whose vertices
-are private arithmetic coordinates rather than finite real domains. Source guards
-and table index atoms enter the graph directly, so a contradictory selection is
-excluded before all discrete columns are fixed. A consistent graph supplies no
-model; all original factors and source checks remain.
-
-Guard changes activate difference edges with reversible state. Boolean guards
-index positions in the immutable edge buckets. Each state sorts its pending
-edges into source order before asserting them. Paths can
-tighten finite task or rectangle extents when affine definitions link them
-to graph endpoints. The corresponding defining rows and path guards remain
-premises of the deduction. Each shortest-path query marks the live endpoints
-in its own scratch before the caller reuses the endpoint list.
-
 ### Selected propagation projections
 
 `PropagationProjectionProvider` selects a source-bound factory and its filtering and

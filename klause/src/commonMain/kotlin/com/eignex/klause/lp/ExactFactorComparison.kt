@@ -17,6 +17,7 @@ import com.eignex.util.numbers.isZero
 import com.eignex.util.numbers.magnitudeBitLength
 import com.eignex.util.numbers.signum
 import kotlin.concurrent.Volatile
+import kotlin.math.abs
 
 internal interface ExactColumnValues {
     fun at(column: Int): BigFraction
@@ -220,6 +221,115 @@ internal class ExactRowForm(
             strict = if (truth) strict else !strict,
             hasReals = hasReals,
         )
+    }
+
+    fun floatHintTruth(point: DoubleArray, booleanValue: (Int) -> Boolean?): Boolean? {
+        var bound = rhs.toDouble()
+        if (!bound.isFinite()) return null
+        for (k in booleanLiterals.indices) {
+            val literal = booleanLiterals[k]
+            val value = booleanValue(Lit.variable(literal)) ?: return null
+            if (value == Lit.isPositive(literal)) {
+                bound -= booleanCoefficients[k].toDouble()
+                if (!bound.isFinite()) return null
+            }
+        }
+        var activity = 0.0
+        var absSum = abs(bound)
+        for (index in 0 until ordered.size) {
+            val column = ordered.columnAt(index)
+            if (column !in point.indices) return null
+            val product = ordered.coefficientAt(index).toDouble() * point[column]
+            if (!product.isFinite()) return null
+            activity += product
+            absSum += abs(product)
+        }
+        if (!activity.isFinite() || !absSum.isFinite()) return null
+        val tight = 1e-9 * (1.0 + absSum)
+        val margin = 1e-6 * (1.0 + absSum)
+        return when (relation) {
+            LinearOp.LE -> if (strict) {
+                when {
+                    activity < bound - margin -> true
+                    activity >= bound - tight -> false
+                    else -> null
+                }
+            } else {
+                when {
+                    activity <= bound + tight -> true
+                    activity > bound + margin -> false
+                    else -> null
+                }
+            }
+
+            LinearOp.GE -> if (strict) {
+                when {
+                    activity > bound + margin -> true
+                    activity <= bound + tight -> false
+                    else -> null
+                }
+            } else {
+                when {
+                    activity >= bound - tight -> true
+                    activity < bound - margin -> false
+                    else -> null
+                }
+            }
+
+            LinearOp.EQ -> when {
+                abs(activity - bound) <= tight -> true
+                abs(activity - bound) > margin -> false
+                else -> null
+            }
+
+            LinearOp.NE -> when {
+                abs(activity - bound) > margin -> true
+                abs(activity - bound) <= tight -> false
+                else -> null
+            }
+        }
+    }
+
+    fun floatAccepts(
+        truth: Boolean,
+        point: DoubleArray,
+        booleanValue: (Int) -> Boolean,
+        direction: LinearOp? = null,
+    ): Boolean {
+        var bound = rhs.toDouble()
+        if (!bound.isFinite()) return false
+        for (k in booleanLiterals.indices) {
+            val literal = booleanLiterals[k]
+            if (booleanValue(Lit.variable(literal)) == Lit.isPositive(literal)) {
+                bound -= booleanCoefficients[k].toDouble()
+                if (!bound.isFinite()) return false
+            }
+        }
+        var activity = 0.0
+        var absSum = abs(bound)
+        for (index in 0 until ordered.size) {
+            val column = ordered.columnAt(index)
+            if (column !in point.indices) return false
+            val product = ordered.coefficientAt(index).toDouble() * point[column]
+            if (!product.isFinite()) return false
+            activity += product
+            absSum += abs(product)
+        }
+        if (!activity.isFinite() || !absSum.isFinite()) return false
+        val tight = 1e-9 * (1.0 + absSum)
+        val margin = 1e-6 * (1.0 + absSum)
+        val op = if (truth) relation else relation.complemented()
+        val isStrict = if (truth) strict else !strict
+        return when (op) {
+            LinearOp.LE -> if (isStrict) activity < bound - margin else activity <= bound + tight
+            LinearOp.GE -> if (isStrict) activity > bound + margin else activity >= bound - tight
+            LinearOp.EQ -> abs(activity - bound) <= tight
+            LinearOp.NE -> when (direction) {
+                LinearOp.LE -> activity < bound - margin
+                LinearOp.GE -> activity > bound + margin
+                else -> false
+            }
+        }
     }
 }
 

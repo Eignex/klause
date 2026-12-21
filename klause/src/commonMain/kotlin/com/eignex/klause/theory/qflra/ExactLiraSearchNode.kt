@@ -42,6 +42,14 @@ internal class PreparedSourceRow(
     val disjunction: Boolean,
 )
 
+internal class IndexGuardedDisjunction(
+    val factor: Int,
+    val payloadRow: Int,
+    val intVar: Int,
+    val value: Long,
+    val preparedIndex: Int,
+)
+
 internal data class SearchNode(
     val branches: List<IntegerBranch> = emptyList(),
     val sourceBranches: List<SourceBoundAtom> = emptyList(),
@@ -77,17 +85,37 @@ internal data class SearchNode(
         return if (asserted?.holds == false) !truth else truth
     }
 
-    fun selectsEveryDisjunction(model: Problem, disjunctionAtoms: Map<Int, List<DisjunctAtom>>): Boolean =
-        forEachSelectedRow(model, disjunctionAtoms) { _, _, _ -> }
+    fun selectsEveryDisjunction(
+        model: Problem,
+        disjunctionAtoms: Map<Int, List<DisjunctAtom>>,
+        indexGuarded: Map<Int, IndexGuardedDisjunction> = emptyMap(),
+        intLowerBound: (Int) -> Long? = { null },
+        intUpperBound: (Int) -> Long? = { null },
+    ): Boolean = forEachSelectedRow(model, disjunctionAtoms, indexGuarded, intLowerBound, intUpperBound) { _, _, _ -> }
 
     // Scalar atoms state their rows through sourceBranches; compound comparisons retain both polarities here.
     inline fun forEachSelectedRow(
         model: Problem,
         disjunctionAtoms: Map<Int, List<DisjunctAtom>>,
+        indexGuarded: Map<Int, IndexGuardedDisjunction> = emptyMap(),
+        intLowerBound: (Int) -> Long? = { null },
+        intUpperBound: (Int) -> Long? = { null },
         action: (Int, Int, LinearRow) -> Unit,
     ): Boolean {
         for ((index, factor) in model.factors.withIndex()) {
             val rows = factor.linearRows
+            val guarded = indexGuarded[index]
+            if (guarded != null) {
+                val lo = intLowerBound(guarded.intVar)
+                val hi = intUpperBound(guarded.intVar)
+                if (lo != null && hi != null) {
+                    if (lo > guarded.value || hi < guarded.value) continue
+                    if (lo == guarded.value && hi == guarded.value) {
+                        action(index, guarded.payloadRow, rows[guarded.payloadRow])
+                        continue
+                    }
+                }
+            }
             val disjuncts = disjunctionAtoms[index]
             if (disjuncts != null) {
                 if (disjuncts.none {
@@ -111,8 +139,15 @@ internal data class SearchNode(
         return true
     }
 
-    fun nextDisequality(model: Problem, disjunctionAtoms: Map<Int, List<DisjunctAtom>>, bools: IntArray): RowAddress? {
-        forEachSelectedRow(model, disjunctionAtoms) { factor, index, row ->
+    fun nextDisequality(
+        model: Problem,
+        disjunctionAtoms: Map<Int, List<DisjunctAtom>>,
+        bools: IntArray,
+        indexGuarded: Map<Int, IndexGuardedDisjunction> = emptyMap(),
+        intLowerBound: (Int) -> Long? = { null },
+        intUpperBound: (Int) -> Long? = { null },
+    ): RowAddress? {
+        forEachSelectedRow(model, disjunctionAtoms, indexGuarded, intLowerBound, intUpperBound) { factor, index, row ->
             val truth = rowTruth(RowAddress(factor, index), row, bools) ?: return@forEachSelectedRow
             if ((if (truth) row.relation else row.relation.complemented()) != LinearOp.NE) return@forEachSelectedRow
             val address = RowAddress(factor, index)

@@ -274,10 +274,9 @@ including an objective backing, with finite integer bounds, no Boolean columns,
 within bounded structural dimensions and with LP bounding enabled. Explicit recipes
 and arm counts (including an explicit default-sized count), source annotations,
 parallel pools, purely integer models and the work diagnostic schedule keep their
-finite composition. Complete affine capture
-must also be available. Capture omits the redundant propagated difference graph
-from the relaxation. The ordinary finite recipes, identities, seeds, sharing
-channels and completion authority apply alongside repair.
+finite composition. Complete affine capture must also be available. The ordinary
+finite recipes, identities, seeds, sharing channels and completion authority apply
+alongside repair.
 
 Ordinary preparation captures the shared affine model before worker factories run.
 Capture belongs to the containing solve allowance, separate from worker queries

@@ -2,6 +2,7 @@ package com.eignex.klause.theory.qflra
 
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.lp.ExactComparison
+import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchAtomPremise
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.PollStride
@@ -30,6 +31,8 @@ internal data class PartialLinearProbe(
     val unexplained: Int,
     val stopped: Boolean,
     val deductions: List<PartialLinearDeduction>,
+    val indexDeductions: Int = 0,
+    val terminal: ComponentResult? = null,
 )
 
 internal data class PartialLinearPropagationStats(

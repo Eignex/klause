@@ -112,9 +112,10 @@ internal class LpFeasibilityComponent(
         ),
         sink ?: SolveStatsSink(backend = "backtrack"),
         solveContext,
+        feasibilityOnly = true,
     )
 
-    val component: SearchComponent = engine.propagator.also { engine.cpAdapter.attach(cp.session, feasibility = true) }
+    val component: SearchComponent = engine.propagator.also { engine.cpAdapter.attach(cp.session, feasibility = false) }
 
     val preparesRoot: Boolean
         get() {

@@ -12,7 +12,6 @@ import com.eignex.klause.factor.tree.RootedTree
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.propagation.Propagator
-import com.eignex.klause.propagation.difference.DifferenceSystem
 import com.eignex.klause.solver.AssignmentCheckCapability
 import com.eignex.klause.solver.CONTINUOUS_ENFORCEMENT
 import com.eignex.klause.solver.ScoringCapability
@@ -101,7 +100,7 @@ object BuiltInScoringProjectionProvider : ScoringProjectionProvider {
         is ObjectiveBoundFactor -> heuristic
         is RealFiniteDomain -> if (factor.size == 0) emptyDomain else continuous
         is RealFunction -> continuous
-        is DifferenceSystem, is GaussianXor -> redundant
+        is GaussianXor -> redundant
         is SymmetryHandling -> symmetry
         is Table, is RootedTree, is Mdd, is Regular, is GlobalCardinality, is NValue,
         is SymmetricAllDifferent, is Inverse, is ValuePrecede, is DivMod, is Increasing,

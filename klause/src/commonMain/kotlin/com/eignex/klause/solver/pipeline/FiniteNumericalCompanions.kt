@@ -20,7 +20,6 @@ import com.eignex.klause.portfolio.WorkerProofAuthority
 import com.eignex.klause.portfolio.WorkerRequirements
 import com.eignex.klause.portfolio.binaryIntegers
 import com.eignex.klause.propagation.BakedProblem
-import com.eignex.klause.propagation.difference.DifferenceSystem
 import com.eignex.klause.solver.ResumableSearch
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.evidence.SourceClaim
@@ -284,12 +283,9 @@ internal class FiniteNumericalCompanions private constructor(
         }
 
         private fun captureContext(model: BakedProblem, objective: LinearObjective,
-            cancellation: ExecutionControl): SourceProofContext? {
-            // The propagated difference graph duplicates affine rows and bounds in these coordinates.
-            val affine = model.withFactors(model.factors.filterNot { it is DifferenceSystem }.toTypedArray())
-            return affine.linearAuthorityContext(objective, ObjectiveSense.MINIMIZE, cancellation,
+            cancellation: ExecutionControl): SourceProofContext? =
+            model.linearAuthorityContext(objective, ObjectiveSense.MINIMIZE, cancellation,
                 numericalIndicators = true)
-        }
     }
 }
 

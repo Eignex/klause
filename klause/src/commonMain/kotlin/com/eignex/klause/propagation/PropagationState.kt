@@ -17,7 +17,6 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.Propagator
-import com.eignex.klause.propagation.difference.DifferenceSystem
 import com.eignex.klause.util.ContiguousColumnPromotion
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.ScanMeter
@@ -107,19 +106,17 @@ class PropagationState private constructor(
         val provider = projection.selection?.providers?.propagation ?: BuiltInPropagationProjectionProvider
         var compact = oneShotRoot && provider === BuiltInPropagationProjectionProvider
         var binaries = 0
-        var scansPinOrder = false
         if (prepared == null) {
             for (factor in problem.factors) {
                 if (factor is Clause && factor.literals.size == 2) binaries++
                 // Custom propagators can read or mutate the public metadata arrays during a fire.
                 if (compact && factor is Propagator) compact = false
-                if (compact && factor is DifferenceSystem) scansPinOrder = true
             }
         }
         compactRootBools = compact
         val compactQueue = compact && !usesNativeSat && problem.numIntVars == 0 && problem.numRealVars == 0
         factorQueue = prepared?.factorQueue ?: PropagationQueue.create(projection, usesNativeSat, compactQueue)
-        keepsBoolPinOrder = !compactQueue || scansPinOrder
+        keepsBoolPinOrder = !compactQueue
         baseBinaryClauseCount = prepared?.binaryClauseCount ?: binaries
     }
 

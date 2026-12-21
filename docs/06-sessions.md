@@ -277,9 +277,6 @@ Interrupted construction discards relations and retains charges. Completed immut
 relations can be reused for one consultation unit; live assertions and query state
 remain private.
 
-Optional finite real-difference preparation has a bounded admission policy.
-Decline discards its partial work without refund.
-
 ### Component execution controls
 
 `SearchContext.executionControls` supplies the invocation token with its deadline

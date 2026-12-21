@@ -237,7 +237,7 @@ class PlannedSearchTest {
     }
 
     @Test
-    fun `open linear search should attach exact real difference propagation to its finite component`() {
+    fun `open linear search should refute fixed real element contradiction during initialization`() {
         val parsed = SmtLib.parse(
             """
             (set-logic QF_LRA)

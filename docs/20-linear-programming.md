@@ -161,6 +161,13 @@ Each entered LP scope retains its rollback mark. Popping or remapping invalidate
 witness premises for discarded assertions. A numerical child refutation may lift
 its checked row weights into the current parent relaxation for learning.
 
+Satisfaction node LPs assemble asserted rows only: pinned reified integer rows
+emit conditioned rows directly without big-M relaxations, unassigned reified and
+implied rows are omitted, and decoupled pure-Boolean factors are skipped when
+arithmetic rows do not share their Boolean literals. Infeasible satisfaction
+nodes learn asserting 1UIP Farkas clauses, backjump in the shared CP traversal,
+and install drained nogoods on restart.
+
 The bounding callback passes the final node relaxation's primal and dual point to
 finite search hints after cut re-solves. Only an optimal result supplies an
 objective sample; an unfinished cut solve keeps the preceding point, and cancellation

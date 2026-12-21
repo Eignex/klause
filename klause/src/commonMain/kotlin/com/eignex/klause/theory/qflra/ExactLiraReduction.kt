@@ -35,10 +35,12 @@ import com.eignex.util.numbers.BIG_TWO
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.compareTo
+import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.floorDiv
 import com.eignex.util.numbers.magnitudeBitLength
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.negate
+import com.eignex.util.numbers.toLongExact
 
 internal sealed interface ExactLiraReduction {
     data object Infeasible : ExactLiraReduction
@@ -68,6 +70,7 @@ internal class ExactLiraReductionCache(
     private val model: Problem,
     private val exactForms: List<List<ExactRowForm>>,
     private val disjunctionAtoms: Map<Int, List<DisjunctAtom>>,
+    private val indexGuardedByFactor: Map<Int, IndexGuardedDisjunction> = emptyMap(),
     solveContext: () -> LpSolveContext,
     onWork: (SourceLpWorkStats) -> Unit,
 ) : AutoCloseable {
@@ -255,7 +258,19 @@ internal class ExactLiraReductionCache(
             model.realLower[real].takeIf(Double::isFinite)?.let { rows += exactColumnLower(real, it.asFraction()) }
             model.realUpper[real].takeIf(Double::isFinite)?.let { rows += exactColumnUpper(real, it.asFraction()) }
         }
-        val complete = node.forEachSelectedRow(model, disjunctionAtoms) { factor, index, row ->
+        val complete = node.forEachSelectedRow(
+            model,
+            disjunctionAtoms,
+            indexGuardedByFactor,
+            intLowerBound = { integer ->
+                maxOfNullable(model.intBounds.lowerAsBigInteger(integer), published[integer]?.lower)
+                    ?.takeIf(BigInt::fitsLong)?.toLongExact()
+            },
+            intUpperBound = { integer ->
+                minOfNullable(model.intBounds.upperAsBigInteger(integer), published[integer]?.upper)
+                    ?.takeIf(BigInt::fitsLong)?.toLongExact()
+            },
+        ) { factor, index, row ->
             if (cancellation()) return null
             val truth = node.rowTruth(RowAddress(factor, index), row, bools) ?: return@forEachSelectedRow
             val comparison = exactForms[factor][index].comparison(truth) { bools[it] == LIRA_TRUE }

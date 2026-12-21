@@ -8,8 +8,6 @@ import com.eignex.klause.bench.catalog.ProblemSource
 import com.eignex.klause.bench.metric.sha256
 import com.eignex.klause.bench.report.Reports
 import com.eignex.klause.bench.runner.Runners
-import com.eignex.klause.factor.codec.FactorCodec
-import com.eignex.klause.factor.codec.FactorCodecs
 import com.eignex.klause.factor.codec.MissingFactorCodecException
 import com.eignex.klause.formats.json.ProblemJson
 import com.eignex.klause.formats.mps.Mps
@@ -47,28 +45,13 @@ import kotlin.time.Duration.Companion.milliseconds
 internal object PortfolioArithmeticLearningCapture {
     private const val MODEL_BYTE_LIMIT = 262_144
     private val sourceCodec = ProblemJson()
-    private val nativeDiagnostics by lazy {
-        val owner = "com.eignex.klause.propagation.difference.DifferenceSystemDiagnosticCodecKt"
-        Class.forName(owner)
-    }
-    private val nativeCodec by lazy {
-        val difference = nativeDiagnostics.getMethod("differenceSystemDiagnosticCodec").invoke(null)
-        ProblemJson(FactorCodecs.builtin + (difference as FactorCodec<*, *>))
-    }
-    private val graphBytesLowerBound by lazy {
-        nativeDiagnostics.getMethod("differenceSystemDiagnosticBytesLowerBound", Problem::class.java)
-    }
 
     private class Snapshot(val json: String?, val decline: String?)
 
-    private fun snapshot(problem: Problem, native: Boolean = false): Snapshot {
+    private fun snapshot(problem: Problem): Snapshot {
         if (problem.numBoolVars > 4096 || problem.numIntVars > 4096) return Snapshot(null, "coordinate limit")
-        if (native && (graphBytesLowerBound.invoke(null, problem) as Long) > MODEL_BYTE_LIMIT) {
-            return Snapshot(null, "model byte limit")
-        }
-        val codec = if (native) nativeCodec else sourceCodec
         return try {
-            val json = codec.encodeToString(problem)
+            val json = sourceCodec.encodeToString(problem)
             if (json.encodeToByteArray().size <= MODEL_BYTE_LIMIT) {
                 Snapshot(json, null)
             } else {
@@ -149,7 +132,7 @@ internal object PortfolioArithmeticLearningCapture {
                         }
                         val started = System.nanoTime()
                         try {
-                            val payload = snapshot(native.problem, native = true)
+                            val payload = snapshot(native.problem)
                             val model = payload.json
                             if (model == null) {
                                 snapshotDeclines += "$worker: ${payload.decline}"
@@ -187,7 +170,7 @@ internal object PortfolioArithmeticLearningCapture {
                     else -> "clause"
                 }
                 original?.let { out.resolve("$label-original.json").writeText(it) }
-                val preparedSnapshot = finite?.let { snapshot(it.preparation.problem, native = true) }
+                val preparedSnapshot = finite?.let { snapshot(it.preparation.problem) }
                 preparedSnapshot?.json?.let { out.resolve("$label-prepared.json").writeText(it) }
                 for (session in ordered) {
                     val index = session.ordinal
