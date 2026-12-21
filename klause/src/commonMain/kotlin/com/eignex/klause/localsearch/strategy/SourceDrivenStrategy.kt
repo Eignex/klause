@@ -159,7 +159,7 @@ class SourceDrivenStrategy(
         schedule.weights?.applyTo(
             state.weights.factorWeights,
             state.weights.baseFactorWeights,
-            state.violated.toIntArray(),
+            state.violated,
             state.rng,
         )
         // The stall signal: advance the no-progress window, then gate the plateau-escape sources and

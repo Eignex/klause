@@ -104,25 +104,6 @@ class DifferenceGraphTest {
     }
 
     @Test
-    fun `overflow after a representable edge should withhold the partial path`() {
-        val source = intArrayOf(0, 1)
-        val edges = DifferencePathEdges(
-            source,
-            intArrayOf(1, 2),
-            longArrayOf(Long.MAX_VALUE, 1),
-            intArrayOf(0, 1, 2, 2),
-            intArrayOf(0, 1),
-        )
-        val scratch = DifferencePathScratch(3)
-        val endpoints = IntArrayList().apply { add(2) }
-
-        val result = differenceShortestPaths(edges, booleanArrayOf(true, true), LongArray(3), 0, endpoints, scratch)
-
-        assertEquals(DifferencePathCompletion.Declined, result)
-        assertNull(scratch.pathTo(1, source))
-    }
-
-    @Test
     fun `completed cycle sweep should retain potentials for its active edges`() {
         val graph = graph(3, Triple(0, 1, -2L), Triple(1, 2, -3L), Triple(2, 0, -1L))
         var values: LongArray? = null

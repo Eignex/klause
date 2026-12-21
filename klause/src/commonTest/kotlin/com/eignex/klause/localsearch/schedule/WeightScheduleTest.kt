@@ -1,7 +1,9 @@
 package com.eignex.klause.localsearch.schedule
 
+import com.eignex.util.collections.IntSwapSet
 import kotlin.random.Random
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
@@ -58,6 +60,29 @@ class WeightScheduleTest {
         assertEquals(0.0, w[0], 1e-12) // 2 stalled steps < bumpAfter
         ws.maintain(step = 3L, cost = 10L, weights = w, base = base, violated = intArrayOf(0), rng = rng)
         assertEquals(1.0, w[0], 1e-12) // 3rd stalled step triggers the bump
+    }
+
+    @Test
+    fun `a pending bump should use current violations once after a swap removal`() {
+        val schedule = WeightSchedule.feasibilityJump(weightDecay = 0.5)
+        val weights = doubleArrayOf(3.0, 3.0, 3.0)
+        val base = doubleArrayOf(1.0, 1.0, 1.0)
+        val violated = IntSwapSet(3).apply {
+            add(0)
+            add(1)
+            add(2)
+        }
+        val rng = Random(7)
+        schedule.observeStep(0, 2)
+        schedule.observeStep(1, 2)
+        violated.remove(0)
+        val order = violated.toIntArray()
+
+        schedule.applyTo(weights, base, violated, rng)
+        schedule.applyTo(weights, base, violated, rng)
+
+        assertContentEquals(doubleArrayOf(2.0, 3.0, 3.0), weights)
+        assertContentEquals(order, violated.toIntArray())
     }
 
     @Test

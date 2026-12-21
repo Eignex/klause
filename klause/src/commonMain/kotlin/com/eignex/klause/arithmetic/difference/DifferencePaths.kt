@@ -4,9 +4,8 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntIndexedCollection
-import com.eignex.util.numbers.CheckedLongOverflowException
-import com.eignex.util.numbers.addExact
-import com.eignex.util.numbers.subExact
+import com.eignex.util.numbers.addExactOrNull
+import com.eignex.util.numbers.subExactOrNull
 
 internal enum class DifferencePathCompletion { Completed, Abandoned, Declined }
 
@@ -122,14 +121,13 @@ internal fun differenceShortestPaths(
             if (edges.weight[edge] == Long.MIN_VALUE) return DifferencePathCompletion.Declined
             val target = edges.target[edge]
             if (scratch.settled(target)) continue
-            val candidate = try {
-                val first = addExact(potential[source], edges.weight[edge])
-                val reduced = subExact(first, potential[target])
-                if (reduced < 0L) return DifferencePathCompletion.Declined
-                addExact(scratch.distance[source], reduced)
-            } catch (_: CheckedLongOverflowException) {
-                return DifferencePathCompletion.Declined
-            }
+            val first = addExactOrNull(potential[source], edges.weight[edge])
+                ?: return DifferencePathCompletion.Declined
+            val reduced = subExactOrNull(first, potential[target])
+                ?: return DifferencePathCompletion.Declined
+            if (reduced < 0L) return DifferencePathCompletion.Declined
+            val candidate = addExactOrNull(scratch.distance[source], reduced)
+                ?: return DifferencePathCompletion.Declined
             if (scratch.reached(target) && candidate >= scratch.distance[target]) continue
             scratch.reach(target)
             scratch.distance[target] = candidate
