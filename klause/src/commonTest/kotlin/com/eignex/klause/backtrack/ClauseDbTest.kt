@@ -138,6 +138,37 @@ class ClauseDbTest {
     }
 
     @Test
+    fun `learned clauses renumbered by a root compaction should reach the same fixpoint`() {
+        val session = PropagationSession(Problem(8, 0, emptyArray(), arrayOf<Factor>()), nativeSat = false)
+        retiredJunk(session)
+        for (v in 0 until 4) session.addLearnedClause(Clause(intArrayOf(Lit.make(v, false), Lit.make(v + 1, true))), 2)
+        session.pinBool(0, true)
+        val before = List(8) { session.boolValue(it) }
+        session.popLast()
+
+        forgetIfOverCap(session, BacktrackParams(maxLearnedClauses = 8, learnedMemoryWork = 8L))
+        session.pinBool(0, true)
+
+        assertEquals(session.activeLearnedClauseCount, session.learnedClauseCount)
+        assertEquals(before, List(8) { session.boolValue(it) })
+    }
+
+    @Test
+    fun `a root literal should keep its learned reason across a compaction that renumbers it`() {
+        val session = PropagationSession(Problem(8, 0, emptyArray(), arrayOf<Factor>()), nativeSat = false)
+        retiredJunk(session)
+        session.addLearnedClause(Clause(intArrayOf(Lit.make(0, true))), 1)
+        val reason = intArrayOf(Lit.make(0, false), Lit.make(1, true))
+        session.addLearnedClause(Clause(reason), 2)
+
+        forgetIfOverCap(session, BacktrackParams(maxLearnedClauses = 8, learnedMemoryWork = 8L))
+
+        assertEquals(session.activeLearnedClauseCount, session.learnedClauseCount)
+        assertEquals(true, session.boolValue(1))
+        assertEquals(reason.toSet(), assertNotNull(session.boolReasonClause(1)).toSet())
+    }
+
+    @Test
     fun `retired slot cleanup should respect the containing work grant`() {
         for (native in listOf(false, true)) {
             for (grant in listOf(0L, 1L, 10L)) {
@@ -312,6 +343,19 @@ class ClauseDbTest {
             forgetIfOverCap(session, params)
             assertEquals(5, session.learnedClauseLbd(0))
             assertEquals(1, session.learnedClauseCount)
+        }
+    }
+
+    // Learned clauses over the last three variables, retired, so they outnumber the live rows added after them.
+    private fun retiredJunk(session: PropagationSession) {
+        repeat(8) {
+            session.addLearnedClause(Clause(intArrayOf(Lit.make(5, true), Lit.make(6, true), Lit.make(7, true))), 9)
+        }
+        repeat(8) { index ->
+            val capture = session.queueLearnedRetirement(index, session.learnedRetirementGeneration,
+                65_536L, 65_536L, 65_536L) { false }
+            session.authorizeLearnedRetirement(assertNotNull(capture.handle), true, 65_536L, 65_536L) { false }
+            session.advanceLearnedRetirements(65_536L, 65_536L, { false }, publicationPending = false)
         }
     }
 

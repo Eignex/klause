@@ -1362,6 +1362,20 @@ class PropagationSession private constructor(
         return published
     }
 
+    // A general store whose retired slots outnumber its live rows, at a quiescent session root. Compaction there frees at
+    // least half the slots, so funding it whole costs work in proportion to the slots it frees plus one pass over the
+    // model's watch lists and reasons, and that pass recurs only after as many retirements as there are live rows.
+    internal val learnedCompactionDue: Boolean
+        get() {
+            val state = retainedState ?: return false
+            if (state.nativeEngine != null || state.incremental) return false
+            val live = state.learned.activeCount
+            return state.learned.size - live > live && decisionLevel == 0 && !fixpointCancelled &&
+                !inprocessingRootPending && !state.rootFixpointPending && state.pendingFiniteMutation == null &&
+                state.propQueue.isEmpty() && state.dirtyBools.isEmpty() && state.dirtyInts.isEmpty() &&
+                state.atoms.dirtyFactors.isEmpty()
+        }
+
     internal val activeLearnedClauseCount: Int
         get() = retainedState?.let { it.nativeEngine?.activeCount ?: it.learned.activeCount } ?: 0
 
