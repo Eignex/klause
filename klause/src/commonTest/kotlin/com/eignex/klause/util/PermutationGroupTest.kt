@@ -52,6 +52,18 @@ class PermutationGroupTest {
     }
 
     @Test
+    fun `strong generators should keep distinct permutations with the same content hash`() {
+        val tail = IntArray(30) { it + 3 }
+        val first = intArrayOf(0, 33, 1, 2) + tail
+        val second = intArrayOf(1, 2, 0, 33) + tail
+        assertEquals(first.contentHashCode(), second.contentHashCode())
+
+        val strong = PermutationGroup.strongGenerators(listOf(first, second), first.size, cap = 2)
+
+        assertEquals(listOf(first.toList(), second.toList()), strong.map { it.toList() })
+    }
+
+    @Test
     fun `strong generators should respect the cap`() {
         val s4 = listOf(intArrayOf(1, 0, 2, 3), intArrayOf(0, 2, 1, 3), intArrayOf(0, 1, 3, 2))
         val strong = PermutationGroup.strongGenerators(s4, 4, cap = 5)

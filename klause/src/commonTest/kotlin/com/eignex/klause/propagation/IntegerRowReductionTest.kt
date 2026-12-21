@@ -9,6 +9,7 @@ import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.shl
 import com.eignex.util.numbers.times
+import com.eignex.util.numbers.unaryMinus
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -120,6 +121,24 @@ class IntegerRowReductionTest {
                     }
                 }
             }
+        }
+    }
+
+    @Test
+    fun `scaled rounding should preserve residuals at and beyond the signed word limit`() {
+        val state = PropagationState(Problem(0, 3, Array(3) { IntDomain(0, 3) }, emptyArray()), Assumptions.None)
+        for (divisor in listOf(bigIntOf(Long.MAX_VALUE - 2), bigIntOf(1) shl 80)) {
+            val row = assertNotNull(IntegerConflictRow.source(
+                intArrayOf(0, 1, 2),
+                arrayOf(-(divisor + bigIntOf(1)), bigIntOf(-2), bigIntOf(-1)),
+                -(divisor + bigIntOf(2)),
+                useLo = true,
+            ))
+
+            val reduced = assertNotNull(row.reduced(state, divisor))
+
+            assertEquals(listOf(bigIntOf(-3), bigIntOf(-2), bigIntOf(-1)), reduced.coefficients.toList())
+            assertEquals(bigIntOf(-4), reduced.bound)
         }
     }
 
