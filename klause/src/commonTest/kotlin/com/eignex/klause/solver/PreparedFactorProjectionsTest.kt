@@ -3,6 +3,7 @@ package com.eignex.klause.solver
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.circuit.Circuit
 import com.eignex.klause.factor.scheduling.Cumulative
@@ -54,6 +55,39 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class PreparedFactorProjectionsTest {
+    @Test
+    fun `large clause selections should reuse uniform descriptors and exact scoring`() {
+        val clauses = Array<Factor>(300) { Clause(intArrayOf(Lit.make(it, true))) }
+        val providers = FactorProjectionProviders.Default
+        val source = Problem(clauses.size, 0, emptyArray(), clauses)
+
+        val selected = providers.prepare(source)
+
+        assertTrue(selected.uniformExactScoring)
+        assertTrue(ProjectionTable.capture(clauses.size, true) { providers.propagation.select(clauses[it]) }.isUniform)
+        assertTrue(ProjectionTable.capture(clauses.size, true) { providers.scoring.select(clauses[it]) }.isUniform)
+        assertTrue(ProjectionTable.capture(clauses.size, true) { providers.relaxation.select(clauses[it]) }.isUniform)
+    }
+
+    @Test
+    fun `different relations with equal capabilities should enforce their own mapped coordinates`() {
+        val factors = Array<Factor>(300) {
+            if (it % 2 == 0) Clause(intArrayOf(Lit.make(2, true)))
+            else Cardinality(intArrayOf(Lit.make(2, true), Lit.make(1, true)), 1, 1)
+        }
+        val selected = FactorProjectionProviders.Default.prepare(Problem(3, 0, emptyArray(), factors))
+        val mapping = VarRemap(intArrayOf(-1, 0, 1), intArrayOf())
+        val indices = intArrayOf(299, 0)
+        val view = Problem(2, 0, emptyArray(), Array<Factor>(2) { factors[indices[it]].remap(mapping) })
+        val projected = selected.projected(view, indices, mapping)
+
+        val results = BacktrackSolver(view.bake(projected)).enumerate(BacktrackParams()).toList()
+
+        val point = results.single()
+        assertFalse(point.boolValue(0))
+        assertTrue(point.boolValue(1))
+    }
+
     @Test
     fun `custom clause propagator should accept exactly the source truth table`() {
         val source = Problem(2, 0, emptyArray(), arrayOf<Factor>(Clause(intArrayOf(0, 2))))
@@ -316,7 +350,7 @@ class PreparedFactorProjectionsTest {
         val clauses = Problem(1, 0, emptyArray(), arrayOf<Factor>(Clause(intArrayOf(Lit.make(0, true)))))
 
         assertEquals(1L, session.intDomain(0).max)
-        assertEquals(source.factors[0].builtInExecutionCapabilities(), selected.capabilities(0))
+        assertEquals(source.factors[0].executionCapabilities(), selected.capabilities(0))
         assertTrue(PropagationProblem(clauses, FactorProjectionProviders.Default.prepare(clauses)).isNativeSatEligible)
     }
 

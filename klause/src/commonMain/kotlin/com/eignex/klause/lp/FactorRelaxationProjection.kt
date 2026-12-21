@@ -20,11 +20,7 @@ internal fun Factor.emitLpRelaxation(
     linearProjection: LinearLpProjection? = null,
     provider: RelaxationProjectionProvider = BuiltInRelaxationProjectionProvider,
 ) {
-    if (provider === BuiltInRelaxationProjectionProvider) {
-        BuiltInRelaxationProjectionProvider.emit(this, builder, linearProjection)
-    } else {
-        provider.select(this)?.emit(this, builder, linearProjection)
-    }
+    provider.select(this)?.emit(this, builder, linearProjection)
 }
 
 internal fun Factor.buildLpRelaxation(builder: RelaxationBuilder, linearProjection: LinearLpProjection?) {

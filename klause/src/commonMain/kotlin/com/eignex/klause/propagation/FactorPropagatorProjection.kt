@@ -7,7 +7,6 @@ import com.eignex.klause.factor.circuit.Circuit
 import com.eignex.klause.factor.circuit.CircuitPropagator
 import com.eignex.klause.factor.circuit.SubcircuitPropagator
 import com.eignex.klause.factor.global.*
-import com.eignex.klause.factor.objective.ObjectiveBoundFactor
 import com.eignex.klause.factor.scheduling.*
 import com.eignex.klause.factor.symmetry.SymmetryHandling
 import com.eignex.klause.factor.symmetry.SymmetryPropagator
@@ -23,13 +22,9 @@ import com.eignex.util.collections.LongHashSet
 internal fun Factor.propagatorProjection(
     preparation: FactorProjectionPreparation? = null,
     provider: PropagationProjectionProvider = BuiltInPropagationProjectionProvider,
-): Propagator = if (provider === BuiltInPropagationProjectionProvider) {
-    BuiltInPropagationProjectionProvider.create(this, preparation)
-} else {
-    checkNotNull(provider.select(this)) {
-        "unsupported propagation route for ${this::class.simpleName}; select a propagation provider"
-    }.create(this, preparation)
-}
+): Propagator = checkNotNull(provider.select(this)) {
+    "unsupported propagation route for ${this::class.simpleName}; select a propagation provider"
+}.create(this, preparation)
 
 internal fun Factor.buildPropagatorProjection(preparation: FactorProjectionPreparation?): Propagator = when (this) {
     is AllDifferentTuples -> AllDifferentTuplesPropagator(this)
@@ -47,15 +42,9 @@ internal fun Factor.buildPropagatorProjection(preparation: FactorProjectionPrepa
         { idx, state -> OptionalPresence.isDefinitelyPresent(presents, idx, state) },
     )
 
-    is Abs -> when {
-        isReal -> NoPropagator
-        isAffine -> AffineAbsPropagator(this)
-        else -> AbsPropagator(operand, result)
-    }
+    is Abs -> if (isAffine) AffineAbsPropagator(this) else AbsPropagator(operand, result)
 
-    is ArrayMinMax -> if (isReal) {
-        if (leafEnforced) NoPropagator else error("extremum without leaf enforcement")
-    } else ArrayMinMaxPropagator(result, xs, max, boolVars, intVars)
+    is ArrayMinMax -> ArrayMinMaxPropagator(result, xs, max, boolVars, intVars)
 
     is Cardinality -> CardinalityPropagator(boolVars, intVars, literals, min, max)
 
@@ -76,9 +65,7 @@ internal fun Factor.buildPropagatorProjection(preparation: FactorProjectionPrepa
         intVars, xs, ys, widths, heights, widthVars, heightVars, nonStrict, n, varSize, preparation?.diffnEnds(this),
     )
 
-    is Element -> if (isReal) {
-        RealElementPropagator(this)
-    } else ElementPropagator(boolVars, intVars, idx, result, arr, arrIsVars, indexOffset)
+    is Element -> ElementPropagator(boolVars, intVars, idx, result, arr, arrIsVars, indexOffset)
 
     is GaussianXor -> affineSeed?.let { AffineXorPropagator(it) } ?: GaussianXorPropagator(constraints, boolVars)
 
@@ -122,17 +109,12 @@ internal fun Factor.buildPropagatorProjection(preparation: FactorProjectionPrepa
 
     is NValue -> nValuePropagator()
 
-    is ObjectiveBoundFactor -> NoPropagator
-
     is DivMod -> if (isWide) WideDivModPropagator(this) else DivModPropagator(this)
 
-    is Product -> if (isInteger) ProductPropagator(a, b, result, boolVars, intVars) else NoPropagator
+    is Product -> ProductPropagator(a, b, result, boolVars, intVars)
 
-    is Power -> when (val coordinate = base) {
-        is Power.Coordinate.Integer -> PowerPropagator(coordinate.id.index, exponent,
-            (result as Power.Coordinate.Integer).id.index)
-        is Power.Coordinate.Real -> NoPropagator
-    }
+    is Power -> PowerPropagator((base as Power.Coordinate.Integer).id.index, exponent,
+        (result as Power.Coordinate.Integer).id.index)
 
     is PseudoBoolean -> {
         val words = integerConstants?.takeIf(::permitsLongPseudoBoolean)
@@ -143,8 +125,7 @@ internal fun Factor.buildPropagatorProjection(preparation: FactorProjectionPrepa
         }
     }
 
-    is RealFiniteDomain -> if (size == 0) EmptyRealDomainPropagator else NoPropagator
-    is RealFunction -> NoPropagator
+    is RealFiniteDomain -> EmptyRealDomainPropagator
 
     is RootedTree -> RootedTreePropagator(this)
 
@@ -175,7 +156,7 @@ internal fun Factor.buildPropagatorProjection(preparation: FactorProjectionPrepa
 
     is Xor -> XorPropagator(boolVars, intVars, literals, targetParity)
 
-    else -> this as? Propagator ?: error("no propagation projection for ${this::class.simpleName}")
+    else -> error("no propagation projection for ${this::class.simpleName}")
 }
 
 private fun Cumulative.cumulativePropagator(): Propagator = if (unary) {

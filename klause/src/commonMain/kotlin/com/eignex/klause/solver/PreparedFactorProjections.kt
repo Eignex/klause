@@ -44,15 +44,15 @@ class PreparedFactorProjections internal constructor(
     val providers: FactorProjectionProviders,
     private val propagation: ProjectionTable<PropagationProjection?> = problem.captureRole(
         providers.propagation === BuiltInPropagationProjectionProvider,
-        providers.propagation::select, BuiltInPropagationProjectionProvider::select,
+        providers.propagation::select,
     ),
     private val scoring: ProjectionTable<ScoringProjection?> = problem.captureRole(
         providers.scoring === BuiltInScoringProjectionProvider,
-        providers.scoring::select, BuiltInScoringProjectionProvider::select,
+        providers.scoring::select,
     ),
     private val relaxation: ProjectionTable<RelaxationProjection?> = problem.captureRole(
         providers.relaxation === BuiltInRelaxationProjectionProvider,
-        providers.relaxation::select, BuiltInRelaxationProjectionProvider::select,
+        providers.relaxation::select,
     ),
     private val encoders: Map<EncodingTarget, ProjectionTable<Encoder>> =
         providers.encodingTargets.associateWith { target ->
@@ -97,24 +97,12 @@ class PreparedFactorProjections internal constructor(
     }
 
     private val declarations = if (propagation.isUniform && scoring.isUniform && relaxation.isUniform) {
-        ProjectionTable.uniform(problem.numFactors, providers.usesBuiltInRoleProviders, describeRoles(0))
+        ProjectionTable.uniform(problem.numFactors, providers.usesBuiltInRoleProviders, declaration(0))
     } else {
-        ProjectionTable.capture(problem.numFactors, providers.usesBuiltInRoleProviders, ::describeRoles)
+        ProjectionTable.capture(problem.numFactors, providers.usesBuiltInRoleProviders, ::declaration)
     }
 
-    private fun describeRoles(id: Int): FactorExecutionCapabilities {
-        val deduction = propagation[id]
-        val score = scoring[id]
-        val rows = relaxation[id]
-        return FactorExecutionCapabilities(
-            deduction?.capability ?: PropagationCapability.UNSUPPORTED,
-            deduction?.assignmentCheck ?: AssignmentCheckCapability.UNSUPPORTED,
-            score?.assignmentCheck ?: AssignmentCheckCapability.UNSUPPORTED,
-            score?.capability ?: ScoringCapability.UNSUPPORTED,
-            rows?.capability ?: RelaxationCapability.NONE,
-            deduction?.inertReason ?: score?.inertReason,
-        )
-    }
+    private fun declaration(id: Int) = describeRoles(propagation[id], scoring[id], relaxation[id])
 
     internal val supportsPropagation: Boolean = declarations.all { it.propagation != PropagationCapability.UNSUPPORTED }
     internal val nativePropagation: Boolean = propagation.all { it?.builtIn == true }
@@ -204,11 +192,11 @@ class PreparedFactorProjections internal constructor(
     private fun appendSelections(view: Problem): PreparedFactorProjections =
         PreparedFactorProjections(view, providers,
             view.captureRole(providers.propagation === BuiltInPropagationProjectionProvider,
-                providers.propagation::select, BuiltInPropagationProjectionProvider::select, propagation),
+                providers.propagation::select, propagation),
             view.captureRole(providers.scoring === BuiltInScoringProjectionProvider,
-                providers.scoring::select, BuiltInScoringProjectionProvider::select, scoring),
+                providers.scoring::select, scoring),
             view.captureRole(providers.relaxation === BuiltInRelaxationProjectionProvider,
-                providers.relaxation::select, BuiltInRelaxationProjectionProvider::select, relaxation),
+                providers.relaxation::select, relaxation),
             encoders.mapValues { (target, selected) ->
                 selected.reselect(view.numFactors) {
                     if (it < problem.numFactors) selected[it] else providers.encoder.select(view.factors[it], target)
@@ -269,7 +257,7 @@ class PreparedFactorProjections internal constructor(
     internal fun hasCompleteFiniteCheck(factorId: Int): Boolean =
         declarations[factorId].propagationCheck == AssignmentCheckCapability.EXACT ||
             (requiresOriginalCheck(factorId) && problem.factors[factorId].variables.reals.isEmpty() &&
-                problem.factors[factorId].defaultExecutionCapabilities().propagationCheck ==
+                BuiltInPropagationProjectionProvider.select(problem.factors[factorId])?.assignmentCheck ==
                 AssignmentCheckCapability.EXACT)
 
     internal fun propagator(factorId: Int, preparation: FactorProjectionPreparation?): Propagator =
@@ -282,7 +270,7 @@ class PreparedFactorProjections internal constructor(
 
     internal fun usesBuiltInRelaxation(factorId: Int): Boolean = relaxation[factorId]?.builtIn == true ||
         (relaxation[factorId] == null &&
-            problem.factors[factorId].defaultExecutionCapabilities().relaxation == RelaxationCapability.NONE)
+            BuiltInRelaxationProjectionProvider.select(problem.factors[factorId]) == null)
 
     internal fun emitRelaxation(factorId: Int, builder: RelaxationBuilder, linear: LinearLpProjection?) {
         relaxation[factorId]?.emit(problem.factors[factorId], builder, linear)
@@ -292,20 +280,9 @@ class PreparedFactorProjections internal constructor(
 private inline fun <reified T> Problem.captureRole(
     builtIn: Boolean,
     selectFactor: (Factor) -> T?,
-    selectCapabilities: (FactorExecutionCapabilities) -> T?,
     prefix: ProjectionTable<T?>? = null,
-): ProjectionTable<T?> {
-    val selected = if (builtIn) HashMap<FactorExecutionCapabilities, T?>() else null
-    return ProjectionTable.capture(numFactors, compact = builtIn) { index ->
-        when {
-            prefix != null && index < prefix.size -> prefix[index]
-            selected == null -> selectFactor(factors[index])
-            else -> {
-                val capabilities = factors[index].defaultExecutionCapabilities()
-                selected.getOrPut(capabilities) { selectCapabilities(capabilities) }
-            }
-        }
-    }
+): ProjectionTable<T?> = ProjectionTable.capture(numFactors, compact = builtIn) { index ->
+    if (prefix != null && index < prefix.size) prefix[index] else selectFactor(factors[index])
 }
 
 internal fun Problem.selectedFactorProjections(): PreparedFactorProjections =

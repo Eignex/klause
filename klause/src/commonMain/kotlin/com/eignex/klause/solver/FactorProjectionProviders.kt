@@ -54,18 +54,6 @@ class FactorProjectionProviders(
     /** Capture selected descriptors for this immutable source, before opening mutable engine state. */
     fun prepare(problem: Problem): PreparedFactorProjections = PreparedFactorProjections(problem, this)
 
-    internal fun capabilities(factor: Factor): FactorExecutionCapabilities {
-        if (usesBuiltInRoleProviders) return factor.defaultExecutionCapabilities()
-        val deduction = propagation.select(factor)
-        val score = scoring.select(factor)
-        val rows = relaxation.select(factor)
-        return FactorExecutionCapabilities(
-            deduction?.capability ?: PropagationCapability.UNSUPPORTED,
-            deduction?.assignmentCheck ?: AssignmentCheckCapability.UNSUPPORTED,
-            score?.assignmentCheck ?: AssignmentCheckCapability.UNSUPPORTED,
-            score?.capability ?: ScoringCapability.UNSUPPORTED,
-            rows?.capability ?: RelaxationCapability.NONE,
-            deduction?.inertReason ?: score?.inertReason,
-        )
-    }
+    internal fun capabilities(factor: Factor): FactorExecutionCapabilities =
+        describeRoles(propagation.select(factor), scoring.select(factor), relaxation.select(factor))
 }

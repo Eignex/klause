@@ -189,6 +189,11 @@ chooses an attaining operand. Numerical enumeration over the original discrete
 coordinates keeps the real extremum leaf-enforced, so ties add no discrete
 assignments.
 
+A real extremum without leaf enforcement has no finite propagator or finite
+assignment check. Its heuristic score requires source certification. A
+leaf-enforced extremum has explicit inert propagation and scoring roles, with
+the complete relation checked at the leaf.
+
 ### Linear relations
 
 `factor.arithmetic.Linear` represents source linear rows. Terms span separate
@@ -312,9 +317,9 @@ mutable components and an atom registry.
 completeness, claim authority and explicit unsupported causes. LS and ALNS offer
 checked witnesses only. Resource exhaustion belongs to invocations, not admission.
 
-Built-in factor capabilities are declared in `solver/FactorExecutionCapabilities.kt`.
-They distinguish unsupported routes, deliberate inertness, filtering strength,
-complete checks, heuristic scores and relaxation families, and certify nothing.
+Each built-in provider selects its capability and factory together. Direct queries
+and prepared declarations use `describeRoles` to combine the selected propagation,
+scoring and relaxation descriptors. Only an inert role supplies an inert reason.
 Engine-specific caches belong to the projection that built them.
 
 Every required factor has an enforcing owner. Finite factors can retain native
@@ -334,6 +339,12 @@ A null descriptor marks an unsupported role and an explicit inert descriptor a
 deliberate absence. A rewritten model selects against its own factors; a certified
 deletion may retain built-in descriptors through the checked
 [retained-factor mapping](08-presolve-reductions.md#source-routing-and-encoder-selection).
+
+Built-in descriptors are shared immutable values. Large uniform selections retain
+one descriptor, and a mixture of up to 256 descriptors uses one byte per factor.
+Factories read the engine view's coordinates and domains at opening. Equal
+capability flags alone cannot identify a factory. Custom selections retain each
+factor's descriptor, including factories with identical declarations.
 
 Direct and equivalent encoders enforce the whole factor; conditioned encoders
 require captured source pins; relaxation-only descriptors confer no ownership.

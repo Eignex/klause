@@ -31,6 +31,7 @@ import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.propagation.propagatorProjection
 import com.eignex.klause.solver.AssignmentCheckCapability
 import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.PropagationCapability
@@ -466,7 +467,7 @@ class CoreGuidedSearchTest {
         val providers = FactorProjectionProviders(
             propagation = PropagationProjectionProvider {
                 PropagationProjection(PropagationCapability.SOUND_FILTERING, AssignmentCheckCapability.EXACT) { view ->
-                    val delegate = BuiltInPropagationProjectionProvider.create(view, null)
+                    val delegate = view.propagatorProjection()
                     object : Propagator by delegate {
                         override fun propagate(state: PropagationState, factorId: Int): Boolean {
                             observedModels += state.problem
@@ -1129,7 +1130,7 @@ class CoreGuidedSearchTest {
                 BuiltInPropagationProjectionProvider.select(factor)
             } else {
                 PropagationProjection(PropagationCapability.SOUND_FILTERING, AssignmentCheckCapability.EXACT) { view ->
-                    val delegate = BuiltInPropagationProjectionProvider.create(view, null)
+                    val delegate = view.propagatorProjection()
                     object : Propagator by delegate {
                         override fun propagate(state: PropagationState, factorId: Int): Boolean {
                             observe(state)

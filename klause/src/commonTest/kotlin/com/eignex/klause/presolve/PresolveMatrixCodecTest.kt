@@ -28,7 +28,7 @@ import com.eignex.klause.model.PbOp
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.PropagationCapability
-import com.eignex.klause.solver.defaultExecutionCapabilities
+import com.eignex.klause.solver.executionCapabilities
 import com.eignex.klause.solver.result.PresolveLane
 import com.eignex.klause.solver.result.PresolveSizeStats
 import com.eignex.klause.util.ExecutionControl
@@ -411,7 +411,7 @@ class PresolveMatrixCodecTest {
         val mixedFactor = assertIs<Linear>(PresolveMatrixCodec.materializeRow(mixedActivated).single())
         assertEquals(Linear.Reification.EQUIVALENT, mixedFactor.reification)
         assertEquals(3, mixedFactor.activatorBoolVar)
-        assertTrue(mixedFactor.defaultExecutionCapabilities().propagation != PropagationCapability.UNSUPPORTED)
+        assertTrue(mixedFactor.executionCapabilities().propagation != PropagationCapability.UNSUPPORTED)
 
         // Two-sided activated mixed Bool+Int interval cannot split into equivalent comparisons.
         val mixedActivatedRange = MatrixRow.ofLong(
@@ -477,7 +477,7 @@ class PresolveMatrixCodecTest {
             assertTrue(emitted.isNotEmpty())
             for (factor in emitted) {
                 assertIs<Linear>(factor)
-                assertTrue(factor.defaultExecutionCapabilities().propagation != PropagationCapability.UNSUPPORTED)
+                assertTrue(factor.executionCapabilities().propagation != PropagationCapability.UNSUPPORTED)
             }
         }
     }

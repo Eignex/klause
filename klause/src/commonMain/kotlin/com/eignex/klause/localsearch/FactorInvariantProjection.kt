@@ -12,7 +12,6 @@ import com.eignex.klause.factor.objective.ObjectiveBoundFactor
 import com.eignex.klause.factor.objective.ObjectiveBoundInvariant
 import com.eignex.klause.factor.objective.objectiveSumIsWide
 import com.eignex.klause.factor.scheduling.*
-import com.eignex.klause.factor.symmetry.SymmetryHandling
 import com.eignex.klause.factor.table.*
 import com.eignex.klause.factor.table.internals.TableGroupCache
 import com.eignex.klause.factor.tree.RootedTree
@@ -28,13 +27,9 @@ import com.eignex.util.collections.MutableIntIntMap
 internal fun Factor.invariantProjection(
     domains: Array<IntDomain>? = null,
     provider: ScoringProjectionProvider = BuiltInScoringProjectionProvider,
-): Invariant = if (provider === BuiltInScoringProjectionProvider) {
-    BuiltInScoringProjectionProvider.create(this, domains)
-} else {
-    checkNotNull(provider.select(this)) {
-        "unsupported local-search route for ${this::class.simpleName}; select a scoring provider"
-    }.create(this, domains)
-}
+): Invariant = checkNotNull(provider.select(this)) {
+    "unsupported local-search route for ${this::class.simpleName}; select a scoring provider"
+}.create(this, domains)
 
 internal fun Factor.buildInvariantProjection(domains: Array<IntDomain>?): Invariant = when (this) {
     is AllDifferentTuples -> AllDifferentTuplesInvariant(tuples)
@@ -47,10 +42,7 @@ internal fun Factor.buildInvariantProjection(domains: Array<IntDomain>?): Invari
         else -> AbsInvariant(operand, result)
     }
 
-    // A leaf-enforced real extremum is inert in search: the candidate completion states it and checks every point.
-    is ArrayMinMax -> if (isReal) {
-        if (leafEnforced) NoInvariant else RealArrayMinMaxInvariant(this)
-    } else ArrayMinMaxInvariant(result, xs, max)
+    is ArrayMinMax -> if (isReal) RealArrayMinMaxInvariant(this) else ArrayMinMaxInvariant(result, xs, max)
 
     is Cardinality -> CardinalityInvariant(boolVars, literals, min, max)
 
@@ -127,14 +119,6 @@ internal fun Factor.buildInvariantProjection(domains: Array<IntDomain>?): Invari
         ExactPseudoBooleanInvariant(constants, literals, op)
     }
 
-    is RealFiniteDomain,
-    is RealFunction,
-    -> NoInvariant
-
-    is GaussianXor,
-    is SymmetryHandling,
-    -> NoInvariant
-
     is ReifiedCardinality -> ReifiedCardinalityInvariant(
         auxBoolVar, distinctLiterals, literalWeights, min, max, boolVars,
     )
@@ -157,7 +141,7 @@ internal fun Factor.buildInvariantProjection(domains: Array<IntDomain>?): Invari
 
     is Xor -> XorInvariant(boolVars, literals, targetParity)
 
-    else -> this as? Invariant ?: NoInvariant
+    else -> error("no scoring projection for ${this::class.simpleName}")
 }
 
 private fun Cumulative.cumulativeInvariantProjection(): Invariant {
