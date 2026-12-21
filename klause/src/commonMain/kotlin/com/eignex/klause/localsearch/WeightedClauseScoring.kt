@@ -7,7 +7,7 @@ import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.IncrementalObjective
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.objective.WeightedClauseObjective
-import com.eignex.klause.util.ExactIntegerSum
+import com.eignex.util.numbers.ExactIntSum
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
@@ -74,8 +74,8 @@ internal class WeightedClauseScoring(
     private val checkpoint: LocalSearchCheckpoint? = null,
 ) : IncrementalObjective {
     private val source = objective.source
-    private val cost = ExactIntegerSum()
-    private val delta = ExactIntegerSum()
+    private val cost = ExactIntSum()
+    private val delta = ExactIntSum()
     private val flipped = IntHashSet()
     private val visited = IntHashSet()
     private var currentCostValid = false
@@ -92,7 +92,7 @@ internal class WeightedClauseScoring(
 
     fun prepareCost(): Sequence<Long> = sequence {
         if (currentCostValid) return@sequence
-        cost.reset()
+        cost.clear()
         cost.addDelta(source.fixedCost, 0, 1)
         var pending = 0L
         for (clause in source.softLiterals.indices) {
@@ -142,13 +142,13 @@ internal class WeightedClauseScoring(
     override fun deltaIfApplied(assignment: Assignment, move: Move): Double = delta(assignment, move) {}
 
     fun deltaBoolFlip(assignment: Assignment, variable: Int, poll: () -> Unit): Double {
-        delta.reset()
+        delta.clear()
         flipDelta(delta, assignment, variable, poll)
         return delta.toDouble()
     }
 
     fun delta(assignment: Assignment, move: Move, poll: () -> Unit): Double {
-        delta.reset()
+        delta.clear()
         when (move) {
             is Move.BoolFlip -> flipDelta(delta, assignment, move.varId, poll)
             is Move.Compound -> compoundDelta(assignment, move, poll)
@@ -157,7 +157,7 @@ internal class WeightedClauseScoring(
         return delta.toDouble()
     }
 
-    private inline fun flipDelta(sum: ExactIntegerSum, assignment: Assignment, variable: Int, poll: () -> Unit) {
+    private inline fun flipDelta(sum: ExactIntSum, assignment: Assignment, variable: Int, poll: () -> Unit) {
         for (clause in occurrences[variable]) {
             poll()
             var previous = false

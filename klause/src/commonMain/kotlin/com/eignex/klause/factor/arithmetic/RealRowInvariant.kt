@@ -14,6 +14,7 @@ import com.eignex.klause.localsearch.VariableJumpInvariant
 import com.eignex.util.collections.IntIntMap
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
+import com.eignex.util.numbers.CompensatedDoubleSum
 import com.eignex.util.numbers.abs
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
@@ -73,75 +74,26 @@ internal class FloatLinearInvariant private constructor(
     }
     private val unit: Double = UNIT_PER_SCALE * scale
 
-    // Double-double accumulator (Knuth TwoSum) with non-finite overflow guard.
+    // Compensated double-double accumulator (`CompensatedDoubleSum`) with doublePayload synchronization.
     private class FloatSum {
-        var hi: Double = 0.0
-        var lo: Double = 0.0
-        var overflowed: Boolean = false
+        val sum = CompensatedDoubleSum()
+        val candidate = CompensatedDoubleSum()
         var lastWrittenBits: Long = 0L
-        var candHi: Double = 0.0
-        var candLo: Double = 0.0
-        var candOverflowed: Boolean = false
-
-        fun value(): Double = if (overflowed) Double.NaN else hi + lo
-
-        fun reset() {
-            hi = 0.0
-            lo = 0.0
-            overflowed = false
-        }
-
-        fun setCandidate(h: Double, l: Double, ov: Boolean) {
-            candHi = h
-            candLo = l
-            candOverflowed = ov
-        }
 
         fun syncFromPayload(payloadValue: Double) {
             val bits = payloadValue.toRawBits()
             if (bits == lastWrittenBits) return
-            hi = payloadValue
-            lo = 0.0
-            overflowed = !payloadValue.isFinite()
+            sum.set(payloadValue)
             lastWrittenBits = bits
         }
 
         fun writePayload(state: LocalSearchState, factorId: Int): Double {
-            val v = value()
+            val v = sum.value()
             if (factorId < state.doublePayload.size) {
                 state.doublePayload[factorId] = v
                 lastWrittenBits = v.toRawBits()
             }
             return v
-        }
-
-        fun add(term: Double) {
-            if (!term.isFinite()) {
-                overflowed = true
-                hi = Double.NaN
-                lo = 0.0
-                return
-            }
-            if (overflowed) return
-            val s = hi + term
-            if (!s.isFinite()) {
-                overflowed = true
-                hi = Double.NaN
-                lo = 0.0
-                return
-            }
-            val v = s - hi
-            val e = (hi - (s - v)) + (term - v)
-            val newLo = lo + e
-            val normHi = s + newLo
-            if (!normHi.isFinite()) {
-                overflowed = true
-                hi = Double.NaN
-                lo = 0.0
-                return
-            }
-            hi = normHi
-            lo = newLo - (normHi - s)
         }
     }
 
@@ -156,8 +108,7 @@ internal class FloatLinearInvariant private constructor(
         val created = FloatSum()
         if (factorId < state.doublePayload.size) {
             val payload = state.doublePayload[factorId]
-            created.hi = payload
-            created.overflowed = !payload.isFinite()
+            created.sum.set(payload)
             created.lastWrittenBits = payload.toRawBits()
         }
         state.refPayload[factorId] = created
@@ -175,11 +126,10 @@ internal class FloatLinearInvariant private constructor(
         if (c == 0.0 || !c.isFinite()) return Double.NaN
         val acc = sumOf(state, factorId)
         val cur = state.assignment.realValue(realVar)
-        if (acc.overflowed || !cur.isFinite() || !twoSumIntoCandidate(acc, -(c * cur), 0.0)) {
+        if (acc.sum.overflowed || !cur.isFinite() || !twoSumIntoCandidate(acc, -(c * cur), 0.0)) {
             freshSumIntoCandidate(state, acc, changedReal = realVar, realValue = 0.0)
         }
-        if (acc.candOverflowed) return Double.NaN
-        val residual = (bound - acc.candHi) - acc.candLo
+        val residual = acc.candidate.negatedResidual(bound)
         return if (residual.isFinite()) residual / c else Double.NaN
     }
 
@@ -218,7 +168,7 @@ internal class FloatLinearInvariant private constructor(
         realValue: Double = 0.0,
         flippedBool: Int = -1,
     ) {
-        if (!acc.overflowed && oldTerm.isFinite() && newTerm.isFinite()) {
+        if (!acc.sum.overflowed && oldTerm.isFinite() && newTerm.isFinite()) {
             if (twoSumIntoCandidate(acc, -oldTerm, newTerm)) return
         }
         freshSumIntoCandidate(state, acc, changedInt, intValue, changedReal, realValue, flippedBool)
@@ -233,48 +183,25 @@ internal class FloatLinearInvariant private constructor(
         realValue: Double = 0.0,
         flippedBool: Int = -1,
     ) {
-        var hi = 0.0
-        var lo = 0.0
-        fun accum(term: Double): Boolean {
-            if (!term.isFinite()) return false
-            val s = hi + term
-            if (!s.isFinite()) return false
-            val v = s - hi
-            val e = (hi - (s - v)) + (term - v)
-            val newLo = lo + e
-            val normHi = s + newLo
-            if (!normHi.isFinite()) return false
-            hi = normHi
-            lo = newLo - (normHi - s)
-            return true
-        }
+        val cand = acc.candidate
+        cand.clear()
         for (k in boolLits.indices) {
             val lit = boolLits[k]
             val v = Lit.variable(lit)
             val cur = state.assignment.boolValue(v)
             val truth = if (v == flippedBool) !cur else cur
-            if (Lit.evaluate(lit, truth) && !accum(boolCoeffs[k])) {
-                acc.setCandidate(Double.NaN, 0.0, true)
-                return
-            }
+            if (Lit.evaluate(lit, truth) && !cand.add(boolCoeffs[k])) return
         }
         for (i in intVars.indices) {
             val v = intVars[i]
             val value = if (v == changedInt) intValue else state.assignment.intValue(v)
-            if (!accum(intCoeffs[i] * value.toDouble())) {
-                acc.setCandidate(Double.NaN, 0.0, true)
-                return
-            }
+            if (!cand.add(intCoeffs[i] * value.toDouble())) return
         }
         for (i in realVars.indices) {
             val r = realVars[i]
             val value = if (r == changedReal) realValue else state.assignment.realValue(r)
-            if (!accum(realCoeffs[i] * value)) {
-                acc.setCandidate(Double.NaN, 0.0, true)
-                return
-            }
+            if (!cand.add(realCoeffs[i] * value)) return
         }
-        acc.setCandidate(hi, lo, false)
     }
 
     private fun shortfall(hi: Double, lo: Double): Double {
@@ -332,26 +259,27 @@ internal class FloatLinearInvariant private constructor(
         )
     }
 
-    private fun degree(hi: Double, lo: Double, overflowed: Boolean, active: Boolean, softCap: Int): Int {
+    private fun degree(sum: CompensatedDoubleSum, active: Boolean, softCap: Int): Int {
         if (reification == Linear.Reification.IMPLIED && !active) return 0
-        if (overflowed || !hi.isFinite() || !lo.isFinite()) return softCap
+        if (sum.overflowed) return softCap
         return when (reification) {
-            Linear.Reification.NONE, Linear.Reification.IMPLIED -> bodyDegree(hi, lo, softCap)
-            Linear.Reification.EQUIVALENT -> reifiedDegree(active, shortfall(hi, lo) == 0.0) {
-                bodyDegree(hi, lo, softCap)
+            Linear.Reification.NONE, Linear.Reification.IMPLIED -> bodyDegree(sum.hi, sum.lo, softCap)
+            Linear.Reification.EQUIVALENT -> reifiedDegree(active, shortfall(sum.hi, sum.lo) == 0.0) {
+                bodyDegree(sum.hi, sum.lo, softCap)
             }
         }
     }
 
     override fun initialize(state: LocalSearchState, factorId: Int) {
         val acc = sumOf(state, factorId)
-        acc.reset()
+        val sum = acc.sum
+        sum.clear()
         for (k in boolLits.indices) {
             val lit = boolLits[k]
-            if (Lit.evaluate(lit, state.assignment.boolValue(Lit.variable(lit)))) acc.add(boolCoeffs[k])
+            if (Lit.evaluate(lit, state.assignment.boolValue(Lit.variable(lit)))) sum.add(boolCoeffs[k])
         }
-        for (i in intVars.indices) acc.add(intCoeffs[i] * state.assignment.intValue(intVars[i]).toDouble())
-        for (i in realVars.indices) acc.add(realCoeffs[i] * state.assignment.realValue(realVars[i]))
+        for (i in intVars.indices) sum.add(intCoeffs[i] * state.assignment.intValue(intVars[i]).toDouble())
+        for (i in realVars.indices) sum.add(realCoeffs[i] * state.assignment.realValue(realVars[i]))
         acc.writePayload(state, factorId)
     }
 
@@ -359,7 +287,7 @@ internal class FloatLinearInvariant private constructor(
 
     override fun violationDegree(state: LocalSearchState, factorId: Int): Int {
         val acc = sumOf(state, factorId)
-        return degree(acc.hi, acc.lo, acc.overflowed, isActive(state), state.violationSoftCap)
+        return degree(acc.sum, isActive(state), state.violationSoftCap)
     }
 
     override fun deltaIfIntSet(state: LocalSearchState, factorId: Int, intVar: Int, newValue: Long): Int {
@@ -371,23 +299,19 @@ internal class FloatLinearInvariant private constructor(
         val oldTerm = c * state.assignment.intValue(intVar).toDouble()
         val newTerm = c * newValue.toDouble()
         loadCandidate(state, acc, oldTerm, newTerm, changedInt = intVar, intValue = newValue)
-        return degree(acc.candHi, acc.candLo, acc.candOverflowed, active, state.violationSoftCap) -
-            state.factorDegree[factorId]
+        return degree(acc.candidate, active, state.violationSoftCap) - state.factorDegree[factorId]
     }
 
     override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long): Int {
         val c = intCoeff(intVar)
         if (c == 0.0) return 0
         val acc = sumOf(state, factorId)
-        val oldHi = acc.hi
-        val oldLo = acc.lo
-        val oldOv = acc.overflowed
+        val active = isActive(state)
+        val before = degree(acc.sum, active, state.violationSoftCap)
         val oldTerm = c * oldValue.toDouble()
         val newTerm = c * state.assignment.intValue(intVar).toDouble()
         commitStep(state, factorId, acc, oldTerm, newTerm)
-        val active = isActive(state)
-        return degree(acc.hi, acc.lo, acc.overflowed, active, state.violationSoftCap) -
-            degree(oldHi, oldLo, oldOv, active, state.violationSoftCap)
+        return degree(acc.sum, active, state.violationSoftCap) - before
     }
 
     override fun deltaIfRealSet(state: LocalSearchState, factorId: Int, realVar: Int, newValue: Double): Int {
@@ -399,23 +323,19 @@ internal class FloatLinearInvariant private constructor(
         val oldTerm = c * state.assignment.realValue(realVar)
         val newTerm = c * newValue
         loadCandidate(state, acc, oldTerm, newTerm, changedReal = realVar, realValue = newValue)
-        return degree(acc.candHi, acc.candLo, acc.candOverflowed, active, state.violationSoftCap) -
-            state.factorDegree[factorId]
+        return degree(acc.candidate, active, state.violationSoftCap) - state.factorDegree[factorId]
     }
 
     override fun applyRealSet(state: LocalSearchState, factorId: Int, realVar: Int, oldValue: Double): Int {
         val c = realCoeff(realVar)
         if (c == 0.0) return 0
         val acc = sumOf(state, factorId)
-        val oldHi = acc.hi
-        val oldLo = acc.lo
-        val oldOv = acc.overflowed
+        val active = isActive(state)
+        val before = degree(acc.sum, active, state.violationSoftCap)
         val oldTerm = c * oldValue
         val newTerm = c * state.assignment.realValue(realVar)
         commitStep(state, factorId, acc, oldTerm, newTerm)
-        val active = isActive(state)
-        return degree(acc.hi, acc.lo, acc.overflowed, active, state.violationSoftCap) -
-            degree(oldHi, oldLo, oldOv, active, state.violationSoftCap)
+        return degree(acc.sum, active, state.violationSoftCap) - before
     }
 
     override fun deltaIfBoolFlipped(state: LocalSearchState, factorId: Int, boolVar: Int): Int {
@@ -424,11 +344,10 @@ internal class FloatLinearInvariant private constructor(
         val nextActive = if (boolVar == activatorVar) !isActive(state) else isActive(state)
         val acc = sumOf(state, factorId)
         return if (removed == added) {
-            degree(acc.hi, acc.lo, acc.overflowed, nextActive, state.violationSoftCap) - state.factorDegree[factorId]
+            degree(acc.sum, nextActive, state.violationSoftCap) - state.factorDegree[factorId]
         } else {
             loadCandidate(state, acc, removed, added, flippedBool = boolVar)
-            degree(acc.candHi, acc.candLo, acc.candOverflowed, nextActive, state.violationSoftCap) -
-                state.factorDegree[factorId]
+            degree(acc.candidate, nextActive, state.violationSoftCap) - state.factorDegree[factorId]
         }
     }
 
@@ -436,14 +355,11 @@ internal class FloatLinearInvariant private constructor(
         val (removed, added) = boolStep(state, boolVar, alreadyFlipped = true)
         if (boolVar != activatorVar && removed == added) return 0
         val acc = sumOf(state, factorId)
-        val oldHi = acc.hi
-        val oldLo = acc.lo
-        val oldOv = acc.overflowed
         val activeNow = isActive(state)
         val activeBefore = if (boolVar == activatorVar) !activeNow else activeNow
+        val before = degree(acc.sum, activeBefore, state.violationSoftCap)
         if (removed != added) commitStep(state, factorId, acc, removed, added)
-        return degree(acc.hi, acc.lo, acc.overflowed, activeNow, state.violationSoftCap) -
-            degree(oldHi, oldLo, oldOv, activeBefore, state.violationSoftCap)
+        return degree(acc.sum, activeNow, state.violationSoftCap) - before
     }
 
     private fun commitStep(
@@ -453,10 +369,8 @@ internal class FloatLinearInvariant private constructor(
         oldTerm: Double,
         newTerm: Double,
     ) {
-        if (!acc.overflowed && oldTerm.isFinite() && newTerm.isFinite()) {
-            acc.add(-oldTerm)
-            acc.add(newTerm)
-            if (!acc.overflowed) {
+        if (!acc.sum.overflowed && oldTerm.isFinite() && newTerm.isFinite()) {
+            if (acc.sum.subtract(oldTerm) && acc.sum.add(newTerm)) {
                 acc.writePayload(state, factorId)
                 return
             }
@@ -468,12 +382,12 @@ internal class FloatLinearInvariant private constructor(
         val active = isActive(state)
         if (reification == Linear.Reification.IMPLIED && !active) return
         val acc = sumOf(state, factorId)
-        val sum = acc.value()
+        val sum = acc.sum.value()
         val want = reification != Linear.Reification.EQUIVALENT || active
-        if (!acc.overflowed && (shortfall(acc.hi, acc.lo) == 0.0) == want) return
+        if (!acc.sum.overflowed && (shortfall(acc.sum.hi, acc.sum.lo) == 0.0) == want) return
         if (activatorVar >= 0) sink.addBoolFlip(activatorVar)
         if (!sum.isFinite()) return
-        val goal = goalSum(want, acc.hi, acc.lo) ?: return
+        val goal = goalSum(want, acc.sum.hi, acc.sum.lo) ?: return
         val needIncrease = goal > sum
         if (boolLits.isNotEmpty()) {
             val m = boolLits.size
@@ -524,7 +438,7 @@ internal class FloatLinearInvariant private constructor(
         val c = intCoeff(intVar)
         if (c == 0.0) return
         val acc = sumOf(state, factorId)
-        val sum = acc.value()
+        val sum = acc.sum.value()
         if (!sum.isFinite()) return
         val want = reification != Linear.Reification.EQUIVALENT || active
         val cur = state.assignment.intValue(intVar)
@@ -545,7 +459,7 @@ internal class FloatLinearInvariant private constructor(
             }
             return
         }
-        val goal = jumpGoal(want, acc.hi, acc.lo) ?: return
+        val goal = jumpGoal(want, acc.sum.hi, acc.sum.lo) ?: return
         emitForGoal(goal)
     }
 
@@ -555,7 +469,7 @@ internal class FloatLinearInvariant private constructor(
         val c = realCoeff(realVar)
         if (c == 0.0) return
         val acc = sumOf(state, factorId)
-        val sum = acc.value()
+        val sum = acc.sum.value()
         if (!sum.isFinite()) return
         val want = reification != Linear.Reification.EQUIVALENT || active
         val cur = state.assignment.realValue(realVar)
@@ -573,7 +487,7 @@ internal class FloatLinearInvariant private constructor(
             }
             return
         }
-        val goal = jumpGoal(want, acc.hi, acc.lo) ?: return
+        val goal = jumpGoal(want, acc.sum.hi, acc.sum.lo) ?: return
         emitForGoal(goal)
     }
 
@@ -595,8 +509,8 @@ internal class FloatLinearInvariant private constructor(
         if (reification != Linear.Reification.NONE || realVars.isEmpty()) return
         if (op == LinearOp.NE || interval != null) return
         val acc = sumOf(state, factorId)
-        val sum = acc.value()
-        if (!sum.isFinite() || shortfall(acc.hi, acc.lo) != 0.0) return
+        val sum = acc.sum.value()
+        if (!sum.isFinite() || shortfall(acc.sum.hi, acc.sum.lo) != 0.0) return
         val realLimit = minOf(realVars.size, COUPLED_REAL_CAP)
         val discreteLimit = minOf(intVars.size, COUPLED_DISCRETE_CAP)
         for (di in 0 until discreteLimit) {
@@ -777,23 +691,8 @@ internal class FloatLinearInvariant private constructor(
         }
 
         private fun twoSumIntoCandidate(acc: FloatSum, delta1: Double, delta2: Double): Boolean {
-            var h = acc.hi
-            var l = acc.lo
-            fun step(term: Double): Boolean {
-                val s = h + term
-                if (!s.isFinite()) return false
-                val v = s - h
-                val e = (h - (s - v)) + (term - v)
-                val newLo = l + e
-                val normHi = s + newLo
-                if (!normHi.isFinite()) return false
-                h = normHi
-                l = newLo - (normHi - s)
-                return true
-            }
-            if (!step(delta1) || !step(delta2)) return false
-            acc.setCandidate(h, l, false)
-            return true
+            acc.candidate.copyFrom(acc.sum)
+            return acc.candidate.add(delta1) && acc.candidate.add(delta2)
         }
     }
 }

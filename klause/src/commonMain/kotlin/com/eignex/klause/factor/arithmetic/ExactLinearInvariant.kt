@@ -16,7 +16,7 @@ import com.eignex.util.collections.IntIntMap
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigInt
-import com.eignex.util.numbers.Int128
+import com.eignex.util.numbers.ExactIntSum
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.ceilDiv
 import com.eignex.util.numbers.compareTo
@@ -26,20 +26,16 @@ import com.eignex.util.numbers.magnitudeBitLength
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.remainderOf
-import com.eignex.util.numbers.shl
 import com.eignex.util.numbers.signum
 import com.eignex.util.numbers.times
-import com.eignex.util.numbers.toDouble
 import com.eignex.util.numbers.toLong
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.round
-import kotlin.math.sign
 
-// For rows whose running sum may leave 64 bits. The domain-wide worst case is rarely visited, so a row with
-// `Long` constants keeps its sum in the narrowest exact form that holds it (`Long`, Int128, then BigInt) and
-// returns to a narrower form when the sum does. A row with over-64-bit constants always sums in BigInt.
+// For rows whose running sum may leave 64 bits. Keeps the activity in a reusable tiered `ExactIntSum`
+// (`Long -> Int128 -> BigInt`) so scoring moves stays allocation-free within 64 and 128 bits.
 internal class ExactLinearInvariant(
     constants: IntegralConstants,
     private val vars: IntArray,
@@ -55,31 +51,25 @@ internal class ExactLinearInvariant(
     private val coeffs: Array<BigInt> = Array(vars.size) { constants.exactCoeff(boolLits.size + it) }
     private val bound: BigInt = constants.exactBound
 
-    // Null when a constant exceeds `Long` or Boolean terms are present, which forces the BigInt form.
+    // Null when a constant exceeds `Long` or Boolean terms are present.
     private val longCoeffs: LongArray? = if (boolLits.isNotEmpty()) null else
         (constants as? IntegerConstants)?.let { c -> LongArray(vars.size) { c.coeff(it) } }
     private val longBound: Long = (constants as? IntegerConstants)?.bound ?: 0L
     private val lowerWord = if (longCoeffs == null) null else interval?.lower?.toLong()
     private val upperWord = if (longCoeffs == null) null else interval?.upper?.toLong()
 
-    // Read only.
-    private val wideBound: Int128 = Int128().apply { addLong(longBound) }
     private val index = IntIntMap.build(vars, IntArray(vars.size) { it }, absent = -1)
 
-    // Carries scratch space so scoring a move allocates nothing.
+    // Carries scratch accumulators so scoring a move allocates nothing in 64- and 128-bit tiers.
     private class Sum {
-        var form: Int = LONG
-        var long: Long = 0L
-        val wide = Int128()
-        var big: BigInt = BIG_ZERO
-
-        val candidate = Int128()
-        val term = Int128()
+        val value = ExactIntSum()
+        val candidate = ExactIntSum()
+        val residual = ExactIntSum()
     }
 
     private fun sumOf(state: LocalSearchState, factorId: Int): Sum = state.refPayload[factorId] as Sum
 
-    fun exactActivity(state: LocalSearchState, factorId: Int): BigInt = exact(sumOf(state, factorId))
+    fun exactActivity(state: LocalSearchState, factorId: Int): BigInt = sumOf(state, factorId).value.toBigInt()
 
     private fun coeffOf(intVar: Int): BigInt {
         val i = index[intVar]
@@ -89,22 +79,6 @@ internal class ExactLinearInvariant(
     private fun longCoeffOf(intVar: Int): Long {
         val i = index[intVar]
         return if (i < 0) 0L else checkNotNull(longCoeffs)[i]
-    }
-
-    private fun exact(sum: Sum): BigInt = when (sum.form) {
-        LONG -> bigIntOf(sum.long)
-        WIDE -> toBigInt(sum.wide)
-        else -> sum.big
-    }
-
-    private fun store(sum: Sum, value: BigInt) {
-        if (longCoeffs != null && value.magnitudeBitLength() < Long.SIZE_BITS) {
-            sum.form = LONG
-            sum.long = value.toLong()
-        } else {
-            sum.form = BIG
-            sum.big = value
-        }
     }
 
     // `sign` is the sign of `sum - bound`.
@@ -126,61 +100,38 @@ internal class ExactLinearInvariant(
         Linear.Reification.EQUIVALENT -> reifiedDegree(aux, holdsSign(sign)) { bodyDegree(sign, magnitude, softCap) }
     }
 
-    private fun degree(sum: BigInt, aux: Boolean, softCap: Int): Int {
+    private fun degree(value: ExactIntSum, scratch: ExactIntSum, aux: Boolean, softCap: Int): Int {
         if (reification == Linear.Reification.IMPLIED && !aux) return 0
-        interval?.let { bounds ->
-            val distance = when {
-                bounds.lower != null && sum < bounds.lower -> bounds.lower - sum
-                bounds.upper != null && sum > bounds.upper -> sum - bounds.upper
-                else -> BIG_ZERO
+        val bounds = interval
+        if (bounds != null) {
+            if (longCoeffs != null && value.fitsLong() && reification == Linear.Reification.NONE) {
+                return intervalDegree(value.toLong(), softCap)
             }
-            val inRange = distance == BIG_ZERO
-            return if (reification == Linear.Reification.EQUIVALENT) {
-                reifiedDegree(aux, inRange) { compressViolation(saturatedMagnitude(distance), softCap) }
-            } else if (inRange) {
-                0
-            } else {
-                compressViolation(saturatedMagnitude(distance), softCap)
-            }
+            return intervalDegreeExact(value.toBigInt(), bounds, aux, softCap)
         }
-        val residual = sum - bound
-        return degreeOf(residual.signum(), saturatedMagnitude(residual), aux, softCap)
+        scratch.copyFrom(value)
+        if (longCoeffs != null) scratch.subtract(longBound) else scratch.subtract(bound)
+        return degreeOf(scratch.signum(), scratch.saturatedAbsLong(), aux, softCap)
     }
 
-    // Consumes `value` as scratch: it is turned into the residual.
-    private fun degreeOfWide(value: Int128, aux: Boolean, softCap: Int): Int {
-        val sign = wideResidualSign(value)
-        val magnitude = if (value.fitsLong()) magnitude(value.lo) else Long.MAX_VALUE
-        return degreeOf(sign, magnitude, aux, softCap)
-    }
-
-    private fun currentDegree(sum: Sum, aux: Boolean, softCap: Int): Int {
-        if (reification == Linear.Reification.IMPLIED && !aux) return 0
-        if (interval != null) {
-            return if (sum.form == LONG && reification == Linear.Reification.NONE) {
-                intervalDegree(sum.long, softCap)
-            } else {
-                degree(exact(sum), aux, softCap)
-            }
+    private fun intervalDegreeExact(
+        sum: BigInt,
+        bounds: LinearRowSet.Interval<BigInt>,
+        aux: Boolean,
+        softCap: Int,
+    ): Int {
+        val distance = when {
+            bounds.lower != null && sum < bounds.lower -> bounds.lower - sum
+            bounds.upper != null && sum > bounds.upper -> sum - bounds.upper
+            else -> BIG_ZERO
         }
-        when (sum.form) {
-            LONG -> {
-                val residual = sum.long - longBound
-                if (!subOverflows(sum.long, longBound, residual)) {
-                    return degreeOf(residual.sign, magnitude(residual), aux, softCap)
-                }
-                sum.candidate.clear()
-                sum.candidate.addLong(sum.long)
-                return degreeOfWide(sum.candidate, aux, softCap)
-            }
-
-            WIDE -> {
-                sum.candidate.clear()
-                sum.candidate.add(sum.wide)
-                return degreeOfWide(sum.candidate, aux, softCap)
-            }
-
-            else -> return degree(sum.big, aux, softCap)
+        val inRange = distance == BIG_ZERO
+        return if (reification == Linear.Reification.EQUIVALENT) {
+            reifiedDegree(aux, inRange) { compressViolation(saturatedMagnitude(distance), softCap) }
+        } else if (inRange) {
+            0
+        } else {
+            compressViolation(saturatedMagnitude(distance), softCap)
         }
     }
 
@@ -191,19 +142,6 @@ internal class ExactLinearInvariant(
             else -> return 0
         }
         return compressViolation(if (distance < 0L) Long.MAX_VALUE else distance, softCap)
-    }
-
-    // Leave in `Sum.candidate` the sum after `intVar` moves from `old` to `new`; false when that leaves 128 bits.
-    private fun stepWide(sum: Sum, intVar: Int, old: Long, new: Long): Boolean {
-        val c = longCoeffOf(intVar)
-        val candidate = sum.candidate
-        candidate.clear()
-        if (sum.form == LONG) candidate.addLong(sum.long) else candidate.add(sum.wide)
-        candidate.addProduct(c, new)
-        sum.term.clear()
-        sum.term.addProduct(c, old)
-        candidate.subtract(sum.term)
-        return !candidate.overflow
     }
 
     private fun aux(state: LocalSearchState): Boolean =
@@ -224,52 +162,42 @@ internal class ExactLinearInvariant(
     }
 
     override fun initialize(state: LocalSearchState, factorId: Int) {
-        var value = BIG_ZERO
+        val sum = Sum().also { state.refPayload[factorId] = it }
+        val acc = sum.value
         for (k in boolLits.indices) {
             val lit = boolLits[k]
-            if (Lit.evaluate(lit, state.assignment.boolValue(Lit.variable(lit)))) value += boolCoeffs[k]
+            if (Lit.evaluate(lit, state.assignment.boolValue(Lit.variable(lit)))) acc.add(boolCoeffs[k])
         }
-        for (i in vars.indices) value += coeffs[i] * bigIntOf(state.assignment.intValue(vars[i]))
-        store(Sum().also { state.refPayload[factorId] = it }, value)
+        val lc = longCoeffs
+        if (lc != null) {
+            for (i in vars.indices) acc.addProduct(lc[i], state.assignment.intValue(vars[i]))
+        } else {
+            for (i in vars.indices) acc.addProduct(coeffs[i], state.assignment.intValue(vars[i]))
+        }
     }
 
-    override fun isViolated(state: LocalSearchState, factorId: Int): Boolean =
-        currentDegree(sumOf(state, factorId), aux(state), state.violationSoftCap) > 0
+    override fun isViolated(state: LocalSearchState, factorId: Int): Boolean {
+        val sum = sumOf(state, factorId)
+        return degree(sum.value, sum.residual, aux(state), state.violationSoftCap) > 0
+    }
 
-    override fun violationDegree(state: LocalSearchState, factorId: Int): Int =
-        currentDegree(sumOf(state, factorId), aux(state), state.violationSoftCap)
+    override fun violationDegree(state: LocalSearchState, factorId: Int): Int {
+        val sum = sumOf(state, factorId)
+        return degree(sum.value, sum.residual, aux(state), state.violationSoftCap)
+    }
 
     override fun deltaIfIntSet(state: LocalSearchState, factorId: Int, intVar: Int, newValue: Long): Int {
         val aux = aux(state)
         if (reification == Linear.Reification.IMPLIED && !aux) return 0
         val sum = sumOf(state, factorId)
         val old = state.assignment.intValue(intVar)
-        val softCap = state.violationSoftCap
-        val c = if (longCoeffs != null) longCoeffOf(intVar) else 0L
-        val degree = when {
-            sum.form == LONG && longStep(sum.long, c, old, newValue) -> {
-                val next = sum.long + c * (newValue - old)
-                if (interval != null) return intervalDegree(next, softCap) - state.factorDegree[factorId]
-                val residual = next - longBound
-                if (subOverflows(next, longBound, residual)) {
-                    sum.candidate.clear()
-                    sum.candidate.addLong(next)
-                    degreeOfWide(sum.candidate, aux, softCap)
-                } else {
-                    degreeOf(residual.sign, magnitude(residual), aux, softCap)
-                }
-            }
-
-            sum.form != BIG && stepWide(sum, intVar, old, newValue) ->
-                if (interval == null) degreeOfWide(sum.candidate, aux, softCap)
-                else degree(toBigInt(sum.candidate), aux, softCap)
-
-            else -> {
-                val step = bigIntOf(newValue) - bigIntOf(old)
-                degree(exact(sum) + coeffOf(intVar) * step, aux, softCap)
-            }
+        sum.candidate.copyFrom(sum.value)
+        if (longCoeffs != null) {
+            sum.candidate.addDelta(longCoeffOf(intVar), old, newValue)
+        } else {
+            sum.candidate.addDelta(coeffOf(intVar), old, newValue)
         }
-        return degree - state.factorDegree[factorId]
+        return degree(sum.candidate, sum.residual, aux, state.violationSoftCap) - state.factorDegree[factorId]
     }
 
     override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long): Int {
@@ -277,28 +205,13 @@ internal class ExactLinearInvariant(
         val new = state.assignment.intValue(intVar)
         val aux = aux(state)
         val softCap = state.violationSoftCap
-        val before = currentDegree(sum, aux, softCap)
-        val c = if (longCoeffs != null) longCoeffOf(intVar) else 0L
-        when {
-            sum.form == LONG && longStep(sum.long, c, oldValue, new) -> sum.long += c * (new - oldValue)
-
-            sum.form != BIG && stepWide(sum, intVar, oldValue, new) -> {
-                if (sum.candidate.fitsLong()) {
-                    sum.form = LONG
-                    sum.long = sum.candidate.toLong()
-                } else {
-                    sum.form = WIDE
-                    sum.wide.clear()
-                    sum.wide.add(sum.candidate)
-                }
-            }
-
-            else -> {
-                val step = bigIntOf(new) - bigIntOf(oldValue)
-                store(sum, exact(sum) + coeffOf(intVar) * step)
-            }
+        val before = degree(sum.value, sum.residual, aux, softCap)
+        if (longCoeffs != null) {
+            sum.value.addDelta(longCoeffOf(intVar), oldValue, new)
+        } else {
+            sum.value.addDelta(coeffOf(intVar), oldValue, new)
         }
-        return currentDegree(sum, aux, softCap) - before
+        return degree(sum.value, sum.residual, aux, softCap) - before
     }
 
     override fun deltaIfBoolFlipped(state: LocalSearchState, factorId: Int, boolVar: Int): Int {
@@ -307,9 +220,11 @@ internal class ExactLinearInvariant(
         val sum = sumOf(state, factorId)
         val nextAux = if (boolVar == activatorVar) !aux(state) else aux(state)
         val nextDegree = if (delta == BIG_ZERO) {
-            currentDegree(sum, nextAux, state.violationSoftCap)
+            degree(sum.value, sum.residual, nextAux, state.violationSoftCap)
         } else {
-            degree(exact(sum) + delta, nextAux, state.violationSoftCap)
+            sum.candidate.copyFrom(sum.value)
+            sum.candidate.add(delta)
+            degree(sum.candidate, sum.residual, nextAux, state.violationSoftCap)
         }
         return nextDegree - state.factorDegree[factorId]
     }
@@ -320,9 +235,9 @@ internal class ExactLinearInvariant(
         val sum = sumOf(state, factorId)
         val auxNow = aux(state)
         val auxBefore = if (boolVar == activatorVar) !auxNow else auxNow
-        val before = currentDegree(sum, auxBefore, state.violationSoftCap)
-        if (delta != BIG_ZERO) store(sum, exact(sum) + delta)
-        return currentDegree(sum, auxNow, state.violationSoftCap) - before
+        val before = degree(sum.value, sum.residual, auxBefore, state.violationSoftCap)
+        if (delta != BIG_ZERO) sum.value.add(delta)
+        return degree(sum.value, sum.residual, auxNow, state.violationSoftCap) - before
     }
 
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
@@ -360,7 +275,7 @@ internal class ExactLinearInvariant(
         }
         // A wide-constant row works its targets out exactly; every other row only proposes them, and each proposal
         // is scored exactly before it is taken, so a target that lands one value off costs a candidate, not a fact.
-        val exactSum = if (longCoeffs == null) exact(sum) else null
+        val exactSum = if (longCoeffs == null) sum.value.toBigInt() else null
         val n = vars.size
         val sampled = n > REPAIR_SAMPLE_CAP
         repeat(if (sampled) REPAIR_SAMPLE_CAP else n) { k ->
@@ -399,7 +314,7 @@ internal class ExactLinearInvariant(
         val bounds = interval
         if (bounds != null) {
             if (!want) return
-            val activity = exact(sum)
+            val activity = sum.value.toBigInt()
             val cCur = c * bigIntOf(cur)
             bounds.lower?.let { low ->
                 val residual = low - activity + cCur
@@ -415,12 +330,12 @@ internal class ExactLinearInvariant(
             }
             return
         }
-        val clamped = if (longCoeffs == null || sum.form == BIG) {
-            val remaining = bound - (exact(sum) - c * bigIntOf(cur))
+        val clamped = if (longCoeffs == null) {
+            val remaining = bound - (sum.value.toBigInt() - c * bigIntOf(cur))
             val target = target(c, remaining, want) ?: return
             clampExact(d, target)
         } else {
-            val target = proposedTarget(sum, checkNotNull(longCoeffs)[i], cur, want) ?: return
+            val target = proposedTarget(sum, longCoeffs[i], cur, want) ?: return
             d.clamp(target)
         }
         if (clamped != cur) sink.addChannelingIntSet(state, intVar, clamped)
@@ -428,7 +343,7 @@ internal class ExactLinearInvariant(
 
     private fun proposeIntervalRepairs(state: LocalSearchState, sum: Sum, aux: Boolean, sink: MoveSink) {
         val bounds = checkNotNull(interval)
-        val activity = exact(sum)
+        val activity = sum.value.toBigInt()
         val below = bounds.lower?.let { activity < it } == true
         val above = bounds.upper?.let { activity > it } == true
         val inRange = !below && !above
@@ -467,57 +382,20 @@ internal class ExactLinearInvariant(
         }
     }
 
-    private fun residualSign(sum: Sum): Int = when (sum.form) {
-        LONG -> {
-            val residual = sum.long - longBound
-            if (!subOverflows(sum.long, longBound, residual)) {
-                residual.sign
-            } else {
-                // Overflow means the operands' signs differ, so the residual has the sign of the sum.
-                sum.long.sign
-            }
-        }
+    private fun residualSign(sum: Sum): Int =
+        if (longCoeffs != null) sum.value.compareTo(longBound) else sum.value.compareTo(bound)
 
-        WIDE -> {
-            sum.candidate.clear()
-            sum.candidate.add(sum.wide)
-            wideResidualSign(sum.candidate)
-        }
-
-        else -> (sum.big - bound).signum()
-    }
-
-    // Turns the in-range sum in `value` into its residual and returns the residual's sign. The bound fits `Long`, so a
-    // subtraction that leaves 128 bits had operands of opposite signs: the residual keeps the sum's sign, the opposite
-    // of the wrapped result's.
-    private fun wideResidualSign(value: Int128): Int {
-        value.subtract(wideBound)
-        return when {
-            value.overflow -> if (value.hi < 0L) 1 else -1
-            value.hi < 0L -> -1
-            value.hi == 0L && value.lo == 0L -> 0
-            else -> 1
-        }
-    }
-
-    // Exact if `bound − (sum − c·cur)` fits `Long`, otherwise estimated in `Double`.
+    // Exact when `bound − (sum − c·cur)` fits `Long`, otherwise estimated in `Double`.
     private fun proposedTarget(sum: Sum, c: Long, cur: Long, want: Boolean): Long? {
-        if (sum.form == LONG) {
-            val term = c * cur
-            val rest = sum.long - term
-            val remaining = longBound - rest
-            val fits = !mulOverflows(c, cur, term) && !subOverflows(sum.long, term, rest) &&
-                !subOverflows(longBound, rest, remaining) && !(remaining == Long.MIN_VALUE && c == -1L)
-            if (fits) return longTarget(c, remaining, want)
+        val remaining = sum.candidate
+        remaining.set(longBound)
+        remaining.subtract(sum.value)
+        remaining.addProduct(c, cur)
+        if (remaining.fitsLong()) {
+            val value = remaining.toLong()
+            if (!(value == Long.MIN_VALUE && c == -1L)) return longTarget(c, value, want)
         }
-        val remaining = longBound.toDouble() - (approximate(sum) - c.toDouble() * cur.toDouble())
-        return doubleTarget(c, remaining / c.toDouble(), want)
-    }
-
-    private fun approximate(sum: Sum): Double = when (sum.form) {
-        LONG -> sum.long.toDouble()
-        WIDE -> sum.wide.hi.toDouble() * TWO_TO_64_DOUBLE + sum.wide.lo.toULong().toDouble()
-        else -> sum.big.toDouble()
+        return doubleTarget(c, remaining.toDouble() / c.toDouble(), want)
     }
 
     private fun longTarget(c: Long, remaining: Long, want: Boolean): Long? {
@@ -603,40 +481,11 @@ internal class ExactLinearInvariant(
 
         fun clampExact(d: IntDomain, target: BigInt): Long = d.clamp(saturated(target))
 
-        const val LONG: Int = 0
-        const val WIDE: Int = 1
-        const val BIG: Int = 2
-
-        val TWO_TO_64: BigInt = BIG_ONE shl 64
-        const val TWO_TO_64_DOUBLE: Double = 18446744073709551616.0
-
         fun saturatedLong(value: Double): Long = when {
             value >= Long.MAX_VALUE.toDouble() -> Long.MAX_VALUE
             value <= Long.MIN_VALUE.toDouble() -> Long.MIN_VALUE
             else -> value.toLong()
         }
-
-        fun longStep(sum: Long, c: Long, old: Long, new: Long): Boolean {
-            val step = new - old
-            if (subOverflows(new, old, step)) return false
-            val term = c * step
-            if (mulOverflows(c, step, term)) return false
-            return !addOverflows(sum, term, sum + term)
-        }
-
-        fun toBigInt(value: Int128): BigInt = bigIntOf(value.hi) * TWO_TO_64 + bigIntOf(value.lo.toULong())
-
-        fun addOverflows(a: Long, b: Long, sum: Long): Boolean = (a xor sum) and (b xor sum) < 0L
-
-        fun subOverflows(a: Long, b: Long, difference: Long): Boolean = (a xor b) and (a xor difference) < 0L
-
-        // Two factors under 2^31 in magnitude cannot overflow, which spares the division on the common step.
-        fun mulOverflows(a: Long, b: Long, product: Long): Boolean {
-            if (((a + HALF_RANGE) or (b + HALF_RANGE)) ushr 32 == 0L) return false
-            return a != 0L && (product / a != b || (a == -1L && b == Long.MIN_VALUE))
-        }
-
-        const val HALF_RANGE: Long = 1L shl 31
 
         fun magnitude(value: Long): Long = if (value == Long.MIN_VALUE) Long.MAX_VALUE else abs(value)
     }

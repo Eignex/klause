@@ -2,15 +2,16 @@ package com.eignex.klause.factor.bool
 
 import com.eignex.klause.factor.bool.internals.ExactBooleanSum
 import com.eignex.klause.factor.bool.internals.reifiedDegree
+import com.eignex.klause.factor.compressViolation
 import com.eignex.klause.ir.IntegralConstants
 import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.model.PbOp
 import com.eignex.util.collections.IntIntMap
-import com.eignex.util.numbers.BigInt
-import com.eignex.util.numbers.minus
-import com.eignex.util.numbers.plus
+import com.eignex.util.numbers.ExactIntSum
+import com.eignex.util.numbers.fitsLong
+import com.eignex.util.numbers.toLong
 
 internal class ExactPseudoBooleanInvariant(
     constants: IntegralConstants,
@@ -20,52 +21,96 @@ internal class ExactPseudoBooleanInvariant(
 ) : Invariant {
     private val body = ExactBooleanSum(constants, literals)
     private val index = IntIntMap.build(body.vars, IntArray(body.vars.size) { it }, absent = -1)
+    private val longCoeffs: LongArray? =
+        if (body.bound.fitsLong() && body.coeffs.all { it.fitsLong() }) {
+            LongArray(body.coeffs.size) { body.coeffs[it].toLong() }
+        } else {
+            null
+        }
+    private val longBound: Long = if (longCoeffs != null) body.bound.toLong() else 0L
 
-    override fun initialize(state: LocalSearchState, factorId: Int) {
-        state.refPayload[factorId] = body.sum(state.assignment::boolValue)
+    private class Sum {
+        val value = ExactIntSum()
+        val candidate = ExactIntSum()
+        val residual = ExactIntSum()
     }
 
-    private fun sum(state: LocalSearchState, factorId: Int): BigInt = state.refPayload[factorId] as BigInt
+    override fun initialize(state: LocalSearchState, factorId: Int) {
+        val sum = Sum().also { state.refPayload[factorId] = it }
+        val acc = sum.value
+        val lc = longCoeffs
+        if (lc != null) {
+            for (k in body.vars.indices) if (state.assignment.boolValue(body.vars[k])) acc.add(lc[k])
+        } else {
+            for (k in body.vars.indices) if (state.assignment.boolValue(body.vars[k])) acc.add(body.coeffs[k])
+        }
+    }
 
-    private fun holds(sum: BigInt): Boolean = body.holds(sum, op)
+    private fun sumOf(state: LocalSearchState, factorId: Int): Sum = state.refPayload[factorId] as Sum
 
-    private fun bodyDegree(sum: BigInt, softCap: Int): Int = body.degree(sum, op, softCap)
+    private fun holds(value: ExactIntSum): Boolean {
+        val sign = if (longCoeffs != null) value.compareTo(longBound) else value.compareTo(body.bound)
+        return when (op) {
+            PbOp.LE -> sign <= 0
+            PbOp.GE -> sign >= 0
+            PbOp.EQ -> sign == 0
+        }
+    }
+
+    private fun bodyDegree(value: ExactIntSum, scratch: ExactIntSum, softCap: Int): Int {
+        if (holds(value)) return 0
+        scratch.copyFrom(value)
+        if (longCoeffs != null) scratch.subtract(longBound) else scratch.subtract(body.bound)
+        return compressViolation(scratch.saturatedAbsLong(), softCap)
+    }
 
     private fun aux(state: LocalSearchState): Boolean = auxBoolVar < 0 || state.assignment.boolValue(auxBoolVar)
 
-    private fun degree(sum: BigInt, aux: Boolean, softCap: Int): Int = if (auxBoolVar < 0) {
-        bodyDegree(sum, softCap)
-    } else {
-        reifiedDegree(aux, holds(sum)) { bodyDegree(sum, softCap) }
+    private fun degree(value: ExactIntSum, scratch: ExactIntSum, aux: Boolean, softCap: Int): Int =
+        if (auxBoolVar < 0) {
+            bodyDegree(value, scratch, softCap)
+        } else {
+            reifiedDegree(aux, holds(value)) { bodyDegree(value, scratch, softCap) }
+        }
+
+    override fun isViolated(state: LocalSearchState, factorId: Int): Boolean {
+        val sum = sumOf(state, factorId).value
+        return if (auxBoolVar < 0) !holds(sum) else aux(state) != holds(sum)
     }
 
-    override fun isViolated(state: LocalSearchState, factorId: Int): Boolean =
-        if (auxBoolVar < 0) !holds(sum(state, factorId)) else aux(state) != holds(sum(state, factorId))
+    override fun violationDegree(state: LocalSearchState, factorId: Int): Int {
+        val sum = sumOf(state, factorId)
+        return degree(sum.value, sum.residual, aux(state), state.violationSoftCap)
+    }
 
-    override fun violationDegree(state: LocalSearchState, factorId: Int): Int =
-        degree(sum(state, factorId), aux(state), state.violationSoftCap)
-
-    private fun changed(sum: BigInt, boolVar: Int, before: Boolean): BigInt {
+    private fun applyFlipTo(target: ExactIntSum, boolVar: Int, before: Boolean) {
         val k = index[boolVar]
-        if (k < 0) return sum
-        return if (before) sum - body.coeffs[k] else sum + body.coeffs[k]
+        if (k < 0) return
+        val lc = longCoeffs
+        if (lc != null) {
+            if (before) target.subtract(lc[k]) else target.add(lc[k])
+        } else {
+            if (before) target.subtract(body.coeffs[k]) else target.add(body.coeffs[k])
+        }
     }
 
     override fun deltaIfBoolFlipped(state: LocalSearchState, factorId: Int, boolVar: Int): Int {
-        val sum = sum(state, factorId)
+        val sum = sumOf(state, factorId)
         val a = aux(state)
         val nextAux = if (boolVar == auxBoolVar) !a else a
-        val nextSum = changed(sum, boolVar, state.assignment.boolValue(boolVar))
-        return degree(nextSum, nextAux, state.violationSoftCap) - degree(sum, a, state.violationSoftCap)
+        sum.candidate.copyFrom(sum.value)
+        applyFlipTo(sum.candidate, boolVar, state.assignment.boolValue(boolVar))
+        return degree(sum.candidate, sum.residual, nextAux, state.violationSoftCap) -
+            degree(sum.value, sum.residual, a, state.violationSoftCap)
     }
 
     override fun applyBoolFlip(state: LocalSearchState, factorId: Int, boolVar: Int): Int {
-        val oldSum = sum(state, factorId)
+        val sum = sumOf(state, factorId)
         val a = aux(state)
         val oldAux = if (boolVar == auxBoolVar) !a else a
-        val nextSum = changed(oldSum, boolVar, !state.assignment.boolValue(boolVar))
-        state.refPayload[factorId] = nextSum
-        return degree(nextSum, a, state.violationSoftCap) - degree(oldSum, oldAux, state.violationSoftCap)
+        val before = degree(sum.value, sum.residual, oldAux, state.violationSoftCap)
+        applyFlipTo(sum.value, boolVar, !state.assignment.boolValue(boolVar))
+        return degree(sum.value, sum.residual, a, state.violationSoftCap) - before
     }
 
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {

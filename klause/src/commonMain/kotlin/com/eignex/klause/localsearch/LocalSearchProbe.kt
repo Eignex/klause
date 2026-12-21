@@ -6,7 +6,7 @@ import com.eignex.klause.solver.objective.BooleanObjectiveDelta
 import com.eignex.klause.solver.objective.FunctionalObjective
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
-import com.eignex.klause.util.ExactIntegerSum
+import com.eignex.util.numbers.ExactIntSum
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.StopPolling
 import com.eignex.klause.util.WorkMeter
@@ -137,7 +137,7 @@ internal class LocalSearchProbe(
 
     fun linearObjectiveDeltaBool(varId: Int, obj: LinearObjective): Double {
         if (varId >= obj.boolWeightValues.size) return 0.0
-        objectiveDeltaSum.reset()
+        objectiveDeltaSum.clear()
         val before = if (assignment.boolValue(varId)) 1L else 0L
         objectiveDeltaSum.addDelta(obj.boolWeightValues[varId], before, 1L - before)
         return objectiveDeltaSum.toDouble()
@@ -145,7 +145,7 @@ internal class LocalSearchProbe(
 
     fun linearObjectiveDeltaInt(varId: Int, newValue: Long, obj: LinearObjective): Double {
         if (varId >= obj.intCoefficientValues.size) return 0.0
-        objectiveDeltaSum.reset()
+        objectiveDeltaSum.clear()
         objectiveDeltaSum.addDelta(obj.intCoefficientValues[varId], assignment.intValue(varId), newValue)
         return objectiveDeltaSum.toDouble()
     }
@@ -156,7 +156,7 @@ internal class LocalSearchProbe(
     }
 
     fun linearObjectiveDelta(move: Move, obj: LinearObjective): Double {
-        objectiveDeltaSum.reset()
+        objectiveDeltaSum.clear()
         var realDelta = 0.0
         if (move !is Move.Compound) {
             realDelta = addLinearObjectivePart(move, obj)
@@ -199,7 +199,7 @@ internal class LocalSearchProbe(
         return 0.0
     }
 
-    private val objectiveDeltaSum = ExactIntegerSum()
+    private val objectiveDeltaSum = ExactIntSum()
 
     private fun saveProbeCoordinates(move: Move): IntArrayList? {
         slots.clear()
@@ -338,7 +338,7 @@ internal class LocalSearchProbe(
     }
 
     private fun probeLinearObjectiveDelta(objective: LinearObjective): Double {
-        objectiveDeltaSum.reset()
+        objectiveDeltaSum.clear()
         var realDelta = 0.0
         for (i in 0 until slots.size) {
             val slot = slots[i]

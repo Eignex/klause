@@ -4,7 +4,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.WeightedClauseSource
 import com.eignex.klause.solver.Assignment
 import com.eignex.klause.solver.Sample
-import com.eignex.klause.util.ExactIntegerSum
+import com.eignex.util.numbers.ExactIntSum
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 
@@ -36,7 +36,7 @@ internal class WeightedClauseObjective(val source: WeightedClauseSource) : Objec
 
     private inline fun cost(cancellation: ExecutionControl, value: (Int) -> Boolean): BigFraction? {
         if (cancellation()) return null
-        val sum = ExactIntegerSum()
+        val sum = ExactIntSum()
         sum.addDelta(source.fixedCost, 0, 1)
         for (index in source.softWeights.indices) {
             val violated = violated(index, cancellation, value) ?: return null
