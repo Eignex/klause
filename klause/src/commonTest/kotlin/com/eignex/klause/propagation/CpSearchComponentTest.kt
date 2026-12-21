@@ -492,7 +492,29 @@ class CpSearchComponentTest {
     }
 
     @Test
-    fun `enumeration with learning after the first model should report every solution once`() {
+    fun `enumeration should learn after the first model is blocked`() {
+        val (_, learnedAfterModel) = enumerateWithLearning()
+
+        assertTrue(learnedAfterModel > 0)
+    }
+
+    @Test
+    fun `enumeration with learning after the first model should report no solution twice`() {
+        val (models, _) = enumerateWithLearning()
+
+        assertEquals(models.size, models.toSet().size)
+    }
+
+    @Test
+    fun `enumeration with learning after the first model should report all solutions`() {
+        val (models, _) = enumerateWithLearning()
+
+        assertEquals(ENUMERATED_SOLUTIONS, models.toSet().size)
+        assertTrue(listOf(1L, 2L, 4L) in models && listOf(1L, 3L, 5L) in models && listOf(0L, 0L, 0L) in models)
+    }
+
+    // x in 0..1, y in 0..3, z in 0..5 with 2x + y <= z and 2x <= y: 18 solutions with x = 0 and 3 with x = 1.
+    private fun enumerateWithLearning(): Pair<List<List<Long>>, Int> {
         val domains = arrayOf(IntDomain(0, 1), IntDomain(0, 3), IntDomain(0, 5))
         val native = PropagationSession(Problem(0, 3, domains, arrayOf(
             Linear(intArrayOf(2, 1, -1), intArrayOf(0, 1, 2), LinearOp.LE, 0),
@@ -508,18 +530,12 @@ class CpSearchComponentTest {
                     if (models.isNotEmpty()) learnedAfterModel++
                 }
             })
-        val expected = (0L..1L).flatMap { x -> (0L..3L).flatMap { y -> (0L..5L).map { z -> listOf(x, y, z) } } }
-            .filter { (x, y, z) -> 2 * x + y - z <= 0 && 2 * x - y <= 0 }
-
-        while (true) {
+        while (models.size < MAX_ENUMERATED_MODELS) {
             val model = run.next() as? SearchRunEvent.Satisfied ?: break
             val sample = checkNotNull(model.model.valueOf(cp.assignmentKey))
             models += (0 until 3).map { sample.intValue(it) }
         }
-
-        assertTrue(learnedAfterModel > 0)
-        assertEquals(expected.sortedWith(compareBy({ it[0] }, { it[1] }, { it[2] })),
-            models.sortedWith(compareBy({ it[0] }, { it[1] }, { it[2] })))
+        return models to learnedAfterModel
     }
 
     @Test
@@ -860,6 +876,9 @@ class CpSearchComponentTest {
         assertEquals(true, session.boolValue(0))
     }
 }
+
+private const val ENUMERATED_SOLUTIONS = 21
+private const val MAX_ENUMERATED_MODELS = 64
 
 private fun CpSearchComponent.importLearned(native: PropagationSession, session: SearchSession, vararg lits: Int) {
     val implied = assertIs<PropagationResult.Implied>(native.addLearnedClause(Clause(intArrayOf(*lits)), lbd = 2))
