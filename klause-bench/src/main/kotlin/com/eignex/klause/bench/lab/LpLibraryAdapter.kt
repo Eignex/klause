@@ -17,7 +17,6 @@ import com.eignex.klause.bench.runner.Budget
 import com.eignex.klause.bench.runner.Runners
 import com.eignex.klause.bench.source.CorpusFetcher
 import com.eignex.lab.bench.*
-import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.JsonObject
 import java.io.File
 import java.nio.file.Files

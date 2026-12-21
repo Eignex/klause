@@ -4,8 +4,6 @@ import com.eignex.klause.factor.arithmetic.DivMod
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
-import com.eignex.klause.lowering.divModLinearFormula
-import com.eignex.klause.lowering.divModPolynomialFormula
 import com.eignex.klause.lowering.polynomialRow
 import com.eignex.klause.lowering.wideDivModRows
 

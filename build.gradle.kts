@@ -6,7 +6,7 @@ plugins {
 }
 
 val skemaPins = listOf("skema", "skema-jvm", "skema-linuxx64", "skema-linuxarm64", "skema-macosarm64")
-    .associateWith { "0.4.1-20261215.102552-4" }
+    .associateWith { "0.4.1-ci.50741204791.1-20261221.061428-1" }
 
 val kumulantPins = listOf("kumulant", "kumulant-jvm", "kumulant-linuxx64", "kumulant-linuxarm64", "kumulant-macosarm64")
     .associateWith { "0.3.4-ci.50669543317.1-20261220.192743-1" }

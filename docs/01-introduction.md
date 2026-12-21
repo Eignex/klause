@@ -93,7 +93,7 @@ Packages below are under `com.eignex.klause` in
 |---|---|---|
 | `ir` | Literals, variable descriptions, remapping, structural keys, polynomial source formulas and `Problem` | No engines, compilation or input formats |
 | `model`, `schema`, `compile` | Model expressions, schema DSL and compilation | Use shared IR and lowering |
-| `lowering` | Generic Boolean and constraint encodings | Independent of schema compiler and format callers |
+| `lowering` | Generic Boolean and constraint encodings | Independent of the schema compiler, formats and theory encoders |
 | `formats` | Parsing and lowering source syntax | Uses shared lowering; no compiler or concrete theory dependency |
 | `factor` | Constraint semantics and factor operations | Supplies mechanisms used by propagation, relaxations and search |
 | `propagation` | Finite domains, explanations and incremental propagators | May use immutable arithmetic representations |

@@ -1,0 +1,183 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>StringShouldBeRawString:AmplNlTest.kt:AmplNlTest$""" g3 1 1 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 L0 """.trimIndent() + "\n$body\nb\n$bound\n"</ID>
+    <ID>StringShouldBeRawString:AmplNlTest.kt:AmplNlTest$"C0\nn0\nr\n4 2\nb\n3\nJ0 1\n0 2.5\n"</ID>
+    <ID>StringShouldBeRawString:AmplNlTest.kt:AmplNlTest$"o0\no3\nn6\nn0\no5\nn-2\nv0"</ID>
+    <ID>StringShouldBeRawString:AmplNlTest.kt:AmplNlTest$"o11\n2\nn0\no3\nn6\nv0"</ID>
+    <ID>StringShouldBeRawString:AmplNlTest.kt:AmplNlTest$"o1\no1\no1\no44\nv0\nn2.718281828459045\nn1.4456468917292499e-16\nn2.2524186180118440e-32"</ID>
+    <ID>StringShouldBeRawString:AmplNlTest.kt:AmplNlTest$"o1\no1\no44\nv0\nn2.718281828459045\nn1.4456468917292499e-16"</ID>
+    <ID>StringShouldBeRawString:AmplNlTest.kt:AmplNlTest$"o1\no1\no44\nv0\nn2.718281828459045\nn1.4456468917292502e-16"</ID>
+    <ID>StringShouldBeRawString:AmplNlTest.kt:AmplNlTest$"o20\no29\nv0\nn0\no24\nv0\nn-1"</ID>
+    <ID>StringShouldBeRawString:AmplNlTest.kt:AmplNlTest$"o22\no5\nn-2\nv0\nn0"</ID>
+    <ID>StringShouldBeRawString:AmplNlTest.kt:AmplNlTest$"o24\no3\nn6\nv0\nn3"</ID>
+    <ID>StringShouldBeRawString:AmplNlTest.kt:AmplNlTest$"o29\no3\nn1\no1\nv0\nn2\nn0"</ID>
+    <ID>StringShouldBeRawString:AmplNlTest.kt:AmplNlTest$"o2\nn0\no3\nn6\n$divisor"</ID>
+    <ID>StringShouldBeRawString:AmplNlTest.kt:AmplNlTest$"o35\no28\nv0\nn0\no3\nn0\nv0\nn0"</ID>
+    <ID>StringShouldBeRawString:AmplNlTest.kt:AmplNlTest$"o35\no29\nv0\nn0\nn7\nn11"</ID>
+    <ID>StringShouldBeRawString:AmplNlTest.kt:AmplNlTest$"o35\no29\nv0\nn0\no35\no28\nv0\nn0\no3\nn6\nv0\nn5\nn7"</ID>
+    <ID>StringShouldBeRawString:AmplNlTest.kt:AmplNlTest$"o35\no29\nv0\nn1\n$undefined\nn7"</ID>
+    <ID>StringShouldBeRawString:AmplNlTest.kt:AmplNlTest$"o39\no1\no44\nn1\no2\no44\nv0\no44\nv0"</ID>
+    <ID>StringShouldBeRawString:AmplNlTest.kt:AmplNlTest$"o3\nn6\no3\nn2\nv0"</ID>
+    <ID>StringShouldBeRawString:AmplNlTest.kt:AmplNlTest$"o59\n1\no29\nv0\nn1"</ID>
+    <ID>StringShouldBeRawString:AmplNlTest.kt:AmplNlTest$"o60\n2\nn1\nv0\nb\n0 0 2"</ID>
+    <ID>StringShouldBeRawString:AmplNlTest.kt:AmplNlTest$"o60\n3\nn1\nv0\nv0"</ID>
+    <ID>StringShouldBeRawString:AmplNlTest.kt:AmplNlTest$"o64\n2\ns1\nn-1\ns3\nv0"</ID>
+    <ID>StringShouldBeRawString:AmplNlTest.kt:AmplNlTest$"o6\no12\n2\nn-5\no15\nv0\no11\n2\nv0\nn3"</ID>
+    <ID>StringShouldBeRawString:AmplNlTest.kt:AmplNlTest$"o71\n3\n$first\n$second\n$last"</ID>
+    <ID>StringShouldBeRawString:BacktrackSolverRepairTest.kt:BacktrackSolverRepairTest$"NAME SCALED\nOBJSENSE\n $sense\nROWS\n N COST\n E R\nCOLUMNS\n" + " M0 'MARKER' 'INTORG'\n I COST 0.1 R 1\n M1 'MARKER' 'INTEND'\n" + " X R 3\nRHS\n RHS R 1 COST -0.2\nBOUNDS\n" + " BV B I\n LO B X 0\n UP B X 1\nENDATA"</ID>
+    <ID>StringShouldBeRawString:CoreGuidedSearchTest.kt:CoreGuidedSearchTest$"p wcnf 2 4 20\n20 -1 -2 0\n5 1 0\n3 2 0\n2 0\n"</ID>
+    <ID>StringShouldBeRawString:CoverColumnDominanceTest.kt:CoverColumnDominanceTest$"p wcnf 2 4 10\n10 1 2 0\n1 -1 0\n1 -1 0\n1 -2 0\n"</ID>
+    <ID>StringShouldBeRawString:DimacsDecoderTest.kt:DimacsDecoderTest$"2 1 0\n2 -1 0\n2 1 0\n2 -2 0\n4 0\n"</ID>
+    <ID>StringShouldBeRawString:DimacsDecoderTest.kt:DimacsDecoderTest$"h 1 -2 0\n3 1 -2 0\n7 -1 2 0\n5 -1 0\n2 0\n"</ID>
+    <ID>StringShouldBeRawString:DimacsDecoderTest.kt:DimacsDecoderTest$"p wcnf 2 3 20\n20 1 0\n5 1 2 0\n3 -1 0\n"</ID>
+    <ID>StringShouldBeRawString:DimacsTest.kt:DimacsTest$"c comment\r\np cnf 3 2\n1 -2 0\n2 3 0\n"</ID>
+    <ID>StringShouldBeRawString:DimacsTest.kt:DimacsTest$"h 1 0\n4 0\n2 -1 0\n"</ID>
+    <ID>StringShouldBeRawString:EncoderRoutingTest.kt:EncoderRoutingTest$"ROWS\n N COST\n E LINK\n E FIX\nCOLUMNS\n M0 'MARKER' 'INTORG'\n" + " X LINK 0.1\n M1 'MARKER' 'INTEND'\n R LINK -0.3\n R FIX 1\n" + "RHS\n B LINK 0\n B FIX 1\nBOUNDS\n LI B X 0\n UI B X 4\n FR B R\nENDATA"</ID>
+    <ID>StringShouldBeRawString:FiniteNumericalCompanionsTest.kt:FiniteNumericalCompanionsTest$"ROWS\n N COST\n E BALANCE\nCOLUMNS\n M0 'MARKER' 'INTORG'\n" + " X COST 1 BALANCE 1\n Y BALANCE -0.2\n M1 'MARKER' 'INTEND'\n" + "BOUNDS\n UP B X 1\n UP B Y 5\nENDATA\n"</ID>
+    <ID>StringShouldBeRawString:FlatZincBoolConstraintsTest.kt:FlatZincBoolConstraintsTest$"var bool: a;\nvar bool: b;\nvar bool: c;\n$constraints\nsolve satisfy;"</ID>
+    <ID>StringShouldBeRawString:FlatZincCompilerTest.kt:FlatZincCompilerTest$"var 0..4: x;\nvar 0..4: y;\nconstraint int_lin_le([1,1],[x,y],4);\nsolve satisfy;\n"</ID>
+    <ID>StringShouldBeRawString:FlatZincCompilerTest.kt:FlatZincCompilerTest$"var 1..3: x;\nvar 1..3: y;\nconstraint not_a_real_builtin(x, y);\nsolve satisfy;"</ID>
+    <ID>StringShouldBeRawString:FlatZincLexerTest.kt:FlatZincLexerTest$"\"hello \\\"world\\\"\\n\""</ID>
+    <ID>StringShouldBeRawString:FlatZincLexerTest.kt:FlatZincLexerTest$"hello \"world\"\n"</ID>
+    <ID>StringShouldBeRawString:FlatZincSolutionWriterTest.kt:FlatZincSolutionWriterTest$"float: x; output [show(x), \"\\n\"];"</ID>
+    <ID>StringShouldBeRawString:LeafRealCompletionTest.kt:LeafRealCompletionTest$"OBJSENSE\n MAX\nROWS\n N COST\n L R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n" + " I COST 0\n M1 'MARKER' 'INTEND'\n X COST 1 R 1\nRHS\n RHS R 0.2\n" + "BOUNDS\n BV B I\n UP B X 1\nINDICATORS\n IF R I 1\nENDATA\n"</ID>
+    <ID>StringShouldBeRawString:LeafRealCompletionTest.kt:LeafRealCompletionTest$"ROWS\n N COST\n E R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n I R 1\n" + " M1 'MARKER' 'INTEND'\n X COST 0.1 R 3\nRHS\n RHS R 1\n" + "BOUNDS\n BV B I\n UP B X 1\nENDATA\n"</ID>
+    <ID>StringShouldBeRawString:LinearSourceBoundTest.kt:LinearSourceBoundTest$"ROWS\n N COST\n G R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n X COST 1 R 1\n" + " M1 'MARKER' 'INTEND'\n Y R 1\nRHS\n RHS R 0.5\n" + "BOUNDS\n BV B X\n UP B Y 1\nENDATA"</ID>
+    <ID>StringShouldBeRawString:LinearSourceExecutionTest.kt:LinearSourceExecutionTest$"ROWS\n N COST\n E BALANCE\nCOLUMNS\n M0 'MARKER' 'INTORG'\n" + " X COST 1 BALANCE 1\n Y BALANCE -0.2\n M1 'MARKER' 'INTEND'\n" + "BOUNDS\n FX B X 1\n FX B Y 5\nENDATA\n"</ID>
+    <ID>StringShouldBeRawString:LinearSourceExecutionTest.kt:LinearSourceExecutionTest$"ROWS\n N COST\n E R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n I R 2\n M1 'MARKER' 'INTEND'\n" + " X COST 1\nRHS\n RHS R 1\nBOUNDS\n FR B I\n FR B X\nENDATA\n"</ID>
+    <ID>StringShouldBeRawString:LinearSourceExecutionTest.kt:LinearSourceExecutionTest$"ROWS\n N COST\n G R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n I COST 0\n M1 'MARKER' 'INTEND'\n" + " X COST 1 R 1\nRHS\n RHS R 2\nBOUNDS\n $bounds\n LO B X 0\nINDICATORS\n IF R I $trigger\nENDATA\n"</ID>
+    <ID>StringShouldBeRawString:LinearSourceExecutionTest.kt:LinearSourceExecutionTest$"ROWS\n N COST\n G R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n I R 1\n M1 'MARKER' 'INTEND'\n" + " X COST 1 R 1\nBOUNDS\n LI B I 0\n FR B X\nENDATA\n"</ID>
+    <ID>StringShouldBeRawString:LpBoundingContinuousTest.kt:LpBoundingContinuousTest$"NAME SOURCE\nOBJSENSE\n $sense\nROWS\n N COST\nCOLUMNS\n" + " M0 'MARKER' 'INTORG'\n I COST 0.125\n M1 'MARKER' 'INTEND'\n X COST 0.5\n" + "RHS\n R COST -0.375\nBOUNDS\n LO B I 0\n UP B I 1\n" + " LO B X 0.25\n UP B X 1.25\nENDATA"</ID>
+    <ID>StringShouldBeRawString:LpClaimTest.kt:LpClaimTest$"NAME CLAIM\nROWS\n N COST\n E ROW\nCOLUMNS\n X COST 1 ROW 2\n" + "RHS\n R ROW 3\nBOUNDS\n UP B X 10\nENDATA"</ID>
+    <ID>StringShouldBeRawString:LpTest.kt:LpTest$"Minimize\n [ x ^ 2 ]\nSubject To\nEnd"</ID>
+    <ID>StringShouldBeRawString:LpTest.kt:LpTest$"Subject To\n b = 1 -> [ x^2 ] &lt;= 4\nEnd\n"</ID>
+    <ID>StringShouldBeRawString:MpsCompilerExactTest.kt:MpsCompilerExactTest$"ROWS\n E R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n I R 0.1\n" + " M1 'MARKER' 'INTEND'\n X R 0.2\nRHS\n RHS R 0.3\n" + "BOUNDS\n FR B I\n FR B X\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsCompilerExactTest.kt:MpsCompilerExactTest$"ROWS\n E R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n I R 0.1\n" + " M1 'MARKER' 'INTEND'\nRHS\n RHS R 0.15\nBOUNDS\n FR B I\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsCompilerExactTest.kt:MpsCompilerExactTest$"ROWS\n E R\nCOLUMNS\n X R 0.1\nRHS\n RHS R 0.3\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsCompilerExactTest.kt:MpsCompilerExactTest$"ROWS\n E R\nCOLUMNS\n" + (0 until 100).joinToString("\n") { " X$it R 0.0000000000000000001" } + "\nRHS\n RHS R 0.00000000000000001\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsCompilerExactTest.kt:MpsCompilerExactTest$"ROWS\n N COST\n E ROW\nCOLUMNS\n X ROW 0.1\n X ROW 0.2\n" + " Y ROW -0.3\nRHS\n R ROW 0\nBOUNDS\n FR B X\n FR B Y\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsCompilerExactTest.kt:MpsCompilerExactTest$"ROWS\n N COST\n E ROW\nCOLUMNS\n X ROW 0.1\nRHS\n R ROW 0.3\n" + "BOUNDS\n LO B X 0.1\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsCompilerExactTest.kt:MpsCompilerExactTest$"ROWS\n N COST\n E ROW\nCOLUMNS\n X ROW 0.1\nRHS\n R ROW 0.3\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsCompilerExactTest.kt:MpsCompilerExactTest$"ROWS\n N COST\n E R\nCOLUMNS\n X R 0.1\nRHS\n RHS R 0.3 COST 3\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsCompilerExactTest.kt:MpsCompilerExactTest$"ROWS\n N COST\n G R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n I COST -1 R -0.1\n" + " M1 'MARKER' 'INTEND'\n X R 1\nBOUNDS\n LI B I 0\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsCompilerExactTest.kt:MpsCompilerExactTest$"ROWS\n N COST\nCOLUMNS\n M0 'MARKER' 'INTORG'\n I COST $coefficient\n" + " M1 'MARKER' 'INTEND'\nBOUNDS\n FX B I 1\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsCompilerExactTest.kt:MpsCompilerExactTest$"ROWS\n N COST\nCOLUMNS\n M0 'MARKER' 'INTORG'\n X COST 0\n" + " M1 'MARKER' 'INTEND'\nBOUNDS\n LO B X 9223372036854775809\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsCompilerExactTest.kt:MpsCompilerExactTest$"ROWS\n N COST\nCOLUMNS\n X COST 0.1\n Y COST 0.2\n" + "RHS\n R COST -0.3\nBOUNDS\n FR B X\n FR B Y\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsCompilerExactTest.kt:MpsCompilerExactTest$"ROWS\n N COST\nCOLUMNS\n X COST 0\nBOUNDS\n LO B X 0.1\n UP B X 0.2\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsCompilerLoweringTest.kt:MpsCompilerLoweringTest$"OBJSENSE\n MAX\nROWS\n N COST\nCOLUMNS\n M0 'MARKER' 'INTORG'\n X COST 3\n" + " M1 'MARKER' 'INTEND'\nRHS\n RHS COST 7\nBOUNDS\n LO B X 2\n UP B X 8\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsCompilerLoweringTest.kt:MpsCompilerLoweringTest$"ROWS\n E C\nCOLUMNS\n X C 0.9\n M0 'MARKER' 'INTORG'\n Y C 1\n" + " M1 'MARKER' 'INTEND'\nRHS\n R C 54\nBOUNDS\n UP B X 100\n UI B Y 10\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsCompilerLoweringTest.kt:MpsCompilerLoweringTest$"ROWS\n L C0\n L C1\nCOLUMNS\n M0 'MARKER' 'INTORG'\n" + " B C0 0 C1 0\n X C0 1 C1 1\n M1 'MARKER' 'INTEND'\nRHS\n RHS C0 3 C1 3\n" + "BOUNDS\n UP B B 2\n UP B X 5\nINDICATORS\n IF C0 B 0\n IF C1 B 1\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsCompilerLoweringTest.kt:MpsCompilerLoweringTest$"ROWS\n L C1\nCOLUMNS\n X C1 1\n Y C1 0\nRHS\n RHS C1 99999999999999999999\n" + "BOUNDS\n UP B X 99999999999999999999\n UP B Y 100000000000000000000\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsCompilerLoweringTest.kt:MpsCompilerLoweringTest$"ROWS\n L C\nCOLUMNS\n M0 'MARKER' 'INTORG'\n B C 0\n X C 1\n M1 'MARKER' 'INTEND'\n" + "RHS\n RHS C 5\nRANGES\n RG C 2\nBOUNDS\n BV B B\n UP B X 7\nINDICATORS\n IF C B 1\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsCompilerLoweringTest.kt:MpsCompilerLoweringTest$"ROWS\n N COST\n E C1\nCOLUMNS\n M0 'MARKER' 'INTORG'\n" + " X COST 1 C1 9007199254740992\n Y COST 2 C1 9007199254740993\n M1 'MARKER' 'INTEND'\n" + "RHS\n RHS C1 9999999999999999999\nBOUNDS\n LO B X 1\n" + " UP B X 1.000000000000000055511151231257827021181583404541015625\n" + " UP B Y 9999999999999999999\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsCompilerLoweringTest.kt:MpsCompilerLoweringTest$"ROWS\n N COST\n L C1\n L C2\nCOLUMNS\n" + " X COST 9007199254740993 C1 1\n Y C2 1\n" + "RHS\n RHS C1 9007199254740993 C2 3\n" + "BOUNDS\n UP B X 9007199254740993\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsCompilerLoweringTest.kt:MpsCompilerLoweringTest$"ROWS\n N COST\n L C1\nCOLUMNS\n M0 'MARKER' 'INTORG'\n X COST 2 C1 1\n" + " M1 'MARKER' 'INTEND'\nRHS\n RHS C1 4\nBOUNDS\n UP B X 3\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsCompilerLoweringTest.kt:MpsCompilerLoweringTest$"ROWS\n N COST\n L C1\nCOLUMNS\n X COST 3 C1 2\nRHS\n RHS C1 5\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsCompilerLoweringTest.kt:MpsCompilerLoweringTest$"ROWS\n N COST\n L R\nCOLUMNS\n M1 'MARKER' 'INTORG'\n X R 1\n Y R 0.12345678901234567\n" + " M2 'MARKER' 'INTEND'\nRHS\n RHS R 1\nBOUNDS\n UP BND X 1\n UP BND Y 1\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsCompilerLoweringTest.kt:MpsCompilerLoweringTest$"ROWS\n N COST\n L R\nCOLUMNS\n M1 'MARKER' 'INTORG'\n X R 1e18\n Y R 0.001\n M2 'MARKER' 'INTEND'\n" + "RHS\n RHS R 1e18\nBOUNDS\n UP BND X 1\n UP BND Y 1\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsCompilerRoutingTest.kt:MpsCompilerRoutingTest$"ROWS\n N COST\n G R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n I COST $objective R 1\n J COST 0\n" + " M1 'MARKER' 'INTEND'\n X R $coefficient\nRHS\n RHS R 0.1\n" + "BOUNDS\n LI B I 0\n UI B I 1\n LI B J 0\n UI B J 1\n LO B X 0\n UP B X 1\n" + indicator + "ENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsCompilerRoutingTest.kt:MpsCompilerRoutingTest$"ROWS\n N COST\n L R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n I COST 0\n X COST 1 R 1\n" + " M1 'MARKER' 'INTEND'\nRHS\n RHS R 2\nBOUNDS\n FX B I $trigger\n LI B X 0\n" + "INDICATORS\n IF R I $trigger\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsCompilerSolveTest.kt:MpsCompilerSolveTest$"ROWS\n N COST\n G R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n X R 1\n" + " M1 'MARKER' 'INTEND'\nRHS\n RHS R 2\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsCompilerSourceTest.kt:MpsCompilerSourceTest$"OBJSENSE\n MAX\nROWS\n N COST\n E R\nCOLUMNS\n X COST 0.5 R 1\n" + "RHS\n RHS R 2 COST 3\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsCompilerSourceTest.kt:MpsCompilerSourceTest$"ROWS\n E R\nCOLUMNS\n X R 1.00000000000000011\nRHS\n RHS R 1000000000\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsCompilerSourceTest.kt:MpsCompilerSourceTest$"ROWS\n N COST\n E DEF\nCOLUMNS\n M0 'MARKER' 'INTORG'\n X DEF -10000000000000001\n" + " M1 'MARKER' 'INTEND'\n Z COST 1 DEF 1\nBOUNDS\n BV B X\n FR B Z\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsCompilerSourceTest.kt:MpsCompilerSourceTest$"ROWS\n N COST\n E DEF\nCOLUMNS\n M0 'MARKER' 'INTORG'\n X DEF -1\n" + " M1 'MARKER' 'INTEND'\n Z COST 1 DEF 1.0000000000000001\n" + "BOUNDS\n BV B X\n FR B Z\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsCompilerSourceTest.kt:MpsCompilerSourceTest$"ROWS\n N COST\n E DEF\nCOLUMNS\n M0 'MARKER' 'INTORG'\n X DEF -1\n" + " M1 'MARKER' 'INTEND'\n Z COST 1 DEF 2\nBOUNDS\n BV B X\n FR B Z\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsCompilerSourceTest.kt:MpsCompilerSourceTest$"ROWS\n N COST\n E DEF\nCOLUMNS\n M0 'MARKER' 'INTORG'\n X DEF -1e30\n" + " M1 'MARKER' 'INTEND'\n Z COST 1 DEF 1e30\nRHS\n RHS DEF 1e30\n" + "BOUNDS\n BV B X\n FR B Z\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsCompilerSourceTest.kt:MpsCompilerSourceTest$"ROWS\n N COST\n E DEF\nCOLUMNS\n M0 'MARKER' 'INTORG'\n X DEF -2.0000000000000002\n" + " M1 'MARKER' 'INTEND'\n Z COST 1 DEF 1.0000000000000001\nBOUNDS\n BV B X\n FR B Z\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsCompilerSourceTest.kt:MpsCompilerSourceTest$"ROWS\n N COST\n E DEF\nCOLUMNS\n M0 'MARKER' 'INTORG'\n X DEF -3\n" + " M1 'MARKER' 'INTEND'\n Z COST 1 DEF 1\nBOUNDS\n BV B X\n FR B Z\n" + "INDICATORS\n IF DEF X 1\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsCompilerSourceTest.kt:MpsCompilerSourceTest$"ROWS\n N COST\n E DEF\nCOLUMNS\n M0 'MARKER' 'INTORG'\n X DEF -3\n" + " M1 'MARKER' 'INTEND'\n Z COST 1 DEF 1\nRHS\n RHS DEF 2\n" + "BOUNDS\n BV B X\n FR B Z\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsCompilerSourceTest.kt:MpsCompilerSourceTest$"ROWS\n N COST\n E DEF\nCOLUMNS\n M0 'MARKER' 'INTORG'\n X DEF -3\n" + " M1 'MARKER' 'INTEND'\n Z COST 10000000000000001 DEF 1\nBOUNDS\n BV B X\n FR B Z\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsCompilerSourceTest.kt:MpsCompilerSourceTest$"ROWS\n N COST\n E R\nCOLUMNS\n X COST 0.10000000000000000001 R 3\nRHS\n RHS R 1\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsCompilerSourceTest.kt:MpsCompilerSourceTest$"ROWS\n N COST\n E R\nCOLUMNS\n X COST 1 R 1\nRHS\n RHS R 1\nBOUNDS\n LO B X 0\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsCompilerSourceTest.kt:MpsCompilerSourceTest$"ROWS\n N COST\n E R\nCOLUMNS\n X COST 1 R 3.0000000000000001\nRHS\n RHS R 1\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsCompilerSourceTest.kt:MpsCompilerSourceTest$"ROWS\n N COST\n E R\nCOLUMNS\n X COST 1 R 3\nRHS\n RHS R 1\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsCompilerSourceTest.kt:MpsCompilerSourceTest$"ROWS\n N COST\n G R\nCOLUMNS\n X COST 1 R 1\nRHS\n RHS R 1\nBOUNDS\n UP BND X 10\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsCompilerSourceTest.kt:MpsCompilerSourceTest$"ROWS\n N COST\n G R\nCOLUMNS\n Y COST 1e5 R 1\n X COST 99999.9999999701976776123046875 R 1\n" + "RHS\n RHS R 1\nBOUNDS\n FR BND Y\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsCompilerSourceTest.kt:MpsCompilerSourceTest$"ROWS\n N COST\n L R\nCOLUMNS\n X COST 1 R 1e308\n X R 1e308\nRHS\n RHS R 1\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsCompilerSourceTest.kt:MpsCompilerSourceTest$"ROWS\n N COST\n L R\nCOLUMNS\n X COST 1 R 1e308\n Y COST 1 R -1e308\nRHS\n RHS R 0\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsCompilerSourceTest.kt:MpsCompilerSourceTest$"ROWS\n N COST\nCOLUMNS\n M0 'MARKER' 'INTORG'\n I COST 1\n" + " M1 'MARKER' 'INTEND'\nBOUNDS\n FR B I\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsCompilerSourceTest.kt:MpsCompilerSourceTest$"ROWS\n N COST\nCOLUMNS\n M0 'MARKER' 'INTORG'\n X COST 1\n" + " M1 'MARKER' 'INTEND'\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsCompilerSourceTest.kt:MpsCompilerSourceTest$"ROWS\n N COST\nCOLUMNS\n MARK0 'MARKER' 'INTORG'\n X COST 1\n" + " MARK1 'MARKER' 'INTEND'\n Y COST 0.333333333333333\n" + "BOUNDS\n UP BND X 10000\n UP BND Y 1\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsCompilerSourceTest.kt:MpsCompilerSourceTest$"ROWS\n N COST\nCOLUMNS\n X COST 1\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsLinearSourceTest.kt:MpsLinearSourceTest$"OBJSENSE\n MAX\nROWS\n N COST\n G R\nCOLUMNS\n" + " X COST 9007199254740993 R 0.2\nRHS\n RHS COST 0.7 R 0.3\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsLinearSourceTest.kt:MpsLinearSourceTest$"ROWS\n L R\nCOLUMNS\n X R 1\n Y R 1\nRHS\n RHS R 2\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsLinearSourceTest.kt:MpsLinearSourceTest$"ROWS\n N COST\n E R\nCOLUMNS\n X COST 0.1 R 0.2\nRHS\n RHS R 0.3\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsLinearSourceTest.kt:MpsLinearSourceTest$"ROWS\n N COST\n G R\nCOLUMNS\n X COST 0.1 R 0.3\nRHS\n RHS COST 0.7 R 1\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsLinearSourceTest.kt:MpsLinearSourceTest$"ROWS\n N COST\n L R\nCOLUMNS\n X COST 0.1 R 0.2\nRHS\n RHS R 0.3\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsLinearSourceTest.kt:MpsLinearSourceTest$"ROWS\n N COST\nCOLUMNS\n M0 'MARKER' 'INTORG'\n I COST 1\n M1 'MARKER' 'INTEND'\n" + " X COST 1\n Y COST 1\nBOUNDS\n UP B Y 5\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsLinearSourceTest.kt:MpsLinearSourceTest$"ROWS\n N COST\nCOLUMNS\n X COST 0.1\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsLinearSourceTest.kt:MpsLinearSourceTest$"ROWS\n N COST\nCOLUMNS\n X COST 1\n Y COST 1\n" + "BOUNDS\n UP B Y 100000000000000000000\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsLinearSourceTest.kt:MpsLinearSourceTest$"ROWS\n N COST\nCOLUMNS\n X COST 1\nBOUNDS\n UP B X 1\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsModelTest.kt:MpsModelTest$"ROWS\n N COST\n L R1\n L R2\n L R3\nCOLUMNS\n" + " X R1 9007199254740993 R2 9007199254740992\n Y R3 9007199254740992\n Z COST 1\n W COST 1\n" + "RHS\n RHS R1 9007199254740993 R2 9007199254740992\n RHS R3 9007199254740992\n" + "BOUNDS\n UP B X 9007199254740993\n UP B Y 9007199254740992\n UP B Z 9007199254740992\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsModelTest.kt:MpsModelTest$"ROWS\n N COST\n L R\nCOLUMNS\n X R -1e-400\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsModelTest.kt:MpsModelTest$"ROWS\n N COST\n L R\nCOLUMNS\n X R 9007199254740993\n" + "RHS\n RHS R 9007199254740993\nBOUNDS\n UP B X 9007199254740993\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsSemanticsTest.kt:MpsSemanticsTest$"ROWS\n E R\nCOLUMNS\n X R 10000000000000001\n Y R -10000000000000000\nRHS\n RHS R 0\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsSemanticsTest.kt:MpsSemanticsTest$"ROWS\n E R\nCOLUMNS\n X R 1\nRHS\n RHS R 1\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsSemanticsTest.kt:MpsSemanticsTest$"ROWS\n E R\nCOLUMNS\n X R 1\nRHS\n RHS R 9007199254740993\n" + "BOUNDS\n LI B X 0\n UI B X 9007199254740994\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsSemanticsTest.kt:MpsSemanticsTest$"ROWS\n L R\nCOLUMNS\n X R 0\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsSemanticsTest.kt:MpsSemanticsTest$"ROWS\n N COST\n E R\nCOLUMNS\n X COST 0.1 R 1\nRHS\n RHS R 100\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsSemanticsTest.kt:MpsSemanticsTest$"ROWS\n N COST\n E R\nCOLUMNS\n X COST 0.10000000000000000001 R 3\nRHS\n RHS R 1\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsSemanticsTest.kt:MpsSemanticsTest$"ROWS\n N COST\n E R\nCOLUMNS\n X R 1\n I COST 0\nRHS\n RHS R 1\n" + "BOUNDS\n BV B I\nINDICATORS\n IF R I 1\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsSemanticsTest.kt:MpsSemanticsTest$"ROWS\n N COST\n E R\nCOLUMNS\n X R 1\n Y R -1\nRHS\n RHS R 0\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsSemanticsTest.kt:MpsSemanticsTest$"ROWS\n N COST\n E R\nCOLUMNS\n X R 1\nRHS\n RHS R 1\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsSemanticsTest.kt:MpsSemanticsTest$"ROWS\n N COST\n E R\nCOLUMNS\n X R 3.0000000000000001\nRHS\n RHS R 1\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsSemanticsTest.kt:MpsSemanticsTest$"ROWS\n N COST\n G R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n I COST 0\n" + " M1 'MARKER' 'INTEND'\n X COST 1 R 1\nINDICATORS\n IF R I 1\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsSemanticsTest.kt:MpsSemanticsTest$"ROWS\n N COST\n L R\nCOLUMNS\n X COST 1 R $coefficient\nRHS\n RHS R 1\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsSemanticsTest.kt:MpsSemanticsTest$"ROWS\n N COST\n L R\nCOLUMNS\n X COST 1 R -1\n Y COST 1 R -1e-16\n Z R 0\nRHS\n RHS R 1\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsSemanticsTest.kt:MpsSemanticsTest$"ROWS\n N COST\n L R\nCOLUMNS\n X COST 1 R 1e100\n Y COST 1 R 1e-20\nRHS\n RHS R 1\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsSemanticsTest.kt:MpsSemanticsTest$"ROWS\n N COST\n L R\nCOLUMNS\n X COST 1e100 R 1\n Y COST 1e-20 R 1\nRHS\n RHS R 1\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsSemanticsTest.kt:MpsSemanticsTest$"ROWS\n N COST\nCOLUMNS\n M0 'MARKER' 'INTORG'\n I COST 1\n M1 'MARKER' 'INTEND'\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsSemanticsTest.kt:MpsSemanticsTest$"ROWS\n N COST\nCOLUMNS\n X COST 0.1\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsSemanticsTest.kt:MpsSemanticsTest$"ROWS\n N COST\nCOLUMNS\n X COST 0\nBOUNDS\n BV B X\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsSemanticsTest.kt:MpsSemanticsTest$"ROWS\n N COST\nCOLUMNS\n X COST 0\nBOUNDS\n LO B X 0.1\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsSemanticsTest.kt:MpsSemanticsTest$"ROWS\n N COST\nCOLUMNS\n X COST 1\nBOUNDS\n UP B X 1e25\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsSemanticsTest.kt:MpsSemanticsTest$"ROWS\n N COST\nCOLUMNS\n X COST 1\nBOUNDS\n UP B X 1e400\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsSemanticsTest.kt:MpsSemanticsTest$"ROWS\n N COST\nCOLUMNS\n X COST 1\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsSemanticsTest.kt:MpsSemanticsTest$"ROWS\n N COST\nCOLUMNS\n$columns\nBOUNDS\n $range\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsTest.kt:MpsTest$"ROWS\n E R\nCOLUMNS\n X R 1\nRHS\n RHS R 1e400\nRANGES\n RNG R -1e400\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsTest.kt:MpsTest$"ROWS\n L C1\n G C1\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsTest.kt:MpsTest$"ROWS\n L C1\nCOLUMNS\n X1 C1 1e400\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsTest.kt:MpsTest$"ROWS\n L C1\nCOLUMNS\n X1 C1 NaN\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsTest.kt:MpsTest$"ROWS\n N COST\n $type C1\nCOLUMNS\n X1 COST 1.0 C1 1.0\n" + "RHS\n RHS C1 10.0\nRANGES\n RNG C1 $range\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsTest.kt:MpsTest$"ROWS\n N COST\n E C1\nCOLUMNS\n X COST 0.1 C1 9.007199254740993D15\n" + "RHS\n RHS C1 1.208925819614629174706176E24\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsTest.kt:MpsTest$"ROWS\n N COST\n L C1\nCOLUMNS\n X1 COST 1.0 C1 1.0\n B1 COST 0.0\n" + "BOUNDS\n BV BND B1\nINDICATORS\n IF C1 B1 $value\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsTest.kt:MpsTest$"ROWS\n N COST\n L C1\nCOLUMNS\n X1 COST 1.0 C1 1.0\n B1 COST 0.0\n" + "BOUNDS\n UP BND B1 1\nINDICATORS\n IF C1 B1 1\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsTest.kt:MpsTest$"ROWS\n N COST\n L C1\nCOLUMNS\n X1 COST 1.0 C1 1.0\n B1 COST 0.0\nBOUNDS\n BV BND B1\n"</ID>
+    <ID>StringShouldBeRawString:MpsTest.kt:MpsTest$"ROWS\n N COST\nCOLUMNS\n M0 'MARKER' 'INTORG'\n X COST 1\n" + " M1 'MARKER' 'INTEND'\n Y COST 1\n${bounds}ENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsTest.kt:MpsTest$"ROWS\n N COST\nCOLUMNS\n M0 'MARKER' 'INTORG'\n X COST 1\n" + " M1 'MARKER' 'INTEND'\nBOUNDS\n $bound\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsTest.kt:MpsTest$"ROWS\n N COST\nCOLUMNS\n X COST $token\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsTest.kt:MpsTest$"ROWS\n N COST\nCOLUMNS\n X COST -0.0\n X COST -0.0\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsTest.kt:MpsTest$"ROWS\n N COST\nCOLUMNS\n X COST 1e308\n X COST 1e308\n X COST -1e308\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsTest.kt:MpsTest$"ROWS\n N COST\nCOLUMNS\n X COST 1e308\n X COST 1e308\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsTest.kt:MpsTest$"ROWS\n N COST\nCOLUMNS\n X1 COST 1\nBOUNDS\n UP X1\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsToleranceQualificationTest.kt:MpsToleranceQualificationTest$"OBJSENSE\n MAX\nROWS\n N COST\n G R\nCOLUMNS\n X COST 1 R -2\nRHS\n RHS R 4\n" + "BOUNDS\n FR B X\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsToleranceQualificationTest.kt:MpsToleranceQualificationTest$"ROWS\n N COST\n E R\nCOLUMNS\n X COST 1 R 3.0000000000000001\nRHS\n RHS R 1\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsToleranceQualificationTest.kt:MpsToleranceQualificationTest$"ROWS\n N COST\n G A\n L B\nCOLUMNS\n M0 'MARKER' 'INTORG'\n I COST 0\n" + " M1 'MARKER' 'INTEND'\n X A 1 B 1\nRHS\n RHS A 0.2 B 0.1\n" + "BOUNDS\n FX BN I 1\n LO BN X 0\n UP BN X 1\n" + "INDICATORS\n IF A I 1\n IF B I 1\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsToleranceQualificationTest.kt:MpsToleranceQualificationTest$"ROWS\n N COST\n G R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n I COST 0\n" + " M1 'MARKER' 'INTEND'\n X COST 1 R 1\nRHS\n RHS R 2\n" + "BOUNDS\n FR B X\nINDICATORS\n IF R I 1\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsToleranceQualificationTest.kt:MpsToleranceQualificationTest$"ROWS\n N COST\n G R\nCOLUMNS\n X COST 0\nRHS\n RHS R $bound\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsToleranceQualificationTest.kt:MpsToleranceQualificationTest$"ROWS\n N COST\n G R\nCOLUMNS\n X COST 1 R 1\nRHS\n RHS R $lower\nBOUNDS\n FR B X\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsToleranceQualificationTest.kt:MpsToleranceQualificationTest$"ROWS\n N COST\n L R\nCOLUMNS\n I COST 1 R 1\nBOUNDS\n LI B I 0\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsToleranceQualificationTest.kt:MpsToleranceQualificationTest$"ROWS\n N COST\n L R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n I COST 1 R 0.125\n" + " J R 0.25\n M1 'MARKER' 'INTEND'\nRHS\n RHS R 0.1875\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsToleranceQualificationTest.kt:MpsToleranceQualificationTest$"ROWS\n N COST\n L R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n I COST 1 R 0.1\n" + " J R 0.2\n M1 'MARKER' 'INTEND'\nRHS\n RHS R 0.15\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsToleranceQualificationTest.kt:MpsToleranceQualificationTest$"ROWS\n N COST\n L R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n I COST 1 R 1000000000\n" + " J R -1000000000\n M1 'MARKER' 'INTEND'\nRHS\n RHS R -1\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsToleranceQualificationTest.kt:MpsToleranceQualificationTest$"ROWS\n N COST\nCOLUMNS\n M0 'MARKER' 'INTORG'\n I COST 1\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsToleranceQualificationTest.kt:MpsToleranceQualificationTest$"ROWS\n N COST\nCOLUMNS\n X COST 0\nBOUNDS\n LO B X 1\n UP B X 0\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsToleranceQualificationTest.kt:MpsToleranceQualificationTest$"ROWS\n N COST\nCOLUMNS\n X COST 1\nENDATA"</ID>
+    <ID>StringShouldBeRawString:OpbTest.kt:OpbTest$";;soft: 5; min: +2 ~x+2 x1\r\n" + " * x99 in a comment\r\n" + " -9223372036854775808 x3 +9223372036854775808 x3;\n" + "[3] +9223372036854775808 ~x+2 x1 -1 x7 >= 9223372036854775808; -1 x4 = -1;"</ID>
+    <ID>StringShouldBeRawString:OznLexerTest.kt:OznLexerTest$"a\n= 1;\n\nx"</ID>
+    <ID>StringShouldBeRawString:OznParserTest.kt:OznParserTest$"output [\"a\"]; output [\"b\"];"</ID>
+    <ID>StringShouldBeRawString:ResumableMinimizeRealLeafTest.kt:ResumableMinimizeRealLeafTest$"NAME TREE\nOBJSENSE\n $sense\nROWS\n N COST\n E R\nCOLUMNS\n" + " M0 'MARKER' 'INTORG'\n I COST 1 R 1\n M1 'MARKER' 'INTEND'\n" + " X COST 10 R 2\nRHS\n RHS R 2 COST -3\nBOUNDS\n" + " BV B I\n LO B X 0.25\n UP B X 1.25\nENDATA"</ID>
+    <ID>StringShouldBeRawString:SmtLibSessionTest.kt:SmtLibSessionTest$"(echo \"a \"\"quote\"\"\") (declare-const |a (b)| Bool)"</ID>
+    <ID>StringShouldBeRawString:SmtQfCommandConformanceTest.kt:SmtQfCommandConformanceTest$"(echo \"a \"\"quoted\"\" value\")"</ID>
+    <ID>StringShouldBeRawString:SmtQfCommandConformanceTest.kt:SmtQfCommandConformanceTest$"\"a \"\"quoted\"\" value\""</ID>
+    <ID>StringShouldBeRawString:SourceExecutionPolicyTest.kt:SourceExecutionPolicyTest$"ROWS\n N COST\n E BALANCE\nCOLUMNS\n M0 'MARKER' 'INTORG'\n" + " X COST 1 BALANCE 1\n Y BALANCE -0.2\n M1 'MARKER' 'INTEND'\n" + "BOUNDS\n UP B X 1\n UP B Y 5\nENDATA\n"</ID>
+    <ID>StringShouldBeRawString:SourceSetupTest.kt:SourceSetupTest$"h 1 2 0\n2 0\n5 1 0\n7 -2 0\n3 -1 0\n"</ID>
+    <ID>StringShouldBeRawString:SourceSetupTest.kt:SourceSetupTest$"h 1 2 0\n9007199254740992 0\n1 1 0\n1 -2 0\n"</ID>
+    <ID>StringShouldBeRawString:WeightedClauseProofTest.kt:WeightedClauseProofTest$"h -1 0\nh -2 0\nh 3 0\n7 1 2 0\n11 2 3 0\n"</ID>
+    <ID>StringShouldBeRawString:WeightedClauseScoringTest.kt:WeightedClauseScoringTest$"11 1 2 0\n7 -1 3 0\n3 -2 0\n5 4 0\n"</ID>
+    <ID>StringShouldBeRawString:Xcsp3GlobalsTest.kt:Xcsp3GlobalsTest$"&lt;var id=\"day\">0..1&lt;/var>&lt;var id=\"v\">9&lt;/var>&lt;var id=\"index\">1..2&lt;/var>"</ID>
+  </CurrentIssues>
+</SmellBaseline>

@@ -60,35 +60,35 @@ internal object MiniZincInstaller {
 
     internal fun renderSolverConfig(executablePath: String): String = buildString {
         appendLine("{")
-        appendLine("  \"id\": \"${escapeJson(BuildInfo.ID)}\",")
-        appendLine("  \"name\": \"${escapeJson(BuildInfo.NAME)}\",")
-        appendLine("  \"description\": \"SMT-flavored finite-domain solver in Kotlin\",")
-        appendLine("  \"version\": \"${escapeJson(BuildInfo.VERSION)}\",")
-        appendLine("  \"mznlib\": \"../klause\",")
-        appendLine("  \"executable\": \"${escapeJson(executablePath)}\",")
-        appendLine("  \"tags\": [\"cp\", \"int\", \"finite-domain\"],")
-        appendLine("  \"stdFlags\": [\"-a\", \"-n\", \"-s\", \"-v\", \"-t\", \"-r\", \"-p\", \"-f\"],")
-        appendLine("  \"extraFlags\": [")
+        appendLine("""  "id": "${escapeJson(BuildInfo.ID)}",""")
+        appendLine("""  "name": "${escapeJson(BuildInfo.NAME)}",""")
+        appendLine("""  "description": "SMT-flavored finite-domain solver in Kotlin",""")
+        appendLine("""  "version": "${escapeJson(BuildInfo.VERSION)}",""")
+        appendLine("""  "mznlib": "../klause",""")
+        appendLine("""  "executable": "${escapeJson(executablePath)}",""")
+        appendLine("""  "tags": ["cp", "int", "finite-domain"],""")
+        appendLine("""  "stdFlags": ["-a", "-n", "-s", "-v", "-t", "-r", "-p", "-f"],""")
+        appendLine("""  "extraFlags": [""")
         appendLine(
-            "    [\"--engine\", \"Solving engine\", " +
-                "\"opt:mixed:backtrack:fixed:localsearch:alns\", \"mixed\"],",
+            """    ["--engine", "Solving engine", """ +
+                """"opt:mixed:backtrack:fixed:localsearch:alns", "mixed"],""",
         )
         appendLine(
-            "    [\"--presolve\", \"Presolve strength\", " +
-                "\"opt:default:off:conservative:aggressive\", \"default\"],",
+            """    ["--presolve", "Presolve strength", """ +
+                """"opt:default:off:conservative:aggressive", "default"],""",
         )
         appendLine(
-            "    [\"--lp\", \"LP relaxation ceiling\", " +
-                "\"opt:aggressive:default:conservative:off\", \"aggressive\"],",
+            """    ["--lp", "LP relaxation ceiling", """ +
+                """"opt:aggressive:default:conservative:off", "aggressive"],""",
         )
-        appendLine("    [\"--exact\", \"Certify LP deductions and real completions exactly\", \"bool\", \"false\"],")
-        appendLine("    [\"--reproducible\", \"Schedule work deterministically on one core\", \"bool\", \"false\"]")
+        appendLine("""    ["--exact", "Certify LP deductions and real completions exactly", "bool", "false"],""")
+        appendLine("""    ["--reproducible", "Schedule work deterministically on one core", "bool", "false"]""")
         appendLine("  ],")
-        appendLine("  \"supportsMzn\": false,")
-        appendLine("  \"supportsFzn\": true,")
-        appendLine("  \"needsSolns2Out\": true,")
-        appendLine("  \"needsMznExecutable\": false,")
-        appendLine("  \"needsStdlibDir\": false,")
+        appendLine("""  "supportsMzn": false,""")
+        appendLine("""  "supportsFzn": true,""")
+        appendLine("""  "needsSolns2Out": true,""")
+        appendLine("""  "needsMznExecutable": false,""")
+        appendLine("""  "needsStdlibDir": false,""")
         appendLine("  \"isGUIApplication\": false")
         appendLine("}")
     }

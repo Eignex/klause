@@ -1,8 +1,6 @@
 package com.eignex.klause.theory
 
 import com.eignex.klause.factor.global.AllDifferent
-import com.eignex.klause.lowering.allDifferentLinearFormula
-import com.eignex.klause.lowering.allDifferentPolynomialFormula
 
 internal object AllDifferentEncoder {
     val linear = Encoder(EncoderSupport.EQUIVALENT) { factor, encoding ->

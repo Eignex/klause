@@ -8,6 +8,11 @@ eignexBuild { jvmToolchain.set(25) }
 // The JVM test job passes -Plint=false because the lint job owns detekt and KDoc checks.
 eignexLint { enabled.set(providers.gradleProperty("lint").map(String::toBoolean).orElse(true)) }
 
+// Preserve exact whitespace and escapes in existing parser fixtures while checking new literals.
+detekt {
+    baseline.set(file("detekt-baseline.xml"))
+}
+
 tasks.withType<org.gradle.api.tasks.testing.AbstractTestTask>().configureEach {
     testLogging.events = testLogging.events + org.gradle.api.tasks.testing.logging.TestLogEvent.STARTED
     testLogging.info.events = testLogging.info.events + org.gradle.api.tasks.testing.logging.TestLogEvent.STARTED
@@ -16,17 +21,16 @@ tasks.withType<org.gradle.api.tasks.testing.AbstractTestTask>().configureEach {
 }
 
 // Coverage belongs to this solver; instrumenting dependencies adds startup work unrelated to its report.
-kover {
-    currentProject {
-        instrumentation {
-            includedClasses.add("com.eignex.klause.*")
-        }
+tasks.withType<Test>().configureEach {
+    extensions.configure<org.gradle.testing.jacoco.plugins.JacocoTaskExtension> {
+        includes = listOf("com.eignex.klause.*")
     }
 }
 
 eignexPublish {
     description.set("Kotlin solver for Boolean and integer constraint problems. Finds and samples satisfying solutions, picks the best under a weighted objective, and exports to CNF for external SAT engines.")
     githubRepo.set("Eignex/klause")
+    dokkaSourceLinkRef.set("main")
 }
 
 // Klause is published for the JVM and the Kotlin/Native compute hosts it ships a CLI for; those are
@@ -38,7 +42,7 @@ eignexPublish {
 val fullTargets = providers.gradleProperty("targets.full").isPresent
 val hostTarget = org.jetbrains.kotlin.konan.target.HostManager.hostOrNull
 
-val skemaPin = "0.4.1-20261215.102552-4"
+val skemaPin = "0.4.1-ci.50741204791.1-20261221.061428-1"
 
 kotlin {
     jvm()
@@ -117,18 +121,6 @@ dependencies {
             add("commonMainApi", "com.eignex:skema-$module:$skemaPin") {
                 version { strictly(skemaPin) }
             }
-        }
-    }
-}
-
-dokka {
-    dokkaSourceSets.configureEach {
-        sourceLink {
-            localDirectory.set(projectDir.resolve("src"))
-            val sub = projectDir.relativeTo(rootDir).invariantSeparatorsPath
-            val prefix = if (sub.isEmpty()) "src" else "$sub/src"
-            remoteUrl("https://github.com/Eignex/${rootProject.name}/blob/main/$prefix")
-            remoteLineSuffix.set("#L")
         }
     }
 }

@@ -201,7 +201,7 @@ internal object InstanceClassifier {
             }
 
             Format.JSON_SCHEMA -> {
-                if ("\"type\":\"number\"" in text || "\"type\": \"number\"" in text) {
+                if (""""type":"number"""" in text || """"type": "number"""" in text) {
                     add("linear-real")
                 } else {
                     add("finite-cp")

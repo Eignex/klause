@@ -149,7 +149,9 @@ containing [resource allowance](06-sessions.md#resource-allowances).
 [TheorySearchComponent](../klause/src/commonMain/kotlin/com/eignex/klause/theory/TheorySearchComponent.kt)
 define the batch contract and its search bridge. The encoders in
 [theory](../klause/src/commonMain/kotlin/com/eignex/klause/theory) translate source
-factors into theory formulas. Each theory lives in its own subpackage:
+factors into theory formulas. The linear and polynomial formula builders for
+`AllDifferent` and `DivMod` live with their encoders. They use shared arithmetic
+and expression helpers from `lowering`. Each theory lives in its own subpackage:
 `theory.qflra` (linear real, integer and mixed), `theory.qfnia`,
 `theory.qfnra` and `theory.transcendental`.
 

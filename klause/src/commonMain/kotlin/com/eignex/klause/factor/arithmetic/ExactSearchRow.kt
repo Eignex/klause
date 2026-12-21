@@ -1,4 +1,4 @@
-package com.eignex.klause.solver.pipeline
+package com.eignex.klause.factor.arithmetic
 
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FactorKind

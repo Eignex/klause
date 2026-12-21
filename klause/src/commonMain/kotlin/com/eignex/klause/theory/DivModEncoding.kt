@@ -1,4 +1,4 @@
-package com.eignex.klause.lowering
+package com.eignex.klause.theory
 
 import com.eignex.klause.factor.arithmetic.DivMod
 import com.eignex.klause.factor.arithmetic.DivisionConvention
@@ -7,9 +7,6 @@ import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.Term
-import com.eignex.klause.theory.EncodingAffineExpression
-import com.eignex.klause.theory.EncodingLinearTerm
-import com.eignex.klause.theory.LinearEncodingFormula
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
