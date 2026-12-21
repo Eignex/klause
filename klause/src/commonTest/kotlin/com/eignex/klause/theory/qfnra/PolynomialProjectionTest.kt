@@ -232,6 +232,78 @@ class PolynomialProjectionTest {
         }
     }
 
+    @Test
+    fun `cached principal subresultants reuse prior pairs across growing families`() {
+        val polynomials = (1..6).map { k ->
+            val offset = Polynomial.constant(BigFraction.ofLong(k.toLong()))
+            val linear = arithmetic.scale(arithmetic.multiply(x, y), BigFraction.ofLong(k.toLong()))
+            arithmetic.subtract(
+                arithmetic.add(arithmetic.power(y, 3), linear),
+                arithmetic.add(arithmetic.power(x, 2), offset),
+            )
+        }
+        var uncachedWork = 0L
+        val uncachedMeter = WorkMeter { uncachedWork += it }
+        val uncachedArithmetic = PolynomialArithmetic(object : ExecutionControl() {
+            override fun isCancelled(): Boolean = false
+            override val accounting: WorkMeter get() = uncachedMeter
+        })
+        val uncachedProjections = (1..polynomials.size).map { size ->
+            PolynomialProjection.compute(polynomials.take(size), 2, uncachedArithmetic)
+        }
+
+        var cachedWork = 0L
+        val cachedMeter = WorkMeter { cachedWork += it }
+        val cachedArithmetic = PolynomialArithmetic(object : ExecutionControl() {
+            override fun isCancelled(): Boolean = false
+            override val accounting: WorkMeter get() = cachedMeter
+        })
+        val cache = ProjectionSubresultantCache()
+        val cachedProjections = (1..polynomials.size).map { size ->
+            val pending = PolynomialProjection.prepare(
+                polynomials.take(size), 2, cachedArithmetic, subresultantCache = cache,
+            )
+            var projection: PolynomialProjection? = null
+            while (projection == null) projection = pending.next()
+            projection
+        }
+
+        for (i in polynomials.indices) {
+            for (level in 0..1) {
+                assertEquals(uncachedProjections[i].variable(level), cachedProjections[i].variable(level))
+                assertEquals(uncachedProjections[i].polynomials(level), cachedProjections[i].polynomials(level))
+            }
+        }
+        assertTrue(cachedWork * 2 < uncachedWork, "cached=$cachedWork uncached=$uncachedWork")
+    }
+
+    @Test
+    fun `cached principal subresultants keep required equation decisions local to each family`() {
+        val first = arithmetic.subtract(arithmetic.add(arithmetic.power(x, 2), arithmetic.power(y, 2)),
+            Polynomial.ONE)
+        val second = arithmetic.add(first, Polynomial.ONE)
+        val cache = ProjectionSubresultantCache()
+
+        fun run(required: List<Polynomial>): PolynomialProjection {
+            val pending = PolynomialProjection.prepare(
+                listOf(first, second), 2, arithmetic, required, subresultantCache = cache,
+            )
+            var projection: PolynomialProjection? = null
+            while (projection == null) projection = pending.next()
+            return projection
+        }
+
+        val unconstrained = run(emptyList())
+        val requiredBoth = run(listOf(first, second))
+        val unconstrainedAgain = run(emptyList())
+
+        assertFalse(unconstrained.inconsistentEquations)
+        assertTrue(requiredBoth.inconsistentEquations)
+        assertFalse(unconstrainedAgain.inconsistentEquations)
+        assertEquals(unconstrained.polynomials(0), unconstrainedAgain.polynomials(0))
+        assertEquals(unconstrained.polynomials(1), unconstrainedAgain.polynomials(1))
+    }
+
     private fun hasBoundary(projection: PolynomialProjection, at: BigFraction): Boolean =
         projection.polynomials(0).any { polynomial ->
             val specialized = arithmetic.substitute(polynomial, 0, Polynomial.constant(at))

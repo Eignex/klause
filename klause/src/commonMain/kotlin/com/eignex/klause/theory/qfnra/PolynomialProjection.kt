@@ -9,6 +9,33 @@ import com.eignex.klause.arithmetic.polynomial.forEachStored
 
 internal class PolynomialRootSection(val variable: Int, val polynomial: Polynomial, val degree: Int)
 
+internal class ProjectionSubresultantCache {
+    private data class SelfKey(val polynomial: Polynomial, val variable: Int)
+    private data class PairKey(val first: Polynomial, val second: Polynomial, val variable: Int)
+
+    private val discriminants = HashMap<SelfKey, List<Polynomial>>()
+    private val pairs = HashMap<PairKey, List<Polynomial>>()
+
+    fun getDiscriminant(polynomial: Polynomial, variable: Int): List<Polynomial>? =
+        discriminants[SelfKey(polynomial, variable)]
+
+    fun putDiscriminant(polynomial: Polynomial, variable: Int, result: List<Polynomial>) {
+        discriminants[SelfKey(polynomial, variable)] = result
+    }
+
+    fun getPair(first: Polynomial, second: Polynomial, variable: Int): List<Polynomial>? =
+        pairs[PairKey(first, second, variable)]
+
+    fun putPair(first: Polynomial, second: Polynomial, variable: Int, result: List<Polynomial>) {
+        pairs[PairKey(first, second, variable)] = result
+    }
+
+    fun clear() {
+        discriminants.clear()
+        pairs.clear()
+    }
+}
+
 internal class PolynomialProjection private constructor(
     private val levels: Array<List<Polynomial>>,
     private val variables: IntArray,
@@ -61,6 +88,7 @@ internal class PolynomialProjection private constructor(
             nonzeroPolynomials: List<Polynomial> = emptyList(),
             onElimination: ((Int, List<Polynomial>, Polynomial?) -> Unit)? = null,
             onRootSection: () -> Unit = {},
+            subresultantCache: ProjectionSubresultantCache? = null,
             onSection: () -> Unit = {},
         ): Iterator<PolynomialProjection?> = sequence {
             require(variableCount >= 0)
@@ -200,7 +228,7 @@ internal class PolynomialProjection private constructor(
                         continue
                     }
                     onElimination?.invoke(variable, top, root?.polynomial)
-                    val eliminated = eliminate(top, variable, arithmetic, root?.polynomial, required)
+                    val eliminated = eliminate(top, variable, arithmetic, root?.polynomial, required, subresultantCache)
                     var projected: ProjectionElimination? = null
                     while (projected == null) {
                         projected = eliminated.next()
@@ -370,6 +398,7 @@ private fun eliminate(
     arithmetic: PolynomialArithmetic,
     equation: Polynomial? = null,
     required: Set<Polynomial> = emptySet(),
+    subresultantCache: ProjectionSubresultantCache? = null,
 ): Iterator<ProjectionElimination?> = sequence {
     val projected = mutableListOf<Polynomial>()
     val necessary = LinkedHashSet<Polynomial>()
@@ -389,13 +418,18 @@ private fun eliminate(
         if (equation != null && polynomial != equation) continue
         for (reductum in reducta) {
             arithmetic.step()
-            val pending = arithmetic.preparePrincipalSubresultants(
-                reductum, arithmetic.derivative(reductum, variable), variable,
-            )
-            var result: List<Polynomial>? = null
-            while (result == null) {
-                result = pending.next()
-                if (result == null) yield(null)
+            val cached = subresultantCache?.getDiscriminant(reductum, variable)
+            val result = if (cached != null) cached else {
+                val pending = arithmetic.preparePrincipalSubresultants(
+                    reductum, arithmetic.derivative(reductum, variable), variable,
+                )
+                var computed: List<Polynomial>? = null
+                while (computed == null) {
+                    computed = pending.next()
+                    if (computed == null) yield(null)
+                }
+                subresultantCache?.putDiscriminant(reductum, variable, computed)
+                computed
             }
             projected.addAll(result)
             yield(null)
@@ -408,11 +442,16 @@ private fun eliminate(
             for (a in families[left]) {
                 for (b in families[right]) {
                     arithmetic.step()
-                    val pending = arithmetic.preparePrincipalSubresultants(a, b, variable)
-                    var result: List<Polynomial>? = null
-                    while (result == null) {
-                        result = pending.next()
-                        if (result == null) yield(null)
+                    val cached = subresultantCache?.getPair(a, b, variable)
+                    val result = if (cached != null) cached else {
+                        val pending = arithmetic.preparePrincipalSubresultants(a, b, variable)
+                        var computed: List<Polynomial>? = null
+                        while (computed == null) {
+                            computed = pending.next()
+                            if (computed == null) yield(null)
+                        }
+                        subresultantCache?.putPair(a, b, variable, computed)
+                        computed
                     }
                     projected.addAll(result)
                     if (a == polynomials[left] && b == polynomials[right] &&
