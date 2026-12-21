@@ -1,8 +1,5 @@
-package com.eignex.klause.formats.flatzinc
+package com.eignex.klause.formats.minizinc
 
-import com.eignex.klause.formats.minizinc.OznLexer
-import com.eignex.klause.formats.minizinc.OznParseException
-import com.eignex.klause.formats.minizinc.OznParser
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -49,7 +46,7 @@ class OznEvaluatorTest {
         )
         for ((expression, expected) in cases) {
             val out = render("output [show($expression)];")
-            assertEquals("$expected\n----------\n", out, expression)
+            assertEquals("$expected\n", out, expression)
         }
     }
 
@@ -64,7 +61,7 @@ class OznEvaluatorTest {
         )
         for ((range, expected) in cases) {
             val out = render("output [show([i | i in $range])];")
-            assertEquals("$expected\n----------\n", out, range)
+            assertEquals("$expected\n", out, range)
         }
     }
 
@@ -79,7 +76,7 @@ class OznEvaluatorTest {
         )
         for ((expression, expected) in cases) {
             val out = render("output [show($expression)];")
-            assertEquals("$expected\n----------\n", out, expression)
+            assertEquals("$expected\n", out, expression)
         }
     }
 
@@ -94,7 +91,7 @@ class OznEvaluatorTest {
 
             val out = render("output [show($expression)];")
 
-            assertEquals("${(1 shl dimensions) - 1}\n----------\n", out, expression)
+            assertEquals("${(1 shl dimensions) - 1}\n", out, expression)
         }
     }
 
@@ -108,7 +105,7 @@ class OznEvaluatorTest {
         )
         for ((expression, expected) in cases) {
             val out = render("output [show($expression)];")
-            assertEquals("$expected\n----------\n", out, expression)
+            assertEquals("$expected\n", out, expression)
         }
     }
 
@@ -116,7 +113,7 @@ class OznEvaluatorTest {
     fun `array concatenation should rebase explicit index sets`() {
         val out = render("output [show((array1d(5..6,[10,20]) ++ array1d(-2..-1,[30,40]))[3])];")
 
-        assertEquals("30\n----------\n", out)
+        assertEquals("30\n", out)
     }
 
     @Test
@@ -124,7 +121,7 @@ class OznEvaluatorTest {
         for (dimensions in 1..6) {
             val axes = List(dimensions) { if (it == 0) "{}" else "1..2" }.joinToString(", ")
             val out = render("output [show(array1d(array${dimensions}d($axes, [])))];")
-            assertEquals("[]\n----------\n", out)
+            assertEquals("[]\n", out)
         }
     }
 
@@ -139,7 +136,7 @@ class OznEvaluatorTest {
         )
         for ((expression, expected) in cases) {
             val out = render("output [$expression];")
-            assertEquals("$expected\n----------\n", out, expression)
+            assertEquals("$expected\n", out, expression)
         }
     }
 

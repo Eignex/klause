@@ -15,6 +15,7 @@ import com.eignex.klause.localsearch.Move
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.Presolver
 import com.eignex.klause.propagation.Assumptions
+import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.util.ExecutionControl
 import kotlin.math.abs
@@ -160,6 +161,19 @@ class Xcsp3GlobalsTest {
         )
 
         assertEquals(setOf(listOf(4294967296L, 4294967296L), listOf(4294967296L, 4294967297L)), solutions(parsed, 2))
+    }
+
+    @Test
+    fun `implicit precedence should exclude the unreachable suffix of a wide sparse union`() {
+        val parsed = parse(
+            "<precedence>x y</precedence>",
+            """<var id="x">-5 3..1000000000000</var><var id="y">0..1000000000000</var>""",
+        )
+
+        val session = PropagationSession(parsed.problem)
+
+        assertEquals(-5L, session.intDomain(0).max)
+        assertEquals(0L, session.intDomain(1).max)
     }
 
     @Test

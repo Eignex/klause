@@ -7,6 +7,7 @@ import com.eignex.klause.lowering.IntComb
 import com.eignex.klause.lowering.LinComb
 import com.eignex.klause.lowering.PolynomialRealLowering
 import com.eignex.klause.lowering.isConstant
+import com.eignex.klause.lowering.powerBounds
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
@@ -39,11 +40,9 @@ internal fun Compiler.Builder.integerPower(base: IntComb, power: IntComb): IntCo
     }
     if (inferringBounds) smtUnsupported("power requires source lowering")
     val (lo, hi) = finiteProductRange(term)
-    val first = integerPowerOrNull(lo, exponent) ?: smtUnsupported("power exceeds signed word range")
-    val last = integerPowerOrNull(hi, exponent) ?: smtUnsupported("power exceeds signed word range")
-    val lower = if (exponent > 0 && exponent and 1 == 0 && lo <= 0 && hi >= 0) 0L else minOf(first, last)
-    if (lower == Long.MIN_VALUE) smtUnsupported("power requires exact source lowering")
-    val result = newInt(lower, maxOf(first, last))
+    val bounds = powerBounds(lo, hi, exponent) ?: smtUnsupported("power exceeds signed word range")
+    if (bounds.first == Long.MIN_VALUE) smtUnsupported("power requires exact source lowering")
+    val result = newInt(bounds.first, bounds.last)
     factors.add(Power(productIntColumn(term), exponent, result))
     return IntComb.Narrow(LinComb(mapOf(result to 1L), 0L))
 }

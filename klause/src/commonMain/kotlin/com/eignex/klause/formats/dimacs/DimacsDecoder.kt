@@ -8,12 +8,13 @@ import com.eignex.klause.ir.BoolFoldDefinition
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearObjectiveSpec
-import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SourceSemanticsOwner
+import com.eignex.klause.lowering.WeightedUnitCosts
 import com.eignex.klause.lowering.appendClauseViolationDefinition
+import com.eignex.klause.lowering.postContradiction
 
 /** A WCNF document lowered to hard clauses and a weighted soft-clause objective. */
 data class WcnfProblem(
@@ -49,12 +50,8 @@ fun CnfDocument.toProblem(
     val semantics = dimacsSemantics.resolve(semanticOverrides)
     val totalVars = numBoolVars + if (triviallyUnsat) 1 else 0
     val factors = ArrayList<Factor>(clauses.size + if (triviallyUnsat) 2 else 0)
-    factors.addAll(clauses.map(::Clause))
-    if (triviallyUnsat) {
-        val marker = numBoolVars
-        factors.add(Clause(intArrayOf(Lit.make(marker, positive = true))))
-        factors.add(Clause(intArrayOf(Lit.make(marker, positive = false))))
-    }
+    clauses.mapTo(factors, ::Clause)
+    if (triviallyUnsat) factors.postContradiction(numBoolVars)
     return Problem(totalVars, 0, emptyArray(), factors.toTypedArray(), settings = settings, semantics = semantics)
 }
 
@@ -64,46 +61,30 @@ fun WcnfDocument.toProblem(
     semanticOverrides: SemanticOverrides = SemanticOverrides(),
 ): WcnfProblem {
     val semantics = wcnfSemantics.resolve(semanticOverrides)
-    val unitCosts = LongArray(numOriginalBoolVars)
+    val units = WeightedUnitCosts(numOriginalBoolVars, fixedCost)
     val direct = BooleanArray(softClauses.size)
-    var constant = fixedCost
     val unitWeight = softClauses.firstOrNull()?.weight
-    val uniformCosts = softClauses.all { it.weight == unitWeight }
-    for ((index, soft) in softClauses.withIndex()) {
-        if (!uniformCosts || soft.literals.size != 1) continue
-        val literal = soft.literals[0]
-        val variable = Lit.variable(literal)
-        val weight = soft.weight
-        if (Lit.isPositive(literal)) {
-            if (constant > Long.MAX_VALUE - weight || unitCosts[variable] < Long.MIN_VALUE + weight) continue
-            constant += weight
-            unitCosts[variable] -= weight
-        } else {
-            if (unitCosts[variable] > Long.MAX_VALUE - weight) continue
-            unitCosts[variable] += weight
+    if (softClauses.all { it.weight == unitWeight }) {
+        for ((index, soft) in softClauses.withIndex()) {
+            direct[index] = soft.literals.size == 1 && units.fold(soft.literals[0], soft.weight)
         }
-        direct[index] = true
     }
     val relaxedClauses = direct.count { !it }
     val totalVars = numOriginalBoolVars + relaxedClauses + if (triviallyUnsat) 1 else 0
     val factors = ArrayList<Factor>(hardClauses.size + relaxedClauses + if (triviallyUnsat) 2 else 0)
-    factors.addAll(hardClauses.map(::Clause))
-    val weights = if (totalVars == unitCosts.size) unitCosts else unitCosts.copyOf(totalVars)
+    hardClauses.mapTo(factors, ::Clause)
+    units.reserveColumns(totalVars)
     val boolFolds = ArrayList<BoolFoldDefinition>(relaxedClauses)
     var relax = numOriginalBoolVars
     for ((index, soft) in softClauses.withIndex()) {
         if (direct[index]) continue
         boolFolds.add(appendClauseViolationDefinition(soft.literals, relax) { factors.add(it) })
-        weights[relax++] = soft.weight
+        units.priceGuard(relax++, soft.weight)
     }
-    if (triviallyUnsat) {
-        val marker = numOriginalBoolVars + relaxedClauses
-        factors.add(Clause(intArrayOf(Lit.make(marker, positive = true))))
-        factors.add(Clause(intArrayOf(Lit.make(marker, positive = false))))
-    }
+    if (triviallyUnsat) factors.postContradiction(numOriginalBoolVars + relaxedClauses)
     return WcnfProblem(
         Problem(totalVars, 0, emptyArray(), factors.toTypedArray(), settings = settings, semantics = semantics),
-        LinearObjectiveSpec.takeBoolWeights(weights, constant),
+        units.objective(),
         numOriginalBoolVars,
         boolFolds,
     )

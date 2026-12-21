@@ -3,8 +3,7 @@ package com.eignex.klause.formats.flatzinc
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.table.Element
-import com.eignex.klause.lowering.lowerRealExtremum
-import com.eignex.util.numbers.BigFraction
+import com.eignex.klause.ir.LinearOp
 
 internal fun FlatZincCompiler.emitFloatSelection(c: FznConstraint) {
     expectArity(c, 3)
@@ -39,27 +38,13 @@ internal fun FlatZincCompiler.emitRealArrayMinMax(c: FznConstraint, max: Boolean
 }
 
 private fun FlatZincCompiler.postRealExtremum(operands: List<FloatRef>, result: FznExpr, max: Boolean) {
-    // Under a tolerance the extremum takes its selector form, which search and the float LP decide together; the
-    // factor form leaves the attaining operand to the exact routes, which run only at zero tolerance.
-    if (sourceSemantics.effective.feasibilityTolerance?.isExact == false) {
-        val constants = operands.filterIsInstance<FloatRef.Const>().map { it.value }
-        val constant = (if (max) constants.maxOrNull() else constants.minOrNull())
-            ?.let { requireNotNull(BigFraction.ofDouble(it)) }
-        val columns = operands.filterIsInstance<FloatRef.Var>().map { it.bk.varId }.toIntArray()
-        val resultId = resolveFloatElement(result, "__real_extremum_${floatVars.size}").varId
-        lowerRealExtremum(resultId, columns, constant, max, factors, ::newBool)
-        return
-    }
-    val columns = operands.map { operand ->
-        when (operand) {
-            is FloatRef.Var -> operand.bk.varId
-            is FloatRef.Const -> {
-                val name = "__real_extremum_${floatVars.size}"
-                allocFloat(name, operand.value, operand.value)
-                floatVars.getValue(name).varId
-            }
-        }
-    }
+    val constants = operands.filterIsInstance<FloatRef.Const>().map { it.value }
+    val constant = if (max) constants.maxOrNull() else constants.minOrNull()
+    val columns = operands.filterIsInstance<FloatRef.Var>().map { it.bk.varId }.toIntArray()
     val resultId = resolveFloatElement(result, "__real_extremum_${floatVars.size}").varId
-    factors.add(ArrayMinMax.real(resultId, columns.toIntArray(), max))
+    if (columns.isEmpty()) {
+        postExactFloatLinear(doubleArrayOf(1.0), intArrayOf(resultId), LinearOp.EQ, checkNotNull(constant))
+    } else {
+        factors.add(ArrayMinMax.real(resultId, columns, max, constant))
+    }
 }

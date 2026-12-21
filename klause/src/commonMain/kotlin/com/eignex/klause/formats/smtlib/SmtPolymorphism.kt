@@ -41,14 +41,14 @@ private class SmtPolymorphicReduction(private val input: SmtReduction, private v
         }
         val basis = groundSorts()
         val obligations = ArrayList<SExpr>()
-        var universallyCertified = !hasPartialLog
-        var hasSchemas = false
+        val schemas = ArrayList<Int>()
+        var assertionsOnly = true
         for ((head, root) in source.obligations) {
             step()
             val parameters = termParameters(root)
-            if (parameters.isNotEmpty()) hasSchemas = true
-            if (parameters.isNotEmpty() && (head != "assert" || !universalTautology(root))) {
-                universallyCertified = false
+            if (parameters.isNotEmpty()) {
+                schemas += root
+                if (head != "assert") assertionsOnly = false
             }
             val used = HashSet<SExpr>()
             for (substitution in substitutions(basis, parameters)) {
@@ -66,8 +66,8 @@ private class SmtPolymorphicReduction(private val input: SmtReduction, private v
             instance(symbol, symbol.declaration.parameters, symbol.declaration.result)
         }
         val definitionSchemas = definitionObligations(basis, obligations)
-        if (definitionSchemas) universallyCertified = false
-        val constructive = (hasSchemas || definitionSchemas || source.obligations.isEmpty()) && constructiveSchema()
+        val constructive = (schemas.isNotEmpty() || definitionSchemas || source.obligations.isEmpty()) &&
+            constructiveSchema()
         val model = model(constructive)
         output += declarations
         output += obligations
@@ -78,10 +78,14 @@ private class SmtPolymorphicReduction(private val input: SmtReduction, private v
                 "get-model", "get-objectives", "exit" -> output += raw
             }
         }
-        val checks = if (constructive) input.checks + model
-        else if (universallyCertified) input.checks else input.checks + SmtSourceCheck { values ->
-            values.checkpoint()
-            throw SmtSourceCheckingUnavailable()
+        val checks = when {
+            constructive -> input.checks + model
+            hasPartialLog || definitionSchemas || !assertionsOnly -> input.checks + SmtSourceCheck { values ->
+                values.checkpoint()
+                throw SmtSourceCheckingUnavailable()
+            }
+            schemas.isEmpty() -> input.checks
+            else -> input.checks + SmtUniversalTautology(source, schemas.toIntArray())
         }
         return input.copy(commands = output, bindings = bindings, checks = checks, polymorphicModel = model)
     }
@@ -377,8 +381,6 @@ private class SmtPolymorphicReduction(private val input: SmtReduction, private v
         }
         return found
     }
-
-    private fun universalTautology(root: Int): Boolean = smtUniversalTautology(source, root, cancellation)
 
     private fun symbol(term: SmtTypedTerm): SmtTypedSymbol? = if (term.operator.startsWith("symbol:")) {
         term.operator.substringAfter(':').substringBefore(':').toIntOrNull()?.let { symbols[it] }

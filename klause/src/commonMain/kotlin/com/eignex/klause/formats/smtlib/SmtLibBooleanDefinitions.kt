@@ -8,9 +8,7 @@ import com.eignex.klause.lowering.tseitinIff
 import com.eignex.klause.lowering.tseitinOr
 
 internal fun Compiler.Builder.reifyAnd(literals: List<Int>): Int =
-    retainBooleanDefinition { reifyLogical(literals, conjunction = true) }.also { result ->
-        affineRealTables.conjunction(result, literals, trueLitCache)
-    }
+    retainBooleanDefinition { reifyLogical(literals, conjunction = true) }
 
 internal fun Compiler.Builder.reifyOr(literals: List<Int>): Int =
     retainBooleanDefinition { reifyLogical(literals, conjunction = false) }

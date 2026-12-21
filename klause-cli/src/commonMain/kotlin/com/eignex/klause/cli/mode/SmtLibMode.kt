@@ -19,12 +19,12 @@ import com.eignex.klause.formats.smtlib.SExprReader
 import com.eignex.klause.formats.smtlib.SmtLib
 import com.eignex.klause.formats.smtlib.SmtLibSession
 import com.eignex.klause.formats.smtlib.SmtSessionModel
+import com.eignex.klause.formats.smtlib.SmtSessionSnapshot
 import com.eignex.klause.formats.smtlib.reconstructSessionModel
 import com.eignex.klause.formats.smtlib.smtLibSemantics
 import com.eignex.klause.formats.smtlib.smtRealTerm
 import com.eignex.klause.formats.smtlib.smtRealValue
 import com.eignex.klause.formats.smtlib.smtSymbolicTerm
-import com.eignex.klause.formats.smtlib.solveSmtRecursiveSession
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.evidence.SourceClaim
@@ -35,8 +35,6 @@ import com.eignex.klause.solver.result.LinearOptimizationResult
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.util.withBoundedPolling
-import com.eignex.util.io.CharSource
-import com.eignex.util.io.StringCharSource
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.plus
@@ -61,21 +59,19 @@ internal object SmtLibMode : CliMode {
             lateinit var session: SmtLibSession
             var initialized = false
             try {
-                session = SmtLibSession(
-                    solve = { text ->
-                        solveSmtRecursiveSession(text, solve = { snapshot ->
-                            context.resetInvocationStatistics()
-                            context.sourceSemantics = null
-                            val started = nowMillis()
-                            val solvable = loadSource({ StringCharSource(snapshot) }, path, context)
-                            context.loadElapsedMs = nowMillis() - started
-                            val observations = ArrayList<String>()
-                            val captured = SmtSessionOutput({ latestInterpretation }, observations::add,
-                                { latestSourceObjective })
-                            SolveCore.solve(solvable, context,
-                                captured.sourceQualified(context.sourceSemantics, ";", observations::add))
-                            captured.result().copy(observations = observations)
-                        }, cancellation = stop)
+                session = SmtLibSession.forSnapshots(
+                    solve = { snapshot ->
+                        context.resetInvocationStatistics()
+                        context.sourceSemantics = null
+                        val started = nowMillis()
+                        val solvable = loadSource(path, context, snapshot)
+                        context.loadElapsedMs = nowMillis() - started
+                        val observations = ArrayList<String>()
+                        val captured = SmtSessionOutput({ latestInterpretation }, observations::add,
+                            { latestSourceObjective })
+                        SolveCore.solve(solvable, context,
+                            captured.sourceQualified(context.sourceSemantics, ";", observations::add))
+                        captured.result().copy(observations = observations)
                     },
                     respond = ::println,
                     cancellation = stop,
@@ -98,10 +94,9 @@ internal object SmtLibMode : CliMode {
             return true
         }
 
-        override fun load(path: String, context: RunContext): Solvable =
-            loadSource({ openInputText(path) }, path, context)
+        override fun load(path: String, context: RunContext): Solvable = loadSource(path, context, null)
 
-        private fun loadSource(openSource: () -> CharSource, path: String, context: RunContext): Solvable {
+        private fun loadSource(path: String, context: RunContext, snapshot: SmtSessionSnapshot?): Solvable {
             val config = context.config
             val overrides = context.sourceOverrides(smtLibSemantics)
             latestSourceObjective = null
@@ -109,8 +104,8 @@ internal object SmtLibMode : CliMode {
             val admissionStart = TimeSource.Monotonic.markNow()
             val stop = context.invocationStop.withBoundedPolling()
             val parsed = try {
-                SmtLib.parse(
-                    openSource,
+                snapshot?.parse(config.problemSettings(), overrides) ?: SmtLib.parse(
+                    { openInputText(path) },
                     settings = config.problemSettings(),
                     cancellation = stop,
                     semanticOverrides = overrides,

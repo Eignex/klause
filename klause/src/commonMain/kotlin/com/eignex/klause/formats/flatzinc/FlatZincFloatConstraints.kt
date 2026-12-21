@@ -200,7 +200,6 @@ internal fun FlatZincCompiler.emitFloatTimes(c: FznConstraint) {
     val aRef = resolveFloatVarOrConst(c.args[0])
     val bRef = resolveFloatVarOrConst(c.args[1])
     val cRef = resolveFloatVarOrConst(c.args[2])
-    emitIntegerImageProduct(c, cRef)
     if (aRef is FloatRef.Const && bRef is FloatRef.Const) {
         emitFiniteFloatProduct(aRef, bRef, cRef)
         return
@@ -228,13 +227,16 @@ internal fun FlatZincCompiler.emitFloatTimes(c: FznConstraint) {
         )
         return
     }
-    val aImage = (aRef as? FloatRef.Var)?.let { integerFloatImages[it.bk.varId] }
-    val bImage = (bRef as? FloatRef.Var)?.let { integerFloatImages[it.bk.varId] }
-    val image = aImage ?: bImage
-    val realRef = if (aImage != null) bRef else aRef
-    if (cRef is FloatRef.Var && image != null && realRef is FloatRef.Var) {
-        emitIntegerFloatProduct(image, realRef, cRef)
-        return
+    // Only a direct int2float conversion names an integer operand. A scaling row, even at
+    // unit scale, admits its own slack before multiplication.
+    if (aRef is FloatRef.Var && bRef is FloatRef.Var && cRef is FloatRef.Var) {
+        val first = integerFloatSources[aRef.bk.varId]
+        val integer = first ?: integerFloatSources[bRef.bk.varId]
+        if (integer != null) {
+            val real = if (first != null) bRef else aRef
+            factors.add(Product.mixed(integer, real.bk.varId, cRef.bk.varId))
+            return
+        }
     }
     emitFiniteFloatProduct(aRef, bRef, cRef)
 }

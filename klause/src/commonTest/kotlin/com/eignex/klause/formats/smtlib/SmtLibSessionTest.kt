@@ -12,6 +12,26 @@ import kotlin.test.assertTrue
 
 class SmtLibSessionTest {
     @Test
+    fun `retained parsed snapshots preserve scoped declarations after a pop`() {
+        val snapshots = ArrayList<SmtSessionSnapshot>()
+        val session = SmtLibSession.forSnapshots({
+            snapshots += it
+            SmtSessionResult("unknown")
+        }, {})
+
+        session.execute(SExprReader("""
+            (declare-const x Int)
+            (push 1)
+            (declare-const |local value| Int)
+            (check-sat-assuming ((= x |local value|)))
+            (pop 1)
+            (check-sat)
+        """.trimIndent()))
+
+        assertEquals(listOf(setOf("x", "|local value|"), setOf("x")), snapshots.map { it.parse().intVarNames.keys })
+    }
+
+    @Test
     fun `interrupted command preparation preserves the active assertion snapshot`() {
         var work = 0L
         var limit = Long.MAX_VALUE

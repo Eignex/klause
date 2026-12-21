@@ -6,7 +6,7 @@ import com.eignex.klause.localsearch.MoveSink
 
 internal class RealArrayMinMaxInvariant(private val factor: ArrayMinMax) : Invariant {
     private fun extreme(state: LocalSearchState, changed: Int = -1, value: Double = 0.0): Double {
-        var selected = if (factor.max) Double.NEGATIVE_INFINITY else Double.POSITIVE_INFINITY
+        var selected = factor.realConstant ?: if (factor.max) Double.NEGATIVE_INFINITY else Double.POSITIVE_INFINITY
         for (operand in factor.xs) {
             val current = if (operand == changed) value else state.assignment.realValue(operand)
             if (!current.isFinite()) return Double.NaN

@@ -48,32 +48,36 @@ object Xcsp3 {
         text: String,
         settings: ProblemSettings = KlauseConfig.current.problemSettings(),
         semanticOverrides: SemanticOverrides = SemanticOverrides(),
-    ): Xcsp3Problem = parse(text, settings, semanticOverrides, ExecutionControl.Never)
+    ): Xcsp3Problem = parse(StringCharSource(text), settings, semanticOverrides)
 
-    /** Decode and lower XCSP3 [text]; [recoveryCancellation] stops optional collective recovery. */
+    /** Compatibility overload. Collective recovery runs during presolve. */
+    @Deprecated("Use parse without recoveryCancellation and control recovery through presolve")
+    @Suppress("UNUSED_PARAMETER")
     fun parse(
         text: String,
         settings: ProblemSettings = KlauseConfig.current.problemSettings(),
         semanticOverrides: SemanticOverrides = SemanticOverrides(),
         recoveryCancellation: ExecutionControl,
-    ): Xcsp3Problem = parse(StringCharSource(text), settings, semanticOverrides, recoveryCancellation)
+    ): Xcsp3Problem = parse(StringCharSource(text), settings, semanticOverrides)
 
-    /** Decode and lower a streamed XCSP3 [source], retaining only bounded subtrees. */
-    fun parse(
-        source: CharSource,
-        settings: ProblemSettings = KlauseConfig.current.problemSettings(),
-        semanticOverrides: SemanticOverrides = SemanticOverrides(),
-    ): Xcsp3Problem = parse(source, settings, semanticOverrides, ExecutionControl.Never)
-
-    /** Decode and lower a streamed XCSP3 [source]; [recoveryCancellation] stops optional collective recovery. */
-    @Suppress("SwallowedException")
+    /** Compatibility overload. Collective recovery runs during presolve. */
+    @Deprecated("Use parse without recoveryCancellation and control recovery through presolve")
+    @Suppress("UNUSED_PARAMETER")
     fun parse(
         source: CharSource,
         settings: ProblemSettings = KlauseConfig.current.problemSettings(),
         semanticOverrides: SemanticOverrides = SemanticOverrides(),
         recoveryCancellation: ExecutionControl,
+    ): Xcsp3Problem = parse(source, settings, semanticOverrides)
+
+    /** Decode and lower a streamed XCSP3 [source], retaining only bounded subtrees. */
+    @Suppress("SwallowedException")
+    fun parse(
+        source: CharSource,
+        settings: ProblemSettings = KlauseConfig.current.problemSettings(),
+        semanticOverrides: SemanticOverrides = SemanticOverrides(),
     ): Xcsp3Problem = try {
-        Compiler.Builder(settings, xcsp3Semantics.resolve(semanticOverrides), recoveryCancellation).run {
+        Compiler.Builder(settings, xcsp3Semantics.resolve(semanticOverrides)).run {
             val reader = XmlReader(source)
             reader.openRoot()
             // Single forward pass over `<instance>`'s children keeps the container order and tolerates

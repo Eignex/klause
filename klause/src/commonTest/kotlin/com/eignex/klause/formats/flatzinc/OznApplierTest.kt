@@ -4,6 +4,7 @@ import com.eignex.klause.formats.minizinc.OznParseException
 import com.eignex.klause.solver.Sample
 import com.eignex.util.numbers.parseBigInt
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
@@ -16,7 +17,7 @@ class OznApplierTest {
 
         val out = applier.render(program, sample)
 
-        assertTrue("{-2147483648, 2147483647}" in out, out)
+        assertEquals("{-2147483648, 2147483647}\n----------\n", out)
     }
 
     @Test

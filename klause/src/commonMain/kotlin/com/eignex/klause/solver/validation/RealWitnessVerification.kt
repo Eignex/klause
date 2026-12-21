@@ -170,7 +170,7 @@ internal fun checkExactRealRelation(
         else Verification.Rejected("real factor $id refutes the assignment")
     }
     if (factor is ArrayMinMax && factor.isReal) {
-        var selected = reals[factor.xs[0]]
+        var selected = factor.realConstant?.let { BigFraction.ofDouble(it) } ?: reals[factor.xs[0]]
         for (operand in factor.xs) {
             cancellation.charge(1)
             if (cancellation()) return Verification.Indeterminate("source extrema check cancelled")

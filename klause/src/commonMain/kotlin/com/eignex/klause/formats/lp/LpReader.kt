@@ -11,6 +11,7 @@ import com.eignex.klause.formats.MipGeneralRelation
 import com.eignex.klause.formats.MipGeneralType
 import com.eignex.klause.formats.MipOrderedSet
 import com.eignex.klause.formats.MipPiecewiseLinear
+import com.eignex.klause.formats.captureSemiRange
 import com.eignex.klause.formats.mipFunctionKind
 import com.eignex.klause.formats.mipFunctionalNorm
 import com.eignex.klause.formats.mipPolynomialDegree
@@ -219,14 +220,7 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
     private fun captureColumn(column: Column, extensions: MutableList<LinearSourceExtension>): LinearSourceVariable {
         val declaration = column.declaration(semantics)
         if (column.type != ColumnType.SEMI) return declaration
-        val lower = declaration.lower
-        val upper = declaration.upper
-        if (lower == null || lower < SemanticRational.ZERO || (upper != null && upper < SemanticRational.ZERO)) {
-            tokens.error("invalid active bounds for semi-continuous column '${column.name}'")
-        }
-        if (lower == SemanticRational.ZERO) return declaration
-        extensions += LinearSourceExtension.SemiRange(column.index, lower, upper)
-        return declaration.copy(lower = SemanticRational.ZERO)
+        return declaration.captureSemiRange(column.index, extensions, tokens::error)
     }
 
     private fun header(): Pair<List<String>, Section>? {

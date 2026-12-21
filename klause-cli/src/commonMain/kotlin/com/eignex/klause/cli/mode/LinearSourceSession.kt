@@ -63,6 +63,18 @@ internal abstract class LinearSourceSession(private val format: SourceFormat) : 
     ): Solvable = solveCapturedSource(SourceAttachment(source, context.config.problemSettings()),
         rowNames, context, elapsedMs)
 
+    protected fun <T : Any> solveExactMip(
+        context: RunContext,
+        start: TimeMark,
+        solve: (T, RunContext, Long) -> Solvable,
+        capture: (ExecutionControl) -> T?,
+    ): Solvable {
+        val source = context.routingPreparationCancellation().use { scope -> capture(scope.control) }
+        val elapsed = start.elapsedNow().inWholeMilliseconds
+        if (source == null) return interruptedSolvable(TerminationReason.Timeout, elapsed)
+        return solve(source, context, elapsed)
+    }
+
     protected fun solveNumericalQuadraticSource(
         semantics: EffectiveSourceSemantics,
         rowNames: List<String>,

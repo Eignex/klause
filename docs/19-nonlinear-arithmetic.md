@@ -15,6 +15,11 @@ Nonlinear real constraints run as a spatial module of `BnbEngine`. Real coordina
 involved in nonlinear relations carry live box bounds `[l, u]` in the shared tree;
 purely linear real columns remain LP-only and are never branched on.
 
+Finite real memberships use guarded rows with the declaration slack of the
+selected value. A product with finite operand choices multiplies by the selected
+member itself, even when the operand may vary within its tolerance band. Private
+selection columns stay outside the published witness.
+
 ### Expression graph and function table
 
 Every nonlinear expression from LP, MPS, AMPL NL, FlatZinc or SMT-LIB lowers to a DAG

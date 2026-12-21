@@ -7,6 +7,8 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.localsearch.LocalSearchModel
+import com.eignex.klause.presolve.PresolveConfig
+import com.eignex.klause.presolve.Presolver
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.SolveResult
@@ -16,6 +18,8 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 
 class FlatZincIntConstraintsTest {
+    private val recovery = PresolveConfig.parse("integer-structure")
+
     @Test
     fun `equal pipe lengths should retain independent scaled cost slack`() {
         val program = parseFlatZinc(
@@ -76,7 +80,8 @@ class FlatZincIntConstraintsTest {
                     """.trimIndent(),
                 )
 
-                val assignments = BacktrackSolver(program.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L))
+                val prepared = Presolver.runSource(program.problem, recovery).problem
+                val assignments = BacktrackSolver(prepared.bake()).enumerate(BacktrackParams(randomSeed = 0L))
                     .map { sample -> listOf("a", "b", "r").map { sample.bools[program.boolVarsByName.getValue(it)] } }
                     .toSet()
 
@@ -94,39 +99,26 @@ class FlatZincIntConstraintsTest {
     }
 
     @Test
-    fun `zero sum expansion should fall back for every row when the model exceeds its clause limit`() {
-        for (limit in listOf(6, 7)) {
-            for (reverse in listOf(false, true)) {
-                val rows = listOf(
-                    "constraint int_lin_le_reif([2, 3], [x, y], 0, r);",
-                    "constraint int_lin_eq_reif([3, 2], [y, x], 0, s);",
-                    "constraint int_lin_le_reif([2, 3], [x, y], -1, t);",
-                ).let { if (reverse) it.reversed() else it }
-                val model = FlatZincParser(
-                    FlatZincLexer(
-                        """
-                        var bool: a;
-                        var bool: b;
-                        var bool: r;
-                        var bool: s;
-                        var bool: t;
-                        var 0..1: x;
-                        var 0..1: y;
-                        ${rows.joinToString("\n")}
-                        constraint bool2int(a, x);
-                        constraint bool2int(b, y);
-                        solve satisfy;
-                        """.trimIndent(),
-                    ),
-                ).parse()
+    fun `zero sum recovery should find channels on either side of the row`() {
+        val sum = "constraint int_lin_le_reif([2, 3], [x, y], 0, r);"
+        val channels = "constraint bool2int(a, x); constraint bool2int(b, y);"
+        for (constraints in listOf("$sum $channels", "$channels $sum")) {
+            val source = parseFlatZinc(
+                """
+                var bool: a;
+                var bool: b;
+                var bool: r;
+                var 0..1: x;
+                var 0..1: y;
+                $constraints
+                solve satisfy;
+                """.trimIndent(),
+            ).problem
 
-                val program = FlatZincCompiler(model, booleanZeroSumClauseLimit = limit).compile()
+            val prepared = Presolver.runSource(source, recovery).problem
 
-                assertEquals(
-                    if (limit == 6) 5 else 2,
-                    program.problem.factors.count { it is Linear && it.isEquivalent },
-                )
-            }
+            assertEquals(3, source.factors.count { it is Linear && it.isEquivalent })
+            assertEquals(2, prepared.factors.count { it is Linear && it.isEquivalent })
         }
     }
 
@@ -147,7 +139,8 @@ class FlatZincIntConstraintsTest {
                 """.trimIndent(),
             )
 
-            val assignments = BacktrackSolver(program.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L))
+            val prepared = Presolver.runSource(program.problem, recovery).problem
+            val assignments = BacktrackSolver(prepared.bake()).enumerate(BacktrackParams(randomSeed = 0L))
                 .map { sample -> listOf("a", "b", "r").map { sample.bools[program.boolVarsByName.getValue(it)] } }
                 .toSet()
 
@@ -161,6 +154,29 @@ class FlatZincIntConstraintsTest {
                 assignments,
             )
         }
+    }
+
+    @Test
+    fun `a zero sum should respect oppositely oriented channels of one Boolean`() {
+        val program = parseFlatZinc(
+            """
+            var bool: a;
+            var bool: r;
+            var 0..1: x;
+            var 0..1: y;
+            constraint int_lin_eq_reif([1], [x], 0, a);
+            constraint bool2int(a, y);
+            constraint int_lin_eq_reif([1, 1], [x, y], 0, r);
+            solve satisfy;
+            """.trimIndent(),
+        )
+
+        val prepared = Presolver.runSource(program.problem, recovery).problem
+        val assignments = BacktrackSolver(prepared.bake()).enumerate(BacktrackParams(randomSeed = 0L))
+            .map { sample -> listOf("a", "r").map { sample.bools[program.boolVarsByName.getValue(it)] } }
+            .toSet()
+
+        assertEquals(setOf(listOf(false, false), listOf(true, false)), assignments)
     }
 
     @Test
@@ -178,7 +194,8 @@ class FlatZincIntConstraintsTest {
             """.trimIndent(),
         )
 
-        val assignments = BacktrackSolver(program.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L))
+        val prepared = Presolver.runSource(program.problem, recovery).problem
+        val assignments = BacktrackSolver(prepared.bake()).enumerate(BacktrackParams(randomSeed = 0L))
             .map { sample -> listOf("a", "b").map { sample.bools[program.boolVarsByName.getValue(it)] } }
             .toSet()
 
@@ -200,7 +217,8 @@ class FlatZincIntConstraintsTest {
             """.trimIndent(),
         )
 
-        val assignments = BacktrackSolver(program.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L))
+        val prepared = Presolver.runSource(program.problem, recovery).problem
+        val assignments = BacktrackSolver(prepared.bake()).enumerate(BacktrackParams(randomSeed = 0L))
             .map { sample -> listOf("a", "b").map { sample.bools[program.boolVarsByName.getValue(it)] } }
             .toSet()
 

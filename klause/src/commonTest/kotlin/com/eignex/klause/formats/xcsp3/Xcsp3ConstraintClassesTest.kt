@@ -13,6 +13,7 @@ import com.eignex.klause.localsearch.IMPLIED_FACTOR_INITIAL_WEIGHT
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.PresolvePass
 import com.eignex.klause.presolve.PresolvePipeline
+import com.eignex.klause.presolve.Presolver
 import com.eignex.klause.propagation.bake
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -23,16 +24,14 @@ import kotlin.test.assertTrue
 
 class Xcsp3ConstraintClassesTest {
     @Test
-    fun `implied flags retain positions across words when factors are removed`() {
+    fun `implied flags retain positions across words`() {
         val factor = Clause(intArrayOf(Lit.make(0, true)))
         val factors = MutableList<Factor>(63) { factor }
         val classes = Xcsp3ConstraintClasses(factors)
         classes.within("redundantConstraints") { repeat(4) { factors.add(factor) } }
         repeat(63) { factors.add(factor) }
 
-        classes.compact(setOf(0, 63, 129))
-
-        assertContentEquals(BooleanArray(127) { it in 62..64 }, classes.mask(127))
+        assertContentEquals(BooleanArray(130) { it in 63..66 }, classes.mask(130))
     }
 
     private val adjacent = "<allDifferent>x[]</allDifferent>"
@@ -164,11 +163,12 @@ class Xcsp3ConstraintClassesTest {
     fun `a recovered distinctness should be implied only when every source row is`() {
         val rows = listOf("ne(x[0],x[1])", "ne(x[0],x[2])", "ne(x[1],x[2])").map { "<intension>$it</intension>" }
         for ((inside, expected) in listOf(3 to true, 2 to false)) {
-            val problem = streamed(
+            val source = streamed(
                 """<block class="symmetry-breaking">${rows.take(inside).joinToString("")}</block>""" +
                     rows.drop(inside).joinToString(""),
             )
 
+            val problem = Presolver.runSource(source, PresolveConfig.parse("integer-structure")).problem
             assertEquals(1, problem.factors.count { it is AllDifferent && it.isAffine })
             assertEquals(expected, problem.impliedWhere { it is AllDifferent && it.isAffine })
         }

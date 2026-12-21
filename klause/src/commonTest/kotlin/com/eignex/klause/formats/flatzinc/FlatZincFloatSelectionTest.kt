@@ -4,16 +4,64 @@ import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.table.Element
+import com.eignex.klause.formats.json.ProblemJson
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.SolveResult
+import com.eignex.klause.solver.pipeline.ExecutionOperation
+import com.eignex.klause.solver.pipeline.ExecutionOptions
+import com.eignex.klause.solver.pipeline.FiniteEngine
+import com.eignex.klause.solver.pipeline.FiniteSolveCallbacks
 import com.eignex.klause.solver.pipeline.OpenTheoryAssignment
 import com.eignex.klause.solver.pipeline.OpenTheoryResult
+import com.eignex.klause.solver.pipeline.SourceExecutionCallbacks
+import com.eignex.klause.solver.pipeline.SourceExecutionRequest
+import com.eignex.klause.solver.pipeline.SourceSetup
+import com.eignex.klause.solver.pipeline.SourceSetupRequest
+import com.eignex.klause.solver.pipeline.execute
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 
 class FlatZincFloatSelectionTest {
+    @Test
+    fun `tied extrema should enumerate each discrete source assignment once`() {
+        val program = parseFlatZinc(
+            """
+            var 0..1: i;
+            var 1.0..1.0: x;
+            var 1.0..1.0: r;
+            constraint float_max(x, 1.0, r);
+            solve satisfy;
+            """.trimIndent(),
+        )
+        val invocation = SourceSetup.prepare(
+            SourceSetupRequest(program.sourceAttachment(), ExecutionOperation.ENUMERATE, FiniteEngine.FIXED),
+        )
+        val values = mutableListOf<Long>()
+
+        SourceSetup.execute(
+            SourceExecutionRequest(invocation, ExecutionOptions()),
+            SourceExecutionCallbacks(finite = FiniteSolveCallbacks({ values.add(it.intValue(0)) }, {})),
+        )
+
+        assertEquals(listOf(0L, 1L), values.sorted())
+    }
+
+    @Test
+    fun `serialized real extrema should preserve their literal operand`() {
+        val source = parseFlatZinc(
+            "var 0.0..1.0: x; var float: r; constraint float_max(x, 1.5, r); solve satisfy;",
+            exactFloats = true,
+        ).problem
+        val json = ProblemJson.default
+        val restored = json.decodeFromString(json.encodeToString(source))
+
+        val result = BacktrackSolver.source(restored).solve()
+
+        assertEquals("3/2", assertIs<OpenTheoryResult.Sat>(result).assignment.realValue(1))
+    }
+
     @Test
     fun `exact float selection should retain an affine integer image`() {
         val program =

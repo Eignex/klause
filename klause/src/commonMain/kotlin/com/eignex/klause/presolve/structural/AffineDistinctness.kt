@@ -1,54 +1,34 @@
-package com.eignex.klause.formats.xcsp3
+package com.eignex.klause.presolve.structural
 
-import com.eignex.klause.factor.global.AllDifferent
-import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Term
-import com.eignex.klause.lowering.LinRelation
-import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.numbers.BigFraction
+import com.eignex.klause.presolve.MatrixRow
+import com.eignex.klause.presolve.PresolveScan
 import com.eignex.util.numbers.subExactOrNull
 
 internal class AffineDistinctGroup(val vars: IntArray, val offsets: LongArray, val sourceRows: IntArray)
 
-internal class Xcsp3AffineDistinctness(private val workLimit: Int = 1_000_000) {
+internal class AffineDistinctness {
     private val edges = linkedMapOf<Int, MutableMap<Int, MutableMap<Long, MutableList<Int>>>>()
-    private var rows = 0
-    private var edgeCount = 0
-    private var stopped = false
-    private var work = 0
 
-    fun record(relation: LinRelation, op: LinearOp, factorIndex: Int) {
-        if (stopped) return
-        if (++rows > MAX_ROWS) {
-            stop()
-            return
-        }
-        val row = relation as? LinRelation.LongRel ?: return
-        if (op != LinearOp.NE || row.vars.size != 2) return
+    fun record(row: MatrixRow.LongRow, slot: Int) {
+        if (!row.excluded || !row.isUnconditional || row.size != 2 || row.lower == Long.MIN_VALUE) return
         val positive = row.coeffs.indexOf(1L)
         val negative = row.coeffs.indexOf(-1L)
-        if (positive < 0 || negative < 0 || row.bound == Long.MIN_VALUE) return
-        val first = row.vars[positive]
-        val second = row.vars[negative]
-        if (first == second) return
-        if (edges.size + (if (first in edges) 0 else 1) + (if (second in edges) 0 else 1) > MAX_VARIABLES) {
-            stop()
-            return
-        }
+        if (positive < 0 || negative < 0) return
+        val first = Term.intVar(row.refs[positive])
+        val second = Term.intVar(row.refs[negative])
         val forward = edges.getOrPut(first) { linkedMapOf() }.getOrPut(second) { linkedMapOf() }
-        val existing = forward[row.bound]
+        val existing = forward[row.lower]
         if (existing != null) {
-            existing.add(factorIndex)
+            existing.add(slot)
             return
         }
-        val sources = arrayListOf(factorIndex)
-        forward[row.bound] = sources
-        edges.getOrPut(second) { linkedMapOf() }.getOrPut(first) { linkedMapOf() }[-row.bound] = sources
-        if (++edgeCount > MAX_EDGES || forward.size > MAX_ALTERNATIVES) stop()
+        val sources = arrayListOf(slot)
+        forward[row.lower] = sources
+        edges.getOrPut(second) { linkedMapOf() }.getOrPut(first) { linkedMapOf() }[-row.lower] = sources
     }
 
-    fun groups(cancellation: ExecutionControl): List<AffineDistinctGroup> {
-        if (stopped) return emptyList()
+    fun groups(cancellation: PresolveScan): List<AffineDistinctGroup> {
         val result = ArrayList<AffineDistinctGroup>()
         val visited = HashSet<Int>()
         for (root in edges.keys) {
@@ -100,7 +80,10 @@ internal class Xcsp3AffineDistinctness(private val workLimit: Int = 1_000_000) {
                             consistent = false
                             break
                         }
-                        sourceRows.addAll(edges.getValue(vars[i]).getValue(vars[j]).getValue(difference))
+                        val matches = edges.getValue(vars[i]).getValue(vars[j]).getValue(difference)
+                        cancellation.charge(matches.size.toLong())
+                        if (cancellation.poll()) return result
+                        sourceRows.addAll(matches)
                     }
                     if (!consistent) break
                 }
@@ -110,45 +93,8 @@ internal class Xcsp3AffineDistinctness(private val workLimit: Int = 1_000_000) {
         return result
     }
 
-    private fun spend(cancellation: ExecutionControl): Boolean {
-        cancellation.charge(1)
-        return ++work <= workLimit && !cancellation()
+    private fun spend(scan: PresolveScan): Boolean {
+        scan.charge(1)
+        return !scan.poll()
     }
-
-    private fun stop() {
-        stopped = true
-        edges.clear()
-    }
-
-    private companion object {
-        // Bounds apply to the optional recognition index, not to the source rows. Exceeding
-        // them discards the index and preserves the original constraints.
-        const val MAX_ROWS = 65_536
-        const val MAX_VARIABLES = 512
-        const val MAX_EDGES = 32_768
-        const val MAX_ALTERNATIVES = 8
-    }
-}
-
-internal fun Compiler.Builder.recoverAffineDistinctness(index: Xcsp3AffineDistinctness,
-    cancellation: ExecutionControl) {
-    val removed = HashSet<Int>()
-    for (group in index.groups(cancellation)) {
-        if (cancellation()) break
-        val operands = group.vars.indices.map { i ->
-            AllDifferent.Operand(
-                intArrayOf(Term.ofIntVar(group.vars[i])),
-                listOf(BigFraction.ONE),
-                BigFraction.ofLong(group.offsets[i]),
-            )
-        }
-        if (cancellation()) break
-        factors.add(AllDifferent(operands))
-        classes.inherit(factors.size - 1, group.sourceRows)
-        group.sourceRows.forEach { removed.add(it) }
-    }
-    if (removed.isEmpty()) return
-    classes.compact(removed)
-    var factorIndex = 0
-    factors.removeAll { factorIndex++ in removed }
 }

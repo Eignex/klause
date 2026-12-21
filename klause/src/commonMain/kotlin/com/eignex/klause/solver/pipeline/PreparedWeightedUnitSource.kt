@@ -2,16 +2,15 @@ package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.ir.BoolFoldDefinition
 import com.eignex.klause.ir.Factor
-import com.eignex.klause.ir.LinearObjectiveSpec
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.WeightedClauseSource
+import com.eignex.klause.lowering.WeightedUnitCosts
 import com.eignex.klause.lowering.appendClauseViolationDefinition
 import com.eignex.klause.presolve.SourceMapping
 import com.eignex.klause.presolve.SourceRebuilds
 import com.eignex.klause.presolve.TransformationGuarantees
 import com.eignex.klause.solver.PreparedFactorProjections
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.objective.WeightedUnitCosts
 import com.eignex.klause.solver.objective.toLinearObjective
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.arrays.emptyIntArray
@@ -69,14 +68,14 @@ internal fun WeightedClauseSource.prepareUnitCosts(cancellation: ExecutionContro
         cancellation.charge(1)
         if (cancellation() || !costs.fold(softLiterals[index][0], softWeights[index])) return null
     }
-    return PreparedWeightedUnitSource(problem, costs.objective())
+    return PreparedWeightedUnitSource(problem, costs.objective().toLinearObjective())
 }
 
 private fun WeightedClauseSource.encodePricedUnits(cancellation: ExecutionControl): PreparedWeightedUnitSource? {
     val width = problem.numBoolVars.toLong() + numSoftClauses
     val size = problem.numFactors + 2L * numSoftClauses
     if (width > Int.MAX_VALUE || size > Int.MAX_VALUE || cancellation()) return null
-    val weights = LongArray(width.toInt())
+    val guardCosts = WeightedUnitCosts(width.toInt(), fixedCost)
     val sourceCosts = WeightedUnitCosts(problem.numBoolVars, fixedCost)
     val factors = arrayOfNulls<Factor>(size.toInt())
     for (index in problem.factors.indices) {
@@ -90,7 +89,7 @@ private fun WeightedClauseSource.encodePricedUnits(cancellation: ExecutionContro
         cancellation.charge(3)
         if (cancellation()) return null
         val guard = problem.numBoolVars + index
-        weights[guard] = softWeights[index]
+        guardCosts.priceGuard(guard, softWeights[index])
         check(sourceCosts.fold(softLiterals[index][0], softWeights[index]))
         folds.add(appendClauseViolationDefinition(softLiterals[index], guard) { factors[nextFactor++] = it })
     }
@@ -98,8 +97,8 @@ private fun WeightedClauseSource.encodePricedUnits(cancellation: ExecutionContro
     @Suppress("UNCHECKED_CAST")
     val encoded = Problem(width.toInt(), 0, emptyArray(), factors as Array<Factor>,
         settings = problem.settings, semantics = problem.semantics)
-    val objective = LinearObjectiveSpec.takeBoolWeights(weights, fixedCost).toLinearObjective()
     return PreparedWeightedUnitSource(
-        encoded, objective, sourceCosts.objective(), SourceDefinitionReferences(emptyIntArray(), folds),
+        encoded, guardCosts.objective().toLinearObjective(), sourceCosts.objective().toLinearObjective(),
+        SourceDefinitionReferences(emptyIntArray(), folds),
     )
 }

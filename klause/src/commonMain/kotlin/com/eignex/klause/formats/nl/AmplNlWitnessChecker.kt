@@ -8,7 +8,6 @@ import com.eignex.klause.arithmetic.nonlinear.outwardAddUpper
 import com.eignex.util.io.ByteSource
 import com.eignex.util.io.CharSource
 import com.eignex.util.io.StringCharSource
-import com.eignex.util.io.lineSequence
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.fitsLong
@@ -52,40 +51,22 @@ internal object AmplNlWitnessChecker {
         values: DoubleArray,
         absoluteTolerance: Double = 1e-7,
         relativeTolerance: Double = 0.0,
-    ): AmplNlWitnessCheck {
-        val lines = NlLines(source.lineSequence())
-        val header = lines.readHeader(allowBinary = false)
-        return checkRecords(lines, header, values, absoluteTolerance, relativeTolerance)
-    }
+    ): AmplNlWitnessCheck = checkRecords(source.readNlInput(), values, absoluteTolerance, relativeTolerance)
 
     fun check(
         source: ByteSource,
         values: DoubleArray,
         absoluteTolerance: Double = 1e-7,
         relativeTolerance: Double = 0.0,
-    ): AmplNlWitnessCheck = checkBytes(NlBytes(source::next), values, absoluteTolerance, relativeTolerance)
+    ): AmplNlWitnessCheck =
+        checkRecords(NlBytes(source::next).readNlInput(), values, absoluteTolerance, relativeTolerance)
 
     fun checkBytes(
         bytes: ByteArray,
         values: DoubleArray,
         absoluteTolerance: Double = 1e-7,
         relativeTolerance: Double = 0.0,
-    ): AmplNlWitnessCheck {
-        var remaining: ByteArray? = bytes
-        return checkBytes(NlBytes { remaining.also { remaining = null } }, values, absoluteTolerance, relativeTolerance)
-    }
-
-    private fun checkBytes(
-        bytes: NlBytes,
-        values: DoubleArray,
-        absoluteTolerance: Double,
-        relativeTolerance: Double,
-    ): AmplNlWitnessCheck {
-        val lines = NlLines(bytes.lines())
-        val header = lines.readHeader(allowBinary = true)
-        val records = header.binary?.let { NlBinaryRecords(bytes, it) } ?: lines
-        return checkRecords(records, header, values, absoluteTolerance, relativeTolerance)
-    }
+    ): AmplNlWitnessCheck = checkRecords(bytes.nlBytes().readNlInput(), values, absoluteTolerance, relativeTolerance)
 
     fun check(
         text: String,
@@ -96,12 +77,13 @@ internal object AmplNlWitnessChecker {
 
     @Suppress("CyclomaticComplexMethod", "LongMethod", "ReturnCount")
     private fun checkRecords(
-        records: NlRecords,
-        header: NlHeader,
+        input: NlInput,
         values: DoubleArray,
         absTol: Double,
         relTol: Double,
     ): AmplNlWitnessCheck {
+        val header = input.header
+        val records = input.records
         if (values.size != header.variables) {
             return AmplNlWitnessCheck.Rejected(
                 "coordinate count ${values.size} does not match header variable count ${header.variables}",
@@ -125,50 +107,30 @@ internal object AmplNlWitnessChecker {
         var varBounds: List<DirectBound>? = null
         var hasColumnCounts = false
 
-        fun readTerms(count: Int, allowCommon: Boolean, jacOffsets: Boolean): List<Pair<Int, Double>> {
-            val out = ArrayList<Pair<Int, Double>>(count)
-            val kind = if (jacOffsets) NlRecordKind.TERM_WITH_OFFSET else NlRecordKind.TERM
-            repeat(count) {
-                val term = records.read("linear term", kind)
-                val hasOffset = jacOffsets && (header.binary != null || term.fields.size == 3)
-                val coeffField = if (hasOffset) 2 else 1
-                val idx = term.index(0, if (allowCommon) commonLimit else header.variables)
-                val coeff = term.fraction(coeffField, exact = false).toDouble()
-                out.add(idx to coeff)
+        fun readTerms(count: Int, allowCommon: Boolean, jacOffsets: Boolean): List<Pair<Int, Double>> =
+            records.readTerms(count, header.binary != null, jacOffsets) { term, field ->
+                val index = term.index(0, if (allowCommon) commonLimit else header.variables)
+                index to term.fraction(field, exact = false).toDouble()
             }
-            return out
-        }
 
         fun readBoundBlock(count: Int, isRow: Boolean): List<DirectBound> {
             val list = ArrayList<DirectBound>(count)
             repeat(count) { index ->
-                val rec = records.read("bound", NlRecordKind.BOUND)
-                val code = rec.count(0)
-                val bound = when (code) {
-                    0 -> DirectBound.Range(
-                        rec.fraction(1, false).toDouble(),
-                        rec.fraction(2, false).toDouble(),
-                    )
-                    1 -> DirectBound.Range(Double.NEGATIVE_INFINITY, rec.fraction(1, false).toDouble())
-                    2 -> DirectBound.Range(rec.fraction(1, false).toDouble(), Double.POSITIVE_INFINITY)
-                    3 -> DirectBound.Range(Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY)
-                    4 -> {
-                        val v = rec.fraction(1, false).toDouble()
-                        DirectBound.Range(v, v)
-                    }
-                    5 -> if (isRow) {
-                        val flags = rec.count(1)
-                        val col = rec.count(2) - 1
-                        DirectBound.Complementarity(col, (flags and 1) != 0, (flags and 2) != 0)
-                    } else {
-                        return@readBoundBlock emptyList()
-                    }
-                    else -> return@readBoundBlock emptyList()
-                }
-                if (!isRow && index in header.binaryColumns && bound is DirectBound.Range) {
-                    list.add(DirectBound.Range(maxOf(0.0, bound.lower), minOf(1.0, bound.upper)))
+                val record = records.read("bound", NlRecordKind.BOUND)
+                val code = record.count(0)
+                if (code == 5 && !isRow) return emptyList()
+                val bounds = record.readBounds(code, exact = false) ?: return emptyList()
+                val pair = bounds.complementarity
+                if (pair != null) {
+                    list += DirectBound.Complementarity(pair.column, pair.lower, pair.upper)
                 } else {
-                    list.add(bound)
+                    val lower = bounds.lower?.toDouble() ?: Double.NEGATIVE_INFINITY
+                    val upper = bounds.upper?.toDouble() ?: Double.POSITIVE_INFINITY
+                    list += if (!isRow && index in header.binaryColumns) {
+                        DirectBound.Range(maxOf(0.0, lower), minOf(1.0, upper))
+                    } else {
+                        DirectBound.Range(lower, upper)
+                    }
                 }
             }
             return list
@@ -675,45 +637,38 @@ internal object AmplNlWitnessChecker {
         return res
     }
 
-    @Suppress("CyclomaticComplexMethod", "ReturnCount")
     private fun parseExpr(records: NlRecords): DirectExpr? {
-        val line = records.read("NL expression", NlRecordKind.EXPRESSION)
-        return when (line.tag) {
-            'n' -> {
-                val d = line.taggedFraction(exact = false).toDouble()
-                DirectExpr.Const(d, d == 0.0 && line.taggedNegative())
-            }
-            'v' -> DirectExpr.Var(line.fields.first().substring(1).toInt())
-            'o' -> {
-                val opcode = line.fields.first().substring(1).toIntOrNull() ?: return null
-                if (opcode == 64) {
-                    val count = records.read("piecewise count", NlRecordKind.WORD).count(0)
-                    val slopes = DoubleArray(count)
-                    val breaks = DoubleArray(count - 1)
-                    for (i in 0 until count - 1) {
-                        val s = records.read("pl slope", NlRecordKind.EXPRESSION)
-                        val b = records.read("pl break", NlRecordKind.EXPRESSION)
-                        slopes[i] = s.taggedFraction(false).toDouble()
-                        breaks[i] = b.taggedFraction(false).toDouble()
-                    }
-                    val lastSlope = records.read("pl last slope", NlRecordKind.EXPRESSION)
-                    slopes[count - 1] = lastSlope.taggedFraction(false).toDouble()
-                    val op = parseExpr(records) ?: return null
-                    return DirectExpr.Piecewise(slopes, breaks, op)
+        return records.readExpression<DirectExpr>(
+            arity = { _, opcode ->
+                when (opcode) {
+                    null, 62, 63, 66, 67, 68, 69, 72, 73, 75 -> return null
+                    13, 85 -> 1
+                    else -> records.operandCount(opcode, validate = false) ?: return null
                 }
-                val arity = when (opcode) {
-                    13, 15, 16, 34, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 49, 50, 51, 52, 53, 79, 82, 85 -> 1
-                    0, 1, 2, 3, 5, 6, 20, 21, 22, 23, 24, 28, 29, 30, 48 -> 2
-                    35 -> 3
-                    11, 12, 54, 59, 60, 70, 71, 74 -> records.read("variadic arity", NlRecordKind.WORD).count(0)
+            },
+            leaf = { line, coefficient ->
+                when {
+                    coefficient || line.tag == 'n' -> {
+                        val value = line.taggedFraction(exact = false).toDouble()
+                        DirectExpr.Const(value, value == 0.0 && line.taggedNegative())
+                    }
+                    line.tag == 'v' -> DirectExpr.Var(line.fields.first().substring(1).toInt())
                     else -> return null
                 }
-                val args = ArrayList<DirectExpr>(arity)
-                repeat(arity) { args.add(parseExpr(records) ?: return null) }
-                DirectExpr.Op(opcode, args)
-            }
-            else -> null
-        }
+            },
+            operation = { frame ->
+                if (frame.opcode == 64) {
+                    val count = frame.arity / 2
+                    val slopes = DoubleArray(count)
+                    val breaks = DoubleArray(count - 1)
+                    for (index in 0 until frame.values.lastIndex) {
+                        val value = (frame.values[index] as? DirectExpr.Const)?.value ?: return null
+                        if (index % 2 == 0) slopes[index / 2] = value else breaks[index / 2] = value
+                    }
+                    DirectExpr.Piecewise(slopes, breaks, frame.values.last())
+                } else DirectExpr.Op(frame.opcode, frame.values)
+            },
+        )
     }
 
     @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "ReturnCount")

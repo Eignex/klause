@@ -38,7 +38,6 @@ import com.eignex.klause.lowering.sumIntCombs
 import com.eignex.klause.lowering.toWide
 import com.eignex.klause.lowering.trueLit
 import com.eignex.klause.lowering.wideConstHolds
-import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableLongIntMap
@@ -104,13 +103,11 @@ internal object Compiler {
     internal class Builder(
         private val settings: ProblemSettings = KlauseConfig.current.problemSettings(),
         private val semantics: EffectiveSourceSemantics = xcsp3Semantics.resolve(),
-        private val recoveryCancellation: ExecutionControl = ExecutionControl.Never,
     ) : CnfLowering {
         internal val varIds = LinkedHashMap<String, Int>() // resolved name (incl. array cells) -> int var id
         internal val arrayDims = HashMap<String, IntArray>() // array id -> declared dimension sizes
         internal val problemBuilder = ProblemBuilder(settings, semantics)
         internal val domains get() = problemBuilder.intDomains
-        private val affineDistinctness = Xcsp3AffineDistinctness()
         private val divModOperands = HashMap<FExpr, Int>()
         private val divModRelations = com.eignex.klause.lowering.DivModRelationIndex()
         override val factors get() = problemBuilder.factors
@@ -328,7 +325,6 @@ internal object Compiler {
 
         // A constant relation posts a contradiction clause when false and nothing when true.
         internal fun postRel(r: RelParts) {
-            affineDistinctness.record(r.rel, r.op, factors.size)
             when (val rel = r.rel) {
                 is LinRelation.LongRel ->
                     if (rel.vars.isNotEmpty()) {
@@ -804,12 +800,6 @@ internal object Compiler {
 
         internal fun domainMin(vars: IntArray) = vars.minOf { domains[it].min }
         internal fun domainSpan(vars: IntArray) = vars.maxOf { domains[it].max } - domainMin(vars) + 1
-        internal fun domainValues(v: Int): List<Long> {
-            val d = domains[v]
-            val out = ArrayList<Long>(d.values.size)
-            for (k in 0 until d.values.size) out.add(d.values.valueAt(k))
-            return out
-        }
 
         internal fun condition(text: String): Pair<LinearOp, Int> {
             val (opTok, rhs) = splitCondition(text)
@@ -820,7 +810,6 @@ internal object Compiler {
         }
 
         fun build(): Xcsp3Problem {
-            recoverAffineDistinctness(affineDistinctness, recoveryCancellation)
             objective = objective?.let { spec ->
                 if (spec.intCoefficientValues.size >= domains.size) spec
                 else spec.copy(intCoefficients = spec.intCoefficientValues.copyOf(domains.size))

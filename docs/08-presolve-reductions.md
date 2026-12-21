@@ -41,6 +41,18 @@ declines. Projection stays off for solution-set-sensitive queries.
 
 ### Structural reductions
 
+The `integer-structure` pass reads exact rows over closed integer columns
+before local reductions can separate their premises. A complete component of
+unit-difference disequalities with consistent offsets becomes an affine
+`AllDifferent` over the original columns. Ambiguous or incomplete matches
+keep their rows. Each recovered relation is implied only if all its rows are.
+
+A positive weighted sum of Boolean-channelled columns is zero exactly when
+all the corresponding literals are false. The pass replaces eligible zero
+comparisons with units or a reified conjunction and retains the channels.
+Negative upper bounds make the comparison false. The replacements and removal
+of covered rows share a transaction, so interruption leaves the premises live.
+
 Structural reduction calls each factor's `structuralReduce` hook against the
 current matrix domains, preserving consumed declaration restrictions. Redundancy
 and subsumption intersect parallel row bounds and remove duplicates before affine

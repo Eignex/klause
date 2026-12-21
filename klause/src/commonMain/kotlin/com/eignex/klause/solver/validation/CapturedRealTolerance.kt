@@ -411,7 +411,7 @@ private class ToleranceWitness(
         (result - constant).magnitude() <= capturedSourceSlack(policy, constant, result.magnitude())
 
     private fun extremum(factor: ArrayMinMax): BigFraction? {
-        var selected = reals[factor.xs[0]]
+        var selected = factor.realConstant?.let { BigFraction.ofDouble(it) } ?: reals[factor.xs[0]]
         for (operand in factor.xs) {
             cancellation.charge(1)
             if (cancellation()) return null

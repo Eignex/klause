@@ -7,6 +7,7 @@ import com.eignex.klause.lowering.IntComb
 import com.eignex.klause.lowering.LinComb
 import com.eignex.klause.lowering.isConstant
 import com.eignex.klause.lowering.polynomialSourceCheckpoint
+import com.eignex.klause.lowering.productBounds
 import com.eignex.klause.lowering.scaleByConst
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
@@ -27,14 +28,11 @@ internal fun Compiler.Builder.integerProduct(parts: List<IntComb>): IntComb {
             val right = (part as? IntComb.Narrow)?.lin ?: smtUnsupported("wide nonlinear product")
             val (leftLo, leftHi) = finiteProductRange(left)
             val (rightLo, rightHi) = finiteProductRange(right)
-            val endpoints = listOf(leftLo, leftHi).flatMap { a ->
-                listOf(rightLo, rightHi).map { b -> bigIntOf(a) * bigIntOf(b) }
-            }
-            if (endpoints.any { !it.fitsLong() || it == bigIntOf(Long.MIN_VALUE) }) {
+            val bounds = productBounds(leftLo, leftHi, rightLo, rightHi)
+            if (bounds == null || bounds.first == Long.MIN_VALUE) {
                 smtUnsupported("nonlinear product exceeds signed word range")
             }
-            val values = endpoints.map { it.toLongExact() }
-            val value = newInt(values.min(), values.max())
+            val value = newInt(bounds.first, bounds.last)
             factors.add(Product(productIntColumn(left), productIntColumn(right), value))
             IntComb.Narrow(LinComb(mapOf(value to 1L), 0))
         }

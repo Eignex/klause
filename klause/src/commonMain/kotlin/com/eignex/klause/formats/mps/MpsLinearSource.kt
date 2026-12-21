@@ -1,5 +1,6 @@
 package com.eignex.klause.formats.mps
 
+import com.eignex.klause.formats.captureSemiRange
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.LinearSourceExtension
 import com.eignex.klause.ir.LinearSourceIndicator
@@ -80,7 +81,7 @@ internal fun MpsModel.captureLinearSource(
                     upper = minOf(upperValue ?: SemanticRational.ONE, SemanticRational.ONE))
             }
 
-            in semiColumns -> captureSemiRange(index, declaration, extensionRows)
+            in semiColumns -> declaration.captureSemiRange(index, extensionRows) { throw MpsLoweringException(it) }
             else -> declaration
         }
     }
@@ -128,21 +129,6 @@ internal fun MpsModel.captureLinearSource(
 
 private fun Double.binaryMpsFraction(): BigFraction = requireNotNull(BigFraction.ofDouble(this)) {
     "MPS source number must be finite"
-}
-
-private fun captureSemiRange(
-    index: Int,
-    column: LinearSourceVariable,
-    extensions: MutableList<LinearSourceExtension>,
-): LinearSourceVariable {
-    val lower = column.lower
-    val upper = column.upper
-    if (lower == null || lower < SemanticRational.ZERO || (upper != null && upper < SemanticRational.ZERO)) {
-        throw MpsLoweringException("invalid active bounds for semi-continuous column '${column.name}'")
-    }
-    if (lower == SemanticRational.ZERO) return column
-    extensions += LinearSourceExtension.SemiRange(index, lower, upper)
-    return column.copy(lower = SemanticRational.ZERO)
 }
 
 private fun MpsModel.captureExtensions(

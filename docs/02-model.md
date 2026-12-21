@@ -180,6 +180,10 @@ one of them; an element guards each selected equality by its exact integer index
 value. Native finite projections remain available alongside arithmetic participation
 for integer forms, while real `Element` retains integer index-bound propagation.
 
+Real `ArrayMinMax` can carry one literal operand alongside the variable columns.
+All constant operands reduce to their extremum. A constant-only expression
+requires just an equality to that value.
+
 For real-valued `ArrayMinMax` and `Element`, implied inequalities form a
 relaxation and complete encoders also require the selected equality. With a
 positive feasibility tolerance, finite satisfaction and optimization use
@@ -194,6 +198,9 @@ assignments.
 `factor.arithmetic.Linear` represents source linear rows. Terms span separate
 Boolean, integer and real column namespaces, stored in canonical column order with
 repeated columns summed and zero-sum terms dropped; empty rows are permitted.
+Integer row construction and remapping share the same coalescing step. If a
+partial coefficient sum overflows a signed word, the row is rebuilt from the
+original terms at arbitrary precision.
 Binary64 coefficients retain their authored contributions so exact arithmetic and
 source-tolerance checks read the appropriate source magnitudes.
 

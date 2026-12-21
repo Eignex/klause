@@ -19,6 +19,7 @@ import com.eignex.klause.factor.table.Table
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.lowering.packLayeredMdd
+import com.eignex.klause.lowering.postValuePrecedence
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.IntArrayList
@@ -207,8 +208,7 @@ internal fun FlatZincCompiler.emitValuePrecedeChain(c: FznConstraint) {
     expectArity(c, 2)
     val values = evalIntConstArrayLong(c.args[0])
     val xs = evalIntVarArray(c.args[1])
-    if (xs.isEmpty()) return
-    for (i in 0 until values.size - 1) factors.add(ValuePrecede(values[i], values[i + 1], xs))
+    factors.postValuePrecedence(xs, values)
 }
 
 internal fun FlatZincCompiler.emitLexLess(c: FznConstraint, strict: Boolean) {

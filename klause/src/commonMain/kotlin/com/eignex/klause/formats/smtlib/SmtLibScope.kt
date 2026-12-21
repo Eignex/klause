@@ -699,21 +699,25 @@ private val smtReservedTheoryFunctions = setOf(
     "bvsdivo",
 )
 
+internal fun factorSourceSymbol(text: String): String {
+    val name = polynomialSymbol(text)
+    if (name == text) return text
+    val punctuation = "~!@$%^&*_+=<>.?/-"
+    fun initial(character: Char): Boolean = character in 'a'..'z' || character in 'A'..'Z' || character in punctuation
+    return if (name.isNotEmpty() && initial(name[0]) && name.all { initial(it) || it in '0'..'9' }) name else text
+}
+
 internal fun SExpr.factorSourceSymbols(cancellation: ExecutionControl): SExpr {
     val work = ArrayDeque<Pair<SExpr, Boolean>>()
     val values = ArrayDeque<SExpr>()
     work.addLast(this to false)
-    val punctuation = "~!@$%^&*_+=<>.?/-"
-    fun initial(character: Char): Boolean = character in 'a'..'z' || character in 'A'..'Z' || character in punctuation
     while (work.isNotEmpty()) {
         cancellation.polynomialSourceCheckpoint(1)
         val (node, combine) = work.removeLast()
         when (node) {
             is SExpr.Atom -> {
-                val name = polynomialSymbol(node.text)
-                val simple = name.isNotEmpty() && initial(name[0]) &&
-                    name.all { initial(it) || it in '0'..'9' }
-                values.addLast(if (simple && name != node.text) SExpr.Atom(name) else node)
+                val name = factorSourceSymbol(node.text)
+                values.addLast(if (name != node.text) SExpr.Atom(name) else node)
             }
             is SExpr.SList -> if (combine) {
                 val children = List(node.items.size) { values.removeLast() }.reversed()

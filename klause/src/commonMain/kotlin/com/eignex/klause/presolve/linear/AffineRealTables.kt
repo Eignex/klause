@@ -1,9 +1,11 @@
-package com.eignex.klause.formats.smtlib
+package com.eignex.klause.presolve.linear
 
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
 import com.eignex.klause.lowering.PolynomialSourceInterrupted
 import com.eignex.klause.lowering.polynomialSourceCheckpoint
@@ -23,7 +25,21 @@ import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toLongExact
 import com.eignex.util.numbers.unaryMinus
 
-internal class SmtLibAffineRealTables(cancellation: ExecutionControl, entryLimit: Int = 65_536) {
+internal fun Problem.withAffineRealLinks(control: ExecutionControl): Problem? {
+    if (numBoolVars < 2 || numRealVars < 3 || semantics.relaxesFeasibility || control()) return null
+    val links = try {
+        AffineRealTables(control).fromFactors(factors)
+    } catch (_: PolynomialSourceInterrupted) {
+        return null
+    }
+    if (links.isEmpty()) return null
+    control.charge(numFactors.toLong() + links.size)
+    if (control()) return null
+    val mask = BooleanArray(numFactors + links.size) { it >= numFactors || impliedFactorMask?.get(it) == true }
+    return withFactors(factors + links, mask)
+}
+
+internal class AffineRealTables(cancellation: ExecutionControl, entryLimit: Int = 65_536) {
     private class Scalar(val variable: Int, val value: Long)
     private class Case(val cube: List<Int>, val value: Long)
     private class Table(val variable: Int, val inputs: IntArray, val values: LongArray)
@@ -39,6 +55,85 @@ internal class SmtLibAffineRealTables(cancellation: ExecutionControl, entryLimit
 
     init {
         require(entryLimit >= 0)
+    }
+
+    fun fromFactors(factors: Array<Factor>): List<Factor> {
+        val predicates = HashMap<Int, Linear>()
+        val inputs = HashSet<Int>()
+        val definitions = HashMap<Int, List<Int>>()
+        capture {
+            for ((index, factor) in factors.withIndex()) {
+                work.spend()
+                when (factor) {
+                    is Linear -> if (factor.isEquivalent) predicates[factor.activatorLit] = factor
+                    is Clause -> {
+                        val lits = factor.literals
+                        work.spend(lits.size.toLong())
+                        for (lit in lits) inputs.add(Lit.variable(lit))
+                        if (isConjunction(factors, index, lits)) {
+                            definitions[index] = List(lits.lastIndex) { Lit.negate(lits[it]) }
+                        }
+                    }
+                }
+            }
+            for (predicate in predicates.keys) {
+                work.spend()
+                inputs.remove(Lit.variable(predicate))
+            }
+            for (index in definitions.keys) {
+                work.spend()
+                inputs.remove(Lit.variable((factors[index] as Clause).literals.last()))
+            }
+        }
+        if (!enabled || predicates.isEmpty() || inputs.size < 2) return emptyList()
+        declarations(inputs)
+        for ((index, factor) in factors.withIndex()) {
+            capture { work.spend() }
+            if (!enabled) return emptyList()
+            if (factor !is Clause) continue
+            val lits = factor.literals
+            val operands = definitions[index]
+            if (operands != null) {
+                val result = lits.last()
+                conjunction(result, operands, Lit.NONE)
+                if (operands.size == 2) {
+                    val first = predicates[operands[0]]
+                    val second = predicates[operands[1]]
+                    if (first != null && second != null) equalityFromBounds(result, first, second)
+                }
+            }
+            if (lits.last() in scalars) {
+                val terms = IntArray(lits.size) { if (it == lits.lastIndex) lits[it] else Lit.negate(lits[it]) }
+                implication(terms, Lit.NONE)
+            }
+        }
+        return infer()
+    }
+
+    // The final clause proves the reverse implication. Each binary premise must also be present.
+    private fun isConjunction(factors: Array<Factor>, index: Int, lits: IntArray): Boolean {
+        if (lits.size < 3 || lits.lastIndex > index) return false
+        for (i in 0 until lits.lastIndex) {
+            val clause = factors[index - lits.lastIndex + i] as? Clause ?: return false
+            val pair = clause.literals
+            if (pair.size != 2 || pair[0] != Lit.negate(lits.last()) || pair[1] != Lit.negate(lits[i])) return false
+        }
+        return true
+    }
+
+    private fun equalityFromBounds(result: Int, first: Linear, second: Linear) {
+        if (first.singleOp != LinearOp.LE || second.singleOp != LinearOp.LE || first.strict || second.strict ||
+            first.size != 1 || second.size != 1 || first.realVars.size != 1 ||
+            second.realVars.singleOrNull() != first.realVars[0]
+        ) return
+        val left = first.integralConstants ?: return
+        val right = second.integralConstants ?: return
+        val coefficient = left.exactCoeff(0)
+        val bound = left.exactBound
+        if (coefficient.magnitudeBitLength() > Long.SIZE_BITS || bound.magnitudeBitLength() > Long.SIZE_BITS ||
+            right.exactCoeff(0) != -coefficient || right.exactBound != -bound
+        ) return
+        equality(result, first.realVars[0], coefficient, bound)
     }
 
     fun declarations(variables: Collection<Int>) = capture {
@@ -57,23 +152,18 @@ internal class SmtLibAffineRealTables(cancellation: ExecutionControl, entryLimit
         conjunctions[result] = cube
     }
 
-    fun equality(literal: Int, term: RealComb) = capture {
+    fun equality(literal: Int, variable: Int, coefficient: BigInt, bound: BigInt) = capture {
         work.spend()
-        if (term.intCoeffs.isNotEmpty() || term.realCoeffs.size != 1) return@capture
-        val (variable, coefficient) = term.realCoeffs.entries.single()
-        if (coefficient.den != BIG_ONE || term.constant.den != BIG_ONE || coefficient.num == BIG_ZERO ||
-            coefficient.num.magnitudeBitLength() > Long.SIZE_BITS ||
-            term.constant.num.magnitudeBitLength() > Long.SIZE_BITS
-        )
-            return@capture
-        val value = if (coefficient.num == BIG_ONE || coefficient.num == -BIG_ONE) {
+        if (coefficient == BIG_ZERO || coefficient.magnitudeBitLength() > Long.SIZE_BITS ||
+            bound.magnitudeBitLength() > Long.SIZE_BITS
+        ) return@capture
+        val value = if (coefficient == BIG_ONE || coefficient == -BIG_ONE) {
             work.spend(2)
-            if (coefficient.num == BIG_ONE) -term.constant.num else term.constant.num
+            if (coefficient == BIG_ONE) bound else -bound
         } else {
             work.spend(64)
-            val numerator = -term.constant.num
-            if (numerator.remainderOf(coefficient.num) != BIG_ZERO) return@capture
-            numerator / coefficient.num
+            if (bound.remainderOf(coefficient) != BIG_ZERO) return@capture
+            bound / coefficient
         }
         if (!value.fitsLong()) return@capture
         work.spend(2)

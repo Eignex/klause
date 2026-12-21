@@ -583,6 +583,7 @@ final enum class com.eignex.klause.presolve/PresolvePass : kotlin/Enum<com.eigne
     enum entry PROBE_INT_HOLES // com.eignex.klause.presolve/PresolvePass.PROBE_INT_HOLES|null[0]
     enum entry PROBE_OPEN_RANGES // com.eignex.klause.presolve/PresolvePass.PROBE_OPEN_RANGES|null[0]
     enum entry PROJECT_SINGLETON_INEQUALITIES // com.eignex.klause.presolve/PresolvePass.PROJECT_SINGLETON_INEQUALITIES|null[0]
+    enum entry RECOVER_INTEGER_STRUCTURE // com.eignex.klause.presolve/PresolvePass.RECOVER_INTEGER_STRUCTURE|null[0]
     enum entry REDUCE_DIOPHANTINE // com.eignex.klause.presolve/PresolvePass.REDUCE_DIOPHANTINE|null[0]
     enum entry REDUCE_STRUCTURAL // com.eignex.klause.presolve/PresolvePass.REDUCE_STRUCTURAL|null[0]
     enum entry REMOVE_REDUNDANT // com.eignex.klause.presolve/PresolvePass.REMOVE_REDUNDANT|null[0]
@@ -9023,6 +9024,10 @@ final class com.eignex.klause.formats.smtlib/SmtLibSession : kotlin/AutoCloseabl
     final fun execute(com.eignex.klause.formats.smtlib/SExpr): kotlin/Boolean // com.eignex.klause.formats.smtlib/SmtLibSession.execute|execute(com.eignex.klause.formats.smtlib.SExpr){}[0]
     final fun execute(com.eignex.klause.formats.smtlib/SExprReader) // com.eignex.klause.formats.smtlib/SmtLibSession.execute|execute(com.eignex.klause.formats.smtlib.SExprReader){}[0]
     final fun interrupt(kotlin/String) // com.eignex.klause.formats.smtlib/SmtLibSession.interrupt|interrupt(kotlin.String){}[0]
+
+    final object Companion { // com.eignex.klause.formats.smtlib/SmtLibSession.Companion|null[0]
+        final fun forSnapshots(kotlin/Function1<com.eignex.klause.formats.smtlib/SmtSessionSnapshot, com.eignex.klause.formats.smtlib/SmtSessionResult>, kotlin/Function1<kotlin/String, kotlin/Unit>, com.eignex.klause.util/ExecutionControl = ..., kotlin/Function1<kotlin/String, kotlin/Unit> = ..., kotlin/Function1<kotlin/String, com.eignex.klause.formats.smtlib/SmtSessionSink> = ..., kotlin/String = ..., kotlin/String = ...): com.eignex.klause.formats.smtlib/SmtLibSession // com.eignex.klause.formats.smtlib/SmtLibSession.Companion.forSnapshots|forSnapshots(kotlin.Function1<com.eignex.klause.formats.smtlib.SmtSessionSnapshot,com.eignex.klause.formats.smtlib.SmtSessionResult>;kotlin.Function1<kotlin.String,kotlin.Unit>;com.eignex.klause.util.ExecutionControl;kotlin.Function1<kotlin.String,kotlin.Unit>;kotlin.Function1<kotlin.String,com.eignex.klause.formats.smtlib.SmtSessionSink>;kotlin.String;kotlin.String){}[0]
+    }
 }
 
 final class com.eignex.klause.formats.smtlib/SmtSessionResult { // com.eignex.klause.formats.smtlib/SmtSessionResult|null[0]
@@ -9045,6 +9050,10 @@ final class com.eignex.klause.formats.smtlib/SmtSessionResult { // com.eignex.kl
     final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.formats.smtlib/SmtSessionResult.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // com.eignex.klause.formats.smtlib/SmtSessionResult.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // com.eignex.klause.formats.smtlib/SmtSessionResult.toString|toString(){}[0]
+}
+
+final class com.eignex.klause.formats.smtlib/SmtSessionSnapshot { // com.eignex.klause.formats.smtlib/SmtSessionSnapshot|null[0]
+    final fun parse(com.eignex.klause.ir/ProblemSettings = ..., com.eignex.klause.ir/SemanticOverrides = ...): com.eignex.klause.formats.smtlib/SmtLibProblem // com.eignex.klause.formats.smtlib/SmtSessionSnapshot.parse|parse(com.eignex.klause.ir.ProblemSettings;com.eignex.klause.ir.SemanticOverrides){}[0]
 }
 
 final class com.eignex.klause.formats.smtlib/SmtSourceBinding { // com.eignex.klause.formats.smtlib/SmtSourceBinding|null[0]
@@ -19616,9 +19625,11 @@ final fun (com.eignex.klause.formats.flatzinc/FlatZincProgram).com.eignex.klause
 final fun (com.eignex.klause.formats.flatzinc/FlatZincProgram).com.eignex.klause.formats.flatzinc/sourceAttachment(): com.eignex.klause.solver.pipeline/SourceAttachment // com.eignex.klause.formats.flatzinc/sourceAttachment|sourceAttachment@com.eignex.klause.formats.flatzinc.FlatZincProgram(){}[0]
 final fun (com.eignex.klause.formats.flatzinc/FlatZincSearchHints).com.eignex.klause.formats.flatzinc/toSearchHints(): com.eignex.klause.ir/SearchHints // com.eignex.klause.formats.flatzinc/toSearchHints|toSearchHints@com.eignex.klause.formats.flatzinc.FlatZincSearchHints(){}[0]
 final fun (com.eignex.klause.formats.mps/MpsModel).com.eignex.klause.formats.mps/functionSource(com.eignex.klause.ir/ProblemSettings = ..., com.eignex.klause.ir/SemanticOverrides = ...): com.eignex.klause.formats/MipFunctionSource? // com.eignex.klause.formats.mps/functionSource|functionSource@com.eignex.klause.formats.mps.MpsModel(com.eignex.klause.ir.ProblemSettings;com.eignex.klause.ir.SemanticOverrides){}[0]
+final fun (com.eignex.klause.formats.mps/MpsModel).com.eignex.klause.formats.mps/functionSource(com.eignex.klause.ir/ProblemSettings, com.eignex.klause.ir/SemanticOverrides, com.eignex.klause.util/ExecutionControl): com.eignex.klause.formats/MipFunctionSource? // com.eignex.klause.formats.mps/functionSource|functionSource@com.eignex.klause.formats.mps.MpsModel(com.eignex.klause.ir.ProblemSettings;com.eignex.klause.ir.SemanticOverrides;com.eignex.klause.util.ExecutionControl){}[0]
 final fun (com.eignex.klause.formats.mps/MpsModel).com.eignex.klause.formats.mps/numericalFunctionSource(com.eignex.klause.ir/SemanticOverrides = ..., com.eignex.klause.util/ExecutionControl = ...): com.eignex.klause.ir/QuadraticSourceProblem? // com.eignex.klause.formats.mps/numericalFunctionSource|numericalFunctionSource@com.eignex.klause.formats.mps.MpsModel(com.eignex.klause.ir.SemanticOverrides;com.eignex.klause.util.ExecutionControl){}[0]
 final fun (com.eignex.klause.formats.mps/MpsModel).com.eignex.klause.formats.mps/toLinearSourceProblem(com.eignex.klause.ir/SemanticOverrides = ..., com.eignex.klause.util/ExecutionControl = ...): com.eignex.klause.ir/LinearSourceProblem? // com.eignex.klause.formats.mps/toLinearSourceProblem|toLinearSourceProblem@com.eignex.klause.formats.mps.MpsModel(com.eignex.klause.ir.SemanticOverrides;com.eignex.klause.util.ExecutionControl){}[0]
 final fun (com.eignex.klause.formats.mps/MpsModel).com.eignex.klause.formats.mps/toProblem(com.eignex.klause.ir/ProblemSettings = ..., com.eignex.klause.ir/SemanticOverrides = ...): com.eignex.klause.formats.mps/MpsCompiled // com.eignex.klause.formats.mps/toProblem|toProblem@com.eignex.klause.formats.mps.MpsModel(com.eignex.klause.ir.ProblemSettings;com.eignex.klause.ir.SemanticOverrides){}[0]
+final fun (com.eignex.klause.formats.mps/MpsModel).com.eignex.klause.formats.mps/toProblem(com.eignex.klause.ir/ProblemSettings, com.eignex.klause.ir/SemanticOverrides, com.eignex.klause.util/ExecutionControl): com.eignex.klause.formats.mps/MpsCompiled? // com.eignex.klause.formats.mps/toProblem|toProblem@com.eignex.klause.formats.mps.MpsModel(com.eignex.klause.ir.ProblemSettings;com.eignex.klause.ir.SemanticOverrides;com.eignex.klause.util.ExecutionControl){}[0]
 final fun (com.eignex.klause.formats.mps/MpsModel).com.eignex.klause.formats.mps/toQuadraticSourceProblem(com.eignex.klause.ir/SemanticOverrides = ..., com.eignex.klause.util/ExecutionControl = ...): com.eignex.klause.ir/QuadraticSourceProblem? // com.eignex.klause.formats.mps/toQuadraticSourceProblem|toQuadraticSourceProblem@com.eignex.klause.formats.mps.MpsModel(com.eignex.klause.ir.SemanticOverrides;com.eignex.klause.util.ExecutionControl){}[0]
 final fun (com.eignex.klause.formats.opb/OpbDocument).com.eignex.klause.formats.opb/toProblem(com.eignex.klause.ir/ProblemSettings = ..., com.eignex.klause.ir/SemanticOverrides = ...): com.eignex.klause.formats.opb/OpbProblem // com.eignex.klause.formats.opb/toProblem|toProblem@com.eignex.klause.formats.opb.OpbDocument(com.eignex.klause.ir.ProblemSettings;com.eignex.klause.ir.SemanticOverrides){}[0]
 final fun (com.eignex.klause.formats.smtlib/SExpr).com.eignex.klause.formats.smtlib/smtText(): kotlin/String // com.eignex.klause.formats.smtlib/smtText|smtText@com.eignex.klause.formats.smtlib.SExpr(){}[0]

@@ -3,11 +3,10 @@ package com.eignex.klause.cli.mode
 import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.cli.driver.Solvable
 import com.eignex.klause.cli.driver.attachedSourceSolvable
-import com.eignex.klause.cli.driver.interruptedSolvable
 import com.eignex.klause.cli.driver.mipFunctionSolvable
 import com.eignex.klause.cli.openInputText
 import com.eignex.klause.formats.lp.Lp
-import com.eignex.klause.formats.lp.LpModel
+import com.eignex.klause.formats.lp.LpQuadraticModel
 import com.eignex.klause.formats.lp.lpSemantics
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.SourceFormat
@@ -15,9 +14,7 @@ import com.eignex.klause.ir.Term
 import com.eignex.klause.solver.objective.toQuadraticObjectiveSpec
 import com.eignex.klause.solver.pipeline.OpenTheoryAssignment
 import com.eignex.klause.solver.pipeline.SourceAttachment
-import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.util.io.useSource
-import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 
 internal object LpMode : CliMode {
@@ -38,11 +35,8 @@ internal object LpMode : CliMode {
                         model::numericalFunctionSource)
                 }
                 describeSource(model.semantics, model.rowNames, context, analytic = true)
-                return context.routingPreparationCancellation().use { scope ->
-                    val source = model.functionSource(context.config.problemSettings(), scope.control)
-                    val elapsed = start.elapsedNow().inWholeMilliseconds
-                    if (source == null) interruptedSolvable(TerminationReason.Timeout, elapsed)
-                    else mipFunctionSolvable(source, context, elapsed)
+                return solveExactMip(context, start, ::mipFunctionSolvable) {
+                    model.functionSource(context.config.problemSettings(), it)
                 }
             }
             if (model.isQuadratic) {
@@ -51,19 +45,16 @@ internal object LpMode : CliMode {
                         model::toQuadraticSourceProblem)
                 }
                 describeSource(model.semantics, model.rowNames, context)
-                return exactQuadraticSolvable(model, context, start)
+                return solveExactMip(context, start, ::exactQuadraticSolvable) {
+                    model.exactQuadraticModel(context.config.problemSettings(), it)
+                }
             }
             return solveSource(model.source, model.rowNames, context, start.elapsedNow().inWholeMilliseconds)
         }
     }
 }
 
-private fun exactQuadraticSolvable(model: LpModel, context: RunContext, start: TimeMark): Solvable {
-    val compiled = context.routingPreparationCancellation().use { scope ->
-        model.exactQuadraticModel(context.config.problemSettings(), scope.control)
-    }
-    val elapsed = start.elapsedNow().inWholeMilliseconds
-    if (compiled == null) return interruptedSolvable(TerminationReason.Timeout, elapsed)
+private fun exactQuadraticSolvable(compiled: LpQuadraticModel, context: RunContext, elapsed: Long): Solvable {
     fun render(point: OpenTheoryAssignment): String = buildString {
         append("v")
         for ((name, column) in compiled.columns) {

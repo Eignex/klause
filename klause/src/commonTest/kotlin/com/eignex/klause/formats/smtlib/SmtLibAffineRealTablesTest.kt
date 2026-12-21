@@ -5,10 +5,14 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.lowering.PolynomialSourceInterrupted
+import com.eignex.klause.presolve.linear.AffineRealTables
+import com.eignex.klause.presolve.linear.withAffineRealLinks
 import com.eignex.klause.solver.pipeline.OpenTheoryResult
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
-import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.BIG_ONE
+import com.eignex.util.numbers.BIG_ZERO
+import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -31,7 +35,8 @@ class SmtLibAffineRealTablesTest {
             """.trimIndent(),
         )
 
-        val row = source.model.factors.filterIsInstance<Linear>()
+        val row = (source.model.withAffineRealLinks(ExecutionControl.Never) ?: source.model)
+            .factors.filterIsInstance<Linear>()
             .single { it.activator == LinearRow.ALWAYS && it.size == 3 }
         val constants = checkNotNull(row.integralConstants)
 
@@ -83,7 +88,8 @@ class SmtLibAffineRealTablesTest {
                 """.trimIndent(),
             )
 
-            val rows = source.model.factors.filterIsInstance<Linear>()
+            val rows = (source.model.withAffineRealLinks(ExecutionControl.Never) ?: source.model)
+                .factors.filterIsInstance<Linear>()
                 .filter { it.activator == LinearRow.ALWAYS && it.size == 3 }
 
             assertTrue(rows.isEmpty(), last)
@@ -104,7 +110,8 @@ class SmtLibAffineRealTablesTest {
             """.trimIndent(),
         )
 
-        val rows = source.model.factors.filterIsInstance<Linear>().filter { it.activator == LinearRow.ALWAYS }
+        val rows = (source.model.withAffineRealLinks(ExecutionControl.Never) ?: source.model)
+            .factors.filterIsInstance<Linear>().filter { it.activator == LinearRow.ALWAYS }
 
         assertTrue(rows.isEmpty())
     }
@@ -124,7 +131,8 @@ class SmtLibAffineRealTablesTest {
             """.trimIndent(),
         )
 
-        val row = source.model.factors.filterIsInstance<Linear>()
+        val row = (source.model.withAffineRealLinks(ExecutionControl.Never) ?: source.model)
+            .factors.filterIsInstance<Linear>()
             .single { it.activator == LinearRow.ALWAYS && it.size == 3 }
         val constants = checkNotNull(row.integralConstants)
 
@@ -147,7 +155,8 @@ class SmtLibAffineRealTablesTest {
             """.trimIndent(),
         )
 
-        val rows = source.model.factors.filterIsInstance<Linear>()
+        val rows = (source.model.withAffineRealLinks(ExecutionControl.Never) ?: source.model)
+            .factors.filterIsInstance<Linear>()
             .filter { it.activator == LinearRow.ALWAYS && it.size == 3 }
 
         assertTrue(rows.isEmpty())
@@ -155,9 +164,9 @@ class SmtLibAffineRealTablesTest {
 
     @Test
     fun `exhausted optional capture supplies no partial table equation`() {
-        val capture = SmtLibAffineRealTables(ExecutionControl.Never, entryLimit = 1)
+        val capture = AffineRealTables(ExecutionControl.Never, entryLimit = 1)
         capture.declarations(listOf(0, 1))
-        capture.equality(4, RealComb(emptyMap(), mapOf(0 to BigFraction.ONE), BigFraction.ZERO))
+        capture.equality(4, 0, BIG_ONE, BIG_ZERO)
         capture.implication(intArrayOf(0, 4), trueLiteral = -1)
 
         assertTrue(capture.infer().isEmpty())
@@ -170,11 +179,11 @@ class SmtLibAffineRealTablesTest {
             override fun isCancelled(): Boolean = charged >= 64
             override val accounting = WorkMeter { units -> charged += units }
         }
-        val capture = SmtLibAffineRealTables(stop)
+        val capture = AffineRealTables(stop)
         capture.declarations(listOf(0, 1))
 
         assertFailsWith<PolynomialSourceInterrupted> {
-            capture.equality(4, RealComb(emptyMap(), mapOf(0 to BigFraction.ofLong(2)), BigFraction.ZERO))
+            capture.equality(4, 0, bigIntOf(2L), BIG_ZERO)
         }
         assertTrue(charged >= 64)
     }
@@ -182,7 +191,7 @@ class SmtLibAffineRealTablesTest {
     @Test
     fun `containing cancellation is observed after an optional capture decline`() {
         var cancelled = false
-        val capture = SmtLibAffineRealTables(ExecutionControl { cancelled }, entryLimit = 0)
+        val capture = AffineRealTables(ExecutionControl { cancelled }, entryLimit = 0)
         capture.declarations(listOf(0, 1))
         cancelled = true
 
@@ -191,11 +200,11 @@ class SmtLibAffineRealTablesTest {
 
     @Test
     fun `a completed table survives exhaustion while a later table is still being prepared`() {
-        val capture = SmtLibAffineRealTables(ExecutionControl.Never, entryLimit = 20_000)
+        val capture = AffineRealTables(ExecutionControl.Never, entryLimit = 20_000)
         capture.declarations((0 until 8).toList())
         for (value in 0..2) {
             capture.equality(200 + 2 * value,
-                RealComb(emptyMap(), mapOf(8 to BigFraction.ONE), BigFraction.ofLong(-value.toLong())))
+                8, BIG_ONE, bigIntOf(value.toLong()))
         }
         for (assignment in 0 until 4) {
             val cube = (0 until 2).map { variable ->
@@ -208,11 +217,11 @@ class SmtLibAffineRealTablesTest {
             for (value in 0..1) {
                 val equality = 400 + 4 * variable + 2 * value
                 capture.equality(equality,
-                    RealComb(emptyMap(), mapOf(variable to BigFraction.ONE), BigFraction.ofLong(-value.toLong())))
+                    variable, BIG_ONE, bigIntOf(value.toLong()))
                 capture.implication(intArrayOf(2 * variable + 1 - value, equality), trueLiteral = -1)
             }
         }
-        capture.equality(900, RealComb(emptyMap(), mapOf(9 to BigFraction.ONE), BigFraction.ZERO))
+        capture.equality(900, 9, BIG_ONE, BIG_ZERO)
         for (assignment in 0 until 256) {
             val cube = (0 until 8).map { variable ->
                 2 * variable + if ((assignment and (1 shl variable)) == 0) 1 else 0
@@ -230,19 +239,19 @@ class SmtLibAffineRealTablesTest {
 
     @Test
     fun `a small capture allowance still completes a unit coefficient table`() {
-        val capture = SmtLibAffineRealTables(ExecutionControl.Never, entryLimit = 512)
+        val capture = AffineRealTables(ExecutionControl.Never, entryLimit = 512)
         capture.declarations(listOf(0, 1))
         for (variable in 0 until 2) {
             for (value in 0..1) {
                 val equality = 100 + 4 * variable + 2 * value
                 capture.equality(equality,
-                    RealComb(emptyMap(), mapOf(variable to BigFraction.ONE), BigFraction.ofLong(-value.toLong())))
+                    variable, BIG_ONE, bigIntOf(value.toLong()))
                 capture.implication(intArrayOf(2 * variable + 1 - value, equality), trueLiteral = -1)
             }
         }
         for (value in 0..2) {
             capture.equality(200 + 2 * value,
-                RealComb(emptyMap(), mapOf(2 to BigFraction.ONE), BigFraction.ofLong(-value.toLong())))
+                2, BIG_ONE, bigIntOf(value.toLong()))
         }
         for (assignment in 0 until 4) {
             val cube = (0 until 2).map { variable ->
@@ -276,7 +285,8 @@ class SmtLibAffineRealTablesTest {
             """.trimIndent(),
         )
 
-        val row = source.model.factors.filterIsInstance<Linear>()
+        val row = (source.model.withAffineRealLinks(ExecutionControl.Never) ?: source.model)
+            .factors.filterIsInstance<Linear>()
             .single { it.activator == LinearRow.ALWAYS && it.size == 3 }
         val constants = checkNotNull(row.integralConstants)
 

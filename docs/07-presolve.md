@@ -23,11 +23,22 @@ Structural reduction and dual fixing read the session matrix's column bounds and
 sparse value sets, including holes. Structural hooks require every integer column
 they read to be closed. Dual fixing needs a finite endpoint in the direction it pins.
 
+Exact route preparation can derive affine links from complete Boolean tables
+of real equalities. For closed integer columns, a dependency queue also propagates
+known integer expressions through real equalities and products. A private finite
+view keeps the defining equations, substitutes proved images in comparisons and
+may append product coordinates. Reconstruction drops those extra coordinates.
+Each changed view selects fresh factor projections. Interrupted recognition
+leaves the source available with its original relations.
+
 For numerical satisfaction and optimization, finite route preparation lowers
-real extrema into rows and private binary selectors. Its source mapping composes
-with finite presolve, so any reconstruction that reads a selector runs before the
-witness drops those columns. Acceptance checks the reconstructed point against the
-original extrema under the source tolerance.
+real extrema into rows and private Boolean selectors. A product with unguarded
+finite choices can also receive private selectors when the LP can enforce the
+selected member. The source mapping composes with finite presolve, so any
+reconstruction that reads a selector runs before the witness drops those
+columns. Acceptance checks the original relations under the source tolerance.
+Enumeration avoids private selectors because ties or overlapping tolerance
+bands could yield several choices for one source assignment.
 
 Presolve rounds share one bounded-fixpoint scheduler. Costlier passes rerun
 according to intervening model changes and their observed cost and yield.

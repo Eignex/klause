@@ -21,9 +21,8 @@ import com.eignex.klause.ir.materializeKey
  * `result = max(xs)` or `result = min(xs)` over integer or real coordinates.
  *
  * Integer extrema participate in finite propagation, local-search scoring, and LP relaxation.
- * Real extrema are enforced by a selected complete arithmetic consumer; a finite view that reads its
- * source within a positive absolute tolerance marks the relation leaf-enforced so finite search
- * leaves it inert and every leaf completes its reals within tolerance.
+ * Real extrema may include a constant operand. A numerical finite view selects an attaining
+ * operand during search or completes the extremum at each leaf for enumeration.
  */
 class ArrayMinMax private constructor(
     /** Extremum result coordinate id (integer when `!isReal`, real when [isReal]). */
@@ -35,6 +34,8 @@ class ArrayMinMax private constructor(
     /** Whether [result] and [xs] live in the source real namespace. */
     val isReal: Boolean,
     internal val leafEnforced: Boolean = false,
+    // A literal is fixed even when a declared singleton coordinate has feasibility slack.
+    internal val realConstant: Double? = null,
 ) : Factor {
     /** Integer extremum `result = max(xs)` or `result = min(xs)`. */
     constructor(result: Int, xs: IntArray, max: Boolean) : this(result, xs, max, isReal = false)
@@ -44,17 +45,21 @@ class ArrayMinMax private constructor(
         /** Exact real minimum or maximum, enforced by a selected complete arithmetic consumer. */
         fun real(result: Int, xs: IntArray, max: Boolean): ArrayMinMax =
             ArrayMinMax(result, xs, max, isReal = true)
+
+        internal fun real(result: Int, xs: IntArray, max: Boolean, constant: Double?): ArrayMinMax =
+            ArrayMinMax(result, xs, max, isReal = true, realConstant = constant)
     }
 
     init {
         require(xs.isNotEmpty()) { "ArrayMinMax needs at least one operand" }
         require(!leafEnforced || isReal) { "only real extrema carry leaf enforcement" }
+        require(realConstant == null || (isReal && realConstant.isFinite()))
         if (isReal) require(result >= 0 && xs.all { it >= 0 })
     }
 
     internal fun leafEnforcedCopy(): ArrayMinMax {
         require(isReal) { "only real extrema carry leaf enforcement" }
-        return ArrayMinMax(result, xs, max, isReal = true, leafEnforced = true)
+        return ArrayMinMax(result, xs, max, isReal = true, leafEnforced = true, realConstant = realConstant)
     }
 
     override fun remap(mapping: VarRemap): Factor = if (isReal) {
@@ -64,6 +69,7 @@ class ArrayMinMax private constructor(
             max,
             isReal = true,
             leafEnforced = leafEnforced,
+            realConstant = realConstant,
         )
     } else {
         ArrayMinMax(mapping.int(result), mapping.ints(xs), max)
@@ -87,7 +93,7 @@ class ArrayMinMax private constructor(
         hashRemappedKey(FactorKind.ARRAY_MIN_MAX, mapping, ::buildKey)
 
     override val structuralKeyWeight: Int get() = if (isReal) {
-        (xs.size.toLong() + 2).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        (xs.size.toLong() + if (realConstant == null) 2 else 3).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
     } else {
         super.structuralKeyWeight
     }
@@ -100,6 +106,7 @@ class ArrayMinMax private constructor(
             sink.bool(leafEnforced)
             sink.int(xs.size)
             for (operand in xs) sink.realVar(operand)
+            realConstant?.let { sink.long(it.toRawBits()) }
         } else {
             sink.bool(max)
             sink.intVar(result)
@@ -120,7 +127,10 @@ class ArrayMinMax private constructor(
                     intArrayOf(), doubleArrayOf(), intArrayOf(result, operand), doubleArrayOf(1.0, -1.0),
                     if (max) LinearOp.GE else LinearOp.LE, 0.0,
                 )
-            },
+            } + listOfNotNull(realConstant?.let {
+                Linear(intArrayOf(), doubleArrayOf(), intArrayOf(result), doubleArrayOf(1.0),
+                    if (max) LinearOp.GE else LinearOp.LE, it)
+            }),
         )
     } else null
 }

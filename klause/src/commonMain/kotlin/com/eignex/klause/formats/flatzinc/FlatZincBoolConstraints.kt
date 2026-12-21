@@ -107,16 +107,7 @@ internal fun FlatZincCompiler.emitBool2Int(c: FznConstraint) {
     val x = resolveIntVar(c.args[1])
     factors.add(Linear(intArrayOf(1), intArrayOf(x), LinearOp.GE, 0))
     factors.add(Linear(intArrayOf(1), intArrayOf(x), LinearOp.LE, 1))
-    val targetBound = if (Lit.isPositive(b)) 1 else 0
-    factors.add(
-        Linear.reified(
-            Lit.make(Lit.variable(b), true),
-            coeffs = intArrayOf(1),
-            vars = intArrayOf(x),
-            op = LinearOp.EQ,
-            bound = targetBound,
-        ),
-    )
+    channelBoolTo01(factors, Lit.variable(b), x, whenTrue = Lit.isPositive(b))
 }
 
 internal fun FlatZincCompiler.emitArrayBoolElement(c: FznConstraint, varArray: Boolean) {

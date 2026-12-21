@@ -110,6 +110,23 @@ internal object SmtLibPolynomial {
     }
 }
 
+internal fun captureSmtFormula(
+    commands: List<SmtScalarCommand>,
+    cancellation: ExecutionControl,
+    semantics: EffectiveSourceSemantics,
+    semanticDeclarations: Set<String>,
+    objectiveOnly: Boolean = false,
+): SmtLibPolynomialProblem {
+    val compiler = SmtLibPolynomialCompiler(cancellation, allowIntegers = true,
+        allowFunctions = true, semantics = semantics, semanticDeclarations = semanticDeclarations)
+    for (command in commands) {
+        cancellation.polynomialSourceCheckpoint(1)
+        if (objectiveOnly && (command is SmtScalarCommand.Assertion || command is SmtScalarCommand.Control)) continue
+        compiler.accept(command)
+    }
+    return compiler.build()
+}
+
 internal class SmtLibPolynomialCompiler(
     private val cancellation: ExecutionControl = ExecutionControl.Never,
     private val allowIntegers: Boolean = false,
@@ -130,39 +147,40 @@ internal class SmtLibPolynomialCompiler(
     private var objective: Pair<SExpr, PolynomialEnvironment>? = null
     private var objectiveSense = ObjectiveSense.MINIMIZE
 
-    fun command(expression: SExpr) {
+    fun command(expression: SExpr) = accept(scalarCommand(expression))
+
+    fun accept(command: SmtScalarCommand) {
         cancellation.polynomialSourceCheckpoint()
-        val command = expression as? SExpr.SList ?: smtUnsupported("expected a parenthesized polynomial command")
         if (exited) smtUnsupported("polynomial command after exit")
-        val head = command.polynomialHead()
-        if (allowFunctions) functionSyntax = functionSyntax || command.hasFunctionSyntax(cancellation)
-        if (querySeen && head !in setOf("get-model", "get-objectives", "exit", "set-info", "set-option")) {
-            smtUnsupported("multiple or incremental polynomial queries are unsupported")
-        }
-        when (head) {
-            "declare-const" -> {
-                command.polynomialSize(3)
-                declare(command.polynomialName(1), command.polynomialAtom(2))
+        if (querySeen && (command !is SmtScalarCommand.Control ||
+                command.head !in setOf("get-model", "get-objectives", "exit", "set-info", "set-option"))
+        ) smtUnsupported("multiple or incremental polynomial queries are unsupported")
+        when (command) {
+            is SmtScalarCommand.Declaration -> declare(polynomialSymbol(command.spelling), command.sort)
+            is SmtScalarCommand.Definition -> {
+                observeFunctions(command.body)
+                define(command)
             }
-            "declare-fun" -> {
-                command.polynomialSize(4)
-                val parameters = command.items[2] as? SExpr.SList ?: smtUnsupported("malformed declare-fun arguments")
-                if (parameters.items.isNotEmpty()) {
-                    smtUnsupported("polynomial arithmetic does not support uninterpreted functions")
-                }
-                declare(command.polynomialName(1), command.polynomialAtom(3))
+            is SmtScalarCommand.Assertion -> {
+                observeFunctions(command.term)
+                assertions.add(command.term to environment)
             }
-            "define-fun" -> define(command)
-            "assert" -> {
-                command.polynomialSize(2)
-                assertions.add(command.items[1] to environment)
-            }
-            "minimize", "maximize" -> {
-                command.polynomialSize(2)
+            is SmtScalarCommand.Objective -> {
                 if (objective != null) smtUnsupported("multiple polynomial objectives are unsupported")
-                objective = command.items[1] to environment
-                objectiveSense = if (head == "minimize") ObjectiveSense.MINIMIZE else ObjectiveSense.MAXIMIZE
+                observeFunctions(command.term)
+                objective = command.term to environment
+                objectiveSense = if (command.maximize) ObjectiveSense.MAXIMIZE else ObjectiveSense.MINIMIZE
             }
+            is SmtScalarCommand.Control -> control(command.head, command.syntax)
+        }
+    }
+
+    private fun observeFunctions(term: SExpr) {
+        if (allowFunctions && !functionSyntax) functionSyntax = term.hasFunctionSyntax(cancellation)
+    }
+
+    private fun control(head: String, command: SExpr.SList) {
+        when (head) {
             "set-logic" -> {
                 command.polynomialSize(2)
                 command.polynomialName(1)
@@ -176,6 +194,7 @@ internal class SmtLibPolynomialCompiler(
                 command.polynomialSize(2)
                 val assumptions = command.items[1] as? SExpr.SList ?: smtUnsupported("malformed polynomial assumptions")
                 for (assumption in assumptions.items) {
+                    observeFunctions(assumption)
                     assertions.add(assumption to environment)
                 }
                 querySeen = true
@@ -189,7 +208,6 @@ internal class SmtLibPolynomialCompiler(
                 command.polynomialSize(1)
                 exited = true
             }
-            else -> smtUnsupported("unsupported polynomial command '$head'")
         }
     }
 
@@ -257,44 +275,29 @@ internal class SmtLibPolynomialCompiler(
         )
     }
 
-    private fun declare(name: String, sort: String) {
+    private fun declare(name: String, sort: Sort) {
         unusedName(name)
         val value = when (sort) {
-            "Real" -> PolynomialValue.Real.variable(numericCount).also { realNames[name] = numericCount }
-            "Int" -> {
+            Sort.REAL -> PolynomialValue.Real.variable(numericCount).also { realNames[name] = numericCount }
+            Sort.INT -> {
                 if (!allowIntegers) smtUnsupported("unsupported polynomial sort 'Int'")
                 PolynomialValue.Real.variable(numericCount, integer = true).also { intNames[name] = numericCount }
             }
-            "Bool" -> PolynomialValue.Boolean.variable(boolNames.size).also { boolNames[name] = boolNames.size }
-            else -> smtUnsupported("unsupported polynomial sort '$sort'")
+            Sort.BOOL -> PolynomialValue.Boolean.variable(boolNames.size).also { boolNames[name] = boolNames.size }
         }
         bindings.declare(name, value)
         environment = bindings.environment()
     }
 
-    private fun define(command: SExpr.SList) {
-        command.polynomialSize(5)
-        val name = command.polynomialName(1)
+    private fun define(command: SmtScalarCommand.Definition) {
+        val name = polynomialSymbol(command.spelling)
         unusedName(name)
-        val parameters = command.items[2] as? SExpr.SList ?: smtUnsupported("malformed define-fun parameters")
-        val names = ArrayList<String>()
-        val sorts = ArrayList<Sort>()
-        for (parameter in parameters.items) {
-            val pair = parameter as? SExpr.SList ?: smtUnsupported("malformed polynomial parameter")
-            if (pair.items.size != 2) smtUnsupported("malformed polynomial parameter")
-            val parameterName = pair.polynomialName(0)
-            if (parameterName in names) smtUnsupported("duplicate polynomial parameter '$parameterName'")
-            names.add(parameterName)
-            val sort = polynomialSort(pair.polynomialAtom(1))
-            if (sort == Sort.INT && !allowIntegers) smtUnsupported("unsupported polynomial sort 'Int'")
-            sorts.add(sort)
+        val names = command.parameters.map(::polynomialSymbol)
+        val sorts = command.sorts
+        if (!allowIntegers && (command.result == Sort.INT || Sort.INT in sorts)) {
+            smtUnsupported("unsupported polynomial sort 'Int'")
         }
-        val resultSort = polynomialSort(command.polynomialAtom(3))
-        if (resultSort == Sort.INT && !allowIntegers) smtUnsupported("unsupported polynomial sort 'Int'")
-        val macro = PolynomialMacro(
-            names, sorts, resultSort, command.items[4],
-            environment,
-        )
+        val macro = PolynomialMacro(names, sorts, command.result, command.body, environment)
         val parametersForValidation = names.mapIndexed { index, parameter ->
             parameter to if (sorts[index] == Sort.BOOL) PolynomialValue.Boolean.variable(index)
             else PolynomialValue.Real.variable(index, integer = sorts[index] == Sort.INT)

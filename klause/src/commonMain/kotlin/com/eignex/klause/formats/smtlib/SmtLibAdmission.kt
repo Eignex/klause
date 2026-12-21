@@ -31,17 +31,28 @@ internal fun parseSmtLibSource(
             }
             commands
         }
-        val polymorphic = reduceSmtPolymorphism(captureSmtSource(commands, cancellation), cancellation)
-        val exposed = if (needsSmtGroundExposure(polymorphic, cancellation)) {
-            exposeSmtGroundFunctions(polymorphic, cancellation)
-        } else polymorphic
-        val arrays = reduceSmtGroundArrays(exposed, cancellation)
-        val ground = reduceSmtGroundFunctions(arrays, cancellation)
-        val reduction = lowerSmtBitVectors(ground, cancellation)
-        lowerSmtReduction(reduction, unboundedIntLo, unboundedIntHi, settings, cancellation, semantics)
+        admitSmtCommands(commands, unboundedIntLo, unboundedIntHi, settings, cancellation, semantics)
     } catch (_: PolynomialSourceInterrupted) {
         null
     }
+}
+
+internal fun admitSmtCommands(
+    commands: List<SExpr>,
+    unboundedIntLo: Long,
+    unboundedIntHi: Long,
+    settings: ProblemSettings,
+    cancellation: ExecutionControl,
+    semantics: EffectiveSourceSemantics,
+): SmtLibProblem {
+    val polymorphic = reduceSmtPolymorphism(captureSmtSource(commands, cancellation), cancellation)
+    val exposed = if (needsSmtGroundExposure(polymorphic, cancellation)) {
+        exposeSmtGroundFunctions(polymorphic, cancellation)
+    } else polymorphic
+    val arrays = reduceSmtGroundArrays(exposed, cancellation)
+    val ground = reduceSmtGroundFunctions(arrays, cancellation)
+    val reduction = lowerSmtBitVectors(ground, cancellation)
+    return lowerSmtReduction(reduction, unboundedIntLo, unboundedIntHi, settings, cancellation, semantics)
 }
 
 internal fun lowerSmtReduction(
@@ -53,20 +64,18 @@ internal fun lowerSmtReduction(
     semantics: EffectiveSourceSemantics,
     arithmeticReduced: Boolean = false,
 ): SmtLibProblem {
-    val loweredCommands = reduction.commands
     val semanticDeclarations = reduction.declarations.filter {
         it.parameters.isEmpty() &&
             it.result in setOf(SmtSort.Int, SmtSort.Real)
     }.map { polynomialSymbol(it.name) }.toSet()
     val spellings = HashMap<String, String>()
-    for (expression in loweredCommands) {
-        cancellation.polynomialSourceCheckpoint()
-        val command = expression as? SExpr.SList ?: continue
-        val head = (command.items.firstOrNull() as? SExpr.Atom)?.text
-        if (head == "declare-const" || head == "declare-fun") {
-            val name = (command.items.getOrNull(1) as? SExpr.Atom)?.text ?: continue
-            spellings[polynomialSymbol(name)] = name
+    val loweredCommands = reduction.commands.map { expression ->
+        cancellation.polynomialSourceCheckpoint(1)
+        val command = scalarCommand(expression)
+        if (command is SmtScalarCommand.Declaration) {
+            spellings[polynomialSymbol(command.spelling)] = command.spelling
         }
+        command
     }
     fun sourceNames(names: Map<String, Int>): Map<String, Int> {
         val original = LinkedHashMap<String, Int>()
@@ -88,10 +97,7 @@ internal fun lowerSmtReduction(
     } catch (factorFailure: UnsupportedSmtException) {
         if (cancellation()) throw PolynomialSourceInterrupted()
         try {
-            val compiler = SmtLibPolynomialCompiler(cancellation, allowIntegers = true,
-                allowFunctions = true, semantics = semantics, semanticDeclarations = semanticDeclarations)
-            for (command in loweredCommands) compiler.command(command)
-            val captured = compiler.build()
+            val captured = captureSmtFormula(loweredCommands, cancellation, semantics, semanticDeclarations)
             val functions = captured.transcendental
             if (functions != null) {
                 SmtLibProblem(SourceAttachment(functions, settings), null,
@@ -156,7 +162,7 @@ private class AdmissionSource(private val source: CharSource, private val cancel
 }
 
 private fun parseLinearAdmission(
-    commands: List<SExpr>,
+    commands: List<SmtScalarCommand>,
     unboundedIntLo: Long,
     unboundedIntHi: Long,
     settings: ProblemSettings,
@@ -166,17 +172,12 @@ private fun parseLinearAdmission(
 ): SmtLibProblem {
     val builder = Compiler.Builder(unboundedIntLo, unboundedIntHi, strictBounds = false, settings = settings,
         sourceCancellation = cancellation, semantics = semantics, semanticDeclarations = semanticDeclarations)
-    for (command in commands) {
-        builder.command(command.factorSourceSymbols(cancellation))
-    }
+    for (command in commands) builder.accept(command)
     return try {
         buildLinearAdmission(builder, commands, cancellation, semantics, semanticDeclarations)
     } catch (refuted: SmtLibRefutedPremises) {
         // Refutation does not excuse unsupported syntax elsewhere in the source.
-        val compiler = SmtLibPolynomialCompiler(cancellation, allowIntegers = true,
-            allowFunctions = true, semantics = semantics, semanticDeclarations = semanticDeclarations)
-        for (command in commands) compiler.command(command)
-        val captured = compiler.build()
+        val captured = captureSmtFormula(commands, cancellation, semantics, semanticDeclarations)
         if (captured.transcendental?.hasObjective == true) {
             smtUnsupported("function objective requires its source expression")
         }
@@ -187,7 +188,7 @@ private fun parseLinearAdmission(
 
 private fun buildLinearAdmission(
     builder: Compiler.Builder,
-    commands: List<SExpr>,
+    commands: List<SmtScalarCommand>,
     cancellation: ExecutionControl,
     semantics: EffectiveSourceSemantics,
     semanticDeclarations: Set<String>,
@@ -195,7 +196,10 @@ private fun buildLinearAdmission(
     if (builder.objectiveSpec == null) return builder.build()
     var captureFailure: UnsupportedSmtException? = null
     val objective = try {
-        captureSmtSourceObjective(commands, cancellation, semantics, semanticDeclarations)
+        captureSmtFormula(commands, cancellation, semantics, semanticDeclarations, objectiveOnly = true).also {
+            if (it.transcendental != null) smtUnsupported("function objective requires its source expression")
+            if (it.objective == null) smtUnsupported("objective requires an exact source expression")
+        }
     } catch (unsupported: UnsupportedSmtException) {
         captureFailure = unsupported
         null

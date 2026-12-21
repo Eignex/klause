@@ -101,25 +101,7 @@ private fun canonicalProductValue(value: Double): Double = if (value == 0.0) 0.0
 internal fun FlatZincCompiler.exactFloatValueLiteral(variable: Int, value: Double): Int {
     val canonical = if (value == 0.0) 0.0 else value
     return floatValueLiterals.getOrPut(variable to canonical) {
-        if (variable in affineFloatImages) {
-            val literal = Lit.make(newBool(), true)
-            postExactFloatLinear(
-                doubleArrayOf(1.0),
-                intArrayOf(variable),
-                LinearOp.EQ,
-                canonical,
-                reifier = literal,
-            )
-            return@getOrPut literal
-        }
-        val integer = integerFloatSources[variable]
-        if (integer != null && canonical >= -9007199254740992.0 && canonical <= 9007199254740992.0 &&
-            canonical.toLong().toDouble() == canonical
-        ) {
-            reifyLinear(longArrayOf(1L), intArrayOf(integer), LinearOp.EQ, canonical.toLong())
-        } else {
-            reifyRealLinear(doubleArrayOf(1.0), intArrayOf(variable), LinearOp.EQ, canonical)
-        }
+        reifyRealLinear(doubleArrayOf(1.0), intArrayOf(variable), LinearOp.EQ, canonical)
     }
 }
 

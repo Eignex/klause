@@ -1,6 +1,8 @@
 package com.eignex.klause.formats.mps
 
 import com.eignex.klause.ir.ProblemSettings
+import com.eignex.klause.ir.SemanticOverrides
+import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.evidence.SourceCoordinate
 import com.eignex.klause.solver.evidence.SourceValue
@@ -15,15 +17,65 @@ import com.eignex.klause.solver.pipeline.SourceSetup
 import com.eignex.klause.solver.pipeline.SourceSetupRequest
 import com.eignex.klause.solver.pipeline.executeLinearSource
 import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class MpsQuadraticLoweringTest {
+    @Test
+    fun `interrupted exact quadratic preparation should leave the source reusable`() {
+        val exact = SemanticOverrides(feasibilityTolerance = SourceTolerance())
+        val model = Mps.parse(
+            """
+                ROWS
+                 N OBJ
+                COLUMNS
+                 X OBJ 1
+                QUADOBJ
+                 X X 2
+                ENDATA
+            """.trimIndent(),
+            exact,
+        )
+        var polls = 0
+
+        val interrupted = model.toProblem(ProblemSettings(), exact, ExecutionControl { ++polls >= 5 })
+
+        assertNull(interrupted)
+        assertEquals(listOf("X"), model.toProblem().columns.map { it.name })
+    }
+
+    @Test
+    fun `interrupted exact function preparation should leave the source reusable`() {
+        val exact = SemanticOverrides(feasibilityTolerance = SourceTolerance())
+        val model = Mps.parse(
+            """
+                ROWS
+                 N OBJ
+                COLUMNS
+                 X OBJ 1
+                 Y OBJ 1
+                GENCONS
+                 SIN f
+                  X Y
+                ENDATA
+            """.trimIndent(),
+            exact,
+        )
+        var polls = 0
+
+        val interrupted = model.functionSource(ProblemSettings(), exact, ExecutionControl { ++polls >= 5 })
+
+        assertNull(interrupted)
+        assertEquals(listOf("X", "Y"), assertNotNull(model.functionSource()).columnNames)
+    }
+
     @Test
     fun `objective cancellation should expose a nonsymmetric matrix`() {
         val source = """

@@ -4,7 +4,12 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.presolve.OpenPresolveResult
+import com.eignex.klause.presolve.SourceMapping
+import com.eignex.klause.presolve.SourceRebuilds
+import com.eignex.klause.presolve.TransformationGuarantees
 import com.eignex.klause.presolve.closeOpenBounds
+import com.eignex.klause.presolve.linear.withAffineRealLinks
+import com.eignex.klause.presolve.linear.withIntegerRealImages
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.PreparedFactorProjections
@@ -212,7 +217,7 @@ internal fun Problem.pipelineRoute(
     polynomialCancellation: ExecutionControl = preparationCancellation,
     onLpStats: ((LpStats) -> Unit)? = null,
     routePureRealToTheory: Boolean = true,
-    allowExtremumSelectors: Boolean = true,
+    allowRealSelectors: Boolean = true,
     numericalLp: Boolean = semantics.effective.feasibilityTolerance?.isExact == false,
     routeLinearToTheory: Boolean = false,
     spatialSource: QuadraticSourceProblem? = null,
@@ -221,7 +226,7 @@ internal fun Problem.pipelineRoute(
     routeLinearToTheory,
     projections.providers, projections, polynomialCancellation = polynomialCancellation,
     preparationCancellation = preparationCancellation,
-    allowExtremumSelectors = allowExtremumSelectors,
+    allowRealSelectors = allowRealSelectors,
     numericalLp = numericalLp,
     spatialSource = spatialSource,
 )
@@ -247,7 +252,7 @@ private fun Problem.pipelineRouteObserved(
     projectionCapture: PreparedFactorProjections? = null,
     polynomialCancellation: ExecutionControl = boundCancellation,
     preparationCancellation: ExecutionControl = boundCancellation,
-    allowExtremumSelectors: Boolean = true,
+    allowRealSelectors: Boolean = true,
     numericalLp: Boolean = semantics.effective.feasibilityTolerance?.isExact == false,
     spatialSource: QuadraticSourceProblem? = null,
 ): SourceProblemRoute {
@@ -287,10 +292,12 @@ private fun Problem.pipelineRouteObserved(
     }
     val bounded = proveBounded(boundsStop, lpStats, numericalLp)
     if (lpStats != null) onLpStats(lpStats.snapshot())
-    val routed = when (bounded) {
+    val boundedModel = when (bounded) {
         BoundedRouting.Refuted -> return SourceProblemRoute.Refuted
         is BoundedRouting.Proved -> bounded.problem
     }
+    val linked = if (source != null && !numericalLp) boundedModel.withAffineRealLinks(boundsStop) else null
+    val routed = linked ?: boundedModel
     if (spatialSource != null) {
         val plan = routed.preparePolynomialExecutionPlan(original = spatialSource, objective = objective,
             maximize = maximize, providers = providers, projections = selection.forEngineView(routed),
@@ -303,7 +310,18 @@ private fun Problem.pipelineRouteObserved(
     // Proved bounds decide whether a finite objective range exists, as they do for the finite lane itself.
     val exactObjective = if (routed === this) exactSourceObjective else
         routeLinearToTheory || routed.requiresExactObjectiveRoute(objective, preparationCancellation)
-    val projections = selection.forEngineView(routed)
+    val projections = if (linked == null) selection.forEngineView(routed) else selection.forProblem(routed)
+    val preserveLinearTheory = routePureRealToTheory && routed.semantics.effective.format == SourceFormat.SMTLIB
+    val realCost = objective?.realCoefficientValues?.any { it != 0.0 } == true
+    if (finiteIntegerRanges && !exactObjective && !numericalLp && !preserveLinearTheory) {
+        val image = routed.withIntegerRealImages(boundsStop)
+        if (image != null) {
+            routeIntegerRealImage(
+                image, selection.forProblem(image), objective, maximize, realCost,
+                preparationCancellation, polynomialCancellation,
+            )?.let { return it }
+        }
+    }
     val reuseInitial = initial != null && routed === this && initial.factorProjections === projections &&
         initial.objective === objective && initial.maximize == maximize
     val stopped = reuseInitial && preparationCancellation()
@@ -311,19 +329,24 @@ private fun Problem.pipelineRouteObserved(
     val nativeFiniteAfterBounds = !exactObjective &&
         routed.nativeFiniteSource(projections, preparationStop)
     val numericalView by lazy {
-        routed.withNumericalRealSemantics(preparationStop, lowerExtrema = finiteIntegerRanges && allowExtremumSelectors)
+        val lowerChoices = finiteIntegerRanges && allowRealSelectors
+        val view = routed.withNumericalRealSemantics(preparationStop, lowerChoices)
+        val products = if (lowerChoices && routed.semantics.relaxesFeasibility) {
+            (view?.problem ?: routed).withIntegerRealImages(boundsStop)
+        } else null
+        if (products == null) view else NumericalRealView(products, loweredChoices = true)
     }
     val finite by lazy { numericalView?.problem ?: routed }
     val finiteProjections by lazy {
         when {
             finite === routed -> projections
-            numericalView?.loweredExtrema == true -> selection.forProblem(finite)
+            numericalView?.loweredChoices == true -> selection.forProblem(finite)
             else -> selection.forEngineView(finite)
         }
     }
     val finiteCompletion = nativeFiniteAfterBounds || (
         finiteIntegerRanges &&
-            objective?.realCoefficientValues?.any { it != 0.0 } != true &&
+            !realCost &&
             routed.requiresPolynomialCompletion(projections) && finite.finiteRealCompletionSupported(finiteProjections)
         )
     val arithmeticStop = if (routed.requiresPolynomialCompletion(projections, preferFinite = finiteCompletion)) {
@@ -400,6 +423,41 @@ private fun Problem.pipelineRouteObserved(
     } else {
         SourceProblemRoute.OpenTheory(request)
     }
+}
+
+private fun Problem.routeIntegerRealImage(
+    image: Problem,
+    projections: PreparedFactorProjections,
+    objective: LinearObjective?,
+    maximize: Boolean,
+    realCost: Boolean,
+    preparationCancellation: ExecutionControl,
+    polynomialCancellation: ExecutionControl,
+): SourceProblemRoute? {
+    // A real objective can approach an unattained boundary of a mixed product. Polynomial
+    // optimization handles these limits and returns its witness directly in source coordinates.
+    val polynomial = realCost && image.requiresPolynomialCompletion(projections)
+    if (polynomial) {
+        if (image.numIntVars != numIntVars || image.numRealVars != numRealVars) return null
+    } else if (!image.finiteRealCompletionSupported(projections)) {
+        return null
+    }
+    val prepared = image.prepareExecutionPlan(
+        this, objective, maximize, preferFinite = !polynomial, projections.providers, projections,
+        if (polynomial) polynomialCancellation else preparationCancellation,
+    )
+    if (prepared.execution is PreparedExecution.Polynomial) {
+        return SourceProblemRoute.PolynomialTheory(prepared.polynomialRequest(), objective, maximize)
+    }
+    val plan = prepared.componentPlan ?: return null
+    if (plan.theoryPipeline != ProblemPipeline.FINITE_CP) return null
+    val rebuild = SourceRebuilds(
+        emptyList(),
+        sourceIntVars = numIntVars.takeIf { it != image.numIntVars },
+        sourceRealVars = numRealVars.takeIf { it != image.numRealVars },
+    )
+    val mapping = SourceMapping(this, image, TransformationGuarantees.IDENTITY, rebuild)
+    return SourceProblemRoute.Finite(image, plan, prepared.withFiniteSourceMapping(mapping))
 }
 
 private fun Problem.nativeFiniteSource(projections: PreparedFactorProjections, stop: ExecutionControl): Boolean {

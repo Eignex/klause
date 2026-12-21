@@ -2,6 +2,8 @@ package com.eignex.klause.formats.flatzinc
 
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.baked
+import com.eignex.klause.solver.pipeline.SourceProblemRoute
+import com.eignex.klause.solver.pipeline.pipelineRoute
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -33,7 +35,8 @@ class FlatZincAffineFloatImagesTest {
             exactFloats = true,
         )
 
-        val deductions = assertIs<PropagationResult.Implied>(program.problem.baked)
+        val route = assertIs<SourceProblemRoute.Finite>(program.problem.pipelineRoute())
+        val deductions = assertIs<PropagationResult.Implied>(route.problem.baked)
 
         for ((name, _, expected) in variants) {
             assertEquals(expected, deductions.boolValueOrNull(program.boolVarsByName.getValue(name)), name)
@@ -62,7 +65,8 @@ class FlatZincAffineFloatImagesTest {
                 exactFloats = true,
             )
 
-            val deductions = assertIs<PropagationResult.Implied>(program.problem.baked)
+            val route = assertIs<SourceProblemRoute.Finite>(program.problem.pipelineRoute())
+            val deductions = assertIs<PropagationResult.Implied>(route.problem.baked)
 
             assertEquals(
                 predicate != "ne" && predicate != "lt",
@@ -88,7 +92,8 @@ class FlatZincAffineFloatImagesTest {
             exactFloats = true,
         )
 
-        val deductions = assertIs<PropagationResult.Implied>(program.problem.baked)
+        val route = assertIs<SourceProblemRoute.Finite>(program.problem.pipelineRoute())
+        val deductions = assertIs<PropagationResult.Implied>(route.problem.baked)
 
         assertEquals(false, deductions.boolValueOrNull(program.boolVarsByName.getValue("result")))
     }
@@ -107,7 +112,8 @@ class FlatZincAffineFloatImagesTest {
             exactFloats = true,
         )
 
-        assertIs<PropagationResult.Unsat>(program.problem.baked)
+        val route = assertIs<SourceProblemRoute.Finite>(program.problem.pipelineRoute())
+        assertIs<PropagationResult.Unsat>(route.problem.baked)
     }
 
     @Test
@@ -131,7 +137,8 @@ class FlatZincAffineFloatImagesTest {
             exactFloats = true,
         )
 
-        val deductions = assertIs<PropagationResult.Implied>(program.problem.baked)
+        val route = assertIs<SourceProblemRoute.Finite>(program.problem.pipelineRoute())
+        val deductions = assertIs<PropagationResult.Implied>(route.problem.baked)
 
         assertEquals(true, deductions.boolValueOrNull(program.boolVarsByName.getValue("result")))
     }
@@ -155,7 +162,8 @@ class FlatZincAffineFloatImagesTest {
             exactFloats = true,
         )
 
-        val deductions = assertIs<PropagationResult.Implied>(program.problem.baked)
+        val route = assertIs<SourceProblemRoute.Finite>(program.problem.pipelineRoute())
+        val deductions = assertIs<PropagationResult.Implied>(route.problem.baked)
 
         assertEquals(true, deductions.boolValueOrNull(program.boolVarsByName.getValue("result")))
     }

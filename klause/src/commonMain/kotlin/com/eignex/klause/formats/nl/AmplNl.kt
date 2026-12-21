@@ -16,7 +16,6 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.io.ByteSource
 import com.eignex.util.io.CharSource
 import com.eignex.util.io.StringCharSource
-import com.eignex.util.io.lineSequence
 
 /** Raised for malformed or unsupported AMPL NL input. */
 class AmplNlFormatException(message: String) : FormatException("NL", message)
@@ -55,20 +54,16 @@ object AmplNl {
         parse(StringCharSource(text), overrides)
 
     /** Capture an ASCII or IEEE binary AMPL NL file from [bytes]. */
-    fun parse(bytes: ByteArray, overrides: SemanticOverrides = SemanticOverrides()): AmplNlModel {
-        var remaining: ByteArray? = bytes
-        return parseBytes(NlBytes { remaining.also { remaining = null } }, overrides)
-    }
+    fun parse(bytes: ByteArray, overrides: SemanticOverrides = SemanticOverrides()): AmplNlModel =
+        parse(bytes.nlBytes().readNlInput(), overrides)
 
     /** Read ASCII or IEEE binary records from [source], leaving ownership with the caller. */
     fun parse(source: ByteSource, overrides: SemanticOverrides = SemanticOverrides()): AmplNlModel =
-        parseBytes(NlBytes(source::next), overrides)
+        parse(NlBytes(source::next).readNlInput(), overrides)
 
     /** Capture the AMPL problem from [source] under [overrides]. */
-    fun parse(source: CharSource, overrides: SemanticOverrides = SemanticOverrides()): AmplNlModel {
-        val lines = NlLines(source.lineSequence())
-        return NlReader(lines, lines.readHeader(), semantics(overrides, binary = false)).read()
-    }
+    fun parse(source: CharSource, overrides: SemanticOverrides = SemanticOverrides()): AmplNlModel =
+        parse(source.readNlInput(), overrides)
 
     /**
      * Independently check candidate coordinate values directly against the original AMPL NL [text],
@@ -92,11 +87,9 @@ object AmplNl {
         relativeTolerance: Double = 0.0,
     ): AmplNlWitnessCheck = AmplNlWitnessChecker.checkBytes(bytes, values, absoluteTolerance, relativeTolerance)
 
-    private fun parseBytes(bytes: NlBytes, overrides: SemanticOverrides): AmplNlModel {
-        val lines = NlLines(bytes.lines())
-        val header = lines.readHeader(allowBinary = true)
-        val records = header.binary?.let { NlBinaryRecords(bytes, it) } ?: lines
-        return NlReader(records, header, semantics(overrides, binary = header.binary != null)).read()
+    private fun parse(input: NlInput, overrides: SemanticOverrides): AmplNlModel {
+        val semantics = semantics(overrides, binary = input.header.binary != null)
+        return NlReader(input.records, input.header, semantics).read()
     }
 
     private fun semantics(overrides: SemanticOverrides, binary: Boolean): EffectiveSourceSemantics {
