@@ -262,8 +262,7 @@ internal class ReginCache {
 
     // Recreated when the variable set changes or the universe outgrows its capacity; a fresh state starts
     // invalid, forcing a rebuild.
-    fun incremental(state: PropagationState, vars: IntArray): ReginIncrementalState {
-        for (vi in vars) state.intDomains[vi].values.forEach { v -> idFor(v) }
+    fun incrementalForKnownValues(state: PropagationState, vars: IntArray): ReginIncrementalState {
         val need = valueOfId.size
         val cur = inc
         if (cur == null || !cur.vars.contentEquals(vars) || cur.valueCap < need) {
@@ -278,6 +277,17 @@ internal class ReginCache {
     // The Hall violator of the latest propagate failure, read right after by the analyzer. It lives in the
     // per-session cache, not the factor, so workers sharing one Problem never read another session's reason.
     var conflictVars: IntArray? = null
+}
+
+// Bound both the outer array and the sum of live row lengths. Larger matchings use transient rows.
+internal inline fun retainMatchingRows(n: Int, rowSize: (Int) -> Int): Boolean {
+    if (n > 512) return false
+    var remaining = 16_384
+    for (i in 0 until n) {
+        remaining -= rowSize(i)
+        if (remaining < 0) return false
+    }
+    return true
 }
 
 // Only the first total rows are live. Edges are rebuilt on every borrow, including after undo.

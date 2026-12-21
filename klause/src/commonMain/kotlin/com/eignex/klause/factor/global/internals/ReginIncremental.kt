@@ -1,7 +1,9 @@
 package com.eignex.klause.factor.global.internals
 
+import com.eignex.klause.ir.forEachValue
 import com.eignex.klause.ir.values
 import com.eignex.klause.propagation.PropagationState
+import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntObjectMap
@@ -23,23 +25,25 @@ internal fun reginIncremental(
     premises: IntArray,
     mirror: ReginDeletionMirror?,
 ): IntArray? {
-    val inc = cache.incremental(state, vars)
-    if (inc.valid.value == 0) return reginRebuild(state, vars, cache, inc, premises, mirror)
-    return reginDelta(state, vars, cache, inc, premises, mirror)
+    // Assign every live id before sizing the reversible matching, in variable and value order.
+    val valuesPerVar = buildValuesPerVar(state, vars, cache)
+    val inc = cache.incrementalForKnownValues(state, vars)
+    if (inc.valid.value == 0) return reginRebuild(state, cache, inc, valuesPerVar, premises, mirror)
+    return reginDelta(state, cache, inc, valuesPerVar, premises, mirror)
 }
 
 // On the first fire, after a backtrack that invalidated the state, and whenever a matched edge breaks.
 private fun reginRebuild(
     state: PropagationState,
-    vars: IntArray,
     cache: ReginCache,
     inc: ReginIncrementalState,
+    valuesPerVar: Array<IntArray>,
     premises: IntArray,
     mirror: ReginDeletionMirror?,
 ): IntArray? {
+    val vars = inc.vars
     val n = inc.n
     val cap = inc.valueCap
-    val valuesPerVar = buildValuesPerVar(state, vars, cache, n)
 
     val present = BooleanArray(cap)
     var distinct = 0
@@ -106,37 +110,34 @@ private fun rebuildReginMatching(
 // fire; rebuilds when a matched edge broke or a domain widened.
 private fun reginDelta(
     state: PropagationState,
-    vars: IntArray,
     cache: ReginCache,
     inc: ReginIncrementalState,
+    valuesPerVar: Array<IntArray>,
     premises: IntArray,
     mirror: ReginDeletionMirror?,
 ): IntArray? {
+    val vars = inc.vars
     val n = inc.n
     // Only deleting an intra-component edge can split an SCC; cross-component edges carry no cycle.
     val dirtyLabels = IntHashSet()
     for (i in 0 until n) {
-        val prev = inc.domRef[i].value ?: return reginRebuild(state, vars, cache, inc, premises, mirror)
+        val prev = inc.domRef[i].value ?: return reginRebuild(state, cache, inc, valuesPerVar, premises, mirror)
         val cur = state.intDomains[vars[i]]
         if (cur === prev) continue
-        var widened = false
-        cur.values.forEach { v -> if (v !in prev) widened = true }
-        if (widened) return reginRebuild(state, vars, cache, inc, premises, mirror)
+        cur.values.forEachValue { v ->
+            if (v !in prev) return reginRebuild(state, cache, inc, valuesPerVar, premises, mirror)
+        }
         val matchedId = inc.matchVar[i]
-        var brokeMatch = false
-        prev.values.forEach { v ->
+        prev.values.forEachValue { v ->
             if (v !in cur) {
                 val vid = cache.idFor(v)
-                if (vid == matchedId) {
-                    brokeMatch = true
-                } else if (inc.sccId[i] == inc.sccId[n + vid]) {
+                if (vid == matchedId) return reginRebuild(state, cache, inc, valuesPerVar, premises, mirror)
+                if (inc.sccId[i] == inc.sccId[n + vid]) {
                     dirtyLabels.add(inc.sccId[i])
                 }
             }
         }
-        if (brokeMatch) return reginRebuild(state, vars, cache, inc, premises, mirror)
     }
-    val valuesPerVar = buildValuesPerVar(state, vars, cache, n)
     val conflict = reginSccReachPrune(state, vars, cache, inc, valuesPerVar, dirtyLabels, premises, mirror)
     if (conflict != null) return conflict
     for (i in 0 until n) inc.domRef[i].set(state.intDomains[vars[i]])
@@ -144,14 +145,21 @@ private fun reginDelta(
     return null
 }
 
-private fun buildValuesPerVar(state: PropagationState, vars: IntArray, cache: ReginCache, n: Int): Array<IntArray> =
-    Array(n) { i ->
+private fun buildValuesPerVar(state: PropagationState, vars: IntArray, cache: ReginCache): Array<IntArray> {
+    val n = vars.size
+    val retain = retainMatchingRows(n) { state.intDomains[vars[it]].values.size }
+    val rows = if (retain && state.reginValueRows.size == n) state.reginValueRows else Array(n) { emptyIntArray() }
+    for (i in vars.indices) {
         val span = state.intDomains[vars[i]].values
-        val ids = IntArray(span.size)
+        // Every matching consumer iterates the entire row, including after an undo.
+        if (rows[i].size != span.size) rows[i] = IntArray(span.size)
+        val ids = rows[i]
         var index = 0
-        span.forEach { ids[index++] = cache.idFor(it) }
-        ids
+        span.forEachValue { ids[index++] = cache.idFor(it) }
     }
+    if (retain) state.reginValueRows = rows
+    return rows
+}
 
 // Orients the graph (matched value→var, unmatched var→value) and prunes unmatched edges with no support.
 // Null dirtyLabels relabels every SCC; otherwise only the dirty components are re-decomposed, since a

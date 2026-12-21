@@ -4,6 +4,7 @@ import com.eignex.klause.factor.arithmetic.ReifiedCardinalityPropagator
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.ClausePropagator
 import com.eignex.klause.factor.bool.IndexedPresolveClausePropagator
+import com.eignex.klause.factor.global.AffineMatchingScratch
 import com.eignex.klause.factor.global.internals.ReginDirtyScratch
 import com.eignex.klause.factor.global.internals.ReginGraphScratch
 import com.eignex.klause.factor.scheduling.internals.SchedulingSortScratch
@@ -578,6 +579,10 @@ class PropagationState private constructor(
     internal var linearBoundReasonScratch: LinearBoundReasonScratch? = null
 
     internal var affineDistinctGraph: ReginGraphScratch? = null
+
+    internal var affineMatchingScratch: AffineMatchingScratch? = null
+
+    internal var reginValueRows: Array<IntArray> = emptyArray()
 
     internal var reginDirtyScratch: ReginDirtyScratch? = null
 

@@ -222,13 +222,15 @@ internal class RunsDomain(
         return intDomainFromRuns(out, storage)
     }
 
-    override fun forEach(action: IntConsumer) {
+    override fun forEach(action: IntConsumer) = walkValues { action.accept(it) }
+
+    internal inline fun walkValues(visit: (Long) -> Unit) {
         var k = 0
         while (k < runs.size) {
             var v = runs[k]
             val hi = runs[k + 1]
             while (true) {
-                action.accept(v)
+                visit(v)
                 if (v == hi) break
                 v++
             }

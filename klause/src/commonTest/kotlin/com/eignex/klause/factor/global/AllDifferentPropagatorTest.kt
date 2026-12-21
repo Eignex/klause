@@ -26,6 +26,25 @@ import kotlin.test.assertTrue
 class AllDifferentPropagatorTest {
 
     @Test
+    fun `matching should rebuild equal length rows for different value universes`() {
+        val problem = Problem(
+            0, 6,
+            arrayOf(
+                IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 2),
+                IntDomain(8, 9), IntDomain(8, 9), IntDomain(7, 9),
+            ),
+            arrayOf(AllDifferent(intArrayOf(0, 1, 2)), AllDifferent(intArrayOf(3, 4, 5))),
+        )
+        val state = PropagationState(problem, Assumptions.None)
+        state.currentFactor = 0
+        check(state.factorAt(0).propagate(state, 0))
+
+        state.currentFactor = 1
+        assertTrue(state.factorAt(1).propagate(state, 1))
+        assertEquals(7L, state.intDomains[5].max)
+    }
+
+    @Test
     fun `endpoint bounds filtering should remove fixed clashes without overflowing`() {
         for (endpoint in listOf(Long.MIN_VALUE, Long.MAX_VALUE)) {
             val problem = Problem(

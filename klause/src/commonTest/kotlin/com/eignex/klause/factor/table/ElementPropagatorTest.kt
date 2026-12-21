@@ -11,6 +11,7 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.intdomain.intDomainFromSurvivors
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.AtomKind
 import com.eignex.klause.propagation.PropagationState
@@ -28,6 +29,16 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ElementPropagatorTest {
+    @Test
+    fun `intersection should find support in the last run at the signed limit`() {
+        val end = Long.MAX_VALUE
+        val runs = intDomainFromSurvivors(longArrayOf(0, 1, end - 1, end))
+        val cells = intDomainFromSurvivors(longArrayOf(end - 6, end - 5, end - 3, end - 2, end))
+
+        assertTrue(elementDomainsIntersect(runs, cells))
+        assertTrue(!elementDomainsIntersect(runs, cells.excludeValue(end)))
+    }
+
     @Test
     fun `a shorter variable array should ignore positions of the preceding element`() {
         val problem = Problem(
