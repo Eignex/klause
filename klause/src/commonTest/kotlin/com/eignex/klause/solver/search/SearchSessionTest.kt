@@ -496,6 +496,38 @@ class SearchSessionTest {
         assertTrue(observedLevels!!.contentEquals(intArrayOf(1, 4)))
     }
 
+    @Test
+    fun `learned conflicts should give restarts the trail size rather than the decision level`() {
+        var recordedTrail = -1
+        val restart = object : SearchRestartPolicy {
+            override fun recordConflict(lbd: Int, trailSize: Int) {
+                recordedTrail = trailSize
+            }
+
+            override fun shouldRestart(decisionsThisRun: Long): Boolean = false
+        }
+        val publisher = object : SearchComponent {
+            override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult {
+                if (decision !is SearchDecision.Bool || Lit.variable(decision.literal) != 0) {
+                    return ComponentResult.Consistent
+                }
+                val published = context.publish(Lit.make(2, true))
+                if (published !is ComponentResult.Consistent) return published
+                return context.publish(SearchDecision.IntAtMost(7, 4))
+            }
+        }
+        val session = SearchSession(listOf(publisher))
+        val run = session.openRun(
+            numBoolVars = 3,
+            params = SearchSolveParams(restart = restart),
+            nodePolicy = backjumpOnceAtLevelTwo(conflictLbd = 3, levels = intArrayOf(1)),
+        )
+
+        assertIs<SearchRunEvent.Satisfied>(run.next())
+
+        assertEquals(4, recordedTrail)
+    }
+
     private fun backjumpOnceAtLevelTwo(
         conflictLbd: Int,
         levels: IntArray,
