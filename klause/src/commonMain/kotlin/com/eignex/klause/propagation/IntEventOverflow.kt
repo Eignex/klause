@@ -1,12 +1,10 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.util.MutableIntObjectIndex
-import com.eignex.util.collections.IntArrayList
-import com.eignex.util.collections.storage.borrowBackingArray
 
 internal class IntEventOverflow {
-    private val entries = MutableIntObjectIndex<IntArrayList>()
-    private var pending: MutableIntObjectIndex.Slot<IntArrayList>? = null
+    private val entries = MutableIntObjectIndex<IntEventPosting>()
+    private var pending: MutableIntObjectIndex.Slot<IntEventPosting>? = null
     private var event = 0L
     private var position = 0
     private var sweeping = -1
@@ -16,34 +14,34 @@ internal class IntEventOverflow {
 
     val size: Int get() = entries.size
     val primitiveCapacityBytes: Long get() = 36L + entries.primitiveCapacityBytes + size * 4L
-    val referenceCapacity: Long get() = 2L + entries.referenceCapacity + size
+    val referenceCapacity: Long get() = 2L + entries.referenceCapacity + size * 3L
     val lookupWork: Long get() = entries.lastWork
 
-    operator fun get(key: Int): IntArrayList? = entries[key]
+    operator fun get(key: Int): IntEventPosting? = entries[key]
 
     fun subscribe(key: Int, factor: Int): Long {
         val before = entries.size
-        val posting = entries.getOrPut(key) { IntArrayList(1) }
-        return append(posting, factor, before)
+        val posting = entries.getOrPut(key) { IntEventPosting() }
+        return append(posting, before) { posting.add(factor) }
     }
 
-    fun subscribeBounds(intVar: Int, factor: Int): Long {
+    // A learned integer row subscribes with its propagator and the position of the term the event moves.
+    fun subscribe(key: Int, factor: Int, advisor: LearnedIntegerPropagator, term: Int): Long {
         val before = entries.size
-        val lower = entries.getOrPutSlot(IntEvent.pack(intVar, IntEvent.LB_RAISED)) { IntArrayList(1) }
-        val lowerWork = append(lower.value, factor, before)
-        val beforeUpper = entries.size
-        val upper = entries.getOrPutAdjacentSlot(lower, IntEvent.pack(intVar, IntEvent.UB_LOWERED)) { IntArrayList(1) }
-        return lowerWork + append(upper.value, factor, beforeUpper)
+        val posting = entries.getOrPut(key) { IntEventPosting() }
+        val widening = if (posting.advisorCapacity == 0) posting.capacity * 3L + 2L else 0L
+        return widening + append(posting, before) { posting.add(factor, advisor, term) }
     }
 
-    private fun append(posting: IntArrayList, factor: Int, previousSize: Int): Long {
+    private inline fun append(posting: IntEventPosting, previousSize: Int, add: () -> Unit): Long {
         val count = posting.size
-        val growth = if (count == posting.borrowBackingArray().size) count * 3L + 1L else 0L
-        posting.add(factor)
+        val columns = if (posting.advisorCapacity > 0) 3L else 1L
+        val growth = if (count == posting.capacity) (count * 3L + 1L) * columns else 0L
+        add()
         return entries.lastWork + (if (entries.size > previousSize) 4L else 0L) + 2L + growth
     }
 
-    fun forEach(visit: (Long) -> Unit = {}, action: (Int, IntArrayList) -> Unit) {
+    fun forEach(visit: (Long) -> Unit = {}, action: (Int, IntEventPosting) -> Unit) {
         entries.forEach(visit, action)
     }
 
@@ -54,18 +52,18 @@ internal class IntEventOverflow {
             var write = 0
             for (index in 0 until posting.size) {
                 work += 3L
-                val factor = posting[index]
+                val factor = posting.factor(index)
                 val next = if (factor < base) factor else remap.getOrNull(factor - base)?.let {
                     if (it < 0) null else base + it
                 }
                 if (next != null) {
-                    posting[write++] = next
+                    posting.keep(index, write++, next)
                     work += 2L
                 }
             }
             posting.truncateTo(write)
             work++
-            if (posting.borrowBackingArray().size > write.coerceAtLeast(1)) work += write.coerceAtLeast(1) * 2L + 1L
+            if (posting.capacity > write.coerceAtLeast(1)) work += write.coerceAtLeast(1) * 2L + 1L
             posting.trim()
             if (write > 0) work += replacement.entries.put(key, posting)
         }
@@ -101,7 +99,7 @@ internal class IntEventOverflow {
             val posting = slot.value
             if (position < posting.size) {
                 budget.visit(4L)
-                if (isRetired(posting[position])) {
+                if (isRetired(posting.factor(position))) {
                     budget.visit(8L)
                     budget.visit(0L)
                     posting.removeAtSwap(position)
@@ -116,11 +114,12 @@ internal class IntEventOverflow {
         }
     }
 
-    private fun finishPosting(key: Int, posting: IntArrayList, budget: ReclamationPreparation) {
+    private fun finishPosting(key: Int, posting: IntEventPosting, budget: ReclamationPreparation) {
         val count = posting.size.toLong()
-        if (posting.borrowBackingArray().size > count) {
-            val work = 7L + count * 2L
-            val scratch = count * Int.SIZE_BYTES
+        if (posting.capacity > count) {
+            val columns = if (posting.advisorCapacity > 0) 3L else 1L
+            val work = 7L + count * 2L * columns
+            val scratch = count * Int.SIZE_BYTES * columns
             if (budget.supports(work, scratch)) {
                 budget.visit(work, scratch)
                 budget.visit(0L)

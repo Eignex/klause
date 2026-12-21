@@ -32,10 +32,13 @@ internal class LearnedIntegerPropagator(
     internal val compact: LinearPropagator? = compactRow()
     private val wordSafe = admissionState != null && compact != null && wordActivityFits(compact, admissionState)
     internal val activity: LearnedRowActivity? = if (!wordSafe) null else {
-        LearnedRowActivity.of(checkNotNull(admissionState), checkNotNull(compact).coeffs, intVars)
+        LearnedRowActivity(checkNotNull(admissionState), checkNotNull(compact).coeffs, intVars)
     }
-    override val initialIntEventWatches: IntArray = compact?.initialIntEventWatches ?: IntArray(intVars.size * 2) {
-        IntEvent.pack(intVars[it / 2], if (it % 2 == 0) IntEvent.LB_RAISED else IntEvent.UB_LOWERED)
+    // The conflict test reads only the least activity, and each tightening target only the activity and its term's
+    // minimizing bound. The other bound decides just whether a target is new, and lowering it can only make a target
+    // redundant, so each term watches the one event that raises its minimum.
+    override val initialIntEventWatches: IntArray = IntArray(intVars.size) {
+        IntEvent.pack(intVars[it], if (row.coefficients[it] > BIG_ZERO) IntEvent.LB_RAISED else IntEvent.UB_LOWERED)
     }
 
     override fun propagate(state: PropagationState, factorId: Int): Boolean {
@@ -96,19 +99,16 @@ internal class LearnedIntegerPropagator(
         return true
     }
 
-    // Called for each bound event on a summed term before the row is queued. False only when a fire would change
+    // Called with the watched event of term [term] before the row is queued. False only when a fire would change
     // nothing. Every tightening target depends on the activity and the minimizing bounds alone, so an event that
     // moves neither leaves the row where its last fire or a pending one puts it. Once synced the activity is exact,
     // and slack covering every term width leaves no bound to tighten.
-    internal fun advise(state: PropagationState, variable: Int): Boolean {
+    internal fun advise(state: PropagationState, term: Int): Boolean {
         val summed = activity ?: return !outsidePublicationSubtree
         if (!summed.synced) return !outsidePublicationSubtree
-        val before = state.work
-        val term = summed.termOf(variable)
-        val moved = term >= 0 && summed.advance(term)
-        state.integerRowPropagationWork += state.work - before
-        if (term < 0) return !outsidePublicationSubtree
-        if (!moved) return false
+        state.work++
+        state.integerRowPropagationWork++
+        if (!summed.advance(term)) return false
         if (outsidePublicationSubtree || !state.integerGuardTrueAt(row.guard)) return false
         return !summed.slackCovers(checkNotNull(compact).bound)
     }
