@@ -5,9 +5,11 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.DefinitionalSweep
+import com.eignex.klause.localsearch.DivModDefinition
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.Move
+import com.eignex.klause.solver.Assignment
 import com.eignex.util.numbers.bigIntOf
 import kotlin.random.Random
 import kotlin.test.Test
@@ -66,6 +68,19 @@ class DivModInvariantTest {
         assertEquals(-2L, state.assignment.intValue(1))
         assertEquals(-1L, state.assignment.intValue(2))
         assertEquals(0L, state.cost)
+    }
+
+    @Test
+    fun `overflowing quotient should clamp without losing the exact remainder`() {
+        val relation = DivMod(0, 1, 2, 3)
+        val assignment = Assignment(0, 4)
+        assignment.setInt(0, Long.MIN_VALUE)
+        assignment.setInt(1, -1)
+        val domains = arrayOf(IntDomain(Long.MIN_VALUE, Long.MIN_VALUE), IntDomain(-1, -1),
+            IntDomain(-5, 5), IntDomain(-1, 1))
+
+        assertEquals(5L, DivModDefinition(relation, 2).eval(assignment, domains))
+        assertEquals(0L, DivModDefinition(relation, 3).eval(assignment, domains))
     }
 
     @Test
