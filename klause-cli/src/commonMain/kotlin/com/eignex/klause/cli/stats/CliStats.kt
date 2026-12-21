@@ -101,9 +101,9 @@ internal fun portfolioStatPairs(stats: SolveStats): List<Pair<String, String>> {
     val failures = stats.portfolio.arms.mapNotNull { arm ->
         arm.failure?.let {
             "armFailure.${arm.label}" to
-                "{\"armId\":${it.armId},\"phase\":${diagnosticString(it.phase)},\"segment\":${it.segment}," +
-                "\"work\":${it.work},\"type\":${diagnosticString(it.type)}," +
-                "\"message\":${it.message?.let(::diagnosticString) ?: "null"},\"trace\":${diagnosticString(it.trace)}}"
+                """{"armId":${it.armId},"phase":${diagnosticString(it.phase)},"segment":${it.segment},""" +
+                """"work":${it.work},"type":${diagnosticString(it.type)},""" +
+                """"message":${it.message?.let(::diagnosticString) ?: "null"},"trace":${diagnosticString(it.trace)}}"""
         }
     }
     val phases = stats.portfolio.arms.flatMap { arm ->

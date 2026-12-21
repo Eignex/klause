@@ -12,7 +12,6 @@ import com.eignex.klause.bench.source.CorpusFiles
 import com.eignex.klause.bench.source.SourceStaging
 import com.eignex.klause.bench.tools.CliProfile
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.encodeToString
 import java.io.BufferedReader
 import java.io.File
 import java.io.IOException
@@ -332,7 +331,13 @@ internal object SolverInvocation {
         val measured = if (measureResources) {
             listOf(
                 if (System.getProperty("os.name").startsWith("Mac")) "gtime" else "/usr/bin/time",
-                "--format=peakRssKiB=%M\nuserSeconds=%U\nsystemSeconds=%S\nwallSeconds=%e\nexit=%x",
+                """
+                    --format=peakRssKiB=%M
+                    userSeconds=%U
+                    systemSeconds=%S
+                    wallSeconds=%e
+                    exit=%x
+                """.trimIndent(),
                 "--output=${requireNotNull(captureDirectory).resolve("resources.txt")}",
             ) + cmd
         } else {

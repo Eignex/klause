@@ -11,6 +11,11 @@ eignexBuild { jvmToolchain.set(25) }
 // The JVM test job passes -Plint=false because the lint job owns detekt and KDoc checks.
 eignexLint { enabled.set(providers.gradleProperty("lint").map(String::toBoolean).orElse(true)) }
 
+// Keep exact escapes in existing fixtures and check new strings.
+detekt {
+    baseline.set(file("detekt-baseline.xml"))
+}
+
 // Build identity, mirrored by the MiniZinc solver configurations checked below. These feed the
 // generated BuildInfo that `--version` reports; release builds pass `-PciVersion`.
 val cliAppName = "Klause"
@@ -109,6 +114,8 @@ val generateEmbeddedMznLib = tasks.register("generateEmbeddedMznLib") {
         target.parentFile.mkdirs()
         target.writeText(
             buildString {
+                appendLine("@file:Suppress(\"StringShouldBeRawString\")")
+                appendLine()
                 appendLine("package com.eignex.klause.cli.minizinc")
                 appendLine()
                 appendLine("internal object EmbeddedMznLib {")

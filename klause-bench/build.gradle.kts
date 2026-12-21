@@ -14,6 +14,11 @@ eignexBuild { jvmToolchain.set(25) }
 // The JVM test job passes -Plint=false because the lint job owns detekt and KDoc checks.
 eignexLint { enabled.set(providers.gradleProperty("lint").map(String::toBoolean).orElse(true)) }
 
+// Keep exact escapes in existing fixtures and check new strings.
+detekt {
+    baseline.set(file("detekt-baseline.xml"))
+}
+
 eignexPublish {
     publish.set(false)
 }
