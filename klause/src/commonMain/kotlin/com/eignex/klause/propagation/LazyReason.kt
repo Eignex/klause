@@ -142,28 +142,16 @@ private fun PropagationState.buildLazyReason(marker: IntArray): IntArray {
 // Only interior carves are journalled without a snapshot, so the bounds are exact and a hole is the hole it was
 // unless `carvedAt` places it later.
 internal fun PropagationState.domainAt(v: Int, atTrail: Int): IntDomain {
-    val moves = boundMoves[v] ?: return intDomains[v]
-    var lo = 0
-    var hi = moves.size
-    while (lo < hi) {
-        val mid = (lo + hi) ushr 1
-        if (moves[mid] >= atTrail) hi = mid else lo = mid + 1
-    }
-    return if (lo < moves.size) requireNotNull(undo.domain[moves[lo]]) else intDomains[v]
+    val history = boundHistory
+    val next = history.firstMoveAtOrAfter(v, atTrail)
+    return if (next < 0) intDomains[v] else requireNotNull(undo.domain[history.movePosition(v, next)])
 }
 
 internal fun PropagationState.boundAt(v: Int, lower: Boolean, atTrail: Int): Long {
-    val moves = boundMoves[v] ?: return if (lower) intDomains[v].min else intDomains[v].max
-    var lo = 0
-    var hi = moves.size
-    while (lo < hi) {
-        val mid = (lo + hi) ushr 1
-        if (moves[mid] >= atTrail) hi = mid else lo = mid + 1
-    }
-    if (lo == moves.size) return if (lower) intDomains[v].min else intDomains[v].max
-    // The first move at or after `atTrail` started from the bound as it stood then; it is read from the move's own
-    // prior bounds, with no snapshot to dereference.
-    return requireNotNull(if (lower) boundMovePriorMin[v] else boundMovePriorMax[v])[lo]
+    val history = boundHistory
+    val next = history.firstMoveAtOrAfter(v, atTrail)
+    if (next >= 0) return history.priorBound(v, lower, next)
+    return if (lower) intDomains[v].min else intDomains[v].max
 }
 
 internal fun PropagationState.inDomainAt(v: Int, k: Long, atTrail: Int, d: IntDomain = domainAt(v, atTrail)): Boolean =

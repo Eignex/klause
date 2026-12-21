@@ -456,8 +456,9 @@ internal fun PropagationState.excludeIntValues(v: Int, values: LongArray, antece
     if (newMin != d.min) kindMask = kindMask or IntEvent.LB_RAISED_BIT
     if (newMax != d.max) kindMask = kindMask or IntEvent.UB_LOWERED_BIT
     if (interior != null) kindMask = kindMask or IntEvent.VALUE_REMOVED_BIT
+    val history = boundHistory
     completeDomainMutation(interior?.size ?: 0, { i ->
-        pushHoleHist(v, requireNotNull(interior)[i], currentLevel, antecedents)
+        history.recordHole(v, requireNotNull(interior)[i], currentLevel, antecedents, undo.size, undoLogging)
     }) {
         markIntDirty(v, kindMask)
         propagateAtomsForExclusionBatch(v, d.min, d.max, antMin, antMax, interior, antecedents)
@@ -490,8 +491,9 @@ internal fun PropagationState.excludeInteriorIntValues(
     noteLearnedUse(currentFactor)
     intLevel[v] = maxOf(intLevel[v], currentLevel)
     if (currentFactor >= 0) propagations += interior.size
+    val history = boundHistory
     completeDomainMutation(interior.size, { i ->
-        pushHoleHist(v, interior[i], currentLevel, reasons[i])
+        history.recordHole(v, interior[i], currentLevel, reasons[i], undo.size, undoLogging)
     }) {
         markIntDirty(v, IntEvent.VALUE_REMOVED_BIT)
         // Equality atoms read their individual carve witnesses rather than a shared move reason.
@@ -557,7 +559,7 @@ internal fun PropagationState.restrictIntToSurvivors(
         null
     }
     if (undoLogging) logIntChange(v) // one record restores the full prior domain + bound atoms
-    recordSurvivorRestriction(v, d, newDomain, survivors, antecedents)
+    boundHistory.recordSurvivorRestriction(this, v, d, newDomain, survivors, antecedents)
     intDomains[v] = newDomain
     noteLearnedUse(currentFactor)
     intLevel[v] = maxOf(intLevel[v], currentLevel)

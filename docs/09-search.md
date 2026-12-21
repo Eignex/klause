@@ -418,8 +418,13 @@ Learned integer rows install dynamic bound-event subscriptions distinct from
 static source indexes, so retirement and compaction preserve surviving
 watchers and semantic source IDs.
 
-Integer undo restores bounds, holes and their historical witnesses. Root carves
-and retained source pins stay available to late equality atoms.
+The undo log orders integer changes. [BoundHistory](../klause/src/commonMain/kotlin/com/eignex/klause/propagation/BoundHistory.kt)
+indexes their trail positions, prior bounds, holes and reversible survivor sets.
+Lazy explanations use the first move at or after their trail boundary. Order
+atoms and integer conflict learning locate the first crossing of a bound,
+charging each search probe during learning. Replay truncates the indexes to
+the saved boundary, including partial batches. Unconditional root carves remain
+available to late equality atoms across every pop.
 
 Integer domain maintenance retains an interrupted history/atom-wakeup cursor. No
 subsequent mutation may start until that cursor completes or retraction discards it.

@@ -12,6 +12,34 @@ import kotlin.test.assertTrue
 
 class BoundHistoryTest {
     @Test
+    fun `a late bound should retain its first reason across opposite moves and sibling branches`() {
+        for (lower in listOf(false, true)) {
+            val problem = Problem(2, 1, arrayOf(IntDomain(0, 10)), emptyArray())
+            val state = PropagationState(problem, Assumptions.None)
+            state.undoLogging = true
+            check(state.pinBoolAsDecision(0, true))
+            val first = intArrayOf(Lit.make(0, false))
+            if (lower) check(state.tightenIntMin(0, 3, first)) else check(state.tightenIntMax(0, 7, first))
+            val mark = state.mark()
+            val boundary = state.undo.size
+            for (sibling in listOf(false, true)) {
+                check(state.pinBoolAsDecision(1, sibling))
+                val later = intArrayOf(Lit.make(1, !sibling))
+                check(state.tightenIntMin(0, 4, later))
+                check(state.tightenIntMax(0, 6, later))
+
+                val bound = if (lower) state.atomVarGe(0, 3) else state.atomVarLe(0, 7)
+                val atom = bound - problem.numBoolVars
+
+                assertEquals(first.toList(), state.atomAntecedentsDerived(atom)?.toList())
+                assertEquals(1, state.atomLevelForConflict(atom))
+                assertEquals(if (lower) 3L else 7L, state.boundAt(0, lower, boundary))
+                state.undoTo(mark)
+            }
+        }
+    }
+
+    @Test
     fun `hole witnesses should retain their historical position across a bound undo`() {
         for (prepared in listOf(false, true)) {
             val problem = Problem(1, 1, arrayOf(IntDomain(0, 9)), emptyArray())
