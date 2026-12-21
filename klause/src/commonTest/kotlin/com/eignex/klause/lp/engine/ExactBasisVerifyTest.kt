@@ -177,7 +177,7 @@ class ExactBasisVerifyTest {
     }
 
     @Test
-    fun `a near singular source beyond Long should restart without rounded coefficients`() {
+    fun `a near singular source beyond Long should verify directly without rounded coefficients`() {
         val large = BigFraction.of(BIG_ONE shl 140, BIG_ONE)
         val one = BigFraction.ONE
         val zero = ExactLpNumber.of(0L)
@@ -205,8 +205,8 @@ class ExactBasisVerifyTest {
         assertEquals(listOf(one, one), checked.witness?.primal)
         assertEquals(BigFraction.ofLong(2L), checked.bound?.value)
         assertTrue(checked.complementary)
-        assertTrue(checked.metrics.restarts > 0)
-        assertTrue(checked.metrics.builds >= 2)
+        assertEquals(0, checked.metrics.restarts)
+        assertEquals(1, checked.metrics.builds)
     }
 
     @Test

@@ -27,6 +27,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.io.File
+import java.lang.reflect.Modifier
 import java.util.IdentityHashMap
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -288,9 +289,12 @@ internal object JointRepairLpCapture {
     @Suppress("SpreadOperator") // Java reflection requires varargs at the copy boundary.
     internal fun observingContext(context: Any, observe: (Any) -> Unit): Any {
         val copy = context.javaClass.methods.single { it.name == "copy" }
-        val observerComponent = 7
+        val observerIndex = context.javaClass.declaredFields
+            .filter { !Modifier.isStatic(it.modifiers) }
+            .indexOfFirst { it.name == "onQuery" }
+        check(observerIndex >= 0) { "LpSolveContext.onQuery not found" }
         val arguments = Array(copy.parameterCount) { index ->
-            if (index + 1 == observerComponent) observe else call(context, "component${index + 1}")
+            if (index == observerIndex) observe else call(context, "component${index + 1}")
         }
         return requireNotNull(copy.invoke(context, *arguments))
     }
