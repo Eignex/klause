@@ -11,13 +11,13 @@ import com.eignex.klause.factor.global.Increasing
 import com.eignex.klause.factor.global.Inverse
 import com.eignex.klause.factor.global.LexLess
 import com.eignex.klause.factor.global.NValue
-import com.eignex.klause.factor.global.ValuePrecede
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.factor.scheduling.Diffn
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.DefinitionHint
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.lowering.postValuePrecedence
 import com.eignex.klause.lowering.reifyLinear
 import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.IntArrayList
@@ -629,16 +629,9 @@ internal fun Compiler.Builder.precedence(e: XmlElement) {
     }
     // The list may be a <list> child or, in the symmetry-breaking shorthand, direct content.
     val vars = refList(listText(e))
-    if (vars.isEmpty()) return
-    val values = parseInts(e.child("values")?.textContent)?.let { parsed ->
-        LongArray(parsed.size) { parsed[it].toLong() }
-    } ?: vars.flatMap { domainValues(it) }.distinct().sorted().toLongArray()
-    if (values.size < 2) return
-    // The global scans for first occurrences; a clause encoding is quadratic in the sequence and each clause sees
-    // one position.
-    for (i in 0 until values.size - 1) {
-        factors.add(ValuePrecede(values[i], values[i + 1], vars))
-    }
+    val values = parseInts(e.child("values")?.textContent)
+    if (values == null) factors.postValuePrecedence(vars, domains)
+    else factors.postValuePrecedence(vars, values.widenToLong())
 }
 
 // A Cumulative with unit heights and capacity 1.

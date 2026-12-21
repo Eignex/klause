@@ -19,6 +19,11 @@ internal interface CnfLowering {
     var trueLitCache: Int
 }
 
+internal fun MutableList<Factor>.postContradiction(marker: Int) {
+    add(Clause(intArrayOf(Lit.make(marker, true))))
+    add(Clause(intArrayOf(Lit.make(marker, false))))
+}
+
 internal fun CnfLowering.trueLit(): Int {
     if (trueLitCache < 0) {
         trueLitCache = Lit.make(newBool(), true)
@@ -32,9 +37,13 @@ internal fun CnfLowering.trueLit(): Int {
 internal fun CnfLowering.tseitinAnd(lits: List<Int>): Int = tseitinAnd(lits, Lit.make(newBool(), true))
 
 internal fun CnfLowering.tseitinAnd(lits: List<Int>, target: Int): Int {
-    for (l in lits) factors.add(Clause(intArrayOf(Lit.negate(target), l)))
-    factors.add(Clause(IntArray(lits.size + 1) { i -> if (i == lits.size) target else Lit.negate(lits[i]) }))
+    appendConjunction(lits, target) { factors.add(it) }
     return target
+}
+
+internal inline fun appendConjunction(lits: List<Int>, target: Int, append: (Clause) -> Unit) {
+    for (lit in lits) append(Clause(intArrayOf(Lit.negate(target), lit)))
+    append(Clause(IntArray(lits.size + 1) { i -> if (i == lits.size) target else Lit.negate(lits[i]) }))
 }
 
 internal fun CnfLowering.tseitinOr(lits: List<Int>): Int = tseitinOr(lits, Lit.make(newBool(), true))

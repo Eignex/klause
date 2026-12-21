@@ -356,7 +356,7 @@ internal object BinaryColumnSubstitution {
         return true
     }
 
-    private fun binaryChannelLiteral(row: MatrixRow): Int {
+    internal fun binaryChannelLiteral(row: MatrixRow): Int {
         if (row !is MatrixRow.LongRow || row.isUnconditional || !row.isIntOnly || row.size != 1) return Lit.NONE
         if (row.lowerStrict || row.upperStrict || row.lowerDivisor != BIG_ONE || row.upperDivisor != BIG_ONE) {
             return Lit.NONE

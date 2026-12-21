@@ -34,6 +34,8 @@ import com.eignex.util.numbers.rem
 import com.eignex.util.numbers.signum
 import com.eignex.util.numbers.unaryMinus
 
+private typealias Frame = NlExpressionFrame<LocatedValue>
+
 internal class NlExpressions(
     private val lines: NlRecords,
     private val exact: Boolean,
@@ -97,41 +99,18 @@ internal class NlExpressions(
         return NlExpressionValue.Condition(value.condition(), value.domain)
     }
 
-    private fun read(): LocatedValue {
-        val stack = ArrayDeque<Frame>()
-        while (true) {
-            val line = lines.read("NL expression", NlRecordKind.EXPRESSION)
+    private fun read(): LocatedValue = lines.readExpression(
+        arity = { line, opcode ->
             line.size(1)
-            if (line.tag == 'o') {
-                val opcode = line.fields.first().substring(1).toIntOrNull()
-                    ?: line.error("expected an NL operation number")
-                val count = arity(opcode, line)
-                if (count > 0) {
-                    stack.addLast(Frame(line, opcode, count))
-                    continue
-                }
-                val done = feed(stack, LocatedValue(line, evaluate(Frame(line, opcode, 0))))
-                if (done != null) return done
-            } else {
-                val done = feed(stack, leaf(line))
-                if (done != null) return done
-            }
-        }
-    }
-
-    private fun feed(stack: ArrayDeque<Frame>, argument: LocatedValue): LocatedValue? {
-        var value = argument
-        while (stack.isNotEmpty()) {
-            val frame = stack.last()
-            frame.values += value
-            if (frame.values.size < frame.arity) return null
-            stack.removeLast()
-            value = LocatedValue(frame.line, evaluate(frame))
-        }
-        return value
-    }
+            if (opcode == null) line.error("expected an NL operation number")
+            lines.operandCount(opcode, validate = true) ?: line.error("unsupported NL operation $opcode")
+        },
+        leaf = { line, _ -> leaf(line) },
+        operation = { frame -> LocatedValue(frame.line, evaluate(frame)) },
+    )
 
     private fun leaf(line: NlLine): LocatedValue {
+        line.size(1)
         val value = when (line.tag) {
             'n', 's', 'l' -> {
                 if (line.tag != 'n' && line.fields.first().substring(1).toLongOrNull() == null) {
@@ -154,24 +133,6 @@ internal class NlExpressions(
             else -> line.error("unsupported NL expression '${line.tag}'")
         }
         return LocatedValue(line, value)
-    }
-
-    private fun arity(opcode: Int, line: NlLine): Int = when (opcode) {
-        15, 16, 34, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 49, 50, 51, 52, 53, 79, 82 -> 1
-        0, 1, 2, 3, 5, 6, 20, 21, 22, 23, 24, 28, 29, 30, 48, 62, 63, 66, 67, 68, 69, 73 -> 2
-        35, 72 -> 3
-        11, 12, 54, 59, 60, 64, 70, 71, 74, 75 -> {
-            val arity = lines.read("NL operation arity", NlRecordKind.WORD)
-            arity.size(1)
-            val count = arity.count(0)
-            if (count == 0 && opcode in setOf(11, 12, 60)) arity.error("NL operation has no operands")
-            if (opcode == 64) {
-                if (count !in 2..Int.MAX_VALUE / 2) arity.error("invalid NL slope count")
-                count * 2
-            } else count
-        }
-
-        else -> line.error("unsupported NL operation $opcode")
     }
 
     private fun evaluate(frame: Frame): NlExpressionValue {
@@ -845,10 +806,6 @@ internal class NlExpressions(
         }
         val formula = relation(frame.values[1].countExpression(), comparison, frame.values[0].number())
         return if (frame.opcode == 69) not(formula) else formula
-    }
-
-    private class Frame(val line: NlLine, val opcode: Int, val arity: Int) {
-        val values = ArrayList<LocatedValue>()
     }
 }
 

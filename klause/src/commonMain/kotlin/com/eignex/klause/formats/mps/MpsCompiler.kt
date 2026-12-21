@@ -2,10 +2,12 @@ package com.eignex.klause.formats.mps
 
 import com.eignex.klause.config.KlauseConfig
 import com.eignex.klause.formats.MipFunctionSource
+import com.eignex.klause.formats.mapMipColumns
 import com.eignex.klause.formats.mipFunctionSource
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.LinearObjectiveSpec
 import com.eignex.klause.ir.LinearSourceProblem
+import com.eignex.klause.ir.LinearSourceVariable
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
@@ -124,47 +126,55 @@ class MpsCompiled(
 fun MpsModel.toProblem(
     settings: ProblemSettings = KlauseConfig.current.problemSettings(),
     semanticOverrides: SemanticOverrides = captureOverrides,
-): MpsCompiled {
+): MpsCompiled = checkNotNull(toProblem(settings, semanticOverrides, ExecutionControl.Never))
+
+/** Compile the captured source, returning null if [cancellation] stops preparation. */
+fun MpsModel.toProblem(
+    settings: ProblemSettings,
+    semanticOverrides: SemanticOverrides,
+    cancellation: ExecutionControl,
+): MpsCompiled? {
     if (hasFunctionConstraints) throw MpsLoweringException("function constraints require functionSource")
-    quadratics?.let { return compileQuadratics(it, settings, semanticOverrides) }
-    val source = checkNotNull(toLinearSourceProblem(semanticOverrides))
-    return compileMpsView(source, settings,
-        allowProjection = !checkNotNull(source.semantics.effective.feasibilityTolerance).isExact)
+    quadratics?.let { return compileQuadratics(it, settings, semanticOverrides, cancellation) }
+    val source = toLinearSourceProblem(semanticOverrides, cancellation) ?: return null
+    return compileMpsView(source, settings, cancellation, allowProjection = source.semantics.relaxesFeasibility)
 }
 
-internal fun MpsModel.compileMpsView(
+internal fun List<LinearSourceVariable>.mapMpsColumns(
+    coordinates: IntArray,
+    stop: ExecutionControl,
+): List<MpsColumn>? = mapMipColumns(coordinates, stop) { name, term ->
+    when {
+        Term.isReal(term) -> MpsColumn(name, real = true, id = Term.realVar(term))
+        Term.isBool(term) -> MpsColumn(name, real = false, id = Lit.variable(Term.lit(term)), bool = true)
+        else -> MpsColumn(name, real = false, id = Term.intVar(term))
+    }
+}
+
+private fun MpsModel.compileMpsView(
     source: LinearSourceProblem,
     settings: ProblemSettings,
+    stop: ExecutionControl,
     allowProjection: Boolean,
     allowIntegralRealBounds: Boolean = true,
     allowBooleanIndicators: Boolean = true,
-): MpsCompiled {
-    val declarations = source.variables
+): MpsCompiled? {
+    val declarations = source.variableValues
     // Rational zero has one value; the fresh compatibility view retains explicit binary64 bound signs.
     val negativeZero = (-0.0).toRawBits()
-    val view = checkNotNull(
-        lowerLinearSource(
-            source, settings, allowProjection, ExecutionControl.Never, allowIntegralRealBounds,
-            allowBooleanIndicators = allowBooleanIndicators,
-        ) { index, upper ->
-            val declaration = declarations[index]
-            val literal = variables[index]
-            if (upper) declaration.upper == SemanticRational.ZERO && literal.upper?.toRawBits() == negativeZero
-            else declaration.lower == SemanticRational.ZERO && literal.lower?.toRawBits() == negativeZero
-        },
-    )
+    val view = lowerLinearSource(
+        source, settings, allowProjection, stop, allowIntegralRealBounds,
+        allowBooleanIndicators = allowBooleanIndicators,
+    ) { index, upper ->
+        val declaration = declarations[index]
+        val literal = variables[index]
+        if (upper) declaration.upper == SemanticRational.ZERO && literal.upper?.toRawBits() == negativeZero
+        else declaration.lower == SemanticRational.ZERO && literal.lower?.toRawBits() == negativeZero
+    } ?: return null
     check(view.objectiveScale.den == BIG_ONE && view.objectiveScale.num.fitsLong()) {
         "shared MPS objective multiplier does not fit a signed word"
     }
-    val columns = declarations.mapIndexed { index, variable ->
-        val reference = view.columns[index]
-        when {
-            Term.isReal(reference) -> MpsColumn(variable.name, real = true, id = Term.realVar(reference))
-            Term.isBool(reference) ->
-                MpsColumn(variable.name, real = false, id = Lit.variable(Term.lit(reference)), bool = true)
-            else -> MpsColumn(variable.name, real = false, id = Term.intVar(reference))
-        }
-    }
+    val columns = declarations.mapMpsColumns(view.columns, stop) ?: return null
     return MpsCompiled(
         view.model,
         view.objective,
@@ -174,26 +184,31 @@ internal fun MpsModel.compileMpsView(
         declarations.count { !it.integer },
     ).withLinearSource(
         source,
-        if (view.exact) null else projectionDifference(source) ?: "working projection differs from source numbers",
-    )
+        if (view.exact) null else projectionDifference(source, stop)
+            ?: "working projection differs from source numbers",
+    ).takeUnless { stop() }
 }
 
-private fun MpsModel.projectionDifference(source: LinearSourceProblem): String? {
-    val declarations = source.variables
+private fun MpsModel.projectionDifference(source: LinearSourceProblem, stop: ExecutionControl): String? {
+    val declarations = source.variableValues
     for (variable in declarations) {
+        if (stop()) return null
         if (listOfNotNull(variable.lower, variable.upper).any { !it.projectsExactly() }) {
             return "column bound '${variable.name}'"
         }
     }
     for ((index, row) in source.rowValues.withIndex()) {
-        if (row.termValues.any { !it.coefficient.projectsExactly() }) {
-            return "row '${constraints[index].name}' coefficient"
+        if (stop()) return null
+        for (term in row.termValues) {
+            if (stop()) return null
+            if (!term.coefficient.projectsExactly()) return "row '${constraints[index].name}' coefficient"
         }
         if (listOfNotNull(row.lower, row.upper).any { !it.projectsExactly() }) {
             return "row '${constraints[index].name}' bound"
         }
     }
     for (term in source.objective?.termValues.orEmpty()) {
+        if (stop()) return null
         if (!term.coefficient.projectsExactly()) return "objective coefficient '${declarations[term.column].name}'"
     }
     return if (source.objective?.constant?.projectsExactly() == false) "objective constant" else null
@@ -208,19 +223,31 @@ private fun SemanticRational.projectsExactly(): Boolean {
 fun MpsModel.functionSource(
     settings: ProblemSettings = KlauseConfig.current.problemSettings(),
     overrides: SemanticOverrides = captureOverrides,
+): MipFunctionSource? = functionSource(settings, overrides, ExecutionControl.Never)
+
+/** Capture the exact function graph, returning null if absent or [cancellation] stops preparation. */
+fun MpsModel.functionSource(
+    settings: ProblemSettings,
+    overrides: SemanticOverrides,
+    cancellation: ExecutionControl,
 ): MipFunctionSource? {
     val functions = extensions?.functions.orEmpty()
     if (!hasFunctionConstraints) return null
     val policy = resolveCapture(overrides)
     if (policy.relaxesFeasibility) throw MpsLoweringException("function constraints require zero feasibility tolerance")
-    val compiled = quadratics?.let { compileQuadratics(it, settings, overrides) } ?: run {
-        val source = checkNotNull(captureLinearSource(policy, ExecutionControl.Never))
-        compileMpsView(source, settings, allowProjection = false, allowIntegralRealBounds = false,
+    val sections = quadratics
+    val compiled = if (sections != null) {
+        compileQuadratics(sections, settings, overrides, cancellation)
+    } else {
+        val source = captureLinearSource(policy, cancellation) ?: return null
+        compileMpsView(source, settings, cancellation, allowProjection = false, allowIntegralRealBounds = false,
             allowBooleanIndicators = false)
-    }
+    } ?: return null
     val columns = compiled.columns.associate { column ->
+        if (cancellation()) return null
         column.name to (if (column.real) Term.ofRealVar(column.id) else Term.ofIntVar(column.id))
     }
     return mipFunctionSource(compiled.model, columns, compiled.declarations, functions, compiled.objective,
-        BigFraction.ofLong(compiled.objectiveScale), sense, expressions = extensions?.expressions)
+        BigFraction.ofLong(compiled.objectiveScale), sense, cancellation, extensions?.expressions)
+        ?.takeUnless { cancellation() }
 }

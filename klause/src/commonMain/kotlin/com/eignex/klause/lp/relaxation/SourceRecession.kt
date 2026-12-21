@@ -184,6 +184,13 @@ private fun ArrayMinMax.keepsExtremum(
     val slope = direction[result]
     val lowerSlack = slack.negated()
     var attaining = false
+    realConstant?.let {
+        val literal = checkNotNull(BigFraction.ofDouble(it))
+        val offset = if (max) value - literal else literal - value
+        val rate = if (max) slope.signum() else -slope.signum()
+        if (rate < 0 || offset < lowerSlack) return false
+        if (rate == 0 && offset <= slack) attaining = true
+    }
     for (operand in xs) {
         val offset = if (max) value - reals[operand] else reals[operand] - value
         val rate = if (max) slope.compareTo(direction[operand]) else direction[operand].compareTo(slope)

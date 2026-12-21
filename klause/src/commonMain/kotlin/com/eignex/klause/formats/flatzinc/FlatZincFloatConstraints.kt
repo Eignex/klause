@@ -200,7 +200,6 @@ internal fun FlatZincCompiler.emitFloatTimes(c: FznConstraint) {
     val aRef = resolveFloatVarOrConst(c.args[0])
     val bRef = resolveFloatVarOrConst(c.args[1])
     val cRef = resolveFloatVarOrConst(c.args[2])
-    emitIntegerImageProduct(c, cRef)
     if (aRef is FloatRef.Const && bRef is FloatRef.Const) {
         emitFiniteFloatProduct(aRef, bRef, cRef)
         return
@@ -226,14 +225,6 @@ internal fun FlatZincCompiler.emitFloatTimes(c: FznConstraint) {
             ),
             reified = false,
         )
-        return
-    }
-    val aImage = (aRef as? FloatRef.Var)?.let { integerFloatImages[it.bk.varId] }
-    val bImage = (bRef as? FloatRef.Var)?.let { integerFloatImages[it.bk.varId] }
-    val image = aImage ?: bImage
-    val realRef = if (aImage != null) bRef else aRef
-    if (cRef is FloatRef.Var && image != null && realRef is FloatRef.Var) {
-        emitIntegerFloatProduct(image, realRef, cRef)
         return
     }
     emitFiniteFloatProduct(aRef, bRef, cRef)

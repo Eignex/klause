@@ -5,6 +5,12 @@ model. Numeric interpretation belongs to the captured semantics; execution selec
 belongs to the pipeline. This chapter defines the common contract and the Kotlin
 schema frontend. The next two chapters cover file formats.
 
+`lowering` owns the shared problem builder, Boolean encodings, implied-factor
+tracking and checked integer expression bounds. Each frontend decides how to
+represent a source expression whose bounds exceed its coordinate range.
+Whole-model recognition works on captured factors in preparation, where it
+can spend the solve allowance and leave the source intact on interruption.
+
 ## Source contracts
 
 | Source | Detailed contract |

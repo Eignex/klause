@@ -61,7 +61,17 @@ internal class AbsPayload(
 
 // `result = max(xs)` or `min(xs)`; `real` places result and operands in the real namespace.
 @Serializable
-internal class ArrayMinMaxPayload(val result: Int, val xs: IntArray, val max: Boolean, val real: Boolean = false)
+internal class ArrayMinMaxPayload(
+    val result: Int,
+    val xs: IntArray,
+    val max: Boolean,
+    val real: Boolean = false,
+    val constant: Double? = null,
+) {
+    init {
+        require(real || constant == null)
+    }
+}
 
 // Integer division over coordinates or wide affine expressions.
 @Serializable
@@ -245,8 +255,11 @@ internal fun arithmeticFactorCodecs(): List<FactorCodec<*, *>> = listOf(
     factorCodec<Abs, AbsPayload>("abs", { it.payload() }, { it.toAbs() }),
     factorCodec<ArrayMinMax, ArrayMinMaxPayload>(
         "arrayMinMax",
-        { ArrayMinMaxPayload(it.result, it.xs, it.max, it.isReal) },
-        { if (it.real) ArrayMinMax.real(it.result, it.xs, it.max) else ArrayMinMax(it.result, it.xs, it.max) },
+        { ArrayMinMaxPayload(it.result, it.xs, it.max, it.isReal, it.realConstant) },
+        {
+            if (it.real) ArrayMinMax.real(it.result, it.xs, it.max, it.constant)
+            else ArrayMinMax(it.result, it.xs, it.max)
+        },
     ),
     factorCodec<DivMod, DivModPayload>("divMod", { it.payload() }, { it.toDivMod() }),
     factorCodec<RealFiniteDomain, RealFiniteDomainPayload>(

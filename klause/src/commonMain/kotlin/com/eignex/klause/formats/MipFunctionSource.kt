@@ -34,21 +34,24 @@ internal fun mipFunctionSource(
     objective: LinearObjectiveSpec?,
     objectiveScale: BigFraction,
     sense: ObjectiveSense,
-    stop: ExecutionControl = ExecutionControl.Never,
+    stop: ExecutionControl,
     expressions: MipExpressionSections? = null,
 ): MipFunctionSource? = try {
+    stop.polynomialSourceCheckpoint()
     val integerNames = arrayOfNulls<String>(factors.numIntVars)
     val realNames = arrayOfNulls<String>(factors.numRealVars)
     fun variable(reference: Int): TranscendentalExpression.Variable =
         if (Term.isReal(reference)) functionVariable(factors.numIntVars + Term.realVar(reference))
         else functionVariable(Term.intVar(reference))
     for ((name, reference) in columns) {
+        stop.polynomialSourceCheckpoint(1L)
         if (Term.isReal(reference)) realNames[Term.realVar(reference)] = name
         else integerNames[Term.intVar(reference)] = name
     }
     val usedNames = columns.keys.toMutableSet()
     var next = 0
     fun names(values: Array<String?>, offset: Int): Map<String, Int> = values.mapIndexed { index, original ->
+        stop.polynomialSourceCheckpoint(1L)
         val name = original ?: generateSequence { "_aux${next++}" }.first(usedNames::add)
         name to (index + offset)
     }.toMap()
@@ -64,6 +67,7 @@ internal fun mipFunctionSource(
     val columnLowers by lazy(LazyThreadSafetyMode.NONE) {
         buildMap<Int, BigFraction> {
             for ((name, reference) in columns) {
+                stop.polynomialSourceCheckpoint(1L)
                 val lower = affineSource.variableValues[declarationIndices.getValue(name)].lower ?: continue
                 val index = if (Term.isReal(reference)) factors.numIntVars + Term.realVar(reference)
                 else Term.intVar(reference)
@@ -76,7 +80,10 @@ internal fun mipFunctionSource(
         { name -> declarations.value(declarationIndices.getValue(name)) },
         stop,
         columnLower = columnLowers::get)
-    val constraints = relations.map { relation -> relation.formula(capture) } + expressions?.rows.orEmpty().map { row ->
+    val constraints = relations.map { relation ->
+        stop.polynomialSourceCheckpoint(1L)
+        relation.formula(capture)
+    } + expressions?.rows.orEmpty().map { row ->
         val bound = functionConstant(BigFraction.of(row.bound.numerator, row.bound.denominator))
         TranscendentalFormula.Atom(capture.capture(row.expression), row.relation, bound)
     }
@@ -89,9 +96,11 @@ internal fun mipFunctionSource(
         val terms = ArrayList<TranscendentalExpression>()
         if (spec.constant != 0L) terms += functionConstant(BigFraction.ofLong(spec.constant) * inverseScale)
         spec.intCoefficientValues.forEachIndexed { id, value ->
+            stop.polynomialSourceCheckpoint(1L)
             if (value != 0L) terms += term(BigFraction.ofLong(value), id)
         }
         spec.realCoefficientValues.forEachIndexed { id, value ->
+            stop.polynomialSourceCheckpoint(1L)
             if (value != 0.0) terms += term(requireNotNull(BigFraction.ofDouble(value)), factors.numIntVars + id)
         }
         if (terms.isEmpty()) functionConstant(BigFraction.ZERO) else TranscendentalExpression.Sum(terms)

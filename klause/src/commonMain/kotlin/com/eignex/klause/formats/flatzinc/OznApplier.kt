@@ -6,9 +6,7 @@ import com.eignex.klause.solver.pipeline.OpenTheoryAssignment
 
 /** Renders solver samples through a parsed `.ozn` template. */
 class OznApplier(oznSource: String) {
-    private val items: List<OznItem> =
-        OznParser(OznLexer(oznSource).tokenize()).parse()
-    private val evaluator: OznEvaluator = OznEvaluator(items)
+    private val evaluator = OznEvaluator(OznParser(OznLexer(oznSource).tokenize()).parse())
 
     /** Render one solution block ending with `----------\n`. */
     fun render(program: FlatZincProgram, sample: Sample): String = renderValues(program.forSample(sample),
@@ -22,8 +20,7 @@ class OznApplier(oznSource: String) {
         sample.checked(program)
         val rendered = evaluator.render(extractBindings(program, sample))
         val coordinates = writeFlatZincExactCoordinates(program, sample)
-        return writeFlatZincObjective(program, sample) + rendered.removeSuffix("----------\n") +
-            coordinates + "----------\n"
+        return writeFlatZincObjective(program, sample) + rendered + coordinates + "----------\n"
     }
 
     private fun extractBindings(program: FlatZincProgram, sample: FlatZincValues): Map<String, OznValue> {

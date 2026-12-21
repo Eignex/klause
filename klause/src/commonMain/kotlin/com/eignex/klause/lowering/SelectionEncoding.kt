@@ -41,6 +41,13 @@ internal fun <T> minMaxEncoding(
             equalities += row(LinearRow.ofInts(variables, longArrayOf(1, -1), LinearOp.EQ, 0))
         }
     }
+    factor.realConstant?.let { value ->
+        selectionCheckpoint(cancellation)
+        val constants = RealConstants(RealConsts(doubleArrayOf()), RealConsts(doubleArrayOf(1.0)), value, false)
+        val result = intArrayOf(factor.result)
+        bounds += row(LinearRow.ofColumns(intArrayOf(), result, constants, boundOp))
+        equalities += row(LinearRow.ofColumns(intArrayOf(), result, constants, LinearOp.EQ))
+    }
     return all(bounds + any(equalities))
 }
 

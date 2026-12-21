@@ -8,6 +8,7 @@ import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.SolveResult
+import com.eignex.klause.solver.pipeline.OpenTheoryResult
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -81,10 +82,11 @@ class FlatZincIntegerFloatImagesTest {
                 exactFloats = exact,
             )
 
-            val result = BacktrackSolver(program.problem.bake()).solve(BacktrackParams(randomSeed = 0L))
+            val result = BacktrackSolver.source(program.problem).solve()
 
-            val assignment = assertIs<SolveResult.Sat>(result).assignment
-            assertTrue("z = 0.1875;" in writeFlatZincSolution(program, assignment))
+            val assignment = assertIs<OpenTheoryResult.Sat>(result).assignment
+            val rendered = writeFlatZincSolution(program, assignment)
+            assertEquals(0.1875, rendered.substringAfter("z = ").substringBefore(';').toDouble(), 1e-6)
         }
     }
 
@@ -107,8 +109,8 @@ class FlatZincIntegerFloatImagesTest {
             exactFloats = true,
         )
 
-        val result = BacktrackSolver(program.problem.bake()).solve(BacktrackParams(randomSeed = 0L))
+        val result = BacktrackSolver.source(program.problem).solve()
 
-        assertIs<SolveResult.Unsat>(result, "LP evidence: ${result.stats.lp}")
+        assertIs<OpenTheoryResult.Unsat>(result)
     }
 }

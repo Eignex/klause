@@ -2,13 +2,12 @@ package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
-import com.eignex.klause.ir.LinearObjectiveSpec
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.lowering.WeightedUnitCosts
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.WeightedClauseObjective
-import com.eignex.klause.solver.objective.WeightedUnitCosts
 import com.eignex.klause.solver.objective.hasUniformWeights
 import com.eignex.klause.solver.objective.toLinearObjective
 import com.eignex.klause.solver.result.MinimizeResult
@@ -159,10 +158,12 @@ internal class WeightedClauseRelaxation private constructor(
             cancellation: ExecutionControl,
         ): WeightedClauseRelaxation? {
             if (guarded.isEmpty()) {
-                return WeightedClauseRelaxation(hard, units.objective(), sourceObjective, hard.numBoolVars, guarded)
+                return WeightedClauseRelaxation(
+                    hard, units.objective().toLinearObjective(), sourceObjective, hard.numBoolVars, guarded,
+                )
             }
             val width = hard.numBoolVars + guarded.size
-            val weights = units.weights.copyOf(width)
+            units.reserveColumns(width)
             val source = sourceObjective.source
             var nextGuard = 0
             var reverseUnit = false
@@ -183,11 +184,11 @@ internal class WeightedClauseRelaxation private constructor(
                     } else if (literals.size == 1) {
                         // Keep the priced unit's channel available to branch and propagate in both directions.
                         reverseUnit = true
-                        weights[variable] = source.softWeights[clause]
+                        units.priceGuard(variable, source.softWeights[clause])
                         Clause(intArrayOf(relaxationLiteral, literals[0]))
                     } else {
                         nextGuard++
-                        weights[variable] = source.softWeights[clause]
+                        units.priceGuard(variable, source.softWeights[clause])
                         val guard = IntArray(literals.size + 1)
                         for (i in literals.indices) {
                             cancellation.charge(1)
@@ -201,7 +202,7 @@ internal class WeightedClauseRelaxation private constructor(
                 }
             }
             val complete = BakedProblem.fromAugmentedRoot(hard, width, factors)
-            val costs = LinearObjectiveSpec.takeBoolWeights(weights, units.constant).toLinearObjective()
+            val costs = units.objective().toLinearObjective()
             return WeightedClauseRelaxation(complete, costs, sourceObjective, hard.numBoolVars, guarded)
         }
     }

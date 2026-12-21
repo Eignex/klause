@@ -2860,8 +2860,10 @@ public final class com/eignex/klause/formats/mps/MpsCompiled : com/eignex/klause
 
 public final class com/eignex/klause/formats/mps/MpsCompilerKt {
 	public static final fun functionSource (Lcom/eignex/klause/formats/mps/MpsModel;Lcom/eignex/klause/ir/ProblemSettings;Lcom/eignex/klause/ir/SemanticOverrides;)Lcom/eignex/klause/formats/MipFunctionSource;
+	public static final fun functionSource (Lcom/eignex/klause/formats/mps/MpsModel;Lcom/eignex/klause/ir/ProblemSettings;Lcom/eignex/klause/ir/SemanticOverrides;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/formats/MipFunctionSource;
 	public static synthetic fun functionSource$default (Lcom/eignex/klause/formats/mps/MpsModel;Lcom/eignex/klause/ir/ProblemSettings;Lcom/eignex/klause/ir/SemanticOverrides;ILjava/lang/Object;)Lcom/eignex/klause/formats/MipFunctionSource;
 	public static final fun toProblem (Lcom/eignex/klause/formats/mps/MpsModel;Lcom/eignex/klause/ir/ProblemSettings;Lcom/eignex/klause/ir/SemanticOverrides;)Lcom/eignex/klause/formats/mps/MpsCompiled;
+	public static final fun toProblem (Lcom/eignex/klause/formats/mps/MpsModel;Lcom/eignex/klause/ir/ProblemSettings;Lcom/eignex/klause/ir/SemanticOverrides;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/formats/mps/MpsCompiled;
 	public static synthetic fun toProblem$default (Lcom/eignex/klause/formats/mps/MpsModel;Lcom/eignex/klause/ir/ProblemSettings;Lcom/eignex/klause/ir/SemanticOverrides;ILjava/lang/Object;)Lcom/eignex/klause/formats/mps/MpsCompiled;
 }
 
@@ -3280,6 +3282,7 @@ public final class com/eignex/klause/formats/smtlib/SmtLibSemanticsKt {
 }
 
 public final class com/eignex/klause/formats/smtlib/SmtLibSession : java/lang/AutoCloseable {
+	public static final field Companion Lcom/eignex/klause/formats/smtlib/SmtLibSession$Companion;
 	public fun <init> (Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lcom/eignex/klause/util/ExecutionControl;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function2;)V
 	public synthetic fun <init> (Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lcom/eignex/klause/util/ExecutionControl;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function2;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun close ()V
@@ -3288,6 +3291,11 @@ public final class com/eignex/klause/formats/smtlib/SmtLibSession : java/lang/Au
 	public final fun execute (Lcom/eignex/klause/formats/smtlib/SExpr;)Z
 	public final fun execute (Lcom/eignex/klause/formats/smtlib/SExprReader;)V
 	public final fun interrupt (Ljava/lang/String;)V
+}
+
+public final class com/eignex/klause/formats/smtlib/SmtLibSession$Companion {
+	public final fun forSnapshots (Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lcom/eignex/klause/util/ExecutionControl;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Ljava/lang/String;Ljava/lang/String;)Lcom/eignex/klause/formats/smtlib/SmtLibSession;
+	public static synthetic fun forSnapshots$default (Lcom/eignex/klause/formats/smtlib/SmtLibSession$Companion;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lcom/eignex/klause/util/ExecutionControl;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lcom/eignex/klause/formats/smtlib/SmtLibSession;
 }
 
 public final class com/eignex/klause/formats/smtlib/SmtLibSessionKt {
@@ -3391,6 +3399,11 @@ public final class com/eignex/klause/formats/smtlib/SmtSessionResult {
 
 public abstract interface class com/eignex/klause/formats/smtlib/SmtSessionSink : java/lang/AutoCloseable {
 	public abstract fun write (Ljava/lang/String;)V
+}
+
+public final class com/eignex/klause/formats/smtlib/SmtSessionSnapshot {
+	public final fun parse (Lcom/eignex/klause/ir/ProblemSettings;Lcom/eignex/klause/ir/SemanticOverrides;)Lcom/eignex/klause/formats/smtlib/SmtLibProblem;
+	public static synthetic fun parse$default (Lcom/eignex/klause/formats/smtlib/SmtSessionSnapshot;Lcom/eignex/klause/ir/ProblemSettings;Lcom/eignex/klause/ir/SemanticOverrides;ILjava/lang/Object;)Lcom/eignex/klause/formats/smtlib/SmtLibProblem;
 }
 
 public abstract interface class com/eignex/klause/formats/smtlib/SmtSort {
@@ -10190,6 +10203,7 @@ public final class com/eignex/klause/presolve/PresolvePass : java/lang/Enum {
 	public static final field PROBE_INT_HOLES Lcom/eignex/klause/presolve/PresolvePass;
 	public static final field PROBE_OPEN_RANGES Lcom/eignex/klause/presolve/PresolvePass;
 	public static final field PROJECT_SINGLETON_INEQUALITIES Lcom/eignex/klause/presolve/PresolvePass;
+	public static final field RECOVER_INTEGER_STRUCTURE Lcom/eignex/klause/presolve/PresolvePass;
 	public static final field REDUCE_DIOPHANTINE Lcom/eignex/klause/presolve/PresolvePass;
 	public static final field REDUCE_STRUCTURAL Lcom/eignex/klause/presolve/PresolvePass;
 	public static final field REMOVE_REDUNDANT Lcom/eignex/klause/presolve/PresolvePass;

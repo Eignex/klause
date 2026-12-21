@@ -14,7 +14,9 @@ import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.propagate
 import com.eignex.klause.solver.Assignment
+import com.eignex.klause.solver.objective.evaluateCost
 import com.eignex.klause.solver.objective.toLinearObjective
+import com.eignex.util.io.StringCharSource
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -180,6 +182,26 @@ class DimacsDecoderTest {
         val result = decoded.problem.propagate(inflated)
 
         assertIs<PropagationResult.Unsat>(result)
+    }
+
+    @Test
+    fun `a saturated fixed cost should preserve the exact unit penalty`() {
+        val text = "${Long.MAX_VALUE} 0\n1 1 0\n"
+        val source = Dimacs.parseWcnfSource(StringCharSource(text))
+        val decoded = Dimacs.parseWcnf(text).toProblem()
+        val sweep = assertNotNull(DefinitionalSweep.infer(decoded.problem, boolFolds = decoded.boolFolds))
+        val assignment = Assignment(decoded.problem.numBoolVars, 0)
+        val original = Assignment(source.problem.numBoolVars, 0)
+
+        for (value in listOf(false, true)) {
+            original.setBool(0, value)
+            assignment.setBool(0, value)
+            sweep.sweep(assignment, emptyArray(), decoded.problem.factors)
+            assertEquals(
+                source.evaluateCost(original.snapshot()),
+                decoded.objective.toLinearObjective().evaluateExact(assignment.snapshot()),
+            )
+        }
     }
 
     @Test

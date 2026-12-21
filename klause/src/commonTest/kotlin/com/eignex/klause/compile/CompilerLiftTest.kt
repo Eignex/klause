@@ -12,6 +12,7 @@ import com.eignex.klause.formats.flatzinc.parseFlatZinc
 import com.eignex.klause.formats.smtlib.SmtLib
 import com.eignex.klause.formats.xcsp3.Xcsp3
 import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.localsearch.DefinitionalSweep
@@ -45,7 +46,8 @@ import com.eignex.klause.schema.ne
 import com.eignex.klause.schema.plus
 import com.eignex.klause.schema.rem
 import com.eignex.klause.schema.times
-import com.eignex.klause.solver.pipeline.prepareExecutionPlan
+import com.eignex.klause.solver.pipeline.SourceProblemRoute
+import com.eignex.klause.solver.pipeline.pipelineRoute
 import com.eignex.skema.SchemaDef
 import com.eignex.util.numbers.CheckedLongOverflowException
 import kotlin.random.Random
@@ -54,6 +56,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFails
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -533,11 +536,13 @@ class CompilerLiftTest {
                     constraint float_eq(z, 4.0); solve satisfy;""",
                 exactFloats = exact,
             )
-            val plan = program.problem.prepareExecutionPlan()
-            val problem = assertNotNull(plan.polynomialModel).finite
-            val product = problem.factors.filterIsInstance<Product>().single()
+            val source = program.problem.factors.filterIsInstance<Product>().single()
+            assertEquals(source.a, source.b)
+            val route = assertIs<SourceProblemRoute.Finite>(program.problem.pipelineRoute())
+            val problem = route.problem
+            val product = problem.factors.filterIsInstance<Product>().single { it.isInteger }
             assertEquals(product.a, product.b)
-            val scoring = assertNotNull(plan.finiteFactorProjections)
+            val scoring = assertNotNull(route.preparedPlan.finiteFactorProjections)
             val state = LocalSearchState(LocalSearchModel.open(problem, scoring), Random(1))
             val session = PropagationSession(PropagationProblem(problem, scoring))
             session.pinInt(product.a, 2)
@@ -546,9 +551,21 @@ class CompilerLiftTest {
             for (id in 0 until problem.numBoolVars) {
                 state.assignment.setBool(id, session.boolValue(id) ?: false)
             }
+            if (!exact) {
+                val real = problem.factors.filterIsInstance<Product>().single { it.isReal }
+                val choices = assertNotNull(real.finiteChoices)
+                for (i in 0 until choices.size) {
+                    val literal = choices.literalAt(i)
+                    val chosen = choices.valueAt(i) == 2.0
+                    state.assignment.setBool(Lit.variable(literal), Lit.isPositive(literal) == chosen)
+                }
+            }
             state.assignment.setInt(product.a, 2)
             state.assignment.setInt(product.result, 4)
+            state.assignment.setReal(source.a, 2.0)
+            state.assignment.setReal(source.result, 4.0)
             state.recompute()
+            assertEquals(0L, state.cost)
 
             val (predicted, committed) = state.gradeMove(state.synthesizeChannelingMove(product.a, 3))
 

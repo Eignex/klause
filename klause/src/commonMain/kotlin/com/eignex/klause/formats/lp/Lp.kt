@@ -4,7 +4,9 @@ import com.eignex.klause.formats.FormatException
 import com.eignex.klause.formats.MipExpressionSections
 import com.eignex.klause.formats.MipFunctionSource
 import com.eignex.klause.formats.MipFunctionalConstraint
-import com.eignex.klause.formats.finishMipFunctionSource
+import com.eignex.klause.formats.MipQuadraticTerms
+import com.eignex.klause.formats.captureMipQuadratics
+import com.eignex.klause.formats.mapMipColumns
 import com.eignex.klause.formats.mipFunctionSource
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.LinearObjectiveSpec
@@ -22,8 +24,6 @@ import com.eignex.klause.ir.UndeclaredIntegerBounds
 import com.eignex.klause.ir.UndeclaredRealBounds
 import com.eignex.klause.ir.numericalOptimalityTolerance
 import com.eignex.klause.ir.numericalSourceTolerance
-import com.eignex.klause.lowering.QuadraticSourceActivities
-import com.eignex.klause.lowering.QuadraticSourceBuilder
 import com.eignex.klause.lowering.QuadraticSourceTerm
 import com.eignex.klause.lowering.lowerLinearSource
 import com.eignex.klause.lowering.lowerQuadraticSource
@@ -103,9 +103,9 @@ class LpModel internal constructor(
             lowerLinearSource(affineSource, settings, numerical = false, cancellation,
                 allowIntegralRealBounds = false, allowBooleanIndicators = false)
         } ?: return null
-        if (cancellation()) return null
+        val columns = originalColumns(view.columns, cancellation) ?: return null
         val source = mipFunctionSource(
-            view.model, originalColumns(view.columns), affineSource, functions, view.objective,
+            view.model, columns, affineSource, functions, view.objective,
             view.objectiveScale, affineSource.objective?.sense ?: ObjectiveSense.MINIMIZE, cancellation, expressions,
         )
         return source.takeUnless { cancellation() }
@@ -127,8 +127,8 @@ class LpModel internal constructor(
         if (!isQuadratic) return null
         val source = captureQuadraticSource(cancellation, foldDeclarations = true) ?: return null
         val view = lowerQuadraticSource(source, source.linearized, settings, cancellation) ?: return null
-        return LpQuadraticModel(view.model, view.objective, affineSource.objective?.sense ?: ObjectiveSense.MINIMIZE,
-            originalColumns(view.columns))
+        val columns = originalColumns(view.columns, cancellation) ?: return null
+        return LpQuadraticModel(view.model, view.objective, objectiveSense ?: ObjectiveSense.MINIMIZE, columns)
     }
 
     /** Capture the numerical functions when the graph admits a quadratic lifting. */
@@ -138,30 +138,18 @@ class LpModel internal constructor(
         return captureQuadraticSource(cancellation, functions, expressions)
     }
 
-    private fun originalColumns(coordinates: IntArray): Map<String, Int> =
-        affineSource.variableValues.mapIndexed { index, variable -> variable.name to coordinates[index] }.toMap()
+    private fun originalColumns(coordinates: IntArray, stop: ExecutionControl): Map<String, Int>? =
+        affineSource.variableValues.mapMipColumns(coordinates, stop) { name, term -> name to term }?.toMap()
 
     private fun captureQuadraticSource(
         stop: ExecutionControl,
         numericalFunctions: List<MipFunctionalConstraint> = emptyList(),
         numericalExpressions: MipExpressionSections? = null,
         foldDeclarations: Boolean = false,
-    ): QuadraticSourceProblem? {
-        if (stop()) return null
-        val expansion = QuadraticSourceBuilder(affineSource)
-        val activities = QuadraticSourceActivities(affineSource, expansion, stop, foldDeclarations)
-        val rows = affineSource.rowValues.mapIndexed { index, row ->
-            stop.charge(1L)
-            if (stop()) return null
-            val terms = quadraticRows[index] ?: return@mapIndexed row
-            activities.row(row, terms) { it } ?: return null
-        }
-        val objective = affineSource.objective?.let { objective ->
-            activities.objective(objective, quadraticObjective) { it } ?: return null
-        }
-        return expansion.finishMipFunctionSource(rows, objective, affineSource.extensions, numericalFunctions, stop,
-            numericalExpressions)
-    }
+    ): QuadraticSourceProblem? = affineSource.captureMipQuadratics(
+        MipQuadraticTerms(quadraticObjective, quadraticRows::get) { _, term -> term },
+        stop, foldDeclarations, numericalFunctions, numericalExpressions,
+    )
 }
 
 /** Reads single-objective linear, quadratic and mixed-integer models in LP format. */

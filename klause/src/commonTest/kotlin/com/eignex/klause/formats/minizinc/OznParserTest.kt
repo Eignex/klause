@@ -1,6 +1,5 @@
 package com.eignex.klause.formats.minizinc
 
-import com.eignex.klause.formats.flatzinc.OznEvaluator
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -15,7 +14,7 @@ class OznParserTest {
 
         val items = OznParser(OznLexer(source).tokenize()).parse()
 
-        assertEquals("answer = 7;\n----------\n", OznEvaluator(items).render(emptyMap()))
+        assertEquals("answer = 7;\n", OznEvaluator(items).render(emptyMap()))
     }
 
     @Test
@@ -26,7 +25,7 @@ class OznParserTest {
 
             val items = OznParser(OznLexer(source).tokenize()).parse()
 
-            assertEquals("7\n----------\n", OznEvaluator(items).render(emptyMap()), source)
+            assertEquals("7\n", OznEvaluator(items).render(emptyMap()), source)
         }
     }
 
@@ -42,7 +41,7 @@ class OznParserTest {
 
         val items = OznParser(OznLexer(source).tokenize()).parse()
 
-        assertEquals("14\n----------\n", OznEvaluator(items).render(emptyMap()))
+        assertEquals("14\n", OznEvaluator(items).render(emptyMap()))
     }
 
     @Test

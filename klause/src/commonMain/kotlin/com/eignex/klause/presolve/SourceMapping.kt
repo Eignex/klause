@@ -84,7 +84,8 @@ internal fun SourceMapping.retainedCoordinates(
         if (cancellation() || stage.opaqueReconstruction ||
             stage.target.numBoolVars < stage.source.numBoolVars ||
             stage.target.numIntVars < stage.source.numIntVars ||
-            stage.target.numRealVars != stage.source.numRealVars
+            stage.target.numRealVars < stage.source.numRealVars ||
+            (stage.rebuild.sourceRealVars ?: stage.target.numRealVars) != stage.source.numRealVars
         ) {
             return null
         }

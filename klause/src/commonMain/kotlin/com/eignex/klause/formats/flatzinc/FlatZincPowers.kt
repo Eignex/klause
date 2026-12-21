@@ -22,7 +22,7 @@ internal fun FlatZincCompiler.emitFloatPower(c: FznConstraint) {
         fun coordinate(expression: FznExpr): Power.Coordinate.Real {
             val ref = resolveFloatVarOrConst(expression)
             val id = when (ref) {
-                is FloatRef.Const -> allocFloat("__power_const_${realLo.size}", ref.value, ref.value)
+                is FloatRef.Const -> allocFloat("__power_const_$numRealVars", ref.value, ref.value)
                 is FloatRef.Var -> ref.bk.varId
             }
             return Power.Coordinate.Real(com.eignex.klause.ir.SourceRealId(id))

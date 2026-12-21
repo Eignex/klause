@@ -261,29 +261,22 @@ internal class NlReader(
         val bounds = ArrayList<NlBounds>()
         repeat(count) {
             val bound = lines.read("bound record", NlRecordKind.BOUND)
-            val sides = when (bound.fields.first()) {
-                "0" -> {
+            val code = bound.fields.first()
+            when (code) {
+                "0" -> bound.size(3)
+                "1", "2", "4" -> bound.size(2)
+                "3" -> bound.size(1)
+                "5" -> {
+                    if (variable) bound.error("invalid variable bound code")
                     bound.size(3)
-                    NlBounds(bound.fraction(1, exact), bound.fraction(2, exact))
+                    if (bound.count(1) > 3) bound.error("invalid complementarity bound flags")
                 }
-
-                "1", "2", "4" -> {
-                    bound.size(2)
-                    val value = bound.fraction(1, exact)
-                    when (bound.tag) {
-                        '1' -> NlBounds(null, value)
-                        '2' -> NlBounds(value, null)
-                        else -> NlBounds(value, value)
-                    }
-                }
-
-                "3" -> {
-                    bound.size(1)
-                    NlBounds(null, null)
-                }
-
-                "5" -> readComplementarity(bound, variable)
-                else -> bound.error("unknown bound code '${bound.fields.first()}'")
+                else -> bound.error("unknown bound code '$code'")
+            }
+            val sides = checkNotNull(bound.readBounds(code.toInt(), exact))
+            val pair = sides.complementarity
+            if (pair != null && pair.column !in 0 until header.variables) {
+                bound.error("invalid complementary variable id")
             }
             bounds.add(sides)
         }
@@ -340,16 +333,6 @@ internal class NlReader(
     }
 
     private fun isDefined(coordinate: Int): Boolean = coordinate < header.variables || coordinate in common
-
-    private fun readComplementarity(record: NlLine, variable: Boolean): NlBounds {
-        if (variable) record.error("invalid variable bound code")
-        record.size(3)
-        val flags = record.count(1)
-        if (flags > 3) record.error("invalid complementarity bound flags")
-        val column = record.count(2) - 1
-        if (column !in 0 until header.variables) record.error("invalid complementary variable id")
-        return NlBounds(null, null, NlComplementarity(column, flags and 1 != 0, flags and 2 != 0))
-    }
 
     private fun readLogical(record: NlLine) {
         record.size(1)
@@ -434,27 +417,21 @@ internal class NlReader(
         jacobianOffsets: Boolean = false,
         negativeZeros: MutableSet<Int>? = null,
     ): List<LinearSourceTerm> {
-        val result = ArrayList<LinearSourceTerm>()
         val seen = HashSet<Int>()
-        val kind = if (jacobianOffsets) NlRecordKind.TERM_WITH_OFFSET else NlRecordKind.TERM
-        repeat(count) {
-            val term = lines.read("linear term", kind)
-            val hasOffset = jacobianOffsets && (header.binary != null || term.fields.size == 3)
-            val coefficientField = if (hasOffset) 2 else 1
+        return lines.readTerms(count, header.binary != null, jacobianOffsets) { term, coefficientField ->
             term.size(coefficientField + 1)
             val index = term.index(0, if (commonAllowed) commonLimit else header.variables)
             if (!isDefined(index)) term.error("undefined NL common expression $index")
             if (!seen.add(index)) term.error("duplicate column in a linear term list")
-            if (hasOffset && term.longCount(1) >= header.jacobianEntries) {
+            if (coefficientField == 2 && term.longCount(1) >= header.jacobianEntries) {
                 term.error("Jacobian offset is outside the declared range")
             }
             val coefficient = term.fraction(coefficientField, exact)
             if (negativeZeros != null && coefficient.isZero && term.negative(coefficientField)) {
                 negativeZeros += index
             }
-            result += LinearSourceTerm(index, coefficient.semantic())
+            LinearSourceTerm(index, coefficient.semantic())
         }
-        return result
     }
 
     private fun readColumnCounts(record: NlLine) {
@@ -508,17 +485,9 @@ internal class NlReader(
     }
 }
 
-internal data class NlBounds(
-    val lower: BigFraction?,
-    val upper: BigFraction?,
-    val complementarity: NlComplementarity? = null,
-)
-
-internal data class NlComplementarity(val column: Int, val lower: Boolean, val upper: Boolean) {
-    fun validate(declaration: LinearSourceVariable) {
-        if (lower != (declaration.lower != null) || upper != (declaration.upper != null)) {
-            nlFormatError("complementarity flags disagree with the bounds on '${declaration.name}'")
-        }
+private fun NlComplementarity.validate(declaration: LinearSourceVariable) {
+    if (lower != (declaration.lower != null) || upper != (declaration.upper != null)) {
+        nlFormatError("complementarity flags disagree with the bounds on '${declaration.name}'")
     }
 }
 

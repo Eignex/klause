@@ -27,9 +27,6 @@ internal class RealTerms(val vars: IntArray, val coeffs: RealConsts) {
     }
 }
 
-internal fun coalesceLinearTerms(vars: IntArray, coeffs: IntArray): CoalescedTerms =
-    coalesceLinearTerms(vars, LongArray(coeffs.size) { coeffs[it].toLong() })
-
 internal fun coalesceLinearTerms(vars: IntArray, coeffs: LongArray): CoalescedTerms =
     requireNotNull(coalesceLongTerms(vars, coeffs)) { "linear coefficient sum overflows Long" }
 

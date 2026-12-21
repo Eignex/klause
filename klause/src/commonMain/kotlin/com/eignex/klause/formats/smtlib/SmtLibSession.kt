@@ -38,16 +38,32 @@ data class SmtSessionResult(
 private val defaultSessionValidate: (List<SExpr>, ExecutionControl) -> Unit = ::validateSmtSessionSource
 
 /** Stateful SMT-LIB command processing over an injected, mode-neutral snapshot solver. */
-class SmtLibSession(
-    private val solve: (String) -> SmtSessionResult,
+class SmtLibSession private constructor(
     respond: (String) -> Unit,
-    private val cancellation: ExecutionControl = ExecutionControl.Never,
-    diagnostic: (String) -> Unit = {},
-    openAppend: (String) -> SmtSessionSink = { throw UnsupportedSmtException("no append destination is configured") },
-    private val version: String = "unknown",
-    private val authors: String = "Eignex",
-    private val validate: (List<SExpr>, ExecutionControl) -> Unit = defaultSessionValidate,
+    private val cancellation: ExecutionControl,
+    diagnostic: (String) -> Unit,
+    openAppend: (String) -> SmtSessionSink,
+    private val version: String,
+    private val authors: String,
+    private val validate: (List<SExpr>, ExecutionControl) -> Unit,
+    private val solve: (List<SExpr.SList>) -> SmtSessionResult,
 ) : AutoCloseable {
+    /** Supply each active assertion snapshot to a text-based solver. */
+    constructor(
+        solve: (String) -> SmtSessionResult,
+        respond: (String) -> Unit,
+        cancellation: ExecutionControl = ExecutionControl.Never,
+        diagnostic: (String) -> Unit = {},
+        openAppend: (String) -> SmtSessionSink = {
+            throw UnsupportedSmtException("no append destination is configured")
+        },
+        version: String = "unknown",
+        authors: String = "Eignex",
+        validate: (List<SExpr>, ExecutionControl) -> Unit = defaultSessionValidate,
+    ) : this(respond, cancellation, diagnostic, openAppend, version, authors, validate, { commands ->
+        solve(commands.joinToString("\n") { it.smtText() })
+    })
+
     private data class Entry(
         val command: SExpr.SList, val global: Boolean,
         val assertionSource: SExpr? = null, val named: Boolean = false,
@@ -257,7 +273,7 @@ class SmtLibSession(
         } else throw error
     }
 
-    private fun commands(limit: Int = scopes.size): List<SExpr> = buildList {
+    private fun commands(limit: Int = scopes.size): List<SExpr.SList> = buildList {
         logic?.let(::add)
         for (index in 0 until limit) scopes[index].entries.forEach { add(it.command) }
     }
@@ -359,7 +375,7 @@ class SmtLibSession(
                 commands() + prepared.terms.map { SExpr.SList(listOf(SExpr.Atom("assert"), it)) }
             }
             if (!isDefaultValidator()) validate(source, cancellation)
-            solve((source + SExpr.SList(listOf(SExpr.Atom("check-sat")))).joinToString("\n") { it.smtText() })
+            solve(source + SExpr.SList(listOf(SExpr.Atom("check-sat"))))
                 .also { committed = true }
         } finally {
             if (!committed) {
@@ -489,8 +505,27 @@ class SmtLibSession(
         }
         return text.toIntOrNull() ?: fail("stack count exceeds available resources")
     }
-    private companion object {
-        val START_OPTIONS = setOf(":produce-models", ":produce-assertions", ":produce-assignments",
+
+    /** Session entry points for solvers that consume the parsed source directly. */
+    companion object {
+        /** Pass parsed snapshots to [solve], including the independent checks of recursive definitions. */
+        fun forSnapshots(
+            solve: (SmtSessionSnapshot) -> SmtSessionResult,
+            respond: (String) -> Unit,
+            cancellation: ExecutionControl = ExecutionControl.Never,
+            diagnostic: (String) -> Unit = {},
+            openAppend: (String) -> SmtSessionSink = {
+                throw UnsupportedSmtException("no append destination is configured")
+            },
+            version: String = "unknown",
+            authors: String = "Eignex",
+        ): SmtLibSession = SmtLibSession(
+            respond, cancellation, diagnostic, openAppend, version, authors, defaultSessionValidate,
+        ) { commands ->
+            solveSmtRecursiveCommands(commands, { solve(SmtSessionSnapshot(it, cancellation)) }, cancellation)
+        }
+
+        private val START_OPTIONS = setOf(":produce-models", ":produce-assertions", ":produce-assignments",
             ":global-declarations",
             ":produce-proofs", ":produce-unsat-cores", ":produce-unsat-assumptions")
     }

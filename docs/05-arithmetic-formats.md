@@ -29,6 +29,13 @@ ranged row, keep the first middle term's coefficient and column on one line.
 Exact lowering can fold declaration singletons. Numerical source bands apply
 to the original rows and declarations before product links are installed.
 
+LP and MPS share quadratic assembly, semi-range declarations and the mapping
+from original columns to working coordinates. LP supplies terms by row index.
+MPS resolves matrix names and applies its coefficient policy as each term is
+visited. The CLI passes its preparation control through both exact and numerical
+lowering, including analytic graphs. Interrupted preparation publishes no
+partial model.
+
 LP and MPS capture SOS weights in ascending order, with unweighted MPS sets
 using member order. An SOS1 permits one
 nonzero member, and an SOS2 permits two adjacent nonzero members. The shared
@@ -213,9 +220,11 @@ retain their closed unit argument domain under the same evaluation guards.
 Two-argument arctangent bounds the principal angle in its two-operand box and
 retains the input zero signs at the cut. Its source check evaluates the angle
 from both reported operands.
-`AmplNl.checkWitness` evaluates a candidate coordinate vector directly against
-the raw parsed NL file (variable bounds, algebraic and logical rows, expression
-DAGs and objective) independently of solver lowering. Binary columns intersect
+The model reader and `AmplNl.checkWitness` share header and record decoding,
+including sparse term offsets, bounds and the iterative prefix expression
+reader. The checker builds its own expression tree from the records. It
+evaluates a candidate against variable bounds, algebraic and logical rows
+and the objective independently of solver lowering. Binary columns intersect
 their written bounds with `[0, 1]`, including at complementarity endpoints.
 Free rows impose no domain conditions. Common expressions used by bounded rows,
 complementarity, logical constraints or the objective still require evaluation.
@@ -544,7 +553,8 @@ checks require them.
 
 Global sort parameters retain their universal source obligations. Necessary ground
 instances can refute them; finite instance satisfaction alone supplies no SAT
-certificate. Boolean schema tautologies admit interpretation-independent checking.
+certificate. The source witness validator checks Boolean schema tautologies under
+the candidate's allowance, so a ground refutation needs no universal proof.
 Pure free-function, equality and Boolean schemas also admit one shared Boolean
 archetype transported to two distinguished values of each instantiated sort.
 Definitions whose bodies contain type parameters absent from their
@@ -561,6 +571,8 @@ the source function name and concrete rank of every returned instance.
 `SmtLibSession` owns command-stream state separately from single-source admission.
 It supports repeated `check-sat` and `check-sat-assuming` calls, `push`, `pop`,
 `reset` and `reset-assertions`. Each check rebuilds one active assertion snapshot.
+The CLI uses `SmtLibSession.forSnapshots` to pass parsed commands through recursive
+checks and single-source admission. Text callbacks receive rendered commands.
 Assumptions last for that check only. Assertion levels scope declarations and definitions as well as assertions.
 Global declarations enter the base signature in source order and survive stack
 operations and `reset-assertions`; `reset`
@@ -637,7 +649,9 @@ at their command. Compiler binding tables are discarded after lowering; the owne
 typed source and original declaration order and spellings remain attached.
 
 Reduction passes carry transformed commands, original declarations, named private
-recipes and original-source checks together. Every pass and fallback shares the
+recipes and original-source checks together. After composite reduction, factor,
+formula and objective lowering share the decoded scalar signatures and terms.
+Every pass and fallback shares the
 same execution control, so representation changes do not reset an encoding
 budget. Caller endpoint overrides apply only to original scalar declarations;
 private reduction coordinates keep the bounds supplied by their encoding. Only
@@ -682,6 +696,8 @@ arrays, carrying the same semantic comparison and element-point interpretation.
 ### Linear and conditional lowering
 
 Boolean lowering preserves constant, duplicate and complementary operands.
+Exact linear preparation can derive affine links from complete guarded tables
+of real equalities. These implied links belong to the private working model.
 
 Real and mixed comparisons retain exact `Linear` rows with exact coefficients,
 strictness and Boolean reification, without frontend digit columns; numerical
@@ -733,8 +749,9 @@ ground results and a total default for later fixed-model queries.
 ### Polynomial source lowering
 
 Bounded representable products keep `Product` in its integer (Int × Int),
-mixed (Int × Real) or real (Real × Real) kind. Nonlinear lowering
-first closes integer bounds from exact unconditional linear premises; compound
+mixed (Int × Real) or real (Real × Real) kind. To choose the source representation,
+capture calls shared bound closure on exact unconditional linear premises when
+an integer product operand is open. Compound
 integer operands receive exact defining equalities, and bounded fixed powers above
 one retain `Power`. Scalar multiplication stays linear. Refuted integer premises
 retain an explicit contradiction for shared routing after full source validation;

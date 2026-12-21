@@ -32,7 +32,8 @@ internal fun PreparedSourceInvocation.heuristicHints(
     val route = engineRoute as? SourceProblemRoute.Finite ?: return null
     val projection = requireNotNull(mapping) { "hint projection requires its source mapping" }
     val workingReferences = selection.workingDefinitionReferences
-    require(workingReferences != null || projection.source === route.problem) {
+    val hintSource = plan.finiteSourceMapping?.source ?: route.problem
+    require(workingReferences != null || projection.source === hintSource) {
         "hint projection belongs to a different source model"
     }
     require(

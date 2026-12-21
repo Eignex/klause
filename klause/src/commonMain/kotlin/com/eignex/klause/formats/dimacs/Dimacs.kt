@@ -10,6 +10,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.WeightedClauseSource
+import com.eignex.klause.lowering.postContradiction
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.io.CharSource
@@ -146,11 +147,7 @@ object Dimacs {
             }
         }
         val totalVars = counts.variables + if (counts.unsatisfiable) 1 else 0
-        if (counts.unsatisfiable) {
-            val marker = counts.variables
-            hardClauses.add(Clause(intArrayOf(Lit.make(marker, positive = true))))
-            hardClauses.add(Clause(intArrayOf(Lit.make(marker, positive = false))))
-        }
+        if (counts.unsatisfiable) hardClauses.postContradiction(counts.variables)
         return WeightedClauseSource(
             Problem(totalVars, 0, emptyArray(), hardClauses.toTypedArray(), settings = settings, semantics = semantics),
             counts.variables, softLiterals.toTypedArray(), softWeights.toLongArray(), counts.fixedCost,

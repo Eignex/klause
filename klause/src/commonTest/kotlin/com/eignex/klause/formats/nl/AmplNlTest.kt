@@ -740,6 +740,32 @@ class AmplNlTest {
     }
 
     @Test
+    fun `direct checking should combine nested expressions with either Jacobian layout`() {
+        val records = """
+            C0
+            o54
+            2
+            o0
+            n1
+            n2
+            o16
+            n1
+            r
+            4 7
+            b
+            0 0 3
+            J0 1
+        """.trimIndent() + "\n"
+        for (term in listOf("0 2.5", "0 0 2.5")) {
+            val text = singleRowHeader('g', 0) + records + term
+
+            val result = AmplNl.checkWitness(text, doubleArrayOf(2.0))
+
+            assertIs<AmplNlWitnessCheck.Accepted>(result)
+        }
+    }
+
+    @Test
     fun `text Jacobian entries should accept omitted column metadata`() {
         val body = "C0\nn0\nr\n4 2\nb\n3\nJ0 1\n0 2.5\n"
 

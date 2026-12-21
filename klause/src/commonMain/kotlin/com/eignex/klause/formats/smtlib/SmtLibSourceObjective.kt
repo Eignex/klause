@@ -1,6 +1,5 @@
 package com.eignex.klause.formats.smtlib
 
-import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.LinearObjectiveSpec
 import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.ir.QuadraticVariable
@@ -11,27 +10,6 @@ import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.toLongExact
-
-internal fun captureSmtSourceObjective(
-    commands: List<SExpr>,
-    cancellation: ExecutionControl,
-    semantics: EffectiveSourceSemantics,
-    semanticDeclarations: Set<String>? = null,
-): SmtLibPolynomialProblem {
-    val compiler = SmtLibPolynomialCompiler(cancellation, allowIntegers = true,
-        allowFunctions = true, semantics = semantics, semanticDeclarations = semanticDeclarations)
-    for (command in commands) {
-        cancellation.polynomialSourceCheckpoint(1)
-        val head = ((command as? SExpr.SList)?.items?.firstOrNull() as? SExpr.Atom)?.text
-        if (head in setOf("declare-const", "declare-fun", "define-fun", "minimize", "maximize")) {
-            compiler.command(command)
-        }
-    }
-    return compiler.build().also {
-        if (it.transcendental != null) smtUnsupported("function objective requires its source expression")
-        if (it.objective == null) smtUnsupported("objective requires an exact source expression")
-    }
-}
 
 internal fun SmtLibPolynomialProblem.bindObjective(
     source: SmtLibProblem,

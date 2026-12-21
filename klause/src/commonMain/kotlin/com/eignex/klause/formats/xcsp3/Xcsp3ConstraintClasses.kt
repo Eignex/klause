@@ -1,8 +1,7 @@
 package com.eignex.klause.formats.xcsp3
 
 import com.eignex.klause.ir.Factor
-import com.eignex.util.collections.DynamicBits
-import com.eignex.util.collections.MutableIntLongMap
+import com.eignex.klause.lowering.ImpliedFactors
 
 // Constraint classes are inherited from every enclosing `block`, `group` and `slide`. `symmetryBreaking` and
 // `redundantConstraints` mark the factors a classified constraint emits as implied; every other class is inert.
@@ -11,12 +10,7 @@ internal class Xcsp3ConstraintClasses(private val factors: List<Factor>) {
     private var redundant = false
     private var scopeStart = 0
 
-    // Indexed by factor; allocated by the first classified constraint.
-    private var implied: DynamicBits? = null
-
-    // Defined variable -> packed `[start, end)` factor range of a shared definition a classified
-    // constraint emitted first.
-    private val definitions = MutableIntLongMap()
+    private val implied = ImpliedFactors()
 
     private var lastClasses: String? = null
     private var lastFlags = 0
@@ -51,50 +45,14 @@ internal class Xcsp3ConstraintClasses(private val factors: List<Factor>) {
 
     // The outermost classified scope marks every factor it emitted.
     fun exit(saved: Int) {
-        if (saved == 0 && classified) mark(scopeStart, factors.size)
+        if (saved == 0 && classified) implied.mark(scopeStart, factors.size)
         symmetry = (saved and SYMMETRY) != 0
         redundant = (saved and REDUNDANT) != 0
     }
 
-    // A lookup from factor [start] that emitted nothing reused an earlier definition. An unclassified reuse unmarks
-    // it: shared definition factors are implied only while every constraint reading them is classified.
-    fun define(variable: Int, start: Int) {
-        val end = factors.size
-        when {
-            start < end -> if (classified) definitions.put(variable, (start.toLong() shl Int.SIZE_BITS) or end.toLong())
-            !classified && !definitions.isEmpty() -> release(variable)
-        }
-    }
+    fun define(variable: Int, start: Int) = implied.define(variable, start, factors.size, classified)
 
-    private fun release(variable: Int) {
-        val range = definitions.getOrDefault(variable, -1L)
-        if (range < 0L) return
-        definitions.remove(variable)
-        implied?.clearRange((range ushr Int.SIZE_BITS).toInt(), range.toInt())
-    }
-
-    private fun isImplied(index: Int): Boolean = implied?.let { index < it.size && it[index] } == true
-
-    fun inherit(index: Int, sources: IntArray) {
-        if (sources.isNotEmpty() && sources.all(::isImplied)) mark(index, index + 1)
-    }
-
-    fun compact(removed: Set<Int>) {
-        val marks = implied ?: return
-        var next = 0
-        for (index in 0 until marks.size) if (index !in removed) marks[next++] = marks[index]
-        marks.resize(next)
-    }
-
-    fun mask(count: Int): BooleanArray? {
-        val marks = implied ?: return null
-        val mask = BooleanArray(count) { it < marks.size && marks[it] }
-        return if (mask.any { it }) mask else null
-    }
-
-    private fun mark(start: Int, end: Int) {
-        if (start < end) (implied ?: DynamicBits().also { implied = it }).setRange(start, end)
-    }
+    fun mask(count: Int): BooleanArray? = implied.mask(count)
 
     // A group template's attribute value is one string shared by every row, so the last parse is reused.
     private fun flagsOf(classes: String): Int {

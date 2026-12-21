@@ -4,6 +4,7 @@ import com.eignex.klause.factor.arithmetic.Abs
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
+import com.eignex.klause.factor.arithmetic.integerPowerOrNull
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -151,10 +152,21 @@ internal fun exactLinearBounds(expression: WideLinComb, domains: List<IntDomain>
     return lower to upper
 }
 
-internal fun productBounds(left: IntDomain, right: IntDomain): IntDomain? {
-    val ll = mulExactOrNull(left.min, right.min) ?: return null
-    val lu = mulExactOrNull(left.min, right.max) ?: return null
-    val ul = mulExactOrNull(left.max, right.min) ?: return null
-    val uu = mulExactOrNull(left.max, right.max) ?: return null
-    return IntDomain(minOf(minOf(ll, lu), minOf(ul, uu)), maxOf(maxOf(ll, lu), maxOf(ul, uu)))
+internal fun powerBounds(lo: Long, hi: Long, exponent: Int): LongRange? {
+    val first = integerPowerOrNull(lo, exponent) ?: return null
+    val last = integerPowerOrNull(hi, exponent) ?: return null
+    val includesMinimum = exponent > 0 && exponent and 1 == 0 && lo <= 0L && hi >= 0L
+    val lower = if (includesMinimum) 0L else minOf(first, last)
+    return lower..maxOf(first, last)
+}
+
+internal fun productBounds(left: IntDomain, right: IntDomain): IntDomain? =
+    productBounds(left.min, left.max, right.min, right.max)?.let { IntDomain(it.first, it.last) }
+
+internal fun productBounds(leftLo: Long, leftHi: Long, rightLo: Long, rightHi: Long): LongRange? {
+    val ll = mulExactOrNull(leftLo, rightLo) ?: return null
+    val lu = mulExactOrNull(leftLo, rightHi) ?: return null
+    val ul = mulExactOrNull(leftHi, rightLo) ?: return null
+    val uu = mulExactOrNull(leftHi, rightHi) ?: return null
+    return minOf(minOf(ll, lu), minOf(ul, uu))..maxOf(maxOf(ll, lu), maxOf(ul, uu))
 }

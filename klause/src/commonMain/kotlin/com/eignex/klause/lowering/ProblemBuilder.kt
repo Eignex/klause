@@ -62,12 +62,27 @@ internal class ProblemBuilder(
         if (upper) openUpper += id
     }
 
+    fun restrictInt(id: Int, domain: IntDomain) {
+        allocatedIntDomains[id] = domain.withStorage(settings.storage)
+        openLower.remove(id)
+        openUpper.remove(id)
+    }
+
     fun newReal(lower: Double, upper: Double, name: String? = null): Int {
         val id = realLowerBounds.size
         realLowerBounds += lower
         realUpperBounds += upper
         if (name != null) bindRealName(name, id)
         return id
+    }
+
+    fun narrowReal(id: Int, lower: Double, upper: Double): FloatCoordinate? {
+        val lo = maxOf(realLowerBounds[id], lower)
+        val hi = minOf(realUpperBounds[id], upper)
+        if (lo > hi) return null
+        realLowerBounds[id] = lo
+        realUpperBounds[id] = hi
+        return FloatCoordinate(id, lo, hi)
     }
 
     fun bindBoolName(name: String, id: Int): Int {

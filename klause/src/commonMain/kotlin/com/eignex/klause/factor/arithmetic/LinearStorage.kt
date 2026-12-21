@@ -1,6 +1,8 @@
 package com.eignex.klause.factor.arithmetic
 
 import com.eignex.klause.factor.RealTerms
+import com.eignex.klause.factor.coalesceLongTerms
+import com.eignex.klause.factor.coalesceWideTerms
 import com.eignex.klause.ir.IntegerConstants
 import com.eignex.klause.ir.IntegralConstants
 import com.eignex.klause.ir.KeySink
@@ -472,7 +474,30 @@ internal fun buildExactIntervalRow(
     return NormalizedExactRow(norm.boolLits, norm.intVars, norm.realVars, storage, reification, activatorLit)
 }
 
-internal fun buildIntegralLongRow(
+internal fun coalescedIntegralRow(
+    vars: IntArray,
+    coeffs: LongArray,
+    op: LinearOp,
+    bound: Long,
+    reification: Linear.Reification,
+    activatorLit: Int,
+    remapping: Boolean = false,
+): NormalizedExactRow {
+    if (!remapping && reification == Linear.Reification.NONE) {
+        require(vars.isNotEmpty()) { "linear sum must have at least one term" }
+    }
+    val terms = coalesceLongTerms(vars, coeffs)
+    if (terms != null) {
+        if (!remapping) return buildIntegralLongRow(terms.vars, terms.coeffs, op, bound, reification, activatorLit)
+        val (columns, weights) = dropZeroLongTerms(terms.vars, terms.coeffs)
+        return buildIntegralLongRow(columns, weights, op, bound, reification, activatorLit)
+    }
+    val wide = coalesceWideTerms(vars, Array(coeffs.size) { bigIntOf(coeffs[it]) })
+    val (columns, weights) = if (remapping) dropZeroWideTerms(wide.vars, wide.coeffs) else wide.vars to wide.coeffs
+    return buildIntegralWideRow(columns, weights, op, bigIntOf(bound), reification, activatorLit)
+}
+
+private fun buildIntegralLongRow(
     vars: IntArray,
     coeffs: LongArray,
     op: LinearOp,
@@ -1061,30 +1086,12 @@ internal fun remapLinear(
 
         is LinearStorage.Int64 -> {
             if (boolLits.isEmpty() && realVars.isEmpty() && !storage.isRange && !storage.hasDistinctDivisors) {
-                val mappedVars = mapping.ints(vars)
-                val coalesced = com.eignex.klause.factor.coalesceLongTerms(
-                    mappedVars, storage.coefficients.toLongArray(),
+                Linear.fromNormalized(
+                    coalescedIntegralRow(
+                        mapping.ints(vars), storage.coefficients.toLongArray(), storage.accepted.singleRelation,
+                        storage.accepted.singleBound, reification, mappedActivator, remapping = true,
+                    ),
                 )
-                if (coalesced != null) {
-                    val (cleanVars, cleanCoeffs) = dropZeroLongTerms(coalesced.vars, coalesced.coeffs)
-                    Linear.fromNormalized(
-                        buildIntegralLongRow(
-                            cleanVars, cleanCoeffs, storage.accepted.singleRelation,
-                            storage.accepted.singleBound, reification, mappedActivator,
-                        ),
-                    )
-                } else {
-                    val wideTerms = com.eignex.klause.factor.coalesceWideTerms(
-                        mappedVars, Array(vars.size) { storage.exactCoeff(it) },
-                    )
-                    val (cleanVars, cleanCoeffs) = dropZeroWideTerms(wideTerms.vars, wideTerms.coeffs)
-                    Linear.fromNormalized(
-                        buildIntegralWideRow(
-                            cleanVars, cleanCoeffs, storage.accepted.singleRelation,
-                            bigIntOf(storage.accepted.singleBound), reification, mappedActivator,
-                        ),
-                    )
-                }
             } else {
                 remapExactStorage(boolLits, vars, realVars, storage, reification, mappedActivator, mapping)
             }
@@ -1092,7 +1099,7 @@ internal fun remapLinear(
 
         is LinearStorage.Wide -> {
             if (boolLits.isEmpty() && realVars.isEmpty() && !storage.isRange && !storage.hasDistinctDivisors) {
-                val wideTerms = com.eignex.klause.factor.coalesceWideTerms(
+                val wideTerms = coalesceWideTerms(
                     mapping.ints(vars), storage.coefficients.toTypedArray(),
                 )
                 val (cleanVars, cleanCoeffs) = dropZeroWideTerms(wideTerms.vars, wideTerms.coeffs)

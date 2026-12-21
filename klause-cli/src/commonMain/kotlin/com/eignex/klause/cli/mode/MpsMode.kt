@@ -7,6 +7,7 @@ import com.eignex.klause.cli.driver.interruptedSolvable
 import com.eignex.klause.cli.driver.mipFunctionSolvable
 import com.eignex.klause.cli.openInputText
 import com.eignex.klause.formats.mps.Mps
+import com.eignex.klause.formats.mps.MpsCompiled
 import com.eignex.klause.formats.mps.MpsModel
 import com.eignex.klause.formats.mps.functionSource
 import com.eignex.klause.formats.mps.mpsSemantics
@@ -16,7 +17,6 @@ import com.eignex.klause.formats.mps.toProblem
 import com.eignex.klause.formats.mps.toQuadraticSourceProblem
 import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.ObjectiveSense
-import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.solver.objective.toQuadraticObjectiveSpec
 import com.eignex.klause.solver.pipeline.OpenTheoryAssignment
@@ -43,13 +43,12 @@ internal object MpsMode : CliMode {
                         parsed.numericalFunctionSource(overrides, it)
                     }
                 }
-                val elapsed = start.elapsedNow().inWholeMilliseconds
                 describeSource(policy, parsed.rowNames, context, analytic = true)
-                val source = checkNotNull(parsed.functionSource(context.config.problemSettings(), overrides))
-                return mipFunctionSolvable(source, context, elapsed)
+                return solveExactMip(context, start, ::mipFunctionSolvable) {
+                    parsed.functionSource(context.config.problemSettings(), overrides, it)
+                }
             }
             if (parsed.isQuadratic) {
-                val elapsed = start.elapsedNow().inWholeMilliseconds
                 val policy = parsed.semantics.resolve(overrides)
                 if (policy.relaxesFeasibility) {
                     return solveNumericalQuadraticSource(policy, parsed.constraints.map { it.name }, context, start) {
@@ -57,7 +56,9 @@ internal object MpsMode : CliMode {
                     }
                 }
                 describeSource(policy, emptyList(), context)
-                return quadraticSolvable(parsed, context, overrides, elapsed)
+                return solveExactMip(context, start, ::quadraticSolvable) {
+                    parsed.toProblem(context.config.problemSettings(), overrides, it)
+                }
             }
             return context.routingPreparationCancellation().use { scope ->
                 val stop = scope.control
@@ -72,13 +73,7 @@ internal object MpsMode : CliMode {
     }
 }
 
-private fun quadraticSolvable(
-    parsed: MpsModel,
-    context: RunContext,
-    overrides: SemanticOverrides,
-    elapsedMs: Long,
-): Solvable {
-    val compiled = parsed.toProblem(context.config.problemSettings(), overrides)
+private fun quadraticSolvable(compiled: MpsCompiled, context: RunContext, elapsedMs: Long): Solvable {
     fun render(point: OpenTheoryAssignment): String = buildString {
         append("v")
         for (column in compiled.columns) {

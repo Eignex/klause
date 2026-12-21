@@ -52,9 +52,12 @@ Every source point extends at its exact cost. A private point projects to a sour
 point of equal or lower cost. The working objective supports ordinary bounds,
 and publication recomputes exact costs in original coordinates.
 
-`Dimacs.parseWcnf` also exposes the document API. Its `toProblem` method gives
-callers the linear encoding with the equivalence clauses and Boolean fold
-definitions that fix the cost at every feasible point in that encoding.
+`Dimacs.parseWcnf` also exposes the document API. Its `toProblem` method and
+the private linear encodings share `WeightedUnitCosts` in `lowering`. A unit
+of a uniformly weighted objective can fold into a source coefficient when
+both the coefficient and the offset fit signed 64-bit values. The document
+encoding gives each remaining clause a violation indicator with equivalence
+clauses and a Boolean fold definition, fixing the cost at every feasible point.
 
 ## OPB and WBO lowering
 
@@ -69,8 +72,9 @@ nonnegative cost. Coefficients and bounds are parsed at arbitrary integer width.
 Regular-file loading streams statements in two passes so source variable IDs
 precede all auxiliary IDs. One-shot streams lower from a parsed source document.
 
-Lowering gives each distinct product one shared AND indicator, recorded as a
-`BoolFoldDefinition` for consumers that maintain Boolean definitions. A hard
+The decoder reserves source variables in `ProblemBuilder` and uses the shared
+Tseitin encoding for each distinct product. It records each AND indicator as
+a `BoolFoldDefinition` for consumers that maintain Boolean definitions. A hard
 relation becomes `PseudoBoolean`; a soft relation becomes `ReifiedPseudoBoolean`
 with a fresh satisfaction literal, and its cost enters the objective on the negation
 of that literal. A soft top adds the hard relation that the total violated cost
@@ -166,15 +170,15 @@ Top-level integer distance disequalities against constants may lower directly
 to signed-difference rows. Nested or reified distance expressions retain their
 arithmetic relation.
 
-Complete connected groups of unconditional unit-coefficient affine disequalities
-can additionally retain collective distinctness. Optional recognition declines
-ambiguous, incomplete or inconsistent groups, and respects collection and work
-limits. Reified and soft constraint attributes are unsupported, including group
-templates and streamed group/block containers.
+The source keeps the pairwise rows. [Structural presolve](08-presolve-reductions.md#structural-reductions)
+can recognize collective affine distinctness. Reified and soft constraint
+attributes are unsupported, including group templates and streamed group/block
+containers.
 
-Each admitted group retains one exact affine `AllDifferent` over the original
-coordinates and replaces just the source rows it covers. The replacement and
-removals commit together. Cancellation leaves every other source row enforced.
+An implicit `precedence` chain uses the sorted union of declared values.
+Only the first n values can occur in n positions, since each first occurrence
+requires all its predecessors. Lowering merges domain runs up to this prefix
+and forbids the remaining suffix with upper bounds.
 
 `pow(base, exponent)` retains `Power` with a fixed nonnegative integer exponent;
 variable, negative and fractional exponents are unsupported. `div` and `mod`
@@ -254,12 +258,9 @@ coefficients and bounds, including negative coefficients. Repeated Boolean opera
 and constants keep their source meaning; activity sums use exact arithmetic even
 when they exceed signed-word range. These predicates allocate no integer channels.
 
-The frontend recognizes `bool2int` channels independently of constraint order.
-Nonnegative weighted sums of channelled integers constrained to zero lower to
-Boolean conjunctions over the complemented inputs; reified sums use the shared
-clause encoder. Positive bounds and signed sums keep arithmetic propagation.
-A compile-wide admission limit on clause expansion keeps the choice independent
-of constraint order.
+The frontend posts `bool2int` channels and weighted integer sums independently.
+[Structural presolve](08-presolve-reductions.md#structural-reductions) can express
+zero sums as Boolean conjunctions regardless of declaration order.
 
 ### Source annotation constraints
 
@@ -362,23 +363,16 @@ unrestricted products go to [polynomial completion](19-nonlinear-arithmetic.md#p
 consumers install alternatives privately; an LP relaxation alone never establishes
 membership or a product.
 
-At zero feasibility tolerance, affine float images can also derive exact integer
-predicates and product equalities. With a positive tolerance, an auxiliary integer
-product still records its operands for local search. Its value cannot constrain
-the real result because the defining float rows admit slack.
+At zero feasibility tolerance, [route preparation](07-presolve.md#pipeline)
+can derive integer predicates and product equalities from affine float images.
+With a positive tolerance, the private finite view keeps auxiliary integer
+products for local search. Their values cannot constrain the real results
+because the defining float rows admit slack.
 
 `float_min`, `float_max`, `array_float_minimum` and `array_float_maximum`
-state extrema over all their operands. Positive tolerance uses linear selector
-rows enforced by the float LP during finite search. Zero tolerance keeps real
-`ArrayMinMax` for the exact routes.
-
-The [FlatZinc transcendental builtins](https://docs.minizinc.dev/en/stable/lib-flatzinc-float.html)
-`float_exp`, `float_ln`, `float_log2`, `float_log10`, `float_sin`, `float_cos`,
-`float_tan`, `float_asin`, `float_acos`, `float_atan`, `float_sinh`, `float_cosh`,
-`float_tanh`, `float_asinh`, `float_acosh` and `float_atanh` are unsupported.
-In both default and exact mode, loading one raises `UnsupportedFlatZincException`
-with `unsupported FlatZinc builtin` and the predicate name. FlatZinc does not lower
-these predicates to the [transcendental theory](19-nonlinear-arithmetic.md#transcendental-real-arithmetic).
+retain real `ArrayMinMax` across tolerances. Finite numerical satisfaction and
+optimization introduce private selectors during preparation. Enumeration
+keeps the source coordinates so a tied extremum contributes one assignment.
 
 Local search and ALNS publish source-accepted points and incumbents. Their own search
 establishes no optimum or enumeration completeness; presolve and root propagation
@@ -521,8 +515,9 @@ interrupted optimization keeps its incumbent without an optimum marker, and an
 unsupported source operation remains UNKNOWN.
 Caller declaration-range overrides still withhold default-source completion claims.
 
-`OznApplier` renders bindings through the parsed `.ozn` output model with signed
-64-bit integers. `array1d` through `array6d` keep contiguous index sets and
+The MiniZinc `OznEvaluator` renders bindings through the parsed `.ozn` output
+model with signed 64-bit integers. `OznApplier` adds metadata and solution
+separators. `array1d` through `array6d` keep contiguous index sets and
 row-major order, and subscripts are checked against every axis. Ranges stay
 symbolic; expansion, comprehensions and Cartesian products are limited to
 1,000,000 elements. Overflow, unsupported sizes and invalid subscripts raise

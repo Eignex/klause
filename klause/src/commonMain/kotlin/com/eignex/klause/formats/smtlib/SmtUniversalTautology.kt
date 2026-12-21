@@ -1,14 +1,24 @@
 package com.eignex.klause.formats.smtlib
 
-import com.eignex.klause.lowering.polynomialSourceCheckpoint
-import com.eignex.klause.util.ExecutionControl
+// Necessary ground instances can refute the source without a proof that every rank satisfies it.
+internal class SmtUniversalTautology(
+    private val source: SmtTypedSource,
+    private val roots: IntArray,
+) : SmtSourceCheck {
+    override fun check(values: SmtModelValues): Boolean {
+        for (root in roots) {
+            if (!values.universalTautology(source, root)) throw SmtSourceCheckingUnavailable()
+        }
+        return true
+    }
+}
 
-internal fun smtUniversalTautology(source: SmtTypedSource, root: Int, cancellation: ExecutionControl): Boolean {
+private fun SmtModelValues.universalTautology(source: SmtTypedSource, root: Int): Boolean {
     data class Formula(val operator: String, val arguments: List<Int> = emptyList(), val atom: String = "")
     val formulas = ArrayList<Formula>()
     val interned = HashMap<Formula, Int>()
     fun formula(operator: String, arguments: List<Int> = emptyList(), atom: String = ""): Int {
-        cancellation.polynomialSourceCheckpoint(1)
+        checkpoint()
         val value = Formula(operator, arguments, atom)
         return interned.getOrPut(value) {
             formulas.add(value)
@@ -24,7 +34,7 @@ internal fun smtUniversalTautology(source: SmtTypedSource, root: Int, cancellati
     val pending = ArrayDeque<Pair<Int, Boolean>>()
     pending.addLast(root to false)
     while (pending.isNotEmpty()) {
-        cancellation.polynomialSourceCheckpoint(1)
+        checkpoint()
         val (index, combine) = pending.removeLast()
         if (index in mapped) continue
         val node = source.terms[index]
@@ -57,11 +67,11 @@ internal fun smtUniversalTautology(source: SmtTypedSource, root: Int, cancellati
     val assignments = ArrayDeque<Map<String, Boolean>>()
     assignments.addLast(emptyMap())
     while (assignments.isNotEmpty()) {
-        cancellation.polynomialSourceCheckpoint(1)
+        checkpoint()
         val assignment = assignments.removeLast()
         val values = arrayOfNulls<Boolean>(formulas.size)
         for (index in formulas.indices) {
-            cancellation.polynomialSourceCheckpoint(1)
+            checkpoint()
             val node = formulas[index]
             val args = node.arguments.map { values[it] }
             values[index] = when (node.operator) {

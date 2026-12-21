@@ -1,6 +1,5 @@
-package com.eignex.klause.formats.flatzinc
+package com.eignex.klause.formats.minizinc
 
-import com.eignex.klause.formats.minizinc.*
 import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.addExact
 import com.eignex.util.numbers.mulExact
@@ -35,7 +34,6 @@ internal class OznEvaluator(items: List<OznItem>) {
             }
         }
         if (!sb.endsWith("\n")) sb.append("\n")
-        sb.append("----------\n")
         return sb.toString()
     }
 

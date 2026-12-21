@@ -206,13 +206,14 @@ class SmtPolymorphismTest {
         val parsed = SmtLib.parse("""
             (declare-sort-parameter A)
             (declare-const a A)
-            (declare-fun p (A) Bool)
-            (assert (or (p a) (not (p a))))
+            (declare-fun size (A) Int)
+            (assert (or (>= (size a) 0) (not (>= (size a) 0))))
         """.trimIndent())
 
         val result = BacktrackSolver.source(parsed.model).solve()
 
-        assertIs<OpenTheoryResult.Sat>(result)
+        val model = parsed.reconstructModel(assertIs<OpenTheoryResult.Sat>(result).assignment)
+        assertTrue(model.values.any { it.first.name == "size" })
     }
 
     @Test

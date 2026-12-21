@@ -14,9 +14,26 @@ fun solveSmtRecursiveSession(
         it as? SExpr.SList
             ?: throw UnsupportedSmtException("expected a command")
     }
+    return solveSmtRecursiveCommands(commands, { snapshot ->
+        solve(if (snapshot === commands) text else snapshot.joinToString("\n", postfix = "\n") { it.smtText() })
+    }, cancellation, candidateLimit)
+}
+
+internal fun solveSmtRecursiveCommands(
+    commands: List<SExpr.SList>,
+    solve: (List<SExpr>) -> SmtSessionResult,
+    cancellation: ExecutionControl,
+    candidateLimit: Int = 256,
+): SmtSessionResult {
+    if (commands.none {
+            cancellation.polynomialSourceCheckpoint(1)
+            it.recHead() in setOf("define-fun-rec", "define-funs-rec")
+        }
+    ) return solve(commands)
     val definitions = ArrayList<RecursiveDefinition>()
     val ordinary = ArrayList<SExpr.SList>()
     for (command in commands) {
+        cancellation.polynomialSourceCheckpoint(1)
         when (command.recHead()) {
             "define-fun-rec" -> definitions += RecursiveDefinition(command.items.drop(1))
             "define-funs-rec" -> {
@@ -30,7 +47,7 @@ fun solveSmtRecursiveSession(
             else -> ordinary += command
         }
     }
-    if (definitions.isEmpty()) return solve(text)
+    if (definitions.isEmpty()) return solve(commands)
     val objective = ordinary.firstOrNull { it.recHead() in setOf("minimize", "maximize") }?.items?.get(1)
     fun witnessed(result: SmtSessionResult): SmtSessionResult {
         if (objective == null) return result
@@ -52,6 +69,7 @@ fun solveSmtRecursiveSession(
         val pending = ArrayDeque<SExpr>()
         pending += root
         while (pending.isNotEmpty()) {
+            cancellation.polynomialSourceCheckpoint(1)
             when (val node = pending.removeLast()) {
                 is SExpr.Atom -> used += smtSessionSymbol(node.text)
                 is SExpr.SList -> pending.addAll(node.items)
@@ -66,7 +84,7 @@ fun solveSmtRecursiveSession(
             if (used.add(name)) return SExpr.Atom(name)
         }
     }
-    fun script(forms: List<SExpr>): String = forms.joinToString("\n", postfix = "\n(check-sat)\n") { it.smtText() }
+    fun script(forms: List<SExpr>): List<SExpr> = forms + recList("check-sat")
     fun replaceDefinitions(replacements: List<SExpr>): List<SExpr> {
         val forms = ArrayList<SExpr>()
         val byName = definitions.mapIndexed { index, definition -> definition.name to replacements[index] }.toMap()

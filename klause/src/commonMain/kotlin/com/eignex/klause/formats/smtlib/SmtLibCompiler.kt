@@ -45,7 +45,6 @@ internal object Compiler {
         internal val intDomains = ArrayList<PresolveDomain>()
         internal val divModTerms = HashMap<SmtDivModKey, Pair<IntComb, IntComb>>()
         internal val realPredicates = SmtRealPredicates(sourceCancellation)
-        internal val affineRealTables = SmtLibAffineRealTables(sourceCancellation)
 
         internal val iteChains = IteChainTable()
 
@@ -180,102 +179,34 @@ internal object Compiler {
         internal fun SExpr.SList.argAt(i: Int, what: String): SExpr =
             items.getOrNull(i) ?: throw UnsupportedSmtException("malformed $what")
 
-        internal fun SExpr.SList.requireSize(size: Int, what: String) {
-            if (items.size != size) {
-                throw UnsupportedSmtException("$what expects ${size - 1} argument${if (size == 2) "" else "s"}")
-            }
-        }
+        fun command(e: SExpr) = accept(scalarCommand(e))
 
-        fun command(e: SExpr) {
-            val command = e as? SExpr.SList ?: throw UnsupportedSmtException("expected a parenthesized command")
-            val head = command.atomAt(0, "command")
-            when (head) {
-                "declare-const" -> {
-                    command.requireSize(3, "declare-const")
-                    declare(command.atomAt(1, "declare-const name"), command.atomAt(2, "declare-const sort"))
+        fun accept(command: SmtScalarCommand) {
+            when (command) {
+                is SmtScalarCommand.Declaration -> {
+                    val name = factorSourceSymbol(command.spelling)
+                    requireFreshName(name)
+                    when (command.sort) {
+                        Sort.INT -> intNames[name] = if (hasDeclarationSemantics(name)) newInt() else newInt(null, null)
+                        Sort.BOOL -> boolNames[name] = newBool()
+                        Sort.REAL -> realNames[name] = nextReal++
+                    }
                 }
-
-                "declare-fun" -> declareFun(command)
-
-                "define-fun" -> defineFun(command)
-
-                "assert" -> {
-                    command.requireSize(2, "assert")
-                    asserts.add(command.argAt(1, "assert"))
+                is SmtScalarCommand.Definition -> {
+                    val name = factorSourceSymbol(command.spelling)
+                    requireFreshName(name)
+                    macros[name] = Macro(
+                        command.parameters.map(::factorSourceSymbol), command.sorts,
+                        command.body.factorSourceSymbols(sourceCancellation),
+                        isBool = command.result == Sort.BOOL, isReal = command.result == Sort.REAL,
+                    )
                 }
-
-                "minimize" -> {
-                    command.requireSize(2, "minimize")
-                    objectiveSpec = command.argAt(1, "minimize") to false
+                is SmtScalarCommand.Assertion -> asserts.add(command.term.factorSourceSymbols(sourceCancellation))
+                is SmtScalarCommand.Objective ->
+                    objectiveSpec = command.term.factorSourceSymbols(sourceCancellation) to command.maximize
+                is SmtScalarCommand.Control -> if (command.head == "check-sat-assuming") {
+                    smtUnsupported("check-sat-assuming requires formula admission")
                 }
-
-                "maximize" -> {
-                    command.requireSize(2, "maximize")
-                    objectiveSpec = command.argAt(1, "maximize") to true
-                }
-
-                // Every other head is rejected: ignoring a misspelled assertion command would build a different
-                // problem.
-                "set-logic", "set-info", "set-option", "check-sat", "get-model", "get-objectives", "exit" -> Unit
-
-                else -> throw UnsupportedSmtException("unsupported command '$head'")
-            }
-        }
-
-        private fun declareFun(e: SExpr.SList) {
-            e.requireSize(4, "declare-fun")
-            val name = e.atomAt(1, "declare-fun name")
-            val argSorts = e.argAt(2, "declare-fun '$name' argument sorts")
-            if (argSorts !is SExpr.SList || argSorts.items.isNotEmpty()) {
-                throw UnsupportedSmtException(
-                    "declare-fun '$name' with arguments (only 0-arity constants are supported)",
-                )
-            }
-            declare(name, e.atomAt(3, "declare-fun '$name' sort"))
-        }
-
-        private fun defineFun(e: SExpr.SList) {
-            e.requireSize(5, "define-fun")
-            val name = e.atomAt(1, "define-fun name")
-            val paramList = e.items.getOrNull(2) as? SExpr.SList
-                ?: smtUnsupported("define-fun '$name': bad params")
-            val parameterSorts = ArrayList<Sort>(paramList.items.size)
-            val params = paramList.items.map { p ->
-                val param = p as? SExpr.SList
-                    ?: smtUnsupported("define-fun '$name': bad parameter")
-                param.requireSize(2, "define-fun '$name' parameter")
-                val paramName = param.atomAt(0, "define-fun '$name' parameter")
-                val parameterSort = param.atomAt(1, "define-fun '$name' parameter sort")
-                requireSort(parameterSort, "define-fun '$name' parameter '$paramName'")
-                parameterSorts.add(when (parameterSort) {
-                    "Bool" -> Sort.BOOL
-                    "Real" -> Sort.REAL
-                    else -> Sort.INT
-                })
-                paramName
-            }
-            val retSort = e.atomAt(3, "define-fun '$name' return sort")
-            requireSort(retSort, "define-fun '$name'")
-            if (params.size != params.toSet().size) {
-                smtUnsupported("define-fun '$name' has duplicate parameter names")
-            }
-            requireFreshName(name)
-            macros[name] = Macro(
-                params,
-                parameterSorts,
-                e.argAt(4, "define-fun '$name' body"),
-                isBool = retSort == "Bool",
-                isReal = retSort == "Real",
-            )
-        }
-
-        private fun declare(name: String, sort: String) {
-            requireFreshName(name)
-            when (sort) {
-                "Int" -> intNames[name] = if (hasDeclarationSemantics(name)) newInt() else newInt(null, null)
-                "Bool" -> boolNames[name] = newBool()
-                "Real" -> realNames[name] = nextReal++
-                else -> throw UnsupportedSmtException("unsupported sort '$sort' for '$name'")
             }
         }
 
@@ -288,18 +219,11 @@ internal object Compiler {
             }
         }
 
-        private fun requireSort(sort: String, what: String) {
-            if (sort != "Int" && sort != "Bool" && sort != "Real") {
-                throw UnsupportedSmtException("unsupported sort '$sort' for $what")
-            }
-        }
-
         fun build(): SmtLibProblem = build(includeObjective = true)
 
         internal fun buildSource(): SmtLibProblem = build(includeObjective = false)
 
         private fun build(includeObjective: Boolean): SmtLibProblem {
-            affineRealTables.declarations(boolNames.values)
             inferBounds()
             retainDeclarationBounds()
             if (hasOpenProductOperand()) closeProductBounds()
@@ -314,7 +238,6 @@ internal object Compiler {
                 factors, intNames.values, boolNames.values, compiledObjective,
             )
             val objective = compactConditionalColumns(removed, compiledObjective)
-            factors.addAll(affineRealTables.infer())
             return sourceProblem(objective, factors.toTypedArray())
         }
 

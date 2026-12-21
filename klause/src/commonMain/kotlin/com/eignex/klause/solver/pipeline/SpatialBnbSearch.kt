@@ -29,6 +29,8 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.LinearStorage
 import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.Product
+import com.eignex.klause.factor.arithmetic.ProductChoices
+import com.eignex.klause.factor.arithmetic.RealFiniteDomain
 import com.eignex.klause.factor.arithmetic.RealFunction
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.LinearRowSet
@@ -53,6 +55,7 @@ import com.eignex.klause.solver.result.SolveStatsSink
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.validation.FinitePointCheck
 import com.eignex.klause.solver.validation.RealToleranceScope
+import com.eignex.klause.solver.validation.capturedSourceSlack
 import com.eignex.klause.solver.validation.marginRow
 import com.eignex.klause.solver.validation.readsRealSlack
 import com.eignex.klause.solver.validation.statesStrictMargin
@@ -233,6 +236,50 @@ internal object SpatialBnbGraphBuilder {
             return id
         }
 
+        fun selectMember(
+            variable: Int,
+            count: Int,
+            valueAt: (Int) -> Double,
+            choices: ProductChoices? = null,
+            selected: Int? = null,
+        ): Boolean {
+            val policy = tolerancePolicy?.takeUnless { toleranceScope?.isExact(variable) == true }
+            val selectors = linkedMapOf<Double, Int>()
+            for (index in 0 until count) {
+                stop.charge(1)
+                if (stop()) return false
+                val value = valueAt(index)
+                val selector = if (count == 1 && choices?.hasGuards != true) null else
+                    selectors.getOrPut(value) { addAuxBool() }
+                if (choices?.hasGuards == true) {
+                    val literal = choices.literalAt(index)
+                    val positive = Lit.isPositive(literal)
+                    val rhs = if (positive) 0.0 else 1.0
+                    linearRows += SpatialLinearRow(
+                        intArrayOf(checkNotNull(selector), boolOffset + Lit.variable(literal)),
+                        doubleArrayOf(1.0, if (positive) -1.0 else 1.0), lower = rhs, upper = rhs,
+                    )
+                }
+                if (index > 0 && value == valueAt(index - 1)) continue
+                fun enforce(row: SpatialLinearRow) {
+                    if (selector == null) linearRows += row
+                    else guardedRows += SpatialGuardedRow(selector, true, row)
+                }
+                // Membership reads the declaration slack of the chosen value, independent of the operand.
+                val slack = capturedSourceSlack(policy, checkNotNull(BigFraction.ofDouble(value)))
+                enforce(SpatialLinearRow(intArrayOf(realOffset + variable), doubleArrayOf(1.0),
+                    lower = value, upper = value, readsSlack = !slack.isZero, exactRowAbsTol = slack))
+                if (selected != null) {
+                    enforce(SpatialLinearRow(intArrayOf(selected), doubleArrayOf(1.0), lower = value, upper = value))
+                }
+            }
+            if (selectors.isNotEmpty()) {
+                linearRows += SpatialLinearRow(selectors.values.toIntArray(), DoubleArray(selectors.size) { 1.0 },
+                    lower = 1.0, upper = 1.0)
+            }
+            return true
+        }
+
         val strictMargin = problem.semantics.effective.feasibilityTolerance.strictMargin()
         for ((factorIdx, factor) in problem.factors.withIndex()) {
             when (factor) {
@@ -295,7 +342,28 @@ internal object SpatialBnbGraphBuilder {
                         ),
                     )
                 }
+                is RealFiniteDomain -> {
+                    if (factor.size == 0) return SpatialBnbGraphResult.Infeasible
+                    if (!selectMember(factor.variable, factor.size, factor::valueAt)) {
+                        return SpatialBnbGraphResult.Unsupported
+                    }
+                }
                 is Product -> {
+                    val choices = factor.finiteChoices
+                    if (choices != null) {
+                        if (choices.size == 0) return SpatialBnbGraphResult.Infeasible
+                        // The product uses the member itself, even when the operand lies elsewhere in its band.
+                        val member = columns.size
+                        columns += SpatialColumnSpec("_member_$member", BnbColumnKind.REAL,
+                            choices.valueAt(0), choices.valueAt(choices.size - 1), isOriginal = false)
+                        if (!selectMember(choices.operand, choices.size, choices::valueAt, choices, member)) {
+                            return SpatialBnbGraphResult.Unsupported
+                        }
+                        val other = if (choices.operand == factor.a) factor.b else factor.a
+                        ops += SpatialOpNode(nextOpId++, NonlinearOperator.Product,
+                            intArrayOf(member, realOffset + other), realOffset + factor.result)
+                        continue
+                    }
                     val colA = termToCol(factor.aRef, boolOffset, intOffset, realOffset)
                         ?: return SpatialBnbGraphResult.Unsupported
                     val colB = termToCol(factor.bRef, boolOffset, intOffset, realOffset)
@@ -344,7 +412,19 @@ internal object SpatialBnbGraphBuilder {
                 }
                 is ArrayMinMax -> {
                     if (factor.isReal) {
-                        val argCols = IntArray(factor.xs.size) { realOffset + factor.xs[it] }
+                        val operands = IntArray(factor.xs.size) { realOffset + factor.xs[it] }
+                        val argCols = factor.realConstant?.let { value ->
+                            val id = columns.size
+                            val exact = checkNotNull(BigFraction.ofDouble(value))
+                            columns.add(
+                                SpatialColumnSpec(
+                                    name = "_extremum_$id", kind = BnbColumnKind.REAL,
+                                    lower = value, upper = value, exactLower = exact, exactUpper = exact,
+                                    isOriginal = false,
+                                ),
+                            )
+                            operands + id
+                        } ?: operands
                         val resCol = realOffset + factor.result
                         val op = if (factor.max) NonlinearOperator.Maximum(argCols.size)
                         else NonlinearOperator.Minimum(argCols.size)

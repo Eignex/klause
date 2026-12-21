@@ -74,7 +74,6 @@ internal fun Compiler.Builder.assert(top: SExpr) {
                 // Right-associative `(=> a1 .. an)` asserts the clause `!a1 or .. or !a(n-1) or an`.
                 h == "=>" && args.size >= 2 -> {
                     val lits = IntArray(args.size) { compileBool(args[it]) }
-                    affineRealTables.implication(lits, trueLitCache)
                     for (k in 0 until lits.size - 1) lits[k] = Lit.negate(lits[k])
                     factors.add(Clause(lits))
                     continue

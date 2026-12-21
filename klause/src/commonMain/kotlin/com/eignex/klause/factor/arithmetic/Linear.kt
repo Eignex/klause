@@ -1,6 +1,5 @@
 package com.eignex.klause.factor.arithmetic
 
-import com.eignex.klause.factor.coalesceLinearTerms
 import com.eignex.klause.factor.coalesceRealTerms
 import com.eignex.klause.factor.coalesceWideTerms
 import com.eignex.klause.factor.litVars
@@ -208,18 +207,12 @@ class Linear private constructor(
 
     /** `Σ coeffs(i) * vars(i) ⟨op⟩ bound`. Duplicate variables are coalesced by summing coefficients. */
     constructor(coeffs: IntArray, vars: IntArray, op: LinearOp, bound: Int) : this(
-        coalesceLinearTerms(vars, coeffs).let {
-            require(it.vars.isNotEmpty()) { "linear sum must have at least one term" }
-            buildIntegralLongRow(it.vars, it.coeffs, op, bound.toLong(), Reification.NONE, Lit.NONE)
-        },
+        LongArray(coeffs.size) { coeffs[it].toLong() }, vars, op, bound.toLong(),
     )
 
     /** `Long` form of the coalescing constructor, for constants beyond 32-bit range. */
     constructor(coeffs: LongArray, vars: IntArray, op: LinearOp, bound: Long) : this(
-        coalesceLinearTerms(vars, coeffs).let {
-            require(it.vars.isNotEmpty()) { "linear sum must have at least one term" }
-            buildIntegralLongRow(it.vars, it.coeffs, op, bound, Reification.NONE, Lit.NONE)
-        },
+        coalescedIntegralRow(vars, coeffs, op, bound, Reification.NONE, Lit.NONE),
     )
 
     /**
@@ -397,12 +390,8 @@ class Linear private constructor(
             reified(activatorLit, LongArray(coeffs.size) { coeffs[it].toLong() }, vars, op, bound.toLong())
 
         /** Biconditional 64-bit integer row `activatorLit ↔ (Σ coeffs·vars ⟨op⟩ bound)`. */
-        fun reified(activatorLit: Int, coeffs: LongArray, vars: IntArray, op: LinearOp, bound: Long): Linear {
-            val terms = coalesceLinearTerms(vars, coeffs)
-            return Linear(
-                buildIntegralLongRow(terms.vars, terms.coeffs, op, bound, Reification.EQUIVALENT, activatorLit),
-            )
-        }
+        fun reified(activatorLit: Int, coeffs: LongArray, vars: IntArray, op: LinearOp, bound: Long): Linear =
+            Linear(coalescedIntegralRow(vars, coeffs, op, bound, Reification.EQUIVALENT, activatorLit))
 
         /** Biconditional arbitrary-precision integer row `activatorLit ↔ (Σ wideCoeffs·vars ⟨op⟩ wideBound)`. */
         fun reified(
@@ -433,10 +422,8 @@ class Linear private constructor(
         )
 
         /** One-way implied 64-bit integer row `activatorLit → (Σ coeffs·vars ⟨op⟩ bound)`. */
-        fun implied(activatorLit: Int, coeffs: LongArray, vars: IntArray, op: LinearOp, bound: Long): Linear {
-            val terms = coalesceLinearTerms(vars, coeffs)
-            return Linear(buildIntegralLongRow(terms.vars, terms.coeffs, op, bound, Reification.IMPLIED, activatorLit))
-        }
+        fun implied(activatorLit: Int, coeffs: LongArray, vars: IntArray, op: LinearOp, bound: Long): Linear =
+            Linear(coalescedIntegralRow(vars, coeffs, op, bound, Reification.IMPLIED, activatorLit))
 
         private fun buildFloatSingleComparison(
             boolLits: IntArray,

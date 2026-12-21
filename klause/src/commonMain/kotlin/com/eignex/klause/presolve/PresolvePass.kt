@@ -10,6 +10,7 @@ import com.eignex.klause.presolve.linear.isAffineDefinition
 import com.eignex.klause.presolve.structural.ComparisonClauseFold
 import com.eignex.klause.presolve.structural.DuplicateColumnMerges
 import com.eignex.klause.presolve.structural.DuplicateColumns
+import com.eignex.klause.presolve.structural.IntegerStructure
 import com.eignex.klause.presolve.structural.RedundantConstraints
 import com.eignex.klause.presolve.structural.StructuralReduction
 import com.eignex.klause.presolve.structural.SubsetDomination
@@ -35,6 +36,7 @@ internal class MatrixPassState(
     val hasStrengthen = PresolvePass.STRENGTHEN_COEFFICIENTS in passes
     val hasDiophantine = PresolvePass.REDUCE_DIOPHANTINE in passes
 
+    var recoveredIntegerStructure = false
     val sweepCursor = MatrixChangeCursor()
     val parallelRows = MatrixParallelRows()
     val subsets = SubsetDomination()
@@ -118,6 +120,12 @@ enum class PresolvePass(
     val autoEligible: Boolean,
     val skipAfterEmpty: Boolean = false,
 ) {
+    /** Recover affine distinctness groups and Boolean channel sums from exact integer rows. */
+    RECOVER_INTEGER_STRUCTURE(
+        "integer-structure", Stage.PROBLEM, Capability.SOURCE, PresolveTiming.MEDIUM,
+        preservesSolutionSet = true, autoEligible = true,
+    ),
+
     /** GCD + bounded-integer coefficient strengthening. */
     STRENGTHEN_COEFFICIENTS(
         "strengthen",
@@ -446,8 +454,8 @@ enum class PresolvePass(
     // domains do not reach their criteria, so a completed source run over the same model stands in for it.
     // A spending heuristic, not a soundness argument.
     internal val finiteRepeatsSource: Boolean
-        get() = this == BREAK_SYMMETRIES || this == MERGE_AMO_CLIQUES || this == DUAL_FIX ||
-            this == REMOVE_REDUNDANT || this == SPARSIFY_LINEAR_ROWS || this == SUBSUME_CLAUSES
+        get() = this == RECOVER_INTEGER_STRUCTURE || this == BREAK_SYMMETRIES || this == MERGE_AMO_CLIQUES ||
+            this == DUAL_FIX || this == REMOVE_REDUNDANT || this == SPARSIFY_LINEAR_ROWS || this == SUBSUME_CLAUSES
 
     // A source run that would examine nothing declines, so its record never stands in for the finite analysis.
     internal fun sourceEligible(problem: Problem): Boolean = when (this) {
@@ -456,6 +464,7 @@ enum class PresolvePass(
     }
 
     internal fun namespaceEligible(problem: Problem): Boolean = when (this) {
+        RECOVER_INTEGER_STRUCTURE -> problem.numIntVars >= 3 || (problem.numIntVars > 0 && problem.numBoolVars > 0)
         PROBE_OPEN_RANGES -> problem.numRealVars > 0 || problem.intBounds.hasOpenSides
         AGGREGATE_SUB_SUMS -> problem.numIntVars >= 3
         SPARSIFY_LINEAR_ROWS -> problem.numIntVars > 0
@@ -485,6 +494,16 @@ enum class PresolvePass(
         ctx: PresolveContext,
         control: ExecutionControl,
     ): MatrixPassResult = when (this) {
+        RECOVER_INTEGER_STRUCTURE -> {
+            if (state.recoveredIntegerStructure) {
+                MatrixPassResult(changed = false, infeasible = false)
+            } else {
+                val result = IntegerStructure.recover(matrix, control)
+                state.recoveredIntegerStructure = !result.interrupted
+                result
+            }
+        }
+
         STRENGTHEN_COEFFICIENTS -> {
             val options = RowSweepOptions(
                 foldFixed = true,

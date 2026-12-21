@@ -81,10 +81,12 @@ internal class SourceRebuilds(
     steps: List<RebuildStep>,
     val sourceBoolVars: Int? = null,
     val sourceIntVars: Int? = null,
+    val sourceRealVars: Int? = null,
 ) {
     init {
         require(sourceBoolVars == null || sourceBoolVars >= 0)
         require(sourceIntVars == null || sourceIntVars >= 0)
+        require(sourceRealVars == null || sourceRealVars >= 0)
     }
 
     internal val steps: List<RebuildStep> = steps.map { step ->
@@ -111,7 +113,8 @@ internal class SourceRebuilds(
         }
     }
 
-    val isEmpty: Boolean get() = steps.isEmpty() && sourceBoolVars == null && sourceIntVars == null
+    val isEmpty: Boolean get() = steps.isEmpty() && sourceBoolVars == null && sourceIntVars == null &&
+        sourceRealVars == null
 
     val touchesInts: Boolean get() = steps.any {
         it is RebuildStep.AffineValue || it is RebuildStep.QuotientValue || it is RebuildStep.ComparisonValue ||
@@ -275,8 +278,10 @@ internal class SourceRebuilds(
             val steps = passes.asReversed().flatMap { it.steps }
             val sourceBoolVars = passes.firstNotNullOfOrNull { it.sourceBoolVars }
             val sourceIntVars = passes.firstNotNullOfOrNull { it.sourceIntVars }
-            return if (steps.isEmpty() && sourceBoolVars == null && sourceIntVars == null) NONE else
-                SourceRebuilds(steps, sourceBoolVars, sourceIntVars)
+            val sourceRealVars = passes.firstNotNullOfOrNull { it.sourceRealVars }
+            return if (steps.isEmpty() && sourceBoolVars == null && sourceIntVars == null && sourceRealVars == null) {
+                NONE
+            } else SourceRebuilds(steps, sourceBoolVars, sourceIntVars, sourceRealVars)
         }
     }
 }
@@ -285,7 +290,18 @@ internal class SourceRebuilds(
 internal fun SourceRebuilds.asSampleLift(): ((Sample) -> Sample)? = if (isEmpty) {
     null
 } else {
-    lift@{ sample ->
+    lift@{ original ->
+        val sample = if (sourceRealVars == null || sourceRealVars == original.numRealVars) original else {
+            require(sourceRealVars <= original.numRealVars) {
+                "reconstruction cannot extend the reduced real namespace"
+            }
+            original.copy(
+                reals = original.reals.copyOf(sourceRealVars),
+                exactReals = original.exactReals?.take(sourceRealVars),
+                algebraicReals = original.algebraicReals?.take(sourceRealVars),
+                symbolicReals = original.symbolicReals?.take(sourceRealVars),
+            )
+        }
         var bools = sample.bools
         val sourceBools = sourceBoolVars ?: bools.size
         require(sourceBools <= bools.size) { "reconstruction cannot extend the reduced Boolean namespace" }

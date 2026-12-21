@@ -6,11 +6,15 @@ import com.eignex.klause.factor.PropagationReasonOracle
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.table.Element
-import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.lowering.LinRelation
+import com.eignex.klause.presolve.PresolveConfig
+import com.eignex.klause.presolve.PresolveContext
+import com.eignex.klause.presolve.PresolveMatrixCodec
+import com.eignex.klause.presolve.Presolver
+import com.eignex.klause.presolve.structural.IntegerStructure
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.solver.objective.toLinearObjective
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -20,6 +24,8 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class Xcsp3AffineDistinctnessTest {
+    private val recovery = PresolveConfig.parse("integer-structure")
+
     @Test
     fun `complete distance groups should recover both diagonal relations`() {
         for (expression in listOf("ne(dist(%0,%1),%2)", "ne(%2,abs(sub(%1,%0)))")) {
@@ -31,8 +37,9 @@ class Xcsp3AffineDistinctnessTest {
                     </group></constraints></instance>""",
             )
 
-            assertEquals(2, parsed.problem.factors.count { it is AllDifferent && it.isAffine }, expression)
-            assertTrue(parsed.problem.factors.none { it is Linear }, expression)
+            val prepared = Presolver.runSource(parsed.problem, recovery).problem
+            assertEquals(2, prepared.factors.count { it is AllDifferent && it.isAffine }, expression)
+            assertTrue(prepared.factors.none { it is Linear }, expression)
             assertEquals(4, parsed.problem.numIntVars, expression)
             assertTrue(parsed.definitionHints.isEmpty(), expression)
         }
@@ -44,8 +51,9 @@ class Xcsp3AffineDistinctnessTest {
             <var id="z">0..2</var></variables><constraints>
             <intension>ne(dist(x,y),1)</intension><intension>ne(dist(x,z),2)</intension>
             <intension>ne(dist(y,z),1)</intension></constraints></instance>"""
-        val pairwise = PropagationSession(Xcsp3.parse(source, recoveryCancellation = ExecutionControl { true }).problem)
-        val collective = PropagationSession(Xcsp3.parse(source).problem)
+        val problem = Xcsp3.parse(source).problem
+        val pairwise = PropagationSession(problem)
+        val collective = PropagationSession(Presolver.runSource(problem, recovery).problem)
 
         assertEquals(0L, pairwise.intDomain(2).min)
         assertEquals(1L, collective.intDomain(2).min)
@@ -58,11 +66,11 @@ class Xcsp3AffineDistinctnessTest {
             <intension>ne(x,add(y,1))</intension><intension>ne(x,sub(z,1))</intension>
             <intension>ne(add(y,1),sub(z,1))</intension></constraints></instance>"""
 
-        assertFalse(
-            PropagationSession(Xcsp3.parse(source, recoveryCancellation =
-                ExecutionControl { true }).problem).isUnsatAtRoot,
-        )
-        assertTrue(PropagationSession(Xcsp3.parse(source).problem).isUnsatAtRoot)
+        val problem = Xcsp3.parse(source).problem
+        val prepared = Presolver.runSource(problem, recovery).problem
+
+        assertFalse(PropagationSession(problem).isUnsatAtRoot)
+        assertTrue(PropagationSession(prepared).isUnsatAtRoot)
     }
 
     @Test
@@ -73,7 +81,7 @@ class Xcsp3AffineDistinctnessTest {
                 <intension>ne(x,add(y,1))</intension><intension>ne(x,add(z,2))</intension>
                 <intension>ne(add(y,1),add(z,2))</intension></constraints></instance>""",
         )
-        val session = PropagationSession(parsed.problem)
+        val session = PropagationSession(Presolver.runSource(parsed.problem, recovery).problem)
         assertEquals(0L, session.intDomain(2).min)
 
         session.pinIntAtMost(0, 2)
@@ -92,8 +100,9 @@ class Xcsp3AffineDistinctnessTest {
             <var id="z">-1..1</var></variables><constraints>
             <intension>ne(x,add(y,1))</intension><intension>ne(x,add(z,2))</intension>
             <intension>ne(add(y,1),add(z,2))</intension></constraints></instance>"""
-        val pairwise = PropagationSession(Xcsp3.parse(source, recoveryCancellation = ExecutionControl { true }).problem)
-        val collective = PropagationSession(Xcsp3.parse(source).problem)
+        val problem = Xcsp3.parse(source).problem
+        val pairwise = PropagationSession(problem)
+        val collective = PropagationSession(Presolver.runSource(problem, recovery).problem)
 
         assertEquals(-1L, pairwise.intDomain(2).min)
         assertEquals(1L, pairwise.intDomain(2).max)
@@ -109,7 +118,7 @@ class Xcsp3AffineDistinctnessTest {
                 <intension>ne(x,add(y,1))</intension><intension>ne(x,add(z,2))</intension>
                 <intension>ne(add(y,1),add(z,2))</intension></constraints></instance>""",
         )
-        val session = PropagationSession(parsed.problem)
+        val session = PropagationSession(Presolver.runSource(parsed.problem, recovery).problem)
 
         session.pinIntAtMost(1, 2)
         assertEquals(0L, session.intDomain(2).min)
@@ -131,12 +140,13 @@ class Xcsp3AffineDistinctnessTest {
                 <intension>ne(x,add(y,1))</intension><intension>ne(x,add(z,2))</intension>
                 <intension>ne(add(y,1),add(z,2))</intension></constraints></instance>""",
         ).problem
-        val global = parsed.factors.filterIsInstance<AllDifferent>().single { it.isAffine }
+        val prepared = Presolver.runSource(parsed, recovery).problem
+        val global = prepared.factors.filterIsInstance<AllDifferent>().single { it.isAffine }
         val problem = Problem(
             numBoolVars = parsed.numBoolVars,
             numIntVars = parsed.numIntVars,
             declaredIntDomains = parsed.declaredIntDomains,
-            factors = (listOf(global) + parsed.factors.filter { it !== global }).toTypedArray(),
+            factors = arrayOf(global),
         )
 
         PropagationReasonOracle.assertReasonsImply(problem, "affine source hole") { state ->
@@ -154,7 +164,8 @@ class Xcsp3AffineDistinctnessTest {
         )
 
         assertEquals(3, parsed.problem.numIntVars)
-        assertEquals(1, parsed.problem.factors.count { it is AllDifferent && it.isAffine })
+        val prepared = Presolver.runSource(parsed.problem, recovery).problem
+        assertEquals(1, prepared.factors.count { it is AllDifferent && it.isAffine })
         assertTrue(parsed.problem.factors.none { it is Element })
     }
 
@@ -166,12 +177,13 @@ class Xcsp3AffineDistinctnessTest {
                 <intension>ne(x[0],add(x[2],2))</intension>
                 <intension>ne(add(x[1],1),add(x[2],2))</intension></constraints></instance>""",
         ).problem
-        val global = parsed.factors.filterIsInstance<AllDifferent>().single { it.isAffine }
+        val prepared = Presolver.runSource(parsed, recovery).problem
+        val global = prepared.factors.filterIsInstance<AllDifferent>().single { it.isAffine }
         val problem = Problem(
             numBoolVars = parsed.numBoolVars,
             numIntVars = parsed.numIntVars,
             declaredIntDomains = parsed.declaredIntDomains,
-            factors = (listOf(global) + parsed.factors.filter { it !== global }).toTypedArray(),
+            factors = arrayOf(global),
         )
 
         PropagationReasonOracle.assertReasonsImply(problem, "affine Hall") { state ->
@@ -190,10 +202,10 @@ class Xcsp3AffineDistinctnessTest {
                 <var id="z">-1..1</var></variables><constraints>""" +
                 expressions.joinToString("") { "<intension>$it</intension>" } + "</constraints></instance>"
             val parsed = Xcsp3.parse(source)
-            val actual = BruteForceSolver(parsed.problem.bake()).enumerate(BruteForceParams(randomSeed = 0L))
+            val prepared = Presolver.runSource(parsed.problem, recovery).problem
+            val actual = BruteForceSolver(prepared.bake()).enumerate(BruteForceParams(randomSeed = 0L))
                 .map { it.ints.take(3) }.toSet()
-            val pairwise = Xcsp3.parse(source, recoveryCancellation = ExecutionControl { true })
-            val expected = BruteForceSolver(pairwise.problem.bake()).enumerate(BruteForceParams(randomSeed = 0L))
+            val expected = BruteForceSolver(parsed.problem.bake()).enumerate(BruteForceParams(randomSeed = 0L))
                 .map { it.ints.toList() }.toSet()
 
             assertEquals(expected, actual, expressions.toString())
@@ -210,7 +222,8 @@ class Xcsp3AffineDistinctnessTest {
                     <intension>$last</intension></constraints></instance>""",
             )
 
-            assertTrue(parsed.problem.factors.none { it is AllDifferent && it.isAffine }, last)
+            val prepared = Presolver.runSource(parsed.problem, recovery).problem
+            assertTrue(prepared.factors.none { it is AllDifferent && it.isAffine }, last)
         }
     }
 
@@ -259,7 +272,10 @@ class Xcsp3AffineDistinctnessTest {
                 <objectives><minimize type="sum"><list>x[]</list></minimize></objectives></instance>""",
         )
 
-        assertContentEquals(longArrayOf(1, 1, 1), parsed.objective!!.intCoefficients)
+        val context = PresolveContext(linearObjective = checkNotNull(parsed.objective).toLinearObjective())
+        val prepared = Presolver.runSource(parsed.problem, recovery, context)
+
+        assertContentEquals(longArrayOf(1, 1, 1), checkNotNull(prepared.objective).intCoefficients)
     }
 
     @Test
@@ -273,8 +289,9 @@ class Xcsp3AffineDistinctnessTest {
                 <intension>ne(sub(y,z),-1)</intension></constraints></instance>""",
         )
 
-        assertEquals(1, parsed.problem.factors.count { it is AllDifferent && it.isAffine })
-        assertTrue(PropagationSession(parsed.problem).isUnsatAtRoot)
+        val prepared = Presolver.runSource(parsed.problem, recovery).problem
+        assertEquals(1, prepared.factors.count { it is AllDifferent && it.isAffine })
+        assertTrue(PropagationSession(prepared).isUnsatAtRoot)
     }
 
     @Test
@@ -286,7 +303,8 @@ class Xcsp3AffineDistinctnessTest {
                 <intension>ne(sub(x[0],x[2]),sub($offset,1))</intension>
                 <intension>ne(sub(x[1],x[2]),-1)</intension></constraints></instance>""",
         )
-        val actual = BruteForceSolver(parsed.problem.bake()).enumerate(BruteForceParams(randomSeed = 0L))
+        val prepared = Presolver.runSource(parsed.problem, recovery).problem
+        val actual = BruteForceSolver(prepared.bake()).enumerate(BruteForceParams(randomSeed = 0L))
             .map { it.ints.take(3) }.toSet()
         val expected = (0L..1L).flatMap { x ->
             (0L..1L).flatMap { y -> (0L..1L).filter { z -> y - z != -1L }.map { z -> listOf(x, y, z) } }
@@ -305,47 +323,8 @@ class Xcsp3AffineDistinctnessTest {
         )
 
         assertEquals(3, parsed.problem.numIntVars)
-        assertEquals(1, parsed.problem.factors.count { it is AllDifferent && it.isAffine })
-    }
-
-    @Test
-    fun `recognition should stop at its work allowance without emitting a partial group`() {
-        val index = Xcsp3AffineDistinctness(workLimit = 1)
-        for ((a, b, bound) in listOf(Triple(0, 1, 1L), Triple(0, 2, 2L), Triple(1, 2, 1L))) {
-            index.record(LinRelation.LongRel(intArrayOf(a, b), longArrayOf(1, -1), bound), LinearOp.NE, a)
-        }
-
-        assertTrue(index.groups(ExecutionControl.Never).isEmpty())
-    }
-
-    @Test
-    fun `excess pair alternatives should retain every source constraint without recovery`() {
-        val rows = (0..8).joinToString("") { "<intension>ne(sub(x,y),$it)</intension>" }
-        val parsed = Xcsp3.parse(
-            """<instance><variables><var id="x">0..10</var><var id="y">0..10</var>
-                <var id="z">0..10</var></variables><constraints>$rows
-                <intension>ne(sub(x,z),2)</intension><intension>ne(sub(y,z),1)</intension>
-                </constraints></instance>""",
-        )
-
-        assertEquals(3, parsed.problem.numIntVars)
-        assertEquals(11, parsed.problem.factors.size)
-        assertTrue(parsed.problem.factors.none { it is AllDifferent && it.isAffine })
-    }
-
-    @Test
-    fun `duplicate and reversed source rows should retain one affine group`() {
-        val index = Xcsp3AffineDistinctness()
-        repeat(2) {
-            for ((a, b, bound) in listOf(Triple(0, 1, 1L), Triple(0, 2, 2L), Triple(1, 2, 1L))) {
-                index.record(LinRelation.LongRel(intArrayOf(b, a), longArrayOf(-1, 1), bound), LinearOp.NE, b)
-            }
-        }
-
-        val groups = index.groups(ExecutionControl.Never)
-
-        assertEquals(1, groups.size)
-        assertContentEquals(longArrayOf(0, 1, 2), groups.single().offsets)
+        val prepared = Presolver.runSource(parsed.problem, recovery).problem
+        assertEquals(1, prepared.factors.count { it is AllDifferent && it.isAffine })
     }
 
     @Test
@@ -356,8 +335,8 @@ class Xcsp3AffineDistinctnessTest {
             <intension>ne(sub(x[0],x[2]),2)</intension>
             <intension>ne(sub(x[1],x[2]),1)</intension>
             <intension>ne(sub(x[1],x[2]),0)</intension></constraints></instance>"""
-        val parsed = Xcsp3.parse(source).problem
-        val pairwise = Xcsp3.parse(source, recoveryCancellation = ExecutionControl { true }).problem
+        val pairwise = Xcsp3.parse(source).problem
+        val parsed = Presolver.runSource(pairwise, recovery).problem
         val actual = BruteForceSolver(parsed.bake()).enumerate(BruteForceParams(randomSeed = 0L))
             .map { it.ints.toList() }.toSet()
         val expected = BruteForceSolver(pairwise.bake()).enumerate(BruteForceParams(randomSeed = 0L))
@@ -369,37 +348,18 @@ class Xcsp3AffineDistinctnessTest {
     }
 
     @Test
-    fun `cancellation after a committed group should retain uncommitted source rows`() {
-        val builder = Compiler.Builder()
-        val index = Xcsp3AffineDistinctness()
-        for (base in listOf(0, 3)) {
-            for ((a, b, bound) in listOf(Triple(0, 1, 1L), Triple(0, 2, 2L), Triple(1, 2, 1L))) {
-                val vars = intArrayOf(base + a, base + b)
-                index.record(LinRelation.LongRel(vars, longArrayOf(1, -1), bound), LinearOp.NE, builder.factors.size)
-                builder.factors.add(Linear(longArrayOf(1, -1), vars, LinearOp.NE, bound))
-            }
-        }
-        val uncommitted = builder.factors.takeLast(3)
+    fun `cancellation during recovery should leave complete source relations`() {
+        val source = Xcsp3.parse(
+            """<instance><variables><array id="x" size="[3]">0..3</array></variables>
+                <constraints><intension>ne(x[0],x[1])</intension>
+                <intension>ne(x[0],x[2])</intension><intension>ne(x[1],x[2])</intension></constraints></instance>""",
+        ).problem
+        val matrix = checkNotNull(PresolveMatrixCodec.load(source))
+        val stop = ExecutionControl { matrix.slotCount > source.numFactors }
 
-        builder.recoverAffineDistinctness(index, ExecutionControl { builder.factors.size > 6 })
+        IntegerStructure.recover(matrix, stop)
 
-        assertEquals(1, builder.factors.count { it is AllDifferent && it.isAffine })
-        assertEquals(uncommitted, builder.factors.filterIsInstance<Linear>())
-    }
-
-    @Test
-    fun `cancellation before commit should preserve every source row`() {
-        val builder = Compiler.Builder()
-        val index = Xcsp3AffineDistinctness()
-        for ((a, b, bound) in listOf(Triple(0, 1, 1L), Triple(0, 2, 2L), Triple(1, 2, 1L))) {
-            val vars = intArrayOf(a, b)
-            index.record(LinRelation.LongRel(vars, longArrayOf(1, -1), bound), LinearOp.NE, builder.factors.size)
-            builder.factors.add(Linear(longArrayOf(1, -1), vars, LinearOp.NE, bound))
-        }
-        val original = builder.factors.toList()
-
-        builder.recoverAffineDistinctness(index, ExecutionControl { true })
-
-        assertEquals(original, builder.factors)
+        val restored = checkNotNull(PresolveMatrixCodec.materialize(matrix))
+        assertEquals(source.factors.toList(), restored.factors.toList())
     }
 }
