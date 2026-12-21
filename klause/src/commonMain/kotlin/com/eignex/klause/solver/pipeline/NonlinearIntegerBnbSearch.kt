@@ -240,14 +240,6 @@ internal class NonlinearIntegerBnbSearch(
         adapter = null
     }
 
-    override fun onNodeClosed(node: BnbNode, prunedByBound: Boolean, exactEvidence: Any?) {
-        completedNodes++
-    }
-
-    override fun onNodeSplit(node: BnbNode, branch: BnbBranch, children: List<BnbNode>) {
-        completedNodes++
-    }
-
     override fun close() {
         if (closed) return
         closed = true
