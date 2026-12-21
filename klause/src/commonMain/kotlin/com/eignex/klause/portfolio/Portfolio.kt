@@ -1386,8 +1386,9 @@ class Portfolio(
                 initializationCancelled = failure is SearchInitializationCancelled,
                 turnInterrupted = turnInterrupted)
             activeTurn?.let { turn ->
-                val spentDecision = nodeBudget != null && nodeBudget.spent > claim.decisionsBefore
-                if (nodeBudget == null || workers[arm].acceptsInstructionBudget || !spentDecision) {
+                val budget = nodeBudget
+                val spentDecision = budget != null && budget.spent > claim.decisionsBefore
+                if (budget == null || workers[arm].acceptsInstructionBudget || !spentDecision) {
                     val charged = (scheduler.chargedWork - workBefore).coerceAtLeast(0L)
                     val delta = maxOf(charged, claim.repaidWork).coerceAtLeast(if (claim.sliceWork > 0L) 1L else 0L)
                     turn.workSpent = saturatedAdd(turn.workSpent, delta)
