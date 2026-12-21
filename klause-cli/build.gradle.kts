@@ -148,8 +148,13 @@ kotlin {
     if (fullTargets || hostTarget == org.jetbrains.kotlin.konan.target.KonanTarget.LINUX_ARM64) {
         linuxArm64()
     }
-    if (fullTargets || hostTarget == org.jetbrains.kotlin.konan.target.KonanTarget.MACOS_ARM64) {
-        macosArm64()
+    if (fullTargets || System.getProperty("os.name").startsWith("Mac")) {
+        macosArm64 {
+            binaries.executable("lab", listOf(org.jetbrains.kotlin.gradle.plugin.mpp.NativeBuildType.RELEASE)) {
+                entryPoint = "com.eignex.klause.cli.main"
+                baseName = "klause-cli"
+            }
+        }
     }
 
     sourceSets {
@@ -368,7 +373,7 @@ afterEvaluate {
             else -> error("Unsupported Native compiler platform $os $arch")
         }
         logger.lifecycle("Native release target $target, Kotlin/Native host $host")
-        dependsOn("linkReleaseExecutable$target")
+        dependsOn(if (target == "MacosArm64") "linkLabReleaseExecutableMacosArm64" else "linkReleaseExecutable$target")
     }
 
     val jvmDistTask = tasks.named<Sync>("installJvmDist")

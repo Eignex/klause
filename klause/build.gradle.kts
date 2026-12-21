@@ -52,7 +52,7 @@ kotlin {
     if (fullTargets || hostTarget == org.jetbrains.kotlin.konan.target.KonanTarget.LINUX_ARM64) {
         linuxArm64()
     }
-    if (fullTargets || hostTarget == org.jetbrains.kotlin.konan.target.KonanTarget.MACOS_ARM64) {
+    if (fullTargets || System.getProperty("os.name").startsWith("Mac")) {
         macosArm64()
     }
     applyDefaultHierarchyTemplate()

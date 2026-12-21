@@ -19,7 +19,8 @@ internal object NativeCliBuild {
             arm -> "linuxArm64"
             else -> "linuxX64"
         }
-        val dir = root.resolve("klause-cli/build/bin/$target/releaseExecutable")
+        val variant = if (mac) "labReleaseExecutable" else "releaseExecutable"
+        val dir = root.resolve("klause-cli/build/bin/$target/$variant")
         return listOf("klause-cli.kexe", "klause-cli").map(dir::resolve).single { it.isFile }
     }
 
