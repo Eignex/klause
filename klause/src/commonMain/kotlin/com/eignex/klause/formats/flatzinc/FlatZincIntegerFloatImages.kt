@@ -12,8 +12,6 @@ import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toLong
 
 internal fun FlatZincCompiler.collectIntegerFloatProduct(c: FznConstraint): Boolean {
-    // The integer product equality would discard slack on the real product and its inputs.
-    if (sourceSemantics.effective.feasibilityTolerance?.isExact == false) return false
     if (c in integerFloatProducts) return false
     val aRef = resolveFloatVarOrConst(c.args[0])
     val bRef = resolveFloatVarOrConst(c.args[1])
@@ -54,6 +52,8 @@ private fun FlatZincCompiler.recordProductImage(target: FloatRef, image: AffineF
 internal fun FlatZincCompiler.emitIntegerImageProduct(c: FznConstraint, target: FloatRef) {
     val product = integerFloatProducts[c] ?: return
     product.factor?.let(factors::add)
+    // The auxiliary integer product is exact, but equating it to the real image would discard source slack.
+    if (sourceSemantics.effective.feasibilityTolerance?.isExact == false) return
     val image = floatImage(target) ?: return
     postAffinePredicate(image + product.image.scaled(BigFraction.MINUS_ONE), LinearOp.EQ, BigFraction.ZERO)
 }

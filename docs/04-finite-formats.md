@@ -363,8 +363,9 @@ consumers install alternatives privately; an LP relaxation alone never establish
 membership or a product.
 
 At zero feasibility tolerance, affine float images can also derive exact integer
-predicates and product equalities. A positive tolerance keeps the real relations
-without those extra integer constraints because the defining float rows admit slack.
+predicates and product equalities. With a positive tolerance, an auxiliary integer
+product still records its operands for local search. Its value cannot constrain
+the real result because the defining float rows admit slack.
 
 `float_min`, `float_max`, `array_float_minimum` and `array_float_maximum`
 state extrema over all their operands. Positive tolerance uses linear selector
