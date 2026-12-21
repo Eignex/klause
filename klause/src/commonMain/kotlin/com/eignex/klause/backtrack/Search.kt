@@ -158,6 +158,7 @@ internal class CpSatisfactionTraversal(
         slice,
         if (singleModel) params.leafColumns(cp.session) else null,
         rebindable,
+        lp = { rootLp },
     )
     private val completion: BacktrackCompletion
     private var run: SearchRun? = null
@@ -517,6 +518,7 @@ private class CpSatisfactionTraversalPolicy(
     private val slice: TraversalSlice?,
     leafColumns: LeafColumns?,
     private val rebindable: Boolean,
+    private val lp: () -> LpFeasibilityComponent?,
 ) : SearchTraversalPolicy,
     SearchRunLifecycle {
     private val restart = RestartSchedule.from(params)
@@ -566,11 +568,25 @@ private class CpSatisfactionTraversalPolicy(
     override val nodePolicy: SearchNodePolicy = object : SearchNodePolicy {
         override fun beforeBranch(context: SearchContext): SearchNodeDisposition {
             if (slice?.beforeBranch?.invoke() == true) return SearchNodeDisposition.Pause
-            return when (simplify(context, false)) {
-                SearchRunDisposition.Continue -> SearchNodeDisposition.Expand
-                SearchRunDisposition.Exhausted -> SearchNodeDisposition.Prune
-                SearchRunDisposition.Pause -> SearchNodeDisposition.Pause
-                SearchRunDisposition.Indeterminate -> SearchNodeDisposition.Indeterminate
+            when (simplify(context, false)) {
+                SearchRunDisposition.Continue -> Unit
+                SearchRunDisposition.Exhausted -> return SearchNodeDisposition.Prune
+                SearchRunDisposition.Pause -> return SearchNodeDisposition.Pause
+                SearchRunDisposition.Indeterminate -> return SearchNodeDisposition.Indeterminate
+            }
+            val feasibility = lp() ?: return SearchNodeDisposition.Expand
+            if (!feasibility.engine.pruneNode(session, Double.POSITIVE_INFINITY, -1, true)) {
+                return SearchNodeDisposition.Expand
+            }
+            val learned = cp.mappedLearnedConstraint(feasibility.engine.lastBackjump())
+            return if (learned != null &&
+                learned.asserting &&
+                !session.learnedConstraintSatisfied(learned)
+            ) {
+                sink?.lp?.observeBackjump()
+                SearchNodeDisposition.Backjump(LpLearnedConflict(learned, cp))
+            } else {
+                SearchNodeDisposition.Prune
             }
         }
     }
@@ -653,7 +669,21 @@ private class CpSatisfactionTraversalPolicy(
         return SearchRunDisposition.Continue
     }
 
+    private fun drainLpNogoods(): Boolean {
+        val lpNogoods = lp()?.engine?.lpNogoods ?: return false
+        for (entry in lpNogoods.drain()) {
+            val nogood = entry.literals
+            if (!entry.registered) {
+                val res = session.addLearnedClause(Clause(nogood), lbd = nogood.size, permanent = true)
+                if (res is PropagationResult.Unsat) return true
+            }
+            params.clauseExchange?.publishGlobal(session.asSharedClause(nogood, nogood.size))
+        }
+        return false
+    }
+
     override fun onRestart(context: SearchContext): SearchRunDisposition {
+        if (drainLpNogoods()) return SearchRunDisposition.Exhausted
         params.clauseExchange?.let { restartImports.exchange(it, context) }
         return finishRestart(context)
     }

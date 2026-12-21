@@ -13,7 +13,7 @@ import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.subExact
 import com.eignex.util.numbers.toLongExact
 
-private const val EXACT_INTEGER_DOUBLE_MAX: Long = 9_007_199_254_740_992L
+internal const val EXACT_INTEGER_DOUBLE_MAX: Long = 9_007_199_254_740_992L
 
 internal fun Linear.finiteRelaxationSupported(): Boolean = hasRealStorage ||
     (if (isImplied) checkNotNull(guardedForm).rows else linearRows).all { it.finiteRelaxationSupported() }

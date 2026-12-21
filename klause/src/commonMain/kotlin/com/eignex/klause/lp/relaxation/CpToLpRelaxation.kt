@@ -5,6 +5,9 @@ import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.arithmetic.ReifiedCardinality
 import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
 import com.eignex.klause.factor.arithmetic.hasLiveLpCoefficients
+import com.eignex.klause.factor.bool.Cardinality
+import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.factor.circuit.Circuit
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.Factor
@@ -134,8 +137,18 @@ internal class CpToLpRelaxation(
     private val earnTemplatePreparation: Boolean = false,
     private val omitBoundRows: Boolean = false,
     private val onTemplateWork: (Long) -> Unit = {},
+    private val assertedRowsOnly: Boolean = false,
 ) {
     private val elementIndexes = elementIndexes?.toSet()
+    // At a CP fixpoint every unpinned Clause is satisfied by x = 0.5, so Clauses cannot contribute
+    // to feasibility infeasibility unless another factor emits Boolean columns.
+    private val skipClauses: Boolean = assertedRowsOnly && !realResidual &&
+        projections?.builtInRelaxation != false &&
+        problem.factors.none { factor ->
+            factor is PseudoBoolean || factor is Cardinality ||
+                factor is ReifiedPseudoBoolean || factor is ReifiedCardinality ||
+                (factor is Linear && factor.boolLits.isNotEmpty())
+        }
     private val linearProjection = LinearLpProjection()
     internal var preparationTemplates: LpPreparationTemplates? = null
         private set
@@ -149,7 +162,7 @@ internal class CpToLpRelaxation(
     }
 
     private fun prepareTemplates(cancellation: ExecutionControl) {
-        if (!reuseSourceTemplates || projections == null || problem.numRealVars != 0 ||
+        if (assertedRowsOnly || !reuseSourceTemplates || projections == null || problem.numRealVars != 0 ||
             !projections.builtInRelaxation
         ) return
         preparationTemplates = null
@@ -336,6 +349,7 @@ internal class CpToLpRelaxation(
             for (id in problem.factors.indices) {
                 val factor = problem.factors[id]
                 if (realResidual && !touchesReals(factor)) continue
+                if (skipClauses && factor is Clause) continue
                 add(LpEmissionRegion(LpEmissionKind.FACTOR, id))
             }
             if (booleanRlt) add(LpEmissionRegion(LpEmissionKind.BOOLEAN_RLT))
@@ -405,6 +419,7 @@ internal class CpToLpRelaxation(
         private val region: LpEmissionRegion? = null,
         private val columnDomains: RelaxationDomains = domains,
     ) : ExactRelaxationBuilder, SharedIndexChoices, LpBoundRowBuilder {
+        override val assertedRowsOnly: Boolean get() = this@CpToLpRelaxation.assertedRowsOnly
         private val builder = LpBuilder()
         val constructionSize: Long get() = builder.constructionSize
         private val exactRows = ExactRelaxationRows()
@@ -840,6 +855,7 @@ internal class CpToLpRelaxation(
                     yield(Unit)
                 }
                 if (realResidual && !touchesReals(factor)) continue
+                if (skipClauses && factor is Clause) continue
                 currentFactorId = factorId
                 currentEmissionRoute = 0L
                 if (gated && factor is Linear && factor.isEquivalent && factor.hasRealStorage &&

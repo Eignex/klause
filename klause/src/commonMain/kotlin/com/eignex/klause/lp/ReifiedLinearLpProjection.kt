@@ -6,8 +6,13 @@ import com.eignex.klause.ir.IntegerConstants
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
+import com.eignex.util.numbers.BIG_ONE
+import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.CheckedLongOverflowException
+import com.eignex.util.numbers.abs
 import com.eignex.util.numbers.addExact
+import com.eignex.util.numbers.bigIntOf
+import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.mulExact
 import com.eignex.util.numbers.subExact
 
@@ -95,12 +100,69 @@ private fun LinearRow.emitImpliedBigMRows(
 
 internal fun LinearRow.emitReifiedIntegerLpRelaxation(builder: RelaxationBuilder) {
     val row = constants as? IntegerConstants ?: return
+    if (builder is ExactRelaxationBuilder && builder.assertedRowsOnly) {
+        val pinned = builder.liveBool(activator) ?: return
+        emitPinnedReifiedIntegerRow(builder, row, pinned)
+        return
+    }
     try {
         if (emitExactBinaryEquality(builder, row)) return
         emitBigMRows(builder, row)
     } catch (_: CheckedLongOverflowException) {
         return
     }
+}
+
+private fun LinearRow.emitPinnedReifiedIntegerRow(
+    builder: ExactRelaxationBuilder,
+    row: IntegerConstants,
+    pinned: Boolean,
+) {
+    val activeOp: LinearOp
+    val activeBound: Long
+    if (pinned) {
+        if (relation == LinearOp.NE) return
+        activeOp = relation
+        activeBound = row.bound
+    } else {
+        when (relation) {
+            LinearOp.LE -> {
+                activeOp = LinearOp.GE
+                activeBound = successorOrNull(row.bound) ?: return
+            }
+            LinearOp.GE -> {
+                activeOp = LinearOp.LE
+                activeBound = predecessorOrNull(row.bound) ?: return
+            }
+            LinearOp.NE -> {
+                activeOp = LinearOp.EQ
+                activeBound = row.bound
+            }
+            LinearOp.EQ -> return
+        }
+    }
+    val variables = intVars
+    val premiseLit = Lit.make(activator, pinned)
+    val columns = IntArray(variables.size) { builder.intColumn(variables[it]) }
+    if (activeBound in -EXACT_INTEGER_DOUBLE_MAX..EXACT_INTEGER_DOUBLE_MAX &&
+        row.maxAbsCoeff <= EXACT_INTEGER_DOUBLE_MAX
+    ) {
+        val coeffs = LongArray(variables.size) { row.coeff(it) }
+        builder.conditionedRow(columns, coeffs, activeOp, activeBound, premiseLit)
+        return
+    }
+    var scale = bigIntOf(activeBound).abs()
+    val coeffs = Array(variables.size) { index ->
+        bigIntOf(row.coeff(index)).also { c ->
+            val mag = c.abs()
+            if (mag > scale) scale = mag
+        }
+    }
+    if (scale < BIG_ONE) scale = BIG_ONE
+    val scaled = List(variables.size) { BigFraction.of(coeffs[it], scale) }
+    val rhs = BigFraction.of(bigIntOf(activeBound), scale)
+    if (!rhs.projectsToDouble() || scaled.any { !it.projectsToDouble() }) return
+    builder.exactRow(columns, NumericalLinearRow(scaled, rhs), activeOp, premiseLit)
 }
 
 // Exact hull of `aux ⇔ (c·v == bound)` over a two-value root box. The box must be the model's own: over

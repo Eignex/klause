@@ -15,6 +15,8 @@ import com.eignex.util.numbers.unaryMinus
 internal class NumericalLinearRow(val coefficients: List<BigFraction>, val rhs: BigFraction)
 
 internal interface ExactRelaxationBuilder : RelaxationBuilder {
+    val assertedRowsOnly: Boolean get() = false
+
     fun exactRow(columns: IntArray, row: NumericalLinearRow, op: LinearOp, activatorLit: Int = Lit.NONE)
 
     fun integerRange(

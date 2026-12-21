@@ -48,6 +48,7 @@ internal fun Linear.emitLpRelaxation(
             for (row in form.rows) row.emitImpliedLpRelaxation(builder, lit)
             return
         }
+        if (builder is ExactRelaxationBuilder && builder.assertedRowsOnly) return
         if (isIntegerOnly && !hasRealStorage) {
             val form = guardedForm ?: return
             for (row in form.rows) row.emitImpliedIntegerLpRelaxation(builder, lit)
