@@ -1,0 +1,63 @@
+package com.eignex.klause.portfolio
+
+import com.eignex.klause.backtrack.NodeBudget
+import com.eignex.klause.solver.ProblemProfile
+import kotlin.time.TimeSource
+
+internal class SchedulingArm(
+    val family: ArmFamily,
+    val signals: Set<Signal>,
+    val backtrackArm: BacktrackArm? = null,
+    val auxiliaryProof: Boolean = false,
+    val earlyCoreTrial: Boolean = false,
+    val retainInitialProofCoverage: Boolean = false,
+    val firstWitnessOnly: Boolean = false,
+    val startAfterIncumbent: Boolean = false,
+    val improvementOnly: Boolean = false,
+    val restartingSearch: Boolean = false,
+    val permitsSourceProofs: Boolean = true,
+    val canonicalIncumbentIsCutoff: Boolean = false,
+    val constructionNanos: Long = 0L,
+)
+
+internal class ArmSnapshot(
+    val canContinuePreparation: Boolean = false,
+    val incumbentTrialPending: Boolean = false,
+    val preparationPending: Boolean = true,
+    val bootstrapPending: Boolean = false,
+    val hasResumableSearch: Boolean = false,
+    val canResumeDecisions: Boolean = false,
+    val coreContinuationGrants: Long = 0L,
+)
+
+// The coordinator owns all three arrays. Policies only see the last published handle state.
+internal class SchedulingRoster(
+    val workers: List<SchedulingArm>,
+    private val snapshots: Array<ArmSnapshot>,
+    private val busy: BooleanArray,
+    private val retired: BooleanArray,
+) {
+    operator fun get(arm: Int): ArmSnapshot = snapshots[arm]
+    fun busy(arm: Int): Boolean = busy[arm]
+    fun retired(arm: Int): Boolean = retired[arm]
+    fun free(arm: Int): Boolean = !busy[arm] && !retired[arm]
+}
+
+internal class SchedulerSettings(
+    val slices: SliceLimits,
+    val timeSource: TimeSource.WithComparableMarks,
+    val lanes: Int,
+    val workScheduled: Boolean,
+    val diagnostics: PortfolioDiagnostics? = null,
+    val profile: ProblemProfile? = null,
+    val phaseRetention: Double = Portfolio.DEFAULT_PHASE_RETENTION,
+    val minShares: DoubleArray = doubleArrayOf(),
+    val reserveBeforeIncumbentOnly: Boolean = false,
+    val reserveByNodeBudget: Boolean = false,
+    val improvementProofShare: Double = 0.5,
+    val initialProbeWeights: IntArray = intArrayOf(),
+    val incumbentProbeArms: Set<Int> = emptySet(),
+    nodeBudget: NodeBudget? = null,
+) {
+    val continuationBudget = nodeBudget.takeIf { lanes == 1 && diagnostics == null }
+}

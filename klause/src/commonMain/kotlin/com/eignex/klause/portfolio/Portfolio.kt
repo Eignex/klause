@@ -27,26 +27,21 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.OptimalityGap
 import com.eignex.klause.solver.resources.LS_INSTRUCTIONS_PER_WORK
 import com.eignex.klause.solver.result.BooleanProofStats
-import com.eignex.klause.solver.result.LpPhaseStats
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.result.SolveStats
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.result.UnsoundnessException
 import com.eignex.klause.solver.withSourceSemantics
-import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.withStopFlag
 import com.eignex.klause.util.workScheduled
 import com.eignex.kumulant.bandit.UnivariateBandit
 import com.eignex.util.concurrent.Mutex
 import com.eignex.util.concurrent.parallelRun
-import com.eignex.util.numbers.saturatedAdd
 import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
-import kotlin.math.ceil
 import kotlin.random.Random
-import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
@@ -460,10 +455,10 @@ class Portfolio(
     ): MinimizeResult {
         val run = Schedule(cancellation, arrayOfNulls<ResumableSearch>(workers.size))
         val incumbent = incumbents.exchange
-        if (incumbent.current() != null) {
-            run.endFeasibilityCoverage()
-            run.incumbentImproved()
-            run.startImprovementPhase()
+        if (incumbent.current() != null) run.locked {
+            run.scheduler.endFeasibilityCoverage()
+            run.scheduler.incumbentImproved()
+            run.scheduler.startImprovementPhase()
             run.incumbentAvailable(incumbent.current()?.version ?: 0)
         }
         val pending = MutableList<Candidate<MinimizeResult.WithSample, V>?>(workers.size) { null }
@@ -483,21 +478,21 @@ class Portfolio(
         // Install a strictly-improving incumbent and credit it to `claim`'s arm. Called under the run's lock, so the
         // check, the callback and the install are one step: concurrent lanes report improvements in the order they
         // installed and never report one a peer already beat.
-        fun install(claim: Claim, candidate: Candidate<MinimizeResult.WithSample, V>) {
+        fun install(claim: PortfolioClaim, candidate: Candidate<MinimizeResult.WithSample, V>) {
             val r = qualify(candidate.assignment)
             val before = incumbent.current()
             if (!incumbents.isImproving(candidate.objective)) return
             val worker = workers[claim.arm]
             if (incumbent.offer(r.sample, candidate.objective) !is Publication.Installed) return
             claim.acceptedIncumbents++
-            run.endFeasibilityCoverage()
+            run.scheduler.endFeasibilityCoverage()
             val cutoffChanged = if (finiteCutoffConsumers && before != null) {
                 val previousCutoff = incumbents.bound(before)
                 val installedCutoff = incumbents.bound()
                 !previousCutoff.isFinite() || !installedCutoff.isFinite() ||
                     previousCutoff.toBits() != installedCutoff.toBits()
             } else true
-            run.incumbentImproved(cutoffChanged)
+            run.scheduler.incumbentImproved(cutoffChanged)
             run.incumbentAvailable(incumbent.current()?.version ?: 0)
             try {
                 acceptedVersion++
@@ -510,20 +505,20 @@ class Portfolio(
             }
             claim.improved = true
             if (before != null) {
-                run.recordAcceptedImprovement(claim)
+                run.scheduler.recordAcceptedImprovement(claim)
                 if (claim.hadIncumbent) {
                     val reward = incumbents.gain(before.objective, candidate.objective)
-                    run.ledgerFor(claim.arm).credit(claim.arm, Signal.Improvement, reward)
+                    run.scheduler.credit(claim.arm, Signal.Improvement, reward)
                 }
             } else if (!claim.foundFirst) {
                 claim.foundFirst = true
-                run.ledgerFor(claim.arm).credit(claim.arm, Signal.FirstSolution, 1.0)
+                run.scheduler.credit(claim.arm, Signal.FirstSolution, 1.0)
             }
         }
 
         // Check `claim`'s waiting candidate: refuted, it marks the arm faulty; verified, it goes to `install`. Checked
         // outside the lock: re-deriving a whole assignment is the costly part, and peers need not wait.
-        fun check(claim: Claim) {
+        fun check(claim: PortfolioClaim) {
             val candidate = pending[claim.arm] ?: return
             pending[claim.arm] = null
             val r = candidate.assignment
@@ -541,7 +536,7 @@ class Portfolio(
         // find it, and on a model whose incumbents come a millisecond apart a check on each one leaves the arm
         // verifying instead of searching. So the best candidate waits, and is checked once checks have taken no more
         // than `CHECK_SHARE` of the arm's time; whatever still waits is checked as the segment ends.
-        fun accept(claim: Claim, r: MinimizeResult.WithSample) {
+        fun accept(claim: PortfolioClaim, r: MinimizeResult.WithSample) {
             if (claim.fault != null) return
             val value = incumbents.valueOf(r) ?: return
             if (!incumbents.isImproving(value)) return
@@ -619,7 +614,7 @@ class Portfolio(
                         if (atomicHandle) run.locked { run.firstQuery(arm) }
                         offeredMillis = millis
                         val pausable = handle as? SlicePausableSearch
-                        val pause = pausable?.let { claim.decisionPause() }
+                        val pause = pausable?.let { claim.decisionPause(nodeBudget) }
                         when {
                             pause != null -> pausable.runSliceWithPause(run.token, millis, claim.handleNodes, pause) {
                                 accept(claim, it)
@@ -762,22 +757,13 @@ class Portfolio(
                     }
                     run.finish()
                 }
-                if (claim.foundFirst) run.startImprovementPhase()
-                if (claim.improved && (handle as? ReseedGuard)?.canContinuePreparation == true) {
-                    run.continuePreparation(arm)
-                }
-                if (terminal == null && !failed && (handle as? ReseedGuard)?.incumbentTrialPending == true) {
-                    run.continuePreparation(arm)
-                }
-                if (handle != null && terminal == null && !failed &&
-                    (openingConsumedSlice || handle.preparationPending ||
-                        (worker.family == ArmFamily.LocalSearch && stats?.ls?.moves?.sum == 0.0))
-                ) {
-                    run.revisitPreparation(arm)
+                if (claim.foundFirst) run.scheduler.startImprovementPhase()
+                if (handle != null && terminal == null && !failed) {
+                    run.scheduler.paused(claim, openingConsumedSlice, noMoves = stats?.ls?.moves?.sum == 0.0)
                 }
                 if (handle != null && (worker.family.observable || worker.restartingSearch) &&
                     terminal == null && !failed &&
-                    incumbent.current() != null && run.reseedAllowed(arm)
+                    incumbent.current() != null && run.scheduler.reseedAllowed(arm)
                 ) {
                     if (claim.improved) {
                         staleCredits[arm] = 0.0
@@ -868,79 +854,6 @@ class Portfolio(
         return if (reason == null) Verification.Accepted(Candidate(sample, value)) else Verification.Rejected(reason)
     }
 
-    private data class DecisionContinuation(
-        val arm: Int,
-        val search: ResumableSearch,
-        val ceiling: Long,
-        val decisionsPerWork: Double,
-    ) {
-        fun decisionDemand(work: Long): Long = minOf(ceiling, ceil(work * decisionsPerWork).toLong())
-    }
-
-    // A whole segment is the arm's share of the entire solve, run on a lane of its own until the run ends.
-    private inner class Claim(
-        val arm: Int,
-        val probing: Boolean,
-        val sliceMillis: Long,
-        val sliceWork: Long,
-        val whole: Boolean = false,
-        val probeFraction: Double = 1.0,
-        val preparationRevisit: Boolean = false,
-        val segment: Long = 0L,
-        private val decisionReserve: Long? = null,
-    ) {
-        // A negative allowance leaves the bound to the run's token.
-        val handleNodes: Long get() = if (whole) -1L else sliceWork
-
-        fun decisionPause(): Cancellation? {
-            val reserve = decisionReserve ?: return null
-            val budget = checkNotNull(nodeBudget)
-            return Cancellation { budget.decisionsLeft() <= reserve }
-        }
-
-        val started = runTimeSource.markNow()
-
-        var indeterminate = false
-        var verificationWork = 0L
-            private set
-        var checkingNanos = 0L
-        var closedProof = false
-        var acceptedIncumbents = 0L
-        var initializationNanos = 0L
-        var initializationWork = 0L
-        var selectedPhase = PortfolioPhase.FEASIBILITY
-        var includesWorkRepayment = false
-        var decisionStart = 0L
-        var continuationCeiling = 0L
-
-        fun verified(verdict: Verification<*, *>?) {
-            if (verdict != null && verificationWork < Long.MAX_VALUE) verificationWork++
-            when (verdict) {
-                is Verification.Rejected -> fault = "claimed evidence the problem refutes: ${verdict.reason}"
-                is Verification.Indeterminate -> indeterminate = true
-                else -> Unit
-            }
-        }
-
-        var hadIncumbent = false
-        var preparing = false
-        var trialTime = Duration.ZERO
-        var improved = false
-        var foundFirst = false
-
-        // Why the segment's claim was refuted, when it was; the arm is quarantined as the segment settles.
-        var fault: String? = null
-
-        private var nextCheck = runTimeSource.markNow()
-
-        fun checkDue(): Boolean = nextCheck.hasPassedNow()
-
-        // Defers the next check until checking has used no more than CHECK_SHARE of the time.
-        fun checked(cost: Duration) {
-            nextCheck = runTimeSource.markNow() + cost * ((1.0 - CHECK_SHARE) / CHECK_SHARE)
-        }
-    }
-
     // The state one `solve` or `minimize` call shares across its lanes. Everything but the handles is touched under
     // locked; a handle is advanced only by the lane holding its arm; preparation hints are read only while the arm
     // is idle.
@@ -951,13 +864,12 @@ class Portfolio(
         reserveByNodeBudget: Boolean = false,
     ) {
         private var availability: ((Int) -> Boolean)? = null
-        private val earlyCoreTrials = workers.indices.filter { workers[it].earlyCoreTrial }
         private val observedContinuations = if (onProgress == null) null else BooleanArray(workers.size)
         val exits = if (workerExitReporting) onProgress?.let { PortfolioExitObservations(workers.size) } else null
 
         @Suppress("LongParameterList")
         fun observeContinuation(
-            claim: Claim, handle: ResumableSearch?, retained: Boolean, work: Long, offeredMillis: Long?,
+            claim: PortfolioClaim, handle: ResumableSearch?, retained: Boolean, work: Long, offeredMillis: Long?,
             terminal: MinimizeResult?, failure: Throwable?,
         ) {
             val observer = onProgress ?: return
@@ -994,21 +906,9 @@ class Portfolio(
             override val stopPolling get() = cancellation.stopPolling
         }
         val token: ExecutionControl = external.alsoStoppedBy(stopped)
-        private val earnable = workers.map { it.signals }
-        val ledger = RewardLedger(workers.size) { arm, signal ->
-            !workers[arm].auxiliaryProof && signal in earnable[arm]
-        }
-        private val proofLedger = if (workers.any { it.auxiliaryProof }) {
-            RewardLedger(workers.size) { arm, signal -> workers[arm].auxiliaryProof && signal in earnable[arm] }
-        } else null
-
-        fun ledgerFor(arm: Int): RewardLedger = if (workers[arm].auxiliaryProof) checkNotNull(proofLedger) else ledger
-        private val proofProgress = proofLedger?.let { ProgressCredit(workers.size) }
-        private val progress = ProgressCredit(workers.size)
         val log = ScheduleLog(workers)
         private val progressLog = log.progress
         private val queried = BooleanArray(workers.size)
-        private val recorded = BooleanArray(workers.size)
         private val readVersions = LongArray(workers.size) { -1L }
         private var initialIncumbentVersion = 0L
         private var incumbentAvailabilityObserved = false
@@ -1035,6 +935,9 @@ class Portfolio(
         }
 
         fun firstQuery(arm: Int) {
+            if (handles[arm] is ResumableSearch && !snapshots[arm].hasResumableSearch) {
+                snapshots[arm] = ArmSnapshot(hasResumableSearch = true)
+            }
             if (queried[arm]) return
             queried[arm] = true
             lifecycle(arm, PortfolioLifecycleKind.FIRST_QUERY)
@@ -1058,107 +961,31 @@ class Portfolio(
         private val liveStats = arrayOfNulls<SolveStats>(workers.size)
         private val busy = BooleanArray(workers.size)
         private val retired = BooleanArray(workers.size)
-        private val firstWitnessArms = workers.indices.filter { workers[it].firstWitnessOnly }
         private var remaining = workers.size
-        private val probed = BooleanArray(workers.size)
+        private val snapshots = Array(workers.size) { ArmSnapshot() }
+        val scheduler = PortfolioScheduler(
+            SchedulingRoster(workers.map { it.schedulingArm() }, snapshots, busy, retired),
+            SchedulerSettings(
+                SliceLimits(baseSliceMillis, maxSliceMillis, baseSliceWork, maxSliceWork, sliceGrowth),
+                runTimeSource, lanes, workScheduled, diagnostics, profile, phaseRetention, minShares,
+                reserveBeforeIncumbentOnly = reserveBeforeIncumbentOnly,
+                reserveByNodeBudget = reserveByNodeBudget,
+                improvementProofShare = improvementProofShare,
+                initialProbeWeights = initialProbeWeights,
+                incumbentProbeArms = incumbentProbeArms,
+                nodeBudget = nodeBudget,
+            ),
+            bandit,
+        ) { progress ->
+            progressLog.record(progress, progress.checkingNanos)
+            onProgress?.invoke(PortfolioEvent.Progressed(progress))
+        }
+
+        val allRetired: Boolean get() = remaining == 0
+        val workLimitReached: Boolean get() = locked { scheduler.workLimitReached }
 
         init {
             require(!workScheduled || lanes == 1) { "reproducible scheduling requires one lane" }
-        }
-
-        private val productive = BooleanArray(workers.size)
-        private val trialStarted = BooleanArray(workers.size)
-
-        // Auxiliary incumbent trials must be able to complete private setup without exhausting
-        // their separate bounded search evaluation or growing the ordinary slice ladder.
-        private val trialPreparationTime = Array(workers.size) { Duration.ZERO }
-        private val preparationTimeLimit = baseSliceMillis.milliseconds * AUXILIARY_PREPARATION_ALLOWANCES
-        private val trialSearchWork = LongArray(workers.size)
-        private val trialPreparationWork = LongArray(workers.size)
-        private val trialSearchTime = Array(workers.size) { Duration.ZERO }
-        private val trialTimeLimit = baseSliceMillis.milliseconds * AUXILIARY_SEARCH_TIME_ALLOWANCES
-        private val trialWorkLimit = maxSliceWork.coerceAtMost(Long.MAX_VALUE / AUXILIARY_SEARCH_WORK_ALLOWANCES) *
-            AUXILIARY_SEARCH_WORK_ALLOWANCES
-        private val preparationRevisits = BooleanArray(workers.size)
-        private var continuingPreparation = -1
-        private var nextPreparationArm = 0
-
-        private val armNanos = LongArray(workers.size)
-        private val activeSince = arrayOfNulls<TimeMark>(workers.size)
-        private val armWork = DoubleArray(workers.size)
-        private val siblingWork = LongArray(workers.size)
-
-        // The bounded early trial needs initial coverage once, across incumbent and proof-slice accounting resets.
-        private val initialCoreCoverage = LongArray(workers.size)
-        private var proofStarted = false
-        private var totalNanos = 0L
-        private var chargedWork = 0L
-        private var segmentIndex = 0L
-        private var numericalContinuationArm: Int? = null
-        private var numericalContinuationEligibleAt = Long.MAX_VALUE
-        private var numericalContinuationQueued = false
-        private var numericalContinuationOffered = false
-        private var numericalContinuationSatisfiedOrdinarily = false
-        private var slice = baseSliceMillis
-        private var sliceWork = baseSliceWork
-        private val families = FamilyPolicy(bandit.random, profile?.let(FamilyPrior::of) ?: FamilyPrior.UNIFORM)
-        private var improving = false
-        private var feasibilityComplete = false
-        private var incumbentElapsed: DoubleArray? = null
-        private var cutoffElapsed: DoubleArray? = null
-
-        private val continuationBudget = nodeBudget.takeIf { lanes == 1 && diagnostics == null }
-        private var decisionContinuation: DecisionContinuation? = null
-        private val reservedBudget = continuationBudget.takeIf { reserveByNodeBudget && minShares.isNotEmpty() }
-        private val armNodeCharges = reservedBudget?.let { LongArray(workers.size) }
-        private var totalNodeCharges = 0L
-
-        fun recordAcceptedImprovement(claim: Claim) {
-            val budget = continuationBudget ?: return
-            decisionContinuation = null
-            claim.continuationCeiling = (budget.decisionsLeft() * (1.0 - improvementProofShare)).toLong()
-        }
-
-        // A decision-heavy productive slice estimates the next turn's decision demand. Reserve
-        // only discretionary decisions, after the retained proof share, and only for the same handle.
-        private fun recordDecisionContinuation(claim: Claim, work: Long) {
-            if (claim.continuationCeiling <= 0L || work <= 0L || claim.fault != null) return
-            val worker = workers[claim.arm]
-            if (worker.family != ArmFamily.Backtrack || worker.auxiliaryProof) return
-            val search = handles[claim.arm] as? SlicePausableSearch ?: return
-            val decisions = checkNotNull(continuationBudget).spent - claim.decisionStart
-            if (search.isDone || decisions <= work - decisions) return
-            decisionContinuation = DecisionContinuation(claim.arm, search, claim.continuationCeiling,
-                decisions.toDouble() / work)
-        }
-
-        fun endFeasibilityCoverage() {
-            feasibilityComplete = true
-        }
-
-        fun incumbentImproved(cutoffChanged: Boolean = true) {
-            val elapsed = DoubleArray(workers.size) { elapsedNanos(it) }
-            incumbentElapsed = elapsed
-            if (cutoffChanged || cutoffElapsed == null) cutoffElapsed = elapsed
-        }
-
-        private fun elapsedNanos(arm: Int): Double =
-            if (workScheduled) armWork[arm] else
-                armNanos[arm].toDouble() + (activeSince[arm]?.elapsedNow()?.inWholeNanoseconds ?: 0L)
-
-        val allRetired: Boolean get() = remaining == 0
-        val workLimitReached: Boolean get() = diagnostics?.let { chargedWork >= it.workLimit } == true
-
-        fun continuePreparation(arm: Int) {
-            continuingPreparation = arm
-        }
-
-        fun reseedAllowed(arm: Int): Boolean = !retired[arm] &&
-            !(feasibilityComplete && workers[arm].firstWitnessOnly) &&
-            !(improving && arm in incumbentProbeArms && !productive[arm])
-
-        fun revisitPreparation(arm: Int) {
-            if (!improving) preparationRevisits[arm] = true
         }
 
         fun <T> locked(action: () -> T): T = lock.withLock { action() }
@@ -1167,7 +994,7 @@ class Portfolio(
         fun finish() = stopped.store(true)
 
         // Rethrows the first failure a lane hit after closing every open handle, a close failure suppressed into it.
-        fun execute(segment: (Claim) -> Unit) {
+        fun execute(segment: (PortfolioClaim) -> Unit) {
             var failure: Throwable? = null
             try {
                 for ((arm, worker) in workers.withIndex()) {
@@ -1220,7 +1047,7 @@ class Portfolio(
                     remaining == 0 -> "retired"
                     workLimitReached -> "work-limit"
                     else -> "external-stop"
-                }, chargedWork)
+                }, locked { scheduler.chargedWork })
                 diagnostics?.onEvent?.invoke(finished)
                 onProgress?.invoke(finished)
             } catch (reporting: Throwable) {
@@ -1238,9 +1065,9 @@ class Portfolio(
             finish()
         }
 
-        private fun lane(index: Int, segment: (Claim) -> Unit) {
+        private fun lane(index: Int, segment: (PortfolioClaim) -> Unit) {
             try {
-                while (!token() && (diagnostics == null || chargedWork < diagnostics.workLimit)) {
+                while (!token()) {
                     val claim = claim(index) ?: break
                     val started = runTimeSource.markNow()
                     var segmentFailure: Throwable? = null
@@ -1254,15 +1081,8 @@ class Portfolio(
                         val spent = started.elapsedNow().inWholeNanoseconds
                         locked {
                             busy[claim.arm] = false
-                            activeSince[claim.arm] = null
-                            armNanos[claim.arm] += spent
+                            scheduler.finish(claim, spent)
                             progressLog.active(claim.arm, spent)
-                            totalNanos += spent
-                            if (reservedBudget != null && armNodeCharges != null) {
-                                val charged = reservedBudget.spent - claim.decisionStart
-                                armNodeCharges[claim.arm] += charged
-                                totalNodeCharges += charged
-                            }
                         }
                     } catch (failure: Throwable) {
                         val primary = segmentFailure ?: throw failure
@@ -1274,285 +1094,37 @@ class Portfolio(
             }
         }
 
-        // With a lane for every arm, each lane keeps its own arm. Otherwise every arm first runs one base slice in
-        // order, early core trials before heuristic probes, and the policy then picks among free arms. Improvement
-        // variants are admitted at the first incumbent, or when the initial pool retires.
-        private fun claim(lane: Int): Claim? = locked {
-            if (feasibilityComplete) {
-                for (arm in firstWitnessArms) if (!busy[arm]) retire(arm, "first-witness")
-            }
+        private fun claim(lane: Int): PortfolioClaim? = locked {
+            if (scheduler.workLimitReached) return@locked null
+            for (decision in scheduler.retirements()) retire(decision.arm, decision.cause)
             if (remaining == 0) return@locked null
-            val dedicated = diagnostics == null && lanes == workers.size && workers.none { it.startAfterIncumbent }
-            val eligible = eligibleArms().let { arms -> availability?.let { arms.filter(it) } ?: arms }
-            val earlyCore = if (dedicated) null else earlyCoreTrials.firstOrNull {
-                it in eligible && !busy[it] && !retired[it]
-            }
-            val probe = if (dedicated) null else eligible.filter { !probed[it] && !busy[it] && !retired[it] }
-                .minByOrNull { if (workers[it].auxiliaryProof) 1 else 0 }
-            val unprobed = eligible.any { !probed[it] && !retired[it] }
-            val revisit = if (dedicated || earlyCore != null || improving || unprobed) {
-                null
-            } else {
-                eligible.filter { preparationRevisits[it] && !busy[it] && !retired[it] }
-                    .minByOrNull { (it - nextPreparationArm + workers.size) % workers.size }
-            }
-            val owed = if (dedicated || earlyCore != null || probe != null) null
-            else owedArm(eligible) ?: owedCompleteArm(eligible)
-            val priority = when {
-                dedicated -> lane
-
-                earlyCore != null -> earlyCore
-
-                probe != null -> probe
-
-                owed != null -> owed
-
-                revisit != null -> revisit
-
-                else -> priorityPick(eligible)
-            }
-            val continuation = if (priority != null) null else decisionContinuation?.takeIf {
-                it.arm in eligible && !retired[it.arm] && !busy[it.arm] && handles[it.arm] === it.search
-            }
-            val resumptionWork = grow(sliceWork, maxSliceWork)
-            val reserve = continuation?.decisionDemand(resumptionWork)
-            val funded = reserve != null && checkNotNull(continuationBudget).decisionsLeft() <= reserve
-            val arm = priority ?: (if (funded) continuation.arm else null) ?: policyPick(eligible)
-            if (arm < 0 || retired[arm] || busy[arm]) return@locked null
-            if (decisionContinuation?.arm == arm) decisionContinuation = null
-            if (arm == numericalContinuationArm) {
-                numericalContinuationArm = null
-                numericalContinuationSatisfiedOrdinarily = !numericalContinuationOffered
-            }
-            val initialProbe = !dedicated && !probed[arm]
-            if (initialProbe) probed[arm] = true
-            val revisiting = !dedicated && !improving && earlyCore == null && probe == null && preparationRevisits[arm]
-            if (revisiting) {
-                preparationRevisits[arm] = false
-                nextPreparationArm = (arm + 1) % workers.size
-            }
-            val auxiliary = improving && arm in incumbentProbeArms && !productive[arm]
-            val probing = initialProbe || (auxiliary && !trialStarted[arm])
-            val fundedCoverage = fundedCore() != null && isCoreCoverageWorker(arm)
-            val baseAllowance = probing || revisiting || workers[arm].auxiliaryProof || fundedCoverage
-            val continuingCore = workers[arm].auxiliaryProof &&
-                (liveStats[arm]?.coreGuided?.continuationGrants ?: 0L) > 0L
-            val twiceBase = saturatedAdd(baseSliceWork, baseSliceWork)
-            val continuationWork = minOf(maxSliceWork, saturatedAdd(twiceBase, twiceBase))
-            val ordinaryAllowance = when {
-                continuingCore -> maxOf(sliceWork, continuationWork)
-                baseAllowance -> baseSliceWork
-                funded -> resumptionWork
-                else -> sliceWork
-            }
-            val allowance = if (diagnostics == null) ordinaryAllowance else
-                minOf(ordinaryAllowance, diagnostics.workLimit - chargedWork)
-            val time = if (baseAllowance && !continuingCore) baseSliceMillis else slice
-            val remainingTime = if ((handles[arm] as? ResumableSearch)?.preparationPending != false) {
-                preparationTimeLimit - trialPreparationTime[arm]
-            } else trialTimeLimit - trialSearchTime[arm]
-            busy[arm] = true
-            activeSince[arm] = runTimeSource.markNow()
-            Claim(
-                arm,
-                probing,
-                if (auxiliary) minOf(time, remainingTime.inWholeMilliseconds.coerceAtLeast(1L)) else time,
-                if (auxiliary) minOf(allowance, trialWorkLimit - trialSearchWork[arm]) else allowance,
-                whole = dedicated,
-                probeFraction = if (probing) initialProbeFraction(arm,
-                    eligible.filter { !workers[it].auxiliaryProof }, initialProbeWeights) else 1.0,
-                preparationRevisit = revisiting,
-                segment = segmentIndex++,
-                decisionReserve = reserve?.takeIf { arm != continuation.arm },
-            ).also { claim ->
-                claim.decisionStart = continuationBudget?.spent ?: 0L
-                claim.selectedPhase = if (feasibilityComplete) PortfolioPhase.IMPROVEMENT
-                else PortfolioPhase.FEASIBILITY
-                diagnostics?.onEvent?.invoke(PortfolioEvent.Selected(claim.segment, arm, workers[arm].label,
-                    claim.sliceWork))
-            }
+            val claim = scheduler.claim(lane, availability) ?: return@locked null
+            busy[claim.arm] = true
+            diagnostics?.onEvent?.invoke(PortfolioEvent.Selected(claim.segment, claim.arm,
+                workers[claim.arm].label, claim.sliceWork))
+            claim
         }
 
-        private fun fundedCore(): Int? = if (lanes != 1 || workScheduled) null else workers.indices.firstOrNull {
-            !retired[it] && workers[it].auxiliaryProof &&
-                (liveStats[it]?.coreGuided?.continuationGrants ?: 0L) > 0L
+        private fun snapshot(claim: PortfolioClaim, failed: Boolean): ArmSnapshot {
+            val arm = claim.arm
+            val handle = handles[arm]
+            val guard = if (failed) null else handle as? ReseedGuard
+            val search = handle as? ResumableSearch
+            return ArmSnapshot(
+                canContinuePreparation = guard?.canContinuePreparation == true,
+                incumbentTrialPending = guard?.incumbentTrialPending == true,
+                preparationPending = failed || search?.preparationPending != false,
+                bootstrapPending = (handle as? IncumbentBootstrapSearch)?.bootstrapPending == true,
+                hasResumableSearch = search != null,
+                canResumeDecisions = !failed && claim.continuationCeiling > 0L &&
+                    search is SlicePausableSearch && !search.isDone,
+                coreContinuationGrants = liveStats[arm]?.coreGuided?.continuationGrants ?: 0L,
+            )
         }
 
-        private fun isCoreCoverageWorker(arm: Int): Boolean = workers[arm].family == ArmFamily.Backtrack &&
-            !workers[arm].auxiliaryProof && !workers[arm].improvementOnly
-
-        private fun eligibleArms(): List<Int> {
-            val available = workers.indices.filter { !workers[it].startAfterIncumbent || feasibilityComplete }
-            val first = available.filter { !workers[it].improvementOnly }
-            val eligible = if (improving || first.all { retired[it] }) available else first
-            val complete = first.filter(::isCoreCoverageWorker)
-            val covered = if (proofStarted) {
-                val active = complete.filter { !retired[it] }
-                var needed = active.fold(0L) { work, _ -> work + minOf(baseSliceWork, Long.MAX_VALUE - work) }
-                for (arm in active) needed -= minOf(needed, siblingWork[arm])
-                needed == 0L
-            } else complete.all { retired[it] || siblingWork[it] >= baseSliceWork }
-            val earlyCovered = complete.all { retired[it] || initialCoreCoverage[it] >= baseSliceWork }
-            return if (covered) eligible else eligible.filter {
-                !workers[it].auxiliaryProof || (earlyCovered &&
-                    (workers[it].earlyCoreTrial || (!proofStarted && workers[it].retainInitialProofCoverage)))
-            }
-        }
-
-        private fun priorityPick(eligibleArms: List<Int>): Int? {
-            owedArm(eligibleArms)?.let { return it }
-            owedCompleteArm(eligibleArms)?.let { return it }
-            val funded = fundedCore()
-            if (funded != null && funded !in eligibleArms) {
-                eligibleArms.filter {
-                    isCoreCoverageWorker(it) && !busy[it] && !retired[it]
-                }.minByOrNull { armWork[it] }?.let { return it }
-            }
-            eligibleArms.firstOrNull {
-                workers[it].auxiliaryProof && !busy[it] && !retired[it]
-            }?.let { return it }
-            if (improving) {
-                eligibleArms.firstOrNull {
-                    it in incumbentProbeArms && trialStarted[it] && !productive[it] && !busy[it] && !retired[it]
-                }?.let { return it }
-            }
-            owedProofArm(eligibleArms)?.let { return it }
-            val preparing = continuingPreparation
-            if (preparing >= 0 && !busy[preparing]) {
-                if (!retired[preparing] && preparing in eligibleArms &&
-                    (handles[preparing] as? ReseedGuard)?.let {
-                        it.canContinuePreparation || it.incumbentTrialPending
-                    } == true
-                ) return preparing
-                continuingPreparation = -1
-            }
-            val continuation = numericalContinuationArm
-            if (continuation != null && segmentIndex >= numericalContinuationEligibleAt &&
-                continuation in eligibleArms && !busy[continuation] && !retired[continuation]
-            ) {
-                numericalContinuationOffered = true
-                return continuation
-            }
-            return null
-        }
-
-        private fun policyPick(eligibleArms: List<Int>): Int {
-            val free = eligibleArms.filter { !busy[it] && !retired[it] }
-            if (free.isEmpty()) return -1
-            val present = free.mapTo(LinkedHashSet()) { policyFamily(it) }
-            val eligible = if (improving) present else present.filter { it != ArmFamily.Lns }.ifEmpty { present }
-            val family = families.choose(eligible)
-            val candidates = free.filter { policyFamily(it) == family }
-            // Complete-search progress can remain invisible until a leaf; shared deductions do not
-            // establish which search will reach the first witness.
-            if (!improving && !family.observable) return candidates.minBy { armWork[it] }
-            return armAmong(candidates)
-        }
-
-        private fun owedProofArm(eligibleArms: List<Int>): Int? {
-            val baseline = incumbentElapsed ?: return null
-            val active = eligibleArms.filter { !retired[it] && !workers[it].auxiliaryProof }
-            val complete = active.filter {
-                val worker = workers[it]
-                worker.family == ArmFamily.Backtrack && !worker.restartingSearch &&
-                    !worker.improvementOnly && worker.permitsSourceProofs && handles[it] is ResumableSearch &&
-                    !(it in incumbentProbeArms && !productive[it])
-            }
-            val free = complete.filter { !busy[it] }
-            if (free.isEmpty()) return null
-            val elapsed = active.associateWith { (elapsedNanos(it) - baseline[it]).coerceAtLeast(0.0) }
-            val total = elapsed.values.sum()
-            val cutoffBaseline = cutoffElapsed ?: baseline
-            if (cutoffBaseline === baseline) {
-                val owed = total * improvementProofShare / complete.size
-                return free.minBy { elapsed.getValue(it) }.takeIf { elapsed.getValue(it) < owed }
-            }
-            val cutoffTime = active.associateWith {
-                (elapsedNanos(it) - cutoffBaseline[it]).coerceAtLeast(0.0)
-            }
-            val cutoffTotal = cutoffTime.values.sum()
-            // Retained exhaustive traversal can close a proof without earning a progress signal.
-            // Fund it throughout the incumbent epoch so a long competing segment cannot consume its catch-up time.
-            val debt = free.associateWith { arm ->
-                val boundOnly = workers[arm].canonicalIncumbentIsCutoff
-                val available = if (boundOnly) cutoffTotal else total
-                val spent = (if (boundOnly) cutoffTime else elapsed).getValue(arm)
-                available * improvementProofShare / complete.size - spent
-            }
-            return free.maxBy { debt.getValue(it) }.takeIf { debt.getValue(it) > 0.0 }
-        }
-
-        private fun owedCompleteArm(eligibleArms: List<Int>): Int? {
-            if (feasibilityComplete) return null
-            val active = eligibleArms.filter { !retired[it] && !workers[it].auxiliaryProof }
-            val complete = active.filter { workers[it].family == ArmFamily.Backtrack }
-            val free = complete.filter { !busy[it] }
-            if (free.isEmpty()) return null
-            val elapsed = active.associateWith { elapsedNanos(it) }
-            // LNS and local search count as one feasibility family: an LNS bootstrap competes within local search.
-            val activeFamilyCount = active.map {
-                if (workers[it].family.observable) ArmFamily.LocalSearch else ArmFamily.Backtrack
-            }.distinct().size
-            val lag = if (workScheduled) baseSliceWork else baseSliceMillis.milliseconds.inWholeNanoseconds
-            val covered = (elapsed.values.sum() - lag).coerceAtLeast(0.0)
-            val owed = covered / activeFamilyCount / complete.size
-            return free.minBy { elapsed.getValue(it) }.takeIf { elapsed.getValue(it) < owed }
-        }
-
-        private fun policyFamily(arm: Int): ArmFamily {
-            val family = workers[arm].family
-            return if (!improving && family == ArmFamily.Lns &&
-                (handles[arm] as? IncumbentBootstrapSearch)?.bootstrapPending == true
-            ) {
-                ArmFamily.LocalSearch
-            } else {
-                family
-            }
-        }
-
-        // A policy that cannot be restricted to candidates is asked until it names one of them.
-        private fun armAmong(candidates: List<Int>): Int {
-            (bandit as? DiscountedThompson)?.let { return it.chooseAmong(candidates) }
-            repeat(workers.size) {
-                val chosen = bandit.choose()
-                if (chosen in candidates) return chosen
-            }
-            return candidates.first()
-        }
-
-        // Call under locked.
-        fun startImprovementPhase() {
-            improving = true
-            ledger.resetPhase()
-            proofLedger?.resetPhase()
-            (bandit as? DiscountedThompson)?.fade(phaseRetention)
-        }
-
-        private fun owedArm(eligibleArms: List<Int>): Int? {
-            if (minShares.isEmpty() || (improving && reserveBeforeIncumbentOnly)) return null
-            var owed: Int? = null
-            var deficit = 0.0
-            for (arm in eligibleArms) {
-                if (busy[arm] || retired[arm]) continue
-                val share = minShares[arm]
-                val short = when {
-                    workScheduled -> share * chargedWork - armWork[arm]
-                    armNodeCharges != null -> share * totalNodeCharges - armNodeCharges[arm]
-                    else -> share * totalNanos - armNanos[arm]
-                }
-                if (short > deficit) {
-                    owed = arm
-                    deficit = short
-                }
-            }
-            return owed
-        }
-
-        // A segment weighs the share of its slice it spent, so one cut short by a verdict counts as less evidence;
-        // a failed segment earns nothing and weighs a full one. Call under locked.
         @Suppress("LongParameterList")
         fun record(
-            claim: Claim,
+            claim: PortfolioClaim,
             stats: SolveStats?,
             cumulative: Boolean,
             newSearch: Boolean,
@@ -1562,126 +1134,26 @@ class Portfolio(
             phase: FailurePhase,
         ) {
             val arm = claim.arm
-            val account = ledgerFor(arm)
-            if (claim.closedProof) account.credit(arm, Signal.ProofClosure, 1.0)
-            siblingWork[arm] += minOf(work.coerceAtLeast(0L), Long.MAX_VALUE - siblingWork[arm])
-            initialCoreCoverage[arm] += minOf(work.coerceAtLeast(0L), Long.MAX_VALUE - initialCoreCoverage[arm])
-            val proofWork = workers[arm].auxiliaryProof && work > 0L
-            if ((!proofStarted && claim.improved) || proofWork) siblingWork.fill(0L)
-            if (proofWork) proofStarted = true
-            // A zero-work pause with no finer accounting still spends its offer. Repayment of
-            // earlier atomic overspend can use the whole offer without creating new charges.
-            val searchCharge = if (work > 0L || claim.includesWorkRepayment) work else claim.sliceWork
-            val checking = if (workScheduled) claim.verificationWork else 0L
-            val charge = searchCharge + minOf(checking, Long.MAX_VALUE - searchCharge)
-            armWork[arm] += charge
-            chargedWork += minOf(charge, Long.MAX_VALUE - chargedWork)
-            diagnostics?.onEvent?.invoke(PortfolioEvent.Charged(claim.segment, arm, work, checking, charge, failed))
-            val observer = if (workers[arm].auxiliaryProof) checkNotNull(proofProgress) else progress
-            if (newSearch) observer.startSearch(arm)
             if (stats != null) {
                 if (cumulative) {
                     liveStats[arm] = stats
                 } else {
                     completedStats[arm] = (completedStats[arm] ?: SolveStats.EMPTY).mergedWith(stats)
                 }
-                observer.observe(account, arm, stats)
-                if (!numericalContinuationQueued && lanes == 1 && diagnostics == null &&
-                    workers[arm].backtrackArm == BacktrackArm.LpDefault && !failed && claim.fault == null
-                ) {
-                    if (stats.lp.scheduling.hasVariableCommit) {
-                        numericalContinuationQueued = true
-                        numericalContinuationArm = arm
-                        // Give peers a chance to consume the slice's shared evidence.
-                        numericalContinuationEligibleAt = claim.segment + 2
-                    }
-                }
             }
+            snapshots[arm] = snapshot(claim, failed)
             contributions?.drain { kind, origin, amount ->
-                if (origin in workers.indices) ledgerFor(origin).credit(origin, kind.signal, amount)
+                if (origin in workers.indices) scheduler.credit(origin, kind.signal, amount)
             }
-            if (!failed) recordDecisionContinuation(claim, work)
-            val paidWork = if (!workScheduled) work else charge
-            val credit = account.pendingCreditOf(arm)
-            val earned = account.settle(arm, paidWork)
-            val settled = PortfolioProgress(arm,
-                if (claim.closedProof) PortfolioPhase.PROOF_CLOSURE else claim.selectedPhase,
-                work, claim.started.elapsedNow().inWholeNanoseconds, claim.verificationWork,
-                claim.improved, failed, credit, earned,
-                acceptedIncumbents = claim.acceptedIncumbents, refuted = claim.fault != null,
-                checkingNanos = claim.checkingNanos, initializationNanos = claim.initializationNanos,
-                initializationWork = claim.initializationWork,
-                constructionNanos = if (!recorded[arm]) workers[arm].constructionNanos else 0,
-                preparing = claim.preparing)
-            recorded[arm] = true
-            progressLog.record(settled, claim.checkingNanos)
-            onProgress?.invoke(PortfolioEvent.Progressed(settled))
-            val reward = if (failed || claim.fault != null) 0.0 else rewardFor(settled)
-            if ((!failed && claim.fault == null && earned > 0.0) || claim.improved) productive[arm] = true
-            val unproductiveTrial = claim.hadIncumbent && arm in incumbentProbeArms && !productive[arm] &&
-                !failed && claim.fault == null
-            if (unproductiveTrial) {
-                trialStarted[arm] = true
-                if (claim.preparing) {
-                    trialPreparationTime[arm] += claim.trialTime
-                    trialPreparationWork[arm] += minOf(charge, trialWorkLimit - trialPreparationWork[arm])
-                }
-                if (!claim.preparing) {
-                    trialSearchTime[arm] += claim.trialTime
-                    val trialWork = if (!workScheduled) work else charge
-                    if (trialWork > 0L) trialSearchWork[arm] += minOf(trialWork, trialWorkLimit - trialSearchWork[arm])
-                }
-            }
-            if (!unproductiveTrial && !workers[arm].auxiliaryProof) {
-                val weight = (if (failed) maxOf(paidWork, claim.sliceWork) else paidWork).toDouble() / claim.sliceWork
-                bandit.update(arm, reward, weight)
-                diagnostics?.onEvent?.invoke(PortfolioEvent.Rewarded(arm, reward, weight))
-                val family = policyFamily(arm)
-                val observableSearch = family.observable && work > 0L && !claim.preparing &&
-                    failure !is SearchInitializationCancelled
-                families.record(family, progressed = reward > 0.0, plateau = improving || observableSearch)
-            }
-            // Credit an arm earns while others run, from peers using what it shared, pays out now as one segment's
-            // evidence: an arm the policy has stopped picking would otherwise hold it forever.
-            for (other in workers.indices) {
-                val idleAccount = ledgerFor(other)
-                if (other == arm || busy[other] || retired[other] || !idleAccount.hasPending(other)) continue
-                val idleCredit = idleAccount.pendingCreditOf(other)
-                val idleProgress = PortfolioProgress(other,
-                    if (feasibilityComplete) PortfolioPhase.IMPROVEMENT else PortfolioPhase.FEASIBILITY,
-                    0, 0, 0, false, false, idleCredit, idleAccount.settleIdle(other, claim.sliceWork),
-                    idleCredit = true)
-                progressLog.record(idleProgress, 0)
-                onProgress?.invoke(PortfolioEvent.Progressed(idleProgress))
-                val idleReward = rewardFor(idleProgress)
-                if (idleProgress.ordinaryReward > 0.0) productive[other] = true
-                if (!workers[other].auxiliaryProof) {
-                    bandit.update(other, idleReward, 1.0)
-                    diagnostics?.onEvent?.invoke(PortfolioEvent.Rewarded(other, idleReward, 1.0))
-                }
-            }
-            log.record(arm, work, claim.started.elapsedNow().inWholeMilliseconds, reward, failed)
+            val settlement = scheduler.settle(claim, stats, newSearch, work, failed,
+                initializationCancelled = failure is SearchInitializationCancelled)
+            log.record(arm, work, claim.started.elapsedNow().inWholeMilliseconds, settlement.reward, failed)
             if (failed && failure != null && failure !is UnsoundnessException) log.failure(arm, failure, phase)
-            // The probe runs at the base slice for every arm, so its cost stays flat in the arm count.
-            if (!claim.probing && !claim.preparationRevisit && !unproductiveTrial &&
-                !workers[arm].auxiliaryProof
-            ) {
-                slice = grow(slice, maxSliceMillis)
-                sliceWork = grow(sliceWork, maxSliceWork)
-            }
-            val trialExit = when {
-                !unproductiveTrial -> null
-                trialSearchWork[arm] >= trialWorkLimit -> "trial-search-work"
-                workScheduled && trialPreparationWork[arm] >= trialWorkLimit -> "trial-preparation-work"
-                !workScheduled && trialSearchTime[arm] >= trialTimeLimit -> "trial-search-time"
-                !workScheduled && trialPreparationTime[arm] >= preparationTimeLimit -> "trial-preparation-time"
-                else -> null
-            }
-            if (trialExit != null) retire(arm, trialExit)
+            settlement.retirement?.let { retire(it.arm, it.cause) }
         }
 
         // Call under locked.
-        fun quarantine(claim: Claim) {
+        fun quarantine(claim: PortfolioClaim) {
             val worker = workers[claim.arm]
             log.fault(claim.arm)
             retire(claim.arm, "source-fault")
@@ -1692,7 +1164,6 @@ class Portfolio(
         fun retire(arm: Int, cause: String) {
             if (retired[arm]) return
             retired[arm] = true
-            if (decisionContinuation?.arm == arm) decisionContinuation = null
             lifecycle(arm, PortfolioLifecycleKind.RETIRED)
             emitExit(arm, cause)
             diagnostics?.onEvent?.invoke(PortfolioEvent.Retired(arm))
@@ -1707,19 +1178,13 @@ class Portfolio(
             observer(observations.event(arm, workers[arm].label, cause))
         }
 
-        fun folded(): SolveStats {
+        fun folded(): SolveStats = locked {
             val stats = (completedStats.filterNotNull() + liveStats.filterNotNull())
                 .fold(SolveStats.EMPTY) { acc, snapshot -> acc.mergedWith(snapshot) }
-            val lp = if (!numericalContinuationQueued) stats.lp else stats.lp.withPhases(
-                phases = stats.lp.phases + ("BRANCH_CONTINUATION_NODE" to LpPhaseStats(outcomes = mapOf(
-                    "QUEUED" to 1L, "OFFERED" to if (numericalContinuationOffered) 1L else 0L,
-                    "SATISFIED_ORDINARILY" to if (numericalContinuationSatisfiedOrdinarily) 1L else 0L,
-                ))),
-            )
-            return stats.copy(
-                lp = lp,
+            stats.copy(
+                lp = scheduler.foldedLp(stats.lp),
                 run = stats.run.copy(wallMs = started.elapsedNow().inWholeMilliseconds),
-                portfolio = log.stats(ledger, proofLedger ?: ledger).copy(
+                portfolio = log.stats(scheduler.ledger, scheduler.proofLedger).copy(
                     profile = profile, reseedStaleThreshold = reseedStaleThreshold,
                     baseSliceWork = baseSliceWork, maxSliceWork = maxSliceWork, sliceGrowth = sliceGrowth,
                     invocationNanos = epoch.elapsedNow().inWholeNanoseconds,
@@ -1729,6 +1194,12 @@ class Portfolio(
 
         fun closeHandle(arm: Int) {
             val handle = handles[arm] ?: return
+            snapshots[arm] = ArmSnapshot()
+            scheduler.handleClosed(arm)
+            dispose(arm, handle)
+        }
+
+        private fun dispose(arm: Int, handle: H) {
             val closingStarted = runTimeSource.markNow()
             val closed = runCatching { handle.close() }
             progressLog.disposed(arm, closingStarted.elapsedNow().inWholeNanoseconds)
@@ -1763,7 +1234,7 @@ class Portfolio(
                             emitExit(i, if (primaryFailure == null) "invocation-close" else "invocation-failure")
                         }
                     } finally {
-                        closeHandle(i)
+                        handles[i]?.let { dispose(i, it) }
                     }
                 } catch (failure: Throwable) {
                     val primary = closeFailure
@@ -1776,11 +1247,6 @@ class Portfolio(
                 primaryFailure.suppressPortfolioFailure(closeFailure)
             }
         }
-
-        private fun rewardFor(progress: PortfolioProgress): Double =
-            progress.ordinaryReward.also {
-                require(it.isFinite() && it in 0.0..1.0) { "portfolio reward must be finite and in [0, 1]" }
-            }
     }
 
     private fun retirementCause(failure: Throwable?): String = when (failure) {
@@ -1792,10 +1258,10 @@ class Portfolio(
     private fun instructionsFor(work: Long): Long = (work * lsInstructionsPerWork).toLong().coerceAtLeast(1L)
 
     // A whole segment runs until the run ends, so it has no allowance of its own.
-    private fun instructionsOf(claim: Claim): Long =
+    private fun instructionsOf(claim: PortfolioClaim): Long =
         if (claim.whole) Long.MAX_VALUE else instructionsFor(claim.sliceWork)
 
-    private fun countedWork(claim: Claim, stats: SolveStats?): Long {
+    private fun countedWork(claim: PortfolioClaim, stats: SolveStats?): Long {
         val worker = workers[claim.arm]
         val instructions = stats?.ls?.moves?.sum ?: 0.0
         return when {
@@ -1809,7 +1275,7 @@ class Portfolio(
         }
     }
 
-    private fun countedInstructions(claim: Claim, instructions: Double, auxiliaryWork: Long = 0L): Long {
+    private fun countedInstructions(claim: PortfolioClaim, instructions: Double, auxiliaryWork: Long = 0L): Long {
         val spent = (instructions / lsInstructionsPerWork).toLong()
         val native = when {
             claim.whole -> spent
@@ -1822,7 +1288,11 @@ class Portfolio(
 
     // The time slice, or probeSliceMillis for a counted arm's probe, capped at remainingShare of the time the run has
     // left so the probes and a few grown slices cannot spend a short budget before the policy gets to choose.
-    private fun segmentToken(worker: PortfolioWorker, cancellation: ExecutionControl, claim: Claim): ExecutionControl {
+    private fun segmentToken(
+        worker: PortfolioWorker,
+        cancellation: ExecutionControl,
+        claim: PortfolioClaim,
+    ): ExecutionControl {
         if (diagnostics != null || reproducible || cancellation.workScheduled()) return cancellation
         if (claim.whole) return cancellation
         val slice = if (claim.probing && worker.acceptsInstructionBudget) probeSliceMillis else claim.sliceMillis
@@ -1837,13 +1307,11 @@ class Portfolio(
     // Half the remaining time split between families, not arms: the policy shares time by family, and a share per
     // arm would chop a proof into pieces too short to finish. Each probe takes its probe-weighted share, so the
     // probes together never take more than half the run.
-    private fun remainingShare(claim: Claim): Double =
+    private fun remainingShare(claim: PortfolioClaim): Double =
         if (claim.probing) REMAINING_SHARE * claim.probeFraction else REMAINING_SHARE / familyCount
 
     private fun until(millis: Long): ExecutionControl =
         ExecutionControl.until(runTimeSource.markNow() + millis.milliseconds)
-
-    private fun grow(current: Long, cap: Long): Long = (current * sliceGrowth).toLong().coerceAtMost(cap)
 
     override fun close() {
         workers.forEach { runCatching { it.close() } }
@@ -1915,12 +1383,21 @@ internal fun Throwable.suppressPortfolioFailure(secondary: Throwable) {
 // The share of the time a run has left that its arms' next segments may take together; see `Portfolio.segmentToken`.
 private const val REMAINING_SHARE = 0.5
 
-private const val AUXILIARY_SEARCH_WORK_ALLOWANCES = 12
-private const val AUXILIARY_SEARCH_TIME_ALLOWANCES = 4
-private const val AUXILIARY_PREPARATION_ALLOWANCES = 12
-
-// Most of an arm's time incumbent checks may take; see `Portfolio.minimize`.
-private const val CHECK_SHARE = 0.2
-
 private fun ExecutionControl.alsoStoppedBy(flag: AtomicBoolean): ExecutionControl =
     withStopFlag( flag)
+
+private fun PortfolioWorker.schedulingArm() = SchedulingArm(
+    family = family,
+    signals = signals,
+    backtrackArm = backtrackArm,
+    auxiliaryProof = auxiliaryProof,
+    earlyCoreTrial = earlyCoreTrial,
+    retainInitialProofCoverage = retainInitialProofCoverage,
+    firstWitnessOnly = firstWitnessOnly,
+    startAfterIncumbent = startAfterIncumbent,
+    improvementOnly = improvementOnly,
+    restartingSearch = restartingSearch,
+    permitsSourceProofs = permitsSourceProofs,
+    canonicalIncumbentIsCutoff = canonicalIncumbentIsCutoff,
+    constructionNanos = constructionNanos,
+)
