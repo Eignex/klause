@@ -2029,7 +2029,7 @@ abstract interface com.eignex.klause.theory/TheoryEncoding { // com.eignex.klaus
 
     abstract fun conditional(com.eignex.klause.ir/PolynomialRealFormula, com.eignex.klause.ir/PolynomialExpression, com.eignex.klause.ir/PolynomialExpression): com.eignex.klause.ir/PolynomialExpression // com.eignex.klause.theory/TheoryEncoding.conditional|conditional(com.eignex.klause.ir.PolynomialRealFormula;com.eignex.klause.ir.PolynomialExpression;com.eignex.klause.ir.PolynomialExpression){}[0]
     abstract fun fixedBoolean(com.eignex.klause.ir/SourceBoolId): kotlin/Boolean? // com.eignex.klause.theory/TheoryEncoding.fixedBoolean|fixedBoolean(com.eignex.klause.ir.SourceBoolId){}[0]
-    abstract fun fixedInteger(com.eignex.klause.ir/SourceIntId): com.ionspin.kotlin.bignum.integer/BigInteger? // com.eignex.klause.theory/TheoryEncoding.fixedInteger|fixedInteger(com.eignex.klause.ir.SourceIntId){}[0]
+    abstract fun fixedInteger(com.eignex.klause.ir/SourceIntId): com.eignex.util.numbers/BigInt? // com.eignex.klause.theory/TheoryEncoding.fixedInteger|fixedInteger(com.eignex.klause.ir.SourceIntId){}[0]
     abstract fun integer(com.eignex.klause.ir/SourceIntId): com.eignex.klause.ir/PolynomialExpression // com.eignex.klause.theory/TheoryEncoding.integer|integer(com.eignex.klause.ir.SourceIntId){}[0]
     abstract fun linear(com.eignex.klause.ir/LinearForm) // com.eignex.klause.theory/TheoryEncoding.linear|linear(com.eignex.klause.ir.LinearForm){}[0]
     abstract fun polynomial(com.eignex.klause.ir/PolynomialRealFormula) // com.eignex.klause.theory/TheoryEncoding.polynomial|polynomial(com.eignex.klause.ir.PolynomialRealFormula){}[0]
@@ -3039,9 +3039,9 @@ sealed interface com.eignex.klause.ir/FloatSemantics { // com.eignex.klause.ir/F
 
 sealed interface com.eignex.klause.ir/IntegralConstants : com.eignex.klause.ir/LinearConstants { // com.eignex.klause.ir/IntegralConstants|null[0]
     abstract val exactBound // com.eignex.klause.ir/IntegralConstants.exactBound|{}exactBound[0]
-        abstract fun <get-exactBound>(): com.ionspin.kotlin.bignum.integer/BigInteger // com.eignex.klause.ir/IntegralConstants.exactBound.<get-exactBound>|<get-exactBound>(){}[0]
+        abstract fun <get-exactBound>(): com.eignex.util.numbers/BigInt // com.eignex.klause.ir/IntegralConstants.exactBound.<get-exactBound>|<get-exactBound>(){}[0]
 
-    abstract fun exactCoeff(kotlin/Int): com.ionspin.kotlin.bignum.integer/BigInteger // com.eignex.klause.ir/IntegralConstants.exactCoeff|exactCoeff(kotlin.Int){}[0]
+    abstract fun exactCoeff(kotlin/Int): com.eignex.util.numbers/BigInt // com.eignex.klause.ir/IntegralConstants.exactCoeff|exactCoeff(kotlin.Int){}[0]
 }
 
 sealed interface com.eignex.klause.ir/LinearConstants // com.eignex.klause.ir/LinearConstants|null[0]
@@ -3058,15 +3058,15 @@ sealed interface com.eignex.klause.ir/LongConstList : com.eignex.klause.ir/Const
 sealed interface com.eignex.klause.ir/PolynomialExpression { // com.eignex.klause.ir/PolynomialExpression|null[0]
     final class Constant : com.eignex.klause.ir/PolynomialExpression { // com.eignex.klause.ir/PolynomialExpression.Constant|null[0]
         final val denominator // com.eignex.klause.ir/PolynomialExpression.Constant.denominator|{}denominator[0]
-            final fun <get-denominator>(): com.ionspin.kotlin.bignum.integer/BigInteger // com.eignex.klause.ir/PolynomialExpression.Constant.denominator.<get-denominator>|<get-denominator>(){}[0]
+            final fun <get-denominator>(): com.eignex.util.numbers/BigInt // com.eignex.klause.ir/PolynomialExpression.Constant.denominator.<get-denominator>|<get-denominator>(){}[0]
         final val numerator // com.eignex.klause.ir/PolynomialExpression.Constant.numerator|{}numerator[0]
-            final fun <get-numerator>(): com.ionspin.kotlin.bignum.integer/BigInteger // com.eignex.klause.ir/PolynomialExpression.Constant.numerator.<get-numerator>|<get-numerator>(){}[0]
+            final fun <get-numerator>(): com.eignex.util.numbers/BigInt // com.eignex.klause.ir/PolynomialExpression.Constant.numerator.<get-numerator>|<get-numerator>(){}[0]
 
         final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.ir/PolynomialExpression.Constant.equals|equals(kotlin.Any?){}[0]
         final fun hashCode(): kotlin/Int // com.eignex.klause.ir/PolynomialExpression.Constant.hashCode|hashCode(){}[0]
 
         final object Companion { // com.eignex.klause.ir/PolynomialExpression.Constant.Companion|null[0]
-            final fun of(com.ionspin.kotlin.bignum.integer/BigInteger, com.ionspin.kotlin.bignum.integer/BigInteger = ...): com.eignex.klause.ir/PolynomialExpression.Constant // com.eignex.klause.ir/PolynomialExpression.Constant.Companion.of|of(com.ionspin.kotlin.bignum.integer.BigInteger;com.ionspin.kotlin.bignum.integer.BigInteger){}[0]
+            final fun of(com.eignex.util.numbers/BigInt, com.eignex.util.numbers/BigInt = ...): com.eignex.klause.ir/PolynomialExpression.Constant // com.eignex.klause.ir/PolynomialExpression.Constant.Companion.of|of(com.eignex.util.numbers.BigInt;com.eignex.util.numbers.BigInt){}[0]
         }
     }
 
@@ -4531,14 +4531,14 @@ sealed interface com.eignex.klause.solver.pipeline/OpenTheoryAssignment { // com
     }
 
     final class Rebuilt : com.eignex.klause.solver.pipeline/OpenTheoryAssignment { // com.eignex.klause.solver.pipeline/OpenTheoryAssignment.Rebuilt|null[0]
-        constructor <init>(com.eignex.klause.solver.pipeline/OpenTheoryAssignment, kotlin/BooleanArray, kotlin/Array<com.ionspin.kotlin.bignum.integer/BigInteger>?) // com.eignex.klause.solver.pipeline/OpenTheoryAssignment.Rebuilt.<init>|<init>(com.eignex.klause.solver.pipeline.OpenTheoryAssignment;kotlin.BooleanArray;kotlin.Array<com.ionspin.kotlin.bignum.integer.BigInteger>?){}[0]
+        constructor <init>(com.eignex.klause.solver.pipeline/OpenTheoryAssignment, kotlin/BooleanArray, kotlin/Array<com.eignex.util.numbers/BigInt>?) // com.eignex.klause.solver.pipeline/OpenTheoryAssignment.Rebuilt.<init>|<init>(com.eignex.klause.solver.pipeline.OpenTheoryAssignment;kotlin.BooleanArray;kotlin.Array<com.eignex.util.numbers.BigInt>?){}[0]
 
         final val base // com.eignex.klause.solver.pipeline/OpenTheoryAssignment.Rebuilt.base|{}base[0]
             final fun <get-base>(): com.eignex.klause.solver.pipeline/OpenTheoryAssignment // com.eignex.klause.solver.pipeline/OpenTheoryAssignment.Rebuilt.base.<get-base>|<get-base>(){}[0]
         final val bools // com.eignex.klause.solver.pipeline/OpenTheoryAssignment.Rebuilt.bools|{}bools[0]
             final fun <get-bools>(): kotlin/BooleanArray // com.eignex.klause.solver.pipeline/OpenTheoryAssignment.Rebuilt.bools.<get-bools>|<get-bools>(){}[0]
         final val ints // com.eignex.klause.solver.pipeline/OpenTheoryAssignment.Rebuilt.ints|{}ints[0]
-            final fun <get-ints>(): kotlin/Array<com.ionspin.kotlin.bignum.integer/BigInteger>? // com.eignex.klause.solver.pipeline/OpenTheoryAssignment.Rebuilt.ints.<get-ints>|<get-ints>(){}[0]
+            final fun <get-ints>(): kotlin/Array<com.eignex.util.numbers/BigInt>? // com.eignex.klause.solver.pipeline/OpenTheoryAssignment.Rebuilt.ints.<get-ints>|<get-ints>(){}[0]
 
         final fun boolValue(kotlin/Int): kotlin/Boolean // com.eignex.klause.solver.pipeline/OpenTheoryAssignment.Rebuilt.boolValue|boolValue(kotlin.Int){}[0]
         final fun intValue(kotlin/Int): kotlin/String // com.eignex.klause.solver.pipeline/OpenTheoryAssignment.Rebuilt.intValue|intValue(kotlin.Int){}[0]
@@ -7412,11 +7412,11 @@ final class com.eignex.klause.factor.arithmetic/ComparisonClause : com.eignex.kl
 }
 
 final class com.eignex.klause.factor.arithmetic/DivMod : com.eignex.klause.ir/Factor { // com.eignex.klause.factor.arithmetic/DivMod|null[0]
-    constructor <init>(kotlin/Int, com.ionspin.kotlin.bignum.integer/BigInteger, kotlin/Int, kotlin/Int, com.eignex.klause.factor.arithmetic/DivisionConvention = ...) // com.eignex.klause.factor.arithmetic/DivMod.<init>|<init>(kotlin.Int;com.ionspin.kotlin.bignum.integer.BigInteger;kotlin.Int;kotlin.Int;com.eignex.klause.factor.arithmetic.DivisionConvention){}[0]
+    constructor <init>(kotlin/Int, com.eignex.util.numbers/BigInt, kotlin/Int, kotlin/Int, com.eignex.klause.factor.arithmetic/DivisionConvention = ...) // com.eignex.klause.factor.arithmetic/DivMod.<init>|<init>(kotlin.Int;com.eignex.util.numbers.BigInt;kotlin.Int;kotlin.Int;com.eignex.klause.factor.arithmetic.DivisionConvention){}[0]
     constructor <init>(kotlin/Int, kotlin/Int, kotlin/Int, kotlin/Int, com.eignex.klause.factor.arithmetic/DivisionConvention = ...) // com.eignex.klause.factor.arithmetic/DivMod.<init>|<init>(kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int;com.eignex.klause.factor.arithmetic.DivisionConvention){}[0]
 
     final val constantDivisor // com.eignex.klause.factor.arithmetic/DivMod.constantDivisor|{}constantDivisor[0]
-        final fun <get-constantDivisor>(): com.ionspin.kotlin.bignum.integer/BigInteger? // com.eignex.klause.factor.arithmetic/DivMod.constantDivisor.<get-constantDivisor>|<get-constantDivisor>(){}[0]
+        final fun <get-constantDivisor>(): com.eignex.util.numbers/BigInt? // com.eignex.klause.factor.arithmetic/DivMod.constantDivisor.<get-constantDivisor>|<get-constantDivisor>(){}[0]
     final val convention // com.eignex.klause.factor.arithmetic/DivMod.convention|{}convention[0]
         final fun <get-convention>(): com.eignex.klause.factor.arithmetic/DivisionConvention // com.eignex.klause.factor.arithmetic/DivMod.convention.<get-convention>|<get-convention>(){}[0]
     final val dividend // com.eignex.klause.factor.arithmetic/DivMod.dividend|{}dividend[0]
@@ -7450,7 +7450,7 @@ final class com.eignex.klause.factor.arithmetic/ExactRealEquality : com.eignex.k
 }
 
 final class com.eignex.klause.factor.arithmetic/Linear : com.eignex.klause.ir/Factor, com.eignex.klause.ir/GuardedLinearRows, com.eignex.klause.ir/LinearRow { // com.eignex.klause.factor.arithmetic/Linear|null[0]
-    constructor <init>(kotlin/IntArray, kotlin/Array<com.ionspin.kotlin.bignum.integer/BigInteger>, com.eignex.klause.ir/LinearOp, com.ionspin.kotlin.bignum.integer/BigInteger) // com.eignex.klause.factor.arithmetic/Linear.<init>|<init>(kotlin.IntArray;kotlin.Array<com.ionspin.kotlin.bignum.integer.BigInteger>;com.eignex.klause.ir.LinearOp;com.ionspin.kotlin.bignum.integer.BigInteger){}[0]
+    constructor <init>(kotlin/IntArray, kotlin/Array<com.eignex.util.numbers/BigInt>, com.eignex.klause.ir/LinearOp, com.eignex.util.numbers/BigInt) // com.eignex.klause.factor.arithmetic/Linear.<init>|<init>(kotlin.IntArray;kotlin.Array<com.eignex.util.numbers.BigInt>;com.eignex.klause.ir.LinearOp;com.eignex.util.numbers.BigInt){}[0]
     constructor <init>(kotlin/IntArray, kotlin/DoubleArray, kotlin/IntArray, kotlin/DoubleArray, com.eignex.klause.ir/LinearOp, kotlin/Double, kotlin/Boolean = ...) // com.eignex.klause.factor.arithmetic/Linear.<init>|<init>(kotlin.IntArray;kotlin.DoubleArray;kotlin.IntArray;kotlin.DoubleArray;com.eignex.klause.ir.LinearOp;kotlin.Double;kotlin.Boolean){}[0]
     constructor <init>(kotlin/IntArray, kotlin/IntArray, com.eignex.klause.ir/LinearOp, kotlin/Int) // com.eignex.klause.factor.arithmetic/Linear.<init>|<init>(kotlin.IntArray;kotlin.IntArray;com.eignex.klause.ir.LinearOp;kotlin.Int){}[0]
     constructor <init>(kotlin/LongArray, kotlin/IntArray, com.eignex.klause.ir/LinearOp, kotlin/Long) // com.eignex.klause.factor.arithmetic/Linear.<init>|<init>(kotlin.LongArray;kotlin.IntArray;com.eignex.klause.ir.LinearOp;kotlin.Long){}[0]
@@ -7538,11 +7538,11 @@ final class com.eignex.klause.factor.arithmetic/Linear : com.eignex.klause.ir/Fa
 
     final object Companion { // com.eignex.klause.factor.arithmetic/Linear.Companion|null[0]
         final fun exact(kotlin/IntArray, kotlin.collections/List<com.eignex.util.numbers/BigFraction>, com.eignex.klause.ir/LinearOp, com.eignex.util.numbers/BigFraction, kotlin/Boolean = ..., com.eignex.klause.factor.arithmetic/Linear.Reification = ..., kotlin/Int = ...): com.eignex.klause.factor.arithmetic/Linear // com.eignex.klause.factor.arithmetic/Linear.Companion.exact|exact(kotlin.IntArray;kotlin.collections.List<com.eignex.util.numbers.BigFraction>;com.eignex.klause.ir.LinearOp;com.eignex.util.numbers.BigFraction;kotlin.Boolean;com.eignex.klause.factor.arithmetic.Linear.Reification;kotlin.Int){}[0]
-        final fun exactInterval(kotlin/IntArray, kotlin.collections/List<com.eignex.util.numbers/BigFraction>, com.eignex.util.numbers/BigFraction?, com.eignex.util.numbers/BigFraction?, kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Pair<com.ionspin.kotlin.bignum.integer/BigInteger, com.ionspin.kotlin.bignum.integer/BigInteger>? = ..., com.eignex.klause.factor.arithmetic/Linear.Reification = ..., kotlin/Int = ...): com.eignex.klause.factor.arithmetic/Linear // com.eignex.klause.factor.arithmetic/Linear.Companion.exactInterval|exactInterval(kotlin.IntArray;kotlin.collections.List<com.eignex.util.numbers.BigFraction>;com.eignex.util.numbers.BigFraction?;com.eignex.util.numbers.BigFraction?;kotlin.Boolean;kotlin.Boolean;kotlin.Pair<com.ionspin.kotlin.bignum.integer.BigInteger,com.ionspin.kotlin.bignum.integer.BigInteger>?;com.eignex.klause.factor.arithmetic.Linear.Reification;kotlin.Int){}[0]
+        final fun exactInterval(kotlin/IntArray, kotlin.collections/List<com.eignex.util.numbers/BigFraction>, com.eignex.util.numbers/BigFraction?, com.eignex.util.numbers/BigFraction?, kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Pair<com.eignex.util.numbers/BigInt, com.eignex.util.numbers/BigInt>? = ..., com.eignex.klause.factor.arithmetic/Linear.Reification = ..., kotlin/Int = ...): com.eignex.klause.factor.arithmetic/Linear // com.eignex.klause.factor.arithmetic/Linear.Companion.exactInterval|exactInterval(kotlin.IntArray;kotlin.collections.List<com.eignex.util.numbers.BigFraction>;com.eignex.util.numbers.BigFraction?;com.eignex.util.numbers.BigFraction?;kotlin.Boolean;kotlin.Boolean;kotlin.Pair<com.eignex.util.numbers.BigInt,com.eignex.util.numbers.BigInt>?;com.eignex.klause.factor.arithmetic.Linear.Reification;kotlin.Int){}[0]
         final fun implied(kotlin/Int, kotlin/LongArray, kotlin/IntArray, com.eignex.klause.ir/LinearOp, kotlin/Long): com.eignex.klause.factor.arithmetic/Linear // com.eignex.klause.factor.arithmetic/Linear.Companion.implied|implied(kotlin.Int;kotlin.LongArray;kotlin.IntArray;com.eignex.klause.ir.LinearOp;kotlin.Long){}[0]
         final fun real(kotlin/IntArray, kotlin/DoubleArray, kotlin/IntArray, kotlin/DoubleArray, com.eignex.klause.ir/LinearOp, kotlin/Double, kotlin/Boolean = ..., com.eignex.klause.factor.arithmetic/Linear.Reification = ..., kotlin/Int = ..., kotlin/IntArray = ..., kotlin/DoubleArray = ...): com.eignex.klause.factor.arithmetic/Linear // com.eignex.klause.factor.arithmetic/Linear.Companion.real|real(kotlin.IntArray;kotlin.DoubleArray;kotlin.IntArray;kotlin.DoubleArray;com.eignex.klause.ir.LinearOp;kotlin.Double;kotlin.Boolean;com.eignex.klause.factor.arithmetic.Linear.Reification;kotlin.Int;kotlin.IntArray;kotlin.DoubleArray){}[0]
         final fun realInterval(kotlin/IntArray, kotlin/DoubleArray, kotlin/IntArray, kotlin/DoubleArray, kotlin/Double?, kotlin/Double?, kotlin/Boolean = ..., kotlin/Boolean = ..., com.eignex.klause.factor.arithmetic/Linear.Reification = ..., kotlin/Int = ..., kotlin/IntArray = ..., kotlin/DoubleArray = ...): com.eignex.klause.factor.arithmetic/Linear // com.eignex.klause.factor.arithmetic/Linear.Companion.realInterval|realInterval(kotlin.IntArray;kotlin.DoubleArray;kotlin.IntArray;kotlin.DoubleArray;kotlin.Double?;kotlin.Double?;kotlin.Boolean;kotlin.Boolean;com.eignex.klause.factor.arithmetic.Linear.Reification;kotlin.Int;kotlin.IntArray;kotlin.DoubleArray){}[0]
-        final fun reified(kotlin/Int, kotlin/IntArray, kotlin/Array<com.ionspin.kotlin.bignum.integer/BigInteger>, com.eignex.klause.ir/LinearOp, com.ionspin.kotlin.bignum.integer/BigInteger): com.eignex.klause.factor.arithmetic/Linear // com.eignex.klause.factor.arithmetic/Linear.Companion.reified|reified(kotlin.Int;kotlin.IntArray;kotlin.Array<com.ionspin.kotlin.bignum.integer.BigInteger>;com.eignex.klause.ir.LinearOp;com.ionspin.kotlin.bignum.integer.BigInteger){}[0]
+        final fun reified(kotlin/Int, kotlin/IntArray, kotlin/Array<com.eignex.util.numbers/BigInt>, com.eignex.klause.ir/LinearOp, com.eignex.util.numbers/BigInt): com.eignex.klause.factor.arithmetic/Linear // com.eignex.klause.factor.arithmetic/Linear.Companion.reified|reified(kotlin.Int;kotlin.IntArray;kotlin.Array<com.eignex.util.numbers.BigInt>;com.eignex.klause.ir.LinearOp;com.eignex.util.numbers.BigInt){}[0]
         final fun reified(kotlin/Int, kotlin/IntArray, kotlin/DoubleArray, kotlin/IntArray, kotlin/DoubleArray, com.eignex.klause.ir/LinearOp, kotlin/Double, kotlin/Boolean = ...): com.eignex.klause.factor.arithmetic/Linear // com.eignex.klause.factor.arithmetic/Linear.Companion.reified|reified(kotlin.Int;kotlin.IntArray;kotlin.DoubleArray;kotlin.IntArray;kotlin.DoubleArray;com.eignex.klause.ir.LinearOp;kotlin.Double;kotlin.Boolean){}[0]
         final fun reified(kotlin/Int, kotlin/IntArray, kotlin/IntArray, com.eignex.klause.ir/LinearOp, kotlin/Int): com.eignex.klause.factor.arithmetic/Linear // com.eignex.klause.factor.arithmetic/Linear.Companion.reified|reified(kotlin.Int;kotlin.IntArray;kotlin.IntArray;com.eignex.klause.ir.LinearOp;kotlin.Int){}[0]
         final fun reified(kotlin/Int, kotlin/LongArray, kotlin/IntArray, com.eignex.klause.ir/LinearOp, kotlin/Long): com.eignex.klause.factor.arithmetic/Linear // com.eignex.klause.factor.arithmetic/Linear.Companion.reified|reified(kotlin.Int;kotlin.LongArray;kotlin.IntArray;com.eignex.klause.ir.LinearOp;kotlin.Long){}[0]
@@ -7732,7 +7732,7 @@ final class com.eignex.klause.factor.arithmetic/ReifiedCardinality : com.eignex.
 }
 
 final class com.eignex.klause.factor.arithmetic/ReifiedPseudoBoolean : com.eignex.klause.factor/ReifiedFactor, com.eignex.klause.ir/LinearRow { // com.eignex.klause.factor.arithmetic/ReifiedPseudoBoolean|null[0]
-    constructor <init>(kotlin/Int, kotlin/Array<com.ionspin.kotlin.bignum.integer/BigInteger>, kotlin/IntArray, com.eignex.klause.model/PbOp, com.ionspin.kotlin.bignum.integer/BigInteger) // com.eignex.klause.factor.arithmetic/ReifiedPseudoBoolean.<init>|<init>(kotlin.Int;kotlin.Array<com.ionspin.kotlin.bignum.integer.BigInteger>;kotlin.IntArray;com.eignex.klause.model.PbOp;com.ionspin.kotlin.bignum.integer.BigInteger){}[0]
+    constructor <init>(kotlin/Int, kotlin/Array<com.eignex.util.numbers/BigInt>, kotlin/IntArray, com.eignex.klause.model/PbOp, com.eignex.util.numbers/BigInt) // com.eignex.klause.factor.arithmetic/ReifiedPseudoBoolean.<init>|<init>(kotlin.Int;kotlin.Array<com.eignex.util.numbers.BigInt>;kotlin.IntArray;com.eignex.klause.model.PbOp;com.eignex.util.numbers.BigInt){}[0]
     constructor <init>(kotlin/Int, kotlin/LongArray, kotlin/IntArray, com.eignex.klause.model/PbOp, kotlin/Long) // com.eignex.klause.factor.arithmetic/ReifiedPseudoBoolean.<init>|<init>(kotlin.Int;kotlin.LongArray;kotlin.IntArray;com.eignex.klause.model.PbOp;kotlin.Long){}[0]
 
     final val activator // com.eignex.klause.factor.arithmetic/ReifiedPseudoBoolean.activator|{}activator[0]
@@ -7841,7 +7841,7 @@ final class com.eignex.klause.factor.bool/GaussianXor : com.eignex.klause.ir/Fac
 }
 
 final class com.eignex.klause.factor.bool/PseudoBoolean : com.eignex.klause.ir/Factor, com.eignex.klause.ir/LinearRow { // com.eignex.klause.factor.bool/PseudoBoolean|null[0]
-    constructor <init>(kotlin/Array<com.ionspin.kotlin.bignum.integer/BigInteger>, kotlin/IntArray, com.eignex.klause.model/PbOp, com.ionspin.kotlin.bignum.integer/BigInteger) // com.eignex.klause.factor.bool/PseudoBoolean.<init>|<init>(kotlin.Array<com.ionspin.kotlin.bignum.integer.BigInteger>;kotlin.IntArray;com.eignex.klause.model.PbOp;com.ionspin.kotlin.bignum.integer.BigInteger){}[0]
+    constructor <init>(kotlin/Array<com.eignex.util.numbers/BigInt>, kotlin/IntArray, com.eignex.klause.model/PbOp, com.eignex.util.numbers/BigInt) // com.eignex.klause.factor.bool/PseudoBoolean.<init>|<init>(kotlin.Array<com.eignex.util.numbers.BigInt>;kotlin.IntArray;com.eignex.klause.model.PbOp;com.eignex.util.numbers.BigInt){}[0]
     constructor <init>(kotlin/LongArray, kotlin/IntArray, com.eignex.klause.model/PbOp, kotlin/Long) // com.eignex.klause.factor.bool/PseudoBoolean.<init>|<init>(kotlin.LongArray;kotlin.IntArray;com.eignex.klause.model.PbOp;kotlin.Long){}[0]
 
     final val bound // com.eignex.klause.factor.bool/PseudoBoolean.bound|{}bound[0]
@@ -8931,10 +8931,10 @@ final class com.eignex.klause.formats.opb/OpbProblem : com.eignex.klause.ir/Sour
 }
 
 final class com.eignex.klause.formats.opb/OpbRelation { // com.eignex.klause.formats.opb/OpbRelation|null[0]
-    constructor <init>(kotlin.collections/List<com.eignex.klause.formats.opb/OpbTerm>, com.eignex.klause.model/PbOp, com.ionspin.kotlin.bignum.integer/BigInteger) // com.eignex.klause.formats.opb/OpbRelation.<init>|<init>(kotlin.collections.List<com.eignex.klause.formats.opb.OpbTerm>;com.eignex.klause.model.PbOp;com.ionspin.kotlin.bignum.integer.BigInteger){}[0]
+    constructor <init>(kotlin.collections/List<com.eignex.klause.formats.opb/OpbTerm>, com.eignex.klause.model/PbOp, com.eignex.util.numbers/BigInt) // com.eignex.klause.formats.opb/OpbRelation.<init>|<init>(kotlin.collections.List<com.eignex.klause.formats.opb.OpbTerm>;com.eignex.klause.model.PbOp;com.eignex.util.numbers.BigInt){}[0]
 
     final val bound // com.eignex.klause.formats.opb/OpbRelation.bound|{}bound[0]
-        final fun <get-bound>(): com.ionspin.kotlin.bignum.integer/BigInteger // com.eignex.klause.formats.opb/OpbRelation.bound.<get-bound>|<get-bound>(){}[0]
+        final fun <get-bound>(): com.eignex.util.numbers/BigInt // com.eignex.klause.formats.opb/OpbRelation.bound.<get-bound>|<get-bound>(){}[0]
     final val op // com.eignex.klause.formats.opb/OpbRelation.op|{}op[0]
         final fun <get-op>(): com.eignex.klause.model/PbOp // com.eignex.klause.formats.opb/OpbRelation.op.<get-op>|<get-op>(){}[0]
     final val terms // com.eignex.klause.formats.opb/OpbRelation.terms|{}terms[0]
@@ -8942,24 +8942,24 @@ final class com.eignex.klause.formats.opb/OpbRelation { // com.eignex.klause.for
 
     final fun component1(): kotlin.collections/List<com.eignex.klause.formats.opb/OpbTerm> // com.eignex.klause.formats.opb/OpbRelation.component1|component1(){}[0]
     final fun component2(): com.eignex.klause.model/PbOp // com.eignex.klause.formats.opb/OpbRelation.component2|component2(){}[0]
-    final fun component3(): com.ionspin.kotlin.bignum.integer/BigInteger // com.eignex.klause.formats.opb/OpbRelation.component3|component3(){}[0]
-    final fun copy(kotlin.collections/List<com.eignex.klause.formats.opb/OpbTerm> = ..., com.eignex.klause.model/PbOp = ..., com.ionspin.kotlin.bignum.integer/BigInteger = ...): com.eignex.klause.formats.opb/OpbRelation // com.eignex.klause.formats.opb/OpbRelation.copy|copy(kotlin.collections.List<com.eignex.klause.formats.opb.OpbTerm>;com.eignex.klause.model.PbOp;com.ionspin.kotlin.bignum.integer.BigInteger){}[0]
+    final fun component3(): com.eignex.util.numbers/BigInt // com.eignex.klause.formats.opb/OpbRelation.component3|component3(){}[0]
+    final fun copy(kotlin.collections/List<com.eignex.klause.formats.opb/OpbTerm> = ..., com.eignex.klause.model/PbOp = ..., com.eignex.util.numbers/BigInt = ...): com.eignex.klause.formats.opb/OpbRelation // com.eignex.klause.formats.opb/OpbRelation.copy|copy(kotlin.collections.List<com.eignex.klause.formats.opb.OpbTerm>;com.eignex.klause.model.PbOp;com.eignex.util.numbers.BigInt){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.formats.opb/OpbRelation.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // com.eignex.klause.formats.opb/OpbRelation.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // com.eignex.klause.formats.opb/OpbRelation.toString|toString(){}[0]
 }
 
 final class com.eignex.klause.formats.opb/OpbTerm { // com.eignex.klause.formats.opb/OpbTerm|null[0]
-    constructor <init>(com.ionspin.kotlin.bignum.integer/BigInteger, kotlin/IntArray) // com.eignex.klause.formats.opb/OpbTerm.<init>|<init>(com.ionspin.kotlin.bignum.integer.BigInteger;kotlin.IntArray){}[0]
+    constructor <init>(com.eignex.util.numbers/BigInt, kotlin/IntArray) // com.eignex.klause.formats.opb/OpbTerm.<init>|<init>(com.eignex.util.numbers.BigInt;kotlin.IntArray){}[0]
 
     final val coefficient // com.eignex.klause.formats.opb/OpbTerm.coefficient|{}coefficient[0]
-        final fun <get-coefficient>(): com.ionspin.kotlin.bignum.integer/BigInteger // com.eignex.klause.formats.opb/OpbTerm.coefficient.<get-coefficient>|<get-coefficient>(){}[0]
+        final fun <get-coefficient>(): com.eignex.util.numbers/BigInt // com.eignex.klause.formats.opb/OpbTerm.coefficient.<get-coefficient>|<get-coefficient>(){}[0]
     final val literals // com.eignex.klause.formats.opb/OpbTerm.literals|{}literals[0]
         final fun <get-literals>(): kotlin/IntArray // com.eignex.klause.formats.opb/OpbTerm.literals.<get-literals>|<get-literals>(){}[0]
 
-    final fun component1(): com.ionspin.kotlin.bignum.integer/BigInteger // com.eignex.klause.formats.opb/OpbTerm.component1|component1(){}[0]
+    final fun component1(): com.eignex.util.numbers/BigInt // com.eignex.klause.formats.opb/OpbTerm.component1|component1(){}[0]
     final fun component2(): kotlin/IntArray // com.eignex.klause.formats.opb/OpbTerm.component2|component2(){}[0]
-    final fun copy(com.ionspin.kotlin.bignum.integer/BigInteger = ..., kotlin/IntArray = ...): com.eignex.klause.formats.opb/OpbTerm // com.eignex.klause.formats.opb/OpbTerm.copy|copy(com.ionspin.kotlin.bignum.integer.BigInteger;kotlin.IntArray){}[0]
+    final fun copy(com.eignex.util.numbers/BigInt = ..., kotlin/IntArray = ...): com.eignex.klause.formats.opb/OpbTerm // com.eignex.klause.formats.opb/OpbTerm.copy|copy(com.eignex.util.numbers.BigInt;kotlin.IntArray){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.formats.opb/OpbTerm.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // com.eignex.klause.formats.opb/OpbTerm.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // com.eignex.klause.formats.opb/OpbTerm.toString|toString(){}[0]
@@ -9247,9 +9247,9 @@ final class com.eignex.klause.ir/IntBounds { // com.eignex.klause.ir/IntBounds|n
     final fun isOpenLower(kotlin/Int): kotlin/Boolean // com.eignex.klause.ir/IntBounds.isOpenLower|isOpenLower(kotlin.Int){}[0]
     final fun isOpenUpper(kotlin/Int): kotlin/Boolean // com.eignex.klause.ir/IntBounds.isOpenUpper|isOpenUpper(kotlin.Int){}[0]
     final fun lower(kotlin/Int): kotlin/Long // com.eignex.klause.ir/IntBounds.lower|lower(kotlin.Int){}[0]
-    final fun lowerAsBigInteger(kotlin/Int): com.ionspin.kotlin.bignum.integer/BigInteger? // com.eignex.klause.ir/IntBounds.lowerAsBigInteger|lowerAsBigInteger(kotlin.Int){}[0]
+    final fun lowerAsBigInteger(kotlin/Int): com.eignex.util.numbers/BigInt? // com.eignex.klause.ir/IntBounds.lowerAsBigInteger|lowerAsBigInteger(kotlin.Int){}[0]
     final fun upper(kotlin/Int): kotlin/Long // com.eignex.klause.ir/IntBounds.upper|upper(kotlin.Int){}[0]
-    final fun upperAsBigInteger(kotlin/Int): com.ionspin.kotlin.bignum.integer/BigInteger? // com.eignex.klause.ir/IntBounds.upperAsBigInteger|upperAsBigInteger(kotlin.Int){}[0]
+    final fun upperAsBigInteger(kotlin/Int): com.eignex.util.numbers/BigInt? // com.eignex.klause.ir/IntBounds.upperAsBigInteger|upperAsBigInteger(kotlin.Int){}[0]
 
     final object Companion // com.eignex.klause.ir/IntBounds.Companion|null[0]
 }
@@ -9284,12 +9284,12 @@ final class com.eignex.klause.ir/IntegerConstants : com.eignex.klause.ir/Integra
     final val coeffs // com.eignex.klause.ir/IntegerConstants.coeffs|{}coeffs[0]
         final fun <get-coeffs>(): kotlin/LongArray // com.eignex.klause.ir/IntegerConstants.coeffs.<get-coeffs>|<get-coeffs>(){}[0]
     final val exactBound // com.eignex.klause.ir/IntegerConstants.exactBound|{}exactBound[0]
-        final fun <get-exactBound>(): com.ionspin.kotlin.bignum.integer/BigInteger // com.eignex.klause.ir/IntegerConstants.exactBound.<get-exactBound>|<get-exactBound>(){}[0]
+        final fun <get-exactBound>(): com.eignex.util.numbers/BigInt // com.eignex.klause.ir/IntegerConstants.exactBound.<get-exactBound>|<get-exactBound>(){}[0]
     final val maxAbsCoeff // com.eignex.klause.ir/IntegerConstants.maxAbsCoeff|{}maxAbsCoeff[0]
         final fun <get-maxAbsCoeff>(): kotlin/Long // com.eignex.klause.ir/IntegerConstants.maxAbsCoeff.<get-maxAbsCoeff>|<get-maxAbsCoeff>(){}[0]
 
     final fun coeff(kotlin/Int): kotlin/Long // com.eignex.klause.ir/IntegerConstants.coeff|coeff(kotlin.Int){}[0]
-    final fun exactCoeff(kotlin/Int): com.ionspin.kotlin.bignum.integer/BigInteger // com.eignex.klause.ir/IntegerConstants.exactCoeff|exactCoeff(kotlin.Int){}[0]
+    final fun exactCoeff(kotlin/Int): com.eignex.util.numbers/BigInt // com.eignex.klause.ir/IntegerConstants.exactCoeff|exactCoeff(kotlin.Int){}[0]
 }
 
 final class com.eignex.klause.ir/LinearObjectiveSpec { // com.eignex.klause.ir/LinearObjectiveSpec|null[0]
@@ -9498,9 +9498,9 @@ final class com.eignex.klause.ir/ProblemSettings { // com.eignex.klause.ir/Probl
 
 final class com.eignex.klause.ir/QuadraticCoefficient { // com.eignex.klause.ir/QuadraticCoefficient|null[0]
     final val denominator // com.eignex.klause.ir/QuadraticCoefficient.denominator|{}denominator[0]
-        final fun <get-denominator>(): com.ionspin.kotlin.bignum.integer/BigInteger // com.eignex.klause.ir/QuadraticCoefficient.denominator.<get-denominator>|<get-denominator>(){}[0]
+        final fun <get-denominator>(): com.eignex.util.numbers/BigInt // com.eignex.klause.ir/QuadraticCoefficient.denominator.<get-denominator>|<get-denominator>(){}[0]
     final val numerator // com.eignex.klause.ir/QuadraticCoefficient.numerator|{}numerator[0]
-        final fun <get-numerator>(): com.ionspin.kotlin.bignum.integer/BigInteger // com.eignex.klause.ir/QuadraticCoefficient.numerator.<get-numerator>|<get-numerator>(){}[0]
+        final fun <get-numerator>(): com.eignex.util.numbers/BigInt // com.eignex.klause.ir/QuadraticCoefficient.numerator.<get-numerator>|<get-numerator>(){}[0]
 
     final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.ir/QuadraticCoefficient.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // com.eignex.klause.ir/QuadraticCoefficient.hashCode|hashCode(){}[0]
@@ -9511,7 +9511,7 @@ final class com.eignex.klause.ir/QuadraticCoefficient { // com.eignex.klause.ir/
         final val ZERO // com.eignex.klause.ir/QuadraticCoefficient.Companion.ZERO|{}ZERO[0]
             final fun <get-ZERO>(): com.eignex.klause.ir/QuadraticCoefficient // com.eignex.klause.ir/QuadraticCoefficient.Companion.ZERO.<get-ZERO>|<get-ZERO>(){}[0]
 
-        final fun of(com.ionspin.kotlin.bignum.integer/BigInteger, com.ionspin.kotlin.bignum.integer/BigInteger = ...): com.eignex.klause.ir/QuadraticCoefficient // com.eignex.klause.ir/QuadraticCoefficient.Companion.of|of(com.ionspin.kotlin.bignum.integer.BigInteger;com.ionspin.kotlin.bignum.integer.BigInteger){}[0]
+        final fun of(com.eignex.util.numbers/BigInt, com.eignex.util.numbers/BigInt = ...): com.eignex.klause.ir/QuadraticCoefficient // com.eignex.klause.ir/QuadraticCoefficient.Companion.of|of(com.eignex.util.numbers.BigInt;com.eignex.util.numbers.BigInt){}[0]
         final fun ofLong(kotlin/Long): com.eignex.klause.ir/QuadraticCoefficient // com.eignex.klause.ir/QuadraticCoefficient.Companion.ofLong|ofLong(kotlin.Long){}[0]
     }
 }
@@ -9663,9 +9663,9 @@ final class com.eignex.klause.ir/SemanticOverrides { // com.eignex.klause.ir/Sem
 
 final class com.eignex.klause.ir/SemanticRational : kotlin/Comparable<com.eignex.klause.ir/SemanticRational> { // com.eignex.klause.ir/SemanticRational|null[0]
     final val denominator // com.eignex.klause.ir/SemanticRational.denominator|{}denominator[0]
-        final fun <get-denominator>(): com.ionspin.kotlin.bignum.integer/BigInteger // com.eignex.klause.ir/SemanticRational.denominator.<get-denominator>|<get-denominator>(){}[0]
+        final fun <get-denominator>(): com.eignex.util.numbers/BigInt // com.eignex.klause.ir/SemanticRational.denominator.<get-denominator>|<get-denominator>(){}[0]
     final val numerator // com.eignex.klause.ir/SemanticRational.numerator|{}numerator[0]
-        final fun <get-numerator>(): com.ionspin.kotlin.bignum.integer/BigInteger // com.eignex.klause.ir/SemanticRational.numerator.<get-numerator>|<get-numerator>(){}[0]
+        final fun <get-numerator>(): com.eignex.util.numbers/BigInt // com.eignex.klause.ir/SemanticRational.numerator.<get-numerator>|<get-numerator>(){}[0]
 
     final fun compareTo(com.eignex.klause.ir/SemanticRational): kotlin/Int // com.eignex.klause.ir/SemanticRational.compareTo|compareTo(com.eignex.klause.ir.SemanticRational){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.ir/SemanticRational.equals|equals(kotlin.Any?){}[0]
@@ -9677,7 +9677,7 @@ final class com.eignex.klause.ir/SemanticRational : kotlin/Comparable<com.eignex
         final val ZERO // com.eignex.klause.ir/SemanticRational.Companion.ZERO|{}ZERO[0]
             final fun <get-ZERO>(): com.eignex.klause.ir/SemanticRational // com.eignex.klause.ir/SemanticRational.Companion.ZERO.<get-ZERO>|<get-ZERO>(){}[0]
 
-        final fun of(com.ionspin.kotlin.bignum.integer/BigInteger, com.ionspin.kotlin.bignum.integer/BigInteger = ...): com.eignex.klause.ir/SemanticRational // com.eignex.klause.ir/SemanticRational.Companion.of|of(com.ionspin.kotlin.bignum.integer.BigInteger;com.ionspin.kotlin.bignum.integer.BigInteger){}[0]
+        final fun of(com.eignex.util.numbers/BigInt, com.eignex.util.numbers/BigInt = ...): com.eignex.klause.ir/SemanticRational // com.eignex.klause.ir/SemanticRational.Companion.of|of(com.eignex.util.numbers.BigInt;com.eignex.util.numbers.BigInt){}[0]
         final fun ofLong(kotlin/Long): com.eignex.klause.ir/SemanticRational // com.eignex.klause.ir/SemanticRational.Companion.ofLong|ofLong(kotlin.Long){}[0]
     }
 }
@@ -9903,27 +9903,27 @@ final class com.eignex.klause.ir/WeightedClauseSource : com.eignex.klause.ir/Sou
 }
 
 final class com.eignex.klause.ir/WideConstants : com.eignex.klause.ir/IntegralConstants { // com.eignex.klause.ir/WideConstants|null[0]
-    constructor <init>(com.eignex.klause.ir/WideConsts, com.ionspin.kotlin.bignum.integer/BigInteger) // com.eignex.klause.ir/WideConstants.<init>|<init>(com.eignex.klause.ir.WideConsts;com.ionspin.kotlin.bignum.integer.BigInteger){}[0]
+    constructor <init>(com.eignex.klause.ir/WideConsts, com.eignex.util.numbers/BigInt) // com.eignex.klause.ir/WideConstants.<init>|<init>(com.eignex.klause.ir.WideConsts;com.eignex.util.numbers.BigInt){}[0]
 
     final val bound // com.eignex.klause.ir/WideConstants.bound|{}bound[0]
-        final fun <get-bound>(): com.ionspin.kotlin.bignum.integer/BigInteger // com.eignex.klause.ir/WideConstants.bound.<get-bound>|<get-bound>(){}[0]
+        final fun <get-bound>(): com.eignex.util.numbers/BigInt // com.eignex.klause.ir/WideConstants.bound.<get-bound>|<get-bound>(){}[0]
     final val coefficients // com.eignex.klause.ir/WideConstants.coefficients|{}coefficients[0]
         final fun <get-coefficients>(): com.eignex.klause.ir/WideConsts // com.eignex.klause.ir/WideConstants.coefficients.<get-coefficients>|<get-coefficients>(){}[0]
     final val exactBound // com.eignex.klause.ir/WideConstants.exactBound|{}exactBound[0]
-        final fun <get-exactBound>(): com.ionspin.kotlin.bignum.integer/BigInteger // com.eignex.klause.ir/WideConstants.exactBound.<get-exactBound>|<get-exactBound>(){}[0]
+        final fun <get-exactBound>(): com.eignex.util.numbers/BigInt // com.eignex.klause.ir/WideConstants.exactBound.<get-exactBound>|<get-exactBound>(){}[0]
 
-    final fun exactCoeff(kotlin/Int): com.ionspin.kotlin.bignum.integer/BigInteger // com.eignex.klause.ir/WideConstants.exactCoeff|exactCoeff(kotlin.Int){}[0]
+    final fun exactCoeff(kotlin/Int): com.eignex.util.numbers/BigInt // com.eignex.klause.ir/WideConstants.exactCoeff|exactCoeff(kotlin.Int){}[0]
 }
 
 final class com.eignex.klause.ir/WideConsts : com.eignex.klause.ir/ConstList { // com.eignex.klause.ir/WideConsts|null[0]
-    constructor <init>(kotlin/Array<com.ionspin.kotlin.bignum.integer/BigInteger>) // com.eignex.klause.ir/WideConsts.<init>|<init>(kotlin.Array<com.ionspin.kotlin.bignum.integer.BigInteger>){}[0]
+    constructor <init>(kotlin/Array<com.eignex.util.numbers/BigInt>) // com.eignex.klause.ir/WideConsts.<init>|<init>(kotlin.Array<com.eignex.util.numbers.BigInt>){}[0]
 
     final val size // com.eignex.klause.ir/WideConsts.size|{}size[0]
         final fun <get-size>(): kotlin/Int // com.eignex.klause.ir/WideConsts.size.<get-size>|<get-size>(){}[0]
 
-    final fun at(kotlin/Int): com.ionspin.kotlin.bignum.integer/BigInteger // com.eignex.klause.ir/WideConsts.at|at(kotlin.Int){}[0]
+    final fun at(kotlin/Int): com.eignex.util.numbers/BigInt // com.eignex.klause.ir/WideConsts.at|at(kotlin.Int){}[0]
     final fun negated(): com.eignex.klause.ir/WideConsts // com.eignex.klause.ir/WideConsts.negated|negated(){}[0]
-    final fun toTypedArray(): kotlin/Array<com.ionspin.kotlin.bignum.integer/BigInteger> // com.eignex.klause.ir/WideConsts.toTypedArray|toTypedArray(){}[0]
+    final fun toTypedArray(): kotlin/Array<com.eignex.util.numbers/BigInt> // com.eignex.klause.ir/WideConsts.toTypedArray|toTypedArray(){}[0]
 }
 
 final class com.eignex.klause.localsearch.movesource/ArgminJump : com.eignex.klause.localsearch.movesource/MoveSource { // com.eignex.klause.localsearch.movesource/ArgminJump|null[0]
@@ -16209,9 +16209,9 @@ final class com.eignex.klause.solver.result/ConflictAnalysisStats { // com.eigne
 }
 
 final class com.eignex.klause.solver.result/CoreGuidedStats { // com.eignex.klause.solver.result/CoreGuidedStats|null[0]
-    constructor <init>(kotlin/Long = ..., kotlin/Int = ..., com.ionspin.kotlin.bignum.integer/BigInteger? = ...) // com.eignex.klause.solver.result/CoreGuidedStats.<init>|<init>(kotlin.Long;kotlin.Int;com.ionspin.kotlin.bignum.integer.BigInteger?){}[0]
-    constructor <init>(kotlin/Long = ..., kotlin/Int = ..., com.ionspin.kotlin.bignum.integer/BigInteger? = ..., kotlin/Long? = ..., kotlin/Long? = ...) // com.eignex.klause.solver.result/CoreGuidedStats.<init>|<init>(kotlin.Long;kotlin.Int;com.ionspin.kotlin.bignum.integer.BigInteger?;kotlin.Long?;kotlin.Long?){}[0]
-    constructor <init>(kotlin/Long = ..., kotlin/Int = ..., com.ionspin.kotlin.bignum.integer/BigInteger? = ..., kotlin/Long? = ..., kotlin/Long? = ..., kotlin/Long = ...) // com.eignex.klause.solver.result/CoreGuidedStats.<init>|<init>(kotlin.Long;kotlin.Int;com.ionspin.kotlin.bignum.integer.BigInteger?;kotlin.Long?;kotlin.Long?;kotlin.Long){}[0]
+    constructor <init>(kotlin/Long = ..., kotlin/Int = ..., com.eignex.util.numbers/BigInt? = ...) // com.eignex.klause.solver.result/CoreGuidedStats.<init>|<init>(kotlin.Long;kotlin.Int;com.eignex.util.numbers.BigInt?){}[0]
+    constructor <init>(kotlin/Long = ..., kotlin/Int = ..., com.eignex.util.numbers/BigInt? = ..., kotlin/Long? = ..., kotlin/Long? = ...) // com.eignex.klause.solver.result/CoreGuidedStats.<init>|<init>(kotlin.Long;kotlin.Int;com.eignex.util.numbers.BigInt?;kotlin.Long?;kotlin.Long?){}[0]
+    constructor <init>(kotlin/Long = ..., kotlin/Int = ..., com.eignex.util.numbers/BigInt? = ..., kotlin/Long? = ..., kotlin/Long? = ..., kotlin/Long = ...) // com.eignex.klause.solver.result/CoreGuidedStats.<init>|<init>(kotlin.Long;kotlin.Int;com.eignex.util.numbers.BigInt?;kotlin.Long?;kotlin.Long?;kotlin.Long){}[0]
 
     final val activeMillisLimit // com.eignex.klause.solver.result/CoreGuidedStats.activeMillisLimit|{}activeMillisLimit[0]
         final fun <get-activeMillisLimit>(): kotlin/Long? // com.eignex.klause.solver.result/CoreGuidedStats.activeMillisLimit.<get-activeMillisLimit>|<get-activeMillisLimit>(){}[0]
@@ -16222,19 +16222,19 @@ final class com.eignex.klause.solver.result/CoreGuidedStats { // com.eignex.klau
     final val largestCore // com.eignex.klause.solver.result/CoreGuidedStats.largestCore|{}largestCore[0]
         final fun <get-largestCore>(): kotlin/Int // com.eignex.klause.solver.result/CoreGuidedStats.largestCore.<get-largestCore>|<get-largestCore>(){}[0]
     final val lowerBound // com.eignex.klause.solver.result/CoreGuidedStats.lowerBound|{}lowerBound[0]
-        final fun <get-lowerBound>(): com.ionspin.kotlin.bignum.integer/BigInteger? // com.eignex.klause.solver.result/CoreGuidedStats.lowerBound.<get-lowerBound>|<get-lowerBound>(){}[0]
+        final fun <get-lowerBound>(): com.eignex.util.numbers/BigInt? // com.eignex.klause.solver.result/CoreGuidedStats.lowerBound.<get-lowerBound>|<get-lowerBound>(){}[0]
     final val workLimit // com.eignex.klause.solver.result/CoreGuidedStats.workLimit|{}workLimit[0]
         final fun <get-workLimit>(): kotlin/Long? // com.eignex.klause.solver.result/CoreGuidedStats.workLimit.<get-workLimit>|<get-workLimit>(){}[0]
 
     final fun component1(): kotlin/Long // com.eignex.klause.solver.result/CoreGuidedStats.component1|component1(){}[0]
     final fun component2(): kotlin/Int // com.eignex.klause.solver.result/CoreGuidedStats.component2|component2(){}[0]
-    final fun component3(): com.ionspin.kotlin.bignum.integer/BigInteger? // com.eignex.klause.solver.result/CoreGuidedStats.component3|component3(){}[0]
+    final fun component3(): com.eignex.util.numbers/BigInt? // com.eignex.klause.solver.result/CoreGuidedStats.component3|component3(){}[0]
     final fun component4(): kotlin/Long? // com.eignex.klause.solver.result/CoreGuidedStats.component4|component4(){}[0]
     final fun component5(): kotlin/Long? // com.eignex.klause.solver.result/CoreGuidedStats.component5|component5(){}[0]
     final fun component6(): kotlin/Long // com.eignex.klause.solver.result/CoreGuidedStats.component6|component6(){}[0]
-    final fun copy(kotlin/Long = ..., kotlin/Int = ..., com.ionspin.kotlin.bignum.integer/BigInteger? = ...): com.eignex.klause.solver.result/CoreGuidedStats // com.eignex.klause.solver.result/CoreGuidedStats.copy|copy(kotlin.Long;kotlin.Int;com.ionspin.kotlin.bignum.integer.BigInteger?){}[0]
-    final fun copy(kotlin/Long = ..., kotlin/Int = ..., com.ionspin.kotlin.bignum.integer/BigInteger? = ..., kotlin/Long? = ..., kotlin/Long? = ...): com.eignex.klause.solver.result/CoreGuidedStats // com.eignex.klause.solver.result/CoreGuidedStats.copy|copy(kotlin.Long;kotlin.Int;com.ionspin.kotlin.bignum.integer.BigInteger?;kotlin.Long?;kotlin.Long?){}[0]
-    final fun copy(kotlin/Long = ..., kotlin/Int = ..., com.ionspin.kotlin.bignum.integer/BigInteger? = ..., kotlin/Long? = ..., kotlin/Long? = ..., kotlin/Long = ...): com.eignex.klause.solver.result/CoreGuidedStats // com.eignex.klause.solver.result/CoreGuidedStats.copy|copy(kotlin.Long;kotlin.Int;com.ionspin.kotlin.bignum.integer.BigInteger?;kotlin.Long?;kotlin.Long?;kotlin.Long){}[0]
+    final fun copy(kotlin/Long = ..., kotlin/Int = ..., com.eignex.util.numbers/BigInt? = ...): com.eignex.klause.solver.result/CoreGuidedStats // com.eignex.klause.solver.result/CoreGuidedStats.copy|copy(kotlin.Long;kotlin.Int;com.eignex.util.numbers.BigInt?){}[0]
+    final fun copy(kotlin/Long = ..., kotlin/Int = ..., com.eignex.util.numbers/BigInt? = ..., kotlin/Long? = ..., kotlin/Long? = ...): com.eignex.klause.solver.result/CoreGuidedStats // com.eignex.klause.solver.result/CoreGuidedStats.copy|copy(kotlin.Long;kotlin.Int;com.eignex.util.numbers.BigInt?;kotlin.Long?;kotlin.Long?){}[0]
+    final fun copy(kotlin/Long = ..., kotlin/Int = ..., com.eignex.util.numbers/BigInt? = ..., kotlin/Long? = ..., kotlin/Long? = ..., kotlin/Long = ...): com.eignex.klause.solver.result/CoreGuidedStats // com.eignex.klause.solver.result/CoreGuidedStats.copy|copy(kotlin.Long;kotlin.Int;com.eignex.util.numbers.BigInt?;kotlin.Long?;kotlin.Long?;kotlin.Long){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.solver.result/CoreGuidedStats.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // com.eignex.klause.solver.result/CoreGuidedStats.hashCode|hashCode(){}[0]
     final fun mergedWith(com.eignex.klause.solver.result/CoreGuidedStats): com.eignex.klause.solver.result/CoreGuidedStats // com.eignex.klause.solver.result/CoreGuidedStats.mergedWith|mergedWith(com.eignex.klause.solver.result.CoreGuidedStats){}[0]
@@ -18105,11 +18105,11 @@ final class com.eignex.klause.solver.search/SearchExactAlgebraicRealValue : com.
     final fun toString(): kotlin/String // com.eignex.klause.solver.search/SearchExactAlgebraicRealValue.toString|toString(){}[0]
 }
 
-final class com.eignex.klause.solver.search/SearchExactIntValue : com.eignex.klause.solver.search/TypedSearchValueKey<com.ionspin.kotlin.bignum.integer/BigInteger> { // com.eignex.klause.solver.search/SearchExactIntValue|null[0]
+final class com.eignex.klause.solver.search/SearchExactIntValue : com.eignex.klause.solver.search/TypedSearchValueKey<com.eignex.util.numbers/BigInt> { // com.eignex.klause.solver.search/SearchExactIntValue|null[0]
     constructor <init>(com.eignex.klause.ir/SourceIntId) // com.eignex.klause.solver.search/SearchExactIntValue.<init>|<init>(com.eignex.klause.ir.SourceIntId){}[0]
 
     final val valueType // com.eignex.klause.solver.search/SearchExactIntValue.valueType|{}valueType[0]
-        final fun <get-valueType>(): kotlin.reflect/KClass<com.ionspin.kotlin.bignum.integer/BigInteger> // com.eignex.klause.solver.search/SearchExactIntValue.valueType.<get-valueType>|<get-valueType>(){}[0]
+        final fun <get-valueType>(): kotlin.reflect/KClass<com.eignex.util.numbers/BigInt> // com.eignex.klause.solver.search/SearchExactIntValue.valueType.<get-valueType>|<get-valueType>(){}[0]
     final val variable // com.eignex.klause.solver.search/SearchExactIntValue.variable|{}variable[0]
         final fun <get-variable>(): com.eignex.klause.ir/SourceIntId // com.eignex.klause.solver.search/SearchExactIntValue.variable.<get-variable>|<get-variable>(){}[0]
 
@@ -18519,7 +18519,7 @@ final class com.eignex.klause.solver/ProblemProfile { // com.eignex.klause.solve
 }
 
 final class com.eignex.klause.solver/Sample { // com.eignex.klause.solver/Sample|null[0]
-    constructor <init>(kotlin/BooleanArray, kotlin/LongArray, kotlin/DoubleArray = ..., kotlin.collections/List<com.eignex.util.numbers/BigFraction>? = ..., kotlin.collections/List<com.ionspin.kotlin.bignum.integer/BigInteger>? = ..., kotlin.collections/List<com.eignex.klause.arithmetic.polynomial/AlgebraicReal>? = ..., kotlin.collections/List<com.eignex.klause.arithmetic.real/ExactRealValue>? = ...) // com.eignex.klause.solver/Sample.<init>|<init>(kotlin.BooleanArray;kotlin.LongArray;kotlin.DoubleArray;kotlin.collections.List<com.eignex.util.numbers.BigFraction>?;kotlin.collections.List<com.ionspin.kotlin.bignum.integer.BigInteger>?;kotlin.collections.List<com.eignex.klause.arithmetic.polynomial.AlgebraicReal>?;kotlin.collections.List<com.eignex.klause.arithmetic.real.ExactRealValue>?){}[0]
+    constructor <init>(kotlin/BooleanArray, kotlin/LongArray, kotlin/DoubleArray = ..., kotlin.collections/List<com.eignex.util.numbers/BigFraction>? = ..., kotlin.collections/List<com.eignex.util.numbers/BigInt>? = ..., kotlin.collections/List<com.eignex.klause.arithmetic.polynomial/AlgebraicReal>? = ..., kotlin.collections/List<com.eignex.klause.arithmetic.real/ExactRealValue>? = ...) // com.eignex.klause.solver/Sample.<init>|<init>(kotlin.BooleanArray;kotlin.LongArray;kotlin.DoubleArray;kotlin.collections.List<com.eignex.util.numbers.BigFraction>?;kotlin.collections.List<com.eignex.util.numbers.BigInt>?;kotlin.collections.List<com.eignex.klause.arithmetic.polynomial.AlgebraicReal>?;kotlin.collections.List<com.eignex.klause.arithmetic.real.ExactRealValue>?){}[0]
 
     final val algebraicReals // com.eignex.klause.solver/Sample.algebraicReals|{}algebraicReals[0]
         final fun <get-algebraicReals>(): kotlin.collections/List<com.eignex.klause.arithmetic.polynomial/AlgebraicReal>? // com.eignex.klause.solver/Sample.algebraicReals.<get-algebraicReals>|<get-algebraicReals>(){}[0]
@@ -18528,7 +18528,7 @@ final class com.eignex.klause.solver/Sample { // com.eignex.klause.solver/Sample
     final val coordinateFrame // com.eignex.klause.solver/Sample.coordinateFrame|{}coordinateFrame[0]
         final fun <get-coordinateFrame>(): kotlin/Any? // com.eignex.klause.solver/Sample.coordinateFrame.<get-coordinateFrame>|<get-coordinateFrame>(){}[0]
     final val exactInts // com.eignex.klause.solver/Sample.exactInts|{}exactInts[0]
-        final fun <get-exactInts>(): kotlin.collections/List<com.ionspin.kotlin.bignum.integer/BigInteger>? // com.eignex.klause.solver/Sample.exactInts.<get-exactInts>|<get-exactInts>(){}[0]
+        final fun <get-exactInts>(): kotlin.collections/List<com.eignex.util.numbers/BigInt>? // com.eignex.klause.solver/Sample.exactInts.<get-exactInts>|<get-exactInts>(){}[0]
     final val exactReals // com.eignex.klause.solver/Sample.exactReals|{}exactReals[0]
         final fun <get-exactReals>(): kotlin.collections/List<com.eignex.util.numbers/BigFraction>? // com.eignex.klause.solver/Sample.exactReals.<get-exactReals>|<get-exactReals>(){}[0]
     final val ints // com.eignex.klause.solver/Sample.ints|{}ints[0]
@@ -18548,9 +18548,9 @@ final class com.eignex.klause.solver/Sample { // com.eignex.klause.solver/Sample
 
     final fun approximateRealValue(kotlin/Int): kotlin/Double // com.eignex.klause.solver/Sample.approximateRealValue|approximateRealValue(kotlin.Int){}[0]
     final fun boolValue(kotlin/Int): kotlin/Boolean // com.eignex.klause.solver/Sample.boolValue|boolValue(kotlin.Int){}[0]
-    final fun copy(kotlin/BooleanArray = ..., kotlin/LongArray = ..., kotlin/DoubleArray = ..., kotlin.collections/List<com.eignex.util.numbers/BigFraction>? = ..., kotlin.collections/List<com.ionspin.kotlin.bignum.integer/BigInteger>? = ..., kotlin.collections/List<com.eignex.klause.arithmetic.polynomial/AlgebraicReal>? = ..., kotlin.collections/List<com.eignex.klause.arithmetic.real/ExactRealValue>? = ...): com.eignex.klause.solver/Sample // com.eignex.klause.solver/Sample.copy|copy(kotlin.BooleanArray;kotlin.LongArray;kotlin.DoubleArray;kotlin.collections.List<com.eignex.util.numbers.BigFraction>?;kotlin.collections.List<com.ionspin.kotlin.bignum.integer.BigInteger>?;kotlin.collections.List<com.eignex.klause.arithmetic.polynomial.AlgebraicReal>?;kotlin.collections.List<com.eignex.klause.arithmetic.real.ExactRealValue>?){}[0]
+    final fun copy(kotlin/BooleanArray = ..., kotlin/LongArray = ..., kotlin/DoubleArray = ..., kotlin.collections/List<com.eignex.util.numbers/BigFraction>? = ..., kotlin.collections/List<com.eignex.util.numbers/BigInt>? = ..., kotlin.collections/List<com.eignex.klause.arithmetic.polynomial/AlgebraicReal>? = ..., kotlin.collections/List<com.eignex.klause.arithmetic.real/ExactRealValue>? = ...): com.eignex.klause.solver/Sample // com.eignex.klause.solver/Sample.copy|copy(kotlin.BooleanArray;kotlin.LongArray;kotlin.DoubleArray;kotlin.collections.List<com.eignex.util.numbers.BigFraction>?;kotlin.collections.List<com.eignex.util.numbers.BigInt>?;kotlin.collections.List<com.eignex.klause.arithmetic.polynomial.AlgebraicReal>?;kotlin.collections.List<com.eignex.klause.arithmetic.real.ExactRealValue>?){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.solver/Sample.equals|equals(kotlin.Any?){}[0]
-    final fun exactIntValue(kotlin/Int): com.ionspin.kotlin.bignum.integer/BigInteger // com.eignex.klause.solver/Sample.exactIntValue|exactIntValue(kotlin.Int){}[0]
+    final fun exactIntValue(kotlin/Int): com.eignex.util.numbers/BigInt // com.eignex.klause.solver/Sample.exactIntValue|exactIntValue(kotlin.Int){}[0]
     final fun hammingDistanceTo(com.eignex.klause.solver/Sample): kotlin/Int // com.eignex.klause.solver/Sample.hammingDistanceTo|hammingDistanceTo(com.eignex.klause.solver.Sample){}[0]
     final fun hashCode(): kotlin/Int // com.eignex.klause.solver/Sample.hashCode|hashCode(){}[0]
     final fun intValue(kotlin/Int): kotlin/Long // com.eignex.klause.solver/Sample.intValue|intValue(kotlin.Int){}[0]
@@ -18582,23 +18582,23 @@ final class com.eignex.klause.solver/SourceStrategy { // com.eignex.klause.solve
 }
 
 final class com.eignex.klause.theory.qflra/ExactLiraAssignment { // com.eignex.klause.theory.qflra/ExactLiraAssignment|null[0]
-    constructor <init>(kotlin/BooleanArray, kotlin/Array<com.ionspin.kotlin.bignum.integer/BigInteger>, kotlin.collections/List<com.eignex.util.numbers/BigFraction>) // com.eignex.klause.theory.qflra/ExactLiraAssignment.<init>|<init>(kotlin.BooleanArray;kotlin.Array<com.ionspin.kotlin.bignum.integer.BigInteger>;kotlin.collections.List<com.eignex.util.numbers.BigFraction>){}[0]
+    constructor <init>(kotlin/BooleanArray, kotlin/Array<com.eignex.util.numbers/BigInt>, kotlin.collections/List<com.eignex.util.numbers/BigFraction>) // com.eignex.klause.theory.qflra/ExactLiraAssignment.<init>|<init>(kotlin.BooleanArray;kotlin.Array<com.eignex.util.numbers.BigInt>;kotlin.collections.List<com.eignex.util.numbers.BigFraction>){}[0]
 
     final val bools // com.eignex.klause.theory.qflra/ExactLiraAssignment.bools|{}bools[0]
         final fun <get-bools>(): kotlin/BooleanArray // com.eignex.klause.theory.qflra/ExactLiraAssignment.bools.<get-bools>|<get-bools>(){}[0]
     final val ints // com.eignex.klause.theory.qflra/ExactLiraAssignment.ints|{}ints[0]
-        final fun <get-ints>(): kotlin/Array<com.ionspin.kotlin.bignum.integer/BigInteger> // com.eignex.klause.theory.qflra/ExactLiraAssignment.ints.<get-ints>|<get-ints>(){}[0]
+        final fun <get-ints>(): kotlin/Array<com.eignex.util.numbers/BigInt> // com.eignex.klause.theory.qflra/ExactLiraAssignment.ints.<get-ints>|<get-ints>(){}[0]
     final val reals // com.eignex.klause.theory.qflra/ExactLiraAssignment.reals|{}reals[0]
         final fun <get-reals>(): kotlin.collections/List<com.eignex.util.numbers/BigFraction> // com.eignex.klause.theory.qflra/ExactLiraAssignment.reals.<get-reals>|<get-reals>(){}[0]
 
     final fun boolValue(kotlin/Int): kotlin/Boolean // com.eignex.klause.theory.qflra/ExactLiraAssignment.boolValue|boolValue(kotlin.Int){}[0]
     final fun component1(): kotlin/BooleanArray // com.eignex.klause.theory.qflra/ExactLiraAssignment.component1|component1(){}[0]
-    final fun component2(): kotlin/Array<com.ionspin.kotlin.bignum.integer/BigInteger> // com.eignex.klause.theory.qflra/ExactLiraAssignment.component2|component2(){}[0]
+    final fun component2(): kotlin/Array<com.eignex.util.numbers/BigInt> // com.eignex.klause.theory.qflra/ExactLiraAssignment.component2|component2(){}[0]
     final fun component3(): kotlin.collections/List<com.eignex.util.numbers/BigFraction> // com.eignex.klause.theory.qflra/ExactLiraAssignment.component3|component3(){}[0]
-    final fun copy(kotlin/BooleanArray = ..., kotlin/Array<com.ionspin.kotlin.bignum.integer/BigInteger> = ..., kotlin.collections/List<com.eignex.util.numbers/BigFraction> = ...): com.eignex.klause.theory.qflra/ExactLiraAssignment // com.eignex.klause.theory.qflra/ExactLiraAssignment.copy|copy(kotlin.BooleanArray;kotlin.Array<com.ionspin.kotlin.bignum.integer.BigInteger>;kotlin.collections.List<com.eignex.util.numbers.BigFraction>){}[0]
+    final fun copy(kotlin/BooleanArray = ..., kotlin/Array<com.eignex.util.numbers/BigInt> = ..., kotlin.collections/List<com.eignex.util.numbers/BigFraction> = ...): com.eignex.klause.theory.qflra/ExactLiraAssignment // com.eignex.klause.theory.qflra/ExactLiraAssignment.copy|copy(kotlin.BooleanArray;kotlin.Array<com.eignex.util.numbers.BigInt>;kotlin.collections.List<com.eignex.util.numbers.BigFraction>){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.theory.qflra/ExactLiraAssignment.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // com.eignex.klause.theory.qflra/ExactLiraAssignment.hashCode|hashCode(){}[0]
-    final fun intValue(kotlin/Int): com.ionspin.kotlin.bignum.integer/BigInteger // com.eignex.klause.theory.qflra/ExactLiraAssignment.intValue|intValue(kotlin.Int){}[0]
+    final fun intValue(kotlin/Int): com.eignex.util.numbers/BigInt // com.eignex.klause.theory.qflra/ExactLiraAssignment.intValue|intValue(kotlin.Int){}[0]
     final fun toString(): kotlin/String // com.eignex.klause.theory.qflra/ExactLiraAssignment.toString|toString(){}[0]
 }
 
@@ -18706,7 +18706,7 @@ final class com.eignex.klause.theory/EncodingAttribution { // com.eignex.klause.
     final val booleans // com.eignex.klause.theory/EncodingAttribution.booleans|{}booleans[0]
         final fun <get-booleans>(): kotlin.collections/List<com.eignex.klause.ir/SourceBoolId> // com.eignex.klause.theory/EncodingAttribution.booleans.<get-booleans>|<get-booleans>(){}[0]
     final val integerConditions // com.eignex.klause.theory/EncodingAttribution.integerConditions|{}integerConditions[0]
-        final fun <get-integerConditions>(): kotlin.collections/Map<com.eignex.klause.ir/SourceIntId, com.ionspin.kotlin.bignum.integer/BigInteger> // com.eignex.klause.theory/EncodingAttribution.integerConditions.<get-integerConditions>|<get-integerConditions>(){}[0]
+        final fun <get-integerConditions>(): kotlin.collections/Map<com.eignex.klause.ir/SourceIntId, com.eignex.util.numbers/BigInt> // com.eignex.klause.theory/EncodingAttribution.integerConditions.<get-integerConditions>|<get-integerConditions>(){}[0]
     final val integerEmbeddings // com.eignex.klause.theory/EncodingAttribution.integerEmbeddings|{}integerEmbeddings[0]
         final fun <get-integerEmbeddings>(): kotlin.collections/Map<com.eignex.klause.ir/SourceIntId, com.eignex.klause.theory/TheoryRealId> // com.eignex.klause.theory/EncodingAttribution.integerEmbeddings.<get-integerEmbeddings>|<get-integerEmbeddings>(){}[0]
     final val integers // com.eignex.klause.theory/EncodingAttribution.integers|{}integers[0]
@@ -19903,7 +19903,7 @@ final fun com.eignex.klause.schema/increasing(kotlin.collections/List<com.eignex
 final fun com.eignex.klause.schema/inverse(kotlin.collections/List<com.eignex.klause.model/IntTerm>, kotlin.collections/List<com.eignex.klause.model/IntTerm>, kotlin/Int = ..., kotlin/Int = ...): com.eignex.klause.model/BoolExpr // com.eignex.klause.schema/inverse|inverse(kotlin.collections.List<com.eignex.klause.model.IntTerm>;kotlin.collections.List<com.eignex.klause.model.IntTerm>;kotlin.Int;kotlin.Int){}[0]
 final fun com.eignex.klause.schema/lexLeq(kotlin.collections/List<com.eignex.klause.model/IntTerm>, kotlin.collections/List<com.eignex.klause.model/IntTerm>): com.eignex.klause.model/BoolExpr // com.eignex.klause.schema/lexLeq|lexLeq(kotlin.collections.List<com.eignex.klause.model.IntTerm>;kotlin.collections.List<com.eignex.klause.model.IntTerm>){}[0]
 final fun com.eignex.klause.schema/lexLt(kotlin.collections/List<com.eignex.klause.model/IntTerm>, kotlin.collections/List<com.eignex.klause.model/IntTerm>): com.eignex.klause.model/BoolExpr // com.eignex.klause.schema/lexLt|lexLt(kotlin.collections.List<com.eignex.klause.model.IntTerm>;kotlin.collections.List<com.eignex.klause.model.IntTerm>){}[0]
-final fun com.eignex.klause.schema/linear(kotlin.collections/List<com.ionspin.kotlin.bignum.integer/BigInteger>, kotlin.collections/List<com.eignex.klause.model/IntTerm>, com.eignex.klause.ir/LinearOp, com.ionspin.kotlin.bignum.integer/BigInteger): com.eignex.klause.model/BoolExpr // com.eignex.klause.schema/linear|linear(kotlin.collections.List<com.ionspin.kotlin.bignum.integer.BigInteger>;kotlin.collections.List<com.eignex.klause.model.IntTerm>;com.eignex.klause.ir.LinearOp;com.ionspin.kotlin.bignum.integer.BigInteger){}[0]
+final fun com.eignex.klause.schema/linear(kotlin.collections/List<com.eignex.util.numbers/BigInt>, kotlin.collections/List<com.eignex.klause.model/IntTerm>, com.eignex.klause.ir/LinearOp, com.eignex.util.numbers/BigInt): com.eignex.klause.model/BoolExpr // com.eignex.klause.schema/linear|linear(kotlin.collections.List<com.eignex.util.numbers.BigInt>;kotlin.collections.List<com.eignex.klause.model.IntTerm>;com.eignex.klause.ir.LinearOp;com.eignex.util.numbers.BigInt){}[0]
 final fun com.eignex.klause.schema/maxOf(kotlin/Array<out com.eignex.klause.model/IntTerm>...): com.eignex.klause.model/IntExpr // com.eignex.klause.schema/maxOf|maxOf(kotlin.Array<out|com.eignex.klause.model.IntTerm>...){}[0]
 final fun com.eignex.klause.schema/mdd(kotlin.collections/List<com.eignex.klause.model/IntTerm>, kotlin.collections/List<kotlin/Int>, kotlin.collections/List<kotlin/Int>, kotlin.collections/List<kotlin/Int>, kotlin/Int, kotlin.collections/List<kotlin/Int>): com.eignex.klause.model/BoolExpr // com.eignex.klause.schema/mdd|mdd(kotlin.collections.List<com.eignex.klause.model.IntTerm>;kotlin.collections.List<kotlin.Int>;kotlin.collections.List<kotlin.Int>;kotlin.collections.List<kotlin.Int>;kotlin.Int;kotlin.collections.List<kotlin.Int>){}[0]
 final fun com.eignex.klause.schema/minOf(kotlin/Array<out com.eignex.klause.model/IntTerm>...): com.eignex.klause.model/IntExpr // com.eignex.klause.schema/minOf|minOf(kotlin.Array<out|com.eignex.klause.model.IntTerm>...){}[0]
@@ -19914,7 +19914,7 @@ final fun com.eignex.klause.schema/notTable(kotlin.collections/List<com.eignex.k
 final fun com.eignex.klause.schema/pbAtLeast(kotlin.collections/List<kotlin/Int>, kotlin.collections/List<com.eignex.klause.model/BoolTerm>, kotlin/Int): com.eignex.klause.model/BoolExpr // com.eignex.klause.schema/pbAtLeast|pbAtLeast(kotlin.collections.List<kotlin.Int>;kotlin.collections.List<com.eignex.klause.model.BoolTerm>;kotlin.Int){}[0]
 final fun com.eignex.klause.schema/pbAtMost(kotlin.collections/List<kotlin/Int>, kotlin.collections/List<com.eignex.klause.model/BoolTerm>, kotlin/Int): com.eignex.klause.model/BoolExpr // com.eignex.klause.schema/pbAtMost|pbAtMost(kotlin.collections.List<kotlin.Int>;kotlin.collections.List<com.eignex.klause.model.BoolTerm>;kotlin.Int){}[0]
 final fun com.eignex.klause.schema/pbExactly(kotlin.collections/List<kotlin/Int>, kotlin.collections/List<com.eignex.klause.model/BoolTerm>, kotlin/Int): com.eignex.klause.model/BoolExpr // com.eignex.klause.schema/pbExactly|pbExactly(kotlin.collections.List<kotlin.Int>;kotlin.collections.List<com.eignex.klause.model.BoolTerm>;kotlin.Int){}[0]
-final fun com.eignex.klause.schema/pseudoBoolean(kotlin.collections/List<com.ionspin.kotlin.bignum.integer/BigInteger>, kotlin.collections/List<com.eignex.klause.model/BoolTerm>, com.eignex.klause.model/PbOp, com.ionspin.kotlin.bignum.integer/BigInteger): com.eignex.klause.model/BoolExpr // com.eignex.klause.schema/pseudoBoolean|pseudoBoolean(kotlin.collections.List<com.ionspin.kotlin.bignum.integer.BigInteger>;kotlin.collections.List<com.eignex.klause.model.BoolTerm>;com.eignex.klause.model.PbOp;com.ionspin.kotlin.bignum.integer.BigInteger){}[0]
+final fun com.eignex.klause.schema/pseudoBoolean(kotlin.collections/List<com.eignex.util.numbers/BigInt>, kotlin.collections/List<com.eignex.klause.model/BoolTerm>, com.eignex.klause.model/PbOp, com.eignex.util.numbers/BigInt): com.eignex.klause.model/BoolExpr // com.eignex.klause.schema/pseudoBoolean|pseudoBoolean(kotlin.collections.List<com.eignex.util.numbers.BigInt>;kotlin.collections.List<com.eignex.klause.model.BoolTerm>;com.eignex.klause.model.PbOp;com.eignex.util.numbers.BigInt){}[0]
 final fun com.eignex.klause.schema/pseudoBoolean(kotlin.collections/List<kotlin/Int>, kotlin.collections/List<com.eignex.klause.model/BoolTerm>, com.eignex.klause.model/PbOp, kotlin/Int): com.eignex.klause.model/BoolExpr // com.eignex.klause.schema/pseudoBoolean|pseudoBoolean(kotlin.collections.List<kotlin.Int>;kotlin.collections.List<com.eignex.klause.model.BoolTerm>;com.eignex.klause.model.PbOp;kotlin.Int){}[0]
 final fun com.eignex.klause.schema/realAbs(com.eignex.klause.schema/FloatHandle, com.eignex.klause.schema/FloatHandle): com.eignex.klause.model/BoolExpr // com.eignex.klause.schema/realAbs|realAbs(com.eignex.klause.schema.FloatHandle;com.eignex.klause.schema.FloatHandle){}[0]
 final fun com.eignex.klause.schema/realElement(com.eignex.klause.model/IntTerm, kotlin.collections/List<com.eignex.klause.schema/FloatHandle>, com.eignex.klause.schema/FloatHandle, kotlin/Int = ...): com.eignex.klause.model/BoolExpr // com.eignex.klause.schema/realElement|realElement(com.eignex.klause.model.IntTerm;kotlin.collections.List<com.eignex.klause.schema.FloatHandle>;com.eignex.klause.schema.FloatHandle;kotlin.Int){}[0]
