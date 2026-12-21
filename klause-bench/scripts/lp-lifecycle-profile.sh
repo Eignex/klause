@@ -10,7 +10,7 @@ mode="${4:-lifecycle}"
 [[ "$repeats" =~ ^[1-5]$ ]] || exit 2
 [[ "$runtime" == both || "$runtime" == jvm || "$runtime" == native ]] || exit 2
 case "$mode" in
-  lifecycle|claims|precision|checkpoint|checkpoint-feasibility|consumers) ;;
+  lifecycle|claims|consumers) ;;
   *) exit 2 ;;
 esac
 [[ "$(uname -s)/$(uname -m)" == Linux/x86_64 ]] || exit 2

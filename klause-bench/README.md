@@ -911,8 +911,7 @@ They require Linux x86_64; the lab supplies `LAB_WORKTREE` and `OUT`.
 | `lp-lifecycle-profile.sh` | `mps-NAME [repeats] [jvm\|native\|both] [mode] [source-sha256 highs-revision]` |
 
 Lifecycle repeats range from one to five and default to three. Available modes are
-`lifecycle`, `claims`, `precision`, `checkpoint`, `checkpoint-feasibility` and
-`consumers`; the default is `lifecycle`. Sources outside the basis manifest require
+`lifecycle`, `claims` and `consumers`; the default is `lifecycle`. Sources outside the basis manifest require
 both their original SHA-256 and full HiGHS revision.
 
 For JVM profiles, request `:klause:stageLpProfileJvm` as the lab build task.

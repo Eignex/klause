@@ -66,8 +66,7 @@ fun main(args: Array<String>) {
     }
     require(options.keys - "mode" == setOf("source64", "source", "sha256", "repeats"))
     val mode = options["mode"] ?: "lifecycle"
-    val checkpoint = mode == "checkpoint" || mode == "checkpoint-feasibility"
-    val claims = mode == "claims" || mode == "precision" || checkpoint
+    val claims = mode == "claims"
     require(claims || mode == "lifecycle" || mode == "consumers")
     val bytes = Base64.decode(options.getValue("source64"))
     require(bytes.size in 1..1_048_576)
@@ -117,36 +116,6 @@ fun main(args: Array<String>) {
     )
     for (round in -1 until repeats) {
         if (mode == "consumers") break
-        if (mode == "precision") {
-            val arms = if (round % 2 == 0) listOf(false, true) else listOf(true, false)
-            for (arbitrary in arms) {
-                for (claim in LpClaim.entries) {
-                    if (profileExpired(stop)) return
-                    lifecycle(
-                        initial, column, side, round, true, true, stop, claim, true, arbitrary,
-                    )
-                }
-            }
-            continue
-        }
-        if (checkpoint) {
-            val arms = if (round % 2 == 0) listOf(false, true) else listOf(true, false)
-            val requested = if (mode == "checkpoint-feasibility") {
-                listOf(LpClaim.FEASIBLE_COMPLETION)
-            } else {
-                LpClaim.entries
-            }
-            for (preserve in arms) {
-                for (claim in requested) {
-                    if (profileExpired(stop)) return
-                    lifecycle(
-                        initial, column, side, round, true, true, stop, claim, true,
-                        preserveOverflowCheckpoint = preserve,
-                    )
-                }
-            }
-            continue
-        }
         if (claims) {
             for (claim in LpClaim.entries) {
                 if (profileExpired(stop)) return
@@ -161,20 +130,9 @@ fun main(args: Array<String>) {
             }
         }
     }
-    if (checkpoint) {
-        for (preserve in listOf(false, true)) {
-            if (profileExpired(stop)) return
-            sourceWorker(
-                compiled.model, requireNotNull(objective), stop, timeoutSeconds = 5,
-                preserveOverflowCheckpoint = preserve,
-            )
-        }
-    } else if (mode == "precision" || mode == "consumers") {
-        for (arbitrary in listOf(false, true)) {
-            if (profileExpired(stop)) return
-            sourceWorker(
-                compiled.model, requireNotNull(objective), stop, arbitrary, 5,
-            )
+    if (mode == "consumers") {
+        if (!profileExpired(stop)) {
+            sourceWorker(compiled.model, requireNotNull(objective), stop, timeoutSeconds = 5)
         }
     } else if (!profileExpired(stop)) sourceWorker(compiled.model, requireNotNull(objective), stop)
 }
@@ -200,8 +158,6 @@ private fun lifecycle(
     cancellation: ExecutionControl,
     claim: LpClaim = LpClaim.ATTAINED_OPTIMUM,
     claims: Boolean = false,
-    arbitraryPrecision: Boolean = false,
-    preserveOverflowCheckpoint: Boolean = true,
 ) {
     val factory = LifecycleFactory(observed)
     val context = LpSolveContext(engineFactory = factory)
@@ -295,10 +251,6 @@ private fun lifecycle(
                 if (prepared) current.solve(
                     observer = observer.takeIf { observed },
                     claim = claim,
-                    continuationLimits = ExactContinuationLimits(
-                        startArbitraryPrecision = arbitraryPrecision,
-                        preserveOverflowCheckpoint = preserveOverflowCheckpoint,
-                    ),
                 ) else null
             } finally {
                 factory.queryActive = false
@@ -319,8 +271,6 @@ private fun lifecycle(
                     put("observed", observed)
                     put("stage", stage)
                     put("claim", claim.name)
-                    put("startArbitraryPrecision", arbitraryPrecision)
-                    put("preserveOverflowCheckpoint", preserveOverflowCheckpoint)
                     put("sameAuthority", previousState?.let { JsonPrimitive(it === current.state) } ?: JsonNull)
                     put("matrixRevision", current.state.matrixRevision)
                     put("boundRevision", current.state.boundRevision)
@@ -444,8 +394,6 @@ private fun lifecycle(
             buildJsonObject {
                 put("kind", "lifecycle")
                 put("claim", claim.name)
-                put("startArbitraryPrecision", arbitraryPrecision)
-                put("preserveOverflowCheckpoint", preserveOverflowCheckpoint)
                 put("round", round)
                 put("retained", retained)
                 put("observed", observed)
@@ -592,19 +540,14 @@ private fun sourceWorker(
     problem: Problem,
     objective: LinearObjective,
     containing: ExecutionControl,
-    arbitraryPrecision: Boolean = false,
     timeoutSeconds: Int = 2,
-    preserveOverflowCheckpoint: Boolean = true,
 ) {
     val deadline = ExecutionControl.after(timeoutSeconds.seconds)
     val stop = ExecutionControl { containing() || deadline() }
     val factory = LifecycleFactory(observed = true, classifyOwners = false)
     val started = Monotonic.markNow()
     val allocated = profileAllocatedBytes()
-    val solver = BacktrackSolver(problem.bake(stop), LpSolveContext(
-        engineFactory = factory, startArbitraryPrecision = arbitraryPrecision,
-        preserveOverflowCheckpoint = preserveOverflowCheckpoint,
-    ))
+    val solver = BacktrackSolver(problem.bake(stop), LpSolveContext(engineFactory = factory))
     val controls = BacktrackPresets.satOptimized(randomSeed = 3L, cancellation = stop)
         .copy(maxInstructions = 1000L)
     val result = solver.minimize(objective, controls)
@@ -619,8 +562,6 @@ private fun sourceWorker(
         put("seed", 3)
         put("instructionLimit", 1000)
         put("containingMillis", timeoutSeconds * 1000)
-        put("startArbitraryPrecision", arbitraryPrecision)
-        put("preserveOverflowCheckpoint", preserveOverflowCheckpoint)
         put("elapsedNs", elapsed)
         put("allocatedBytes", bytes?.let(::JsonPrimitive) ?: JsonNull)
         put("result", result::class.simpleName)

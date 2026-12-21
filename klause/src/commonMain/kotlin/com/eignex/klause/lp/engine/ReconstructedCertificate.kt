@@ -2,29 +2,21 @@ package com.eignex.klause.lp.engine
 
 import com.eignex.klause.simplex.exact.BigRationalConflict
 import com.eignex.klause.simplex.exact.ExactSimplexBound
-import com.eignex.klause.simplex.exact.Frac128
-import com.eignex.klause.simplex.exact.Frac128Ops
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
-import com.eignex.util.numbers.abs
-import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.magnitudeBitLength
 import com.eignex.util.numbers.mulExactOrNull
-import com.eignex.util.numbers.plus
-import com.eignex.util.numbers.shl
-import com.eignex.util.numbers.shr
 import com.eignex.util.numbers.subExactOrNull
-import com.eignex.util.numbers.toLong
 import com.eignex.util.numbers.toLongExact
 
 private class ReconstructedPoint(
     val witness: ExactLpWitness,
     val coordinates: List<BigFraction>,
-    val seats: FixedPointSeats? = null,
+    val seats: PointSeats? = null,
 )
 
-private class FixedPointSeats {
+private class PointSeats {
     var columns = 0
         private set
     var matches = true
@@ -42,6 +34,7 @@ private class FixedPointSeats {
         }
     }
 }
+
 private class ReconstructedDual(
     val value: BigFraction,
     val reduced: List<BigFraction>,
@@ -49,78 +42,23 @@ private class ReconstructedDual(
     val strict: Boolean,
 )
 
-private class FixedReconstructionVerifier(
+private class ReconstructionVerifier(
     private val a: ReconstructionAuthority,
     private val meter: ReconstructionMeter,
 ) {
     var pointRejection: LpPointRejection? = null
         private set
 
-    private val ops = Frac128Ops()
-
-    private fun checked(value: Frac128): Frac128 {
-        if (ops.overflowed()) throw ReconstructionOverflow()
-        return meter.fixed(value)
-    }
-
-    private fun from(value: BigFraction): Frac128 {
-        val numeratorBits = meter.integerBits(value.numeratorBitLength())
-        val denominatorBits = meter.integerBits(value.denominatorBitLength())
-        if (numeratorBits > 127 || denominatorBits > 127) throw ReconstructionOverflow()
-        if (ops.overflowed()) throw ReconstructionOverflow()
-        meter.admitFixedBits(maxOf(numeratorBits, denominatorBits))
-        if (denominatorBits == 1 && numeratorBits <= 1) {
-            return when (value.signum()) {
-                -1 -> Frac128.MINUS_ONE
-                1 -> Frac128.ONE
-                else -> Frac128.ZERO
-            }
-        }
-        val smallNum = value.numeratorLongOrNull()
-        val smallDen = value.denominatorLongOrNull()
-        if (smallNum != null && smallDen != null) {
-            return Frac128(if (smallNum < 0L) -1L else 0L, smallNum, 0L, smallDen)
-        }
-        val magnitude = value.num.abs()
-        val low = magnitude.toLong()
-        val high = (magnitude shr 64).toLong()
-        val negative = value.signum() < 0
-        return Frac128(
-            if (negative) high.inv() + if (low == 0L) 1L else 0L else high,
-            if (negative) -low else low,
-            (value.den shr 64).toLongExact(),
-            value.den.toLong(),
-        )
-    }
-
-    private fun big(value: Frac128): BigFraction {
-        val signedLong = (value.nHi == 0L && value.nLo >= 0L) || (value.nHi == -1L && value.nLo < 0L)
-        val fraction = if (signedLong && value.dHi == 0L && value.dLo == 1L) {
-            when (value.nLo) {
-                -1L -> BigFraction.MINUS_ONE
-                1L -> BigFraction.ONE
-                else -> BigFraction.ofLong(value.nLo)
-            }
-        } else if (signedLong && value.dHi == 0L && value.dLo > 0L) {
-            BigFraction.of(value.nLo, value.dLo)
-        } else {
-            BigFraction.of(
-                (bigIntOf(value.nHi) shl 64) + bigIntOf(value.nLo.toULong()),
-                (bigIntOf(value.dHi) shl 64) + bigIntOf(value.dLo.toULong()),
-            )
-        }
-        return meter.fraction(fraction)
-    }
-
-    private fun plus(x: Frac128, y: Frac128): Frac128 = checked(ops.plus(x, y))
-    private fun minus(x: Frac128, y: Frac128): Frac128 = checked(ops.minus(x, y))
-    private fun times(x: Frac128, y: Frac128): Frac128 = checked(ops.times(x, y))
-    private fun reciprocal(x: Frac128): Frac128 = checked(ops.reciprocal(x))
-    private fun sign(x: Frac128): Int {
+    private fun from(value: BigFraction): BigFraction = meter.fraction(value)
+    private fun plus(x: BigFraction, y: BigFraction): BigFraction = meter.fraction(x + y)
+    private fun minus(x: BigFraction, y: BigFraction): BigFraction = meter.fraction(x - y)
+    private fun times(x: BigFraction, y: BigFraction): BigFraction = meter.fraction(x * y)
+    private fun reciprocal(x: BigFraction): BigFraction = meter.fraction(x.reciprocal())
+    private fun sign(x: BigFraction): Int {
         meter.step()
-        return ops.signum(x)
+        return x.signum()
     }
-    private fun compare(x: Frac128, y: Frac128): Int = sign(minus(x, y))
+    private fun compare(x: BigFraction, y: BigFraction): Int = sign(minus(x, y))
 
     fun point(primal: List<BigFraction>, compact: Boolean, basis: Basis?): ReconstructedPoint? {
         meter.storage(a.size.toLong() * 32L)
@@ -128,7 +66,7 @@ private class FixedReconstructionVerifier(
         x.addAll(activities(x))
         var value = from(a.constant)
         val statuses = if (compact) basis?.status?.takeIf { it.size == x.size } else null
-        val seats = if (compact) FixedPointSeats() else null
+        val seats = if (compact) PointSeats() else null
         for (j in x.indices) {
             val bounds = a.bounds[j]
             var lowerEqual = false
@@ -156,30 +94,30 @@ private class FixedReconstructionVerifier(
             else value = plus(value, times(from(a.costs[j]), x[j]))
         }
         val sourceObjective = plus(times(value, reciprocal(from(a.scale))), from(a.external))
-        // The fixed conversion preserves the structural coordinates exactly.
         val coordinates = List(if (compact) a.n else x.size) { column ->
-            if (column < primal.size) meter.fraction(primal[column]) else big(x[column])
+            meter.fraction(x[column])
         }
         if (compact) {
             // These logical coordinates have already been checked exactly and a point-only claim cannot consume them.
             for (column in a.n until x.size) {
                 val logical = x[column]
-                if (logical.isSignedWord()) meter.accountExportedInteger(logical.nLo)
-                else big(logical)
+                val word = logical.toLongExactOrNull()
+                if (word != null) meter.accountExportedInteger(word)
+                else meter.fraction(logical)
             }
         }
         val sourcePrimal = List(a.n) {
             if (a.origins[it].isZero) {
                 meter.step()
                 coordinates[it]
-            } else big(plus(x[it], from(a.origins[it])))
+            } else meter.fraction(plus(x[it], from(a.origins[it])))
         }
-        return ReconstructedPoint(a.witness(sourcePrimal, big(sourceObjective)), coordinates, seats)
+        return ReconstructedPoint(a.witness(sourcePrimal, meter.fraction(sourceObjective)), coordinates, seats)
     }
 
     // Integral terms may use checked signed words without losing exactness. Overflow or
-    // fractional coordinates keep the fixed-width rational calculation.
-    private fun activities(point: List<Frac128>): List<Frac128> {
+    // fractional coordinates keep the exact rational calculation.
+    private fun activities(point: List<BigFraction>): List<BigFraction> {
         val slack = a.rhs.map { from(it) }.toMutableList()
         val useWords = meter.limits.maxBits >= Long.SIZE_BITS
         for (column in point.indices) {
@@ -189,11 +127,12 @@ private class FixedReconstructionVerifier(
                 meter.step(entries.size.toLong())
                 continue
             }
-            val coordinate = if (useWords && value.isSignedWord()) value.nLo else null
+            val coordinate = if (useWords) value.toLongExactOrNull() else null
             for ((row, coefficient) in entries) {
                 val current = slack[row]
-                val integral = if (coordinate != null && current.isSignedWord()) {
-                    integralActivity(current.nLo, coefficient, coordinate)
+                val currentWord = if (coordinate != null) current.toLongExactOrNull() else null
+                val integral = if (coordinate != null && currentWord != null) {
+                    integralActivity(currentWord, coefficient, coordinate)
                 } else null
                 slack[row] = integral ?: minus(current, times(from(coefficient), value))
             }
@@ -201,7 +140,7 @@ private class FixedReconstructionVerifier(
         return slack
     }
 
-    private fun integralActivity(current: Long, coefficient: BigFraction, coordinate: Long): Frac128? {
+    private fun integralActivity(current: Long, coefficient: BigFraction, coordinate: Long): BigFraction? {
         val product = when {
             coefficient === BigFraction.ONE -> coordinate
             coefficient === BigFraction.MINUS_ONE -> {
@@ -217,128 +156,9 @@ private class FixedReconstructionVerifier(
         val activity = subExactOrNull(current, product) ?: return null
         meter.step(2L)
         meter.recordIntegralActivity(product, activity)
-        return checked(ops.ofLong(activity))
-    }
-
-    private fun Frac128.isSignedWord(): Boolean = dHi == 0L && dLo == 1L && nHi == (nLo shr 63)
-
-    fun dual(multipliers: List<BigFraction>, ray: Boolean): ReconstructedDual? {
-        meter.storage((a.m.toLong() + a.size) * 48L)
-        val y = multipliers.map { from(it) }
-        var value = if (ray) from(BigFraction.ZERO) else from(a.constant)
-        if (!a.hasOpenStructuralBounds) {
-            for (i in y.indices) {
-                if (y[i].isZero || a.rhs[i].isZero) meter.step()
-                else value = plus(value, times(y[i], from(a.rhs[i])))
-            }
-        }
-        val reduced = ArrayList<BigFraction>(a.size)
-        val selected = ArrayList<ExactSimplexBound>()
-        val selectedReduced = if (a.hasOpenStructuralBounds) {
-            meter.storage(64L + a.size.toLong() * 8L)
-            ArrayList<Frac128>(a.size)
-        } else null
-        var strict = false
-        for (j in 0 until a.size) {
-            var d = if (ray) from(BigFraction.ZERO) else from(a.costs[j])
-            for ((row, coefficient) in a.matrix[j]) {
-                if (y[row].isZero) meter.step() else d = minus(d, times(y[row], from(coefficient)))
-            }
-            val sign = sign(d)
-            if (sign != 0) {
-                val upper = sign < 0
-                val side = (if (upper) a.bounds[j].upper else a.bounds[j].lower) ?: run {
-                    meter.dualRejection = ReconstructionDualRejection(j, upper, big(d))
-                    return null
-                }
-                if (selectedReduced == null) {
-                    if (side.number.value.isZero) meter.step()
-                    else value = plus(value, times(d, from(side.number.value)))
-                } else selectedReduced += d
-                selected += ExactSimplexBound(j, upper)
-                strict = strict || side.strict
-            }
-            reduced += big(d)
-        }
-        if (selectedReduced != null) {
-            for (i in y.indices) {
-                if (y[i].isZero || a.rhs[i].isZero) meter.step()
-                else value = plus(value, times(y[i], from(a.rhs[i])))
-            }
-            for (index in selected.indices) {
-                meter.step()
-                val cited = selected[index]
-                val side = requireNotNull(
-                    if (cited.upper) a.bounds[cited.column].upper else a.bounds[cited.column].lower,
-                )
-                if (side.number.value.isZero) meter.step()
-                else value = plus(value, times(selectedReduced[index], from(side.number.value)))
-            }
-        }
-        if (!ray) value = plus(times(value, reciprocal(from(a.scale))), from(a.external))
-        return ReconstructedDual(big(value), reduced, selected.toList(), strict)
-    }
-}
-
-private class BigReconstructionVerifier(
-    private val a: ReconstructionAuthority,
-    private val meter: ReconstructionMeter,
-) {
-    var pointRejection: LpPointRejection? = null
-        private set
-
-    private fun from(value: BigFraction): BigFraction = meter.fraction(value)
-    private fun big(value: BigFraction): BigFraction = meter.fraction(value)
-    private fun plus(x: BigFraction, y: BigFraction): BigFraction = meter.fraction(x + y)
-    private fun minus(x: BigFraction, y: BigFraction): BigFraction = meter.fraction(x - y)
-    private fun times(x: BigFraction, y: BigFraction): BigFraction = meter.fraction(x * y)
-    private fun reciprocal(x: BigFraction): BigFraction = meter.fraction(x.reciprocal())
-    private fun sign(x: BigFraction): Int {
-        meter.step()
-        return x.signum()
-    }
-    private fun compare(x: BigFraction, y: BigFraction): Int = sign(minus(x, y))
-
-    fun point(primal: List<BigFraction>): ReconstructedPoint? {
-        meter.storage(a.size.toLong() * 32L)
-        val x = primal.map { from(it) }.toMutableList()
-        val slack = a.rhs.map { from(it) }.toMutableList()
-        for (j in 0 until a.n) {
-            val value = x[j]
-            val entries = a.matrix[j]
-            if (value.isZero) meter.step(entries.size.toLong())
-            else for ((row, coefficient) in entries) slack[row] = minus(slack[row], times(from(coefficient), value))
-        }
-        x.addAll(slack)
-        var value = from(a.constant)
-        for (j in x.indices) {
-            val bounds = a.bounds[j]
-            bounds.lower?.let {
-                val compare = compare(x[j], from(it.number.value))
-                if (compare < 0 || (compare == 0 && it.strict)) {
-                    pointRejection = classifyPointRejection(j, a.n, compare == 0 && it.strict)
-                    return null
-                }
-            }
-            bounds.upper?.let {
-                val compare = compare(x[j], from(it.number.value))
-                if (compare > 0 || (compare == 0 && it.strict)) {
-                    pointRejection = classifyPointRejection(j, a.n, compare == 0 && it.strict)
-                    return null
-                }
-            }
-            if (a.costs[j].isZero) meter.step()
-            else value = plus(value, times(from(a.costs[j]), x[j]))
-        }
-        val sourceObjective = plus(times(value, reciprocal(from(a.scale))), from(a.external))
-        val coordinates = x.map { big(it) }
-        val sourcePrimal = List(a.n) {
-            if (a.origins[it].isZero) {
-                meter.step()
-                coordinates[it]
-            } else big(plus(x[it], from(a.origins[it])))
-        }
-        return ReconstructedPoint(a.witness(sourcePrimal, big(sourceObjective)), coordinates)
+        val result = BigFraction.ofLong(activity)
+        meter.admitFixedBits(result.maxBitLength())
+        return result
     }
 
     fun dual(multipliers: List<BigFraction>, ray: Boolean): ReconstructedDual? {
@@ -363,7 +183,7 @@ private class BigReconstructionVerifier(
             if (sign != 0) {
                 val upper = sign < 0
                 val side = (if (upper) a.bounds[j].upper else a.bounds[j].lower) ?: run {
-                    meter.dualRejection = ReconstructionDualRejection(j, upper, big(d))
+                    meter.dualRejection = ReconstructionDualRejection(j, upper, meter.fraction(d))
                     return null
                 }
                 if (!a.hasOpenStructuralBounds) {
@@ -373,7 +193,7 @@ private class BigReconstructionVerifier(
                 selected += ExactSimplexBound(j, upper)
                 strict = strict || side.strict
             }
-            reduced += big(d)
+            reduced += meter.fraction(d)
         }
         if (a.hasOpenStructuralBounds) {
             for (i in y.indices) {
@@ -390,7 +210,7 @@ private class BigReconstructionVerifier(
             }
         }
         if (!ray) value = plus(times(value, reciprocal(from(a.scale))), from(a.external))
-        return ReconstructedDual(big(value), reduced, selected.toList(), strict)
+        return ReconstructedDual(meter.fraction(value), reduced, selected.toList(), strict)
     }
 }
 
@@ -425,14 +245,9 @@ private class ReconstructionRun(
     fun point(candidate: List<BigFraction>, basis: Basis?) {
         meter.phase = ReconstructionPhase.POINT
         meter.pointChecks++
-        val checked = try {
-            val verifier = FixedReconstructionVerifier(a, meter)
-            verifier.point(candidate, compactPoint, basis).also { pointRejection = verifier.pointRejection }
-        } catch (_: ReconstructionOverflow) {
-            meter.verificationRestarts++
-            val verifier = BigReconstructionVerifier(a, meter)
-            verifier.point(candidate).also { pointRejection = verifier.pointRejection }
-        } ?: return
+        val verifier = ReconstructionVerifier(a, meter)
+        val checked = verifier.point(candidate, compactPoint, basis)
+            .also { pointRejection = verifier.pointRejection } ?: return
         val matches = checked.seats?.let { statusesMatch(it, basis) } ?: statusesMatch(checked.coordinates, basis)
         meter.step()
         meter.pointSuccesses++
@@ -489,12 +304,7 @@ private class ReconstructionRun(
                 meter.verificationRestarts++
             }
         }
-        return try {
-            FixedReconstructionVerifier(a, meter).dual(candidate, ray)
-        } catch (_: ReconstructionOverflow) {
-            meter.verificationRestarts++
-            BigReconstructionVerifier(a, meter).dual(candidate, ray)
-        }
+        return ReconstructionVerifier(a, meter).dual(candidate, ray)
     }
 
     fun attained(): Boolean {
@@ -573,7 +383,7 @@ private class ReconstructionRun(
         return true
     }
 
-    private fun statusesMatch(seats: FixedPointSeats, basis: Basis?): Boolean {
+    private fun statusesMatch(seats: PointSeats, basis: Basis?): Boolean {
         if (!validHeadings(basis)) return false
         // Keep the bound-status admission in the same order as the materialized check.
         for (j in 0 until seats.columns) {

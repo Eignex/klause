@@ -4,7 +4,6 @@ import com.eignex.klause.simplex.basis.RationalBasisLimits
 import com.eignex.klause.simplex.basis.RationalBasisStats
 import com.eignex.klause.simplex.exact.BigRationalConflict
 import com.eignex.klause.simplex.exact.ExactSimplexBound
-import com.eignex.klause.simplex.exact.Frac128
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
@@ -205,27 +204,6 @@ internal class ReconstructionMeter(
     fun fraction(value: BigFraction): BigFraction {
         integerBits(value.numeratorBitLength())
         integerBits(value.denominatorBitLength())
-        return value
-    }
-
-    fun fixed(value: Frac128): Frac128 {
-        val low = if (value.nHi < 0L) 0uL - value.nLo.toULong() else value.nLo.toULong()
-        val high = if (value.nHi <
-            0L
-        ) {
-            value.nHi.toULong().inv() + if (value.nLo == 0L) 1uL else 0uL
-        } else {
-            value.nHi.toULong()
-        }
-        val numerator = if (high == 0uL) 64 - low.countLeadingZeroBits() else 128 - high.countLeadingZeroBits()
-        val denominator = if (value.dHi ==
-            0L
-        ) {
-            64 - value.dLo.countLeadingZeroBits()
-        } else {
-            128 - value.dHi.countLeadingZeroBits()
-        }
-        admitFixedBits(maxOf(numerator, denominator))
         return value
     }
 

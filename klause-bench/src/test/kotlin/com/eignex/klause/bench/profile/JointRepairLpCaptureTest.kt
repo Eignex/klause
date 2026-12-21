@@ -20,16 +20,10 @@ class JointRepairLpCaptureTest {
         }
     }
 
-    @Suppress("SpreadOperator")
     @Test
     fun `observing queries should retain the original numerical deduction policy`() {
-        val defaults = solveContext
-        val copy = defaults.javaClass.methods.single { it.name == "copy" }
-        val arguments = Array(copy.parameterCount) { index ->
-            NumericalResidualProfile.call(defaults, "component${index + 1}")
-        }
-        arguments[7] = true
-        val original = copy.invoke(defaults, *arguments)
+        val companion = solveContext.javaClass.getField("Companion").get(null)
+        val original = requireNotNull(NumericalResidualProfile.call(companion, "finite", true))
 
         val observing = JointRepairLpCapture.observingContext(original) { }
 

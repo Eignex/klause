@@ -71,7 +71,7 @@ class RationalBasisFactorsTest {
         assertEquals(0.0, tiny.toDouble())
         val matrix = listOf(listOf(BigFraction.ZERO, tiny), listOf(BigFraction.ONE, BigFraction.ONE))
         val built = ready(matrix, identityOrder(2))
-        assertEquals(1, built.stats.restarts)
+        assertEquals(0, built.stats.restarts)
         assertEquals(1, built.stats.fallbacks)
         checkSolves(matrix, built.factors)
     }
@@ -98,21 +98,20 @@ class RationalBasisFactorsTest {
     }
 
     @Test
-    fun `build overflow should restart the elimination in big fractions`() {
+    fun `wide elimination should factor directly in big fractions`() {
         val large = power(100)
         val matrix = listOf(listOf(large, BigFraction.ONE), listOf(BigFraction.ONE, large))
         val built = ready(matrix)
-        assertEquals(1, built.stats.restarts)
-        assertEquals(2, built.stats.builds)
+        assertEquals(0, built.stats.restarts)
+        assertEquals(1, built.stats.builds)
         assertTrue(built.stats.maxBits > 128)
         checkSolves(matrix, built.factors)
         val limited = RationalBasisFactors.factor(matrix, limits = RationalBasisLimits(work = built.stats.work - 1))
         assertEquals(RationalBasisDecline.WORK, assertIs<RationalBasisBuild.Declined>(limited).reason)
-        assertEquals(1, limited.stats.restarts)
     }
 
     @Test
-    fun `solve overflow should restart from source for each direction and rhs`() {
+    fun `wide solves should preserve exact answers for each direction and rhs`() {
         val h = power(100).negated()
         val z = BigFraction.ZERO
         val o = BigFraction.ONE
@@ -122,17 +121,16 @@ class RationalBasisFactorsTest {
         for (transpose in listOf(false, true)) {
             val rhs = if (transpose) listOf(o, z, z) else listOf(z, z, o)
             val solved = solved(built.factors, rhs, transpose)
-            assertEquals(1, solved.stats.restarts)
-            assertEquals(1, solved.stats.builds)
+            assertEquals(0, solved.stats.restarts)
+            assertEquals(0, solved.stats.builds)
             checkAnswer(matrix, rhs, transpose, solved.values)
             val limited = built.factors.solve(rhs, transpose, RationalBasisLimits(work = solved.stats.work - 1))
             assertEquals(RationalBasisDecline.WORK, assertIs<RationalBasisSolve.Declined>(limited).reason)
-            assertEquals(1, limited.stats.restarts)
             assertEquals(solved.stats, solved(built.factors, rhs, transpose).stats)
         }
         val rhs = listOf(power(200), z, z)
         val wide = solved(built.factors, rhs)
-        assertEquals(1, wide.stats.restarts)
+        assertEquals(0, wide.stats.restarts)
         checkAnswer(matrix, rhs, false, wide.values)
     }
 
@@ -203,7 +201,7 @@ class RationalBasisFactorsTest {
     }
 
     @Test
-    fun `singularity after overflow should require a completed big rank scan`() {
+    fun `wide singularity should require a completed exact rank scan`() {
         val h = power(100)
         val matrix = listOf(
             listOf(h, BigFraction.ONE, BigFraction.ZERO),
@@ -212,12 +210,11 @@ class RationalBasisFactorsTest {
         )
         val result = assertIs<RationalBasisBuild.Singular>(RationalBasisFactors.factor(matrix))
         assertEquals(2, result.rank)
-        assertEquals(1, result.stats.restarts)
-        assertEquals(2, result.stats.builds)
+        assertEquals(0, result.stats.restarts)
+        assertEquals(1, result.stats.builds)
         assertTrue(result.stats.maxBits > 128)
         val limited = RationalBasisFactors.factor(matrix, limits = RationalBasisLimits(work = result.stats.work - 1))
         assertEquals(RationalBasisDecline.WORK, assertIs<RationalBasisBuild.Declined>(limited).reason)
-        assertEquals(1, limited.stats.restarts)
     }
 
     private fun checkSolves(matrix: List<List<BigFraction>>, factors: RationalBasisFactors) {
