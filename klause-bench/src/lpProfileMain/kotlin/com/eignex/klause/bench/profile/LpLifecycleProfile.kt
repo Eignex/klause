@@ -5,6 +5,8 @@ import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.formats.mps.Mps
 import com.eignex.klause.formats.mps.toProblem
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.SemanticOverrides
+import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.lp.engine.ExactBasisMetrics
 import com.eignex.klause.lp.engine.ExactLpBounds
 import com.eignex.klause.lp.engine.ExactLpColumn
@@ -73,7 +75,8 @@ fun main(args: Array<String>) {
     val stop = ExecutionControl.after(120.seconds)
     val start = Monotonic.markNow()
     val preparationAllocated = profileAllocatedBytes()
-    val compiled = Mps.parse(bytes.decodeToString()).toProblem()
+    val exact = SemanticOverrides(feasibilityTolerance = SourceTolerance())
+    val compiled = Mps.parse(bytes.decodeToString(), exact).toProblem()
     val objective = compiled.objective?.toLinearObjective()?.let { if (compiled.maximize) it.negated() else it }
     val projection = CpToLpRelaxation(compiled.model, objective)
         .build(PropagationSession(compiled.model, cancellation = stop), cancellation = stop)
@@ -82,9 +85,9 @@ fun main(args: Array<String>) {
         val lo = initial.activeSide(it, false)?.side?.number?.value
         val hi = initial.activeSide(it, true)?.side?.number?.value
         lo != null && (hi == null || hi > lo)
-    }
-    requireNotNull(column) { "a structural lower side is required for the edit control" }
-    val lower = requireNotNull(initial.activeSide(column, false)).side.number.value
+    } ?: (0 until initial.model.n).firstOrNull { initial.activeSide(it, true) == null }
+    requireNotNull(column) { "a structural column is required for the edit control" }
+    val lower = initial.activeSide(column, false)?.side?.number?.value ?: BigFraction.ZERO
     val upper = initial.activeSide(column, true)?.side?.number?.value
     val edited = if (upper != null && upper > lower) {
         (lower + upper) * BigFraction.ofLong(2L).reciprocal()
@@ -121,7 +124,6 @@ fun main(args: Array<String>) {
                     if (profileExpired(stop)) return
                     lifecycle(
                         initial, column, side, round, true, true, stop, claim, true, arbitrary,
-                        preserveOverflowCheckpoint = false,
                     )
                 }
             }
@@ -172,7 +174,6 @@ fun main(args: Array<String>) {
             if (profileExpired(stop)) return
             sourceWorker(
                 compiled.model, requireNotNull(objective), stop, arbitrary, 5,
-                preserveOverflowCheckpoint = false,
             )
         }
     } else if (!profileExpired(stop)) sourceWorker(compiled.model, requireNotNull(objective), stop)
