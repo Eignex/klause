@@ -59,7 +59,7 @@ private fun PropagationState.generalCapPolicy(
         val shared = scope?.references?.takeIf { it.storeSize == learned.size }
         val scanWork = boolReasonScanWork + intMinReason.size + intMaxReason.size + undo.size * 3L +
             learned.pendingAttach.size
-        if (unfunded || shared == null && references == null && !budget.supports(scanWork, 0L)) {
+        if (unfunded || (shared == null && references == null && !budget.supports(scanWork, 0L))) {
             return hasLearnedReason(baseFactorCount + index, budget)
         }
         val snapshot = shared ?: references ?: run {
