@@ -352,6 +352,28 @@ class SmtArithmeticReductionTest {
         assertEquals(FiniteSolveVerdict.SAT, result, diagnostic)
     }
 
+    @Test
+    fun `global fixings should not overwrite shadowed let bindings`() {
+        val cases = listOf(
+            "shadowed constant" to
+                "(declare-const x Real) (assert (= x 0.5)) (assert (let ((x 1.0)) (is_int x)))",
+            "parallel sibling reads global" to
+                "(declare-const x Real) (assert (= x 0.5)) " +
+                "(assert (let ((x 1.0) (y x)) (and (is_int x) (not (is_int y)))))",
+            "shadowed unfixed variable" to
+                "(declare-const x Real) (declare-const y Real) (assert (= x 0.5)) " +
+                "(assert (<= 1.0 y)) (assert (<= y 1.5)) (assert (let ((x y)) (is_int x)))",
+            "shadowed inside ite and cached global" to
+                "(declare-const x Real) (declare-const b Bool) (assert (= x 0.5)) " +
+                "(assert (not (is_int x))) (assert (let ((x 1.0)) (ite b (is_int x) (is_int (+ x 1.0)))))",
+        )
+        for ((label, script) in cases) {
+            val result = solve(SmtLib.parse(script))
+
+            assertEquals(FiniteSolveVerdict.SAT, result, "$label: $diagnostic")
+        }
+    }
+
     private fun solve(input: SmtLibProblem): FiniteSolveVerdict {
         val invocation = SourceSetup.prepare(SourceSetupRequest(input.source, ExecutionOperation.SATISFY,
             FiniteEngine.BACKTRACK))
