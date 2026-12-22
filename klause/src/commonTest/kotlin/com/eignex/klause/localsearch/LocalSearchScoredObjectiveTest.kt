@@ -1,5 +1,6 @@
 package com.eignex.klause.localsearch
 
+import com.eignex.klause.backtrack.tolerantReals
 import com.eignex.klause.brute.BruteForceParams
 import com.eignex.klause.brute.BruteForceSolver
 import com.eignex.klause.factor.arithmetic.Linear
@@ -354,6 +355,16 @@ class LocalSearchScoredObjectiveTest {
 
         assertTrue(incumbents.last().objectiveValue < 1e-8)
         for (r in incumbents) assertIs<Verification.Accepted<*, *>>(verifyRealCoordinates(problem, r.sample))
+    }
+
+    @Test
+    fun `a model read within a tolerance should descend past columns that make way`() {
+        val rows = arrayOf(realRow(LinearOp.LE, 0.0, 1.0, -1.0, 0.0), realRow(LinearOp.LE, 0.0, 0.0, 1.0, -2.0))
+        val problem = tolerantReals(rows, DoubleArray(3), DoubleArray(3) { 10.0 }).bake()
+
+        val result = LocalSearchSolver(problem).minimize(scoreOf(0, 7.3), realStart(60, 0.0, 0.0, 0.0))
+
+        assertTrue(assertIs<MinimizeResult.BestFound>(result).objective < 1e-6)
     }
 
     @Test
