@@ -36,12 +36,12 @@ internal fun equationalSection(
     return best?.section(arithmetic)
 }
 
-/** A term `c * variable` whose variable occurs in no other term of its equation. */
+// A term `c * variable` whose variable occurs in no other term of its equation.
 internal class LinearPivot(val variable: Int, val term: PolynomialTerm) {
     val bits: Long = term.coefficient.numeratorBitLength().toLong() + term.coefficient.denominatorBitLength()
 }
 
-/** The linear pivots of [polynomial] in ascending variable order. */
+// The linear pivots of polynomial in ascending variable order.
 internal fun linearPivots(polynomial: Polynomial, arithmetic: PolynomialArithmetic): List<LinearPivot> {
     val terms = polynomial.terms
     val counts = MutableIntIntMap()
@@ -61,7 +61,7 @@ internal fun linearPivots(polynomial: Polynomial, arithmetic: PolynomialArithmet
     return pivots
 }
 
-/** A pivot scored by the fill its substitution causes, then its coefficient size, preferring later variables. */
+// A pivot scored by the fill its substitution causes, then its coefficient size, preferring later variables.
 internal class SectionPivot(
     private val polynomial: Polynomial,
     private val pivot: LinearPivot,
