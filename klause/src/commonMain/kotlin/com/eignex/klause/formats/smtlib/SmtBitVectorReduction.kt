@@ -311,9 +311,8 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, private val c
                                 bound != null -> results.add(bound)
                                 macro != null && macro.parameters.isEmpty() -> {
                                     work.addLast(Frame.Check(macro.result))
-                                    work.addLast(
-                                        Frame.Eval(macro.body, Environment(macro.values, macro.macros), frame.activation),
-                                    )
+                                    val macroEnv = Environment(macro.values, macro.macros)
+                                    work.addLast(Frame.Eval(macro.body, macroEnv, frame.activation))
                                 }
                                 else -> results.add(literal(expression))
                             }
