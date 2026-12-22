@@ -47,6 +47,10 @@ class ArrayTheoryComponent(
     /** True when [sort] has been registered as an array sort. */
     fun isArraySort(sort: Int): Boolean = arraySorts[sort] != null
 
+    /** Snapshot all recorded `select(array, index) = term` nodes, including lazily introduced reads. */
+    internal fun selectsSnapshot(): List<Triple<Int, Int, Int>> =
+        List(selects.size) { Triple(selects[it].term, selects[it].array, selects[it].index) }
+
     /** Intern `select(array, index)` in [cc] and register it for lazy read-over-write reasoning. */
     fun addSelect(array: Int, index: Int): Int {
         val sort = arraySorts[cc.sortOf(array)]

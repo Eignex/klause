@@ -18,6 +18,7 @@ import com.eignex.klause.formats.smtlib.SmtLib
 import com.eignex.klause.formats.smtlib.SmtLibProblem
 import com.eignex.klause.formats.smtlib.SmtLibSession
 import com.eignex.klause.formats.smtlib.SmtSessionModel
+import com.eignex.klause.formats.smtlib.SmtSessionResult
 import com.eignex.klause.formats.smtlib.SmtSessionSnapshot
 import com.eignex.klause.formats.smtlib.reconstructSessionModel
 import com.eignex.klause.formats.smtlib.smtLibSemantics
@@ -27,6 +28,7 @@ import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.evidence.SourceValue
 import com.eignex.klause.solver.objective.toLinearObjective
 import com.eignex.klause.solver.pipeline.OpenTheoryAssignment
+import com.eignex.klause.solver.pipeline.SmtIncrementalQueryControls
 import com.eignex.klause.solver.pipeline.SourceAttachment
 import com.eignex.klause.solver.result.LinearOptimizationResult
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
@@ -57,35 +59,62 @@ internal object SmtLibMode : CliMode {
             lateinit var session: SmtLibSession
             var initialized = false
             try {
-                session = SmtLibSession.forSnapshots(
-                    solve = { snapshot ->
-                        val queryContext = sessionQueryContext(context, session)
-                        val started = nowMillis()
-                        val solvable = loadSource(path, queryContext, snapshot, session.reproducibleResourceLimit)
-                        queryContext.loadElapsedMs = nowMillis() - started
-                        val observations = ArrayList<String>()
-                        val captured = SmtSessionOutput(
-                            interpretation = { latestInterpretation },
-                            comment = observations::add,
-                            objective = { latestSourceObjective },
-                            emitStatistics = context.statistics,
-                        )
-                        SolveCore.solve(
-                            solvable,
-                            queryContext,
-                            captured.sourceQualified(queryContext.sourceSemantics, ";", observations::add),
-                        )
-                        captured.result().copy(observations = observations)
-                    },
-                    respond = { line ->
-                        println(line)
-                        flushStandardOutput()
-                    },
-                    cancellation = stop,
-                    diagnostic = context.diagnostic,
-                    openAppend = ::openSmtSessionAppend,
-                    version = BuildInfo.VERSION,
-                )
+                val snapshotSolver: (SmtSessionSnapshot) -> SmtSessionResult = { snapshot ->
+                    val queryContext = sessionQueryContext(context, session)
+                    val started = nowMillis()
+                    val solvable = loadSource(path, queryContext, snapshot, session.reproducibleResourceLimit)
+                    queryContext.loadElapsedMs = nowMillis() - started
+                    val observations = ArrayList<String>()
+                    val captured = SmtSessionOutput(
+                        interpretation = { latestInterpretation },
+                        comment = observations::add,
+                        objective = { latestSourceObjective },
+                        emitStatistics = context.statistics,
+                    )
+                    SolveCore.solve(
+                        solvable,
+                        queryContext,
+                        captured.sourceQualified(queryContext.sourceSemantics, ";", observations::add),
+                    )
+                    captured.result().copy(observations = observations)
+                }
+                val respond: (String) -> Unit = { line ->
+                    println(line)
+                    flushStandardOutput()
+                }
+                session = if (canUseIncrementalSession(context)) {
+                    SmtLibSession.forIncremental(
+                        fallbackSolve = snapshotSolver,
+                        respond = respond,
+                        cancellation = stop,
+                        diagnostic = context.diagnostic,
+                        openAppend = ::openSmtSessionAppend,
+                        version = BuildInfo.VERSION,
+                        queryControls = {
+                            val queryContext = sessionQueryContext(context, session)
+                            SmtIncrementalQueryControls(
+                                cancellation = queryContext.invocationStop.withBoundedPolling(),
+                                nodeBudget = queryContext.nodeBudget,
+                                workLimit = session.reproducibleResourceLimit,
+                            )
+                        },
+                        onIncrementalResult = { incrementalResult ->
+                            val verbose = session.verbosity?.let { it > 0L } ?: context.options.verbose
+                            cliLogger(verbose, session::diagnose, context.commentPrefix).v {
+                                "parsed ${fileName(path)}: incremental ${incrementalResult.status}"
+                            }
+                        },
+                    )
+                } else {
+                    SmtLibSession.forSnapshots(
+                        solve = snapshotSolver,
+                        respond = respond,
+                        cancellation = stop,
+                        diagnostic = context.diagnostic,
+                        openAppend = ::openSmtSessionAppend,
+                        version = BuildInfo.VERSION,
+                    )
+                }
                 initialized = true
                 context.withDiagnostic(session::diagnose) {
                     session.execute(SExprReader(source))
@@ -155,6 +184,16 @@ internal object SmtLibMode : CliMode {
         }
 
         override fun output(context: RunContext): OutputProtocol = SmtLibOutput { latestSourceObjective }
+
+        private fun canUseIncrementalSession(context: RunContext): Boolean {
+            val opts = context.options
+            if (opts.presolve != null || opts.allSolutions || context.statistics) return false
+            if (opts.engine.equals("fixed", ignoreCase = true) && (opts.parallel ?: 1) > 1) return false
+            return opts.engineParams.all { entry ->
+                entry.substringBefore('=') == "node-limit" &&
+                    entry.substringAfter('=', "").toLongOrNull()?.let { it >= 0L } == true
+            }
+        }
 
         private fun sessionQueryContext(base: RunContext, session: SmtLibSession): RunContext {
             val seed = session.randomSeed ?: base.options.randomSeed

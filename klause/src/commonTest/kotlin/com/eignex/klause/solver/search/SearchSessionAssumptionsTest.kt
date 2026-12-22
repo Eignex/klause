@@ -1,0 +1,89 @@
+package com.eignex.klause.solver.search
+
+import com.eignex.klause.ir.Lit
+import com.eignex.klause.theory.euf.CongruenceClosureComponent
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
+
+class SearchSessionAssumptionsTest {
+    @Test
+    fun `solveWithAssumptions should extract minimal assumption core without unrelated assumptions`() {
+        val cc = CongruenceClosureComponent()
+        val a = cc.addConstant()
+        val b = cc.addConstant()
+        val c = cc.addConstant()
+        val d = cc.addConstant()
+
+        // b0: a = b, b1: b = c, b2: a != c, b3: c = d (unrelated).
+        assertTrue(cc.addEqualityLiteral(Lit.make(0, true), a, b))
+        assertTrue(cc.addEqualityLiteral(Lit.make(1, true), b, c))
+        assertTrue(cc.addEqualityLiteral(Lit.make(2, false), a, c))
+        assertTrue(cc.addEqualityLiteral(Lit.make(3, true), c, d))
+
+        val session = SearchSession(listOf(cc), atoms = SearchAtomRegistry(4))
+        assertIs<ComponentResult.Consistent>(session.initialize())
+
+        val result = session.solveWithAssumptions(
+            intArrayOf(Lit.make(3, true), Lit.make(0, true), Lit.make(1, true), Lit.make(2, true)),
+        )
+        val unsat = assertIs<AssumptionSearchResult.Unsatisfiable>(result)
+        val core = unsat.unsatCore.toSet()
+        assertTrue(Lit.make(0, true) in core)
+        assertTrue(Lit.make(1, true) in core)
+        assertTrue(Lit.make(2, true) in core)
+        assertTrue(Lit.make(3, true) !in core)
+        assertEquals(0, session.decisionLevel)
+    }
+
+    @Test
+    fun `solveWithAssumptions should retract cleanly and succeed after dropping conflicting assumption`() {
+        val cc = CongruenceClosureComponent()
+        val a = cc.addConstant()
+        val b = cc.addConstant()
+        assertTrue(cc.addEqualityLiteral(Lit.make(0, true), a, b))
+
+        val session = SearchSession(listOf(cc), atoms = SearchAtomRegistry(1))
+        assertIs<ComponentResult.Consistent>(session.initialize())
+
+        val first = assertIs<AssumptionSearchResult.Unsatisfiable>(
+            session.solveWithAssumptions(intArrayOf(Lit.make(0, true), Lit.make(0, false))),
+        )
+        assertContentEquals(intArrayOf(Lit.make(0, true), Lit.make(0, false)), first.unsatCore)
+        assertEquals(0, session.decisionLevel)
+
+        val second = assertIs<AssumptionSearchResult.Satisfied>(
+            session.solveWithAssumptions(intArrayOf(Lit.make(0, true))),
+        )
+        assertEquals(0, session.decisionLevel)
+        assertTrue(second.model.valueOf(SearchBoolValue(0)) == true)
+    }
+
+    @Test
+    fun `solveWithAssumptions should extract minimal assumption core after search above query root`() {
+        val session = SearchSession(emptyList(), atoms = SearchAtomRegistry(0))
+        assertIs<ComponentResult.Consistent>(session.initialize())
+
+        val a1 = (session.allocateBoolean()!! shl 1)
+        val a2 = (session.allocateBoolean()!! shl 1)
+        val x = (session.allocateBoolean()!! shl 1)
+        val y = (session.allocateBoolean()!! shl 1)
+
+        // Under a1: (x \/ y), (~x \/ y), (x \/ ~y), (~x \/ ~y) is unsat; a2 is unrelated.
+        assertIs<ComponentResult.Consistent>(session.addLemma(SearchExplanation(intArrayOf(a1 xor 1, x, y))))
+        assertIs<ComponentResult.Consistent>(session.addLemma(SearchExplanation(intArrayOf(a1 xor 1, x xor 1, y))))
+        assertIs<ComponentResult.Consistent>(session.addLemma(SearchExplanation(intArrayOf(a1 xor 1, x, y xor 1))))
+        assertIs<ComponentResult.Consistent>(
+            session.addLemma(SearchExplanation(intArrayOf(a1 xor 1, x xor 1, y xor 1))),
+        )
+
+        val result = session.solveWithAssumptions(intArrayOf(a2, a1))
+        val unsat = assertIs<AssumptionSearchResult.Unsatisfiable>(result)
+        assertContentEquals(intArrayOf(a1), unsat.unsatCore)
+        assertEquals(0, session.decisionLevel)
+        // Solving with only a2 must succeed after retracting a1.
+        assertIs<AssumptionSearchResult.Satisfied>(session.solveWithAssumptions(intArrayOf(a2)))
+    }
+}

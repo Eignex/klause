@@ -286,6 +286,41 @@ class SmtLibSessionCliTest {
     }
 
     @Test
+    fun `cli node limit bounds incremental smtlib session search`() {
+        val source = File.createTempFile("smt-cli-node-limit", ".smt2")
+        val script = buildString {
+            for (pigeon in 0 until 4) {
+                for (hole in 0 until 3) {
+                    appendLine("(declare-const p_${pigeon}_$hole Bool)")
+                }
+            }
+            for (pigeon in 0 until 4) {
+                appendLine("(assert (or p_${pigeon}_0 p_${pigeon}_1 p_${pigeon}_2))")
+            }
+            for (hole in 0 until 3) {
+                for (first in 0 until 4) {
+                    for (second in first + 1 until 4) {
+                        appendLine("(assert (or (not p_${first}_$hole) (not p_${second}_$hole)))")
+                    }
+                }
+            }
+            appendLine("(check-sat)")
+        }
+        source.writeText(script)
+
+        val output = try {
+            captureStdout {
+                assertEquals(0, runCli(arrayOf("-e", "cp", "--param", "node-limit=1", source.absolutePath)))
+            }
+        } finally {
+            source.delete()
+        }
+        val lines = output.trim().lines().filterNot { it.startsWith(";") }
+
+        assertEquals(listOf("unknown"), lines)
+    }
+
+    @Test
     fun `reproducible resource limit declines oversized bitvector lowering as unknown`() {
         val source = File.createTempFile("smt-bv-rlimit", ".smt2")
         source.writeText(

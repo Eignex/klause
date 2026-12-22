@@ -11,9 +11,12 @@ internal class ExplainedLearnedConflict(
 
     override fun apply(session: SearchSession): SearchLearnedConflictResult {
         session.learn(explanation)
-        return when (session.propagate()) {
+        return when (val propagated = session.propagate()) {
             ComponentResult.Consistent -> SearchLearnedConflictResult.Resume
-            is ComponentResult.Conflict -> SearchLearnedConflictResult.Chronological
+            is ComponentResult.Conflict -> {
+                session.recordQueryRootConflict(propagated.explanation)
+                SearchLearnedConflictResult.Chronological
+            }
             ComponentResult.Indeterminate -> SearchLearnedConflictResult.Indeterminate
         }
     }

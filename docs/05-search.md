@@ -231,9 +231,12 @@ search, which can still use LP bounds at its nodes.
 "The search finished" and "the claim is proved" are separate facts. Exhaustion counts as
 unsatisfiability or optimality only if every leaf was decided, every skipped branch had a
 valid reason, and no required check was cut short. Assumptions make the claim conditional
-on them. A cutoff received from another worker makes it relative: this worker has shown
-that nothing beats a solution it did not find itself, and the [portfolio](13-portfolio.md)
-combines the two halves into an optimality result.
+on them: the shared search can assert temporary Boolean assumptions at conditioned levels,
+retract back to root afterward while retaining learned clauses, and resolve a refutation
+back to the subset of assumptions that caused it. A cutoff received from another worker
+makes it relative: this worker has shown that nothing beats a solution it did not find
+itself, and the [portfolio](13-portfolio.md) combines the two halves into an optimality
+result.
 
 ---
 

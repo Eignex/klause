@@ -250,12 +250,16 @@ functions are rebuilt from the private variables, and the original operations ar
 evaluated on them before `sat` is reported.
 
 **A script is a conversation.** Files contain commands: assert this, check, push a scope,
-add something, check again, pop. A session tracks which declarations and assertions are
-active at each point, and every check solves a snapshot of them. Nothing leaks between
-checks, and each one is prepared for the formula it actually has. The cost is that
-preparation is repeated. After an `unsat`, the session can look for a smaller set of named
-assertions that is still contradictory, by repeatedly solving subsets with the QuickXplain
-algorithm (Junker, 2004).
+add something, check again, pop. For quantifier-free scripts over uninterpreted functions,
+linear arithmetic and extensional arrays, the session keeps one persistent search state
+alive across checks instead of rebuilding from scratch. Scoped assertions and named
+assertions are guarded by activation Booleans, popping permanently disables a scope's
+guard while leaving learned clauses and theory lemmas intact, and `get-unsat-core` and
+`get-unsat-assumptions` extract minimal subsets directly from the search's assumption
+refutation. Scripts that enter unsupported territory (such as bitvectors, nonlinear or
+transcendental arithmetic, objectives, recursive definitions or quantifiers) fall back
+transparently to solving an independent snapshot of the active assertions, with QuickXplain
+(Junker, 2004) for unsat cores.
 
 ---
 

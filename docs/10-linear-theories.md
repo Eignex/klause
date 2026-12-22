@@ -52,7 +52,7 @@ two halves become ordinary decisions, and conflicts can cite them.
 | [Linear integers](#linear-integers) | The same over integers, possibly unbounded | Real relaxation, splits, cuts and lattice reductions |
 | [Mixed](#mixed-problems) | Integers and reals in the same rows | Integer reasoning, with reals completed by LP |
 | [Differences](#difference-constraints) | `x - y <= c` | Shortest paths in a graph |
-| [Equality, functions and arrays](#equality-functions-and-arrays) | Terms, `f(x)`, array reads and writes | Congruence closure (not connected yet) |
+| [Equality, functions and arrays](#equality-functions-and-arrays) | Terms, `f(x)`, array reads and writes | Congruence closure, lazy array lemmas and equality sharing |
 | [Nonlinear integers](11-nonlinear-arithmetic.md#nonlinear-integers) | Products and powers of integers | Branching over a real relaxation |
 | [Polynomial reals](11-nonlinear-arithmetic.md#polynomial-reals) | Polynomial constraints over reals | Cylindrical algebraic decomposition |
 | [Transcendental functions](11-nonlinear-arithmetic.md#transcendental-functions) | `exp`, `log`, `sin` and similar | Refinement of certified enclosures |
@@ -153,10 +153,11 @@ guess.
 
 ## Equality, functions and arrays
 
-The components in this section are written for the shared search, but nothing in Klause
-starts them yet. Models with functions or arrays come from SMT-LIB, whose
-[frontend](03-formats.md#smt-lib) expands both into ordinary constraints before solving.
-The price of that is a formula that can grow with the number of pairs of applications.
+Incremental SMT sessions — both from Kotlin directly and from the
+[SMT-LIB command session](03-formats.md#smt-lib) — drive these components together on one
+persistent shared search alongside incremental linear arithmetic. Single-shot snapshot
+reductions still expand functions and arrays into ordinary constraints when a script uses
+features outside this live ground fragment.
 
 Some reasoning needs no arithmetic. If `x = y`, then `f(x) = f(y)` for any function `f`,
 even when nothing else is known about `f`. *Congruence closure* keeps terms in classes of
@@ -166,13 +167,18 @@ be traced to the few equalities behind it (Nieuwenhuis and Oliveras, 2007).
 
 Arrays build on this. Reading index `i` after writing `v` there gives `v`, and reading any
 other index gives what was there before. There are too many combinations of reads and
-writes to write all these facts down in advance, so they are added lazily, when two terms
-come together in a way that makes one relevant.
+writes to write all these facts down in advance, so they are added lazily as permanent
+lemmas, when two terms come together in a way that makes one relevant.
 
 When arithmetic is involved as well, the two sides must agree on which shared terms are
 equal. The equality side reports each equality it derives. If arithmetic happens to give
 two shared terms the same value, and equality has not settled whether they are the same,
 the question is put to search as a split.
+
+A persistent term session sits directly above these components and unifies `push`/`pop`,
+named assertions and temporary query assumptions around activation Booleans. Popping a
+scope permanently disables its guard at root while Tseitin definitions, theory atoms, pure
+theory lemmas and base-level learned clauses stay alive for later checks.
 
 ## Open problems in numerical mode
 

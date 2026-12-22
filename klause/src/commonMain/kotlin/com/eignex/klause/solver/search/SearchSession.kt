@@ -77,6 +77,7 @@ class SearchSession(
     private var activeComponent: SearchComponent? = null
     private var conflictResolver: SearchConflictResolver? = null
     private var conflictOwner: SearchComponent? = null
+    private var lastQueryRootConflict: SearchExplanation? = null
     private var lastPushCreatedLevel = false
     private var unassignListener: SearchUnassignListener? = null
     private val learnedUnassignments = SearchUnassignListener { variable ->
@@ -609,7 +610,10 @@ class SearchSession(
             clause = withoutBindingFacts(clause)
             // At or below the binding top the conflict refutes the binding itself, as one at level zero does the root.
             val conflictLevel = clause.maxOfOrNull { literal -> levelOf(literal) } ?: 0
-            if (conflictLevel <= bindingTop) return SearchConflictResolution.Exhausted
+            if (conflictLevel <= bindingTop) {
+                recordQueryRootConflict(SearchExplanation(IntArray(0)))
+                return SearchConflictResolution.Exhausted
+            }
             if (clause.count { literal -> levelOf(literal) == conflictLevel } == 1) {
                 val levels = clause.map { literal -> levelOf(literal) }
                     .distinct()
@@ -754,6 +758,191 @@ class SearchSession(
         require(decisionLevel == 0) { "root facts can only be rebuilt at shared level zero" }
         trail.resetRoot()
         learning.onRootReset()
+    }
+
+    internal fun recordQueryRootConflict(explanation: SearchExplanation?) {
+        if (explanation != null) lastQueryRootConflict = explanation
+    }
+
+    /**
+     * Solve under temporary Boolean [assumptions], retracting cleanly back to decision level zero
+     * before returning while retaining learned clauses and theory lemmas across queries.
+     *
+     * On unsatisfiability, extracts a sound subset of [assumptions] by resolving the refutation
+     * conflict backwards to the assumption decisions.
+     */
+    fun solveWithAssumptions(
+        assumptions: IntArray,
+        numBoolVars: Int = 0,
+        params: SearchSolveParams = SearchSolveParams(),
+        candidateHints: SearchCandidateHints = SearchCandidateHints.None,
+        booleanBranching: BooleanBranching = BooleanBranching.SourceOrder(numBoolVars),
+        observer: SearchRunObserver = SearchRunObserver.None,
+        decisionBudget: SearchDecisionBudget = SearchDecisionBudget.Unlimited,
+    ): AssumptionSearchResult {
+        check(bindingTop == 0) { "assumption solving requires no active repair binding" }
+        var clauseToLearnAtRoot: IntArray? = null
+        val result: AssumptionSearchResult = try {
+            popTo(0)
+            when (propagate()) {
+                ComponentResult.Consistent -> Unit
+                is ComponentResult.Conflict -> return AssumptionSearchResult.Unsatisfiable(IntArray(0))
+                ComponentResult.Indeterminate -> return AssumptionSearchResult.Indeterminate
+            }
+            val pushedAssumptions = IntArrayList(assumptions.size)
+            val assumptionSet = IntHashSet()
+            for (lit in assumptions) assumptionSet.add(lit)
+            for (lit in assumptions) {
+                if (!acceptsLiteral(lit)) return AssumptionSearchResult.Indeterminate
+                val cur = boolValue(lit ushr 1)
+                val positive = (lit and 1) == 0
+                if (cur == positive) continue
+                if (cur != null) {
+                    val level = trail.levelOf(lit)
+                    if (level == 0) {
+                        return AssumptionSearchResult.Unsatisfiable(intArrayOf(lit))
+                    }
+                    if (reasonOf(lit ushr 1, lit xor 1) == null) {
+                        return AssumptionSearchResult.Unsatisfiable(intArrayOf(lit xor 1, lit))
+                    }
+                    val coreClause = explainContradictedAssumption(lit, pushedAssumptions, assumptionSet)
+                    if (coreClause != null) {
+                        clauseToLearnAtRoot = coreClause
+                        val core = IntArray(coreClause.size) { coreClause[it] xor 1 }
+                        return AssumptionSearchResult.Unsatisfiable(core)
+                    }
+                    val fallback = IntArray(pushedAssumptions.size + 1)
+                    for (i in 0 until pushedAssumptions.size) fallback[i] = pushedAssumptions[i]
+                    fallback[pushedAssumptions.size] = lit
+                    return AssumptionSearchResult.Unsatisfiable(fallback)
+                }
+                when (val pushed = push(SearchDecision.Bool(lit))) {
+                    ComponentResult.Consistent -> {
+                        if (lastPushCreatedLevel) pushedAssumptions.add(lit)
+                    }
+
+                    ComponentResult.Indeterminate -> return AssumptionSearchResult.Indeterminate
+
+                    is ComponentResult.Conflict -> {
+                        if (lastPushCreatedLevel) pushedAssumptions.add(lit)
+                        val coreClause = extractAssumptionCoreClause(
+                            pushed.explanation,
+                            pushedAssumptions,
+                            assumptionSet,
+                            protectedLiteral = -1,
+                        )
+                        if (coreClause != null) {
+                            clauseToLearnAtRoot = coreClause
+                            val core = IntArray(coreClause.size) { coreClause[it] xor 1 }
+                            return AssumptionSearchResult.Unsatisfiable(core)
+                        }
+                        return AssumptionSearchResult.Unsatisfiable(pushedAssumptions.toIntArray())
+                    }
+                }
+            }
+            val assumptionLevel = decisionLevel
+            lastQueryRootConflict = null
+            val run = openConditionedRun(
+                numBoolVars = numBoolVars,
+                params = params,
+                booleanBranching = booleanBranching,
+                candidateHints = candidateHints,
+                observer = observer,
+                decisionBudget = decisionBudget,
+            )
+            when (val event = run.next()) {
+                is SearchRunEvent.Satisfied -> AssumptionSearchResult.Satisfied(event.model)
+                SearchRunEvent.Paused, is SearchRunEvent.Indeterminate -> AssumptionSearchResult.Indeterminate
+                SearchRunEvent.Exhausted -> {
+                    val rootConflict = lastQueryRootConflict
+                    val coreClause = if (rootConflict != null && decisionLevel == assumptionLevel) {
+                        extractAssumptionCoreClause(
+                            rootConflict,
+                            pushedAssumptions,
+                            assumptionSet,
+                            protectedLiteral = -1,
+                        )
+                    } else {
+                        null
+                    }
+                    if (coreClause != null) {
+                        clauseToLearnAtRoot = coreClause
+                        val core = IntArray(coreClause.size) { coreClause[it] xor 1 }
+                        AssumptionSearchResult.Unsatisfiable(core)
+                    } else {
+                        AssumptionSearchResult.Unsatisfiable(pushedAssumptions.toIntArray())
+                    }
+                }
+            }
+        } finally {
+            lastQueryRootConflict = null
+            popTo(0)
+            clauseToLearnAtRoot?.let { learned ->
+                if (learned.isNotEmpty()) learn(SearchExplanation(learned))
+            }
+        }
+        return result
+    }
+
+    private fun explainContradictedAssumption(
+        contradicted: Int,
+        pushedAssumptions: IntArrayList,
+        assumptionSet: IntHashSet,
+    ): IntArray? {
+        val reason = reasonOf(contradicted ushr 1, contradicted xor 1) ?: return null
+        return extractAssumptionCoreClause(
+            explanation = reason,
+            pushedAssumptions = pushedAssumptions,
+            assumptionSet = assumptionSet,
+            protectedLiteral = contradicted xor 1,
+        )
+    }
+
+    private fun extractAssumptionCoreClause(
+        explanation: SearchExplanation?,
+        pushedAssumptions: IntArrayList,
+        assumptionSet: IntHashSet,
+        protectedLiteral: Int,
+    ): IntArray? {
+        val raw = namedExplanation(explanation)?.literals ?: return null
+        var clause = dropRootFalseLiterals(raw, protectedLiteral) ?: return null
+        val pushedVars = IntHashSet()
+        for (i in 0 until pushedAssumptions.size) pushedVars.add(pushedAssumptions[i] ushr 1)
+        val boolTrail = trail.boolTrail
+        for (level in decisionLevel downTo 1) {
+            val levelStart = trail.levelStart(level)
+            val levelEnd = trail.levelEnd(level)
+            for (position in levelEnd - 1 downTo levelStart) {
+                val variable = boolTrail[position] ushr 1
+                val assigned = trail.rawBoolValue(variable).takeIf { it != UNASSIGNED } ?: continue
+                val falsified = (variable shl 1) or assigned
+                if (falsified == protectedLiteral || falsified !in clause) continue
+                val reason = reasonOf(variable, falsified xor 1)
+                if (reason == null) {
+                    if (variable in pushedVars) continue
+                    return null
+                }
+                val resolved = resolveSearchClauses(clause, reason.literals, falsified) ?: return null
+                clause = dropRootFalseLiterals(resolved, protectedLiteral) ?: return null
+            }
+        }
+        for (literal in clause) {
+            if ((literal xor 1) !in assumptionSet) return null
+        }
+        return clause
+    }
+
+    private fun dropRootFalseLiterals(literals: IntArray, protectedLiteral: Int): IntArray? {
+        val kept = IntArrayList(literals.size)
+        for (literal in literals) {
+            if (literal == protectedLiteral) {
+                kept.add(literal)
+                continue
+            }
+            if (!isFalseLiteral(literal)) return null
+            if (levelOf(literal) > 0) kept.add(literal)
+        }
+        return kept.toIntArray()
     }
 
     /** Verdict surface over [solve] for callers that use only Boolean decisions. */

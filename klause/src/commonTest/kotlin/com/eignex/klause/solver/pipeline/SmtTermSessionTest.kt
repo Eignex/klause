@@ -1,0 +1,176 @@
+package com.eignex.klause.solver.pipeline
+
+import com.eignex.klause.backtrack.NodeBudget
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkMeter
+import com.eignex.util.numbers.BIG_ONE
+import com.eignex.util.numbers.BIG_ZERO
+import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.bigIntOf
+import com.eignex.util.numbers.compareTo
+import com.eignex.util.numbers.plus
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNotEquals
+import kotlin.test.assertTrue
+
+class SmtTermSessionTest {
+    @Test
+    fun `push and pop should retract scoped assertions while retaining learned clauses`() {
+        SmtTermSession().use { smt ->
+            val x = smt.declareConst("x", SmtTermSort.Int)
+            val y = smt.declareConst("y", SmtTermSort.Int)
+            val f = smt.declareFun("f", listOf(SmtTermSort.Int), SmtTermSort.Int)
+
+            smt.assertFormula(smt.ge(x, smt.intConst(0)))
+            smt.assertFormula(smt.le(x, smt.intConst(1)))
+            smt.assertFormula(smt.ge(y, smt.intConst(0)))
+            smt.assertFormula(smt.le(y, smt.intConst(1)))
+            smt.assertFormula(smt.distinct(listOf(smt.apply(f, listOf(x)), smt.apply(f, listOf(y)))))
+
+            smt.push()
+            smt.assertFormula(smt.eq(x, y))
+            assertIs<SmtTermCheckResult.Unsatisfiable>(smt.checkSat())
+            val retainedAfterUnsat = smt.learnedClauseCount
+            smt.pop()
+
+            assertEquals(0, smt.scopeDepth)
+            assertTrue(smt.learnedClauseCount >= retainedAfterUnsat)
+
+            val sat = assertIs<SmtTermCheckResult.Satisfiable>(smt.checkSat())
+            assertNotEquals(sat.model.intValue(x), sat.model.intValue(y))
+        }
+    }
+
+    @Test
+    fun `checkSat with named assertions and assumptions should return exact unsat core and assumptions`() {
+        SmtTermSession().use { smt ->
+            val x = smt.declareConst("x", SmtTermSort.Int)
+            val y = smt.declareConst("y", SmtTermSort.Int)
+            val z = smt.declareConst("z", SmtTermSort.Int)
+
+            smt.assertFormula(smt.ge(x, smt.intConst(10)), name = "lower_x")
+            smt.assertFormula(smt.eq(y, smt.intConst(42)), name = "unrelated_y")
+            smt.assertFormula(smt.le(z, smt.intConst(100)), name = "unrelated_z")
+
+            val a0 = smt.ge(y, smt.intConst(0))
+            val a1 = smt.le(x, smt.intConst(5))
+            val result = smt.checkSat(assumptions = listOf(a0, a1))
+            val unsat = assertIs<SmtTermCheckResult.Unsatisfiable>(result)
+            assertEquals(listOf("lower_x"), unsat.unsatCore)
+            assertEquals(listOf(1), unsat.unsatAssumptionIndices)
+
+            // Without the conflicting assumption, the session remains satisfiable.
+            val sat = assertIs<SmtTermCheckResult.Satisfiable>(smt.checkSat(assumptions = listOf(a0)))
+            assertTrue(sat.model.intValue(x) >= bigIntOf(10))
+            assertEquals(bigIntOf(42), sat.model.intValue(y))
+        }
+    }
+
+    @Test
+    fun `combined EUF LIRA and extensional arrays should decide mixed ground constraints`() {
+        SmtTermSession().use { smt ->
+            val arrSort = SmtTermSort.Array(SmtTermSort.Int, SmtTermSort.Real)
+            val a = smt.declareConst("a", arrSort)
+            val i = smt.declareConst("i", SmtTermSort.Int)
+            val j = smt.declareConst("j", SmtTermSort.Int)
+            val r = smt.declareConst("r", SmtTermSort.Real)
+
+            val updated = smt.store(a, i, r)
+            smt.assertFormula(smt.eq(j, smt.add(listOf(i, smt.intConst(1)))))
+            smt.assertFormula(smt.gt(r, smt.realConst(BigFraction.of(1L, 2L))))
+            smt.assertFormula(smt.lt(r, smt.realConst(1L)))
+            smt.assertFormula(smt.eq(smt.select(a, j), smt.toReal(i)))
+
+            smt.push()
+            smt.assertFormula(smt.not(smt.eq(smt.select(updated, j), smt.toReal(i))))
+            assertIs<SmtTermCheckResult.Unsatisfiable>(smt.checkSat())
+            smt.pop()
+
+            val sat = assertIs<SmtTermCheckResult.Satisfiable>(smt.checkSat())
+            val rv = sat.model.realValue(r)
+            assertTrue(rv > BigFraction.of(1L, 2L) && rv < BigFraction.ONE)
+            assertEquals(sat.model.intValue(i) + BIG_ONE, sat.model.intValue(j))
+        }
+    }
+
+    @Test
+    fun `boolean domain cardinality should refute three distinct boolean uninterpreted function outputs`() {
+        SmtTermSession().use { smt ->
+            val f = smt.declareFun("f", listOf(SmtTermSort.Bool), SmtTermSort.Int)
+            val b1 = smt.declareConst("b1", SmtTermSort.Bool)
+            val b2 = smt.declareConst("b2", SmtTermSort.Bool)
+            val b3 = smt.declareConst("b3", SmtTermSort.Bool)
+
+            smt.assertFormula(
+                smt.distinct(
+                    listOf(
+                        smt.apply(f, listOf(b1)),
+                        smt.apply(f, listOf(b2)),
+                        smt.apply(f, listOf(b3)),
+                    ),
+                ),
+            )
+            assertIs<SmtTermCheckResult.Unsatisfiable>(smt.checkSat())
+        }
+    }
+
+    @Test
+    fun `non-boolean ite should respect condition polarity across scopes`() {
+        SmtTermSession().use { smt ->
+            val c = smt.declareConst("c", SmtTermSort.Bool)
+            val x = smt.declareConst("x", SmtTermSort.Int)
+            val chosen = smt.ite(c, smt.intConst(7), smt.intConst(11))
+            smt.assertFormula(smt.eq(x, chosen))
+
+            val satTrue = assertIs<SmtTermCheckResult.Satisfiable>(smt.checkSat(assumptions = listOf(c)))
+            assertEquals(bigIntOf(7), satTrue.model.intValue(x))
+
+            val satFalse = assertIs<SmtTermCheckResult.Satisfiable>(smt.checkSat(assumptions = listOf(smt.not(c))))
+            assertEquals(bigIntOf(11), satFalse.model.intValue(x))
+            assertFalse(satFalse.model.boolValue(c))
+        }
+    }
+
+    @Test
+    fun `work limit should return unknown cleanly without corrupting subsequent queries`() {
+        var charged = 0L
+        val meter = ExecutionControl(
+            cancellationPredicate = { false },
+            accounting = WorkMeter { charged += it },
+        )
+        SmtTermSession(meter).use { smt ->
+            val x = smt.declareConst("x", SmtTermSort.Int)
+            smt.assertFormula(smt.ge(x, smt.intConst(0)))
+            val limited = smt.checkSat(workLimit = 1L)
+            assertIs<SmtTermCheckResult.Unknown>(limited)
+            assertTrue(charged > 0L)
+
+            val unlimited = assertIs<SmtTermCheckResult.Satisfiable>(smt.checkSat())
+            assertTrue(unlimited.model.intValue(x) >= BIG_ZERO)
+        }
+    }
+
+    @Test
+    fun `node budget should limit incremental search and report unknown when exhausted`() {
+        SmtTermSession().use { smt ->
+            // 4 pigeons in 3 holes requires branching decisions before refutation.
+            val vars = Array(4) { p -> Array(3) { h -> smt.declareConst("p_${p}_$h", SmtTermSort.Bool) } }
+            for (p in 0 until 4) smt.assertFormula(smt.or(vars[p].toList()))
+            for (h in 0 until 3) {
+                for (a in 0 until 4) {
+                    for (b in a + 1 until 4) {
+                        smt.assertFormula(smt.or(listOf(smt.not(vars[a][h]), smt.not(vars[b][h]))))
+                    }
+                }
+            }
+            val budget = NodeBudget(1L)
+            val stopped = assertIs<SmtTermCheckResult.Unknown>(smt.checkSat(nodeBudget = budget))
+            assertEquals("node limit", stopped.reason)
+            assertTrue(budget.exhausted())
+            assertIs<SmtTermCheckResult.Unsatisfiable>(smt.checkSat())
+        }
+    }
+}
