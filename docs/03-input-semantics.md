@@ -382,7 +382,9 @@ operands, including repeated references. Array selection retains a zero-based
 original condition polarity. Reified `nValueOpt`, `cumulative` and `cumulativeOpt`
 retain compact `Reified` wrappers around `NValue` and `Cumulative` over full-width
 64-bit columns without enumerating domains or horizons at compile time; structural
-presolve decomposes them under the preparation budget when needed. Finite consumers
+presolve decomposes them under the preparation budget when needed. Reified `circuit`
+and `subcircuit` retain `Reified` wrappers around `Circuit`, so the successors alone
+decide the relation and an out-of-range successor makes it false. Finite consumers
 use native filtering and scoring; arithmetic consumers use the
 [selection encodings](02-model.md#factor-projection-selection).
 

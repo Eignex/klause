@@ -1,10 +1,13 @@
 package com.eignex.klause.compile
 
 import com.eignex.klause.factor.Reified
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.factor.circuit.Circuit
 import com.eignex.klause.factor.global.NValue
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.lowering.ALL_DIFFERENT_WITNESS_MIN_ARITY
 import com.eignex.klause.lowering.allDifferentWindowSize
@@ -20,7 +23,6 @@ import com.eignex.klause.model.DisjunctiveExprOpt
 import com.eignex.klause.model.GccExprOpt
 import com.eignex.klause.model.IntCmpOp
 import com.eignex.klause.model.IntCompare
-import com.eignex.klause.model.IntElement
 import com.eignex.klause.model.IntExpr
 import com.eignex.klause.model.IntIfThenElse
 import com.eignex.klause.model.IntLit
@@ -32,12 +34,12 @@ import com.eignex.klause.model.Not
 import com.eignex.klause.model.Or
 import com.eignex.klause.model.SubcircuitExpr
 import com.eignex.util.arrays.emptyIntArray
+import com.eignex.util.numbers.subExact
 
 /*
- * Reified global constraints return `b ↔ φ` by decomposing φ into [IntCompare], [And], [Or],
- * [IntIfThenElse] and [IntSum]. The primitive lowering supplies both directions of reification.
- * Native global propagators detect infeasibility but do not supply false-side witnesses, so only
- * top-level assertions use native factors through CompilerAssertions.
+ * Reified global constraints return `b ↔ φ` with φ's truth fixed by the source variables in both
+ * polarities: either by decomposing φ into [IntCompare], [And], [Or], [IntIfThenElse] and [IntSum], or by
+ * a [Reified] wrapper that evaluates the native factor.
  */
 
 private fun indicatorInt(cond: BoolExpr): IntExpr = IntIfThenElse(cond, IntLit(1), IntLit(0))
@@ -210,73 +212,40 @@ internal fun Lowering.reifyCumulative(expr: CumulativeExpr): Int =
 internal fun Lowering.reifyCumulativeOpt(expr: CumulativeExprOpt): Int =
     reifyCumulativeFactor(expr.starts, expr.durations, expr.resources, expr.capacity, presents = expr.presents)
 
-// Position-vector decomposition after Miller, Tucker and Zemlin, "Integer Programming Formulation of
-// Traveling Salesman Problems", JACM 1960 (https://doi.org/10.1145/321043.321046): `succ` is a
-// self-loop-free permutation whose walk from node 0 visits every node before returning.
-internal fun Lowering.reifyCircuit(expr: CircuitExpr): Int {
-    val n = expr.succ.size
-    val offset = expr.valueOffset
-    val pieces = mutableListOf<BoolExpr>()
-    pieces += allDiffAsAnd(expr.succ)
-    for (i in 0 until n) {
-        pieces += IntCompare(expr.succ[i], IntCmpOp.NE, IntLit(i + offset))
+internal fun Lowering.reifyCircuit(expr: CircuitExpr): Int =
+    reifyCircuitFactor(expr.succ, expr.valueOffset, sub = false)
+
+internal fun Lowering.reifySubcircuit(expr: SubcircuitExpr): Int =
+    reifyCircuitFactor(expr.succ, expr.valueOffset, sub = true)
+
+// The factor decides its truth from the successors alone: auxiliary walk positions would be free under a
+// false literal and could fake a violation of a valid cycle.
+private fun Lowering.reifyCircuitFactor(succ: List<IntExpr>, valueOffset: Int, sub: Boolean): Int {
+    val sources = IntArray(succ.size) { varIdOfLifted(succ[it]) }
+    // Two nodes sharing a successor never lie on one cycle, and the factor's scoring needs distinct columns.
+    if (sources.toHashSet().size != sources.size) return falseLit()
+    val ids = if (valueOffset == 0) {
+        sources
+    } else {
+        IntArray(sources.size) { zeroBasedSuccessor(sources[it], valueOffset) }
     }
-    if (n <= 1) return tseitinAnd(pieces)
-    // Position zero is fixed; the remaining positions range over [1, n-1].
-    val posVars: List<IntExpr> = (0 until n).map { i ->
-        if (i == 0) {
-            IntLit(0)
-        } else {
-            IntRef(newAuxIntVar(IntDomain(1L, (n - 1).toLong())))
-        }
-    }
-    val nonZeroPos: List<IntExpr> = posVars.drop(1)
-    if (nonZeroPos.size >= 2) pieces += allDiffAsAnd(nonZeroPos)
-    // MTZ chain: each successor closes at node zero or advances its position by one.
-    val posVarsAsList: List<IntExpr> = posVars
-    val succIndex0: List<IntExpr> = expr.succ.map { s ->
-        if (offset == 0) s else IntSum(listOf(s, IntLit(-offset)))
-    }
-    for (i in 0 until n) {
-        val isClosing = IntCompare(expr.succ[i], IntCmpOp.EQ, IntLit(offset))
-        val posAtSucc = IntElement(succIndex0[i], posVarsAsList)
-        val advance = IntCompare(posAtSucc, IntCmpOp.EQ, IntSum(listOf(posVars[i], IntLit(1))))
-        pieces += Or(listOf(isClosing, advance))
-    }
-    return tseitinAnd(pieces)
+    val aux = newBoolVar()
+    factors += Reified(aux, Circuit(succ = ids, subcircuit = sub))
+    return Lit.make(aux, positive = true)
 }
 
-// A self-loop `succ(i) = i + offset` excludes node `i`; each node satisfies
-// `excluded(i) ∨ pos(succ(i)) = pos(i) + 1 ∨ pos(succ(i)) = 0`.
-internal fun Lowering.reifySubcircuit(expr: SubcircuitExpr): Int {
-    val n = expr.succ.size
-    val offset = expr.valueOffset
-    val pieces = mutableListOf<BoolExpr>()
-    pieces += allDiffAsAnd(expr.succ)
-    if (n == 0) return tseitinAnd(pieces)
-    val posVars: List<IntExpr> = (0 until n).map { IntRef(newAuxIntVar(IntDomain(0L, (n - 1).toLong()))) }
-    val succIndex0: List<IntExpr> = expr.succ.map { s ->
-        if (offset == 0) s else IntSum(listOf(s, IntLit(-offset)))
-    }
-    for (i in 0 until n) {
-        val isExcluded = IntCompare(expr.succ[i], IntCmpOp.EQ, IntLit(i + offset))
-        val posAtSucc = IntElement(succIndex0[i], posVars)
-        val advance = IntCompare(posAtSucc, IntCmpOp.EQ, IntSum(listOf(posVars[i], IntLit(1))))
-        val closing = IntCompare(posAtSucc, IntCmpOp.EQ, IntLit(0))
-        pieces += Or(listOf(isExcluded, advance, closing))
-    }
-    return tseitinAnd(pieces)
-}
-
-private fun allDiffAsAnd(terms: List<IntExpr>): BoolExpr {
-    if (terms.size < 2) return IntCompare(IntLit(0), IntCmpOp.EQ, IntLit(0))
-    val pairs = mutableListOf<BoolExpr>()
-    for (i in terms.indices) {
-        for (j in i + 1 until terms.size) {
-            pairs += IntCompare(terms[i], IntCmpOp.NE, terms[j])
-        }
-    }
-    return if (pairs.size == 1) pairs[0] else And(pairs)
+// Keeps the full shifted domain: an out-of-range successor falsifies the relation, not the model.
+private fun Lowering.zeroBasedSuccessor(source: Int, valueOffset: Int): Int {
+    val domain = intDomains[source]
+    val offset = valueOffset.toLong()
+    val shifted = newIntVar(IntDomain(subExact(domain.min, offset), subExact(domain.max, offset)))
+    factors += Linear(
+        coeffs = intArrayOf(1, -1),
+        vars = intArrayOf(source, shifted),
+        op = LinearOp.EQ,
+        bound = valueOffset,
+    )
+    return shifted
 }
 
 private fun Lowering.reifyCumulativeFactor(
