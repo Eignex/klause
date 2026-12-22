@@ -562,7 +562,7 @@ class LpTest {
             SemanticRational.of(bigIntOf(1), bigIntOf(100)),
             SemanticRational.of(bigIntOf(1), bigIntOf(100)),
         )
-        val model = Lp.parse(
+        val continuous = Lp.parse(
             """
             Subject To
                 cancel: x - x = 1
@@ -571,25 +571,37 @@ class LpTest {
             End
             """.trimIndent(),
             SemanticOverrides(feasibilityTolerance = tolerance),
-        )
-        val source = model.preparedLinear()
+        ).preparedLinear()
 
         assertEquals(
             listOf(LinearSourceTerm(0, ofLong(1)), LinearSourceTerm(0, ofLong(-1))),
-            source.rows.single().terms,
+            continuous.rows.single().terms,
         )
         assertIs<LinearSourceCheck.Accepted>(
-            checkLinearSourceWitness(source, listOf(BigFraction.ofLong(100)), ExecutionControl.Never),
+            checkLinearSourceWitness(continuous, listOf(BigFraction.ofLong(100)), ExecutionControl.Never),
         )
         assertIs<LinearSourceCheck.Rejected>(
-            checkLinearSourceWitness(source, listOf(BigFraction.ofLong(10)), ExecutionControl.Never),
+            checkLinearSourceWitness(continuous, listOf(BigFraction.ofLong(10)), ExecutionControl.Never),
+        )
+
+        val integer = Lp.parse(
+            """
+            Subject To
+                cancel: x - x = 1
+            Bounds
+                x = 100
+            Generals
+                x
+            End
+            """.trimIndent(),
+            SemanticOverrides(feasibilityTolerance = tolerance),
         )
         val outcome = assertNotNull(
             SourceSetup.execute(
                 SourceExecutionRequest(
                     SourceSetup.prepare(
                         SourceSetupRequest(
-                            SourceAttachment(model, ProblemSettings()),
+                            SourceAttachment(integer, ProblemSettings()),
                             ExecutionOperation.SATISFY,
                             FiniteEngine.FIXED,
                         ),
