@@ -82,6 +82,7 @@ import com.eignex.klause.theory.linearTheoryModel
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.PollStride
 import com.eignex.klause.util.WorkMeter
+import com.eignex.klause.util.pollStop
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.collections.removeKeysAbove
@@ -1280,6 +1281,11 @@ class ExactLiraSearchComponent internal constructor(
     }
 
     override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult {
+        if (extendsBooleanTrailOnly(decision, context) && !parentStop.pollStop()) {
+            operationBudgetExhausted = false
+            context.executionControls.beginOperation()
+            return lp.assertWithin(decision, context, parentStop)
+        }
         beginOperation()
         return try {
             if (operationStop()) {
@@ -1296,6 +1302,12 @@ class ExactLiraSearchComponent internal constructor(
             endOperation(context)
         }
     }
+
+    // These notifications run no arithmetic, so a share of the parent's deadline cannot expire before the parent does.
+    // A custom allowance may stop on anything and the last assignment opens complete reasoning; both keep an operation.
+    private fun extendsBooleanTrailOnly(decision: SearchDecision, context: SearchContext): Boolean =
+        decision is SearchDecision.Bool && unassignedBooleans > 1 && operationAllowance == null &&
+            context.executionControls.allowanceSharesDeadline
 
     private fun isDeferredDifferenceBranch(decision: SearchDecision.Theory): Boolean {
         if (sourceInstalled) return false
@@ -1737,9 +1749,11 @@ class ExactLiraSearchComponent internal constructor(
                 val variable = decision.literal ushr 1
                 if (incrementalSourceRows) markChangedSourceBoolean(variable)
                 partialLinearIndex?.markBool(variable)
-                if (completeTraversalObserved && bools[variable] == UNASSIGNED) {
+                if (bools[variable] == UNASSIGNED) {
                     unassignedBooleans--
-                    smtStats?.observeCompleteSearchBooleans(bools.size, unassignedBooleans)
+                    if (completeTraversalObserved) {
+                        smtStats?.observeCompleteSearchBooleans(bools.size, unassignedBooleans)
+                    }
                 }
                 bools[variable] = if (decision.literal and 1 == 0) LIRA_TRUE else FALSE
                 boolLevels[variable] = context.decisionLevel
@@ -1749,7 +1763,7 @@ class ExactLiraSearchComponent internal constructor(
                     directionPremises = emptyMap(),
                 )
                 if ((variable !in arithmeticVariables.indices || !arithmeticVariables[variable]) &&
-                    bools.any { it == UNASSIGNED }
+                    unassignedBooleans > 0
                 ) {
                     nodesByLevel.put(context.decisionLevel, node)
                     dirty = wasDirty
@@ -3082,7 +3096,7 @@ class ExactLiraSearchComponent internal constructor(
                     index.markCandidate(index.byActivator[variable])
                     index.markBool(variable)
                 }
-                if (completeTraversalObserved) unassignedBooleans++
+                unassignedBooleans++
                 bools[variable] = UNASSIGNED
                 boolLevels[variable] = -1
             }

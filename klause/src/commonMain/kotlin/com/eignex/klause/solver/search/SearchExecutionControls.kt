@@ -58,6 +58,9 @@ interface SearchExecutionControls : SearchExecutionAccounting {
     /** Select a native operation allowance without renewing the containing allowance. */
     fun operationAllowance(parent: ExecutionControl): ExecutionControl = parent.shorten(0.5)
 
+    // Whether the allowance only shortens the deadline of its parent, so it stops nothing else.
+    internal val allowanceSharesDeadline: Boolean get() = false
+
     /** Report a stopped or declined operation. */
     fun reportStop(cause: SearchStopCause)
 
@@ -72,7 +75,7 @@ interface SearchExecutionControls : SearchExecutionAccounting {
 class SearchExecutionControlAdapter(
     override val cancellation: ExecutionControl = ExecutionControl.Never,
     private val accounting: SearchExecutionAccounting = SearchExecutionAccounting.Unlimited,
-    private val allowance: (ExecutionControl) -> ExecutionControl = { it.shorten(0.5) },
+    private val allowance: (ExecutionControl) -> ExecutionControl = halfRemainingDeadline,
 ) : SearchExecutionControls {
     private var cause: SearchStopCause? = null
 
@@ -103,6 +106,8 @@ class SearchExecutionControlAdapter(
 
     override fun operationAllowance(parent: ExecutionControl): ExecutionControl = allowance(parent)
 
+    override val allowanceSharesDeadline: Boolean get() = allowance === halfRemainingDeadline
+
     override fun reportStop(cause: SearchStopCause) {
         if ((
                 this.cause == SearchStopCause.WorkAllowance || this.cause == SearchStopCause.CheckAllowance ||
@@ -124,6 +129,8 @@ class SearchExecutionControlAdapter(
         if (cause == SearchStopCause.OperationAllowance || cause == SearchStopCause.RepresentationDecline) cause = null
     }
 }
+
+private val halfRemainingDeadline: (ExecutionControl) -> ExecutionControl = { it.shorten(0.5) }
 
 private val SearchStopCause?.isAllowance: Boolean get() = when (this) {
     SearchStopCause.WorkAllowance, SearchStopCause.CheckAllowance,
