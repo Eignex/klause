@@ -95,10 +95,11 @@ internal fun executeNativeSource(
             }
             return SourceExecutionResult.Linear(invocation, result)
         }
-        val reason = if (invocation.nativeDeadline()()) {
-            TerminationReason.Timeout
-        } else {
-            requireNotNull(route.preparationReason)
+        val reason = when {
+            invocation.nativeDeadline()() -> TerminationReason.Timeout
+            route.preparationReason != null -> route.preparationReason
+            invocation.cancellation() -> TerminationReason.Cancelled
+            else -> error("declined native source route requires a preparation reason")
         }
         return SourceExecutionResult.Declined(invocation, reason)
     }

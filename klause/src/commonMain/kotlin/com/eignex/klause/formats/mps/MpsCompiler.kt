@@ -118,7 +118,8 @@ class MpsCompiled(
 
 /**
  * Compile one captured MPS source through the shared working view under its effective policy.
- * Positive-tolerance quadratics use [toQuadraticSourceProblem] to retain original residual checks.
+ * Positive-tolerance quadratics use [com.eignex.klause.solver.pipeline.SourceAttachment] to retain
+ * original residual checks.
  */
 fun MpsModel.toProblem(
     settings: ProblemSettings = KlauseConfig.current.problemSettings(),
@@ -131,9 +132,14 @@ fun MpsModel.toProblem(
     semanticOverrides: SemanticOverrides,
     cancellation: ExecutionControl,
 ): MpsCompiled? {
-    if (hasFunctionConstraints) throw MpsLoweringException("function constraints require functionSource")
-    quadratics?.let { return compileQuadratics(it, settings, semanticOverrides, cancellation) }
-    val source = toLinearSourceProblem(semanticOverrides, cancellation) ?: return null
+    if (hasFunctionConstraints) throw MpsLoweringException("function constraints require deferred preparation")
+    when (val resolved = rawQuadratics?.resolve(cancellation)) {
+        null, MpsQuadraticResolution.Empty -> Unit
+        MpsQuadraticResolution.Cancelled -> return null
+        is MpsQuadraticResolution.Resolved ->
+            return compileQuadratics(resolved.sections, settings, semanticOverrides, cancellation)
+    }
+    val source = captureLinearSource(resolveCapture(semanticOverrides), cancellation)?.source ?: return null
     return compileMpsView(source, settings, cancellation, allowProjection = source.semantics.relaxesFeasibility)
 }
 
@@ -216,35 +222,38 @@ private fun SemanticRational.projectsExactly(): Boolean {
     return BigFraction.ofDouble(value.toDouble()) == value
 }
 
-/** Capture all function constraints and their shared MPS rows, or null for a model without them. */
-fun MpsModel.functionSource(
-    settings: ProblemSettings = KlauseConfig.current.problemSettings(),
-    overrides: SemanticOverrides = captureOverrides,
-): MipFunctionSource? = functionSource(settings, overrides, ExecutionControl.Never)
+internal class PreparedMpsFunctionSource(
+    val source: MipFunctionSource,
+    val droppedCoefficients: Long,
+)
 
-/** Capture the exact function graph, returning null if absent or [cancellation] stops preparation. */
-fun MpsModel.functionSource(
+internal fun MpsModel.prepareFunctionSource(
+    sections: MpsQuadraticSections?,
     settings: ProblemSettings,
     overrides: SemanticOverrides,
     cancellation: ExecutionControl,
-): MipFunctionSource? {
+): PreparedMpsFunctionSource? {
     val functions = extensions?.functions.orEmpty()
     if (!hasFunctionConstraints) return null
     val policy = resolveCapture(overrides)
     if (policy.relaxesFeasibility) throw MpsLoweringException("function constraints require zero feasibility tolerance")
-    val sections = quadratics
-    val compiled = if (sections != null) {
-        compileQuadratics(sections, settings, overrides, cancellation)
+    val (compiled, dropped) = if (sections != null) {
+        compileQuadraticsWithCount(sections, settings, overrides, cancellation) ?: return null
     } else {
-        val source = captureLinearSource(policy, cancellation) ?: return null
-        compileMpsView(source, settings, cancellation, allowProjection = false, allowIntegralRealBounds = false,
-            allowBooleanIndicators = false)
-    } ?: return null
+        val captured = captureLinearSource(policy, cancellation) ?: return null
+        val view = compileMpsView(
+            captured.source, settings, cancellation, allowProjection = false,
+            allowIntegralRealBounds = false, allowBooleanIndicators = false,
+        ) ?: return null
+        view to captured.droppedCoefficients
+    }
     val columns = compiled.columns.associate { column ->
         if (cancellation()) return null
         column.name to (if (column.real) Term.ofRealVar(column.id) else Term.ofIntVar(column.id))
     }
-    return mipFunctionSource(compiled.model, columns, compiled.declarations, functions, compiled.objective,
-        BigFraction.ofLong(compiled.objectiveScale), sense, cancellation, extensions?.expressions)
-        ?.takeUnless { cancellation() }
+    val source = mipFunctionSource(
+        compiled.model, columns, compiled.declarations, functions, compiled.objective,
+        BigFraction.ofLong(compiled.objectiveScale), sense, cancellation, extensions?.expressions,
+    )?.takeUnless { cancellation() } ?: return null
+    return PreparedMpsFunctionSource(source, dropped)
 }

@@ -2,14 +2,27 @@ package com.eignex.klause.formats.lp
 
 import com.eignex.klause.ir.LinearSourceExtension
 import com.eignex.klause.ir.LinearSourceIndicator
+import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.LinearSourceTerm
 import com.eignex.klause.ir.LinearSourceVariable
 import com.eignex.klause.ir.NumericAuthority
 import com.eignex.klause.ir.ObjectiveSense
+import com.eignex.klause.ir.ProblemSettings
+import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SemanticRational.Companion.ofLong
 import com.eignex.klause.ir.SourceTolerance
+import com.eignex.klause.solver.pipeline.DeferredSourceOutcome
+import com.eignex.klause.solver.pipeline.ExecutionOperation
+import com.eignex.klause.solver.pipeline.FiniteEngine
+import com.eignex.klause.solver.pipeline.SourceAttachment
+import com.eignex.klause.solver.pipeline.SourceExecutionRequest
+import com.eignex.klause.solver.pipeline.SourceExecutionResult
+import com.eignex.klause.solver.pipeline.SourceSetup
+import com.eignex.klause.solver.pipeline.SourceSetupRequest
+import com.eignex.klause.solver.pipeline.execute
+import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.validation.LinearSourceCheck
 import com.eignex.klause.solver.validation.checkLinearSourceWitness
 import com.eignex.klause.util.ExecutionControl
@@ -23,6 +36,16 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class LpTest {
+    private fun LpModel.preparedLinear(): LinearSourceProblem {
+        val ready = assertIs<DeferredSourceOutcome.Ready>(prepare(ProblemSettings()))
+        return assertIs<LinearSourceProblem>(ready.attachment.originalSource)
+    }
+
+    private fun LpModel.preparedQuadratic(): QuadraticSourceProblem {
+        val ready = assertIs<DeferredSourceOutcome.Ready>(prepare(ProblemSettings()))
+        return assertIs<QuadraticSourceProblem>(ready.attachment.originalSource)
+    }
+
     @Test
     fun `compact general constraint calls should preserve indexed column names`() {
         val source = Lp.parse(
@@ -33,7 +56,7 @@ class LpTest {
               w = NORM(1)(y,x(1))
             End
             """.trimIndent(),
-        ).source
+        ).preparedLinear()
 
         assertEquals(listOf("y", "x", "z", "w", "x(1)"), source.variables.map { it.name })
     }
@@ -54,7 +77,7 @@ class LpTest {
             """.trimIndent(),
         )
 
-        assertNotNull(model.numericalFunctionSource())
+        assertNotNull(model.preparedQuadratic())
     }
 
     @Test
@@ -73,7 +96,7 @@ class LpTest {
             SemanticOverrides(feasibilityTolerance = tolerance),
         )
 
-        assertNotNull(model.numericalFunctionSource())
+        assertNotNull(model.preparedQuadratic())
     }
 
     @Test
@@ -94,7 +117,7 @@ class LpTest {
             SemanticOverrides(feasibilityTolerance = tolerance),
         )
 
-        val error = assertFailsWith<IllegalArgumentException> { model.numericalFunctionSource() }
+        val error = assertFailsWith<IllegalArgumentException> { model.prepare(ProblemSettings()) }
 
         assertEquals("nonlinear POW with variable exponent requires a nonnegative base", error.message)
     }
@@ -111,7 +134,7 @@ class LpTest {
             """.trimIndent(),
         )
 
-        assertEquals(listOf("y", "x", "z"), assertNotNull(model.numericalFunctionSource()).variables.map { it.name })
+        assertEquals(listOf("y", "x", "z"), model.preparedQuadratic().variables.map { it.name })
     }
 
     @Test
@@ -125,9 +148,9 @@ class LpTest {
                 ( SQUARE , -1 , -1 ) ( VARIABLE , x , 0 )
             End
             """.trimIndent(),
-        ).numericalFunctionSource()
+        ).preparedQuadratic()
 
-        val objective = assertNotNull(assertNotNull(source).linearized.objective)
+        val objective = assertNotNull(source.linearized.objective)
         assertEquals(ObjectiveSense.MAXIMIZE, objective.sense)
         assertEquals(ofLong(3), objective.constant)
         assertEquals(listOf(LinearSourceTerm(0, ofLong(2)), LinearSourceTerm(1, ofLong(1))), objective.terms)
@@ -146,7 +169,7 @@ class LpTest {
             """.trimIndent(),
         )
 
-        val rows = assertNotNull(model.numericalFunctionSource()).linearized.rows
+        val rows = model.preparedQuadratic().linearized.rows
         assertEquals(listOf("linear", "upper", "c1"), model.rowNames)
         assertEquals(listOf(ofLong(0) to null, null to ofLong(9), ofLong(2) to ofLong(2)),
             rows.map { it.lower to it.upper })
@@ -178,7 +201,7 @@ class LpTest {
             Subject To
             End
             """.trimIndent(),
-        ).source
+        ).preparedLinear()
 
         val objective = assertNotNull(source.objective)
         assertEquals(ObjectiveSense.MAXIMIZE, objective.sense)
@@ -200,9 +223,10 @@ class LpTest {
             """.trimIndent(),
         )
 
+        val source = model.preparedLinear()
         assertEquals(listOf("interval", "tie", "c1"), model.rowNames)
-        assertEquals(listOf(ofLong(-4), ofLong(1), null), model.source.rows.map { it.lower })
-        assertEquals(listOf(ofLong(3), ofLong(1), ofLong(8)), model.source.rows.map { it.upper })
+        assertEquals(listOf(ofLong(-4), ofLong(1), null), source.rows.map { it.lower })
+        assertEquals(listOf(ofLong(3), ofLong(1), ofLong(8)), source.rows.map { it.upper })
     }
 
     @Test
@@ -214,7 +238,7 @@ class LpTest {
                 x <= 4
             End
             """.trimIndent(),
-        ).source
+        ).preparedLinear()
 
         assertEquals(listOf(ofLong(1), ofLong(4)), source.rows.map { it.upper })
         assertEquals(listOf(null, null), source.rows.map { it.lower })
@@ -232,7 +256,7 @@ class LpTest {
             """.trimIndent(),
         )
 
-        val row = assertNotNull(model.toQuadraticSourceProblem()).linearized.rows.single()
+        val row = model.preparedQuadratic().linearized.rows.single()
         assertEquals(listOf(LinearSourceTerm(0, ofLong(2)), LinearSourceTerm(2, ofLong(-3))), row.terms)
         assertEquals(ofLong(1), row.lower)
         assertEquals(ofLong(4), row.upper)
@@ -263,7 +287,7 @@ class LpTest {
                 b
             End
             """.trimIndent(),
-        ).source
+        ).preparedLinear()
 
         assertEquals(
             listOf(
@@ -287,7 +311,7 @@ class LpTest {
                 must: x >= 1
             End
             """.trimIndent(),
-        ).source
+        ).preparedLinear()
 
         assertEquals(listOf(LinearSourceIndicator(0, whenOne = false), null), source.rows.map { it.indicator })
         assertEquals(LinearSourceVariable("b", true, ofLong(0), ofLong(1)), source.variables.first())
@@ -305,7 +329,7 @@ class LpTest {
                 b
             End
             """.trimIndent(),
-        ).source
+        ).preparedLinear()
 
         assertTrue(0 in source.binaryColumns)
     }
@@ -338,7 +362,7 @@ class LpTest {
             End
             """.trimIndent(),
             SemanticOverrides(feasibilityTolerance = SourceTolerance()),
-        ).source
+        ).preparedLinear()
 
         assertEquals(NumericAuthority.DECIMAL_LITERALS, source.semantics.declared.numericAuthority)
         assertEquals(ofLong(9_007_199_254_740_993L), source.rows.single().lower)
@@ -394,7 +418,7 @@ class LpTest {
                 $declaration
                 End
                 """.trimIndent(),
-            ).source
+            ).preparedLinear()
 
             assertEquals(listOf(LinearSourceVariable("x", true, ofLong(0), ofLong(3))), source.variables)
             val semi = assertIs<LinearSourceExtension.SemiRange>(source.extensions.single())
@@ -435,7 +459,7 @@ class LpTest {
             """.trimIndent(),
         )
         for (input in sections) {
-            val source = Lp.parse(input).source
+            val source = Lp.parse(input).preparedLinear()
 
             assertEquals(listOf(LinearSourceVariable("b", true, ofLong(0), ofLong(1))), source.variables)
             assertTrue(0 in source.binaryColumns)
@@ -470,5 +494,62 @@ class LpTest {
     @Test
     fun `a missing end marker should be rejected`() {
         assertFailsWith<LpFormatException> { Lp.parse("Subject To\n x >= 2") }
+    }
+
+    @Test
+    fun `cancelling LP piecewise and ordered set preparation should leave the model reusable`() {
+        val points = (0..64).joinToString(" ") { "($it, ${it * 2})" }
+        val sosMembers = (64 downTo 1).joinToString(" ") { "s$it:$it" }
+        val model = Lp.parse(
+            """
+            Maximize
+                y
+            Subject To
+                x = 10
+            General Constraints
+                y = PWL ( x ) : $points
+            SOS
+                order: S1:: $sosMembers
+            End
+            """.trimIndent(),
+            SemanticOverrides(feasibilityTolerance = SourceTolerance()),
+        )
+        var polls = 0
+        val cancelled = SourceSetup.prepare(
+            SourceSetupRequest(
+                SourceAttachment(model, ProblemSettings()),
+                ExecutionOperation.OPTIMIZE,
+                FiniteEngine.FIXED,
+                maximize = true,
+                cancellation = ExecutionControl { ++polls >= 20 },
+            ),
+        )
+        val declined = assertIs<SourceExecutionResult.Declined>(SourceSetup.execute(SourceExecutionRequest(cancelled)))
+        assertEquals(TerminationReason.Cancelled, declined.reason)
+
+        val ready = assertIs<DeferredSourceOutcome.Ready>(model.prepare(ProblemSettings()))
+        val linear = assertIs<LinearSourceProblem>(ready.attachment.originalSource)
+        assertEquals(2, linear.extensions.size)
+    }
+
+    @Test
+    fun `a logical general constraint should promote a wide general column used as an indicator guard`() {
+        val source = Lp.parse(
+            """
+            Subject To
+                stop: b = 1 -> x <= 2
+            Bounds
+                0 <= b <= 5
+            Generals
+                b
+            General Constraints
+                b = AND ( a )
+            End
+            """.trimIndent(),
+        ).preparedLinear()
+
+        assertTrue(0 in source.binaryColumns)
+        assertEquals(ofLong(0), source.variables[0].lower)
+        assertEquals(ofLong(1), source.variables[0].upper)
     }
 }

@@ -4,8 +4,11 @@ import com.eignex.klause.formats.MipExpressionSections
 import com.eignex.klause.formats.MipFunctionalConstraint
 import com.eignex.klause.formats.MipQuadraticTerms
 import com.eignex.klause.formats.captureMipQuadratics
+import com.eignex.klause.formats.mapMipColumns
 import com.eignex.klause.ir.EffectiveSourceSemantics
+import com.eignex.klause.ir.LinearObjectiveSpec
 import com.eignex.klause.ir.ObjectiveSense
+import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.ir.SemanticOverrides
@@ -15,56 +18,79 @@ import com.eignex.klause.lowering.QuadraticSourceTerm
 import com.eignex.klause.lowering.lowerQuadraticSource
 import com.eignex.klause.util.ExecutionControl
 
-/** Capture a quadratic MPS source for a source-aware solve. Returns null when capture is interrupted. */
-fun MpsModel.toQuadraticSourceProblem(
-    semanticOverrides: SemanticOverrides = captureOverrides,
-    cancellation: ExecutionControl = ExecutionControl.Never,
-): QuadraticSourceProblem? {
-    if (hasFunctionConstraints) throw MpsLoweringException("function constraints require functionSource")
-    val sections = quadratics ?: throw MpsLoweringException("the MPS model has no quadratic terms")
-    return captureQuadraticSource(sections, resolveCapture(semanticOverrides), cancellation)
-}
+internal class CapturedMpsQuadraticSource(
+    val source: QuadraticSourceProblem,
+    val droppedCoefficients: Long,
+)
 
-/** Capture the numerical functions and quadratic sections when the graph admits a quadratic lifting. */
-fun MpsModel.numericalFunctionSource(
-    semanticOverrides: SemanticOverrides = captureOverrides,
-    cancellation: ExecutionControl = ExecutionControl.Never,
-): QuadraticSourceProblem? {
-    val functions = extensions?.functions.orEmpty()
-    if (!hasFunctionConstraints) return null
-    val policy = resolveCapture(semanticOverrides)
-    require(policy.relaxesFeasibility) { "numerical function sources require positive feasibility tolerance" }
-    return captureQuadraticSource(quadratics, policy, cancellation, functions, extensions?.expressions)
-}
+internal class PreparedMpsExactQuadratic(
+    val model: Problem,
+    val objective: LinearObjectiveSpec?,
+    val columns: Map<String, Int>,
+    val droppedCoefficients: Long,
+)
 
 internal fun MpsModel.compileQuadratics(
     sections: MpsQuadraticSections,
     settings: ProblemSettings,
     overrides: SemanticOverrides,
     stop: ExecutionControl,
-): MpsCompiled? {
+): MpsCompiled? = compileQuadraticsWithCount(sections, settings, overrides, stop)?.first
+
+internal fun MpsModel.compileQuadraticsWithCount(
+    sections: MpsQuadraticSections,
+    settings: ProblemSettings,
+    overrides: SemanticOverrides,
+    stop: ExecutionControl,
+): Pair<MpsCompiled, Long>? {
     val policy = resolveCapture(overrides)
     if (policy.relaxesFeasibility) {
         throw MpsLoweringException("quadratic source feasibility under positive tolerance requires a source attachment")
     }
-    val source = captureQuadraticSource(sections, policy, stop, foldDeclarations = true) ?: return null
+    val captured = captureQuadraticSource(sections, policy, stop, foldDeclarations = true) ?: return null
+    val source = captured.source
     val view = lowerQuadraticSource(
         source, source.linearized, settings, stop, allowBooleanIndicators = !hasFunctionConstraints,
     ) ?: return null
     val columns = source.affine.variableValues.mapMpsColumns(view.columns, stop) ?: return null
-    return MpsCompiled(view.model, view.objective, source.linearized.objective?.sense == ObjectiveSense.MAXIMIZE,
-        columns, 1L, columns.count { it.real }).withLinearSource(view.source, null).takeUnless { stop() }
+    val compiled = MpsCompiled(
+        view.model, view.objective, source.linearized.objective?.sense == ObjectiveSense.MAXIMIZE,
+        columns, 1L, columns.count { it.real },
+    ).withLinearSource(view.source, null).takeUnless { stop() } ?: return null
+    return compiled to captured.droppedCoefficients
 }
 
-private fun MpsModel.captureQuadraticSource(
+internal fun MpsModel.prepareExactQuadratics(
+    sections: MpsQuadraticSections,
+    settings: ProblemSettings,
+    overrides: SemanticOverrides,
+    stop: ExecutionControl,
+): PreparedMpsExactQuadratic? {
+    val policy = resolveCapture(overrides)
+    if (policy.relaxesFeasibility) {
+        throw MpsLoweringException("quadratic source feasibility under positive tolerance requires a source attachment")
+    }
+    val captured = captureQuadraticSource(sections, policy, stop, foldDeclarations = true) ?: return null
+    val source = captured.source
+    val view = lowerQuadraticSource(
+        source, source.linearized, settings, stop, allowBooleanIndicators = true,
+    ) ?: return null
+    val columns = source.affine.variableValues.mapMipColumns(view.columns, stop) { name, term -> name to term }
+        ?.toMap() ?: return null
+    return PreparedMpsExactQuadratic(view.model, view.objective, columns, captured.droppedCoefficients)
+        .takeUnless { stop() }
+}
+
+internal fun MpsModel.captureQuadraticSource(
     sections: MpsQuadraticSections?,
     policy: EffectiveSourceSemantics,
     stop: ExecutionControl,
     functions: List<MipFunctionalConstraint> = emptyList(),
     expressions: MipExpressionSections? = null,
     foldDeclarations: Boolean = false,
-): QuadraticSourceProblem? {
-    val source = captureLinearSource(policy, stop) ?: return null
+): CapturedMpsQuadraticSource? {
+    val linear = captureLinearSource(policy, stop) ?: return null
+    val source = linear.source
     val magnitudes = MpsRowCoefficientPolicy(policy.effectiveMpsMagnitudes())
     if (sections != null && sections.rows.isNotEmpty()) {
         val missing = sections.rows.keys.toMutableSet()
@@ -88,7 +114,8 @@ private fun MpsModel.captureQuadraticSource(
         else magnitudes.retained(term.coefficient, "${term.first} * ${term.second}", constraints[index].name)
         coefficient?.let { indexedTerm(term, it) }
     }
-    return source.captureMipQuadratics(terms, stop, foldDeclarations, functions, expressions)
+    val quadratic = source.captureMipQuadratics(terms, stop, foldDeclarations, functions, expressions) ?: return null
+    return CapturedMpsQuadraticSource(quadratic, linear.droppedCoefficients)
 }
 
 private fun quadraticInputError(reason: String): Nothing = throw MpsLoweringException("quadratic matrix: $reason")

@@ -1,11 +1,14 @@
 package com.eignex.klause.formats.mps
 
+import com.eignex.klause.formats.MipPreparedMetadata
 import com.eignex.klause.ir.ProblemSettings
+import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.evidence.SourceCoordinate
 import com.eignex.klause.solver.evidence.SourceValue
+import com.eignex.klause.solver.pipeline.DeferredSourceOutcome
 import com.eignex.klause.solver.pipeline.ExecutionOperation
 import com.eignex.klause.solver.pipeline.FiniteEngine
 import com.eignex.klause.solver.pipeline.SourceAttachment
@@ -15,6 +18,7 @@ import com.eignex.klause.solver.pipeline.SourceExecutionResult
 import com.eignex.klause.solver.pipeline.SourceIncumbentPublication
 import com.eignex.klause.solver.pipeline.SourceSetup
 import com.eignex.klause.solver.pipeline.SourceSetupRequest
+import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.pipeline.executeLinearSource
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.util.ExecutionControl
@@ -22,6 +26,7 @@ import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
@@ -70,14 +75,18 @@ class MpsQuadraticLoweringTest {
         )
         var polls = 0
 
-        val interrupted = model.functionSource(ProblemSettings(), exact, ExecutionControl { ++polls >= 5 })
+        val interrupted = assertIs<DeferredSourceOutcome.Declined>(
+            model.prepare(ProblemSettings(), ExecutionControl { ++polls >= 5 }),
+        )
 
-        assertNull(interrupted)
-        assertEquals(listOf("X", "Y"), assertNotNull(model.functionSource()).columnNames)
+        assertEquals(TerminationReason.Cancelled, interrupted.reason)
+        val ready = assertIs<DeferredSourceOutcome.Ready>(model.prepare(ProblemSettings()))
+        val metadata = assertIs<MipPreparedMetadata>(ready.metadata)
+        assertEquals(listOf("X", "Y"), metadata.functionColumnNames)
     }
 
     @Test
-    fun `objective cancellation should expose a nonsymmetric matrix`() {
+    fun `objective cancellation should expose a nonsymmetric matrix during preparation`() {
         val source = """
             NAME QP
             ROWS
@@ -94,9 +103,49 @@ class MpsQuadraticLoweringTest {
             ENDATA
         """.trimIndent()
 
-        val error = assertFailsWith<MpsFormatException> { Mps.parse(source) }
+        val parsed = Mps.parse(source)
+        val error = assertFailsWith<MpsFormatException> { parsed.prepare(ProblemSettings()) }
 
         assertTrue(error.message.orEmpty().contains("not symmetric"))
+    }
+
+    @Test
+    fun `cancelling MPS piecewise ordered set and quadratic preparation should leave the model reusable`() {
+        val text = buildString {
+            appendLine("NAME DEFERRED")
+            appendLine("ROWS")
+            appendLine(" N OBJ")
+            appendLine("COLUMNS")
+            appendLine(" X OBJ 0")
+            appendLine(" Y OBJ 1")
+            for (i in 1..64) appendLine(" V$i OBJ 1")
+            appendLine("SOS")
+            appendLine(" S1 ORDER")
+            for (i in 64 downTo 1) appendLine("    V$i $i")
+            appendLine("GENCONS")
+            appendLine(" PWL CURVE")
+            appendLine(" X Y")
+            for (i in 0..64) appendLine("  $i ${i * 2}")
+            appendLine("QUADOBJ")
+            for (i in 1..32) appendLine(" V$i V$i 2")
+            appendLine("ENDATA")
+        }
+        val model = Mps.parse(text)
+        var polls = 0
+        val cancelled = SourceSetup.prepare(
+            SourceSetupRequest(
+                SourceAttachment(model, ProblemSettings()),
+                ExecutionOperation.OPTIMIZE,
+                FiniteEngine.FIXED,
+                cancellation = ExecutionControl { ++polls >= 20 },
+            ),
+        )
+        val declined = assertIs<SourceExecutionResult.Declined>(SourceSetup.execute(SourceExecutionRequest(cancelled)))
+        assertEquals(TerminationReason.Cancelled, declined.reason)
+
+        val ready = assertIs<DeferredSourceOutcome.Ready>(model.prepare(ProblemSettings()))
+        val quadratic = assertIs<QuadraticSourceProblem>(ready.attachment.originalSource)
+        assertEquals(2, quadratic.affine.extensions.size)
     }
 
     @Test
@@ -115,11 +164,14 @@ class MpsQuadraticLoweringTest {
             ENDATA
             """.trimIndent(),
         )
-        val source = assertNotNull(model.toQuadraticSourceProblem())
-        val attachment = SourceAttachment(source, ProblemSettings())
         val invocation = SourceSetup.prepare(
-            SourceSetupRequest(attachment, ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED),
+            SourceSetupRequest(
+                SourceAttachment(model, ProblemSettings()),
+                ExecutionOperation.OPTIMIZE,
+                FiniteEngine.FIXED,
+            ),
         )
+        val source = assertIs<QuadraticSourceProblem>(invocation.source.originalSource)
 
         val sample = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(2.0))
         val publication = SourceIncumbentPublication(1L, sample, SourceValue.Rational(BigFraction.ZERO))

@@ -19,7 +19,7 @@ import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.times
 
 /** An exact MIP function graph and the declaration order of its original columns. */
-class MipFunctionSource internal constructor(
+internal class MipFunctionSource(
     /** Shared factor and exact real-function source with a source-unit objective. */
     val problem: TranscendentalProblem,
     /** Original column names in file order. */

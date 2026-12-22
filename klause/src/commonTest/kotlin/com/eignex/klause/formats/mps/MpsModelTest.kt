@@ -31,7 +31,7 @@ class MpsModelTest {
             parsed.objective,
             listOf(firstVariable, firstVariable, equalVariable, unrangedVariable),
             listOf(firstRow, firstRow, equalRow),
-            parsed.semantics,
+            parsed.declaredSemantics,
         ).withSourceNumbers(assertNotNull(parsed.sourceNumbers()))
 
         val numbers = assertNotNull(original.copy(

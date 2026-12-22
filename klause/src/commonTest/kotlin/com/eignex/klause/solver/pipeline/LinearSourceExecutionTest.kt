@@ -4,9 +4,7 @@ import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.formats.lp.Lp
 import com.eignex.klause.formats.mps.Mps
 import com.eignex.klause.formats.mps.mpsMagnitudes
-import com.eignex.klause.formats.mps.numericalFunctionSource
 import com.eignex.klause.formats.mps.toLinearSourceProblem
-import com.eignex.klause.formats.mps.toQuadraticSourceProblem
 import com.eignex.klause.ir.FloatSemantics
 import com.eignex.klause.ir.LinearSourceIndicator
 import com.eignex.klause.ir.LinearSourceObjective
@@ -69,7 +67,7 @@ class LinearSourceExecutionTest {
                 absolute = SemanticRational.ZERO,
                 relative = SemanticRational.of(BIG_ONE, bigIntOf(16)),
             )),
-        ).source
+        )
         val invocation = SourceSetup.prepare(SourceSetupRequest(
             SourceAttachment(source, ProblemSettings()), ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK,
         ))
@@ -98,9 +96,9 @@ class LinearSourceExecutionTest {
                 absolute = SemanticRational.ZERO,
                 relative = SemanticRational.of(BIG_ONE, bigIntOf(23L)),
             )),
-        ).numericalFunctionSource()
+        )
         val invocation = SourceSetup.prepare(SourceSetupRequest(
-            SourceAttachment(assertNotNull(source), ProblemSettings()), ExecutionOperation.SATISFY, FiniteEngine.FIXED,
+            SourceAttachment(source, ProblemSettings()), ExecutionOperation.SATISFY, FiniteEngine.FIXED,
         ))
         val point = Sample(booleanArrayOf(), longArrayOf(9L), doubleArrayOf(2.75))
 
@@ -128,9 +126,9 @@ class LinearSourceExecutionTest {
                 -0.5
             ENDATA
             """.trimIndent(),
-        ).numericalFunctionSource()
+        )
         val invocation = SourceSetup.prepare(SourceSetupRequest(
-            SourceAttachment(assertNotNull(source), ProblemSettings()), ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED,
+            SourceAttachment(source, ProblemSettings()), ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED,
         ))
         val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(4.0, 0.5))
 
@@ -237,7 +235,7 @@ class LinearSourceExecutionTest {
         nodes: Long = 40,
         upperBase: String = base,
     ): LinearSourceOutcome {
-        val source = if (format == SourceFormat.LP) {
+        val source: DeferredSource = if (format == SourceFormat.LP) {
             val baseBounds = if (base == upperBase) "x = $base" else "$base <= x <= $upperBase"
             Lp.parse(
                 """
@@ -250,7 +248,7 @@ class LinearSourceExecutionTest {
                 End
                 """.trimIndent(),
                 overrides,
-            ).numericalFunctionSource()
+            )
         } else {
             val baseLower = if (base == upperBase) "FX B X $base" else "LO B X $base"
             val baseUpper = if (base == upperBase) "" else "UP B X $upperBase"
@@ -273,11 +271,11 @@ class LinearSourceExecutionTest {
                 ENDATA
                 """.trimIndent(),
                 overrides,
-            ).numericalFunctionSource()
+            )
         }
         val operation = if (format == SourceFormat.LP) ExecutionOperation.SATISFY else ExecutionOperation.OPTIMIZE
         val invocation = SourceSetup.prepare(SourceSetupRequest(
-            SourceAttachment(assertNotNull(source), ProblemSettings()), operation, FiniteEngine.FIXED,
+            SourceAttachment(source, ProblemSettings()), operation, FiniteEngine.FIXED,
         ))
         return assertNotNull(SourceSetup.execute(SourceExecutionRequest(invocation, ExecutionOptions(),
             nodeBudget = NodeBudget(nodes))).linearSource)
@@ -306,9 +304,9 @@ class LinearSourceExecutionTest {
              X X 2
             ENDATA
             """.trimIndent(),
-        ).toQuadraticSourceProblem()
+        )
         val invocation = SourceSetup.prepare(SourceSetupRequest(
-            SourceAttachment(assertNotNull(source), ProblemSettings()), ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED,
+            SourceAttachment(source, ProblemSettings()), ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED,
         ))
         val publications = ArrayList<SourceIncumbentPublication>()
 

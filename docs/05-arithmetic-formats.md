@@ -6,8 +6,13 @@ captures a source interpretation independently of the execution representation.
 
 ## Reading LP files
 
-`Lp.parse` captures the affine objective, linear rows, ranged rows, indicators,
-column bounds and integer declarations in a `LinearSourceProblem`. Terms and
+`Lp.parse` captures the parsed affine objective, linear rows, ranged rows, indicators,
+column bounds, integer declarations, ordered sets, general constraints, quadratic blocks
+and expression trees in an immutable `LpModel` (`DeferredSource`) without sorting
+weights, building piecewise segments or constructing solver rows. Lowering into a
+`LinearSourceProblem`, `QuadraticSourceProblem`, `TranscendentalProblem` or exact factor
+model runs during budgeted `SourceSetup.prepare` under the caller's `ExecutionControl`,
+leaving the parsed `LpModel` reusable across interrupted or repeated preparations. Terms and
 rows may span lines. An indicator holds when its binary column equals its stated
 value. A general integer bounded to the set `{0, 1}` can serve as the binary
 guard. General integers and continuous columns default to zero lower bounds
@@ -32,9 +37,10 @@ to the original rows and declarations before product links are installed.
 LP and MPS share quadratic assembly, semi-range declarations and the mapping
 from original columns to working coordinates. LP supplies terms by row index.
 MPS resolves matrix names and applies its coefficient policy as each term is
-visited. The CLI passes its preparation control through both exact and numerical
-lowering, including analytic graphs. Interrupted preparation publishes no
-partial model.
+visited. Both `LpModel` and `MpsModel` implement `DeferredSource`, so the CLI
+passes the parsed model to `SourceAttachment` and `SourceSetup.prepare` runs
+extension capture, quadratic assembly and exact or numerical lowering under the
+caller's preparation control. Interrupted preparation publishes no partial model.
 
 LP and MPS capture SOS weights in ascending order, with unweighted MPS sets
 using member order. An SOS1 permits one
@@ -138,15 +144,16 @@ marker.
 The CLI recognizes `.mps` and `.qps` files. `QUADOBJ` describes one triangle
 of the objective matrix, while `QMATRIX`
 requires both sides of each off-diagonal entry. Both sections apply a factor of
-one half to the matrix form. When both objective encodings occur, each matrix is
-validated separately. Numerical capture rounds the combined entries once and
-checks their symmetry. `QCMATRIX` names a
+one half to the matrix form. `Mps.parse` records raw matrix entries without
+combining or validating them; budgeted preparation coalesces duplicate entries,
+validates each matrix separately when both objective encodings occur, rounds
+combined entries once in numerical mode and checks their symmetry. `QCMATRIX` names a
 constraint and requires a symmetric matrix with no half multiplier. Constraint
 magnitude thresholds apply to each combined algebraic coefficient. The quadratic
-expression is added to the linear row in `COLUMNS`. `MpsModel.toProblem` links
-shared product coordinates to their operands for exact execution.
-`MpsModel.toQuadraticSourceProblem` captures the
-original rows and objective for a numerical source attachment. Its spatial
+expression is added to the linear row in `COLUMNS`. `MpsModel.toProblem` and
+exact deferred preparation link shared product coordinates to their operands for
+exact execution. Numerical deferred preparation captures a `QuadraticSourceProblem`
+with the original rows and objective. Its spatial
 relaxation widens the original sides before linking products and evaluates each
 incumbent in the original coordinates. Generated product and objective links
 carry no additional source slack.
@@ -236,8 +243,9 @@ Unsupported operations and suffixes are input errors.
 
 ## Declared policy
 
-`MpsModel.semantics` captures source defaults and declares `DECIMAL_LITERALS` for a
-zero-tolerance parse or `BINARY64_LITERALS` for a positive-tolerance parse.
+`MpsModel.declaredSemantics` captures source defaults and declares `DECIMAL_LITERALS` for a
+zero-tolerance parse or `BINARY64_LITERALS` for a positive-tolerance parse;
+`MpsModel.semantics` holds the effective semantics resolved with the parse overrides.
 Programmatic models read supplied doubles as exact binary64 literals. Float
 interpretation and optional-value overrides do not apply to MPS.
 

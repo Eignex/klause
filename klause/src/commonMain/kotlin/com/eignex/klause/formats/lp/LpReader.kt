@@ -11,7 +11,6 @@ import com.eignex.klause.formats.MipGeneralRelation
 import com.eignex.klause.formats.MipGeneralType
 import com.eignex.klause.formats.MipOrderedSet
 import com.eignex.klause.formats.MipPiecewiseLinear
-import com.eignex.klause.formats.captureSemiRange
 import com.eignex.klause.formats.mipFunctionKind
 import com.eignex.klause.formats.mipFunctionalNorm
 import com.eignex.klause.formats.mipPolynomialDegree
@@ -19,17 +18,10 @@ import com.eignex.klause.formats.unsignedDecimalFraction
 import com.eignex.klause.formats.validateMipFunctionBase
 import com.eignex.klause.formats.validateMipFunctionMode
 import com.eignex.klause.ir.EffectiveSourceSemantics
-import com.eignex.klause.ir.LinearSourceExtension
 import com.eignex.klause.ir.LinearSourceIndicator
-import com.eignex.klause.ir.LinearSourceObjective
-import com.eignex.klause.ir.LinearSourceProblem
-import com.eignex.klause.ir.LinearSourceRow
-import com.eignex.klause.ir.LinearSourceTerm
-import com.eignex.klause.ir.LinearSourceVariable
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.SemanticRational
-import com.eignex.klause.lowering.QuadraticSourceTerm
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
@@ -72,12 +64,12 @@ private class Column(val name: String, val index: Int) {
     var general = false
     var declaredBinary = false
     var semi = false
+    var logicalBinary = false
     var guard: LpToken? = null
     var lower: BigFraction? = BigFraction.ZERO
     var upper: BigFraction? = null
     var hasLower = false
     var hasUpper = false
-    val binary: Boolean get() = declaredBinary || guard != null
 
     fun recordLower(value: BigFraction?) {
         lower = value
@@ -89,42 +81,31 @@ private class Column(val name: String, val index: Int) {
         hasUpper = true
     }
 
-    fun declaration(semantics: EffectiveSourceSemantics): LinearSourceVariable {
-        if (!binary) return nonbinaryDeclaration(semantics)
-        val integerDeclaration = if (general && !declaredBinary) nonbinaryDeclaration(semantics) else null
-        if (semi || (integerDeclaration != null && !integerDeclaration.hasBinaryIntegerDomain())) {
-            guard?.error("indicator guard '$name' must be binary")
-        }
-        val lower = integerDeclaration?.lower ?: lower?.semantic()
-        val upper = integerDeclaration?.upper ?: upper?.semantic()
-        return LinearSourceVariable(name, true,
-            maxOf(lower ?: SemanticRational.ZERO, SemanticRational.ZERO),
-            minOf(upper ?: SemanticRational.ONE, SemanticRational.ONE))
-    }
-
-    private fun LinearSourceVariable.hasBinaryIntegerDomain(): Boolean =
-        lower?.let { it > SemanticRational.ofLong(-1L) } == true &&
-            upper?.let { it < SemanticRational.ofLong(2L) } == true
-
-    private fun nonbinaryDeclaration(semantics: EffectiveSourceSemantics): LinearSourceVariable {
-        val integer = general
-        if (hasLower || hasUpper) return LinearSourceVariable(name, integer, lower?.semantic(), upper?.semantic())
-        val policy = semantics.effective
-        return if (integer) {
-            val range = requireNotNull(policy.undeclaredIntegers)
-            LinearSourceVariable(name, true, range.lower?.let(SemanticRational::ofLong),
-                range.upper?.let(SemanticRational::ofLong))
-        } else {
-            val range = requireNotNull(policy.undeclaredReals)
-            LinearSourceVariable(name, false, range.lower, range.upper)
+    fun validate(semantics: EffectiveSourceSemantics, error: (String) -> Nothing) {
+        if (logicalBinary && semi) error("a logical operand cannot be semi-continuous")
+        if (declaredBinary && semi) error("column '$name' cannot be both binary and semi-continuous")
+        val trigger = guard ?: return
+        if (semi) trigger.error("indicator guard '$name' must be binary")
+        if (!general || declaredBinary || logicalBinary) return
+        val lo = if (hasLower || hasUpper) lower?.semantic()
+        else requireNotNull(semantics.effective.undeclaredIntegers).lower?.let(SemanticRational::ofLong)
+        val hi = if (hasLower || hasUpper) upper?.semantic()
+        else requireNotNull(semantics.effective.undeclaredIntegers).upper?.let(SemanticRational::ofLong)
+        if (lo?.let { it > SemanticRational.ofLong(-1L) } != true ||
+            hi?.let { it < SemanticRational.ofLong(2L) } != true
+        ) {
+            trigger.error("indicator guard '$name' must be binary")
         }
     }
+
+    fun snapshot(): LpParsedColumn =
+        LpParsedColumn(name, index, general, declaredBinary, semi, lower, upper, hasLower, hasUpper, guard != null)
 }
 
 private class Expression {
-    val coefficients = LinkedHashMap<Int, BigFraction>()
-    val products = LinkedHashMap<Pair<Int, Int>, BigFraction>()
-    val hasColumns: Boolean get() = coefficients.isNotEmpty() || products.isNotEmpty()
+    val terms = ArrayList<LpRawTerm>()
+    val products = ArrayList<LpRawQuadraticTerm>()
+    val hasColumns: Boolean get() = terms.isNotEmpty() || products.isNotEmpty()
     var constant: BigFraction = BigFraction.ZERO
         private set
 
@@ -132,26 +113,22 @@ private class Expression {
         if (column == null) {
             constant += coefficient
         } else {
-            coefficients[column.index] = (coefficients[column.index] ?: BigFraction.ZERO) + coefficient
+            terms.add(LpRawTerm(column.index, coefficient))
         }
     }
 
     fun addProduct(first: Int, second: Int, coefficient: BigFraction) {
-        val pair = minOf(first, second) to maxOf(first, second)
-        products[pair] = (products[pair] ?: BigFraction.ZERO) + coefficient
+        products.add(LpRawQuadraticTerm(first, second, coefficient))
     }
 }
 
 internal class LpReader(private val tokens: LpTokens, private val semantics: EffectiveSourceSemantics) {
     private val columns = LinkedHashMap<String, Column>()
-    private val rows = ArrayList<LinearSourceRow>()
-    private val quadraticRows = HashMap<Int, List<QuadraticSourceTerm>>()
+    private val rows = ArrayList<LpParsedRow>()
     private val orderedSets = ArrayList<MipOrderedSet>()
     private val generalConstraints = ArrayList<MipGeneralRelation>()
     private val functionConstraints = ArrayList<MipFunctionalConstraint>()
-    private val labels = ArrayList<String?>()
-    private var objective: LinearSourceObjective? = null
-    private var quadraticObjective = emptyList<QuadraticSourceTerm>()
+    private var objective: LpParsedObjective? = null
     private var nonlinearObjective: MipExpressionTree? = null
     private val nonlinearRows = ArrayList<MipExpressionRow>()
     private var emptyObjective: LpToken? = null
@@ -204,28 +181,21 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
         }
         if (!hasRowsSection) tokens.error("missing LP constraints section")
         val expressions = MipExpressionSections(nonlinearObjective, nonlinearRows).takeUnless { it.isEmpty }
-        if (nonlinearObjective != null && objective == null) {
-            objective = LinearSourceObjective(emptyList(), SemanticRational.ZERO, ObjectiveSense.MINIMIZE)
-        }
         if (nonlinearObjective == null) emptyObjective?.error("missing LP objective expression")
-        val extensions = ArrayList<LinearSourceExtension>()
-        applyBinaryTypes()
-        val variables = columns.values.map { column -> captureColumn(column, extensions) }
-        val binaryColumns = columns.values.filter { it.binary }.mapTo(HashSet()) { it.index }
-        orderedSets.mapTo(extensions) { it.capture { name -> columns.getValue(name).index } }
-        generalConstraints.mapTo(extensions) { it.capture { name -> columns.getValue(name).index } }
-        val source = LinearSourceProblem(variables, rows, objective, semantics, binaryColumns, extensions)
-        return LpModel(source, rowNames(), functionConstraints.toList(), quadraticRows.toMap(), quadraticObjective,
-            expressions)
-    }
-
-    private fun captureColumn(column: Column, extensions: MutableList<LinearSourceExtension>): LinearSourceVariable {
-        if (column.declaredBinary && column.semi) {
-            tokens.error("column '${column.name}' cannot be both binary and semi-continuous")
+        val parsedColumns = columns.values.map { column ->
+            column.validate(semantics, tokens::error)
+            column.snapshot()
         }
-        val declaration = column.declaration(semantics)
-        if (!column.semi) return declaration
-        return declaration.captureSemiRange(column.index, extensions, tokens::error)
+        return LpModel(
+            semantics = semantics,
+            columns = parsedColumns,
+            rows = rows.toList(),
+            objective = objective,
+            orderedSets = orderedSets.toList(),
+            generalConstraints = generalConstraints.toList(),
+            functions = functionConstraints.toList(),
+            expressions = expressions,
+        )
     }
 
     private fun header(): Pair<List<String>, Section>? {
@@ -252,8 +222,7 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
             Expression()
         }
         val sense = if (section == Section.MINIMIZE) ObjectiveSense.MINIMIZE else ObjectiveSense.MAXIMIZE
-        objective = LinearSourceObjective(terms(expression), project(expression.constant).semantic(), sense)
-        quadraticObjective = quadraticTerms(expression)
+        objective = LpParsedObjective(sense, expression.terms, expression.constant, expression.products)
         if (moreInSection()) unexpectedExpressionToken()
     }
 
@@ -290,24 +259,20 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
             val second = tokens.peek()?.takeUnless { it.firstOnLine && !right.hasColumns }.sense()
             val row = if (second == null) {
                 if (right.hasColumns) tokens.error("the right side of an LP row must be a number")
-                val bound = project(right.constant - left.constant).semantic()
+                val bound = right.constant - left.constant
+                if (left.products.isNotEmpty() && indicator != null) {
+                    tokens.error("a quadratic LP row cannot have an indicator")
+                }
                 when (relation) {
-                    Sense.LE -> LinearSourceRow(terms(left), upper = bound, indicator = indicator)
-                    Sense.EQ -> LinearSourceRow(terms(left), bound, bound, indicator)
-                    Sense.GE -> LinearSourceRow(terms(left), lower = bound, indicator = indicator)
+                    Sense.LE -> LpParsedRow(label, left.terms, left.products, lower = null, upper = bound, indicator)
+                    Sense.EQ -> LpParsedRow(label, left.terms, left.products, lower = bound, upper = bound, indicator)
+                    Sense.GE -> LpParsedRow(label, left.terms, left.products, lower = bound, upper = null, indicator)
                 }
             } else {
                 tokens.take()
-                readRangedRow(left, relation, right, second, indicator)
+                readRangedRow(label, left, relation, right, second, indicator)
             }
             if (tokens.peek()?.firstOnLine == false) unexpectedExpressionToken()
-            val products = if (second == null) left.products else right.products
-            if (products.isNotEmpty()) {
-                if (indicator != null) tokens.error("a quadratic LP row cannot have an indicator")
-                val terms = quadraticTerms(if (second == null) left else right)
-                if (terms.isNotEmpty()) quadraticRows[rows.size] = terms
-            }
-            labels.add(label)
             rows.add(row)
         }
     }
@@ -327,20 +292,27 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
     }
 
     private fun readRangedRow(
+        label: String?,
         left: Expression,
         first: Sense,
         middle: Expression,
         second: Sense,
         indicator: LinearSourceIndicator?,
-    ): LinearSourceRow {
+    ): LpParsedRow {
         if (left.hasColumns || first == Sense.EQ || first != second) {
             tokens.error("expected two numeric endpoints oriented in the same direction")
         }
+        if (middle.products.isNotEmpty() && indicator != null) {
+            tokens.error("a quadratic LP row cannot have an indicator")
+        }
         val last = number()
-        val firstSide = project(left.constant - middle.constant).semantic()
-        val lastSide = project(last - middle.constant).semantic()
-        return if (first == Sense.LE) LinearSourceRow(terms(middle), firstSide, lastSide, indicator)
-        else LinearSourceRow(terms(middle), lastSide, firstSide, indicator)
+        val firstSide = left.constant - middle.constant
+        val lastSide = last - middle.constant
+        return if (first == Sense.LE) {
+            LpParsedRow(label, middle.terms, middle.products, firstSide, lastSide, indicator)
+        } else {
+            LpParsedRow(label, middle.terms, middle.products, lastSide, firstSide, indicator)
+        }
     }
 
     private fun readLabel(): String? {
@@ -416,18 +388,6 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
         }
     }
 
-    private fun terms(expression: Expression): List<LinearSourceTerm> =
-        expression.coefficients.mapNotNull { (index, sum) ->
-            val coefficient = project(sum)
-            if (coefficient == BigFraction.ZERO) null else LinearSourceTerm(index, coefficient.semantic())
-        }
-
-    private fun quadraticTerms(expression: Expression): List<QuadraticSourceTerm> =
-        expression.products.mapNotNull { (pair, sum) ->
-            val coefficient = project(sum)
-            if (coefficient.isZero) null else QuadraticSourceTerm(pair.first, pair.second, coefficient.semantic())
-        }
-
     private fun readBounds() {
         while (moreInSection()) {
             val start = requireNotNull(tokens.peek())
@@ -455,16 +415,6 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
         }
     }
 
-    private fun applyBinaryTypes() {
-        for (constraint in generalConstraints) {
-            for (name in constraint.binaryColumns) {
-                val column = columns.getValue(name)
-                if (column.semi) tokens.error("a logical operand cannot be semi-continuous")
-                column.declaredBinary = true
-            }
-        }
-    }
-
     private fun readGeneralConstraints() {
         while (moreInSection()) {
             val start = requireNotNull(tokens.peek())
@@ -489,7 +439,7 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
                 continue
             }
             if (operation.text.equals("PWL", ignoreCase = true)) {
-                generalConstraints += readPiecewise(result.name, operation)
+                generalConstraints += readPiecewise(result.name)
                 continue
             }
             val type = generalType(operation)
@@ -507,8 +457,15 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
             }
             if (tokens.peek()?.firstOnLine == false) tokens.error("unexpected field after general constraint")
             val norm = mipFunctionalNorm(type, result.name, arguments, start::error)
-            if (norm == null) generalConstraints += MipGeneralConstraint(type, result.name, arguments, start::error)
-            else functionConstraints += norm
+            if (norm == null) {
+                if (type == MipGeneralType.AND || type == MipGeneralType.OR) {
+                    result.logicalBinary = true
+                    for (argument in arguments) {
+                        if (argument is MipGeneralArgument.Column) columns.getValue(argument.name).logicalBinary = true
+                    }
+                }
+                generalConstraints += MipGeneralConstraint(type, result.name, arguments.toList())
+            } else functionConstraints += norm
         }
     }
 
@@ -597,8 +554,10 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
             polynomial[degree] = (polynomial[degree] ?: BigFraction.ZERO) + if (negative) value.negated() else value
         }
         if (first) operation.error("POLY requires a polynomial expression")
-        return MipFunctionalConstraint.Univariate(MipFunctionKind.POLY, input, result,
-            polynomial = polynomial.mapValues { project(it.value) })
+        return MipFunctionalConstraint.Univariate(
+            MipFunctionKind.POLY, input, result,
+            polynomial = polynomial.mapValues { project(it.value) },
+        )
     }
 
     private fun readPiecewiseSection() {
@@ -614,19 +573,19 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
             val points = readPiecewisePoints()
             val right = number()
             if (tokens.peek()?.firstOnLine == false) tokens.error("unexpected field after piecewise-linear graph")
-            generalConstraints += MipPiecewiseLinear(input.name, result.name, points, start::error, left to right)
+            generalConstraints += MipPiecewiseLinear(input.name, result.name, points, left to right)
         }
         if (header()?.second != Section.END) tokens.error("the LP piecewise-linear section must be last")
     }
 
-    private fun readPiecewise(result: String, operation: LpToken): MipPiecewiseLinear {
+    private fun readPiecewise(result: String): MipPiecewiseLinear {
         expect("(")
         val input = readColumn().name
         expect(")")
         expect(":")
         val points = readPiecewisePoints()
         if (tokens.peek()?.firstOnLine == false) tokens.error("unexpected field after piecewise-linear graph")
-        return MipPiecewiseLinear(input, result, points, operation::error)
+        return MipPiecewiseLinear(input, result, points)
     }
 
     private fun readPiecewisePoints(): List<Pair<BigFraction, BigFraction>> {
@@ -678,14 +637,14 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
             }
             requireOnLine(start.line)
             if (!tokens.accept("::")) tokens.error("expected '::' after the ordered set type")
-            val members = ArrayList<Pair<String, BigFraction>>()
+            val members = ArrayList<Pair<String, BigFraction?>>()
             while (moreInSection() && !startsOrderedSet()) {
                 val column = readColumn()
                 if (!tokens.accept(":")) tokens.error("expected a weight for '${column.name}'")
                 val weight = number(exact = true)
                 members += column.name to weight
             }
-            orderedSets += MipOrderedSet(name, adjacentPair, members, start::error)
+            orderedSets += MipOrderedSet(name, adjacentPair, members, explicitWeights = true)
         }
     }
 
@@ -766,15 +725,6 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
         val token = tokens.peek() ?: tokens.error("unexpected end of expression")
         if (token.text == "*" || token.text == "^") token.error("LP quadratic terms require square brackets")
         token.error("unexpected '${token.text}' after an LP expression")
-    }
-
-    private fun rowNames(): List<String> {
-        val rowLabels = labels + nonlinearRows.map { it.name }
-        val used = rowLabels.filterNotNull().toHashSet()
-        var next = 1
-        return rowLabels.map { label ->
-            label ?: generateSequence { "c${next++}" }.first(used::add)
-        }
     }
 }
 

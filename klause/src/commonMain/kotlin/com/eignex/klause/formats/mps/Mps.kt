@@ -217,8 +217,8 @@ object Mps {
         val expressions = MipExpressionSections(nonlinearObjective?.finish(::mpsError), expressionRows)
             .takeUnless { it.isEmpty }
         for (constraint in generalConstraints) {
-            for (name in constraint.binaryColumns) {
-                val variable = varByName.getValue(name)
+            for (columnName in constraint.binaryColumns) {
+                val variable = varByName.getValue(columnName)
                 if (variable.semiRange) mpsError("a logical operand cannot be semi-continuous")
                 variable.integer = true
             }
@@ -231,8 +231,8 @@ object Mps {
                 binaryColumns,
             )
         } else null
-        return build(name, sense, rows, vars, objectiveRow, keepDecimals)
-            .withParseOverrides(semanticOverrides).withExtensions(extensions).withQuadratics(quadratics?.finish())
+        return build(name, sense, rows, vars, objectiveRow, keepDecimals, semanticOverrides)
+            .withExtensions(extensions).withQuadratics(quadratics?.capture())
     }
 
     private fun openSection(fields: List<String>): Section = when (fields[0].uppercase()) {
@@ -488,6 +488,7 @@ object Mps {
         vars: List<Var>,
         objectiveRow: Row?,
         keepDecimals: Boolean,
+        semanticOverrides: SemanticOverrides,
     ): MpsModel {
         vars.forEach { v ->
             if (v.semiRange && !v.explicitLower) v.lower = MpsSourceNumber.ONE
@@ -535,7 +536,7 @@ object Mps {
             val origins = vars.map {
                 if (it.explicitLower || it.explicitUpper) MpsRangeOrigin.PARSED else MpsRangeOrigin.IMPLICIT
             }
-            return MpsModel(name, sense, objective, variables, constraints)
+            return MpsModel(name, sense, objective, variables, constraints, mpsSemantics, semanticOverrides)
                 .withBinaryRanges(MpsBinaryRanges(variables, origins))
         }
         val source = MpsSourceNumbers(
@@ -547,7 +548,8 @@ object Mps {
             explicitVariableRanges = vars.map { it.explicitLower || it.explicitUpper },
         )
         val declared = mpsSemantics.copy(numericAuthority = NumericAuthority.DECIMAL_LITERALS)
-        return MpsModel(name, sense, objective, variables, constraints, declared).withSourceNumbers(source)
+        return MpsModel(name, sense, objective, variables, constraints, declared, semanticOverrides)
+            .withSourceNumbers(source)
     }
 
     private fun binaryCoefficientProjections(row: Row): DoubleArray {
