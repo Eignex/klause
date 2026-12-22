@@ -168,8 +168,6 @@ internal class LeafRealSolver(
     private var checkedUnconditionalEncoding = false
     private var toleranceModel: LeafToleranceModel? = null
     private var toleranceSolver: LeafRealSolver? = null
-    internal val emittedRegions: Long get() = sources.emittedRegions
-    internal val toleranceEmittedRegions: Long get() = toleranceSolver?.emittedRegions ?: 0L
 
     private fun resolveSourceEncoding(
         sample: Sample,

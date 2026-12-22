@@ -1,6 +1,7 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
@@ -83,7 +84,7 @@ class NumericalJointRepairTest {
     fun `first witness dive finds witness when naive root rounding is infeasible across disjoint rows`() {
         val count = 6
         val bounds = IntBounds.fromModelBounds(LongArray(count) { 0L }, LongArray(count) { 1L }, null, null)
-        val factors = Array(count) { id ->
+        val factors = Array<Factor>(count) { id ->
             Linear(intArrayOf(id), doubleArrayOf(1.0), intArrayOf(id), doubleArrayOf(-1.0), LinearOp.GE, 0.0)
         }
         val model = Problem(
@@ -159,7 +160,7 @@ class NumericalJointRepairTest {
     fun `first witness dive still rejects candidates refused by original source validation`() {
         val count = 6
         val bounds = IntBounds.fromModelBounds(LongArray(count) { 0L }, LongArray(count) { 1L }, null, null)
-        val factors = Array(count) { id ->
+        val factors = Array<Factor>(count) { id ->
             Linear(intArrayOf(id), doubleArrayOf(1.0), intArrayOf(id), doubleArrayOf(-1.0), LinearOp.GE, 0.0)
         }
         val model = Problem(

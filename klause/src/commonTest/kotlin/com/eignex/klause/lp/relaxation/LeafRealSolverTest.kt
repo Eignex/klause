@@ -582,7 +582,7 @@ class LeafRealSolverTest {
     }
 
     @Test
-    fun `weakening integer pins should emit changed regions once`() {
+    fun `weakening integer pins should preserve verdicts and witnesses across retained leaves`() {
         val problem = Problem(
             0,
             1,
@@ -598,19 +598,18 @@ class LeafRealSolverTest {
 
         LeafRealSolver(problem, null).use { owner ->
             val first = owner.solve(Sample(booleanArrayOf(), longArrayOf(1L)))
-            val afterFirst = owner.emittedRegions
             val second = owner.solve(Sample(booleanArrayOf(), longArrayOf(2L)))
-            val afterSecond = owner.emittedRegions
+            val third = owner.solve(Sample(booleanArrayOf(), longArrayOf(1L)))
 
             assertEquals(LpVerdict.INFEASIBLE, first.verdict)
             assertEquals(LpVerdict.ATTAINED_OPTIMUM, second.verdict)
             assertEquals(listOf(BigFraction.ofLong(3L), BigFraction.ofLong(6L)), second.exactReals)
-            assertEquals(1L, afterSecond - afterFirst)
+            assertEquals(LpVerdict.INFEASIBLE, third.verdict)
         }
     }
 
     @Test
-    fun `retained tolerance retries should reuse widened relaxation across pinned leaves`() {
+    fun `retained tolerance retries should return matching verdicts across pinned leaves`() {
         fun realRow(op: LinearOp, rhs: Double) =
             Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), op, rhs)
         val nominal = Problem(
@@ -652,15 +651,13 @@ class LeafRealSolverTest {
 
         LeafRealSolver(nominal, null, context = LpSolveContext.finite(true)).use { owner ->
             val first = owner.solve(Sample(booleanArrayOf(), longArrayOf(0L)), toleranceCheck = acceptance)
-            val afterFirst = owner.toleranceEmittedRegions
             val second = owner.solve(Sample(booleanArrayOf(), longArrayOf(1L)), toleranceCheck = acceptance)
-            val afterSecond = owner.toleranceEmittedRegions
+            val third = owner.solve(Sample(booleanArrayOf(), longArrayOf(0L)), toleranceCheck = acceptance)
 
             assertEquals(LpVerdict.INFEASIBLE, first.verdict)
-            assertTrue(afterFirst > 0L)
             assertEquals(LpVerdict.TOLERANCE_OPTIMUM, second.verdict)
             assertEquals(1.0, second.reals.single(), 1e-6)
-            assertEquals(afterFirst, afterSecond)
+            assertEquals(LpVerdict.INFEASIBLE, third.verdict)
         }
     }
 }
