@@ -435,7 +435,11 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
                 (resolution as? IntegerConflictRow.ConflictCombination.Violated)?.row
                     ?: return endpointDecline(IntegerEndpointDecline.Nonconflicting)
             }
-        if (rounding == 2L) state.integerRowDividedReasons++
+        if (rounding == 2L) {
+            state.integerRowDividedReasons++
+            // The division weakens or rounds each term by the live box, which a replay reads from this record.
+            state.arithmeticLearningTrace?.row("integer.divide-box", sourceRow, state)
+        }
         if (factorId >= state.baseFactorCount) state.integerRowRetainedEndpointUses++
         state.arithmeticLearningTrace?.record("integer.eliminate", variable.toLong(), factorId.toLong(),
             trail.toLong(), rounding)

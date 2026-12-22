@@ -144,8 +144,14 @@ internal class GuardedIntegerSource(
                     state.cutoffReasonDeclined = true
                     return decline("cutoff-binding", factorId)
                 }
-                cutoff.linear?.let { return IntegerSourceRow(it) }
-                cutoff.toIntegerConflictRow(budget)?.let { return IntegerSourceRow(it) }
+                cutoff.linear?.let {
+                    state.arithmeticLearningTrace?.record("integer.cutoff-source", factorId.toLong())
+                    return IntegerSourceRow(it)
+                }
+                cutoff.toIntegerConflictRow(budget)?.let {
+                    state.arithmeticLearningTrace?.record("integer.cutoff-source", factorId.toLong())
+                    return IntegerSourceRow(it)
+                }
                 return decline("objective-cutoff-unbound", factorId)
             }
             if (!state.integerRowReuse) return decline("retained-reuse-disabled", factorId)

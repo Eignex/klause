@@ -4,6 +4,10 @@ import com.eignex.klause.ir.Lit
 import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.toLongExact
 
+// Lineage capture keeps these kinds when it drops a conflict window that admitted no row: they concern rows
+// admitted in earlier windows.
+private val LINEAGE_KEPT_KINDS = setOf("consumer.later", "store.remap", "traversal.finished",
+    "traversal.retirement-checked")
 internal class ArithmeticLearningTrace(
     private val maxEvents: Int = 128,
     private val maxWords: Int = 8192,
@@ -22,6 +26,15 @@ internal class ArithmeticLearningTrace(
     var captureFirstInteger = false
     var captureFirstPb = false
     var captureFirstIntegerAttachment = false
+
+    // Keeps every conflict window that admits an integer row, with the admitted row and each row's first later use,
+    // up to [TRACE_STORED_IDENTITY_LIMIT] rows. A window that overflows the allowance is dropped whole at its end.
+    var captureIntegerLineage = false
+    private var windowStart = 0
+    private var wordsAtWindowStart = 0
+    private var windowStored = false
+    private var windowOverflow = false
+    private val laterUses = HashSet<Int>()
     private var capturedIntegerAttachment = false
     val payloadTermLimit: Int get() = if (captureFirstPb) minOf(1024, maxWords / 6) else 64
     var collectDeclines = false
@@ -51,18 +64,51 @@ internal class ArithmeticLearningTrace(
         private set
     var omittedObservations = 0L
         private set
+    var overflowedWindows = 0L
+        private set
     private var pendingPick = false
     private val storedIds = mutableMapOf<Int, Int>()
     internal val reclamationEntries: Int get() = storedIds.size
     private var nextId = 0
-    val accepting: Boolean get() = !truncated
+    val accepting: Boolean get() = !truncated && !windowOverflow
+    private val lineageClosed: Boolean get() = captureIntegerLineage && storedIds.size >= TRACE_STORED_IDENTITY_LIMIT
 
     init {
-        require(maxEvents in 1..1024 && maxWords in 1..65536)
+        require(maxEvents in 1..262_144 && maxWords in 1..4_194_304)
+    }
+
+    private fun closeLineageWindow() {
+        if (windowStored && !windowOverflow) {
+            windowStart = events.size
+            wordsAtWindowStart = words
+            windowStored = false
+            return
+        }
+        var kept = windowStart
+        var keptWords = wordsAtWindowStart
+        for (index in windowStart until events.size) {
+            val event = events[index]
+            if (event.kind !in LINEAGE_KEPT_KINDS) continue
+            events[kept++] = event
+            keptWords += event.data.size
+        }
+        if (events.size > kept) {
+            discardedWindows++
+            discardedEvents += events.size - kept
+            discardedWords += words - keptWords
+            events.subList(kept, events.size).clear()
+        }
+        words = keptWords
+        windowStart = events.size
+        wordsAtWindowStart = words
+        windowStored = false
+        windowOverflow = false
     }
 
     fun beginConflict(factorId: Int, level: Int, trail: Int) {
-        if ((captureFirstInteger || captureFirstPb || captureFirstIntegerAttachment) &&
+        if (captureIntegerLineage) {
+            closeLineageWindow()
+        } else if ((captureFirstInteger || captureFirstPb || captureFirstIntegerAttachment) &&
             !capturedIntegerAttachment && focusedArithmeticId == null && events.isNotEmpty()
         ) {
             discardedWindows++
@@ -106,6 +152,10 @@ internal class ArithmeticLearningTrace(
     fun record(kind: String, vararg data: Long) {
         countDecline(kind)
         if (!accepting) return
+        if (lineageClosed && kind !in LINEAGE_KEPT_KINDS) {
+            omittedObservations++
+            return
+        }
         if (focusedArithmeticId != null || capturedIntegerAttachment) {
             if ((kind == "traversal.pick" || kind == "traversal.attempt") && pendingPick) pendingPick = false
             else if (!kind.startsWith("consumer.") && !kind.startsWith("attachment.") &&
@@ -118,12 +168,22 @@ internal class ArithmeticLearningTrace(
             }
         }
         if (events.size == maxEvents || data.size > maxWords - words) {
-            truncationCause = if (events.size == maxEvents) "events" else "words"
-            truncated = true
+            stop(if (events.size == maxEvents) "events" else "words")
             return
         }
         events.add(Event(kind, data.copyOf()))
         words += data.size
+    }
+
+    // A record that cannot be kept ends the capture, or in lineage capture only the current conflict window.
+    private fun stop(cause: String) {
+        truncationCause = cause
+        if (captureIntegerLineage) {
+            windowOverflow = true
+            overflowedWindows++
+        } else {
+            truncated = true
+        }
     }
 
     fun beginIntegerAttachment(state: PropagationState, level: Int): Boolean {
@@ -224,8 +284,7 @@ internal class ArithmeticLearningTrace(
     fun row(kind: String, row: IntegerConflictRow, state: PropagationState, trail: Int? = null) {
         if (!accepting || omitFocusedDetails()) return
         if (!row.bound.fitsLong() || row.coefficients.any { !it.fitsLong() }) {
-            truncationCause = "wide-integer"
-            truncated = true
+            stop("wide-integer")
             return
         }
         record(kind, row.bound.toLongExact(), (trail ?: -1).toLong())
@@ -237,8 +296,7 @@ internal class ArithmeticLearningTrace(
             val variable = row.variables[index]
             val domain = state.rowDomain(variable, trail)
             if (domain.holeCount > 64) {
-                truncationCause = "holes"
-                truncated = true
+                stop("holes")
                 return
             }
             val holes = ArrayList<Long>()
@@ -284,6 +342,7 @@ internal class ArithmeticLearningTrace(
     }
 
     fun stored(factorId: Int, kind: String) {
+        if (captureIntegerLineage) return
         val attachmentRow = capturedIntegerAttachment && captureFirstInteger &&
             focusedArithmeticId == null && kind == "integer"
         if (!accepting || (!attachmentRow && omitFocusedDetails())) return
@@ -304,22 +363,68 @@ internal class ArithmeticLearningTrace(
         }
     }
 
-    fun pin(factorId: Int, variable: Int, bound: Long, kind: String, level: Int) {
+    // Lineage capture names the admitted row itself, so a replay can compare it with its derivation.
+    fun storedRow(factorId: Int, row: IntegerConflictRow, state: PropagationState) {
+        if (!captureIntegerLineage) {
+            stored(factorId, "integer")
+            return
+        }
+        if (!accepting || lineageClosed) return
+        val id = nextId++
+        record("integer.stored", id.toLong(), factorId.toLong())
+        row("integer.stored-row", row, state)
+        // An overflowing window is dropped whole, so its row gets no identity that later events could name.
         if (!accepting) return
+        storedIds[factorId] = id
+        windowStored = true
+    }
+
+    // The first firing of an admitted row after its initial one that changed a bound or raised a conflict.
+    fun laterUse(factorId: Int, level: Int) {
+        if (!captureIntegerLineage || !accepting) return
+        val id = storedIds[factorId] ?: return
+        if (!laterUses.add(id)) return
+        record("consumer.later", id.toLong(), factorId.toLong(), level.toLong())
+    }
+
+    fun pin(factorId: Int, variable: Int, bound: Long, kind: String, level: Int) {
+        if (!accepting || captureIntegerLineage) return
         val id = storedIds[factorId] ?: return
         record("consumer.$kind", id.toLong(), factorId.toLong(), variable.toLong(), bound, level.toLong())
         pendingPick = true
     }
 
     fun remap(base: Int, remap: IntArray) {
-        if (!accepting) return
+        if (truncated || (!captureIntegerLineage && !accepting)) return
         val retained = mutableMapOf<Int, Int>()
+        // Lineage capture packs one remap into a single event of (identity, factor, next factor) triples.
+        val packed = if (captureIntegerLineage) LongArray(storedIds.size * 3) else null
+        var slot = 0
         for ((factor, id) in storedIds) {
             val next = remap.getOrNull(factor - base) ?: -1
-            record("store.remap", id.toLong(), factor.toLong(), if (next < 0) -1 else (base + next).toLong())
+            val moved = if (next < 0) -1 else (base + next).toLong()
+            if (packed == null) {
+                record("store.remap", id.toLong(), factor.toLong(), moved)
+            } else {
+                packed[slot++] = id.toLong()
+                packed[slot++] = factor.toLong()
+                packed[slot++] = moved
+            }
             if (next >= 0) retained[base + next] = id
         }
         storedIds.clear()
         storedIds.putAll(retained)
+        if (packed == null || packed.isEmpty()) return
+        // Later premises name admitted rows by their remapped factor, so a remap must not drop with an overflowing
+        // window; one that does not fit ends the capture.
+        val overflow = windowOverflow
+        windowOverflow = false
+        val before = events.size
+        record("store.remap", *packed)
+        windowOverflow = overflow
+        if (events.size == before) {
+            truncationCause = "remap"
+            truncated = true
+        }
     }
 }
