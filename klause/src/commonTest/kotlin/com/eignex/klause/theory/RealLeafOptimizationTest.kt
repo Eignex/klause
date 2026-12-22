@@ -152,7 +152,8 @@ class RealLeafOptimizationTest {
         for (sign in listOf(1.0, -1.0)) {
             val objective = LinearObjective(realCoefficients = doubleArrayOf(0.0, 0.0, sign, -sign))
 
-            val result = BacktrackSolver(oppositeMagnitudes.bake()).minimize(objective)
+            val result = BacktrackSolver(oppositeMagnitudes.bake())
+                .minimize(objective, BacktrackParams(randomSeed = 0L))
 
             assertEquals(0.0, assertIs<MinimizeResult.Optimal>(result).objective, "sign $sign")
         }
@@ -163,7 +164,8 @@ class RealLeafOptimizationTest {
         for (sign in listOf(1.0, -1.0)) {
             val objective = LinearObjective(realCoefficients = doubleArrayOf(0.0, sign))
 
-            val result = BacktrackSolver(membership(0.0, 0.5, 1.0).bake()).minimize(objective)
+            val result = BacktrackSolver(membership(0.0, 0.5, 1.0).bake())
+                .minimize(objective, BacktrackParams(randomSeed = 0L))
 
             val optimum = assertIs<MinimizeResult.Optimal>(result)
             assertEquals(BigFraction.ofDouble(0.5), optimum.sample.exactReals?.get(1), "sign $sign")
@@ -182,7 +184,7 @@ class RealLeafOptimizationTest {
         )
         val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0, 0.0))
 
-        val result = BacktrackSolver(source.bake()).minimize(objective)
+        val result = BacktrackSolver(source.bake()).minimize(objective, BacktrackParams(randomSeed = 0L))
 
         assertEquals(0.0, assertIs<MinimizeResult.Optimal>(result).objective)
     }
@@ -246,7 +248,7 @@ class RealLeafOptimizationTest {
     @Test
     fun `minimization should refute a leaf whose relaxation holds but no member does`() {
         val result = BacktrackSolver(membership(0.0, 1.0).bake())
-            .minimize(LinearObjective(realCoefficients = doubleArrayOf(0.0, 1.0)))
+            .minimize(LinearObjective(realCoefficients = doubleArrayOf(0.0, 1.0)), BacktrackParams(randomSeed = 0L))
 
         assertIs<MinimizeResult.Infeasible>(result)
     }
@@ -548,10 +550,13 @@ class RealLeafOptimizationTest {
         val problem = membership(0.0, 1.0).bake()
         val objective = LinearObjective(realCoefficients = doubleArrayOf(0.0, 1.0))
         val counted = PollStop()
-        BacktrackSolver(problem).minimize(objective, BacktrackParams(cancellation = counted))
+        BacktrackSolver(problem).minimize(objective, BacktrackParams(randomSeed = 0L, cancellation = counted))
 
         val results = listOf(counted.polls / 4, counted.polls / 2, counted.polls * 3 / 4).map { firing ->
-            BacktrackSolver(problem).minimize(objective, BacktrackParams(cancellation = PollStop(firing)))
+            BacktrackSolver(problem).minimize(objective, BacktrackParams(
+                randomSeed = 0L,
+                cancellation = PollStop(firing),
+            ))
         }
 
         assertTrue(results.none { it is MinimizeResult.Infeasible }, "$results")

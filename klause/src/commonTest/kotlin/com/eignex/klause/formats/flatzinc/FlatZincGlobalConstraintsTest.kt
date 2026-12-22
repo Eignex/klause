@@ -1,5 +1,6 @@
 package com.eignex.klause.formats.flatzinc
 
+import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.ir.BoundOverride
 import com.eignex.klause.ir.BoundsOverride
@@ -17,7 +18,8 @@ class FlatZincGlobalConstraintsTest {
     fun `an empty counted array should admit a zero count`() {
         val program = parseFlatZinc("constraint count_eq([],1,0); solve satisfy;", exactFloats = true)
 
-        val samples = BacktrackSolver(program.sourceProgram.problem.bake()).enumerate().toList()
+        val samples = BacktrackSolver(program.sourceProgram.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L))
+            .toList()
 
         assertEquals(1, samples.size)
     }
@@ -34,7 +36,8 @@ class FlatZincGlobalConstraintsTest {
                 exactFloats = true,
             )
 
-            val sample = BacktrackSolver(program.sourceProgram.problem.bake()).enumerate().single()
+            val sample = BacktrackSolver(program.sourceProgram.problem.bake())
+                .enumerate(BacktrackParams(randomSeed = 0L)).single()
 
             assertEquals(0L, sample.ints[program.intVarsByName.getValue("a")])
             assertEquals(0L, sample.ints[program.intVarsByName.getValue("b")])
@@ -52,7 +55,7 @@ class FlatZincGlobalConstraintsTest {
             ),
         )
 
-        val result = BacktrackSolver.source(program.problem).solve()
+        val result = BacktrackSolver.source(program.problem).solve(BacktrackParams(randomSeed = 0L))
 
         assertIs<OpenTheoryResult.Unsat>(result)
     }
@@ -66,7 +69,8 @@ class FlatZincGlobalConstraintsTest {
         )) {
             val program = parseFlatZinc("constraint $constraint; solve satisfy;", exactFloats = true)
 
-            val samples = BacktrackSolver(program.sourceProgram.problem.bake()).enumerate().toList()
+            val samples = BacktrackSolver(program.sourceProgram.problem.bake())
+                .enumerate(BacktrackParams(randomSeed = 0L)).toList()
 
             assertEquals(1, samples.size)
         }
@@ -81,7 +85,8 @@ class FlatZincGlobalConstraintsTest {
         )) {
             val program = parseFlatZinc("constraint $constraint; solve satisfy;", exactFloats = true)
 
-            val samples = BacktrackSolver(program.sourceProgram.problem.bake()).enumerate().toList()
+            val samples = BacktrackSolver(program.sourceProgram.problem.bake())
+                .enumerate(BacktrackParams(randomSeed = 0L)).toList()
 
             assertEquals(0, samples.size)
         }
@@ -91,7 +96,8 @@ class FlatZincGlobalConstraintsTest {
     fun `ordinary disjunctive should allow a zero duration task inside another task`() {
         val program = parseFlatZinc("constraint disjunctive([0,1],[2,0]); solve satisfy;", exactFloats = true)
 
-        val samples = BacktrackSolver(program.sourceProgram.problem.bake()).enumerate().toList()
+        val samples = BacktrackSolver(program.sourceProgram.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L))
+            .toList()
 
         assertEquals(1, samples.size)
     }
@@ -100,7 +106,8 @@ class FlatZincGlobalConstraintsTest {
     fun `strict disjunctive should allow a zero duration task at a task boundary`() {
         val program = parseFlatZinc("constraint disjunctive_strict([0,2],[2,0]); solve satisfy;", exactFloats = true)
 
-        val samples = BacktrackSolver(program.sourceProgram.problem.bake()).enumerate().toList()
+        val samples = BacktrackSolver(program.sourceProgram.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L))
+            .toList()
 
         assertEquals(1, samples.size)
     }
@@ -150,7 +157,8 @@ class FlatZincGlobalConstraintsTest {
             solve satisfy;
             """.trimIndent())
 
-        val samples = BacktrackSolver(program.sourceProgram.problem.bake()).enumerate().toList()
+        val samples = BacktrackSolver(program.sourceProgram.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L))
+            .toList()
 
         assertEquals((-2L..2L).toSet(), samples.map { it.ints[program.intVarsByName.getValue("start")] }.toSet())
     }

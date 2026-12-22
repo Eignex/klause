@@ -66,7 +66,10 @@ class RepairScopeTest {
                 intArrayOf(0, 1) to 0.0)) {
                 val freed = assertNotNull(RepairScope.effective(FreedVars(intArrayOf(), requested),
                     Assumptions.None, null, ExecutionControl.Never))
-                val params = BacktrackParams(assumptions = RepairScope.pins(problem, center, freed), maxDecisions = 100)
+                val params = BacktrackParams(
+                    randomSeed = 0L,
+                    assumptions = RepairScope.pins(problem, center, freed), maxDecisions = 100,
+                )
 
                 val result = assertIs<MinimizeResult.Optimal>(BacktrackSolver(problem).minimize(objective, params))
 

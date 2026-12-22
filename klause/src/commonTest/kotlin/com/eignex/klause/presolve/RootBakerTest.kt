@@ -599,7 +599,7 @@ class RootBakerTest {
         assertIs<PropagationResult.Unsat>(reseeded.baked)
         assertTrue(PropagationSession(reseeded).isUnsatAtRoot)
         assertTrue(PropagationSession(reseeded, nativeSat = true).isUnsatAtRoot)
-        assertIs<SolveResult.Unsat>(BacktrackSolver(reseeded).solve(BacktrackParams(maxDecisions = 0)))
+        assertIs<SolveResult.Unsat>(BacktrackSolver(reseeded).solve(BacktrackParams(randomSeed = 0L, maxDecisions = 0)))
     }
 
     @Test
@@ -625,7 +625,10 @@ class RootBakerTest {
             assertEquals(true, session.boolValue(0))
             assertEquals(true, session.boolValue(2))
         }
-        val solved = assertIs<SolveResult.Sat>(BacktrackSolver(reseeded).solve(BacktrackParams(maxDecisions = 1)))
+        val solved = assertIs<SolveResult.Sat>(BacktrackSolver(reseeded).solve(BacktrackParams(
+            randomSeed = 0L,
+            maxDecisions = 1,
+        )))
         assertEquals(true, solved.assignment.bools[0])
         assertEquals(true, solved.assignment.bools[2])
     }

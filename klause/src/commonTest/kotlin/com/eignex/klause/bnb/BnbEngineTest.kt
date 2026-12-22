@@ -174,7 +174,7 @@ class BnbEngineTest {
             FiniteBnbSearch(
                 problem = problem,
                 objective = objective,
-                params = BacktrackParams(lpConfig = LpConfig(LpEmphasis.DEFAULT)),
+                params = BacktrackParams(randomSeed = 0L, lpConfig = LpConfig(LpEmphasis.DEFAULT)),
                 lpConfig = LpConfig(LpEmphasis.DEFAULT),
                 solveContext = LpSolveContext.finite(numerical),
                 readExternalBound = { Double.POSITIVE_INFINITY },
@@ -215,7 +215,7 @@ class BnbEngineTest {
         val search = FiniteBnbSearch(
             problem = problem,
             objective = objective,
-            params = BacktrackParams(lpConfig = LpConfig(LpEmphasis.DEFAULT)),
+            params = BacktrackParams(randomSeed = 0L, lpConfig = LpConfig(LpEmphasis.DEFAULT)),
             lpConfig = LpConfig(LpEmphasis.DEFAULT),
             solveContext = LpSolveContext.finite(true),
             readExternalBound = { Double.POSITIVE_INFINITY },
@@ -667,7 +667,7 @@ class BnbEngineTest {
         val search = FiniteBnbSearch(
             problem = problem,
             objective = objective,
-            params = BacktrackParams(),
+            params = BacktrackParams(randomSeed = 0L),
             lpConfig = LpConfig(emphasis = LpEmphasis.DEFAULT),
             solveContext = LpSolveContext.finite(true),
             readExternalBound = { 2_000_000.0 },
@@ -955,7 +955,7 @@ class BnbEngineTest {
         FiniteBnbSearch(
             problem = problem,
             objective = objective,
-            params = com.eignex.klause.backtrack.BacktrackParams(lpConfig = lpConfig),
+            params = BacktrackParams(randomSeed = 0L, lpConfig = lpConfig),
             lpConfig = lpConfig,
             solveContext = LpSolveContext.finite(numerical = true),
             readExternalBound = { 3.0 },

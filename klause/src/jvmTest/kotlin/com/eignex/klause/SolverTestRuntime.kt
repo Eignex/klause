@@ -116,10 +116,10 @@ internal object SolverTestRuntime {
             "(declare-const x Int) (declare-fun f (Int) Int) " +
                 "(assert (= x 1)) (assert (= (f x) 2))",
         ).model
-        check(BacktrackSolver.source(source).solve() is OpenTheoryResult.Sat)
+        check(BacktrackSolver.source(source).solve(BacktrackParams(randomSeed = 0L)) is OpenTheoryResult.Sat)
         val wide = admitSmt(
             "(declare-const x Int) (assert (= x 9223372036854775808))",
         ).model
-        check(BacktrackSolver.source(wide).solve() is OpenTheoryResult.Sat)
+        check(BacktrackSolver.source(wide).solve(BacktrackParams(randomSeed = 0L)) is OpenTheoryResult.Sat)
     }
 }

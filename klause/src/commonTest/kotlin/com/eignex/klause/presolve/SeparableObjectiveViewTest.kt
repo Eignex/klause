@@ -97,7 +97,10 @@ class SeparableObjectiveViewTest {
         val problem = prepared.problem.bake()
         val view = checkNotNull(SeparableObjectiveView.create(problem, authority))
         val floors = mutableListOf<Double>()
-        val search = CoreGuidedSearch(problem, authority, BacktrackParams(objectiveLowerBoundSink = { floors += it }),
+        val search = CoreGuidedSearch(problem, authority, BacktrackParams(
+            randomSeed = 0L,
+            objectiveLowerBoundSink = { floors += it },
+        ),
             LpSolveContext.Production)
 
         val result = search.use {
@@ -125,6 +128,7 @@ class SeparableObjectiveViewTest {
         for (scale in listOf(-3L, 2L)) {
             val objective = LinearObjective(intCoefficients = longArrayOf(0, 0, scale), constant = 7)
             val search = CoreGuidedSearch(problem, objective, BacktrackParams(
+                randomSeed = 0L,
                 assumptions = Assumptions(ints = mapOf(0 to 1L)),
             ), LpSolveContext.Production)
 
@@ -168,7 +172,7 @@ class SeparableObjectiveViewTest {
         val objective = prepared.objective ?: original
         val floors = mutableListOf<Double>()
         val search = CoreGuidedSearch(prepared.problem.bake(), objective,
-            BacktrackParams(objectiveLowerBoundSink = { floors += it }), LpSolveContext.Production)
+            BacktrackParams(randomSeed = 0L, objectiveLowerBoundSink = { floors += it }), LpSolveContext.Production)
 
         val result = search.use {
             assertIs<MinimizeResult.Optimal>(it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1) {})

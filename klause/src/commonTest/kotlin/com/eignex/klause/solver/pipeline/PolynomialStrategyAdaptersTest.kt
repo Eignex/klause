@@ -49,6 +49,7 @@ class PolynomialStrategyAdaptersTest {
                     feasibilityTolerance = if (exact) SourceTolerance() else SourceTolerance(SemanticRational.ONE),
                     optimalityTolerance = OptimalityTolerance(SemanticRational.ONE)).resolve())
             val params = PolynomialTheoryParams(strategy = PolynomialStrategyParams(backtrack = BacktrackParams(
+                randomSeed = 0L,
                 valueSelector = IndomainMin)))
 
             val result = OpenTheoryPipeline.minimize(source.pipelineRequest(),
@@ -296,8 +297,8 @@ class PolynomialStrategyAdaptersTest {
         ).realSource()
         val request = input.pipelineRequest()
         val controls = listOf(
-            LocalSearchParams(cancellation = ExecutionControl { true }),
-            LocalSearchParams(nodeBudget = NodeBudget(0)),
+            LocalSearchParams(randomSeed = 0L, cancellation = ExecutionControl { true }),
+            LocalSearchParams(randomSeed = 0L, nodeBudget = NodeBudget(0)),
         )
 
         for (local in controls) {
@@ -395,7 +396,10 @@ class PolynomialStrategyAdaptersTest {
         val initial = shared.service.invocation().use { it.check().stats.workSpent }
 
         shared.service.invocation(QfNraParams(maximumWork = initial + 10)).use { invocation ->
-            val params = PolynomialStrategyParams(backtrack = BacktrackParams(valueSelector = IndomainMin))
+            val params = PolynomialStrategyParams(backtrack = BacktrackParams(
+                randomSeed = 0L,
+                valueSelector = IndomainMin,
+            ))
             val result = NonlinearRealWorkerAdapter.Polynomial(
                 shared, invocation, params,
                 EngineInvocation(request.preparedPlan, ModelIdentity.of(shared.source)), ExecutionControl.Never,

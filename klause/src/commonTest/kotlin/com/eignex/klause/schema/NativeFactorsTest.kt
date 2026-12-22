@@ -1,5 +1,6 @@
 package com.eignex.klause.schema
 
+import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.compile.compile
 import com.eignex.klause.factor.arithmetic.Abs
@@ -123,7 +124,7 @@ class NativeFactorsTest {
         val compiled = parsed.compile()
         val ids = listOf("x", "y", "z").map { compiled.intVarIdByName.getValue(it) }
 
-        val samples = BacktrackSolver(compiled.problem.bake()).enumerate().toList()
+        val samples = BacktrackSolver(compiled.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L)).toList()
 
         assertEquals(definition, parsed)
         assertEquals(18, samples.size)
@@ -144,7 +145,7 @@ class NativeFactorsTest {
         val n = compiled.intVarIdByName.getValue("n")
         val ids = listOf("x", "y").map { compiled.intVarIdByName.getValue(it) }
 
-        val samples = BacktrackSolver(compiled.problem.bake()).enumerate().toList()
+        val samples = BacktrackSolver(compiled.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L)).toList()
 
         assertEquals(definition, parsed)
         assertEquals(9, samples.size)

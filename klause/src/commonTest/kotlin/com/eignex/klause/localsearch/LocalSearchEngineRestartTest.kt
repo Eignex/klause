@@ -176,7 +176,10 @@ class LocalSearchEngineRestartTest {
             restartPolicy = policy,
             strategy = SourceDrivenStrategy(sources = emptyList(), feasibleDescent = FeasibleDescent.SelfOwned),
         )
-        val params = LocalSearchParams(maxFlips = 4L, initialAssignment = Sample(BooleanArray(0), longArrayOf(0L)))
+        val params = LocalSearchParams(
+            randomSeed = 0L,
+            maxFlips = 4L, initialAssignment = Sample(BooleanArray(0), longArrayOf(0L)),
+        )
 
         val samples = search.openSamples(params, warm = null).use { it.take(3).toList() }
 
@@ -267,7 +270,10 @@ class LocalSearchEngineRestartTest {
 
         search.resumable(
             LinearObjective(intCoefficients = longArrayOf(-1)),
-            LocalSearchParams(maxFlips = 4L, initialAssignment = Sample(BooleanArray(0), longArrayOf(3))),
+            LocalSearchParams(
+                randomSeed = 0L,
+                maxFlips = 4L, initialAssignment = Sample(BooleanArray(0), longArrayOf(3)),
+            ),
         ).use { handle ->
             assertIs<MinimizeResult.BestFound>(handle.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {})
         }

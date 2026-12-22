@@ -1,5 +1,6 @@
 package com.eignex.klause.factor.global
 
+import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
@@ -62,7 +63,8 @@ class DistinctTest {
         ))
         val source = Problem(0, 2, arrayOf(IntDomain(0, 1), IntDomain(0, 1)), arrayOf(relation))
 
-        val points = BacktrackSolver(source.bake()).enumerate().map { it.intValue(0) to it.intValue(1) }.toSet()
+        val points = BacktrackSolver(source.bake()).enumerate(BacktrackParams(randomSeed = 0L))
+            .map { it.intValue(0) to it.intValue(1) }.toSet()
 
         assertEquals(setOf(0L to 1L, 1L to 0L), points)
     }
@@ -75,7 +77,7 @@ class DistinctTest {
         ), activator = 0)
         val source = Problem(1, 2, arrayOf(IntDomain(0, 1), IntDomain(0, 1)), arrayOf(relation))
 
-        val points = BacktrackSolver(source.bake()).enumerate().map {
+        val points = BacktrackSolver(source.bake()).enumerate(BacktrackParams(randomSeed = 0L)).map {
             Triple(it.intValue(0), it.intValue(1), it.boolValue(0))
         }.toSet()
 
@@ -91,7 +93,8 @@ class DistinctTest {
         ))
         val source = Problem(2, 0, emptyArray(), arrayOf(relation))
 
-        val points = BacktrackSolver(source.bake()).enumerate().map { it.boolValue(0) to it.boolValue(1) }.toSet()
+        val points = BacktrackSolver(source.bake()).enumerate(BacktrackParams(randomSeed = 0L))
+            .map { it.boolValue(0) to it.boolValue(1) }.toSet()
 
         assertEquals(setOf(false to false, true to true), points)
     }
@@ -109,7 +112,8 @@ class DistinctTest {
         operand.references[0] = Term.ofIntVar(99)
         operands.clear()
 
-        val values = BacktrackSolver(source.bake()).enumerate().map { it.intValue(0) }.sorted().toList()
+        val values = BacktrackSolver(source.bake()).enumerate(BacktrackParams(randomSeed = 0L))
+            .map { it.intValue(0) }.sorted().toList()
 
         assertEquals(listOf(0L, 2L), values)
     }
@@ -123,7 +127,7 @@ class DistinctTest {
         val image = relation.remap(VarRemap(intArrayOf(), intArrayOf(0, 0)))
         val source = Problem(0, 1, arrayOf(IntDomain(0, 1)), arrayOf(image))
 
-        val result = BacktrackSolver(source.bake()).solve()
+        val result = BacktrackSolver(source.bake()).solve(BacktrackParams(randomSeed = 0L))
 
         assertIs<SolveResult.Unsat>(result)
     }

@@ -1,5 +1,6 @@
 package com.eignex.klause.compile
 
+import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.codec.FactorCodecs
 import com.eignex.klause.factor.codec.MissingFactorCodecException
@@ -77,7 +78,7 @@ class CompilerNativeFactorsTest {
         val choice = compiled.boolVarIdByName.getValue("b")
         val (x, y) = listOf("x", "y").map { compiled.intVarIdByName.getValue(it) }
 
-        val samples = BacktrackSolver(compiled.problem.bake()).enumerate().toList()
+        val samples = BacktrackSolver(compiled.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L)).toList()
 
         assertEquals(4, samples.map { it.intValue(x) to it.intValue(y) }.toSet().size)
         assertTrue(samples.all { it.boolValue(choice) == (it.intValue(x) < it.intValue(y)) })
@@ -183,7 +184,7 @@ class CompilerNativeFactorsTest {
 
         val compiled = S().compile()
 
-        assertEquals(10, BacktrackSolver(compiled.problem.bake()).enumerate().count())
+        assertEquals(10, BacktrackSolver(compiled.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L)).count())
     }
 
     @Test
@@ -197,7 +198,7 @@ class CompilerNativeFactorsTest {
         )
         val compiled = definition.compile()
 
-        val sample = BacktrackSolver(compiled.problem.bake()).enumerate().single()
+        val sample = BacktrackSolver(compiled.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L)).single()
 
         assertFalse(sample.boolValue(compiled.boolVarIdByName.getValue("p")))
         assertEquals(5_000_000_000L, sample.intValue(compiled.intVarIdByName.getValue("x")))
@@ -214,7 +215,7 @@ class CompilerNativeFactorsTest {
         )
         val compiled = definition.compile()
 
-        val sample = BacktrackSolver(compiled.problem.bake()).enumerate().single()
+        val sample = BacktrackSolver(compiled.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L)).single()
 
         assertFalse(sample.boolValue(compiled.boolVarIdByName.getValue("p")))
         assertEquals(3L, sample.intValue(compiled.intVarIdByName.getValue("x")))

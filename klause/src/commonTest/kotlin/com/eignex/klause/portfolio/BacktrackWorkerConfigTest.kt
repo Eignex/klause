@@ -90,7 +90,7 @@ class BacktrackWorkerConfigTest {
                 offer(Sample(BooleanArray(8) { it < 3 }, longArrayOf()), 15.0)
             }
             val recipe = BacktrackRecipe("guided") { _, _ ->
-                BacktrackParams(valueSelector = SolutionGuided(IndomainMin),
+                BacktrackParams(randomSeed = 0L, valueSelector = SolutionGuided(IndomainMin),
                     lpPlan = LpPlan(bounding = true, rootBudgetMillis = 0L, rootCutHarvest = false))
             }
             val config = BacktrackWorkerConfig(recipe).let { config ->
@@ -140,7 +140,7 @@ class BacktrackWorkerConfigTest {
             ModelIdentity.of(Any(), objective) to false, ModelIdentity.of(problem, Any()) to false)) {
             var reads = 0
             val recipe = BacktrackRecipe("guided") { _, _ ->
-                BacktrackParams(valueSelector = SolutionGuided(IndomainMin),
+                BacktrackParams(randomSeed = 0L, valueSelector = SolutionGuided(IndomainMin),
                     lpPlan = LpPlan(bounding = true, rootBudgetMillis = 0L, rootCutHarvest = false))
             }
             val worker = BacktrackWorkerConfig(recipe).materialize(problem, index = 0, armId = 0,
@@ -160,7 +160,7 @@ class BacktrackWorkerConfigTest {
 
     @Test
     fun `raw LP recipes should inherit preparation policy without changing techniques`() {
-        val params = BacktrackParams(lpPlan = LpPlan(bounding = true, rootMaxWork = 1234L))
+        val params = BacktrackParams(randomSeed = 0L, lpPlan = LpPlan(bounding = true, rootMaxWork = 1234L))
         val recipe = BacktrackRecipe("raw") { _, _ -> params }
 
         val actual = recipe.capLp(LpConfig.parse("aggressive,preparation=disabled")).build(0L, null)
@@ -171,7 +171,7 @@ class BacktrackWorkerConfigTest {
     @Test
     fun `preparation policy should leave a non LP recipe unchanged`() {
         for (mode in LpSourcePreparation.entries) {
-            val params = BacktrackParams(lpPlan = LpPlan(sourcePreparation = mode))
+            val params = BacktrackParams(randomSeed = 0L, lpPlan = LpPlan(sourcePreparation = mode))
             val recipe = BacktrackRecipe("plain") { _, _ -> params }
 
             val actual = recipe.capLp(LpConfig.parse("aggressive,preparation=disabled")).build(0L, null)

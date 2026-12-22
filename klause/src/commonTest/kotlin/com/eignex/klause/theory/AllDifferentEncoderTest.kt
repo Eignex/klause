@@ -1,5 +1,6 @@
 package com.eignex.klause.theory
 
+import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.bool.Clause
@@ -52,7 +53,7 @@ class AllDifferentEncoderTest {
             val installed = assertNotNull(FactorProjectionProviders.Default.prepare(source)
                 .linearTheoryModel(EncodingTarget.LINEAR))
 
-            val result = BacktrackSolver.source(installed).solve()
+            val result = BacktrackSolver.source(installed).solve(BacktrackParams(randomSeed = 0L))
 
             if (expectedSat) assertIs<OpenTheoryResult.Sat>(result) else assertIs<OpenTheoryResult.Unsat>(result)
         }

@@ -29,7 +29,7 @@ class ClauseDbRankingTest(private val cap: Int, private val nativeSat: Boolean) 
         val clause = Clause(intArrayOf(1, 3, 4))
         repeat(cap) { session.addLearnedClause(clause, 9) }
         session.addLearnedClause(clause, 8)
-        val params = BacktrackParams(maxLearnedClauses = cap, tieredLearnedDb = true)
+        val params = BacktrackParams(randomSeed = 0L, maxLearnedClauses = cap, tieredLearnedDb = true)
 
         repeat(64) {
             if (session.activeLearnedClauseCount <= cap) return@repeat

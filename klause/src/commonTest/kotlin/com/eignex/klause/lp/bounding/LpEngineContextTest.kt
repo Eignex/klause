@@ -289,6 +289,7 @@ class LpEngineContextTest {
             val problem = boundedLpEngineProblem()
             val factory = RecordingLpEngineFactory()
             val params = BacktrackParams(
+                randomSeed = 0L,
                 lpPlan = LpPlan(bounding = true, rootCutHarvest = false, componentReuse = reuse),
                 objectiveBoundSupplier = { cutoff },
             )

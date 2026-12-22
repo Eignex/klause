@@ -63,7 +63,7 @@ class ParityInprocessingPassTest {
 
         for (native in listOf(true, false)) {
             val result = BacktrackSolver(problem).solve(
-                BacktrackParams(nativeSat = native),
+                BacktrackParams(randomSeed = 0L, nativeSat = native),
             )
             val sat = assertIs<SolveResult.Sat>(result)
             assertTrue(satisfiesAll(problem, sat.assignment))
@@ -83,7 +83,7 @@ class ParityInprocessingPassTest {
 
         for (native in listOf(true, false)) {
             val result = BacktrackSolver(problem).solve(
-                BacktrackParams(nativeSat = native),
+                BacktrackParams(randomSeed = 0L, nativeSat = native),
             )
             val unsat = assertIs<SolveResult.Unsat>(result)
             assertEquals(0L, unsat.stats.search.nodes.sum.toLong())
@@ -109,7 +109,7 @@ class ParityInprocessingPassTest {
         val problem = mixedParityProblem(contradictory = false).bake()
 
         for (native in listOf(false, true)) {
-            val result = BacktrackSolver(problem).solve(BacktrackParams(nativeSat = native))
+            val result = BacktrackSolver(problem).solve(BacktrackParams(randomSeed = 0L, nativeSat = native))
             val sat = assertIs<SolveResult.Sat>(result)
             assertTrue(satisfiesAll(problem, sat.assignment))
         }
@@ -120,7 +120,7 @@ class ParityInprocessingPassTest {
         val problem = mixedParityProblem(contradictory = true).bake()
 
         for (native in listOf(false, true)) {
-            val result = BacktrackSolver(problem).solve(BacktrackParams(nativeSat = native))
+            val result = BacktrackSolver(problem).solve(BacktrackParams(randomSeed = 0L, nativeSat = native))
             assertIs<SolveResult.Unsat>(result)
         }
     }
@@ -140,10 +140,10 @@ class ParityInprocessingPassTest {
         val problem = Problem(totalVars, 0, emptyArray(), factors.toTypedArray()).bake()
         val session = PropagationSession(problem, nativeSat = true)
 
-        ParityInprocessingPass().run(session, BacktrackParams(), null)
+        ParityInprocessingPass().run(session, BacktrackParams(randomSeed = 0L), null)
 
         assertEquals(1, session.attachedParityCount)
-        val result = BacktrackSolver(problem).solve(BacktrackParams())
+        val result = BacktrackSolver(problem).solve(BacktrackParams(randomSeed = 0L))
         val sat = assertIs<SolveResult.Sat>(result)
         assertTrue(satisfiesAll(problem, sat.assignment))
     }
@@ -170,7 +170,7 @@ class ParityInprocessingPassTest {
         val problem = Problem(vars + 1, 0, emptyArray(), factors.toTypedArray()).bake()
 
         val result = BacktrackSolver(problem).solve(
-            BacktrackParams(nativeSat = true),
+            BacktrackParams(randomSeed = 0L, nativeSat = true),
         )
         val sat = assertIs<SolveResult.Sat>(result)
         assertTrue(satisfiesAll(problem, sat.assignment))
@@ -186,14 +186,14 @@ class ParityInprocessingPassTest {
         val session = PropagationSession(problem, nativeSat = true)
         val pass = ParityInprocessingPass()
 
-        pass.run(session, BacktrackParams(), null)
+        pass.run(session, BacktrackParams(randomSeed = 0L), null)
         assertEquals(1, session.attachedParityCount)
         assertEquals(false, session.isUnsatAtRoot)
 
         // Add learned equivalence x_0 == x_3 contradicting x_0 ^ x_3 == 1.
         for (c in xor2Clauses(0, 3, 0)) session.addLearnedClause(c, 2)
         session.addRootDerivedClause(Clause(intArrayOf(Lit.make(1, true))), 1, 0, false)
-        pass.run(session, BacktrackParams(), null)
+        pass.run(session, BacktrackParams(randomSeed = 0L), null)
 
         assertTrue(session.isUnsatAtRoot)
     }
@@ -206,7 +206,7 @@ class ParityInprocessingPassTest {
         val problem = Problem(3, 0, emptyArray(), factors.toTypedArray()).bake()
         val session = PropagationSession(problem, nativeSat = true)
 
-        ParityInprocessingPass().run(session, BacktrackParams(inprocessingRootWork = 0L), null)
+        ParityInprocessingPass().run(session, BacktrackParams(randomSeed = 0L, inprocessingRootWork = 0L), null)
 
         assertEquals(false, session.isUnsatAtRoot)
     }
@@ -221,7 +221,7 @@ class ParityInprocessingPassTest {
 
         ParityInprocessingPass().run(
             session,
-            BacktrackParams(cancellation = ExecutionControl { true }),
+            BacktrackParams(randomSeed = 0L, cancellation = ExecutionControl { true }),
             null,
         )
 
@@ -245,7 +245,7 @@ class ParityInprocessingPassTest {
         val problem = Problem(falsifiedCount + 3, 0, emptyArray(), factors.toTypedArray()).bake()
         val session = PropagationSession(problem, nativeSat = true)
 
-        ParityInprocessingPass().run(session, BacktrackParams(inprocessingRootWork = 1_200L), null)
+        ParityInprocessingPass().run(session, BacktrackParams(randomSeed = 0L, inprocessingRootWork = 1_200L), null)
 
         assertEquals(false, session.isUnsatAtRoot)
     }

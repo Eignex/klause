@@ -21,7 +21,7 @@ class QuadraticTraversalCursorTest {
         val source = Problem(0, 1, arrayOf(IntDomain(0, 2)), emptyArray()).bake()
         val completed = mutableListOf<Long>()
         val sink = SolveStatsSink("quadratic").also { it.start() }
-        val cursor = QuadraticTraversalCursor(source, BacktrackParams(), sink, { 0 }) { sample, _ ->
+        val cursor = QuadraticTraversalCursor(source, BacktrackParams(randomSeed = 0L), sink, { 0 }) { sample, _ ->
             RetainedArithmeticCursor {
                 sequence {
                     completed += sample.intValue(0)
@@ -49,7 +49,7 @@ class QuadraticTraversalCursorTest {
         var native = 0L
         val completed = mutableListOf<Long>()
         val sink = SolveStatsSink("quadratic").also { it.start() }
-        val cursor = QuadraticTraversalCursor(source, BacktrackParams(), sink, { native }) { sample, _ ->
+        val cursor = QuadraticTraversalCursor(source, BacktrackParams(randomSeed = 0L), sink, { native }) { sample, _ ->
             RetainedArithmeticCursor {
                 sequence {
                     native += 10
@@ -85,7 +85,7 @@ class QuadraticTraversalCursorTest {
         var native = 0L
         var opened = 0
         var completed = 0
-        val cursor = QuadraticTraversalCursor(source, BacktrackParams(), sink, { native }) { _, _ ->
+        val cursor = QuadraticTraversalCursor(source, BacktrackParams(randomSeed = 0L), sink, { native }) { _, _ ->
             opened++
             RetainedArithmeticCursor {
                 sequence {
@@ -113,7 +113,7 @@ class QuadraticTraversalCursorTest {
     fun `closing traversal should discard a pending candidate and reject resumption`() {
         val source = Problem(0, 1, arrayOf(IntDomain(0, 1)), emptyArray()).bake()
         val sink = SolveStatsSink("quadratic").also { it.start() }
-        val cursor = QuadraticTraversalCursor(source, BacktrackParams(), sink, { 0 }) { _, _ ->
+        val cursor = QuadraticTraversalCursor(source, BacktrackParams(randomSeed = 0L), sink, { 0 }) { _, _ ->
             error("zero slice cannot complete a candidate")
         }
         assertNull(cursor.advance(ExecutionControl.Never, Long.MAX_VALUE, 0) { true })

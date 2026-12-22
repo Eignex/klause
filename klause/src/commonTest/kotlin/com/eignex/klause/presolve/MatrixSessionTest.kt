@@ -1,5 +1,6 @@
 package com.eignex.klause.presolve
 
+import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
@@ -238,7 +239,8 @@ class MatrixSessionTest {
             unitClauses.map { it.literals[0] }.toSet(),
         )
         val solved = assertIs<MinimizeResult.Optimal>(
-            BacktrackSolver(presolved.problem).minimize(LinearObjective(boolWeights = longArrayOf(0L, 1L, 1L))),
+            BacktrackSolver(presolved.problem)
+                .minimize(LinearObjective(boolWeights = longArrayOf(0L, 1L, 1L)), BacktrackParams(randomSeed = 0L)),
         )
         assertTrue(solved.sample.boolValue(1))
         assertTrue(solved.sample.boolValue(2))
@@ -262,7 +264,8 @@ class MatrixSessionTest {
 
         assertFalse(presolved.infeasible)
         val solved = assertIs<MinimizeResult.Optimal>(
-            BacktrackSolver(presolved.problem).minimize(LinearObjective(boolWeights = longArrayOf(1L, 0L))),
+            BacktrackSolver(presolved.problem)
+                .minimize(LinearObjective(boolWeights = longArrayOf(1L, 0L)), BacktrackParams(randomSeed = 0L)),
         )
         assertTrue(solved.sample.boolValue(0))
     }

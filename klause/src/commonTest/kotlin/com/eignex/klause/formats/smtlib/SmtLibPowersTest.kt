@@ -22,10 +22,16 @@ class SmtLibPowersTest {
                 "(assert (and (<= (- 3) x 3) (= (fourth x) 16)))",
         )
         assertEquals(4, bounded.model.factors.filterIsInstance<Power>().single().exponent)
-        val finite = BacktrackSolver(bounded.model.bake()).enumerate(BacktrackParams(maxDecisions = 50))
+        val finite = BacktrackSolver(bounded.model.bake()).enumerate(BacktrackParams(
+            randomSeed = 0L,
+            maxDecisions = 50,
+        ))
             .map { it.intValue(0).toString() }.toSet()
 
-        val lexicalRoots = BacktrackSolver(lexical.model.bake()).enumerate(BacktrackParams(maxDecisions = 50))
+        val lexicalRoots = BacktrackSolver(lexical.model.bake()).enumerate(BacktrackParams(
+            randomSeed = 0L,
+            maxDecisions = 50,
+        ))
             .map { it.intValue(0).toString() }.toSet()
 
         assertEquals(setOf("-2", "2"), finite)
@@ -39,7 +45,7 @@ class SmtLibPowersTest {
                 "(assert (= (^ x 2) 10000000000000000000000000000000000000000))",
         )
 
-        val result = BacktrackSolver.source(source.model).solve()
+        val result = BacktrackSolver.source(source.model).solve(BacktrackParams(randomSeed = 0L))
 
         assertEquals("100000000000000000000", assertIs<OpenTheoryResult.Sat>(result).assignment.intValue(0))
     }
@@ -51,7 +57,7 @@ class SmtLibPowersTest {
                 "(assert (= y 3037000499)) (assert (= x (+ y 1))) (assert (> (^ x 2) 0))",
         )
 
-        val result = BacktrackSolver.source(source.model).solve()
+        val result = BacktrackSolver.source(source.model).solve(BacktrackParams(randomSeed = 0L))
 
         assertEquals("3037000500", assertIs<OpenTheoryResult.Sat>(result).assignment.intValue(0))
     }

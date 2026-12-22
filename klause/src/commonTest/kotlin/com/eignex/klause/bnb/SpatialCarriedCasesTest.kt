@@ -75,7 +75,7 @@ class SpatialCarriedCasesTest {
                 },
                 polynomial = PolynomialTheoryParams(
                     strategy = PolynomialStrategyParams(
-                        backtrack = BacktrackParams(nodeBudget = NodeBudget(nodeLimit)),
+                        backtrack = BacktrackParams(randomSeed = 0L, nodeBudget = NodeBudget(nodeLimit)),
                     ),
                 ),
             ),
@@ -109,7 +109,7 @@ class SpatialCarriedCasesTest {
                 },
                 polynomial = PolynomialTheoryParams(
                     strategy = PolynomialStrategyParams(
-                        backtrack = BacktrackParams(nodeBudget = NodeBudget(nodeLimit)),
+                        backtrack = BacktrackParams(randomSeed = 0L, nodeBudget = NodeBudget(nodeLimit)),
                     ),
                 ),
             ),
@@ -145,7 +145,7 @@ class SpatialCarriedCasesTest {
                 },
                 polynomial = PolynomialTheoryParams(
                     strategy = PolynomialStrategyParams(
-                        backtrack = BacktrackParams(nodeBudget = NodeBudget(nodeLimit)),
+                        backtrack = BacktrackParams(randomSeed = 0L, nodeBudget = NodeBudget(nodeLimit)),
                     ),
                 ),
             ),
@@ -184,7 +184,7 @@ class SpatialCarriedCasesTest {
                 },
                 polynomial = PolynomialTheoryParams(
                     strategy = PolynomialStrategyParams(
-                        backtrack = BacktrackParams(nodeBudget = NodeBudget(nodeLimit)),
+                        backtrack = BacktrackParams(randomSeed = 0L, nodeBudget = NodeBudget(nodeLimit)),
                     ),
                 ),
             ),

@@ -35,7 +35,7 @@ class SmtGroundArraysTest {
         val source = source("(declare-const a (Array Bool Bool)) " +
             "(assert (not (select (store a true true) true)))")
 
-        val result = BacktrackSolver.source(source.model).solve()
+        val result = BacktrackSolver.source(source.model).solve(BacktrackParams(randomSeed = 0L))
 
         assertIs<OpenTheoryResult.Unsat>(result)
     }
@@ -45,7 +45,7 @@ class SmtGroundArraysTest {
         val source = source("(declare-const a (Array Bool Bool)) (assert (select a false)) " +
             "(assert (not (select (store a true false) false)))")
 
-        val result = BacktrackSolver.source(source.model).solve()
+        val result = BacktrackSolver.source(source.model).solve(BacktrackParams(randomSeed = 0L))
 
         assertIs<OpenTheoryResult.Unsat>(result)
     }
@@ -55,7 +55,7 @@ class SmtGroundArraysTest {
         val source = source("(declare-const a (Array Bool Bool)) (declare-const b (Array Bool Bool)) " +
             "(assert (= a b)) (assert (distinct (select a false) (select b false)))")
 
-        val result = BacktrackSolver.source(source.model).solve()
+        val result = BacktrackSolver.source(source.model).solve(BacktrackParams(randomSeed = 0L))
 
         assertIs<OpenTheoryResult.Unsat>(result)
     }
@@ -65,7 +65,8 @@ class SmtGroundArraysTest {
         val source = source("(declare-const a (Array Bool Bool)) (declare-const b (Array Bool Bool)) " +
             "(assert (select a true)) (assert (select b false))")
 
-        val assignment = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(source.model).solve()).assignment
+        val assignment = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(source.model)
+            .solve(BacktrackParams(randomSeed = 0L))).assignment
         val model = source.reconstructModel(assignment)
 
         val a = assertIs<SmtValue.Array>(model.values.single { it.first.name == "a" }.second)
@@ -78,7 +79,7 @@ class SmtGroundArraysTest {
             "(declare-const i Bool) (declare-const j Bool) (assert (= i j)) " +
             "(assert (select (select a i) false)) (assert (not (select (select a j) false)))")
 
-        val result = BacktrackSolver.source(source.model).solve()
+        val result = BacktrackSolver.source(source.model).solve(BacktrackParams(randomSeed = 0L))
 
         assertIs<OpenTheoryResult.Unsat>(result)
     }
@@ -110,7 +111,8 @@ class SmtGroundArraysTest {
             "(assert (= (select a false) (select b false))) " +
             "(assert (= (select (select a true) false) (select (select b true) false)))")
 
-        val assignment = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(source.model).solve()).assignment
+        val assignment = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(source.model)
+            .solve(BacktrackParams(randomSeed = 0L))).assignment
         val model = source.reconstructModel(assignment)
 
         val index = SmtValue.Boolean(true)
@@ -167,7 +169,8 @@ class SmtGroundArraysTest {
         val models = ArrayList<SmtSourceModel>()
 
         val result = SourceSetup.execute(SourceExecutionRequest(invocation,
-            finiteRequest = { FiniteSolveRequest(it, SourceFiniteControls.Backtrack(BacktrackParams())) }),
+            finiteRequest = { FiniteSolveRequest(it, SourceFiniteControls.Backtrack(
+                BacktrackParams(randomSeed = 0L))) }),
             SourceExecutionCallbacks(
                 finite = FiniteSolveCallbacks({ models += source.reconstructModel(it) }, {})))
 
@@ -184,7 +187,7 @@ class SmtGroundArraysTest {
             "(declare-const i (Array Bool Bool)) (declare-const j (Array Bool Bool)) " +
             "(assert (= i j)) (assert (select a i)) (assert (not (select a j)))")
 
-        val result = BacktrackSolver.source(source.model).solve()
+        val result = BacktrackSolver.source(source.model).solve(BacktrackParams(randomSeed = 0L))
 
         assertIs<OpenTheoryResult.Unsat>(result)
     }
@@ -195,7 +198,7 @@ class SmtGroundArraysTest {
             "(declare-fun p ((Array Bool Bool)) Bool) (assert (= a b)) " +
             "(assert (p a)) (assert (not (p b)))")
 
-        val result = BacktrackSolver.source(source.model).solve()
+        val result = BacktrackSolver.source(source.model).solve(BacktrackParams(randomSeed = 0L))
 
         assertIs<OpenTheoryResult.Unsat>(result)
     }
@@ -216,7 +219,8 @@ class SmtGroundArraysTest {
         val source = source("(declare-const a (Array Int Bool)) (declare-const |0| Int) " +
             "(assert (= |0| 1)) (assert (not (select a 0))) (assert (select (store a 0 true) 0))")
 
-        val assignment = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(source.model).solve()).assignment
+        val assignment = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(source.model)
+            .solve(BacktrackParams(randomSeed = 0L))).assignment
         val model = source.reconstructModel(assignment)
 
         assertEquals(SmtValue.Integer("1"), model.values.single { it.first.name == "|0|" }.second)
@@ -230,7 +234,8 @@ class SmtGroundArraysTest {
             "(assert (distinct (select a #b01) #b101)) " +
             "(assert (= (select (store a #b01 #b101) #b01) #b101))")
 
-        val assignment = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(source.model).solve()).assignment
+        val assignment = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(source.model)
+            .solve(BacktrackParams(randomSeed = 0L))).assignment
         val model = source.reconstructModel(assignment)
 
         val array = assertIs<SmtValue.Array>(model.values.single().second)
@@ -243,7 +248,8 @@ class SmtGroundArraysTest {
         val source = source("(declare-const a (Array (_ BitVec 64) Bool)) " +
             "(assert (not (select a #x0000000000000000)))")
 
-        val assignment = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(source.model).solve()).assignment
+        val assignment = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(source.model)
+            .solve(BacktrackParams(randomSeed = 0L))).assignment
         val model = source.reconstructModel(assignment)
 
         val array = assertIs<SmtValue.Array>(model.values.single().second)
@@ -294,7 +300,7 @@ class SmtGroundArraysTest {
                 "(assert (= (select a 5) 10)) (assert (= (select b 5) 20))",
         )
 
-        val result = BacktrackSolver.source(source.model).solve()
+        val result = BacktrackSolver.source(source.model).solve(BacktrackParams(randomSeed = 0L))
 
         assertIs<OpenTheoryResult.Unsat>(result)
     }
@@ -367,7 +373,7 @@ class SmtGroundArraysTest {
                 "(assert (= (ite c1 (store m 0 2) m) (ite c2 (store m 0 2) m)))",
         )
 
-        val result = BacktrackSolver.source(source.model).solve()
+        val result = BacktrackSolver.source(source.model).solve(BacktrackParams(randomSeed = 0L))
 
         assertIs<OpenTheoryResult.Unsat>(result)
     }
@@ -379,7 +385,8 @@ class SmtGroundArraysTest {
                 "(assert (distinct m (store m k 7)))",
         )
 
-        val assignment = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(source.model).solve()).assignment
+        val assignment = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(source.model)
+            .solve(BacktrackParams(randomSeed = 0L))).assignment
         val model = source.reconstructModel(assignment)
 
         val m = assertIs<SmtValue.Array>(model.values.single { it.first.name == "m" }.second)
@@ -418,7 +425,8 @@ class SmtGroundArraysTest {
                 "(assert (= (select (select m b2) 1) 22))",
         )
 
-        val assignment = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(source.model).solve()).assignment
+        val assignment = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(source.model)
+            .solve(BacktrackParams(randomSeed = 0L))).assignment
         val model = source.reconstructModel(assignment)
 
         val m = assertIs<SmtValue.Array>(model.values.single { it.first.name == "m" }.second)
@@ -458,7 +466,7 @@ class SmtGroundArraysTest {
                 "(assert (= m1 (store m0 0 1))) (assert (= m1 (store m0 0 2)))",
         )
 
-        val result = BacktrackSolver.source(source.model).solve()
+        val result = BacktrackSolver.source(source.model).solve(BacktrackParams(randomSeed = 0L))
 
         assertIs<OpenTheoryResult.Unsat>(result)
     }
@@ -474,7 +482,8 @@ class SmtGroundArraysTest {
                 "(assert (select b false))",
         )
 
-        val assignment = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(source.model).solve()).assignment
+        val assignment = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(source.model)
+            .solve(BacktrackParams(randomSeed = 0L))).assignment
         val model = source.reconstructModel(assignment)
 
         val b = assertIs<SmtValue.Array>(model.values.single { it.first.name == "b" }.second)

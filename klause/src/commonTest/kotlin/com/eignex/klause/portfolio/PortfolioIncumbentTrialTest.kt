@@ -84,7 +84,8 @@ class PortfolioIncumbentTrialTest {
                     val workers = listOf(
                         trackingWorker("finder", 0, finder).also { it.family = ArmFamily.LocalSearch },
                         trackingWorker("numerical", 1, numerical),
-                        PortfolioWorker.of("finite", 2, TrackingResumableOptimizer(finite).session(), BacktrackParams(),
+                        PortfolioWorker.of("finite", 2, TrackingResumableOptimizer(finite).session(),
+                            BacktrackParams(randomSeed = 0L),
                             objective, withBound = { params, supplier ->
                                 readBound = supplier
                                 params

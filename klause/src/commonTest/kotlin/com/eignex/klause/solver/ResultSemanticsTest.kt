@@ -139,8 +139,8 @@ class ResultSemanticsTest {
         ), semantics = semantics).bake()
 
         val results = listOf(
-            BacktrackSolver(model).solve(BacktrackParams()),
-            LocalSearchSolver(model).solve(LocalSearchParams(maxFlips = 1)),
+            BacktrackSolver(model).solve(BacktrackParams(randomSeed = 0L)),
+            LocalSearchSolver(model).solve(LocalSearchParams(randomSeed = 0L, maxFlips = 1)),
             BruteForceSolver(model).solve(BruteForceParams()),
         )
 
@@ -152,7 +152,10 @@ class ResultSemanticsTest {
         val semantics = SourceSemantics(SourceFormat.DIMACS).resolve()
         val source = Problem(1, 0, emptyArray(), emptyArray(), semantics = semantics)
 
-        val result = BacktrackSolver.source(source).solve(BacktrackParams(cancellation = ExecutionControl { true }))
+        val result = BacktrackSolver.source(source).solve(BacktrackParams(
+            randomSeed = 0L,
+            cancellation = ExecutionControl { true },
+        ))
 
         assertSame(semantics, assertIs<OpenTheoryResult.Unknown>(result).semantics)
     }
@@ -213,7 +216,7 @@ class ResultSemanticsTest {
         val model = Problem(1, 0, emptyArray(), emptyArray(), semantics = semantics).bake()
         val callbacks = mutableListOf<MinimizeResult.WithSample>()
         val search = CoreGuidedSolver(model, LpSolveContext.Production)
-            .resumable(LinearObjective(longArrayOf(1)), BacktrackParams())
+            .resumable(LinearObjective(longArrayOf(1)), BacktrackParams(randomSeed = 0L))
 
         val result = search.use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L, callbacks::add) }
 
@@ -229,7 +232,10 @@ class ResultSemanticsTest {
         val solver = Alns(LocalSearchSolver(model), maxIterations = 0)
 
         val result = solver.minimize(
-            LinearObjective(longArrayOf(1)), LocalSearchParams(cancellation = ExecutionControl { true }),
+            LinearObjective(longArrayOf(1)), LocalSearchParams(
+                randomSeed = 0L,
+                cancellation = ExecutionControl { true },
+            ),
         )
 
         assertSame(semantics, assertIs<MinimizeResult.Unknown>(result).semantics)
@@ -254,7 +260,7 @@ class ResultSemanticsTest {
         val solver = BacktrackSolver(model)
 
         val point = solver.samples(
-            SamplingConfig(quality = SampleQuality.ACCURATE, seed = 0), BacktrackParams(),
+            SamplingConfig(quality = SampleQuality.ACCURATE, seed = 0), BacktrackParams(randomSeed = 0L),
         ).first()
 
         assertSame(semantics, point.semantics)

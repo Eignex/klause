@@ -53,7 +53,7 @@ class PortfolioBuilderTest {
     @Test
     fun `an injected recipe with a core worker name should accept a real objective`() {
         val scenario = PortfolioScenario.sequential(Kind.COP, engine = EngineMix.BACKTRACK, arms = 1)
-            .copy(btPool = listOf { BacktrackRecipe("core-guided") { _, _ -> BacktrackParams() } })
+            .copy(btPool = listOf { BacktrackRecipe("core-guided") { _, _ -> BacktrackParams(randomSeed = 0L) } })
 
         val workers = PortfolioBuilder.build(continuous, scenario,
             objective = LinearObjective(realCoefficients = doubleArrayOf(1.0)))
@@ -76,7 +76,7 @@ class PortfolioBuilderTest {
         }
         var reads = 0
         val recipe = BacktrackRecipe("guided") { _, onEvent ->
-            BacktrackParams(variableSelector = InputOrder, valueSelector = SolutionGuided(IndomainMin),
+            BacktrackParams(randomSeed = 0L, variableSelector = InputOrder, valueSelector = SolutionGuided(IndomainMin),
                 phaseSaving = true,
                 lpPlan = LpPlan(bounding = true, rootBudgetMillis = 0L, rootCutHarvest = false),
                 onEvent = onEvent)

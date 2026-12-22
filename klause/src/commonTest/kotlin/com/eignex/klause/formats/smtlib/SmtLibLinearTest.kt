@@ -39,7 +39,7 @@ class SmtLibLinearTest {
             val domains = Array(parsed.numIntVars) { v ->
                 if (v < VARS) IntDomain(tuple[v], tuple[v]) else parsed.rootIntDomain(v)
             }
-            val r = BacktrackSolver(parsed.withIntDomains(domains).bake()).solve(BacktrackParams())
+            val r = BacktrackSolver(parsed.withIntDomains(domains).bake()).solve(BacktrackParams(randomSeed = 0L))
             if (r is SolveResult.Sat) out.add(tuple)
         }
         return out
@@ -100,7 +100,7 @@ class SmtLibLinearTest {
             $assertion
             (check-sat)
         """.trimIndent()
-        val r = BacktrackSolver(admitSmt(text).bounded().bake()).solve(BacktrackParams())
+        val r = BacktrackSolver(admitSmt(text).bounded().bake()).solve(BacktrackParams(randomSeed = 0L))
         assertTrue(r is SolveResult.Sat, "expected SAT, got $r")
         val n = r.assignment.ints[0]
         val x = r.assignment.reals[0]

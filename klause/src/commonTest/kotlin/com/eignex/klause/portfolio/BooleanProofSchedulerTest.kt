@@ -37,7 +37,7 @@ class BooleanProofSchedulerTest {
 
     @Test
     fun `an adopted positive decision should reserve its cube before a peer starts`() {
-        val params = BacktrackParams(nativeSat = false, valueSelector = IndomainMax)
+        val params = BacktrackParams(randomSeed = 0L, nativeSat = false, valueSelector = IndomainMax)
         BacktrackSolver(contradiction).openBooleanProof(params).use { search ->
             search.begin(Assumptions.None, params.maxDecisions, Double.POSITIVE_INFINITY, ExecutionControl.Never)
             assertNull(search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 1L).reason)
@@ -64,7 +64,7 @@ class BooleanProofSchedulerTest {
         )).bake()
         for (native in listOf(false, true)) {
             val budget = NodeBudget(5L)
-            val params = BacktrackParams(nativeSat = native, nodeBudget = budget,
+            val params = BacktrackParams(randomSeed = 0L, nativeSat = native, nodeBudget = budget,
                 variableSelector = InputOrder, valueSelector = IndomainMin)
             BacktrackSolver(problem).openBooleanProof(params).use { search ->
                 search.begin(Assumptions.None, params.maxDecisions, Double.POSITIVE_INFINITY, ExecutionControl.Never)
@@ -86,7 +86,7 @@ class BooleanProofSchedulerTest {
     @Test
     fun `a foreign source probe should decline adoption without leasing coverage`() {
         val foreign = Problem(contradiction.numBoolVars, 0, emptyArray(), contradiction.factors).bake()
-        val params = BacktrackParams(nativeSat = false)
+        val params = BacktrackParams(randomSeed = 0L, nativeSat = false)
         BacktrackSolver(foreign).openBooleanProof(params).use { search ->
             search.begin(Assumptions.None, params.maxDecisions, Double.POSITIVE_INFINITY, ExecutionControl.Never)
             assertNull(search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 1L).reason)
@@ -104,7 +104,8 @@ class BooleanProofSchedulerTest {
 
     @Test
     fun `retained workers should refute every disjoint task without independent proof authority`() {
-        BooleanProofScheduler(contradiction, context, listOf(0, 1), List(2) { BacktrackParams() }).use { scheduler ->
+        BooleanProofScheduler(contradiction, context, listOf(0, 1),
+            List(2) { BacktrackParams(randomSeed = 0L) }).use { scheduler ->
             repeat(4) { task ->
                 val step = scheduler.runSlice(task % 2, ExecutionControl.Never, Long.MAX_VALUE, 5000L)
                 assertEquals(task, step.task)
@@ -122,7 +123,10 @@ class BooleanProofSchedulerTest {
         )).bake()
         val assumptions = Assumptions(bools = mapOf(1 to false))
         val scoped = context.copy(scope = context.scope.copy(condition = SourceCondition(bools = assumptions.bools)))
-        BooleanProofScheduler(problem, scoped, listOf(0), listOf(BacktrackParams(assumptions = assumptions)))
+        BooleanProofScheduler(problem, scoped, listOf(0), listOf(BacktrackParams(
+            randomSeed = 0L,
+            assumptions = assumptions,
+        )))
             .use { scheduler ->
                 scheduler.runSlice(0, ExecutionControl.Never, Long.MAX_VALUE, 5000L)
                 val step = scheduler.runSlice(0, ExecutionControl.Never, Long.MAX_VALUE, 5000L)
@@ -142,7 +146,10 @@ class BooleanProofSchedulerTest {
     @Test
     fun `worker loss should return the whole paused task without renewing the node allowance`() {
         val budget = NodeBudget(0L)
-        BooleanProofScheduler(contradiction, context, listOf(0), listOf(BacktrackParams(nodeBudget = budget)))
+        BooleanProofScheduler(contradiction, context, listOf(0), listOf(BacktrackParams(
+            randomSeed = 0L,
+            nodeBudget = budget,
+        )))
             .use { scheduler ->
                 val first = scheduler.runSlice(0, ExecutionControl.Never, Long.MAX_VALUE, 5000L)
                 val work = scheduler.work
@@ -159,7 +166,8 @@ class BooleanProofSchedulerTest {
 
     @Test
     fun `changed assumptions should revoke accepted coverage and retire private state`() {
-        BooleanProofScheduler(contradiction, context, listOf(0), listOf(BacktrackParams())).use { scheduler ->
+        BooleanProofScheduler(contradiction, context, listOf(0),
+            listOf(BacktrackParams(randomSeed = 0L))).use { scheduler ->
             scheduler.runSlice(0, ExecutionControl.Never, Long.MAX_VALUE, 5000L)
             assertEquals(1, scheduler.completed)
             val work = scheduler.work
@@ -183,7 +191,8 @@ class BooleanProofSchedulerTest {
             Clause(IntArray(3) { bit -> Lit.make(bit + 2, mask and (1 shl bit) != 0) })
         }
         val problem = Problem(5, 0, emptyArray(), factors).bake()
-        BooleanProofScheduler(problem, context, listOf(0), List(2) { BacktrackParams() }).use { scheduler ->
+        BooleanProofScheduler(problem, context, listOf(0),
+            List(2) { BacktrackParams(randomSeed = 0L) }).use { scheduler ->
             val result = scheduler.run(ExecutionControl.Never, 100L, 1L, 1L)
 
             assertTrue(result is SolveResult.Unsat)
@@ -194,7 +203,10 @@ class BooleanProofSchedulerTest {
     @Test
     fun `repeated runs should retain the containing charged work cap`() {
         val budget = NodeBudget(0L)
-        BooleanProofScheduler(contradiction, context, listOf(0), listOf(BacktrackParams(nodeBudget = budget)))
+        BooleanProofScheduler(contradiction, context, listOf(0), listOf(BacktrackParams(
+            randomSeed = 0L,
+            nodeBudget = budget,
+        )))
             .use { scheduler ->
                 scheduler.run(ExecutionControl.Never, 5000L)
                 val charged = scheduler.chargedWork
@@ -215,7 +227,7 @@ class BooleanProofSchedulerTest {
                 error("interrupted branch observation")
             }
         }
-        val params = BacktrackParams(nativeSat = false, branchObserver = observer)
+        val params = BacktrackParams(randomSeed = 0L, nativeSat = false, branchObserver = observer)
         BooleanProofScheduler(contradiction, context, listOf(0), listOf(params)).use { scheduler ->
             assertFailsWith<IllegalStateException> { scheduler.run(ExecutionControl.Never, 5000L) }
             assertTrue(scheduler.chargedWork > 0L)

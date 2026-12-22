@@ -1,5 +1,6 @@
 package com.eignex.klause.formats.smtlib
 
+import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.solver.pipeline.OpenTheoryResult
@@ -60,7 +61,8 @@ class SmtSourceModelTest {
             }))
         val source = lowerSmtReduction(reduction, Long.MIN_VALUE, Long.MAX_VALUE, ProblemSettings(),
             ExecutionControl.Never, smtLibSemantics.resolve())
-        val assignment = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(source.model).solve()).assignment
+        val assignment = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(source.model)
+            .solve(BacktrackParams(randomSeed = 0L))).assignment
 
         val model = source.reconstructModel(assignment::boolValue, assignment::intValue, assignment::realValue)
 
@@ -87,7 +89,8 @@ class SmtSourceModelTest {
         val source = lowerSmtReduction(reduction, 0, 2, ProblemSettings(), ExecutionControl.Never,
             resolveSmtLibSemantics(0, 2))
 
-        val assignment = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(source.model).solve()).assignment
+        val assignment = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(source.model)
+            .solve(BacktrackParams(randomSeed = 0L))).assignment
 
         assertEquals("100", assignment.intValue(source.encodingIntVarNames.getValue("private")))
         assertEquals(setOf("x"), source.intVarNames.keys)

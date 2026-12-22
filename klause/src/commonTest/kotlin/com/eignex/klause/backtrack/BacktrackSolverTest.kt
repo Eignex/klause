@@ -96,7 +96,7 @@ class BacktrackSolverTest {
             intArrayOf(0, 1, 2, 3), longArrayOf(2, 2, 2, 1), longArrayOf(2, 2, 2, 1), 3,
         )))
 
-        val result = BacktrackSolver(problem.bake()).solve(BacktrackParams(maxDecisions = 0))
+        val result = BacktrackSolver(problem.bake()).solve(BacktrackParams(randomSeed = 0L, maxDecisions = 0))
 
         assertIs<SolveResult.Unsat>(result)
     }
@@ -107,7 +107,7 @@ class BacktrackSolverTest {
         val solver = BacktrackSolver(Problem(2, 0, emptyArray(), emptyArray()).bake())
 
         val result = solver.solve(
-            BacktrackParams(componentFactory = {
+            BacktrackParams(randomSeed = 0L, componentFactory = {
                 listOf(object : SearchComponent, AutoCloseable {
                     override fun close() {
                         closes++
@@ -125,7 +125,7 @@ class BacktrackSolverTest {
         val closed = ArrayList<Int>()
         val solver = BacktrackSolver(Problem(2, 0, emptyArray(), emptyArray()).bake())
         val stream = solver.openEnumerate(
-            BacktrackParams(componentFactory = {
+            BacktrackParams(randomSeed = 0L, componentFactory = {
                 List(2) { index ->
                     object : SearchComponent, AutoCloseable {
                         override fun close() {
@@ -150,7 +150,7 @@ class BacktrackSolverTest {
         var closes = 0
         val solver = BacktrackSolver(Problem(2, 0, emptyArray(), emptyArray()).bake())
 
-        solver.enumerationOutcomes(BacktrackParams(componentFactory = {
+        solver.enumerationOutcomes(BacktrackParams(randomSeed = 0L, componentFactory = {
             listOf(object : SearchComponent, AutoCloseable {
                 override fun close() {
                     closes++
@@ -170,7 +170,7 @@ class BacktrackSolverTest {
 
         val failure = assertFailsWith<IllegalArgumentException> {
             solver.solve(
-                BacktrackParams(componentFactory = {
+                BacktrackParams(randomSeed = 0L, componentFactory = {
                     List(2) { index ->
                         object : SearchComponent, AutoCloseable {
                             override fun initialize(context: SearchContext): ComponentResult = throw primary
@@ -209,6 +209,7 @@ class BacktrackSolverTest {
 
             val result = BacktrackSolver(problem.bake()).solve(
                 BacktrackParams(
+                    randomSeed = 0L,
                     variableSelector = selector,
                     valueSelector = IndomainMax,
                     nativeSat = nativeSat,
@@ -246,7 +247,10 @@ class BacktrackSolverTest {
                 )
         }
         val assumption = Assumptions(bools = mapOf(0 to true))
-        val params = BacktrackParams(assumptions = assumption, componentFactory = { listOf(component) })
+        val params = BacktrackParams(
+            randomSeed = 0L,
+            assumptions = assumption, componentFactory = { listOf(component) },
+        )
 
         val result = BacktrackSolver(Problem(2, 0, emptyArray(), emptyArray()).bake()).solve(params)
 
@@ -274,7 +278,7 @@ class BacktrackSolverTest {
             override fun check(context: SearchContext): ComponentCheck =
                 if (selected) ComponentCheck.Feasible else ComponentCheck.Indeterminate
         }
-        val params = BacktrackParams(componentFactory = { listOf(brancher()) })
+        val params = BacktrackParams(randomSeed = 0L, componentFactory = { listOf(brancher()) })
 
         val result = BacktrackSolver(Problem(0, 0, emptyArray(), emptyArray()).bake()).solve(params)
 
@@ -294,7 +298,7 @@ class BacktrackSolverTest {
                 Clause(intArrayOf(Lit.make(2, false))),
             ),
         )
-        val verdict = assertIs<SolveResult.Unsat>(BacktrackSolver(p.bake()).solve(BacktrackParams()))
+        val verdict = assertIs<SolveResult.Unsat>(BacktrackSolver(p.bake()).solve(BacktrackParams(randomSeed = 0L)))
         val core = verdict.core ?: error("expected propagation-derived unsat core, got null")
         assertEquals(
             setOf(0, 1, 2, 3),
@@ -340,7 +344,10 @@ class BacktrackSolverTest {
                 Clause(intArrayOf(Lit.make(2, false), Lit.make(3, false))),
             ),
         ).bake()
-        val params = BacktrackParams(assumptions = Assumptions(bools = mapOf(0 to true, 1 to true, 3 to true)))
+        val params = BacktrackParams(
+            randomSeed = 0L,
+            assumptions = Assumptions(bools = mapOf(0 to true, 1 to true, 3 to true)),
+        )
         val solver = BacktrackSolver(problem)
 
         val result = assertIs<SolveResult.Unsat>(solver.solve(params))
@@ -366,7 +373,10 @@ class BacktrackSolverTest {
                 ),
             ),
         )
-        val models = BacktrackSolver(p.bake()).enumerate(BacktrackParams(minHammingDistance = 0)).toList()
+        val models = BacktrackSolver(p.bake()).enumerate(BacktrackParams(
+            randomSeed = 0L,
+            minHammingDistance = 0,
+        )).toList()
         assertEquals(4, models.size)
         assertEquals(4, models.toSet().size)
         for (m in models) {
@@ -554,7 +564,10 @@ class BacktrackSolverTest {
             factors = arrayOf<Factor>(Clause(intArrayOf(Lit.make(0, true)))),
         )
 
-        val models = BacktrackSolver(problem.bake()).enumerate(BacktrackParams(minHammingDistance = 0)).toList()
+        val models = BacktrackSolver(problem.bake()).enumerate(BacktrackParams(
+            randomSeed = 0L,
+            minHammingDistance = 0,
+        )).toList()
 
         assertEquals(16, models.toSet().size)
     }
@@ -584,7 +597,10 @@ class BacktrackSolverTest {
             intDomains = arrayOf(IntDomain(0, 3)),
             factors = arrayOf<Factor>(Clause(intArrayOf(Lit.make(0, true)))),
         )
-        val params = BacktrackParams(assumptions = Assumptions(bools = mapOf(2 to true), ints = mapOf(0 to 3L)))
+        val params = BacktrackParams(
+            randomSeed = 0L,
+            assumptions = Assumptions(bools = mapOf(2 to true), ints = mapOf(0 to 3L)),
+        )
 
         val sat = assertIs<SolveResult.Sat>(BacktrackSolver(problem.bake()).solve(params))
 

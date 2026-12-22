@@ -116,7 +116,7 @@ class PortfolioLanesTest {
                 "backtrack#$index",
                 index,
                 BacktrackSolver(problem).session(),
-                BacktrackParams(),
+                BacktrackParams(randomSeed = 0L),
                 objective,
             )
         }
@@ -177,7 +177,8 @@ class PortfolioLanesTest {
                 }
             }
             val worker =
-                PortfolioWorker.of("recording", 0, recording.session(), BacktrackParams(), objective = objective)
+                PortfolioWorker.of("recording", 0, recording.session(),
+                    BacktrackParams(randomSeed = 0L), objective = objective)
 
             Portfolio.thompson(listOf(worker)).use(run)
 

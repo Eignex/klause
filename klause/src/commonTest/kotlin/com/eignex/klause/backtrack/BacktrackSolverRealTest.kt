@@ -39,14 +39,14 @@ class BacktrackSolverRealTest : RuntimeInitializedTest() {
     fun `a feasible residual real LP should be certified SAT`() {
         val row = Linear(longArrayOf(1L), intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), LinearOp.LE, 5L)
         val p = problem(1, arrayOf(IntDomain(0, 3)), 0.0, 10.0, row)
-        assertIs<SolveResult.Sat>(BacktrackSolver(p.bake()).solve(BacktrackParams()))
+        assertIs<SolveResult.Sat>(BacktrackSolver(p.bake()).solve(BacktrackParams(randomSeed = 0L)))
     }
 
     @Test
     fun `a rational continuous vertex should be certified SAT`() {
         val row = Linear(longArrayOf(), intArrayOf(), doubleArrayOf(2.0), intArrayOf(0), LinearOp.EQ, 3L)
         val p = problem(0, emptyArray(), 0.0, 10.0, row)
-        assertIs<SolveResult.Sat>(BacktrackSolver(p.bake()).solve(BacktrackParams()))
+        assertIs<SolveResult.Sat>(BacktrackSolver(p.bake()).solve(BacktrackParams(randomSeed = 0L)))
     }
 
     @Test
@@ -73,7 +73,7 @@ class BacktrackSolverRealTest : RuntimeInitializedTest() {
             realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
         )
-        assertIs<SolveResult.Unsat>(BacktrackSolver(p.bake()).solve(BacktrackParams()))
+        assertIs<SolveResult.Unsat>(BacktrackSolver(p.bake()).solve(BacktrackParams(randomSeed = 0L)))
     }
 
     @Test
@@ -88,7 +88,7 @@ class BacktrackSolverRealTest : RuntimeInitializedTest() {
             realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
         )
-        val r = assertIs<SolveResult.Sat>(BacktrackSolver(p.bake()).solve(BacktrackParams()))
+        val r = assertIs<SolveResult.Sat>(BacktrackSolver(p.bake()).solve(BacktrackParams(randomSeed = 0L)))
         assertEquals(true, r.assignment.reals[0] <= -6.0 + 1e-9)
     }
 
@@ -104,7 +104,7 @@ class BacktrackSolverRealTest : RuntimeInitializedTest() {
             realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
             realUpper = doubleArrayOf(5.0),
         )
-        assertIs<SolveResult.Unsat>(BacktrackSolver(p.bake()).solve(BacktrackParams()))
+        assertIs<SolveResult.Unsat>(BacktrackSolver(p.bake()).solve(BacktrackParams(randomSeed = 0L)))
     }
 
     @Test
@@ -112,7 +112,7 @@ class BacktrackSolverRealTest : RuntimeInitializedTest() {
         // 1/3 fits neither the dyadic nor the decimal ladder, so only the rational fallback decides it.
         val row = Linear(longArrayOf(), intArrayOf(), doubleArrayOf(1.0 / 3.0), intArrayOf(0), LinearOp.GE, 1L)
         val p = problem(0, emptyArray(), 0.0, 2.0, row)
-        assertIs<SolveResult.Unsat>(BacktrackSolver(p.bake()).solve(BacktrackParams()))
+        assertIs<SolveResult.Unsat>(BacktrackSolver(p.bake()).solve(BacktrackParams(randomSeed = 0L)))
     }
 
     @Test
@@ -144,7 +144,7 @@ class BacktrackSolverRealTest : RuntimeInitializedTest() {
         val feasible = Linear(longArrayOf(1L), intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), LinearOp.LE, 5L)
         val infeasible = Linear(longArrayOf(), intArrayOf(), doubleArrayOf(1.0), intArrayOf(0), LinearOp.GE, 5L)
         for (bounding in booleanArrayOf(false, true)) {
-            val params = BacktrackParams(lpPlan = LpPlan(bounding = bounding))
+            val params = BacktrackParams(randomSeed = 0L, lpPlan = LpPlan(bounding = bounding))
             assertIs<SolveResult.Sat>(
                 BacktrackSolver(problem(1, arrayOf(IntDomain(0, 3)), 0.0, 10.0, feasible).bake()).solve(params),
             )
@@ -159,7 +159,8 @@ class BacktrackSolverRealTest : RuntimeInitializedTest() {
         val row = Linear(longArrayOf(1L), intArrayOf(0), doubleArrayOf(-1.0), intArrayOf(0), LinearOp.LE, 1L)
         val p = problem(1, arrayOf(IntDomain(0, 3)), 0.0, Double.POSITIVE_INFINITY, row)
 
-        val result = BacktrackSolver(p.bake()).minimize(LinearObjective(realCoefficients = doubleArrayOf(-1.0)))
+        val result = BacktrackSolver(p.bake())
+            .minimize(LinearObjective(realCoefficients = doubleArrayOf(-1.0)), BacktrackParams(randomSeed = 0L))
 
         val unbounded = assertIs<MinimizeResult.Unbounded>(result)
         assertTrue(unbounded.direction.single().signum() > 0)
@@ -175,7 +176,10 @@ class BacktrackSolverRealTest : RuntimeInitializedTest() {
         val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
         val cases = listOf<Pair<((Sample) -> Boolean)?, Boolean>>(null to false, { _: Sample -> true } to true)
         for ((check, optimal) in cases) {
-            val result = BacktrackSolver(p, vetoed).minimize(objective, BacktrackParams(toleranceCheck = check))
+            val result = BacktrackSolver(p, vetoed).minimize(objective, BacktrackParams(
+                randomSeed = 0L,
+                toleranceCheck = check,
+            ))
 
             assertEquals(optimal, result is MinimizeResult.Optimal, "tolerance check present: ${check != null}")
         }
@@ -214,24 +218,24 @@ class BacktrackSolverRealTest : RuntimeInitializedTest() {
     @Test
     fun `a fixed integer operand should yield an exact product certified SAT`() {
         val p = problem(arrayOf(IntDomain(2, 2)), 0.0, 5.0, Product.mixed(0, 0, 1), resultEquals(6))
-        assertIs<SolveResult.Sat>(BacktrackSolver(p.bake()).solve(BacktrackParams()))
+        assertIs<SolveResult.Sat>(BacktrackSolver(p.bake()).solve(BacktrackParams(randomSeed = 0L)))
     }
 
     @Test
     fun `an exact product with no feasible real completion should be UNSAT`() {
         val p = problem(arrayOf(IntDomain(2, 2)), 0.0, 5.0, Product.mixed(0, 0, 1), resultEquals(12))
-        assertIs<SolveResult.Unsat>(BacktrackSolver(p.bake()).solve(BacktrackParams()))
+        assertIs<SolveResult.Unsat>(BacktrackSolver(p.bake()).solve(BacktrackParams(randomSeed = 0L)))
     }
 
     @Test
     fun `an integer operand should be enumerated with every leaf product checked`() {
         val p = problem(arrayOf(IntDomain(1, 3)), 2.0, 2.0, Product.mixed(0, 0, 1), resultEquals(5))
-        assertIs<SolveResult.Unsat>(BacktrackSolver(p.bake()).solve(BacktrackParams()))
+        assertIs<SolveResult.Unsat>(BacktrackSolver(p.bake()).solve(BacktrackParams(randomSeed = 0L)))
     }
 
     @Test
     fun `a feasible bilinear product across a branch should be SAT`() {
         val p = problem(arrayOf(IntDomain(1, 3)), 0.0, 5.0, Product.mixed(0, 0, 1), resultEquals(9))
-        assertIs<SolveResult.Sat>(BacktrackSolver(p.bake()).solve(BacktrackParams()))
+        assertIs<SolveResult.Sat>(BacktrackSolver(p.bake()).solve(BacktrackParams(randomSeed = 0L)))
     }
 }

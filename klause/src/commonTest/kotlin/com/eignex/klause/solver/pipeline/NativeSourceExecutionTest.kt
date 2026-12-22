@@ -571,7 +571,7 @@ class NativeSourceExecutionTest : RuntimeInitializedTest() {
                 started = true
             }
         }
-        val strategy = PolynomialStrategyParams(backtrack = BacktrackParams(clauseExchange = exchange))
+        val strategy = PolynomialStrategyParams(backtrack = BacktrackParams(randomSeed = 0L, clauseExchange = exchange))
 
         val result = OpenTheoryPipeline.optimize(
             source.pipelineRequest(), TranscendentalTheoryParams(strategy = strategy), FiniteEngine.BACKTRACK,

@@ -33,7 +33,10 @@ class SchemaSemanticsTest {
             bools = mapOf(compiled.boolVarIdByName.getValue("x__present") to false),
         )
 
-        val result = BacktrackSolver(compiled.problem.bake()).solve(BacktrackParams(assumptions = assumptions))
+        val result = BacktrackSolver(compiled.problem.bake()).solve(BacktrackParams(
+            randomSeed = 0L,
+            assumptions = assumptions,
+        ))
 
         assertIs<SolveResult.Sat>(result)
         assertEquals(false, compiled.problem.semantics.effective.pinAbsentOptionalValues)
@@ -83,7 +86,7 @@ class SchemaSemanticsTest {
             "strict" to NamedConstraint(FloatLinearConstraint(doubleArrayOf(1.0), listOf("x"), IntCmpOp.LT, 4.0)),
         )).compile()
 
-        val values = BacktrackSolver(compiled.problem.bake()).enumerate()
+        val values = BacktrackSolver(compiled.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L))
             .map { it.approximateRealValue(compiled.realVarIdByName.getValue("x")) }.toSet()
 
         assertEquals(setOf(3.5), values)

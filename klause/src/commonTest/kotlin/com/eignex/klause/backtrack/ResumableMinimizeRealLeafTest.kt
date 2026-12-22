@@ -118,7 +118,7 @@ class ResumableMinimizeRealLeafTest {
             realUpper = doubleArrayOf(1.0),
         ).bake()
         val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
-        val params = BacktrackParams(lpPlan = LpPlan(bounding = false, componentSplit = false),
+        val params = BacktrackParams(randomSeed = 0L, lpPlan = LpPlan(bounding = false, componentSplit = false),
             toleranceCheck = { true })
         for (numerical in listOf(false, true)) {
             val context = LpSolveContext(certificationPolicy = LpCertificationPolicy { _, _ -> false },
@@ -378,7 +378,7 @@ class ResumableMinimizeRealLeafTest {
             realUpper = doubleArrayOf(10.0),
         ).bake()
         val run = ExecutionControl.after(60.seconds)
-        val params = BacktrackParams(lpPlan = LpPlan(bounding = false, componentSplit = false))
+        val params = BacktrackParams(randomSeed = 0L, lpPlan = LpPlan(bounding = false, componentSplit = false))
 
         BacktrackSolver(problem, LpSolveContext(deadlineRecordingFactory(deadlines)))
             .resumable(LinearObjective(realCoefficients = doubleArrayOf(1.0)), params)
@@ -398,7 +398,7 @@ class ResumableMinimizeRealLeafTest {
             factors = arrayOf<Factor>(Linear(longArrayOf(2L, 3L), intArrayOf(0, 1), LinearOp.GE, 7L)),
         ).bake()
         val run = ExecutionControl.after(60.seconds)
-        val params = BacktrackParams(lpPlan = LpPlan(bounding = true, componentSplit = false))
+        val params = BacktrackParams(randomSeed = 0L, lpPlan = LpPlan(bounding = true, componentSplit = false))
 
         BacktrackSolver(problem, LpSolveContext(deadlineRecordingFactory(deadlines)))
             .resumable(LinearObjective(intCoefficients = longArrayOf(1L, 1L)), params)
@@ -414,7 +414,7 @@ class ResumableMinimizeRealLeafTest {
         val objective = LinearObjective(intCoefficients = longArrayOf(1L))
         val result = BacktrackSolver(problem).minimize(
             objective,
-            BacktrackParams(objectiveBoundSupplier = { 0.0 }),
+            BacktrackParams(randomSeed = 0L, objectiveBoundSupplier = { 0.0 }),
         )
         assertEquals(TerminationReason.SearchExhausted, assertIs<MinimizeResult.Unknown>(result).reason)
     }
@@ -534,6 +534,7 @@ class ResumableMinimizeRealLeafTest {
                 ).bake()
                 val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
                 val params = BacktrackParams(
+                    randomSeed = 0L,
                     objectiveBoundSupplier = if (shared) ({ Double.POSITIVE_INFINITY }) else null,
                 )
                 val result = BacktrackSolver(problem).minimize(objective, params)
@@ -586,6 +587,7 @@ class ResumableMinimizeRealLeafTest {
             val events = ArrayList<SearchEvent>()
             val problem = Problem(1, 0, emptyArray(), emptyArray()).bake()
             val params = BacktrackParams(
+                randomSeed = 0L,
                 onEvent = { events += it },
                 componentFactory = {
                     listOf(object : SearchComponent {
@@ -664,6 +666,7 @@ class ResumableMinimizeRealLeafTest {
                 val objective = if (compiled.maximize) sourceObjective.negated() else sourceObjective
                 val offered = ArrayList<Sample>()
                 val params = BacktrackParams(
+                    randomSeed = 0L,
                     maxDecisions = 0L,
                     toleranceCheck = if (exact) {
                         null
@@ -770,6 +773,7 @@ class ResumableMinimizeRealLeafTest {
             val budget = NodeBudget(limit)
             val offered = ArrayList<Sample>()
             val params = BacktrackParams(
+                randomSeed = 0L,
                 nodeBudget = budget,
                 maxDecisions = 0L,
                 lpPlan = LpPlan(bounding = true, lbTreeSearch = true, probe = false, rootCutHarvest = false),

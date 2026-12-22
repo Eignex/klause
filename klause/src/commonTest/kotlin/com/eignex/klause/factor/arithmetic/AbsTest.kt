@@ -1,5 +1,6 @@
 package com.eignex.klause.factor.arithmetic
 
+import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
@@ -22,7 +23,8 @@ class AbsTest {
             arrayOf(Abs(0, 1)),
         )
 
-        val solutions = BacktrackSolver(source.bake()).enumerate().map { it.ints.toList() }.toSet()
+        val solutions = BacktrackSolver(source.bake()).enumerate(BacktrackParams(randomSeed = 0L))
+            .map { it.ints.toList() }.toSet()
 
         assertEquals(
             setOf(
@@ -78,7 +80,8 @@ class AbsTest {
     fun `result aliases should retain precisely the nonnegative solutions`() {
         val source = Problem(0, 1, arrayOf(IntDomain(-2, 2)), arrayOf(Abs(0, 0)))
 
-        val solutions = BacktrackSolver(source.bake()).enumerate().map { it.ints.single() }.toSet()
+        val solutions = BacktrackSolver(source.bake()).enumerate(BacktrackParams(randomSeed = 0L))
+            .map { it.ints.single() }.toSet()
 
         assertEquals(setOf(0L, 1L, 2L), solutions)
     }

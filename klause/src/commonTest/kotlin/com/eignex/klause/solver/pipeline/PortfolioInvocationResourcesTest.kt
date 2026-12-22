@@ -18,8 +18,8 @@ class PortfolioInvocationResourcesTest {
         val quota = NodeBudget(5)
         val slot = PortfolioWorkerSlot(1, 10, ExecutionControl.Never, quota, 3, setOf(0))
 
-        val backtrack = slot.backtrack(BacktrackParams(maxDecisions = 100, maxInstructions = 50))
-        val localSearch = slot.localSearch(LocalSearchParams(maxFlips = 40, maxInstructions = 9))
+        val backtrack = slot.backtrack(BacktrackParams(randomSeed = 0L, maxDecisions = 100, maxInstructions = 50))
+        val localSearch = slot.localSearch(LocalSearchParams(randomSeed = 0L, maxFlips = 40, maxInstructions = 9))
 
         assertEquals(11L, backtrack.randomSeed)
         assertEquals(13L, backtrack.maxDecisions)

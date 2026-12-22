@@ -1,5 +1,6 @@
 package com.eignex.klause.formats.smtlib
 
+import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.ir.PolynomialDistinct
@@ -35,7 +36,7 @@ class SmtLibDistinctTest {
     fun `repeated asserted integer positions should reject every finite point`() {
         val source = admitSmt("(declare-const x Int) (assert (<= 0 x 1)) (assert (distinct x x))")
 
-        val result = BacktrackSolver(source.model.bake()).solve()
+        val result = BacktrackSolver(source.model.bake()).solve(BacktrackParams(randomSeed = 0L))
 
         assertIs<SolveResult.Unsat>(result)
     }
@@ -44,7 +45,7 @@ class SmtLibDistinctTest {
     fun `asserted Boolean distinct should retain literal complements without integer channels`() {
         val source = admitSmt("(declare-const b Bool) (declare-const c Bool) (assert (distinct b (not c)))")
 
-        val points = BacktrackSolver(source.model.bake()).enumerate().map {
+        val points = BacktrackSolver(source.model.bake()).enumerate(BacktrackParams(randomSeed = 0L)).map {
             it.boolValue(source.boolVarNames.getValue("b")) to it.boolValue(source.boolVarNames.getValue("c"))
         }.toSet()
 
@@ -58,7 +59,7 @@ class SmtLibDistinctTest {
         val source = admitSmt("(declare-const x Int) (declare-const y Int) " +
             "(assert (<= 0 x 1)) (assert (<= 0 y 1)) (assert (not (distinct (+ x 1) y)))")
 
-        val points = BacktrackSolver(source.model.bake()).enumerate().map {
+        val points = BacktrackSolver(source.model.bake()).enumerate(BacktrackParams(randomSeed = 0L)).map {
             it.intValue(source.intVarNames.getValue("x")) to it.intValue(source.intVarNames.getValue("y"))
         }.toSet()
 
@@ -71,7 +72,7 @@ class SmtLibDistinctTest {
         val source = admitSmt("(declare-const a Bool) (declare-const b Bool) (declare-const c Bool) " +
             "(assert (distinct a b c))")
 
-        val result = BacktrackSolver(source.model.bake()).solve()
+        val result = BacktrackSolver(source.model.bake()).solve(BacktrackParams(randomSeed = 0L))
 
         assertIs<SolveResult.Unsat>(result)
         assertEquals(0, source.model.numIntVars)
@@ -81,7 +82,7 @@ class SmtLibDistinctTest {
     fun `false real distinct should retain an exact rational collision`() {
         val source = admitSmt("(declare-const x Real) (assert (not (distinct x (/ 1 3))))")
 
-        val result = BacktrackSolver.source(source.model).solve()
+        val result = BacktrackSolver.source(source.model).solve(BacktrackParams(randomSeed = 0L))
 
         val point = assertIs<OpenTheoryResult.Sat>(result).assignment
         assertEquals(BigFraction.of(BIG_ONE, bigIntOf(3)),
@@ -93,7 +94,7 @@ class SmtLibDistinctTest {
         val source = admitSmt("(declare-const i Int) (declare-const x Real) " +
             "(assert (= i 0)) (assert (= x 1.0)) (assert (distinct i x))")
 
-        val result = BacktrackSolver.source(source.model).solve()
+        val result = BacktrackSolver.source(source.model).solve(BacktrackParams(randomSeed = 0L))
 
         val point = assertIs<OpenTheoryResult.Sat>(result).assignment
         assertEquals("0", point.intValue(source.intVarNames.getValue("i")))

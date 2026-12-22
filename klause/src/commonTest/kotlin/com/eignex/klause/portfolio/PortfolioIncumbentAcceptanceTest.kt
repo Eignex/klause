@@ -393,8 +393,8 @@ class PortfolioIncumbentAcceptanceTest {
         val bogus = CountingResumableSolver(slicesToVerdict = 1, model = Sample(booleanArrayOf(false), LongArray(0)))
         val honest = CountingResumableSolver(slicesToVerdict = 3, model = Sample(booleanArrayOf(true), LongArray(0)))
         val workers = listOf(
-            PortfolioWorker.of("bogus", 0, bogus.session(), BacktrackParams()),
-            PortfolioWorker.of("honest", 1, honest.session(), BacktrackParams()),
+            PortfolioWorker.of("bogus", 0, bogus.session(), BacktrackParams(randomSeed = 0L)),
+            PortfolioWorker.of("honest", 1, honest.session(), BacktrackParams(randomSeed = 0L)),
         )
         val check = WitnessCheck { sample, _ -> if (sample.bools[0]) null else "x0 must be true" }
         val faults = ArrayList<ArmFault>()

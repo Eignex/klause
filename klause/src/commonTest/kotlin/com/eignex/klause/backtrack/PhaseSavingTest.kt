@@ -44,7 +44,10 @@ class PhaseSavingTest {
             }
             val brancher = BacktrackBrancher(
                 native,
-                BacktrackParams(variableSelector = selector, valueSelector = IndomainMin, phaseSaving = true),
+                BacktrackParams(
+                    randomSeed = 0L,
+                    variableSelector = selector, valueSelector = IndomainMin, phaseSaving = true,
+                ),
                 null,
             )
             assertIs<ComponentResult.Consistent>(session.initialize())
@@ -64,7 +67,7 @@ class PhaseSavingTest {
     fun `a captured int phase should be tried first`() {
         val session = PropagationSession(Problem(0, 1, arrayOf(IntDomain(0, 5)), emptyList()))
         session.pinInt(0, 3)
-        val phase = PhaseSaving(0, 1, BacktrackParams(phaseSaving = true))
+        val phase = PhaseSaving(0, 1, BacktrackParams(randomSeed = 0L, phaseSaving = true))
         phase.capture(VarRef.IntVar(0), session)
         assertEquals(listOf(3L, 1L, 5L), phase.applyPhase(VarRef.IntVar(0), sequenceOf(1, 3, 5)).toList())
     }
@@ -73,7 +76,7 @@ class PhaseSavingTest {
     fun `captureTargetIfDeeper should snapshot only at a new maximum depth`() {
         val session = boolSession(1)
         session.pinBool(0, true)
-        val phase = PhaseSaving(1, 0, BacktrackParams(targetPhasing = true))
+        val phase = PhaseSaving(1, 0, BacktrackParams(randomSeed = 0L, targetPhasing = true))
         phase.captureTargetIfDeeper(session, trailSize = 3)
         session.pinBool(0, false)
         phase.captureTargetIfDeeper(session, trailSize = 1)
@@ -82,7 +85,7 @@ class PhaseSavingTest {
 
     @Test
     fun `rephase rotation into SOLUTION mode should prefer the incumbent phase`() {
-        val params = BacktrackParams(targetPhasing = true, solutionPhasing = true, rephaseInterval = 1)
+        val params = BacktrackParams(randomSeed = 0L, targetPhasing = true, solutionPhasing = true, rephaseInterval = 1)
         val phase = PhaseSaving(1, 0, params)
         phase.onSolution(Sample(booleanArrayOf(true), longArrayOf()))
         phase.onConflictTick()
@@ -93,7 +96,7 @@ class PhaseSavingTest {
     fun `onConflictTick should rotate the polarity source off TARGET after the rephase interval`() {
         val session = boolSession(1)
         session.pinBool(0, true)
-        val phase = PhaseSaving(1, 0, BacktrackParams(targetPhasing = true, rephaseInterval = 2))
+        val phase = PhaseSaving(1, 0, BacktrackParams(randomSeed = 0L, targetPhasing = true, rephaseInterval = 2))
         phase.captureTargetIfDeeper(session, trailSize = 1)
         assertEquals(listOf(1L, 0L), phase.applyPhase(VarRef.Bool(0), sequenceOf(0, 1)).toList())
         phase.onConflictTick()

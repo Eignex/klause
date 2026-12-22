@@ -1,5 +1,6 @@
 package com.eignex.klause.formats.smtlib
 
+import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.LinearOp
@@ -65,7 +66,7 @@ class SmtLibAffineRealTablesTest {
                 """.trimIndent(),
             )
 
-            val result = BacktrackSolver.source(source.model).solve()
+            val result = BacktrackSolver.source(source.model).solve(BacktrackParams(randomSeed = 0L))
 
             assertEquals(expected, assertIs<OpenTheoryResult.Sat>(result).assignment
                 .realValue(source.realVarNames.getValue("t")))

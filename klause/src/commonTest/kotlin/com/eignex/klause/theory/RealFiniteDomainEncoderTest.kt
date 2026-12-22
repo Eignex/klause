@@ -1,6 +1,7 @@
 package com.eignex.klause.theory
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
+import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.RealFiniteDomain
@@ -37,7 +38,7 @@ class RealFiniteDomainEncoderTest {
                 Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, value)),
                 numRealVars = 1, realLower = doubleArrayOf(-3.0), realUpper = doubleArrayOf(8.0))
 
-            val result = BacktrackSolver.source(source).solve()
+            val result = BacktrackSolver.source(source).solve(BacktrackParams(randomSeed = 0L))
 
             if (valid) assertIs<OpenTheoryResult.Sat>(result) else assertIs<OpenTheoryResult.Unsat>(result)
             assertEquals(0, source.numBoolVars)
@@ -100,7 +101,7 @@ class RealFiniteDomainEncoderTest {
             RealFiniteDomain(1, doubleArrayOf(-2.5, 7.0)),
         ), numRealVars = 2, realLower = doubleArrayOf(0.0, -3.0), realUpper = doubleArrayOf(1.0, 8.0))
 
-        val result = assertIs<SolveResult.Sat>(BacktrackSolver(source.bake()).solve())
+        val result = assertIs<SolveResult.Sat>(BacktrackSolver(source.bake()).solve(BacktrackParams(randomSeed = 0L)))
 
         assertIs<Verification.Accepted<*, *>>(verifyRealCoordinates(source, result.assignment))
         assertEquals(BigFraction.ofLong(8).reciprocal(), assertNotNull(result.assignment.exactReals)[0])

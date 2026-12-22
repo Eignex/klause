@@ -23,7 +23,7 @@ internal fun generalWatchMemoryContinuationScenario(permanentCount: Int) {
     val generation = session.learnedRetirementGeneration
     assertEquals(SharingMemoryStatus.PARTIAL, session.sharingMemory().status)
     val maintenance = LearnedMemoryMaintenance()
-    val params = BacktrackParams(learnedMemoryBytes = 0L,
+    val params = BacktrackParams(randomSeed = 0L, learnedMemoryBytes = 0L,
         learnedMemoryWork = 32_768L, learnedMemoryScratchBytes = 4096L)
 
     repeat(32) {

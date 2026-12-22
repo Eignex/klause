@@ -1,5 +1,6 @@
 package com.eignex.klause.formats.smtlib
 
+import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.solver.pipeline.OpenTheoryResult
 import org.junit.runner.RunWith
@@ -32,7 +33,7 @@ class SmtGroundArraysIdentifiersTest(private val source: String) {
     fun `array identifier spellings should preserve contradictions`() {
         val parsed = admitSmt(source)
 
-        val result = BacktrackSolver.source(parsed.model).solve()
+        val result = BacktrackSolver.source(parsed.model).solve(BacktrackParams(randomSeed = 0L))
 
         assertIs<OpenTheoryResult.Unsat>(result)
     }

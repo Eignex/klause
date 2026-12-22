@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
@@ -139,7 +140,7 @@ class NonlinearIntegerTheoryRequestTest {
             ))
         val route = assertIs<SourceProblemRoute.Finite>(source.model.pipelineRoute())
 
-        val result = BacktrackSolver.source(route.problem).solve()
+        val result = BacktrackSolver.source(route.problem).solve(BacktrackParams(randomSeed = 0L))
 
         val witness = assertIs<OpenTheoryResult.Sat>(result).assignment
         assertEquals("3", witness.intValue(source.intVarNames.getValue("n")))

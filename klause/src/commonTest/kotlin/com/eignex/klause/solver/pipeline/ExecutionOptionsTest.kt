@@ -64,7 +64,7 @@ class ExecutionOptionsTest {
             val options = ExecutionOptions.parse(listOf("lp-component-reuse=$enabled"))
             val edit = backtrackOverride(options.reader(), allowSelectors = true)!!
 
-            val plan = edit(BacktrackParams()).lpPlan
+            val plan = edit(BacktrackParams(randomSeed = 0L)).lpPlan
 
             assertEquals(enabled, plan.componentReuse)
             assertFalse(plan.componentOwnership)
@@ -249,10 +249,11 @@ class ExecutionOptionsTest {
     fun `fixed annotated search should reject selector overrides without decoding them`() {
         for (pairs in listOf(listOf("var-selector=invalid"), listOf("var-selector=vsids"))) {
             val legacy = assertFailsWith<PipelineConfigException> {
-                applyBacktrackParams(BacktrackParams(), EngineParams(pairs))
+                applyBacktrackParams(BacktrackParams(randomSeed = 0L), EngineParams(pairs))
             }
             val typed = assertFailsWith<PipelineConfigException> {
-                applyFixedBacktrackParams(BacktrackParams(), ExecutionOptions.parse(pairs).reader(), false)
+                applyFixedBacktrackParams(
+                    BacktrackParams(randomSeed = 0L), ExecutionOptions.parse(pairs).reader(), false)
             }
             assertEquals(legacy.message, typed.message)
         }

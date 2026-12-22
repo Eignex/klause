@@ -76,7 +76,7 @@ class AlnsTest {
             maxIterations = 1, connectedRepairLp = LpConfig.AUTO)
 
         var incumbent = center
-        alns.resumable(objective, LocalSearchParams(initialAssignment = center)).use { search ->
+        alns.resumable(objective, LocalSearchParams(randomSeed = 0L, initialAssignment = center)).use { search ->
             search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 32_000L) { incumbent = it.sample }
         }
 
@@ -107,7 +107,7 @@ class AlnsTest {
             backtrack = BacktrackSolver(problem), backtrackParams = BacktrackParams(randomSeed = 7L),
             maxIterations = 3, flipsPerIteration = 4L, connectedRepairLp = LpConfig.AUTO)
         val handle = assertIs<InstructionSlicedSearch>(
-            alns.resumable(objective, LocalSearchParams(initialAssignment = seed)),
+            alns.resumable(objective, LocalSearchParams(randomSeed = 0L, initialAssignment = seed)),
         )
         val published = mutableListOf<Long>()
 
@@ -134,7 +134,10 @@ class AlnsTest {
             backtrackParams = BacktrackParams(randomSeed = 7L, nodeBudget = budget),
             maxIterations = 2, flipsPerIteration = 32_000L, connectedRepairLp = LpConfig.AUTO)
         val handle = assertIs<InstructionSlicedSearch>(
-            alns.resumable(objective, LocalSearchParams(initialAssignment = seed, nodeBudget = budget)),
+            alns.resumable(objective, LocalSearchParams(
+                randomSeed = 0L,
+                initialAssignment = seed, nodeBudget = budget,
+            )),
         )
         var incumbent = seed
 
@@ -211,7 +214,10 @@ class AlnsTest {
                     maxIterations = 1,
                     flipsPerIteration = 8,
                 )
-                val params = LocalSearchParams(initialAssignment = seed.takeUnless { shared }, maxInstructions = 8)
+                val params = LocalSearchParams(
+                    randomSeed = 0L,
+                    initialAssignment = seed.takeUnless { shared }, maxInstructions = 8,
+                )
                 val trace = RepairTrace("ALNS repair return; no descent classification")
                 alns.repairTrace = trace
 
@@ -245,7 +251,7 @@ class AlnsTest {
             val handle = assertIs<InstructionSlicedSearch>(
                 session.resumable(
                     selectObjective,
-                    LocalSearchParams(initialAssignment = seed),
+                    LocalSearchParams(randomSeed = 0L, initialAssignment = seed),
                 ),
             )
 
@@ -293,6 +299,7 @@ class AlnsTest {
                 alns.resumable(
                     objective,
                     LocalSearchParams(
+                        randomSeed = 0L,
                         initialAssignment = seed.takeUnless { shared },
                         maxInstructions = 8,
                     ),
@@ -383,7 +390,8 @@ class AlnsTest {
             maxIterations = 1,
             flipsPerIteration = 50,
         )
-        val handle = assertIs<InstructionSlicedSearch>(alns.resumable(selectObjective, LocalSearchParams()))
+        val handle = assertIs<InstructionSlicedSearch>(alns.resumable(selectObjective,
+            LocalSearchParams(randomSeed = 0L)))
         assertNull(handle.runInstructionSlice(ExecutionControl.Never, Long.MAX_VALUE, 50) {})
         exchange.offer(Sample(BooleanArray(0), LongArray(0)), 1000.0)
         assertNull(handle.runInstructionSlice(ExecutionControl.Never, Long.MAX_VALUE, 50) {})
@@ -420,7 +428,7 @@ class AlnsTest {
 
         val result = assertIs<MinimizeResult.BestFound>(
             Alns(NoFeasibleLs(problem), maxIterations = 0, pooledIncumbents = exchange)
-                .minimize(selectObjective, LocalSearchParams()),
+                .minimize(selectObjective, LocalSearchParams(randomSeed = 0L)),
         )
 
         assertEquals(seed, result.sample)
@@ -431,7 +439,10 @@ class AlnsTest {
     @Test
     fun `compatible pinned shared incumbents should be able to seed repair`() {
         val seed = selectOptimum()
-        val params = LocalSearchParams(assumptions = Assumptions(bools = mapOf(0 to seed.boolValue(0))))
+        val params = LocalSearchParams(
+            randomSeed = 0L,
+            assumptions = Assumptions(bools = mapOf(0 to seed.boolValue(0))),
+        )
         val result = Alns(
             NoFeasibleLs(selectProblem()),
             maxIterations = 0,
@@ -488,7 +499,7 @@ class AlnsTest {
                 val seed = Sample(BooleanArray(0), longArrayOf(value))
                 val result = Alns(NoFeasibleLs(problem), maxIterations = 0).minimize(
                     LinearObjective(intCoefficients = longArrayOf(1)),
-                    LocalSearchParams(initialAssignment = seed, assumptions = assumptions),
+                    LocalSearchParams(randomSeed = 0L, initialAssignment = seed, assumptions = assumptions),
                 )
 
                 if (value == excluded) {
@@ -510,7 +521,7 @@ class AlnsTest {
             pooledIncumbents = selectExchangeHolding(worse),
         ).minimize(
             selectObjective,
-            LocalSearchParams(initialAssignment = seed),
+            LocalSearchParams(randomSeed = 0L, initialAssignment = seed),
         )
 
         assertEquals(seed, result.assignment)
@@ -526,7 +537,7 @@ class AlnsTest {
 
         val result = Alns(NoFeasibleLs(problem), maxIterations = 0, pooledIncumbents = exchange).minimize(
             objective,
-            LocalSearchParams(initialAssignment = supplied),
+            LocalSearchParams(randomSeed = 0L, initialAssignment = supplied),
         )
 
         assertEquals(objective.evaluate(supplied), objective.evaluate(improved))
@@ -567,7 +578,7 @@ class AlnsTest {
                     null
                 }
             }
-            val result = alns.minimize(objective, LocalSearchParams(initialAssignment = seed))
+            val result = alns.minimize(objective, LocalSearchParams(randomSeed = 0L, initialAssignment = seed))
 
             if (accepted) {
                 assertEquals(seed, result.assignment)
@@ -601,7 +612,7 @@ class AlnsTest {
                 it.approximateRealValue(0) == 0.5
             }
         }
-        val handle = alns.resumable(objective, LocalSearchParams(initialAssignment = seed))
+        val handle = alns.resumable(objective, LocalSearchParams(randomSeed = 0L, initialAssignment = seed))
 
         val first = handle.runSlice(ExecutionControl { checked && ++polls >= 3 }, Long.MAX_VALUE) {}
         val result = handle.use { first ?: assertNotNull(it.runSlice(ExecutionControl.Never, Long.MAX_VALUE) {}) }
@@ -643,7 +654,7 @@ class AlnsTest {
             override fun resumable(objective: LinearObjective, params: LocalSearchParams) = ls
         }
         val alns = Alns(inner, backtrack = backtrack, pooledIncumbents = exchange, maxIterations = 0)
-        val handle = alns.resumable(selectObjective, LocalSearchParams())
+        val handle = alns.resumable(selectObjective, LocalSearchParams(randomSeed = 0L))
         assertNull(handle.runSlice(ExecutionControl.Never, Long.MAX_VALUE) {})
         val seed = selectOptimum()
         exchange.offer(seed, selectObjective.evaluate(seed))
@@ -652,7 +663,7 @@ class AlnsTest {
             handle.runSlice(ExecutionControl.Never, Long.MAX_VALUE) {}
         }
         handle.close()
-        alns.resumable(selectObjective, LocalSearchParams()).close()
+        alns.resumable(selectObjective, LocalSearchParams(randomSeed = 0L)).close()
 
         assertEquals("CP close", failure.message)
         assertEquals(1, cpCloses)
@@ -696,7 +707,7 @@ class AlnsTest {
             literalSweep = sweep,
         )
 
-        alns.resumable(objective, LocalSearchParams()).use { handle ->
+        alns.resumable(objective, LocalSearchParams(randomSeed = 0L)).use { handle ->
             val first = handle.runSlice(ExecutionControl { expanding && ++polls >= 2 }, Long.MAX_VALUE) {}
             val result = assertNotNull(first ?: handle.runSlice(ExecutionControl.Never, Long.MAX_VALUE) {})
 
@@ -822,7 +833,7 @@ class AlnsTest {
         val objective = LinearObjective(boolWeights = longArrayOf(10L, 5L, 8L, 3L))
         val solver = BacktrackSolver(problem)
         for (reused in listOf(true, false)) {
-            solver.openRepair(objective, BacktrackParams()).use { handle ->
+            solver.openRepair(objective, BacktrackParams(randomSeed = 0L)).use { handle ->
                 val context = RepairContext(
                     inner = LocalSearchSolver(problem),
                     params = LocalSearchParams(randomSeed = 0L, cancellation = ExecutionControl { true }),
@@ -831,7 +842,7 @@ class AlnsTest {
                     incumbent = Sample(booleanArrayOf(true, false, false, false), LongArray(0)),
                     freed = FreedVars(intArrayOf(0, 1, 2, 3), IntArray(0)),
                     backtrack = solver,
-                    backtrackParams = BacktrackParams(),
+                    backtrackParams = BacktrackParams(randomSeed = 0L),
                     repairSearch = handle.takeIf { reused },
                     bestObjective = 10.0,
                 )
@@ -881,7 +892,10 @@ class AlnsTest {
         }
         val alns = Alns(inner = NoFeasibleLs(problem), backtrack = backtrack)
 
-        val result = alns.minimize(selectObjective, LocalSearchParams(cancellation = ExecutionControl { expired }))
+        val result = alns.minimize(selectObjective, LocalSearchParams(
+            randomSeed = 0L,
+            cancellation = ExecutionControl { expired },
+        ))
 
         assertEquals(TerminationReason.Cancelled, (result as MinimizeResult.Unknown).reason)
     }

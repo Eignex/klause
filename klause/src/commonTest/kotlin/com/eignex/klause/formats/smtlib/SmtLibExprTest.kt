@@ -1,5 +1,6 @@
 package com.eignex.klause.formats.smtlib
 
+import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.propagation.BakedProblem
@@ -44,7 +45,7 @@ class SmtLibExprTest {
                 "(assert (let ((p true)) (let ((bound p)) (let ((p false)) bound))))",
         )
 
-        val result = BacktrackSolver(source).solve()
+        val result = BacktrackSolver(source).solve(BacktrackParams(randomSeed = 0L))
 
         assertIs<SolveResult.Sat>(result)
     }
@@ -55,7 +56,7 @@ class SmtLibExprTest {
             "(declare-const p Bool) (assert p) (assert (let ((p false) (bound p)) bound))",
         )
 
-        val result = BacktrackSolver(source).solve()
+        val result = BacktrackSolver(source).solve(BacktrackParams(randomSeed = 0L))
 
         assertIs<SolveResult.Sat>(result)
     }
@@ -71,7 +72,7 @@ class SmtLibExprTest {
             """.trimIndent(),
         )
 
-        val result = BacktrackSolver(source).solve()
+        val result = BacktrackSolver(source).solve(BacktrackParams(randomSeed = 0L))
 
         assertIs<SolveResult.Sat>(result)
     }

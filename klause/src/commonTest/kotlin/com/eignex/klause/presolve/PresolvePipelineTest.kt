@@ -130,7 +130,7 @@ class PresolvePipelineTest {
         assertEquals(null, invocation.input.occurrences)
         assertEquals(0L, budget.entrySizeVisits)
         assertEquals(0.0, outcome.stats.lpStats.rootPasses.sum)
-        val solutions = BacktrackSolver(outcome.problem.bake()).enumerate().map {
+        val solutions = BacktrackSolver(outcome.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L)).map {
             outcome.reconstruct(it).bools.toList()
         }.toSet()
         assertEquals(
@@ -280,7 +280,7 @@ class PresolvePipelineTest {
 
         assertEquals(PresolveInvocationOutcome.COMPLETE_MISS, budget.invocations.single().outcome)
         assertTrue(outcome.stats.lpStats.rootPasses.sum > 0.0)
-        assertEquals(2, BacktrackSolver(outcome.problem.bake()).enumerate().minOf {
+        assertEquals(2, BacktrackSolver(outcome.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L)).minOf {
             outcome.reconstruct(it).bools.count { value -> value }
         })
     }
@@ -477,7 +477,8 @@ class PresolvePipelineTest {
             values[0] + values[1] == 3L && values[1] - values[2] <= 1L && values[2] >= 1L
         }.map { it.toList() }.toSet()
 
-        val actual = BacktrackSolver(outcome.problem.bake()).enumerate().map { reduced ->
+        val actual = BacktrackSolver(outcome.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L))
+            .map { reduced ->
             outcome.mapping.requireObjectivePreserved(objective, outcome.objective ?: objective, reduced)
             outcome.mapping.reconstructFrom(outcome.problem, reduced).ints.toList()
         }.toSet()
@@ -494,7 +495,7 @@ class PresolvePipelineTest {
         }.map { it.toList() }.toSet()
 
         val outcomes = BacktrackSolver(outcome.problem.bake()).projectedOutcomes(
-            BacktrackParams(),
+            BacktrackParams(randomSeed = 0L),
             intArrayOf(),
             intArrayOf(0, 1, 2),
             outcome.mapping,

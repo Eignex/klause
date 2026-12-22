@@ -1,5 +1,6 @@
 package com.eignex.klause.presolve
 
+import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
@@ -163,8 +164,8 @@ class SymmetryBreakingTest {
             val context = PresolveContext.of(objective, transformObjective = true)
             val reduced = Presolver.run(problem, objSymConfig, context).problem
 
-            val original = BacktrackSolver(problem).enumerate().toList()
-            val representatives = BacktrackSolver(reduced).enumerate().toList()
+            val original = BacktrackSolver(problem).enumerate(BacktrackParams(randomSeed = 0L)).toList()
+            val representatives = BacktrackSolver(reduced).enumerate(BacktrackParams(randomSeed = 0L)).toList()
 
             assertEquals(24, original.size)
             assertEquals(4, representatives.size)
@@ -214,8 +215,8 @@ class SymmetryBreakingTest {
             val reduced = Presolver.run(
                 problem, objSymConfig, PresolveContext.of(objective, transformObjective = true),
             ).problem
-            val original = BacktrackSolver(problem).enumerate().toList()
-            val representatives = BacktrackSolver(reduced).enumerate().toList()
+            val original = BacktrackSolver(problem).enumerate(BacktrackParams(randomSeed = 0L)).toList()
+            val representatives = BacktrackSolver(reduced).enumerate(BacktrackParams(randomSeed = 0L)).toList()
 
             assertEquals(7, original.size)
             assertEquals(3, representatives.size)

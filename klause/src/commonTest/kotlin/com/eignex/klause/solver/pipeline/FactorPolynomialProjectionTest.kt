@@ -122,7 +122,7 @@ class FactorPolynomialProjectionTest {
         ))
         val params = NonlinearIntegerTheoryParams(polynomial = PolynomialTheoryParams(
             strategy = PolynomialStrategyParams(
-                backtrack = BacktrackParams(valueSelector = IndomainMax),
+                backtrack = BacktrackParams(randomSeed = 0L, valueSelector = IndomainMax),
                 assumptions = Assumptions.None.withInt(1, 2L),
             ),
         ))
@@ -178,7 +178,7 @@ class FactorPolynomialProjectionTest {
         val params = NonlinearIntegerTheoryParams(
             maximumCandidates = 1,
             polynomial = PolynomialTheoryParams(strategy = PolynomialStrategyParams(
-                backtrack = BacktrackParams(valueSelector = IndomainMax),
+                backtrack = BacktrackParams(randomSeed = 0L, valueSelector = IndomainMax),
             )),
         )
 
@@ -197,7 +197,10 @@ class FactorPolynomialProjectionTest {
         ))
         val budget = NodeBudget(2L)
         val params = NonlinearIntegerTheoryParams(nodeBudget = budget, polynomial = PolynomialTheoryParams(
-            strategy = PolynomialStrategyParams(backtrack = BacktrackParams(valueSelector = IndomainMax)),
+            strategy = PolynomialStrategyParams(backtrack = BacktrackParams(
+                randomSeed = 0L,
+                valueSelector = IndomainMax,
+            )),
         ))
 
         val execution = assertIs<SourceExecutionResult.Polynomial>(
@@ -245,7 +248,10 @@ class FactorPolynomialProjectionTest {
         ))
         val before = opened
         val params = NonlinearIntegerTheoryParams(polynomial = PolynomialTheoryParams(
-            strategy = PolynomialStrategyParams(backtrack = BacktrackParams(cancellation = ExecutionControl { true })),
+            strategy = PolynomialStrategyParams(backtrack = BacktrackParams(
+                randomSeed = 0L,
+                cancellation = ExecutionControl { true },
+            )),
         ))
 
         val execution = assertIs<SourceExecutionResult.Polynomial>(

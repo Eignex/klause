@@ -62,7 +62,8 @@ class PortfolioWorkerTest {
     @Test
     fun `low level workers should retain unbound caller trusted execution`() {
         val source = Problem(0, 0, emptyArray(), emptyArray())
-        val worker = PortfolioWorker.of("fixture", 0, BacktrackSolver(source.bake()).session(), BacktrackParams())
+        val worker = PortfolioWorker.of("fixture", 0, BacktrackSolver(source.bake()).session(),
+            BacktrackParams(randomSeed = 0L))
 
         val result = Portfolio.thompson(listOf(worker)).use { it.solve() }
 

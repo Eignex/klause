@@ -30,12 +30,12 @@ class SatisfyResultTest {
         val delegate = BacktrackSolver(problem)
         val solver = object : Solver<BacktrackParams> by delegate {}
         val assumptions = Assumptions(ints = mapOf(0 to 1L, 1 to 0L))
-        val params = BacktrackParams(assumptions = Assumptions.None.withTightenedMin(0, 3L))
+        val params = BacktrackParams(randomSeed = 0L, assumptions = Assumptions.None.withTightenedMin(0, 3L))
 
         val result = solver.satisfyUnderAssumptions(assumptions, params, minimizeCore = true)
 
         val core = assertIs<SatisfyResult.UnsatUnderAssumptions>(result).core
-        assertIs<SolveResult.Unsat>(delegate.solve(BacktrackParams(assumptions = core)))
+        assertIs<SolveResult.Unsat>(delegate.solve(BacktrackParams(randomSeed = 0L, assumptions = core)))
     }
 
     @Test
@@ -43,7 +43,8 @@ class SatisfyResultTest {
         val problem = Problem(0, 1, arrayOf(IntDomain(0, 1)), emptyArray())
         val assumptions = Assumptions.None.withTightenedMin(0, 2L)
 
-        val result = BacktrackSolver(problem.bake()).satisfyUnderAssumptions(assumptions, BacktrackParams())
+        val result = BacktrackSolver(problem.bake()).satisfyUnderAssumptions(assumptions,
+            BacktrackParams(randomSeed = 0L))
 
         assertEquals(assumptions, assertIs<SatisfyResult.UnsatUnderAssumptions>(result).core)
     }
@@ -53,7 +54,7 @@ class SatisfyResultTest {
         val problem = Problem(numBoolVars = 2, numIntVars = 0, intDomains = emptyArray(), factors = emptyArray())
         val r = BacktrackSolver(problem.bake()).satisfyUnderAssumptions(
             Assumptions(bools = mapOf(0 to true)),
-            BacktrackParams(),
+            BacktrackParams(randomSeed = 0L),
         )
         val sat = assertIs<SatisfyResult.Sat>(r)
         assertEquals(true, sat.sample.bools[0])
@@ -69,7 +70,7 @@ class SatisfyResultTest {
         )
         val r = BacktrackSolver(problem.bake()).satisfyUnderAssumptions(
             Assumptions(bools = mapOf(0 to false, 2 to true)),
-            BacktrackParams(),
+            BacktrackParams(randomSeed = 0L),
         )
         val unsat = assertIs<SatisfyResult.UnsatUnderAssumptions>(r)
         val core = unsat.core
@@ -91,7 +92,7 @@ class SatisfyResultTest {
         )
         val r = BacktrackSolver(problem.bake()).satisfyUnderAssumptions(
             Assumptions.None,
-            BacktrackParams(),
+            BacktrackParams(randomSeed = 0L),
         )
         assertIs<SatisfyResult.GloballyUnsat>(r)
     }
@@ -106,6 +107,7 @@ class SatisfyResultTest {
         )
         val r = BacktrackSolver(problem.bake()).solve(
             BacktrackParams(
+                randomSeed = 0L,
                 assumptions = Assumptions(bools = mapOf(0 to true, 1 to true, 2 to true)),
             ),
         )

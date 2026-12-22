@@ -27,7 +27,10 @@ class WideDivModTest {
         val domains = arrayOf(IntDomain(-3, 3), IntDomain(0, 2))
         for (factors in listOf(arrayOf<Factor>(mapped), wideDivModRows(mapped).toTypedArray<Factor>())) {
             val problem = Problem(0, 2, domains, factors)
-            val assignments = BacktrackSolver(problem.bake()).enumerate(BacktrackParams(maxDecisions = 100))
+            val assignments = BacktrackSolver(problem.bake()).enumerate(BacktrackParams(
+                randomSeed = 0L,
+                maxDecisions = 100,
+            ))
                 .map { it.intValue(0) to it.intValue(1) }.toSet()
 
             assertEquals(setOf(3L to 1L), assignments)

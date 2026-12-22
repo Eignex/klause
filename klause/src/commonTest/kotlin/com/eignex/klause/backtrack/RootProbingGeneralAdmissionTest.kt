@@ -24,7 +24,7 @@ class RootProbingGeneralAdmissionTest {
             val session = PropagationSession(rootProblem(intArrayOf(0, 2, 4)).bake(), nativeSat = native)
             val stats = SearchStatsSink()
             val pass = RootProbingPass()
-            val params = BacktrackParams(rootProbeBatch = 2,
+            val params = BacktrackParams(randomSeed = 0L, rootProbeBatch = 2,
                 rootProbeImplications = false, rootProbeGeneralGate = gate)
 
             pass.run(session, params, stats)
@@ -46,7 +46,7 @@ class RootProbingGeneralAdmissionTest {
         ))
         val session = PropagationSession(source.bake(), nativeSat = false)
         val pass = RootProbingPass()
-        val params = BacktrackParams(rootProbeBatch = 1, rootProbeImplications = false,
+        val params = BacktrackParams(randomSeed = 0L, rootProbeBatch = 1, rootProbeImplications = false,
             rootProbeGeneralGate = true, inprocessingProbeInterval = 10000L)
         val stats = SearchStatsSink()
         for (variable in 0..3) assertNull(session.boolValue(variable))
@@ -78,7 +78,7 @@ class RootProbingGeneralAdmissionTest {
             ))
             val session = PropagationSession(source.bake(), nativeSat = false)
             val pass = RootProbingPass()
-            val params = BacktrackParams(rootProbeBatch = 1, rootProbeImplications = false,
+            val params = BacktrackParams(randomSeed = 0L, rootProbeBatch = 1, rootProbeImplications = false,
                 rootProbeGeneralGate = true)
             val stats = SearchStatsSink()
             pass.run(session, params, stats)
@@ -106,7 +106,7 @@ class RootProbingGeneralAdmissionTest {
         ))
         val session = PropagationSession(source.bake(), nativeSat = false)
         val pass = RootProbingPass()
-        val params = BacktrackParams(rootProbeBatch = 1, rootProbeImplications = false,
+        val params = BacktrackParams(randomSeed = 0L, rootProbeBatch = 1, rootProbeImplications = false,
             rootProbeGeneralGate = true)
         pass.run(session, params, null)
         session.addLearnedClause(Clause(intArrayOf(0, 2, 4, 6)), 4)
@@ -127,7 +127,7 @@ class RootProbingGeneralAdmissionTest {
         val session = PropagationSession(source.bake(), nativeSat = false)
         val stats = SearchStatsSink()
 
-        RootProbingPass().run(session, BacktrackParams(rootProbeBatch = 1,
+        RootProbingPass().run(session, BacktrackParams(randomSeed = 0L, rootProbeBatch = 1,
             rootProbeImplications = false, rootProbeGeneralGate = true), stats)
 
         assertEquals(1L, stats.inprocessProbes)
@@ -141,7 +141,10 @@ class RootProbingGeneralAdmissionTest {
         val session = PropagationSession(rootProblem(intArrayOf(0, 2, 4)).bake(), nativeSat = false)
         val stats = SearchStatsSink()
         val pass = RootProbingPass()
-        val params = BacktrackParams(rootProbeBatch = 1, rootProbeImplications = false, rootProbeGeneralGate = true)
+        val params = BacktrackParams(
+            randomSeed = 0L,
+            rootProbeBatch = 1, rootProbeImplications = false, rootProbeGeneralGate = true,
+        )
 
         pass.run(session, params, stats, containingWork = 0L)
         assertEquals(0L, stats.inprocessProbes)
@@ -156,7 +159,10 @@ class RootProbingGeneralAdmissionTest {
         val session = PropagationSession(rootProblem(intArrayOf(0, 2, 4)).bake(), nativeSat = false)
         val stats = SearchStatsSink()
         val pass = RootProbingPass()
-        val params = BacktrackParams(rootProbeBatch = 1, rootProbeImplications = false, rootProbeGeneralGate = true)
+        val params = BacktrackParams(
+            randomSeed = 0L,
+            rootProbeBatch = 1, rootProbeImplications = false, rootProbeGeneralGate = true,
+        )
         pass.run(session, params, stats)
         pass.run(session, params, stats)
         assertEquals(1L, stats.inprocessProbes)
@@ -177,7 +183,7 @@ class RootProbingGeneralAdmissionTest {
             val session = PropagationSession(rootProblem(*clauses).bake(), nativeSat = false)
             val stats = SearchStatsSink()
 
-            RootProbingPass().run(session, BacktrackParams(rootProbeBatch = 1,
+            RootProbingPass().run(session, BacktrackParams(randomSeed = 0L, rootProbeBatch = 1,
                 rootProbeImplications = false, rootProbeGeneralGate = true), stats)
 
             assertEquals(1L, stats.inprocessProbes)
@@ -194,7 +200,10 @@ class RootProbingGeneralAdmissionTest {
             ))
             val session = PropagationSession(source.bake())
 
-            RootProbingPass().run(session, BacktrackParams(rootProbeBatch = 4, rootProbeGeneralGate = gate), null)
+            RootProbingPass().run(session, BacktrackParams(
+                randomSeed = 0L,
+                rootProbeBatch = 4, rootProbeGeneralGate = gate,
+            ), null)
 
             assertEquals(1L, session.intDomain(0).min)
             assertEquals(0, session.decisionLevel)
@@ -208,7 +217,7 @@ class RootProbingGeneralAdmissionTest {
         ))
         val session = PropagationSession(source.bake(), nativeSat = false)
         val pass = RootProbingPass()
-        val params = BacktrackParams(rootProbeBatch = 1, inprocessingProbeWork = 256L)
+        val params = BacktrackParams(randomSeed = 0L, rootProbeBatch = 1, inprocessingProbeWork = 256L)
         val stats = SearchStatsSink()
         pass.run(session, params, stats, containingWork = 87L)
         assertTrue(pass.hasContinuation(session), stats.snapshot().learning.toString())

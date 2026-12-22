@@ -2,6 +2,7 @@ package com.eignex.klause.compile
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.polynomial.RationalPolynomial
+import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.ir.FloatSemantics
 import com.eignex.klause.ir.ObjectiveSense
@@ -101,7 +102,8 @@ class CompiledSourceBindingTest {
             "square" to NamedConstraint((x * x) eq 0.25),
         )).compile()
 
-        val result = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(compiled).solve())
+        val result = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(compiled)
+            .solve(BacktrackParams(randomSeed = 0L)))
 
         val point = assertNotNull(result.assignment.algebraicRealValue(assertNotNull(compiled.sourceRealId(x)).index))
         assertEquals(0, AlgebraicArithmetic().signAt(RationalPolynomial.of(-1, 2), point))
@@ -190,7 +192,7 @@ class CompiledSourceBindingTest {
         }
         val compiled = schema.compile(semanticOverrides = SemanticOverrides(floats = FloatSemantics.Continuous))
 
-        val point = BacktrackSolver(compiled.problem.bake()).enumerate().single()
+        val point = BacktrackSolver(compiled.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L)).single()
 
         assertNull(compiled.decode(schema.x, point))
         assertEquals(0.0, compiled.decode(schema.x.value, point))

@@ -145,6 +145,7 @@ class Xcsp3SelectionTest {
 
             val invalid = solver.solve(
                 BacktrackParams(
+                    randomSeed = 0L,
                     assumptions = Assumptions(
                         ints = mapOf(
                             parsed.intVarNames.getValue("i") to invalidRow,

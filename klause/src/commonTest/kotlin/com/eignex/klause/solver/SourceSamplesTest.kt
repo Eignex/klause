@@ -4,6 +4,7 @@ import com.eignex.klause.RuntimeInitializedTest
 import com.eignex.klause.arithmetic.json.ExactRealJson
 import com.eignex.klause.arithmetic.real.compareExactly
 import com.eignex.klause.arithmetic.real.toExactRealValue
+import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.formats.json.ProblemJson
 import com.eignex.klause.ir.ObjectiveSense
@@ -144,7 +145,8 @@ class SourceSamplesTest : RuntimeInitializedTest() {
                 {"bools":1,"reals":[{"lower":0,"upper":4}],
                  "factors":[{"exactRealEquality":{"real":0,"value":$value}}]}
             """.trimIndent())
-            val result = assertIs<SolveResult.Sat>(BacktrackSolver.source(problem).solveSample())
+            val result =
+                assertIs<SolveResult.Sat>(BacktrackSolver.source(problem).solveSample(BacktrackParams(randomSeed = 0L)))
             assertEquals(0, result.assignment.exactRealValue(0).compareExactly(ExactRealJson.decodeFromString(value)))
             assertTrue(result.assignment.approximateRealValue(0).isFinite())
             assertEquals(true, problem.checkExactRealSample(result.assignment))
@@ -169,7 +171,7 @@ class SourceSamplesTest : RuntimeInitializedTest() {
         val problem = ProblemJson.default.decodeFromString("""
             {"reals":[{"upper":2}],"factors":[{"exactRealEquality":{"real":0,"value":{"exp":"1"}}}]}
         """.trimIndent())
-        assertIs<SolveResult.Unsat>(BacktrackSolver.source(problem).solveSample())
+        assertIs<SolveResult.Unsat>(BacktrackSolver.source(problem).solveSample(BacktrackParams(randomSeed = 0L)))
     }
 
     @Test

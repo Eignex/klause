@@ -1,5 +1,6 @@
 package com.eignex.klause.formats.smtlib
 
+import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.solver.pipeline.OpenTheoryResult
 import com.eignex.klause.util.ExecutionControl
@@ -21,7 +22,7 @@ class SmtPolymorphismTest {
             (assert (distinct (as a Int) (as b Int)))
         """.trimIndent())
 
-        val result = BacktrackSolver.source(parsed.model).solve()
+        val result = BacktrackSolver.source(parsed.model).solve(BacktrackParams(randomSeed = 0L))
 
         assertIs<OpenTheoryResult.Unsat>(result)
     }
@@ -37,7 +38,7 @@ class SmtPolymorphismTest {
             (assert (= (as a Int) (as b Int)))
         """.trimIndent())
 
-        val result = BacktrackSolver.source(parsed.model).solve()
+        val result = BacktrackSolver.source(parsed.model).solve(BacktrackParams(randomSeed = 0L))
 
         assertIs<OpenTheoryResult.Sat>(result)
     }
@@ -50,7 +51,7 @@ class SmtPolymorphismTest {
             (assert (= (id 1) 1))
         """.trimIndent())
 
-        val result = BacktrackSolver.source(parsed.model).solve()
+        val result = BacktrackSolver.source(parsed.model).solve(BacktrackParams(randomSeed = 0L))
 
         assertIs<OpenTheoryResult.Sat>(result)
     }
@@ -63,7 +64,7 @@ class SmtPolymorphismTest {
             (assert (distinct (f 1 2.0) ((as f Real) 1.0 2)))
         """.trimIndent())
 
-        val result = BacktrackSolver.source(parsed.model).solve()
+        val result = BacktrackSolver.source(parsed.model).solve(BacktrackParams(randomSeed = 0L))
 
         assertIs<OpenTheoryResult.Unsat>(result)
     }
@@ -87,7 +88,8 @@ class SmtPolymorphismTest {
             (declare-fun f (A) A)
             (assert (= (f a) a))
         """.trimIndent())
-        val assignment = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(parsed.model).solve()).assignment
+        val assignment = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(parsed.model)
+            .solve(BacktrackParams(randomSeed = 0L))).assignment
         val family = parsed.originalSource!!.polymorphicModel!!
         val sort = SmtSort.BitVector(129)
 
@@ -114,7 +116,7 @@ class SmtPolymorphismTest {
             (assert (= (p a) (p (as a B))))
         """.trimIndent())
 
-        val result = BacktrackSolver.source(parsed.model).solve()
+        val result = BacktrackSolver.source(parsed.model).solve(BacktrackParams(randomSeed = 0L))
 
         assertIs<OpenTheoryResult.Sat>(result)
     }
@@ -129,7 +131,7 @@ class SmtPolymorphismTest {
             (assert (distinct (p a) (p (as a B))))
         """.trimIndent())
 
-        val result = BacktrackSolver.source(parsed.model).solve()
+        val result = BacktrackSolver.source(parsed.model).solve(BacktrackParams(randomSeed = 0L))
 
         assertIs<OpenTheoryResult.Unsat>(result)
     }
@@ -143,7 +145,7 @@ class SmtPolymorphismTest {
             (assert (= (id a) a))
         """.trimIndent())
 
-        val result = BacktrackSolver.source(parsed.model).solve()
+        val result = BacktrackSolver.source(parsed.model).solve(BacktrackParams(randomSeed = 0L))
 
         val assignment = assertIs<OpenTheoryResult.Sat>(result).assignment
         val model = parsed.reconstructModel(assignment)
@@ -163,7 +165,7 @@ class SmtPolymorphismTest {
                 (assert $body)
             """.trimIndent())
 
-            val result = BacktrackSolver.source(parsed.model).solve()
+            val result = BacktrackSolver.source(parsed.model).solve(BacktrackParams(randomSeed = 0L))
 
             val assignment = assertIs<OpenTheoryResult.Sat>(result, body).assignment
             val model = parsed.reconstructModel(assignment)
@@ -182,7 +184,7 @@ class SmtPolymorphismTest {
             (assert (distinct a b c))
         """.trimIndent())
 
-        val result = BacktrackSolver.source(parsed.model).solve()
+        val result = BacktrackSolver.source(parsed.model).solve(BacktrackParams(randomSeed = 0L))
 
         assertIs<OpenTheoryResult.Unsat>(result)
     }
@@ -196,7 +198,7 @@ class SmtPolymorphismTest {
             (assert (= (f a) (f a)))
         """.trimIndent())
 
-        val result = BacktrackSolver.source(parsed.model).solve()
+        val result = BacktrackSolver.source(parsed.model).solve(BacktrackParams(randomSeed = 0L))
 
         assertIs<OpenTheoryResult.Sat>(result)
     }
@@ -210,7 +212,7 @@ class SmtPolymorphismTest {
             (assert (or (>= (size a) 0) (not (>= (size a) 0))))
         """.trimIndent())
 
-        val result = BacktrackSolver.source(parsed.model).solve()
+        val result = BacktrackSolver.source(parsed.model).solve(BacktrackParams(randomSeed = 0L))
 
         val model = parsed.reconstructModel(assertIs<OpenTheoryResult.Sat>(result).assignment)
         assertTrue(model.values.any { it.first.name == "size" })
@@ -246,7 +248,7 @@ class SmtPolymorphismTest {
             (assert (= (as a Int) 3))
         """.trimIndent())
 
-        val result = BacktrackSolver.source(parsed.model).solve()
+        val result = BacktrackSolver.source(parsed.model).solve(BacktrackParams(randomSeed = 0L))
 
         val assignment = assertIs<OpenTheoryResult.Sat>(result).assignment
         val model = parsed.reconstructModel(assignment)
@@ -264,7 +266,7 @@ class SmtPolymorphismTest {
             (assert (distinct (f (f 1)) (f (f 1))))
         """.trimIndent())
 
-        val result = BacktrackSolver.source(parsed.model).solve()
+        val result = BacktrackSolver.source(parsed.model).solve(BacktrackParams(randomSeed = 0L))
 
         assertIs<OpenTheoryResult.Unsat>(result)
     }
@@ -277,7 +279,7 @@ class SmtPolymorphismTest {
             (assert (distinct (id 1) 1))
         """.trimIndent())
 
-        val result = BacktrackSolver.source(parsed.model).solve()
+        val result = BacktrackSolver.source(parsed.model).solve(BacktrackParams(randomSeed = 0L))
 
         assertIs<OpenTheoryResult.Unsat>(result)
     }
@@ -298,7 +300,7 @@ class SmtPolymorphismTest {
             (assert (= n 4))
         """.trimIndent())
 
-        val result = BacktrackSolver.source(parsed.model).solve()
+        val result = BacktrackSolver.source(parsed.model).solve(BacktrackParams(randomSeed = 0L))
 
         assertIs<OpenTheoryResult.Sat>(result)
     }

@@ -505,7 +505,7 @@ class PortfolioWorkAccountingTest {
             }
         }
         val workers = listOf(
-            PortfolioWorker.of("opening", 0, solver.session(), BacktrackParams(), LinearObjective()),
+            PortfolioWorker.of("opening", 0, solver.session(), BacktrackParams(randomSeed = 0L), LinearObjective()),
             trackingWorker(
                 "sibling",
                 1,

@@ -60,7 +60,7 @@ class FiniteTranscendentalConformanceTest(
             (0 until 6).associate { "b$it" to it }).withFactors(finite)
         val pins = Assumptions(IntArray(6) { it }, BooleanArray(6) { mask and (1 shl it) != 0 },
             IntArray(6) { it }, LongArray(6) { (mask and 1).toLong() })
-        val expected = BacktrackSolver(native.bake()).solve(BacktrackParams(assumptions = pins))
+        val expected = BacktrackSolver(native.bake()).solve(BacktrackParams(randomSeed = 0L, assumptions = pins))
 
         val execution = OpenTheoryPipeline.execute(functions.pipelineRequest(), TranscendentalTheoryParams(
             maximumWork = 100000, maximumDepth = 0,

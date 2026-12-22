@@ -63,7 +63,7 @@ class Xcsp3TableTest {
             </instance>
         """.trimIndent())
 
-        val result = BacktrackSolver(source.problem.bake()).solve(BacktrackParams())
+        val result = BacktrackSolver(source.problem.bake()).solve(BacktrackParams(randomSeed = 0L))
 
         assertTrue(result is SolveResult.Sat)
         assertEquals(4294967297L, result.assignment.ints[source.intVarNames.getValue("x")])
@@ -82,7 +82,7 @@ class Xcsp3TableTest {
             builder.addVar("x", IntDomain(value, value))
             builder.postConflicts(intArrayOf(0), interval)
 
-            val result = BacktrackSolver(builder.build().problem.bake()).solve(BacktrackParams())
+            val result = BacktrackSolver(builder.build().problem.bake()).solve(BacktrackParams(randomSeed = 0L))
 
             assertTrue(result is SolveResult.Unsat, interval)
         }
@@ -113,10 +113,16 @@ class Xcsp3TableTest {
         val y = source.intVarNames.getValue("y")
         val baked = source.problem.bake()
         assertIs<SolveResult.Unsat>(
-            BacktrackSolver(baked).solve(BacktrackParams(assumptions = Assumptions(ints = mapOf(x to 0L, y to 0L)))),
+            BacktrackSolver(baked).solve(BacktrackParams(
+                randomSeed = 0L,
+                assumptions = Assumptions(ints = mapOf(x to 0L, y to 0L)),
+            )),
         )
         assertIs<SolveResult.Sat>(
-            BacktrackSolver(baked).solve(BacktrackParams(assumptions = Assumptions(ints = mapOf(x to 0L, y to 1L)))),
+            BacktrackSolver(baked).solve(BacktrackParams(
+                randomSeed = 0L,
+                assumptions = Assumptions(ints = mapOf(x to 0L, y to 1L)),
+            )),
         )
     }
 
@@ -163,13 +169,22 @@ class Xcsp3TableTest {
         val y = source.intVarNames.getValue("y")
         val baked = completed.problem.bake()
         assertIs<SolveResult.Unsat>(
-            BacktrackSolver(baked).solve(BacktrackParams(assumptions = Assumptions(ints = mapOf(x to 1L, y to 3L)))),
+            BacktrackSolver(baked).solve(BacktrackParams(
+                randomSeed = 0L,
+                assumptions = Assumptions(ints = mapOf(x to 1L, y to 3L)),
+            )),
         )
         assertIs<SolveResult.Unsat>(
-            BacktrackSolver(baked).solve(BacktrackParams(assumptions = Assumptions(ints = mapOf(x to 7L, y to 15L)))),
+            BacktrackSolver(baked).solve(BacktrackParams(
+                randomSeed = 0L,
+                assumptions = Assumptions(ints = mapOf(x to 7L, y to 15L)),
+            )),
         )
         assertIs<SolveResult.Sat>(
-            BacktrackSolver(baked).solve(BacktrackParams(assumptions = Assumptions(ints = mapOf(x to 1L, y to 5L)))),
+            BacktrackSolver(baked).solve(BacktrackParams(
+                randomSeed = 0L,
+                assumptions = Assumptions(ints = mapOf(x to 1L, y to 5L)),
+            )),
         )
     }
 

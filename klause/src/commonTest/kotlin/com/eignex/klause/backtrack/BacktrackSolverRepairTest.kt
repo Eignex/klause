@@ -46,7 +46,7 @@ class BacktrackSolverRepairTest {
         )).bake()
         val objective = LinearObjective(intCoefficients = longArrayOf(2L, 1L))
         val pins = Assumptions.None.withInt(0, 2L)
-        val params = BacktrackParams(lpPlan = LpPlan(bounding = true))
+        val params = BacktrackParams(randomSeed = 0L, lpPlan = LpPlan(bounding = true))
         val offers = mutableListOf<Long>()
         val context = LpSolveContext(onQuery = { offers.add(it.workLimit) })
 
@@ -67,7 +67,10 @@ class BacktrackSolverRepairTest {
         )).bake()
         val objective = LinearObjective(intCoefficients = longArrayOf(2L, 1L))
         val pins = Assumptions.None.withInt(0, 2L)
-        val params = BacktrackParams(lpPlan = LpPlan(bounding = true, probe = true, lbTreeSearch = true))
+        val params = BacktrackParams(
+            randomSeed = 0L,
+            lpPlan = LpPlan(bounding = true, probe = true, lbTreeSearch = true),
+        )
         val scopedQueries = mutableListOf<Boolean>()
         val context = LpSolveContext(onQuery = { query ->
             val model = query.model
@@ -99,7 +102,8 @@ class BacktrackSolverRepairTest {
             override fun isCancelled(): Boolean = ++polls >= 3
         }
 
-        BacktrackSolver(problem).openRepair(objective, BacktrackParams(), deferredPreparation = true).use { repair ->
+        BacktrackSolver(problem).openRepair(objective,
+            BacktrackParams(randomSeed = 0L), deferredPreparation = true).use { repair ->
             assertTrue(repair.prepare(ExecutionControl.Never, 10_000L))
             assertFalse(repair.beginExact(pins, 100L, cutoff, stop))
             assertTrue(repair.beginExact(pins, 100L, cutoff, ExecutionControl.Never))
@@ -117,7 +121,8 @@ class BacktrackSolverRepairTest {
         val pins = Assumptions.None.withInt(0, 2L).withInt(1, 1L).withInt(2, 3L)
         val cutoff = BigFraction.ofLong(4L)
 
-        BacktrackSolver(problem).openRepair(objective, BacktrackParams(), deferredPreparation = true).use { repair ->
+        BacktrackSolver(problem).openRepair(objective,
+            BacktrackParams(randomSeed = 0L), deferredPreparation = true).use { repair ->
             assertFalse(repair.prepare(ExecutionControl.Never, 1L))
             assertTrue(repair.prepare(ExecutionControl.Never, 10_000L))
             assertFalse(repair.beginExact(pins, 100L, cutoff, ExecutionControl.Never, work = 1L))
@@ -144,7 +149,7 @@ class BacktrackSolverRepairTest {
         ), numRealVars = 1, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0)).bake()
         val third = BigFraction.ofLong(3L).reciprocal()
         val epsilon = BigFraction.ofLong(1L shl 60).reciprocal()
-        val params = BacktrackParams(toleranceCheck = { true })
+        val params = BacktrackParams(randomSeed = 0L, toleranceCheck = { true })
 
         for (sign in listOf(-1L, 1L)) {
             val objective = LinearObjective(realCoefficients = doubleArrayOf(sign.toDouble()))
@@ -176,7 +181,7 @@ class BacktrackSolverRepairTest {
             ),
         ).bake()
         val objective = LinearObjective(intCoefficients = longArrayOf(-1L, 0L, 0L))
-        val params = BacktrackParams(integerRowLearning = true, valueSelector = IndomainMax)
+        val params = BacktrackParams(randomSeed = 0L, integerRowLearning = true, valueSelector = IndomainMax)
 
         BacktrackSolver(problem).openRepair(objective, params).use { repair ->
             val first = repair.repairStep(Assumptions.None.withInt(2, 7L), 1_000L, 100.0, ExecutionControl.Never)
@@ -223,7 +228,10 @@ class BacktrackSolverRepairTest {
                     ComponentCheck.Infeasible()
                 }
         }
-        val params = BacktrackParams(valueSelector = IndomainMax, componentFactory = { listOf(peerComponent()) })
+        val params = BacktrackParams(
+            randomSeed = 0L,
+            valueSelector = IndomainMax, componentFactory = { listOf(peerComponent()) },
+        )
         val solver = BacktrackSolver(problem)
 
         val fresh = solver.openRepair(objective, params).use { repair ->
@@ -281,7 +289,10 @@ class BacktrackSolverRepairTest {
                     ComponentCheck.Infeasible()
                 }
         }
-        val params = BacktrackParams(valueSelector = IndomainMax, componentFactory = { listOf(peerComponent()) })
+        val params = BacktrackParams(
+            randomSeed = 0L,
+            valueSelector = IndomainMax, componentFactory = { listOf(peerComponent()) },
+        )
         val solver = BacktrackSolver(problem)
 
         val fresh = solver.openRepair(objective, params).use { repair ->
@@ -327,7 +338,7 @@ class BacktrackSolverRepairTest {
         val problem = Problem(0, 1, arrayOf(IntDomain(value, value + 2L)), emptyArray()).bake()
         val cutoff = BigFraction.ofLong(value + 1L)
 
-        BacktrackSolver(problem).openRepair(objective, BacktrackParams()).use { repair ->
+        BacktrackSolver(problem).openRepair(objective, BacktrackParams(randomSeed = 0L)).use { repair ->
             repair.beginExact(Assumptions.None, 100L, cutoff, ExecutionControl.Never)
             val result = repair.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L)
 
@@ -341,7 +352,7 @@ class BacktrackSolverRepairTest {
         val third = BigFraction.ofLong(3L).reciprocal()
         val epsilon = BigFraction.ofLong(1L shl 60).reciprocal()
         val solver = BacktrackSolver(Problem(0, 0, emptyArray(), emptyArray()).bake())
-        solver.openRepair(LinearObjective(), BacktrackParams()).use { repair ->
+        solver.openRepair(LinearObjective(), BacktrackParams(randomSeed = 0L)).use { repair ->
             repair.beginExact(Assumptions.None, 100L, third, ExecutionControl.Never)
 
             assertFailsWith<IllegalArgumentException> {
@@ -368,7 +379,8 @@ class BacktrackSolverRepairTest {
             val epsilon = BigFraction.ofLong(1L shl 60).reciprocal()
             val first = if (compiled.maximize) 1L else 0L
             val second = 1L - first
-            BacktrackSolver(compiled.model.bake()).openRepair(objective, BacktrackParams()).use { repair ->
+            BacktrackSolver(compiled.model.bake()).openRepair(objective,
+                BacktrackParams(randomSeed = 0L)).use { repair ->
                 val cutoff = if (compiled.maximize) BigFraction.ofLong(-2L) + epsilon
                 else BigFraction.ofLong(3L) + epsilon
                 repair.beginExact(Assumptions(ints = mapOf(0 to first)), 100L, cutoff, ExecutionControl.Never)
@@ -394,7 +406,7 @@ class BacktrackSolverRepairTest {
         val model = Problem(0, 0, emptyArray(), emptyArray(), numRealVars = 1,
             realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(Double.POSITIVE_INFINITY)).bake()
         val objective = LinearObjective(realCoefficients = doubleArrayOf(-1.0))
-        BacktrackSolver(model).openRepair(objective, BacktrackParams()).use { repair ->
+        BacktrackSolver(model).openRepair(objective, BacktrackParams(randomSeed = 0L)).use { repair ->
             val step = repair.repairStep(Assumptions.None, 100L, -1.0, ExecutionControl.Never)
 
             assertEquals(TerminationReason.Unsupported, step.reason)
@@ -405,7 +417,7 @@ class BacktrackSolverRepairTest {
     fun `repair should resume the same fragment after a cancelled slice`() {
         val objective = LinearObjective(boolWeights = longArrayOf(-1L, -2L))
         val solver = BacktrackSolver(Problem(2, 0, emptyArray(), emptyArray()).bake())
-        solver.openRepair(objective, BacktrackParams()).use { repair ->
+        solver.openRepair(objective, BacktrackParams(randomSeed = 0L)).use { repair ->
             repair.begin(Assumptions.None, 100L, 0.0, ExecutionControl.Never)
 
             val paused = repair.runSlice(ExecutionControl { true }, Long.MAX_VALUE, 1L)
@@ -425,7 +437,7 @@ class BacktrackSolverRepairTest {
         val objective = LinearObjective(boolWeights = longArrayOf(-1L))
         val solver = BacktrackSolver(Problem(1, 0, emptyArray(), emptyArray()).bake())
         var cancelled = false
-        solver.openRepair(objective, BacktrackParams()).use { repair ->
+        solver.openRepair(objective, BacktrackParams(randomSeed = 0L)).use { repair ->
             repair.begin(Assumptions.None, 100L, 0.0, ExecutionControl { cancelled })
             cancelled = true
 
@@ -444,7 +456,7 @@ class BacktrackSolverRepairTest {
     fun `repair should reset an expired slice before reseeding a sibling scope`() {
         val objective = LinearObjective(boolWeights = longArrayOf(-1L, -2L))
         val solver = BacktrackSolver(Problem(2, 0, emptyArray(), emptyArray()).bake())
-        solver.openRepair(objective, BacktrackParams()).use { repair ->
+        solver.openRepair(objective, BacktrackParams(randomSeed = 0L)).use { repair ->
             repair.begin(Assumptions(mapOf(0 to false), emptyMap()), 100L, 0.0, ExecutionControl.Never)
             repair.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 0L)
 
@@ -461,7 +473,7 @@ class BacktrackSolverRepairTest {
         val solver = BacktrackSolver(Problem(1, 0, emptyArray(), emptyArray()).bake())
 
         for (invalid in listOf(1.0, Double.NaN)) {
-            solver.openRepair(objective, BacktrackParams()).use { repair ->
+            solver.openRepair(objective, BacktrackParams(randomSeed = 0L)).use { repair ->
                 assertNotNull(repair.repair(Assumptions.None, 100L, 0.0, ExecutionControl.Never))
                 assertFailsWith<IllegalArgumentException> {
                     repair.repair(Assumptions.None, 100L, invalid, ExecutionControl.Never)
@@ -479,7 +491,7 @@ class BacktrackSolverRepairTest {
         for (weight in listOf(-9_007_199_254_740_993L, cutoffAsLong)) {
             val objective = LinearObjective(boolWeights = longArrayOf(weight))
             val improvingSourceValues = listOf(0L, weight).filter { it < cutoffAsLong }
-            solver.openRepair(objective, BacktrackParams()).use { repair ->
+            solver.openRepair(objective, BacktrackParams(randomSeed = 0L)).use { repair ->
                 val sample = repair.repair(Assumptions.None, 100L, cutoff, ExecutionControl.Never)
                 if (improvingSourceValues.isEmpty()) {
                     assertNull(sample)
@@ -498,6 +510,7 @@ class BacktrackSolverRepairTest {
         val objective = LinearObjective(intCoefficients = longArrayOf(1L))
         val offers = ArrayList<Long>()
         val params = BacktrackParams(
+            randomSeed = 0L,
             valueSelector = IndomainMax,
             improvedSolutionSink = { sample, _ -> offers += sample.ints.single() },
         )
@@ -518,7 +531,7 @@ class BacktrackSolverRepairTest {
         )
         val problem = Problem(4, 0, emptyArray(), listOf(factor))
         val objective = LinearObjective(boolWeights = longArrayOf(10L, 5L, 8L, 3L))
-        val handle = BacktrackSolver(problem.bake()).openRepair(objective, BacktrackParams())
+        val handle = BacktrackSolver(problem.bake()).openRepair(objective, BacktrackParams(randomSeed = 0L))
 
         val a = handle.repair(
             Assumptions(mapOf(2 to false, 3 to false), emptyMap()),

@@ -81,7 +81,7 @@ class PreparedFactorProjectionsTest {
         val view = Problem(2, 0, emptyArray(), Array<Factor>(2) { factors[indices[it]].remap(mapping) })
         val projected = selected.projected(view, indices, mapping)
 
-        val results = BacktrackSolver(view.bake(projected)).enumerate(BacktrackParams()).toList()
+        val results = BacktrackSolver(view.bake(projected)).enumerate(BacktrackParams(randomSeed = 0L)).toList()
 
         val point = results.single()
         assertFalse(point.boolValue(0))
@@ -376,7 +376,8 @@ class PreparedFactorProjectionsTest {
         )
 
         val baked = source.bake(providers)
-        val witnesses = BacktrackSolver(baked).enumerate(BacktrackParams()).map { it.intValue(0) }.toSet()
+        val witnesses = BacktrackSolver(baked).enumerate(
+            BacktrackParams(randomSeed = 0L)).map { it.intValue(0) }.toSet()
 
         assertEquals(2L, baked.rootIntDomain(0).max)
         assertEquals(setOf(0L, 1L), witnesses)
@@ -485,7 +486,7 @@ class PreparedFactorProjectionsTest {
             },
         )
 
-        val witnesses = BacktrackSolver(source.bake(providers)).enumerate(BacktrackParams())
+        val witnesses = BacktrackSolver(source.bake(providers)).enumerate(BacktrackParams(randomSeed = 0L))
             .map { it.intValue(0) }.toSet()
 
         assertEquals(setOf(0L, 1L), witnesses)
@@ -532,7 +533,7 @@ class PreparedFactorProjectionsTest {
             },
         )
 
-        val result = BacktrackSolver(source.bake(providers)).solve(BacktrackParams())
+        val result = BacktrackSolver(source.bake(providers)).solve(BacktrackParams(randomSeed = 0L))
 
         assertEquals(TerminationReason.RepresentationDeclined, assertIs<SolveResult.Unknown>(result).reason)
     }
@@ -551,7 +552,7 @@ class PreparedFactorProjectionsTest {
         )
         val providers = FactorProjectionProviders(relaxation = RelaxationProjectionProvider { null })
 
-        val result = BacktrackSolver(source.bake(providers)).solve(BacktrackParams())
+        val result = BacktrackSolver(source.bake(providers)).solve(BacktrackParams(randomSeed = 0L))
         val point = assertIs<SolveResult.Sat>(result).assignment
 
         assertTrue(point.exactReals!!.single() >= BigFraction.ONE)
@@ -607,7 +608,8 @@ class PreparedFactorProjectionsTest {
         )
 
         val baked = view.bake(selected.projected(view, intArrayOf(0)))
-        val witnesses = BacktrackSolver(baked).enumerate(BacktrackParams()).map { it.intValue(0) }.toSet()
+        val witnesses = BacktrackSolver(baked).enumerate(
+            BacktrackParams(randomSeed = 0L)).map { it.intValue(0) }.toSet()
 
         assertEquals(2L, baked.rootIntDomain(0).max)
         assertEquals(setOf(0L, 1L), witnesses)

@@ -1057,11 +1057,14 @@ class Xcsp3GlobalsTest {
         val y = parsed.intVarNames.getValue("y")
         val baked = parsed.problem.bake()
         assertIs<SolveResult.Unsat>(
-            BacktrackSolver(baked).solve(BacktrackParams(assumptions = Assumptions(ints = mapOf(x to 0L, y to 0L)))),
+            BacktrackSolver(baked).solve(BacktrackParams(
+                randomSeed = 0L,
+                assumptions = Assumptions(ints = mapOf(x to 0L, y to 0L)),
+            )),
         )
         assertIs<SolveResult.Sat>(
             BacktrackSolver(baked).solve(
-                BacktrackParams(assumptions = Assumptions(ints = mapOf(x to 0L, y to 1_000_000_000L))),
+                BacktrackParams(randomSeed = 0L, assumptions = Assumptions(ints = mapOf(x to 0L, y to 1_000_000_000L))),
             ),
         )
 
@@ -1086,12 +1089,15 @@ class Xcsp3GlobalsTest {
         val presolvedBaked = completed.problem.bake()
         assertIs<SolveResult.Unsat>(
             BacktrackSolver(presolvedBaked).solve(
-                BacktrackParams(assumptions = Assumptions(ints = mapOf(x to 1_000_000_000L, y to 1_000_000_000L))),
+                BacktrackParams(
+                    randomSeed = 0L,
+                    assumptions = Assumptions(ints = mapOf(x to 1_000_000_000L, y to 1_000_000_000L)),
+                ),
             ),
         )
         assertIs<SolveResult.Sat>(
             BacktrackSolver(presolvedBaked).solve(
-                BacktrackParams(assumptions = Assumptions(ints = mapOf(x to 0L, y to 1_000_000_000L))),
+                BacktrackParams(randomSeed = 0L, assumptions = Assumptions(ints = mapOf(x to 0L, y to 1_000_000_000L))),
             ),
         )
     }
@@ -1117,11 +1123,14 @@ class Xcsp3GlobalsTest {
         val x = parsed.intVarNames.getValue("x")
         val y = parsed.intVarNames.getValue("y")
         val baked = parsed.problem.bake()
-        val sat = assertIs<SolveResult.Sat>(BacktrackSolver(baked).solve()).assignment
+        val sat = assertIs<SolveResult.Sat>(BacktrackSolver(baked).solve(BacktrackParams(randomSeed = 0L))).assignment
         assertEquals(1_000_000_000L, sat.intValue(x))
         assertEquals(1_000_000_001L, sat.intValue(y))
         assertIs<SolveResult.Unsat>(
-            BacktrackSolver(baked).solve(BacktrackParams(assumptions = Assumptions(ints = mapOf(x to 1_000_000_001L)))),
+            BacktrackSolver(baked).solve(BacktrackParams(
+                randomSeed = 0L,
+                assumptions = Assumptions(ints = mapOf(x to 1_000_000_001L)),
+            )),
         )
 
         val ls = assertIs<SolveResult.Sat>(
@@ -1160,7 +1169,8 @@ class Xcsp3GlobalsTest {
 
         val x = parsed.intVarNames.getValue("x")
         val y = parsed.intVarNames.getValue("y")
-        val sat = assertIs<SolveResult.Sat>(BacktrackSolver(completed.problem.bake()).solve()).assignment
+        val sat = assertIs<SolveResult.Sat>(BacktrackSolver(completed.problem.bake())
+            .solve(BacktrackParams(randomSeed = 0L))).assignment
         assertEquals(1L, sat.intValue(x))
         assertEquals(2L, sat.intValue(y))
     }
@@ -1175,10 +1185,16 @@ class Xcsp3GlobalsTest {
         val x = parsed.intVarNames.getValue("x")
         val baked = parsed.problem.bake()
         assertIs<SolveResult.Sat>(
-            BacktrackSolver(baked).solve(BacktrackParams(assumptions = Assumptions(ints = mapOf(x to -1L)))),
+            BacktrackSolver(baked).solve(BacktrackParams(
+                randomSeed = 0L,
+                assumptions = Assumptions(ints = mapOf(x to -1L)),
+            )),
         )
         assertIs<SolveResult.Sat>(
-            BacktrackSolver(baked).solve(BacktrackParams(assumptions = Assumptions(ints = mapOf(x to 0L)))),
+            BacktrackSolver(baked).solve(BacktrackParams(
+                randomSeed = 0L,
+                assumptions = Assumptions(ints = mapOf(x to 0L)),
+            )),
         )
     }
 }

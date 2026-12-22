@@ -43,7 +43,7 @@ class SearchTest {
     @Test
     fun `pooled point replay keeps precedence over alternative ordering`() {
         for (replay in listOf(false, true)) {
-            val params = BacktrackParams(variableSelector = InputOrder, valueSelector = IndomainMin)
+            val params = BacktrackParams(randomSeed = 0L, variableSelector = InputOrder, valueSelector = IndomainMin)
             val brancher = BacktrackBrancher(PropagationSession(problemOf(IntDomain(0, 10))), params,
                 sink = null, branching = object : BacktrackBranching {
                     override fun orderAlternatives(
@@ -71,7 +71,7 @@ class SearchTest {
     fun `branch observers receive accepted decisions at their committed depth`() {
         val attempts = ArrayList<SearchDecision>()
         val commits = ArrayList<Pair<SearchDecision, Int>>()
-        val params = BacktrackParams(variableSelector = InputOrder, valueSelector = IndomainMin,
+        val params = BacktrackParams(randomSeed = 0L, variableSelector = InputOrder, valueSelector = IndomainMin,
             componentFactory = { listOf(object : SearchComponent {}) },
             branchObserver = object : SearchBranchAttemptObserver {
                 override fun onAttempt(decision: SearchDecision, context: SearchContext) {
@@ -93,7 +93,7 @@ class SearchTest {
     fun `refuted branch attempts supply no commit callback`() {
         val attempts = ArrayList<SearchDecision>()
         val commits = ArrayList<SearchDecision>()
-        val params = BacktrackParams(variableSelector = InputOrder, valueSelector = IndomainMin,
+        val params = BacktrackParams(randomSeed = 0L, variableSelector = InputOrder, valueSelector = IndomainMin,
             componentFactory = {
                 listOf(object : SearchComponent {
                     override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult =
@@ -120,7 +120,7 @@ class SearchTest {
     fun `an interrupted branch assertion supplies no commit callback`() {
         var cancelled = false
         val commits = ArrayList<SearchDecision>()
-        val params = BacktrackParams(variableSelector = InputOrder, valueSelector = IndomainMin,
+        val params = BacktrackParams(randomSeed = 0L, variableSelector = InputOrder, valueSelector = IndomainMin,
             componentFactory = {
                 listOf(object : SearchComponent {
                     override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult =
@@ -158,7 +158,7 @@ class SearchTest {
 
         CpSatisfactionTraversal(
             problemOf(IntDomain(0, 1)).bake(),
-            BacktrackParams(clauseExchange = exchange),
+            BacktrackParams(randomSeed = 0L, clauseExchange = exchange),
             sink = null,
             solveContext = LpSolveContext.Production,
             slice = TraversalSlice(pauses = { true }, beforeBranch = { true }),

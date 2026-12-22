@@ -322,7 +322,10 @@ class QuadraticIntegerOptimizationTest {
         val i = QuadraticVariable.Int(SourceIntId(0))
         val objective = QuadraticObjectiveSpec(listOf(QuadraticObjectiveTerm(QuadraticCoefficient.ONE, i, i)))
         val params = NonlinearIntegerTheoryParams(polynomial = PolynomialTheoryParams(
-            strategy = PolynomialStrategyParams(backtrack = BacktrackParams(nodeBudget = NodeBudget(1))),
+            strategy = PolynomialStrategyParams(backtrack = BacktrackParams(
+                randomSeed = 0L,
+                nodeBudget = NodeBudget(1),
+            )),
         ))
 
         val result = OpenTheoryPipeline.minimize(source.pipelineRequest(), objective, params, FiniteEngine.BACKTRACK)

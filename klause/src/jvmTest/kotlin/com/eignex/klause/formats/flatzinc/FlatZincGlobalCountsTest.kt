@@ -1,5 +1,6 @@
 package com.eignex.klause.formats.flatzinc
 
+import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.propagation.bake
 import org.junit.runner.RunWith
@@ -32,7 +33,8 @@ class FlatZincGlobalCountsTest(private val constraint: String, private val expec
     fun `occurrence comparisons should preserve wide constants and empty arrays`() {
         val program = parseFlatZinc("constraint $constraint; solve satisfy;", exactFloats = true)
 
-        val samples = BacktrackSolver(program.sourceProgram.problem.bake()).enumerate().toList()
+        val samples = BacktrackSolver(program.sourceProgram.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L))
+            .toList()
 
         assertEquals(expected, samples.size)
     }

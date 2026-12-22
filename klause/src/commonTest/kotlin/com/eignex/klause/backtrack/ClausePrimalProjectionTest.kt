@@ -34,7 +34,7 @@ class ClausePrimalProjectionTest {
             ).projection,
         )
 
-        val result = BacktrackSolver(prepared.problem).minimize(LinearObjective(), BacktrackParams())
+        val result = BacktrackSolver(prepared.problem).minimize(LinearObjective(), BacktrackParams(randomSeed = 0L))
         val sample = prepared.lift((result as MinimizeResult.WithSample).sample)
 
         assertTrue(!sample.bools[0])

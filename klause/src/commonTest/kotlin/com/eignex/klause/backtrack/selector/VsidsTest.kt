@@ -60,7 +60,10 @@ class VsidsTest {
             )
 
             val result = BacktrackSolver(problem.bake()).solve(
-                BacktrackParams(variableSelector = selector, valueSelector = IndomainMax, nativeSat = nativeSat),
+                BacktrackParams(
+                    randomSeed = 0L,
+                    variableSelector = selector, valueSelector = IndomainMax, nativeSat = nativeSat,
+                ),
             )
 
             assertIs<SolveResult.Sat>(result)
@@ -77,7 +80,7 @@ class VsidsTest {
             intDomains = emptyArray(),
             factors = arrayOf<Factor>(Clause(intArrayOf(Lit.make(0, true)))),
         )
-        val r1 = BacktrackSolver(p1.bake()).solve(BacktrackParams(variableSelector = vsids))
+        val r1 = BacktrackSolver(p1.bake()).solve(BacktrackParams(randomSeed = 0L, variableSelector = vsids))
         assertIs<SolveResult.Sat>(r1)
 
         val p2 = Problem(
@@ -86,7 +89,7 @@ class VsidsTest {
             intDomains = emptyArray(),
             factors = arrayOf<Factor>(Clause(intArrayOf(Lit.make(6, true)))),
         )
-        val r2 = BacktrackSolver(p2.bake()).solve(BacktrackParams(variableSelector = vsids))
+        val r2 = BacktrackSolver(p2.bake()).solve(BacktrackParams(randomSeed = 0L, variableSelector = vsids))
         assertIs<SolveResult.Sat>(r2)
         assertEquals(true, r2.assignment.bools[6])
     }

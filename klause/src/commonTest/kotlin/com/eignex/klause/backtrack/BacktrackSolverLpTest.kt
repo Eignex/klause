@@ -37,7 +37,10 @@ class BacktrackSolverLpTest : RuntimeInitializedTest() {
         )
 
         val result = BacktrackSolver(problem.bake()).solve(
-            BacktrackParams(lpPlan = LpPlan(bounding = true, variableShaving = true), maxDecisions = 1),
+            BacktrackParams(
+                randomSeed = 0L,
+                lpPlan = LpPlan(bounding = true, variableShaving = true), maxDecisions = 1,
+            ),
         )
 
         val sat = assertIs<SolveResult.Sat>(result)
@@ -60,7 +63,7 @@ class BacktrackSolverLpTest : RuntimeInitializedTest() {
             realUpper = doubleArrayOf(2.0),
         )
         val search = BacktrackSolver(problem.bake()).resumableSolve(
-            BacktrackParams(lpConfig = LpConfig.AGGRESSIVE, lpPlan = LpPlan(variableShaving = true)),
+            BacktrackParams(randomSeed = 0L, lpConfig = LpConfig.AGGRESSIVE, lpPlan = LpPlan(variableShaving = true)),
         )
 
         search.use {
@@ -83,6 +86,7 @@ class BacktrackSolverLpTest : RuntimeInitializedTest() {
 
         val result = BacktrackSolver(problem.bake()).solve(
             BacktrackParams(
+                randomSeed = 0L,
                 lpPlan = LpPlan(
                     bounding = true,
                     cuts = true,
@@ -104,7 +108,7 @@ class BacktrackSolverLpTest : RuntimeInitializedTest() {
     fun `the relaxation should refute an integer infeasible system`() {
         assertIs<SolveResult.Unsat>(
             BacktrackSolver(unsatisfiableSystem().bake())
-                .solve(BacktrackParams(lpConfig = LpConfig.AGGRESSIVE, maxDecisions = 200_000L)),
+                .solve(BacktrackParams(randomSeed = 0L, lpConfig = LpConfig.AGGRESSIVE, maxDecisions = 200_000L)),
         )
     }
 
@@ -131,7 +135,10 @@ class BacktrackSolverLpTest : RuntimeInitializedTest() {
         )
 
         val result = BacktrackSolver(problem.bake()).solve(
-            BacktrackParams(lpPlan = LpPlan(bounding = true), lpConfig = LpConfig.AGGRESSIVE, maxDecisions = 200L),
+            BacktrackParams(
+                randomSeed = 0L,
+                lpPlan = LpPlan(bounding = true), lpConfig = LpConfig.AGGRESSIVE, maxDecisions = 200L,
+            ),
         )
 
         assertIs<SolveResult.Unsat>(result)
@@ -158,7 +165,10 @@ class BacktrackSolverLpTest : RuntimeInitializedTest() {
         )
 
         val result = BacktrackSolver(problem.bake()).solve(
-            BacktrackParams(lpPlan = LpPlan(bounding = true), lpConfig = LpConfig.AGGRESSIVE, maxDecisions = 200L),
+            BacktrackParams(
+                randomSeed = 0L,
+                lpPlan = LpPlan(bounding = true), lpConfig = LpConfig.AGGRESSIVE, maxDecisions = 200L,
+            ),
         )
 
         assertIs<SolveResult.Unsat>(result)
@@ -180,7 +190,7 @@ class BacktrackSolverLpTest : RuntimeInitializedTest() {
         )
 
         val result = BacktrackSolver(problem.bake()).solve(
-            BacktrackParams(lpConfig = LpConfig.AUTO, maxDecisions = 50L),
+            BacktrackParams(randomSeed = 0L, lpConfig = LpConfig.AUTO, maxDecisions = 50L),
         )
 
         val sat = assertIs<SolveResult.Sat>(result)

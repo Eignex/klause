@@ -135,7 +135,7 @@ class SmtLibAdmissionTest {
                 "(assert (= (+ x1 x2) 9)) (assert (= x1 (* 3 x3))) (assert (= x2 (* 6 x4)))",
         )
 
-        val result = BacktrackSolver.source(source.model).solve()
+        val result = BacktrackSolver.source(source.model).solve(BacktrackParams(randomSeed = 0L))
 
         val witness = assertIs<OpenTheoryResult.Sat>(result).assignment
         val values = source.intVarNames.mapValues { (_, id) -> witness.intValue(id).toLong() }
@@ -239,7 +239,7 @@ class SmtLibAdmissionTest {
         )
         val source = (input)
 
-        val result = BacktrackSolver.source(source.model).solve()
+        val result = BacktrackSolver.source(source.model).solve(BacktrackParams(randomSeed = 0L))
 
         val witness = assertIs<OpenTheoryResult.Sat>(result).assignment
         assertTrue(source.model.factors.any { it is Product && it.isMixed })
@@ -283,7 +283,8 @@ class SmtLibAdmissionTest {
         val invocation = SourceSetup.prepare(SourceSetupRequest(source.source, ExecutionOperation.SATISFY,
             FiniteEngine.BACKTRACK))
         val result = SourceSetup.execute(SourceExecutionRequest(invocation,
-            finiteRequest = { FiniteSolveRequest(it, SourceFiniteControls.Backtrack(BacktrackParams())) }))
+            finiteRequest = { FiniteSolveRequest(it, SourceFiniteControls.Backtrack(
+                BacktrackParams(randomSeed = 0L))) }))
 
         val route = assertIs<SourceProblemRoute.Finite>(invocation.route)
         assertSame(source.model, route.preparedPlan.originalSource)
@@ -491,7 +492,7 @@ class SmtLibAdmissionTest {
         )
 
         assertIs<Problem>(input.source.originalSource)
-        assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(input.model).solve())
+        assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(input.model).solve(BacktrackParams(randomSeed = 0L)))
     }
 
     @Test
@@ -500,7 +501,7 @@ class SmtLibAdmissionTest {
             val input = admitSmt("(declare-const pi $sort) (assert (= pi $value)) (check-sat)")
             val source = (input)
 
-            val result = BacktrackSolver.source(source.model).solve()
+            val result = BacktrackSolver.source(source.model).solve(BacktrackParams(randomSeed = 0L))
 
             val witness = assertIs<OpenTheoryResult.Sat>(result).assignment
             val actual = when (sort) {
@@ -521,7 +522,7 @@ class SmtLibAdmissionTest {
             )
             val source = (input)
 
-            val result = BacktrackSolver.source(source.model).solve()
+            val result = BacktrackSolver.source(source.model).solve(BacktrackParams(randomSeed = 0L))
 
             val witness = assertIs<OpenTheoryResult.Sat>(result).assignment
             assertEquals("2", witness.intValue(source.intVarNames.getValue("x")))

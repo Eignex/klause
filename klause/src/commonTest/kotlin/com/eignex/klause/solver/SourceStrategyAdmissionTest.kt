@@ -39,10 +39,13 @@ class SourceStrategyAdmissionTest {
         )
         val strategy = BacktrackSolver.source(source)
 
-        val result = strategy.solve(BacktrackParams(assumptions = Assumptions(bools = mapOf(0 to true))))
+        val result = strategy.solve(BacktrackParams(
+            randomSeed = 0L,
+            assumptions = Assumptions(bools = mapOf(0 to true)),
+        ))
 
         assertEquals(TerminationReason.Unsupported, assertIs<OpenTheoryResult.Unknown>(result).reason)
-        assertIs<OpenTheoryResult.Sat>(strategy.solve())
+        assertIs<OpenTheoryResult.Sat>(strategy.solve(BacktrackParams(randomSeed = 0L)))
     }
 
     @Test
@@ -73,8 +76,8 @@ class SourceStrategyAdmissionTest {
                 val common = PolynomialTheoryParams(strategy = PolynomialStrategyParams(assumptions = assumptions))
                 val native = PolynomialTheoryParams(
                     strategy = PolynomialStrategyParams(
-                        backtrack = BacktrackParams(assumptions = assumptions),
-                        localSearch = LocalSearchParams(assumptions = assumptions),
+                        backtrack = BacktrackParams(randomSeed = 0L, assumptions = assumptions),
+                        localSearch = LocalSearchParams(randomSeed = 0L, assumptions = assumptions),
                     ),
                 )
                 for (params in listOf(common, native)) {
@@ -132,7 +135,7 @@ class SourceStrategyAdmissionTest {
         var calls = 0
 
         val result = BacktrackSolver.source(source).solve(
-            BacktrackParams(toleranceCheck = {
+            BacktrackParams(randomSeed = 0L, toleranceCheck = {
                 calls++
                 true
             }),
@@ -156,7 +159,7 @@ class SourceStrategyAdmissionTest {
         var calls = 0
         val params = PolynomialTheoryParams(
             strategy = PolynomialStrategyParams(
-                backtrack = BacktrackParams(componentFactory = {
+                backtrack = BacktrackParams(randomSeed = 0L, componentFactory = {
                     calls++
                     emptyList()
                 }),
@@ -184,7 +187,7 @@ class SourceStrategyAdmissionTest {
             realUpper = doubleArrayOf(1.0, 0.0),
         )
         var calls = 0
-        val params = LocalSearchParams(onEvent = { calls++ })
+        val params = LocalSearchParams(randomSeed = 0L, onEvent = { calls++ })
         val strategy = LocalSearchSolver.source(source)
 
         val solve = strategy.solve(params)

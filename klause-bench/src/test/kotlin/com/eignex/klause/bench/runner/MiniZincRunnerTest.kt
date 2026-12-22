@@ -29,7 +29,7 @@ class MiniZincRunnerTest {
         @JvmStatic
         fun initializeParser() {
             val problem = parseFlatZinc("var 0..2: x; solve satisfy;").problem
-            BacktrackSolver(problem.bake()).openEnumerate(BacktrackParams()).use { it.next() }
+            BacktrackSolver(problem.bake()).openEnumerate(BacktrackParams(randomSeed = 0L)).use { it.next() }
         }
     }
 

@@ -20,7 +20,7 @@ class RootLearnedRetirementTest {
             session.addLearnedClause(Clause(intArrayOf(0, 2)), 9)
             val retirement = RootLearnedRetirement()
             val spending = InprocessingSpending(InprocessingKind.Root)
-            val params = BacktrackParams(inprocessingRootWork = 256L)
+            val params = BacktrackParams(randomSeed = 0L, inprocessingRootWork = 256L)
             spending.run(session, params, null) { budget ->
                 assertEquals(LearnedRetirementStatus.Captured,
                     retirement.capture(session, 0, session.learnedRetirementGeneration, params, budget))
@@ -52,7 +52,7 @@ class RootLearnedRetirementTest {
             session.addLearnedClause(Clause(intArrayOf(0, 2)), 9)
             val retirement = RootLearnedRetirement()
             val spending = InprocessingSpending(InprocessingKind.Root)
-            val params = BacktrackParams(inprocessingRootWork = 256L)
+            val params = BacktrackParams(randomSeed = 0L, inprocessingRootWork = 256L)
             spending.run(session, params, null) { budget ->
                 assertEquals(LearnedRetirementStatus.Captured,
                     retirement.capture(session, 0, session.learnedRetirementGeneration, params, budget))
@@ -87,7 +87,7 @@ class RootLearnedRetirementTest {
             session.addLearnedClause(Clause(intArrayOf(4, 6)), 9)
             val retirement = RootLearnedRetirement()
             val spending = InprocessingSpending(InprocessingKind.Root)
-            val params = BacktrackParams(inprocessingRootWork = 256L)
+            val params = BacktrackParams(randomSeed = 0L, inprocessingRootWork = 256L)
             for (index in 0..1) {
                 spending.run(session, params, null) { budget ->
                     assertEquals(LearnedRetirementStatus.Captured,
@@ -122,7 +122,7 @@ class RootLearnedRetirementTest {
                 session.addLearnedClause(Clause(intArrayOf(0, 2)), 9)
                 val retirement = RootLearnedRetirement()
                 val spending = InprocessingSpending(InprocessingKind.Root)
-                val params = BacktrackParams(inprocessingRootWork = grant)
+                val params = BacktrackParams(randomSeed = 0L, inprocessingRootWork = grant)
                 val before = session.work
 
                 spending.run(session, params, null) { budget ->
@@ -148,7 +148,7 @@ class RootLearnedRetirementTest {
             session.addLearnedClause(Clause(intArrayOf(4, 6)), 9)
             val retirement = RootLearnedRetirement()
             val spending = InprocessingSpending(InprocessingKind.Root)
-            val params = BacktrackParams(inprocessingRootWork = 256L)
+            val params = BacktrackParams(randomSeed = 0L, inprocessingRootWork = 256L)
             for (index in 0..1) {
                 spending.run(session, params, null) { budget ->
                     assertEquals(LearnedRetirementStatus.Captured,
@@ -189,7 +189,7 @@ class RootLearnedRetirementTest {
             session.addLearnedClause(Clause(intArrayOf(0, 2)), 9)
             val retirement = RootLearnedRetirement()
             val spending = InprocessingSpending(InprocessingKind.Root)
-            val params = BacktrackParams(inprocessingRootWork = 256L)
+            val params = BacktrackParams(randomSeed = 0L, inprocessingRootWork = 256L)
             val before = session.work
 
             spending.run(session, params, null, containingWork = 10L) { budget ->
@@ -212,7 +212,7 @@ class RootLearnedRetirementTest {
             session.addLearnedClause(Clause(intArrayOf(0, 2)), 9)
             val retirement = RootLearnedRetirement()
             val spending = InprocessingSpending(InprocessingKind.Root)
-            val params = BacktrackParams(inprocessingRootWork = 256L)
+            val params = BacktrackParams(randomSeed = 0L, inprocessingRootWork = 256L)
             spending.run(session, params, null) { budget ->
                 assertEquals(LearnedRetirementStatus.Captured,
                     retirement.capture(session, 0, session.learnedRetirementGeneration, params, budget))

@@ -85,7 +85,7 @@ class IntBitChannelTest {
         val ch = IntBitChannel.channel(base, intArrayOf(0))
         assertEquals(3, ch.bitsPerVar[0].size)
 
-        val values = BacktrackSolver(ch.problem).enumerate(BacktrackParams()).map { it.ints[0] }.toList()
+        val values = BacktrackSolver(ch.problem).enumerate(BacktrackParams(randomSeed = 0L)).map { it.ints[0] }.toList()
         assertEquals((0L..5L).toList().sorted(), values.sorted())
         assertEquals(6, values.size)
     }

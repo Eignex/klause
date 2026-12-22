@@ -433,7 +433,7 @@ class ResumableMinimizeTest {
         ), numRealVars = 1, realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY)).bake(FactorProjectionProviders.Default)
         val objective = LinearObjective(realCoefficients = doubleArrayOf(-1.0))
-        val params = BacktrackParams(toleranceCheck = FiniteSourceAcceptance({ false }, true),
+        val params = BacktrackParams(randomSeed = 0L, toleranceCheck = FiniteSourceAcceptance({ false }, true),
             lpPlan = LpPlan(componentSplit = false))
 
         val result = BacktrackSolver(problem).resumable(objective, params).use { search ->
@@ -450,7 +450,7 @@ class ResumableMinimizeTest {
         val solver = BacktrackSolver(Problem(2, 0, emptyArray(), emptyArray()).bake())
         val stream = solver.openImprovements(
             LinearObjective(boolWeights = longArrayOf(-1, -1)),
-            BacktrackParams(componentFactory = {
+            BacktrackParams(randomSeed = 0L, componentFactory = {
                 List(2) { index ->
                     object : com.eignex.klause.solver.search.SearchComponent, AutoCloseable {
                         override fun close() {
@@ -485,7 +485,7 @@ class ResumableMinimizeTest {
         val objective = LinearObjective(boolWeights = longArrayOf(1))
         val search = BacktrackSolver(problem).resumable(
             objective,
-            BacktrackParams(componentFactory = { listOf(component) }),
+            BacktrackParams(randomSeed = 0L, componentFactory = { listOf(component) }),
         )
         assertEquals(0, batches)
         assertTrue(search.preparationPending)
@@ -522,7 +522,7 @@ class ResumableMinimizeTest {
 
         val result = BacktrackSolver(problem.bake()).minimize(
             LinearObjective(boolWeights = longArrayOf(-1, 0)),
-            BacktrackParams(variableSelector = selector, valueSelector = IndomainMax),
+            BacktrackParams(randomSeed = 0L, variableSelector = selector, valueSelector = IndomainMax),
         )
 
         assertIs<MinimizeResult.Optimal>(result)
@@ -535,7 +535,8 @@ class ResumableMinimizeTest {
         val objective = LinearObjective(boolWeights = longArrayOf(-1L))
         val solver = BacktrackSolver(Problem(1, 0, emptyArray(), emptyArray()).bake())
 
-        ResumableMinimize(solver, objective, BacktrackParams(), pausable = false, rebindable = true).use { search ->
+        ResumableMinimize(solver, objective,
+            BacktrackParams(randomSeed = 0L), pausable = false, rebindable = true).use { search ->
             repeat(3) {
                 if (it > 0) search.rebind(Assumptions.None, 100L)
                 val result = assertIs<MinimizeResult.Optimal>(
@@ -610,6 +611,7 @@ class ResumableMinimizeTest {
         val problem = Problem(0, 1, arrayOf(IntDomain(0, 10)), emptyArray()).bake()
         val objective = LinearObjective(intCoefficients = longArrayOf(1L))
         val params = BacktrackParams(
+            randomSeed = 0L,
             variableSelector = selector,
             valueSelector = IndomainMin,
             lpPlan = LpPlan(bounding = false),
@@ -635,6 +637,7 @@ class ResumableMinimizeTest {
         val problem = Problem(0, 1, arrayOf(IntDomain(0, 10)), emptyArray()).bake()
         val objective = LinearObjective(intCoefficients = longArrayOf(1L))
         val params = BacktrackParams(
+            randomSeed = 0L,
             valueSelector = SolutionGuided(IndomainMin),
             solutionPhasing = true,
             lpPlan = LpPlan(bounding = false),
@@ -657,6 +660,7 @@ class ResumableMinimizeTest {
         val problem = Problem(0, 1, arrayOf(IntDomain(0, 10)), emptyArray()).bake()
         val objective = LinearObjective(intCoefficients = longArrayOf(1L))
         val params = BacktrackParams(
+            randomSeed = 0L,
             valueSelector = IndomainMin,
             lubyRestartBase = 10L,
             lpPlan = LpPlan(bounding = false),
@@ -679,6 +683,7 @@ class ResumableMinimizeTest {
         val problem = Problem(0, 1, arrayOf(IntDomain(0, 10)), emptyArray()).bake()
         val objective = LinearObjective(intCoefficients = longArrayOf(1L))
         val params = BacktrackParams(
+            randomSeed = 0L,
             valueSelector = IndomainMin,
             lpPlan = LpPlan(bounding = false),
             objectiveBoundSupplier = { 5.0 },
@@ -977,7 +982,10 @@ class ResumableMinimizeTest {
         val values = listOf(-9_007_199_254_740_992L, -9_007_199_254_740_993L)
         val problem = Problem(0, 1, arrayOf(IntDomain(values.min(), values.max())), emptyArray()).bake()
         val objective = LinearObjective(intCoefficients = longArrayOf(1L))
-        val params = BacktrackParams(valueSelector = IndomainMax, objectiveBoundSupplier = { Double.POSITIVE_INFINITY })
+        val params = BacktrackParams(
+            randomSeed = 0L,
+            valueSelector = IndomainMax, objectiveBoundSupplier = { Double.POSITIVE_INFINITY },
+        )
 
         ResumableMinimize(
             BacktrackSolver(problem),
@@ -1124,7 +1132,7 @@ class ResumableMinimizeTest {
 
         val result = BacktrackSolver(problem.bake()).minimize(
             LinearObjective(intCoefficients = longArrayOf(0, 0, 0, 0, 0, 0, 1)),
-            BacktrackParams(lpConfig = LpConfig.OFF, maxDecisions = 1L),
+            BacktrackParams(randomSeed = 0L, lpConfig = LpConfig.OFF, maxDecisions = 1L),
         )
 
         assertEquals(0.0, assertIs<MinimizeResult.Infeasible>(result).stats.search.nodes.sum)
@@ -1162,7 +1170,7 @@ class ResumableMinimizeTest {
     fun `an incumbent ahead of the external cutoff should retain its proved exhaustion bound`() {
         val gap = OptimalityGap(gapFixtureTolerance, integral = true)
         val problem = Problem(0, 1, arrayOf(IntDomain(999_960L, 2_000_000L)), emptyArray()).bake()
-        val params = BacktrackParams(valueSelector = IndomainMax, optimalityGap = gap,
+        val params = BacktrackParams(randomSeed = 0L, valueSelector = IndomainMax, optimalityGap = gap,
             objectiveBoundSupplier = { 1_000_100.0 })
 
         val bound = ResumableMinimize(
@@ -1189,6 +1197,7 @@ class ResumableMinimizeTest {
         ).bake()
         val preparedSession = PropagationSession(problem)
         val params = BacktrackParams(
+            randomSeed = 0L,
             variableSelector = InputOrder,
             valueSelector = IndomainMax,
             lpConfig = LpConfig.OFF,
@@ -1219,7 +1228,7 @@ class ResumableMinimizeTest {
     ): MinimizeResult.Optimal {
         val problem = Problem(0, 1, arrayOf(IntDomain(domain.first, domain.last)), emptyArray()).bake()
         val objective = LinearObjective(intCoefficients = longArrayOf(1L))
-        val params = BacktrackParams(valueSelector = IndomainMax, optimalityGap = gap)
+        val params = BacktrackParams(randomSeed = 0L, valueSelector = IndomainMax, optimalityGap = gap)
         return ResumableMinimize(
             BacktrackSolver(problem), objective, params, pausable = false,
             initialCandidate = Sample(BooleanArray(0), longArrayOf(start)),

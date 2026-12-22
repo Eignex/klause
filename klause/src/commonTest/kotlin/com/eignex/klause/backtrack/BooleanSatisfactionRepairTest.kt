@@ -35,7 +35,7 @@ class BooleanSatisfactionRepairTest {
                 IntArray(3) { bit -> Lit.make(bit + 2, mask and (1 shl bit) != 0) })
         }).bake()
         for (native in listOf(false, true)) {
-            val params = BacktrackParams(nativeSat = native, lubyRestartBase = 1L,
+            val params = BacktrackParams(randomSeed = 0L, nativeSat = native, lubyRestartBase = 1L,
                 variableSelector = InputOrder,
                 valueSelector = IndomainMin)
             BacktrackSolver(guarded).openBooleanProof(params).use { search ->
@@ -66,7 +66,7 @@ class BooleanSatisfactionRepairTest {
                 IntArray(3) { bit -> Lit.make(bit + 2, mask and (1 shl bit) != 0) })
         }).bake()
         for (native in listOf(false, true)) {
-            val params = BacktrackParams(nativeSat = native, lubyRestartBase = 1L,
+            val params = BacktrackParams(randomSeed = 0L, nativeSat = native, lubyRestartBase = 1L,
                 variableSelector = InputOrder, valueSelector = IndomainMin)
             BacktrackSolver(guarded).openBooleanProof(params).use { search ->
                 search.begin(Assumptions(bools = mapOf(1 to true)), Long.MAX_VALUE,
@@ -93,7 +93,10 @@ class BooleanSatisfactionRepairTest {
     @Test
     fun `an unpinned first query should remain reusable after completion`() {
         for (native in listOf(false, true)) {
-            BacktrackSolver(problem).openBooleanProof(BacktrackParams(nativeSat = native)).use { search ->
+            BacktrackSolver(problem).openBooleanProof(BacktrackParams(
+                randomSeed = 0L,
+                nativeSat = native,
+            )).use { search ->
                 search.begin(Assumptions.None, Long.MAX_VALUE, Double.POSITIVE_INFINITY, ExecutionControl.Never)
                 val first = search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 5000L)
                 val sample = assertNotNull(first.sample)
@@ -113,7 +116,7 @@ class BooleanSatisfactionRepairTest {
     fun `a root witness should survive an exhausted containing quota`() {
         for (native in listOf(false, true)) {
             val budget = NodeBudget(0L)
-            val params = BacktrackParams(nativeSat = native, nodeBudget = budget)
+            val params = BacktrackParams(randomSeed = 0L, nativeSat = native, nodeBudget = budget)
             BacktrackSolver(problem).openBooleanProof(params).use { search ->
                 search.begin(Assumptions(bools = mapOf(0 to true, 1 to false)), Long.MAX_VALUE,
                     Double.POSITIVE_INFINITY, ExecutionControl.Never)
@@ -128,7 +131,7 @@ class BooleanSatisfactionRepairTest {
 
     @Test
     fun `sibling queries should reuse constructor root work`() {
-        BacktrackSolver(problem).openBooleanProof(BacktrackParams(nativeSat = false)).use { search ->
+        BacktrackSolver(problem).openBooleanProof(BacktrackParams(randomSeed = 0L, nativeSat = false)).use { search ->
             val root = search.stats.search.rootPropagationWork.sum
             assertTrue(root > 0.0)
             for (value in listOf(false, true)) {
@@ -148,7 +151,7 @@ class BooleanSatisfactionRepairTest {
         }).bake()
         for (native in listOf(false, true)) {
             val budget = NodeBudget(1L)
-            val params = BacktrackParams(nativeSat = native, nodeBudget = budget)
+            val params = BacktrackParams(randomSeed = 0L, nativeSat = native, nodeBudget = budget)
             BacktrackSolver(contradiction).openBooleanProof(params).use { search ->
                 for (value in listOf(false, true)) {
                     search.begin(Assumptions(bools = mapOf(0 to value)), Long.MAX_VALUE,
@@ -167,7 +170,10 @@ class BooleanSatisfactionRepairTest {
     @Test
     fun `a cancelled condition should not prevent a later sibling query`() {
         for (native in listOf(false, true)) {
-            BacktrackSolver(problem).openBooleanProof(BacktrackParams(nativeSat = native)).use { search ->
+            BacktrackSolver(problem).openBooleanProof(BacktrackParams(
+                randomSeed = 0L,
+                nativeSat = native,
+            )).use { search ->
                 search.begin(Assumptions(bools = mapOf(0 to false)), Long.MAX_VALUE,
                     Double.POSITIVE_INFINITY, ExecutionControl { true })
                 val cancelled = search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 5000L)
@@ -185,7 +191,7 @@ class BooleanSatisfactionRepairTest {
 
     @Test
     fun `finite objective cutoffs should decline instead of being ignored`() {
-        BacktrackSolver(problem).openBooleanProof(BacktrackParams()).use { search ->
+        BacktrackSolver(problem).openBooleanProof(BacktrackParams(randomSeed = 0L)).use { search ->
             assertFailsWith<IllegalArgumentException> {
                 search.begin(Assumptions.None, Long.MAX_VALUE, 0.0, ExecutionControl.Never)
             }
@@ -198,7 +204,7 @@ class BooleanSatisfactionRepairTest {
             Clause(IntArray(3) { bit -> Lit.make(bit + 2, mask and (1 shl bit) != 0) })
         }).bake()
         val context = BooleanProofContext(SourceScope(SourceRevision("fixture", "exact-cnf")), "identity:0")
-        val params = List(2) { BacktrackParams(nativeSat = false) }
+        val params = List(2) { BacktrackParams(randomSeed = 0L, nativeSat = false) }
         BooleanProofScheduler(contradiction, context, listOf(0, 1), params, true).use { scheduler ->
             val paused = scheduler.runSlice(0, ExecutionControl.Never, Long.MAX_VALUE, 1L)
             assertNull(paused.reason)
@@ -217,7 +223,7 @@ class BooleanSatisfactionRepairTest {
         val pins = mapOf(1 to false)
         val context = BooleanProofContext(SourceScope(SourceRevision("fixture", "exact-cnf"),
             SourceCondition(bools = pins)), "identity:0")
-        val params = BacktrackParams(assumptions = Assumptions(bools = pins))
+        val params = BacktrackParams(randomSeed = 0L, assumptions = Assumptions(bools = pins))
         BooleanProofScheduler(problem, context, listOf(0), listOf(params), true).use { scheduler ->
             val result = scheduler.run(ExecutionControl.Never, 10000L)
 

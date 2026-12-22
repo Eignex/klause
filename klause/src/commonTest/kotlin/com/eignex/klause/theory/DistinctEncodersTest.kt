@@ -1,5 +1,6 @@
 package com.eignex.klause.theory
 
+import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.global.AllDifferent
@@ -79,7 +80,7 @@ class DistinctEncodersTest {
             })
             val installed = assertNotNull(providers.prepare(source).linearTheoryModel(EncodingTarget.LINEAR))
 
-            val result = BacktrackSolver.source(installed).solve()
+            val result = BacktrackSolver.source(installed).solve(BacktrackParams(randomSeed = 0L))
 
             if (expectedSat) assertIs<OpenTheoryResult.Sat>(result) else assertIs<OpenTheoryResult.Unsat>(result)
         }

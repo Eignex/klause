@@ -175,7 +175,7 @@ internal fun trackingWorker(label: String, armId: Int, handle: ResumableSearch):
     label,
     armId,
     TrackingResumableOptimizer(handle).session(),
-    BacktrackParams(),
+    BacktrackParams(randomSeed = 0L),
     objective = LinearObjective(),
 )
 

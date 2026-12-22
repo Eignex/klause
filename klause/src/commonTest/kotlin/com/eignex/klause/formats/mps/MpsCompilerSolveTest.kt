@@ -23,7 +23,7 @@ class MpsCompilerSolveTest {
                 " M1 'MARKER' 'INTEND'\nRHS\n RHS R 2\nENDATA",
         ).toProblem()
 
-        val result = BacktrackSolver(compiled.problem.bake()).solve(BacktrackParams())
+        val result = BacktrackSolver(compiled.problem.bake()).solve(BacktrackParams(randomSeed = 0L))
 
         assertIs<SolveResult.Unsat>(result)
     }
@@ -47,7 +47,7 @@ class MpsCompilerSolveTest {
         val best = assertIs<MinimizeResult.Optimal>(
             BacktrackSolver(compiled.problem.bake()).minimize(
                 compiled.objective!!.toLinearObjective(),
-                BacktrackParams(),
+                BacktrackParams(randomSeed = 0L),
             ),
         )
         assertEquals(1.5, best.sample.reals[0], 1e-6)
@@ -69,7 +69,8 @@ class MpsCompilerSolveTest {
             ),
         )
 
-        assertIs<SolveResult.Unsat>(BacktrackSolver(model.toProblem().problem.bake()).solve(BacktrackParams()))
+        assertIs<SolveResult.Unsat>(BacktrackSolver(model.toProblem().problem.bake()).solve(
+            BacktrackParams(randomSeed = 0L)))
     }
 
     @Test
@@ -81,7 +82,8 @@ class MpsCompilerSolveTest {
             variables = listOf(MpsVar("x", integer = false, lower = 0.0, upper = 1.0)),
             constraints = listOf(MpsConstraint("C1", intArrayOf(0), doubleArrayOf(1.0), lower = 5.0, upper = null)),
         )
-        assertIs<SolveResult.Unsat>(BacktrackSolver(model.toProblem().problem.bake()).solve(BacktrackParams()))
+        assertIs<SolveResult.Unsat>(BacktrackSolver(model.toProblem().problem.bake()).solve(
+            BacktrackParams(randomSeed = 0L)))
     }
 
     @Test
@@ -96,6 +98,7 @@ class MpsCompilerSolveTest {
             ),
             constraints = listOf(MpsConstraint("C1", intArrayOf(1), doubleArrayOf(1.0), lower = null, upper = 10.0)),
         )
-        assertIs<SolveResult.Unsat>(BacktrackSolver(model.toProblem().problem.bake()).solve(BacktrackParams()))
+        assertIs<SolveResult.Unsat>(BacktrackSolver(model.toProblem().problem.bake()).solve(
+            BacktrackParams(randomSeed = 0L)))
     }
 }

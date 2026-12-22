@@ -192,7 +192,7 @@ class PortfolioInvocationTest {
                     delegate.close()
                 }
             }
-            PortfolioWorker.of(slot.index.toString(), 0, session, BacktrackParams())
+            PortfolioWorker.of(slot.index.toString(), 0, session, BacktrackParams(randomSeed = 0L))
         }
 
         assertFailsWith<IllegalArgumentException> {
@@ -222,7 +222,7 @@ class PortfolioInvocationTest {
         }
         val factory = PortfolioArmFactory(plan, 0, ArmFamily.Backtrack, binding = { throw primary }) { slot ->
             slot.own(AutoCloseable { sourceClosed = true })
-            PortfolioWorker.of("failure", 0, session, BacktrackParams())
+            PortfolioWorker.of("failure", 0, session, BacktrackParams(randomSeed = 0L))
         }
 
         val failure = assertFailsWith<IllegalArgumentException> {

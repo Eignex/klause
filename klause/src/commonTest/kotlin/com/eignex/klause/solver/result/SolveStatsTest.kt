@@ -39,7 +39,7 @@ class SolveStatsTest {
     fun `backtrack solve should populate node and depth stats`() {
         val schema = Queens6()
         val compiled = schema.compile()
-        val result = BacktrackSolver(compiled.problem.bake()).solve(BacktrackParams())
+        val result = BacktrackSolver(compiled.problem.bake()).solve(BacktrackParams(randomSeed = 0L))
         assertTrue(result is SolveResult.Sat)
         val stats = result.stats
         assertEquals("backtrack", stats.run.backend)

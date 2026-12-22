@@ -54,7 +54,7 @@ class PortfolioSchedulingTest {
             }
         }
         val native = PortfolioWorker.of(
-            "native", 0, StatelessSession(optimizer), BacktrackParams(), objective = LinearObjective(),
+            "native", 0, StatelessSession(optimizer), BacktrackParams(randomSeed = 0L), objective = LinearObjective(),
         ).also { it.atomicOptimizationOpening = true }
         val peer = trackingWorker(
             "peer", 1, TrackingResumableSearch(MinimizeResult.Unknown(TerminationReason.Cancelled)),

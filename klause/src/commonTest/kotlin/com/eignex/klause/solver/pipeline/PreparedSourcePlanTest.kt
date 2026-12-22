@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.ExactSearchRow
 import com.eignex.klause.factor.arithmetic.Linear
@@ -192,7 +193,7 @@ class PreparedSourcePlanTest {
         )
 
         val route = assertIs<SourceProblemRoute.Finite>(source.pipelineRoute())
-        val result = BacktrackSolver(route.problem.bake()).solve()
+        val result = BacktrackSolver(route.problem.bake()).solve(BacktrackParams(randomSeed = 0L))
 
         val assignment = assertIs<com.eignex.klause.solver.SolveResult.Sat>(result).assignment
         assertEquals(1L, assignment.intValue(0))
@@ -805,7 +806,7 @@ class PreparedSourcePlanTest {
         val ownership = assertNotNull(plan.componentPlan)
 
         val view = ownership.cpProjection(source, emptyMap()).problem
-        val witnesses = BacktrackSolver(view).enumerate().toList()
+        val witnesses = BacktrackSolver(view).enumerate(BacktrackParams(randomSeed = 0L)).toList()
 
         assertTrue(plan.capabilities.admission(ExecutionStrategy.COMPLETE).runnable)
         assertEquals(FactorOwner.CP, ownership.factorOwner(0))
@@ -889,7 +890,8 @@ class PreparedSourcePlanTest {
 
         assertEquals(PreparedExecutionKind.POLYNOMIAL, plan.kind)
         assertEquals(IntDomain(0, 2), finite.rootIntDomain(0))
-        assertEquals(setOf(1L, 2L), BacktrackSolver(finite).enumerate().map { it.intValue(0) }.toSet())
+        assertEquals(setOf(1L, 2L), BacktrackSolver(finite).enumerate(BacktrackParams(randomSeed = 0L))
+            .map { it.intValue(0) }.toSet())
     }
 
     @Test

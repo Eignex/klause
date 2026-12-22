@@ -50,7 +50,7 @@ class PolynomialTheoryRequestTest {
 
         val params = PolynomialTheoryParams(
             strategy = PolynomialStrategyParams(
-                localSearch = LocalSearchParams(maxFlips = 2),
+                localSearch = LocalSearchParams(randomSeed = 0L, maxFlips = 2),
             ),
         )
 
@@ -66,7 +66,7 @@ class PolynomialTheoryRequestTest {
         ).realSource()
         val params = PolynomialTheoryParams(
             strategy = PolynomialStrategyParams(
-                backtrack = BacktrackParams(maxInstructions = 0),
+                backtrack = BacktrackParams(randomSeed = 0L, maxInstructions = 0),
                 localSearch = LocalSearchParams(randomSeed = 17, maxFlips = 10),
             ),
         )

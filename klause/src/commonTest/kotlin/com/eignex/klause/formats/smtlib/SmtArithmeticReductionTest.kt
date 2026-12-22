@@ -378,7 +378,8 @@ class SmtArithmeticReductionTest {
         val invocation = SourceSetup.prepare(SourceSetupRequest(input.source, ExecutionOperation.SATISFY,
             FiniteEngine.BACKTRACK))
         val result = SourceSetup.execute(SourceExecutionRequest(invocation,
-            finiteRequest = { FiniteSolveRequest(it, SourceFiniteControls.Backtrack(BacktrackParams())) },
+            finiteRequest = { FiniteSolveRequest(it, SourceFiniteControls.Backtrack(
+                BacktrackParams(randomSeed = 0L))) },
             presolveConfig = PresolveConfig.NONE))
         val native = when (result) {
             is SourceExecutionResult.Finite ->
