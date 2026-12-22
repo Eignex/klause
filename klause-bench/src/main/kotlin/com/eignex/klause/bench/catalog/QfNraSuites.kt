@@ -2,322 +2,82 @@ package com.eignex.klause.bench.catalog
 
 internal object QfNraSuites {
     val all: List<Suite> = listOf(
-        suite("smtlib-qfnra-core-v1", "Frozen polynomial real core") {
-            format = Format.SMTLIB
-            license = "Apache-2.0 (self-authored Eignex Klause fixtures)"
-            vendored(
-                "algebraic/cubic-positive", expected = Expected.Sat,
-                relPath = "qfnra-v1/core/algebraic/cubic-positive.smt2",
-                tags = setOf("polynomial-real", "qfnra-core-v1"),
-            )
-            vendored(
-                "algebraic/irrational-positive-section", expected = Expected.Sat,
-                relPath = "qfnra-v1/core/algebraic/irrational-positive-section.smt2",
-                tags = setOf("polynomial-real", "qfnra-core-v1"),
-            )
-            vendored(
-                "algebraic/irrational-shared-embedding", expected = Expected.Unsat,
-                relPath = "qfnra-v1/core/algebraic/irrational-shared-embedding.smt2",
-                tags = setOf("polynomial-real", "qfnra-core-v1"),
-            )
-            vendored(
-                "algebraic/irrational-tower", expected = Expected.Sat,
-                relPath = "qfnra-v1/core/algebraic/irrational-tower.smt2",
-                tags = setOf("polynomial-real", "qfnra-core-v1"),
-            )
-            vendored(
-                "algebraic/quartic-no-real-root", expected = Expected.Unsat,
-                relPath = "qfnra-v1/core/algebraic/quartic-no-real-root.smt2",
-                tags = setOf("polynomial-real", "qfnra-core-v1"),
-            )
-            vendored(
-                "boolean/equivalence-unsat", expected = Expected.Unsat,
-                relPath = "qfnra-v1/core/boolean/equivalence-unsat.smt2",
-                tags = setOf("polynomial-real", "qfnra-core-v1"),
-            )
-            vendored(
-                "boolean/negated-equality", expected = Expected.Sat,
-                relPath = "qfnra-v1/core/boolean/negated-equality.smt2",
-                tags = setOf("polynomial-real", "qfnra-core-v1"),
-            )
-            vendored(
-                "boolean/nontrivial-boolean-alternative", expected = Expected.Sat,
-                relPath = "qfnra-v1/core/boolean/nontrivial-boolean-alternative.smt2",
-                tags = setOf("polynomial-real", "qfnra-core-v1"),
-            )
-            vendored(
-                "boolean/xor-sat", expected = Expected.Sat,
-                relPath = "qfnra-v1/core/boolean/xor-sat.smt2",
-                tags = setOf("polynomial-real", "qfnra-core-v1"),
-            )
-            vendored(
-                "constants/constant-unsat", expected = Expected.Unsat,
-                relPath = "qfnra-v1/core/constants/constant-unsat.smt2",
-                tags = setOf("polynomial-real", "qfnra-core-v1"),
-            )
-            vendored(
-                "constants/zero-sat", expected = Expected.Sat,
-                relPath = "qfnra-v1/core/constants/zero-sat.smt2",
-                tags = setOf("polynomial-real", "qfnra-core-v1"),
-            )
-            vendored(
-                "degeneracy/degree-drop", expected = Expected.Sat,
-                relPath = "qfnra-v1/core/degeneracy/degree-drop.smt2",
-                tags = setOf("polynomial-real", "qfnra-core-v1"),
-            )
-            vendored(
-                "degeneracy/equal-degree-common-root", expected = Expected.Sat,
-                relPath = "qfnra-v1/core/degeneracy/equal-degree-common-root.smt2",
-                tags = setOf("polynomial-real", "qfnra-core-v1"),
-            )
-            vendored(
-                "degeneracy/irrational-degree-drop", expected = Expected.Sat,
-                relPath = "qfnra-v1/core/degeneracy/irrational-degree-drop.smt2",
-                tags = setOf("polynomial-real", "qfnra-core-v1"),
-            )
-            vendored(
-                "degeneracy/nonzero-leading-zero-discriminant", expected = Expected.Sat,
-                relPath = "qfnra-v1/core/degeneracy/nonzero-leading-zero-discriminant.smt2",
-                tags = setOf("polynomial-real", "qfnra-core-v1"),
-            )
-            vendored(
-                "degeneracy/positive-dimensional-nullification", expected = Expected.Sat,
-                relPath = "qfnra-v1/core/degeneracy/positive-dimensional-nullification.smt2",
-                tags = setOf("polynomial-real", "qfnra-core-v1"),
-            )
-            vendored(
-                "degeneracy/repeated-section", expected = Expected.Sat,
-                relPath = "qfnra-v1/core/degeneracy/repeated-section.smt2",
-                tags = setOf("polynomial-real", "qfnra-core-v1"),
-            )
-            vendored(
-                "degeneracy/shared-section", expected = Expected.Sat,
-                relPath = "qfnra-v1/core/degeneracy/shared-section.smt2",
-                tags = setOf("polynomial-real", "qfnra-core-v1"),
-            )
-            vendored(
-                "degeneracy/zero-specialization", expected = Expected.Sat,
-                relPath = "qfnra-v1/core/degeneracy/zero-specialization.smt2",
-                tags = setOf("polynomial-real", "qfnra-core-v1"),
-            )
-            vendored(
-                "degeneracy/zero-specialization-contradiction", expected = Expected.Unsat,
-                relPath = "qfnra-v1/core/degeneracy/zero-specialization-contradiction.smt2",
-                tags = setOf("polynomial-real", "qfnra-core-v1"),
-            )
-            vendored(
-                "exact/huge-decimal-sat", expected = Expected.Sat,
-                relPath = "qfnra-v1/core/exact/huge-decimal-sat.smt2",
-                tags = setOf("polynomial-real", "qfnra-core-v1"),
-            )
-            vendored(
-                "exact/huge-decimal-unsat", expected = Expected.Unsat,
-                relPath = "qfnra-v1/core/exact/huge-decimal-unsat.smt2",
-                tags = setOf("polynomial-real", "qfnra-core-v1"),
-            )
-            vendored(
-                "exact/wide-exact-rational", expected = Expected.Sat,
-                relPath = "qfnra-v1/core/exact/wide-exact-rational.smt2",
-                tags = setOf("polynomial-real", "qfnra-core-v1"),
-            )
-            vendored(
-                "multivariate/elimination-contradiction", expected = Expected.Unsat,
-                relPath = "qfnra-v1/core/multivariate/elimination-contradiction.smt2",
-                tags = setOf("polynomial-real", "qfnra-core-v1"),
-            )
-            vendored(
-                "multivariate/lower-dimensional-intersection", expected = Expected.Sat,
-                relPath = "qfnra-v1/core/multivariate/lower-dimensional-intersection.smt2",
-                tags = setOf("polynomial-real", "qfnra-core-v1"),
-            )
-            vendored(
-                "multivariate/singular-repeated-curve", expected = Expected.Sat,
-                relPath = "qfnra-v1/core/multivariate/singular-repeated-curve.smt2",
-                tags = setOf("polynomial-real", "qfnra-core-v1"),
-            )
-            vendored(
-                "strict/irrational-boundary-unsat", expected = Expected.Unsat,
-                relPath = "qfnra-v1/core/strict/irrational-boundary-unsat.smt2",
-                tags = setOf("polynomial-real", "qfnra-core-v1"),
-            )
-            vendored(
-                "strict/strict-between-roots", expected = Expected.Sat,
-                relPath = "qfnra-v1/core/strict/strict-between-roots.smt2",
-                tags = setOf("polynomial-real", "qfnra-core-v1"),
-            )
-            vendored(
-                "strict/strict-root-contradiction", expected = Expected.Unsat,
-                relPath = "qfnra-v1/core/strict/strict-root-contradiction.smt2",
-                tags = setOf("polynomial-real", "qfnra-core-v1"),
-            )
-            vendored(
-                "strict/strict-shared-boundary", expected = Expected.Unsat,
-                relPath = "qfnra-v1/core/strict/strict-shared-boundary.smt2",
-                tags = setOf("polynomial-real", "qfnra-core-v1"),
-            )
-            vendored(
-                "syntax/assumption-unsat", expected = Expected.Unsat,
-                relPath = "qfnra-v1/core/syntax/assumption-unsat.smt2",
-                tags = setOf("polynomial-real", "qfnra-core-v1"),
-            )
-            vendored(
-                "syntax/chained-comparison-unsat", expected = Expected.Unsat,
-                relPath = "qfnra-v1/core/syntax/chained-comparison-unsat.smt2",
-                tags = setOf("polynomial-real", "qfnra-core-v1"),
-            )
-            vendored(
-                "syntax/constant-division-sat", expected = Expected.Sat,
-                relPath = "qfnra-v1/core/syntax/constant-division-sat.smt2",
-                tags = setOf("polynomial-real", "qfnra-core-v1"),
-            )
-            vendored(
-                "syntax/lexical-define-fun", expected = Expected.Sat,
-                relPath = "qfnra-v1/core/syntax/lexical-define-fun.smt2",
-                tags = setOf("polynomial-real", "qfnra-core-v1"),
-            )
-            vendored(
-                "syntax/parallel-let-sat", expected = Expected.Sat,
-                relPath = "qfnra-v1/core/syntax/parallel-let-sat.smt2",
-                tags = setOf("polynomial-real", "qfnra-core-v1"),
-            )
-            vendored(
-                "syntax/power-sat", expected = Expected.Sat,
-                relPath = "qfnra-v1/core/syntax/power-sat.smt2",
-                tags = setOf("polynomial-real", "qfnra-core-v1"),
-            )
-            vendored(
-                "syntax/real-ite-sat", expected = Expected.Sat,
-                relPath = "qfnra-v1/core/syntax/real-ite-sat.smt2",
-                tags = setOf("polynomial-real", "qfnra-core-v1"),
-            )
-        },
-        suite("smtlib-qfnra-holdout-v1", "Frozen polynomial real holdout") {
-            format = Format.SMTLIB
-            license = "Apache-2.0 (self-authored Eignex Klause fixtures)"
-            vendored(
-                "boolean/branch-3-sat", expected = Expected.Sat,
-                relPath = "qfnra-v1/holdout/boolean/branch-3-sat.smt2",
-                tags = setOf("polynomial-real", "qfnra-holdout-v1"),
-            )
-            vendored(
-                "boolean/branch-3-unsat", expected = Expected.Unsat,
-                relPath = "qfnra-v1/holdout/boolean/branch-3-unsat.smt2",
-                tags = setOf("polynomial-real", "qfnra-holdout-v1"),
-            )
-            vendored(
-                "boolean/branch-5-sat", expected = Expected.Sat,
-                relPath = "qfnra-v1/holdout/boolean/branch-5-sat.smt2",
-                tags = setOf("polynomial-real", "qfnra-holdout-v1"),
-            )
-            vendored(
-                "boolean/branch-5-unsat", expected = Expected.Unsat,
-                relPath = "qfnra-v1/holdout/boolean/branch-5-unsat.smt2",
-                tags = setOf("polynomial-real", "qfnra-holdout-v1"),
-            )
-            vendored(
-                "boolean/branch-7-sat", expected = Expected.Sat,
-                relPath = "qfnra-v1/holdout/boolean/branch-7-sat.smt2",
-                tags = setOf("polynomial-real", "qfnra-holdout-v1"),
-            )
-            vendored(
-                "boolean/branch-7-unsat", expected = Expected.Unsat,
-                relPath = "qfnra-v1/holdout/boolean/branch-7-unsat.smt2",
-                tags = setOf("polynomial-real", "qfnra-holdout-v1"),
-            )
-            vendored(
-                "circle/intersection-3-sat", expected = Expected.Sat,
-                relPath = "qfnra-v1/holdout/circle/intersection-3-sat.smt2",
-                tags = setOf("polynomial-real", "qfnra-holdout-v1"),
-            )
-            vendored(
-                "circle/intersection-5-sat", expected = Expected.Sat,
-                relPath = "qfnra-v1/holdout/circle/intersection-5-sat.smt2",
-                tags = setOf("polynomial-real", "qfnra-holdout-v1"),
-            )
-            vendored(
-                "circle/intersection-7-sat", expected = Expected.Sat,
-                relPath = "qfnra-v1/holdout/circle/intersection-7-sat.smt2",
-                tags = setOf("polynomial-real", "qfnra-holdout-v1"),
-            )
-            vendored(
-                "circle/outside-3-unsat", expected = Expected.Unsat,
-                relPath = "qfnra-v1/holdout/circle/outside-3-unsat.smt2",
-                tags = setOf("polynomial-real", "qfnra-holdout-v1"),
-            )
-            vendored(
-                "circle/outside-5-unsat", expected = Expected.Unsat,
-                relPath = "qfnra-v1/holdout/circle/outside-5-unsat.smt2",
-                tags = setOf("polynomial-real", "qfnra-holdout-v1"),
-            )
-            vendored(
-                "circle/outside-7-unsat", expected = Expected.Unsat,
-                relPath = "qfnra-v1/holdout/circle/outside-7-unsat.smt2",
-                tags = setOf("polynomial-real", "qfnra-holdout-v1"),
-            )
-            vendored(
-                "singular/nullified-3-sat", expected = Expected.Sat,
-                relPath = "qfnra-v1/holdout/singular/nullified-3-sat.smt2",
-                tags = setOf("polynomial-real", "qfnra-holdout-v1"),
-            )
-            vendored(
-                "singular/nullified-3-unsat", expected = Expected.Unsat,
-                relPath = "qfnra-v1/holdout/singular/nullified-3-unsat.smt2",
-                tags = setOf("polynomial-real", "qfnra-holdout-v1"),
-            )
-            vendored(
-                "singular/nullified-5-sat", expected = Expected.Sat,
-                relPath = "qfnra-v1/holdout/singular/nullified-5-sat.smt2",
-                tags = setOf("polynomial-real", "qfnra-holdout-v1"),
-            )
-            vendored(
-                "singular/nullified-5-unsat", expected = Expected.Unsat,
-                relPath = "qfnra-v1/holdout/singular/nullified-5-unsat.smt2",
-                tags = setOf("polynomial-real", "qfnra-holdout-v1"),
-            )
-            vendored(
-                "singular/nullified-7-sat", expected = Expected.Sat,
-                relPath = "qfnra-v1/holdout/singular/nullified-7-sat.smt2",
-                tags = setOf("polynomial-real", "qfnra-holdout-v1"),
-            )
-            vendored(
-                "singular/nullified-7-unsat", expected = Expected.Unsat,
-                relPath = "qfnra-v1/holdout/singular/nullified-7-unsat.smt2",
-                tags = setOf("polynomial-real", "qfnra-holdout-v1"),
-            )
-            vendored(
-                "tower/tower-3-sat", expected = Expected.Sat,
-                relPath = "qfnra-v1/holdout/tower/tower-3-sat.smt2",
-                tags = setOf("polynomial-real", "qfnra-holdout-v1"),
-            )
-            vendored(
-                "tower/tower-3-unsat", expected = Expected.Unsat,
-                relPath = "qfnra-v1/holdout/tower/tower-3-unsat.smt2",
-                tags = setOf("polynomial-real", "qfnra-holdout-v1"),
-            )
-            vendored(
-                "tower/tower-5-sat", expected = Expected.Sat,
-                relPath = "qfnra-v1/holdout/tower/tower-5-sat.smt2",
-                tags = setOf("polynomial-real", "qfnra-holdout-v1"),
-            )
-            vendored(
-                "tower/tower-5-unsat", expected = Expected.Unsat,
-                relPath = "qfnra-v1/holdout/tower/tower-5-unsat.smt2",
-                tags = setOf("polynomial-real", "qfnra-holdout-v1"),
-            )
-            vendored(
-                "tower/tower-7-sat", expected = Expected.Sat,
-                relPath = "qfnra-v1/holdout/tower/tower-7-sat.smt2",
-                tags = setOf("polynomial-real", "qfnra-holdout-v1"),
-            )
-            vendored(
-                "tower/tower-7-unsat", expected = Expected.Unsat,
-                relPath = "qfnra-v1/holdout/tower/tower-7-unsat.smt2",
-                tags = setOf("polynomial-real", "qfnra-holdout-v1"),
-            )
-        },
+        fixtureSuite(
+            "smtlib-qfnra-core-v1",
+            "Frozen polynomial real core",
+            setOf("polynomial-real", "qfnra-core-v1"),
+            "algebraic/cubic-positive" to Expected.Sat,
+            "algebraic/irrational-positive-section" to Expected.Sat,
+            "algebraic/irrational-shared-embedding" to Expected.Unsat,
+            "algebraic/irrational-tower" to Expected.Sat,
+            "algebraic/quartic-no-real-root" to Expected.Unsat,
+            "boolean/equivalence-unsat" to Expected.Unsat,
+            "boolean/negated-equality" to Expected.Sat,
+            "boolean/nontrivial-boolean-alternative" to Expected.Sat,
+            "boolean/xor-sat" to Expected.Sat,
+            "constants/constant-unsat" to Expected.Unsat,
+            "constants/zero-sat" to Expected.Sat,
+            "degeneracy/degree-drop" to Expected.Sat,
+            "degeneracy/equal-degree-common-root" to Expected.Sat,
+            "degeneracy/irrational-degree-drop" to Expected.Sat,
+            "degeneracy/nonzero-leading-zero-discriminant" to Expected.Sat,
+            "degeneracy/positive-dimensional-nullification" to Expected.Sat,
+            "degeneracy/repeated-section" to Expected.Sat,
+            "degeneracy/shared-section" to Expected.Sat,
+            "degeneracy/zero-specialization" to Expected.Sat,
+            "degeneracy/zero-specialization-contradiction" to Expected.Unsat,
+            "exact/huge-decimal-sat" to Expected.Sat,
+            "exact/huge-decimal-unsat" to Expected.Unsat,
+            "exact/wide-exact-rational" to Expected.Sat,
+            "multivariate/elimination-contradiction" to Expected.Unsat,
+            "multivariate/lower-dimensional-intersection" to Expected.Sat,
+            "multivariate/singular-repeated-curve" to Expected.Sat,
+            "strict/irrational-boundary-unsat" to Expected.Unsat,
+            "strict/strict-between-roots" to Expected.Sat,
+            "strict/strict-root-contradiction" to Expected.Unsat,
+            "strict/strict-shared-boundary" to Expected.Unsat,
+            "syntax/assumption-unsat" to Expected.Unsat,
+            "syntax/chained-comparison-unsat" to Expected.Unsat,
+            "syntax/constant-division-sat" to Expected.Sat,
+            "syntax/lexical-define-fun" to Expected.Sat,
+            "syntax/parallel-let-sat" to Expected.Sat,
+            "syntax/power-sat" to Expected.Sat,
+            "syntax/real-ite-sat" to Expected.Sat,
+            directory = "qfnra-v1/core",
+        ),
+        fixtureSuite(
+            "smtlib-qfnra-holdout-v1",
+            "Frozen polynomial real holdout",
+            setOf("polynomial-real", "qfnra-holdout-v1"),
+            "boolean/branch-3-sat" to Expected.Sat,
+            "boolean/branch-3-unsat" to Expected.Unsat,
+            "boolean/branch-5-sat" to Expected.Sat,
+            "boolean/branch-5-unsat" to Expected.Unsat,
+            "boolean/branch-7-sat" to Expected.Sat,
+            "boolean/branch-7-unsat" to Expected.Unsat,
+            "circle/intersection-3-sat" to Expected.Sat,
+            "circle/intersection-5-sat" to Expected.Sat,
+            "circle/intersection-7-sat" to Expected.Sat,
+            "circle/outside-3-unsat" to Expected.Unsat,
+            "circle/outside-5-unsat" to Expected.Unsat,
+            "circle/outside-7-unsat" to Expected.Unsat,
+            "singular/nullified-3-sat" to Expected.Sat,
+            "singular/nullified-3-unsat" to Expected.Unsat,
+            "singular/nullified-5-sat" to Expected.Sat,
+            "singular/nullified-5-unsat" to Expected.Unsat,
+            "singular/nullified-7-sat" to Expected.Sat,
+            "singular/nullified-7-unsat" to Expected.Unsat,
+            "tower/tower-3-sat" to Expected.Sat,
+            "tower/tower-3-unsat" to Expected.Unsat,
+            "tower/tower-5-sat" to Expected.Sat,
+            "tower/tower-5-unsat" to Expected.Unsat,
+            "tower/tower-7-sat" to Expected.Sat,
+            "tower/tower-7-unsat" to Expected.Unsat,
+            directory = "qfnra-v1/holdout",
+        ),
         suite("smtlib-qfnra-extensions-v1", "Explicit nonpolynomial, mixed-sort and session controls") {
             format = Format.SMTLIB
-            license = "Apache-2.0 (self-authored Eignex Klause fixtures)"
+            license = FIXTURE_LICENSE
             vendored(
                 "division/symbolic-divisor", expected = Expected.Unknown,
                 relPath = "qfnra-v1/extensions/division/symbolic-divisor.smt2",
