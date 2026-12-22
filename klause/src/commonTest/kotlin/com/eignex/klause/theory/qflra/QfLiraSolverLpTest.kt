@@ -808,18 +808,6 @@ class QfLiraSolverLpTest {
 
     @Test
     fun `integer only complete leaves should recover a checked witness when exact LP reconstruction declines`() {
-        val factory = TrackingLpFactory { solver, allowance ->
-            solver.resolveBounds(allowance)?.let { res ->
-                FloatLpResult(
-                    res.basis,
-                    res.objective,
-                    res.duals,
-                    res.primal.copyOf().also { it[0] += 1e-6 },
-                    optimal = true,
-                    exactState = res.exactState,
-                )
-            }
-        }
         val open = Bits(2).also {
             it.set(0)
             it.set(1)
@@ -833,18 +821,8 @@ class QfLiraSolverLpTest {
                 Linear(intArrayOf(1), intArrayOf(1), LinearOp.GE, 2),
             ),
         )
-        val declinedContext = LpSolveContext(
-            engineFactory = factory,
-            refinementLimits = LpRefinementLimits(maxRounds = 0, maxCoordinates = 0),
-            exactContinuationLimits = ExactContinuationLimits(maxRows = 0, maxColumns = 0),
-            reconstructionLimits = ReconstructionLimits(maxCoordinates = 0),
-            basisLimits = ExactBasisLimits(
-                factor = RationalBasisLimits(dimension = 0),
-                verification = ReconstructionLimits(maxCoordinates = 0),
-            ),
-        )
         ExactLiraSearchComponent(source).use { component ->
-            component.solveWith(declinedContext)
+            component.solveWith(declinedReconstruction())
             component.observeCompleteTraversal()
             component.useMixedPointCompletion()
             val session = SearchSession(listOf(component), atoms = SearchAtomRegistry(1))
@@ -892,6 +870,131 @@ class QfLiraSolverLpTest {
             assertEquals(1, queries)
         }
     }
+
+    @Test
+    fun `a fractional integer leaf should branch from a recovered point when exact LP reconstruction declines`() {
+        val open = Bits(2).also {
+            it.set(0)
+            it.set(1)
+        }
+        val source = Problem(
+            1,
+            intBounds = IntBounds.fromModelBounds(longArrayOf(0, 0), longArrayOf(0, 0), open, open),
+            factors = arrayOf(
+                Linear.reified(Lit.make(0, true), intArrayOf(2, -1), intArrayOf(0, 1), LinearOp.EQ, 0),
+                Linear(intArrayOf(1), intArrayOf(1), LinearOp.GE, 1),
+                Linear(intArrayOf(1), intArrayOf(1), LinearOp.LE, 3),
+            ),
+        )
+        ExactLiraSearchComponent(source).use { component ->
+            component.solveWith(declinedReconstruction(error = 1e-8))
+            component.observeCompleteTraversal()
+            component.useMixedPointCompletion()
+            val session = SearchSession(listOf(component), atoms = SearchAtomRegistry(1))
+            assertIs<ComponentResult.Consistent>(session.initialize())
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
+
+            val result = assertIs<SearchResult.Satisfied>(session.solve(1))
+
+            val values = assertNotNull(result.model.valueOf(component.assignmentKey)).ints
+            assertEquals(listOf(bigIntOf(1), bigIntOf(2)), values.toList())
+        }
+    }
+
+    @Test
+    fun `a false residual should conflict on its cited rows and integer bounds alone`() {
+        // Bool 0 and bool 1 contradict each other through the equation; bool 2 only bounds an unrelated real.
+        val source = residualSource(
+            Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(0), LinearOp.GE, 1),
+        )
+        ExactLiraSearchComponent(source).use { component ->
+            component.solveWith(declinedReconstruction())
+            component.observeCompleteTraversal()
+            component.useMixedPointCompletion()
+            val session = SearchSession(listOf(component), atoms = SearchAtomRegistry(3))
+            assertIs<ComponentResult.Consistent>(session.initialize())
+            for (variable in listOf(2, 0, 1)) {
+                assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(variable, true))))
+            }
+
+            assertNull(component.nextBranch(session))
+
+            val conflict = assertIs<ComponentCheck.Infeasible>(component.check(session))
+            assertEquals(
+                setOf(Lit.make(0, false), Lit.make(1, false)),
+                assertNotNull(conflict.explanation).literals.toSet(),
+            )
+        }
+    }
+
+    @Test
+    fun `a false residual should exclude only the guessed integer when live bounds allow another`() {
+        val source = residualSource(
+            Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 1),
+        )
+        ExactLiraSearchComponent(source).use { component ->
+            component.solveWith(declinedReconstruction())
+            component.observeCompleteTraversal()
+            component.useMixedPointCompletion()
+            val session = SearchSession(listOf(component), atoms = SearchAtomRegistry(3))
+            assertIs<ComponentResult.Consistent>(session.initialize())
+            for (variable in listOf(2, 0, 1)) {
+                assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(variable, true))))
+            }
+
+            val result = assertIs<SearchResult.Satisfied>(session.solve(3))
+
+            val point = assertNotNull(result.model.valueOf(component.assignmentKey))
+            assertTrue(point.ints.single() <= bigIntOf(0))
+        }
+    }
+
+    // Bool 0 states r0 + r1 - r2 < 1 over r0 + r1 - r2 = x, whose closure keeps x = 1 feasible.
+    private fun residualSource(bound: Linear) = Problem(
+        3,
+        intBounds = IntBounds.fromModelBounds(
+            longArrayOf(0), longArrayOf(0), Bits(1).also { it.set(0) }, Bits(1).also { it.set(0) },
+        ),
+        numRealVars = 4,
+        realLower = DoubleArray(4) { 0.0 },
+        realUpper = DoubleArray(4) { 8.0 },
+        factors = arrayOf(
+            Linear(
+                intArrayOf(0), doubleArrayOf(-1.0), intArrayOf(0, 1, 2), doubleArrayOf(1.0, 1.0, -1.0), LinearOp.EQ, 0.0,
+            ),
+            Linear.reified(
+                Lit.make(0, true), intArrayOf(), doubleArrayOf(), intArrayOf(0, 1, 2), doubleArrayOf(1.0, 1.0, -1.0),
+                LinearOp.LE, 1.0, strict = true,
+            ),
+            bound,
+            Linear.reified(
+                Lit.make(2, true), intArrayOf(), doubleArrayOf(), intArrayOf(3), doubleArrayOf(1.0), LinearOp.GE, 1.0,
+            ),
+        ),
+    )
+
+    // The float optimum survives while every exact reconstruction, refinement and continuation declines.
+    private fun declinedReconstruction(error: Double = 1e-6) = LpSolveContext(
+        engineFactory = TrackingLpFactory { solver, allowance ->
+            solver.resolveBounds(allowance)?.let { res ->
+                FloatLpResult(
+                    res.basis,
+                    res.objective,
+                    res.duals,
+                    res.primal.copyOf().also { it[0] += error },
+                    optimal = true,
+                    exactState = res.exactState,
+                )
+            }
+        },
+        refinementLimits = LpRefinementLimits(maxRounds = 0, maxCoordinates = 0),
+        exactContinuationLimits = ExactContinuationLimits(maxRows = 0, maxColumns = 0),
+        reconstructionLimits = ReconstructionLimits(maxCoordinates = 0),
+        basisLimits = ExactBasisLimits(
+            factor = RationalBasisLimits(dimension = 0),
+            verification = ReconstructionLimits(maxCoordinates = 0),
+        ),
+    )
 
     private fun halfIntegerSource() = Problem(
         0,

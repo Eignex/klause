@@ -546,6 +546,34 @@ internal class LiveQfLraSystem(
         return null
     }
 
+    // The premise of a live bound at least as strong as row, or null when the asserted state does not hold one.
+    fun entailingPremise(row: ExactRationalInequality): SearchAtomPremise? {
+        val state = lp.state ?: return null
+        val ordered = ExactOrderedTerms(row.columns, row.coefficients)
+        fun premise(term: NormalizedSmtTerm, column: Int?): SearchAtomPremise? {
+            val threshold = term.bound(row.rhs)
+            if (term.ordered.isEmpty()) {
+                val holds = if (row.strict) threshold > BigFraction.ZERO else threshold >= BigFraction.ZERO
+                return if (holds) term.premise(SearchAtomPremise.All(emptyList())) else null
+            }
+            val target = column ?: return null
+            val upper = term.scale.signum() > 0
+            val side = state.activeSide(target, upper)?.side ?: return null
+            val value = side.number.value
+            val holds = if (value == threshold) side.strict || !row.strict else (value < threshold) == upper
+            return if (holds) lp.activeBoundPremise(target, upper)?.let(term::premise) else null
+        }
+        fun column(term: NormalizedSmtTerm): Int? =
+            term.ordered.takeIf { it.size == 1 }?.columnAt(0) ?: definitions[term.ordered]
+        val declared = normalized[ordered]?.term ?: intern(ordered, declaredFixed)
+        premise(declared, column(declared))?.let { return it }
+        // Root assertions substitute the columns fixed at the time, which can leave them on a shorter definition.
+        val fixed = fixedColumns(ordered.columns, state)
+        if (fixed.isEmpty()) return null
+        val substituted = normalizeSmtTerm(ordered, declaredFixed + fixed)
+        return premise(substituted, column(substituted))
+    }
+
     fun assertAtom(atom: SourceBoundAtom, premise: SearchAtomPremise): Boolean {
         val terms = atom.terms
         val columns = IntArray(terms.size)
@@ -708,7 +736,10 @@ internal class LiveQfLraSystem(
 
     private fun rootFixedColumns(columns: IntArray): Map<Int, FixedSmtColumn> {
         val state = lp.state ?: return emptyMap()
-        if (state.depth != 0) return emptyMap()
+        return if (state.depth == 0) fixedColumns(columns, state) else emptyMap()
+    }
+
+    private fun fixedColumns(columns: IntArray, state: LpExactState): Map<Int, FixedSmtColumn> {
         val fixed = columns.filter { column ->
             if (column in declaredFixed) return@filter false
             val lower = state.activeSide(column, false)?.side ?: return@filter false
