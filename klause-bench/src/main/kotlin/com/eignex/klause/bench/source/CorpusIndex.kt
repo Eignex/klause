@@ -22,7 +22,15 @@ import java.util.zip.GZIPOutputStream
 @Serializable
 internal data class CorpusIndex(val collection: String, val files: List<Entry>, val version: Int = VERSION) {
     @Serializable
-    data class Entry(val path: String, val sha256: String, val bytes: Long)
+    data class Entry(
+        val path: String,
+        val sha256: String,
+        val bytes: Long,
+        // Null when the format alone decides the kind, for a file that is not a model, and in mirror indexes.
+        val kind: ProblemKind? = null,
+    ) {
+        fun sameContent(other: Entry): Boolean = sha256 == other.sha256 && bytes == other.bytes
+    }
 
     @Transient
     private val byPath: Map<String, Entry> = files.associateBy { it.path }
@@ -72,7 +80,8 @@ internal class IndexedCollection(val index: CorpusIndex, val root: File) {
         index.entry(root.toPath().relativize(file.toPath().normalize()).toString().replace('\\', '/'))
 }
 
-// `<DIRECTORY>/<id>.tsv.gz`: a header line, then one `path<TAB>sha256<TAB>bytes` line per input. fromSources hashes
+// `<DIRECTORY>/<id>.tsv.gz`: a header line, then one `path<TAB>sha256<TAB>bytes` line per input, with a fourth `kind`
+// column (`cop`, `csp` or blank) in collections whose sources declare their objective. fromSources hashes
 // original bytes, not their compressed encoding, so recompression preserves identity. Planning reads these, so it needs
 // no network; a stale entry cannot admit wrong bytes because the lab verifies every case input by hash.
 // Explicit tab escapes make the TSV field boundaries visible.
@@ -80,6 +89,7 @@ internal class IndexedCollection(val index: CorpusIndex, val root: File) {
 internal object CommittedCorpusIndexes {
     const val DIRECTORY = "klause-bench/corpus-index"
     private const val HEADER = "path\tsha256\tbytes"
+    private const val KIND_HEADER = "$HEADER\tkind"
 
     private data class CacheKey(val path: String, val modified: Long, val bytes: Long)
 
@@ -88,6 +98,8 @@ internal object CommittedCorpusIndexes {
     fun file(workspace: File, id: String): File = File(workspace, "$DIRECTORY/$id.tsv.gz")
 
     fun fromSources(id: String, collection: File): CorpusIndex {
+        val includeDirs = CommittedCorpusFeatures.includeDirPaths(id).map { File(collection, it) }
+            .filter { it.isDirectory }
         val files = collection.walkTopDown().onEnter { it.name != ".plain" }.filter { it.isFile }
             .sortedWith(compareBy(CorpusFiles.storedFirst) { it.relativeTo(collection).invariantSeparatorsPath })
             .distinctBy { CorpusFiles.plainPath(it.relativeTo(collection).invariantSeparatorsPath) }
@@ -96,7 +108,7 @@ internal object CommittedCorpusIndexes {
                 val digest = CorpusFiles.open(file).use { it.sha256Digest() }
                 CorpusIndex.Entry(
                     CorpusFiles.plainPath(file.relativeTo(collection).invariantSeparatorsPath),
-                    digest.hex, digest.bytes,
+                    digest.hex, digest.bytes, ProblemKind.ofFile(file, includeDirs),
                 )
             }.toList()
         return CorpusIndex(id, files)
@@ -107,13 +119,18 @@ internal object CommittedCorpusIndexes {
         val key = CacheKey(file.toPath().toAbsolutePath().normalize().toString(), file.lastModified(), file.length())
         return cache.computeIfAbsent(key) {
             val lines = GZIPInputStream(file.inputStream()).bufferedReader().use { reader -> reader.readLines() }
-            require(lines.firstOrNull() == HEADER) { "committed corpus index '$id' has no header" }
+            val columns = when (lines.firstOrNull()) {
+                HEADER -> 3
+                KIND_HEADER -> 4
+                else -> error("committed corpus index '$id' has no header")
+            }
             CorpusIndex(
                 id,
                 lines.drop(1).filter { line -> line.isNotEmpty() }.map { line ->
                     val fields = line.split('\t')
-                    require(fields.size == 3) { "committed corpus index '$id' has a malformed line" }
-                    CorpusIndex.Entry(fields[0], fields[1], fields[2].toLong())
+                    require(fields.size == columns) { "committed corpus index '$id' has a malformed line" }
+                    val kind = fields.getOrNull(3)?.takeIf { it.isNotEmpty() }?.let(ProblemKind::ofLabel)
+                    CorpusIndex.Entry(fields[0], fields[1], fields[2].toLong(), kind)
                 },
             )
         }
@@ -121,16 +138,16 @@ internal object CommittedCorpusIndexes {
 
     fun write(index: CorpusIndex, workspace: File) {
         val target = file(workspace, index.collection)
+        val kinds = index.files.any { it.kind != null }
         target.parentFile.mkdirs()
         val pending = Files.createTempFile(target.parentFile.toPath(), ".${index.collection}.", ".tmp")
         try {
             GZIPOutputStream(Files.newOutputStream(pending)).bufferedWriter().use { out ->
-                out.write(HEADER)
+                out.write(if (kinds) KIND_HEADER else HEADER)
                 out.write("\n")
                 for (entry in index.files.sortedBy { it.path }) {
-                    out.write(
-                        "${entry.path}\t${entry.sha256}\t${entry.bytes}\n",
-                    )
+                    val kind = if (kinds) "\t${entry.kind?.label.orEmpty()}" else ""
+                    out.write("${entry.path}\t${entry.sha256}\t${entry.bytes}$kind\n")
                 }
             }
             Files.move(pending, target.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
@@ -181,7 +198,7 @@ internal object CommittedCorpusIndexes {
             val plain = CorpusFiles.plainPath(stored.path)
             val current = index.entry(plain)
             val original = previous?.entry(plain)
-            plain != stored.path && current != null && (original == null || original == current)
+            plain != stored.path && current != null && (original == null || original.sameContent(current))
         }
         write(index.copy(files = index.files + retained), workspace)
     }
