@@ -298,9 +298,19 @@ class AmplNlWitnessCheckerTest {
     }
 
     @Test
-    fun `a zero power should count as a constant when its row is scaled`() {
+    fun `expressions folded to constants should not scale their row`() {
+        for ((body, bound) in listOf("o2 n1000000 o5 v0 n0" to "1000000", "o2 n1000000 o39 n0" to "0")) {
+            assertJudgedAlike(
+                body, row = "1 $bound", linear = listOf("0", "1"),
+                verdicts = listOf(doubleArrayOf(1.0, 0.01) to false),
+            )
+        }
+    }
+
+    @Test
+    fun `a selected branch should not scale the row that reads the selection`() {
         assertJudgedAlike(
-            body = "o2 n1000000 o5 v0 n0", row = "1 1000000", linear = listOf("0", "1"),
+            body = "o35 n1 o2 n1000000 v0 n0", row = "1 1000000", linear = listOf("0", "1"),
             verdicts = listOf(doubleArrayOf(1.0, 0.01) to false),
         )
     }
