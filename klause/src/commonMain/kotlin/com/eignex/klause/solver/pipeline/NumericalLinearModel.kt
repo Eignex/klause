@@ -11,6 +11,7 @@ import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.ToleranceRowScale
 import com.eignex.klause.ir.complemented
+import com.eignex.klause.lp.IntegerRowRounding
 import com.eignex.klause.lp.SourceLpFunding
 import com.eignex.klause.lp.engine.ExactLpBounds
 import com.eignex.klause.lp.engine.ExactLpColumn
@@ -165,20 +166,16 @@ internal class NumericalLinearModel private constructor(
     ) {
         val form = row.exactForm(realColumns)
         private val activator = row.activator
+        private val rounding = if (form.hasReals || !margin.isZero) null else IntegerRowRounding(form.ordered)
 
         fun active(value: (Int) -> Boolean): Boolean = activator == LinearRow.ALWAYS || value(activator)
 
         fun emit(booleans: Map<Int, Boolean>, rows: MutableList<ExactRationalInequality>) {
             val truth = booleans::getValue
             val comparison = form.comparison(active(truth), truth)
-            val stated = when {
-                !margin.isZero -> comparison.withMargin(margin)
-                comparison.strict && !comparison.hasReals &&
-                    (comparison.op == LinearOp.LE || comparison.op == LinearOp.GE) ->
-                    comparison.withMargin(BigFraction.ONE)
-                else -> comparison
-            }
             val direction = side?.select(booleans)?.let { if (it == 0) LinearOp.LE else LinearOp.GE }
+            if (rounding != null) return rounding.rowsInto(rows, comparison, direction)
+            val stated = if (margin.isZero) comparison else comparison.withMargin(margin)
             stated.rowsInto(rows, direction, retainConstant = true)
         }
     }

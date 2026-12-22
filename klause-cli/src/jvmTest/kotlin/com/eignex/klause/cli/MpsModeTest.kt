@@ -481,6 +481,23 @@ class MpsModeTest {
     }
 
     @Test
+    fun `a ranged MPS row between multiples of its common factor should refute free integers`() {
+        val source = File.createTempFile("mps-open-common-factor", ".mps").apply {
+            writeText(
+                "ROWS\n N COST\n G R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n I R 3\n J R -3\n M1 'MARKER' 'INTEND'\n" +
+                    "RHS\n RHS R 1\nRANGES\n RNG R 1\nBOUNDS\n FR B I\n FR B J\nENDATA\n",
+            )
+            deleteOnExit()
+        }
+
+        val text = captureStdout {
+            assertEquals(0, runCli(arrayOf("-e", "cp", "-p", "1", "--param", "node-limit=20", source.absolutePath)))
+        }
+
+        assertTrue("s UNSATISFIABLE" in text.lines(), text)
+    }
+
+    @Test
     fun `open MPS optimization should report its optimum under the exact policy`() {
         val source = File.createTempFile("mps-open-numerical", ".mps").apply {
             writeText(
