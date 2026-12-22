@@ -246,11 +246,7 @@ internal class NValueInvariant(
         return nvDegree(updated.size, target) == 0L
     }
 
-    fun nvDegree(distinct: Int, nVal: Long): Long = when (mode) {
-        NValue.Mode.Eq -> if (nVal >= distinct) nVal - distinct else distinct - nVal
-        NValue.Mode.AtLeast -> if (nVal > distinct) nVal - distinct else 0
-        NValue.Mode.AtMost -> if (distinct > nVal) distinct - nVal else 0
-    }
+    fun nvDegree(distinct: Int, nVal: Long): Long = reifiedNValueDistance(mode, distinct.toLong(), nVal)
 
     private fun simulateDistinct(state: LocalSearchState, s: NValueState, intVar: Int, newValue: Long): Int {
         val occurrences = countPresentOccurrences(xs, intVar, state) { st, i -> presentNvInvFn(st, i) }

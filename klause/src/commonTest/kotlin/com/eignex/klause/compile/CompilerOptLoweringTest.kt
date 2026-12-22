@@ -714,4 +714,24 @@ class CompilerOptLoweringTest {
         )
         assertIs<SolveResult.Unknown>(result)
     }
+
+    @Test
+    fun `pinned true reified nValue with Long MIN_VALUE target should preserve positive violation score`() {
+        val problem = Problem(
+            numBoolVars = 1,
+            numIntVars = 2,
+            intDomains = arrayOf(IntDomain(Long.MIN_VALUE, Long.MIN_VALUE), IntDomain(0L, 0L)),
+            factors = arrayOf(
+                Clause(intArrayOf(Lit.make(0, true))),
+                ReifiedNValue(auxBoolVar = 0, n = 0, xs = intArrayOf(1)),
+            ),
+        )
+        val presolved = PresolvePipeline.run(problem, null, PresolveConfig.parse("off,+structural"), true)
+        val state = LocalSearchState(LocalSearchModel.open(presolved.problem), Random(0))
+        for (b in 0 until presolved.problem.numBoolVars) state.assignment.setBool(b, true)
+        state.assignment.setInt(0, Long.MIN_VALUE)
+        state.assignment.setInt(1, 0L)
+        state.recompute()
+        assertTrue(state.cost > 0L)
+    }
 }
