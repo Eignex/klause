@@ -125,6 +125,9 @@ internal class SpatialBnbAdapter(
     private val cpSyncedPath = ArrayList<BnbNode>()
     private val cpNodeLevels = IntArrayList()
     private val nodeBoxes = Array(graph.numColumns) { graph.columns[it].numericalBox() }
+    private val pointPolish by lazy(LazyThreadSafetyMode.NONE) {
+        SpatialPointPolish(graph, maxOf(config.feasibilityTolerance, 1e-9))
+    }
     private val nodeExactBoxes = Array(graph.numColumns) { graph.columns[it].exactBox() }
     private val maxFbbtLpBound: Double = run {
         var maxOrig = 1e10
@@ -537,6 +540,7 @@ internal class SpatialBnbAdapter(
         stop: ExecutionControl,
     ): BnbIncumbentCheck {
         if (stop()) return BnbIncumbentCheck.Indeterminate(TerminationReason.Cancelled)
+        if (numericalMode && liesBeyondFiniteValues()) return unresolvedLeaf(node, result)
         var currentRes = result
         var currentPrimal = currentRes.primal
         var currentExactPrimal =
@@ -638,12 +642,7 @@ internal class SpatialBnbAdapter(
             if (altBranch != null) return BnbIncumbentCheck.NeedsBranching(altBranch)
 
             // Rule 4: minimum box width or uncloseable open side -> mark unresolved leaf, NEVER silently prune.
-            val bound = maxOf(node.dualBound, currentRes.certifiedBound)
-            return BnbIncumbentCheck.UnresolvedLeaf(
-                bound = bound,
-                exactBound = currentRes.exactBound ?: node.exactDualBound,
-                reason = TerminationReason.RepresentationDeclined,
-            )
+            return unresolvedLeaf(node, currentRes)
         }
 
         if (!discreteInfo.allIntegral) {
@@ -663,13 +662,19 @@ internal class SpatialBnbAdapter(
         if (fallback != null) {
             return BnbIncumbentCheck.NeedsBranching(fallback)
         }
-        val bound = maxOf(node.dualBound, currentRes.certifiedBound)
-        return BnbIncumbentCheck.UnresolvedLeaf(
-            bound = bound,
-            exactBound = currentRes.exactBound ?: node.exactDualBound,
-            reason = TerminationReason.RepresentationDeclined,
-        )
+        return unresolvedLeaf(node, currentRes)
     }
+
+    private fun unresolvedLeaf(node: BnbNode, result: BnbNodeLpResult.Optimal) = BnbIncumbentCheck.UnresolvedLeaf(
+        bound = maxOf(node.dualBound, result.certifiedBound),
+        exactBound = result.exactBound ?: node.exactDualBound,
+        reason = TerminationReason.RepresentationDeclined,
+    )
+
+    // A coordinate past the largest finite double has no point to propose, and splitting the others gives it none. The
+    // box can still hold a real solution, so it stays unresolved.
+    private fun liesBeyondFiniteValues(): Boolean =
+        nodeBoxes.any { it.lower >= Double.MAX_VALUE || it.upper <= -Double.MAX_VALUE }
 
     override fun fallbackBranch(node: BnbNode, result: BnbNodeLpResult.Optimal, stop: ExecutionControl): BnbBranch? {
         // First check unfixed discrete columns.
@@ -801,6 +806,10 @@ internal class SpatialBnbAdapter(
             repairInverseNumerical(base, stop)?.let { tryPoint(it)?.let { ok -> return ok } }
             for (slack in doubleArrayOf(0.85, 0.0)) {
                 projectOntoRelaxedLinearRows(base, slack)?.let { tryRepaired(it)?.let { ok -> return ok } }
+            }
+            pointPolish.polish(base, stop)?.let { polished ->
+                tryPoint(polished)?.let { return it }
+                tryRepaired(polished)?.let { return it }
             }
         }
         nudgeOffStrictBoundaries(base)?.let { nudged ->
@@ -1955,10 +1964,13 @@ internal class SpatialBnbAdapter(
         return true
     }
 
-    private fun fallbackNodeResult(node: BnbNode, floatRes: FloatLpResult?, iters: Int): BnbNodeLpResult.Optimal =
-        BnbNodeLpResult.Optimal(
-            objective = node.dualBound,
-            certifiedBound = node.dualBound,
+    // Without an LP bound the propagated ranges still bound the objective. A box far beyond the incumbent would
+    // otherwise keep its parent's bound and be split ahead of the boxes that can improve on it.
+    private fun fallbackNodeResult(node: BnbNode, floatRes: FloatLpResult?, iters: Int): BnbNodeLpResult.Optimal {
+        val bound = if (numericalMode) maxOf(node.dualBound, graph.objectiveLowerBound(nodeBoxes)) else node.dualBound
+        return BnbNodeLpResult.Optimal(
+            objective = bound,
+            certifiedBound = bound,
             exactBound = node.exactDualBound,
             primal = floatRes?.primal ?: DoubleArray(0),
             duals = DoubleArray(0),
@@ -1966,6 +1978,7 @@ internal class SpatialBnbAdapter(
             iterations = iters,
             isFallback = true,
         )
+    }
 
     private fun exactBoxToRealBox(box: ExactBox): RealBox {
         if (box.isEmpty) return RealBox.EMPTY
