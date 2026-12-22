@@ -106,7 +106,7 @@ class ConflictAnalyzerTest {
             val unsat = assertIs<PropagationResult.Unsat>(session.pinBool(2, true))
 
             val learned = assertIs<ConflictAnalyzer.AnalysisResult.Learned>(unsat.learnedClause)
-            assertEquals(setOf(Lit.make(0, false), Lit.make(2, false)), learned.literals.toSet(), "nativeSat=$nativeSat")
+            assertEquals(setOf(Lit.make(0, false), Lit.make(2, false)), learned.literals.toSet(), "native=$nativeSat")
         }
     }
 
