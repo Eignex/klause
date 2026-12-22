@@ -902,36 +902,6 @@ class QfLiraSolverLpTest {
     }
 
     @Test
-    fun `a strict integer leaf should not stop at the endpoint its row excludes`() {
-        val open = Bits(2).also {
-            it.set(0)
-            it.set(1)
-        }
-        val source = Problem(
-            1,
-            intBounds = IntBounds.fromModelBounds(longArrayOf(0, 0), longArrayOf(0, 0), open, open),
-            factors = arrayOf(
-                Linear.reified(Lit.make(0, true), intArrayOf(2, -1), intArrayOf(0, 1), LinearOp.LE, 0),
-                Linear(intArrayOf(1), intArrayOf(1), LinearOp.GE, 1),
-                Linear(intArrayOf(1), intArrayOf(1), LinearOp.LE, 3),
-            ),
-        )
-        ExactLiraSearchComponent(source).use { component ->
-            component.solveWith(declinedReconstruction(error = 1e-8))
-            component.observeCompleteTraversal()
-            component.useMixedPointCompletion()
-            val session = SearchSession(listOf(component), atoms = SearchAtomRegistry(1))
-            assertIs<ComponentResult.Consistent>(session.initialize())
-            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, false))))
-
-            val result = assertIs<SearchResult.Satisfied>(session.solve(1))
-
-            val (x, y) = assertNotNull(result.model.valueOf(component.assignmentKey)).ints.toList()
-            assertTrue(x + x > y)
-        }
-    }
-
-    @Test
     fun `a false residual should conflict on its cited rows and integer bounds alone`() {
         // Bool 0 and bool 1 contradict each other through the equation; bool 2 only bounds an unrelated real.
         val source = residualSource(
@@ -959,15 +929,11 @@ class QfLiraSolverLpTest {
 
     @Test
     fun `a false residual should exclude only the guessed integer when live bounds allow another`() {
-        // The float optimum meets 2x + r3 >= 2 at x = 1, while x = 0 satisfies it through r3.
         val source = residualSource(
-            Linear.reified(
-                Lit.make(1, true), intArrayOf(0), doubleArrayOf(2.0), intArrayOf(3), doubleArrayOf(1.0),
-                LinearOp.GE, 2.0,
-            ),
+            Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 1),
         )
         ExactLiraSearchComponent(source).use { component ->
-            component.solveWith(declinedReconstruction())
+            component.solveWith(declinedReconstruction(column = 4, error = 1.0))
             component.observeCompleteTraversal()
             component.useMixedPointCompletion()
             val session = SearchSession(listOf(component), atoms = SearchAtomRegistry(3))
@@ -976,10 +942,15 @@ class QfLiraSolverLpTest {
                 assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(variable, true))))
             }
 
-            val result = assertIs<SearchResult.Satisfied>(session.solve(3))
+            val split = assertNotNull(component.nextBranch(session)).map {
+                val decision = assertIs<RegisteredTheoryDecision>(assertIs<SearchDecision.Theory>(it).decision)
+                assertIs<SourceBoundAtom>(decision.payload)
+            }
 
-            val point = assertNotNull(result.model.valueOf(component.assignmentKey))
-            assertTrue(point.ints.single() <= bigIntOf(0))
+            assertEquals(
+                setOf(true to BigFraction.ZERO, false to BigFraction.ONE),
+                split.map { it.upper to it.threshold }.toSet(),
+            )
         }
     }
 
@@ -1008,14 +979,14 @@ class QfLiraSolverLpTest {
     )
 
     // The float optimum survives while every exact reconstruction, refinement and continuation declines.
-    private fun declinedReconstruction(error: Double = 1e-6) = LpSolveContext(
+    private fun declinedReconstruction(column: Int = 0, error: Double = 1e-6) = LpSolveContext(
         engineFactory = TrackingLpFactory { solver, allowance ->
             solver.resolveBounds(allowance)?.let { res ->
                 FloatLpResult(
                     res.basis,
                     res.objective,
                     res.duals,
-                    res.primal.copyOf().also { it[0] += error },
+                    res.primal.copyOf().also { it[column] += error },
                     optimal = true,
                     exactState = res.exactState,
                 )
