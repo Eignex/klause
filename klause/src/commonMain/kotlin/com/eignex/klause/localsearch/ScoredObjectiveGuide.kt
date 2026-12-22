@@ -80,6 +80,7 @@ internal class ScoredObjectiveGuide(
             val graded = deltas[deltas.entryOf(move)]
             return if (graded.isNaN()) state.evaluateMove(move, this).objectiveDelta else graded
         }
+        state.probe.pollScoring()
         val change = incremental.deltaIfApplied(assignment, move)
         val delta = if (change.isNaN()) Double.POSITIVE_INFINITY else change
         // A scan asks for an exact change again; only the escape from a refused optimum reads it back.

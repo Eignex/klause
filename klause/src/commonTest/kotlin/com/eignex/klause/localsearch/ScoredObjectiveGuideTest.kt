@@ -7,12 +7,15 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.movesource.ObjectiveSeed
 import com.eignex.klause.localsearch.strategy.Cbls
+import com.eignex.klause.solver.Assignment
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.BatchObjective
+import com.eignex.klause.solver.objective.IncrementalObjective
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.solver.objective.ObjectiveSupport
 import com.eignex.klause.solver.objective.ScopedObjective
+import com.eignex.klause.util.ExecutionControl
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -46,6 +49,24 @@ class ScoredObjectiveGuideTest {
 
         assertEquals(setOf(false, true), scored.map { it.boolValue(1) }.toSet())
         assertEquals(setOf(true), scored.map { it.boolValue(0) }.toSet())
+    }
+
+    @Test
+    fun `cancellation should stop a scan before the next exact move change`() {
+        var changes = 0
+        val objective = object : IncrementalObjective {
+            override fun evaluate(sample: Sample): Double = 0.0
+            override fun deltaIfApplied(assignment: Assignment, move: Move): Double {
+                changes++
+                return 1.0
+            }
+        }
+        val state = guided(Problem(4, 0, emptyArray(), emptyArray()), objective)
+
+        val move = Cbls().pickMove(state, ExecutionControl { changes > 0 })
+
+        assertNull(move)
+        assertEquals(1, changes)
     }
 
     @Test
