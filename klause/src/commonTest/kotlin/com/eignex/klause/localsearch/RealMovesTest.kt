@@ -1,5 +1,6 @@
 package com.eignex.klause.localsearch
 
+import com.eignex.klause.backtrack.tolerantReals
 import com.eignex.klause.factor.arithmetic.Abs
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
@@ -66,6 +67,23 @@ class RealMovesTest {
             assertEquals(p[0] * p[0], p[1], 1e-12)
             assertEquals(5.0 - p[0], p[2], 1e-12)
             assertEquals(abs(p[2]), p[3])
+        }
+    }
+
+    @Test
+    fun `a blocked column should reach as far as all the unread columns together make way`() {
+        val limited = arrayOf(row(LinearOp.LE, 0.0, 1.0, -1.0, -1.0))
+        val upper = doubleArrayOf(10.0, 3.0, 3.0)
+        val exact = Problem(
+            0, 0, emptyArray(), limited, numRealVars = 3, realLower = DoubleArray(3), realUpper = upper,
+        )
+
+        for (problem in listOf(exact, tolerantReals(limited, DoubleArray(3), upper))) {
+            val state = at(problem, 0.0, 0.0, 0.0)
+
+            val reached = proposed(state, support = intArrayOf(0), real = 0).maxOf { reals(state, it)[0] }
+
+            assertEquals(6.0, reached, 1e-9)
         }
     }
 
