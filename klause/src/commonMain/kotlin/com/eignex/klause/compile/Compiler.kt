@@ -132,10 +132,11 @@ internal class Lowering(
     val floatDecoders = mutableMapOf<String, FloatSpec>()
     val realVarIdByName get() = problemBuilder.realVarIdByName
 
-    // MultipleSpec sets use label indices as their universe.
+    // MultipleSpec sets share one compilation-wide label-id table so nominal sets compare by label identity.
     val setLayouts = mutableMapOf<String, SetLayout>()
 
     val setLabelOrder = mutableMapOf<String, List<String>>()
+    val nominalSetLabelIds = LinkedHashMap<String, Int>()
     internal var auxIntCounter = 0
 
     val numBoolVars get() = problemBuilder.numBoolVars
@@ -428,6 +429,9 @@ internal class Lowering(
 
     fun intVarOf(name: String): Int = intVarIdByName[name] ?: error("Unknown int/float variable '$name'")
 
+    internal fun nominalLabelId(label: String): Int =
+        nominalSetLabelIds.getOrPut(label) { nominalSetLabelIds.size }
+
     internal fun trueLit(): Int {
         val v = newBoolVar()
         factors += Clause(intArrayOf(Lit.make(v, positive = true)))
@@ -468,18 +472,19 @@ private fun Lowering.run(def: SchemaDef<SchemaEntry>): CompiledSchema {
             is IntDomainSpec -> bindIntName(name, declareIntDomain(entry))
 
             is SetSpec -> {
-                val universe = entry.universe.toIntArray()
+                val universe = entry.universe.distinct().sorted().toIntArray()
                 val indicators = IntArray(universe.size) { newBoolVar() }
                 setLayouts[name] = SetLayout(universe, indicators)
             }
 
             is MultipleSpec -> {
-                // Label indices let nominal sets share the integer-set lowering.
-                val labels = entry.labels
-                val universe = IntArray(labels.size) { it }
+                val indexedLabels = entry.labels.distinct()
+                    .map { label -> nominalLabelId(label) to label }
+                    .sortedBy { it.first }
+                val universe = IntArray(indexedLabels.size) { indexedLabels[it].first }
                 val indicators = IntArray(universe.size) { newBoolVar() }
                 setLayouts[name] = SetLayout(universe, indicators)
-                setLabelOrder[name] = labels
+                setLabelOrder[name] = indexedLabels.map { it.second }
             }
 
             is FloatSpec -> {
