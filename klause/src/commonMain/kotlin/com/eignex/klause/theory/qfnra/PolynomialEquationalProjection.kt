@@ -24,75 +24,65 @@ internal fun equationalSection(
             occurrences.addTo(variable, 1)
         }
     }
-    return equationalSection(equations, { occurrences.getOrDefault(it, 1) }, arithmetic)
-}
-
-internal fun equationalSection(
-    equations: List<Polynomial>,
-    occurrences: (Int) -> Int,
-    arithmetic: PolynomialArithmetic,
-): PolynomialEquationalProjection? {
-    if (equations.isEmpty()) return null
     var best: SectionPivot? = null
     for (polynomial in equations) {
         arithmetic.step()
-        val terms = polynomial.terms
-        val counts = MutableIntIntMap()
-        for (term in terms) {
-            for (variable in term.monomial.variables) {
-                arithmetic.step()
-                counts.addTo(variable, 1)
-            }
-        }
-        for (term in terms) {
+        for (pivot in linearPivots(polynomial, arithmetic)) {
             arithmetic.step()
-            val variable = term.monomial.variables.singleOrNull() ?: continue
-            if (term.monomial.exponent(variable) != 1 || counts.getOrDefault(variable, 0) != 1) continue
-            val fill = (terms.size - 1).toLong() * (maxOf(1, occurrences(variable)) - 1)
-            val bits = term.coefficient.numeratorBitLength().toLong() + term.coefficient.denominatorBitLength()
-            val candidate = SectionPivot(polynomial, variable, term, fill, bits)
-            if (best == null || candidate.before(best)) best = candidate
+            val candidate = SectionPivot(polynomial, pivot, occurrences.getOrDefault(pivot.variable, 1))
+            if (best == null || candidate < best) best = candidate
         }
     }
-    val pivot = best ?: return null
-    val remainder = ArrayList<PolynomialTerm>()
-    for (term in pivot.polynomial.terms) {
-        arithmetic.step()
-        if (term != pivot.term) remainder.add(term)
-    }
-    // A nonzero rational coefficient makes the section total, including singular base points.
-    val replacement = arithmetic.scale(Polynomial.of(remainder), pivot.term.coefficient.reciprocal().negated())
-    return PolynomialEquationalProjection(pivot.variable, replacement, pivot.polynomial)
+    return best?.section(arithmetic)
 }
 
-internal fun hasLinearPivot(polynomial: Polynomial, arithmetic: PolynomialArithmetic): Boolean {
+/** A term `c * variable` whose variable occurs in no other term of its equation. */
+internal class LinearPivot(val variable: Int, val term: PolynomialTerm) {
+    val bits: Long = term.coefficient.numeratorBitLength().toLong() + term.coefficient.denominatorBitLength()
+}
+
+/** The linear pivots of [polynomial] in ascending variable order. */
+internal fun linearPivots(polynomial: Polynomial, arithmetic: PolynomialArithmetic): List<LinearPivot> {
     val terms = polynomial.terms
-    if (terms.isEmpty()) return false
     val counts = MutableIntIntMap()
     for (term in terms) {
-        for (variable in term.monomial.variables) {
+        for (index in 0 until term.monomial.variableCount) {
             arithmetic.step()
-            counts.addTo(variable, 1)
+            counts.addTo(term.monomial.variableAt(index), 1)
         }
     }
+    val pivots = ArrayList<LinearPivot>()
     for (term in terms) {
         arithmetic.step()
-        val variable = term.monomial.variables.singleOrNull() ?: continue
-        if (term.monomial.exponent(variable) == 1 && counts.getOrDefault(variable, 0) == 1) return true
+        val variable = term.monomial.univariateVariable ?: continue
+        if (term.monomial.univariateDegree != 1 || counts.getOrDefault(variable, 0) != 1) continue
+        pivots.add(LinearPivot(variable, term))
     }
-    return false
+    return pivots
 }
 
-private class SectionPivot(
-    val polynomial: Polynomial,
-    val variable: Int,
-    val term: PolynomialTerm,
-    val fill: Long,
-    val bits: Long,
-) {
-    fun before(other: SectionPivot): Boolean = when {
-        fill != other.fill -> fill < other.fill
-        bits != other.bits -> bits < other.bits
-        else -> variable > other.variable
+/** A pivot scored by the fill its substitution causes, then its coefficient size, preferring later variables. */
+internal class SectionPivot(
+    private val polynomial: Polynomial,
+    private val pivot: LinearPivot,
+    occurrences: Int,
+) : Comparable<SectionPivot> {
+    private val fill = (polynomial.termCount - 1).toLong() * (maxOf(1, occurrences) - 1)
+
+    override fun compareTo(other: SectionPivot): Int {
+        if (fill != other.fill) return fill.compareTo(other.fill)
+        if (pivot.bits != other.pivot.bits) return pivot.bits.compareTo(other.pivot.bits)
+        return other.pivot.variable.compareTo(pivot.variable)
+    }
+
+    fun section(arithmetic: PolynomialArithmetic): PolynomialEquationalProjection {
+        val remainder = ArrayList<PolynomialTerm>()
+        for (term in polynomial.terms) {
+            arithmetic.step()
+            if (term != pivot.term) remainder.add(term)
+        }
+        // A nonzero rational coefficient makes the section total, including singular base points.
+        val replacement = arithmetic.scale(Polynomial.of(remainder), pivot.term.coefficient.reciprocal().negated())
+        return PolynomialEquationalProjection(pivot.variable, replacement, polynomial)
     }
 }

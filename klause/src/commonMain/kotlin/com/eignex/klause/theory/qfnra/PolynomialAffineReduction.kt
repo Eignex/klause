@@ -196,9 +196,7 @@ private class IndexedAffineAtoms(
 ) {
     private val atoms = ArrayList<PolynomialAtom?>(initial.size)
     private val byVariable = Array(realCount) { IntArrayList() }
-    private val occurrences = IntArray(realCount)
-    private val linearEquations = IntArrayList()
-    private val isLinearEquation = BooleanArray(initial.size)
+    private val pivots = PolynomialPivotIndex(initial.size, realCount, arithmetic)
     var inconsistent: Boolean = false
         private set
 
@@ -225,30 +223,14 @@ private class IndexedAffineAtoms(
             atoms.add(atom)
             for (variable in polynomial.variables) {
                 arithmetic.step()
-                occurrences[variable]++
+                pivots.changeOccurrences(variable, 1)
                 byVariable[variable].add(slot)
             }
-            if (atom.relation == PolynomialRelation.EQ && hasLinearPivot(polynomial, arithmetic)) {
-                isLinearEquation[slot] = true
-                linearEquations.add(slot)
-            }
+            if (atom.relation == PolynomialRelation.EQ) pivots.put(slot, polynomial)
         }
     }
 
-    fun nextSection(): PolynomialEquationalProjection? {
-        val equations = ArrayList<Polynomial>(linearEquations.size)
-        var write = 0
-        for (read in 0 until linearEquations.size) {
-            arithmetic.step()
-            val slot = linearEquations[read]
-            if (!isLinearEquation[slot]) continue
-            val atom = atoms[slot] ?: continue
-            linearEquations[write++] = slot
-            equations.add(atom.polynomial)
-        }
-        linearEquations.truncateTo(write)
-        return equationalSection(equations, { occurrences[it] }, arithmetic)
-    }
+    fun nextSection(): PolynomialEquationalProjection? = pivots.nextSection()
 
     fun affectedSlots(variable: Int): IntArrayList = byVariable[variable]
 
@@ -266,11 +248,11 @@ private class IndexedAffineAtoms(
         }
         for (oldVar in oldPoly.variables) {
             arithmetic.step()
-            occurrences[oldVar]--
+            pivots.changeOccurrences(oldVar, -1)
         }
         if (newPoly.isZero) {
             atoms[slot] = null
-            isLinearEquation[slot] = false
+            pivots.remove(slot)
             if (!atom.holds(0)) {
                 inconsistent = true
                 return SlotSubstitution.INCONSISTENT
@@ -279,7 +261,7 @@ private class IndexedAffineAtoms(
         }
         if (newPoly.variables.isEmpty()) {
             atoms[slot] = null
-            isLinearEquation[slot] = false
+            pivots.remove(slot)
             if (!atom.holds(newPoly.coefficient(Monomial.ONE).signum())) {
                 inconsistent = true
                 return SlotSubstitution.INCONSISTENT
@@ -289,18 +271,10 @@ private class IndexedAffineAtoms(
         atoms[slot] = PolynomialAtom(newPoly, atom.relation)
         for (newVar in newPoly.variables) {
             arithmetic.step()
-            occurrences[newVar]++
+            pivots.changeOccurrences(newVar, 1)
             if (newVar !in oldPoly.variables) byVariable[newVar].add(slot)
         }
-        if (atom.relation == PolynomialRelation.EQ) {
-            val pivotable = hasLinearPivot(newPoly, arithmetic)
-            if (pivotable && !isLinearEquation[slot]) {
-                isLinearEquation[slot] = true
-                linearEquations.add(slot)
-            } else if (!pivotable) {
-                isLinearEquation[slot] = false
-            }
-        }
+        if (atom.relation == PolynomialRelation.EQ) pivots.put(slot, newPoly)
         return SlotSubstitution.UPDATED
     }
 
