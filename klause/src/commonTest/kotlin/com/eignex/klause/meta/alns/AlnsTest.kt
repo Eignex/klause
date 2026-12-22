@@ -44,6 +44,7 @@ import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.IncumbentExchange
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.result.LocalSearchStats
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.result.SearchStats
@@ -196,7 +197,7 @@ class AlnsTest {
             for (shared in listOf(false, true)) {
                 var repairs = 0
                 val inner = object : Optimizer<LocalSearchParams> by NoFeasibleLs(problem) {
-                    override fun minimize(objective: LinearObjective, params: LocalSearchParams) = error("bootstrap")
+                    override fun minimize(objective: Objective, params: LocalSearchParams) = error("bootstrap")
                 }
                 val alns = Alns(
                     inner = inner,
@@ -367,11 +368,11 @@ class AlnsTest {
         }
         val backtrack = object :
             ResumableOptimizer<BacktrackParams>, Optimizer<BacktrackParams> by BacktrackSolver(problem) {
-            override fun resumable(objective: LinearObjective, params: BacktrackParams) = cp
+            override fun resumable(objective: Objective, params: BacktrackParams) = cp
         }
         val inner = object :
             ResumableOptimizer<LocalSearchParams>, Optimizer<LocalSearchParams> by NoFeasibleLs(problem) {
-            override fun resumable(objective: LinearObjective, params: LocalSearchParams) = ls
+            override fun resumable(objective: Objective, params: LocalSearchParams) = ls
         }
         val alns = Alns(
             inner = inner,
@@ -604,7 +605,7 @@ class AlnsTest {
         var checked = false
         var polls = 0
         val inner = object : Optimizer<LocalSearchParams> by NoFeasibleLs(problem) {
-            override fun minimize(objective: LinearObjective, params: LocalSearchParams) = error("bootstrap")
+            override fun minimize(objective: Objective, params: LocalSearchParams) = error("bootstrap")
         }
         val alns = Alns(inner, maxIterations = 0).apply {
             incumbentToleranceCheck = {
@@ -647,11 +648,11 @@ class AlnsTest {
         }
         val backtrack = object :
             ResumableOptimizer<BacktrackParams>, Optimizer<BacktrackParams> by BacktrackSolver(problem) {
-            override fun resumable(objective: LinearObjective, params: BacktrackParams) = cp
+            override fun resumable(objective: Objective, params: BacktrackParams) = cp
         }
         val inner = object :
             ResumableOptimizer<LocalSearchParams>, Optimizer<LocalSearchParams> by NoFeasibleLs(problem) {
-            override fun resumable(objective: LinearObjective, params: LocalSearchParams) = ls
+            override fun resumable(objective: Objective, params: LocalSearchParams) = ls
         }
         val alns = Alns(inner, backtrack = backtrack, pooledIncumbents = exchange, maxIterations = 0)
         val handle = alns.resumable(selectObjective, LocalSearchParams(randomSeed = 0L))
@@ -885,7 +886,7 @@ class AlnsTest {
         val problem = selectProblem()
         var expired = false
         val backtrack = object : Optimizer<BacktrackParams> by BacktrackSolver(problem) {
-            override fun minimize(objective: LinearObjective, params: BacktrackParams): MinimizeResult {
+            override fun minimize(objective: Objective, params: BacktrackParams): MinimizeResult {
                 expired = true
                 return MinimizeResult.Unknown(TerminationReason.Cancelled)
             }

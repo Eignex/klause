@@ -110,29 +110,17 @@ class BacktrackSolver internal constructor(
     fun enumerate(): Sequence<Sample> = enumerate(BacktrackParams())
 
     /** Optimise against [objective] under the hard constraints. */
-    fun minimize(objective: LinearObjective): MinimizeResult = minimize(objective, BacktrackParams())
-
-    /** Optimise against the score of [objective] under the hard constraints. */
     fun minimize(objective: Objective): MinimizeResult = minimize(objective, BacktrackParams())
 
     /**
      * Open an explicit-state, pausable branch-and-bound over [objective]. See [ResumableSearch].
      * [BacktrackParams.cancellation] bounds construction, while a separately bound lifetime token persists.
      */
-    override fun resumable(objective: LinearObjective, params: BacktrackParams): ResumableSearch =
-        if (hasAtomicOptimizationOpening(params)) {
-            ResumableMinimize(this, objective, params)
-        } else {
-            PreparingMinimize(this, objective, params)
-        }
-
-    /** As the [LinearObjective] overload, for an [objective] known by its score; see [minimize]. */
-    fun resumable(objective: Objective, params: BacktrackParams): ResumableSearch =
-        if (objective is LinearObjective) {
-            resumable(objective, params)
-        } else {
-            ResumableScoredMinimize(this, objective, params)
-        }
+    override fun resumable(objective: Objective, params: BacktrackParams): ResumableSearch = when {
+        objective !is LinearObjective -> ResumableScoredMinimize(this, objective, params)
+        hasAtomicOptimizationOpening(params) -> ResumableMinimize(this, objective, params)
+        else -> PreparingMinimize(this, objective, params)
+    }
 
     internal fun hasAtomicOptimizationOpening(params: BacktrackParams): Boolean =
         (params.nativeSat ?: true) && params.componentFactory == null && propagationProjection(true).isNativeSatEligible
@@ -418,7 +406,14 @@ class BacktrackSolver internal constructor(
         )
     }
 
-    override fun openImprovements(objective: LinearObjective, params: BacktrackParams): SearchStream<MinimizeResult> {
+    override fun openImprovements(objective: Objective, params: BacktrackParams): SearchStream<MinimizeResult> =
+        if (objective is LinearObjective) openLinearImprovements(objective, params)
+        else openScoredImprovements(objective, params)
+
+    private fun openLinearImprovements(
+        objective: LinearObjective,
+        params: BacktrackParams,
+    ): SearchStream<MinimizeResult> {
         var search: ResumableMinimize? = null
         var finished = false
         return PullSearchStream(
@@ -445,9 +440,7 @@ class BacktrackSolver internal constructor(
         )
     }
 
-    /** As the [LinearObjective] overload, for an [objective] known by its score; see [minimize]. */
-    fun openImprovements(objective: Objective, params: BacktrackParams): SearchStream<MinimizeResult> {
-        if (objective is LinearObjective) return openImprovements(objective, params)
+    private fun openScoredImprovements(objective: Objective, params: BacktrackParams): SearchStream<MinimizeResult> {
         var search: ResumableScoredMinimize? = null
         var finished = false
         return PullSearchStream(
@@ -502,31 +495,21 @@ class BacktrackSolver internal constructor(
         )
     }
 
-    /** Branch-and-bound minimization; the last result of [improvements]. */
-    override fun minimize(objective: LinearObjective, params: BacktrackParams): MinimizeResult =
-        improvements(objective, params).last()
-
     /**
-     * Lowest-scoring assignment [objective] admits, over an [objective] known only by its score; the last result
-     * of [improvements]. The search decides every discrete variable, scores each feasible assignment it completes
+     * Branch-and-bound minimization; the last result of [improvements].
+     *
+     * An [objective] other than a [LinearObjective] is known only by its score, and the result is the lowest-scoring
+     * assignment it admits. The search decides every discrete variable, scores each feasible assignment it completes
      * and reports [MinimizeResult.Optimal] once it has covered the space. A
      * [com.eignex.klause.solver.objective.ScopedObjective] lets one assignment stand for every other that agrees on
      * its support, and a [com.eignex.klause.solver.objective.BoundedObjective] prunes against the incumbent.
      *
      * Real variables take one feasible completion per discrete assignment, so a score that may read them ends
      * [MinimizeResult.BestFound]. A space whose feasible points are all rejected ends [MinimizeResult.Unknown]
-     * with [TerminationReason.SolutionsRejected]. A [LinearObjective] takes the linear search.
+     * with [TerminationReason.SolutionsRejected].
      */
-    fun minimize(objective: Objective, params: BacktrackParams): MinimizeResult =
+    override fun minimize(objective: Objective, params: BacktrackParams): MinimizeResult =
         improvements(objective, params).last()
-
-    /** As the [LinearObjective] overload, for an [objective] known by its score; see [minimize]. */
-    fun improvements(objective: Objective, params: BacktrackParams): Sequence<MinimizeResult> =
-        if (objective is LinearObjective) {
-            improvements(objective, params)
-        } else {
-            sequence { for (result in openImprovements(objective, params)) yield(result) }
-        }
 
     /**
      * Anytime variant of [minimize]: yields one [MinimizeResult.BestFound] per new incumbent, followed by exactly
@@ -536,8 +519,15 @@ class BacktrackSolver internal constructor(
      * With [BacktrackParams.lpConfig], [LpAutoConfig.resolve] enables the LP techniques its emphasis permits whose
      * target structure the problem contains.
      */
+    override fun improvements(objective: Objective, params: BacktrackParams): Sequence<MinimizeResult> =
+        if (objective is LinearObjective) {
+            linearImprovements(objective, params)
+        } else {
+            sequence { for (result in openScoredImprovements(objective, params)) yield(result) }
+        }
+
     @Suppress("TooGenericExceptionCaught") // a lazy callback failure remains primary if cleanup also fails
-    override fun improvements(objective: LinearObjective, params: BacktrackParams): Sequence<MinimizeResult> =
+    private fun linearImprovements(objective: LinearObjective, params: BacktrackParams): Sequence<MinimizeResult> =
         sequence {
             // `pausable = false` makes a fired cancellation terminal, as a one-shot stream requires.
             val search = ResumableMinimize(this@BacktrackSolver, objective, params, pausable = false)

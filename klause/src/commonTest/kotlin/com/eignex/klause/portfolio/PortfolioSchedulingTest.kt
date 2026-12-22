@@ -10,6 +10,7 @@ import com.eignex.klause.solver.SearchInitializationCancelled
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.StatelessSession
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.result.LocalSearchStats
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.result.SolveStats
@@ -47,7 +48,7 @@ class PortfolioSchedulingTest {
             }
         }
         val optimizer = object : ResumableOptimizer<BacktrackParams> by TrackingResumableOptimizer(handle) {
-            override fun resumable(objective: LinearObjective, params: BacktrackParams): ResumableSearch {
+            override fun resumable(objective: Objective, params: BacktrackParams): ResumableSearch {
                 clock += 2.seconds
                 if (params.cancellation()) throw SearchInitializationCancelled(SolveStats.EMPTY, 1)
                 return handle

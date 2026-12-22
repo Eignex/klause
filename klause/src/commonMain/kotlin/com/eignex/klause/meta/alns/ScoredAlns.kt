@@ -42,12 +42,12 @@ internal class ScoredAlns(
     private var nextHeld = 0
 
     val inner: ResumableOptimizer<LocalSearchParams> = object : ResumableOptimizer<LocalSearchParams> by local {
-        override fun minimize(objective: LinearObjective, params: LocalSearchParams): MinimizeResult {
+        override fun minimize(objective: Objective, params: LocalSearchParams): MinimizeResult {
             requireUnread(objective)
             return local.minimize(scorer, params).also { hold(it) }
         }
 
-        override fun resumable(objective: LinearObjective, params: LocalSearchParams): ResumableSearch {
+        override fun resumable(objective: Objective, params: LocalSearchParams): ResumableSearch {
             requireUnread(objective)
             return local.resumable(scorer, params)
         }
@@ -56,12 +56,12 @@ internal class ScoredAlns(
     // Every repair opens a fresh search. The retained one rebinds an objective row, which a score does not have.
     val backtrack: ResumableOptimizer<BacktrackParams>? = repair?.let { solver ->
         object : ResumableOptimizer<BacktrackParams> by solver {
-            override fun minimize(objective: LinearObjective, params: BacktrackParams): MinimizeResult {
+            override fun minimize(objective: Objective, params: BacktrackParams): MinimizeResult {
                 requireUnread(objective)
                 return solver.minimize(scorer, params).also { hold(it) }
             }
 
-            override fun resumable(objective: LinearObjective, params: BacktrackParams): ResumableSearch {
+            override fun resumable(objective: Objective, params: BacktrackParams): ResumableSearch {
                 requireUnread(objective)
                 return solver.resumable(scorer, params)
             }
@@ -93,7 +93,7 @@ internal class ScoredAlns(
         nextHeld = (nextHeld + 1) % held.size
     }
 
-    private fun requireUnread(objective: LinearObjective) =
+    private fun requireUnread(objective: Objective) =
         require(objective === UNREAD) { "this ALNS minimizes a caller's score, not a LinearObjective" }
 
     private class Valued(val sample: Sample, val score: Double)

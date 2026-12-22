@@ -208,27 +208,6 @@ class LocalSearchScoredObjectiveTest {
     }
 
     @Test
-    fun `a linear objective passed as a score should follow the linear walk`() {
-        val linear = LinearObjective(intCoefficients = longArrayOf(1, -2, 1))
-        val problem = Problem(
-            0,
-            3,
-            Array(3) { IntDomain(0, 9) },
-            arrayOf<Factor>(Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.EQ, 12)),
-        ).bake()
-        val params = LocalSearchParams(maxFlips = 200, randomSeed = 5)
-        val expected = LocalSearchSolver(problem).improvements(linear, params)
-            .filterIsInstance<MinimizeResult.WithSample>().map { it.sample }.toList()
-
-        val scored: Objective = linear
-        val actual = LocalSearchSolver(problem).openImprovements(scored, params).use { stream ->
-            stream.filterIsInstance<MinimizeResult.WithSample>().map { it.sample }.toList()
-        }
-
-        assertEquals(expected, actual)
-    }
-
-    @Test
     fun `a violation native descent should reject an objective it cannot ratchet`() {
         val objective = Objective { s -> s.intValue(0).toDouble() }
         val params = fromZero(maxFlips = 20)

@@ -26,6 +26,7 @@ import com.eignex.klause.solver.ResumableSolve
 import com.eignex.klause.solver.ResumableSolver
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.result.MinimizeResult.WithSample
 import com.eignex.klause.solver.result.SearchEvent
@@ -152,7 +153,7 @@ class PortfolioLanesTest {
 
                 override fun enumerate(params: BacktrackParams) = bt.enumerate(params)
 
-                override fun minimize(objective: LinearObjective, params: BacktrackParams) =
+                override fun minimize(objective: Objective, params: BacktrackParams) =
                     bt.minimize(objective, params)
 
                 override fun resumableSolve(params: BacktrackParams): ResumableSolve {
@@ -163,7 +164,7 @@ class PortfolioLanesTest {
                     }
                 }
 
-                override fun resumable(objective: LinearObjective, params: BacktrackParams): ResumableSearch {
+                override fun resumable(objective: Objective, params: BacktrackParams): ResumableSearch {
                     val handle = bt.resumable(objective, params)
                     return object : ResumableSearch by handle {
                         override fun runSlice(

@@ -14,6 +14,7 @@ import com.eignex.klause.solver.RepairSearchStep
 import com.eignex.klause.solver.ResumableOptimizer
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.objective.WeightedClauseObjective
 import com.eignex.klause.solver.pipeline.WeightedClauseRelaxation
 import com.eignex.klause.solver.pipeline.WeightedClauseSearch
@@ -35,20 +36,20 @@ internal class WeightedAlns(
     private val preparedObjective = PreparedWeightedClauseObjective(objective, occurrences)
 
     val inner: ResumableOptimizer<LocalSearchParams> = object : ResumableOptimizer<LocalSearchParams> by local {
-        override fun minimize(objective: LinearObjective, params: LocalSearchParams): MinimizeResult =
+        override fun minimize(objective: Objective, params: LocalSearchParams): MinimizeResult =
             local.engine.improvements(preparedObjective, params).last()
 
-        override fun resumable(objective: LinearObjective, params: LocalSearchParams) =
+        override fun resumable(objective: Objective, params: LocalSearchParams) =
             local.engine.resumable(preparedObjective, params)
     }
 
     val backtrack: ResumableOptimizer<BacktrackParams> = object : ResumableOptimizer<BacktrackParams> by repair {
-        override fun minimize(objective: LinearObjective, params: BacktrackParams): MinimizeResult =
+        override fun minimize(objective: Objective, params: BacktrackParams): MinimizeResult =
             repair.openImprovements(relaxation.objective, params).use {
                 relaxation.sourceMinimum(it, params.cancellation)
             }
 
-        override fun resumable(objective: LinearObjective, params: BacktrackParams) = WeightedClauseSearch(
+        override fun resumable(objective: Objective, params: BacktrackParams) = WeightedClauseSearch(
             repair.resumable(relaxation.objective, params),
             project = { relaxation.sourceResult(it, lifetime) },
         )

@@ -34,6 +34,7 @@ import com.eignex.klause.solver.AssignmentCheckCapability
 import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.PropagationCapability
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.objective.toLinearObjective
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.result.TerminationReason
@@ -755,6 +756,16 @@ class CoreGuidedSearchTest {
         val optimal = assertIs<MinimizeResult.Optimal>(result)
         assertEquals(3L, objective.evaluateLong(optimal.sample))
         assertTrue(augmentedChecks > 0)
+    }
+
+    @Test
+    fun `an objective known only by its score should be rejected`() {
+        val solver = CoreGuidedSolver(repeatedQueryProblem(), LpSolveContext.Production)
+        val score = Objective { 0.0 }
+        val params = BacktrackParams(randomSeed = 0L)
+
+        assertFailsWith<IllegalArgumentException> { solver.minimize(score, params) }
+        assertFailsWith<IllegalArgumentException> { solver.session().resumable(score, params) }
     }
 
     @Test

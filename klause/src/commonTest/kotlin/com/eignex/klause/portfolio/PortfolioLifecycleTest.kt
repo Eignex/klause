@@ -15,6 +15,7 @@ import com.eignex.klause.solver.SearchInitializationCancelled
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.StatelessSession
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.result.LocalSearchStats
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.result.RunStats
@@ -600,7 +601,7 @@ class PortfolioLifecycleTest {
     fun `nonresumable session optimization should retain stacked assumptions`() {
         val solver = BacktrackSolver(Problem(0, 1, arrayOf(IntDomain(0L, 1L)), emptyArray()).bake())
         val session = object : StatelessSession<BacktrackParams>(solver) {
-            override fun resumable(objective: LinearObjective, params: BacktrackParams): ResumableSearch? = null
+            override fun resumable(objective: Objective, params: BacktrackParams): ResumableSearch? = null
         }
         session.push(Assumptions.None.withInt(0, 1L))
         val objective = LinearObjective(intCoefficients = longArrayOf(1L))
@@ -618,7 +619,7 @@ class PortfolioLifecycleTest {
         val solver = object : ResumableOptimizer<BacktrackParams> by TrackingResumableOptimizer(sibling) {
             override fun session() = StatelessSession(this)
 
-            override fun resumable(objective: LinearObjective, params: BacktrackParams): ResumableSearch {
+            override fun resumable(objective: Objective, params: BacktrackParams): ResumableSearch {
                 openings++
                 assertTrue(params.cancellation.deadline() != null)
                 throw SearchInitializationCancelled(SolveStats.EMPTY, 17L)

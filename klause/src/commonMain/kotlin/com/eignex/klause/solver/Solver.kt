@@ -17,6 +17,7 @@ import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.evidence.SourceResultEvidence
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.result.SampleResult
 import com.eignex.klause.solver.result.SolveStats
@@ -205,9 +206,12 @@ interface Solver<P : SolverParams> {
 }
 
 /**
- * A [Solver] that also returns a feasible assignment minimising a [LinearObjective].
+ * A [Solver] that also returns a feasible assignment minimising an [Objective].
  *
- * The objective is passed per call, so one backend serves differently weighted queries.
+ * The objective is passed per call, so one backend serves differently weighted queries. A [LinearObjective] is
+ * searched through its coefficients; any other objective is known only by its score and the capabilities it
+ * implements. A backend whose configuration has no search for the kind of objective it is given throws
+ * [IllegalArgumentException]; a model it cannot search is a verdict, [TerminationReason.Unsupported].
  */
 interface Optimizer<P : SolverParams> : Solver<P> {
     /**
@@ -219,22 +223,24 @@ interface Optimizer<P : SolverParams> : Solver<P> {
      *  - [MinimizeResult.Unbounded] — feasible found with a ray along which the objective
      *    descends without limit.
      *  - [MinimizeResult.Infeasible] — no feasible exists.
-     *  - [MinimizeResult.Unknown] — no feasible found, no infeasibility proven.
+     *  - [MinimizeResult.Unknown] — no feasible found, no infeasibility proven. When every feasible assignment
+     *    was covered and [objective] refused them all, the reason is [TerminationReason.SolutionsRejected].
      *
+     * An objective known only by its score is reported at [Objective.evaluate] of the returned sample.
      * Local-search backends return [MinimizeResult.Infeasible] only for a root-propagation refutation
      * and cannot return [MinimizeResult.Optimal].
      */
-    fun minimize(objective: LinearObjective, params: P): MinimizeResult
+    fun minimize(objective: Objective, params: P): MinimizeResult
 
     /**
      * Streaming variant of [minimize]: one [MinimizeResult.BestFound] per new incumbent, then one terminal
      * result as [minimize] would return it, so `minimize(obj, p)` equals `improvements(obj, p).last()`.
      * The default yields only [minimize]'s result.
      */
-    fun improvements(objective: LinearObjective, params: P): Sequence<MinimizeResult> =
+    fun improvements(objective: Objective, params: P): Sequence<MinimizeResult> =
         sequenceOf(minimize(objective, params))
 
     /** Open an incumbent cursor with deterministic cleanup; close when stopping early. */
-    fun openImprovements(objective: LinearObjective, params: P): SearchStream<MinimizeResult> =
+    fun openImprovements(objective: Objective, params: P): SearchStream<MinimizeResult> =
         improvements(objective, params).asSearchStream()
 }

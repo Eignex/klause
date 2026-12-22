@@ -15,7 +15,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.baked
-import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.result.SampleResult
 import com.eignex.klause.solver.result.SatisfyResult
@@ -71,7 +71,7 @@ interface Session<P : SolverParams> : AutoCloseable {
     fun resumableSolve(params: P): ResumableSolve? = null
 
     /** Open an optimization handle under the captured scope, or null when unsupported. */
-    fun resumable(objective: LinearObjective, params: P): ResumableSearch? = null
+    fun resumable(objective: Objective, params: P): ResumableSearch? = null
 
     /** Draw one sample under the captured scope and close the draw's state. */
     fun sample(params: P): SampleResult {
@@ -115,13 +115,13 @@ interface Session<P : SolverParams> : AutoCloseable {
     }
 
     /** Minimize under the captured scope, or reject unsupported optimization. */
-    fun minimize(objective: LinearObjective, params: P): MinimizeResult {
+    fun minimize(objective: Objective, params: P): MinimizeResult {
         requireUnscoped()
         return optimizer().minimize(objective, params)
     }
 
     /** Incumbent sequence under a scope captured at invocation; consume sequentially. */
-    fun improvements(objective: LinearObjective, params: P): Sequence<MinimizeResult> {
+    fun improvements(objective: Objective, params: P): Sequence<MinimizeResult> {
         requireUnscoped()
         return optimizer().improvements(objective, params)
     }
@@ -140,7 +140,7 @@ interface Session<P : SolverParams> : AutoCloseable {
         exactCount(config).asSearchStream()
 
     /** Open a scoped incumbent cursor; close when stopping early. */
-    fun openImprovements(objective: LinearObjective, params: P): SearchStream<MinimizeResult> =
+    fun openImprovements(objective: Objective, params: P): SearchStream<MinimizeResult> =
         improvements(objective, params).asSearchStream()
 
     /** Release the active owner and retained session state; idempotent. */
@@ -252,7 +252,7 @@ open class StatelessSession<P : SolverParams>(override val solver: Solver<P>) : 
         return ownSolve(source) { active = null }.also { active = it }
     }
 
-    override fun resumable(objective: LinearObjective, params: P): ResumableSearch? {
+    override fun resumable(objective: Objective, params: P): ResumableSearch? {
         val source = resumableScoped(objective, applyStack(params)) ?: return null
         return ownSearch(source) { active = null }.also { active = it }
     }
@@ -295,10 +295,10 @@ open class StatelessSession<P : SolverParams>(override val solver: Solver<P>) : 
         }
     }
 
-    override fun minimize(objective: LinearObjective, params: P): MinimizeResult =
+    override fun minimize(objective: Objective, params: P): MinimizeResult =
         minimizeScoped(objective, applyStack(params)).withSourceSemantics(solver.problem.semantics)
 
-    override fun improvements(objective: LinearObjective, params: P): Sequence<MinimizeResult> =
+    override fun improvements(objective: Objective, params: P): Sequence<MinimizeResult> =
         guarded(improvementsScoped(objective, applyStack(params)).map {
             it.withSourceSemantics(solver.problem.semantics)
         })
@@ -323,19 +323,19 @@ open class StatelessSession<P : SolverParams>(override val solver: Solver<P>) : 
         return own(sequence.asSearchStream())
     }
 
-    override fun openImprovements(objective: LinearObjective, params: P): SearchStream<MinimizeResult> =
+    override fun openImprovements(objective: Objective, params: P): SearchStream<MinimizeResult> =
         own(openImprovementsScoped(objective, applyStack(params))) { it.withSourceSemantics(solver.problem.semantics) }
 
     internal open fun solveScoped(params: P): SolveResult = solver.solve(params)
     internal open fun resumableSolveScoped(params: P): ResumableSolve? =
         (solver as? ResumableSolver<P>)?.resumableSolve(params)
-    internal open fun resumableScoped(objective: LinearObjective, params: P): ResumableSearch? =
+    internal open fun resumableScoped(objective: Objective, params: P): ResumableSearch? =
         (solver as? ResumableOptimizer<P>)?.resumable(objective, params)
     internal open fun samplesScoped(params: P): Sequence<Sample> = solver.samples(params)
     internal open fun enumerateScoped(params: P): Sequence<Sample> = solver.enumerate(params)
-    internal open fun minimizeScoped(objective: LinearObjective, params: P): MinimizeResult =
+    internal open fun minimizeScoped(objective: Objective, params: P): MinimizeResult =
         optimizer().minimize(objective, params)
-    internal open fun improvementsScoped(objective: LinearObjective, params: P): Sequence<MinimizeResult> =
+    internal open fun improvementsScoped(objective: Objective, params: P): Sequence<MinimizeResult> =
         optimizer().improvements(objective, params)
     internal open fun openSamplesScoped(params: P): SearchStream<Sample> = solver.openSamples(params)
     internal open fun openQualitySamplesScoped(config: SamplingConfig, params: P): SearchStream<Sample> =
@@ -344,7 +344,7 @@ open class StatelessSession<P : SolverParams>(override val solver: Solver<P>) : 
             SampleQuality.ACCURATE -> qualitySamples(config, params).asSearchStream()
         }
     internal open fun openEnumerateScoped(params: P): SearchStream<Sample> = solver.openEnumerate(params)
-    internal open fun openImprovementsScoped(objective: LinearObjective, params: P): SearchStream<MinimizeResult> =
+    internal open fun openImprovementsScoped(objective: Objective, params: P): SearchStream<MinimizeResult> =
         optimizer().openImprovements(objective, params)
 
     override fun close() {
