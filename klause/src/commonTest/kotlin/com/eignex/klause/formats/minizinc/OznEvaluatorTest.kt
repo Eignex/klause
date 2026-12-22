@@ -299,6 +299,9 @@ class OznEvaluatorTest {
             assertEquals(expected, render(source), source)
         }
         assertFailsWith<OznParseException> { render("output [show_float(0, -1, 1.0)];") }
+        assertFailsWith<OznParseException> {
+            render("output [showJSON(array3d(1..1001, 1..1001, 1..0, []))];")
+        }
     }
 
     @Test

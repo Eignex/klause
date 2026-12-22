@@ -8,6 +8,7 @@ import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.div
+import com.eignex.util.numbers.mulExact
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.rem
 import com.eignex.util.numbers.shl
@@ -241,7 +242,10 @@ private fun stringifyJson(v: OznValue): String = when (v) {
 
     is OznValue.SetV -> stringifyJsonSet(v.values)
 
-    is OznValue.ArrayV -> stringifyJsonArray(v.elements, v.axes, 0, 0)
+    is OznValue.ArrayV -> {
+        checkJsonArraySize(v.axes)
+        stringifyJsonArray(v.elements, v.axes, 0, 0)
+    }
 }
 
 private fun stringifyJsonSet(raw: LongArray): String {
@@ -264,6 +268,16 @@ private fun stringifyJsonSet(raw: LongArray): String {
     }
     sb.append("]}")
     return sb.toString()
+}
+
+private fun checkJsonArraySize(axes: List<OznValue.RangeV>) {
+    var nodes = 1L
+    for (axis in axes) {
+        val size = axis.size.toLong()
+        if (size == 0L) return
+        nodes = mulExact(nodes, size)
+        checkMaterialization(nodes)
+    }
 }
 
 private fun stringifyJsonArray(
