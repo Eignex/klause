@@ -42,9 +42,46 @@ internal class PolynomialSignPropagation(realCount: Int, private val arithmetic:
         IntArrayList()
     }
     private val constraints = ArrayList<SignConstraint>()
+    private val domainTrailVars = IntArrayList()
+    private val domainTrailPrev = IntArrayList()
     private val pending = IntArrayDeque()
     private var checking = false
     private var refuted = false
+
+    fun checkpoint(): Checkpoint {
+        check(!checking && !refuted)
+        return Checkpoint(constraints.size, domainTrailVars.size)
+    }
+
+    fun restore(checkpoint: Checkpoint) {
+        require(checkpoint.constraintCount in 0..constraints.size)
+        require(checkpoint.domainTrailSize in 0..domainTrailVars.size)
+        while (pending.isNotEmpty()) {
+            arithmetic.step()
+            val index = pending.removeLast()
+            if (index < constraints.size) constraints[index].queued = false
+        }
+        while (domainTrailVars.size > checkpoint.domainTrailSize) {
+            arithmetic.step()
+            val last = domainTrailVars.size - 1
+            domains[domainTrailVars[last]] = domainTrailPrev[last]
+            domainTrailVars.truncateTo(last)
+            domainTrailPrev.truncateTo(last)
+        }
+        for (index in constraints.lastIndex downTo checkpoint.constraintCount) {
+            arithmetic.step()
+            val constraint = constraints.removeAt(index)
+            val variables = constraint.variables
+            for (pos in variables.indices) {
+                arithmetic.step()
+                val list = adjacent[variables[pos]]
+                check(list[list.size - 1] == index)
+                list.truncateTo(list.size - 1)
+            }
+        }
+        checking = false
+        refuted = false
+    }
 
     fun domains(): PolynomialSignDomains {
         check(!checking && !refuted)
@@ -57,54 +94,27 @@ internal class PolynomialSignPropagation(realCount: Int, private val arithmetic:
         for (atom in atoms) {
             arithmetic.step()
             val index = constraints.size
-            val variables = atom.polynomial.variables
-            for (variable in variables) {
+            val constraint = compileConstraint(atom, arithmetic)
+            val variables = constraint.variables
+            for (pos in variables.indices) {
                 arithmetic.step()
+                val variable = variables[pos]
                 require(variable in domains.indices)
                 adjacent[variable].add(index)
             }
-            constraints.add(SignConstraint(atom.polynomial.terms, variables, relationSigns(atom.relation)))
+            constraints.add(constraint)
             pending.addLast(index)
             yield(null)
         }
         while (pending.isNotEmpty()) {
             arithmetic.step()
-            val index = pending.removeFirst()
-            val constraint = constraints[index]
+            val constraint = constraints[pending.removeFirst()]
             constraint.queued = false
-            if (possibleSigns(constraint.terms, domains, arithmetic) and constraint.allowed == 0) {
+            if (propagateConstraint(constraint)) {
                 arithmetic.step()
                 refuted = true
                 yield(true)
                 return@sequence
-            }
-            for (variable in constraint.variables) {
-                arithmetic.step()
-                val previous = domains[variable]
-                var restricted = previous
-                for (sign in listOf(NEGATIVE_SIGN, ZERO_SIGN, POSITIVE_SIGN)) {
-                    arithmetic.step()
-                    if (previous and sign != 0 &&
-                        possibleSigns(constraint.terms, domains, arithmetic, variable, sign) and constraint.allowed == 0
-                    ) restricted = restricted and sign.inv()
-                }
-                if (restricted == 0) {
-                    arithmetic.step()
-                    refuted = true
-                    yield(true)
-                    return@sequence
-                }
-                if (restricted == previous) continue
-                domains[variable] = restricted
-                val neighbors = adjacent[variable]
-                for (position in 0 until neighbors.size) {
-                    val neighbor = neighbors[position]
-                    arithmetic.step()
-                    if (!constraints[neighbor].queued) {
-                        pending.addLast(neighbor)
-                        constraints[neighbor].queued = true
-                    }
-                }
             }
             yield(null)
         }
@@ -112,6 +122,58 @@ internal class PolynomialSignPropagation(realCount: Int, private val arithmetic:
         checking = false
         yield(false)
     }.iterator()
+
+    private fun propagateConstraint(constraint: SignConstraint): Boolean {
+        if (possibleSigns(constraint, domains, arithmetic) and constraint.allowed == 0) return true
+        val variables = constraint.variables
+        var changed = false
+        for (pos in variables.indices) {
+            arithmetic.step()
+            val variable = variables[pos]
+            val previous = domains[variable]
+            if (!changed && (previous and (previous - 1)) == 0) continue
+            val restricted = restrictVariable(constraint, variable, previous)
+            if (restricted == 0) return true
+            if (restricted == previous) continue
+            domainTrailVars.add(variable)
+            domainTrailPrev.add(previous)
+            domains[variable] = restricted
+            changed = true
+            enqueueNeighbors(variable)
+        }
+        return false
+    }
+
+    private fun restrictVariable(constraint: SignConstraint, variable: Int, previous: Int): Int {
+        var restricted = previous
+        var sign = NEGATIVE_SIGN
+        while (sign <= POSITIVE_SIGN) {
+            arithmetic.step()
+            if (previous and sign != 0 &&
+                possibleSigns(constraint, domains, arithmetic, variable, sign) and constraint.allowed == 0
+            ) restricted = restricted and sign.inv()
+            sign = sign shl 1
+        }
+        return restricted
+    }
+
+    private fun enqueueNeighbors(variable: Int) {
+        val neighbors = adjacent[variable]
+        for (position in 0 until neighbors.size) {
+            val neighbor = neighbors[position]
+            arithmetic.step()
+            if (!constraints[neighbor].queued) {
+                pending.addLast(neighbor)
+                constraints[neighbor].queued = true
+            }
+        }
+    }
+
+    class Checkpoint(val constraintCount: Int, val domainTrailSize: Int)
+
+    companion object {
+        val EMPTY_CHECKPOINT = Checkpoint(0, 0)
+    }
 }
 
 internal class PolynomialSignDomains(private val domains: IntArray) {
@@ -127,31 +189,102 @@ internal class PolynomialSignDomains(private val domains: IntArray) {
     }
 }
 
-private class SignConstraint(val terms: List<PolynomialTerm>, val variables: List<Int>, val allowed: Int) {
+private class SignConstraint(
+    val variables: IntArray,
+    val termSigns: IntArray,
+    val termOffsets: IntArray,
+    val factorVars: IntArray,
+    val factorEven: BooleanArray,
+    val allowed: Int,
+) {
     var queued: Boolean = true
 }
 
+private fun compileConstraint(atom: PolynomialAtom, arithmetic: PolynomialArithmetic): SignConstraint {
+    val terms = atom.polynomial.terms
+    val variableList = atom.polynomial.variables
+    val variables = IntArray(variableList.size) {
+        arithmetic.step()
+        variableList[it]
+    }
+    val termSigns = IntArray(terms.size)
+    val termOffsets = IntArray(terms.size + 1)
+    var totalFactors = 0
+    for (t in terms.indices) {
+        arithmetic.step()
+        termSigns[t] = if (terms[t].coefficient.signum() > 0) POSITIVE_SIGN else NEGATIVE_SIGN
+        totalFactors += terms[t].monomial.variableCount
+        termOffsets[t + 1] = totalFactors
+    }
+    val factorVars = IntArray(totalFactors)
+    val factorEven = BooleanArray(totalFactors)
+    var write = 0
+    for (t in terms.indices) {
+        val monomial = terms[t].monomial
+        for (f in 0 until monomial.variableCount) {
+            arithmetic.step()
+            factorVars[write] = monomial.variableAt(f)
+            factorEven[write] = (monomial.degreeAt(f) and 1) == 0
+            write++
+        }
+    }
+    return SignConstraint(variables, termSigns, termOffsets, factorVars, factorEven, relationSigns(atom.relation))
+}
+
 private fun possibleSigns(
-    terms: List<PolynomialTerm>,
+    constraint: SignConstraint,
     domains: IntArray,
     arithmetic: PolynomialArithmetic,
     fixedVariable: Int = -1,
     fixedSign: Int = 0,
 ): Int {
     var sum = ZERO_SIGN
-    for (term in terms) {
+    val termSigns = constraint.termSigns
+    val termOffsets = constraint.termOffsets
+    val factorVars = constraint.factorVars
+    val factorEven = constraint.factorEven
+    for (t in termSigns.indices) {
         arithmetic.step()
-        var product = if (term.coefficient.signum() > 0) POSITIVE_SIGN else NEGATIVE_SIGN
-        for (variable in term.monomial.variables) {
+        var product = termSigns[t]
+        for (f in termOffsets[t] until termOffsets[t + 1]) {
             arithmetic.step()
+            val variable = factorVars[f]
             var factor = if (variable == fixedVariable) fixedSign else domains[variable]
-            if (term.monomial.exponent(variable) and 1 == 0) {
+            if (factorEven[f]) {
                 factor = (factor and ZERO_SIGN) or
                     if (factor and NONZERO_SIGNS == 0) 0 else POSITIVE_SIGN
             }
             product = multiplySigns(product, factor)
+            if (product == ZERO_SIGN) break
         }
         sum = addSigns(sum, product)
+        if (sum == ALL_SIGNS) return ALL_SIGNS
+    }
+    return sum
+}
+
+private fun possibleSigns(
+    terms: List<PolynomialTerm>,
+    domains: IntArray,
+    arithmetic: PolynomialArithmetic,
+): Int {
+    var sum = ZERO_SIGN
+    for (term in terms) {
+        arithmetic.step()
+        var product = if (term.coefficient.signum() > 0) POSITIVE_SIGN else NEGATIVE_SIGN
+        val monomial = term.monomial
+        for (f in 0 until monomial.variableCount) {
+            arithmetic.step()
+            var factor = domains[monomial.variableAt(f)]
+            if (monomial.degreeAt(f) and 1 == 0) {
+                factor = (factor and ZERO_SIGN) or
+                    if (factor and NONZERO_SIGNS == 0) 0 else POSITIVE_SIGN
+            }
+            product = multiplySigns(product, factor)
+            if (product == ZERO_SIGN) break
+        }
+        sum = addSigns(sum, product)
+        if (sum == ALL_SIGNS) return ALL_SIGNS
     }
     return sum
 }

@@ -18,6 +18,8 @@ internal class Monomial private constructor(private val powers: Map<Int, Int>) :
     val variableCount: Int get() = coordinateIds.size
     val univariateVariable: Int? get() = coordinateIds.singleOrNull()
     val univariateDegree: Int get() = degrees.singleOrNull() ?: 0
+    fun variableAt(index: Int): Int = coordinateIds[index]
+    fun degreeAt(index: Int): Int = degrees[index]
     fun exponent(variable: Int): Int = powers[variable] ?: 0
 
     fun without(variable: Int): Monomial = of(powers.filterKeys { it != variable })

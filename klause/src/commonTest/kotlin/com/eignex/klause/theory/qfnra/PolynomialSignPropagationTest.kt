@@ -145,4 +145,49 @@ class PolynomialSignPropagationTest {
 
         assertFailsWith<PolynomialInterrupted> { pending.next() }
     }
+
+    @Test
+    fun `restoring a checkpoint undoes narrowed domains and popped constraints`() {
+        val source = SmtLibPolynomial.parse(
+            "(declare-const x Real) (declare-const y Real) " +
+                "(assert (> x 0)) (assert (= y (* x x))) (assert (< y 0)) (assert (> y 0))",
+        )
+        val arithmetic = PolynomialArithmetic()
+        val formula = PolynomialFormula.normalize(source.formula, arithmetic)
+        val atoms = assertNotNull(formula.conjunctiveAtoms(arithmetic, 128))
+        val propagation = PolynomialSignPropagation(source.realCount, arithmetic)
+        assertFalse(propagation.prepare(listOf(atoms[0])).asSequence().filterNotNull().single())
+        val mark = propagation.checkpoint()
+
+        assertFalse(propagation.prepare(listOf(atoms[1])).asSequence().filterNotNull().single())
+        assertEquals(true, propagation.domains().truth(atoms[3], arithmetic))
+
+        propagation.restore(mark)
+
+        assertEquals(true, propagation.domains().truth(atoms[0], arithmetic))
+        assertNull(propagation.domains().truth(atoms[3], arithmetic))
+        assertFalse(propagation.prepare(listOf(atoms[2])).asSequence().filterNotNull().single())
+    }
+
+    @Test
+    fun `restoring after a sign conflict retains prefix domains for later extensions`() {
+        val source = SmtLibPolynomial.parse(
+            "(declare-const x Real) (declare-const y Real) (declare-const z Real) " +
+                "(assert (> x 0)) (assert (= y (* x x))) (assert (< y 0)) " +
+                "(assert (= z (* y y))) (assert (< z 0)) (assert (> z 0))",
+        )
+        val arithmetic = PolynomialArithmetic()
+        val formula = PolynomialFormula.normalize(source.formula, arithmetic)
+        val atoms = assertNotNull(formula.conjunctiveAtoms(arithmetic, 128))
+        val propagation = PolynomialSignPropagation(source.realCount, arithmetic)
+        assertFalse(propagation.prepare(atoms.subList(0, 2)).asSequence().filterNotNull().single())
+        val mark = propagation.checkpoint()
+
+        assertTrue(propagation.prepare(listOf(atoms[2])).asSequence().filterNotNull().single())
+        propagation.restore(mark)
+
+        assertTrue(propagation.prepare(atoms.subList(3, 5)).asSequence().filterNotNull().single())
+        propagation.restore(mark)
+        assertFalse(propagation.prepare(listOf(atoms[5])).asSequence().filterNotNull().single())
+    }
 }

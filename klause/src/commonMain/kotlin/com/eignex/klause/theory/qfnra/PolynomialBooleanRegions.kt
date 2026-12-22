@@ -29,7 +29,8 @@ internal class PolynomialBooleanRegions(
     private val signs = PolynomialBooleanSigns(nodes, atoms, state, arithmetic)
     private var partialAvailable = arithmeticPruning
     private var partialSigns: PolynomialSignPropagation? = null
-    private val partialValues = HashMap<Int, Int>()
+    private var partialTrailCursor = 0
+    private val partialFrames = ArrayList<PartialFrame>()
 
     fun prepare(): Iterator<PolynomialBooleanRegion?> = sequence<PolynomialBooleanRegion?> {
         if (!initialize()) return@sequence
@@ -250,7 +251,9 @@ internal class PolynomialBooleanRegions(
 
     private fun onBacktrack() {
         val poppedLevel = state.currentLevel
-        exclusionTrailCursor = state.trailSize - 1
+        val survivingTrail = state.trailSize - 1
+        exclusionTrailCursor = survivingTrail
+        rollbackPartial(survivingTrail)
         pendingExclusions.clear()
         while (activeDeferred.size > poppedLevel) {
             arithmetic.step()
@@ -291,12 +294,16 @@ internal class PolynomialBooleanRegions(
         exclusion.uses++
     }
 
-    private fun assignedPremises(required: MutableList<PolynomialAtom>, premises: MutableList<Literal>) {
-        for ((index, node) in nodes.withIndex()) {
+    private fun activePremises(
+        limit: Int,
+        required: MutableList<PolynomialAtom>,
+        premises: MutableList<Literal>,
+    ) {
+        for (position in 0 until limit) {
             arithmetic.step()
-            if (node !is FormulaNode.Atom) continue
+            val index = state.trailAt(position)
+            val node = nodes[index] as? FormulaNode.Atom ?: continue
             val value = state.value(index)
-            if (value == UNASSIGNED) continue
             val atom = atoms[node.atom]
             required.add(if (value == TRUE) atom else atom.complemented())
             premises.add(Literal(index, value))
@@ -305,25 +312,9 @@ internal class PolynomialBooleanRegions(
 
     private fun checkPartial(): Iterator<Boolean?> = sequence {
         try {
-            val required = ArrayList<PolynomialAtom>()
-            val premises = ArrayList<Literal>()
-            assignedPremises(required, premises)
-            if (premises.isEmpty()) {
-                discardPartial()
-                yield(true)
-                return@sequence
-            }
-            val retracted = partialValues.any { (node, value) ->
-                arithmetic.step()
-                state.value(node) != value
-            }
-            if (retracted) discardPartial()
-            val added = ArrayList<PolynomialAtom>()
-            for ((index, premise) in premises.withIndex()) {
-                arithmetic.step()
-                if (partialValues[premise.node] != premise.value) added.add(required[index])
-            }
-            if (added.isEmpty()) {
+            val trailEnd = state.trailSize
+            var cursor = nextAtomCursor(partialTrailCursor, trailEnd)
+            if (cursor == trailEnd) {
                 yield(true)
                 return@sequence
             }
@@ -333,37 +324,31 @@ internal class PolynomialBooleanRegions(
                 partialSigns = it
                 progress?.let { observed -> observed.partialBuilds++ }
             }
-            progress?.let {
-                if (retained != null) it.partialExtensions++
-                it.partialInputAtoms += added.size
-            }
-            val checking = propagation.prepare(added)
-            var conflict: Boolean? = null
-            while (conflict == null) {
-                conflict = checking.next()
-                if (conflict == null) yield(null)
-            }
-            arithmetic.step()
-            if (conflict) {
-                discardPartial()
-                // A completed arithmetic contradiction excludes these signed predicates under every Boolean prefix.
-                addExclusion(premises, ExclusionKind.Sign)
-                progress?.let {
-                    it.partialConflicts++
-                    it.partialConflictPremises += premises.size
+            progress?.let { if (retained != null) it.partialExtensions++ }
+            val added = ArrayList<PolynomialAtom>()
+            while (cursor < trailEnd) {
+                added.clear()
+                val chunkEnd = collectLevelChunk(cursor, trailEnd, added)
+                progress?.let { it.partialInputAtoms += added.size }
+                val before = propagation.checkpoint()
+                val checking = propagation.prepare(added)
+                var conflict: Boolean? = null
+                while (conflict == null) {
+                    conflict = checking.next()
+                    if (conflict == null) yield(null)
                 }
-                onConflict?.let { observer ->
-                    arithmetic.execution.handoff {
-                        observer(required.toList())
-                    }
+                arithmetic.step()
+                if (conflict) {
+                    propagation.restore(before)
+                    recordPartialConflict(chunkEnd)
+                    yield(false)
+                    return@sequence
                 }
-            } else {
-                for (premise in premises) {
-                    arithmetic.step()
-                    partialValues[premise.node] = premise.value
-                }
+                partialFrames.add(PartialFrame(chunkEnd, propagation.checkpoint()))
+                partialTrailCursor = chunkEnd
+                cursor = nextAtomCursor(chunkEnd, trailEnd)
             }
-            yield(!conflict)
+            yield(true)
         } catch (_: PolynomialResourceLimit) {
             discardPartial()
             partialAvailable = false
@@ -372,9 +357,70 @@ internal class PolynomialBooleanRegions(
         }
     }.iterator()
 
+    private fun nextAtomCursor(start: Int, end: Int): Int {
+        var cursor = start
+        while (cursor < end && nodes[state.trailAt(cursor)] !is FormulaNode.Atom) {
+            arithmetic.step()
+            cursor++
+        }
+        return cursor
+    }
+
+    private fun collectLevelChunk(start: Int, end: Int, added: MutableList<PolynomialAtom>): Int {
+        val chunkLevel = state.decisionLevel(state.trailAt(start))
+        var cursor = start
+        while (cursor < end) {
+            arithmetic.step()
+            val nodeIndex = state.trailAt(cursor)
+            if (state.decisionLevel(nodeIndex) != chunkLevel) break
+            val node = nodes[nodeIndex]
+            if (node is FormulaNode.Atom) {
+                val atom = atoms[node.atom]
+                added.add(if (state.value(nodeIndex) == TRUE) atom else atom.complemented())
+            }
+            cursor++
+        }
+        return cursor
+    }
+
+    private fun recordPartialConflict(limit: Int) {
+        val required = ArrayList<PolynomialAtom>()
+        val premises = ArrayList<Literal>()
+        activePremises(limit, required, premises)
+        // A completed arithmetic contradiction excludes these signed predicates under every Boolean prefix.
+        addExclusion(premises, ExclusionKind.Sign)
+        progress?.let {
+            it.partialConflicts++
+            it.partialConflictPremises += premises.size
+        }
+        onConflict?.let { observer ->
+            arithmetic.execution.handoff {
+                observer(required.toList())
+            }
+        }
+    }
+
+    private fun rollbackPartial(survivingTrail: Int) {
+        if (partialTrailCursor <= survivingTrail) return
+        while (partialFrames.isNotEmpty() && partialFrames.last().trailCursor > survivingTrail) {
+            arithmetic.step()
+            partialFrames.removeAt(partialFrames.lastIndex)
+        }
+        val propagation = partialSigns
+        if (partialFrames.isNotEmpty()) {
+            val frame = partialFrames.last()
+            propagation?.restore(frame.checkpoint)
+            partialTrailCursor = frame.trailCursor
+        } else {
+            propagation?.restore(PolynomialSignPropagation.EMPTY_CHECKPOINT)
+            partialTrailCursor = 0
+        }
+    }
+
     private fun discardPartial() {
         partialSigns = null
-        partialValues.clear()
+        partialFrames.clear()
+        partialTrailCursor = 0
     }
 
     private fun proof(): Proof? {
@@ -433,6 +479,7 @@ internal class PolynomialBooleanRegions(
     }
 
     private class Literal(val node: Int, val value: Int)
+    private class PartialFrame(val trailCursor: Int, val checkpoint: PolynomialSignPropagation.Checkpoint)
     private enum class ExclusionKind { Region, Sign }
     private class Exclusion(val nodes: IntArray, val values: IntArray, val kind: ExclusionKind, var uses: Long = 0) {
         fun swap(left: Int, right: Int) {
