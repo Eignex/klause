@@ -33,6 +33,25 @@ import kotlin.test.assertTrue
 class TablePropagatorTest {
 
     @Test
+    fun `a smaller table should discard full supports and high words from the preceding sweep`() {
+        val problem = Problem(
+            0, 5, arrayOf(IntDomain(0, 1), IntDomain(0, 130), IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 2)),
+            arrayOf<Factor>(
+                Table(intArrayOf(0, 1, 2), longArrayOf(0, 0, 0, 1, 130, 1)),
+                Table(intArrayOf(3, 4), longArrayOf(1, 1, 1, 2)),
+            ),
+        )
+        val state = PropagationState(problem, Assumptions.None)
+
+        assertNull(state.runToFixpoint(allFactors = true))
+
+        assertEquals(IntDomain(1, 1), state.intDomains[3])
+        assertEquals(IntDomain(1, 2), state.intDomains[4])
+        assertFalse(1L in state.intDomains[1])
+    }
+
+
+    @Test
     fun `indexed table deductions should be implied by their historical reasons`() {
         val tuples = LongArray(9 * 16 * 3) { cell ->
             val row = cell / 3 % 9

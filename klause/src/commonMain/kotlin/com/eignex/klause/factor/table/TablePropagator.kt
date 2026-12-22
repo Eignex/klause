@@ -494,23 +494,58 @@ internal class TablePropagator(
         return true
     }
 
-    private fun propagateBitset(state: PropagationState, s: TableStr2State): Boolean {
-        val delta = s.beginSweep()
-        val domLo = LongArray(arity)
-        val domHi = LongArray(arity)
-        val supportBits = arrayOfNulls<LongArray>(arity)
-        val remainingSupports = IntArray(arity)
-        // A cell whose interval covers the whole domain (a `*`, or a range spanning it) supports every
-        // value of that column, so the column is fully supported and skips gathering and pruning.
-        val fullySupported = BooleanArray(arity)
-        for (col in 0 until arity) {
-            state.checkFiniteWork()
-            val d = state.intDomains[xs[col]]
+    internal class BitsetScratch(val capacity: Int) {
+        val domLo = LongArray(capacity)
+        val domHi = LongArray(capacity)
+        val supportBits = arrayOfNulls<LongArray>(capacity)
+        val remainingSupports = IntArray(capacity)
+        val fullySupported = BooleanArray(capacity)
+        var allocatedWords = 0L
+            private set
+
+        fun resetColumn(col: Int, d: IntDomain) {
             domLo[col] = d.min
             domHi[col] = d.max
             remainingSupports[col] = d.valueCount.toInt()
-            val span = domHi[col] - domLo[col] + 1
-            supportBits[col] = LongArray(((span + 63) ushr 6).toInt())
+            fullySupported[col] = false
+            // The forward and reverse scans visit exactly the current span, including after undo.
+            val words = ((d.max - d.min + 64) ushr 6).toInt()
+            val bits = supportBits[col]
+            if (bits != null && bits.size == words) {
+                bits.fill(0L)
+            } else {
+                allocatedWords += words - (bits?.size ?: 0)
+                supportBits[col] = LongArray(words)
+            }
+        }
+    }
+
+    private fun propagateBitset(state: PropagationState, s: TableStr2State): Boolean {
+        val delta = s.beginSweep()
+        val scratch = state.tableBitsetScratch?.takeIf { it.capacity >= arity } ?: BitsetScratch(arity)
+        state.tableBitsetScratch = null
+        val ok = sweepBitset(state, s, scratch, delta)
+        if (scratch.capacity <= RETAINED_COLUMNS && scratch.allocatedWords <= RETAINED_WORDS) {
+            state.tableBitsetScratch = scratch
+        }
+        return ok
+    }
+
+    private fun sweepBitset(
+        state: PropagationState,
+        s: TableStr2State,
+        scratch: BitsetScratch,
+        delta: Boolean,
+    ): Boolean {
+        val domLo = scratch.domLo
+        val domHi = scratch.domHi
+        val supportBits = scratch.supportBits
+        val remainingSupports = scratch.remainingSupports
+        // A cell whose interval covers the whole domain supports every value of that column.
+        val fullySupported = scratch.fullySupported
+        for (col in 0 until arity) {
+            state.checkFiniteWork()
+            scratch.resetColumn(col, state.intDomains[xs[col]])
         }
         var numValid = s.numValid
         var i = 0
@@ -563,7 +598,7 @@ internal class TablePropagator(
         s.numValid = numValid
         if (!delta) s.rebuildLive()
         if (numValid == 0) return false
-        if (fullySupported.all { it }) return true
+        if ((0 until arity).all { fullySupported[it] }) return true
         val coarse by lazy(LazyThreadSafetyMode.NONE) { collectHoleAndBoundAntecedents(state, xs) }
         for (col in 0 until arity) {
             state.checkFiniteWork()
@@ -790,6 +825,8 @@ internal class TablePropagator(
         private fun covers(ranges: List<LongRange>, range: LongRange): Boolean =
             ranges.any { range.first >= it.first && range.last <= it.last }
 
+        const val RETAINED_COLUMNS = 4096
+        const val RETAINED_WORDS = 65536
         const val MAX_BITSET_SPAN: Long = 1L shl 24
 
         private fun setSupportRange(state: PropagationState, bits: LongArray, first: Int, last: Int) {

@@ -9,8 +9,32 @@ import com.eignex.klause.ir.Problem
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class ChannelingSinkTest {
+    @Test
+    fun `additional pins should leave the driving move alone`() {
+        val sink = ChannelingSink(3, 10)
+        sink.pin(3)
+        sink.pin(0)
+
+        assertTrue(sink.isPinned(3))
+        assertTrue(sink.isPinned(0))
+        assertFalse(sink.isPinned(1))
+        assertEquals(Move.IntSet(3, 10), sink.toMove())
+    }
+
+    @Test
+    fun `channel parts should preserve the driver and first indicator order`() {
+        val sink = ChannelingSink(2, 1)
+        sink.addIndicatorFlip(4)
+        sink.add(Move.IntSet(5, 0))
+        sink.addIndicatorFlip(4)
+
+        assertEquals(Move.Compound(listOf(Move.IntSet(2, 1), Move.BoolFlip(4), Move.IntSet(5, 0))), sink.toMove())
+    }
+
     @Test
     fun `binary channels should track the final parity of repeated indicator flips`() {
         for (flips in listOf(1, 2, 3)) {

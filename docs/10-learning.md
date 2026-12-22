@@ -30,6 +30,9 @@ structure while retaining mutable explanation state in each session.
 Bound-atom composition and linear explanations use separate scratch storage
 within that session. Each retains buffers for up to 4,096 input terms.
 Wider explanations use temporary storage and preserve all their premises.
+Hole and bound explanations borrow a separate list and set while collecting
+distinct literals in order. The state retains these buffers for up to 4,096
+literals. A nested explanation gets its own storage.
 
 Assumption cores keep the applied seed prefix when propagation refutes it, or the full
 assumption set when the tree is exhausted. Cores are jointly refuted with the hard
