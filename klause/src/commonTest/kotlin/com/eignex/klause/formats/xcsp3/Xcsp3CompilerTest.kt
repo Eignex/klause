@@ -31,6 +31,7 @@ import kotlin.test.assertTrue
 
 private const val SIGNED_MIN = "mul(-2147483648,-2147483648,-2)"
 private const val SIGNED_MAX = "sub(neg($SIGNED_MIN),1)"
+private const val NE = "<intension>ne(%0,%1)</intension>"
 
 class Xcsp3CompilerTest {
     @Test
@@ -825,6 +826,42 @@ class Xcsp3CompilerTest {
             assertEquals(0L, state.cost)
             state.recompute()
             assertEquals(0L, state.cost)
+        }
+    }
+
+    @Test
+    fun `slide should enforce exactly the windows its attributes select`() {
+        for ((slide, values, accepted) in listOf(
+            Triple("""<slide circular="true"><list>x[]</list>$NE</slide>""", "0 1 0", false),
+            Triple("""<slide circular="true"><list>x[]</list>$NE</slide>""", "0 1 2", true),
+            Triple("""<slide circular="false"><list>x[]</list>$NE</slide>""", "0 1 0", true),
+            Triple("""<slide><list offset="2">x[]</list>$NE</slide>""", "0 1 1 0", true),
+            Triple("""<slide><list offset="2">x[]</list>$NE</slide>""", "0 1 2 2", false),
+            Triple("""<slide circular="true"><list offset="2">x[]</list>$NE</slide>""", "0 1 1 2 0", false),
+        )) {
+            val size = values.split(" ").size
+
+            val parsed = Xcsp3.parse(
+                """<instance type="CSP"><variables><array id="x" size="[$size]">0..2</array></variables>
+                    <constraints><instantiation><list>x[]</list><values>$values</values></instantiation>$slide
+                    </constraints></instance>""",
+            )
+
+            val witnesses = BruteForceSolver(parsed.problem.bake()).enumerate(BruteForceParams(randomSeed = 0L))
+
+            assertEquals(accepted, witnesses.any(),
+                "$slide over $values")
+        }
+    }
+
+    @Test
+    fun `slide should reject circular windows whose published readings differ`() {
+        assertFailsWith<UnsupportedXcsp3Exception> {
+            Xcsp3.parse(
+                """<instance type="CSP"><variables><array id="x" size="[4]">0..2</array></variables><constraints>
+                    <slide circular="true"><list>x[]</list><intension>eq(add(%0,%1),%2)</intension></slide>
+                    </constraints></instance>""",
+            )
         }
     }
 }

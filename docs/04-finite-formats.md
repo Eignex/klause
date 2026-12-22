@@ -112,7 +112,8 @@ Constraints keep their global structure where Klause has a matching factor:
 | `cardinality`, `nValues`, `precedence`, `lex` | `GlobalCardinality` (with `closed`), `NValue`, `ValuePrecede`, `LexLess` chains including matrix rows and columns |
 | `regular`, `mdd` | `SparseRegular` automata over original signed-word symbols; a cleanly layered MDD becomes an `Mdd`, other diagrams fall back to `SparseRegular` |
 | `cumulative`, `noOverlap`, `circuit` | `Cumulative` with a `le` capacity, unit `Cumulative` for one-dimensional no-overlap, `Diffn` for rectangles and pairwise separation for higher dimensions, `Circuit` with subcircuit semantics and a size constraint |
-| `group`, `slide`, `block` | Instantiated per argument row |
+| `group`, `block` | Instantiated per argument row |
+| `slide` | One instance per window of a single list, with `offset` and `circular`; ambiguous circular windows over three or more variables are rejected |
 
 Some forms are rejected because the retained factor cannot express them, such as
 `zeroIgnored="false"` no-overlap, nondeterministic `regular` automata and `binPacking`

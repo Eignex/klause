@@ -700,7 +700,7 @@ internal object Compiler {
             "unknown variable '$name'",
         )
 
-        // `collect` (default: the template's parameter count) is the window size; the window steps by one.
+        // `collect` (default: the template's parameter count) is the window size and the list's `offset` is its step.
         internal fun slide(e: XmlElement) {
             val lists = e.children.filter { it.tag == "list" }
             if (lists.size != 1) throw UnsupportedXcsp3Exception("slide: only the single-list form is supported")
@@ -711,9 +711,30 @@ internal object Compiler {
             val used = template.explicitParamIndices()
             val collect = listElem.attr("collect").toIntOrNull() ?: ((used.maxOrNull() ?: 0) + 1)
             require(collect >= 1) { "slide: collect must be >= 1" }
-            for (i in 0..names.size - collect) {
-                constraint(template.substituteParams(names.subList(i, i + collect), used))
+            val offset = listElem.attr("offset").ifBlank { "1" }.trim().toIntOrNull()
+            require(offset != null && offset >= 1) { "slide: offset must be an integer >= 1" }
+            for (start in slideStarts(names.size, collect, offset, slidesCircularly(e))) {
+                val window = List(collect) { names[(start + it) % names.size] }
+                constraint(template.substituteParams(window, used))
             }
+        }
+
+        private fun slidesCircularly(e: XmlElement): Boolean = when (val circular = e.attr("circular").trim()) {
+            "", "false" -> false
+            "true" -> true
+            else -> throw UnsupportedXcsp3Exception("slide: circular=\"$circular\" is not a boolean")
+        }
+
+        // The published circular semantics stop after the first window that wraps, while the format's generator and
+        // reference checker start a window at every step of the list. A slide is accepted only where both agree,
+        // which covers every template of one or two parameters.
+        private fun slideStarts(size: Int, collect: Int, offset: Int, circular: Boolean): IntProgression {
+            if (!circular) return 0..size - collect step offset
+            val starts = 0 until size step offset
+            if (collect > 2 && starts.last > size - collect + 1) {
+                throw UnsupportedXcsp3Exception("slide: circular windows over $collect variables are ambiguous")
+            }
+            return starts
         }
 
         // For a `<group>` that arrives already materialized, e.g. one nested as a template.
