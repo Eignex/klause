@@ -3,16 +3,13 @@ package com.eignex.klause.bench.profile
 import com.eignex.klause.bench.metric.ExactObjective
 import com.eignex.klause.bench.metric.sha256
 import com.eignex.util.numbers.BigInt
-import com.eignex.util.numbers.abs
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.div
-import com.eignex.util.numbers.gcd
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.parseBigInt
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.rem
-import com.eignex.util.numbers.signum
 import com.eignex.util.numbers.times
 import com.eignex.util.numbers.unaryMinus
 import kotlinx.serialization.json.Json
@@ -22,7 +19,6 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
-import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.int
@@ -32,6 +28,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
 import kotlinx.serialization.json.put
 import java.io.File
+import java.util.TreeMap
 
 // Decides whether an `integer-lineage` capture of OrdinaryArithmeticLearningProfile (route=catalog) holds a
 // qualifying replay under #3843 protocol v3: an admitted learned integer row with a later use, absent from the
@@ -208,7 +205,7 @@ internal class ReplayRow(val variables: IntArray, val coefficients: List<BigInt>
         // Sums repeated variables, drops zero terms and divides by the coefficients' gcd, flooring the bound:
         // every activity is then a multiple of the divisor, so the floor keeps the integer points.
         fun of(terms: List<Pair<Int, BigInt>>, bound: BigInt, guard: Int): ReplayRow? {
-            val merged = java.util.TreeMap<Int, BigInt>()
+            val merged = TreeMap<Int, BigInt>()
             for ((variable, coefficient) in terms) merged[variable] = (merged[variable] ?: ZERO) + coefficient
             merged.values.removeIf { it == ZERO }
             if (merged.isEmpty()) return null
@@ -450,13 +447,14 @@ private class SessionReplay(private val capture: JsonObject) {
         val laterUses = HashSet<Int>()
         val admitted = ArrayList<Triple<Int, Int, Int>>()
         var windowStart = 0
-        var windowIds = HashMap<Int, Int>()
+        val windowIds = HashMap<Int, Int>()
         val outcomes = HashMap<Int, Pair<JsonObject?, String?>>()
         for ((index, event) in events.withIndex()) {
             when (event.kind) {
                 "analysis.begin" -> {
                     windowStart = index
-                    windowIds = HashMap(factorIds)
+                    windowIds.clear()
+                    windowIds.putAll(factorIds)
                 }
                 "integer.stored" -> {
                     val id = event.int(0)
@@ -485,16 +483,17 @@ private class SessionReplay(private val capture: JsonObject) {
         return admitted.map { (id, factor, _) ->
             val (derivation, failure) = outcomes.getValue(id)
             val row = rederived[id]
+            val models = listOfNotNull(prepared, original)
             // Novelty against the source needs its rows over the integer columns the prepared rows index.
             val noveltyGap = when {
                 original == null -> "capture has no original model for the novelty check"
                 original.columns != prepared?.columns -> "original and prepared models index different integer columns"
-                row != null && listOfNotNull(prepared, original).any { model ->
+                row != null && models.any { model ->
                     model.opaque.any { it.contentEquals(row.variables) }
                 } -> "a source or prepared row over the same variables cannot be stated"
                 else -> null
             }
-            val novel = row != null && noveltyGap == null && listOfNotNull(prepared, original).none { model ->
+            val novel = row != null && noveltyGap == null && models.none { model ->
                 model.rows.any { candidates -> candidates.any { it.impliesAlone(row) } }
             }
             val laterUse = id in laterUses
