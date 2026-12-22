@@ -4,6 +4,7 @@ import com.eignex.klause.config.KlauseConfig
 import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
 import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.solver.pipeline.DeferredSourceOutcome
 import com.eignex.klause.solver.pipeline.ExecutionOperation
@@ -281,5 +282,77 @@ class OpbDecoderTest {
         assertEquals(true, sample.boolValue(0))
         assertEquals(true, sample.boolValue(1))
         assertEquals(false, sample.boolValue(2))
+    }
+
+    @Test
+    fun `a hard-only wbo instance with a non-positive soft top should refute`() {
+        val inputs = listOf(
+            "soft: 0 ; +1 x1 >= 1 ;",
+            "soft: -1 ; +1 x1 >= 1 ;",
+            "soft: ${Long.MIN_VALUE} ; +1 x1 >= 1 ;",
+            "soft: 0 ; [1] +1 x1 >= 1 ;",
+        )
+        for (text in inputs) {
+            val document = Opb.parse(text)
+            assertTrue(document.hasObjective, text)
+            assertEquals(ObjectiveSense.MINIMIZE, document.embeddedObjectiveSense, text)
+            assertIs<DeferredSourceOutcome.Refuted>(document.prepare(KlauseConfig.current.problemSettings()), text)
+
+            val invocation = SourceSetup.prepare(
+                SourceSetupRequest(SourceAttachment(document), ExecutionOperation.OPTIMIZE, FiniteEngine.BACKTRACK),
+            )
+            val result = SourceSetup.execute(SourceExecutionRequest(invocation, ExecutionOptions()))
+
+            assertIs<SourceExecutionResult.Refuted>(result, text)
+        }
+    }
+
+    @Test
+    fun `a hard-only wbo instance with a positive or omitted soft top should optimize to zero`() {
+        val inputs = listOf(
+            "soft: 1 ; +1 x1 >= 1 ;",
+            "soft: ; +1 x1 >= 1 ;",
+        )
+        for (text in inputs) {
+            val document = Opb.parse(text)
+            assertTrue(document.hasObjective, text)
+            assertEquals(ObjectiveSense.MINIMIZE, document.embeddedObjectiveSense, text)
+
+            val invocation = SourceSetup.prepare(
+                SourceSetupRequest(SourceAttachment(document), ExecutionOperation.OPTIMIZE, FiniteEngine.BACKTRACK),
+            )
+            val solved = assertIs<SourceExecutionResult.Finite>(
+                SourceSetup.execute(SourceExecutionRequest(invocation, ExecutionOptions())),
+                text,
+            )
+            val completed = assertIs<FiniteSolveOutcome.Completed>(solved.result.outcome, text)
+
+            assertEquals(FiniteSolveVerdict.OPTIMAL, completed.verdict, text)
+            val sample = assertNotNull(completed.bestSample, text)
+            assertEquals(0L, assertNotNull(invocation.sourceObjective, text).evaluateLong(sample), text)
+            assertEquals(true, sample.boolValue(0), text)
+        }
+    }
+
+    @Test
+    fun `a negative document soft cost should still satisfy a zero soft top`() {
+        val document = Opb.parse("soft: 0 ; [2] +1 x1 >= 1 ;")
+        val statements = document.statements.toMutableList()
+        val constraint = statements[1] as OpbStatement.Constraint
+        statements[1] = constraint.copy(softCost = -2L)
+        val negative = document.copy(statements = statements)
+
+        val invocation = SourceSetup.prepare(
+            SourceSetupRequest(SourceAttachment(negative), ExecutionOperation.OPTIMIZE, FiniteEngine.BACKTRACK),
+        )
+        val solved = assertIs<SourceExecutionResult.Finite>(
+            SourceSetup.execute(SourceExecutionRequest(invocation, ExecutionOptions())),
+        )
+        val completed = assertIs<FiniteSolveOutcome.Completed>(solved.result.outcome)
+
+        assertEquals(FiniteSolveVerdict.OPTIMAL, completed.verdict)
+        val sample = assertNotNull(completed.bestSample)
+        assertEquals(-2L, assertNotNull(invocation.sourceObjective).evaluateLong(sample))
+        assertEquals(false, sample.boolValue(0))
     }
 }

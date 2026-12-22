@@ -18,9 +18,10 @@ data class OpbDocument(
     /** Effective interpretation captured during parsing. */
     override val semantics: EffectiveSourceSemantics = opbSemantics.resolve(),
 ) : DeferredSource {
-    /** Whether the document declares an explicit `min:` objective or any soft constraint. */
+    /** Whether the document declares an explicit `min:` objective, a WBO `soft:` header or any soft constraint. */
     val hasObjective: Boolean = statements.any {
-        it is OpbStatement.Objective || (it is OpbStatement.Constraint && it.softCost != null)
+        it is OpbStatement.Objective || it is OpbStatement.SoftHeader ||
+            (it is OpbStatement.Constraint && it.softCost != null)
     }
 
     override val embeddedObjectiveSense: ObjectiveSense?
