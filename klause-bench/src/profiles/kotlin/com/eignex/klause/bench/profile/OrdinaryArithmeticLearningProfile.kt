@@ -47,15 +47,23 @@ internal object OrdinaryArithmeticLearningProfile {
         val options = args.associate { it.substringBefore('=') to it.substringAfter('=') }
         require(options.keys.all {
             it in setOf("suite", "problem", "sha256", "timeout-ms", "nodes", "lp", "trace", "source64", "format",
-                "learning", "route", "seed")
+                "learning", "route", "seed", "events", "words") || it.startsWith("param.")
         })
         val suite = requireNotNull(options["suite"])
         val name = requireNotNull(options["problem"])
         val hash = requireNotNull(options["sha256"])
-        val timeout = (options["timeout-ms"] ?: "10000").toLong().also { require(it in 1..30_000L) }
+        val route = options["route"] ?: "single"
+        require(route in setOf("single", "catalog"))
+        // The catalog route replays a lab solve, whose node limit binds within the protocol's ten minutes.
+        val timeout = (options["timeout-ms"] ?: "10000").toLong()
+            .also { require(it in 1..(if (route == "catalog") 600_000L else 30_000L)) }
         val nodes = (options["nodes"] ?: "4096").toLong().also { require(it in 1..100_000L) }
         val traceMode = options["trace"] ?: "first-integer"
-        require(traceMode in setOf("initial", "first-integer", "first-pb", "first-integer-attachment"))
+        require(traceMode in setOf("initial", "first-integer", "first-pb", "first-integer-attachment",
+            "integer-lineage"))
+        require(traceMode != "integer-lineage" || route == "catalog")
+        require(options.keys.none { it.startsWith("param.") || it == "events" || it == "words" } ||
+            route == "catalog")
         val lp = options["lp"] ?: "auto"
         require(lp in setOf("auto", "off"))
         val learningKind = options["learning"] ?: "integer"
@@ -102,8 +110,6 @@ internal object OrdinaryArithmeticLearningProfile {
         check(observedHash == hash) { "source hash mismatch: expected $hash, observed $observedHash" }
         val ref = catalogRef ?: ProblemRef(name, format, ProblemSource.Prepared(sourceFile),
             Category.CSP, Expected.Unknown)
-        val route = options["route"] ?: "single"
-        require(route in setOf("single", "catalog"))
         require(traceMode != "first-integer-attachment" || (route == "catalog" && learningKind != "pb"))
         if (route == "catalog") {
             require("nodes" !in options)

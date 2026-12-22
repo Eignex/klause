@@ -5,6 +5,7 @@ import com.eignex.klause.bench.catalog.Expected
 import com.eignex.klause.bench.catalog.Format
 import com.eignex.klause.bench.catalog.ProblemRef
 import com.eignex.klause.bench.catalog.ProblemSource
+import com.eignex.klause.bench.metric.ExactObjective
 import com.eignex.klause.bench.metric.sha256
 import com.eignex.klause.bench.report.Reports
 import com.eignex.klause.bench.runner.Runners
@@ -17,6 +18,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.pipeline.ExecutionOperation
 import com.eignex.klause.solver.pipeline.ExecutionOptions
 import com.eignex.klause.solver.pipeline.FiniteEngine
@@ -31,6 +33,7 @@ import com.eignex.klause.solver.pipeline.SourceSetupRequest
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.pipeline.executionKind
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.BigFraction
 import com.sun.management.OperatingSystemMXBean
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
@@ -77,9 +80,18 @@ internal object PortfolioArithmeticLearningCapture {
         val kind = options["learning"] ?: "integer"
         val traceMode = options["trace"] ?: "first-integer"
         val attachment = traceMode == "first-integer-attachment"
+        val lineage = traceMode == "integer-lineage"
+        // Solver parameters, as a lab case passes them, replace the learning arms with one solve under exactly
+        // those parameters, so the capture can be matched against that case.
+        val solverParameters = options.filterKeys { it.startsWith("param.") }
+            .map { (key, value) -> "${key.removePrefix("param.")}=$value" }
+        val replay = solverParameters.isNotEmpty()
+        require(!lineage || replay) { "integer-lineage capture replays a lab case's solver parameters" }
+        val eventLimit = options["events"]?.toInt() ?: if (lineage) 65_536 else 1024
+        val wordLimit = options["words"]?.toInt() ?: if (lineage) 1_048_576 else 65_536
         val cpu = ManagementFactory.getOperatingSystemMXBean() as? OperatingSystemMXBean
         out.resolve("ordinary-learning.jsonl").bufferedWriter().use { records ->
-            for (learning in listOf(false, true)) {
+            for (learning in if (replay) listOf(true) else listOf(false, true)) {
                 val typed = learning || attachment
                 val admit = learning || !attachment
                 val opened = System.nanoTime()
@@ -109,7 +121,7 @@ internal object PortfolioArithmeticLearningCapture {
                 var omitted = 0
                 var attachmentNs = 0L
                 val snapshotDeclines = ArrayList<String>()
-                val pairs = listOf("integer-row-learning=${typed && kind != "pb"}",
+                val pairs = if (replay) solverParameters else listOf("integer-row-learning=${typed && kind != "pb"}",
                     "pb-learning=${typed && kind != "integer"}", "portfolio-progress=false") +
                     if (attachment) listOf("integer-row-admission=$admit") else emptyList()
                 val policy = if (options["lp"] == "off") {
@@ -139,11 +151,12 @@ internal object PortfolioArithmeticLearningCapture {
                                 omitted++
                                 return@observer
                             }
-                            val capture = PreparedArithmeticLearningProfile.Capture(native, 1024, 65536,
+                            val capture = PreparedArithmeticLearningProfile.Capture(native, eventLimit, wordLimit,
                                 captureFirstInteger = typed && kind != "pb" &&
                                     (traceMode == "first-integer" || attachment),
                                 captureFirstPb = typed && kind != "integer" && traceMode == "first-pb",
-                                captureFirstIntegerAttachment = attachment)
+                                captureFirstIntegerAttachment = attachment,
+                                captureIntegerLineage = lineage)
                             capture.record("ordinary.session-created", sessions.size.toLong(),
                                 native.decisionLevel.toLong(), native.learnedClauseCount.toLong())
                             val entry = Observed(worker, ordered.size, native.decisionLevel,
@@ -165,6 +178,7 @@ internal object PortfolioArithmeticLearningCapture {
                 val finite = (result as? SourceExecutionResult.Finite)?.result
                 val completed = finite?.outcome as? FiniteSolveOutcome.Completed
                 val label = when {
+                    replay -> "replay"
                     attachment -> if (admit) "retained" else "derive"
                     learning -> kind
                     else -> "clause"
@@ -186,12 +200,18 @@ internal object PortfolioArithmeticLearningCapture {
                         put("session", index)
                         put("levelAtAttachment", session.levelAtAttachment)
                         put("learnedAtAttachment", session.learnedAtAttachment)
-                        put("integerRowLearning", typed && kind != "pb")
-                        put("pbLearning", typed && kind != "integer")
+                        put("traceMode", traceMode)
+                        if (replay) {
+                            put("parameters", JsonArray(pairs.map(::JsonPrimitive)))
+                        } else {
+                            put("integerRowLearning", typed && kind != "pb")
+                            put("pbLearning", typed && kind != "integer")
+                        }
                         if (attachment) put("integerRowAdmission", admit)
                         put("original", original)
                         put("originalExportDecline", originalSnapshot.decline)
                         put("prepared", session.model)
+                        put("preparedObjective", finite?.preparation?.objective?.let(::objectiveJson) ?: JsonNull)
                         put("preparedSha256", sha256(session.model.encodeToByteArray()))
                         put("lifecycle", session.capture.lifecycle())
                         put("finiteWork", session.capture.work())
@@ -211,7 +231,12 @@ internal object PortfolioArithmeticLearningCapture {
                     put("parameters", JsonArray(pairs.map(::JsonPrimitive)))
                     put("executionKind", result::class.simpleName)
                     put("sourceSemantics", invocation.source.semantics.toString())
+                    put("suite", options["suite"])
+                    put("problem", ref.name)
                     put("verdict", completed?.verdict?.name)
+                    put("sourceConclusion", result.linearSource?.conclusion?.name)
+                    put("exactObjective", result.linearSource?.incumbent?.objective?.let(::exactObjective))
+                    put("nodes", completed?.stats?.search?.nodes?.sum?.toLong())
                     put("stats", completed?.stats?.toString())
                     put("nativeSessionCallbacks", callbacks)
                     put("capturedSessions", sessions.size)
@@ -233,5 +258,15 @@ internal object PortfolioArithmeticLearningCapture {
                 println(record)
             }
         }
+    }
+
+    private fun exactObjective(value: BigFraction): String? = ExactObjective.parse(value.toString())?.toString()
+
+    // The objective cutoff of a minimization is this objective, in prepared coordinates, at the incumbent bound.
+    private fun objectiveJson(objective: LinearObjective) = buildJsonObject {
+        put("constant", objective.constant)
+        put("boolWeights", JsonArray(objective.boolWeights.map(::JsonPrimitive)))
+        put("intCoefficients", JsonArray(objective.intCoefficients.map(::JsonPrimitive)))
+        put("realTerms", objective.realCoefficients.count { it != 0.0 })
     }
 }

@@ -253,6 +253,7 @@ internal object PreparedArithmeticLearningProfile {
         captureFirstInteger: Boolean = false,
         captureFirstPb: Boolean = false,
         captureFirstIntegerAttachment: Boolean = false,
+        captureIntegerLineage: Boolean = false,
     ) {
         private val field = LivePropagationState.require(native).javaClass.getDeclaredField("arithmeticLearningTrace")
             .apply { isAccessible = true }
@@ -266,6 +267,8 @@ internal object PreparedArithmeticLearningProfile {
                 .invoke(trace, captureFirstPb)
             trace.javaClass.getMethod("setCaptureFirstIntegerAttachment", Boolean::class.javaPrimitiveType)
                 .invoke(trace, captureFirstIntegerAttachment)
+            trace.javaClass.getMethod("setCaptureIntegerLineage", Boolean::class.javaPrimitiveType)
+                .invoke(trace, captureIntegerLineage)
             field.set(LivePropagationState.require(native), trace)
         }
 
@@ -291,7 +294,8 @@ internal object PreparedArithmeticLearningProfile {
             put("omittedPayloads", trace.javaClass.getMethod("getOmittedPayloads").invoke(trace) as Int)
             put("focusedIntegerId", trace.javaClass.getMethod("getFocusedIntegerId").invoke(trace) as Int?)
             put("focusedPbId", trace.javaClass.getMethod("getFocusedPbId").invoke(trace) as Int?)
-            for (name in listOf("discardedWindows", "discardedEvents", "discardedWords", "omittedObservations")) {
+            for (name in listOf("discardedWindows", "discardedEvents", "discardedWords", "omittedObservations",
+                "overflowedWindows")) {
                 val getter = "get" + name.replaceFirstChar { it.uppercase() }
                 put(name, trace.javaClass.getMethod(getter).invoke(trace) as Long)
             }

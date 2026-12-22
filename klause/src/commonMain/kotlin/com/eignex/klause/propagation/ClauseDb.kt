@@ -186,7 +186,7 @@ internal fun PropagationState.addLearnedIntegerRow(row: IntegerConflictRow, lbd:
     }
     work += rows.admissionWork
     work += rows.admit(propagator)
-    arithmeticLearningTrace?.stored(factor, "integer")
+    arithmeticLearningTrace?.storedRow(factor, row, this)
 
     val boolWatches = propagator.boolEventWatches
     for (term in boolWatches.indices) work += subscribeBoolLearnedRow(boolWatches[term], factor, propagator, term)
