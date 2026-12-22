@@ -3,7 +3,6 @@ package com.eignex.klause.cli.mode
 import com.eignex.klause.cli.output.ArithmeticOutput
 import com.eignex.klause.cli.output.Verdict
 import com.eignex.klause.cli.output.VerdictContext
-import com.eignex.klause.cli.output.arithmeticObjectiveText
 import com.eignex.klause.cli.output.softVerdictCause
 import com.eignex.klause.cli.stats.caStatPairs
 import com.eignex.klause.cli.stats.lpStatPairs
@@ -14,9 +13,6 @@ import com.eignex.klause.cli.stats.presolveStatPairs
 import com.eignex.klause.cli.stats.searchStatPairs
 import com.eignex.klause.formats.smtlib.SmtSessionModel
 import com.eignex.klause.formats.smtlib.SmtSessionResult
-import com.eignex.klause.formats.smtlib.smtSymbolicTerm
-import com.eignex.klause.ir.ObjectiveSense
-import com.eignex.klause.solver.evidence.SourceClaim
 import com.eignex.klause.solver.evidence.SourceValue
 import com.eignex.klause.solver.result.LinearOptimizationResult
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
@@ -35,8 +31,7 @@ internal class SmtSessionOutput(
     private var optimize = false
     private var maximize = false
     private var unbounded = false
-    private var quadraticResult: QuadraticOptimizationResult? = null
-    private var linearResult: LinearOptimizationResult? = null
+    private val optimization = SmtOptimizationOutput(comment)
     private val statistics = ArrayList<Pair<String, String>>()
 
     override fun begin(optimize: Boolean, maximize: Boolean) {
@@ -56,67 +51,21 @@ internal class SmtSessionOutput(
     }
     override fun onArithmeticIncumbent(rendered: String, objective: SourceValue): Boolean {
         witnessed = true
-        if (optimize) comment("objective=${formatArithmeticObjective(objective)}")
+        if (optimize) comment("objective=${smtObjective(objective)}")
         return true
     }
-    private fun formatArithmeticObjective(objective: SourceValue): String = when (objective) {
-        is SourceValue.Algebraic -> smtAlgebraicValue(objective.value)
-        is SourceValue.Symbolic -> smtSymbolicTerm(objective.value)
-        else -> arithmeticObjectiveText(objective)
-    }
     override fun onQuadraticResult(rendered: String?, result: QuadraticOptimizationResult) {
-        quadraticResult = result
-        if (rendered != null) {
-            witnessed = true
-            (result as? QuadraticOptimizationResult.WithIncumbent)?.let {
-                comment("objective=${smtAlgebraicValue(it.incumbent.value)}")
-            }
-        }
-        val bound = when (result) {
-            is QuadraticOptimizationResult.Optimal -> result.bound
-            is QuadraticOptimizationResult.UnattainedLimit -> result.bound
-            is QuadraticOptimizationResult.BestFound -> result.bound
-            is QuadraticOptimizationResult.Unknown -> result.bound
-            else -> null
-        }
-        bound?.let {
-            val direction = if (result.sense == ObjectiveSense.MINIMIZE) "lower" else "upper"
-            comment("objectiveBoundDirection=$direction")
-            comment("objectiveBound=${smtAlgebraicValue(it.value)}")
-            comment("objectiveBoundStrict=${it.strict}")
-        }
+        if (rendered != null) witnessed = true
+        optimization.quadratic(result, witnessed = rendered != null)
     }
-    override fun onLinearResult(result: LinearOptimizationResult) {
-        linearResult = result
-        val bound = when (val claim = result.terminal?.claim) {
-            is SourceClaim.Optimal -> SourceClaim.Bound(claim.value)
-            is SourceClaim.Limit -> SourceClaim.Bound(claim.value, strict = true)
-            else -> result.bound?.claim as? SourceClaim.Bound
-        } ?: return
-        val direction = if (result.scope.objective?.sense == ObjectiveSense.MINIMIZE) "lower" else "upper"
-        comment("objectiveBoundDirection=$direction")
-        comment("objectiveBound=${formatArithmeticObjective(bound.value)}")
-        comment("objectiveBoundStrict=${bound.strict}")
-    }
+    override fun onLinearResult(result: LinearOptimizationResult) = optimization.linear(result)
     override fun onVerdictContext(context: VerdictContext) {
         reason = context.softVerdictCause()
     }
     override fun onComplete(verdict: Verdict) {
-        status = when (verdict) {
-            Verdict.UNSATISFIABLE -> "unsat"
-            Verdict.UNKNOWN -> "unknown"
-            else -> "sat"
-        }
+        status = smtStatus(verdict)
         unbounded = optimize && verdict == Verdict.UNBOUNDED
-        if (optimize) {
-            val limit = linearResult?.terminal?.claim is SourceClaim.Limit ||
-                quadraticResult is QuadraticOptimizationResult.UnattainedLimit
-            val sense = linearResult?.scope?.objective?.sense ?: quadraticResult?.sense
-            val completion = if (limit) {
-                if (sense == ObjectiveSense.MINIMIZE) "unattained-infimum" else "unattained-supremum"
-            } else verdict.name.lowercase().replace('_', '-')
-            comment("optimizationStatus=$completion")
-        }
+        if (optimize) comment(optimization.completion(verdict))
         if (status == "unknown") reason?.let(comment)
     }
     override fun onStatistics(stats: SolveStats, solveTimeMs: Long, solutions: Long) {

@@ -6,10 +6,8 @@ import com.eignex.klause.cli.driver.Solvable
 import com.eignex.klause.cli.driver.attachedSourceSolvable
 import com.eignex.klause.cli.fileName
 import com.eignex.klause.cli.openInputText
-import com.eignex.klause.cli.output.BufferedBestOutput
 import com.eignex.klause.cli.output.OutputProtocol
 import com.eignex.klause.cli.output.ParsedWitness
-import com.eignex.klause.cli.output.Verdict
 import com.eignex.klause.cli.output.parseWcnfWitness
 import com.eignex.klause.formats.dimacs.Dimacs
 import com.eignex.klause.formats.dimacs.wcnfSemantics
@@ -40,7 +38,7 @@ internal object WcnfMode : CliMode {
             )
         }
 
-        override fun output(context: RunContext): OutputProtocol = WcnfOutput()
+        override fun output(context: RunContext): OutputProtocol = BooleanOptimizationOutput()
 
         override fun parseWitness(rendered: String): ParsedWitness = parseWcnfWitness(rendered)
     }
@@ -52,24 +50,4 @@ internal fun renderWcnfModel(numOriginalVars: Int, s: Sample): String =
 private fun renderWcnfModel(numOriginalVars: Int, boolValue: (Int) -> Boolean): String = buildString {
     append("v ")
     for (v in 0 until numOriginalVars) append(if (boolValue(v)) '1' else '0')
-}
-
-internal class WcnfOutput : BufferedBestOutput() {
-    override val commentPrefix: String = "c"
-    override val streamObjective: Boolean = true
-    override val streamFiniteWitness: Boolean = true
-
-    override fun statusLine(verdict: Verdict): String = when (verdict) {
-        Verdict.SATISFIABLE, Verdict.BEST_FOUND, Verdict.UNBOUNDED -> "s SATISFIABLE"
-        Verdict.OPTIMAL -> "s OPTIMUM FOUND"
-        Verdict.UNSATISFIABLE -> "s UNSATISFIABLE"
-        Verdict.UNKNOWN -> "s UNKNOWN"
-    }
-
-    // Clause-learning counters are irrelevant to the MaxSAT search shape reported here.
-    override fun keepStat(key: String): Boolean = key !in MAXSAT_OMITTED_KEYS
-
-    private companion object {
-        private val MAXSAT_OMITTED_KEYS = setOf("learned", "relearned")
-    }
 }

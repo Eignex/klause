@@ -12,7 +12,6 @@ import com.eignex.klause.cli.openInputText
 import com.eignex.klause.cli.output.BufferedArithmeticOutput
 import com.eignex.klause.cli.output.OutputProtocol
 import com.eignex.klause.cli.output.Verdict
-import com.eignex.klause.cli.output.arithmeticObjectiveText
 import com.eignex.klause.cli.output.sourceQualified
 import com.eignex.klause.formats.smtlib.SExprReader
 import com.eignex.klause.formats.smtlib.SmtLib
@@ -24,10 +23,7 @@ import com.eignex.klause.formats.smtlib.reconstructSessionModel
 import com.eignex.klause.formats.smtlib.smtLibSemantics
 import com.eignex.klause.formats.smtlib.smtRealTerm
 import com.eignex.klause.formats.smtlib.smtRealValue
-import com.eignex.klause.formats.smtlib.smtSymbolicTerm
-import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.evidence.SourceClaim
 import com.eignex.klause.solver.evidence.SourceValue
 import com.eignex.klause.solver.objective.toLinearObjective
 import com.eignex.klause.solver.pipeline.OpenTheoryAssignment
@@ -242,8 +238,7 @@ internal class SmtLibOutput(private val sourceObjective: () -> BigFraction? = { 
         sourceObjective()?.toString() ?: super.formatContinuousObjective(objective)
 
     private var optimize = false
-    private var quadraticResult: QuadraticOptimizationResult? = null
-    private var linearResult: LinearOptimizationResult? = null
+    private val optimization = SmtOptimizationOutput { println("; $it") }
 
     override val commentPrefix: String = ";"
     override val streamObjective: Boolean = true
@@ -252,81 +247,24 @@ internal class SmtLibOutput(private val sourceObjective: () -> BigFraction? = { 
 
     override fun begin(optimize: Boolean, maximize: Boolean) {
         this.optimize = optimize
-        quadraticResult = null
-        linearResult = null
+        optimization.reset()
     }
 
     override fun onQuadraticResult(rendered: String?, result: QuadraticOptimizationResult) {
-        quadraticResult = result
-        if (rendered != null) {
-            best = rendered
-            (result as? QuadraticOptimizationResult.WithIncumbent)?.let {
-                println("; objective=${smtAlgebraicValue(it.incumbent.value)}")
-            }
-        }
-        val bound = when (result) {
-            is QuadraticOptimizationResult.Optimal -> result.bound
-            is QuadraticOptimizationResult.UnattainedLimit -> result.bound
-            is QuadraticOptimizationResult.BestFound -> result.bound
-            is QuadraticOptimizationResult.Unknown -> result.bound
-            else -> null
-        }
-        bound?.let {
-            val direction = if (result.sense == ObjectiveSense.MINIMIZE) "lower" else "upper"
-            println("; objectiveBoundDirection=$direction")
-            println("; objectiveBound=${smtAlgebraicValue(it.value)}")
-            println("; objectiveBoundStrict=${it.strict}")
-        }
+        if (rendered != null) best = rendered
+        optimization.quadratic(result, witnessed = rendered != null)
     }
 
-    override fun onLinearResult(result: LinearOptimizationResult) {
-        linearResult = result
-        val bound = when (val claim = result.terminal?.claim) {
-            is SourceClaim.Optimal -> SourceClaim.Bound(claim.value)
-            is SourceClaim.Limit -> SourceClaim.Bound(claim.value, strict = true)
-            else -> result.bound?.claim as? SourceClaim.Bound
-        } ?: return
-        val direction = if (result.scope.objective?.sense == ObjectiveSense.MINIMIZE) "lower" else "upper"
-        println("; objectiveBoundDirection=$direction")
-        println("; objectiveBound=${formatArithmeticObjective(bound.value)}")
-        println("; objectiveBoundStrict=${bound.strict}")
-    }
+    override fun onLinearResult(result: LinearOptimizationResult) = optimization.linear(result)
 
     override fun arithmeticWitnessPreamble(): List<String> = listOf("sat")
 
-    override fun formatArithmeticObjective(objective: SourceValue): String = when (objective) {
-        is SourceValue.Algebraic -> smtAlgebraicValue(objective.value)
-        is SourceValue.Symbolic -> smtSymbolicTerm(objective.value)
-        else -> arithmeticObjectiveText(objective)
-    }
+    override fun formatArithmeticObjective(objective: SourceValue): String = smtObjective(objective)
 
-    override fun completionMetadata(verdict: Verdict): List<String> {
-        if (!optimize) return emptyList()
-        val status = if (linearResult?.terminal?.claim is SourceClaim.Limit) {
-            if (linearResult?.scope?.objective?.sense == ObjectiveSense.MINIMIZE) {
-                "unattained-infimum"
-            } else {
-                "unattained-supremum"
-            }
-        } else {
-            when (val result = quadraticResult) {
-                is QuadraticOptimizationResult.UnattainedLimit -> if (result.sense == ObjectiveSense.MINIMIZE) {
-                    "unattained-infimum"
-                } else {
-                    "unattained-supremum"
-                }
+    override fun completionMetadata(verdict: Verdict): List<String> =
+        if (optimize) listOf(optimization.completion(verdict)) else emptyList()
 
-                else -> verdict.name.lowercase().replace('_', '-')
-            }
-        }
-        return listOf("optimizationStatus=$status")
-    }
-
-    override fun statusLine(verdict: Verdict): String = when (verdict) {
-        Verdict.SATISFIABLE, Verdict.OPTIMAL, Verdict.BEST_FOUND, Verdict.UNBOUNDED -> "sat"
-        Verdict.UNSATISFIABLE -> "unsat"
-        Verdict.UNKNOWN -> "unknown"
-    }
+    override fun statusLine(verdict: Verdict): String = smtStatus(verdict)
 
     // SMT-LIB comments carry only headline search and exact-theory counters.
     override fun keepStat(key: String): Boolean = key in SMT_SEARCH_KEYS || key.startsWith("smt")
