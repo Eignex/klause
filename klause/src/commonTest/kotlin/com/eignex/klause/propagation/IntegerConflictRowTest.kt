@@ -258,6 +258,22 @@ class IntegerConflictRowTest {
     }
 
     @Test
+    fun `conflict resolution should keep a scaled coefficient beyond signed words`() {
+        val left = requireNotNull(IntegerConflictRow.source(intArrayOf(0, 1),
+            arrayOf(bigIntOf(2), bigIntOf(Long.MAX_VALUE)), bigIntOf(0), useLo = true))
+        val right = requireNotNull(IntegerConflictRow.source(intArrayOf(0, 2),
+            arrayOf(bigIntOf(-3), bigIntOf(1)), bigIntOf(0), useLo = true))
+        val state = PropagationState(Problem(0, 3, Array(3) { IntDomain(0, 1) }, emptyArray()), Assumptions.None)
+
+        val result = left.resolveConflict(right, 0, state) { bigIntOf(1) }
+
+        assertTrue(result is IntegerConflictRow.ConflictCombination.Violated)
+        assertEquals(listOf(bigIntOf(Long.MAX_VALUE) * bigIntOf(3), bigIntOf(2)), result.row.coefficients.toList())
+        assertEquals(listOf(1, 2), result.row.variables.toList())
+        assertEquals(bigIntOf(0), result.row.bound)
+    }
+
+    @Test
     fun `opposing coefficient comparison should spend from the allowance on a fixed domain`() {
         val left = requireNotNull(IntegerConflictRow.source(intArrayOf(0, 1),
             arrayOf(bigIntOf(1), bigIntOf(1) shl 4096), bigIntOf(-1), useLo = true))

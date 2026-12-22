@@ -1,5 +1,6 @@
 package com.eignex.klause.propagation
 
+import com.eignex.klause.factor.arithmetic.internals.ceilDivLong
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigInt
@@ -15,6 +16,7 @@ import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.mulExactOrNull
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.rem
+import com.eignex.util.numbers.subExactOrNull
 import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toLongExact
 import com.eignex.util.numbers.unaryMinus
@@ -111,6 +113,15 @@ internal fun IntegerConflictRow.dividedAtPivot(
     val divisor = coefficient(variable).abs()
     if (divisor == BIG_ZERO) return null
     if (divisor == BIG_ONE) return this
+    // The word tier, as in [IntegerConflictRow.resolveConflict]: an uncharged pass finds whether everything fits a
+    // word, and only then the charged pass builds the same row with the same charges.
+    val words = if (divisor.fitsLong()) coefficientWords() else null
+    if (words != null) {
+        val word = divisor.toLongExact()
+        if (dividedWords(state, words, word, budget, build = false) !== IntegerConflictRow.WORD_OVERFLOW) {
+            return dividedWords(state, words, word, budget, build = true) as IntegerConflictRow?
+        }
+    }
     budget?.spend(work = variables.size.toLong(), bytes = variables.size.toLong() * 96)
     val origins = Array(variables.size) { BIG_ZERO }
     val spans = Array(variables.size) { BIG_ZERO }
@@ -155,6 +166,86 @@ internal fun IntegerConflictRow.dividedAtPivot(
         signed
     }
     return IntegerConflictRow.source(variables, nextCoefficients, nextBound, useLo = true, guard, budget)
+}
+
+// [dividedAtPivot] in words for a divisor of at least two: [IntegerConflictRow.WORD_OVERFLOW] when a value leaves a
+// word, otherwise its result, or a marker when not [build]. Charges, when [build], are the exact path's.
+private fun IntegerConflictRow.dividedWords(
+    state: PropagationState,
+    words: LongArray,
+    divisor: Long,
+    budget: ArithmeticLearningBudget?,
+    build: Boolean,
+): Any? {
+    val overflow = IntegerConflictRow.WORD_OVERFLOW
+    if (!bound.fitsLong()) return overflow
+    val size = variables.size
+    if (build) budget?.spend(work = size.toLong(), bytes = size.toLong() * 96)
+    val origins = LongArray(size)
+    val spans = LongArray(size)
+    val reaches = LongArray(size)
+    val weights = LongArray(size)
+    if (build) budget?.scalarWords()
+    val exactBound = bound.toLongExact()
+    if (exactBound == Long.MIN_VALUE) return overflow
+    var degree = -exactBound
+    for (index in 0 until size) {
+        if (build) budget?.spend()
+        val declared = state.problem.intDomainOrNull(variables[index]) ?: return null
+        val live = state.intDomains[variables[index]]
+        val coefficient = words[index]
+        val positive = coefficient > 0L
+        origins[index] = if (positive) declared.max else declared.min
+        if (build) budget?.scalarWords()
+        spans[index] = subExactOrNull(declared.max, declared.min) ?: return overflow
+        val reach = if (positive) subExactOrNull(declared.max, live.min) else subExactOrNull(live.max, declared.min)
+        reaches[index] = reach ?: return overflow
+        if (coefficient == Long.MIN_VALUE) return overflow
+        weights[index] = kotlin.math.abs(coefficient)
+        if (build) budget?.scalarWords()
+        val contribution = mulExactOrNull(coefficient, origins[index]) ?: return overflow
+        if (build) budget?.scalarWords()
+        degree = addExactOrNull(degree, contribution) ?: return overflow
+    }
+    var weakened = degree
+    for (index in 0 until size) {
+        val weight = weights[index]
+        if (build) budget?.scalarWords()
+        val remainder = weight % divisor
+        if (remainder == 0L) continue
+        if (build) {
+            budget?.scalarWords()
+            budget?.scalarWords()
+        }
+        val kept = mulExactOrNull(remainder, subExactOrNull(spans[index], reaches[index]) ?: return overflow)
+            ?: return overflow
+        val rounded = mulExactOrNull(divisor - remainder, reaches[index]) ?: return overflow
+        if (kept > rounded) continue
+        if (build) budget?.scalarWords()
+        val paid = mulExactOrNull(remainder, spans[index]) ?: return overflow
+        if (build) budget?.scalarWords()
+        weakened = subExactOrNull(weakened, paid) ?: return overflow
+        weights[index] = weight - remainder
+    }
+    for (index in 0 until size) {
+        if (build) budget?.scalarWords()
+        weights[index] = ceilDivLong(weights[index], divisor)
+    }
+    if (build) budget?.scalarWords()
+    val divided = ceilDivLong(weakened, divisor)
+    if (divided <= 0L) return null
+    var nextBound = -divided
+    val nextCoefficients = LongArray(size)
+    for (index in 0 until size) {
+        val weight = weights[index]
+        val signed = if (words[index] > 0L) weight else -weight
+        if (build) budget?.scalarWords()
+        val contribution = mulExactOrNull(signed, origins[index]) ?: return overflow
+        if (build) budget?.scalarWords()
+        nextBound = addExactOrNull(nextBound, contribution) ?: return overflow
+        nextCoefficients[index] = signed
+    }
+    return IntegerConflictRow.sourceWords(variables, nextCoefficients, nextBound, guard, budget, build)
 }
 
 // Scaled MIR for nonnegative integer distances from the declared box endpoint.

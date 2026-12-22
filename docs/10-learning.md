@@ -427,7 +427,10 @@ side enters the sum unscaled. When the divided sum no longer conflicts, the step
 the exact combination. Combinations use exact coefficients, activity and gcd
 normalization with downward rounding. Saturation and scaled mixed-integer rounding
 derive valid rows from declared box endpoints, preserving conflict under the live
-bounds before admission. Checked-word kernels use arbitrary precision when necessary.
+bounds before admission. Combination and division run in checked word arithmetic
+while every intermediate value fits and in arbitrary precision otherwise; both tiers
+give the same row and charge the same operand-priced work, so allowances bind at the
+same step. Other checked-word kernels also use arbitrary precision when necessary.
 An asserting row whose activity leaves the word kernel is declined, and the conflict
 keeps its clause.
 

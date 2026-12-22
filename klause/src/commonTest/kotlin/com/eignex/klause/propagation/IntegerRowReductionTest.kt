@@ -163,6 +163,19 @@ class IntegerRowReductionTest {
     }
 
     @Test
+    fun `a divided reason should drop a term weakened to zero weight`() {
+        val row = assertNotNull(IntegerConflictRow.source(LinearPropagator(intArrayOf(), intArrayOf(0, 1),
+            longArrayOf(3, 1), intArrayOf(0, 1), LinearOp.LE, 7), useLo = true))
+        val state = PropagationState(Problem(0, 2, Array(2) { IntDomain(0, 3) }, emptyArray()), Assumptions.None)
+
+        val divided = assertNotNull(row.dividedAtPivot(state, 0))
+
+        assertEquals(listOf(0), divided.variables.toList())
+        assertEquals(listOf(bigIntOf(1)), divided.coefficients.toList())
+        assertEquals(bigIntOf(2), divided.bound)
+    }
+
+    @Test
     fun `branch tightening should not enter a box reduction`() {
         val row = assertNotNull(IntegerConflictRow.source(LinearPropagator(intArrayOf(), intArrayOf(0, 1),
             longArrayOf(3, -2), intArrayOf(0, 1), LinearOp.LE, 0), useLo = true))
