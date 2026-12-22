@@ -58,6 +58,7 @@ internal class LearnedIntegerPropagator(
                 state.integerRowPostInitialUsefulFires++
             }
             state.integerRowPropagationWork += state.work - workBefore
+            if (!wordSafe) state.integerRowWidePropagationWork += state.work - workBefore
         }
     }
 

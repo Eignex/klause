@@ -325,6 +325,7 @@ class PropagationState private constructor(
     internal var integerRowRetainedEndpointUses = 0L
     internal var integerRowAttachmentWork = 0L
     internal var integerRowPropagationWork = 0L
+    internal var integerRowWidePropagationWork = 0L
     internal var integerRowPostInitialFires = 0L
     internal var integerRowPostInitialUsefulFires = 0L
     internal var integerRowFirstSubtreeExits = 0L

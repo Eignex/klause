@@ -1766,6 +1766,7 @@ class PropagationSession private constructor(
             "learningIntegerRetainedEndpointUses" to it.integerRowRetainedEndpointUses,
             "learningIntegerAttachmentWork" to it.integerRowAttachmentWork,
             "learningIntegerPropagationWork" to it.integerRowPropagationWork,
+            "learningIntegerPropagationWorkWide" to it.integerRowWidePropagationWork,
             "learningIntegerPostInitialFires" to it.integerRowPostInitialFires,
             "learningIntegerPostInitialUsefulFires" to it.integerRowPostInitialUsefulFires,
             "learningIntegerFirstSubtreeExits" to it.integerRowFirstSubtreeExits,
