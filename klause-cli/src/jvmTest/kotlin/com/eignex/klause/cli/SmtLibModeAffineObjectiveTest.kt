@@ -2,9 +2,7 @@ package com.eignex.klause.cli
 
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
-import java.io.ByteArrayOutputStream
 import java.io.File
-import java.io.PrintStream
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -35,26 +33,20 @@ class SmtLibModeAffineObjectiveTest(private val engine: String, private val zero
                 """.trimIndent(),
             )
         }
-        val bytes = ByteArrayOutputStream()
-        val original = System.out
-        val output = PrintStream(bytes)
         var code = -1
-
-        try {
-            System.setOut(output)
-            code = runCli(
-                arrayOf(
-                    "-s", "-e", engine, "-p", "1", "-r", "17",
-                    "--param", "max-flips=1", "--param", "alns-iterations=1", source.absolutePath,
-                ),
-            )
+        val text = try {
+            captureStdout {
+                code = runCli(
+                    arrayOf(
+                        "-s", "-e", engine, "-p", "1", "-r", "17",
+                        "--param", "max-flips=1", "--param", "alns-iterations=1", source.absolutePath,
+                    ),
+                )
+            }
         } finally {
-            System.setOut(original)
-            output.close()
             source.delete()
         }
 
-        val text = bytes.toString(Charsets.UTF_8.name())
         assertEquals(0, code, text)
         val integer = assertNotNull(
             Regex("""\(define-fun (?:\|i\||i) \(\) Int ([01])\)""").findAll(text).lastOrNull(),

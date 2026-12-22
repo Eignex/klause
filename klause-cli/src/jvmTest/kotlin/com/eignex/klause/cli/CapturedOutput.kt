@@ -9,11 +9,13 @@ internal fun captureStderr(block: () -> Unit): String = captureOutput(System.err
 
 private fun captureOutput(previous: PrintStream, install: (PrintStream) -> Unit, block: () -> Unit): String {
     val bytes = ByteArrayOutputStream()
-    install(PrintStream(bytes))
-    try {
-        block()
-    } finally {
-        install(previous)
+    PrintStream(bytes, false, Charsets.UTF_8).use { stream ->
+        install(stream)
+        try {
+            block()
+        } finally {
+            install(previous)
+        }
     }
-    return bytes.toString()
+    return bytes.toString(Charsets.UTF_8)
 }
