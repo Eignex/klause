@@ -93,6 +93,13 @@ internal fun Factor.buildInvariantProjection(domains: Array<IntDomain>?): Invari
         { state, idx -> OptionalPresence.isPresentInAssignment(presents, idx, state) },
     )
 
+    is ReifiedNValue -> ReifiedNValueInvariant(
+        auxBoolVar, n, xs, mode, presents, exceptSorted,
+        { state, idx -> OptionalPresence.isPresentInAssignment(presents, idx, state) },
+    )
+
+    is ReifiedCumulative -> ReifiedCumulativeInvariant(auxBoolVar, starts, durations, resources, capacity, presents)
+
     is ObjectiveBoundFactor ->
         if (realVars.isEmpty() && (domains == null || !objectiveSumIsWide(boolWeights, intVars, intCoeffs, domains))) {
             ObjectiveBoundInvariant(boolVars, boolWeights, intVars, intCoeffs, bound)

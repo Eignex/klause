@@ -1,6 +1,9 @@
 package com.eignex.klause.compile
 
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.factor.global.NValue
+import com.eignex.klause.factor.global.ReifiedNValue
+import com.eignex.klause.factor.scheduling.ReifiedCumulative
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.lowering.ALL_DIFFERENT_WITNESS_MIN_ARITY
@@ -28,7 +31,7 @@ import com.eignex.klause.model.NValueMode
 import com.eignex.klause.model.Not
 import com.eignex.klause.model.Or
 import com.eignex.klause.model.SubcircuitExpr
-import com.eignex.util.collections.LongHashSet
+import com.eignex.util.arrays.emptyIntArray
 
 /*
  * Reified global constraints return `b ↔ φ` by decomposing φ into [IntCompare], [And], [Or],
@@ -124,30 +127,19 @@ private fun Lowering.presenceSubstituted(
     return intVarOf(name)
 }
 
-// Sums the indicators `∃i (p_i ∧ x_i = v)` over the union domain and compares against `n`.
+// Emits a compact full-width ReifiedNValue factor; budgeted decomposition runs in preparation.
 internal fun Lowering.reifyNValueOpt(expr: NValueExprOpt): Int {
-    val unionSet = LongHashSet()
-    for (i in expr.xs.indices) {
-        val xLifted = lift(expr.xs[i])
-        val d = domainOf(xLifted)
-        for (v in d.min..d.max) unionSet.add(v)
+    val xsIds = IntArray(expr.xs.size) { varIdOfLifted(expr.xs[it]) }
+    val nId = varIdOfLifted(expr.n)
+    val presentLits = lowerPresences(expr.presents)
+    val factorMode = when (expr.mode) {
+        NValueMode.EQ -> NValue.Mode.Eq
+        NValueMode.AT_LEAST -> NValue.Mode.AtLeast
+        NValueMode.AT_MOST -> NValue.Mode.AtMost
     }
-    // Ascending order keeps the lowering deterministic.
-    val perValue: List<IntExpr> = unionSet.toLongArray().sorted().map { v ->
-        val anyHolds = expr.xs.indices.map { i ->
-            And(listOf(expr.presents[i], IntCompare(expr.xs[i], IntCmpOp.EQ, IntLit(v.toInt()))))
-        }
-        indicatorInt(if (anyHolds.size == 1) anyHolds[0] else Or(anyHolds))
-    }
-    val sum: IntExpr = if (perValue.size == 1) perValue[0] else IntSum(perValue)
-    val op = when (expr.mode) {
-        NValueMode.EQ -> IntCmpOp.EQ
-
-        NValueMode.AT_LEAST -> IntCmpOp.LE // n ≤ |distinct|
-
-        NValueMode.AT_MOST -> IntCmpOp.GE // n ≥ |distinct|
-    }
-    return reifyIntCompare(IntCompare(expr.n, op, sum))
+    val aux = newBoolVar()
+    factors += ReifiedNValue(aux, nId, xsIds, factorMode, presentLits)
+    return Lit.make(aux, positive = true)
 }
 
 // Per cover value: `low(k) ≤ Σ_i 1{p_i ∧ x_i = cover(k)} ≤ high(k)`.
@@ -211,12 +203,12 @@ private fun pairwiseNoOverlap(si: IntExpr, di: Int, sj: IntExpr, dj: Int): BoolE
     ),
 )
 
-// Time-tabling decomposition over the static horizon `[minEst, maxLct)`.
+// Emits a compact full-width ReifiedCumulative factor; budgeted decomposition runs in preparation.
 internal fun Lowering.reifyCumulative(expr: CumulativeExpr): Int =
-    cumulativeTimeTabling(expr.starts, expr.durations, expr.resources, expr.capacity, presents = null)
+    reifyCumulativeFactor(expr.starts, expr.durations, expr.resources, expr.capacity, presents = null)
 
 internal fun Lowering.reifyCumulativeOpt(expr: CumulativeExprOpt): Int =
-    cumulativeTimeTabling(expr.starts, expr.durations, expr.resources, expr.capacity, presents = expr.presents)
+    reifyCumulativeFactor(expr.starts, expr.durations, expr.resources, expr.capacity, presents = expr.presents)
 
 // Position-vector decomposition after Miller, Tucker and Zemlin, "Integer Programming Formulation of
 // Traveling Salesman Problems", JACM 1960 (https://doi.org/10.1145/321043.321046): `succ` is a
@@ -287,47 +279,23 @@ private fun allDiffAsAnd(terms: List<IntExpr>): BoolExpr {
     return if (pairs.size == 1) pairs[0] else And(pairs)
 }
 
-private fun Lowering.cumulativeTimeTabling(
+private fun Lowering.reifyCumulativeFactor(
     starts: List<IntExpr>,
     durations: List<Int>,
     resources: List<Int>,
     capacity: Int,
     presents: List<BoolExpr>?,
 ): Int {
-    var horizonLo = Long.MAX_VALUE
-    var horizonHi = Long.MIN_VALUE
-    for (i in starts.indices) {
-        val sLifted = lift(starts[i])
-        val d = domainOf(sLifted)
-        if (d.min < horizonLo) horizonLo = d.min
-        val hi = d.max + durations[i]
-        if (hi > horizonHi) horizonHi = hi
-    }
-    if (horizonLo >= horizonHi) return trueLit()
-    val pieces = mutableListOf<BoolExpr>()
-    for (t in horizonLo until horizonHi) {
-        // Σ_i r_i · 1{start_i ≤ t < start_i + d_i ∧ p_i} ≤ capacity
-        val terms = mutableListOf<IntExpr>()
-        for (i in starts.indices) {
-            val d = durations[i]
-            val r = resources[i]
-            if (d == 0 || r == 0) continue
-            val runsAt = And(
-                listOf(
-                    IntCompare(starts[i], IntCmpOp.LE, IntLit(t.toInt())),
-                    IntCompare(IntSum(listOf(starts[i], IntLit(d))), IntCmpOp.GT, IntLit(t.toInt())),
-                ),
-            )
-            val gated: BoolExpr = if (presents == null) {
-                runsAt
-            } else {
-                And(listOf(presents[i], runsAt))
-            }
-            terms += IntIfThenElse(gated, IntLit(r), IntLit(0))
-        }
-        if (terms.isEmpty()) continue
-        val sum: IntExpr = if (terms.size == 1) terms[0] else IntSum(terms)
-        pieces += IntCompare(sum, IntCmpOp.LE, IntLit(capacity))
-    }
-    return if (pieces.isEmpty()) trueLit() else tseitinAnd(pieces)
+    val startIds = IntArray(starts.size) { varIdOfLifted(starts[it]) }
+    val presentLits = if (presents == null) emptyIntArray() else lowerPresences(presents)
+    val aux = newBoolVar()
+    factors += ReifiedCumulative(
+        auxBoolVar = aux,
+        starts = startIds,
+        durations = LongArray(durations.size) { durations[it].toLong() },
+        resources = LongArray(resources.size) { resources[it].toLong() },
+        capacity = capacity.toLong(),
+        presents = presentLits,
+    )
+    return Lit.make(aux, positive = true)
 }

@@ -2,6 +2,10 @@ package com.eignex.klause.compile
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.factor.global.AllDifferent as AllDifferentFactor
+import com.eignex.klause.factor.global.ReifiedNValue
+import com.eignex.klause.factor.scheduling.ReifiedCumulative
+import com.eignex.klause.formats.json.JsonSchema
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchSolver
@@ -9,11 +13,16 @@ import com.eignex.klause.model.AllDifferent
 import com.eignex.klause.model.AllDifferentOpt
 import com.eignex.klause.model.BoolRef
 import com.eignex.klause.model.BoolSpec
+import com.eignex.klause.model.CumulativeExpr
+import com.eignex.klause.model.CumulativeExprOpt
 import com.eignex.klause.model.Iff
 import com.eignex.klause.model.IntRef
 import com.eignex.klause.model.IntSpec
+import com.eignex.klause.model.NValueExprOpt
 import com.eignex.klause.model.NamedConstraint
 import com.eignex.klause.model.Not
+import com.eignex.klause.presolve.PresolveConfig
+import com.eignex.klause.presolve.PresolvePipeline
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.bake
@@ -22,8 +31,11 @@ import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.pipeline.OpenTheoryResult
 import com.eignex.klause.solver.pipeline.toSample
+import com.eignex.klause.solver.solveSample
+import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
@@ -235,5 +247,279 @@ class CompilerOptLoweringTest {
                 "duplicate terms accepted as true at n=$n",
             )
         }
+    }
+
+    @Test
+    fun `reified optional nValue should keep full width values without truncating to int`() {
+        val wide = 4_294_967_296L
+        val definition = JsonSchema.parse(
+            """{"entries":{
+                "x":{"intDomain":{"lower":$wide,"upper":$wide}},
+                "y":{"intDomain":{"lower":0,"upper":0}},
+                "n":{"int":[0,2]},
+                "px":{"bool":{}},
+                "py":{"bool":{}},
+                "b":{"bool":{}},
+                "pinPx":{"constraint":{"ref":"px"}},
+                "pinPy":{"constraint":{"ref":"py"}},
+                "pinB":{"constraint":{"ref":"b"}},
+                "rel":{"constraint":{"iff":[{"ref":"b"},{"nValueOpt":{
+                    "n":{"ref":"n"},"xs":[{"ref":"x"},{"ref":"y"}],"presents":[{"ref":"px"},{"ref":"py"}]
+                }}]}}
+            }}""",
+        )
+        val compiled = definition.compile()
+        assertTrue(compiled.problem.factors.any { it is ReifiedNValue })
+
+        val nVar = compiled.intVarIdByName.getValue("n")
+        val direct = BacktrackSolver(compiled.problem.bake()).enumerate().toList()
+        assertEquals(listOf(2L), direct.map { it.intValue(nVar) })
+
+        val presolved = PresolvePipeline.run(compiled.problem, null, PresolveConfig.DEFAULT, true)
+        assertEquals(0, presolved.problem.factors.filterIsInstance<ReifiedNValue>().size)
+        val afterPresolve = BacktrackSolver(presolved.problem.bake()).enumerate().map(presolved.reconstruct).toList()
+        assertEquals(listOf(2L), afterPresolve.map { it.intValue(nVar) })
+    }
+
+    @Test
+    fun `reified optional nValue over a wide domain should compile compactly and solve both polarities`() {
+        val definition = JsonSchema.parse(
+            """{"entries":{
+                "x":{"intDomain":{"lower":0,"upper":10000000000,"values":[[0,0],[10000000000,10000000000]]}},
+                "y":{"intDomain":{"lower":0,"upper":10000000000,"values":[[0,0],[10000000000,10000000000]]}},
+                "n":{"int":[1,2]},
+                "px":{"bool":{}},
+                "py":{"bool":{}},
+                "b":{"bool":{}},
+                "pinPx":{"constraint":{"ref":"px"}},
+                "pinPy":{"constraint":{"ref":"py"}},
+                "rel":{"constraint":{"iff":[{"ref":"b"},{"nValueOpt":{
+                    "n":{"ref":"n"},"xs":[{"ref":"x"},{"ref":"y"}],"presents":[{"ref":"px"},{"ref":"py"}]
+                }}]}}
+            }}""",
+        )
+        val compiled = definition.compile()
+        val x = compiled.intVarIdByName.getValue("x")
+        val y = compiled.intVarIdByName.getValue("y")
+        val n = compiled.intVarIdByName.getValue("n")
+        val b = compiled.boolVarIdByName.getValue("b")
+
+        val direct = BacktrackSolver(compiled.problem.bake()).enumerate().toList()
+        assertEquals(8, direct.size)
+        for (sample in direct) {
+            val distinct = if (sample.intValue(x) == sample.intValue(y)) 1L else 2L
+            assertEquals(sample.intValue(n) == distinct, sample.boolValue(b))
+        }
+
+        val presolved = PresolvePipeline.run(compiled.problem, null, PresolveConfig.DEFAULT, true)
+        val expanded = BacktrackSolver(presolved.problem.bake()).enumerate().map(presolved.reconstruct).toList()
+        assertEquals(8, expanded.size)
+        for (sample in expanded) {
+            val distinct = if (sample.intValue(x) == sample.intValue(y)) 1L else 2L
+            assertEquals(sample.intValue(n) == distinct, sample.boolValue(b))
+        }
+    }
+
+    @Test
+    fun `reified cumulative at Long MAX_VALUE should detect overload without horizon wraparound`() {
+        val max = Long.MAX_VALUE
+        val definition = JsonSchema.parse(
+            """{"entries":{
+                "s1":{"intDomain":{"lower":$max,"upper":$max}},
+                "s2":{"intDomain":{"lower":$max,"upper":$max}},
+                "b":{"bool":{}},
+                "rel":{"constraint":{"iff":[{"ref":"b"},{"cumulative":{
+                    "starts":[{"ref":"s1"},{"ref":"s2"}],"durations":[2,2],"resources":[2,2],"capacity":3
+                }}]}}
+            }}""",
+        )
+        val compiled = definition.compile()
+        assertTrue(compiled.problem.factors.any { it is ReifiedCumulative })
+
+        val b = compiled.boolVarIdByName.getValue("b")
+        val direct = BacktrackSolver(compiled.problem.bake()).enumerate().single()
+        assertFalse(direct.boolValue(b))
+
+        val presolved = PresolvePipeline.run(compiled.problem, null, PresolveConfig.DEFAULT, true)
+        assertEquals(0, presolved.problem.factors.filterIsInstance<ReifiedCumulative>().size)
+        val expanded = BacktrackSolver(presolved.problem.bake()).enumerate().map(presolved.reconstruct).single()
+        assertFalse(expanded.boolValue(b))
+
+        val ls = LocalSearchSolver(compiled.problem.bake()).solve(
+            LocalSearchParams(randomSeed = 0L, maxFlips = 500),
+        )
+        assertFalse(assertIs<SolveResult.Sat>(ls).assignment.boolValue(b))
+    }
+
+    @Test
+    fun `reified optional cumulative should agree between native propagation and presolve expansion`() {
+        val schema = object : VariableSchema() {
+            init {
+                add("s1", IntSpec(0, 2))
+                add("s2", IntSpec(0, 2))
+                add("p1", BoolSpec)
+                add("p2", BoolSpec)
+                add("b", BoolSpec)
+                add(
+                    "rel",
+                    NamedConstraint(
+                        Iff(
+                            BoolRef("b"),
+                            CumulativeExprOpt(
+                                starts = listOf(IntRef("s1"), IntRef("s2")),
+                                durations = listOf(2, 2),
+                                resources = listOf(2, 2),
+                                capacity = 3,
+                                presents = listOf(BoolRef("p1"), BoolRef("p2")),
+                            ),
+                        ),
+                    ),
+                )
+            }
+        }
+        val compiled = schema.compile()
+        val s1 = compiled.intVarIdByName.getValue("s1")
+        val s2 = compiled.intVarIdByName.getValue("s2")
+        val p1 = compiled.boolVarIdByName.getValue("p1")
+        val p2 = compiled.boolVarIdByName.getValue("p2")
+        val b = compiled.boolVarIdByName.getValue("b")
+
+        fun expected(a1: Long, a2: Long, on1: Boolean, on2: Boolean): Boolean =
+            !on1 || !on2 || !(a1 < a2 + 2L && a2 < a1 + 2L)
+
+        val direct = BacktrackSolver(compiled.problem.bake()).enumerate().toList()
+        assertEquals(36, direct.size)
+        for (sample in direct) {
+            assertEquals(
+                expected(sample.intValue(s1), sample.intValue(s2), sample.boolValue(p1), sample.boolValue(p2)),
+                sample.boolValue(b),
+            )
+        }
+
+        val presolved = PresolvePipeline.run(compiled.problem, null, PresolveConfig.DEFAULT, true)
+        val expanded = BacktrackSolver(presolved.problem.bake()).enumerate().map(presolved.reconstruct).toList()
+        assertEquals(36, expanded.size)
+        for (sample in expanded) {
+            assertEquals(
+                expected(sample.intValue(s1), sample.intValue(s2), sample.boolValue(p1), sample.boolValue(p2)),
+                sample.boolValue(b),
+            )
+        }
+    }
+
+    @Test
+    fun `top level allDifferent and allDifferentOpt should retain wide domains without int span overflow`() {
+        val definition = JsonSchema.parse(
+            """{"entries":{
+                "x":{"intDomain":{"lower":0,"upper":5000000000,"values":[[0,0],[5000000000,5000000000]]}},
+                "y":{"intDomain":{"lower":0,"upper":5000000000,"values":[[0,0],[5000000000,5000000000]]}},
+                "px":{"bool":{}},
+                "py":{"bool":{}},
+                "pinPx":{"constraint":{"ref":"px"}},
+                "pinPy":{"constraint":{"ref":"py"}},
+                "diff":{"constraint":{"allDifferent":[{"ref":"x"},{"ref":"y"}]}},
+                "diffOpt":{"constraint":{"allDifferentOpt":{
+                    "terms":[{"ref":"x"},{"ref":"y"}],"presents":[{"ref":"px"},{"ref":"py"}]
+                }}}
+            }}""",
+        )
+        val compiled = definition.compile()
+        assertEquals(2, compiled.problem.factors.filterIsInstance<AllDifferentFactor>().size)
+
+        val x = compiled.intVarIdByName.getValue("x")
+        val y = compiled.intVarIdByName.getValue("y")
+        val samples = BacktrackSolver(compiled.problem.bake()).enumerate().toList()
+        assertEquals(2, samples.size)
+        assertTrue(samples.all { it.intValue(x) != it.intValue(y) })
+    }
+
+    @Test
+    fun `cancelling budgeted reified global expansion should leave source immutable and reusable`() {
+        val schema = object : VariableSchema() {
+            init {
+                for (i in 0 until 10) {
+                    add("x$i", IntSpec(0, 5))
+                    add("p$i", BoolSpec)
+                }
+                add("n", IntSpec(0, 10))
+                add("b", BoolSpec)
+                add(
+                    "rel",
+                    NamedConstraint(
+                        Iff(
+                            BoolRef("b"),
+                            NValueExprOpt(
+                                n = IntRef("n"),
+                                xs = (0 until 10).map { IntRef("x$it") },
+                                presents = (0 until 10).map { BoolRef("p$it") },
+                            ),
+                        ),
+                    ),
+                )
+            }
+        }
+        val compiled = schema.compile()
+        val initialCount = compiled.problem.factors.filterIsInstance<ReifiedNValue>().size
+        assertTrue(initialCount > 0)
+
+        var polls = 0
+        val cancelled = PresolvePipeline.run(
+            compiled.problem,
+            null,
+            PresolveConfig.DEFAULT,
+            solutionSetSensitive = false,
+            cancellation = ExecutionControl { ++polls > 3 },
+        )
+        assertEquals(initialCount, compiled.problem.factors.filterIsInstance<ReifiedNValue>().size)
+        assertEquals(initialCount, cancelled.problem.factors.filterIsInstance<ReifiedNValue>().size)
+
+        val completed = PresolvePipeline.run(
+            compiled.problem,
+            null,
+            PresolveConfig.DEFAULT,
+            solutionSetSensitive = false,
+        )
+        assertEquals(0, completed.problem.factors.filterIsInstance<ReifiedNValue>().size)
+        assertIs<SolveResult.Sat>(
+            BacktrackSolver.source(compiled.problem).solveSample(BacktrackParams(randomSeed = 0L)),
+        )
+    }
+
+    @Test
+    fun `reified cumulative local search should score both polarities accurately`() {
+        val schema = object : VariableSchema() {
+            init {
+                add("s1", IntSpec(0, 3))
+                add("s2", IntSpec(0, 3))
+                add("b", BoolSpec)
+                add("pinFalse", NamedConstraint(Not(BoolRef("b"))))
+                add(
+                    "rel",
+                    NamedConstraint(
+                        Iff(
+                            BoolRef("b"),
+                            CumulativeExpr(
+                                starts = listOf(IntRef("s1"), IntRef("s2")),
+                                durations = listOf(2, 2),
+                                resources = listOf(2, 2),
+                                capacity = 3,
+                            ),
+                        ),
+                    ),
+                )
+            }
+        }
+        val compiled = schema.compile()
+        val s1 = compiled.intVarIdByName.getValue("s1")
+        val s2 = compiled.intVarIdByName.getValue("s2")
+        val b = compiled.boolVarIdByName.getValue("b")
+
+        val result = assertIs<SolveResult.Sat>(
+            LocalSearchSolver(compiled.problem.bake()).solve(LocalSearchParams(randomSeed = 0L, maxFlips = 500)),
+        )
+        assertFalse(result.assignment.boolValue(b))
+        val a1 = result.assignment.intValue(s1)
+        val a2 = result.assignment.intValue(s2)
+        assertTrue(a1 < a2 + 2L && a2 < a1 + 2L)
     }
 }

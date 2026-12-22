@@ -234,8 +234,7 @@ internal fun Lowering.assertAllDifferent(terms: List<IntExpr>) {
     if (lifted.all { it is IntRef }) {
         val ids = IntArray(lifted.size) { intVarOf((lifted[it] as IntRef).name) }
         if (ids.toSet().size == ids.size) {
-            val (dMin, span) = domainMinAndSpan(ids)
-            factors += AllDifferentFactor(ids, dMin, span.toInt())
+            factors += AllDifferentFactor(ids)
             return
         }
     }
@@ -255,17 +254,6 @@ private fun Lowering.liftToIntRefIds(exprs: List<IntExpr>, context: String, term
         "$context: every $term term must be a bare variable reference (no arithmetic)."
     }
     return IntArray(lifted.size) { intVarOf((lifted[it] as IntRef).name) }
-}
-
-private fun Lowering.domainMinAndSpan(ids: IntArray): Pair<Long, Long> {
-    var dMin = intDomains[ids[0]].min
-    var dMax = intDomains[ids[0]].max
-    for (id in ids) {
-        val d = intDomains[id]
-        if (d.min < dMin) dMin = d.min
-        if (d.max > dMax) dMax = d.max
-    }
-    return dMin to (dMax - dMin + 1)
 }
 
 internal fun Lowering.assertSymmetricAllDifferent(expr: SymmetricAllDifferent) {
@@ -316,7 +304,7 @@ internal fun Lowering.assertCumulative(expr: CumulativeExpr) {
     )
 }
 
-private fun Lowering.lowerPresences(presents: List<BoolExpr>): IntArray {
+internal fun Lowering.lowerPresences(presents: List<BoolExpr>): IntArray {
     val out = IntArray(presents.size)
     for (i in presents.indices) out[i] = lowerToLit(presents[i])
     return out
@@ -328,8 +316,7 @@ internal fun Lowering.assertAllDifferentOpt(expr: AllDifferentOpt) {
     if (lifted.all { it is IntRef }) {
         val ids = IntArray(lifted.size) { intVarOf((lifted[it] as IntRef).name) }
         if (ids.toSet().size == ids.size) {
-            val (dMin, span) = domainMinAndSpan(ids)
-            factors += AllDifferentFactor(ids, dMin, span.toInt(), presents = presentLits)
+            factors += AllDifferentFactor(ids, presents = presentLits)
             return
         }
     }

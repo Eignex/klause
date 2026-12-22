@@ -101,6 +101,8 @@ internal enum class FactorKind {
     EXACT_REAL_EQUALITY,
     ROOTED_TREE,
     REAL_FUNCTION,
+    REIFIED_NVALUE,
+    REIFIED_CUMULATIVE,
 }
 
 // Payload builder for `StructuralKey.of`. Appends scalars and length-prefixed array segments into a

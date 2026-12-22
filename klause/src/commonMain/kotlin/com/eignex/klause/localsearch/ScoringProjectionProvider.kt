@@ -104,8 +104,8 @@ object BuiltInScoringProjectionProvider : ScoringProjectionProvider {
         is SymmetryHandling -> symmetry
         is Table, is RootedTree, is Mdd, is Regular, is GlobalCardinality, is NValue,
         is SymmetricAllDifferent, is Inverse, is ValuePrecede, is DivMod, is Increasing,
-        is Circuit, is Cumulative, is Diffn, is ComparisonClause, is Xor, is LexLess, is Sort,
-        is AllDifferentTuples -> graded
+        is Circuit, is Cumulative, is ReifiedCumulative, is ReifiedNValue, is Diffn, is ComparisonClause, is Xor,
+        is LexLess, is Sort, is AllDifferentTuples -> graded
         is Invariant -> custom
         is Propagator -> propagationOnly
         else -> null

@@ -7,6 +7,8 @@ import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
+import com.eignex.klause.factor.global.ReifiedNValue
+import com.eignex.klause.factor.scheduling.ReifiedCumulative
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FactorReduction
 import com.eignex.klause.ir.IntDomain
@@ -135,6 +137,16 @@ internal object StructuralReduction {
                         break@slotLoop
                     }
                     target = origin
+                }
+                if (target is ReifiedNValue || target is ReifiedCumulative) {
+                    when (ReifiedGlobalExpansion.expandOnMatrix(matrix, slot, target, scan)) {
+                        ReifiedGlobalExpansion.Outcome.EXPANDED -> changed = true
+                        ReifiedGlobalExpansion.Outcome.INTERRUPTED -> {
+                            interrupted = true
+                            break@slotLoop
+                        }
+                    }
+                    continue
                 }
                 var allClosed = true
                 for (v in target.intVars) {

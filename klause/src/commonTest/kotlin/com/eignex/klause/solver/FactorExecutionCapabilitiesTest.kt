@@ -94,6 +94,8 @@ class FactorExecutionCapabilitiesTest {
                 countHigh = intArrayOf(2, 2),
             ) to domainLp,
             NValue(0, intArrayOf(1, 2)) to domainLp,
+            ReifiedNValue(2, 0, intArrayOf(1, 2)) to filtering,
+            ReifiedCumulative(2, intArrayOf(0, 1), longArrayOf(1, 1), longArrayOf(1, 1), 1) to filtering,
             Inverse(intArrayOf(0, 1), intArrayOf(2, 3)) to domain,
             SymmetricAllDifferent(intArrayOf(0, 1)) to domainLp,
             ValuePrecede(0, 1, intArrayOf(0, 1)) to domain,
