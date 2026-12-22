@@ -163,35 +163,15 @@ private fun reginFallbackFilter(
         }
     }
 
-    val reachedFromFree = BooleanArray(total)
-    val queue = IntArray(total)
-    var qHead = 0
-    var qTail = 0
-    for (vid in 0 until numValues) {
-        if (matchVal[vid] == -1) {
-            reachedFromFree[n + vid] = true
-            queue[qTail++] = n + vid
-        }
-    }
-    while (qHead < qTail) {
-        val u = queue[qHead++]
-        val r = radj[u]
-        for (k in 0 until r.size) {
-            val w = r[k]
-            if (!reachedFromFree[w]) {
-                reachedFromFree[w] = true
-                queue[qTail++] = w
-            }
-        }
-    }
-
+    val reachedFromFree = ReginReachability(n, total)
+    reachedFromFree.markFreePaths(radj) { matchVal[it] == -1 }
     val sccId = state.reginTarjanScc(adj, total)
 
     // An unmatched edge in a different SCC and unreachable from a free value is in no maximum matching.
     val sccHallVars = MutableIntObjectMap<IntArray>()
     val hallReasons = HashMap<Int, IntArray?>()
     fun hallVarsFor(valNode: Int): IntArray = sccHallVars.getOrPut(sccId[valNode]) {
-        reginHallVarsFrom(valNode, adj, filteredVars)
+        reachedFromFree.hall(valNode, adj, filteredVars)
     }
     for (i in 0 until n) {
         for (vid in valuesPerVar[i]) {

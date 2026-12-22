@@ -2,24 +2,28 @@ package com.eignex.klause.factor.global
 
 import com.eignex.klause.config.DEFAULT_DOMAIN_WALK_CAP
 import com.eignex.klause.factor.global.internals.ReginGraphScratch
+import com.eignex.klause.factor.global.internals.ReginReachability
 import com.eignex.klause.factor.global.internals.computeBoundsAllDifferent
+import com.eignex.klause.factor.global.internals.fixedHallReason
 import com.eignex.klause.factor.global.internals.reginHopcroftKarp
 import com.eignex.klause.factor.global.internals.reginTarjanScc
 import com.eignex.klause.factor.global.internals.reginTryAugment
 import com.eignex.klause.factor.global.internals.retainMatchingRows
+import com.eignex.klause.factor.global.internals.withHallScratch
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.forEachValue
 import com.eignex.klause.ir.values
+import com.eignex.klause.propagation.LAZY_PAYLOAD
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.boundLiteral
 import com.eignex.klause.propagation.domainAt
 import com.eignex.klause.propagation.exclusionLiteral
 import com.eignex.klause.propagation.inDomainAt
-import com.eignex.klause.propagation.lazyReason
+import com.eignex.klause.propagation.lazyReasonSlots
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.IntArrayList
@@ -117,61 +121,66 @@ internal class AffineDistinctPropagator(private val vars: IntArray, private val 
     }
 
     private fun hallReason(state: PropagationState, positions: IntArray, atTrail: Int, atLevel: Int): IntArray? {
+        if (positions.size == 1) {
+            val v = vars[positions[0]]
+            val d = state.domainAt(v, atTrail)
+            if (d.isFixed) return state.fixedHallReason(v, d.min, atTrail, atLevel)
+        }
         val roots = positions.map { state.rootDomains[vars[it]].spanOrNull(DEFAULT_DOMAIN_WALK_CAP) ?: return null }
         val domains = positions.map { state.domainAt(vars[it], atTrail) }
-        val union = HashSet<BigInt>()
-        for (k in positions.indices) {
-            val i = positions[k]
-            val d = domains[k]
-            roots[k].forEach { value ->
-                if (value in d.min..d.max && state.inDomainAt(vars[i], value, atTrail, d)) {
-                    union.add(bigIntOf(value) + offsets[i])
+        // Lifting can inspect values outside the historical bounds. Check the full root endpoints.
+        val shifts = wordOffsets?.takeIf { words ->
+            positions.all { i ->
+                val root = state.rootDomains[vars[i]]
+                addExactOrNull(root.min, words[i]) != null && addExactOrNull(root.max, words[i]) != null
+            }
+        }
+        val wide = if (shifts == null) HashSet<BigInt>() else null
+        return state.withHallScratch {
+            for (k in positions.indices) {
+                val i = positions[k]
+                val d = domains[k]
+                roots[k].forEachValue { value ->
+                    if (value in d.min..d.max && state.inDomainAt(vars[i], value, atTrail, d)) {
+                        if (shifts != null) values.add(value + shifts[i])
+                        else checkNotNull(wide).add(bigIntOf(value) + offsets[i])
+                    }
+                }
+            }
+            fun occupied(i: Int, value: Long): Boolean =
+                if (shifts != null) value + shifts[i] in values else bigIntOf(value) + offsets[i] in checkNotNull(wide)
+
+            // Values occupied by the Hall witness need no exclusion premise.
+            for (k in positions.indices) {
+                val i = positions[k]
+                val v = vars[i]
+                val d = domains[k]
+                val root = state.rootDomains[v]
+                var lower = d.min
+                while (lower > root.min && occupied(i, root.lower(lower))) lower = root.lower(lower)
+                var upper = d.max
+                while (upper < root.max && occupied(i, root.higher(upper))) upper = root.higher(upper)
+                add(state.boundLiteral(v, true, lower, atTrail, atLevel))
+                add(state.boundLiteral(v, false, upper, atTrail, atLevel))
+                roots[k].forEachValue { value ->
+                    if (value in d.min..d.max && !state.inDomainAt(v, value, atTrail, d) && !occupied(i, value)) {
+                        add(state.exclusionLiteral(v, value, atTrail, d))
+                    }
                 }
             }
         }
-        // The Hall witness already occupies the translated union. Premises only
-        // need to exclude outside values, so bounds can lift and holes inside
-        // that union need no literal.
-        val out = linkedSetOf<Int>()
-        fun add(lit: Int) {
-            if (lit != Lit.NONE) out.add(lit)
-        }
-        for (k in positions.indices) {
-            val i = positions[k]
-            val v = vars[i]
-            val d = domains[k]
-            val root = state.rootDomains[v]
-            var lower = d.min
-            while (lower > root.min) {
-                val previous = root.lower(lower)
-                if (bigIntOf(previous) + offsets[i] !in union) break
-                lower = previous
-            }
-            var upper = d.max
-            while (upper < root.max) {
-                val next = root.higher(upper)
-                if (bigIntOf(next) + offsets[i] !in union) break
-                upper = next
-            }
-            add(state.boundLiteral(v, true, lower, atTrail, atLevel))
-            add(state.boundLiteral(v, false, upper, atTrail, atLevel))
-            roots[k].forEach { value ->
-                if (value in d.min..d.max && !state.inDomainAt(v, value, atTrail, d) &&
-                    bigIntOf(value) + offsets[i] !in union
-                ) add(state.exclusionLiteral(v, value, atTrail, d))
-            }
-        }
-        return out.toIntArray()
     }
 
     private fun reason(state: PropagationState, positions: IntArray, hall: Boolean = false): IntArray? {
         if (state.currentLevel == 0) return null
-        val payload = intArrayOf(if (hall) 1 else 0) + positions
-        return if (state.undoLogging) {
-            state.lazyReason(payload)
-        } else {
-            explain(state, state.currentFactor, payload, state.undo.size, state.currentLevel)
+        val tag = if (hall) 1 else 0
+        if (!state.undoLogging) {
+            return explain(state, state.currentFactor, intArrayOf(tag) + positions, state.undo.size, state.currentLevel)
         }
+        val reason = state.lazyReasonSlots(positions.size + 1)
+        reason[LAZY_PAYLOAD] = tag
+        positions.copyInto(reason, LAZY_PAYLOAD + 1)
+        return reason
     }
 
     private fun fail(state: PropagationState, positions: IntArray, hall: Boolean = false): Boolean {
@@ -362,24 +371,8 @@ internal class AffineDistinctPropagator(private val vars: IntArray, private val 
                 reverse[to].add(from)
             }
         }
-        val reached = BooleanArray(total)
-        val queue = IntArray(total)
-        var head = 0
-        var tail = 0
-        for (id in matchVal.indices) {
-            if (matchVal[id] >= 0) continue
-            reached[n + id] = true
-            queue[tail++] = n + id
-        }
-        while (head < tail) {
-            val neighbors = reverse[queue[head++]]
-            for (k in 0 until neighbors.size) {
-                val next = neighbors[k]
-                if (reached[next]) continue
-                reached[next] = true
-                queue[tail++] = next
-            }
-        }
+        val reached = ReginReachability(n, total)
+        reached.markFreePaths(reverse) { matchVal[it] < 0 }
         val scc = state.reginTarjanScc(adj, total)
         val reasons = if (state.currentLevel == 0) null else HashMap<Int, IntArray?>()
         for (i in vars.indices) {
@@ -387,33 +380,11 @@ internal class AffineDistinctPropagator(private val vars: IntArray, private val 
                 val id = values[i][k]
                 val node = n + id
                 if (matchVar[i] == id || reached[node] || scc[i] == scc[node]) continue
-                val ant = reasons?.getOrPut(scc[node]) { reason(state, hall(adj, node, n, total), hall = true) }
+                val ant = reasons?.getOrPut(scc[node]) { reason(state, reached.hall(node, adj), hall = true) }
                 if (!state.excludeIntValue(vars[i], sourceValues[i][k], ant)) return fail(state, all)
             }
         }
         cache.matched = LongArray(n) { i -> sourceValues[i][values[i].indexOf(matchVar[i])] }
         return true
-    }
-
-    private fun hall(adj: Array<IntArrayList>, start: Int, n: Int, total: Int): IntArray {
-        val seen = BooleanArray(total)
-        val queue = IntArray(total)
-        val positions = IntArrayList()
-        var head = 0
-        var tail = 1
-        queue[0] = start
-        seen[start] = true
-        while (head < tail) {
-            val node = queue[head++]
-            if (node < n) positions.add(node)
-            val neighbors = adj[node]
-            for (k in 0 until neighbors.size) {
-                val next = neighbors[k]
-                if (seen[next]) continue
-                seen[next] = true
-                queue[tail++] = next
-            }
-        }
-        return positions.toIntArray()
     }
 }

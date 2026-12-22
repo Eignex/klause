@@ -521,6 +521,13 @@ traversals borrow the same state-local Tarjan arrays. Only the current
 graph's labels are valid, and the next traversal overwrites them.
 Incremental and affine matchings reuse bounded rows within a search state.
 Each pass refills the rows from current domains and owns its Hall witnesses.
+The forward Hall traversal borrows the reverse reachability queue and marks
+only nodes without a path to a free value. It clears those marks before the
+next traversal and copies the witness in breadth-first order. Hall explanations
+borrow state-local sets for values and literals, releasing them during nested
+reason construction. Only buffers with at most 4,096 distinct values and
+4,096 literals are retained. Historical translations check root endpoints
+because bound lifting can cross values outside the current domain.
 Affine matchings also reuse adjacency and traversal buffers. A translation
 uses signed words when both endpoints of every operand fit after shifting.
 Wider translations use exact arithmetic.

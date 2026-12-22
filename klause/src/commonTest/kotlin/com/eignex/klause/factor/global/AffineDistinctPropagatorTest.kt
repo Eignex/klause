@@ -246,6 +246,47 @@ class AffineDistinctPropagatorTest {
     }
 
     @Test
+    fun `a translated Hall reason should retain a bound whose next root value overflows`() {
+        val factor = AllDifferent(listOf(1L, 0L, 0L, 0L).mapIndexed { i, offset ->
+            AllDifferent.Operand(intArrayOf(Term.ofIntVar(i)), listOf(BigFraction.ONE), BigFraction.ofLong(offset))
+        })
+        val top = Long.MAX_VALUE
+        val domains = arrayOf(
+            IntDomain(top - 2, top),
+            intDomainFromSurvivors(longArrayOf(Long.MIN_VALUE, top - 1)),
+            intDomainFromSurvivors(longArrayOf(Long.MIN_VALUE, top)),
+            IntDomain(top - 2, top - 1),
+        )
+        val state = PropagationState(Problem(0, 4, domains, arrayOf(factor)), Assumptions.None)
+        state.undoLogging = true
+        state.currentLevel = 1
+        check(state.tightenIntMax(0, top - 1))
+        state.currentLevel = 2
+        state.currentFactor = 0
+
+        assertTrue(state.factorAt(0).propagate(state, 0))
+        assertEquals(top - 2, state.intDomains[3].max)
+        val atom = Lit.variable(requireNotNull(state.reasonOf(state.intMaxAntecedents[3])).single())
+        val cited = Triple(state.atoms.intVar[atom], state.atoms.kind[atom], state.atoms.threshold[atom])
+        assertEquals(Triple(0, AtomKind.LE, top - 1), cited)
+    }
+
+    @Test
+    fun `separate Hall sets should justify their own removals alongside free values`() {
+        val factor = AllDifferent(
+            (0..4).map { AllDifferent.Operand(intArrayOf(Term.ofIntVar(it)), listOf(BigFraction.ONE)) }
+        )
+        val domains = arrayOf(IntDomain(1, 3), IntDomain(1, 2), IntDomain(3, 5), IntDomain(4, 5), IntDomain(0, 6))
+        val problem = Problem(0, 5, domains, arrayOf(factor))
+
+        val outcome = PropagationReasonOracle.assertReasonsImply(problem, "disjoint Hall sets") { state ->
+            state.tightenIntMax(0, 2) && state.tightenIntMin(2, 4)
+        }
+
+        assertEquals(Outcome.DEDUCTION, outcome)
+    }
+
+    @Test
     fun `a Hall conflict should be implied by its source bounds and holes`() {
         val factor = AllDifferent(listOf(0L, 1L, -1L, 10L).mapIndexed { i, offset ->
             AllDifferent.Operand(intArrayOf(Term.ofIntVar(i)), listOf(BigFraction.ONE), BigFraction.ofLong(offset))

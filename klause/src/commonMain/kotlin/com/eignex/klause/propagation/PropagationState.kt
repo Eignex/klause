@@ -6,6 +6,7 @@ import com.eignex.klause.factor.bool.ClausePropagator
 import com.eignex.klause.factor.bool.GaussianXor
 import com.eignex.klause.factor.bool.IndexedPresolveClausePropagator
 import com.eignex.klause.factor.global.AffineMatchingScratch
+import com.eignex.klause.factor.global.internals.HallReasonScratch
 import com.eignex.klause.factor.global.internals.ReginDirtyScratch
 import com.eignex.klause.factor.global.internals.ReginGraphScratch
 import com.eignex.klause.factor.global.internals.ReginTarjanScratch
@@ -392,6 +393,7 @@ class PropagationState private constructor(
 
     internal var reginValueRows: Array<IntArray> = emptyArray()
 
+    internal var hallReasonScratch: HallReasonScratch? = null
     internal var reginDirtyScratch: ReginDirtyScratch? = null
 
     internal var reginTarjanScratch: ReginTarjanScratch? = null
