@@ -1,5 +1,6 @@
 package com.eignex.klause.formats.nl
 
+import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.LinearSourceTerm
 import com.eignex.klause.ir.LinearSourceVariable
@@ -15,6 +16,7 @@ import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.evidence.SourceValue
 import com.eignex.klause.solver.pipeline.DeferredSourceOutcome
 import com.eignex.klause.solver.pipeline.ExecutionOperation
+import com.eignex.klause.solver.pipeline.ExecutionOptions
 import com.eignex.klause.solver.pipeline.FiniteEngine
 import com.eignex.klause.solver.pipeline.LinearSourceConclusion
 import com.eignex.klause.solver.pipeline.OpenTheoryExecution
@@ -227,12 +229,17 @@ class AmplNlTest {
         assertEquals(LinearSourceConclusion.SATISFIABLE, result)
     }
 
-    private fun solveNumericalSource(text: String): LinearSourceConclusion? {
+    private fun solveNumericalSource(
+        text: String,
+        operation: ExecutionOperation = ExecutionOperation.SATISFY,
+    ): LinearSourceConclusion? {
         val model = AmplNl.parse(text)
         val invocation = SourceSetup.prepare(SourceSetupRequest(
-            SourceAttachment(model, ProblemSettings()), ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK,
+            SourceAttachment(model, ProblemSettings()), operation, FiniteEngine.BACKTRACK,
         ))
-        return SourceSetup.execute(SourceExecutionRequest(invocation)).linearSource?.conclusion
+        return SourceSetup.execute(
+            SourceExecutionRequest(invocation, ExecutionOptions(), nodeBudget = NodeBudget(100)),
+        ).linearSource?.conclusion
     }
 
     @Test
@@ -1182,5 +1189,129 @@ class AmplNlTest {
         val error = assertFailsWith<AmplNlFormatException> { AmplNl.parse("b3 1 1 0\n") }
 
         assertTrue("binary NL input requires a byte source" in error.message.orEmpty())
+    }
+
+    @Test
+    fun `numerical solving should ignore common expressions referenced only by free rows`() {
+        val source = """
+            g3 1 1 0
+             1 1 0 0 0
+             1 0
+             0 0
+             1 0 0
+             0 0 0 1
+             0 0 0 0 0
+             0 0
+             0 0
+             0 0 0 1 0
+            V1 0 1
+            o43
+            v0
+            C0
+            v1
+            r
+            3
+            b
+            4 -1
+        """.trimIndent()
+
+        assertIs<AmplNlWitnessCheck.Accepted>(AmplNl.checkWitness(source, doubleArrayOf(-1.0)))
+        assertEquals(LinearSourceConclusion.SATISFIABLE, solveNumericalSource(source))
+    }
+
+    @Test
+    fun `numerical solving should retain common expressions required by the objective`() {
+        val source = """
+            g3 1 1 0
+             1 1 1 0 0
+             1 1
+             0 0
+             1 1 1
+             0 0 0 1
+             0 0 0 0 0
+             0 0
+             0 0
+             1 0 0 0 0
+            V1 0 0
+            o43
+            v0
+            C0
+            v1
+            O0 0
+            v1
+            r
+            3
+            b
+            4 -1
+        """.trimIndent()
+
+        assertIs<AmplNlWitnessCheck.Rejected>(AmplNl.checkWitness(source, doubleArrayOf(-1.0)))
+        assertEquals(
+            LinearSourceConclusion.UNSATISFIABLE,
+            solveNumericalSource(source, ExecutionOperation.OPTIMIZE),
+        )
+    }
+
+    @Test
+    fun `numerical solving should retain common expressions referenced inside folded active powers`() {
+        val source = """
+            g3 1 1 0
+             1 1 0 0 0
+             1 0
+             0 0
+             1 0 0
+             0 0 0 1
+             0 0 0 0 0
+             0 0
+             0 0
+             0 0 0 1 0
+            V1 0 1
+            o43
+            v0
+            C0
+            o5
+            v1
+            n0
+            r
+            4 1
+            b
+            4 -1
+        """.trimIndent()
+
+        assertIs<AmplNlWitnessCheck.Rejected>(AmplNl.checkWitness(source, doubleArrayOf(-1.0)))
+        assertEquals(LinearSourceConclusion.UNSATISFIABLE, solveNumericalSource(source))
+    }
+
+    @Test
+    fun `numerical solving should preserve common dependencies referenced by atan2 signed zero`() {
+        val source = """
+            g3 1 1 0
+             1 1 0 0 0
+             1 0
+             0 0
+             1 0 0
+             0 0 0 1
+             0 0 0 0 0
+             0 0
+             0 0
+             0 0 0 3 0
+            V1 0 1
+            n-1
+            V2 0 1
+            v1
+            V3 1 1
+            2 0
+            n-0.0
+            C0
+            o48
+            v3
+            n-1
+            r
+            1 -3.0
+            b
+            4 0
+        """.trimIndent()
+
+        assertEquals(LinearSourceConclusion.SATISFIABLE, solveNumericalSource(source))
     }
 }

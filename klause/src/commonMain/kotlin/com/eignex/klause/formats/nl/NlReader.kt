@@ -419,10 +419,6 @@ internal class NlLowerer(
             validateNumericalCoordinates(numericalLogicalOperands(row.formula), definitions)
             NlNumericalLogicalRow(row.formula, definitions)
         }
-        val definitions = common.mapValues { (_, definition) ->
-            cancellation.polynomialSourceCheckpoint(1L)
-            definition.numericalPolynomial()
-        }
         val constrainedBodies = LinkedHashMap<Int, NlNumericalExpression>()
         val complementaryRows = LinkedHashMap<Int, NlComplementarity>()
         val rows = bounds.mapIndexed { id, sides ->
@@ -433,13 +429,121 @@ internal class NlLowerer(
             }
             LinearSourceRow(document.jacobian[id].orEmpty(), sides.lower?.semantic(), sides.upper?.semantic())
         }
+        val numericalObjective = objectiveExpression?.numericalPolynomial()
+        val definitions = activeNumericalCommonDefinitions(
+            bounds, constrainedBodies.values, logicalRows, numericalObjective,
+        )
         val affineCost = document.objectiveSense?.let { LinearSourceObjective(document.gradient.orEmpty(), sense = it) }
         val affine = LinearSourceProblem(declarations, rows, affineCost, semantics, binaryColumns)
         val source = NlNumericalPolynomialSource(
             affine, definitions, constrainedBodies, complementaryRows, logicalRows,
-            objectiveExpression?.numericalPolynomial(),
+            numericalObjective,
         )
         return NlLoweredSource(source, objective = null, sense = document.objectiveSense)
+    }
+
+    // Match witness checking on active syntax before folding while closing over signed-zero coordinate references.
+    private fun activeNumericalCommonDefinitions(
+        bounds: List<NlBounds>,
+        activeBodies: Collection<NlNumericalExpression>,
+        logicalRows: List<NlNumericalLogicalRow>,
+        numericalObjective: NlNumericalExpression?,
+    ): Map<Int, NlNumericalExpression> {
+        if (common.isEmpty()) return emptyMap()
+        val recordsById = document.commonRecords.associateBy { it.id }
+        val required = HashSet<Int>()
+        val built = HashMap<Int, NlNumericalExpression>()
+        val pending = ArrayDeque<Int>()
+        val syntaxStack = ArrayDeque<NlSyntaxExpr>()
+        val visitedExpressions = HashSet<PolynomialExpression>()
+        val visitedFormulas = HashSet<PolynomialRealFormula>()
+        val visitedGuards = HashSet<NlEvaluationGuard>()
+        fun requireCommon(id: Int) {
+            if (id in common && required.add(id)) pending.addLast(id)
+        }
+        fun visitSyntax(expr: NlSyntaxExpr) {
+            syntaxStack.addLast(expr)
+            while (syntaxStack.isNotEmpty()) {
+                cancellation.polynomialSourceCheckpoint(1L)
+                when (val node = syntaxStack.removeLast()) {
+                    is NlSyntaxExpr.Const -> Unit
+                    is NlSyntaxExpr.Var -> requireCommon(node.id)
+                    is NlSyntaxExpr.Op -> node.operands.forEach(syntaxStack::addLast)
+                }
+            }
+        }
+        fun scanExpression(expr: PolynomialExpression) {
+            if (!visitedExpressions.add(expr)) return
+            val stack = ArrayDeque<PolynomialExpression>()
+            stack.addLast(expr)
+            while (stack.isNotEmpty()) {
+                cancellation.polynomialSourceCheckpoint(1L)
+                when (val node = stack.removeLast()) {
+                    is PolynomialExpression.Constant -> Unit
+                    is PolynomialExpression.Variable -> requireCommon(node.id.index)
+                    is PolynomialExpression.Power -> if (visitedExpressions.add(node.base)) stack.addLast(node.base)
+                    is PolynomialExpression.Product -> node.operands.forEach {
+                        if (visitedExpressions.add(it)) stack.addLast(it)
+                    }
+                    is PolynomialExpression.Sum -> node.operands.forEach {
+                        if (visitedExpressions.add(it)) stack.addLast(it)
+                    }
+                }
+            }
+        }
+        fun scanFormula(formula: PolynomialRealFormula) {
+            if (!visitedFormulas.add(formula)) return
+            for (operand in numericalLogicalOperands(formula)) scanExpression(operand)
+        }
+        fun scanDefinitions(list: List<NlNumericalDefinition>) {
+            for (def in list) {
+                def.operands.forEach(::scanExpression)
+                if (def is NlNumericalDefinition.Partial) {
+                    var guard = def.activeWhen
+                    while (guard != null && visitedGuards.add(guard)) {
+                        cancellation.polynomialSourceCheckpoint(1L)
+                        scanFormula(guard.condition)
+                        guard = guard.parent
+                    }
+                }
+                when (def) {
+                    is NlNumericalDefinition.Domain -> scanFormula(def.condition)
+                    is NlNumericalDefinition.Selection -> scanFormula(def.condition)
+                    is NlNumericalDefinition.Atan2 -> {
+                        def.negativeZeroOrdinate?.let(::scanFormula)
+                        def.negativeZeroAbscissa?.let(::scanFormula)
+                    }
+                    else -> Unit
+                }
+            }
+        }
+        for ((index, expr) in document.bodyRecords) {
+            val sides = bounds[index]
+            if (sides.lower != null || sides.upper != null || sides.complementarity != null) visitSyntax(expr)
+        }
+        for (expr in document.logicalRecords.values) visitSyntax(expr)
+        document.objectiveRecord?.let(::visitSyntax)
+        for (body in activeBodies) scanDefinitions(body.definitions)
+        for (row in logicalRows) scanDefinitions(row.definitions)
+        numericalObjective?.let { scanDefinitions(it.definitions) }
+        while (pending.isNotEmpty()) {
+            val id = pending.removeLast()
+            if (id in built) continue
+            cancellation.polynomialSourceCheckpoint(1L)
+            recordsById[id]?.let { record ->
+                visitSyntax(record.body)
+                for (term in record.affine) {
+                    if (term.coefficient != SemanticRational.ZERO) requireCommon(term.column)
+                }
+            }
+            val numerical = common.getValue(id).numericalPolynomial()
+            built[id] = numerical
+            scanExpression(numerical.expression)
+            scanDefinitions(numerical.definitions)
+        }
+        val ordered = LinkedHashMap<Int, NlNumericalExpression>(built.size)
+        for (id in common.keys) built[id]?.let { ordered[id] = it }
+        return ordered
     }
 
     private fun capturePolynomial(
