@@ -15,7 +15,7 @@ class IntegerBoundProvenanceTest {
             state.undoLogging = true
             assertTrue(if (lower) state.tightenIntMin(0, 4) else state.tightenIntMax(0, 4))
 
-            assertFalse(state.rawIntegerEndpointSupported(0, lower, 4, 0))
+            assertFalse(state.rawIntegerEndpointSupported(0, lower, 4, 0, established = if (lower) 5 else 3))
         }
     }
 
@@ -26,7 +26,7 @@ class IntegerBoundProvenanceTest {
         state.undoLogging = true
         assertTrue(state.tightenIntMax(0, 3))
 
-        assertFalse(state.rawIntegerEndpointSupported(0, lower = false, requested = 3, trail = 0))
+        assertFalse(state.rawIntegerEndpointSupported(0, lower = false, requested = 3, trail = 0, established = 3))
     }
 
     @Test
@@ -37,8 +37,9 @@ class IntegerBoundProvenanceTest {
         val trail = state.undo.size
         assertTrue(state.excludeIntValue(0, 4))
 
-        assertTrue(state.rawIntegerEndpointSupported(0, lower = false, requested = 3, trail = trail))
-        assertFalse(state.rawIntegerEndpointSupported(0, lower = false, requested = 3, trail = state.undo.size))
+        assertTrue(state.rawIntegerEndpointSupported(0, lower = false, requested = 3, trail = trail, established = 8))
+        val live = state.undo.size
+        assertFalse(state.rawIntegerEndpointSupported(0, lower = false, requested = 3, trail = live, established = 8))
     }
 
     @Test
@@ -46,6 +47,6 @@ class IntegerBoundProvenanceTest {
         val state = PropagationState(Problem(0, 1, arrayOf(IntDomain(0, 1000).excludeValue(2)), emptyArray()),
             Assumptions.None)
 
-        assertFalse(state.rawIntegerEndpointSupported(0, lower = false, requested = 3, trail = 0))
+        assertFalse(state.rawIntegerEndpointSupported(0, lower = false, requested = 3, trail = 0, established = 1000))
     }
 }

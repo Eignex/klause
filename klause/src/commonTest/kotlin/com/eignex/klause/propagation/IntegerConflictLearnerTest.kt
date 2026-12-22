@@ -1159,6 +1159,62 @@ class IntegerConflictLearnerTest : RuntimeInitializedTest() {
     }
 
     @Test
+    fun `a reason that restores a resolved variable should resolve its earlier bound`() {
+        val state = PropagationState(Problem(0, 4,
+            arrayOf(IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 2), IntDomain(0, 2)), arrayOf(
+                Linear(intArrayOf(1, -1), intArrayOf(1, 2), LinearOp.LE, 0),
+                Linear(intArrayOf(1, -1), intArrayOf(2, 3), LinearOp.LE, 0),
+                Linear(intArrayOf(1, -1, 1), intArrayOf(1, 2, 3), LinearOp.LE, 0),
+                Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 3), LinearOp.LE, 3),
+            )), Assumptions.None)
+        state.undoLogging = true
+        assertTrue(state.setIntMinAsDecision(0, 1))
+        val target = state.undo.size
+        state.integerLearningTrailAtLevel = { if (it == 1) target else null }
+        assertTrue(state.setIntMinAsDecision(1, 1))
+        val decided = intArrayOf(Lit.make(state.atomVarGe(1, 1), false))
+        for ((factor, variable, bound) in listOf(Triple(0, 2, 1L), Triple(1, 3, 1L), Triple(2, 2, 2L),
+            Triple(1, 3, 2L))) {
+            state.currentFactor = factor
+            assertTrue(state.tightenIntMin(variable, bound, decided))
+        }
+        val fallback = ConflictAnalyzer.AnalysisResult.Learned(intArrayOf(decided[0],
+            Lit.make(state.atomVarGe(0, 1), false)), backjumpLevel = 1, lbd = 2, decisionLevels = intArrayOf(1, 2))
+
+        val learned = assertNotNull(IntegerConflictLearner(state).learn(3, 2, fallback))
+
+        assertContentEquals(intArrayOf(0, 1), learned.row.variables)
+        assertEquals(listOf(bigIntOf(1), bigIntOf(1)), learned.row.coefficients.toList())
+        assertEquals(bigIntOf(1), learned.row.bound)
+    }
+
+    @Test
+    fun `an unexplained later bound should stay in force while the walk resolves an earlier bound`() {
+        val state = PropagationState(Problem(0, 5, Array(5) { IntDomain(0, 1) }, arrayOf(
+            Linear(intArrayOf(2, -1, -1), intArrayOf(1, 2, 4), LinearOp.LE, 0),
+            Linear(intArrayOf(2, -1, -1), intArrayOf(1, 3, 4), LinearOp.LE, 0),
+            Linear(intArrayOf(1, 1, 1, 2), intArrayOf(0, 2, 3, 4), LinearOp.LE, 4),
+        )), Assumptions.None)
+        state.undoLogging = true
+        assertTrue(state.setIntMinAsDecision(0, 1))
+        val target = state.undo.size
+        state.integerLearningTrailAtLevel = { if (it == 1) target else null }
+        assertTrue(state.setIntMinAsDecision(1, 1))
+        val decided = intArrayOf(Lit.make(state.atomVarGe(1, 1), false))
+        for ((factor, variable) in listOf(0 to 2, 1 to 3, -1 to 4)) {
+            state.currentFactor = factor
+            assertTrue(state.tightenIntMin(variable, 1, decided))
+        }
+        val fallback = ConflictAnalyzer.AnalysisResult.Learned(intArrayOf(decided[0],
+            Lit.make(state.atomVarGe(0, 1), false)), backjumpLevel = 1, lbd = 2, decisionLevels = intArrayOf(1, 2))
+
+        val learned = assertNotNull(IntegerConflictLearner(state).learn(2, 2, fallback))
+
+        assertContentEquals(intArrayOf(0, 1), learned.row.variables)
+        assertEquals(bigIntOf(1), learned.row.bound)
+    }
+
+    @Test
     fun `historical holes should withhold a row even after the live interval loses the hole`() {
         for (reverse in listOf(false, true)) {
             val rows = listOf(
