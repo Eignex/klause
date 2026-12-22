@@ -72,13 +72,19 @@ class ExactRealJsonTest : RuntimeInitializedTest() {
 
     @Test
     fun `deep exact real expressions beyond 128 levels should round-trip through JSON`() {
-        val depth = 256
-        val text = """{"exp":""".repeat(depth) + """{"pi":{}}""" + "}".repeat(depth)
+        val textDepth = 256
+        val text = """{"exp":""".repeat(textDepth) + """{"pi":{}}""" + "}".repeat(textDepth)
+        val decodedText = ExactRealJson.decodeFromString(text)
+        assertEquals(text, ExactRealJson.encodeToString(decodedText))
+        assertEquals(0, decodedText.compareExactly(decodedText))
 
-        val decoded = ExactRealJson.decodeFromString(text)
-        val encoded = ExactRealJson.encodeToString(decoded)
-
-        assertEquals(text, encoded)
+        var element: kotlinx.serialization.json.JsonElement =
+            kotlinx.serialization.json.JsonObject(mapOf("pi" to kotlinx.serialization.json.JsonObject(emptyMap())))
+        repeat(4000) { element = kotlinx.serialization.json.JsonObject(mapOf("exp" to element)) }
+        val decoded = ExactRealJson.decodeFromJsonElement(element)
+        assertEquals(0, decoded.compareExactly(decoded))
+        assertEquals(0, ExactRealJson.decodeFromJsonElement(ExactRealJson.encodeToJsonElement(decoded))
+            .compareExactly(decoded))
     }
 
     @Test

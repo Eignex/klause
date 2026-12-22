@@ -171,4 +171,21 @@ class SourceSamplesTest : RuntimeInitializedTest() {
         """.trimIndent())
         assertIs<SolveResult.Unsat>(BacktrackSolver.source(problem).solveSample())
     }
+
+    @Test
+    fun `native exact sample checking should reject an uncertified invalid real coordinate`() {
+        val problem = ProblemJson.default.decodeFromString("""{"reals":[{}],"factors":[]}""")
+        for (invalid in listOf(
+            """{"root":{"coefficients":["1","0","1"],"index":1}}""",
+            """{"log":"-1"}""",
+        )) {
+            val sample = Sample(
+                booleanArrayOf(),
+                longArrayOf(),
+                doubleArrayOf(0.0),
+                symbolicReals = listOf(ExactRealJson.decodeFromString(invalid)),
+            )
+            assertEquals(false, problem.checkExactRealSample(sample))
+        }
+    }
 }

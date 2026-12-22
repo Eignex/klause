@@ -4,6 +4,7 @@ import com.eignex.klause.arithmetic.polynomial.AlgebraicReal
 import com.eignex.klause.arithmetic.polynomial.DENSE_COEFFICIENT_SLOTS
 import com.eignex.klause.arithmetic.polynomial.RationalPolynomial
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.runtime.identityHash
 
 /** Real analytic functions with exact real arguments; log requires a positive argument. */
 enum class ExactRealFunction {
@@ -133,4 +134,10 @@ class ExactRealValue internal constructor(
 
     /** Exact rational coordinate when the complete value has a point representation. */
     val rational: BigFraction? get() = algebraic?.rational
+}
+
+// Identity key avoids recursive data-class hashing on deeply nested exact-real expressions.
+internal class ExactRealNodeIdentity(private val node: ExactRealExpression) {
+    override fun hashCode(): Int = identityHash(node)
+    override fun equals(other: Any?): Boolean = other is ExactRealNodeIdentity && node === other.node
 }

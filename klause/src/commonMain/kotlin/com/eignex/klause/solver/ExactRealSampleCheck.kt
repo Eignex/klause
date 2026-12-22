@@ -44,7 +44,7 @@ fun Problem.checkExactRealSample(sample: Sample, cancellation: ExecutionControl 
             AlgebraicArithmetic(PolynomialArithmetic(cancellation)),
         )
         val values = List(numIntVars) { BigFraction.of(sample.exactIntValue(it), BIG_ONE).toExactRealValue() } +
-            List(numRealVars) { sample.exactRealValue(it) }
+            List(numRealVars) { arithmetic.certify(sample.exactRealValue(it)) }
         when (TranscendentalSourceCheck(arithmetic, values, sample.bools).check(source.formula)) {
             SourceTruth.TRUE -> true
             SourceTruth.FALSE, SourceTruth.DOMAIN_INVALID -> false

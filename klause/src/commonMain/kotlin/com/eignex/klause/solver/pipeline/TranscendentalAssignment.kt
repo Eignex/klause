@@ -1,6 +1,7 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.arithmetic.real.ExactRealExpression
+import com.eignex.klause.arithmetic.real.ExactRealNodeIdentity
 import com.eignex.klause.arithmetic.real.ExactRealValue
 import com.eignex.klause.solver.Sample
 
@@ -32,11 +33,12 @@ fun ExactRealValue.toExactString(): String = expression.exactRealText()
 
 internal fun ExactRealExpression.exactRealText(): String {
     val pending = ArrayDeque<Pair<ExactRealExpression, Boolean>>()
-    val text = HashMap<ExactRealExpression, String>()
+    val text = HashMap<ExactRealNodeIdentity, String>()
     pending.addLast(this to false)
     while (pending.isNotEmpty()) {
         val (node, combine) = pending.removeLast()
-        if (node in text) continue
+        val key = ExactRealNodeIdentity(node)
+        if (key in text) continue
         val children = when (node) {
             is ExactRealExpression.Function -> listOf(node.argument)
             is ExactRealExpression.Sum -> node.operands
@@ -49,15 +51,19 @@ internal fun ExactRealExpression.exactRealText(): String {
             children.asReversed().forEach { pending.addLast(it to false) }
             continue
         }
-        text[node] = when (node) {
+        text[key] = when (node) {
             is ExactRealExpression.Algebraic -> node.value.toExactString()
             is ExactRealExpression.Root -> node.toExactString()
             ExactRealExpression.Pi -> "pi"
-            is ExactRealExpression.Function -> "${node.function.name.lowercase()}(${text.getValue(node.argument)})"
-            is ExactRealExpression.Sum -> "sum(${children.joinToString(",") { text.getValue(it) }})"
-            is ExactRealExpression.Product -> "product(${children.joinToString(",") { text.getValue(it) }})"
-            is ExactRealExpression.Power -> "power(${text.getValue(node.base)},${node.exponent})"
+            is ExactRealExpression.Function ->
+                "${node.function.name.lowercase()}(${text.getValue(ExactRealNodeIdentity(node.argument))})"
+            is ExactRealExpression.Sum ->
+                "sum(${children.joinToString(",") { text.getValue(ExactRealNodeIdentity(it)) }})"
+            is ExactRealExpression.Product ->
+                "product(${children.joinToString(",") { text.getValue(ExactRealNodeIdentity(it)) }})"
+            is ExactRealExpression.Power ->
+                "power(${text.getValue(ExactRealNodeIdentity(node.base))},${node.exponent})"
         }
     }
-    return text.getValue(this)
+    return text.getValue(ExactRealNodeIdentity(this))
 }
