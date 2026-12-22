@@ -12,6 +12,7 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceTolerance
+import com.eignex.klause.ir.ToleranceRowScale
 import com.eignex.klause.lowering.lowerRealExtremum
 import com.eignex.klause.lp.hasCompleteLpCompletion
 import com.eignex.klause.presolve.SourceMapping
@@ -20,6 +21,7 @@ import com.eignex.klause.presolve.TransformationGuarantees
 import com.eignex.klause.solver.validation.marginRow
 import com.eignex.klause.solver.validation.statesStrictMargin
 import com.eignex.klause.solver.validation.strictMargin
+import com.eignex.klause.solver.validation.strictRowMargin
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.ScanMeter
 import com.eignex.util.collections.IntArrayList
@@ -47,10 +49,20 @@ internal class NumericalRealView(val problem: Problem, val loweredChoices: Boole
 internal fun Problem.withNumericalRealSemantics(
     control: ExecutionControl,
     lowerChoices: Boolean,
+    sourceForRowScale: Problem = this,
 ): NumericalRealView? {
     val margin = semantics.effective.feasibilityTolerance.strictMargin()
     if (margin.isZero || control()) return null
     val tolerance = semantics.effective.feasibilityTolerance
+    var rowScaleLoaded = false
+    var rowScale: ToleranceRowScale? = null
+    fun strictScale(): ToleranceRowScale? {
+        if (!rowScaleLoaded) {
+            rowScale = sourceForRowScale.toleranceRowScale(control)
+            rowScaleLoaded = true
+        }
+        return rowScale
+    }
     val elementByReal = if (lowerChoices) {
         HashMap<Int, Element>().also { map ->
             for (factor in factors) {
@@ -73,8 +85,9 @@ internal fun Problem.withNumericalRealSemantics(
             when {
                 factor.statesStrictMargin(margin) -> {
                     val row = factor as Linear
+                    val scale = strictScale() ?: return null
                     if (!scan.visit(row.size.toLong())) return null
-                    rewritten += row.marginRow(margin)
+                    rewritten += row.marginRow(strictRowMargin(margin, scale, index))
                     changed = true
                 }
 

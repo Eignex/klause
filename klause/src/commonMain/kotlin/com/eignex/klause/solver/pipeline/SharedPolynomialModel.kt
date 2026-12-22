@@ -20,9 +20,11 @@ import com.eignex.klause.solver.PropagationCapability
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.encodingPreparationScope
 import com.eignex.klause.solver.validation.FinitePointCheck
+import com.eignex.klause.ir.ToleranceRowScale
 import com.eignex.klause.solver.validation.marginRow
 import com.eignex.klause.solver.validation.statesStrictMargin
 import com.eignex.klause.solver.validation.strictMargin
+import com.eignex.klause.solver.validation.strictRowMargin
 import com.eignex.klause.theory.EncoderDecline
 import com.eignex.klause.theory.EncoderFailure
 import com.eignex.klause.theory.EncodingAttribution
@@ -151,6 +153,15 @@ internal class SharedPolynomialModel private constructor(
             val margin = if (sourceFormula == null) {
                 source.semantics.effective.feasibilityTolerance.strictMargin()
             } else BigFraction.ZERO
+            var rowScaleLoaded = false
+            var rowScale: ToleranceRowScale? = null
+            fun strictScale(): ToleranceRowScale? {
+                if (!rowScaleLoaded) {
+                    rowScale = source.toleranceRowScale(installationStop)
+                    rowScaleLoaded = true
+                }
+                return rowScale
+            }
             var selectedIndex = 0
             for ((index, factor) in source.factors.withIndex()) {
                 if (stopped()) return null
@@ -167,10 +178,18 @@ internal class SharedPolynomialModel private constructor(
                     realCoordinate = { it })
                 val decline = try {
                     when {
-                        factor.statesStrictMargin(margin) -> null.also {
-                            encoding.polynomial(polynomialRow((factor as Linear).marginRow(margin),
-                                { id -> encoding.integer(SourceIntId(id)) }, { id -> encoding.real(SourceRealId(id)) },
-                                encoding::conditional))
+                        factor.statesStrictMargin(margin) -> {
+                            val scale = strictScale()
+                            if (scale == null) {
+                                EncoderDecline.RESOURCE
+                            } else {
+                                encoding.polynomial(polynomialRow(
+                                    (factor as Linear).marginRow(strictRowMargin(margin, scale, index)),
+                                    { id -> encoding.integer(SourceIntId(id)) },
+                                    { id -> encoding.real(SourceRealId(id)) },
+                                    encoding::conditional))
+                                null
+                            }
                         }
                         else -> selected.install(factor, encoding)
                     }

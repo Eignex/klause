@@ -10,6 +10,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
+import com.eignex.klause.ir.ToleranceRowScale
 import com.eignex.klause.lowering.PolynomialRealLowering
 import com.eignex.klause.lowering.PolynomialSourceInterrupted
 import com.eignex.klause.lowering.polynomialRow
@@ -19,6 +20,7 @@ import com.eignex.klause.solver.validation.marginRow
 import com.eignex.klause.solver.validation.readsRealSlack
 import com.eignex.klause.solver.validation.statesStrictMargin
 import com.eignex.klause.solver.validation.strictMargin
+import com.eignex.klause.solver.validation.strictRowMargin
 import com.eignex.klause.theory.EncoderDecline
 import com.eignex.klause.theory.EncoderFailure
 import com.eignex.klause.theory.EncoderSupport
@@ -123,6 +125,15 @@ internal fun Problem.integerPolynomialProjection(
         val margin = if (ownership != null || numericalFlatZinc) {
             original.semantics.effective.feasibilityTolerance.strictMargin()
         } else BigFraction.ZERO
+        var rowScaleLoaded = false
+        var rowScale: ToleranceRowScale? = null
+        fun strictScale(): ToleranceRowScale? {
+            if (!rowScaleLoaded) {
+                rowScale = original.toleranceRowScale(request.cancellation)
+                rowScaleLoaded = true
+            }
+            return rowScale
+        }
         val formulas = ArrayList<PolynomialRealFormula>()
         val attributions = ArrayList<EncodingAttribution>()
         fun integer(id: Int) = PolynomialExpression.Variable(SourceRealId(id))
@@ -136,10 +147,16 @@ internal fun Problem.integerPolynomialProjection(
                 integerCoordinate = { it }, realCoordinate = { numIntVars + it },
                 fixedIntegers = request.fixedIntegers, fixedBooleans = request.fixedBooleans)
             val decline = if (factor.statesStrictMargin(margin)) {
-                encoding.polynomial(polynomialRow((factor as Linear).marginRow(margin),
-                    { encoding.integer(SourceIntId(it)) }, { encoding.real(SourceRealId(it)) },
-                    encoding::conditional))
-                null
+                val scale = strictScale()
+                if (scale == null) {
+                    EncoderDecline.RESOURCE
+                } else {
+                    encoding.polynomial(polynomialRow(
+                        (factor as Linear).marginRow(strictRowMargin(margin, scale, index)),
+                        { encoding.integer(SourceIntId(it)) }, { encoding.real(SourceRealId(it)) },
+                        encoding::conditional))
+                    null
+                }
             } else request.encoders[position].install(factor, encoding)
             if (decline != null || encoding.formulas.isEmpty()) {
                 request.reportFailure(decline ?: EncoderDecline.UNSUPPORTED, index)

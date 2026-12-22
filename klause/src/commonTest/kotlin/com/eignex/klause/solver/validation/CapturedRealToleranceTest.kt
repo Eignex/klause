@@ -135,11 +135,33 @@ class CapturedRealToleranceTest {
         val accepts = assertNotNull(
             capturedRealAcceptance(source(row(LinearOp.LE, 0.25, strict = true)), ExecutionControl.Never),
         )
-        val points = listOf(0.25, 0.2499995, 0.249998, 0.2)
+        val points = listOf(0.25, 0.2499995, 0.249999, 0.249998, 0.2)
 
         val accepted = points.associateWith { accepts(point(it)) }
 
-        assertEquals(mapOf(0.25 to false, 0.2499995 to false, 0.249998 to true, 0.2 to true), accepted)
+        assertEquals(mapOf(0.25 to false, 0.2499995 to false, 0.249999 to true, 0.249998 to true, 0.2 to true),
+            accepted)
+    }
+
+    @Test
+    fun `a strict row should accept a binary64 margin boundary and scale its margin with row equilibration`() {
+        val defaultTolerance = SourceTolerance(SemanticRational.of(bigIntOf(1), bigIntOf(10_000_000)))
+        val diff = Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(1.0, -1.0),
+            LinearOp.LE, 0.0, strict = true)
+        val scaled = Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(10.0, -10.0),
+            LinearOp.LE, 0.0, strict = true)
+        val diffAccepts = assertNotNull(
+            capturedRealAcceptance(source(diff, tolerance = defaultTolerance, reals = 2), ExecutionControl.Never),
+        )
+        val scaledAccepts = assertNotNull(
+            capturedRealAcceptance(source(scaled, tolerance = defaultTolerance, reals = 2), ExecutionControl.Never),
+        )
+
+        assertTrue(diffAccepts(point(0.0, 1e-6)))
+        assertTrue(diffAccepts(point(0.5, 0.5 + 1e-6)))
+        assertFalse(diffAccepts(point(0.5, 0.5)))
+        assertTrue(scaledAccepts(point(0.0, 1.6e-6)))
+        assertFalse(scaledAccepts(point(0.0, 0.0)))
     }
 
     @Test

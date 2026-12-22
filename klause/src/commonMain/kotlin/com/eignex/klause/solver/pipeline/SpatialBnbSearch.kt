@@ -61,6 +61,7 @@ import com.eignex.klause.solver.validation.marginRow
 import com.eignex.klause.solver.validation.readsRealSlack
 import com.eignex.klause.solver.validation.statesStrictMargin
 import com.eignex.klause.solver.validation.strictMargin
+import com.eignex.klause.solver.validation.strictRowMargin
 import com.eignex.klause.theory.qfnia.checkNonlinearSource
 import com.eignex.klause.theory.qfnra.QfNraAssignment
 import com.eignex.klause.util.ExecutionControl
@@ -326,7 +327,9 @@ internal object SpatialBnbGraphBuilder {
             when (factor) {
                 is Linear -> {
                     val isStrictMargin = factor.statesStrictMargin(strictMargin)
-                    val effective = if (isStrictMargin) factor.marginRow(strictMargin) else factor
+                    val effective = if (isStrictMargin) {
+                        factor.marginRow(strictRowMargin(strictMargin, toleranceRowScale, factorIdx))
+                    } else factor
                     val readsRowSlack = tolerancePolicy != null && toleranceScope != null &&
                         !isStrictMargin &&
                         factor.variables.reals.isNotEmpty() &&
