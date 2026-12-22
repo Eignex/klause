@@ -20,6 +20,16 @@ internal class VarAtomIndex {
         AtomKind.LE -> le
         AtomKind.EQ -> eq
     }
+
+    fun hasCrossedMin(oldMin: Long, newMin: Long): Boolean =
+        ge.hasInRange(oldMin + 1, newMin - 1) ||
+            le.hasInRange(oldMin, newMin - 1) ||
+            eq.hasInRange(oldMin, newMin - 1)
+
+    fun hasCrossedMax(newMax: Long, oldMax: Long): Boolean =
+        le.hasInRange(newMax + 1, oldMax - 1) ||
+            ge.hasInRange(newMax + 1, oldMax) ||
+            eq.hasInRange(newMax + 1, oldMax)
 }
 
 // One kind's `(threshold → atom id)` run: a sorted main array plus a small sorted staging buffer.
@@ -42,6 +52,19 @@ internal class AtomRun {
         if (at < mainKeys.size && mainKeys[at] == k) return mainIds[at]
         val p = pendKeys.lowerBound(k)
         return if (p < pendKeys.size && pendKeys[p] == k) pendIds[p] else -1
+    }
+
+    fun hasInRange(from: Long, to: Long): Boolean {
+        if (to < from) return false
+        if (mainKeys.size > 0) {
+            val i = mainKeys.lowerBound(from)
+            if (i < mainKeys.size && mainKeys[i] <= to) return true
+        }
+        if (pendKeys.size > 0) {
+            val j = pendKeys.lowerBound(from)
+            if (j < pendKeys.size && pendKeys[j] <= to) return true
+        }
+        return false
     }
 
     fun below(k: Long): Int {

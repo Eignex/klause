@@ -143,20 +143,28 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
         return@boundedAnalysis analyzeFromSeed(conflictClause, conflictLevelOf(conflictClause))
     }
 
-    private inline fun boundedAnalysis(analyze: () -> AnalysisResult): AnalysisResult = try {
-        state.finiteWork.begin()
-        if (state.pbLearning || state.integerRowLearning) {
-            state.finiteWork.checkNow()
+    private inline fun boundedAnalysis(analyze: () -> AnalysisResult): AnalysisResult {
+        val prevDecline = state.declineCutoffReasons
+        state.declineCutoffReasons = state.bindingLearnedFloor >= 0
+        state.cutoffReasonDeclined = false
+        return try {
+            state.finiteWork.begin()
+            if (state.pbLearning || state.integerRowLearning) {
+                state.finiteWork.checkNow()
+            }
+            val result = analyze()
+            if (state.pbLearning || state.integerRowLearning) {
+                state.finiteWork.checkNow()
+            }
+            if (state.runCancelled) AnalysisResult.NotApplicable else result
+        } catch (_: FinitePropagationInterrupted) {
+            state.runCancelled = true
+            state.arithmeticLearningTrace?.record("analysis.cancelled")
+            AnalysisResult.NotApplicable
+        } finally {
+            state.declineCutoffReasons = prevDecline
+            state.cutoffReasonDeclined = false
         }
-        val result = analyze()
-        if (state.pbLearning || state.integerRowLearning) {
-            state.finiteWork.checkNow()
-        }
-        if (state.runCancelled) AnalysisResult.NotApplicable else result
-    } catch (_: FinitePropagationInterrupted) {
-        state.runCancelled = true
-        state.arithmeticLearningTrace?.record("analysis.cancelled")
-        AnalysisResult.NotApplicable
     }
 
     // Runs before anything reads a level: a level memoized by the previous conflict belongs to another path.
@@ -192,6 +200,7 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
         beginAnalysis()
         val priorValue = state.boolValues[conflictedVar] ?: return@boundedAnalysis AnalysisResult.NotApplicable
         val priorAnt = state.reasonOf(booleanReasons.antecedentsAt(conflictedVar))
+        if (state.cutoffReasonDeclined) return@boundedAnalysis AnalysisResult.NotApplicable
         // False because the prior pin still holds.
         val decisionLit = Lit.make(conflictedVar, !priorValue)
         val seed = if (priorAnt == null) {
@@ -228,6 +237,7 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
 
         if (state.integerRowLearning && seedFactorId >= 0) {
             val fallback = runResolution(clauseResolvent, seedReason, currentLevel)
+            if (state.cutoffReasonDeclined) return AnalysisResult.NotApplicable
             (fallback as? AnalysisResult.Learned)?.let {
                 state.arithmeticLearningTrace?.clause("integer.fallback", it.literals, state)
             }
@@ -277,6 +287,7 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
             } finally {
                 pb.releaseArithmetic()
             }
+            if (state.cutoffReasonDeclined) return AnalysisResult.NotApplicable
             if (!pb.failed) {
                 state.arithmeticLearningTrace?.record(if (r is AnalysisResult.LearnedPb) "pb.derived" else "pb.clause")
                 if (r is AnalysisResult.LearnedPb) {
@@ -318,6 +329,7 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
 
     private fun runResolution(resolvent: ConflictResolvent, seedReason: IntArray, currentLevel: Int): AnalysisResult {
         val numBoolVars = state.problem.numBoolVars
+        state.cutoffReasonDeclined = false
         resolvent.reset(universe)
 
         resolvent.resolve(seedReason, currentLevel)
@@ -335,7 +347,9 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
             // the level is live; a literal the cursor passed, or an atom off the trail, may still be, and
             // resolving it first keeps the clause asserting.
             val decisionTooSoon = pivot >= 0 && resolvent.liveAtCurrentLevel > 1 && antecedentsOf(pivot) == null
+            if (state.cutoffReasonDeclined) return AnalysisResult.NotApplicable
             val offTrailFirst = if (decisionTooSoon) explainedPivot(resolvent, currentLevel, numBoolVars) else -1
+            if (state.cutoffReasonDeclined) return AnalysisResult.NotApplicable
             if (offTrailFirst >= 0) {
                 pivot = offTrailFirst
                 rescanFromTop = true
@@ -358,12 +372,13 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
                 return resolvent.finalizeResult(currentLevel)
             }
             val antecedents = antecedentsOf(pivot)
-                ?: run {
-                    // Leaf pivot — promote and drain the rest.
-                    resolvent.addAsserting(pivot)
-                    resolvent.drainFrontier()
-                    return resolvent.finalizeResult(currentLevel)
-                }
+            if (state.cutoffReasonDeclined) return AnalysisResult.NotApplicable
+            if (antecedents == null) {
+                // Leaf pivot — promote and drain the rest.
+                resolvent.addAsserting(pivot)
+                resolvent.drainFrontier()
+                return resolvent.finalizeResult(currentLevel)
+            }
             resolvent.resolve(antecedents, currentLevel)
         }
         resolvent.drainFrontier()
@@ -407,13 +422,19 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
             val v = state.boolPinOrder[i]
             if (!resolvent.isFrontier(v)) continue
             val lvl = if (v < numBoolVars) booleanReasons.levelAt(v) else cachedAtomLevel(v - numBoolVars)
-            if (lvl == currentLevel && antecedentsOf(v) != null) return v
+            if (lvl == currentLevel) {
+                val ant = antecedentsOf(v)
+                if (state.cutoffReasonDeclined) return -1
+                if (ant != null) return v
+            }
         }
         val offTrail = resolvent.offTrailFrontier
         for (k in 0 until offTrail.size) {
             val v = offTrail[k]
             if (!resolvent.isFrontier(v) || cachedAtomLevel(v - numBoolVars) != currentLevel) continue
-            if (antecedentsOf(v) != null) return v
+            val ant = antecedentsOf(v)
+            if (state.cutoffReasonDeclined) return -1
+            if (ant != null) return v
         }
         return -1
     }

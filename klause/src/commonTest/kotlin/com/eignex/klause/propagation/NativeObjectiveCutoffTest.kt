@@ -67,4 +67,32 @@ class NativeObjectiveCutoffTest {
 
         assertIs<PropagationResult.Unsat>(session.tightenObjectiveCutoff(bigIntOf(1)))
     }
+
+    @Test
+    fun `a direct or indirect native cutoff conflict under a binding should step back without learning`() {
+        val direct = nativeSession(3, Clause(intArrayOf(Lit.make(1, true), Lit.make(2, false))))
+        direct.holdObjectiveCutoff(longArrayOf(1, 3, 3), longArrayOf())
+        direct.pinBool(0, true)
+        direct.beginBindingScope(direct.decisionLevel)
+        direct.tightenObjectiveCutoff(bigIntOf(5))
+
+        val directConflict = assertIs<PropagationResult.Unsat>(direct.pinBool(2, true))
+
+        assertNull(directConflict.learnedClause)
+
+        val indirect = nativeSession(
+            5,
+            Clause(intArrayOf(Lit.make(2, true), Lit.make(3, true))),
+            Clause(intArrayOf(Lit.make(2, true), Lit.make(4, true))),
+            Clause(intArrayOf(Lit.make(1, false), Lit.make(3, false), Lit.make(4, false))),
+        )
+        indirect.holdObjectiveCutoff(longArrayOf(1, 3, 3, 0, 0), longArrayOf())
+        indirect.pinBool(0, true)
+        indirect.beginBindingScope(indirect.decisionLevel)
+        indirect.tightenObjectiveCutoff(bigIntOf(5))
+
+        val indirectConflict = assertIs<PropagationResult.Unsat>(indirect.pinBool(1, true))
+
+        assertIs<ConflictAnalyzer.AnalysisResult.NotApplicable>(indirectConflict.learnedClause)
+    }
 }

@@ -358,6 +358,7 @@ internal class NativeSatState(
         state.conflictSeedFactors.add(h)
         if (h >= baseCount && originOf(h - baseCount) == RETAINED_QUERY_ORIGIN) markUsed(h)
         // The general analyzer can use the original factor as an arithmetic seed.
+        state.nativeCutoffConflict = false
         if (sourceOnly) state.currentFactor = h else state.nativeConflictReason = clauseLits(h)
         val levels = IntHashSet()
         val len = clauseLen(h)

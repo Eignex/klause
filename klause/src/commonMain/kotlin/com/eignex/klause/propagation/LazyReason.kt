@@ -195,10 +195,29 @@ internal fun extendReason(base: IntArray?, extra: IntArray): IntArray? {
     return out
 }
 
+internal fun PropagationState.isObjectiveCutoffLazyReason(reason: IntArray?): Boolean {
+    if (!isLazyReason(reason)) return false
+    val marker = requireNotNull(reason)
+    var offset = 0
+    while (offset + HEADER <= marker.size && marker[offset] == LAZY_MARKER) {
+        val fid = marker[offset + 1]
+        if (fid == OBJECTIVE_CUTOFF) return true
+        if (objectiveCutoffIndex >= 0 && fid == baseFactorCount + objectiveCutoffIndex) return true
+        if (fid != EXTENDED) return false
+        val count = marker[offset + HEADER]
+        offset = offset + HEADER + 1 + count
+    }
+    return false
+}
+
 // Built once per marker and memoized: the bounds it reads stay as they were while the deduction stands.
 internal fun PropagationState.reasonOf(reason: IntArray?): IntArray? {
     if (!isLazyReason(reason)) return reason
     val marker = requireNotNull(reason)
+    if (declineCutoffReasons && isObjectiveCutoffLazyReason(marker)) {
+        cutoffReasonDeclined = true
+        return null
+    }
     if (lazyReasonMemo.containsKey(marker)) {
         return lazyReasonMemo[marker]
     }

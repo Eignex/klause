@@ -12,21 +12,27 @@ internal class IntEventOverflow {
     private var deferredWork = 0L
     private var deferredScratch = 0L
 
+    // Bitmask of IntEvent kinds that have at least one posting, so unsubscribed kinds skip hashing.
+    var subscribedKinds = 0
+        private set
+
     val size: Int get() = entries.size
-    val primitiveCapacityBytes: Long get() = 36L + entries.primitiveCapacityBytes + size * 4L
+    val primitiveCapacityBytes: Long get() = 40L + entries.primitiveCapacityBytes + size * 4L
     val referenceCapacity: Long get() = 2L + entries.referenceCapacity + size * 3L
     val lookupWork: Long get() = entries.lastWork
 
     operator fun get(key: Int): IntEventPosting? = entries[key]
 
     fun subscribe(key: Int, factor: Int): Long {
+        subscribedKinds = subscribedKinds or (1 shl IntEvent.kindOf(key))
         val before = entries.size
         val posting = entries.getOrPut(key) { IntEventPosting() }
         return append(posting, before) { posting.add(factor) }
     }
 
-    // A learned integer row subscribes with its propagator and the position of the term the event moves.
-    fun subscribe(key: Int, factor: Int, advisor: LearnedIntegerPropagator, term: Int): Long {
+    // An advised propagator subscribes with its advisor and the position of the term the event moves.
+    fun subscribe(key: Int, factor: Int, advisor: IntEventAdvisor, term: Int): Long {
+        subscribedKinds = subscribedKinds or (1 shl IntEvent.kindOf(key))
         val before = entries.size
         val posting = entries.getOrPut(key) { IntEventPosting() }
         val widening = if (posting.advisorCapacity == 0) posting.capacity * 3L + 2L else 0L
@@ -65,7 +71,10 @@ internal class IntEventOverflow {
             work++
             if (posting.capacity > write.coerceAtLeast(1)) work += write.coerceAtLeast(1) * 2L + 1L
             posting.trim()
-            if (write > 0) work += replacement.entries.put(key, posting)
+            if (write > 0) {
+                replacement.subscribedKinds = replacement.subscribedKinds or (1 shl IntEvent.kindOf(key))
+                work += replacement.entries.put(key, posting)
+            }
         }
         return replacement.takeUnless { it.size == 0 } to work
     }

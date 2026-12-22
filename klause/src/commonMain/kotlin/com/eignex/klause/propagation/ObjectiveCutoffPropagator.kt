@@ -5,13 +5,18 @@ import com.eignex.klause.factor.arithmetic.internals.collectLinearDirAntecedents
 import com.eignex.klause.factor.arithmetic.internals.collectLinearLiftedAntecedents
 import com.eignex.klause.factor.arithmetic.internals.collectLinearTightenAntecedents
 import com.eignex.klause.factor.arithmetic.internals.explainLinearBound
+import com.eignex.klause.factor.arithmetic.internals.linearLazyReason
 import com.eignex.klause.factor.arithmetic.internals.linearSumRange
 import com.eignex.klause.factor.arithmetic.internals.propagateLinearInterval
 import com.eignex.klause.factor.arithmetic.internals.wideSideReason
+import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.util.SharingMemoryObservation
+import com.eignex.util.arrays.argsortBy
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.LongArrayList
+import com.eignex.util.collections.storage.borrowBackingArray
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigInt
@@ -41,7 +46,7 @@ internal class ObjectiveCutoffPropagator(
     private val weights: LongArray,
     override val intVars: IntArray,
     private val coefficients: LongArray,
-) : LearnedPropagator {
+) : LearnedPropagator, IntEventAdvisor {
     init {
         require(boolVars.isNotEmpty() || intVars.isNotEmpty())
     }
@@ -63,6 +68,27 @@ internal class ObjectiveCutoffPropagator(
     internal val linear: LinearPropagator? get() = row.linear
 
     val integerOnly: Boolean get() = boolVars.isEmpty()
+
+    internal val activeBoolVars: IntArray get() = residual?.terms?.vars ?: boolVars
+
+    internal val activeIntVars: IntArray get() = residual?.intVars ?: intVars
+
+    internal fun initActivity(state: PropagationState) {
+        row.initActivity(state, baseline = { state.rootDomains[it] }, initialSynced = false)
+    }
+
+    override fun advise(state: PropagationState, term: Int): Boolean {
+        if (bound == null) return false
+        val view = residual ?: row
+        val slot = view.intSlotOf(term)
+        if (slot < 0) return false
+        val activity = view.intActivity ?: return true
+        if (!activity.synced) return true
+        state.work++
+        if (!activity.advance(slot)) return false
+        if (integerOnly && view.compactIntBound) return !activity.slackCovers(view.compactBound)
+        return true
+    }
 
     // The least activity reads the minimum of a positive term and the maximum of a negative one.
     override val initialIntEventWatches: IntArray = IntArray(intVars.size) {
@@ -130,6 +156,7 @@ internal class ObjectiveCutoffPropagator(
             fixedActivity, boolTerm, intTerm, boolSlot, intSlot,
         )
         view.hold(rowBound, integerOnly)
+        view.initActivity(state, baseline = { state.intDomains[it] }, initialSynced = true)
         residual = view
     }
 
@@ -153,7 +180,13 @@ internal class ObjectiveCutoffPropagator(
     override fun propagate(state: PropagationState, factorId: Int): Boolean {
         if (bound == null) return true
         val view = residual ?: row
-        view.linear?.let { return it.propagate(state, factorId) }
+        if (integerOnly) {
+            val activity = view.intActivity
+            if (activity != null && view.compactIntBound) {
+                return propagateIntActivity(state, factorId, view, activity, view.compactBound)
+            }
+            view.linear?.let { return it.propagate(state, factorId) }
+        }
         return if (view.compact) propagateMixed(state, factorId, view) else propagateExact(state, view)
     }
 
@@ -232,25 +265,93 @@ internal class ObjectiveCutoffPropagator(
         return total
     }
 
+    private fun propagateIntActivity(
+        state: PropagationState,
+        factorId: Int,
+        view: CutoffRowTerms,
+        activity: CutoffIntActivity,
+        upper: Long,
+    ): Boolean {
+        if (!activity.synced) activity.sync()
+        if (activity.minimum > upper) return false
+        if (activity.slackCovers(upper)) return true
+        val slack = upper - activity.minimum
+        val rootFact = state.currentLevel == 0
+        val lazy = state.undoLogging && factorId >= 0
+        val vars = view.intVars
+        val coeffs = view.coefficients
+        val byWidth = activity.byWidth
+        val widths = activity.widths
+        var prefix = activity.fixedPrefix.value
+        var next = prefix
+        while (next < byWidth.size) {
+            if (widths[next] <= slack) break
+            state.checkFiniteWork()
+            val j = byWidth[next]
+            val v = vars[j]
+            val d = state.intDomains[v]
+            val span = d.max - d.min
+            if (span == 0L) {
+                if (next == prefix) prefix++
+                next++
+                continue
+            }
+            val c = coeffs[j]
+            val absC = if (c < 0L) -c else c
+            val step = if (absC == 1L) slack else slack / absC
+            if (step < span) {
+                val lift = if (absC == 1L) 0L else absC - 1L - slack % absC
+                val reason = when {
+                    rootFact -> null
+                    lazy -> linearLazyReason(
+                        state, factorId, view.intTermOf(j), useLo = true, slack = lift, extraLit = 0,
+                        includeExtraLit = false,
+                    )
+                    else -> collectLinearLiftedAntecedents(
+                        state, coeffs, vars, useLo = true, slack = lift, excludeIdx = j, extraLit = 0,
+                        includeExtraLit = false,
+                    )
+                }
+                if (c > 0L) {
+                    if (!state.tightenIntMax(v, d.min + step, reason)) return false
+                } else {
+                    if (!state.tightenIntMin(v, d.max - step, reason)) return false
+                }
+                if (state.intDomains[v].min == state.intDomains[v].max && next == prefix) prefix++
+            }
+            next++
+        }
+        if (prefix > activity.fixedPrefix.value) activity.fixedPrefix.set(prefix)
+        return true
+    }
+
     private fun propagateMixed(state: PropagationState, factorId: Int, view: CutoffRowTerms): Boolean {
         val upper = view.compactBound - boolMinimum(state, view, polled = true)
-        if (!propagateLinearInterval(state, view.coefficients, view.intVars, 0L, upper, hasLower = false,
-                hasUpper = true, factorId = factorId, termIndex = view.intTerm)
-        ) return false
-        // Tightening reads the other side of each term, so the integer minimum is the one the pass started from. A
-        // minimum past 64 bits skips the Boolean pass, as the Linear helper skips its tightenings; it re-runs once the
-        // domains narrow.
-        val slack = integerMinimum(state, view)?.let { subExactOrNull(upper, it) } ?: return true
+        val activity = view.intActivity
+        val slack = if (activity != null) {
+            if (!propagateIntActivity(state, factorId, view, activity, upper)) return false
+            subExactOrNull(upper, activity.minimum) ?: return true
+        } else {
+            if (!propagateLinearInterval(state, view.coefficients, view.intVars, 0L, upper, hasLower = false,
+                    hasUpper = true, factorId = factorId, termIndex = view.intTerm)
+            ) return false
+            // Tightening reads the other side of each term, so the integer minimum is the one the pass started from. A
+            // minimum past 64 bits skips the Boolean pass, as the Linear helper skips its tightenings; it re-runs once
+            // the domains narrow.
+            integerMinimum(state, view)?.let { subExactOrNull(upper, it) } ?: return true
+        }
         val rootFact = state.currentLevel == 0
         val vars = view.terms.vars
         val weights = view.terms.weights
-        for (k in vars.indices) {
+        val order = view.terms.byWeight
+        for (i in order.indices) {
+            val k = order[i]
+            val w = weights[k]
+            val magnitude = if (w < 0L) -w else w
+            if (magnitude <= slack) break
             state.checkFiniteWork()
             val v = vars[k]
             if (state.boolValues[v] != null) continue
-            val w = weights[k]
-            val magnitude = if (w < 0L) -w else w
-            if (magnitude <= slack) continue
             val reason = if (rootFact) null else state.lazyReasonSlots(BOOL_TARGET_PAYLOAD, factorId).also {
                 it[LAZY_PAYLOAD] = view.boolTermOf(k)
                 writeCutoffExcess(it, LAZY_PAYLOAD + 1, magnitude - slack - 1)
@@ -412,6 +513,14 @@ private class CutoffRowTerms(
     var linear: LinearPropagator? = null
         private set
 
+    // Trailed incremental least activity over word-safe integer terms, with descending baseline width order.
+    var intActivity: CutoffIntActivity? = null
+        private set
+
+    // True when an integer-only row's bound fits in signed 64 bits (`compactBound`).
+    var compactIntBound = false
+        private set
+
     // A mixed row runs in words while `|bound| + Σ |weights|` fits, so the Boolean share of the activity and the
     // integer terms' bound never overflow; otherwise it runs in exact arithmetic.
     var compact = false
@@ -419,15 +528,21 @@ private class CutoffRowTerms(
     var compactBound = 0L
         private set
 
+    fun initActivity(state: PropagationState, baseline: (Int) -> IntDomain, initialSynced: Boolean) {
+        intActivity = CutoffIntActivity.createOrNull(state, coefficients, intVars, baseline, initialSynced)
+    }
+
     fun hold(rowBound: BigInt, integerOnly: Boolean) {
         val next = rowBound - fixedActivity
         bound = next
         if (integerOnly) {
-            linear = if (next.fitsLong()) {
-                LinearPropagator(emptyIntArray(), intVars, coefficients, intVars, LinearOp.LE, next.toLongExact(),
+            compactIntBound = next.fitsLong()
+            if (compactIntBound) {
+                compactBound = next.toLongExact()
+                linear = LinearPropagator(emptyIntArray(), intVars, coefficients, intVars, LinearOp.LE, compactBound,
                     intTerm)
             } else {
-                LinearPropagator(intVars, intVars, wideCoefficients, LinearOp.LE, next)
+                linear = LinearPropagator(intVars, intVars, wideCoefficients, LinearOp.LE, next)
             }
         } else {
             compact = (next.abs() + weightMagnitude).fitsLong()
@@ -450,6 +565,7 @@ private class CutoffRowTerms(
         exact(sample, fixedActivity, protected)
         exact(sample, bound, protected)
         wide?.let { exacts(sample, it, protected) }
+        intActivity?.sharingMemory(sample, protected)
         linear?.let { delegate ->
             sample.owned(delegate, VIEW_FIELD_BYTES, protected)
             ints(sample, delegate.boolVars, protected)
@@ -464,9 +580,139 @@ private class CutoffRowTerms(
 
     fun boolTermOf(k: Int): Int = boolTerm?.get(k) ?: k
 
+    fun intTermOf(j: Int): Int = intTerm?.get(j) ?: j
+
     fun boolSlotOf(term: Int): Int = if (term < 0) term else boolSlot?.get(term) ?: term
 
     fun intSlotOf(term: Int): Int = if (term < 0) term else intSlot?.get(term) ?: term
+}
+
+// Trailed incremental least activity Σ c(j)·b(j) of a word-safe cutoff view's integer terms, plus their descending
+// baseline width order so propagation stops once slack covers the remaining terms and skips any fixed prefix.
+private class CutoffIntActivity private constructor(
+    private val state: PropagationState,
+    private val coeffs: LongArray,
+    private val vars: IntArray,
+    private val seen: LongArray,
+    initialMinimum: Long,
+    initialSynced: Boolean,
+    val byWidth: IntArray,
+    val widths: LongArray,
+) : Trailed {
+    var minimum = initialMinimum
+        private set
+
+    var synced = initialSynced
+        private set
+
+    val widest: Long = widths[0]
+
+    val fixedPrefix = RevInt(state, 0)
+
+    private val priorTerm = IntArrayList()
+    private val priorBound = LongArrayList()
+    private val priorMinimum = LongArrayList()
+
+    fun slackCovers(bound: Long): Boolean {
+        val slack = bound - minimum
+        return minimum <= bound && (slack >= widest || ((bound xor minimum) and (bound xor slack)) < 0L)
+    }
+
+    fun advance(term: Int): Boolean {
+        val domain = state.intDomains[vars[term]]
+        return move(term, minimizingBound(coeffs[term], domain.min, domain.max))
+    }
+
+    fun sync() {
+        for (term in vars.indices) {
+            state.checkFiniteWork()
+            advance(term)
+        }
+        if (synced) return
+        log(SYNC, 0L)
+        synced = true
+    }
+
+    private fun move(term: Int, bound: Long): Boolean {
+        val previous = seen[term]
+        if (previous == bound) return false
+        log(term, previous)
+        seen[term] = bound
+        minimum += coeffs[term] * (bound - previous)
+        return true
+    }
+
+    private fun log(term: Int, bound: Long) {
+        if (!state.undoLogging) return
+        priorTerm.add(term)
+        priorBound.add(bound)
+        priorMinimum.add(minimum)
+        state.logReversible(this)
+    }
+
+    override fun restore() {
+        val last = priorTerm.size - 1
+        val term = priorTerm[last]
+        if (term == SYNC) synced = false else seen[term] = priorBound[last]
+        minimum = priorMinimum[last]
+        priorTerm.truncateTo(last)
+        priorBound.truncateTo(last)
+        priorMinimum.truncateTo(last)
+    }
+
+    fun sharingMemory(sample: SharingMemoryObservation, protected: Boolean) {
+        sample.owned(this, ACTIVITY_FIELD_BYTES, protected)
+        longs(sample, seen, protected)
+        ints(sample, byWidth, protected)
+        longs(sample, widths, protected)
+        ints(sample, priorTerm.borrowBackingArray(), protected)
+        longs(sample, priorBound.borrowBackingArray(), protected)
+        longs(sample, priorMinimum.borrowBackingArray(), protected)
+    }
+
+    companion object {
+        private const val SYNC = -1
+        private const val ACTIVITY_FIELD_BYTES = 80L
+
+        private fun minimizingBound(coefficient: Long, min: Long, max: Long): Long = if (coefficient > 0L) min else max
+
+        fun createOrNull(
+            state: PropagationState,
+            coeffs: LongArray,
+            vars: IntArray,
+            baseline: (Int) -> IntDomain,
+            initialSynced: Boolean,
+        ): CutoffIntActivity? {
+            if (vars.isEmpty()) return null
+            val n = vars.size
+            val seen = LongArray(n)
+            val rawWidths = LongArray(n)
+            var sumMin = 0L
+            var sumMax = 0L
+            var sumWidth = 0L
+            state.work += n.toLong()
+            for (j in 0 until n) {
+                val c = coeffs[j]
+                if (c == Long.MIN_VALUE) return null
+                val d = baseline(vars[j])
+                val span = subExactOrNull(d.max, d.min) ?: return null
+                val absC = if (c < 0L) -c else c
+                val width = mulExactOrNull(absC, span) ?: return null
+                val loProd = mulExactOrNull(c, d.min) ?: return null
+                val hiProd = mulExactOrNull(c, d.max) ?: return null
+                val minTerm = if (loProd <= hiProd) loProd else hiProd
+                val maxTerm = if (loProd <= hiProd) hiProd else loProd
+                sumMin = addExactOrNull(sumMin, minTerm) ?: return null
+                sumMax = addExactOrNull(sumMax, maxTerm) ?: return null
+                sumWidth = addExactOrNull(sumWidth, width) ?: return null
+                seen[j] = minimizingBound(c, d.min, d.max)
+                rawWidths[j] = width
+            }
+            val order = argsortBy(n) { a, b -> rawWidths[b].compareTo(rawWidths[a]) }
+            val widths = LongArray(n) { rawWidths[order[it]] }
+            return CutoffIntActivity(state, coeffs, vars, seen, sumMin, initialSynced, order, widths)
+        }
+    }
 }
 
 // Object header and reference fields of a row view or its delegate, beside the arrays it owns.

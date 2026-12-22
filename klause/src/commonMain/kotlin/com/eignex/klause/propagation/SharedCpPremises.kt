@@ -48,11 +48,15 @@ internal class CpPublicationPremises(
         if (level <= rootLevel) return SearchAtomPremise.All(emptyList())
         val domain = state.intDomains[variable]
         val value = if (upper) domain.max else domain.min
-        if ((if (upper) state.intMaxAntecedents[variable] else state.intMinAntecedents[variable]) == null) {
+        val rawAnt = if (upper) state.intMaxAntecedents[variable] else state.intMinAntecedents[variable]
+        if (rawAnt == null) {
             val source = owner.sourceIntId(variable)
             return context.sharedIntegerPremise(
                 if (upper) SearchDecision.IntAtMost(source, value) else SearchDecision.IntAtLeast(source, value),
             )
+        }
+        if (state.bindingLearnedFloor >= 0 && state.isObjectiveCutoffLazyReason(rawAnt)) {
+            return SearchAtomPremise.Unavailable
         }
         val shared = context as? SearchSession ?: return SearchAtomPremise.Unavailable
         val origin = session.premiseOrigin(rootLevel) ?: return SearchAtomPremise.Unavailable
@@ -101,7 +105,9 @@ internal fun PropagationSession.sharedBooleanPremise(
     rootLevel: Int,
 ): SearchAtomPremise? {
     val state = explanationState
-    val antecedents = state.reasonOf(state.booleanReasons.antecedentsAt(variable)) ?: return null
+    val raw = state.booleanReasons.antecedentsAt(variable)
+    if (state.bindingLearnedFloor >= 0 && state.isObjectiveCutoffLazyReason(raw)) return null
+    val antecedents = state.reasonOf(raw) ?: return null
     return state.sharedPremise(
         IntArray(antecedents.size) { antecedents[it] xor 1 },
         context,
@@ -119,9 +125,14 @@ private fun PropagationState.sharedPremise(
 ): SearchAtomPremise {
     val stack = sharedCpPremiseStack ?: SharedCpPremiseStack()
     sharedCpPremiseStack = null
+    val prevDecline = declineCutoffReasons
+    declineCutoffReasons = bindingLearnedFloor >= 0
+    cutoffReasonDeclined = false
     return try {
         expandSharedPremise(asserted, context, sourceIntId, rootLevel, stack, replayBudget)
     } finally {
+        declineCutoffReasons = prevDecline
+        cutoffReasonDeclined = false
         sharedCpPremiseStack = stack.recycle()
     }
 }
@@ -180,7 +191,7 @@ private fun PropagationState.expandSharedPremise(
         }
         if (replayBudget?.remaining == 0) return SearchAtomPremise.Unavailable
         val antecedents = atomAntecedentsDerived(atom)
-        if (runCancelled) return SearchAtomPremise.Unavailable
+        if (runCancelled || cutoffReasonDeclined) return SearchAtomPremise.Unavailable
         if (antecedents == null) {
             // Inherited integer proofs can contain Unavailable below a conjunction.
             val premise = sharedIntegerLeaf(atom, Lit.isPositive(literal), context, sourceIntId)

@@ -72,8 +72,11 @@ internal class IntEventMachinery private constructor(
     fun subscribeMidlife(packed: Int, fid: Int): Long =
         subscribeOverflow { it.subscribe(packed, fid) }
 
+    fun subscribeAdvised(packed: Int, fid: Int, advisor: IntEventAdvisor, term: Int): Long =
+        subscribeOverflow { it.subscribe(packed, fid, advisor, term) }
+
     fun subscribeLearnedRow(packed: Int, fid: Int, row: LearnedIntegerPropagator, term: Int): Long =
-        subscribeOverflow { it.subscribe(packed, fid, row, term) }
+        subscribeAdvised(packed, fid, row, term)
 
     private inline fun subscribeOverflow(subscribe: (IntEventOverflow) -> Long): Long {
         var work = 0L
@@ -91,20 +94,21 @@ internal class IntEventMachinery private constructor(
         return work
     }
 
-    // [advise] receives each learned integer row with the position of the term the event moves; [action] every other
+    // [advise] receives each advised subscriber with the position of the term the event moves; [action] every other
     // subscriber.
     inline fun forEachWatcher(
         packed: Int,
         includeOverflow: Boolean,
         charge: (Long) -> Unit,
-        advise: (Int, LearnedIntegerPropagator, Int) -> Unit,
+        advise: (Int, IntEventAdvisor, Int) -> Unit,
         action: (Int) -> Unit,
     ) {
         if (baseOffsets.isNotEmpty()) for (k in baseOffsets[packed] until baseOffsets[packed + 1]) action(baseFlat[k])
         if (!includeOverflow) return
         val index = overflow
-        val posting = index?.get(packed)
-        if (index != null) charge(index.lookupWork)
+        if (index == null || (index.subscribedKinds and (1 shl IntEvent.kindOf(packed))) == 0) return
+        val posting = index[packed]
+        charge(index.lookupWork)
         if (posting != null) {
             for (i in 0 until posting.size) {
                 val row = posting.advisor(i)

@@ -3,12 +3,17 @@ package com.eignex.klause.propagation
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.storage.borrowBackingArray
 
-// The subscribers of one integer event. A learned integer row keeps its propagator and the term the event moves beside
-// its factor id, so delivering the event reaches the row's activity without a store lookup or a term search. The
-// parallel columns exist once a row subscribes and always span the factor column's capacity.
+// Called when a watched integer event fires on [term] before enqueuing the propagator; false skips the enqueue.
+internal fun interface IntEventAdvisor {
+    fun advise(state: PropagationState, term: Int): Boolean
+}
+
+// The subscribers of one integer event. An advised propagator keeps its advisor and the term the event moves beside
+// its factor id, so delivering the event reaches its activity without a store lookup or a term search. The
+// parallel columns exist once an advisor subscribes and always span the factor column's capacity.
 internal class IntEventPosting {
     val factors = IntArrayList(1)
-    private var advisors: Array<LearnedIntegerPropagator?>? = null
+    private var advisors: Array<IntEventAdvisor?>? = null
     private var terms: IntArray? = null
 
     val size: Int get() = factors.size
@@ -18,7 +23,7 @@ internal class IntEventPosting {
 
     fun factor(index: Int): Int = factors[index]
 
-    fun advisor(index: Int): LearnedIntegerPropagator? = advisors?.get(index)
+    fun advisor(index: Int): IntEventAdvisor? = advisors?.get(index)
 
     fun term(index: Int): Int = checkNotNull(terms)[index]
 
@@ -27,7 +32,7 @@ internal class IntEventPosting {
         if (advisors != null) fitColumns()
     }
 
-    fun add(factor: Int, advisor: LearnedIntegerPropagator, term: Int) {
+    fun add(factor: Int, advisor: IntEventAdvisor, term: Int) {
         factors.add(factor)
         fitColumns()
         checkNotNull(advisors)[size - 1] = advisor
