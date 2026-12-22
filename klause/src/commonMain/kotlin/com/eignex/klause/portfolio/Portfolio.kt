@@ -42,6 +42,7 @@ import com.eignex.klause.util.workScheduled
 import com.eignex.kumulant.bandit.UnivariateBandit
 import com.eignex.util.concurrent.Mutex
 import com.eignex.util.concurrent.parallelRun
+import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.saturatedAdd
 import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.AtomicReference
@@ -524,11 +525,7 @@ class Portfolio(
     override fun minimize(
         cancellation: ExecutionControl,
         onImprovement: ((AttributedImprovement) -> Unit)?,
-    ): MinimizeResult {
-        val exact = exactLinearObjective
-        return if (exact == null) minimize(cancellation, onImprovement, PortfolioIncumbents.floating())
-        else minimize(cancellation, onImprovement, PortfolioIncumbents.exact(exact))
-    }
+    ): MinimizeResult = openMinimize(cancellation, onImprovement).use(::runToEnd)
 
     internal fun <V> minimize(
         cancellation: ExecutionControl,
@@ -537,17 +534,22 @@ class Portfolio(
         terminalCheck: PortfolioTerminalCheck? = null,
         onAccepted: ((AcceptedPortfolioIncumbent<V>) -> Unit)? = null,
     ): MinimizeResult =
-        openMinimize(cancellation, onImprovement, incumbents, terminalCheck, onAccepted).use { handle ->
-            handle.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} ?: handle.finish()
-        }
+        openMinimize(cancellation, onImprovement, incumbents, terminalCheck, onAccepted).use(::runToEnd)
+
+    private fun runToEnd(handle: PortfolioMinimizeHandle): MinimizeResult =
+        handle.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} ?: handle.finish()
 
     internal fun openMinimize(
         cancellation: ExecutionControl,
         onImprovement: ((AttributedImprovement) -> Unit)? = null,
     ): PortfolioMinimizeHandle {
-        val exact = exactLinearObjective
-        return if (exact == null) openMinimize(cancellation, onImprovement, PortfolioIncumbents.floating())
-        else openMinimize(cancellation, onImprovement, PortfolioIncumbents.exact(exact))
+        val linear = exactLinearObjective
+        val scored = scorer?.takeIf { it.exact }
+        return when {
+            linear != null -> openMinimize(cancellation, onImprovement, PortfolioIncumbents.exact(linear))
+            scored != null -> openMinimize(cancellation, onImprovement, PortfolioIncumbents.scored(scored))
+            else -> openMinimize(cancellation, onImprovement, PortfolioIncumbents.floating())
+        }
     }
 
     @Suppress("TooGenericExceptionCaught")
@@ -651,7 +653,7 @@ class Portfolio(
             if (!incumbents.isImproving(value)) return
             val waiting = pending[claim.arm]
             if (waiting == null || incumbents.improves(value, waiting.objective)) {
-                pending[claim.arm] = Candidate(r, value)
+                pending[claim.arm] = Candidate(r.reporting(incumbents.reportedExact(value)), value)
             }
             if (incumbent.current() == null || run.workScheduled || claim.checkDue()) check(claim)
         }
@@ -813,10 +815,13 @@ class Portfolio(
                         incumbent.current() == null
                     ) MinimizeResult.Infeasible(stats = completed.stats) else completed
                     is MinimizeResult.BestFound -> if (completed.reason == TerminationReason.SearchExhausted) {
+                        val exact = completed.exactObjective
+                        val gapBound = if (exact != null) PortfolioReduction.exactGapBound(exact, runGapFloor)
+                        else PortfolioReduction.gapBound(optimalityGap, completed.objective,
+                            completed.objective, armBound ?: Double.NEGATIVE_INFINITY)
                         MinimizeResult.Optimal(completed.sample, completed.objective, completed.stats,
                             evidence = completed.evidence, semantics = completed.semantics,
-                            gapBound = PortfolioReduction.gapBound(optimalityGap, completed.objective,
-                                completed.objective, armBound ?: Double.NEGATIVE_INFINITY))
+                            gapBound = gapBound, exactObjective = exact)
                     } else completed
                     else -> completed
                 }
@@ -1013,7 +1018,9 @@ class Portfolio(
                 val folded = stats
                 unbounded?.let { return qualify(it.copy(stats = folded)).also { res -> terminal = res } }
                 // ExecutionControl or retirement stopped a still-open search: keep the incumbent or report Unknown.
-                val standing = incumbents.projected()
+                val current = incumbent.current()
+                val standing = incumbents.projected(current)
+                val exact = current?.let { incumbents.reportedExact(it.objective) }
                 val stopped = when {
                     solutionsRejected -> TerminationReason.SolutionsRejected
                     run.allRetired -> PortfolioReduction.unsettledReason(stopReasons)
@@ -1025,11 +1032,12 @@ class Portfolio(
                 val reason = PortfolioReduction.standingReason(stopped, standing != null)
                 val shared = sharedObjectiveBound?.current() ?: Double.NEGATIVE_INFINITY
                 val proved = minOf(maxOf(exhaustionBound, shared), gapFloor)
-                val gapBound = standing?.let {
-                    PortfolioReduction.gapBound(optimalityGap, it.objective, incumbents.bound(), proved)
+                val gapBound = if (exact != null) PortfolioReduction.exactGapBound(exact, gapFloor) else standing?.let {
+                    PortfolioReduction.gapBound(optimalityGap, it.objective, incumbents.bound(current), proved)
                 }
-                return qualify(PortfolioReduction.terminal(standing, dirty = !exhausted, reason, folded, gapBound))
-                    .also { terminal = it }
+                return qualify(PortfolioReduction.terminal(
+                    standing, dirty = !exhausted, reason, folded, gapBound, exactObjective = exact,
+                )).also { terminal = it }
             }
 
             override fun close() {
@@ -1691,11 +1699,19 @@ private const val MIN_TURN_WORK = 512L
 private fun scoreVerifier(scorer: ObjectiveScorer): CandidateVerifier<Sample, Double?> = CandidateVerifier {
     // A point claimed without a value answers satisfaction, which no score refuses.
     val claimed = it.objective ?: return@CandidateVerifier Verification.Accepted(it)
-    when (val score = scorer.incumbentScore(it.assignment)) {
+    when (val score = scorer.incumbentScore(it.assignment)?.value) {
         null -> Verification.Rejected("the objective does not admit the reported point")
         claimed -> Verification.Accepted(it)
         else -> Verification.Rejected("objective is $score, not the claimed $claimed")
     }
+}
+
+// This result with the exact value the pool holds for its point, which its engine need not have reported.
+private fun MinimizeResult.WithSample.reporting(exact: BigFraction?): MinimizeResult.WithSample = when {
+    exact == null || exact == exactObjective -> this
+    this is MinimizeResult.BestFound -> copy(exactObjective = exact)
+    this is MinimizeResult.Optimal -> copy(exactObjective = exact)
+    else -> this
 }
 
 internal interface PortfolioMinimizeHandle : SlicePausableSearch {

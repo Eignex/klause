@@ -161,9 +161,10 @@ internal class ResumableScoredMinimize(
     private fun publishIncumbent(): MinimizeResult.WithSample {
         val sample = checkNotNull(rules.incumbent)
         val score = rules.incumbentScore
-        params.improvedSolutionSink?.invoke(sample, score)
-        params.onEvent?.invoke(SearchEvent.Incumbent(score))
-        return MinimizeResult.BestFound(sample, score, TerminationReason.BudgetExhausted, sink.snapshot())
+        params.improvedSolutionSink?.invoke(sample, score.value)
+        params.onEvent?.invoke(SearchEvent.Incumbent(score.value))
+        return MinimizeResult.BestFound(sample, score.value, TerminationReason.BudgetExhausted, sink.snapshot(),
+            exactObjective = score.exact)
     }
 
     private fun terminal(result: MinimizeResult): StepEvent {
@@ -177,7 +178,9 @@ internal class ResumableScoredMinimize(
         if (outcome.indeterminate || rules.hasOpenLeaf) return unproved(outcome.stopCause.terminationReason())
         val best = rules.incumbent
         val external = rules.externalCutoff()
-        if (!external.isNaN()) exhaustionBound = minOf(rules.gapFloor, external, rules.incumbentScore)
+        if (!external.value.isNaN()) {
+            exhaustionBound = minOf(rules.gapFloor, external.lowerValue, rules.incumbentScore.lowerValue)
+        }
         // Every model was seen and refused, so the model is feasible all the same.
         if (best == null && rules.sawModel && !rules.readCutoff) return unproved(TerminationReason.SolutionsRejected)
         // A cutoff from outside may have hidden models.
@@ -186,10 +189,12 @@ internal class ResumableScoredMinimize(
         val stats = sink.snapshot()
         if (best == null) return MinimizeResult.Infeasible(outcome.core, stats)
         val score = rules.incumbentScore
-        val gapBound = if (exhaustionBound < score) {
-            params.optimalityGap?.exhaustedBound(score, exhaustionBound)
-        } else null
-        return MinimizeResult.Optimal(best, score, stats, gapBound = gapBound)
+        val gapBound = when {
+            score.exact != null -> rules.exactGapBound()
+            exhaustionBound < score.value -> params.optimalityGap?.exhaustedBound(score.value, exhaustionBound)
+            else -> null
+        }
+        return MinimizeResult.Optimal(best, score.value, stats, gapBound = gapBound, exactObjective = score.exact)
     }
 
     private fun budgetCapped(outcome: SearchOutcome.BudgetCapped): MinimizeResult {
@@ -201,7 +206,8 @@ internal class ResumableScoredMinimize(
         sink.stop()
         val stats = sink.snapshot()
         val best = rules.incumbent ?: return MinimizeResult.Unknown(reason, stats)
-        return MinimizeResult.BestFound(best, rules.incumbentScore, reason, stats)
+        val score = rules.incumbentScore
+        return MinimizeResult.BestFound(best, score.value, reason, stats, exactObjective = score.exact)
     }
 
     override fun close() {

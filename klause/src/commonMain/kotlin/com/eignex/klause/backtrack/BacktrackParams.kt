@@ -200,14 +200,16 @@ data class BacktrackParams(
     /**
      * Shared objective upper bound for branch-and-bound minimization: the search prunes a subtree whose proved
      * objective lower bound is `≥ supplier()`, alongside its own incumbent. An objective known only by its score
-     * needs [com.eignex.klause.solver.objective.BoundedObjective] to prune; its improvements must beat the bound
-     * either way. `null` (default) disables external bound sharing.
+     * needs [com.eignex.klause.solver.objective.BoundedObjective] to prune, or
+     * [com.eignex.klause.solver.objective.ExactObjective.exactLowerBound] where exact scores decide; its
+     * improvements must beat the bound either way. `null` (default) disables external bound sharing.
      */
     val objectiveBoundSupplier: (() -> Double)? = null,
     /**
      * Verified incumbents of the pool [objectiveBoundSupplier] reads, in this search's coordinates. A
      * minimization that holds an objective cutoff row bounds the row, at its search root, by the best of them as
-     * well as its own incumbent, evaluated exactly from the assignment. A search given these reports exhaustion as
+     * well as its own incumbent, evaluated exactly from the assignment. A minimization by exact scores reads a
+     * rational objective beside the rounded bound. A search given these reports exhaustion as
      * a search exhausted under a shared bound, never as optimality. `null` (default) disables it.
      */
     val sharedIncumbents: IncumbentSource<Sample, *>? = null,

@@ -24,6 +24,8 @@ import com.eignex.klause.solver.objective.ObjectiveBox
 import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.solver.objective.OptimalityGap
 import com.eignex.klause.solver.objective.SelectiveObjective
+import com.eignex.klause.solver.objective.WideScore
+import com.eignex.klause.solver.objective.numericalSemantics
 import com.eignex.klause.solver.pipeline.PipelineConfigException
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.result.TerminationReason
@@ -34,6 +36,7 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class PortfolioScoredObjectiveTest {
@@ -57,6 +60,44 @@ class PortfolioScoredObjectiveTest {
         val optimal = assertIs<MinimizeResult.Optimal>(result)
         assertEquals(reference.objective, optimal.objective)
         assertContentEquals(reference.sample.ints, optimal.sample.ints)
+    }
+
+    @Test
+    fun `a mixed pool should prove the exact optimum among scores that tie in binary64`() {
+        val objective = WideScore { productScore(it).toLong() }
+
+        val result = minimize(objective, PortfolioScenario.sequential(Kind.COP))
+
+        val optimal = assertIs<MinimizeResult.Optimal>(result)
+        assertContentEquals(longArrayOf(2, 3), optimal.sample.ints)
+        assertEquals(objective.exact(2L), optimal.exactObjective)
+    }
+
+    @Test
+    fun `an exhausted peer should not close the pool above an exactly better point`() {
+        val objective = WideScore { productScore(it).toLong() }
+        val scorer = ObjectiveScorer.of(objective)
+        val runnerUp = Sample(BooleanArray(0), longArrayOf(3, 2))
+        val found = scripted(scorer, 0, MinimizeResult.BestFound(runnerUp, objective.exact(3L).toDouble(),
+            TerminationReason.BudgetExhausted))
+        val complete = PortfolioWorker.of(
+            "complete", 1, BacktrackSolver(grid).session(), BacktrackParams(randomSeed = 0L), scorer,
+            withBound = { p, supplier -> p.copy(objectiveBoundSupplier = supplier) },
+        ).also { it.controlsObjectiveCutoff = true }
+
+        val result = Portfolio.thompson(listOf(found, complete)).use { it.minimize(ExecutionControl.Never) }
+
+        assertEquals(objective.exact(2L), assertIs<MinimizeResult.Optimal>(result).exactObjective)
+    }
+
+    @Test
+    fun `a pool over a model with a feasibility tolerance should report no exact score`() {
+        val problem = Problem(0, 1, arrayOf(IntDomain(0, 3)), emptyArray(), semantics = numericalSemantics).bake()
+        val workers = PortfolioBuilder.build(problem, PortfolioScenario.sequential(Kind.COP), WideScore())
+
+        val result = Portfolio.thompson(workers).use { it.minimize(ExecutionControl.Never) }
+
+        assertNull(assertIs<MinimizeResult.WithSample>(result).exactObjective)
     }
 
     @Test
