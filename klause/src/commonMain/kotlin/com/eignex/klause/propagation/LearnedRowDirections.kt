@@ -23,12 +23,12 @@ internal class LearnedRowDirections {
     // other representative passed in the bucket, so the caller charges the whole walk.
     fun forEachSameHash(hash: Int, step: () -> Unit, visit: (LearnedIntegerPropagator) -> Boolean): Boolean {
         if (size == 0) return false
-        var row = head(bucketOf(hash))
-        while (row != null && row.row.directionHash != hash) {
+        var group = head(bucketOf(hash))
+        while (group != null && group.row.directionHash != hash) {
             step()
-            row = row.directionNext
+            group = group.directionNext
         }
-        if (row == null) return false
+        var row: LearnedIntegerPropagator = group ?: return false
         while (true) {
             if (visit(row)) return true
             row = row.sameNext ?: return false
