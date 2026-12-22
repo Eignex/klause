@@ -116,14 +116,7 @@ class SearchSession(
         for (literal in raw) {
             if (!acceptsLiteral(literal)) return ComponentResult.Indeterminate
             if (seen.contains(literal xor 1)) return ComponentResult.Consistent
-            if (seen.add(literal)) {
-                if (bindingTop > 0 && isTrueLiteral(literal) && levelOf(literal) <= bindingTop) {
-                    return ComponentResult.Consistent
-                }
-                if (bindingTop == 0 || !isFalseLiteral(literal) || levelOf(literal) > bindingTop) {
-                    normalized.add(literal)
-                }
-            }
+            if (seen.add(literal)) normalized.add(literal)
         }
         val clause = normalized.toIntArray()
         if (clause.isEmpty()) return ComponentResult.Conflict(SearchExplanation(IntArray(0)))
@@ -134,8 +127,15 @@ class SearchSession(
         } finally {
             activeComponent = previous
         }
-        if (inLeafCheck && result is ComponentResult.Consistent) leafStateChanged = true
+        if (inLeafCheck && result is ComponentResult.Consistent && !clause.any(::isTrueLiteral)) {
+            leafStateChanged = true
+        }
         return result
+    }
+
+    override fun requestPropagation() {
+        selfPublicationsPending = true
+        if (inLeafCheck) leafStateChanged = true
     }
 
     internal fun unassignedLemmaBranch(): List<SearchDecision>? {

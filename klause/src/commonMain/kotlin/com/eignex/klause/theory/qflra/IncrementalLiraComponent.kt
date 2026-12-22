@@ -11,6 +11,7 @@ import com.eignex.klause.lp.asFraction
 import com.eignex.klause.lp.bounding.LpEffortProfile
 import com.eignex.klause.lp.bounding.LpPropagator
 import com.eignex.klause.lp.bounding.LpSearchPolicy
+import com.eignex.klause.lp.engine.ExactBasisMetrics
 import com.eignex.klause.lp.engine.ExactLpBounds
 import com.eignex.klause.lp.engine.ExactLpColumn
 import com.eignex.klause.lp.engine.ExactLpEntry
@@ -20,9 +21,13 @@ import com.eignex.klause.lp.engine.ExactLpObjective
 import com.eignex.klause.lp.engine.ExactLpRow
 import com.eignex.klause.lp.engine.ExactLpRowTerms
 import com.eignex.klause.lp.engine.ExactLpSide
+import com.eignex.klause.lp.engine.LpCertificationObserver
+import com.eignex.klause.lp.engine.LpCertifier
+import com.eignex.klause.lp.engine.LpCertifierCost
 import com.eignex.klause.lp.engine.LpClaim
 import com.eignex.klause.lp.engine.LpScopedRow
 import com.eignex.klause.lp.engine.LpSolveContext
+import com.eignex.klause.lp.engine.LpSolveMetrics
 import com.eignex.klause.lp.engine.LpStructuralColumn
 import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.exactMixedEchelonHermite
@@ -30,6 +35,7 @@ import com.eignex.klause.lp.exactMixedTriangularBounds
 import com.eignex.klause.lp.sourceDoubleBoundedSplit
 import com.eignex.klause.lp.sourceEqualityRows
 import com.eignex.klause.simplex.exact.ExactContinuationLimits
+import com.eignex.klause.simplex.exact.ExactContinuationMetrics
 import com.eignex.klause.simplex.exact.ExactDoubleBoundedSplit
 import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.solver.search.ComponentCheck
@@ -48,6 +54,7 @@ import com.eignex.klause.solver.search.SearchExplanation
 import com.eignex.klause.solver.search.SearchIntValue
 import com.eignex.klause.solver.search.SearchModel
 import com.eignex.klause.solver.search.SearchRealValue
+import com.eignex.klause.solver.search.SearchStopCause
 import com.eignex.klause.solver.search.SearchTheoryAtom
 import com.eignex.klause.solver.search.SourceBoundAtom
 import com.eignex.klause.solver.search.SourceBoundPredicate
@@ -110,6 +117,8 @@ class IncrementalLiraComponent :
     private val intBranchLevels = IntArrayList()
 
     private var context: SearchContext? = null
+    private var operationStop = ExecutionControl.Never
+    private val lpStop = LinearOperationCancellation({ operationStop }) { context?.cancelled() == true }
     private var lpInstalled = false
     private var declined = false
     private var closed = false
@@ -128,7 +137,27 @@ class IncrementalLiraComponent :
             )
         },
         solveContext = LpSolveContext.Production,
-        cancellation = ExecutionControl { context?.cancelled() == true },
+        cancellation = lpStop,
+        certificationObserver = object : LpCertificationObserver {
+            override fun observe(certifier: LpCertifier, success: Boolean, cost: LpCertifierCost) {
+                if (cost is LpCertifierCost.Metered) lpStop.charge(cost.work)
+            }
+
+            override fun observeExactInput(accepted: Boolean) = Unit
+
+            override fun observeSolve(metrics: LpSolveMetrics, component: Boolean) {
+                lpStop.charge(metrics.workOps)
+            }
+
+            override fun observeBasisVerification(metrics: ExactBasisMetrics) {
+                lpStop.charge(metrics.work)
+            }
+
+            override fun observeContinuation(metrics: ExactContinuationMetrics) {
+                lpStop.charge(metrics.work)
+            }
+        },
+        onEdit = { work -> lpStop.charge(work) },
     )
 
     /**
@@ -146,6 +175,7 @@ class IncrementalLiraComponent :
         declaredBounds.add(DeclaredColumnBounds(lower, upper, integral = false))
         appendStructuralColumn(lower, upper, integral = false, tag = column)
         dirty = true
+        context?.requestPropagation()
         return realId
     }
 
@@ -166,6 +196,7 @@ class IncrementalLiraComponent :
         declaredBounds.add(DeclaredColumnBounds(lo, hi, integral = true))
         appendStructuralColumn(lo, hi, integral = true, tag = column)
         dirty = true
+        context?.requestPropagation()
         return intId
     }
 
@@ -184,6 +215,7 @@ class IncrementalLiraComponent :
         val normalized = normalizeRelation(terms, op, rhs, strict) ?: return false
         unconditionalRows.add(UnconditionalRow(normalized, assertedDepth = -1))
         dirty = true
+        context?.requestPropagation()
         return true
     }
 
@@ -270,10 +302,14 @@ class IncrementalLiraComponent :
     override fun initialize(context: SearchContext): ComponentResult {
         if (closed || context.cancelled()) return ComponentResult.Indeterminate
         this.context = context
-        if (lp.initialize(context) !is ComponentResult.Consistent) return ComponentResult.Indeterminate
-        if (!ensureLpInstalled()) return ComponentResult.Indeterminate
-        dirty = true
-        return ComponentResult.Consistent
+        return withinOperation(context) {
+            if (lp.initialize(context) !is ComponentResult.Consistent) {
+                return@withinOperation ComponentResult.Indeterminate
+            }
+            if (!ensureLpInstalled()) return@withinOperation ComponentResult.Indeterminate
+            dirty = true
+            ComponentResult.Consistent
+        }
     }
 
     override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult {
@@ -390,16 +426,18 @@ class IncrementalLiraComponent :
     override fun propagate(context: SearchContext): ComponentResult {
         if (closed || declined || context.cancelled()) return ComponentResult.Indeterminate
         this.context = context
-        if (!ensureLpInstalled()) return ComponentResult.Indeterminate
-        if (!lp.atLevel(context.decisionLevel)) return ComponentResult.Indeterminate
-        if (pendingLateRecheck) {
-            pendingLateRecheck = false
-            recheckGuardedAtLevel(context)
+        return withinOperation(context) {
+            if (!ensureLpInstalled()) return@withinOperation ComponentResult.Indeterminate
+            if (!lp.atLevel(context.decisionLevel)) return@withinOperation ComponentResult.Indeterminate
+            if (pendingLateRecheck) {
+                pendingLateRecheck = false
+                recheckGuardedAtLevel(context)
+            }
+            val flushResult = flushPendingToLp(context)
+            if (flushResult !is ComponentResult.Consistent) return@withinOperation flushResult
+            if (!dirty && candidatePoint != null) return@withinOperation ComponentResult.Consistent
+            solveCurrentRelaxation(context)
         }
-        val flushResult = flushPendingToLp(context)
-        if (flushResult !is ComponentResult.Consistent) return flushResult
-        if (!dirty && candidatePoint != null) return ComponentResult.Consistent
-        return solveCurrentRelaxation(context)
     }
 
     override fun nextBranch(context: SearchContext): List<SearchDecision>? {
@@ -411,7 +449,8 @@ class IncrementalLiraComponent :
         val fractional = mostFractionalInteger(point)
         if (fractional < 0) return null
         if (intBranchLevels.size >= LATTICE_REDUCTION_THRESHOLD) {
-            when (val reduced = tryLatticeReduction(context)) {
+            val reduced = withinOperation(context) { tryLatticeReduction(context) }
+            when (reduced) {
                 is LatticeOutcome.Infeasible -> {
                     latticeInfeasible = true
                     return null
@@ -533,8 +572,28 @@ class IncrementalLiraComponent :
             integral = integral,
             tag = tag,
         )
-        if (!lp.append(listOf(LpStructuralColumn(column)), emptyList(), scoped = false)) {
-            declined = true
+        val appendAction = {
+            if (!lp.append(listOf(LpStructuralColumn(column)), emptyList(), scoped = false)) {
+                declined = true
+            }
+        }
+        val activeContext = context
+        if (activeContext != null) withinOperation(activeContext, appendAction) else appendAction()
+    }
+
+    private inline fun <T> withinOperation(context: SearchContext, action: () -> T): T {
+        val previous = operationStop
+        val parent = context.executionControls.cancellation
+        val local = context.executionControls.operationAllowance(parent)
+        operationStop = local
+        lpStop.begin()
+        return try {
+            action()
+        } finally {
+            val localStopped = local() && !parent()
+            lpStop.end()
+            operationStop = previous
+            if (localStopped) context.executionControls.reportStop(SearchStopCause.OperationAllowance)
         }
     }
 
@@ -552,12 +611,14 @@ class IncrementalLiraComponent :
                 SearchAtomPremise.Asserted(SearchDecision.Bool(row.literal)),
                 context.decisionLevel,
             )
+            context.requestPropagation()
         } else if (row.reified) {
             enqueueAssertion(
                 row.relation.complemented(),
                 SearchAtomPremise.Asserted(SearchDecision.Bool(row.literal xor 1)),
                 context.decisionLevel,
             )
+            context.requestPropagation()
         }
     }
 
@@ -878,14 +939,16 @@ class IncrementalLiraComponent :
         for (i in 0 until totalInts) colToCompact[intColumns[i]] = totalReals + i
         val rows = collectActiveInequalities(colToCompact) ?: return LatticeOutcome.Unavailable
         if (rows.isEmpty() || rows.size > MAX_LATTICE_ROWS) return LatticeOutcome.Unavailable
-        val stop = ExecutionControl { context.cancelled() }
-        val budget = SourceLpBudget(solveContext = { LpSolveContext.Production }, onWork = {})
-        val reduction = reduceInequalities(rows, totalReals, totalInts, budget, stop)
+        val budget = SourceLpBudget(
+            solveContext = { LpSolveContext.Production },
+            onWork = { stats -> lpStop.charge(stats.preparationWork + stats.floatWork + stats.continuationWork) },
+        )
+        val reduction = reduceInequalities(rows, totalReals, totalInts, budget, lpStop)
         return when (reduction) {
             ExactLiraReduction.Infeasible -> LatticeOutcome.Infeasible
             ExactLiraReduction.Interrupted -> LatticeOutcome.Unavailable
             is ExactLiraReduction.Bounded -> try {
-                when (val solved = reduction.solver.solve(SearchNode(), emptyList(), stop)) {
+                when (val solved = reduction.solver.solve(SearchNode(), emptyList(), lpStop)) {
                     ExactReducedSearchResult.Infeasible -> LatticeOutcome.Infeasible
                     ExactReducedSearchResult.Interrupted -> LatticeOutcome.Unavailable
                     is ExactReducedSearchResult.Found -> {

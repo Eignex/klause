@@ -1879,6 +1879,7 @@ abstract interface com.eignex.klause.solver.search/SearchContext { // com.eignex
     open fun intUpperBoundPremise(kotlin/Int): com.eignex.klause.solver.search/SearchAtomPremise // com.eignex.klause.solver.search/SearchContext.intUpperBoundPremise|intUpperBoundPremise(kotlin.Int){}[0]
     open fun publish(com.eignex.klause.solver.search/SearchDecision, com.eignex.klause.solver.search/SearchAtomPremise): com.eignex.klause.solver.search/ComponentResult // com.eignex.klause.solver.search/SearchContext.publish|publish(com.eignex.klause.solver.search.SearchDecision;com.eignex.klause.solver.search.SearchAtomPremise){}[0]
     open fun registerAtom(com.eignex.klause.solver.search/SearchTheoryDecision, com.eignex.klause.solver.search/SearchTheoryDecision): com.eignex.klause.solver.search/SearchTheoryAtom? // com.eignex.klause.solver.search/SearchContext.registerAtom|registerAtom(com.eignex.klause.solver.search.SearchTheoryDecision;com.eignex.klause.solver.search.SearchTheoryDecision){}[0]
+    open fun requestPropagation() // com.eignex.klause.solver.search/SearchContext.requestPropagation|requestPropagation(){}[0]
 }
 
 abstract interface com.eignex.klause.solver.search/SearchExecutionAccounting { // com.eignex.klause.solver.search/SearchExecutionAccounting|null[0]
@@ -18481,6 +18482,7 @@ final class com.eignex.klause.solver.search/SearchSession : com.eignex.klause.so
     final fun reasonFor(kotlin/Int): com.eignex.klause.solver.search/SearchExplanation? // com.eignex.klause.solver.search/SearchSession.reasonFor|reasonFor(kotlin.Int){}[0]
     final fun registerAtom(com.eignex.klause.solver.search/SearchTheoryDecision, com.eignex.klause.solver.search/SearchTheoryDecision): com.eignex.klause.solver.search/SearchTheoryAtom? // com.eignex.klause.solver.search/SearchSession.registerAtom|registerAtom(com.eignex.klause.solver.search.SearchTheoryDecision;com.eignex.klause.solver.search.SearchTheoryDecision){}[0]
     final fun requestCancellationPoll() // com.eignex.klause.solver.search/SearchSession.requestCancellationPoll|requestCancellationPoll(){}[0]
+    final fun requestPropagation() // com.eignex.klause.solver.search/SearchSession.requestPropagation|requestPropagation(){}[0]
     final fun resetRootFacts() // com.eignex.klause.solver.search/SearchSession.resetRootFacts|resetRootFacts(){}[0]
     final fun restart(): com.eignex.klause.solver.search/ComponentResult // com.eignex.klause.solver.search/SearchSession.restart|restart(){}[0]
     final fun solve(kotlin/Int, com.eignex.klause.solver.search/SearchSolveParams = ..., com.eignex.klause.solver.search/SearchCandidateHints = ..., com.eignex.klause.solver.search/BooleanBranching = ..., com.eignex.klause.solver.search/SearchRunObserver = ...): com.eignex.klause.solver.search/SearchResult // com.eignex.klause.solver.search/SearchSession.solve|solve(kotlin.Int;com.eignex.klause.solver.search.SearchSolveParams;com.eignex.klause.solver.search.SearchCandidateHints;com.eignex.klause.solver.search.BooleanBranching;com.eignex.klause.solver.search.SearchRunObserver){}[0]

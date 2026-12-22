@@ -275,14 +275,17 @@ internal class SearchLearning(
         learned.finishRetirement(budget)
         var row = learned.next(start - 1L)
         while (row != null) {
-            check(row.reasonCount == 0)
-            if (row.stages and 4 != 0) unlinkAttach(row)
-            removeRecheck(row)
-            learned.retireScoped(row, budget)
-            learned.finishRetirement(budget)
-            lifecycle.note(LearnedKind.Clause, LearnedStage.Retired)
-            ownershipRevision++
-            row = learned.next(row.index.toLong())
+            val nextIndex = row.index.toLong()
+            if (!row.permanent) {
+                check(row.reasonCount == 0)
+                if (row.stages and 4 != 0) unlinkAttach(row)
+                removeRecheck(row)
+                learned.retireScoped(row, budget)
+                learned.finishRetirement(budget)
+                lifecycle.note(LearnedKind.Clause, LearnedStage.Retired)
+                ownershipRevision++
+            }
+            row = learned.next(nextIndex)
         }
         mutationEpoch++
         unitsPending = learned.unitCount > 0

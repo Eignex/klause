@@ -518,6 +518,12 @@ interface SearchContext {
      */
     fun addLemma(lemma: SearchExplanation): ComponentResult = ComponentResult.Indeterminate
 
+    /**
+     * Notify the session that dynamic component state changed and requires another propagation and
+     * leaf-validation pass before the current state can be accepted.
+     */
+    fun requestPropagation() {}
+
     /** Boolean name of a source Boolean or a registered assertion owned by this session. */
     fun atomLiteral(decision: SearchDecision): Int? = (decision as? SearchDecision.Bool)?.literal
 

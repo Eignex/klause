@@ -174,7 +174,7 @@ internal class SharedLearnedStore(private val charge: (Long) -> Unit) {
 
     // Retires a row learned under a binding that has ended, a unit included; nothing may still cite it as a reason.
     fun retireScoped(row: Row, budget: SharedReclamationBudget) {
-        if (row.permanent) unlinkPermanent(row)
+        check(!row.permanent) { "permanent root-valid lemmas are not retired when a binding ends" }
         if (row.attached && checkNotNull(row.literals).size == 1) {
             var previous: Row? = null
             var unit = firstUnit

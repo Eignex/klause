@@ -1036,4 +1036,45 @@ class SearchSessionTest {
 
         assertIs<SearchResult.Exhausted>(session.solve(numBoolVars = 1))
     }
+
+    @Test
+    fun `repeating an already satisfied lemma during leaf check should produce a model`() {
+        var checks = 0
+        val component = object : SearchComponent {
+            override fun check(context: SearchContext): ComponentCheck {
+                checks++
+                if (checks > 4) return ComponentCheck.Indeterminate
+                val result = context.addLemma(SearchExplanation(intArrayOf(Lit.make(0, true))))
+                return if (result is ComponentResult.Conflict) {
+                    ComponentCheck.Infeasible(result.explanation)
+                } else {
+                    ComponentCheck.Feasible
+                }
+            }
+        }
+        val session = SearchSession(listOf(component), atoms = SearchAtomRegistry(sourceBooleanCount = 1))
+        assertIs<ComponentResult.Consistent>(session.initialize())
+
+        val satisfied = assertIs<SearchResult.Satisfied>(session.solve(numBoolVars = 1))
+        assertEquals(true, satisfied.model.valueOf(SearchBoolValue(0)))
+        assertTrue(checks <= 2)
+    }
+
+    @Test
+    fun `permanent lemma added during a repair binding should survive ending the binding`() {
+        val session = SearchSession(emptyList(), atoms = SearchAtomRegistry(sourceBooleanCount = 2))
+        assertIs<ComponentResult.Consistent>(session.initialize())
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
+        session.beginBindingScope()
+        val aux = assertNotNull(session.allocateBoolean())
+        assertIs<ComponentResult.Consistent>(
+            session.addLemma(SearchExplanation(intArrayOf(Lit.make(0, false), Lit.make(aux, true)))),
+        )
+        session.popTo(0)
+        session.endBindingScope()
+
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
+        assertIs<ComponentResult.Consistent>(session.propagate())
+        assertEquals(true, session.boolValue(aux))
+    }
 }

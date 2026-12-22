@@ -12,12 +12,15 @@ import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchExactIntValue
 import com.eignex.klause.solver.search.SearchExactRealValue
+import com.eignex.klause.solver.search.SearchExecutionControlAdapter
 import com.eignex.klause.solver.search.SearchExplanation
 import com.eignex.klause.solver.search.SearchIntValue
 import com.eignex.klause.solver.search.SearchRealValue
 import com.eignex.klause.solver.search.SearchResult
 import com.eignex.klause.solver.search.SearchSession
 import com.eignex.klause.solver.search.SourceBoundTerm
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
@@ -292,6 +295,50 @@ class IncrementalLiraComponentTest {
             val yv = assertNotNull(result.model.valueOf(SearchExactRealValue(SourceRealId(y))))
             assertEquals(bigIntOf(2), xv)
             assertTrue(yv > BigFraction.of(2L, 1L) && yv < BigFraction.of(5L, 2L))
+        }
+    }
+
+    @Test
+    fun `dynamic row added by a later peer during leaf check should invalidate the cached leaf`() {
+        IncrementalLiraComponent().use { lira ->
+            val x = lira.addIntVariable(lower = bigIntOf(0), upper = bigIntOf(0))
+            var added = false
+            val peer = object : SearchComponent {
+                override fun check(context: SearchContext): ComponentCheck {
+                    if (!added) {
+                        added = true
+                        assertTrue(lira.addRow(listOf(intTerm(x, 1)), LinearOp.GE, BigFraction.ONE))
+                    }
+                    return ComponentCheck.Feasible
+                }
+            }
+            val session = SearchSession(listOf(lira, peer), atoms = SearchAtomRegistry(0))
+            assertIs<ComponentResult.Consistent>(session.initialize())
+
+            assertIs<SearchResult.Exhausted>(session.solve(0))
+        }
+    }
+
+    @Test
+    fun `incremental arithmetic should charge LP work against caller execution controls`() {
+        IncrementalLiraComponent().use { lira ->
+            val x = lira.addRealVariable()
+            val y = lira.addRealVariable()
+            assertTrue(lira.addRow(listOf(realTerm(x, 1), realTerm(y, 1)), LinearOp.GE, BigFraction.ONE))
+            assertTrue(lira.addRow(listOf(realTerm(x, 1), realTerm(y, -1)), LinearOp.LE, BigFraction.ZERO))
+
+            var spent = 0L
+            val control = ExecutionControl(accounting = WorkMeter { spent += it })
+            val controls = SearchExecutionControlAdapter(control)
+            val session = SearchSession(
+                listOf(lira),
+                cancellation = control,
+                atoms = SearchAtomRegistry(0),
+                executionControls = controls,
+            )
+            assertIs<ComponentResult.Consistent>(session.initialize())
+            assertIs<SearchResult.Satisfied>(session.solve(0))
+            assertTrue(spent > 0L)
         }
     }
 
