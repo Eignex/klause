@@ -35,6 +35,27 @@ class ExactFactorComparisonTest {
     }
 
     @Test
+    fun `a strict integer complement should tighten to its neighbouring integer`() {
+        val form = LinearRow.ofInts(intArrayOf(0, 1), longArrayOf(2L, -1L), LinearOp.LE, 5L).exactForm(0)
+
+        val tightened = form.comparison(false) { error("no Boolean input") }.integerTightened()
+
+        assertEquals(LinearOp.GE, tightened.op)
+        assertFalse(tightened.strict)
+        assertEquals(BigFraction.ofLong(6), tightened.bound)
+    }
+
+    @Test
+    fun `a strict comparison over a real should stay strict`() {
+        val row = LinearRow.ofColumns(intArrayOf(), intArrayOf(0),
+            RealConstants(RealConsts(doubleArrayOf()), RealConsts(doubleArrayOf(2.0)), 3.0, true), LinearOp.LE)
+
+        val comparison = row.exactForm(1).comparison(true) { error("no Boolean input") }
+
+        assertSame(comparison, comparison.integerTightened())
+    }
+
+    @Test
     fun `comparisons should use current Boolean contributions`() {
         val row = TaggedLinearRow(intArrayOf(Term.ofLit(Lit.make(0, true)), Term.ofRealVar(0)),
             RealConstants(RealConsts(doubleArrayOf(2.0)), RealConsts(doubleArrayOf(1.0)), 3.0, false), LinearOp.LE)
