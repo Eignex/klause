@@ -419,9 +419,12 @@ internal class NlLowerer(
             validateNumericalCoordinates(numericalLogicalOperands(row.formula), definitions)
             NlNumericalLogicalRow(row.formula, definitions)
         }
-        val definitions = common.mapValues { (_, definition) ->
+        val requiredCommons = requiredCommonIds(bounds)
+        val definitions = LinkedHashMap<Int, NlNumericalExpression>(requiredCommons.size)
+        for ((id, definition) in common) {
+            if (id !in requiredCommons) continue
             cancellation.polynomialSourceCheckpoint(1L)
-            definition.numericalPolynomial()
+            definitions[id] = definition.numericalPolynomial()
         }
         val constrainedBodies = LinkedHashMap<Int, NlNumericalExpression>()
         val complementaryRows = LinkedHashMap<Int, NlComplementarity>()
@@ -440,6 +443,42 @@ internal class NlLowerer(
             objectiveExpression?.numericalPolynomial(),
         )
         return NlLoweredSource(source, objective = null, sense = document.objectiveSense)
+    }
+
+    // Match witness checking by collecting common references from active syntax before expression folding.
+    private fun requiredCommonIds(bounds: List<NlBounds>): Set<Int> {
+        if (document.commonRecords.isEmpty()) return emptySet()
+        val required = HashSet<Int>()
+        val pending = ArrayDeque<NlSyntaxExpr>()
+        fun visit(expr: NlSyntaxExpr) {
+            pending.addLast(expr)
+            while (pending.isNotEmpty()) {
+                cancellation.polynomialSourceCheckpoint(1L)
+                when (val node = pending.removeLast()) {
+                    is NlSyntaxExpr.Const -> Unit
+                    is NlSyntaxExpr.Var -> if (node.id in header.variables until commonLimit) required.add(node.id)
+                    is NlSyntaxExpr.Op -> node.operands.forEach(pending::addLast)
+                }
+            }
+        }
+        for ((index, expr) in document.bodyRecords) {
+            val sides = bounds[index]
+            if (sides.lower != null || sides.upper != null || sides.complementarity != null) visit(expr)
+        }
+        for (expr in document.logicalRecords.values) visit(expr)
+        document.objectiveRecord?.let(::visit)
+        // Common definitions only reference earlier definitions, so a reverse pass captures transitive uses.
+        for (record in document.commonRecords.asReversed()) {
+            cancellation.polynomialSourceCheckpoint(1L)
+            if (record.id !in required) continue
+            visit(record.body)
+            for (term in record.affine) {
+                if (term.coefficient != SemanticRational.ZERO && term.column in header.variables until commonLimit) {
+                    required.add(term.column)
+                }
+            }
+        }
+        return required
     }
 
     private fun capturePolynomial(

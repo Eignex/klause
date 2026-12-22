@@ -1241,4 +1241,34 @@ class AmplNlTest {
         assertIs<AmplNlWitnessCheck.Rejected>(AmplNl.checkWitness(source, doubleArrayOf(-1.0)))
         assertEquals(LinearSourceConclusion.UNSATISFIABLE, solveNumericalSource(source))
     }
+
+    @Test
+    fun `numerical solving should retain common expressions referenced inside folded active powers`() {
+        val source = """
+            g3 1 1 0
+             1 1 0 0 0
+             1 0
+             0 0
+             1 0 0
+             0 0 0 1
+             0 0 0 0 0
+             0 0
+             0 0
+             0 0 0 1 0
+            V1 0 1
+            o43
+            v0
+            C0
+            o5
+            v1
+            n0
+            r
+            4 1
+            b
+            4 -1
+        """.trimIndent()
+
+        assertIs<AmplNlWitnessCheck.Rejected>(AmplNl.checkWitness(source, doubleArrayOf(-1.0)))
+        assertEquals(LinearSourceConclusion.UNSATISFIABLE, solveNumericalSource(source))
+    }
 }

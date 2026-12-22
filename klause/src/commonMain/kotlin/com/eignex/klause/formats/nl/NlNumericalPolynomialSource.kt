@@ -7,7 +7,6 @@ import com.eignex.klause.ir.LinearSourcePredicate
 import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.LinearSourceRow
 import com.eignex.klause.ir.LinearSourceTerm
-import com.eignex.klause.ir.PolynomialDistinct
 import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialRelation
@@ -46,8 +45,7 @@ internal class NlNumericalPolynomialSource(
         val lifting = PolynomialQuadraticLifting(graph, stop)
         val declared = source.variableValues.size
         val captured = HashMap<Int, Int>()
-        val required = requiredDefinitions(stop)
-        val shared = sharedGuards(required, stop)
+        val shared = sharedGuards(stop)
         val activations = HashMap<NlEvaluationGuard, Int>()
         val retainedPredicates = HashMap<NlEvaluationGuard, LinearSourceExtension.Logical>()
         val extensions = ArrayList<LinearSourceExtension>()
@@ -203,9 +201,7 @@ internal class NlNumericalPolynomialSource(
             captureDefinitions(number.definitions)
             return capture(combineNlTerms(number.expression, terms))
         }
-        for ((id, definition) in definitions) {
-            if (id in required) captured[id] = lifting.coordinate(captureNumber(definition))
-        }
+        for ((id, definition) in definitions) captured[id] = lifting.coordinate(captureNumber(definition))
         for (row in logicalRows) captureDefinitions(row.definitions)
         extensions += logicalRows.map { it.formula }.liftLogicalSource(::capture, ::isRealColumn, stop)
         val rows = source.rowValues.mapIndexed { index, row ->
@@ -240,33 +236,10 @@ internal class NlNumericalPolynomialSource(
         null
     }
 
-    private fun requiredDefinitions(stop: ExecutionControl): Set<Int> {
-        if (definitions.isEmpty()) return emptySet()
-        val collector = RequiredCommonCollector(definitions, stop)
-        for ((index, row) in source.rowValues.withIndex()) {
-            stop.polynomialSourceCheckpoint(1L)
-            if (index !in complementaryRows && row.lower == null && row.upper == null) continue
-            bodies[index]?.let(collector::visitNumber)
-        }
-        for (row in logicalRows) {
-            stop.polynomialSourceCheckpoint(1L)
-            collector.visitFormula(row.formula)
-            collector.visitDefinitions(row.definitions)
-        }
-        objective?.let(collector::visitNumber)
-        return collector.finish()
-    }
-
-    private fun sharedGuards(required: Set<Int>, stop: ExecutionControl): Set<NlEvaluationGuard> {
+    private fun sharedGuards(stop: ExecutionControl): Set<NlEvaluationGuard> {
         val scopes = sequenceOf(
-            definitions.entries.asSequence()
-                .filter { it.key in required }
-                .flatMap { it.value.definitions.asSequence() },
-            bodies.entries.asSequence()
-                .filter { (id, _) ->
-                    id in complementaryRows || source.rowValues[id].let { it.lower != null || it.upper != null }
-                }
-                .flatMap { it.value.definitions.asSequence() },
+            definitions.values.asSequence().flatMap { it.definitions.asSequence() },
+            bodies.values.asSequence().flatMap { it.definitions.asSequence() },
             logicalRows.asSequence().flatMap { it.definitions.asSequence() },
             objective?.definitions.orEmpty().asSequence(),
         ).flatten()
@@ -286,101 +259,6 @@ internal class NlNumericalPolynomialSource(
 }
 
 internal class NlEvaluationGuard(val condition: PolynomialRealFormula, val parent: NlEvaluationGuard?)
-
-private class RequiredCommonCollector(
-    private val definitions: Map<Int, NlNumericalExpression>,
-    private val stop: ExecutionControl,
-) {
-    private val required = HashSet<Int>()
-    private val pending = ArrayDeque<Int>()
-    private val expressions = ArrayDeque<PolynomialExpression>()
-    private val formulas = ArrayDeque<PolynomialRealFormula>()
-    private val visitedExpressions = HashSet<PolynomialExpression>()
-    private val visitedFormulas = HashSet<PolynomialRealFormula>()
-    private val visitedGuards = HashSet<NlEvaluationGuard>()
-
-    fun visitNumber(number: NlNumericalExpression) {
-        visitExpression(number.expression)
-        visitDefinitions(number.definitions)
-    }
-
-    fun visitExpression(expression: PolynomialExpression) {
-        if (visitedExpressions.add(expression)) expressions.addLast(expression)
-    }
-
-    fun visitFormula(formula: PolynomialRealFormula) {
-        if (visitedFormulas.add(formula)) formulas.addLast(formula)
-    }
-
-    fun visitDefinitions(list: List<NlNumericalDefinition>) {
-        for (definition in list) {
-            stop.polynomialSourceCheckpoint(1L)
-            definition.operands.forEach(::visitExpression)
-            if (definition is NlNumericalDefinition.Partial) visitGuard(definition.activeWhen)
-            when (definition) {
-                is NlNumericalDefinition.Domain -> visitFormula(definition.condition)
-                is NlNumericalDefinition.Selection -> visitFormula(definition.condition)
-                is NlNumericalDefinition.Atan2 -> {
-                    definition.negativeZeroOrdinate?.let(::visitFormula)
-                    definition.negativeZeroAbscissa?.let(::visitFormula)
-                }
-                else -> Unit
-            }
-        }
-    }
-
-    private fun visitGuard(guard: NlEvaluationGuard?) {
-        var current = guard
-        while (current != null && visitedGuards.add(current)) {
-            stop.polynomialSourceCheckpoint(1L)
-            visitFormula(current.condition)
-            current = current.parent
-        }
-    }
-
-    fun finish(): Set<Int> {
-        while (pending.isNotEmpty() || formulas.isNotEmpty() || expressions.isNotEmpty()) {
-            while (pending.isNotEmpty()) definitions[pending.removeLast()]?.let(::visitNumber)
-            drainFormulas()
-            drainExpressions()
-        }
-        return required
-    }
-
-    private fun drainFormulas() {
-        while (formulas.isNotEmpty()) {
-            stop.polynomialSourceCheckpoint(1L)
-            when (val node = formulas.removeLast()) {
-                is PolynomialRealFormula.Constant -> Unit
-                is PolynomialRealFormula.Not -> visitFormula(node.operand)
-                is PolynomialRealFormula.And -> node.operands.forEach(::visitFormula)
-                is PolynomialRealFormula.Or -> node.operands.forEach(::visitFormula)
-                is PolynomialRealFormula.Atom -> {
-                    visitExpression(node.left)
-                    visitExpression(node.right)
-                }
-                is PolynomialDistinct -> node.operands.forEach(::visitExpression)
-                else -> Unit
-            }
-        }
-    }
-
-    private fun drainExpressions() {
-        while (expressions.isNotEmpty()) {
-            stop.polynomialSourceCheckpoint(1L)
-            when (val node = expressions.removeLast()) {
-                is PolynomialExpression.Constant -> Unit
-                is PolynomialExpression.Variable -> {
-                    val id = node.id.index
-                    if (id in definitions && required.add(id)) pending.addLast(id)
-                }
-                is PolynomialExpression.Power -> visitExpression(node.base)
-                is PolynomialExpression.Product -> node.operands.forEach(::visitExpression)
-                is PolynomialExpression.Sum -> node.operands.forEach(::visitExpression)
-            }
-        }
-    }
-}
 
 internal data class NlNumericalExpression(
     val expression: PolynomialExpression,
