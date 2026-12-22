@@ -462,6 +462,7 @@ internal class NativeSatState(
         }
         state.work += learnedPayloads.admissionWork(lits.size, ownedLiterals)
         learnedPayloads.add(lits, ownedLiterals)
+        state.checkBindingCurrent()
         state.work += metadata.admissionWork
         check(state.nextLearnedAdmissionKey < Long.MAX_VALUE)
         metadata.add(lbd, permanent, origin, state.nextLearnedAdmissionKey++)
@@ -849,14 +850,26 @@ internal class NativeSatState(
         else capIndex?.invalidateRetiredHandle(index)
     }
 
-    // Retires every own derivation admitted from [start] on, units and rows awaiting a recheck included. The caller
+    // Learned index of the first row admitted under the binding in force, or -1 outside one. [forget] keeps it on the
+    // first surviving row admitted under the binding.
+    private var bindingFloor = -1
+
+    internal fun beginBindingScope() {
+        check(bindingFloor < 0)
+        bindingFloor = learnedCount
+    }
+
+    // Retires every own derivation admitted under the binding, units and rows awaiting a recheck included. The caller
     // has retracted every level at which one of them could be a reason.
-    internal fun retireAdmittedSince(start: Long) {
+    internal fun endBindingScope() {
+        val floor = bindingFloor
+        if (floor < 0) return
+        bindingFloor = -1
         val budget = ReclamationPreparation(Long.MAX_VALUE, Long.MAX_VALUE, { false }) { state.work += it }
         var units = false
         withOwnershipBudget(budget) {
             var index = learnedCount - 1
-            while (index >= 0 && metadata.admission(index) >= start) {
+            while (index >= floor) {
                 state.work++
                 if (!retiredOf(index) && metadata[index, NativeLearnedMetadata.PERMANENT] == 0 &&
                     metadata[index, NativeLearnedMetadata.ORIGIN] == OWN_ORIGIN
@@ -997,12 +1010,16 @@ internal class NativeSatState(
         state.work += learnedCount
         var survivors = 0
         var retiredSurvivors = false
+        var floorSurvivors = -1
         for (i in 0 until learnedCount) {
             state.work++
+            if (i == bindingFloor) floorSurvivors = survivors
             remap[i] = if (retained[i]) survivors++ else -1
             if (retained[i] && retiredOf(i)) retiredSurvivors = true
         }
         if (survivors == learnedCount) return
+        if (bindingFloor >= learnedCount) floorSurvivors = survivors
+        if (bindingFloor >= 0) bindingFloor = floorSurvivors
         state.work += state.selectedRetirements.remapWork
         state.selectedRetirements.remap(remap)
 

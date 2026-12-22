@@ -311,6 +311,7 @@ class SearchSession(
 
     /** Assert [decision], then run a shared propagation round. */
     fun push(decision: SearchDecision): ComponentResult {
+        checkBindingCurrent()
         lastPushCreatedLevel = false
         return recordAndDispatch(decision, source = null)
     }
@@ -422,6 +423,7 @@ class SearchSession(
 
     private fun retractTo(decisionLevel: Int) {
         if (decisionLevel == this.decisionLevel) return
+        if (bindingTop > 0 && decisionLevel < bindingTop) bindingStale = true
         trail.retractTo(decisionLevel, if (learning.hasReasons) learnedUnassignments else unassignListener)
         learning.onRetraction(trail.boolTrail.size)
         singleComponent?.retract(decisionLevel) ?: components.forEach { it.retract(decisionLevel) }
@@ -429,6 +431,7 @@ class SearchSession(
 
     /** Run all components until each has observed the current shared state once. */
     fun propagate(): ComponentResult {
+        checkBindingCurrent()
         while (true) {
             selfPublicationsPending = false
             while (trail.pendingAssertions.isNotEmpty()) {
@@ -865,6 +868,7 @@ class SearchSession(
     }
 
     private fun learn(literals: IntArray) {
+        checkBindingCurrent()
         if (bindingTop == 0) {
             learning.learn(literals, this)
             return
@@ -881,6 +885,14 @@ class SearchSession(
     internal var bindingTop = 0
         private set
 
+    // Set when a retraction removes a binding level while the scope is still open. Analysis would then drop literals
+    // that are not binding facts, so nothing may propagate, assert or learn until the scope ends.
+    private var bindingStale = false
+
+    private fun checkBindingCurrent() {
+        check(!bindingStale) { "a retraction removed the binding while its scope was open" }
+    }
+
     internal fun beginBindingScope() {
         check(bindingTop == 0 && decisionLevel > 0)
         bindingTop = decisionLevel
@@ -892,6 +904,7 @@ class SearchSession(
         if (bindingTop == 0) return
         check(decisionLevel < bindingTop)
         bindingTop = 0
+        bindingStale = false
         learning.endBindingScope()
     }
 

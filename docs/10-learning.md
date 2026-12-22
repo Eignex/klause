@@ -162,11 +162,15 @@ the binding holds, LP nogoods and reduced-cost fixings, take the same treatment.
 own object admitted under the binding, clause, unit, pseudo-Boolean or integer row,
 native or shared, holds only under it. Ending the binding first retracts to a shared
 level whose native level lies below the top, so no reason names such an object, then
-retires them all in one pass back from the newest admission key. Peer imports,
-structural channeling, permanent rows and the cutoff row with its bound stay, as does
-everything admitted before the first binding. A binding that adds no native level
-conditions nothing. While a binding holds, the search exports no clause and publishes
-no LP nogood; it keeps importing.
+retires them all in one pass from the newest object down to the first index admitted
+under the binding. Each store records that index when the binding begins; compaction,
+the only renumbering, moves it with the rows. A retraction below the top while the
+binding holds would leave analysis dropping literals that are not binding facts, so the
+session rejects any propagation, assertion or learning between such a retraction and
+the end of the binding. Peer imports, structural channeling, permanent rows and the
+cutoff row with its bound stay, as does everything admitted before the first binding. A
+binding that adds no native level conditions nothing. While a binding holds, the search
+exports no clause and publishes no LP nogood; it keeps importing.
 
 Retraction removes assignments, not admitted deductions. Learned units and objects
 whose implications retract are examined again after undo. Pending attachments survive

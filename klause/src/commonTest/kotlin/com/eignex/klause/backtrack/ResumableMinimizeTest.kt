@@ -848,6 +848,29 @@ class ResumableMinimizeTest {
     }
 
     @Test
+    fun `a unit learned under one neighbourhood should not hold in the next`() {
+        val problem = Problem(3, 0, emptyArray(), arrayOf<Factor>(
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(2, true))),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(2, false))),
+        )).bake()
+        for (native in listOf(false, true)) {
+            val params = BacktrackParams(randomSeed = 0L, nativeSat = native, variableSelector = InputOrder,
+                valueSelector = IndomainMax, objectiveBoundSupplier = { Double.POSITIVE_INFINITY })
+
+            ResumableMinimize(BacktrackSolver(problem), LinearObjective(longArrayOf(0, -1, 0)), params,
+                pausable = false, rebindable = true).use {
+                it.rebind(Assumptions.None.withBool(0, true), 100_000L)
+                val first = it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {}
+                assertEquals(0.0, assertIs<MinimizeResult.BestFound>(first).objective)
+                it.rebind(Assumptions.None.withBool(0, false), 100_000L)
+                val found = it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {}
+
+                assertEquals(-1.0, assertIs<MinimizeResult.BestFound>(found).objective, "nativeSat=$native")
+            }
+        }
+    }
+
+    @Test
     fun `a repair should reach the optimum its neighbourhood admits past a clause learned above the binding`() {
         val problem = Problem(4, 0, emptyArray(), arrayOf<Factor>(
             Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true), Lit.make(3, true))),

@@ -345,8 +345,17 @@ class PropagationState private constructor(
     // under the binding. Zero outside a binding, where the root alone plays that part.
     internal var bindingTop = 0
 
-    // Admission key of the first row admitted under the binding in force, or -1 outside one.
-    internal var bindingAdmissionStart = -1L
+    // General-store index of the first row admitted under the binding in force, or -1 outside one. Compaction is the
+    // only renumbering, and it keeps the index on the first surviving row admitted under the binding.
+    internal var bindingLearnedFloor = -1
+
+    // Set when a retraction removes a binding level while the scope is still open. Analysis would then drop literals
+    // that are not binding facts, so nothing may propagate, assert or learn until the scope ends.
+    internal var bindingStale = false
+
+    internal fun checkBindingCurrent() {
+        check(!bindingStale) { "a retraction removed the binding while its scope was open" }
+    }
 
     // Learned index of the session's objective cutoff row, or -1. Every index up to it survives compaction.
     internal var objectiveCutoffIndex = -1
@@ -1093,6 +1102,7 @@ class PropagationState private constructor(
         cancellation: ExecutionControl = ExecutionControl.Never,
         skipExpensiveBake: Boolean = false,
     ): IntArray? {
+        checkBindingCurrent()
         val start = monotonicNanos()
         finiteWork.cancellation = cancellation
         try {
@@ -1106,6 +1116,7 @@ class PropagationState private constructor(
     }
 
     internal fun inprocessingFixpoint(initialFactor: Int, cancellation: ExecutionControl): IntArray? {
+        checkBindingCurrent()
         val start = monotonicNanos()
         val previousFloor = cancelFloor
         cancelFloor = 0
