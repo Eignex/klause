@@ -59,3 +59,55 @@ internal fun NlLine.readBounds(code: Int, exact: Boolean): NlBounds? = when (cod
     }
     else -> null
 }
+
+// `k` lists cumulative column counts and `K` individual ones; neither affects the point set.
+internal fun NlRecords.skipColumnCounts(record: NlLine, header: NlHeader) {
+    record.size(1)
+    val count = record.taggedInt()
+    if (count != header.variables - 1 || count < 0) record.error("invalid Jacobian column count")
+    repeat(count) {
+        val size = read("Jacobian column size", NlRecordKind.WORD)
+        size.size(1)
+        size.longCount(0)
+    }
+}
+
+internal fun NlRecords.skipGuess(record: NlLine, header: NlHeader, exact: Boolean) {
+    record.size(1)
+    val limit = if (record.tag == 'x') header.variables else header.rows
+    val count = record.taggedInt()?.takeIf { it in 0..limit } ?: record.error("invalid number of initial guesses")
+    repeat(count) {
+        val guess = read("initial guess", NlRecordKind.TERM)
+        guess.size(2)
+        guess.index(0, limit)
+        guess.fraction(1, exact)
+    }
+}
+
+// These suffixes only guide search. Any other one, such as an SOS declaration, can change the feasible set.
+internal fun NlLine.isAdvisorySuffix(): Boolean {
+    size(3)
+    return fields[2] in ADVISORY_SUFFIXES
+}
+
+internal fun NlRecords.skipSuffix(record: NlLine, header: NlHeader, exact: Boolean) {
+    record.size(3)
+    val kind = record.taggedInt()?.takeIf { it in 0..7 } ?: record.error("invalid suffix kind")
+    val limit = when (kind and 3) {
+        0 -> header.variables
+        1 -> header.rows + header.logicalRows
+        2 -> header.objectives
+        else -> 1
+    }
+    val valueKind = if (kind and 4 == 0) NlRecordKind.INTEGER_TERM else NlRecordKind.TERM
+    repeat(record.count(1)) {
+        val entry = read("suffix value", valueKind)
+        entry.size(2)
+        entry.index(0, limit)
+        entry.fraction(1, exact)
+    }
+}
+
+private fun NlLine.taggedInt(): Int? = fields.first().substring(1).toIntOrNull()
+
+private val ADVISORY_SUFFIXES = setOf("priority", "direction", "sstatus")

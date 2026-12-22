@@ -167,19 +167,16 @@ internal object AmplNlWitnessChecker {
                 }
                 'r' -> rowBounds = readBoundBlock(header.rows, isRow = true)
                 'b' -> varBounds = readBoundBlock(header.variables, isRow = false)
-                'k' -> {
+                'k', 'K' -> {
                     hasColumnCounts = true
-                    val cnt = rec.fields.first().substring(1).toIntOrNull() ?: 0
-                    repeat(cnt) { records.read("column count", NlRecordKind.WORD) }
+                    records.skipColumnCounts(rec, header)
                 }
-                'x', 'd' -> {
-                    val cnt = rec.fields.first().substring(1).toIntOrNull() ?: 0
-                    repeat(cnt) { records.read("initial guess", NlRecordKind.TERM) }
-                }
+                'x', 'd' -> records.skipGuess(rec, header, exact = false)
                 'S' -> {
-                    val cnt = rec.count(1)
-                    val kind = if ((rec.count(0) and 4) == 0) NlRecordKind.INTEGER_TERM else NlRecordKind.TERM
-                    repeat(cnt) { records.read("suffix", kind) }
+                    if (!rec.isAdvisorySuffix()) {
+                        return AmplNlWitnessCheck.Unsupported("unsupported NL suffix '${rec.fields[2]}'")
+                    }
+                    records.skipSuffix(rec, header, exact = false)
                 }
                 'F' -> return AmplNlWitnessCheck.Unsupported("external NL functions are not supported")
                 else -> return AmplNlWitnessCheck.Unsupported("unsupported NL section '${rec.tag}'")
@@ -643,7 +640,7 @@ internal object AmplNlWitnessChecker {
             },
             leaf = { line, coefficient ->
                 when {
-                    coefficient || line.tag == 'n' -> {
+                    coefficient || line.tag in "nsl" -> {
                         val value = line.taggedFraction(exact = false).toDouble()
                         DirectExpr.Const(value, value == 0.0 && line.taggedNegative())
                     }
