@@ -288,6 +288,17 @@ internal class ReginGraphScratch {
         }
         return adjBuf to radjBuf
     }
+
+    fun forwardBuffers(total: Int): Array<IntArrayList> {
+        if (adjBuf.size < total) {
+            val oldA = adjBuf
+            val oldR = radjBuf
+            adjBuf = Array(total) { if (it < oldA.size) oldA[it] else IntArrayList() }
+            radjBuf = Array(total) { if (it < oldR.size) oldR[it] else IntArrayList() }
+        }
+        for (i in 0 until total) adjBuf[i].clear()
+        return adjBuf
+    }
 }
 
 // Matching and SCC labels on the undo trail, so a backtrack restores them in O(changes). Variable i is
