@@ -2826,18 +2826,15 @@ class ExactLiraSearchComponent internal constructor(
                 val rows = agreementSourceRows(context)
                 if (rows != null) {
                     val refuted = completeFloatCandidate(retained, rows)
-                    if (refuted != null) {
-                        refutedLeaf(refuted, rows, context)?.let {
-                            outcome = it
-                            smtStats?.observeConflict(it.explanation)
-                            observeCompleteStage("INTEGER_GUESS_CONFLICT")
-                            return null
-                        }
-                    }
+                    if (refuted != null && refuteLeaf(refuted, rows, context, "INTEGER_GUESS_CONFLICT")) return null
                     if (candidate == null && !operationStop()) {
+                        var contradiction: RefutedIntegerGuess? = null
                         candidate = recoverRelaxationPoint(
                             model.numRealVars + model.numIntVars, retained, rows, lpStop, ::observeCompleteStage,
-                        )
+                        ) { contradiction = it }
+                        contradiction?.let {
+                            if (refuteLeaf(it, rows, context, "RELAXATION_CONFLICT")) return null
+                        }
                     }
                     if (candidate == null && refuted != null && !operationStop()) {
                         excludeGuess(refuted, context)?.let { return it }
@@ -2939,6 +2936,19 @@ class ExactLiraSearchComponent internal constructor(
             onRefuted = { refuted = it },
         )
         return refuted
+    }
+
+    private fun refuteLeaf(
+        refuted: RefutedIntegerGuess,
+        rows: List<ExactRationalInequality>,
+        context: SearchContext,
+        stage: String,
+    ): Boolean {
+        val conflict = refutedLeaf(refuted, rows, context) ?: return false
+        outcome = conflict
+        smtStats?.observeConflict(conflict.explanation)
+        observeCompleteStage(stage)
+        return true
     }
 
     // The guessed integers are not premises. The leaf is refuted only when its live integer bounds alone keep the

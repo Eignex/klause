@@ -162,7 +162,7 @@ internal class RefutedIntegerGuess(
 )
 
 // Re-adding the original rows makes the consequence independent of the elimination that proposed the multipliers.
-private fun refuteIntegerGuess(
+internal fun refuteIntegerGuess(
     combination: FalseRowCombination,
     rows: List<ExactRationalInequality>,
     realColumns: Int,

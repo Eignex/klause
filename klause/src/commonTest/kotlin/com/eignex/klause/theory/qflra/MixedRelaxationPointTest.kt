@@ -35,12 +35,50 @@ class MixedRelaxationPointTest {
     }
 
     @Test
-    fun `a float optimum of contradictory rows should not supply a point`() {
-        val gap = BigFraction.of(999_999_999L, 1_000_000_000L)
-        val rows = listOf(exactColumnLower(0, BigFraction.ONE), exactColumnUpper(0, gap))
+    fun `a tiny coordinate should not be pinned to the bound it nearly meets`() {
+        val modulus = BigFraction.ofLong(1L shl 32)
+        val rows = listOf(
+            exactColumnLower(1, BigFraction.ZERO),
+            exactColumnLower(0, BigFraction.ONE),
+            ExactRationalInequality(intArrayOf(0, 1), listOf(BigFraction.ONE, modulus.negated()), BigFraction.ZERO),
+        )
+        val primal = doubleArrayOf(1.0, 1.0 / (1L shl 32))
 
-        val point = recoverRelaxationPoint(1, doubleArrayOf(1.0), rows, ExecutionControl.Never)
+        val point = recoverRelaxationPoint(2, primal, rows, ExecutionControl.Never)
+
+        assertEquals(listOf(BigFraction.ONE, modulus.reciprocal()), point)
+    }
+
+    @Test
+    fun `a contradiction below float tolerance should cite only its own rows`() {
+        val modulus = BigFraction.ofLong(1L shl 32)
+        val rows = listOf(
+            exactColumnLower(2, BigFraction.ZERO),
+            exactColumnLower(0, BigFraction.ONE),
+            ExactRationalInequality(intArrayOf(0, 1), listOf(BigFraction.ONE, modulus.negated()), BigFraction.ZERO),
+            exactColumnUpper(1, BigFraction.ZERO),
+        )
+        val primal = doubleArrayOf(1.0, 1.0 / (1L shl 32), 0.0)
+        val contradictions = ArrayList<RefutedIntegerGuess>()
+
+        val point = recoverRelaxationPoint(
+            3, primal, rows, ExecutionControl.Never, onContradiction = contradictions::add,
+        )
 
         assertNull(point)
+        assertEquals(listOf(1, 2, 3), contradictions.single().sourceRows.toList())
+    }
+
+    @Test
+    fun `rows that only look tight together should not be reported as a contradiction`() {
+        val near = BigFraction.of(1L, 1_000_000_000L)
+        val rows = listOf(exactColumnLower(0, BigFraction.ZERO), exactColumnLower(0, near))
+        val contradictions = ArrayList<RefutedIntegerGuess>()
+
+        recoverRelaxationPoint(
+            1, doubleArrayOf(1e-9), rows, ExecutionControl.Never, onContradiction = contradictions::add,
+        )
+
+        assertTrue(contradictions.isEmpty())
     }
 }

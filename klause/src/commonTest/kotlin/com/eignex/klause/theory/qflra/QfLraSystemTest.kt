@@ -91,6 +91,26 @@ class QfLraSystemTest {
     }
 
     @Test
+    fun `a strict integer row should exclude the fractions before its next integer`() {
+        val factor = Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 0)
+        val source = Problem(
+            1,
+            intBounds = IntBounds.fromModelBounds(longArrayOf(-10L), longArrayOf(10L), null, null),
+            factors = arrayOf(factor),
+        )
+        val form = factor.linearRows.single().exactForm(0)
+        LpPropagator(object : LpSearchPolicy {}).use { lp ->
+            val system = LiveQfLraSystem(source, lp)
+            assertTrue(system.install())
+
+            assertTrue(system.assertComparison(form.comparison(false) { false }, null, axiom))
+
+            assertFalse(system.acceptsPoint(listOf(BigFraction.of(1L, 2L)), ExecutionControl.Never))
+            assertTrue(system.acceptsPoint(listOf(BigFraction.ONE), ExecutionControl.Never))
+        }
+    }
+
+    @Test
     fun `affine input sides should omit bounds on direct source columns`() {
         val factor = Linear.reified(Lit.make(0, true), intArrayOf(), doubleArrayOf(), intArrayOf(0),
             doubleArrayOf(1.0), LinearOp.LE, 1.0)

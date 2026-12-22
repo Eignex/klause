@@ -7,13 +7,15 @@ import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
 
 // Solve the rows that are tight at the float optimum and keep the point only if it satisfies every row exactly.
-// Integrality is not required, so the point can be fractional; a null result proves nothing about the rows.
+// Integrality is not required, so the point can be fractional. A null result proves nothing about the rows unless
+// onContradiction received a combination of them that no point satisfies.
 internal fun recoverRelaxationPoint(
     columns: Int,
     primal: DoubleArray,
     rows: List<ExactRationalInequality>,
     stop: ExecutionControl,
     onStage: ((String) -> Unit)? = null,
+    onContradiction: ((RefutedIntegerGuess) -> Unit)? = null,
 ): List<BigFraction>? {
     onStage?.invoke("RELAXATION_ATTEMPT")
     if (columns !in 1..MAX_REPAIR_COLUMNS || primal.size < columns) {
@@ -32,11 +34,27 @@ internal fun recoverRelaxationPoint(
     }
     val elimination = EqualityElimination(columns, work, stop)
     val eliminator = SparseEqualityEliminator(elimination, work, SparseEliminationBudget(stop, onStage), stop, null)
-    // A row that contradicts earlier tight rows was only nearly tight; the full check below decides the point.
     for (equality in tight) {
-        if (eliminator.eliminate(equality) == EliminationOutcome.DECLINED) {
-            onStage?.invoke("RELAXATION_DECLINED")
-            return null
+        when (eliminator.eliminate(equality)) {
+            EliminationOutcome.PIVOT, EliminationOutcome.REDUNDANT -> Unit
+
+            // Float tolerances hide a contradiction smaller than they are. Rows that contradict each other only when
+            // forced tight have no positive combination; the last one was nearly tight and the full check decides.
+            EliminationOutcome.FALSE -> {
+                val reversed = eliminator.bound > BigFraction.ZERO
+                val contradiction = elimination.combine(equality, reversed, eliminator.steps)
+                    ?.let { refuteIntegerGuess(it, rows, columns, emptyList(), work) }
+                if (contradiction != null) {
+                    onStage?.invoke("RELAXATION_CONTRADICTION")
+                    onContradiction?.invoke(contradiction)
+                    return null
+                }
+            }
+
+            EliminationOutcome.DECLINED -> {
+                onStage?.invoke("RELAXATION_DECLINED")
+                return null
+            }
         }
     }
     val point = MixedEqualityRepair(elimination, stop, null, null).point(guess)
