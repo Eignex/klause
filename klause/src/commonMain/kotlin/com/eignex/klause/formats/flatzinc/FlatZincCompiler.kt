@@ -271,7 +271,11 @@ internal class FlatZincCompiler(
                 if (value.elements.size != type.length) {
                     failHere("array `$name`: initializer length ${value.elements.size} != declared ${type.length}")
                 }
-                val declaredUniverse = universeElements(type.element.element, name)
+                val declaredUniverse = if (type.element.element == FznType.IntAny) {
+                    null
+                } else {
+                    universeElements(type.element.element, name)
+                }
                 val sharedUniverse: IntArray? = run {
                     val acc = IntHashSet()
                     for (e in value.elements) {
@@ -283,14 +287,14 @@ internal class FlatZincCompiler(
                 for ((i, e) in value.elements.withIndex()) {
                     val existing = existingSetLayoutOrNull(e)
                     if (existing != null) {
-                        restrictSetLayout(existing, declaredUniverse)
+                        if (declaredUniverse != null) restrictSetLayout(existing, declaredUniverse)
                         layouts.add(existing)
                     } else if (e is FznExpr.Ident && e.name !in params) {
                         failHere("array `$name`: set-var `${e.name}` referenced before its declaration")
                     } else {
                         val elemName = "$name[${i + 1}]"
                         val members = resolveSetLiteral(e)
-                        if (members.any { declaredUniverse.binarySearchInt(it) < 0 }) {
+                        if (declaredUniverse != null && members.any { declaredUniverse.binarySearchInt(it) < 0 }) {
                             postFalseFactor()
                         }
                         val universeSet = IntHashSet()
@@ -424,13 +428,15 @@ internal class FlatZincCompiler(
 
     // One indicator Boolean per universe element.
     internal fun allocSetVar(name: String, type: FznType.SetOfInt, initializer: FznExpr? = null) {
-        val elements = universeElements(type.element, name)
         val existing = initializer?.let(::existingSetLayoutOrNull)
         if (existing != null) {
-            restrictSetLayout(existing, elements)
+            if (type.element != FznType.IntAny) {
+                restrictSetLayout(existing, universeElements(type.element, name))
+            }
             setVarsByName[name] = existing
             return
         }
+        val elements = universeElements(type.element, name)
         val indicatorIds = IntArray(elements.size) { i ->
             allocBool("__set_${name}_${elements[i]}")
         }

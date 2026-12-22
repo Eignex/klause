@@ -156,6 +156,27 @@ class FlatZincCompilerTest {
     }
 
     @Test
+    fun `unconstrained var set of int aliases and arrays should preserve the source universe`() {
+        val sources = listOf(
+            "var set of 1..3: s; array [1..1] of var set of int: a = [s]; constraint set_in(3, s); solve satisfy;",
+            "var set of 1..3: s; var set of int: t = s; constraint set_in(3, s); solve satisfy;",
+            "array [1..1] of var set of int: a = [{3}]; solve satisfy;",
+        )
+        for (source in sources) {
+            val program = parseFlatZinc(source)
+
+            val sat = assertIs<SolveResult.Sat>(
+                BacktrackSolver(program.problem.bake()).solve(BacktrackParams(randomSeed = 0L)),
+                source,
+            )
+
+            program.setVarsByName["s"]?.let { layout ->
+                assertTrue(sat.assignment.boolValue(layout.indicatorBoolIds[2]), source)
+            }
+        }
+    }
+
+    @Test
     fun `explicit integer sets should preserve their distinct values across wide gaps`() {
         val cases = listOf(
             "32461759, 8, 0, 8" to listOf(0L, 8L, 32461759L),
