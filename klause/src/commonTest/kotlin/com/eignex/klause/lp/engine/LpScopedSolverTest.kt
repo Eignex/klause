@@ -1193,36 +1193,20 @@ class LpScopedSolverTest {
     }
 
     @Test
-    fun `partial strict margin checks should defer repeated dimension declines while preserving conflicts`() {
-        val zero = ExactLpNumber.of(0L)
-        val one = ExactLpNumber.of(1L)
-        val minusOne = ExactLpNumber.of(-1L)
-        val three = ExactLpNumber.of(3L)
-        val ten = ExactLpNumber.of(10L)
-        val fifteen = ExactLpNumber.of(15L)
-        // 3x + 3e <= 3, -x + 3e <= -1 forces e <= 0 with non-dyadic duals (-1/12, -1/4) on free x;
-        // z + w <= 15 stays independent so tightening z changes the model without refuting until z + w > 15.
-        val source = ExactLpModel(
-            listOf(
-                listOf(ExactLpEntry(0, three), ExactLpEntry(1, minusOne)),
-                listOf(ExactLpEntry(0, three), ExactLpEntry(1, three)),
-                listOf(ExactLpEntry(2, one)),
-                listOf(ExactLpEntry(2, one)),
-            ),
-            listOf(three, minusOne, fifteen),
-            listOf(
-                ExactLpColumn(ExactLpBounds(), integral = false),
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(one)), integral = false),
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(ten)), integral = false),
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(ten)), integral = false),
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero)), integral = false),
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero)), integral = false),
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero)), integral = false),
-            ),
-            listOf(ExactLpRow(), ExactLpRow(), ExactLpRow()),
-            ExactLpObjective(listOf(zero, minusOne, zero, zero, zero, zero, zero)),
-        )
+    fun `partial strict margin checks should refute a zero margin with non dyadic duals`() {
         val context = LpSolveContext(reconstructionLimits = ReconstructionLimits(maxCoordinates = 1))
+        LpScopedSolver(LpExactState(zeroMarginSource()), context = context).use { owner ->
+            val result = assertNotNull(owner.solvePartialConflict(strictMarginColumn = 1))
+
+            assertEquals(BigFraction.ZERO, assertNotNull(result.bound).value)
+        }
+    }
+
+    @Test
+    fun `partial strict margin checks should defer repeated dimension declines while preserving conflicts`() {
+        val source = zeroMarginSource()
+        val limits = ReconstructionLimits(maxCoordinates = 1, maxAllocation = 0L)
+        val context = LpSolveContext(reconstructionLimits = limits)
         LpScopedSolver(LpExactState(source), context = context).use { owner ->
             assertTrue(owner.push())
             assertTrue(owner.assertBound(2, true, ExactLpSide(ExactLpNumber.of(10L)), 1L))
@@ -1249,6 +1233,37 @@ class LpScopedSolverTest {
             assertEquals(LpVerdict.INFEASIBLE, conflict.verdict)
             assertNotNull(conflict.conflictSupport)
         }
+    }
+
+    private fun zeroMarginSource(): ExactLpModel {
+        val zero = ExactLpNumber.of(0L)
+        val one = ExactLpNumber.of(1L)
+        val minusOne = ExactLpNumber.of(-1L)
+        val three = ExactLpNumber.of(3L)
+        val ten = ExactLpNumber.of(10L)
+        val fifteen = ExactLpNumber.of(15L)
+        // 3x + 3e <= 3, -x + 3e <= -1 forces e <= 0 with non-dyadic duals (-1/12, -1/4) on free x;
+        // z + w <= 15 stays independent so tightening z changes the model without refuting until z + w > 15.
+        return ExactLpModel(
+            listOf(
+                listOf(ExactLpEntry(0, three), ExactLpEntry(1, minusOne)),
+                listOf(ExactLpEntry(0, three), ExactLpEntry(1, three)),
+                listOf(ExactLpEntry(2, one)),
+                listOf(ExactLpEntry(2, one)),
+            ),
+            listOf(three, minusOne, fifteen),
+            listOf(
+                ExactLpColumn(ExactLpBounds(), integral = false),
+                ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(one)), integral = false),
+                ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(ten)), integral = false),
+                ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(ten)), integral = false),
+                ExactLpColumn(ExactLpBounds(ExactLpSide(zero)), integral = false),
+                ExactLpColumn(ExactLpBounds(ExactLpSide(zero)), integral = false),
+                ExactLpColumn(ExactLpBounds(ExactLpSide(zero)), integral = false),
+            ),
+            listOf(ExactLpRow(), ExactLpRow(), ExactLpRow()),
+            ExactLpObjective(listOf(zero, minusOne, zero, zero, zero, zero, zero)),
+        )
     }
 }
 

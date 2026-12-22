@@ -9,6 +9,7 @@ import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.Int128
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.plus
+import com.eignex.util.numbers.saturatedAdd
 import com.eignex.util.numbers.shl
 
 internal fun certifyLpBound(
@@ -53,6 +54,43 @@ private fun rationalLpBound(
     val value = exactLagrangian(model, y, cancellation, onMissingBound) ?: return null
     return CertifiedLpBound(value, support = model.exactSupport(y, objective = true), dualMultipliers = y)
 }
+
+// Rounded duals certify a bound just short of the optimum, or none when a free column stays uncancelled. When the float
+// objective reaches the value the consumer needs, exact duals over the same support can close the difference.
+internal fun certifyLpBoundAtTarget(
+    model: LpModel,
+    result: FloatLpResult,
+    rounded: CertifiedLpBound?,
+    target: BigFraction?,
+    limits: ReconstructionLimits,
+    cancellation: ExecutionControl,
+    observer: LpCertificationObserver?,
+    policy: LpCertificationPolicy,
+): CertifiedLpBound? {
+    if (target == null || !result.optimal || !model.hasContinuous || cancellation()) return rounded
+    if (rounded != null && rounded.value >= target) return rounded
+    val objective = BigFraction.ofDouble(result.objective)?.let(model::sourceObjective) ?: return rounded
+    if (objective.toDouble() < target.toDouble() - BOUND_TARGET_TOLERANCE) return rounded
+    val meter = ReconstructionMeter(limits, cancellation)
+    val scans = LpScanCount(model)
+    val bound = dualSupportMultipliers(model, result.duals, meter)?.let { y ->
+        scans.scan(exactBits(y))
+        exactLagrangian(model, y, cancellation)?.let { value ->
+            CertifiedLpBound(value, support = model.exactSupport(y, objective = true), dualMultipliers = y)
+        }
+    }
+    val scanned = scans.cost()
+    observer?.observe(
+        LpCertifier.RATIONAL,
+        bound != null,
+        scanned.copy(work = saturatedAdd(scanned.work, meter.spentWork)),
+    )
+    val accepted = policy.acceptNullable(LpCertifier.RATIONAL, bound) ?: return rounded
+    return if (rounded == null || accepted.value > rounded.value) accepted else rounded
+}
+
+// Decides only whether the exact solve is worth trying; the certified value decides the claim.
+private const val BOUND_TARGET_TOLERANCE = 1e-6
 
 internal fun LpModel.exactConflictSupport(conflict: BigRationalConflict): LpExactSupport? {
     val y = MutableList(m) { BigFraction.ZERO }
@@ -201,33 +239,49 @@ internal class CheckedStateFarkas(
     )
 }
 
-internal fun exactStateConflict(model: LpModel, candidate: DoubleArray, scans: LpScanCount): CheckedStateFarkas? {
+internal fun exactStateConflict(
+    model: LpModel,
+    candidate: DoubleArray,
+    scans: LpScanCount,
+    meter: ReconstructionMeter = ReconstructionMeter(),
+): CheckedStateFarkas? {
     val state = model.exactState ?: return null
     if (!model.finiteExactInput() || candidate.size != model.m || candidate.any { !it.isFinite() }) return null
-    val candidates = listOfNotNull(reconstructIntegerVector(candidate), roundDuals(model, candidate)?.mult)
-    for (integers in candidates) {
-        for (sign in listOf(BigFraction.ONE, BigFraction.MINUS_ONE)) {
-            val y = integers.map { BigFraction.ofLong(it) * sign }
-            // Reserve a full-model scan for the dense candidate as well as its exact bound-side check.
-            scans.scan()
-            val rows = ArrayList<Int>()
-            var rhs = BigFraction.ZERO
-            for (row in y.indices) {
-                val multiplier = y[row]
-                if (multiplier.isZero) continue
-                rows += row
-                rhs += multiplier * model.exactRhs(row)
+    for (integers in listOfNotNull(reconstructIntegerVector(candidate), roundDuals(model, candidate)?.mult)) {
+        checkedStateFarkas(model, state, integers.map(BigFraction::ofLong), scans)?.let { return it }
+    }
+    val multipliers = farkasSupportMultipliers(model, candidate, meter) ?: return null
+    return checkedStateFarkas(model, state, multipliers, scans)
+}
+
+private fun checkedStateFarkas(
+    model: LpModel,
+    state: LpExactState,
+    multipliers: List<BigFraction>,
+    scans: LpScanCount,
+): CheckedStateFarkas? {
+    val operandBits = exactBits(multipliers)
+    for (sign in listOf(BigFraction.ONE, BigFraction.MINUS_ONE)) {
+        val y = multipliers.map { it * sign }
+        // Reserve a full-model scan for the dense candidate as well as its exact bound-side check.
+        scans.scan(operandBits)
+        val rows = ArrayList<Int>()
+        var rhs = BigFraction.ZERO
+        for (row in y.indices) {
+            val multiplier = y[row]
+            if (multiplier.isZero) continue
+            rows += row
+            rhs += multiplier * model.exactRhs(row)
+        }
+        val sides = ArrayList<ExactSimplexBound>()
+        scans.scan(operandBits)
+        if (model.contradictsExactBox(y, rhs) { column, upper ->
+                sides += ExactSimplexBound(column, upper)
+                true
             }
-            val sides = ArrayList<ExactSimplexBound>()
-            scans.scan()
-            if (model.contradictsExactBox(y, rhs) { column, upper ->
-                    sides += ExactSimplexBound(column, upper)
-                    true
-                }
-            ) {
-                val conflict = BigRationalConflict(rows.toIntArray(), rows.map { y[it] }, sides)
-                return CheckedStateFarkas(conflict, state)
-            }
+        ) {
+            val conflict = BigRationalConflict(rows.toIntArray(), rows.map { y[it] }, sides)
+            return CheckedStateFarkas(conflict, state)
         }
     }
     return null

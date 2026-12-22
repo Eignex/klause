@@ -9,6 +9,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.plus
+import com.eignex.util.numbers.saturatedAdd
 import com.eignex.util.numbers.unaryMinus
 import kotlin.time.Duration
 import kotlin.time.TimeSource
@@ -422,6 +423,7 @@ internal fun certifyLpResult(
     reconstructionLimits: ReconstructionLimits = ReconstructionLimits(),
     basisLimits: ExactBasisLimits = ExactBasisLimits(),
     certificationGrant: (() -> LpCertificationGrant)? = null,
+    boundTarget: BigFraction? = null,
 ): CertifiedLpResult {
     require(certificationGrant == null ||
         (observer != null && (claim == LpClaim.ATTAINED_OPTIMUM || claim == LpClaim.FEASIBLE_COMPLETION)))
@@ -433,7 +435,7 @@ internal fun certifyLpResult(
         val certified = certifyLpResultWithin(
             model, solver, result, cancellation, observation, policy, counterResults, continuationCache,
             continuationLimits, fullContinuation, refinement, sparsePointRecovery, claim, pairing,
-            reconstructionLimits, basisLimits, certificationGrant,
+            reconstructionLimits, basisLimits, certificationGrant, boundTarget,
         )
         completed = true
         if (observer !is LpClaimObservation) observation?.finish(certified, certified.certificationReused)
@@ -473,6 +475,7 @@ private fun certifyLpResultWithin(
     reconstructionLimits: ReconstructionLimits = ReconstructionLimits(),
     basisLimits: ExactBasisLimits = ExactBasisLimits(),
     certificationGrant: (() -> LpCertificationGrant)?,
+    boundTarget: BigFraction?,
 ): CertifiedLpResult {
     val meteredProofs = certificationGrant != null
     val continueFeasibility = !meteredProofs || claim == LpClaim.FEASIBLE_COMPLETION
@@ -532,12 +535,15 @@ private fun certifyLpResultWithin(
         if (result != null && claim == LpClaim.BOUND) {
             val direct = certifyLpBound(model, result.duals, observer, policy, cancellation)
                 ?: (solver as? ComponentLpSolverCapability)?.exactBound(observer, policy)
-            val checked = if (direct == null && !stopped()) {
+            val targeted = certifyLpBoundAtTarget(
+                model, result, direct, boundTarget, reconstructionLimits, cancellation, observer, policy,
+            )
+            val checked = if (targeted == null && !stopped()) {
                 certifyLpBoundOnly(model, result.duals, reconstructionLimits, cancellation,
                     observer, policy, result.basis)
             } else
                 null
-            val certified = CertifiedLpResult(result, direct ?: checked?.bound, null, null, null,
+            val certified = CertifiedLpResult(result, targeted ?: checked?.bound, null, null, null,
                 model.hasIntegralObjective(), { null }, reconstruction = checked?.metrics)
             if (!stopped()) counterResults?.remember(model, certified, policy)
             return if (stopped()) CertifiedLpResult(null, null, null, null, null, false, { null }) else certified
@@ -799,9 +805,12 @@ private fun certifyLpResultWithin(
     if (!meteredProofs && result == null && numericalWitness == null) {
         if (state != null) {
             val scans = LpScanCount(model)
-            checkedStateFarkas = solver.infeasibleRay?.let { exactStateConflict(model, it, scans) }
+            val meter = ReconstructionMeter(reconstructionGrant(), cancellation)
+            checkedStateFarkas = solver.infeasibleRay?.let { exactStateConflict(model, it, scans, meter) }
             numericalConflict = checkedStateFarkas?.conflict
-            observer?.observe(LpCertifier.EXACT_FARKAS, numericalConflict != null, scans.cost())
+            val scanned = scans.cost()
+            observer?.observe(LpCertifier.EXACT_FARKAS, numericalConflict != null,
+                scanned.copy(work = saturatedAdd(scanned.work, meter.spentWork)))
             conflict = policy.acceptNullable(LpCertifier.EXACT_FARKAS, numericalConflict)
         } else {
             ray = solver.infeasibleRay?.let {

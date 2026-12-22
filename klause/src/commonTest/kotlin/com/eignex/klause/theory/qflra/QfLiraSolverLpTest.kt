@@ -859,6 +859,40 @@ class QfLiraSolverLpTest {
         }
     }
 
+    @Test
+    fun `a declined strict refutation should not repeat its numerical query`() {
+        var queries = 0
+        val factory = TrackingLpFactory { solver, allowance ->
+            queries++
+            solver.resolveBounds(allowance)
+        }
+        val source = Problem(
+            0,
+            intBounds = IntBounds.fromModelBounds(longArrayOf(), longArrayOf(), null, null),
+            numRealVars = 2,
+            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY),
+            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY, 1.0),
+            factors = arrayOf(
+                Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.GE, 2.0,
+                    strict = true),
+                Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(2.0, 1.0), LinearOp.LE, 2.0),
+            ),
+        )
+        ExactLiraSearchComponent(source).use { component ->
+            component.solveWith(LpSolveContext(
+                engineFactory = factory,
+                certificationPolicy = LpCertificationPolicy { _, _ -> false },
+                refinementLimits = LpRefinementLimits(maxRounds = 0, maxCoordinates = 0),
+            ))
+            val session = SearchSession(listOf(component), atoms = SearchAtomRegistry(0))
+
+            session.initialize()
+
+            assertIs<SearchResult.Indeterminate>(session.solve(0))
+            assertEquals(1, queries)
+        }
+    }
+
     private fun halfIntegerSource() = Problem(
         0,
         intBounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(1), null, null),

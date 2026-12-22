@@ -51,7 +51,10 @@ complete assignment of source guards and disjunctions, a certified point at
 zero margin can supply a witness if its projection satisfies every original
 source row in exact arithmetic. A certified lower bound of zero on `-e` refutes
 strict feasibility and explains the conflict with the bound's current source
-premises. The margin and its affine definitions share the primary LP's scopes
+premises. Margin queries therefore ask for the bound zero by name, so the engine
+solves the duals exactly when rounding them falls short of it. A feasibility query
+that ends on an uncertified float refutation is not repeated as a bound query over
+the same rows. The margin and its affine definitions share the primary LP's scopes
 and basis and are omitted from source coordinates.
 
 Bound intersection retains exact sides even when they have no finite binary64
