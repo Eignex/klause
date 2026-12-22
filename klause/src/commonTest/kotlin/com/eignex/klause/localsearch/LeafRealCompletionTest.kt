@@ -1,4 +1,4 @@
-package com.eignex.klause.portfolio
+package com.eignex.klause.localsearch
 
 import com.eignex.klause.backtrack.tolerantAcceptance
 import com.eignex.klause.backtrack.tolerantReals
@@ -19,7 +19,6 @@ import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.ir.SourceTolerance
-import com.eignex.klause.localsearch.Completion
 import com.eignex.klause.lp.engine.LpCertificationPolicy
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpVerdict

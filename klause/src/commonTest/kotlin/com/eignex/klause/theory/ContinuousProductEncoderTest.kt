@@ -4,13 +4,13 @@ import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.Completion
+import com.eignex.klause.localsearch.LeafRealCompletion
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.hasCompleteLpCompletion
 import com.eignex.klause.lp.relaxation.LeafRealSolver
 import com.eignex.klause.lp.relaxation.leafRealFeasibility
-import com.eignex.klause.portfolio.LeafRealCompletion
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.Sample

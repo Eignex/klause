@@ -19,7 +19,7 @@ import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.localsearch.Completion
-import com.eignex.klause.portfolio.LeafRealCompletion
+import com.eignex.klause.localsearch.LeafRealCompletion
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.SolveResult
