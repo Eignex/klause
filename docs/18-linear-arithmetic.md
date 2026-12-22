@@ -348,6 +348,11 @@ follows the [LP certification](21-lp-engine.md#lp-certification) resource contra
 defines linear factor admission.
 [ExactLiraSearchComponent](../klause/src/commonMain/kotlin/com/eignex/klause/theory/qflra/QfLiraSolver.kt)
 implements integer and mixed checks and the branch order.
+[IncrementalLiraComponent](../klause/src/commonMain/kotlin/com/eignex/klause/theory/qflra/IncrementalLiraComponent.kt)
+provides the same exact linear integer and real decision procedure without a fixed factor
+model, appending real and integer structural columns, guarded and unconditional rows,
+canonical equality literals and slack definitions to a shared `LpPropagator` at any
+decision level.
 [ExactLiraReduction](../klause/src/commonMain/kotlin/com/eignex/klause/theory/qflra/ExactLiraReduction.kt)
 owns the reduction cache and bounded search, using the echelon/Hermite and
 double-bounded split helpers in `lp` and `simplex.exact`.

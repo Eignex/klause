@@ -13,8 +13,11 @@ class SearchAtomRegistry(
     private val maxAtoms: Int = 4096,
 ) {
     private val names = HashMap<SearchTheoryDecision, RegisteredTheoryDecision>()
-    private val assertions = ArrayList<RegisteredTheoryDecision>()
+    private val assertions = ArrayList<RegisteredTheoryDecision?>()
     private var attached = false
+
+    /** Total Boolean variable count in this session's namespace, including dynamic allocations. */
+    val booleanCount: Int get() = sourceBooleanCount + assertions.size / 2
 
     init {
         require(sourceBooleanCount in 0..MAX_BOOLEAN_COUNT)
@@ -35,7 +38,9 @@ class SearchAtomRegistry(
         val previous = names[positive]
         if (previous != null) {
             val complement = assertions[(previous.literal xor 1) - sourceBooleanCount * 2]
-            return if (complement.payload == negative) SearchTheoryAtom(previous, complement) else null
+            return if (complement != null && complement.payload == negative) {
+                SearchTheoryAtom(previous, complement)
+            } else null
         }
         if (negative in names || assertions.size / 2 >= maxAtoms) return null
         val variable = sourceBooleanCount.toLong() + assertions.size / 2
@@ -48,6 +53,15 @@ class SearchAtomRegistry(
         assertions.add(first)
         assertions.add(second)
         return SearchTheoryAtom(first, second)
+    }
+
+    internal fun allocateBoolean(): Int? {
+        if (assertions.size / 2 >= maxAtoms) return null
+        val variable = sourceBooleanCount.toLong() + assertions.size / 2
+        if (variable >= MAX_BOOLEAN_COUNT) return null
+        assertions.add(null)
+        assertions.add(null)
+        return variable.toInt()
     }
 
     internal fun accepts(literal: Int): Boolean = literal >= 0 &&

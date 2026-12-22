@@ -503,6 +503,21 @@ interface SearchContext {
      */
     fun registerAtom(positive: SearchTheoryDecision, negative: SearchTheoryDecision): SearchTheoryAtom? = null
 
+    /**
+     * Allocate a fresh auxiliary Boolean variable id in this session's namespace, or return null when
+     * dynamic allocation is unavailable or the registry limit is reached.
+     */
+    fun allocateBoolean(): Int? = null
+
+    /**
+     * Add a permanent, root-valid clause lemma to the shared search session.
+     *
+     * Permanent lemmas survive clause-database reductions, immediately participate in unit propagation
+     * and conflict detection, and any unassigned literal of an unsatisfied permanent lemma is decided
+     * before a candidate leaf is accepted.
+     */
+    fun addLemma(lemma: SearchExplanation): ComponentResult = ComponentResult.Indeterminate
+
     /** Boolean name of a source Boolean or a registered assertion owned by this session. */
     fun atomLiteral(decision: SearchDecision): Int? = (decision as? SearchDecision.Bool)?.literal
 

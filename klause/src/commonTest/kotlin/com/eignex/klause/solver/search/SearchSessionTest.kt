@@ -9,6 +9,8 @@ import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class SearchSessionTest {
@@ -927,5 +929,111 @@ class SearchSessionTest {
         assertIs<ComponentResult.Consistent>(session.initialize())
 
         assertIs<ComponentResult.Conflict>(session.push(SearchDecision.Bool(Lit.make(0, true))))
+    }
+
+    @Test
+    fun `addLemma should immediately propagate units and survive learned clause database reductions`() {
+        val registry = SearchAtomRegistry(sourceBooleanCount = 2)
+        val session = SearchSession(
+            emptyList(),
+            learnedDb = SearchLearnedDbParams(maxClauses = 0, glueLbd = 0),
+            atoms = registry,
+        )
+        assertIs<ComponentResult.Consistent>(session.initialize())
+        assertIs<ComponentResult.Consistent>(
+            session.addLemma(SearchExplanation(intArrayOf(Lit.make(0, true), Lit.make(1, true)))),
+        )
+        session.learn(SearchExplanation(intArrayOf(Lit.make(0, false), Lit.make(1, true))))
+        assertIs<ComponentResult.Consistent>(session.restart())
+
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, false))))
+        assertIs<ComponentResult.Consistent>(session.propagate())
+        assertEquals(true, session.boolValue(1))
+    }
+
+    @Test
+    fun `addLemma added while satisfied above a false watch should still propagate after backtracking`() {
+        val session = SearchSession(emptyList(), atoms = SearchAtomRegistry(sourceBooleanCount = 3))
+        assertIs<ComponentResult.Consistent>(session.initialize())
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, false))))
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(2, true))))
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(1, true))))
+
+        // At level 3: literal 0 is false at level 1, literal 1 is true at level 3.
+        assertIs<ComponentResult.Consistent>(
+            session.addLemma(SearchExplanation(intArrayOf(Lit.make(0, true), Lit.make(1, true)))),
+        )
+
+        session.popTo(2)
+        assertNull(session.boolValue(1))
+        assertIs<ComponentResult.Consistent>(session.propagate())
+        assertEquals(true, session.boolValue(1))
+    }
+
+    @Test
+    fun `addLemma during leaf check should trigger branching over new dynamic atoms`() {
+        data class Tag(val name: String) : SearchTheoryDecision
+        var splitAtom: SearchTheoryAtom? = null
+        val component = object : SearchComponent {
+            override fun check(context: SearchContext): ComponentCheck {
+                val existing = splitAtom
+                if (existing == null) {
+                    val created = assertNotNull(context.registerAtom(Tag("a"), Tag("not a")))
+                    val second = assertNotNull(context.registerAtom(Tag("b"), Tag("not b")))
+                    splitAtom = created
+                    // Require a or b, and forbid a so only b holds.
+                    assertIs<ComponentResult.Consistent>(
+                        context.addLemma(
+                            SearchExplanation(intArrayOf(created.positive.literal, second.positive.literal)),
+                        ),
+                    )
+                    assertIs<ComponentResult.Consistent>(
+                        context.addLemma(SearchExplanation(intArrayOf(created.negative.literal))),
+                    )
+                    return ComponentCheck.Feasible
+                }
+                val aVal = context.boolValue(existing.positive.literal ushr 1)
+                return if (aVal == false) ComponentCheck.Feasible else ComponentCheck.Infeasible()
+            }
+        }
+        val registry = SearchAtomRegistry(sourceBooleanCount = 1)
+        val session = SearchSession(listOf(component), atoms = registry)
+        assertIs<ComponentResult.Consistent>(session.initialize())
+
+        val result = session.solve(numBoolVars = 1)
+
+        val satisfied = assertIs<SearchResult.Satisfied>(result)
+        val created = assertNotNull(splitAtom)
+        assertEquals(false, satisfied.model.valueOf(SearchBoolValue(created.positive.literal ushr 1)))
+        assertEquals(true, satisfied.model.valueOf(SearchBoolValue((created.positive.literal ushr 1) + 1)))
+    }
+
+    @Test
+    fun `addLemma during leaf check should refute an inconsistent dynamic split`() {
+        var injected = false
+        val component = object : SearchComponent {
+            override fun check(context: SearchContext): ComponentCheck {
+                if (!injected) {
+                    injected = true
+                    val aux = assertNotNull(context.allocateBoolean())
+                    val pos = aux shl 1
+                    val neg = pos xor 1
+                    // Inject (aux) and (~aux) as two non-unit lemmas with literal 0 to force a contradiction.
+                    assertIs<ComponentResult.Consistent>(
+                        context.addLemma(SearchExplanation(intArrayOf(Lit.make(0, false), pos))),
+                    )
+                    val second = context.addLemma(SearchExplanation(intArrayOf(Lit.make(0, false), neg)))
+                    if (second is ComponentResult.Conflict) return ComponentCheck.Infeasible(second.explanation)
+                    val third = context.addLemma(SearchExplanation(intArrayOf(Lit.make(0, true))))
+                    if (third is ComponentResult.Conflict) return ComponentCheck.Infeasible(third.explanation)
+                    return ComponentCheck.Feasible
+                }
+                return ComponentCheck.Feasible
+            }
+        }
+        val session = SearchSession(listOf(component), atoms = SearchAtomRegistry(sourceBooleanCount = 1))
+        assertIs<ComponentResult.Consistent>(session.initialize())
+
+        assertIs<SearchResult.Exhausted>(session.solve(numBoolVars = 1))
     }
 }

@@ -136,6 +136,15 @@ Each component owns the facts it publishes during initialization and subsequent
 fixpoints. The trail delivers them to peers, retaining the incomplete recipient
 across a pause and discarding abandoned deliveries on retraction.
 
+Components participating in a session with a `SearchAtomRegistry` can allocate fresh
+auxiliary Boolean variables (`SearchContext.allocateBoolean`) and inject permanent,
+root-valid clause lemmas (`SearchContext.addLemma`) during initialization, propagation
+or leaf checks. Permanent lemmas survive clause-database reductions, attach watches
+immediately (rechecking on backtracking whenever a watch was placed above a false
+literal at a lower level) and force branching on any unassigned literal of an
+unsatisfied lemma before a candidate leaf is accepted. A lemma or publication made
+during `check` re-enters propagation and branching before the leaf can produce a model.
+
 ### Finite LP directional guidance
 
 Minimization retains its first-run position while a private LP root layout prepares

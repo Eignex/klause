@@ -566,4 +566,22 @@ class SearchAtomRegistryTest {
             else -> null
         }
     }
+
+    @Test
+    fun `allocateBoolean should reserve unique variables alongside registered theory atoms`() {
+        val registry = SearchAtomRegistry(sourceBooleanCount = 2, maxAtoms = 3)
+        val session = SearchSession(emptyList(), atoms = registry)
+
+        val aux0 = assertNotNull(session.allocateBoolean())
+        val atom = assertNotNull(session.registerAtom(Symbol("p"), Symbol("not p")))
+        val aux1 = assertNotNull(session.allocateBoolean())
+
+        assertEquals(2, aux0)
+        assertEquals(3, atom.positive.literal ushr 1)
+        assertEquals(4, aux1)
+        assertEquals(5, registry.booleanCount)
+        assertNull(session.allocateBoolean())
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(aux0 shl 1)))
+        assertEquals(true, session.boolValue(aux0))
+    }
 }
