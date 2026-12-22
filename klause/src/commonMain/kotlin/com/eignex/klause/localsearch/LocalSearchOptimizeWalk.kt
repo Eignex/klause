@@ -14,6 +14,7 @@ import com.eignex.klause.solver.result.SearchEvent
 import com.eignex.klause.solver.result.SolveStatsSink
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.util.numbers.BigFraction
+import kotlin.math.abs
 
 // Per restart attempt the strategy fights to feasibility, then descends per its FeasibleDescent mode; the best
 // feasible objective persists across restarts. `guide` scores moves; `objective` values every reported incumbent.
@@ -210,6 +211,9 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
             }
             val startWitness = liveCompletion
             liveCompletion = null
+            val liveSnapshot = if (weighted == null && startWitness == null && (completion != null || wideObjective)) {
+                state.assignment.snapshot()
+            } else null
             val obj = if (weighted != null) {
                 for (completed in weighted.prepareCost()) {
                     weighted.charge(completed)
@@ -226,19 +230,25 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
                 weighted.evaluate(state.assignment)
             } else if (startWitness != null) {
                 objective.evaluate(startWitness.sample)
-            } else if (completion != null || wideObjective) {
-                objective.evaluate(state.assignment.snapshot())
+            } else if (liveSnapshot != null) {
+                objective.evaluate(liveSnapshot)
             } else {
                 objective.evaluate(state.assignment)
             }
-            val exactImprovement = weighted != null && obj == bestObj && obj >= 9_007_199_254_740_992.0 &&
+            val currentBest = bestSample
+            val weightedExactImprovement = weighted != null && obj == bestObj && obj >= 9_007_199_254_740_992.0 &&
                 bestWeightedCost?.let { weighted.exactCost() < it } == true
-            if ((startWitness != null || obj < bestObj || exactImprovement) &&
+            val wideLinearImprovement = liveSnapshot != null && wideObjective && objective is LinearObjective &&
+                currentBest != null && obj == bestObj && abs(obj) >= 9_007_199_254_740_992.0 &&
+                currentBest.symbolicReals == null && currentBest.algebraicReals == null &&
+                !hasSameCoordinates(liveSnapshot, currentBest) &&
+                objective.evaluateExact(liveSnapshot) < objective.evaluateExact(currentBest)
+            if ((startWitness != null || obj < bestObj || weightedExactImprovement || wideLinearImprovement) &&
                 state.intValuesInDomain()
             ) {
                 val decided = startWitness ?: decide(
                     state,
-                    state.assignment.snapshot(),
+                    liveSnapshot ?: state.assignment.snapshot(),
                     params.cancellation,
                     sink.ls,
                 ) { work -> totalFlips += work }
@@ -264,7 +274,7 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
                 if (completion != null) adoptReals(state, solution)
                 val solved = if (completion != null || wideObjective) objective.evaluate(solution) else obj
                 val previous = bestSample
-                val improves = if (exactImprovement) true else if (completion != null &&
+                val improves = if (weightedExactImprovement) true else if ((completion != null || wideObjective) &&
                     objective is LinearObjective && previous != null &&
                     solution.symbolicReals == null && solution.algebraicReals == null &&
                     previous.symbolicReals == null && previous.algebraicReals == null
@@ -463,5 +473,15 @@ private fun revertMove(state: LocalSearchState, move: Move, baselineSnap: Sample
 // Whether this objective's integer sum can pass the 64-bit range over `domains`.
 private fun LinearObjective.isWideOver(domains: Array<IntDomain>): Boolean {
     val n = minOf(intCoefficients.size, domains.size)
-    return objectiveSumIsWide(boolWeights, IntArray(n) { it }, intCoefficients.copyOf(n), domains)
+    return objectiveSumIsWide(boolWeights, IntArray(n) { it }, intCoefficients.copyOf(n), domains, constant)
+}
+
+private fun hasSameCoordinates(a: Sample, b: Sample): Boolean {
+    if (a.hammingDistanceTo(b) != 0) return false
+    val n = a.numRealVars
+    if (n != b.numRealVars) return false
+    for (r in 0 until n) {
+        if (a.approximateRealValue(r).toRawBits() != b.approximateRealValue(r).toRawBits()) return false
+    }
+    return true
 }

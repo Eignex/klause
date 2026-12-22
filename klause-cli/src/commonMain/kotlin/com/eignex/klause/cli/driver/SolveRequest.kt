@@ -73,6 +73,7 @@ internal class Solvable(
         routingLpStats: LpStats = LpStats(),
         routingElapsedMs: Long = 0L,
         preparedRoute: SourceProblemRoute.Finite? = null,
+        exactObjectiveValue: ((Sample) -> BigFraction)? = null,
     ) : this(
         finite = problem?.finiteSolveShape(
             optimize,
@@ -90,6 +91,7 @@ internal class Solvable(
         rendering = rendering,
         routingLpStats = routingLpStats,
         routingElapsedMs = routingElapsedMs,
+        exactObjectiveValue = exactObjectiveValue,
     )
 
     val problem: Problem? get() = finite?.problem

@@ -301,8 +301,9 @@ internal fun objectiveSumIsWide(
     intVars: IntArray,
     intCoeffs: LongArray,
     domains: Array<IntDomain>,
+    constant: Long = 0L,
 ): Boolean {
-    var total = 0.0
+    var total = abs(constant.toDouble())
     for (w in boolWeights) total += abs(w.toDouble())
     for (i in intVars.indices) {
         val d = domains[intVars[i]]

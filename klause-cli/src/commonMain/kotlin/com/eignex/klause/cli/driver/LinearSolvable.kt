@@ -12,6 +12,7 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.toLinearObjective
 import com.eignex.klause.solver.pipeline.SourceProblemRoute
 import com.eignex.klause.solver.result.LpStats
+import com.eignex.util.numbers.BigFraction
 
 // maximize is the original goal direction; the objective already negates for it, so reported values
 // are sign-corrected here.
@@ -69,6 +70,10 @@ internal fun linearSolvable(
     } else {
         DefinitionalSweep.infer(problem, definedVars, boolFolds)
     }
+    val continuous = objective.continuousObjectiveValue(maximize)
+    val exactObjective: ((Sample) -> BigFraction)? = if (continuous == null) {
+        { s -> objective.evaluateExact(s).let { if (maximize) it.negated() else it } }
+    } else null
     return Solvable(
         problem = problem,
         optimize = true,
@@ -79,12 +84,15 @@ internal fun linearSolvable(
         objVarId = objective.singleIntObjective()?.varId,
         definitionalSweep = sweep,
         render = render,
-        objectiveValue = { s -> objective.evaluateLong(s).let { if (maximize) -it else it } },
-        continuousObjectiveValue = objective.continuousObjectiveValue(maximize),
+        objectiveValue = if (continuous == null) {
+            { s -> objective.evaluateLong(s).let { if (maximize) -it else it } }
+        } else null,
+        continuousObjectiveValue = continuous,
         routingLpStats = routingLpStats,
         routingElapsedMs = routingElapsedMs,
         searchHints = searchHints,
         preparedRoute = preparedRoute,
+        exactObjectiveValue = exactObjective,
     )
 }
 

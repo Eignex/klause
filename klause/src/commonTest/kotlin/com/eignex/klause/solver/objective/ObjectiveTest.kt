@@ -1,9 +1,11 @@
 package com.eignex.klause.solver.objective
 
+import com.eignex.klause.solver.Assignment
 import com.eignex.klause.solver.Sample
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 
 class ObjectiveTest {
@@ -82,5 +84,32 @@ class ObjectiveTest {
         val sample = Sample(BooleanArray(0), longArrayOf(1L shl 61))
 
         assertEquals(1.8446744073709552e19, objective.evaluate(sample))
+    }
+
+    @Test
+    fun `evaluate on a live assignment should not wrap beyond Long`() {
+        val objective = LinearObjective(boolWeights = longArrayOf(Long.MAX_VALUE, 1L))
+        val assignment = Assignment(2, 0).apply {
+            setBool(0, true)
+            setBool(1, true)
+        }
+
+        assertEquals(9223372036854775808.0, objective.evaluate(assignment))
+    }
+
+    @Test
+    fun `evaluateLong should reject sums exceeding Long`() {
+        val objective = LinearObjective(boolWeights = longArrayOf(Long.MAX_VALUE, 1L))
+        val sample = Sample(booleanArrayOf(true, true), LongArray(0))
+
+        assertFailsWith<ArithmeticException> { objective.evaluateLong(sample) }
+    }
+
+    @Test
+    fun `evaluateLong should keep exact sum when overflowing partial terms cancel`() {
+        val objective = LinearObjective(boolWeights = longArrayOf(Long.MAX_VALUE, 1L, -2L))
+        val sample = Sample(booleanArrayOf(true, true, true), LongArray(0))
+
+        assertEquals(Long.MAX_VALUE - 1L, objective.evaluateLong(sample))
     }
 }

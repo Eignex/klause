@@ -78,4 +78,31 @@ class OpbModeTest {
         assertTrue("s OPTIMUM FOUND" in out, out)
         assertTrue("o 0" in out.lines().map { it.trim() }, "expected optimum cost 0: $out")
     }
+
+    @Test
+    fun `an optimisation instance whose objective sum exceeds Long should report the exact optimum`() {
+        val source = """
+            min: 9223372036854775807 x1 1 x2 ;
+            1 x1 1 x2 = 2 ;
+        """.trimIndent() + "\n"
+
+        val out = captureStdout { main(arrayOf(opb(source))) }
+
+        assertTrue("s OPTIMUM FOUND" in out, out)
+        assertTrue("o 9223372036854775808" in out.lines().map { it.trim() }, "expected exact optimum: $out")
+    }
+
+    @Test
+    fun `an optimisation instance with competing sums beyond Long should prove the exact minimum`() {
+        val source = """
+            min: 9223372036854775807 x1 1 x2 2 x3 ;
+            1 x1 = 1 ;
+            1 x2 1 x3 >= 1 ;
+        """.trimIndent() + "\n"
+
+        val out = captureStdout { main(arrayOf("-e", "bt", opb(source))) }
+
+        assertTrue("s OPTIMUM FOUND" in out, out)
+        assertTrue("o 9223372036854775808" in out.lines().map { it.trim() }, "expected exact optimum: $out")
+    }
 }

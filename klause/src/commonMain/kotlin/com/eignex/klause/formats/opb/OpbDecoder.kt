@@ -165,10 +165,12 @@ internal object OpbDecoder {
             if (cancellation()) return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
             val problem = builder.build()
             val attachment = SourceAttachment(problem, emptyIntArray(), boolFolds)
+            val linearObjective = objective?.toLinearObjective()
             return DeferredSourceOutcome.Ready(
                 attachment = attachment,
-                objective = objective?.toLinearObjective(),
-                sense = if (objective != null) ObjectiveSense.MINIMIZE else null,
+                objective = linearObjective,
+                sense = if (linearObjective != null) ObjectiveSense.MINIMIZE else null,
+                exactObjectiveValue = linearObjective?.let { it::evaluateExact },
             )
         }
 

@@ -29,6 +29,8 @@ import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableIntObjectMap
+import com.eignex.util.numbers.addExactOrNull
+import kotlin.math.abs
 
 internal const val NO_CARVE: Long = Long.MIN_VALUE
 
@@ -732,20 +734,25 @@ class PropagationState private constructor(
         if (objBoolWeights != null) return true
         if (levelToDecisionVar.size != 0) return false
         var base = 0L
+        var maxPenalty = 0L
         val nb = minOf(problem.numBoolVars, weights.size)
         for (b in 0 until nb) {
             val w = weights[b]
             if (w == 0L) continue
+            val assigned = assignments.assignedAt(b)
             val contribution = when {
-                assignments.valueAt(b) && assignments.assignedAt(b) -> w
-                assignments.assignedAt(b) -> 0L
+                assigned && assignments.valueAt(b) -> w
+                assigned -> 0L
                 w < 0L -> w
                 else -> 0L
             }
-            val next = base + contribution
-            if (((base xor next) and (contribution xor next)) < 0L) return false // overflow ⇒ decline
-            base = next
+            base = addExactOrNull(base, contribution) ?: return false
+            if (!assigned) {
+                if (w == Long.MIN_VALUE) return false
+                maxPenalty = addExactOrNull(maxPenalty, abs(w)) ?: return false
+            }
         }
+        if (addExactOrNull(base, maxPenalty) == null) return false
         objBoolBaseConst = base
         objBoolPenalty = RevLong(this, 0L)
         objBoolWeights = weights
