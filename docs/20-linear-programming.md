@@ -241,7 +241,7 @@ numerical owner without changing their independent source structure. A decline
 keeps ordinary monolithic solving available. Optional consultations share the
 ordinary work ledger. Bounded startup funding, cadence, and pruning observations
 control repeated queries. When two cold optional node assemblies in succession
-each spend at least one node's credit without reaching a solve, retries skip
+each spend at least 16 nodes' credit without reaching a solve, retries skip
 64 funded opportunities. Continued misses double the delay up to 4,096.
 A completed preparation clears the delay. Root offers, retained bases,
 resumable preparation and required residual checks bypass it. Component results support bounds, fixings and cuts.
