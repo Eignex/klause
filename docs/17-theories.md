@@ -154,6 +154,7 @@ factors into theory formulas. The linear and polynomial formula builders for
 `AllDifferent` and `DivMod` live with their encoders. They use shared arithmetic
 and expression helpers from `lowering`. Each theory lives in its own subpackage:
 `theory.euf` (congruence closure, equality sharing and extensional arrays),
+`theory.smt` (persistent incremental typed SMT term session),
 `theory.qflra` (linear real, integer and mixed), `theory.qfnia`,
 `theory.qfnra` and `theory.transcendental`.
 
@@ -187,6 +188,14 @@ participate directly in shared CDCL(T) search without altering finite-domain
   lazily on top of `CongruenceClosureComponent` using permanent dynamic lemmas
   through `SearchContext.addLemma` and cached Skolem witnesses for distinct
   array equivalence classes.
+- `SmtTermSession` in `theory.smt` provides a persistent incremental typed SMT
+  term API over one shared `SearchSession` hosting `CongruenceClosureComponent`,
+  `IncrementalLiraComponent`, `EqualitySharingComponent` and
+  `ArrayTheoryComponent`. Scope frames (`push`/`pop`), named assertions and
+  `checkSat(assumptions)` share scope and assertion activation Booleans: popping
+  permanently falsifies popped activation literals at root while preserving
+  Tseitin definitions, theory atoms, pure theory lemmas and base-level learned
+  clauses across queries.
 
 ---
 

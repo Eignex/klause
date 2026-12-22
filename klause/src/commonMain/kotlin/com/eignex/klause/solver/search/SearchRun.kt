@@ -346,6 +346,9 @@ class SearchRun internal constructor(
 
                         is ComponentCheck.Infeasible -> {
                             observer.onConflict(null)
+                            if (session.decisionLevel == queryRoot) {
+                                session.recordQueryRootConflict(result.explanation)
+                            }
                             when (resolveExplainedConflict(result.explanation)) {
                                 LearnedOutcome.RESUMED -> {
                                     if (decisionsSinceRestart > 0 &&
@@ -1047,6 +1050,26 @@ sealed interface SearchResult {
 
     /** A component or a solve-wide limit prevented an exact verdict. */
     data object Indeterminate : SearchResult
+}
+
+/** Terminal result of [SearchSession.solveWithAssumptions]. */
+sealed interface AssumptionSearchResult {
+    /**
+     * Every component accepted a complete assignment satisfying the active assumptions.
+     *
+     * @property model Values contributed by every active component.
+     */
+    data class Satisfied(val model: AssembledSearchModel) : AssumptionSearchResult
+
+    /**
+     * No assignment satisfies the active assumptions.
+     *
+     * @property unsatCore A sound subset of the passed assumption literals whose conjunction is unsatisfiable.
+     */
+    class Unsatisfiable(val unsatCore: IntArray) : AssumptionSearchResult
+
+    /** A component or a solve-wide limit prevented an exact verdict. */
+    data object Indeterminate : AssumptionSearchResult
 }
 
 /* What one learned conflict did to the run. */

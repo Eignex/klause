@@ -602,9 +602,16 @@ the source function name and concrete rank of every returned instance.
 
 `SmtLibSession` owns command-stream state separately from single-source admission.
 It supports repeated `check-sat` and `check-sat-assuming` calls, `push`, `pop`,
-`reset` and `reset-assertions`. Each check rebuilds one active assertion snapshot.
-The CLI uses `SmtLibSession.forSnapshots` to admit the captured commands through
-the same reductions as a streamed source. Text callbacks receive rendered commands.
+`reset` and `reset-assertions`. `SmtLibSession.forIncremental` (used by the CLI)
+drives a persistent `SmtTermSession` for supported ground EUF, linear arithmetic
+and extensional array sessions, keeping learned clauses and theory lemmas alive
+across `push`/`pop` and repeated checks and extracting `get-unsat-core` and
+`get-unsat-assumptions` directly from the CDCL(T) assumption core. Commands or
+logics outside that ground fragment (such as bit-vectors, nonlinear or
+transcendental arithmetic, objectives, recursive definitions or quantifiers)
+fall back transparently to the snapshot solver; `SmtLibSession.forSnapshots`
+always rebuilds one active assertion snapshot per check. Text callbacks receive
+rendered commands.
 The session retains lexical validation across checks. Each check prepares its own
 bounds and route from the active assertions and that query's assumptions.
 Assertion levels scope declarations and definitions as well as assertions.
@@ -620,8 +627,9 @@ the objective. `get-objectives` reports the active objective's value after a
 non-unsat check. `:produce-unsat-cores` and `:produce-unsat-assumptions` are
 start-mode options; when enabled, `get-unsat-core` extracts a proven-unsat subset
 of top-level `:named` stack assertions and `get-unsat-assumptions` extracts a
-proven-unsat subset of the preceding `check-sat-assuming` assumptions using
-QuickXplain over the session's snapshot solver. `:random-seed` (start-mode only),
+proven-unsat subset of the preceding `check-sat-assuming` assumptions directly
+from the incremental assumption core or, on snapshot fallback, using
+QuickXplain over the snapshot solver. `:random-seed` (start-mode only),
 `:reproducible-resource-limit` (per-query deterministic resource limit, `0`
 disables) and `:verbosity` (diagnostic channel verbosity) are supported numeral
 options. `get-info :all-statistics` reports statistics from the latest unchanged

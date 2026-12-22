@@ -51,6 +51,8 @@ class SmtLibSession private constructor(
     private val version: String,
     private val authors: String,
     private val validate: (List<SExpr>, ExecutionControl) -> Unit,
+    private val incremental: SmtLibIncrementalBackend?,
+    private val onIncrementalResult: ((SmtSessionResult) -> Unit)?,
     private val solve: (List<SExpr.SList>) -> SmtSessionResult,
 ) : AutoCloseable {
     /** Supply each active assertion snapshot to a text-based solver. */
@@ -65,7 +67,7 @@ class SmtLibSession private constructor(
         version: String = "unknown",
         authors: String = "Eignex",
         validate: (List<SExpr>, ExecutionControl) -> Unit = defaultSessionValidate,
-    ) : this(respond, cancellation, diagnostic, openAppend, version, authors, validate, { commands ->
+    ) : this(respond, cancellation, diagnostic, openAppend, version, authors, validate, null, null, { commands ->
         solve(commands.joinToString("\n") { it.smtText() })
     })
 
@@ -133,6 +135,7 @@ class SmtLibSession private constructor(
                     command.atom(1)
                     command.polynomialName(1)
                     logic = command
+                    incremental?.onSetLogic(command.atom(1))
                     started = true
                     success()
                 }
@@ -187,7 +190,10 @@ class SmtLibSession private constructor(
                     } finally {
                         if (!committed) while (scopes.size > previousSize) scopes.removeAt(scopes.lastIndex)
                     }
-                    if (count > 0) invalidate()
+                    if (count > 0) {
+                        incremental?.onPush(count)
+                        invalidate()
+                    }
                     started = true
                     success()
                 }
@@ -213,6 +219,7 @@ class SmtLibSession private constructor(
                             objectiveTerm = null
                             sessionScope.clearObjectiveSeen()
                         }
+                        incremental?.onPop(count, enabled(":global-declarations"))
                         invalidate()
                     }
                     success()
@@ -229,6 +236,7 @@ class SmtLibSession private constructor(
                     objectiveSource = null
                     objectiveTerm = null
                     if (globalDeclarations) sessionScope.clearObjectiveSeen() else sessionScope = newSessionScope()
+                    incremental?.onResetAssertions(globalDeclarations)
                     invalidate()
                     success()
                 }
@@ -244,6 +252,7 @@ class SmtLibSession private constructor(
                     objectiveSource = null
                     objectiveTerm = null
                     sessionScope = newSessionScope()
+                    incremental?.onReset()
                     invalidate()
                     channels.reset()
                     success()
@@ -331,6 +340,7 @@ class SmtLibSession private constructor(
             val assertionName = assertion?.let(::topLevelAssertionName)
             val global = enabled(":global-declarations") && (named || head !in setOf("assert", "minimize", "maximize"))
             declarationScope(global).entries += Entry(normalized, global, assertion, named, assertionName)
+            incremental?.onCommand(normalized, global, assertionName)
         }
         if (head == "minimize" || head == "maximize") {
             objectiveScopeLevel = scopes.lastIndex
@@ -421,28 +431,56 @@ class SmtLibSession private constructor(
             if (prepared != null && prepared.definitions.isNotEmpty()) {
                 target.entries += prepared.definitions.map { Entry(it, global, named = true) }
             }
-            val source = if (prepared == null || prepared.terms.isEmpty()) {
-                commands()
+            val incrementalOutcome = if (incremental != null && objectiveSource == null && isDefaultValidator()) {
+                incremental.checkSat(
+                    assumptions = prepared?.terms.orEmpty(),
+                    extraDefinitions = prepared?.definitions.orEmpty(),
+                    globalDefinitions = global,
+                    sourceCommands = commands(),
+                    reproducibleResourceLimit = reproducibleResourceLimit,
+                    minimizeCore = enabled(":produce-unsat-cores") || enabled(":produce-unsat-assumptions"),
+                )
             } else {
-                commands() + prepared.terms.map { SExpr.SList(listOf(SExpr.Atom("assert"), it)) }
+                null
             }
-            if (!isDefaultValidator()) validate(source, cancellation)
-            solve(source + SExpr.SList(listOf(SExpr.Atom("check-sat"))))
-                .also { committed = true }
+            if (incrementalOutcome != null) {
+                committed = true
+                onIncrementalResult?.invoke(incrementalOutcome.result)
+                incrementalOutcome
+            } else {
+                val source = if (prepared == null || prepared.terms.isEmpty()) {
+                    commands()
+                } else {
+                    commands() + prepared.terms.map { SExpr.SList(listOf(SExpr.Atom("assert"), it)) }
+                }
+                if (!isDefaultValidator()) validate(source, cancellation)
+                val fallback = solve(source + SExpr.SList(listOf(SExpr.Atom("check-sat"))))
+                    .also { committed = true }
+                if (prepared != null && prepared.definitions.isNotEmpty()) {
+                    for (definition in prepared.definitions) {
+                        incremental?.onCommand(definition, global, assertionName = null)
+                    }
+                }
+                IncrementalCheckOutcome(fallback, unsatCoreNames = null, unsatAssumptionIndices = null)
+            }
         } finally {
             if (!committed) {
                 while (target.entries.size > previousEntries) target.entries.removeAt(target.entries.lastIndex)
                 sessionScope.rollback(mark)
             }
         }
-        result = solved
+        result = solved.result
         lastCheckAssumptions = checkAssumptions
-        cachedUnsatCoreIndices = null
-        cachedUnsatAssumptionIndices = null
+        cachedUnsatCoreIndices = solved.unsatCoreNames?.let { names ->
+            val activeEntries = scopes.flatMap { it.entries }
+            val wanted = names.toHashSet()
+            activeEntries.indices.filter { activeEntries[it].assertionName in wanted }
+        }
+        cachedUnsatAssumptionIndices = solved.unsatAssumptionIndices
         queryDefinitions.clear()
         started = true
-        channels.regular(solved.status)
-        solved.observations.forEach(::comment)
+        channels.regular(solved.result.status)
+        solved.result.observations.forEach(::comment)
         if (cancellation()) exited = true
     }
 
@@ -626,7 +664,10 @@ class SmtLibSession private constructor(
         cancellation.charge(1)
         if (cancellation()) throw CancellationException("SMT session interrupted")
     }
-    override fun close() = channels.close()
+    override fun close() {
+        incremental?.close()
+        channels.close()
+    }
 
     /** End an interrupted invocation while preserving any status already returned for the current context. */
     fun interrupt(reason: String) {
@@ -682,9 +723,39 @@ class SmtLibSession private constructor(
             version: String = "unknown",
             authors: String = "Eignex",
         ): SmtLibSession = SmtLibSession(
-            respond, cancellation, diagnostic, openAppend, version, authors, defaultSessionValidate,
+            respond, cancellation, diagnostic, openAppend, version, authors, defaultSessionValidate, null, null,
         ) { commands ->
             solveSmtRecursiveCommands(commands, { solve(SmtSessionSnapshot(it)) }, cancellation)
+        }
+
+        /**
+         * Run commands incrementally on a persistent [com.eignex.klause.theory.smt.SmtTermSession]
+         * for supported ground EUF, linear arithmetic, and extensional array scripts, falling back
+         * to [fallbackSolve] for unsupported logics, optimization, nonlinear, or recursive scripts.
+         */
+        fun forIncremental(
+            fallbackSolve: (SmtSessionSnapshot) -> SmtSessionResult,
+            respond: (String) -> Unit,
+            cancellation: ExecutionControl = ExecutionControl.Never,
+            diagnostic: (String) -> Unit = {},
+            openAppend: (String) -> SmtSessionSink = {
+                throw UnsupportedSmtException("no append destination is configured")
+            },
+            version: String = "unknown",
+            authors: String = "Eignex",
+            onIncrementalResult: ((SmtSessionResult) -> Unit)? = null,
+        ): SmtLibSession = SmtLibSession(
+            respond,
+            cancellation,
+            diagnostic,
+            openAppend,
+            version,
+            authors,
+            defaultSessionValidate,
+            SmtLibIncrementalBackend(cancellation),
+            onIncrementalResult,
+        ) { commands ->
+            solveSmtRecursiveCommands(commands, { fallbackSolve(SmtSessionSnapshot(it)) }, cancellation)
         }
 
         private val START_OPTIONS = setOf(":produce-models", ":produce-assertions", ":produce-assignments",

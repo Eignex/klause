@@ -57,8 +57,8 @@ internal object SmtLibMode : CliMode {
             lateinit var session: SmtLibSession
             var initialized = false
             try {
-                session = SmtLibSession.forSnapshots(
-                    solve = { snapshot ->
+                session = SmtLibSession.forIncremental(
+                    fallbackSolve = { snapshot ->
                         val queryContext = sessionQueryContext(context, session)
                         val started = nowMillis()
                         val solvable = loadSource(path, queryContext, snapshot, session.reproducibleResourceLimit)
@@ -85,6 +85,12 @@ internal object SmtLibMode : CliMode {
                     diagnostic = context.diagnostic,
                     openAppend = ::openSmtSessionAppend,
                     version = BuildInfo.VERSION,
+                    onIncrementalResult = { incrementalResult ->
+                        val verbose = session.verbosity?.let { it > 0L } ?: context.options.verbose
+                        cliLogger(verbose, session::diagnose, context.commentPrefix).v {
+                            "parsed ${fileName(path)}: incremental ${incrementalResult.status}"
+                        }
+                    },
                 )
                 initialized = true
                 context.withDiagnostic(session::diagnose) {
