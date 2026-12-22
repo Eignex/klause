@@ -6,6 +6,7 @@ import com.eignex.klause.bench.catalog.ProblemSource
 import com.eignex.klause.bench.source.CorpusFetcher
 import com.eignex.klause.bench.source.CorpusFiles
 import com.eignex.klause.bench.source.CorpusIndex
+import com.eignex.klause.bench.source.sha256Digest
 import com.eignex.lab.bench.BenchCase
 import com.eignex.lab.bench.BenchContext
 import com.eignex.lab.bench.BenchInput
@@ -229,9 +230,7 @@ internal object LabInputs {
         if (packed != null) {
             val sibling = staged.resolveSibling(staged.fileName.toString() + CorpusFiles.SUFFIX)
             val siblingChanged = copyVerified(packed, sibling, sha256, CorpusFiles.SUFFIX) { file ->
-                val digest = MessageDigest.getInstance("SHA-256")
-                CorpusFiles.update(digest, file.toFile())
-                HexFormat.of().formatHex(digest.digest())
+                CorpusFiles.open(file.toFile()).use { it.sha256Digest().hex }
             }
             changed = changed || siblingChanged
         }
@@ -336,16 +335,5 @@ internal object LabInputs {
             HexFormat.of().formatHex(digest.digest())
         }
 
-    private fun hash(path: Path): String {
-        val digest = MessageDigest.getInstance("SHA-256")
-        Files.newInputStream(path).use { input ->
-            val buffer = ByteArray(8192)
-            while (true) {
-                val read = input.read(buffer)
-                if (read < 0) break
-                digest.update(buffer, 0, read)
-            }
-        }
-        return HexFormat.of().formatHex(digest.digest())
-    }
+    private fun hash(path: Path): String = Files.newInputStream(path).use { it.sha256Digest(DEFAULT_BUFFER_SIZE).hex }
 }

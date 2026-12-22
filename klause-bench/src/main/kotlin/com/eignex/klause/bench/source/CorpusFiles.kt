@@ -9,7 +9,6 @@ import java.io.InputStream
 import java.io.InterruptedIOException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
-import java.security.MessageDigest
 
 internal object CorpusFiles {
 
@@ -25,7 +24,6 @@ internal object CorpusFiles {
 
     private const val PROGRESS_EVERY = 1000
 
-    private const val DIGEST_BUFFER_BYTES = 1 shl 16
     private const val MAX_STAGING_BUFFER_BYTES = 1 shl 16
 
     // Outside every collection directory, so discovery never walks into it.
@@ -44,8 +42,6 @@ internal object CorpusFiles {
     fun open(file: File): InputStream = if (isCompressed(file)) decompress(file) else file.inputStream()
 
     fun readText(file: File): String = open(file).bufferedReader().use { it.readText() }
-
-    fun update(digest: MessageDigest, file: File) = open(file).use { it.feed(digest) }
 
     // For consumers that need a real path; a compressed file is staged under its plain name and deleted afterwards.
     fun <T> withPlainFile(
@@ -131,8 +127,8 @@ internal object CorpusFiles {
         plain.inputStream().use { input ->
             ZstdOutputStreamNoFinalizer(partial.outputStream(), LEVEL).setChecksum(true).use { input.copyTo(it) }
         }
-        val expected = sha256 { update(it, plain) }
-        val actual = sha256 { digest -> decompress(partial).use { it.feed(digest) } }
+        val expected = open(plain).use { it.sha256Digest().hash }
+        val actual = decompress(partial).use { it.sha256Digest().hash }
         if (!expected.contentEquals(actual)) {
             partial.delete()
             error("zstd round trip of $plain does not reproduce its bytes")
@@ -166,18 +162,6 @@ internal object CorpusFiles {
             if ((i + 1) % PROGRESS_EVERY == 0) log("compressed ${i + 1}/${pending.size} instance(s) under $root")
         }
         return Compressed(pending.size, plainBytes, packedBytes)
-    }
-
-    private fun sha256(feed: (MessageDigest) -> Unit): ByteArray =
-        MessageDigest.getInstance("SHA-256").also(feed).digest()
-
-    private fun InputStream.feed(digest: MessageDigest) {
-        val buffer = ByteArray(DIGEST_BUFFER_BYTES)
-        while (true) {
-            val n = read(buffer)
-            if (n < 0) break
-            digest.update(buffer, 0, n)
-        }
     }
 
     private fun decompress(file: File): InputStream = ZstdInputStreamNoFinalizer(file.inputStream())

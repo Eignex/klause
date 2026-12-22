@@ -8,6 +8,7 @@ import com.eignex.klause.bench.metric.SolveEvidence
 import com.eignex.klause.bench.metric.SolverOutput
 import com.eignex.klause.bench.source.CorpusFetcher
 import com.eignex.klause.bench.source.FlatZincObjective
+import com.eignex.klause.bench.source.updateDigest
 import com.eignex.klause.formats.flatzinc.linearObjective
 import com.eignex.klause.formats.flatzinc.parseFlatZinc
 import com.eignex.klause.formats.flatzinc.toSearchHints
@@ -16,7 +17,7 @@ import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
-import java.util.Locale
+import java.util.HexFormat
 import java.util.concurrent.TimeUnit
 
 // The system `minizinc` CLI only compiles to FlatZinc against klause's redefinition library; in-process consumers
@@ -66,10 +67,10 @@ internal class MiniZincRunner(
         source in listOfNotNull(mzn, dzn) + includedFiles +
             File(root, "klause-mzn-lib/share/minizinc").walkTopDown().filter { it.isFile }.sortedBy { it.path }.toList()
         ) {
-            digest.update(source.readBytes())
+            source.inputStream().use { it.updateDigest(digest) }
             digest.update(0.toByte())
         }
-        val hash = digest.digest().joinToString("") { "%02x".format(Locale.ROOT, it) }
+        val hash = HexFormat.of().formatHex(digest.digest())
         val fzn = File(workDir, "${ref.name.replace('/', '_')}-$hash.fzn")
         val upToDate = fzn.exists() && outputFile(fzn).exists() &&
             fzn.lastModified() >= mzn.lastModified() &&

@@ -1,6 +1,7 @@
 package com.eignex.klause.bench.lab
 
 import com.eignex.klause.bench.source.CorpusFiles
+import com.eignex.klause.bench.source.sha256Digest
 import com.eignex.lab.bench.BenchCase
 import com.eignex.lab.bench.BenchContext
 import com.eignex.lab.bench.BenchDescriptor
@@ -15,8 +16,6 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.io.InterruptedIOException
 import java.nio.file.Files
-import java.security.MessageDigest
-import java.util.HexFormat
 
 /** Plain-byte identities for selected, hash-verified lab inputs without model execution. */
 fun main(args: Array<String>) = runLabSuite(args, SourceIdentitySuite)
@@ -45,16 +44,9 @@ internal object SourceIdentitySuite : BenchSuite {
         val input = case.inputs.single()
         require(input.root == BenchInputRoot.CORPUS && input.role == "model" && input.sha256 != null)
         LabInputs.verify(case, context, cacheDirectory = null)
-        val digest = MessageDigest.getInstance("SHA-256")
-        var bytes = 0L
-        CorpusFiles.open(LabInputs.path(input, context).toFile()).use { stream ->
-            val buffer = ByteArray(64 * 1024)
-            while (true) {
+        val digest = CorpusFiles.open(LabInputs.path(input, context).toFile()).use { stream ->
+            stream.sha256Digest {
                 if (Thread.currentThread().isInterrupted) throw InterruptedIOException("Source hashing interrupted")
-                val count = stream.read(buffer)
-                if (count < 0) break
-                digest.update(buffer, 0, count)
-                bytes += count
             }
         }
         val details = buildJsonObject {
@@ -62,8 +54,8 @@ internal object SourceIdentitySuite : BenchSuite {
             put("problem", case.attributes.getValue("problem"))
             put("path", input.path)
             put("packedSha256", input.sha256)
-            put("plainSha256", HexFormat.of().formatHex(digest.digest()))
-            put("plainBytes", bytes)
+            put("plainSha256", digest.hex)
+            put("plainBytes", digest.bytes)
             put("solverExecuted", false)
         }
         Files.writeString(report, "$details\n")

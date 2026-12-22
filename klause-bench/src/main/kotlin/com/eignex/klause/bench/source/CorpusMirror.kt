@@ -10,7 +10,6 @@ import java.net.URI
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardOpenOption.CREATE_NEW
-import java.security.MessageDigest
 import java.util.Base64
 
 internal class CorpusMirror(private val root: URI, private val downloads: CorpusDownload = CorpusDownload()) {
@@ -91,16 +90,7 @@ internal class CorpusMirror(private val root: URI, private val downloads: Corpus
     private fun indexId(id: String) = "$id.index"
 
     private fun upload(name: String, archive: Path): Boolean {
-        val digest = MessageDigest.getInstance("SHA-256")
-        Files.newInputStream(archive).use { input ->
-            val buffer = ByteArray(64 * 1024)
-            while (true) {
-                val count = input.read(buffer)
-                if (count < 0) break
-                digest.update(buffer, 0, count)
-            }
-        }
-        val hash = digest.digest()
+        val hash = Files.newInputStream(archive).use { it.sha256Digest().hash }
         val publication = corpusMirrorPublication(name, hash, address(name))
         val connection = URI(publication.url).toURL().openConnection() as HttpURLConnection
         try {

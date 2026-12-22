@@ -1,7 +1,6 @@
 package com.eignex.klause.bench.source
 
 import java.io.ByteArrayOutputStream
-import java.net.HttpURLConnection
 import java.net.URI
 import java.nio.file.Files
 import java.util.zip.CRC32
@@ -32,24 +31,7 @@ class CorpusZipCollectionTest {
             }
         }.toByteArray()
         archive[30 + name.length] = 'X'.code.toByte()
-        val downloads = CorpusDownload(open = { uri ->
-            object : HttpURLConnection(uri.toURL()) {
-                private val interval get() = getRequestProperty("Range").removePrefix("bytes=").split('-')
-                override fun connect() = Unit
-                override fun disconnect() = Unit
-                override fun usingProxy() = false
-                override fun getResponseCode() = 206
-                override fun getHeaderField(name: String): String? = when (name) {
-                    "Content-Range" -> "bytes ${interval[0]}-${interval[1]}/${archive.size}"
-                    "ETag" -> "\"archive\""
-                    else -> null
-                }
-                override fun getContentLengthLong() = -1L
-                override fun getInputStream() = archive.copyOfRange(
-                    interval[0].toInt(), interval[1].toInt() + 1,
-                ).inputStream()
-            }
-        })
+        val downloads = rangeDownload(archive)
         val root = Files.createTempDirectory("zipcollection").toFile()
         try {
             assertFailsWith<IllegalArgumentException> {
@@ -90,24 +72,7 @@ class CorpusZipCollectionTest {
             }
         }.toByteArray()
         var transferred = 0
-        val downloads = CorpusDownload(open = { uri ->
-            object : HttpURLConnection(uri.toURL()) {
-                private val interval get() = getRequestProperty("Range").removePrefix("bytes=").split('-')
-                override fun connect() = Unit
-                override fun disconnect() = Unit
-                override fun usingProxy() = false
-                override fun getResponseCode() = 206
-                override fun getHeaderField(name: String): String? = when (name) {
-                    "Content-Range" -> "bytes ${interval[0]}-${interval[1]}/${archive.size}"
-                    "ETag" -> "\"archive\""
-                    else -> null
-                }
-                override fun getContentLengthLong() = -1L
-                override fun getInputStream() = archive.copyOfRange(
-                    interval[0].toInt(), interval[1].toInt() + 1,
-                ).also { transferred += it.size }.inputStream()
-            }
-        })
+        val downloads = rangeDownload(archive) { transferred += it }
         val root = Files.createTempDirectory("zipcollection").toFile()
         try {
             val collection = CorpusZipCollection(URI("https://corpus.invalid/collection.zip"), "mps", 1024, downloads)

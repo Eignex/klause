@@ -5,6 +5,7 @@ import com.eignex.klause.bench.metric.InstalledBuild
 import com.eignex.klause.bench.report.Reports
 import com.eignex.klause.bench.source.CorpusFetcher
 import com.eignex.klause.bench.source.CorpusFiles
+import com.eignex.klause.bench.source.sha256Digest
 import jdk.jfr.consumer.RecordingFile
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
@@ -15,8 +16,6 @@ import java.io.InputStream
 import java.lang.management.ManagementFactory
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
-import java.security.MessageDigest
-import java.util.HexFormat
 import java.util.concurrent.TimeUnit
 
 internal object CorpusStagingProfile {
@@ -225,16 +224,7 @@ internal object CorpusStagingProfile {
     }
 
     private fun digest(input: InputStream, checkActive: () -> Unit = {}): String = input.use {
-        val digest = MessageDigest.getInstance("SHA-256")
-        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-        while (true) {
-            checkActive()
-            val count = it.read(buffer)
-            checkActive()
-            if (count < 0) break
-            digest.update(buffer, 0, count)
-        }
-        HexFormat.of().formatHex(digest.digest())
+        it.sha256Digest(DEFAULT_BUFFER_SIZE, checkActive).hex
     }
 
     private fun summarizeIo(recording: File, output: File) {
