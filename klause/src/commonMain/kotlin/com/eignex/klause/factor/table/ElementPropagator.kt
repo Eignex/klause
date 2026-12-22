@@ -11,6 +11,7 @@ import com.eignex.klause.propagation.IntEvent
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.boundLiteral
+import com.eignex.klause.propagation.domainAt
 import com.eignex.klause.propagation.excludeIntValues
 import com.eignex.klause.propagation.exclusionLiteral
 import com.eignex.klause.propagation.inDomainAt
@@ -57,8 +58,14 @@ internal class ElementPropagator(
         fun toArray(): IntArray = out.toIntArray()
     }
 
-    private fun excluded(state: PropagationState, v: Int, k: Long, atTrail: Int): Int = if (state.undoLogging) {
-        state.exclusionLiteral(v, k, atTrail)
+    private fun excluded(
+        state: PropagationState,
+        v: Int,
+        k: Long,
+        atTrail: Int,
+        domain: IntDomain = if (state.undoLogging) state.domainAt(v, atTrail) else state.intDomains[v],
+    ): Int = if (state.undoLogging) {
+        state.exclusionLiteral(v, k, atTrail, domain)
     } else if (k in state.rootDomains[v]) {
         Lit.make(state.atomVarEq(v, k), true)
     } else {
@@ -87,23 +94,88 @@ internal class ElementPropagator(
         }
         add(state.boundLiteral(if (da.min >= dr.min) a else result, true, lo, now, lvl))
         add(state.boundLiteral(if (da.max <= dr.max) a else result, false, hi, now, lvl))
-        da.forEachHoleInRange(lo, hi) { k -> add(excluded(state, a, k, now)) }
-        dr.forEachHoleInRange(lo, hi) { k -> if (k in da) add(excluded(state, result, k, now)) }
+        da.forEachHoleInRange(lo, hi) { k -> add(excluded(state, a, k, now, da)) }
+        dr.forEachHoleInRange(lo, hi) { k -> if (k in da) add(excluded(state, result, k, now, dr)) }
     }
 
     // Each result value in `payload` lost every position: the index left it, or its cell lacks the value.
+    // Historical domains at `atTrail` are resolved once per variable, and excluded index positions once overall.
     private fun Lits.resultUnsupported(state: PropagationState, payload: IntArray, atTrail: Int) {
+        val valueCount = payload.size / 2
+        if (valueCount == 0) return
+        val liveCells = collectIndexExclusionsAndLiveCells(state, atTrail)
+        for (i in 0 until liveCells.size) {
+            citeCellExclusions(state, liveCells[i], payload, valueCount, atTrail)
+        }
+    }
+
+    private fun Lits.collectIndexExclusionsAndLiveCells(state: PropagationState, atTrail: Int): IntArrayList {
+        val logging = state.undoLogging
         val idxRoot = state.rootDomains[idx]
-        for (j in 0 until payload.size / 2) {
-            val rv = (payload[2 * j].toLong() shl 32) or (payload[2 * j + 1].toLong() and 0xFFFFFFFFL)
-            for (pos in arr.indices) {
-                val iv = indexOffset + pos.toLong()
-                if (iv !in idxRoot) continue
-                if (!state.inDomainAt(idx, iv, atTrail)) {
-                    add(excluded(state, idx, iv, atTrail))
+        val idxDom = if (logging) state.domainAt(idx, atTrail) else state.intDomains[idx]
+        val idxMin = idxDom.min
+        val idxMax = idxDom.max
+        val liveCells = IntArrayList()
+        val seenCells = IntHashSet()
+        var belowCited = false
+        var aboveCited = false
+        for (pos in arr.indices) {
+            val iv = indexOffset + pos.toLong()
+            if (iv !in idxRoot) continue
+            if (!state.inDomainAt(idx, iv, atTrail, idxDom)) {
+                if (!logging) {
+                    add(Lit.make(state.atomVarEq(idx, iv), true))
+                } else if (iv < idxMin) {
+                    if (!belowCited) {
+                        belowCited = true
+                        add(Lit.make(state.atomVarGe(idx, idxMin), false))
+                    }
+                } else if (iv > idxMax) {
+                    if (!aboveCited) {
+                        aboveCited = true
+                        add(Lit.make(state.atomVarLe(idx, idxMax), false))
+                    }
                 } else {
-                    add(excluded(state, arr[pos].toInt(), rv, atTrail))
+                    add(state.exclusionLiteral(idx, iv, atTrail, idxDom))
                 }
+            } else {
+                val cell = arr[pos].toInt()
+                if (seenCells.add(cell)) liveCells.add(cell)
+            }
+        }
+        return liveCells
+    }
+
+    private fun Lits.citeCellExclusions(
+        state: PropagationState,
+        cell: Int,
+        payload: IntArray,
+        valueCount: Int,
+        atTrail: Int,
+    ) {
+        val logging = state.undoLogging
+        val cellRoot = state.rootDomains[cell]
+        val cellDom = if (logging) state.domainAt(cell, atTrail) else state.intDomains[cell]
+        val cellMin = cellDom.min
+        val cellMax = cellDom.max
+        var belowCited = false
+        var aboveCited = false
+        for (j in 0 until valueCount) {
+            val rv = (payload[2 * j].toLong() shl 32) or (payload[2 * j + 1].toLong() and 0xFFFFFFFFL)
+            if (!logging) {
+                if (rv in cellRoot) add(Lit.make(state.atomVarEq(cell, rv), true))
+            } else if (rv < cellMin) {
+                if (!belowCited && rv in cellRoot) {
+                    belowCited = true
+                    add(Lit.make(state.atomVarGe(cell, cellMin), false))
+                }
+            } else if (rv > cellMax) {
+                if (!aboveCited && rv in cellRoot) {
+                    aboveCited = true
+                    add(Lit.make(state.atomVarLe(cell, cellMax), false))
+                }
+            } else if (rv in cellRoot) {
+                add(state.exclusionLiteral(cell, rv, atTrail, cellDom))
             }
         }
     }
@@ -278,7 +350,7 @@ internal class ElementPropagator(
                     } else {
                         Lits().apply {
                             add(Lit.make(state.atomVarEq(idx, d.min), false))
-                            for (k in 0 until ex.size) add(excluded(state, result, ex[k], state.undo.size))
+                            for (k in 0 until ex.size) add(excluded(state, result, ex[k], state.undo.size, resD))
                         }.toArray()
                     }
                     if (!state.excludeIntValues(sel, ex.toLongArray(), ant)) {

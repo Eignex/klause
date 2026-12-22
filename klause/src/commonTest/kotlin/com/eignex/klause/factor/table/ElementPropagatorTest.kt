@@ -349,4 +349,108 @@ class ElementPropagatorTest {
             assertEquals(if (iter % 2 == 0) Outcome.DEDUCTION else Outcome.CONFLICT, outcome)
         }
     }
+
+    @Test
+    fun `variable-array lazy result explanation should preserve historical bounds and holes after later carves`() {
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = 7,
+            intDomains = arrayOf(
+                IntDomain(0, 4).excludeValue(2),
+                IntDomain(0, 9),
+                IntDomain(0, 9),
+                IntDomain(0, 9),
+                IntDomain(0, 9),
+                IntDomain(0, 9),
+                IntDomain(0, 9),
+            ),
+            factors = arrayOf<Factor>(
+                Element(idx = 0, result = 1, arr = longArrayOf(2, 3, 4, 5, 6), arrIsVars = true, indexOffset = 0),
+            ),
+        )
+        val state = PropagationState(problem, Assumptions.None)
+        state.undoLogging = true
+        state.currentLevel = 1
+        // Index leaves 0 (bound) and 4 (bound); root hole at 2 needs no premise; 1 and 3 stay live at atTrail.
+        check(state.tightenIntMin(0, 1L) && state.tightenIntMax(0, 3L))
+        // Live cells 3 (pos 1) and 5 (pos 3) both lack 1, 2 (below min) and 5 (interior hole) and 8 (above max).
+        check(state.tightenIntMin(3, 3L) && state.excludeIntValue(3, 5L) && state.tightenIntMax(3, 7L))
+        check(state.tightenIntMin(5, 4L) && state.excludeIntValue(5, 5L) && state.tightenIntMax(5, 6L))
+        state.currentFactor = 0
+
+        check(state.factorAt(0).propagate(state, 0))
+        val lazyReason = state.holeReasonFor(1, 5L)
+
+        // Mutate idx and live cells AFTER the deduction boundary: these later carves/bounds must not enter the reason.
+        state.currentLevel = 2
+        check(state.excludeIntValue(0, 1L))
+        check(state.tightenIntMin(3, 4L) && state.tightenIntMax(3, 6L))
+        check(state.tightenIntMin(5, 6L))
+
+        val cited = state.reasonOf(lazyReason)!!.map { lit ->
+            val atom = Lit.variable(lit) - problem.numBoolVars
+            Triple(state.atoms.intVar[atom], state.atoms.kind[atom], state.atoms.threshold[atom])
+        }.toSet()
+
+        assertEquals(
+            setOf(
+                Triple(0, AtomKind.GE, 1L),
+                Triple(0, AtomKind.LE, 3L),
+                Triple(3, AtomKind.GE, 3L),
+                Triple(3, AtomKind.EQ, 5L),
+                Triple(3, AtomKind.LE, 7L),
+                Triple(5, AtomKind.GE, 4L),
+                Triple(5, AtomKind.EQ, 5L),
+                Triple(5, AtomKind.LE, 6L),
+            ),
+            cited,
+        )
+    }
+
+    @Test
+    fun `variable-array lazy result explanation should handle aliased cells and index interior holes`() {
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = 4,
+            intDomains = arrayOf(
+                IntDomain(0, 3),
+                IntDomain(0, 5),
+                IntDomain(0, 5).excludeValue(2),
+                IntDomain(0, 5),
+            ),
+            factors = arrayOf<Factor>(
+                Element(idx = 0, result = 1, arr = longArrayOf(2, 3, 2, 3), arrIsVars = true, indexOffset = 0),
+            ),
+        )
+        val state = PropagationState(problem, Assumptions.None)
+        state.undoLogging = true
+        state.currentLevel = 1
+        // Carve index 1 and 3 so only positions 0 and 2 (both aliasing cell 2) stay live.
+        check(state.excludeIntValue(0, 1L) && state.tightenIntMax(0, 2L))
+        // Cell 2 loses 0 (bound), 2 (root hole, not cited), and 3 (interior hole).
+        check(state.tightenIntMin(2, 1L) && state.excludeIntValue(2, 3L))
+        state.currentFactor = 0
+
+        check(state.factorAt(0).propagate(state, 0))
+        val lazyReason = state.holeReasonFor(1, 3L)
+
+        // Later hole at position 2 must not drop cell 2 from the historical live set.
+        state.currentLevel = 2
+        check(state.tightenIntMax(0, 0L))
+
+        val cited = state.reasonOf(lazyReason)!!.map { lit ->
+            val atom = Lit.variable(lit) - problem.numBoolVars
+            Triple(state.atoms.intVar[atom], state.atoms.kind[atom], state.atoms.threshold[atom])
+        }.toSet()
+
+        assertEquals(
+            setOf(
+                Triple(0, AtomKind.EQ, 1L),
+                Triple(0, AtomKind.LE, 2L),
+                Triple(2, AtomKind.GE, 1L),
+                Triple(2, AtomKind.EQ, 3L),
+            ),
+            cited,
+        )
+    }
 }
