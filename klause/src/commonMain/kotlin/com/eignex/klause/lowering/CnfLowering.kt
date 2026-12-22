@@ -20,6 +20,9 @@ internal interface CnfLowering {
 }
 
 internal fun MutableList<Factor>.postContradiction(marker: Int) {
+    require(marker in 0..Lit.MAX_VARIABLE) {
+        "contradiction marker $marker exceeds supported literal range"
+    }
     add(Clause(intArrayOf(Lit.make(marker, true))))
     add(Clause(intArrayOf(Lit.make(marker, false))))
 }

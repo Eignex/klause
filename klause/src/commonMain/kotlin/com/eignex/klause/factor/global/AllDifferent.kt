@@ -75,7 +75,6 @@ class AllDifferent private constructor(
             var offset = constant
             for (index in references.indices) {
                 val reference = references[index]
-                require(reference >= 0 && (Term.isInt(reference) || Term.isReal(reference) || Term.isBool(reference)))
                 val coefficient = coefficients[index]
                 val complemented = Term.isBool(reference) && !Lit.isPositive(Term.lit(reference))
                 val normalized = if (complemented) Term.ofLit(Lit.make(Lit.variable(Term.lit(reference)), true))

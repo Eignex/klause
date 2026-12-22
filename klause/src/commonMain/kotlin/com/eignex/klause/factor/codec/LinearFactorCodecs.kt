@@ -258,32 +258,9 @@ private fun LinearPayload.toExactLinear(bLits: IntArray, rVars: IntArray, act: I
 private fun buildTaggedRefs(boolLits: IntArray, vars: IntArray, realVars: IntArray): IntArray =
     IntArray(boolLits.size + vars.size + realVars.size) { k ->
         when {
-            k < boolLits.size -> {
-                val lit = boolLits[k]
-                val ref = Term.ofLit(lit)
-                require(lit >= 0 && ref >= 0 && Term.lit(ref) == lit) {
-                    "Boolean literal $lit exceeds packed term range"
-                }
-                ref
-            }
-
-            k < boolLits.size + vars.size -> {
-                val variable = vars[k - boolLits.size]
-                val ref = Term.ofIntVar(variable)
-                require(variable >= 0 && ref >= 0 && Term.intVar(ref) == variable) {
-                    "integer variable $variable exceeds packed term range"
-                }
-                ref
-            }
-
-            else -> {
-                val variable = realVars[k - boolLits.size - vars.size]
-                val ref = Term.ofRealVar(variable)
-                require(variable >= 0 && ref >= 0 && Term.realVar(ref) == variable) {
-                    "real variable $variable exceeds packed term range"
-                }
-                ref
-            }
+            k < boolLits.size -> Term.ofLit(boolLits[k])
+            k < boolLits.size + vars.size -> Term.ofIntVar(vars[k - boolLits.size])
+            else -> Term.ofRealVar(realVars[k - boolLits.size - vars.size])
         }
     }
 

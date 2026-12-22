@@ -8,6 +8,10 @@ object Lit {
     /** A value no literal takes, standing for "no literal": every non-negative int encodes one, 0 included. */
     const val NONE: Int = -1
 
+    internal const val MAX_VARIABLE: Int = Int.MAX_VALUE ushr 1
+
+    internal const val MAX_BOOL_VARS: Int = MAX_VARIABLE + 1
+
     /** Encode a literal from its [variable] id and polarity ([positive] = non-negated). */
     fun make(variable: Int, positive: Boolean): Int = (variable shl 1) or if (positive) 0 else 1
 

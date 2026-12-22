@@ -343,14 +343,17 @@ class ProblemJsonTest {
             factorDocument(
                 """{"linear": {"vars": [0], "coefficients": [1], "op": "LE", "bound": 2, "activatorLit": -1}}""",
             ) to "$.factors[0].linear:",
+            """{"bools": 2147483647}""" to "$.bools:",
             """{"reals": [{}], "factors": [{"linear": {"vars": [], "realVars": [1073741824], """ +
                 """"coefficients": [1], "op": "LE", "bound": 1}}]}""" to "$.factors[0].linear:",
-            """{"reals": [{}], "factors": [{"linear": {"vars": [], "realVars": [536870912], """ +
+            """{"reals": [{}], "factors": [{"linear": {"vars": [], "realVars": [1073741824], """ +
                 """"coefficients": [1], "lower": "0"}}]}""" to "$.factors[0].linear:",
             """{"ints": [{}], "reals": [{}], "factors": [{"linear": {"vars": [1073741824], """ +
                 """"realVars": [0], "coefficients": [1, 1], "op": "LE", "bound": 1}}]}""" to "$.factors[0].linear:",
-            """{"bools": 1, "factors": [{"linear": {"vars": [], "boolLits": [1073741824], """ +
+            """{"bools": 1, "factors": [{"linear": {"vars": [], "boolLits": [-1], """ +
                 """"coefficients": [1], "op": "LE", "bound": 1}}]}""" to "$.factors[0].linear:",
+            """{"bools": 1, "factors": [{"linear": {"vars": [], "boolLits": [1073741824], """ +
+                """"coefficients": [1], "op": "LE", "bound": 1}}]}""" to "$:",
             """{"factors": [{"table": {"vars": [], "tuples": []}}]}""" to "$.factors[0].table:",
             """{"factors": [{"table": {"vars": [], "tuples": [[]]}}]}""" to "$.factors[0].table:",
             factorDocument("""{"divMod": {"dividend": 0, "quotient": 0, "remainder": 0, "constantDivisor": "x"}}""") to

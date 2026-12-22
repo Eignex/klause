@@ -181,7 +181,7 @@ internal object OpbSyntax {
         opbRequire(p < end && tokens.charAt(p) == 'x') { "OPB variable must start with 'x', got '${tokens.token(t)}'" }
         val index = tokens.intOrNull(p + 1, end)
             ?: opbError("OPB variable index not parseable: '${tokens.token(t)}'")
-        opbRequire(index > 0) { "OPB variable index out of range: '${tokens.token(t)}'" }
+        opbRequire(index in 1..Lit.MAX_BOOL_VARS) { "OPB variable index out of range: '${tokens.token(t)}'" }
         val v = index - 1
         tokens.maxVariableIndex = maxOf(tokens.maxVariableIndex, index)
         return Lit.make(v, positive = !negated)

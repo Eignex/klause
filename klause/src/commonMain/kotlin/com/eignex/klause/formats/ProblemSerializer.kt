@@ -11,6 +11,7 @@ import com.eignex.klause.formats.json.SettingsDocument
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.SourceIntDomains
@@ -102,7 +103,9 @@ class ProblemSerializer(
 
     private fun toProblem(document: ProblemDocument<Any>, registry: FactorCodecs): Problem {
         withPath("$.bools") {
-            require(document.bools >= 0) { "Boolean variable count ${document.bools} must be non-negative" }
+            require(document.bools in 0..Lit.MAX_BOOL_VARS) {
+                "Boolean variable count ${document.bools} must be in [0, ${Lit.MAX_BOOL_VARS}]"
+            }
         }
         val factors = Array(document.factors.size) { index ->
             val payload = document.factors[index]

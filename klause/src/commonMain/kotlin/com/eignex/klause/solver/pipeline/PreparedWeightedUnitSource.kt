@@ -2,6 +2,7 @@ package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.ir.BoolFoldDefinition
 import com.eignex.klause.ir.Factor
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.WeightedClauseSource
 import com.eignex.klause.lowering.WeightedUnitCosts
@@ -74,7 +75,7 @@ internal fun WeightedClauseSource.prepareUnitCosts(cancellation: ExecutionContro
 private fun WeightedClauseSource.encodePricedUnits(cancellation: ExecutionControl): PreparedWeightedUnitSource? {
     val width = problem.numBoolVars.toLong() + numSoftClauses
     val size = problem.numFactors + 2L * numSoftClauses
-    if (width > Int.MAX_VALUE || size > Int.MAX_VALUE || cancellation()) return null
+    if (width > Lit.MAX_BOOL_VARS || size > Int.MAX_VALUE || cancellation()) return null
     val guardCosts = WeightedUnitCosts(width.toInt(), fixedCost)
     val sourceCosts = WeightedUnitCosts(problem.numBoolVars, fixedCost)
     val factors = arrayOfNulls<Factor>(size.toInt())

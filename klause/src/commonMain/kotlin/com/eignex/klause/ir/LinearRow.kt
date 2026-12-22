@@ -156,34 +156,45 @@ class TaggedLinearRow(
 
 /** Disjoint references to integer columns, Boolean literals and real columns. */
 object Term {
+    internal const val MAX_COLUMN: Int = Lit.MAX_VARIABLE
+
     /** Reference to integer variable [v]. */
-    fun ofIntVar(v: Int): Int = v shl 2
+    fun ofIntVar(v: Int): Int {
+        require(v in 0..MAX_COLUMN) { "integer variable $v exceeds packed term range" }
+        return v shl 2
+    }
 
     /** Reference to Boolean literal [lit]. */
-    fun ofLit(lit: Int): Int = (lit shl 2) or 1
+    fun ofLit(lit: Int): Int {
+        require(lit >= 0) { "Boolean literal $lit exceeds packed term range" }
+        return (lit shl 1) or 1
+    }
 
     /** Reference to real variable [v]. */
-    fun ofRealVar(v: Int): Int = (v shl 2) or 2
+    fun ofRealVar(v: Int): Int {
+        require(v in 0..MAX_COLUMN) { "real variable $v exceeds packed term range" }
+        return (v shl 2) or 2
+    }
 
     /** Whether [ref] references an integer column. */
     fun isInt(ref: Int): Boolean = (ref and 3) == 0
 
     /** Whether [ref] references a Boolean literal. */
-    fun isBool(ref: Int): Boolean = (ref and 3) == 1
+    fun isBool(ref: Int): Boolean = (ref and 1) == 1
 
     /** Whether [ref] references a real column. */
     fun isReal(ref: Int): Boolean = (ref and 3) == 2
 
     /** Integer variable id of an integer reference. */
-    fun intVar(ref: Int): Int = ref shr 2
+    fun intVar(ref: Int): Int = ref ushr 2
 
     /** Boolean literal of a Boolean reference. */
-    fun lit(ref: Int): Int = ref shr 2
+    fun lit(ref: Int): Int = ref ushr 1
 
     /** Real variable id of a real reference. */
-    fun realVar(ref: Int): Int = ref shr 2
+    fun realVar(ref: Int): Int = ref ushr 2
 
-    internal fun payload(ref: Int): Int = ref shr 2
+    internal fun payload(ref: Int): Int = if (isBool(ref)) lit(ref) else ref ushr 2
 
     internal fun remap(ref: Int, mapping: VarRemap): Int = when {
         isInt(ref) -> ofIntVar(mapping.int(intVar(ref)))
