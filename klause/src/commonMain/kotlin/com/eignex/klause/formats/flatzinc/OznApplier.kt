@@ -18,32 +18,21 @@ class OznApplier(oznSource: String) {
 
     private fun renderValues(program: FlatZincProgram, sample: FlatZincValues): String {
         sample.checked(program)
-        val rendered = evaluator.render(extractBindings(program, sample))
+        val cache = HashMap<String, OznValue?>()
+        val rendered = evaluator.render { name ->
+            cache.getOrPut(name) { resolveBinding(program, sample, name) }
+        }
         val coordinates = writeFlatZincExactCoordinates(program, sample)
         return writeFlatZincObjective(program, sample) + rendered + coordinates + "----------\n"
     }
 
-    private fun extractBindings(program: FlatZincProgram, sample: FlatZincValues): Map<String, OznValue> {
-        val out = HashMap<String, OznValue>()
-        for ((name, id) in program.boolVarsByName) {
-            out[name] = OznValue.BoolV(sample.boolValue(id))
-        }
-        // Float-backed int vars are rendered under their float names.
-        for ((name, id) in program.intVarsByName) {
-            if (program.floatVarsByName.containsKey(name)) continue
-            out[name] = intBindingFrom(sample.intValue(id))
-        }
-        for ((name, b) in program.floatVarsByName) {
-            val value = sample.floatValue(b)
-            out[name] = OznValue.FloatV(value)
-        }
-        for ((name, layout) in program.setVarsByName) {
-            out[name] = setBindingFrom(layout, sample)
-        }
-        for ((name, arr) in program.arraysByName) {
-            out[name] = arrayBindingFrom(arr, sample)
-        }
-        return out
+    private fun resolveBinding(program: FlatZincProgram, sample: FlatZincValues, name: String): OznValue? {
+        program.arraysByName[name]?.let { return arrayBindingFrom(it, sample) }
+        program.setVarsByName[name]?.let { return setBindingFrom(it, sample) }
+        program.floatVarsByName[name]?.let { return OznValue.FloatV(sample.floatValue(it)) }
+        program.intVarsByName[name]?.let { return intBindingFrom(sample.intValue(it)) }
+        program.boolVarsByName[name]?.let { return OznValue.BoolV(sample.boolValue(it)) }
+        return null
     }
 
     private fun intBindingFrom(value: String): OznValue.IntV = OznValue.IntV(
@@ -58,6 +47,16 @@ class OznApplier(oznSource: String) {
         return OznValue.SetV(present.toLongArray())
     }
 
+    private fun setParamValue(name: String, set: FlatZincIntSet): OznValue =
+        if (set.intervalCount == 1 && set.starts[0] < set.ends[0]) {
+            OznValue.RangeV(set.starts[0], set.ends[0])
+        } else {
+            OznValue.SetV(
+                set.toLongArrayOrNull()
+                    ?: throw OznParseException("set parameter `$name` too large to materialize"),
+            )
+        }
+
     private fun arrayBindingFrom(arr: FlatZincArray, sample: FlatZincValues): OznValue = when (arr) {
         is FlatZincArray.BoolParam -> OznValue.ArrayV(arr.values.map { OznValue.BoolV(it) })
 
@@ -65,14 +64,7 @@ class OznApplier(oznSource: String) {
 
         is FlatZincArray.FloatParam -> OznValue.ArrayV(arr.values.map { OznValue.FloatV(it) })
 
-        is FlatZincArray.IntSetParam -> OznValue.ArrayV(
-            arr.values.map { set ->
-                OznValue.SetV(
-                    set.toLongArrayOrNull()
-                        ?: throw OznParseException("set parameter `${arr.name}` too large to materialize"),
-                )
-            },
-        )
+        is FlatZincArray.IntSetParam -> OznValue.ArrayV(arr.values.map { setParamValue(arr.name, it) })
 
         is FlatZincArray.SetVars -> OznValue.ArrayV(arr.layouts.map { setBindingFrom(it, sample) })
 

@@ -11,7 +11,11 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.StreamingKeySink
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchSolver
+import com.eignex.klause.propagation.Assumptions
+import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.propagation.reasonOf
+import com.eignex.klause.propagation.restrictIntToSurvivors
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.solveSample
 import kotlin.test.Test
@@ -209,5 +213,43 @@ class MddTest {
             for (x in 5L..6L) for (y in 1L..2L) add(Triple(x, y, 7L))
         }
         assertEquals(expected, solutions)
+    }
+
+    @Test
+    fun `interval mdd explanation should cite excluded values from an unexplained survivor restriction`() {
+        // Accepts (x in 1..2, y = 1) or (x in {0, 3}, y = 0).
+        val diagram = Mdd(
+            seq = intArrayOf(0, 1),
+            numStatesPerLayer = intArrayOf(1, 2, 1),
+            layerStarts = intArrayOf(0, 9, 15),
+            transitions = longArrayOf(
+                0, 1L, 0,
+                0, 0L, 1,
+                0, 3L, 1,
+                0, 1L, 0,
+                1, 0L, 0,
+            ),
+            initial = 0,
+            accepting = intArrayOf(0),
+            recordStride = 3,
+            symbolHi = longArrayOf(2L, 0L, 3L, 1L, 0L),
+        )
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = 2,
+            intDomains = arrayOf(IntDomain(0, 3), IntDomain(0, 1)),
+            factors = arrayOf(diagram),
+        )
+        val state = PropagationState(problem, Assumptions.None)
+        assertTrue(state.runToFixpoint(allFactors = true) == null)
+        assertEquals(1L, state.intDomains[1].max)
+        state.undoLogging = true
+        state.levelToDecisionVar.add(0)
+        state.currentLevel = 1
+        assertTrue(state.restrictIntToSurvivors(0, longArrayOf(0L, 3L), antecedents = null))
+        assertTrue(state.runToFixpoint(allFactors = false) == null)
+        assertEquals(0L, state.intDomains[1].max)
+        val reason = state.reasonOf(state.intMaxAntecedents[1])
+        assertEquals(2, reason?.size)
     }
 }

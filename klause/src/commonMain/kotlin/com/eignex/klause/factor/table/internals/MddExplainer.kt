@@ -388,6 +388,7 @@ internal class MddExplainer(
             if (lit != Lit.NONE) add(lit)
         }
 
+        @Suppress("NestedBlockDepth")
         fun citeRange(pos: Int, lo: Long, hi: Long) {
             if (lo == hi) {
                 cite(pos, lo)
@@ -412,10 +413,29 @@ internal class MddExplainer(
                 var history = state.boundHistory.latestSurvivorRestriction(v)
                 while (history != null) {
                     state.checkFiniteWork()
-                    if (history.position <= atTrail && history.level > 0 && history.before.overlapsRange(a, b)) {
-                        state.reasonOf(history.reason)?.forEach(::add)
+                    val entry = history
+                    if (entry.position <= atTrail && entry.level > 0 && entry.before.overlapsRange(a, b)) {
+                        val reason = entry.reason
+                        if (reason != null) {
+                            state.reasonOf(reason)?.forEach(::add)
+                        } else {
+                            // An unexplained restriction is a decision (e.g. assumption seeding); cite the values
+                            // it excluded inside [a, b] so conflict analysis keeps the decision premises.
+                            val beforeMembers = entry.before.spanOrNull(entry.after.holeCount)
+                            if (beforeMembers != null) {
+                                beforeMembers.forEach { value ->
+                                    state.checkFiniteWork()
+                                    if (value in a..b && value !in entry.after) cite(pos, value)
+                                }
+                            } else {
+                                entry.after.forEachHoleInRange(a, b) { value ->
+                                    state.checkFiniteWork()
+                                    if (value in entry.before) cite(pos, value)
+                                }
+                            }
+                        }
                     }
-                    history = history.previous
+                    history = entry.previous
                 }
             }
         }

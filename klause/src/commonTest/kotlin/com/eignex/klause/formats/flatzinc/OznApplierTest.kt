@@ -41,4 +41,23 @@ class OznApplierTest {
 
         assertFailsWith<OznParseException> { applier.render(program, sample) }
     }
+
+    @Test
+    fun `wide interval set parameter arrays should not fail or expand during ozn rendering`() {
+        val program = parseFlatZinc(
+            """
+            array [1..1] of set of int: labels = [-2147483648..2147483647];
+            var 0..0: x;
+            constraint fzn_mdd([x], 1, [1], 1, [1], labels, [0]);
+            solve satisfy;
+            """.trimIndent(),
+        )
+        val sample = Sample(BooleanArray(0), longArrayOf(0L))
+
+        val unusedOut = OznApplier("int: x; output [\"x = \", show(x), \";\\n\"];").render(program, sample)
+        assertEquals("x = 0;\n----------\n", unusedOut)
+
+        val usedOut = OznApplier("array[1..1] of set of int: labels; output [show(labels)];").render(program, sample)
+        assertEquals("[-2147483648..2147483647]\n----------\n", usedOut)
+    }
 }
