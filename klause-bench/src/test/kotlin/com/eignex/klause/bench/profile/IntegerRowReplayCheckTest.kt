@@ -19,10 +19,12 @@ class IntegerRowReplayCheckTest {
     // on x1 against the second gives the admitted 4·x0 - x2 <= 0.
     private val model = buildJsonObject {
         put("ints", buildJsonArray {
-            for (upper in listOf(6, 12, 24)) add(buildJsonObject {
-                put("lower", 0)
-                put("upper", upper)
-            })
+            for (upper in listOf(6, 12, 24)) {
+                add(buildJsonObject {
+                    put("lower", 0)
+                    put("upper", upper)
+                })
+            }
         })
         put("factors", buildJsonArray {
             add(linear(listOf(0, 1, 2), listOf(2, 1, -1)))
@@ -44,8 +46,10 @@ class IntegerRowReplayCheckTest {
         put("data", JsonArray(data.map(::JsonPrimitive)))
     }
 
-    private fun row(kind: String, terms: List<Pair<Long, Long>>) = listOf(event(kind, 0, -1), event("$kind.guard", -1)) +
-        terms.map { (variable, coefficient) -> event("$kind.endpoint", variable, coefficient, 0, 6, 0, -1, -1) }
+    private fun row(kind: String, terms: List<Pair<Long, Long>>) =
+        listOf(event(kind, 0, -1), event("$kind.guard", -1)) + terms.map { (variable, coefficient) ->
+            event("$kind.endpoint", variable, coefficient, 0, 6, 0, -1, -1)
+        }
 
     private fun capture(admittedX0: Long): List<String> {
         val admitted = listOf(0L to admittedX0, 2L to -1L)
