@@ -1036,6 +1036,23 @@ the ordinary elapsed schedule and recipe settings supply their own controls.
 Catalog `trace=first-integer-attachment` compares integer derivation with admission
 disabled and enabled under the same typed settings. It records the first publication
 frontier, separate row and clause fixpoint boundaries, and their net bound changes.
+Catalog `param.KEY=VALUE` arguments replace the two learning arms with one solve under exactly the
+solver parameters a lab case passes (its `param.*` keys, with config-level `param.param.*` keys written
+as `param.*`), so the capture can be matched against that case; `timeout-ms` then admits up to 600000.
+`trace=integer-lineage` requires them. It keeps every conflict window that admits an integer row, up to
+64 rows: the seed and reason rows, each elimination step with its rounding and the live box of a divided
+reason, an objective-cutoff marker, the derived and admitted rows, compaction remaps and each row's first
+later firing that changed a bound or raised a conflict. A window that overflows `events` (default 65536)
+or `words` (default 1048576) is dropped whole. The `arm-result` adds the problem, source conclusion,
+exact objective and charged nodes; each `native-capture` adds the prepared objective.
+`bench.profile.IntegerRowReplayCheck capture=ordinary-learning.jsonl [case=CASE.json] [format=json|tsv]`
+decides the #3843 protocol v3 replay locally on a downloaded capture. It loads each row's premises from the
+captured prepared model, the prepared objective or an earlier row it rederived itself, recomputes every step
+in its own exact arithmetic (pivot combination with gcd normalization, saturation, scaled rounding and the
+division rule over declared box distances) and compares the result with the derived and admitted rows. A
+row qualifies with a later firing and no single source or prepared row implying it. `case` is one line of
+`lab cases --json`; its source digest, objective and terminal status must match. `format=tsv` prints only
+the REPLAY line (`arm problem seed repetition`) of a qualifying, matching capture.
 `route=single` is the default fixed-seed backtrack traversal below and rejects `seed`.
 Catalog capture records at most four native sessions in creation order, with worker
 labels, initial levels and learned counts, canonical source and actual worker models,
