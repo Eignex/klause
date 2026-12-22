@@ -49,17 +49,17 @@ internal fun prepareNumericalQuadraticSource(
     }
     val hasSpatialFunctions = view.exponentialCoordinates.isNotEmpty() || view.circularCoordinates.isNotEmpty() ||
         view.atan2Coordinates.isNotEmpty() || view.elementaryCoordinates.isNotEmpty()
-    val prepared = PreparedLinearSource(view, objective, claimsCoverTolerance = false,
-        acceptedObjectiveBound = null, quadratic = quadratic, functionReals = functionReals,
-        workingToleranceDeclarations = bands.variableValues.takeIf {
-            quadratic.hasSourceRoot || hasSpatialFunctions || hasConstantExponential ||
-                quadratic.functionResults.isNotEmpty()
-        })
     val hasRealLogic = quadratic.definitions.any { it is QuadraticSourceDefinition.Selection } ||
         source.extensions.any { extension ->
             extension is LinearSourceExtension.Logical &&
                 extension.hasRealComparison { !source.variableValues[it].integer }
         }
+    val prepared = PreparedLinearSource(view, objective, claimsCoverTolerance = false,
+        acceptedObjectiveBound = null, quadratic = quadratic, functionReals = functionReals,
+        workingToleranceDeclarations = bands.variableValues.takeIf {
+            quadratic.hasSourceRoot || hasSpatialFunctions || hasConstantExponential ||
+                quadratic.functionResults.isNotEmpty() || hasRealLogic
+        })
     fun unsupportedRows() = SourceRouteSelection(
         request, SourceProblemRoute.NativeFormula(null, TerminationReason.Unsupported), stop, prepared,
     )
