@@ -345,7 +345,7 @@ class ExactLiraSearchComponent internal constructor(
             effort = {
                 LpEffortProfile(
                     pricing = LpPricingOptions(crashViolatedLogicals = crashViolatedLogicalsAtOpening),
-                    continuation = ExactContinuationLimits(
+                    continuation = solveContext.exactContinuationLimits ?: ExactContinuationLimits(
                         maxRows = if (completeTraversalObserved && unassignedBooleans == 0) Int.MAX_VALUE else 128,
                     ),
                 )
