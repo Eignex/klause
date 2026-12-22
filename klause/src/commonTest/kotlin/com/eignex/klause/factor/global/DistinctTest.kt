@@ -20,6 +20,7 @@ import com.eignex.util.numbers.parseBigInt
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
 
@@ -181,5 +182,30 @@ class DistinctTest {
         val result = verifyRealCoordinates(source, point)
 
         assertIs<Verification.Rejected>(result)
+    }
+
+    @Test
+    fun `remapping an affine AllDifferent should preserve high Boolean variable ids`() {
+        val original = AllDifferent(listOf(
+            AllDifferent.Operand(intArrayOf(Term.ofLit(Lit.make(0, true))), listOf(BigFraction.ONE)),
+            AllDifferent.Operand(intArrayOf(), emptyList(), BigFraction.ZERO),
+        ))
+        val remapped = assertIs<AllDifferent>(original.remap(VarRemap(intArrayOf(536_870_912), intArrayOf())))
+
+        val ref = remapped.operands.first().references.single()
+        assertEquals(Term.ofLit(Lit.make(536_870_912, true)), ref)
+        assertEquals(Lit.make(536_870_912, true), Term.lit(ref))
+    }
+
+    @Test
+    fun `remapping an affine AllDifferent should reject removed coordinates`() {
+        val original = AllDifferent(listOf(
+            AllDifferent.Operand(intArrayOf(Term.ofLit(Lit.make(0, true))), listOf(BigFraction.ONE)),
+            AllDifferent.Operand(intArrayOf(), emptyList(), BigFraction.ZERO),
+        ))
+
+        assertFailsWith<IllegalArgumentException> {
+            original.remap(VarRemap(intArrayOf(-1), intArrayOf()))
+        }
     }
 }

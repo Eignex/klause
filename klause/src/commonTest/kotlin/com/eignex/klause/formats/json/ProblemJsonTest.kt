@@ -3,6 +3,7 @@ package com.eignex.klause.formats.json
 import com.eignex.klause.compile.compile
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.codec.FactorCodecs
 import com.eignex.klause.factor.codec.MissingFactorCodecException
 import com.eignex.klause.factor.codec.factorCodec
@@ -30,6 +31,7 @@ import com.eignex.klause.ir.SourceMagnitudes
 import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.ir.StructuralKey
+import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.UndeclaredIntegerBounds
 import com.eignex.klause.ir.UndeclaredRealBounds
 import com.eignex.klause.ir.VarList
@@ -38,6 +40,7 @@ import com.eignex.klause.ir.intdomain.intDomainFromRuns
 import com.eignex.util.collections.Bits
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.numbers.BIG_ONE
+import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
@@ -373,6 +376,34 @@ class ProblemJsonTest {
         val keys = FactorCodecs.builtin.codecs.map { it.key } + "parity"
         assertEquals(emptyList(), keys.filterNot { "\"$it\"" in schema })
         assertTrue("\$defs" in Json.parseToJsonElement(schema).jsonObject)
+    }
+
+    @Test
+    fun `decoding legacy affine AllDifferent terms should preserve Boolean variable identity`() {
+        val legacyDocument =
+            """{"bools": 3, "factors": [{"allDifferent": {"affine": true, """ +
+                """"operands": [{"terms": [9], "coefficients": ["1"]}, {"terms": [], "coefficients": []}]}}]}"""
+
+        val decoded = json.decodeFromString(legacyDocument)
+
+        val factor = decoded.factors.single() as AllDifferent
+        val ref = factor.operands.first().references.single()
+        assertEquals(Lit.make(1, true), Term.lit(ref))
+    }
+
+    @Test
+    fun `affine AllDifferent should round trip high Boolean variable ids`() {
+        val factor = AllDifferent(listOf(
+            AllDifferent.Operand(intArrayOf(Term.ofLit(Lit.make(536_870_912, true))), listOf(BigFraction.ONE)),
+            AllDifferent.Operand(intArrayOf(), emptyList(), BigFraction.ZERO),
+        ))
+        val problem = Problem.of(numBoolVars = 536_870_913, numIntVars = 0, intDomains = emptyArray(),
+            factors = arrayOf(factor))
+
+        val decoded = roundTrip(problem)
+
+        val roundTripped = decoded.factors.single() as AllDifferent
+        assertEquals(Lit.make(536_870_912, true), Term.lit(roundTripped.operands.first().references.single()))
     }
 }
 

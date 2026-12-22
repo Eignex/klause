@@ -150,9 +150,9 @@ Decoding a written document and encoding the result reproduces it exactly.
  "implied": [1]}
 ```
 
-Variables are column ids. A Boolean literal is the `Lit` code `2·variable + negated`, and
-a coordinate that may name any namespace is the `Term` code: `2·lit + 1` (odd) for a Boolean
-literal, `4·id` for an integer column and `4·id + 2` for a real column. An absent integer or real
+Variables are column ids, and a Boolean literal is the `Lit` code `2·variable + negated`.
+Typed factor payloads carry Boolean literals, integer columns and real columns separately rather
+than exposing internal `Term` bit packing. An absent integer or real
 bound is open. `values` lists a declared value set as disjoint `[lo, hi]` runs, so a
 sparse column costs its run count rather than its span; `box` lists the finite fallback
 box a lane materialized for a column with an open side, which declares nothing. Real
