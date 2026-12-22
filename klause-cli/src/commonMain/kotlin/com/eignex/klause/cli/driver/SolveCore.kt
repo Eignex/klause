@@ -237,13 +237,19 @@ internal object SolveCore {
             onSample = { sample -> emit(output, solvable, sample) },
             onImprovement = { improvement ->
                 val exact = solvable.exactObjectiveValue?.invoke(improvement.sample)
-                if (exact != null) {
+                if (exact != null && (exact.den != BIG_ONE || !exact.num.fitsLong())) {
                     output.onExactSolution(solvable.render(improvement.sample), exact)
                     if (context.statistics) {
                         output.onImprovement(improvement.workerLabel, exact, improvement.elapsedMs)
                     }
                 } else {
-                    val (objective, continuousObjective) = emit(output, solvable, improvement.sample)
+                    val (objective, continuousObjective) = if (exact != null) {
+                        val value = exact.num.toLongExact()
+                        output.onSolution(solvable.render(improvement.sample), value, null)
+                        value to null
+                    } else {
+                        emit(output, solvable, improvement.sample)
+                    }
                     if (context.statistics) {
                         output.onImprovement(
                             improvement.workerLabel,
@@ -329,9 +335,13 @@ internal object SolveCore {
     // Returns the objective pair so callers such as arm attribution need not re-evaluate it.
     private fun emit(output: OutputProtocol, solvable: Solvable, sample: Sample): Pair<Long?, Double?> {
         solvable.exactObjectiveValue?.invoke(sample)?.let { exact ->
+            if (exact.den == BIG_ONE && exact.num.fitsLong()) {
+                val value = exact.num.toLongExact()
+                output.onSolution(solvable.render(sample), value, null)
+                return value to null
+            }
             output.onExactSolution(solvable.render(sample), exact)
-            return if (exact.den == BIG_ONE && exact.num.fitsLong()) exact.num.toLongExact() to null
-            else null to exact.toDouble()
+            return null to exact.toDouble()
         }
         val objective = solvable.objectiveValue?.invoke(sample)
         val continuousObjective = solvable.continuousObjectiveValue?.invoke(sample)
