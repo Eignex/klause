@@ -83,8 +83,7 @@ class HeldRealCompletionTest {
 
     @Test
     fun `a power should be completed around a held base`() {
-        fun real(id: Int) = Power.Coordinate.Real(SourceRealId(id))
-        val problem = reals(2, Power(real(0), 3, real(1)))
+        val problem = reals(2, power(3))
 
         val completion = HeldRealCompletion(problem, intArrayOf(0)).complete(point(0.1, 0.0), ExecutionControl.Never)
 
@@ -146,6 +145,48 @@ class HeldRealCompletionTest {
 
         assertIs<Completion.Undecided>(completion)
     }
+
+    @Test
+    fun `a power of a held unit should be completed at any exponent`() {
+        val problem = reals(2, power(Int.MAX_VALUE))
+
+        val completion = HeldRealCompletion(problem, intArrayOf(0)).complete(point(1.0, 0.0), ExecutionControl.Never)
+
+        assertEquals(BigFraction.ONE, assertIs<Completion.Witness>(completion).sample.exactReals?.get(1))
+    }
+
+    @Test
+    fun `cancellation should stop a growing power before it is formed`() {
+        val problem = reals(2, power((1 shl 24) - 1))
+        var polls = 0
+        val control = ExecutionControl(Cancellation { ++polls > 30 })
+
+        val completion = HeldRealCompletion(problem, intArrayOf(0)).complete(point(1.5, 0.0), control)
+
+        assertIs<Completion.Undecided>(completion)
+    }
+
+    @Test
+    fun `a power too wide for a fraction should stay undecided`() {
+        val problem = reals(2, power(Int.MAX_VALUE))
+
+        val completion = HeldRealCompletion(problem, intArrayOf(0)).complete(point(1.5, 0.0), ExecutionControl.Never)
+
+        assertIs<Completion.Undecided>(completion)
+    }
+
+    @Test
+    fun `a power read within a tolerance should be completed at a large exponent`() {
+        val problem = tolerantReals(arrayOf(power(1 shl 18)), DoubleArray(2), doubleArrayOf(10.0, 10.0))
+        val candidate = Sample(BooleanArray(0), LongArray(0), doubleArrayOf(0.5, 1.0))
+
+        val completion = HeldRealCompletion(problem, intArrayOf(0)).complete(candidate, ExecutionControl.Never)
+
+        assertEquals(listOf(0.5, 0.0), assertIs<Completion.Witness>(completion).sample.reals.toList())
+    }
+
+    private fun power(exponent: Int): Factor =
+        Power(Power.Coordinate.Real(SourceRealId(0)), exponent, Power.Coordinate.Real(SourceRealId(1)))
 
     private fun reals(count: Int, vararg factors: Factor) = Problem(
         0, 1, arrayOf(IntDomain(0, 1)), arrayOf(*factors), numRealVars = count,
