@@ -25,8 +25,13 @@ internal class SpatialPointPolish(private val graph: SpatialExpressionGraph, pri
         graph.columns[it].kind == BnbColumnKind.REAL && lower[it] < upper[it]
     }
 
-    // The point the steps end at, or null when they do not approach one.
+    private var lastStart: DoubleArray? = null
+
+    // The point the steps end at, or null when they do not approach one. A child often keeps its parent's LP point, and
+    // the steps depend on nothing else, so a start that was just tried is not worth its work again.
     fun polish(start: DoubleArray, stop: ExecutionControl): DoubleArray? {
+        if (lastStart.contentEquals(start)) return null
+        lastStart = start.copyOf()
         val from = DoubleArray(graph.numColumns) {
             if (graph.columns[it].kind == BnbColumnKind.REAL) bounded(it, start[it]) else round(start[it])
         }
