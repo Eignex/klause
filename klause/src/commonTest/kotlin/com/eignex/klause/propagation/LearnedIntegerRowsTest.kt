@@ -105,13 +105,13 @@ class LearnedIntegerRowsTest {
         val live = rows - removed.toSet()
         for (direction in live.map { it.row.directionHash }.distinct()) {
             val visited = mutableListOf<LearnedIntegerPropagator>()
-            cache.anySameDirection(direction) {
+            cache.anySameDirection(direction, {}) {
                 visited.add(it)
                 false
             }
             assertEquals(live.filter { it.row.directionHash == direction }.toSet(), visited.toSet())
             assertEquals(visited.size, visited.toSet().size)
         }
-        for (row in removed) assertTrue(!cache.anySameDirection(row.row.directionHash) { it === row })
+        for (row in removed) assertTrue(!cache.anySameDirection(row.row.directionHash, {}) { it === row })
     }
 }

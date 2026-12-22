@@ -103,7 +103,7 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
             if (row !== combination && liveExcess(row) <= BIG_ZERO) {
                 return decline(IntegerLearningDecline.CombinationLostConflict)
             }
-            val duplicate = state.learned.integerRows?.anySameDirection(row.directionHash) {
+            val duplicate = state.learned.integerRows?.anySameDirection(row.directionHash, { budget.spend() }) {
                 budget.spend()
                 if (it.outsidePublicationSubtree) return@anySameDirection false
                 if (it.row.directionHash == row.directionHash) budget.spend(row.variables.size.toLong())

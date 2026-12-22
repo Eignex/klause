@@ -210,7 +210,9 @@ internal fun PropagationState.ownLearned(sample: com.eignex.klause.util.SharingM
         is LearnedExactPbPropagator -> prop.sharingMemory(sample, protected)
         is ObjectiveCutoffPropagator -> prop.sharingMemory(sample, protected)
         is LearnedIntegerPropagator -> {
-            sample.owned(prop, Int.SIZE_BYTES + Byte.SIZE_BYTES.toLong(), protected)
+            sample.owned(prop, Int.SIZE_BYTES + 2L * Byte.SIZE_BYTES, protected)
+            // The direction index links each retained row to its bucket and same-hash neighbours.
+            sample.ownedReferences(prop, 4L, protected)
             ints(prop.row.variables)
             prop.row.sharingMemory(sample, protected)
             prop.compact?.let { longs(it.coeffs) }
