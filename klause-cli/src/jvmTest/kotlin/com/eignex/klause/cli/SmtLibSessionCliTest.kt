@@ -1,16 +1,14 @@
 package com.eignex.klause.cli
 
-import java.io.BufferedReader
+import java.io.BufferedOutputStream
+import java.io.ByteArrayOutputStream
 import java.io.File
-import java.io.InputStreamReader
-import java.io.PipedInputStream
-import java.io.PipedOutputStream
+import java.io.InputStream
 import java.io.PrintStream
 import java.nio.file.Files
-import java.util.concurrent.CompletableFuture
-import java.util.concurrent.TimeUnit
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class SmtLibSessionCliTest {
@@ -311,105 +309,111 @@ class SmtLibSessionCliTest {
 
     @Test
     fun `interactive smtlib stdin answers commands over an open pipe and exits on exit`() {
-        withInteractiveSmtPipe { send, readLine, awaitExit ->
-            send(
-                """
-                (declare-const x Int)
-                (assert (> x 10))
-                (check-sat)
-                """.trimIndent() + "\n",
-            )
-            assertEquals("sat", readLine())
+        val result = runInteractiveSmtTranscript(
+            listOf(
+                InteractiveStep(
+                    """
+                    (declare-const x Int)
+                    (assert (> x 10))
+                    (check-sat)
+                    """.trimIndent() + "\n",
+                ) { assertEquals(listOf("sat"), it) },
+                InteractiveStep("(push 1)\n(assert\n") { assertEquals(emptyList(), it) },
+                InteractiveStep("  (< x 5))\n(check-sat)\n") { assertEquals(listOf("unsat"), it) },
+                InteractiveStep("(pop 1)\n(check-sat)\n") { assertEquals(listOf("sat"), it) },
+                InteractiveStep("(exit)\n") { assertEquals(emptyList(), it) },
+            ),
+            allowEof = false,
+        )
 
-            send(
-                """
-                (push 1)
-                (assert
-                  (< x 5))
-                (check-sat)
-                """.trimIndent() + "\n",
-            )
-            assertEquals("unsat", readLine())
-
-            send("(pop 1)\n(check-sat)\n")
-            assertEquals("sat", readLine())
-
-            send("(exit)\n")
-            assertEquals(0, awaitExit())
-        }
+        assertEquals(0, result.exitCode)
+        assertFalse(result.eofRequested)
     }
 
     @Test
     fun `interactive smtlib stdin handles commands without trailing newlines errors and eof`() {
-        withInteractiveSmtPipe { send, readLine, _ ->
-            send("(declare-const x Int)(assert (> x 10))(check-sat)")
-            assertEquals("sat", readLine())
+        val result = runInteractiveSmtTranscript(
+            listOf(
+                InteractiveStep("(declare-const x Int)(assert (> x 10))(check-sat)") {
+                    assertEquals(listOf("sat"), it)
+                },
+                InteractiveStep("(pop 1)") { lines ->
+                    assertEquals(1, lines.size)
+                    assertTrue(lines.single().startsWith("(error "))
+                },
+                InteractiveStep("(check-sat)") { assertEquals(listOf("sat"), it) },
+            ),
+            allowEof = true,
+        )
 
-            send("(pop 1)")
-            assertTrue(readLine().startsWith("(error "))
-
-            send("(check-sat)")
-            assertEquals("sat", readLine())
-        }
+        assertEquals(0, result.exitCode)
+        assertTrue(result.eofRequested)
     }
 
-    private fun withInteractiveSmtPipe(
-        interaction: (send: (String) -> Unit, readLine: () -> String, awaitExit: () -> Int) -> Unit,
-    ) {
+    private data class InteractiveStep(val input: String, val checkFlushedReply: (List<String>) -> Unit)
+
+    private data class InteractiveResult(val exitCode: Int, val eofRequested: Boolean)
+
+    private fun runInteractiveSmtTranscript(
+        steps: List<InteractiveStep>,
+        allowEof: Boolean,
+    ): InteractiveResult {
         val previousIn = System.`in`
         val previousOut = System.out
-        val stdinWrite = PipedOutputStream()
-        val stdinRead = PipedInputStream(stdinWrite)
-        val stdoutWrite = PipedOutputStream()
-        val stdoutRead = PipedInputStream(stdoutWrite)
-        val stdoutReader = BufferedReader(InputStreamReader(stdoutRead, Charsets.UTF_8))
-        // Non-autoFlush stream ensures explicit stdout flushing is required for replies to arrive.
-        val capturedOut = PrintStream(stdoutWrite, false, Charsets.UTF_8)
-        val exitCode = CompletableFuture<Int>()
-        var stdinClosed = false
-        fun closeStdin() {
-            if (!stdinClosed) {
-                stdinClosed = true
-                stdinWrite.close()
+        val flushedOutput = ByteArrayOutputStream()
+        // BufferedOutputStream withholds replies until flushStandardOutput() explicitly flushes stdout.
+        val capturedOut = PrintStream(BufferedOutputStream(flushedOutput, 8 * 1024), false, Charsets.UTF_8)
+        var stepIndex = 0
+        var eofRequested = false
+        fun drainFlushedLines(): List<String> {
+            val text = flushedOutput.toString(Charsets.UTF_8)
+            flushedOutput.reset()
+            return text.lines().filter { it.isNotEmpty() }
+        }
+        val scriptedStdin = object : InputStream() {
+            private var current = ByteArray(0)
+            private var offset = 0
+
+            override fun read(): Int {
+                val single = ByteArray(1)
+                val count = read(single, 0, 1)
+                return if (count < 0) -1 else single[0].toInt() and 0xFF
+            }
+
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                if (len == 0) return 0
+                if (offset >= current.size) {
+                    if (stepIndex > 0) {
+                        steps[stepIndex - 1].checkFlushedReply(drainFlushedLines())
+                    }
+                    if (stepIndex >= steps.size) {
+                        if (!allowEof) {
+                            throw AssertionError("CLI read past the final command instead of exiting with stdin open")
+                        }
+                        eofRequested = true
+                        return -1
+                    }
+                    current = steps[stepIndex++].input.encodeToByteArray()
+                    offset = 0
+                }
+                val count = minOf(len, current.size - offset)
+                current.copyInto(b, off, offset, offset + count)
+                offset += count
+                return count
             }
         }
-        System.setIn(stdinRead)
+        System.setIn(scriptedStdin)
         System.setOut(capturedOut)
-        val worker = Thread {
-            try {
-                exitCode.complete(runCli(arrayOf("-e", "cp", "--format", "smtlib", "-")))
-            } catch (error: Throwable) {
-                exitCode.completeExceptionally(error)
-            } finally {
-                capturedOut.flush()
-                stdoutWrite.close()
-            }
-        }.apply {
-            isDaemon = true
-            start()
-        }
-        try {
-            val send: (String) -> Unit = { text ->
-                stdinWrite.write(text.encodeToByteArray())
-                stdinWrite.flush()
-            }
-            val readLine: () -> String = {
-                val line = CompletableFuture.supplyAsync { stdoutReader.readLine() }
-                    .get(10, TimeUnit.SECONDS)
-                requireNotNull(line) { "expected response line before EOF" }
-            }
-            val awaitExit: () -> Int = { exitCode.get(10, TimeUnit.SECONDS) }
-            interaction(send, readLine, awaitExit)
-            closeStdin()
-            assertEquals(0, awaitExit())
+        val exitCode = try {
+            runCli(arrayOf("-e", "cp", "--format", "smtlib", "-"))
         } finally {
-            closeStdin()
-            worker.join(5_000)
             System.setIn(previousIn)
             System.setOut(previousOut)
-            stdinRead.close()
-            stdoutReader.close()
-            capturedOut.close()
         }
+        assertEquals(steps.size, stepIndex)
+        if (!allowEof) {
+            steps.last().checkFlushedReply(drainFlushedLines())
+        }
+        return InteractiveResult(exitCode, eofRequested)
     }
 }
