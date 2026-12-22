@@ -1,5 +1,6 @@
 package com.eignex.klause.presolve.structural
 
+import com.eignex.klause.factor.Reified
 import com.eignex.klause.factor.arithmetic.ExactSearchRow
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.ReifiedCardinality
@@ -8,8 +9,6 @@ import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.factor.global.BinPacking
-import com.eignex.klause.factor.global.ReifiedNValue
-import com.eignex.klause.factor.scheduling.ReifiedCumulative
 import com.eignex.klause.factor.table.ConflictTable
 import com.eignex.klause.factor.table.SparseRegular
 import com.eignex.klause.ir.Factor
@@ -141,9 +140,10 @@ internal object StructuralReduction {
                     }
                     target = origin
                 }
-                if (target is ReifiedNValue || target is ReifiedCumulative) {
+                if (target is Reified) {
                     when (ReifiedGlobalExpansion.expandOnMatrix(matrix, slot, target, scan)) {
                         ReifiedGlobalExpansion.Outcome.EXPANDED -> changed = true
+                        ReifiedGlobalExpansion.Outcome.SKIPPED -> Unit
                         ReifiedGlobalExpansion.Outcome.INTERRUPTED -> {
                             interrupted = true
                             break@slotLoop

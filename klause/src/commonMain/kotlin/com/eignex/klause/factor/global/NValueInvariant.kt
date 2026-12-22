@@ -89,6 +89,7 @@ internal class NValueInvariant(
         var distinct = s.distinctCount
         val touched = MutableLongIntMap()
         for (i in presents.indices) {
+            state.checkScoringWork()
             if (Lit.variable(presents[i]) != boolVar) continue
             val wasP = presentNvInvFn(state, i)
             val value = state.assignment.intValue(xs[i])
@@ -246,10 +247,14 @@ internal class NValueInvariant(
         return nvDegree(updated.size, target) == 0L
     }
 
-    fun nvDegree(distinct: Int, nVal: Long): Long = reifiedNValueDistance(mode, distinct.toLong(), nVal)
+    fun nvDegree(distinct: Int, nVal: Long): Long = nValueDistance(mode, distinct.toLong(), nVal)
 
     private fun simulateDistinct(state: LocalSearchState, s: NValueState, intVar: Int, newValue: Long): Int {
-        val occurrences = countPresentOccurrences(xs, intVar, state) { st, i -> presentNvInvFn(st, i) }
+        var occurrences = 0
+        for (i in xs.indices) {
+            state.checkScoringWork()
+            if (xs[i] == intVar && presentNvInvFn(state, i)) occurrences++
+        }
         if (occurrences == 0) return s.distinctCount
         val old = state.assignment.intValue(intVar)
         if (old == newValue) return s.distinctCount
@@ -272,3 +277,14 @@ internal class NValueInvariant(
 }
 
 internal class NValueState(val counts: MutableLongIntMap, var distinctCount: Int)
+
+private fun nValueDistance(mode: NValue.Mode, distinct: Long, target: Long): Long = when (mode) {
+    NValue.Mode.Eq -> saturatedAbsDiff(distinct, target)
+    NValue.Mode.AtLeast -> if (target > distinct) saturatedAbsDiff(target, distinct) else 0L
+    NValue.Mode.AtMost -> if (distinct > target) saturatedAbsDiff(distinct, target) else 0L
+}
+
+private fun saturatedAbsDiff(a: Long, b: Long): Long {
+    val diff = if (a >= b) (a - b).toULong() else (b - a).toULong()
+    return if (diff >= Long.MAX_VALUE.toULong()) Long.MAX_VALUE else diff.toLong()
+}

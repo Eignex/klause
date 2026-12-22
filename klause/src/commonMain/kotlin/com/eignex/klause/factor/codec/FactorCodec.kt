@@ -1,12 +1,15 @@
 package com.eignex.klause.factor.codec
 
+import com.eignex.klause.factor.Reified
 import com.eignex.klause.ir.Factor
 import com.eignex.skema.schemaJsonConfig
 import com.eignex.skema.serialization.CompactSerializer
 import com.eignex.skema.serialization.JsonNode
 import com.eignex.skema.serialization.JsonNodeCatalog
 import kotlinx.serialization.KSerializer
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
+import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -22,7 +25,7 @@ import kotlin.reflect.KClass
  * engine projection or cache. Codecs match the factor's exact class. A subclass requires
  * its own codec.
  */
-class FactorCodec<F : Factor, P : Any> private constructor(
+class FactorCodec<F : Factor, P : Any> internal constructor(
     /** Operator key naming the factor in a document. */
     val key: String,
     /** Exact factor class this codec writes. */
@@ -34,6 +37,9 @@ class FactorCodec<F : Factor, P : Any> private constructor(
     private val toPayload: (F) -> P,
     private val fromPayload: (P) -> F,
     private val nonJsonCodec: FactorCodec<F, *>?,
+    private val codecSerializer: ((FactorCodecs) -> KSerializer<P>)? = null,
+    private val codecEncode: ((FactorCodecs, F, String) -> P)? = null,
+    private val codecDecode: ((FactorCodecs, P) -> F)? = null,
 ) {
     /** Create a codec using the same payload serializer in every format it supports. */
     constructor(
@@ -49,11 +55,16 @@ class FactorCodec<F : Factor, P : Any> private constructor(
         require(key.isNotEmpty()) { "a factor codec needs a key" }
     }
 
-    @Suppress("UNCHECKED_CAST")
-    internal fun encode(factor: Factor): Any = toPayload(factor as F)
+    internal fun serializerFor(codecs: FactorCodecs): KSerializer<P> =
+        codecSerializer?.invoke(codecs) ?: payloadSerializer
 
     @Suppress("UNCHECKED_CAST")
-    internal fun decode(payload: Any): Factor = fromPayload(payload as P)
+    internal fun encode(codecs: FactorCodecs, factor: Factor, path: String): Any =
+        codecEncode?.invoke(codecs, factor as F, path) ?: toPayload(factor as F)
+
+    @Suppress("UNCHECKED_CAST")
+    internal fun decode(codecs: FactorCodecs, payload: Any): Factor =
+        codecDecode?.invoke(codecs, payload as P) ?: fromPayload(payload as P)
 
     internal fun forNonJson(): FactorCodec<F, *> = nonJsonCodec ?: this
 
@@ -116,7 +127,7 @@ class FactorCodecs(codecs: List<FactorCodec<*, *>>) {
     internal val nodeSerializer: CompactSerializer<Any> by lazy {
         CompactSerializer("com.eignex.klause.factor.codec.Factor", Any::class, catalog) {
             this.codecs.map { codec ->
-                JsonNode(type = codec.payloadType, name = codec.key, serializer = { codec.payloadSerializer })
+                JsonNode(type = codec.payloadType, name = codec.key, serializer = { codec.serializerFor(this) })
             }
         }
     }
@@ -150,14 +161,14 @@ class FactorCodecs(codecs: List<FactorCodec<*, *>>) {
     internal fun payload(factor: Factor, path: String): Any {
         val codec = forFactor(factor)
             ?: throw MissingFactorCodecException(path, "no factor codec for ${factor::class.simpleName ?: factor}")
-        return codec.encode(factor)
+        return codec.encode(this, factor, path)
     }
 
     internal fun forNonJson(): FactorCodecs = FactorCodecs(codecs.map { it.forNonJson() })
 
     internal fun codecFor(payload: Any): FactorCodec<*, *> = checkNotNull(byPayload[payload::class])
 
-    internal fun factor(payload: Any): Factor = codecFor(payload).decode(payload)
+    internal fun factor(payload: Any): Factor = codecFor(payload).decode(this, payload)
 
     // Unknown keys fail before structural decoding, so the error names the missing codec.
     internal fun requireKnownKey(element: JsonElement, path: String) {
@@ -167,6 +178,10 @@ class FactorCodecs(codecs: List<FactorCodec<*, *>>) {
             else -> null
         } ?: return
         if (forKey(key) == null) throw MissingFactorCodecException("$path.$key", "no factor codec for key '$key'")
+        if (key == "reified" && element is JsonObject) {
+            val body = (element[key] as? JsonObject)?.get("body")
+            if (body != null) requireKnownKey(body, "$path.$key.body")
+        }
     }
 
     /** Registries shipped with Klause. */
@@ -182,3 +197,22 @@ class MissingFactorCodecException(
     val path: String,
     detail: String,
 ) : SerializationException("$path: $detail")
+
+@Serializable
+internal class ReifiedPayload<B : Any>(val reified: Int, val body: B)
+
+@Suppress("UNCHECKED_CAST")
+internal fun reifiedFactorCodec(): FactorCodec<Reified, ReifiedPayload<Any>> = FactorCodec(
+    key = "reified",
+    factorType = Reified::class,
+    payloadType = ReifiedPayload::class as KClass<ReifiedPayload<Any>>,
+    payloadSerializer = ReifiedPayload.serializer(Unit.serializer()) as KSerializer<ReifiedPayload<Any>>,
+    toPayload = { error("reified codec requires FactorCodecs context") },
+    fromPayload = { error("reified codec requires FactorCodecs context") },
+    nonJsonCodec = null,
+    codecSerializer = { codecs -> ReifiedPayload.serializer(codecs.nodeSerializer) },
+    codecEncode = { codecs, factor, path ->
+        ReifiedPayload(factor.auxBoolVar, codecs.payload(factor.body, "$path.body"))
+    },
+    codecDecode = { codecs, payload -> Reified(payload.reified, codecs.factor(payload.body)) },
+)

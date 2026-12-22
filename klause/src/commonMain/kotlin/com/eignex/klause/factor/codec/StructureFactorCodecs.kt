@@ -2,7 +2,6 @@ package com.eignex.klause.factor.codec
 
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.factor.scheduling.Diffn
-import com.eignex.klause.factor.scheduling.ReifiedCumulative
 import com.eignex.klause.factor.symmetry.SymmetryHandling
 import com.eignex.klause.factor.table.ConflictTable
 import com.eignex.klause.factor.table.Element
@@ -24,16 +23,6 @@ internal class CumulativePayload(
     val durationVars: IntArray? = null,
     val resourceVars: IntArray? = null,
     val capacityVar: Int? = null,
-)
-
-@Serializable
-internal class ReifiedCumulativePayload(
-    val reified: Int,
-    val starts: IntArray,
-    val durations: LongArray,
-    val resources: LongArray,
-    val capacity: Long,
-    val presents: IntArray? = null,
 )
 
 @Serializable
@@ -202,20 +191,6 @@ internal fun structureFactorCodecs(): List<FactorCodec<*, *>> = listOf(
                 it.durationVars ?: IntArray(0),
                 it.resourceVars ?: IntArray(0),
                 it.capacityVar ?: -1,
-            )
-        },
-    ),
-    factorCodec<ReifiedCumulative, ReifiedCumulativePayload>(
-        "reifiedCumulative",
-        {
-            ReifiedCumulativePayload(
-                it.auxBoolVar, it.starts, it.durations, it.resources, it.capacity,
-                it.presents.takeIf(IntArray::isNotEmpty),
-            )
-        },
-        {
-            ReifiedCumulative(
-                it.reified, it.starts, it.durations, it.resources, it.capacity, it.presents ?: IntArray(0),
             )
         },
     ),

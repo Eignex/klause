@@ -1,5 +1,7 @@
 package com.eignex.klause.localsearch
 
+import com.eignex.klause.factor.Reified
+import com.eignex.klause.factor.ReifiedInvariant
 import com.eignex.klause.factor.arithmetic.*
 import com.eignex.klause.factor.bool.*
 import com.eignex.klause.factor.bool.internals.permitsLongPseudoBoolean
@@ -93,12 +95,7 @@ internal fun Factor.buildInvariantProjection(domains: Array<IntDomain>?): Invari
         { state, idx -> OptionalPresence.isPresentInAssignment(presents, idx, state) },
     )
 
-    is ReifiedNValue -> ReifiedNValueInvariant(
-        auxBoolVar, n, xs, mode, presents, exceptSorted,
-        { state, idx -> OptionalPresence.isPresentInAssignment(presents, idx, state) },
-    )
-
-    is ReifiedCumulative -> ReifiedCumulativeInvariant(auxBoolVar, starts, durations, resources, capacity, presents)
+    is Reified -> ReifiedInvariant(auxBoolVar, body, body.buildInvariantProjection(domains))
 
     is BinPacking -> BinPackingInvariant(bins, sizes, capacity)
 

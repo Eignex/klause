@@ -2,9 +2,10 @@ package com.eignex.klause.compile
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.factor.Reified
 import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.factor.global.ReifiedNValue
-import com.eignex.klause.factor.scheduling.ReifiedCumulative
+import com.eignex.klause.factor.global.NValue
+import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.formats.json.JsonSchema
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
@@ -277,7 +278,7 @@ class CompilerOptLoweringTest {
             }}""",
         )
         val compiled = definition.compile()
-        assertTrue(compiled.problem.factors.any { it is ReifiedNValue })
+        assertTrue(compiled.problem.factors.any { it is Reified && it.body is NValue })
 
         val nVar = compiled.intVarIdByName.getValue("n")
         val directBaked = compiled.problem.bake()
@@ -288,7 +289,7 @@ class CompilerOptLoweringTest {
         )
 
         val presolved = PresolvePipeline.run(compiled.problem, null, PresolveConfig.DEFAULT, true)
-        assertEquals(0, presolved.problem.factors.filterIsInstance<ReifiedNValue>().size)
+        assertEquals(0, presolved.problem.factors.filterIsInstance<Reified>().size)
         val expandedBaked = presolved.problem.bake()
         val expandedSat = assertIs<SolveResult.Sat>(BacktrackSolver(expandedBaked).solve())
         assertEquals(2L, presolved.reconstruct(expandedSat.assignment).intValue(nVar))
@@ -353,7 +354,7 @@ class CompilerOptLoweringTest {
             }}""",
         )
         val compiled = definition.compile()
-        assertTrue(compiled.problem.factors.any { it is ReifiedCumulative })
+        assertTrue(compiled.problem.factors.any { it is Reified && it.body is Cumulative })
 
         val b = compiled.boolVarIdByName.getValue("b")
         val directBaked = compiled.problem.bake()
@@ -363,7 +364,7 @@ class CompilerOptLoweringTest {
         )
 
         val presolved = PresolvePipeline.run(compiled.problem, null, PresolveConfig.DEFAULT, true)
-        assertEquals(0, presolved.problem.factors.filterIsInstance<ReifiedCumulative>().size)
+        assertEquals(0, presolved.problem.factors.filterIsInstance<Reified>().size)
         val expandedSat = assertIs<SolveResult.Sat>(BacktrackSolver(presolved.problem.bake()).solve())
         assertFalse(presolved.reconstruct(expandedSat.assignment).boolValue(b))
 
@@ -483,7 +484,7 @@ class CompilerOptLoweringTest {
             }
         }
         val compiled = schema.compile()
-        val initialCount = compiled.problem.factors.filterIsInstance<ReifiedNValue>().size
+        val initialCount = compiled.problem.factors.filterIsInstance<Reified>().size
         assertTrue(initialCount > 0)
 
         var polls = 0
@@ -494,8 +495,8 @@ class CompilerOptLoweringTest {
             solutionSetSensitive = false,
             cancellation = ExecutionControl { ++polls > 3 },
         )
-        assertEquals(initialCount, compiled.problem.factors.filterIsInstance<ReifiedNValue>().size)
-        assertEquals(initialCount, cancelled.problem.factors.filterIsInstance<ReifiedNValue>().size)
+        assertEquals(initialCount, compiled.problem.factors.filterIsInstance<Reified>().size)
+        assertEquals(initialCount, cancelled.problem.factors.filterIsInstance<Reified>().size)
 
         val completed = PresolvePipeline.run(
             compiled.problem,
@@ -503,7 +504,7 @@ class CompilerOptLoweringTest {
             PresolveConfig.DEFAULT,
             solutionSetSensitive = false,
         )
-        assertEquals(0, completed.problem.factors.filterIsInstance<ReifiedNValue>().size)
+        assertEquals(0, completed.problem.factors.filterIsInstance<Reified>().size)
         assertIs<SolveResult.Sat>(
             BacktrackSolver.source(compiled.problem).solveSample(BacktrackParams(randomSeed = 0L)),
         )
@@ -554,12 +555,14 @@ class CompilerOptLoweringTest {
             numIntVars = 2,
             intDomains = arrayOf(IntDomain(0L, 0L), IntDomain(0L, 0L)),
             factors = arrayOf(
-                ReifiedCumulative(
+                Reified(
                     auxBoolVar = 0,
-                    starts = intArrayOf(0, 1),
-                    durations = longArrayOf(1L, 1L),
-                    resources = longArrayOf(Long.MAX_VALUE, 1L),
-                    capacity = Long.MAX_VALUE,
+                    body = Cumulative(
+                        starts = intArrayOf(0, 1),
+                        durations = longArrayOf(1L, 1L),
+                        resources = longArrayOf(Long.MAX_VALUE, 1L),
+                        capacity = Long.MAX_VALUE,
+                    ),
                 ),
             ),
         )
@@ -592,12 +595,14 @@ class CompilerOptLoweringTest {
             numIntVars = 3,
             intDomains = arrayOf(IntDomain(0L, 2L), IntDomain(0L, 2L), IntDomain(0L, 2L)),
             factors = arrayOf(
-                ReifiedCumulative(
+                Reified(
                     auxBoolVar = 0,
-                    starts = intArrayOf(0, 1, 2),
-                    durations = longArrayOf(2L, 2L, 2L),
-                    resources = longArrayOf(2L, 2L, 2L),
-                    capacity = 3L,
+                    body = Cumulative(
+                        starts = intArrayOf(0, 1, 2),
+                        durations = longArrayOf(2L, 2L, 2L),
+                        resources = longArrayOf(2L, 2L, 2L),
+                        capacity = 3L,
+                    ),
                 ),
             ),
         )
@@ -612,7 +617,7 @@ class CompilerOptLoweringTest {
             solutionSetSensitive = true,
             presolveBudget = PresolveBudget(150L),
         )
-        assertEquals(1, interrupted.problem.factors.filterIsInstance<ReifiedCumulative>().size)
+        assertEquals(1, interrupted.problem.factors.filterIsInstance<Reified>().size)
         assertIs<SolveResult.Unsat>(BacktrackSolver(interrupted.problem.bake()).solve(invalid))
         assertIs<SolveResult.Sat>(BacktrackSolver(interrupted.problem.bake()).solve(valid))
 
@@ -623,7 +628,7 @@ class CompilerOptLoweringTest {
             solutionSetSensitive = true,
             presolveBudget = PresolveBudget(50_000L),
         )
-        assertEquals(0, completed.problem.factors.filterIsInstance<ReifiedCumulative>().size)
+        assertEquals(0, completed.problem.factors.filterIsInstance<Reified>().size)
         assertIs<SolveResult.Unsat>(BacktrackSolver(completed.problem.bake()).solve(invalid))
         assertIs<SolveResult.Sat>(BacktrackSolver(completed.problem.bake()).solve(valid))
     }
@@ -637,12 +642,14 @@ class CompilerOptLoweringTest {
             intDomains = arrayOf(IntDomain(0L, 16L), IntDomain(0L, 16L), IntDomain(0L, 16L)),
             factors = arrayOf(
                 Clause(intArrayOf(Lit.make(0, true))),
-                ReifiedCumulative(
+                Reified(
                     auxBoolVar = 0,
-                    starts = intArrayOf(0, 1, 2),
-                    durations = longArrayOf(8L, 8L, 8L),
-                    resources = longArrayOf(quarterMax, quarterMax, quarterMax),
-                    capacity = 2L * quarterMax,
+                    body = Cumulative(
+                        starts = intArrayOf(0, 1, 2),
+                        durations = longArrayOf(8L, 8L, 8L),
+                        resources = longArrayOf(quarterMax, quarterMax, quarterMax),
+                        capacity = 2L * quarterMax,
+                    ),
                 ),
             ),
         )
@@ -668,12 +675,14 @@ class CompilerOptLoweringTest {
             numIntVars = tasks,
             intDomains = Array(tasks) { IntDomain(0L, 0L) },
             factors = arrayOf(
-                ReifiedCumulative(
+                Reified(
                     auxBoolVar = 0,
-                    starts = IntArray(tasks) { it },
-                    durations = LongArray(tasks) { 1L },
-                    resources = LongArray(tasks) { 1L },
-                    capacity = tasks.toLong(),
+                    body = Cumulative(
+                        starts = IntArray(tasks) { it },
+                        durations = LongArray(tasks) { 1L },
+                        resources = LongArray(tasks) { 1L },
+                        capacity = tasks.toLong(),
+                    ),
                 ),
             ),
         )
@@ -690,15 +699,17 @@ class CompilerOptLoweringTest {
         val problem = Problem(
             numBoolVars = 1,
             numIntVars = tasks,
-            intDomains = Array(tasks) { IntDomain(0L, 1L) },
+            intDomains = Array(tasks) { IntDomain(0L, 10_000_000L) },
             factors = arrayOf(
                 Clause(intArrayOf(Lit.make(0, true))),
-                ReifiedCumulative(
+                Reified(
                     auxBoolVar = 0,
-                    starts = IntArray(tasks) { it },
-                    durations = LongArray(tasks) { 1L },
-                    resources = LongArray(tasks) { 1L },
-                    capacity = (tasks - 1).toLong(),
+                    body = Cumulative(
+                        starts = IntArray(tasks) { it },
+                        durations = LongArray(tasks) { 1L },
+                        resources = LongArray(tasks) { 1L },
+                        capacity = (tasks - 1).toLong(),
+                    ),
                 ),
             ),
         )
@@ -723,7 +734,7 @@ class CompilerOptLoweringTest {
             intDomains = arrayOf(IntDomain(Long.MIN_VALUE, Long.MIN_VALUE), IntDomain(0L, 0L)),
             factors = arrayOf(
                 Clause(intArrayOf(Lit.make(0, true))),
-                ReifiedNValue(auxBoolVar = 0, n = 0, xs = intArrayOf(1)),
+                Reified(auxBoolVar = 0, body = NValue(n = 0, xs = intArrayOf(1))),
             ),
         )
         val presolved = PresolvePipeline.run(problem, null, PresolveConfig.parse("off,+structural"), true)
@@ -733,5 +744,41 @@ class CompilerOptLoweringTest {
         state.assignment.setInt(1, 0L)
         state.recompute()
         assertTrue(state.cost > 0L)
+    }
+
+    @Test
+    fun `generic reified wrapper should support arbitrary discrete body factors in search and local search`() {
+        val problem = Problem(
+            numBoolVars = 1,
+            numIntVars = 2,
+            intDomains = arrayOf(IntDomain(0L, 1L), IntDomain(0L, 1L)),
+            factors = arrayOf(Reified(auxBoolVar = 0, body = AllDifferentFactor(intArrayOf(0, 1)))),
+        )
+        val baked = problem.bake()
+        assertIs<SolveResult.Sat>(
+            BacktrackSolver(baked).solve(
+                BacktrackParams(assumptions = Assumptions(ints = mapOf(0 to 0L, 1 to 1L), bools = mapOf(0 to true))),
+            ),
+        )
+        assertIs<SolveResult.Unsat>(
+            BacktrackSolver(baked).solve(
+                BacktrackParams(assumptions = Assumptions(ints = mapOf(0 to 0L, 1 to 0L), bools = mapOf(0 to true))),
+            ),
+        )
+        assertIs<SolveResult.Sat>(
+            BacktrackSolver(baked).solve(
+                BacktrackParams(assumptions = Assumptions(ints = mapOf(0 to 0L, 1 to 0L), bools = mapOf(0 to false))),
+            ),
+        )
+        val ls = assertIs<SolveResult.Sat>(
+            LocalSearchSolver(baked).solve(
+                LocalSearchParams(
+                    randomSeed = 0L,
+                    maxFlips = 200L,
+                    assumptions = Assumptions(bools = mapOf(0 to false)),
+                ),
+            ),
+        )
+        assertEquals(ls.assignment.intValue(0), ls.assignment.intValue(1))
     }
 }

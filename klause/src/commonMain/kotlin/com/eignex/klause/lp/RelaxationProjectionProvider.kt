@@ -1,5 +1,6 @@
 package com.eignex.klause.lp
 
+import com.eignex.klause.factor.Reified
 import com.eignex.klause.factor.arithmetic.*
 import com.eignex.klause.factor.bool.*
 import com.eignex.klause.factor.circuit.Circuit
@@ -58,7 +59,7 @@ object BuiltInRelaxationProjectionProvider : RelaxationProjectionProvider {
         }
         is DivMod, is Inverse, is ValuePrecede, is RealFunction, is ComparisonClause,
         is Xor, is LexLess, is Sort, is AllDifferentTuples, is RealFiniteDomain, is ObjectiveBoundFactor,
-        is GaussianXor, is SymmetryHandling, is ReifiedNValue, is ReifiedCumulative, is BinPacking,
+        is GaussianXor, is SymmetryHandling, is Reified, is BinPacking,
         is ConflictTable, is SparseRegular -> null
         else -> if (factor.impliedLinearRows.isNotEmpty()) sound else null
     }

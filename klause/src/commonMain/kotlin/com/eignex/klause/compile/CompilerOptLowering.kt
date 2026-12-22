@@ -1,9 +1,9 @@
 package com.eignex.klause.compile
 
+import com.eignex.klause.factor.Reified
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.global.NValue
-import com.eignex.klause.factor.global.ReifiedNValue
-import com.eignex.klause.factor.scheduling.ReifiedCumulative
+import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.lowering.ALL_DIFFERENT_WITNESS_MIN_ARITY
@@ -127,7 +127,7 @@ private fun Lowering.presenceSubstituted(
     return intVarOf(name)
 }
 
-// Emits a compact full-width ReifiedNValue factor; budgeted decomposition runs in preparation.
+// Emits a compact full-width Reified(NValue) factor; budgeted decomposition runs in preparation.
 internal fun Lowering.reifyNValueOpt(expr: NValueExprOpt): Int {
     val xsIds = IntArray(expr.xs.size) { varIdOfLifted(expr.xs[it]) }
     val nId = varIdOfLifted(expr.n)
@@ -138,7 +138,7 @@ internal fun Lowering.reifyNValueOpt(expr: NValueExprOpt): Int {
         NValueMode.AT_MOST -> NValue.Mode.AtMost
     }
     val aux = newBoolVar()
-    factors += ReifiedNValue(aux, nId, xsIds, factorMode, presentLits)
+    factors += Reified(aux, NValue(nId, xsIds, factorMode, presentLits))
     return Lit.make(aux, positive = true)
 }
 
@@ -203,7 +203,7 @@ private fun pairwiseNoOverlap(si: IntExpr, di: Int, sj: IntExpr, dj: Int): BoolE
     ),
 )
 
-// Emits a compact full-width ReifiedCumulative factor; budgeted decomposition runs in preparation.
+// Emits a compact full-width Reified(Cumulative) factor; budgeted decomposition runs in preparation.
 internal fun Lowering.reifyCumulative(expr: CumulativeExpr): Int =
     reifyCumulativeFactor(expr.starts, expr.durations, expr.resources, expr.capacity, presents = null)
 
@@ -289,13 +289,15 @@ private fun Lowering.reifyCumulativeFactor(
     val startIds = IntArray(starts.size) { varIdOfLifted(starts[it]) }
     val presentLits = if (presents == null) emptyIntArray() else lowerPresences(presents)
     val aux = newBoolVar()
-    factors += ReifiedCumulative(
+    factors += Reified(
         auxBoolVar = aux,
-        starts = startIds,
-        durations = LongArray(durations.size) { durations[it].toLong() },
-        resources = LongArray(resources.size) { resources[it].toLong() },
-        capacity = capacity.toLong(),
-        presents = presentLits,
+        body = Cumulative(
+            starts = startIds,
+            durations = LongArray(durations.size) { durations[it].toLong() },
+            resources = LongArray(resources.size) { resources[it].toLong() },
+            capacity = capacity.toLong(),
+            presents = presentLits,
+        ),
     )
     return Lit.make(aux, positive = true)
 }

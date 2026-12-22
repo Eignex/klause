@@ -1,5 +1,7 @@
 package com.eignex.klause.propagation
 
+import com.eignex.klause.factor.Reified
+import com.eignex.klause.factor.ReifiedPropagator
 import com.eignex.klause.factor.arithmetic.*
 import com.eignex.klause.factor.bool.*
 import com.eignex.klause.factor.bool.internals.permitsLongPseudoBoolean
@@ -103,13 +105,7 @@ internal fun Factor.buildPropagatorProjection(preparation: FactorProjectionPrepa
 
     is NValue -> nValuePropagator()
 
-    is ReifiedNValue -> ReifiedNValuePropagator(
-        auxBoolVar, n, xs, mode, presents, exceptSorted, boolVars, intVars,
-    )
-
-    is ReifiedCumulative -> ReifiedCumulativePropagator(
-        auxBoolVar, starts, durations, resources, capacity, presents, boolVars, intVars,
-    )
+    is Reified -> ReifiedPropagator(auxBoolVar, body, boolVars, intVars)
 
     is BinPacking -> BinPackingPropagator(boolVars, intVars, bins, sizes, capacity)
 
