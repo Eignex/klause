@@ -1,17 +1,10 @@
 package com.eignex.klause.meta.alns
 
-import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.localsearch.DefinitionalSweep
-import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchProblem
-import com.eignex.klause.localsearch.LocalSearchSolver
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.BakedProblem
-import com.eignex.klause.solver.ResumableOptimizer
-import com.eignex.klause.solver.ResumableSearch
 import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.solver.objective.ObjectiveSupport
@@ -21,19 +14,15 @@ import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntHashSet
 import kotlin.random.Random
 
-// What an Alns needs to minimize an objective known only by its score: engines that search by the score, the values
-// of the points it holds and neighbourhoods drawn from the variables the score reads. One scorer serves both engines,
-// so a point has one value wherever it was found.
-//
-// The Alns still hands its engines a linear objective. They ignore it and accept only UNREAD, so a real linear
-// objective cannot be mistaken for the score.
+// What an Alns needs to minimize an objective known only by its score: the scorer, the values of the points the run
+// holds and neighbourhoods drawn from the variables the score reads. The engines are handed the same scorer, so a
+// point has one value wherever it was found.
 internal class ScoredAlns(
     val objective: Objective,
-    local: LocalSearchSolver,
-    repair: BacktrackSolver? = null,
+    problem: BakedProblem,
     sweep: DefinitionalSweep? = null,
 ) {
-    private val scorer = ObjectiveScorer.of(objective)
+    val scorer = ObjectiveScorer.of(objective)
 
     // A score can be costly, so points the engines valued and points the run holds are not scored again. Held by
     // identity; an entry that has aged out is valued again. An objective is stable only within one solve, so each run
@@ -41,36 +30,9 @@ internal class ScoredAlns(
     private val held = arrayOfNulls<Valued>(HELD_POINTS)
     private var nextHeld = 0
 
-    val inner: ResumableOptimizer<LocalSearchParams> = object : ResumableOptimizer<LocalSearchParams> by local {
-        override fun minimize(objective: Objective, params: LocalSearchParams): MinimizeResult {
-            requireUnread(objective)
-            return local.minimize(scorer, params).also { hold(it) }
-        }
-
-        override fun resumable(objective: Objective, params: LocalSearchParams): ResumableSearch {
-            requireUnread(objective)
-            return local.resumable(scorer, params)
-        }
-    }
-
-    // Every repair opens a fresh search. The retained one rebinds an objective row, which a score does not have.
-    val backtrack: ResumableOptimizer<BacktrackParams>? = repair?.let { solver ->
-        object : ResumableOptimizer<BacktrackParams> by solver {
-            override fun minimize(objective: Objective, params: BacktrackParams): MinimizeResult {
-                requireUnread(objective)
-                return solver.minimize(scorer, params).also { hold(it) }
-            }
-
-            override fun resumable(objective: Objective, params: BacktrackParams): ResumableSearch {
-                requireUnread(objective)
-                return solver.resumable(scorer, params)
-            }
-        }
-    }
-
     // Without a support naming discrete variables, the support neighbourhoods would repeat the blind ones.
     val destroyOperators: List<DestroyOperator> = run {
-        val cone = scorer.support?.let { readVariables(local.problem, it, sweep) }
+        val cone = scorer.support?.let { readVariables(problem, it, sweep) }
         if (cone == null || cone.isEmpty()) listOf(DestroyOperator.Random, DestroyOperator.AdjacencyRelated)
         else listOf(DestroyOperator.Random, SupportDraw(cone), DestroyOperator.AdjacencyRelated, SupportCluster(cone))
     }
@@ -84,7 +46,8 @@ internal class ScoredAlns(
         return (scorer.incumbentScore(sample) ?: Double.POSITIVE_INFINITY).also { hold(sample, it) }
     }
 
-    private fun hold(result: MinimizeResult) {
+    // Keeps the value an engine gave the point it returned.
+    fun hold(result: MinimizeResult) {
         if (result is MinimizeResult.WithSample) hold(result.sample, result.objective)
     }
 
@@ -93,16 +56,10 @@ internal class ScoredAlns(
         nextHeld = (nextHeld + 1) % held.size
     }
 
-    private fun requireUnread(objective: Objective) =
-        require(objective === UNREAD) { "this ALNS minimizes a caller's score, not a LinearObjective" }
-
     private class Valued(val sample: Sample, val score: Double)
 
     companion object {
         private const val HELD_POINTS = 4
-
-        // Stands where the shared ALNS driver passes a linear objective.
-        val UNREAD = LinearObjective()
     }
 }
 
@@ -124,14 +81,14 @@ private fun readVariables(problem: BakedProblem, support: ObjectiveSupport, swee
 // Frees a uniform draw of the variables the score reads; a score does not say which of them would improve it.
 private class SupportDraw(private val cone: IntArray) : DestroyOperator {
     override fun destroy(
-        rng: Random, problem: BakedProblem, incumbent: Sample, objective: LinearObjective, fraction: Double,
+        rng: Random, problem: BakedProblem, incumbent: Sample, objective: Objective, fraction: Double,
     ): FreedVars = destroy(rng, problem, incumbent, objective, fraction, Assumptions.None, ExecutionControl.Never)
 
     override fun destroy(
         rng: Random,
         problem: BakedProblem,
         incumbent: Sample,
-        objective: LinearObjective,
+        objective: Objective,
         fraction: Double,
         assumptions: Assumptions,
         cancellation: ExecutionControl,
@@ -165,14 +122,14 @@ private class SupportDraw(private val cone: IntArray) : DestroyOperator {
 // Frees a connected co-occurrence cluster grown from one variable the score reads.
 private class SupportCluster(private val cone: IntArray) : DestroyOperator {
     override fun destroy(
-        rng: Random, problem: BakedProblem, incumbent: Sample, objective: LinearObjective, fraction: Double,
+        rng: Random, problem: BakedProblem, incumbent: Sample, objective: Objective, fraction: Double,
     ): FreedVars = destroy(rng, problem, incumbent, objective, fraction, Assumptions.None, ExecutionControl.Never)
 
     override fun destroy(
         rng: Random,
         problem: BakedProblem,
         incumbent: Sample,
-        objective: LinearObjective,
+        objective: Objective,
         fraction: Double,
         assumptions: Assumptions,
         cancellation: ExecutionControl,

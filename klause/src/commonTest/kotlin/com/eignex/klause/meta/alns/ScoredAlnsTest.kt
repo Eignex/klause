@@ -18,6 +18,7 @@ import com.eignex.klause.meta.alns.AlnsTestFixtures.chainProblem
 import com.eignex.klause.meta.alns.AlnsTestFixtures.chainSweep
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.solver.ResumableOptimizer
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.incumbent.IncumbentExchange
 import com.eignex.klause.solver.objective.BatchObjective
@@ -27,6 +28,7 @@ import com.eignex.klause.solver.objective.ObjectiveSupport
 import com.eignex.klause.solver.objective.ScopedObjective
 import com.eignex.klause.solver.objective.SelectiveObjective
 import com.eignex.klause.solver.result.MinimizeResult
+import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.util.ExecutionControl
 import kotlin.random.Random
 import kotlin.test.Test
@@ -97,11 +99,11 @@ class ScoredAlnsTest : RuntimeInitializedTest() {
             }
         }
         val exchange = IncumbentExchange.minimizing<Sample>()
-        val engines = ScoredAlns(objective, LocalSearchSolver(grid))
+        val scored = ScoredAlns(objective, grid)
         val alns = Alns(
-            engines.inner, engines.destroyOperators, listOf(InnerLsRepair()), minDestroyFraction = 1.0,
+            LocalSearchSolver(grid), scored.destroyOperators, listOf(InnerLsRepair()), minDestroyFraction = 1.0,
             maxDestroyFraction = 1.0, maxIterations = 4, flipsPerIteration = 100L, rng = Random(1),
-            pooledIncumbents = exchange, scored = engines,
+            pooledIncumbents = exchange, scored = scored,
         )
 
         val best = assertIs<MinimizeResult.BestFound>(alns.minimize(objective, origin))
@@ -112,13 +114,53 @@ class ScoredAlnsTest : RuntimeInitializedTest() {
     }
 
     @Test
+    fun `a point an engine valued should not be scored again`() {
+        val scores = HashMap<Sample, Int>()
+        val objective = Objective { sample ->
+            scores[sample] = (scores[sample] ?: 0) + 1
+            productScore(sample)
+        }
+        val local = LocalSearchSolver(grid)
+        val solver = object : ResumableOptimizer<LocalSearchParams> by local {
+            override fun minimize(objective: Objective, params: LocalSearchParams): MinimizeResult {
+                val point = Sample(BooleanArray(0), longArrayOf(2, 3))
+                return MinimizeResult.BestFound(point, productScore(point), TerminationReason.BudgetExhausted)
+            }
+        }
+        val scored = ScoredAlns(objective, grid)
+        val alns = Alns(solver, scored.destroyOperators, listOf(InnerLsRepair()), maxIterations = 1, scored = scored)
+
+        val best = assertIs<MinimizeResult.BestFound>(alns.minimize(objective, origin.copy(initialAssignment = null)))
+
+        assertEquals(2.0, best.objective)
+        assertEquals(emptyMap(), scores)
+    }
+
+    @Test
+    fun `a session should carry the inner searches of a caller score`() {
+        val objective = Objective(::productScore)
+        val scored = ScoredAlns(objective, grid)
+        val solver = LocalSearchSolver(grid)
+        solver.session().use { session ->
+            val alns = Alns(solver, scored.destroyOperators, listOf(InnerLsRepair()), minDestroyFraction = 1.0,
+                maxDestroyFraction = 1.0, maxIterations = 4, flipsPerIteration = 100L, rng = Random(1),
+                session = session, scored = scored)
+
+            val best = assertIs<MinimizeResult.BestFound>(alns.minimize(objective, origin))
+
+            assertEquals(2.0, best.objective)
+            assertNotNull(session.warmState.factorWeights)
+        }
+    }
+
+    @Test
     fun `a better shared incumbent should be adopted at its score`() {
         val objective = Objective(::productScore)
         val shared = Sample(BooleanArray(0), longArrayOf(2, 3))
         val exchange = IncumbentExchange.minimizing<Sample>().apply { offer(shared, productScore(shared)) }
-        val engines = ScoredAlns(objective, LocalSearchSolver(grid))
-        val alns = Alns(engines.inner, engines.destroyOperators, maxIterations = 0, pooledIncumbents = exchange,
-            scored = engines)
+        val scored = ScoredAlns(objective, grid)
+        val alns = Alns(LocalSearchSolver(grid), scored.destroyOperators, maxIterations = 0,
+            pooledIncumbents = exchange, scored = scored)
 
         val best = assertIs<MinimizeResult.BestFound>(alns.minimize(objective, origin))
 
@@ -130,8 +172,8 @@ class ScoredAlnsTest : RuntimeInitializedTest() {
     fun `a later run should value its starting point afresh`() {
         var penalty = 0.0
         val objective = Objective { productScore(it) + penalty }
-        val engines = ScoredAlns(objective, LocalSearchSolver(grid))
-        val alns = Alns(engines.inner, engines.destroyOperators, maxIterations = 0, scored = engines)
+        val scored = ScoredAlns(objective, grid)
+        val alns = Alns(LocalSearchSolver(grid), scored.destroyOperators, maxIterations = 0, scored = scored)
 
         val first = alns.minimize(objective, origin)
         penalty = 5.0
@@ -276,17 +318,17 @@ class ScoredAlnsTest : RuntimeInitializedTest() {
             override fun evaluate(sample: Sample): Double = if (sample.boolValue(read)) 1.0 else 0.0
         }
         val incumbent = Sample(BooleanArray(problem.numBoolVars), LongArray(0))
-        return ScoredAlns(objective, LocalSearchSolver(problem), sweep = sweep).destroyOperators[operator]
+        return ScoredAlns(objective, problem, sweep).destroyOperators[operator]
             .destroy(Random(3), problem, incumbent, LinearObjective(), fraction)
     }
 
     // Every neighbourhood frees the whole model, so one complete repair settles it.
     private fun repairing(problem: BakedProblem, objective: Objective): Alns {
-        val engines = ScoredAlns(objective, LocalSearchSolver(problem), BacktrackSolver(problem))
+        val scored = ScoredAlns(objective, problem)
         return Alns(
-            engines.inner, engines.destroyOperators, listOf(BacktrackRepair()), minDestroyFraction = 1.0,
+            LocalSearchSolver(problem), scored.destroyOperators, listOf(BacktrackRepair()), minDestroyFraction = 1.0,
             maxDestroyFraction = 1.0, maxIterations = 3, flipsPerIteration = 100L, rng = Random(1),
-            backtrack = engines.backtrack, backtrackParams = BacktrackParams(randomSeed = 1L), scored = engines,
+            backtrack = BacktrackSolver(problem), backtrackParams = BacktrackParams(randomSeed = 1L), scored = scored,
         )
     }
 }
