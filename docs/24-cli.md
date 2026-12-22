@@ -56,8 +56,8 @@ The root command exposes five subcommands:
 | `nl` | `.nl` | AMPL `.nl` status, objective and named values |
 
 `--format <name>` takes priority over the input extension. An unrecognized
-extension exits with status 2 and asks for `--format`. Passing `-` as the input path reads a text
-format from stdin when `--format` is given; binary `.nl` rejects stdin. `-o` / `--output <format>`
+extension exits with status 2 and asks for `--format`. Passing `-` as the input path streams a text
+format from stdin as input arrives when `--format` is given; binary `.nl` rejects stdin. `-o` / `--output <format>`
 separates output rendering from input parsing: `auto` (default) uses the input format's standard
 protocol, `json` emits one structured JSON object (status, objective, bounds, assignment or
 enumerated solutions, and optional statistics), `human` (alias `plain`) renders readable terminal
@@ -81,8 +81,10 @@ Each loader closes its input source when parsing returns or fails, including whe
 the parser stops before end of file. Compressed sources release their readers and
 decompressor processes with the same lifetime.
 
-SMT-LIB scripts execute commands in order. Every `check-sat` or
-`check-sat-assuming` receives an independent active assertion snapshot through
+SMT-LIB scripts execute commands in order. When reading from stdin (`klause --format smtlib -`),
+complete commands execute as they arrive, including multiline forms, each reply flushes promptly,
+and the session stays open until `(exit)` or EOF without closing the process stdin stream. Every
+`check-sat` or `check-sat-assuming` receives an independent active assertion snapshot through
 the shared solve driver. The CLI binds objectives in source coordinates before
 preparation and clears the previous interpretation at each load. Status responses
 belong to the check command. Enable `:produce-models` before setting the logic

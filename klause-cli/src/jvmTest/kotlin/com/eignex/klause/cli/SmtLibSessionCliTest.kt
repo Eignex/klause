@@ -1,7 +1,14 @@
 package com.eignex.klause.cli
 
+import java.io.BufferedReader
 import java.io.File
+import java.io.InputStreamReader
+import java.io.PipedInputStream
+import java.io.PipedOutputStream
+import java.io.PrintStream
 import java.nio.file.Files
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -300,5 +307,109 @@ class SmtLibSessionCliTest {
         val lines = output.trim().lines().filterNot { it.startsWith(";") }
 
         assertEquals(listOf("unknown"), lines)
+    }
+
+    @Test
+    fun `interactive smtlib stdin answers commands over an open pipe and exits on exit`() {
+        withInteractiveSmtPipe { send, readLine, awaitExit ->
+            send(
+                """
+                (declare-const x Int)
+                (assert (> x 10))
+                (check-sat)
+                """.trimIndent() + "\n",
+            )
+            assertEquals("sat", readLine())
+
+            send(
+                """
+                (push 1)
+                (assert
+                  (< x 5))
+                (check-sat)
+                """.trimIndent() + "\n",
+            )
+            assertEquals("unsat", readLine())
+
+            send("(pop 1)\n(check-sat)\n")
+            assertEquals("sat", readLine())
+
+            send("(exit)\n")
+            assertEquals(0, awaitExit())
+        }
+    }
+
+    @Test
+    fun `interactive smtlib stdin handles commands without trailing newlines errors and eof`() {
+        withInteractiveSmtPipe { send, readLine, _ ->
+            send("(declare-const x Int)(assert (> x 10))(check-sat)")
+            assertEquals("sat", readLine())
+
+            send("(pop 1)")
+            assertTrue(readLine().startsWith("(error "))
+
+            send("(check-sat)")
+            assertEquals("sat", readLine())
+        }
+    }
+
+    private fun withInteractiveSmtPipe(
+        interaction: (send: (String) -> Unit, readLine: () -> String, awaitExit: () -> Int) -> Unit,
+    ) {
+        val previousIn = System.`in`
+        val previousOut = System.out
+        val stdinWrite = PipedOutputStream()
+        val stdinRead = PipedInputStream(stdinWrite)
+        val stdoutWrite = PipedOutputStream()
+        val stdoutRead = PipedInputStream(stdoutWrite)
+        val stdoutReader = BufferedReader(InputStreamReader(stdoutRead, Charsets.UTF_8))
+        // Non-autoFlush stream ensures explicit stdout flushing is required for replies to arrive.
+        val capturedOut = PrintStream(stdoutWrite, false, Charsets.UTF_8)
+        val exitCode = CompletableFuture<Int>()
+        var stdinClosed = false
+        fun closeStdin() {
+            if (!stdinClosed) {
+                stdinClosed = true
+                stdinWrite.close()
+            }
+        }
+        System.setIn(stdinRead)
+        System.setOut(capturedOut)
+        val worker = Thread {
+            try {
+                exitCode.complete(runCli(arrayOf("-e", "cp", "--format", "smtlib", "-")))
+            } catch (error: Throwable) {
+                exitCode.completeExceptionally(error)
+            } finally {
+                capturedOut.flush()
+                stdoutWrite.close()
+            }
+        }.apply {
+            isDaemon = true
+            start()
+        }
+        try {
+            val send: (String) -> Unit = { text ->
+                stdinWrite.write(text.encodeToByteArray())
+                stdinWrite.flush()
+            }
+            val readLine: () -> String = {
+                val line = CompletableFuture.supplyAsync { stdoutReader.readLine() }
+                    .get(10, TimeUnit.SECONDS)
+                requireNotNull(line) { "expected response line before EOF" }
+            }
+            val awaitExit: () -> Int = { exitCode.get(10, TimeUnit.SECONDS) }
+            interaction(send, readLine, awaitExit)
+            closeStdin()
+            assertEquals(0, awaitExit())
+        } finally {
+            closeStdin()
+            worker.join(5_000)
+            System.setIn(previousIn)
+            System.setOut(previousOut)
+            stdinRead.close()
+            stdoutReader.close()
+            capturedOut.close()
+        }
     }
 }

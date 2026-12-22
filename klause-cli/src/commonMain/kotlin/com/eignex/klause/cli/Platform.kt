@@ -4,8 +4,8 @@ import com.eignex.klause.cli.stats.CliDebugStats
 import com.eignex.klause.config.KlauseConfig
 import com.eignex.util.io.ByteSource
 import com.eignex.util.io.CharSource
-import com.eignex.util.io.StringCharSource
 import com.eignex.util.io.openBinaryFile
+import com.eignex.util.io.openStandardInput
 import com.eignex.util.io.openTextFile
 import com.eignex.util.io.readTextFile
 import com.eignex.util.process.processProperty
@@ -19,7 +19,7 @@ internal fun loadCliConfig(): KlauseConfig =
     KlauseConfig.fromProps(base = KlauseConfig.DEFAULT, lookup = ::processProperty)
 
 internal fun openInputText(path: String): CharSource = if (path == "-") {
-    StringCharSource(readStdinText())
+    IoGuardedCharSource("cannot read standard input", runIo("cannot open standard input") { openStandardInput() })
 } else {
     runIo("cannot open `$path`") { openTextFile(path) }
 }
@@ -33,11 +33,12 @@ internal fun openInputBinary(path: String): ByteSource = if (path == "-") {
 internal fun readInputText(path: String): String =
     runIo("cannot read `$path`") { readTextFile(path) }
 
-private fun readStdinText(): String = buildString {
-    while (true) {
-        val line = readlnOrNull() ?: break
-        append(line).append('\n')
-    }
+private class IoGuardedCharSource(
+    private val context: String,
+    private val delegate: CharSource,
+) : CharSource {
+    override fun next(): String? = runIo(context) { delegate.next() }
+    override fun close() = runIo(context) { delegate.close() }
 }
 
 // Platform file I/O raises JVM IOException or Native runtime exceptions across targets.
