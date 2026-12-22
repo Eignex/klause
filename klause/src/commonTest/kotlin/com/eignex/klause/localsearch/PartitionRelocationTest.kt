@@ -101,6 +101,9 @@ class PartitionRelocationTest : RuntimeInitializedTest() {
         if (pinIndicator) assumptions = assumptions.withBool(together, false)
         if (excludeCanonicalLabel) assumptions = assumptions.withIntHole(ids.getValue("copy"), 2L)
         val state = LocalSearchState(program.problem.bake(), Random(5), assumptions)
+        for (variable in 0 until state.problem.numIntVars) {
+            state.assignment.setInt(variable, state.rootDomains[variable].min)
+        }
         for ((name, variable) in ids) {
             state.assignment.setInt(variable, when (name) {
                 "a", "c" -> 1L
