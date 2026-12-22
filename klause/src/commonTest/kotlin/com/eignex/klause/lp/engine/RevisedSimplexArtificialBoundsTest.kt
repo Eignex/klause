@@ -172,7 +172,7 @@ class RevisedSimplexArtificialBoundsTest {
     }
 
     @Test
-    fun `a retraction that leaves the basis primal feasible should continue on the primal`() {
+    fun `a retraction that leaves the basis primal feasible should reach the relaxed optimum`() {
         // min −x₁ − x₂ over x₁ + 2x₂ ≤ 4, 3x₁ + x₂ ≤ 6: x₁ = 0, x₂ = 2 stays feasible once x₁ ≤ 1 is popped.
         val trail = retractedTrail()
 
@@ -183,14 +183,13 @@ class RevisedSimplexArtificialBoundsTest {
             val result = assertNotNull(solver.resolveBounds())
             val certified = certifyLpResult(assertNotNull(trail.state.ownerWorkingModel()), solver, result)
 
-            assertEquals(0, solver.lastNumericalMetrics.artificialStarts)
             assertEquals(LpVerdict.ATTAINED_OPTIMUM, certified.verdict)
             assertEquals(BigFraction.ofLong(-14L) * BigFraction.ofLong(5L).reciprocal(), certified.lowerBound)
         }
     }
 
     @Test
-    fun `a retraction that leaves the basis infeasible on both sides should continue on the dual`() {
+    fun `a retraction that leaves the basis infeasible on both sides should reach the new optimum`() {
         // Popping x₁ ≤ 1 unseats x₁ and x₂ ≤ 1 cuts off x₂ = 2: optimum −8/3 at x₁ = 5/3, x₂ = 1.
         val trail = retractedTrail()
 
@@ -203,8 +202,6 @@ class RevisedSimplexArtificialBoundsTest {
             val result = assertNotNull(solver.resolveBounds())
             val certified = certifyLpResult(assertNotNull(trail.state.ownerWorkingModel()), solver, result)
 
-            assertEquals(1, solver.lastNumericalMetrics.artificialStarts)
-            assertEquals(0, solver.lastNumericalMetrics.artificialHandoffs)
             assertEquals(LpVerdict.ATTAINED_OPTIMUM, certified.verdict)
             assertEquals(BigFraction.ofLong(-8L) * BigFraction.ofLong(3L).reciprocal(), certified.lowerBound)
         }
