@@ -4,6 +4,8 @@ import com.eignex.klause.cli.cliLogger
 import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.cli.driver.Solvable
 import com.eignex.klause.cli.driver.preparedSourceSolvable
+import com.eignex.klause.cli.driver.routeSource
+import com.eignex.klause.cli.driver.sourceRequest
 import com.eignex.klause.cli.openInputText
 import com.eignex.klause.cli.output.ArithmeticOutput
 import com.eignex.klause.cli.output.OutputProtocol
@@ -36,16 +38,12 @@ import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.evidence.SourceClaim
 import com.eignex.klause.solver.evidence.SourceValue
-import com.eignex.klause.solver.pipeline.ExecutionOperation
-import com.eignex.klause.solver.pipeline.SourceSetupRequest
 import com.eignex.klause.solver.result.LinearOptimizationResult
-import com.eignex.klause.solver.result.LpStats
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.solver.result.SolveStats
 import com.eignex.util.io.useSource
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.process.flushStandardOutput
-import kotlin.time.TimeSource
 
 internal object MiniZincMode : CliMode {
     override val names = listOf("minizinc", "fzn", "flatzinc")
@@ -88,30 +86,11 @@ internal object MiniZincMode : CliMode {
             val objective = original.linearObjective()
             val maximize = original.solve is SolveDirective.Maximize
             val sourceObjective = if (maximize) objective?.negated() else objective
-            val operation = when {
-                objective != null -> ExecutionOperation.OPTIMIZE
-                context.options.allSolutions || (context.options.solutionCap ?: 1L) > 1L -> ExecutionOperation.ENUMERATE
-                else -> ExecutionOperation.SATISFY
+            val (invocation, lpStats, elapsed) = context.routeSource(
+                prepare = program::prepareSourceExecution,
+            ) { stop ->
+                context.sourceRequest(program.sourceAttachment(), stop, sourceObjective, maximize)
             }
-            val start = TimeSource.Monotonic.markNow()
-            var lpStats = LpStats()
-            val invocation = context.routingPreparationCancellation().use { scope ->
-                val stop = scope.control
-                program.prepareSourceExecution(
-                    SourceSetupRequest(
-                        program.sourceAttachment(),
-                        operation,
-                        context.resolvedEngine(),
-                        objective = sourceObjective,
-                        maximize = maximize,
-                        cancellation = stop,
-                        boundCancellation = context.routingCancellation(),
-                    ),
-                    onLpStats = { lpStats = it },
-                )
-            }
-            val elapsed = start.elapsedNow().inWholeMilliseconds
-            context.logRoute(invocation.route, elapsed)
             return preparedSourceSolvable(invocation, render, { assignment ->
                 val text = applier?.render(original, assignment, mzn.outputObjective)
                     ?: writeFlatZincSolution(original, assignment, mzn.outputObjective)

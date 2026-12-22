@@ -5,11 +5,13 @@ import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.cli.driver.Solvable
 import com.eignex.klause.cli.driver.SourceRendering
 import com.eignex.klause.cli.driver.preparedSourceSolvable
+import com.eignex.klause.cli.driver.routeLinearSource
 import com.eignex.klause.cli.output.BufferedArithmeticOutput
 import com.eignex.klause.cli.output.OutputProtocol
 import com.eignex.klause.cli.output.ParsedWitness
 import com.eignex.klause.cli.output.Verdict
-import com.eignex.klause.cli.output.arithmeticObjectiveText
+import com.eignex.klause.cli.output.decimalObjectiveText
+import com.eignex.klause.cli.output.formatFraction
 import com.eignex.klause.cli.output.linearFeasibilityRowScale
 import com.eignex.klause.cli.output.linearNumericalSemantics
 import com.eignex.klause.cli.output.linearOptimalityTolerance
@@ -27,7 +29,6 @@ import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.TranscendentalProblem
 import com.eignex.klause.solver.evidence.SourceValue
 import com.eignex.klause.solver.pipeline.DeferredSource
-import com.eignex.klause.solver.pipeline.ExecutionOperation
 import com.eignex.klause.solver.pipeline.FiniteSolveOutcome
 import com.eignex.klause.solver.pipeline.LinearSourceConclusion
 import com.eignex.klause.solver.pipeline.LinearSourceOutcome
@@ -35,20 +36,12 @@ import com.eignex.klause.solver.pipeline.OpenTheoryAssignment
 import com.eignex.klause.solver.pipeline.PreparedSourceInvocation
 import com.eignex.klause.solver.pipeline.SourceAttachment
 import com.eignex.klause.solver.pipeline.SourceExecutionResult
-import com.eignex.klause.solver.pipeline.SourceSetup
-import com.eignex.klause.solver.pipeline.SourceSetupRequest
 import com.eignex.klause.solver.result.LpStats
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.solver.result.SolveStats
 import com.eignex.klause.solver.validation.LinearSourceWitness
-import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.bigIntOf
-import com.eignex.util.numbers.div
 import com.eignex.util.numbers.isZero
-import com.eignex.util.numbers.rem
-import com.eignex.util.numbers.times
-import com.eignex.util.numbers.unaryMinus
 import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.time.TimeMark
@@ -73,26 +66,7 @@ internal abstract class LinearSourceSession(private val format: SourceFormat) : 
         analyticOnDecline: Boolean = false,
     ): Solvable {
         val attachment = SourceAttachment(model, context.config.problemSettings())
-        val operation = when {
-            attachment.embeddedObjectiveSense != null -> ExecutionOperation.OPTIMIZE
-            context.options.allSolutions || (context.options.solutionCap ?: 1L) > 1L -> ExecutionOperation.ENUMERATE
-            else -> ExecutionOperation.SATISFY
-        }
-        var lpStats = LpStats()
-        val invocation = context.routingPreparationCancellation().use { scope ->
-            val request = SourceSetupRequest(
-                attachment,
-                operation,
-                context.resolvedEngine(),
-                maximize = attachment.embeddedObjectiveSense == ObjectiveSense.MAXIMIZE,
-                cancellation = scope.control,
-                boundCancellation = context.routingCancellation(),
-                linearToleranceEnvelope = context.options.sourceOptions.linearToleranceEnvelope,
-            )
-            SourceSetup.prepare(request, onLpStats = { lpStats = it })
-        }
-        val elapsedMs = start.elapsedNow().inWholeMilliseconds
-        context.logRoute(invocation.route, elapsedMs)
+        val (invocation, lpStats, elapsedMs) = context.routeLinearSource(attachment, start)
         val metadata = invocation.deferredMetadata as? MipPreparedMetadata
         describeSource(
             model.semantics,
@@ -257,7 +231,7 @@ internal fun renderLinearSourceWitness(witness: LinearSourceWitness): String {
     val values = witness.values
     return buildString {
         append("v")
-        for (index in variables.indices) append(" ${variables[index].name}=${exactLinearNumber(values[index])}")
+        for (index in variables.indices) append(" ${variables[index].name}=${formatFraction(values[index])}")
     }
 }
 
@@ -310,7 +284,7 @@ internal class LinearSourceOutput(
 
     override fun formatContinuousObjective(objective: Double): String = wholeOrDecimal(objective)
 
-    override fun formatExactObjective(objective: BigFraction): String = exactLinearNumber(objective)
+    override fun formatExactObjective(objective: BigFraction): String = formatFraction(objective)
 
     // A tolerance witness states its largest source-unit violation; one beyond the absolute tolerance, which a row
     // admits on its equilibrated scale or the relative component admits, also prints a warning naming which can. The
@@ -340,12 +314,7 @@ internal class LinearSourceOutput(
     // A satisfaction run prints its point only at completion, with the same lines a streamed witness carries.
     override fun completionWitnessPreamble(): List<String> = arithmeticWitnessPreamble()
 
-    override fun formatArithmeticObjective(objective: SourceValue): String = when (objective) {
-        is SourceValue.Rational -> exactLinearNumber(objective.value)
-        is SourceValue.Algebraic -> objective.value.rational?.let(::exactLinearNumber)
-            ?: arithmeticObjectiveText(objective)
-        is SourceValue.Extension -> arithmeticObjectiveText(objective)
-    }
+    override fun formatArithmeticObjective(objective: SourceValue): String = decimalObjectiveText(objective)
 
     override fun statusLine(verdict: Verdict): String = if (linearSource != null) {
         when (verdict) {
@@ -408,7 +377,7 @@ internal class LinearSourceOutput(
                 source.gapBound?.let { bound ->
                     val direction = if (source.source.objective?.sense == ObjectiveSense.MAXIMIZE) "upper" else "lower"
                     return listOf("optimizationStatus=gap-optimum", "objectiveBoundDirection=$direction",
-                        "objectiveBound=${exactLinearNumber(bound)}", "objectiveBoundStrict=false")
+                        "objectiveBound=${formatFraction(bound)}", "objectiveBoundStrict=false")
                 }
                 val attained = source.incumbent?.objective?.let { it == source.acceptedObjectiveBound } == true ||
                     (source.nominalSourceExact && source.claimsCoverTolerance && source.incumbent?.exact == true &&
@@ -487,25 +456,6 @@ private fun LinearSourceOutcome.nativeScope(): String = when {
     !nativeClaimsUnrestricted -> "restrictedModel"
     nominalSourceExact -> "nominalSource"
     else -> "workingModel"
-}
-
-// Terminating rationals within 64 decimal places print as decimals, others as fractions.
-private fun exactLinearNumber(value: BigFraction): String {
-    val negative = value.signum() < 0
-    val magnitude = if (negative) -value.num else value.num
-    val whole = magnitude / value.den
-    var remainder = magnitude % value.den
-    if (remainder == BIG_ZERO) return "${if (negative) "-" else ""}$whole"
-    val fractional = StringBuilder()
-    repeat(64) {
-        remainder *= bigIntOf(10L)
-        fractional.append(remainder / value.den)
-        remainder %= value.den
-        if (remainder == BIG_ZERO) {
-            return "${if (negative) "-" else ""}$whole.$fractional"
-        }
-    }
-    return value.toString()
 }
 
 // A whole value prints as one, so reals that resolve integrally read the same as a discrete objective.

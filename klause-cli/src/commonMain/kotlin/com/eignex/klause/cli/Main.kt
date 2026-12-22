@@ -131,7 +131,7 @@ private fun executeSolve(options: CliOptions) {
         formatName = mode.names.first(),
         outputFormat = options.outputFormat,
         parseWitness = session::parseWitness,
-        enumerate = options.allSolutions || (options.solutionCap ?: 1L) > 1L,
+        enumerate = options.enumerate,
         expectStatistics = context.statistics,
     )
     val output = structured ?: session.output(context).sourceQualified(context.sourceSemantics, mode.commentPrefix)

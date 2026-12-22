@@ -1,6 +1,7 @@
 package com.eignex.klause.cli.minizinc
 
 import com.eignex.klause.cli.BuildInfo
+import com.eignex.klause.cli.output.jsonString
 import com.eignex.klause.cli.usageError
 
 internal data class MiniZincInstallResult(
@@ -60,12 +61,12 @@ internal object MiniZincInstaller {
 
     internal fun renderSolverConfig(executablePath: String): String = buildString {
         appendLine("{")
-        appendLine("""  "id": "${escapeJson(BuildInfo.ID)}",""")
-        appendLine("""  "name": "${escapeJson(BuildInfo.NAME)}",""")
+        appendLine("""  "id": ${jsonString(BuildInfo.ID)},""")
+        appendLine("""  "name": ${jsonString(BuildInfo.NAME)},""")
         appendLine("""  "description": "SMT-flavored finite-domain solver in Kotlin",""")
-        appendLine("""  "version": "${escapeJson(BuildInfo.VERSION)}",""")
+        appendLine("""  "version": ${jsonString(BuildInfo.VERSION)},""")
         appendLine("""  "mznlib": "../klause",""")
-        appendLine("""  "executable": "${escapeJson(executablePath)}",""")
+        appendLine("""  "executable": ${jsonString(executablePath)},""")
         appendLine("""  "tags": ["cp", "int", "finite-domain"],""")
         appendLine("""  "stdFlags": ["-a", "-n", "-s", "-v", "-t", "-r", "-p", "-f"],""")
         appendLine("""  "extraFlags": [""")
@@ -91,18 +92,5 @@ internal object MiniZincInstaller {
         appendLine("""  "needsStdlibDir": false,""")
         appendLine("  \"isGUIApplication\": false")
         appendLine("}")
-    }
-
-    private fun escapeJson(value: String): String = buildString(value.length + 8) {
-        for (ch in value) {
-            when (ch) {
-                '\\' -> append("\\\\")
-                '"' -> append("\\\"")
-                '\n' -> append("\\n")
-                '\r' -> append("\\r")
-                '\t' -> append("\\t")
-                else -> append(ch)
-            }
-        }
     }
 }

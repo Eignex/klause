@@ -28,18 +28,6 @@ internal fun linearFeasibilityRowScale(format: SourceFormat, rowNames: List<Stri
 
 private val SourceFormat.schemaPrefix: String get() = name.lowercase().replace('_', '-')
 
-private fun jsonString(value: String): String = buildString {
-    append('"')
-    for (character in value) {
-        when {
-            character == '"' || character == '\\' -> append('\\').append(character)
-            character < ' ' -> append("\\u").append(character.code.toString(16).padStart(4, '0'))
-            else -> append(character)
-        }
-    }
-    append('"')
-}
-
 private fun rational(value: SemanticRational?): String = value?.let {
     "\"${it.numerator}/${it.denominator}\""
 } ?: "null"
