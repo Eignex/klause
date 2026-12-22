@@ -323,6 +323,28 @@ class SpatialBnbTest {
     }
 
     @Test
+    fun `solution at the largest finite double is accepted`() {
+        val graph = SpatialExpressionGraph(
+            columns = listOf(
+                SpatialColumnSpec("x", BnbColumnKind.REAL, Double.MAX_VALUE, Double.MAX_VALUE),
+                SpatialColumnSpec("y", BnbColumnKind.REAL, 0.0, 0.0),
+                SpatialColumnSpec("z", BnbColumnKind.REAL, 0.0, 0.0),
+            ),
+            linearRows = emptyList(),
+            ops = listOf(SpatialOpNode(0, NonlinearOperator.Product, intArrayOf(0, 1), 2)),
+            objective = null,
+        )
+        val checker = SpatialWitnessChecker { point, _, _ ->
+            if (point[0] == Double.MAX_VALUE) SpatialWitnessOutcome.Accepted(0.0, BigFraction.ZERO, point.copyOf())
+            else SpatialWitnessOutcome.Rejected
+        }
+
+        requireNotNull(SpatialBnbAdapter.open(graph, SpatialBnbConfig(satisfactionOnly = true), checker)).use {
+            assertIs<BnbTerminal.Optimal>(BnbEngine(it).runSlice(ExecutionControl.Never, sliceNodes = 3L))
+        }
+    }
+
+    @Test
     fun `exact mode refutes infeasible exponential system using certified enclosures`() {
         // x in [0, 1], y = exp(x), y >= 3 -> infeasible since exp(1) < 2.72 < 3.
         val graph = SpatialExpressionGraph(

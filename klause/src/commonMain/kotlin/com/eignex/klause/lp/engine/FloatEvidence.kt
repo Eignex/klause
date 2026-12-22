@@ -1107,8 +1107,10 @@ private fun farkasSign(
     }
     var most = 0.0
     var least = 0.0
-    var mostError = 0.0
-    var leastError = 0.0
+    // The margin covers the relative rounding of these sums; a product below the smallest double leaves it nothing.
+    val underflow = if (rounding == null) 0.0 else (view.m + 2.0 * view.numVars) * Double.MIN_VALUE
+    var mostError = underflow
+    var leastError = underflow
     for (j in 0 until view.numVars) {
         var r = 0.0
         if (j >= view.n) r = ray[j - view.n] else view.forEachInColumn(j) { row, a -> r += ray[row] * a }

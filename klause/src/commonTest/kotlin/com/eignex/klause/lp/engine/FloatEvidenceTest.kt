@@ -101,6 +101,25 @@ class FloatEvidenceTest {
     }
 
     @Test
+    fun `a float ray should not refute through products that underflow`() {
+        // The three rows agree on x, but half of the smallest double rounds to zero.
+        val tiny = ExactLpNumber.of(checkNotNull(BigFraction.ofDouble(Double.MIN_VALUE)))
+        val zero = ExactLpNumber.of(0L)
+        val one = ExactLpNumber.of(1L)
+        val equality = ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(zero)))
+        val source = ExactLpModel(
+            listOf(List(3) { ExactLpEntry(it, one) }),
+            List(3) { tiny },
+            listOf(ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(one)))) + List(3) { equality },
+            List(3) { ExactLpRow() },
+            ExactLpObjective(List(4) { zero }),
+        )
+        val model = assertNotNull(LpExactState(source).toWorkingModel())
+
+        assertFalse(floatRayRefutes(model, doubleArrayOf(0.5, 0.5, -1.0)))
+    }
+
+    @Test
     fun `a float ray should refute an open column that cancels exactly`() {
         val model = LpBuilder().apply {
             val x = addVar(0L, 1L)
