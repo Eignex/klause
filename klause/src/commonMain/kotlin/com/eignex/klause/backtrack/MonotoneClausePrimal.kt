@@ -407,6 +407,8 @@ internal class MonotoneClausePrimal private constructor(
         if (closed) return
         closed = true
         repair?.close()
+        // The enclosing search charges differences of `work`, so a released walk leaves its share behind.
+        completedWork += walk?.work ?: 0L
         walk = null
         polishing = null
         clearOccurrences()
