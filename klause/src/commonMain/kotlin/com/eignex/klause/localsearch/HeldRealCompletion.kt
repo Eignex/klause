@@ -20,7 +20,12 @@ import com.eignex.klause.util.counting
 import com.eignex.util.arrays.emptyDoubleArray
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntHashSet
+import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.BigInt
+import com.eignex.util.numbers.magnitudeBitLength
+import com.eignex.util.numbers.times
+import kotlin.math.pow
 
 // Completes candidates whose real coordinates the walk graded. The coordinates in `held` keep the candidate's values
 // whenever some completion admits them, so the completed point keeps the score its move was graded at. Otherwise the
@@ -68,24 +73,26 @@ internal class HeldRealCompletion(
             rows += Linear(emptyIntArray(), emptyDoubleArray(), terms, doubleArrayOf(1.0, 1.0), LinearOp.GE, value)
         }
         val pinned = curvedOperands(candidate)
-        val source = problem.pinning(candidate, pinned)
+        val acceptance = capturedRealAcceptance(problem, cancellation)
+        val pinning = pinning(candidate, pinned, numerical = acceptance != null, cancellation)
+        val source = pinning.view ?: return Completion.Undecided(pinning.work)
         val view = if (rows.isEmpty()) source else {
             source.withAdditionalOpenReals(targets.size).withFactors(source.factors + rows)
         }
         val costs = DoubleArray(count + targets.size) { if (it < count) 0.0 else 1.0 }
-        val acceptance = capturedRealAcceptance(problem, cancellation)
         fun sourcePoint(reals: DoubleArray) = candidate.copy(reals = reals.copyOf(count))
         val accepts = acceptance?.let { check ->
             FiniteSourceAcceptance({ check(sourcePoint(it.reals)) }, permitsToleranceOptimum = true)
         }
-        val completed = leaf(view, LinearObjective(realCoefficients = costs), accepts).complete(candidate, cancellation)
+        val completed = leaf(view, LinearObjective(realCoefficients = costs), accepts)
+            .complete(candidate, cancellation).after(pinning.work)
         return when (completed) {
             is Completion.Witness -> {
                 val exact = completed.sample.exactReals?.subList(0, count)
                 val point = sourcePoint(completed.sample.reals)
                 when {
                     acceptance != null -> accept(point, acceptance, completed.work)
-                    exact != null -> verified(point.copy(exactReals = exact), pinned, completed.work)
+                    exact != null -> verified(point.copy(exactReals = exact), pinned, completed.work, cancellation)
                     else -> Completion.Undecided(completed.work)
                 }
             }
@@ -127,7 +134,9 @@ internal class HeldRealCompletion(
             }
         }
         val acceptance = capturedRealAcceptance(problem, cancellation)
-        val completed = leaf(problem.pinning(candidate, held), null, acceptance).complete(candidate, cancellation)
+        val pinning = pinning(candidate, held, numerical = acceptance != null, cancellation)
+        val view = pinning.view ?: return Completion.Undecided(pinning.work)
+        val completed = leaf(view, null, acceptance).complete(candidate, cancellation).after(pinning.work)
         if (completed !is Completion.Witness) return completed
         val sample = completed.sample
         if (acceptance != null) {
@@ -138,15 +147,30 @@ internal class HeldRealCompletion(
         }
         val exact = sample.exactReals
         val unmoved = held.all { exact?.get(it) == BigFraction.ofDouble(candidate.approximateRealValue(it)) }
-        return if (exact != null && unmoved) verified(sample, held, completed.work)
+        return if (exact != null && unmoved) verified(sample, held, completed.work, cancellation)
         else Completion.Undecided(completed.work)
     }
 
     // An exact point of a view that pins coordinates, checked against the relations the view restated.
-    private fun verified(point: Sample, pinned: IntArray, work: Long): Completion {
-        val decided = pinned.isEmpty() || verifyRealCoordinates(problem, point) is Verification.Accepted
+    private fun verified(point: Sample, pinned: IntArray, work: Long, cancellation: ExecutionControl): Completion {
+        val decided = pinned.isEmpty() ||
+            verifyRealCoordinates(problem, point, cancellation) is Verification.Accepted
         return if (decided) Completion.Witness(point, work) else Completion.Undecided(work)
     }
+
+    // The model with the pinned columns at the candidate's values and the moves that took; no view when cancelled.
+    private fun pinning(
+        candidate: Sample,
+        pinned: IntArray,
+        numerical: Boolean,
+        cancellation: ExecutionControl,
+    ): Pinning {
+        var charged = 0L
+        val view = problem.pinning(candidate, pinned, numerical, cancellation.counting { charged += it })
+        return Pinning(view, if (charged == 0L) 0L else LeafRealCompletion.movesFor(charged.toDouble()))
+    }
+
+    private class Pinning(val view: Problem?, val work: Long)
 
     // One operand of each product and power over real columns, where the candidate has it within its bounds.
     private fun curvedOperands(candidate: Sample): IntArray {
@@ -169,8 +193,13 @@ internal class HeldRealCompletion(
 }
 
 // The model with the pinned columns fixed at the candidate's values, and each product and power that reads one stated
-// as the linear row those values leave.
-private fun Problem.pinning(candidate: Sample, pinned: IntArray): Problem {
+// as the linear row those values leave. Null when the control stops it.
+private fun Problem.pinning(
+    candidate: Sample,
+    pinned: IntArray,
+    numerical: Boolean,
+    stop: ExecutionControl,
+): Problem? {
     if (pinned.isEmpty()) return this
     val lower = realLower.copyOf()
     val upper = realUpper.copyOf()
@@ -183,7 +212,10 @@ private fun Problem.pinning(candidate: Sample, pinned: IntArray): Problem {
     val restated = Array(numFactors) { factors[it] }
     var changed = false
     for (id in restated.indices) {
-        val row = curveOf(restated[id])?.rowAt(fixed, candidate) ?: continue
+        val curve = curveOf(restated[id]) ?: continue
+        val row = curve.rowAt(fixed, candidate, numerical, stop)
+        if (stop()) return null
+        if (row == null) continue
         restated[id] = row
         changed = true
     }
@@ -193,8 +225,8 @@ private fun Problem.pinning(candidate: Sample, pinned: IntArray): Problem {
 
 // `result = operand * other`, or `result = operand^exponent` with other the same column.
 private class Curve(val operand: Int, val other: Int, val exponent: Int, val result: Int) {
-    // The row left when an operand is fixed, or null when neither is.
-    fun rowAt(fixed: BooleanArray, candidate: Sample): Factor? {
+    // The row left when an operand is fixed, or null when neither is or no number can hold the power.
+    fun rowAt(fixed: BooleanArray, candidate: Sample, numerical: Boolean, stop: ExecutionControl): Factor? {
         val known = if (fixed[operand]) operand else if (fixed[other]) other else return null
         val open = if (known == operand) other else operand
         if (open == result) return null
@@ -203,9 +235,41 @@ private class Curve(val operand: Int, val other: Int, val exponent: Int, val res
         if (open != known) {
             return Linear.exact(terms, listOf(BigFraction.ONE, value.negated()), LinearOp.EQ, BigFraction.ZERO)
         }
-        var power = BigFraction.ONE
-        repeat(exponent) { power *= value }
+        // A float LP reads the row, so its power needs no more than binary64 under a tolerance.
+        val power = (if (numerical) BigFraction.ofDouble(value.toDouble().pow(exponent))
+        else exactPower(value, exponent, stop)) ?: return null
         return Linear.exact(terms.copyOf(1), listOf(BigFraction.ONE), LinearOp.EQ, power)
+    }
+}
+
+// `value^exponent` by repeated squaring, or null when the control stops it or a fraction cannot hold the result. The
+// products grow with the exponent, so each is charged by its width and polls the control.
+private fun exactPower(value: BigFraction, exponent: Int, stop: ExecutionControl): BigFraction? {
+    if (exponent == 0 || value == BigFraction.ONE) return BigFraction.ONE
+    if (value.isZero) return BigFraction.ZERO
+    if (value == BigFraction.MINUS_ONE) return if (exponent and 1 == 0) BigFraction.ONE else BigFraction.MINUS_ONE
+    if ((value.maxBitLength() - 1L) * exponent >= Int.MAX_VALUE) return null
+    // The parts of a reduced fraction stay coprime under powers, so reducing once at the end is enough.
+    val numerator = exactPower(value.num, exponent, stop) ?: return null
+    val denominator = exactPower(value.den, exponent, stop) ?: return null
+    return BigFraction.of(numerator, denominator)
+}
+
+private fun exactPower(value: BigInt, exponent: Int, stop: ExecutionControl): BigInt? {
+    if (value == BIG_ONE) return BIG_ONE
+    fun product(left: BigInt, right: BigInt): BigInt? {
+        val width = left.magnitudeBitLength().toLong() + right.magnitudeBitLength()
+        stop.charge(width)
+        return if (stop() || width > Int.MAX_VALUE) null else left * right
+    }
+    var result = BIG_ONE
+    var square = value
+    var remaining = exponent
+    while (true) {
+        if (remaining and 1 != 0) result = product(result, square) ?: return null
+        remaining = remaining ushr 1
+        if (remaining == 0) return result
+        square = product(square, square) ?: return null
     }
 }
 
