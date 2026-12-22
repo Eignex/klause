@@ -101,8 +101,13 @@ The same idea extends to integers. From `x - z >= 3` and `y + z >= 10` follows `
 `y`.
 
 Combining integer rows during conflict analysis is harder than in the Boolean case. The
-result must still be violated by the current bounds, otherwise it says nothing about this
-conflict, and rounding easily loses that property. Coefficients can grow with every step.
+analysis walks back along the trail, undoing one bound change at a time, and each combined
+row must still be violated by the bounds that stood just before the change it undid.
+Otherwise it says nothing about this conflict, and rounding easily loses that property. The
+walk has to read those earlier bounds. A reason found further back may rest on an older,
+weaker bound of a variable the walk has already handled, and that older bound then needs
+its own explanation. A bound with no arithmetic explanation, such as a decision, is kept at
+its value while the walk moves past it. Coefficients can grow with every step.
 When the exact combination gets too large, Klause divides one of the rows first and
 accepts a slightly weaker result. A learned integer row is stored together with the clause
 from the same conflict, as each may prune where the other does not.
