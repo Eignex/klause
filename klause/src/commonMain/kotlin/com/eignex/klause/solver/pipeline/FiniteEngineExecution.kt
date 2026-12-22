@@ -249,10 +249,7 @@ internal fun FinitePipeline.openResumableOptimize(request: FiniteExecutionReques
             } else request.executionOptions
             val plan = planFixedBacktrack(
                 FixedBacktrackPlanRequest(
-                    annotatedParams = request.searchHints?.toBacktrackParams(
-                        request.problem.numBoolVars,
-                        request.problem.numIntVars,
-                    ),
+                    annotatedParams = request.fixedAnnotation(),
                     executionOptions = options,
                     randomSeed = request.randomSeed,
                     cancellation = request.cancellation,
@@ -301,10 +298,7 @@ internal fun FinitePipeline.openResumableSolve(request: FiniteExecutionRequest):
         FiniteEngine.FIXED -> {
             val plan = planFixedBacktrack(
                 FixedBacktrackPlanRequest(
-                    annotatedParams = request.searchHints?.toBacktrackParams(
-                        request.problem.numBoolVars,
-                        request.problem.numIntVars,
-                    ),
+                    annotatedParams = request.fixedAnnotation(),
                     executionOptions = request.executionOptions,
                     randomSeed = request.randomSeed,
                     cancellation = request.cancellation,
@@ -506,6 +500,10 @@ private fun executeSourceWeightedMinimum(
     }
 }
 
+// This route promises the annotation's own value order, so it drops the guidance other engines may add.
+private fun FiniteExecutionRequest.fixedAnnotation(): BacktrackParams? =
+    searchHints?.copy(solutionGuided = false)?.toBacktrackParams(problem.numBoolVars, problem.numIntVars)
+
 private fun executeFixed(request: FiniteExecutionRequest, callbacks: FiniteExecutionCallbacks): FiniteExecutionResult {
     val weighted = request.preparedPlan.weightedClauses?.let(::WeightedClauseObjective)
     val relaxation = weighted?.let {
@@ -520,10 +518,7 @@ private fun executeFixed(request: FiniteExecutionRequest, callbacks: FiniteExecu
     } else request.executionOptions
     val plan = FinitePipeline.planFixedBacktrack(
         FixedBacktrackPlanRequest(
-            annotatedParams = request.searchHints?.toBacktrackParams(
-                request.problem.numBoolVars,
-                request.problem.numIntVars,
-            ),
+            annotatedParams = request.fixedAnnotation(),
             executionOptions = options,
             randomSeed = request.randomSeed,
             cancellation = request.cancellation,
