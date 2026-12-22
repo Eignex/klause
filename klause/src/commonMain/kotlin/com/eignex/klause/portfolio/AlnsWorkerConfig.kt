@@ -247,14 +247,12 @@ internal class AlnsWorkerConfig private constructor(
             rng = Random(seed + index),
             scored = scored,
         )
-        return PortfolioWorker.ofScored(
+        return PortfolioWorker.of(
             workerLabel,
             armId,
             alns.session(),
             searchParams(workerLabel, seed + index, lsLambda, null, onEvent),
             scorer,
-            resumable = { alns.resumable(scorer, it) },
-            improvements = { sequenceOf(alns.minimize(scorer, it)) },
             withWarmStart = { p, sample -> p.copy(initialAssignment = sample) },
             withInstructionBudget = { p, limit ->
                 p.copy(maxInstructions = minOf(p.maxInstructions ?: Long.MAX_VALUE, limit))
