@@ -364,8 +364,8 @@ internal class RealEquations(private val state: LocalSearchState, support: IntAr
             }
         }
 
-        // The column to solve a row for: the computed real itself, else one the score does not read, so that the free ones
-        // are graded. A light column is passed over because dividing by its weight spreads rounding.
+        // The column to solve a row for: the computed real itself, else one the score does not read, which leaves the
+        // ones it reads free. A light column is passed over because dividing by its weight spreads rounding.
         private fun choosePivot(row: MutableIntDoubleMap, result: Int): Int {
             var largest = 0.0
             row.forEach { key, weight -> if (key < count) largest = maxOf(largest, abs(weight)) }
