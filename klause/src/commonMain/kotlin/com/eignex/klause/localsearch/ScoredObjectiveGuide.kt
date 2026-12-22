@@ -220,6 +220,7 @@ internal class ScoredObjectiveGuide(
             if (!seenInts.add(v)) return
             if (net?.isDefinedInt(v) == true) pending.addLast(net.node(net.intWriter(v))) else ints.add(v)
         }
+
         // A row that defines a real reads no other defined real, so this never nests.
         fun visitReal(r: Int) {
             require(r in 0 until state.problem.numRealVars) { "objective support names unknown real variable $r" }
