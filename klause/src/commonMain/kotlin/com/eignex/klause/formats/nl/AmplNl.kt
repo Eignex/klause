@@ -18,6 +18,7 @@ import com.eignex.klause.ir.TranscendentalProblem
 import com.eignex.klause.ir.numericalOptimalityTolerance
 import com.eignex.klause.ir.numericalSourceTolerance
 import com.eignex.klause.lowering.PolynomialSourceInterrupted
+import com.eignex.klause.lowering.PolynomialSourceRepresentationDeclined
 import com.eignex.klause.solver.pipeline.DeferredSource
 import com.eignex.klause.solver.pipeline.DeferredSourceOutcome
 import com.eignex.klause.solver.pipeline.SourceAttachment
@@ -66,62 +67,62 @@ class AmplNlModel internal constructor(
         boundCancellation: ExecutionControl,
     ): DeferredSourceOutcome {
         if (cancellation()) return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
-        val lowered = try {
-            NlLowerer(document, cancellation).lower()
-        } catch (_: PolynomialSourceInterrupted) {
-            return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
-        } catch (declined: NlRepresentationDeclined) {
-            return DeferredSourceOutcome.Declined(TerminationReason.RepresentationDeclined, declined.message)
-        }
-        return when (val captured = lowered.source) {
-            is NlNumericalPolynomialSource -> {
-                val quadratic = captured.capture(cancellation)
-                    ?: return DeferredSourceOutcome.Declined(
-                        if (cancellation()) TerminationReason.Cancelled else TerminationReason.Unsupported,
+        return try {
+            val lowered = NlLowerer(document, cancellation).lower()
+            when (val captured = lowered.source) {
+                is NlNumericalPolynomialSource -> {
+                    val quadratic = captured.capture(cancellation)
+                        ?: return DeferredSourceOutcome.Declined(
+                            if (cancellation()) TerminationReason.Cancelled else TerminationReason.Unsupported,
+                        )
+                    DeferredSourceOutcome.Ready(
+                        attachment = SourceAttachment(quadratic, settings),
+                        metadata = MipPreparedMetadata(emptyList()),
                     )
-                DeferredSourceOutcome.Ready(
-                    attachment = SourceAttachment(quadratic, settings),
+                }
+
+                is LinearSourceProblem -> DeferredSourceOutcome.Ready(
+                    attachment = SourceAttachment(captured, settings),
                     metadata = MipPreparedMetadata(emptyList()),
                 )
+
+                is PolynomialRealProblem -> DeferredSourceOutcome.Ready(
+                    attachment = SourceAttachment(captured, settings),
+                    quadraticObjective = lowered.objective,
+                    sense = lowered.sense,
+                    metadata = MipPreparedMetadata(
+                        rowNames = emptyList(),
+                        functionColumnNames = List(variableCount) { "x$it" },
+                        analytic = true,
+                    ),
+                )
+
+                is NonlinearIntegerProblem -> DeferredSourceOutcome.Ready(
+                    attachment = SourceAttachment(captured, settings),
+                    quadraticObjective = lowered.objective,
+                    sense = lowered.sense,
+                    metadata = MipPreparedMetadata(
+                        rowNames = emptyList(),
+                        functionColumnNames = List(variableCount) { "x$it" },
+                        analytic = true,
+                    ),
+                )
+
+                is TranscendentalProblem -> DeferredSourceOutcome.Ready(
+                    attachment = SourceAttachment(captured, settings),
+                    metadata = MipPreparedMetadata(
+                        rowNames = emptyList(),
+                        functionColumnNames = List(variableCount) { "x$it" },
+                        analytic = true,
+                    ),
+                )
+
+                else -> error("unknown NL source type")
             }
-
-            is LinearSourceProblem -> DeferredSourceOutcome.Ready(
-                attachment = SourceAttachment(captured, settings),
-                metadata = MipPreparedMetadata(emptyList()),
-            )
-
-            is PolynomialRealProblem -> DeferredSourceOutcome.Ready(
-                attachment = SourceAttachment(captured, settings),
-                quadraticObjective = lowered.objective,
-                sense = lowered.sense,
-                metadata = MipPreparedMetadata(
-                    rowNames = emptyList(),
-                    functionColumnNames = List(variableCount) { "x$it" },
-                    analytic = true,
-                ),
-            )
-
-            is NonlinearIntegerProblem -> DeferredSourceOutcome.Ready(
-                attachment = SourceAttachment(captured, settings),
-                quadraticObjective = lowered.objective,
-                sense = lowered.sense,
-                metadata = MipPreparedMetadata(
-                    rowNames = emptyList(),
-                    functionColumnNames = List(variableCount) { "x$it" },
-                    analytic = true,
-                ),
-            )
-
-            is TranscendentalProblem -> DeferredSourceOutcome.Ready(
-                attachment = SourceAttachment(captured, settings),
-                metadata = MipPreparedMetadata(
-                    rowNames = emptyList(),
-                    functionColumnNames = List(variableCount) { "x$it" },
-                    analytic = true,
-                ),
-            )
-
-            else -> error("unknown NL source type")
+        } catch (_: PolynomialSourceInterrupted) {
+            DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
+        } catch (declined: PolynomialSourceRepresentationDeclined) {
+            DeferredSourceOutcome.Declined(TerminationReason.RepresentationDeclined, declined.message)
         }
     }
 }

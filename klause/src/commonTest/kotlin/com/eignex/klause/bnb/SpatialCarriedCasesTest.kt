@@ -123,7 +123,11 @@ class SpatialCarriedCasesTest {
         nodeLimit: Long = 10_000L,
     ): SourceExecutionResult {
         val inv = SourceSetup.prepare(
-            SourceSetupRequest(SourceAttachment(AmplNl.parse(nlText), ProblemSettings()), operation, FiniteEngine.FIXED),
+            SourceSetupRequest(
+                SourceAttachment(AmplNl.parse(nlText), ProblemSettings()),
+                operation,
+                FiniteEngine.FIXED,
+            ),
         )
         return SourceSetup.execute(
             SourceExecutionRequest(
@@ -1301,7 +1305,7 @@ class SpatialCarriedCasesTest {
             0 1 3
         """.trimIndent()
         val err = kotlin.test.assertFailsWith<com.eignex.klause.formats.nl.AmplNlFormatException> {
-            AmplNl.parse(nl)
+            AmplNl.parse(nl).prepare(ProblemSettings())
         }
         assertTrue("negative" in err.message.orEmpty(), "Unexpected NL error: ${err.message}")
     }

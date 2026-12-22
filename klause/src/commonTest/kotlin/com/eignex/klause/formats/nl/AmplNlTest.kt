@@ -664,18 +664,18 @@ class AmplNlTest {
         """.trimIndent()
 
         val numerical = AmplNl.parse(text)
-        var polls = 0
+        var work = 0L
+        val metered = ExecutionControl(Cancellation { work >= 1000L }, WorkMeter { work += it })
         val cancelled = SourceSetup.prepare(
             SourceSetupRequest(
                 SourceAttachment(numerical, ProblemSettings()),
                 ExecutionOperation.SATISFY,
                 FiniteEngine.FIXED,
-                cancellation = ExecutionControl { ++polls >= 5 },
+                cancellation = metered,
             ),
         )
         val declined = assertIs<SourceExecutionResult.Declined>(SourceSetup.execute(SourceExecutionRequest(cancelled)))
         assertEquals(TerminationReason.Cancelled, declined.reason)
-        assertIs<DeferredSourceOutcome.Ready>(numerical.prepare(ProblemSettings()))
 
         val exact = AmplNl.parse(text, SemanticOverrides(feasibilityTolerance = SourceTolerance()))
         val exactInvocation = SourceSetup.prepare(
@@ -691,6 +691,89 @@ class AmplNlTest {
             ),
         )
         assertIs<OpenTheoryResult.Unknown>(exactResult.result.result)
+    }
+
+    @Test
+    fun `an affine NL model with constant power divisors should remain affine`() {
+        val expressions = listOf(
+            "o3\nn1\no5\nn2\nn2",
+            "o5\nn2\nn-2",
+        )
+        for (body in expressions) {
+            val text = """
+                g3 1 1 0
+                 1 1 0 0 0
+                 0 0
+                 0 0
+                 0 0 0
+                 0 0 0 1
+                 0 0 0 0 0
+                 1 0
+                 0 0
+                 0 0 0 0 0
+                C0
+                $body
+                r
+                4 1
+                b
+                0 0 2
+                J0 1
+                0 1
+            """.trimIndent()
+            for (overrides in listOf(
+                SemanticOverrides(),
+                SemanticOverrides(feasibilityTolerance = SourceTolerance()),
+            )) {
+                val source = AmplNl.parse(text, overrides).preparedSource() as LinearSourceProblem
+                val expected = SemanticRational.of(bigIntOf(3), bigIntOf(4))
+                assertEquals(expected, source.rows.single().lower)
+                assertEquals(expected, source.rows.single().upper)
+            }
+        }
+    }
+
+    @Test
+    fun `a deferred constant power should fold into row offset without inflating relative tolerance`() {
+        val text = """
+            g3 1 1 0
+             1 1 0 0 0
+             1 0
+             0 0
+             1 0 0
+             0 0 0 1
+             0 0 0 0 0
+             0 0
+             0 0
+             0 0 0 0 0
+            C0
+            o0
+            v0
+            o5
+            n1000
+            n2
+            r
+            1 1000000
+            b
+            0 0 2
+        """.trimIndent()
+        val overrides = SemanticOverrides(
+            feasibilityTolerance = SourceTolerance(
+                absolute = SemanticRational.ZERO,
+                relative = SemanticRational.of(bigIntOf(1), bigIntOf(1000)),
+            ),
+        )
+        val model = AmplNl.parse(text, overrides)
+        var polls = 0
+        val cancelled = assertIs<DeferredSourceOutcome.Declined>(
+            model.prepare(ProblemSettings(), ExecutionControl { ++polls >= 2 }),
+        )
+        assertEquals(TerminationReason.Cancelled, cancelled.reason)
+
+        val prepared = prepareNumericalSource(model)
+        val accepted = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(0.0))
+        val rejected = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(1.0))
+        assertIs<LinearSourceCheck.Accepted>(prepared.check(accepted, ExecutionControl.Never))
+        assertEquals(LinearSourceCheck.Rejected, prepared.check(rejected, ExecutionControl.Never))
     }
 
     @Test

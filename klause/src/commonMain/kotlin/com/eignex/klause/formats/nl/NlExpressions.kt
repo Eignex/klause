@@ -24,6 +24,8 @@ import com.eignex.klause.lowering.PolynomialRealLowering.Companion.product
 import com.eignex.klause.lowering.PolynomialRealLowering.Companion.rational
 import com.eignex.klause.lowering.PolynomialRealLowering.Companion.relation
 import com.eignex.klause.lowering.PolynomialRealLowering.Companion.sum
+import com.eignex.klause.lowering.PolynomialSourceRepresentationDeclined
+import com.eignex.klause.lowering.constantRationalPower
 import com.eignex.klause.lowering.polynomialSourceCheckpoint
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
@@ -166,7 +168,9 @@ internal class NlExpressions(
                         pending.addLast(node to true)
                         pending.addLast(node.base to false)
                     } else {
-                        evaluated[node] = constantPower(evaluated.getValue(node.base), node.exponent)
+                        evaluated[node] = constantRationalPower(
+                            evaluated.getValue(node.base), node.exponent, cancellation,
+                        )
                     }
                 }
 
@@ -196,7 +200,9 @@ internal class NlExpressions(
                             val next = evaluated.getValue(operand)
                             val bits = total.maxBitLength().toLong() + next.maxBitLength().toLong()
                             if (bits > Int.MAX_VALUE) {
-                                throw NlRepresentationDeclined("constant NL product exceeds representable bit width")
+                                throw PolynomialSourceRepresentationDeclined(
+                                    "constant NL product exceeds representable bit width",
+                                )
                             }
                             cancellation.polynomialSourceCheckpoint(maxOf(1L, bits / Long.SIZE_BITS))
                             total *= next
@@ -207,29 +213,6 @@ internal class NlExpressions(
             }
         }
         return evaluated[expression]
-    }
-
-    private fun constantPower(base: BigFraction, exponent: Int): BigFraction {
-        if (exponent == 0 || base == BigFraction.ONE) return BigFraction.ONE
-        if (base.isZero) return BigFraction.ZERO
-        if (base == BigFraction.MINUS_ONE) return if ((exponent and 1) == 0) BigFraction.ONE else BigFraction.MINUS_ONE
-        if (exponent == 1) return base
-        val minimumBits = base.maxBitLength() - 1L
-        val resultBits = minimumBits * exponent + 1L
-        if (resultBits > Int.MAX_VALUE) {
-            throw NlRepresentationDeclined("constant NL power exceeds representable bit width")
-        }
-        if (resultBits > 4096L) cancellation.polynomialSourceCheckpoint(resultBits / Long.SIZE_BITS)
-        var result = BigFraction.ONE
-        var factor = base
-        var remaining = exponent
-        while (remaining > 0) {
-            cancellation.polynomialSourceCheckpoint(1L)
-            if ((remaining and 1) != 0) result *= factor
-            remaining = remaining ushr 1
-            if (remaining > 0) factor *= factor
-        }
-        return result
     }
 
     private fun evaluate(frame: Frame): NlExpressionValue {
@@ -451,7 +434,7 @@ internal class NlExpressions(
         denominator: PolynomialExpression,
         operandsDomain: PolynomialRealFormula,
     ): NlExpressionValue.Number {
-        val divisor = rational(denominator)
+        val divisor = constantRational(denominator)
         if (divisor != null) {
             if (!divisor.isZero) {
                 return NlExpressionValue.Number(
@@ -501,7 +484,7 @@ internal class NlExpressions(
 
     private fun squareRoot(operand: NlExpressionValue.Number): NlExpressionValue.Number {
         val argument = operand.expression
-        val constantSign = rational(argument)?.signum()
+        val constantSign = constantRational(argument)?.signum()
         if (constantSign == 0) return NlExpressionValue.Number(ZERO, operand.domain)
         if (exact && constantSign != null && constantSign < 0) return NlExpressionValue.Number(ZERO, FALSE)
         val root = functions.auxiliaryReal()
@@ -640,7 +623,7 @@ internal class NlExpressions(
             val numerator = sum(listOf(ONE, argument))
             val divisor = sum(listOf(ONE, negate(argument)))
             if (!exact) {
-                val value = rational(argument)
+                val value = constantRational(argument)
                 if (value != null && (value <= BigFraction.MINUS_ONE || value >= BigFraction.ONE)) {
                     return NlExpressionValue.Number(ZERO, numericalDomain(FALSE, operand.domain))
                 }
@@ -675,7 +658,7 @@ internal class NlExpressions(
     // Factoring the scaled radicand keeps it finite and includes the endpoint one.
     private fun numericalInverseHyperbolicCosine(operand: NlExpressionValue.Number): NlExpressionValue.Number {
         val argument = operand.expression
-        val valid = rational(argument)?.let { PolynomialRealFormula.Constant(it >= BigFraction.ONE) }
+        val valid = constantRational(argument)?.let { PolynomialRealFormula.Constant(it >= BigFraction.ONE) }
             ?: relation(argument, PolynomialRelation.GE, ONE)
         val domain = numericalDomain(valid, operand.domain)
         if (valid == FALSE) return NlExpressionValue.Number(ZERO, domain)
@@ -724,7 +707,7 @@ internal class NlExpressions(
             numericalDefinitions[link] = NlNumericalDefinition.Logarithm(result.id.index, argument)
             return NlExpressionValue.Number(result, and(listOf(operand.domain, link)))
         }
-        val positive = rational(argument)?.let { PolynomialRealFormula.Constant(it.signum() > 0) }
+        val positive = constantRational(argument)?.let { PolynomialRealFormula.Constant(it.signum() > 0) }
             ?: relation(argument, PolynomialRelation.GT, ZERO)
         // A dormant graph node must leave all constraints on its operands to their active consumers.
         val safeArgument = lowering.conditional(positive, argument, ONE)

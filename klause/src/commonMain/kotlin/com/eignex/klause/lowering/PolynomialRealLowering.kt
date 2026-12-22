@@ -169,8 +169,37 @@ internal class PolynomialConditional(
 
 internal class PolynomialSourceInterrupted : RuntimeException("polynomial source lowering interrupted")
 
+internal class PolynomialSourceRepresentationDeclined(message: String) : RuntimeException(message)
+
 internal fun ExecutionControl.polynomialSourceCheckpoint(units: Long = 0) {
     if (pollStop()) throw PolynomialSourceInterrupted()
     if (units > 0) charge(units)
     if (admission?.exhausted == true || pollStop()) throw PolynomialSourceInterrupted()
+}
+
+internal fun constantRationalPower(
+    base: BigFraction,
+    exponent: Int,
+    cancellation: ExecutionControl,
+): BigFraction {
+    if (exponent == 0 || base == BigFraction.ONE) return BigFraction.ONE
+    if (base.isZero) return BigFraction.ZERO
+    if (base == BigFraction.MINUS_ONE) return if ((exponent and 1) == 0) BigFraction.ONE else BigFraction.MINUS_ONE
+    if (exponent == 1) return base
+    val minimumBits = base.maxBitLength() - 1L
+    if (minimumBits > (Int.MAX_VALUE - 1L) / exponent) {
+        throw PolynomialSourceRepresentationDeclined("constant power exceeds representable bit width")
+    }
+    val resultBits = minimumBits * exponent + 1L
+    if (resultBits > 4096L) cancellation.polynomialSourceCheckpoint(resultBits / Long.SIZE_BITS)
+    var result = BigFraction.ONE
+    var factor = base
+    var remaining = exponent
+    while (remaining > 0) {
+        cancellation.polynomialSourceCheckpoint(1L)
+        if ((remaining and 1) != 0) result *= factor
+        remaining = remaining ushr 1
+        if (remaining > 0) factor *= factor
+    }
+    return result
 }

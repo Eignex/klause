@@ -43,5 +43,3 @@ internal class NlSyntaxDocument(
     val objectiveSense: ObjectiveSense?,
     val objectiveRecord: NlSyntaxExpr?,
 )
-
-internal class NlRepresentationDeclined(message: String) : RuntimeException(message)
