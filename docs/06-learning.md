@@ -107,10 +107,17 @@ Otherwise it says nothing about this conflict, and rounding easily loses that pr
 walk has to read those earlier bounds. A reason found further back may rest on an older,
 weaker bound of a variable the walk has already handled, and that older bound then needs
 its own explanation. A bound with no arithmetic explanation, such as a decision, is kept at
-its value while the walk moves past it. Coefficients can grow with every step.
-When the exact combination gets too large, Klause divides one of the rows first and
-accepts a slightly weaker result. A learned integer row is stored together with the clause
-from the same conflict, as each may prune where the other does not.
+its value while the walk moves past it.
+
+A learned clause can explain a bound too. When every variable in it has just two possible
+values, the clause is itself an integer row: `x = 1 or y = 1` over 0-1 variables is `x + y
+>= 1`. Klause resolves through that row like any other. Over wider domains or Boolean
+variables there is no equivalent row, and the bound is kept like a decision.
+
+Coefficients can grow with every step. When the exact combination gets too large, Klause
+divides one of the rows first and accepts a slightly weaker result. A learned integer row
+is stored together with the clause from the same conflict, as each may prune where the
+other does not.
 
 Every retained row must be propagated, and the derivation costs work at each conflict.
 Integer rows are therefore used selectively. By default only some workers learn them, and

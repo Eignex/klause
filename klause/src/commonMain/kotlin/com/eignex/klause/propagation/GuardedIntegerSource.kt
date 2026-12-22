@@ -5,15 +5,19 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.LinearIntervalPropagator
 import com.eignex.klause.factor.arithmetic.LinearPropagator
 import com.eignex.klause.factor.arithmetic.ReifiedLinearPropagator
+import com.eignex.klause.factor.bool.ClausePropagator
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.factor.table.ElementPropagator
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.util.numbers.BIG_ONE
+import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.addExact
+import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.subExact
+import com.eignex.util.numbers.unaryMinus
 
 internal fun PropagationState.hasIntegerArithmeticSource(factorId: Int): Boolean =
     factorId in 0 until totalFactorCount && when (val factor = factorAt(factorId)) {
@@ -23,6 +27,13 @@ internal fun PropagationState.hasIntegerArithmeticSource(factorId: Int): Boolean
         is ObjectiveCutoffPropagator -> factor.linear != null
         else -> false
     }
+
+// A clause explains a bound as a row, but its conflicts stay with clause analysis: it never seeds a derivation.
+internal fun PropagationState.hasIntegerReasonSource(factorId: Int): Boolean =
+    hasIntegerArithmeticSource(factorId) || isClauseReason(factorId)
+
+internal fun PropagationState.isClauseReason(factorId: Int): Boolean =
+    factorId in 0 until totalFactorCount && factorAt(factorId) is ClausePropagator
 
 internal class IntegerSourceRow private constructor(
     val linear: LinearPropagator?,
@@ -87,8 +98,44 @@ internal class GuardedIntegerSource(
         return source
     }
 
+    // Over a declared domain of two values every bound or equality literal is the distance from one of its ends, so the
+    // clause is exactly the row requiring those distances to sum to at least one. A Boolean literal has no integer
+    // term, and over a wider domain the row would be weaker than the clause.
+    private fun clauseRow(literals: IntArray): IntegerConflictRow? {
+        budget.spend(work = literals.size.toLong(), bytes = literals.size.toLong() * 80)
+        val variables = IntArray(literals.size)
+        val coefficients = Array(literals.size) { BIG_ZERO }
+        var size = 0
+        var bound = -BIG_ONE
+        for (literal in literals) {
+            val name = Lit.variable(literal)
+            if (name < state.problem.numBoolVars) return null
+            val atom = state.atomIdOf(name)
+            val variable = state.atoms.intVar[atom]
+            val declared = state.problem.intDomainOrNull(variable) ?: return null
+            if (declared.min == declared.max || declared.min + 1 != declared.max) return null
+            val atMin = Lit.evaluate(literal, state.atomHolds(atom, declared.min))
+            val atMax = Lit.evaluate(literal, state.atomHolds(atom, declared.max))
+            if (atMin && atMax) return null
+            if (!atMin && !atMax) continue
+            val end = bigIntOf(if (atMin) declared.max else declared.min)
+            budget.scalar(bound, end)
+            variables[size] = variable
+            coefficients[size++] = if (atMin) BIG_ONE else -BIG_ONE
+            bound = if (atMin) bound + end else bound - end
+        }
+        if (size == 0) return null
+        return IntegerConflictRow.source(variables.copyOf(size), coefficients.copyOfRange(0, size), bound, useLo = true,
+            budget = budget)
+    }
+
     private fun discover(factorId: Int, trail: Int, forBoundReason: Boolean): IntegerSourceRow? {
         budget.spend()
+        if (forBoundReason && factorId in 0 until state.totalFactorCount) {
+            (state.factorAt(factorId) as? ClausePropagator)?.let { clause ->
+                return clauseRow(clause.literals)?.let { IntegerSourceRow(it) } ?: decline("clause-shape", factorId)
+            }
+        }
         if (factorId >= state.baseFactorCount && factorId < state.totalFactorCount) {
             (state.factorAt(factorId) as? ObjectiveCutoffPropagator)?.let { cutoff ->
                 cutoff.linear?.let { return IntegerSourceRow(it) }
@@ -258,6 +305,12 @@ internal class GuardedIntegerSource(
             else -> decline("source-kind", factorId)
         }
     }
+}
+
+private fun PropagationState.atomHolds(atom: Int, value: Long): Boolean = when (atoms.kind[atom]) {
+    AtomKind.GE -> value >= atoms.threshold[atom]
+    AtomKind.LE -> value <= atoms.threshold[atom]
+    AtomKind.EQ -> value == atoms.threshold[atom]
 }
 
 internal fun PropagationState.integerGuardTrueAt(guard: Int, trail: Int = undo.size): Boolean {

@@ -185,7 +185,7 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
             }
             // A bound standing at the assertion target needs no resolution for the row to assert there.
             if (endpointEvent < trail) continue
-            if (!state.hasIntegerArithmeticSource(endpointReason)) {
+            if (!state.hasIntegerReasonSource(endpointReason)) {
                 keep(variable, lower,
                     state.nonArithmeticReason(variable, endpointReason, endpointRecorded, endpointLevel))
                 continue
@@ -265,6 +265,8 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
     private fun sourceDecline(factorId: Int): IntegerEndpointDecline =
         if (factorId in 0 until state.baseFactorCount && state.problem.factors[factorId] is Element) {
             IntegerEndpointDecline.ElementSupport
+        } else if (state.isClauseReason(factorId)) {
+            IntegerEndpointDecline.LearnedClause
         } else {
             IntegerEndpointDecline.Source
         }
@@ -355,7 +357,8 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
             return null
         }
         if (rounding == 2L) state.integerRowDividedReasons++
-        if (factorId >= state.baseFactorCount) state.integerRowRetainedEndpointUses++
+        if (state.isClauseReason(factorId)) state.integerRowClauseReasons++
+        else if (factorId >= state.baseFactorCount) state.integerRowRetainedEndpointUses++
         state.arithmeticLearningTrace?.record("integer.eliminate", variable.toLong(), factorId.toLong(),
             marker[2].toLong(), rounding)
         return BoundEvent(sourceRow, marker[2], combination)

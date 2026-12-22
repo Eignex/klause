@@ -2,6 +2,7 @@ package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.LinearPropagator
+import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -191,6 +192,49 @@ class GuardedIntegerSourceTest {
 
         assertNull(GuardedIntegerSource(state).source(0, before))
         assertEquals(Lit.make(0, true), assertNotNull(GuardedIntegerSource(state).source(0)).guard)
+    }
+
+    @Test
+    fun `a clause over two valued domains should supply exactly its own solutions as a row`() {
+        val problem = Problem(0, 3, arrayOf(IntDomain(0, 1), IntDomain(3, 4), IntDomain(-1, 0)), emptyArray())
+        val state = PropagationState(problem, Assumptions.None)
+        val clauses = listOf<Pair<IntArray, (Long, Long, Long) -> Boolean>>(
+            intArrayOf(
+                Lit.make(state.atomVarGe(0, 1), true),
+                Lit.make(state.atomVarLe(1, 3), true),
+                Lit.make(state.atomVarGe(2, 0), false),
+            ) to { x, y, z -> x >= 1 || y <= 3 || z < 0 },
+            intArrayOf(
+                Lit.make(state.atomVarEq(2, 0), true),
+                Lit.make(state.atomVarEq(0, 0), false),
+            ) to { x, _, z -> z == 0L || x != 0L },
+        )
+        for ((literals, holds) in clauses) {
+            state.addLearnedClause(Clause(literals), lbd = 2)
+            val row = assertNotNull(assertNotNull(GuardedIntegerSource(state)
+                .source(state.totalFactorCount - 1, forBoundReason = true)).row(useLo = true))
+
+            for (x in 0L..1L) for (y in 3L..4L) for (z in -1L..0L) {
+                val values = longArrayOf(x, y, z)
+                val activity = row.variables.indices.sumOf {
+                    row.coefficients[it].toLongExact() * values[row.variables[it]]
+                }
+                assertEquals(holds(x, y, z), activity <= row.bound.toLongExact(), "x=$x y=$y z=$z")
+            }
+        }
+    }
+
+    @Test
+    fun `a clause with a Boolean literal or a wider domain should supply no row`() {
+        val state = PropagationState(
+            Problem(1, 2, arrayOf(IntDomain(0, 1), IntDomain(0, 2)), emptyArray()), Assumptions.None,
+        )
+        val binary = Lit.make(state.atomVarGe(0, 1), true)
+        for (other in listOf(Lit.make(0, true), Lit.make(state.atomVarGe(1, 1), true))) {
+            state.addLearnedClause(Clause(intArrayOf(binary, other)), lbd = 2)
+
+            assertNull(GuardedIntegerSource(state).source(state.totalFactorCount - 1, forBoundReason = true))
+        }
     }
 
     @Test

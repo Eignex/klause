@@ -236,6 +236,26 @@ class IntegerConflictLearnerTest : RuntimeInitializedTest() {
     }
 
     @Test
+    fun `a conflict should resolve through bounds set by learned clauses`() {
+        val native = PropagationSession(Problem(0, 4, Array(4) { IntDomain(0, 1) }, arrayOf(
+            Linear(intArrayOf(1, 1, 1), intArrayOf(1, 2, 3), LinearOp.LE, 2),
+        )), pbLearning = false).apply { enableIntegerRowLearning() }
+        for (implied in 1..2) {
+            assertIs<PropagationResult.Implied>(native.addLearnedClause(Clause(intArrayOf(
+                native.boundGeLit(0, 1, false), native.boundGeLit(implied, 1, true),
+            )), 2))
+        }
+        assertIs<PropagationResult.Implied>(native.pinIntAtLeast(3, 1))
+
+        val conflict = assertIs<PropagationResult.Unsat>(native.pinIntAtLeast(0, 1))
+
+        val learned = assertIs<ConflictAnalyzer.AnalysisResult.LearnedIntegerRow>(conflict.learnedClause)
+        native.popToLevel(learned.backjumpLevel)
+        assertIs<PropagationResult.Implied>(native.addLearnedIntegerRow(learned.row, learned.lbd))
+        assertEquals(0L, native.intDomain(0).max)
+    }
+
+    @Test
     fun `a conflict should resolve more than sixteen arithmetic reasons before assertion`() {
         val width = 24
         val factors = Array<com.eignex.klause.ir.Factor>(width + 1) { index ->
