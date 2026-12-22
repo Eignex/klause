@@ -46,7 +46,8 @@ class LocalSearchScoredObjectiveTest {
             val gap = s.intValue(0) * s.intValue(1) - s.intValue(2) - 14
             (gap * gap + s.intValue(0)).toDouble()
         }
-        val optimum = assertIs<MinimizeResult.Optimal>(BruteForceSolver(problem).minimize(objective, BruteForceParams()))
+        val exhaustive = BruteForceSolver(problem).minimize(objective, BruteForceParams())
+        val optimum = assertIs<MinimizeResult.Optimal>(exhaustive)
 
         val result = LocalSearchSolver(problem).minimize(objective, LocalSearchParams(maxFlips = 3_000, randomSeed = 1))
 
