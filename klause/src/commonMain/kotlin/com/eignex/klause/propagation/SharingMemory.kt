@@ -205,6 +205,7 @@ private fun PropagationState.learnedSharingMemory(
     learned.capRanking.sharingMemory(sample, protectedRows)
     var metadata = learned.capRanking.primitiveBytes + learned.store.primitiveBytes + 44L
     sample.owned(learned, 44L, protectedRows)
+    metadata += learned.observeRetiredBits(sample, protectedRows)
     learned.store.sharingMemory(sample, protectedRows) { index ->
         learned.store[index, GeneralLearnedRows.PERMANENT] == 1 || sample.contains(protected, index)
     }
