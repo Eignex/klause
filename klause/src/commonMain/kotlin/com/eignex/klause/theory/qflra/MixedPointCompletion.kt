@@ -21,7 +21,7 @@ internal fun completeMixedPoint(
         onStage?.invoke(stage)
         return null
     }
-    if (realColumns !in 1..10000 || integerColumns !in 1..100000 || rows.size > 100000) {
+    if (realColumns !in 0..10000 || integerColumns !in 1..100000 || rows.size > 100000) {
         return declined("RECOVERY_INPUT")
     }
     if (stop()) return declined("RECOVERY_STOPPED")
@@ -44,6 +44,16 @@ internal fun completeMixedPoint(
         ) return declined("RECOVERY_SOURCE_INPUT")
     }
     val arithmetic = MixedPointArithmetic(stop)
+    if (realColumns == 0) {
+        stop.charge(rowWork)
+        if (stop()) return declined("RECOVERY_STOPPED")
+        return if (arithmetic.satisfies(integers, rows) && !stop()) {
+            onStage?.invoke("RECOVERY_INTEGER_POINT")
+            integers
+        } else {
+            declined(if (stop()) "RECOVERY_STOPPED" else "RECOVERY_INTEGER_ROWS")
+        }
+    }
     var realGuess: List<BigFraction>? = null
     for (reconstruct in listOf(false, true)) {
         val reals = ArrayList<BigFraction>(realColumns)

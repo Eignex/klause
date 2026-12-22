@@ -111,4 +111,22 @@ class ReconstructionAuthorityTest {
 
         assertEquals(listOf(listOf(0 to BigFraction.ofLong(3L)), listOf(0 to BigFraction.ONE)), current.matrix)
     }
+
+    @Test
+    fun `oversized matrix entries should decline on dimension before allocation`() {
+        val source = assertNotNull(LpBuilder().apply {
+            addVar(0L, 5L)
+            addRow(intArrayOf(0), longArrayOf(3L), Relation.LE, 7L)
+            addRow(intArrayOf(0), longArrayOf(2L), Relation.LE, 5L)
+        }.build(Sense.MINIMIZE).authoritativeModel())
+        val model = assertNotNull(LpExactState(source).toWorkingModel())
+        val meter = ReconstructionMeter(ReconstructionLimits(maxEntries = 2, maxAllocation = 0L))
+
+        val stopped = assertFailsWith<ReconstructionStop> {
+            ReconstructionAuthority(model, meter)
+        }
+
+        assertEquals(ReconstructionDecline.DIMENSION, stopped.reason)
+        assertEquals(0L, meter.snapshot(stopped.reason).allocation)
+    }
 }

@@ -16,8 +16,9 @@ internal fun certifyLpBound(
     duals: DoubleArray,
     observer: LpCertificationObserver? = null,
     policy: LpCertificationPolicy = ProductionLpCertificationPolicy,
+    cancellation: ExecutionControl = ExecutionControl.Never,
 ): CertifiedLpBound? {
-    if (duals.size != model.m || !model.finiteExactInput()) return null
+    if (cancellation() || duals.size != model.m || !model.finiteExactInput(cancellation)) return null
     if (!model.hasContinuous) {
         val certificate = policy.acceptNullable(LpCertifier.INTEGER, integerCertify(model, duals, observer = observer))
             ?: return null
@@ -31,17 +32,23 @@ internal fun certifyLpBound(
         )
     }
     // The same integer-multiplier Lagrangian, evaluated against exact IEEE input without decimal guessing.
-    val bound = rationalLpBound(model, duals)
+    val bound = rationalLpBound(model, duals, cancellation)
     observer?.observe(LpCertifier.INTEGER, bound != null, LpScanCount(model).apply { scan() }.cost())
     return policy.acceptNullable(LpCertifier.INTEGER, bound)
 }
 
-private fun rationalLpBound(model: LpModel, duals: DoubleArray): CertifiedLpBound? {
-    if (duals.size != model.m) return null
+private fun rationalLpBound(
+    model: LpModel,
+    duals: DoubleArray,
+    cancellation: ExecutionControl = ExecutionControl.Never,
+): CertifiedLpBound? {
+    if (duals.size != model.m || cancellation()) return null
     val rounded = roundDuals(model, duals) ?: return null
-    val scale = BigFraction.ofLong(rounded.scale).reciprocal()
-    val y = List(model.m) { row -> BigFraction.ofLong(rounded.mult[row]) * scale }
-    val value = exactLagrangian(model, y) ?: return null
+    val y = List(model.m) { row ->
+        val weight = rounded.mult[row]
+        if (weight == 0L) BigFraction.ZERO else BigFraction.of(weight, rounded.scale)
+    }
+    val value = exactLagrangian(model, y, cancellation) ?: return null
     return CertifiedLpBound(value, support = model.exactSupport(y, objective = true), dualMultipliers = y)
 }
 
@@ -93,31 +100,35 @@ internal fun exactLagrangian(
     multipliers: List<BigFraction>,
     cancellation: ExecutionControl = ExecutionControl.Never,
 ): BigFraction? {
-    if (cancellation() || multipliers.size != model.m || !model.finiteExactInput()) return null
+    if (cancellation() || multipliers.size != model.m || !model.finiteExactInput(cancellation)) return null
     val stride = PollStride()
     val y = model.objectiveMultipliers(multipliers)
     var value = model.exactConstant()
-    for (i in 0 until model.m) {
-        if (stride.due() && cancellation()) return null
-        value += y[i] * model.exactRhs(i)
-    }
     for (j in 0 until model.numVars) {
         if (stride.due() && cancellation()) return null
         var reduced = model.exactCost(j)
         var stopped = false
         model.forEachRationalColumn(j) { row, a ->
             if (stride.due() && cancellation()) stopped = true
-            if (!stopped) reduced -= y[row] * a
+            if (!stopped) {
+                val weight = y[row]
+                if (!weight.isZero) reduced -= weight * a
+            }
         }
         if (stopped) return null
-        if (reduced.signum() > 0) {
+        val sign = reduced.signum()
+        if (sign > 0) {
             val side = model.exactBounds(j).lower ?: return null
-            value += reduced * side.number.value
-        }
-        if (reduced.signum() < 0) {
+            if (!side.number.value.isZero) value += reduced * side.number.value
+        } else if (sign < 0) {
             val side = model.exactBounds(j).upper ?: return null
-            value += reduced * side.number.value
+            if (!side.number.value.isZero) value += reduced * side.number.value
         }
+    }
+    for (i in 0 until model.m) {
+        if (stride.due() && cancellation()) return null
+        val weight = y[i]
+        if (!weight.isZero) value += weight * model.exactRhs(i)
     }
     return if (cancellation()) null else model.sourceObjective(value)
 }

@@ -1113,6 +1113,114 @@ class LpScopedSolverTest {
             assertEquals(LpSolveMetrics(), owner.lastMetrics)
         }
     }
+
+    @Test
+    fun `partial strict margin checks should reuse unchanged LP scopes`() {
+        val zero = ExactLpNumber.of(0L)
+        val one = ExactLpNumber.of(1L)
+        val minusOne = ExactLpNumber.of(-1L)
+        val source = ExactLpModel(
+            listOf(
+                listOf(ExactLpEntry(0, one)),
+                listOf(ExactLpEntry(0, one)),
+            ),
+            listOf(one),
+            listOf(
+                ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(one)), integral = false),
+                ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(one)), integral = false),
+                ExactLpColumn(ExactLpBounds(ExactLpSide(zero)), integral = false),
+            ),
+            listOf(ExactLpRow()),
+            ExactLpObjective(listOf(zero, minusOne, zero)),
+        )
+        var solves = 0
+        val factory = object : LpEngineFactory by ProductionLpEngineFactory {
+            override fun newPersistentSolver(
+                model: LpModel,
+                cancellation: ExecutionControl,
+                refactorUpdateLimit: Int,
+                iterationLimit: Int,
+                workLimit: Long,
+                trackDegeneracy: Boolean,
+                pricing: LpPricingOptions,
+            ): PersistentLpSolver {
+                val delegate = RevisedSimplex(model, cancellation, pricing = pricing)
+                return object : PersistentLpSolver by delegate {
+                    override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? {
+                        solves++
+                        return delegate.resolveBounds(allowance)
+                    }
+                }
+            }
+        }
+        LpScopedSolver(LpExactState(source), context = LpSolveContext(engineFactory = factory)).use { owner ->
+            val first = assertNotNull(owner.solvePartialConflict(strictMarginColumn = 1))
+            assertEquals(1, solves)
+            assertTrue(owner.push())
+
+            val reused = assertNotNull(owner.solvePartialConflict(strictMarginColumn = 1))
+
+            assertSame(first, reused)
+            assertEquals(1, solves)
+            assertTrue(owner.assertBound(0, false, ExactLpSide(ExactLpNumber.of(2L)), 1L))
+            val conflict = assertNotNull(owner.solvePartialConflict(strictMarginColumn = 1))
+            assertEquals(LpVerdict.INFEASIBLE, conflict.verdict)
+            assertNotNull(conflict.conflictSupport)
+        }
+    }
+
+    @Test
+    fun `partial strict margin checks should defer repeated dimension declines while preserving conflicts`() {
+        val zero = ExactLpNumber.of(0L)
+        val one = ExactLpNumber.of(1L)
+        val minusOne = ExactLpNumber.of(-1L)
+        val three = ExactLpNumber.of(3L)
+        val ten = ExactLpNumber.of(10L)
+        val fifteen = ExactLpNumber.of(15L)
+        // 3x + 3e <= 3, -x + 3e <= -1 forces e <= 0 with non-dyadic duals (-1/12, -1/4) on free x;
+        // z + w <= 15 stays independent so tightening z changes the model without refuting until z + w > 15.
+        val source = ExactLpModel(
+            listOf(
+                listOf(ExactLpEntry(0, three), ExactLpEntry(1, minusOne)),
+                listOf(ExactLpEntry(0, three), ExactLpEntry(1, three)),
+                listOf(ExactLpEntry(2, one)),
+                listOf(ExactLpEntry(2, one)),
+            ),
+            listOf(three, minusOne, fifteen),
+            listOf(
+                ExactLpColumn(ExactLpBounds(), integral = false),
+                ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(one)), integral = false),
+                ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(ten)), integral = false),
+                ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(ten)), integral = false),
+                ExactLpColumn(ExactLpBounds(ExactLpSide(zero)), integral = false),
+                ExactLpColumn(ExactLpBounds(ExactLpSide(zero)), integral = false),
+                ExactLpColumn(ExactLpBounds(ExactLpSide(zero)), integral = false),
+            ),
+            listOf(ExactLpRow(), ExactLpRow(), ExactLpRow()),
+            ExactLpObjective(listOf(zero, minusOne, zero, zero, zero, zero, zero)),
+        )
+        val context = LpSolveContext(reconstructionLimits = ReconstructionLimits(maxCoordinates = 1))
+        LpScopedSolver(LpExactState(source), context = context).use { owner ->
+            assertTrue(owner.push())
+            assertTrue(owner.assertBound(2, true, ExactLpSide(ExactLpNumber.of(9L)), 1L))
+            val first = assertNotNull(owner.solvePartialConflict(strictMarginColumn = 1))
+            assertNull(first.bound)
+            assertEquals(ReconstructionDecline.DIMENSION, first.reconstruction?.decline)
+
+            assertTrue(owner.push())
+            assertTrue(owner.assertBound(2, true, ExactLpSide(ExactLpNumber.of(8L)), 2L))
+            val second = assertNotNull(owner.solvePartialConflict(strictMarginColumn = 1))
+            assertNull(second.bound)
+            assertNull(second.reconstruction)
+
+            assertTrue(owner.push())
+            assertTrue(owner.assertBound(2, false, ExactLpSide(ExactLpNumber.of(8L)), 3L))
+            assertTrue(owner.assertBound(3, false, ExactLpSide(ExactLpNumber.of(8L)), 4L))
+            val conflict = assertNotNull(owner.solvePartialConflict(strictMarginColumn = 1))
+            assertEquals(LpVerdict.INFEASIBLE, conflict.verdict)
+            assertNotNull(conflict.conflictSupport)
+        }
+    }
 }
 
 private object IndependentExactSourceValidator {
