@@ -45,7 +45,7 @@ private fun decimalLongPower(exponent: Int): Long {
     return power
 }
 
-private fun decimalPower(exponent: Int): BigInt {
+internal fun decimalPower(exponent: Int): BigInt {
     if (exponent < smallDecimalPowers.size) return smallDecimalPowers[exponent]
     var remaining = exponent
     var factor = BIG_TEN

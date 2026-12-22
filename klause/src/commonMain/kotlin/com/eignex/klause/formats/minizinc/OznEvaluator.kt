@@ -26,7 +26,7 @@ internal class OznEvaluator(items: List<OznItem>) {
         val sb = StringBuilder()
         if (output == null) {
             for ((name, decl) in decls) {
-                val v = resolveDecl(decl, ctx) ?: continue
+                val v = resolveTopLevelDecl(decl, ctx) ?: continue
                 sb.append("$name = ").append(stringifyForShow(v)).append(";\n")
             }
         } else {
@@ -39,20 +39,45 @@ internal class OznEvaluator(items: List<OznItem>) {
         return sb.toString()
     }
 
-    private class Context(val bindings: (String) -> OznValue?, val locals: HashMap<String, OznValue>)
+    private class WorkCounter {
+        var steps: Long = 0L
 
-    private fun resolveDecl(decl: OznItem.VarDecl, ctx: Context): OznValue? {
-        decl.initializer?.let { return eval(it, ctx) }
-        return ctx.bindings(decl.name)
+        fun tick(count: Long = 1L) {
+            steps = addExact(steps, count)
+            checkMaterialization(steps)
+        }
+    }
+
+    private class Context(
+        val bindings: (String) -> OznValue?,
+        val locals: HashMap<String, OznValue>,
+        val globals: HashMap<String, OznValue> = HashMap(),
+        val evaluatingGlobals: HashSet<String> = HashSet(),
+        val work: WorkCounter = WorkCounter(),
+    )
+
+    // Evaluate top-level initializers in the lexical top-level scope, never under a caller's locals.
+    private fun resolveTopLevelDecl(decl: OznItem.VarDecl, ctx: Context): OznValue? {
+        ctx.globals[decl.name]?.let { return it }
+        val initializer = decl.initializer ?: return ctx.bindings(decl.name)
+        if (!ctx.evaluatingGlobals.add(decl.name)) {
+            throw OznParseException("cyclic declaration `${decl.name}`")
+        }
+        val topLevel = Context(ctx.bindings, HashMap(), ctx.globals, ctx.evaluatingGlobals, ctx.work)
+        val value = try {
+            eval(initializer, topLevel)
+        } finally {
+            ctx.evaluatingGlobals.remove(decl.name)
+        }
+        ctx.globals[decl.name] = value
+        return value
     }
 
     private fun resolveIdent(name: String, ctx: Context): OznValue {
         ctx.locals[name]?.let { return it }
         decls[name]?.let {
-            return resolveDecl(
-                it,
-                ctx,
-            ) ?: error("decl `$name` has no value (no initializer, not in bindings)")
+            return resolveTopLevelDecl(it, ctx)
+                ?: throw OznParseException("decl `$name` has no value (no initializer, not in bindings)")
         }
         ctx.bindings(name)?.let { return it }
         throw OznParseException("unresolved identifier `$name`")
@@ -117,23 +142,29 @@ internal class OznEvaluator(items: List<OznItem>) {
         }
 
         is OznExpr.Let -> {
-            val saved = ctx.locals.toMap()
-            for (d in e.decls) {
-                val v = resolveDecl(d, ctx) ?: throw OznParseException("let-binding `${d.name}` has no value")
-                ctx.locals[d.name] = v
+            val saved = HashMap(ctx.locals)
+            try {
+                for (d in e.decls) {
+                    val v = d.initializer?.let { eval(it, ctx) }
+                        ?: ctx.bindings(d.name)
+                        ?: throw OznParseException("let-binding `${d.name}` has no value")
+                    ctx.locals[d.name] = v
+                }
+                eval(e.body, ctx)
+            } finally {
+                ctx.locals.clear()
+                ctx.locals.putAll(saved)
             }
-            val result = eval(e.body, ctx)
-            ctx.locals.clear()
-            ctx.locals.putAll(saved)
-            result
         }
     }
 
     private fun evalComprehension(c: OznExpr.Comprehension, ctx: Context): OznValue {
         val out = ArrayList<OznValue>()
-        val saved = ctx.locals.toMap()
-        fun recurse(genIdx: Int) {
+        val saved = HashMap(ctx.locals)
+        val boundNames = HashSet<String>()
+        fun recurse(genIdx: Int, unfilteredPrefix: Long) {
             if (genIdx == c.generators.size) {
+                ctx.work.tick()
                 checkMaterialization(out.size.toLong() + 1)
                 out.add(eval(c.body, ctx))
                 return
@@ -147,25 +178,41 @@ internal class OznEvaluator(items: List<OznItem>) {
             }
             var combinations = 1L
             repeat(gen.names.size) {
-                combinations *= values.size
+                combinations = mulExact(combinations, values.size.toLong())
                 checkMaterialization(combinations)
             }
-            fun loopOver(nameIdx: Int) {
-                if (nameIdx == gen.names.size) {
-                    val whereOk = gen.where?.let { (eval(it, ctx) as OznValue.BoolV).value } ?: true
-                    if (whereOk) recurse(genIdx + 1)
-                    return
-                }
-                for (v in values) {
-                    ctx.locals[gen.names[nameIdx]] = v
-                    loopOver(nameIdx + 1)
-                }
+            val independent = unfilteredPrefix > 0L && !exprReferencesAny(gen.source, boundNames)
+            val cumulative = if (independent) mulExact(unfilteredPrefix, combinations) else 0L
+            if (independent) checkMaterialization(cumulative)
+            if (values.isEmpty()) {
+                ctx.work.tick()
+                return
             }
-            loopOver(0)
+            val nextPrefix = if (independent && gen.where == null) cumulative else 0L
+            val added = gen.names.filter { boundNames.add(it) }
+            try {
+                fun loopOver(nameIdx: Int) {
+                    if (nameIdx == gen.names.size) {
+                        val whereOk = gen.where?.let { (eval(it, ctx) as OznValue.BoolV).value } ?: true
+                        if (whereOk) recurse(genIdx + 1, nextPrefix) else ctx.work.tick()
+                        return
+                    }
+                    for (v in values) {
+                        ctx.locals[gen.names[nameIdx]] = v
+                        loopOver(nameIdx + 1)
+                    }
+                }
+                loopOver(0)
+            } finally {
+                boundNames.removeAll(added.toSet())
+            }
         }
-        recurse(0)
-        ctx.locals.clear()
-        ctx.locals.putAll(saved)
+        try {
+            recurse(0, 1L)
+        } finally {
+            ctx.locals.clear()
+            ctx.locals.putAll(saved)
+        }
         if (c.isSet) {
             val ints = out.map { integer(it) }.distinct().sorted().toLongArray()
             return OznValue.SetV(ints)
@@ -181,7 +228,7 @@ internal class OznEvaluator(items: List<OznItem>) {
             "format", "format_justify_string", "showDzn", "show_dzn", "show2dDzn",
             "showJSON", "show_json",
             ->
-                OznValue.StringV(stringifyForShow(args.last()))
+                OznValue.StringV(formatShowCall(c.name, args))
 
             "fix" -> args[0]
 
@@ -485,73 +532,41 @@ internal sealed interface OznValue {
     ) : OznValue
 }
 
-// Render a value as it appears inside `show()` — MZN's textual form.
-private fun stringifyForShow(v: OznValue): String = when (v) {
-    is OznValue.IntV -> v.value.toString()
-
-    is OznValue.FloatV -> {
-        if (v.value == v.value.toLong().toDouble()) "${v.value.toLong()}.0" else v.value.toString()
-    }
-
-    is OznValue.BoolV -> v.value.toString()
-
-    is OznValue.StringV -> v.value
-
-    is OznValue.RangeV -> "${v.lo}..${v.hi}"
-
-    is OznValue.SetV -> v.values.joinToString(", ", "{", "}")
-
-    is OznValue.ArrayV -> if (v.axes.size == 2) {
-        stringify2d(v)
-    } else {
-        v.elements.joinToString(", ", "[", "]") { stringifyForShow(it) }
+private fun exprReferencesAny(expr: OznExpr, names: Set<String>): Boolean {
+    if (names.isEmpty()) return false
+    return when (expr) {
+        is OznExpr.IntLit, is OznExpr.FloatLit, is OznExpr.BoolLit, is OznExpr.StringLit -> false
+        is OznExpr.Ident -> expr.name in names
+        is OznExpr.Range -> exprReferencesAny(expr.lo, names) || exprReferencesAny(expr.hi, names)
+        is OznExpr.ArrayLit -> expr.elements.any { exprReferencesAny(it, names) }
+        is OznExpr.SetLit -> expr.elements.any { exprReferencesAny(it, names) }
+        is OznExpr.Call -> expr.args.any { exprReferencesAny(it, names) }
+        is OznExpr.Subscript -> exprReferencesAny(expr.target, names) ||
+            expr.indices.any { exprReferencesAny(it, names) }
+        is OznExpr.Unary -> exprReferencesAny(expr.operand, names)
+        is OznExpr.Binary -> exprReferencesAny(expr.left, names) || exprReferencesAny(expr.right, names)
+        is OznExpr.If -> expr.branches.any { (c, b) -> exprReferencesAny(c, names) || exprReferencesAny(b, names) } ||
+            exprReferencesAny(expr.elseExpr, names)
+        is OznExpr.Comprehension -> comprehensionReferencesAny(expr, names)
+        is OznExpr.Let -> letReferencesAny(expr, names)
     }
 }
 
-private fun stringify2d(v: OznValue): String {
-    val a = (v as? OznValue.ArrayV)?.takeIf { it.axes.size == 2 }
-        ?: throw OznParseException("show2d: expected 2D array, got $v")
-    checkMaterialization(a.axes[0].size.toLong())
-    val sb = StringBuilder("[|")
-    for (i in 0 until a.axes[0].size) {
-        for (j in 0 until a.axes[1].size) {
-            sb.append(stringifyForShow(a.elements[i * a.axes[1].size + j]))
-            if (j < a.axes[1].size - 1) sb.append(", ")
-        }
-        sb.append("|")
+private fun comprehensionReferencesAny(expr: OznExpr.Comprehension, names: Set<String>): Boolean {
+    var active = names
+    for (gen in expr.generators) {
+        if (exprReferencesAny(gen.source, active)) return true
+        active = active - gen.names.toSet()
+        if (gen.where != null && exprReferencesAny(gen.where, active)) return true
     }
-    sb.append("]")
-    return sb.toString()
+    return exprReferencesAny(expr.body, active)
 }
 
-private fun stringify3d(v: OznValue): String {
-    val a = (v as? OznValue.ArrayV)?.takeIf { it.axes.size == 3 }
-        ?: throw OznParseException("show3d: expected 3D array, got $v")
-    return a.elements.joinToString(", ", "[", "]") { stringifyForShow(it) }
-}
-
-// Render a value in top-level `output [...]` context.
-private fun stringifyForOutput(v: OznValue): String = when (v) {
-    is OznValue.StringV -> v.value
-    is OznValue.ArrayV -> if (v.axes.size == 1) {
-        v.elements.joinToString("") { stringifyForOutput(it) }
-    } else {
-        stringifyForShow(v)
+private fun letReferencesAny(expr: OznExpr.Let, names: Set<String>): Boolean {
+    var active = names
+    for (decl in expr.decls) {
+        if (decl.initializer != null && exprReferencesAny(decl.initializer, active)) return true
+        active = active - decl.name
     }
-    else -> stringifyForShow(v)
-}
-
-// Bounds eager output expansion independently of solver finite-domain storage.
-private const val MAX_OZN_ELEMENTS = 1_000_000
-
-private fun checkMaterialization(size: Long) {
-    if (size > MAX_OZN_ELEMENTS) {
-        throw OznParseException(".ozn materialization exceeds $MAX_OZN_ELEMENTS elements")
-    }
-}
-
-private fun materializeRange(range: OznValue.RangeV): List<Long> {
-    val size = range.size
-    checkMaterialization(size.toLong())
-    return List(size) { range.lo + it }
+    return exprReferencesAny(expr.body, active)
 }

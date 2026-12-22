@@ -9,21 +9,25 @@ class OznApplier(oznSource: String) {
     private val evaluator = OznEvaluator(OznParser(OznLexer(oznSource).tokenize()).parse())
 
     /** Render one solution block ending with `----------\n`. */
-    fun render(program: FlatZincProgram, sample: Sample): String = renderValues(program.forSample(sample),
-        FlatZincValues(sample))
+    fun render(program: FlatZincProgram, sample: Sample, outputObjective: Boolean = false): String =
+        renderValues(program.forSample(sample), FlatZincValues(sample), outputObjective)
 
     /** Render an open-theory witness through the output model. */
-    fun render(program: FlatZincProgram, assignment: OpenTheoryAssignment): String =
-        renderValues(program, FlatZincValues(assignment))
+    fun render(
+        program: FlatZincProgram,
+        assignment: OpenTheoryAssignment,
+        outputObjective: Boolean = false,
+    ): String = renderValues(program, FlatZincValues(assignment), outputObjective)
 
-    private fun renderValues(program: FlatZincProgram, sample: FlatZincValues): String {
+    private fun renderValues(program: FlatZincProgram, sample: FlatZincValues, outputObjective: Boolean): String {
         sample.checked(program)
         val cache = HashMap<String, OznValue?>()
         val rendered = evaluator.render { name ->
             cache.getOrPut(name) { resolveBinding(program, sample, name) }
         }
+        val objective = if (outputObjective) writeFlatZincObjectiveValue(program, sample) else ""
         val coordinates = writeFlatZincExactCoordinates(program, sample)
-        return writeFlatZincObjective(program, sample) + rendered + coordinates + "----------\n"
+        return writeFlatZincObjective(program, sample) + rendered + objective + coordinates + "----------\n"
     }
 
     private fun resolveBinding(program: FlatZincProgram, sample: FlatZincValues, name: String): OznValue? {
@@ -32,6 +36,9 @@ class OznApplier(oznSource: String) {
         program.floatVarsByName[name]?.let { return OznValue.FloatV(sample.floatValue(it)) }
         program.intVarsByName[name]?.let { return intBindingFrom(sample.intValue(it)) }
         program.boolVarsByName[name]?.let { return OznValue.BoolV(sample.boolValue(it)) }
+        if (name == "_objective") {
+            objectiveVarName(program.solve)?.takeIf { it != name }?.let { return resolveBinding(program, sample, it) }
+        }
         return null
     }
 

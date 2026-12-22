@@ -457,6 +457,25 @@ class CliModeOptionsTest {
 
         val without = captureStdout { main(arrayOf("-e", "bt", "-t", "5000", fzn.absolutePath)) }
         assertTrue("_objective" !in without, without)
+
+        val ozn = File.createTempFile("cli", ".ozn").apply {
+            writeText(
+                """
+                int: x;
+                output ["x = ", show(x), ";\n"];
+                """.trimIndent() + "\n",
+            )
+            deleteOnExit()
+        }
+        val oznWithFlag = captureStdout {
+            main(arrayOf("-e", "bt", "--ozn", ozn.absolutePath, "--output-objective", "-t", "5000", fzn.absolutePath))
+        }
+        assertTrue("_objective = 9;" in oznWithFlag, oznWithFlag)
+
+        val oznWithout = captureStdout {
+            main(arrayOf("-e", "bt", "--ozn", ozn.absolutePath, "-t", "5000", fzn.absolutePath))
+        }
+        assertTrue("_objective" !in oznWithout, oznWithout)
     }
 
     @Test

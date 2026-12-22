@@ -154,7 +154,7 @@ private fun writeFlatZincSolution(program: FlatZincProgram, sample: FlatZincValu
         }
     }
     if (outputObjective) {
-        objectiveVarName(program.solve)?.let { sb.append("_objective = ${renderScalar(program, sample, it)};\n") }
+        sb.append(writeFlatZincObjectiveValue(program, sample))
     }
     sb.append(writeFlatZincExactCoordinates(program, sample))
     sb.append("----------\n")
@@ -212,7 +212,10 @@ internal fun writeFlatZincObjective(program: FlatZincProgram, sample: FlatZincVa
     return "% objective=$value\n"
 }
 
-private fun objectiveVarName(solve: SolveDirective): String? = when (solve) {
+internal fun writeFlatZincObjectiveValue(program: FlatZincProgram, sample: FlatZincValues): String =
+    objectiveVarName(program.solve)?.let { "_objective = ${renderScalar(program, sample, it)};\n" }.orEmpty()
+
+internal fun objectiveVarName(solve: SolveDirective): String? = when (solve) {
     is SolveDirective.Minimize -> solve.objVar
     is SolveDirective.Maximize -> solve.objVar
     SolveDirective.Satisfy -> null
