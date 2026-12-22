@@ -5,15 +5,10 @@ import com.eignex.klause.cli.command.parseSolveOptions
 import com.eignex.klause.cli.config.CliOptions
 import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.cli.driver.SolveCore
-import com.eignex.klause.cli.mode.DimacsOutput
-import com.eignex.klause.cli.mode.LinearSourceOutput
+import com.eignex.klause.cli.mode.MODES
 import com.eignex.klause.cli.mode.MiniZincMode
 import com.eignex.klause.cli.mode.MiniZincOutput
-import com.eignex.klause.cli.mode.OpbOutput
 import com.eignex.klause.cli.mode.SmtLibOutput
-import com.eignex.klause.cli.mode.WcnfOutput
-import com.eignex.klause.cli.mode.XcspOutput
-import com.eignex.klause.cli.output.BufferedBestOutput
 import com.eignex.klause.cli.output.Verdict
 import com.eignex.klause.cli.output.VerdictContext
 import com.eignex.klause.cli.output.sourceQualified
@@ -459,17 +454,10 @@ class CliModeVerdictTest {
 
     @Test
     fun `every competition mode should name the cause of an unknown`() {
-        val modes = listOf<Pair<String, () -> BufferedBestOutput>>(
-            "dimacs" to { DimacsOutput() },
-            "opb" to { OpbOutput() },
-            "wcnf" to { WcnfOutput() },
-            "xcsp" to { XcspOutput() },
-            "mps" to { LinearSourceOutput() },
-            "smtlib" to { SmtLibOutput() },
-        )
-        for ((name, factory) in modes) {
+        for (mode in MODES.filterNot { it == MiniZincMode }) {
+            val name = mode.names.first()
             val out = captureStdout {
-                factory().apply {
+                mode.newSession().output(RunContext()).apply {
                     onVerdictContext(VerdictContext(budgetExhausted = true))
                     onComplete(Verdict.UNKNOWN)
                 }

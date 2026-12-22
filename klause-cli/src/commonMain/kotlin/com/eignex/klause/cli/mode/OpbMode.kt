@@ -6,10 +6,8 @@ import com.eignex.klause.cli.driver.Solvable
 import com.eignex.klause.cli.driver.attachedSourceSolvable
 import com.eignex.klause.cli.fileName
 import com.eignex.klause.cli.openInputText
-import com.eignex.klause.cli.output.BufferedBestOutput
 import com.eignex.klause.cli.output.OutputProtocol
 import com.eignex.klause.cli.output.ParsedWitness
-import com.eignex.klause.cli.output.Verdict
 import com.eignex.klause.cli.output.parseOpbWitness
 import com.eignex.klause.formats.opb.Opb
 import com.eignex.klause.formats.opb.opbSemantics
@@ -41,7 +39,7 @@ internal object OpbMode : CliMode {
             )
         }
 
-        override fun output(context: RunContext): OutputProtocol = OpbOutput()
+        override fun output(context: RunContext): OutputProtocol = BooleanOptimizationOutput()
 
         override fun parseWitness(rendered: String): ParsedWitness = parseOpbWitness(rendered)
     }
@@ -52,24 +50,4 @@ internal fun renderPbModel(numVars: Int, s: Sample): String = renderPbModel(numV
 private fun renderPbModel(numVars: Int, boolValue: (Int) -> Boolean): String = buildString {
     append("v")
     for (v in 0 until numVars) append(if (boolValue(v)) " x${v + 1}" else " -x${v + 1}")
-}
-
-internal class OpbOutput : BufferedBestOutput() {
-    override val commentPrefix: String = "c"
-    override val streamObjective: Boolean = true
-    override val streamFiniteWitness: Boolean = true
-
-    override fun statusLine(verdict: Verdict): String = when (verdict) {
-        Verdict.SATISFIABLE, Verdict.BEST_FOUND, Verdict.UNBOUNDED -> "s SATISFIABLE"
-        Verdict.OPTIMAL -> "s OPTIMUM FOUND"
-        Verdict.UNSATISFIABLE -> "s UNSATISFIABLE"
-        Verdict.UNKNOWN -> "s UNKNOWN"
-    }
-
-    // Clause-learning counters are irrelevant to the PB search shape reported here.
-    override fun keepStat(key: String): Boolean = key !in PB_OMITTED_KEYS
-
-    private companion object {
-        private val PB_OMITTED_KEYS = setOf("learned", "relearned")
-    }
 }
