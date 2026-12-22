@@ -100,6 +100,8 @@ internal object AmplNlWitnessChecker {
     ): AmplNlWitnessCheck {
         val header = input.header
         val records = input.records
+        // As in the reader, zero tolerance reads the written decimals and any other the binary64 numbers they round to.
+        val exactLiterals = absTol == 0.0 && relTol == 0.0
         if (values.size != header.variables) {
             return AmplNlWitnessCheck.Rejected(
                 "coordinate count ${values.size} does not match header variable count ${header.variables}",
@@ -116,17 +118,17 @@ internal object AmplNlWitnessChecker {
         val commonExprs = HashMap<Int, DirectCommon>()
         val bodies = HashMap<Int, DirectExpr>()
         val logicals = HashMap<Int, DirectExpr>()
-        val jacobian = HashMap<Int, List<Pair<Int, Double>>>()
+        val jacobian = HashMap<Int, List<Pair<Int, BigFraction>>>()
         var objectiveExpr: DirectExpr? = null
-        var gradient: List<Pair<Int, Double>> = emptyList()
+        var gradient: List<Pair<Int, BigFraction>> = emptyList()
         var rowBounds: List<DirectBound>? = null
         var varBounds: List<DirectBound>? = null
         var hasColumnCounts = false
 
-        fun readTerms(count: Int, allowCommon: Boolean, jacOffsets: Boolean): List<Pair<Int, Double>> =
+        fun readTerms(count: Int, allowCommon: Boolean, jacOffsets: Boolean): List<Pair<Int, BigFraction>> =
             records.readTerms(count, header.binary != null, jacOffsets) { term, field ->
                 val index = term.index(0, if (allowCommon) commonLimit else header.variables)
-                index to term.fraction(field, exact = false).toDouble()
+                index to term.fraction(field, exactLiterals)
             }
 
         fun readBoundBlock(count: Int, isRow: Boolean): List<DirectBound> {
@@ -135,17 +137,18 @@ internal object AmplNlWitnessChecker {
                 val record = records.read("bound", NlRecordKind.BOUND)
                 val code = record.count(0)
                 if (code == 5 && !isRow) return emptyList()
-                val bounds = record.readBounds(code, exact = false) ?: return emptyList()
+                val bounds = record.readBounds(code, exactLiterals) ?: return emptyList()
                 val pair = bounds.complementarity
                 if (pair != null) {
                     list += DirectBound.Complementarity(pair.column, pair.lower, pair.upper)
                 } else {
-                    val lower = bounds.lower?.toDouble() ?: Double.NEGATIVE_INFINITY
-                    val upper = bounds.upper?.toDouble() ?: Double.POSITIVE_INFINITY
                     list += if (!isRow && index in header.binaryColumns) {
-                        DirectBound.Range(maxOf(0.0, lower), minOf(1.0, upper))
+                        DirectBound.Range(
+                            bounds.lower?.let { larger(it, BigFraction.ZERO) } ?: BigFraction.ZERO,
+                            bounds.upper?.let { smaller(it, BigFraction.ONE) } ?: BigFraction.ONE,
+                        )
                     } else {
-                        DirectBound.Range(lower, upper)
+                        DirectBound.Range(bounds.lower, bounds.upper)
                     }
                 }
             }
@@ -160,23 +163,27 @@ internal object AmplNlWitnessChecker {
                     val linear = readTerms(rec.count(1), allowCommon = true, jacOffsets = false)
                     rec.count(2)
                     val expr =
-                        parseExpr(records) ?: return AmplNlWitnessCheck.Unsupported("unsupported NL opcode in V$idx")
+                        parseExpr(records, exactLiterals)
+                            ?: return AmplNlWitnessCheck.Unsupported("unsupported NL opcode in V$idx")
                     commonExprs[idx] = DirectCommon(linear, expr)
                 }
                 'C' -> {
                     val idx = rec.recordIndex(header.rows)
                     bodies[idx] =
-                        parseExpr(records) ?: return AmplNlWitnessCheck.Unsupported("unsupported NL opcode in C$idx")
+                        parseExpr(records, exactLiterals)
+                            ?: return AmplNlWitnessCheck.Unsupported("unsupported NL opcode in C$idx")
                 }
                 'O' -> {
                     rec.recordIndex(header.objectives)
                     objectiveExpr =
-                        parseExpr(records) ?: return AmplNlWitnessCheck.Unsupported("unsupported NL opcode in O")
+                        parseExpr(records, exactLiterals)
+                            ?: return AmplNlWitnessCheck.Unsupported("unsupported NL opcode in O")
                 }
                 'L' -> {
                     val idx = rec.recordIndex(header.logicalRows)
                     logicals[idx] =
-                        parseExpr(records) ?: return AmplNlWitnessCheck.Unsupported("unsupported NL opcode in L$idx")
+                        parseExpr(records, exactLiterals)
+                            ?: return AmplNlWitnessCheck.Unsupported("unsupported NL opcode in L$idx")
                 }
                 'J' -> {
                     val idx = rec.recordIndex(header.rows)
@@ -192,12 +199,12 @@ internal object AmplNlWitnessChecker {
                     hasColumnCounts = true
                     records.skipColumnCounts(rec, header)
                 }
-                'x', 'd' -> records.skipGuess(rec, header, exact = false)
+                'x', 'd' -> records.skipGuess(rec, header, exactLiterals)
                 'S' -> {
                     if (!rec.isAdvisorySuffix()) {
                         return AmplNlWitnessCheck.Unsupported("unsupported NL suffix '${rec.fields[2]}'")
                     }
-                    records.skipSuffix(rec, header, exact = false)
+                    records.skipSuffix(rec, header, exactLiterals)
                 }
                 'F' -> return AmplNlWitnessCheck.Unsupported("external NL functions are not supported")
                 else -> return AmplNlWitnessCheck.Unsupported("unsupported NL section '${rec.tag}'")
@@ -221,17 +228,17 @@ internal object AmplNlWitnessChecker {
             }
             val b = vBounds?.getOrNull(j) as? DirectBound.Range ?: continue
             val exact = checkNotNull(BigFraction.ofDouble(v))
-            BigFraction.ofDouble(b.lower)?.let { lower ->
+            b.lower?.let { lower ->
                 val miss = lower - exact
                 if (miss > tolerance.slack(lower)) {
-                    return AmplNlWitnessCheck.Rejected("x$j = $v < lower bound ${b.lower}", miss.toDouble())
+                    return AmplNlWitnessCheck.Rejected("x$j = $v < lower bound ${lower.toDouble()}", miss.toDouble())
                 }
                 maxViol = maxOf(maxViol, miss.toDouble())
             }
-            BigFraction.ofDouble(b.upper)?.let { upper ->
+            b.upper?.let { upper ->
                 val miss = exact - upper
                 if (miss > tolerance.slack(upper)) {
-                    return AmplNlWitnessCheck.Rejected("x$j = $v > upper bound ${b.upper}", miss.toDouble())
+                    return AmplNlWitnessCheck.Rejected("x$j = $v > upper bound ${upper.toDouble()}", miss.toDouble())
                 }
                 maxViol = maxOf(maxViol, miss.toDouble())
             }
@@ -255,7 +262,7 @@ internal object AmplNlWitnessChecker {
                 if (!required[idx - header.variables]) continue
                 val def = commonExprs[idx] ?: continue
                 def.expr.visitVariables(::mark)
-                for ((col, coefficient) in def.linear) if (coefficient != 0.0) mark(col)
+                for ((col, coefficient) in def.linear) if (!coefficient.isZero) mark(col)
             }
         }
 
@@ -285,13 +292,13 @@ internal object AmplNlWitnessChecker {
             var box = eval.box
             var exact = eval.exact
             for ((col, c) in def.linear) {
-                if (c != 0.0) {
-                    box = box.plusOutward(RealBox.point(c).timesOutward(coordBoxes[col]))
-                    exact = exactAdd(exact, exactMul(BigFraction.ofDouble(c), coordExact[col]))
+                if (!c.isZero) {
+                    box = box.plusOutward(enclosure(c).timesOutward(coordBoxes[col]))
+                    exact = exactAdd(exact, exactMul(c, coordExact[col]))
                 }
             }
-            if (box.isEmpty || !box.isBounded) {
-                return AmplNlWitnessCheck.Rejected("common expression V$idx is non-finite", Double.POSITIVE_INFINITY)
+            if (exact == null && !box.isBounded) {
+                return AmplNlWitnessCheck.Unsupported("common expression V$idx has no finite enclosure")
             }
             coordBoxes[idx] = box
             coordExact[idx] = exact
@@ -306,20 +313,21 @@ internal object AmplNlWitnessChecker {
         // 3. Check algebraic rows C_i + J_i against r_i.
         fun evaluate(expr: DirectExpr): DirectVal? =
             (evalExpr(expr, coordBoxes, coordExact, coordNegZero, absTol) as? EvalResult.Value)?.value
-        val forms = DirectRowForms(commonLimit, ::evaluate)
+        // The forms only size the slack, which zero tolerance does not have.
+        val forms = if (exactLiterals) null else DirectRowForms(commonLimit, ::evaluate)
         try {
             for (idx in header.variables until commonLimit) {
-                if (required[idx - header.variables]) commonExprs[idx]?.let { forms.define(idx, it) }
+                if (required[idx - header.variables]) commonExprs[idx]?.let { forms?.define(idx, it) }
             }
             for (i in 0 until header.rows) {
                 // A complementarity row carries no scaled slack, and a free row's body is never evaluated.
-                if (rBounds[i] is DirectBound.Complementarity) forms.add(null, emptyList())
-                else forms.add(bodies[i].takeUnless { rBounds[i].isFree }, jacobian[i].orEmpty())
+                if (rBounds[i] is DirectBound.Complementarity) forms?.add(null, emptyList())
+                else forms?.add(bodies[i].takeUnless { rBounds[i].isFree }, jacobian[i].orEmpty())
             }
         } catch (declined: PolynomialSourceRepresentationDeclined) {
             return AmplNlWitnessCheck.Unsupported(declined.message ?: "row tolerances cannot be fixed")
         }
-        val rowScale = if (tolerance.absolute.isZero) null else forms.scale()
+        val rowScale = if (tolerance.absolute.isZero) null else forms?.scale()
         for (i in 0 until header.rows) {
             val rb = rBounds[i]
             if (rb.isFree) continue
@@ -339,13 +347,13 @@ internal object AmplNlWitnessChecker {
             var activity = bodyVal.box
             var exactAct = bodyVal.exact
             for ((col, c) in jacobian[i].orEmpty()) {
-                if (c != 0.0) {
-                    activity = activity.plusOutward(RealBox.point(c).timesOutward(coordBoxes[col]))
-                    exactAct = exactAdd(exactAct, exactMul(BigFraction.ofDouble(c), coordExact[col]))
+                if (!c.isZero) {
+                    activity = activity.plusOutward(enclosure(c).timesOutward(coordBoxes[col]))
+                    exactAct = exactAdd(exactAct, exactMul(c, coordExact[col]))
                 }
             }
-            if (activity.isEmpty || !activity.isBounded) {
-                return AmplNlWitnessCheck.Rejected("row C$i is non-finite", Double.POSITIVE_INFINITY)
+            if (exactAct == null && !activity.isBounded) {
+                return AmplNlWitnessCheck.Unsupported("row C$i has no finite enclosure")
             }
             when (rb) {
                 is DirectBound.Range -> {
@@ -356,8 +364,8 @@ internal object AmplNlWitnessChecker {
                         rb,
                         tolerance,
                         absoluteRowSlack(tolerance.absolute, rowScale?.exponent(i) ?: 0),
-                        forms.offset(i),
-                        if (tolerance.relative.isZero) BigFraction.ZERO
+                        forms?.offset(i) ?: BigFraction.ZERO,
+                        if (forms == null || tolerance.relative.isZero) BigFraction.ZERO
                         else forms.magnitude(i),
                     )
                     if (rangeRes.failure != null) return rangeRes.failure
@@ -433,18 +441,18 @@ internal object AmplNlWitnessChecker {
             var box = res.box
             var exactObj = res.exact
             for ((col, c) in gradient) {
-                if (c != 0.0) {
-                    box = box.plusOutward(RealBox.point(c).timesOutward(coordBoxes[col]))
-                    exactObj = exactAdd(exactObj, exactMul(BigFraction.ofDouble(c), coordExact[col]))
+                if (!c.isZero) {
+                    box = box.plusOutward(enclosure(c).timesOutward(coordBoxes[col]))
+                    exactObj = exactAdd(exactObj, exactMul(c, coordExact[col]))
                 }
             }
-            if (box.isEmpty || !box.isBounded) {
-                return AmplNlWitnessCheck.Rejected("objective is non-finite", Double.POSITIVE_INFINITY)
+            if (exactObj == null && !box.isBounded) {
+                return AmplNlWitnessCheck.Unsupported("objective has no finite enclosure")
             }
             if (exactObj != null) {
                 val exactDouble = exactObj.toDouble()
                 if (!exactDouble.isFinite()) {
-                    return AmplNlWitnessCheck.Rejected("objective is non-finite", Double.POSITIVE_INFINITY)
+                    return AmplNlWitnessCheck.Unsupported("objective is outside the binary64 range")
                 }
                 exactDouble
             } else {
@@ -479,10 +487,9 @@ internal object AmplNlWitnessChecker {
             return larger(floor, scaled)
         }
 
-        fun atBound(value: Double, bound: Double): Boolean {
-            val side = BigFraction.ofDouble(bound) ?: return false
+        fun atBound(value: Double, bound: BigFraction?): Boolean {
             val point = BigFraction.ofDouble(value) ?: return false
-            return (point - side).magnitude() <= slack(side)
+            return bound != null && (point - bound).magnitude() <= slack(bound)
         }
     }
 
@@ -509,7 +516,7 @@ internal object AmplNlWitnessChecker {
             columns[common] = lifting.coordinate(capture(definition.expr, definition.linear))
         }
 
-        fun add(body: DirectExpr?, linear: List<Pair<Int, Double>>) {
+        fun add(body: DirectExpr?, linear: List<Pair<Int, BigFraction>>) {
             if (body == null) {
                 rows += LinearSourceRow(linear.map(::linearTerm))
                 offsets += BigFraction.ZERO
@@ -558,13 +565,7 @@ internal object AmplNlWitnessChecker {
             return evaluated
         }
 
-        private fun exactly(value: BigFraction): DirectVal? {
-            val near = value.toDouble()
-            if (!near.isFinite()) return null
-            val isPoint = BigFraction.ofDouble(near) == value
-            val box = if (isPoint) RealBox.point(near) else RealBox(near.nextDown(), near.nextUp())
-            return DirectVal(box, value.bounded())
-        }
+        private fun exactly(value: BigFraction): DirectVal = DirectVal(enclosure(value), value.bounded())
 
         private fun multiplied(left: DirectVal?, right: DirectVal?): DirectVal? =
             if (left == null || right == null) null
@@ -574,17 +575,17 @@ internal object AmplNlWitnessChecker {
             if (left == null || right == null) null
             else DirectVal(left.box.plusOutward(right.box), exactAdd(left.exact, right.exact))
 
-        private fun linearTerm(term: Pair<Int, Double>): LinearSourceTerm =
-            LinearSourceTerm(term.first, literal(term.second).let { SemanticRational.of(it.num, it.den) })
+        private fun linearTerm(term: Pair<Int, BigFraction>): LinearSourceTerm =
+            LinearSourceTerm(term.first, SemanticRational.of(term.second.num, term.second.den))
 
         private fun capture(
             expr: DirectExpr,
-            linear: List<Pair<Int, Double>> = emptyList(),
+            linear: List<Pair<Int, BigFraction>> = emptyList(),
         ): PolynomialQuadraticLifting.Affine =
             lifting.capture(combineNlTerms(expression(expr), linear.map(::linearTerm))) { columns[it] ?: it }
 
         private fun expression(expr: DirectExpr): PolynomialExpression = when (expr) {
-            is DirectExpr.Const -> constant(literal(expr.value))
+            is DirectExpr.Const -> constant(expr.value)
             is DirectExpr.Var -> PolynomialExpression.Variable(SourceRealId(expr.index))
             is DirectExpr.Piecewise -> piecewise(expr)
             is DirectExpr.Op -> operation(expr)
@@ -623,12 +624,12 @@ internal object AmplNlWitnessChecker {
 
         private fun piecewise(expr: DirectExpr.Piecewise): PolynomialExpression {
             val operand = expression(expr.operand)
-            val slopes = expr.slopes.map(::literal)
+            val slopes = expr.slopes
             val terms = arrayListOf(product(listOf(constant(slopes[0]), operand)))
             for (i in expr.breaks.indices) {
                 val shift = DirectExpr.Const(expr.breaks[i], negZero = false)
                 val hinge = function(DirectExpr.Op(POSITIVE_DIFFERENCE, listOf(expr.operand, shift)))
-                val anchored = sum(listOf(hinge, constant(literal(minOf(expr.breaks[i], 0.0)))))
+                val anchored = sum(listOf(hinge, constant(smaller(expr.breaks[i], BigFraction.ZERO))))
                 terms += product(listOf(constant(slopes[i + 1] - slopes[i]), anchored))
             }
             return sum(terms)
@@ -731,8 +732,6 @@ internal object AmplNlWitnessChecker {
             is PolynomialExpression.Product -> operands.all { it.isFixed() }
         }
 
-        private fun literal(value: Double): BigFraction = checkNotNull(BigFraction.ofDouble(value))
-
         private fun SemanticRational.fraction(): BigFraction = BigFraction.of(numerator, denominator)
     }
 
@@ -772,26 +771,31 @@ internal object AmplNlWitnessChecker {
             viol = maxOf(viol, greatestMiss.toDouble())
             return null
         }
-        val failure = BigFraction.ofDouble(rb.lower)?.let { side("lower", it, it - greatest, it - least) }
-            ?: BigFraction.ofDouble(rb.upper)?.let { side("upper", it, least - it, greatest - it) }
+        val failure = rb.lower?.let { side("lower", it, it - greatest, it - least) }
+            ?: rb.upper?.let { side("upper", it, least - it, greatest - it) }
         return RangeCheckResult(failure, viol)
     }
 
     private sealed interface DirectBound {
         val isFree: Boolean
-            get() = this is Range && lower == Double.NEGATIVE_INFINITY && upper == Double.POSITIVE_INFINITY
+            get() = this is Range && lower == null && upper == null
 
-        data class Range(val lower: Double, val upper: Double) : DirectBound
+        // An absent side is null.
+        data class Range(val lower: BigFraction?, val upper: BigFraction?) : DirectBound
         data class Complementarity(val column: Int, val lower: Boolean, val upper: Boolean) : DirectBound
     }
 
-    private class DirectCommon(val linear: List<Pair<Int, Double>>, val expr: DirectExpr)
+    private class DirectCommon(val linear: List<Pair<Int, BigFraction>>, val expr: DirectExpr)
 
     private sealed interface DirectExpr {
-        data class Const(val value: Double, val negZero: Boolean) : DirectExpr
+        data class Const(val value: BigFraction, val negZero: Boolean) : DirectExpr
         data class Var(val index: Int) : DirectExpr
         data class Op(val opcode: Int, val args: List<DirectExpr>) : DirectExpr
-        data class Piecewise(val slopes: DoubleArray, val breaks: DoubleArray, val operand: DirectExpr) : DirectExpr
+        data class Piecewise(
+            val slopes: List<BigFraction>,
+            val breaks: List<BigFraction>,
+            val operand: DirectExpr,
+        ) : DirectExpr
     }
 
     private fun DirectExpr.visitVariables(visit: (Int) -> Unit) {
@@ -808,6 +812,17 @@ internal object AmplNlWitnessChecker {
         val exact: BigFraction? = null,
         val negativeZero: Boolean? = false,
     )
+
+    // A point only for a binary64 value, and never across zero. A decimal can lie outside the binary64 range.
+    private fun enclosure(value: BigFraction): RealBox {
+        val near = value.toDouble()
+        val sign = value.signum()
+        return when {
+            BigFraction.ofDouble(near) == value -> RealBox.point(near)
+            sign > 0 -> RealBox(near.nextDown().coerceAtLeast(0.0), near.nextUp())
+            else -> RealBox(near.nextDown(), near.nextUp().coerceAtMost(0.0))
+        }
+    }
 
     private fun DirectVal.isCertainZero(): Boolean =
         exact?.isZero ?: (box.isPoint && box.lower == 0.0)
@@ -891,7 +906,7 @@ internal object AmplNlWitnessChecker {
         return res
     }
 
-    private fun parseExpr(records: NlRecords): DirectExpr? {
+    private fun parseExpr(records: NlRecords, exactLiterals: Boolean): DirectExpr? {
         return records.readExpression<DirectExpr>(
             arity = { _, opcode ->
                 when (opcode) {
@@ -903,8 +918,8 @@ internal object AmplNlWitnessChecker {
             leaf = { line, coefficient ->
                 when {
                     coefficient || line.tag in "nsl" -> {
-                        val value = line.taggedFraction(exact = false).toDouble()
-                        DirectExpr.Const(value, value == 0.0 && line.taggedNegative())
+                        val value = line.taggedFraction(exactLiterals)
+                        DirectExpr.Const(value, value.isZero && line.taggedNegative())
                     }
                     line.tag == 'v' -> DirectExpr.Var(line.fields.first().substring(1).toInt())
                     else -> return null
@@ -913,11 +928,11 @@ internal object AmplNlWitnessChecker {
             operation = { frame ->
                 if (frame.opcode == 64) {
                     val count = frame.arity / 2
-                    val slopes = DoubleArray(count)
-                    val breaks = DoubleArray(count - 1)
+                    val slopes = ArrayList<BigFraction>(count)
+                    val breaks = ArrayList<BigFraction>(count - 1)
                     for (index in 0 until frame.values.lastIndex) {
                         val value = (frame.values[index] as? DirectExpr.Const)?.value ?: return null
-                        if (index % 2 == 0) slopes[index / 2] = value else breaks[index / 2] = value
+                        if (index % 2 == 0) slopes += value else breaks += value
                     }
                     DirectExpr.Piecewise(slopes, breaks, frame.values.last())
                 } else DirectExpr.Op(frame.opcode, frame.values)
@@ -934,7 +949,7 @@ internal object AmplNlWitnessChecker {
         tol: Double,
     ): EvalResult = when (expr) {
         is DirectExpr.Const -> EvalResult.Value(
-            DirectVal(RealBox.point(expr.value), BigFraction.ofDouble(expr.value)?.bounded(), expr.negZero),
+            DirectVal(enclosure(expr.value), expr.value.bounded(), expr.negZero),
         )
         is DirectExpr.Var -> EvalResult.Value(
             DirectVal(coords[expr.index], exactCoords[expr.index], negZero[expr.index]),
@@ -942,13 +957,13 @@ internal object AmplNlWitnessChecker {
         is DirectExpr.Piecewise -> {
             val xRes = evalExpr(expr.operand, coords, exactCoords, negZero, tol)
             val xVal = (xRes as? EvalResult.Value)?.value ?: return xRes
-            var boxAcc = RealBox.point(expr.slopes[0]).timesOutward(xVal.box)
+            var boxAcc = enclosure(expr.slopes[0]).timesOutward(xVal.box)
             for (i in expr.breaks.indices) {
                 val bp = expr.breaks[i]
-                val dsBox = RealBox.point(expr.slopes[i + 1]).minusOutward(RealBox.point(expr.slopes[i]))
-                val xMinusBp = xVal.box.minusOutward(RealBox.point(bp))
+                val dsBox = enclosure(expr.slopes[i + 1]).minusOutward(enclosure(expr.slopes[i]))
+                val xMinusBp = xVal.box.minusOutward(enclosure(bp))
                 val posXMinusBp = RealBox(maxOf(xMinusBp.lower, 0.0), maxOf(xMinusBp.upper, 0.0))
-                val zeroShift = RealBox.point(maxOf(-bp, 0.0))
+                val zeroShift = enclosure(larger(bp.negated(), BigFraction.ZERO))
                 val hingeBox = posXMinusBp.minusOutward(zeroShift)
                 boxAcc = boxAcc.plusOutward(dsBox.timesOutward(hingeBox))
             }
@@ -991,15 +1006,17 @@ internal object AmplNlWitnessChecker {
                 } else if (b.box.lower <= 0.0 && b.box.upper >= 0.0) {
                     return@evalBinary if (b.box.isPoint) EvalResult.Undefined else EvalResult.Indeterminate
                 }
+                val ex = exactDiv(a.exact, b.exact)
+                if (ex != null) {
+                    return@evalBinary EvalResult.Value(DirectVal(enclosure(ex), ex, productZeroSign(a, b, ex.isZero)))
+                }
                 val q = NonlinearFunctionTable.forwardNumerical(NonlinearOperator.Quotient, listOf(a.box, b.box))
                 if (q.isEmpty) {
                     EvalResult.Undefined
                 } else if (!q.isBounded) {
                     EvalResult.Indeterminate
                 } else {
-                    val ex = exactDiv(a.exact, b.exact)
-                    val mayZero = ex?.isZero ?: (q.lower <= 0.0 && q.upper >= 0.0)
-                    EvalResult.Value(DirectVal(q, ex, productZeroSign(a, b, mayZero)))
+                    EvalResult.Value(DirectVal(q, null, productZeroSign(a, b, q.lower <= 0.0 && q.upper >= 0.0)))
                 }
             }
             5 -> evalBinary(expr.args[0], expr.args[1], coords, exactCoords, negZero, tol) { a, b ->
@@ -1139,9 +1156,14 @@ internal object AmplNlWitnessChecker {
             82 -> {
                 val r = evalExpr(expr.args[0], coords, exactCoords, negZero, tol)
                 val a = (r as? EvalResult.Value)?.value ?: return r
+                val ex = exactMul(a.exact, a.exact)
+                if (ex != null) return EvalResult.Value(DirectVal(enclosure(ex), ex))
                 val img = NonlinearFunctionTable.forwardNumerical(NonlinearOperator.Square, listOf(a.box))
-                if (img.isEmpty || !img.isBounded) EvalResult.Undefined
-                else EvalResult.Value(DirectVal(img, exactMul(a.exact, a.exact)))
+                when {
+                    img.isEmpty -> EvalResult.Undefined
+                    !img.isBounded -> EvalResult.Indeterminate
+                    else -> EvalResult.Value(DirectVal(img))
+                }
             }
             79, 85 -> evalUnary(NonlinearOperator.Logistic, expr.args[0], coords, exactCoords, negZero, tol)
             else -> EvalResult.Undefined
@@ -1151,13 +1173,10 @@ internal object AmplNlWitnessChecker {
     @Suppress("ReturnCount")
     private fun evalPiecewiseExact(expr: DirectExpr.Piecewise, xExact: BigFraction?): BigFraction? {
         val xv = xExact ?: return null
-        val s0 = BigFraction.ofDouble(expr.slopes[0]) ?: return null
-        var acc: BigFraction? = exactMul(s0, xv)
+        var acc: BigFraction? = exactMul(expr.slopes[0], xv)
         for (i in expr.breaks.indices) {
-            val bp = BigFraction.ofDouble(expr.breaks[i]) ?: return null
-            val sCur = BigFraction.ofDouble(expr.slopes[i]) ?: return null
-            val sNext = BigFraction.ofDouble(expr.slopes[i + 1]) ?: return null
-            val ds = exactSub(sNext, sCur) ?: return null
+            val bp = expr.breaks[i]
+            val ds = exactSub(expr.slopes[i + 1], expr.slopes[i]) ?: return null
             val diff = exactSub(xv, bp) ?: return null
             val leftHinge = if (diff.signum() > 0) diff else BigFraction.ZERO
             val negBp = bp.negated()
@@ -1207,17 +1226,15 @@ internal object AmplNlWitnessChecker {
                 }
             }
             if (intExp != null) {
+                val nz = if (intExp > 0 && (intExp and 1) == 1 && a.mayBeZero()) a.negativeZero else false
+                val ex = exactIntPower(a.exact, intExp)
+                if (ex != null) return EvalResult.Value(DirectVal(enclosure(ex), ex, nz))
                 val p = NonlinearFunctionTable.forwardNumerical(NonlinearOperator.IntPower(intExp), listOf(a.box))
                 if (p.isEmpty) return EvalResult.Undefined
                 if (!p.isBounded) return EvalResult.Indeterminate
-                val ex = exactIntPower(a.exact, intExp)
-                val nz = if (intExp > 0 && (intExp and 1) == 1 && a.mayBeZero()) a.negativeZero else false
-                return EvalResult.Value(DirectVal(p, ex, nz))
+                return EvalResult.Value(DirectVal(p, null, nz))
             }
             // Large integer exponent outside Int range: preserve negative-base integer semantics.
-            val p = NonlinearFunctionTable.forwardNumerical(NonlinearOperator.VariablePower, listOf(a.box, b.box))
-            if (p.isEmpty) return EvalResult.Undefined
-            if (!p.isBounded) return EvalResult.Indeterminate
             val exactLarge = if (a.exact != null && b.exact != null) {
                 val even = (b.exact.num.toString().last().digitToInt() and 1) == 0
                 when {
@@ -1236,7 +1253,13 @@ internal object AmplNlWitnessChecker {
             } else {
                 false
             }
-            return EvalResult.Value(DirectVal(p, exactLarge, nz))
+            if (exactLarge != null) return EvalResult.Value(DirectVal(enclosure(exactLarge), exactLarge, nz))
+            // An exponent known only to an interval leaves the parity, and with it the sign, open.
+            if (a.box.lower < 0.0 && !b.box.isPoint) return EvalResult.Indeterminate
+            val p = NonlinearFunctionTable.forwardNumerical(NonlinearOperator.VariablePower, listOf(a.box, b.box))
+            if (p.isEmpty) return EvalResult.Undefined
+            if (!p.isBounded) return EvalResult.Indeterminate
+            return EvalResult.Value(DirectVal(p, null, nz))
         }
         // Non-integer or non-point exponent: certify base >= 0 (and base > 0 when exponent < 0).
         val expMayBeInteger = b.exact == null && ceil(b.box.lower) <= floor(b.box.upper)
@@ -1435,7 +1458,7 @@ internal object AmplNlWitnessChecker {
         negZero: Array<Boolean?>,
         tol: Double,
     ): CondTruth = when (expr) {
-        is DirectExpr.Const -> if (expr.value != 0.0) CondTruth.TRUE else CondTruth.FALSE
+        is DirectExpr.Const -> if (expr.value.isZero) CondTruth.FALSE else CondTruth.TRUE
         is DirectExpr.Var -> truthOfValue(DirectVal(coords[expr.index], exactCoords[expr.index], negZero[expr.index]))
         is DirectExpr.Piecewise -> when (val r = evalExpr(expr, coords, exactCoords, negZero, tol)) {
             is EvalResult.Value -> truthOfValue(r.value)
@@ -1546,9 +1569,11 @@ internal object AmplNlWitnessChecker {
     private val ZERO = constant(BigFraction.ZERO)
     private val ONE = constant(BigFraction.ONE)
     private val HALF = constant(BigFraction.of(1L, 2L))
-    private val UNIT = DirectExpr.Const(1.0, negZero = false)
+    private val UNIT = DirectExpr.Const(BigFraction.ONE, negZero = false)
 }
 
 private fun BigFraction.magnitude(): BigFraction = if (signum() < 0) negated() else this
+
+private fun smaller(left: BigFraction, right: BigFraction): BigFraction = if (left <= right) left else right
 
 private fun larger(left: BigFraction, right: BigFraction): BigFraction = if (left >= right) left else right

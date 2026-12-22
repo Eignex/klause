@@ -245,7 +245,9 @@ retains the input zero signs at the cut. Its source check evaluates the angle
 from both reported operands.
 The model reader and `AmplNl.checkWitness` share header and record decoding,
 including sparse term offsets, bounds and the iterative prefix expression
-reader. The checker builds its own expression tree from the records. It
+reader. The checker builds its own expression tree from the records. It reads
+literals under the same rule: zero tolerance keeps the decimals an ASCII file writes,
+and a positive tolerance or a binary file uses binary64 numbers. It
 evaluates a candidate against variable bounds, algebraic and logical rows
 and the objective independently of solver lowering. Binary columns intersect
 their written bounds with `[0, 1]`, including at complementarity endpoints.

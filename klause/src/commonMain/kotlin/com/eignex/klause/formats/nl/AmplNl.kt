@@ -151,6 +151,7 @@ object AmplNl {
      *
      * The larger of the two tolerances applies. A row reads the absolute one at its equilibrated scale and the
      * relative one against its bound and term activities, a declared bound only against itself. Integrality is exact.
+     * With both tolerances zero, the numbers of an ASCII file read as the written decimals instead of as binary64.
      */
     fun checkWitness(
         text: String,
@@ -165,6 +166,7 @@ object AmplNl {
      *
      * The larger of the two tolerances applies. A row reads the absolute one at its equilibrated scale and the
      * relative one against its bound and term activities, a declared bound only against itself. Integrality is exact.
+     * With both tolerances zero, the numbers of an ASCII file read as the written decimals instead of as binary64.
      */
     fun checkWitness(
         bytes: ByteArray,
