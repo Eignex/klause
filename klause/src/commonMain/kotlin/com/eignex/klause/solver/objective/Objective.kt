@@ -9,12 +9,15 @@ import com.eignex.util.arrays.emptyDoubleArray
 import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.addExactOrNull
 import com.eignex.util.numbers.bigIntOf
+import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.mulExactOrNull
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toDouble
+import com.eignex.util.numbers.toLongExact
 import kotlin.jvm.JvmOverloads
 
 /**
@@ -134,16 +137,10 @@ class LinearObjective private constructor(
         }
     }
 
-    /** Exact integer objective value of [sample]; lower is better. */
-    fun evaluateLong(sample: Sample): Long {
-        var total = constant
-        for (b in 0 until minOf(sample.numBoolVars, boolWeightValues.size)) {
-            if (sample.boolValue(b)) total += boolWeightValues[b]
-        }
-        for (i in 0 until minOf(sample.numIntVars, intCoefficientValues.size)) {
-            total += intCoefficientValues[i] * sample.intValue(i)
-        }
-        return total
+    /** Exact integer objective value of [sample]; lower is better. Throws on 64-bit overflow. */
+    fun evaluateLong(sample: Sample): Long = discreteSumOrNull(sample) ?: wideDiscreteBigInt(sample).let { exact ->
+        if (exact.fitsLong()) exact.toLongExact()
+        else throw ArithmeticException("objective value $exact exceeds 64-bit integer range")
     }
 
     /** Exact value of [sample], using certified real values when present and binary64 coefficients. */
@@ -172,7 +169,7 @@ class LinearObjective private constructor(
     override fun evaluate(sample: Sample): Double {
         if (sample.exactInts != null) return evaluateExact(sample).toDouble()
         // A discrete sum past the 64-bit range is summed exactly and rounded once, rather than wrapping.
-        var total = (discreteSumOrNull(sample) ?: wideDiscreteSum(sample)).toDouble()
+        var total = (discreteSumOrNull(sample) ?: wideDiscreteBigInt(sample).toDouble()).toDouble()
         for (r in 0 until minOf(sample.numRealVars, realCoefficientValues.size)) {
             total += realCoefficientValues[r] * sample.approximateRealValue(r)
         }
@@ -195,7 +192,7 @@ class LinearObjective private constructor(
         return total
     }
 
-    private fun wideDiscreteSum(sample: Sample): Double {
+    private fun wideDiscreteBigInt(sample: Sample): BigInt {
         var total = bigIntOf(constant)
         for (b in 0 until minOf(sample.numBoolVars, boolWeightValues.size)) {
             if (sample.boolValue(b)) total += bigIntOf(boolWeightValues[b])
@@ -203,22 +200,49 @@ class LinearObjective private constructor(
         for (i in 0 until minOf(sample.numIntVars, intCoefficientValues.size)) {
             total += bigIntOf(intCoefficientValues[i]) * bigIntOf(sample.intValue(i))
         }
-        return total.toDouble()
+        return total
     }
 
     /** Exact integer objective value of the live [assignment], read in place without a copy. */
-    fun evaluateLong(assignment: Assignment): Long {
-        var total = constant
-        for (b in 0 until minOf(assignment.numBoolVars, boolWeightValues.size)) {
-            if (assignment.boolValue(b)) total += boolWeightValues[b]
+    fun evaluateLong(assignment: Assignment): Long =
+        discreteSumOrNull(assignment) ?: wideDiscreteBigInt(assignment).let { exact ->
+            if (exact.fitsLong()) exact.toLongExact()
+            else throw ArithmeticException("objective value $exact exceeds 64-bit integer range")
         }
-        for (i in 0 until minOf(assignment.numIntVars, intCoefficientValues.size)) {
-            total += intCoefficientValues[i] * assignment.intValue(i)
+
+    override fun evaluate(assignment: Assignment): Double {
+        var total = (discreteSumOrNull(assignment) ?: wideDiscreteBigInt(assignment).toDouble()).toDouble()
+        for (r in 0 until minOf(assignment.numRealVars, realCoefficientValues.size)) {
+            total += realCoefficientValues[r] * assignment.realValue(r)
         }
         return total
     }
 
-    override fun evaluate(assignment: Assignment): Double = evaluateLong(assignment).toDouble()
+    private fun discreteSumOrNull(assignment: Assignment): Long? {
+        var total = constant
+        for (b in 0 until minOf(assignment.numBoolVars, boolWeightValues.size)) {
+            if (assignment.boolValue(b)) total = addExactOrNull(total, boolWeightValues[b]) ?: return null
+        }
+        for (i in 0 until minOf(assignment.numIntVars, intCoefficientValues.size)) {
+            val c = intCoefficientValues[i]
+            val x = assignment.intValue(i)
+            if (c == 0L || x == 0L) continue
+            val term = if (fitsHalf(c) && fitsHalf(x)) c * x else mulExactOrNull(c, x) ?: return null
+            total = addExactOrNull(total, term) ?: return null
+        }
+        return total
+    }
+
+    private fun wideDiscreteBigInt(assignment: Assignment): BigInt {
+        var total = bigIntOf(constant)
+        for (b in 0 until minOf(assignment.numBoolVars, boolWeightValues.size)) {
+            if (assignment.boolValue(b)) total += bigIntOf(boolWeightValues[b])
+        }
+        for (i in 0 until minOf(assignment.numIntVars, intCoefficientValues.size)) {
+            total += bigIntOf(intCoefficientValues[i]) * bigIntOf(assignment.intValue(i))
+        }
+        return total
+    }
 
     /**
      * The single integer variable this objective optimises, with the direction given by its coefficient's

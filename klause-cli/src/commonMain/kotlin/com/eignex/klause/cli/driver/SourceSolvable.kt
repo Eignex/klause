@@ -124,16 +124,19 @@ internal fun attachedSourceSolvable(
     context.logRoute(invocation.route, elapsed)
     if (invocation.route is SourceProblemRoute.Finite) {
         val resolvedObjective = objective ?: invocation.sourceObjective
+        val realObjective = resolvedObjective?.takeIf { linear ->
+            linear.realCoefficients.any { it != 0.0 }
+        }
+        val exactObjective = exactObjectiveValue ?: invocation.exactObjectiveValue
+            ?: resolvedObjective?.takeIf { realObjective == null }?.let { linear -> linear::evaluateExact }
         return Solvable(
             finite = invocation.finiteShape(),
             render = renderFinite,
             objectiveValue = resolvedObjective?.let { linear -> { sample -> linear.evaluateLong(sample) } },
-            continuousObjectiveValue = resolvedObjective?.takeIf { linear ->
-                linear.realCoefficients.any { it != 0.0 }
-            }?.let { linear -> { sample -> linear.evaluate(sample) } },
+            continuousObjectiveValue = realObjective?.let { linear -> { sample -> linear.evaluate(sample) } },
             routingLpStats = lpStats,
             routingElapsedMs = admissionElapsedMs + elapsed,
-            exactObjectiveValue = exactObjectiveValue ?: invocation.exactObjectiveValue,
+            exactObjectiveValue = exactObjective,
         )
     }
     return preparedSourceSolvable(
@@ -203,6 +206,8 @@ internal fun preparedSourceSolvable(
     }
     val objective = invocation.sourceObjective
     val realObjective = objective?.takeIf { it.realCoefficients.any { coefficient -> coefficient != 0.0 } }
+    val exactObjective = invocation.exactObjectiveValue
+        ?: objective?.takeIf { realObjective == null }?.let { linear -> linear::evaluateExact }
     return Solvable(
         finite = invocation.finiteShape(),
         render = render,
@@ -213,5 +218,6 @@ internal fun preparedSourceSolvable(
         },
         routingLpStats = routingLpStats,
         routingElapsedMs = routingElapsedMs,
+        exactObjectiveValue = exactObjective,
     )
 }

@@ -235,6 +235,9 @@ internal class SmtLibOutput(private val sourceObjective: () -> BigFraction? = { 
     override fun formatObjective(objective: Long): String =
         sourceObjective()?.toString() ?: super.formatObjective(objective)
 
+    override fun formatExactObjective(objective: BigFraction): String =
+        sourceObjective()?.toString() ?: super.formatExactObjective(objective)
+
     override fun formatContinuousObjective(objective: Double): String =
         sourceObjective()?.toString() ?: super.formatContinuousObjective(objective)
 

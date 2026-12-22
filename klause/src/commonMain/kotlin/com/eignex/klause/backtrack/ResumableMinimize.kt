@@ -99,8 +99,11 @@ import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.bindStopControl
 import com.eignex.klause.util.workScheduled
+import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.saturatedAdd
+import com.eignex.util.numbers.toLongExact
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.ceil
 import kotlin.time.ComparableTimeMark
@@ -1318,9 +1321,18 @@ internal class ResumableMinimize(
     // Bounds open columns from the incumbent cutoff at level 0; see objectiveCutoffBounds. Re-runs only after an
     // improvement. It removes non-improving solutions, so only optimization reaches it, never enumeration.
     private fun tightenOpenColumnsAtRoot(): Boolean {
-        if (!bestObj.isFinite()) return false
-        val value = bestObj.toLong()
-        if (value.toDouble() != bestObj) return false // non-integral incumbent: no exact integer cutoff
+        val exact = incumbents.current()?.objective?.exact
+        val value = if (exact != null) {
+            if (exact.den != BIG_ONE || !exact.num.fitsLong()) return false
+            exact.num.toLongExact()
+        } else {
+            if (!bestObj.isFinite() || bestObj < Long.MIN_VALUE.toDouble() || bestObj >= 9223372036854775808.0) {
+                return false
+            }
+            val candidate = bestObj.toLong()
+            if (candidate.toDouble() != bestObj) return false
+            candidate
+        }
         val last = lastOpenCutoff
         if (last != null && value >= last) return false
         lastOpenCutoff = value

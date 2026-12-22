@@ -236,14 +236,22 @@ internal object SolveCore {
         val callbacks = FiniteSolveCallbacks(
             onSample = { sample -> emit(output, solvable, sample) },
             onImprovement = { improvement ->
-                val (objective, continuousObjective) = emit(output, solvable, improvement.sample)
-                if (context.statistics) {
-                    output.onImprovement(
-                        improvement.workerLabel,
-                        objective ?: improvement.objective.toLong(),
-                        continuousObjective,
-                        improvement.elapsedMs,
-                    )
+                val exact = solvable.exactObjectiveValue?.invoke(improvement.sample)
+                if (exact != null) {
+                    output.onExactSolution(solvable.render(improvement.sample), exact)
+                    if (context.statistics) {
+                        output.onImprovement(improvement.workerLabel, exact, improvement.elapsedMs)
+                    }
+                } else {
+                    val (objective, continuousObjective) = emit(output, solvable, improvement.sample)
+                    if (context.statistics) {
+                        output.onImprovement(
+                            improvement.workerLabel,
+                            objective ?: improvement.objective.toLong(),
+                            continuousObjective,
+                            improvement.elapsedMs,
+                        )
+                    }
                 }
             },
         )
