@@ -82,8 +82,7 @@ internal object LinearSubSumAggregation {
         control: ExecutionControl = ExecutionControl.Never,
     ): SubSumMatrixResult {
         if (matrix.infeasible) return SubSumMatrixResult(changed = false, infeasible = true, interrupted = false)
-        // Independent tolerance bands do not admit exact substitution through an equality.
-        if (matrix.columns.semantics.relaxesRows(0) || matrix.numIntVars < 3) {
+        if (matrix.numIntVars < 3) {
             matrix.syncCursor(cursor)
             return SubSumMatrixResult(changed = false, infeasible = false, interrupted = false)
         }
@@ -144,7 +143,7 @@ internal object LinearSubSumAggregation {
         control: ExecutionControl = ExecutionControl.Never,
     ): SubSumMatrixResult {
         if (matrix.infeasible) return SubSumMatrixResult(changed = false, infeasible = true, interrupted = false)
-        if (matrix.columns.semantics.relaxesRows(0) || matrix.numIntVars == 0) {
+        if (matrix.numIntVars == 0) {
             matrix.syncCursor(cursor)
             return SubSumMatrixResult(changed = false, infeasible = false, interrupted = false)
         }

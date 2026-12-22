@@ -1623,8 +1623,8 @@ private fun foldSingleReal(
     journal: MatrixUndoJournal?,
 ): RowFoldResult {
     if (row.excluded || row.lowerStrict || row.upperStrict) return RowFoldResult.Retain(row)
-    // Numerical mode retains 1-variable real rows: variable bounds and scaled rows carry distinct
-    // feasibility tolerances, and outward binary64 widening shifts optima when a row is tombstoned.
+    // A row reads the absolute tolerance on its equilibrated scale and a declaration reads it unscaled. A bound
+    // standing in for the row could therefore admit a value that the source check of the row refuses.
     if (columns.relaxesRows) return RowFoldResult.Retain(row)
     return foldSingleRealExact(row, r, columns, journal)
 }

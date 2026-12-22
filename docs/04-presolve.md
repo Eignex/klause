@@ -140,27 +140,34 @@ no authority for claims. Whether "optimal" for the reduced model means optimal f
 original depends on what each step preserved, and [chapter 14](14-results.md) describes
 the checks made before anything is reported.
 
-## What tolerance forbids
+## Presolve under a tolerance
 
-With exact arithmetic, substituting equals for equals is always safe. With a tolerance it
-is not. Take a slack of `0.0000001` on every row and the constraints
+A [tolerance](08-numbers.md) is an error Klause may make. It adds no solutions that
+presolve has to keep. Substitution, combinations of rows and symmetry breaking therefore
+read each row as written in numerical mode too. Take a slack of `0.0000001` on every row
+and the constraints
 
 ```text
 x = y        y = z        z - x >= 0.0000003
 ```
 
-The point `x = 0`, `y = 0.0000001`, `z = 0.0000002` is accepted, because each row is
-missed by no more than its slack. Substituting the equations turns the last row into `0 >=
-0.0000003`, which is missed by three times the slack. Presolve would report a
-contradiction in a model that has acceptable solutions.
+The point `x = 0`, `y = 0.0000001`, `z = 0.0000002` misses each row by no more than its
+slack. Substituting the equations turns the last row into `0 >= 0.0000003`, and presolve
+reports a contradiction. A model that is feasible only within the slack may be reported
+infeasible, and whether it is depends on which reductions run.
 
-Klause therefore leaves out substitution, and other combinations of rows, wherever
-tolerance applies to the equations involved. Bound tightening still runs on such rows,
-with floating-point bounds that are rounded outward and widened by the slack. How much is
-lost depends on the format. FlatZinc separates integers from floats, and its integer rows
-are exact, so they get the full treatment. LP, MPS and NL apply the tolerance to every
-row, including those with only integer variables, and give up more. Exact mode has none of
-these limits.
+The slack still matters where floating-point error enters. Bound tightening rounds outward
+and widens by the slack. Rounded decimals need more care when rows are combined: `x = 0.1`,
+`y = 0.2` and `x + y = 0.3` agree on paper and contradict each other in binary. The search
+for dependent equalities leaves out rows over real variables whose coefficients or
+constants may be rounded this way, and parallel rows are contradictory only when they
+cross by more than their slack.
+
+The last limit runs the other way. A row reads its slack on its own scale, so replacing it
+with a bound, or with a multiple of another row, can loosen it. The reduced model could
+then accept a point that the check against the original rows refuses. Klause keeps rows
+over a single real variable, and merges parallel rows only where the surviving row is at
+least as strict.
 
 ## Closing open bounds and choosing a route
 
