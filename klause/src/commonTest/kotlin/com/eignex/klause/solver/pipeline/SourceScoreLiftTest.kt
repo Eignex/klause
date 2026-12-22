@@ -46,7 +46,7 @@ class SourceScoreLiftTest {
         var asked = 0
         val scorer = sourceScorer({
             asked++
-        0.0
+            0.0
         }, source.semantics, chained, null)
 
         assertEquals(Double.POSITIVE_INFINITY, scorer.guideScore(reduced(3)))
@@ -131,7 +131,7 @@ class SourceScoreLiftTest {
 
         sourceScorer({
             seen = it.coordinateFrame
-        0.0
+            0.0
         }, source.semantics, null, frame).evaluate(reduced(1))
 
         assertSame(frame, seen)

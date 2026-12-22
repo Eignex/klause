@@ -25,11 +25,6 @@ class FiniteSolveShape(
     val definitionalSweep: DefinitionalSweep?,
     /** Neutral variable order, value selection and grouping for the finite route. */
     val searchHints: SearchHints? = null,
-    /**
-     * Score the caller minimizes over samples of [problem], in place of [linearObjective]. It needs [preparedPlan]
-     * from source setup.
-     */
-    val callerObjective: Objective? = null,
     /** Component ownership selected from the canonical source model. */
     val componentPlan: ComponentPlan = problem.componentPlan(preferFinite = true),
     /** Original source identity and completion requirements selected by routing. */
@@ -38,6 +33,11 @@ class FiniteSolveShape(
         objective = linearObjective,
         maximize = maximize,
     ),
+    /**
+     * Score the caller minimizes over samples of [problem], in place of [linearObjective]. It needs [preparedPlan]
+     * from source setup.
+     */
+    val callerObjective: Objective? = null,
 ) {
     private var invocation: PreparedSourceInvocation? = null
 
