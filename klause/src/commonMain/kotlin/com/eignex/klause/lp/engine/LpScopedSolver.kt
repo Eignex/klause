@@ -779,7 +779,7 @@ internal class LpScopedSolver(
         requireAvailable()
         val ray = solver?.infeasibleRay ?: return false
         val model = state.ownerWorkingModel() ?: return false
-        return floatFarkasRay(model, ray, token) != null
+        return floatRayRefutes(model, ray, token)
     }
 
     fun solveFloat(

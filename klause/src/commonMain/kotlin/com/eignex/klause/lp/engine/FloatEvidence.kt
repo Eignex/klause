@@ -879,15 +879,10 @@ internal fun floatFarkasRay(
     if (ray.size != model.m || !model.finiteExactInput(cancellation)) return null
     val rowWork = model.m.toLong()
     onScanWork?.invoke(rowWork)
-    var largest = 0.0
-    for (value in ray) {
-        if (!value.isFinite()) return null
-        largest = max(largest, abs(value))
-    }
-    if (largest == 0.0 || cancellation()) return null
+    val normalized = normalizedRay(ray)
+    if (normalized == null || cancellation()) return null
     val view = FloatEvidenceModel(model)
     onScanWork?.invoke(rowWork)
-    val normalized = DoubleArray(ray.size) { ray[it] / largest }
     val rows = lazy {
         model.reportFarkasScan(onScanWork)
         RowView(view)
@@ -909,6 +904,29 @@ internal fun floatFarkasRay(
     if (folded == null) return LongArray(0)
     val refutes = refutesInBox(model, view, folded, onScanWork)
     return if (cancellation()) null else if (refutes) folded else LongArray(0)
+}
+
+// Whether `ray` refutes `model` under the margin of `floatFarkasRay`, decided in binary64 alone. It derives no
+// combination a clause could cite.
+internal fun floatRayRefutes(
+    model: LpModel,
+    ray: DoubleArray,
+    cancellation: ExecutionControl = ExecutionControl.Never,
+): Boolean {
+    if (ray.size != model.m || !model.finiteExactInput(cancellation)) return false
+    val normalized = normalizedRay(ray) ?: return false
+    val view = FloatEvidenceModel(model)
+    return farkasSign(view, normalized, lazy { RowView(view) }) != null && !cancellation()
+}
+
+// `ray` scaled to a largest magnitude of one; null when it is zero or not finite.
+private fun normalizedRay(ray: DoubleArray): DoubleArray? {
+    var largest = 0.0
+    for (value in ray) {
+        if (!value.isFinite()) return null
+        largest = max(largest, abs(value))
+    }
+    return if (largest == 0.0) null else DoubleArray(ray.size) { ray[it] / largest }
 }
 
 private fun LpModel.farkasScanWork(): Long =
