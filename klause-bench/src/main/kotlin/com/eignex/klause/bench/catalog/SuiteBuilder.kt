@@ -123,6 +123,23 @@ internal class SuiteBuilder(val id: String, val description: String) {
 internal fun suite(id: String, description: String, block: SuiteBuilder.() -> Unit): Suite =
     SuiteBuilder(id, description).apply(block).build()
 
+internal const val FIXTURE_LICENSE = "Apache-2.0 (self-authored Eignex Klause fixtures)"
+
+internal fun fixtureSuite(
+    id: String,
+    description: String,
+    tags: Set<String>,
+    vararg cases: Pair<String, Expected>,
+    directory: String = id.removePrefix("smtlib-"),
+    format: Format = Format.SMTLIB,
+): Suite = suite(id, description) {
+    this.format = format
+    license = FIXTURE_LICENSE
+    for ((name, expected) in cases) {
+        vendored(name, expected = expected, relPath = "$directory/$name.${format.ext}", tags = tags)
+    }
+}
+
 /** The `klause-bench/smoke-corpus/` subdirectory for this format. */
 val Format.dir: String
     get() = when (this) {

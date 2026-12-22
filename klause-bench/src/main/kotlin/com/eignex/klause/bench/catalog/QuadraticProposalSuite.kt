@@ -3,7 +3,7 @@ package com.eignex.klause.bench.catalog
 internal object QuadraticProposalSuite {
     val suite = suite("smtlib-quadratic-proposals-v1", "Quadratic active-row proposal source controls") {
         format = Format.SMTLIB
-        license = "Apache-2.0 (self-authored Eignex Klause fixtures)"
+        license = FIXTURE_LICENSE
         for (name in listOf(
             "interior-1",
             "coupled-interior-2",

@@ -3,7 +3,7 @@ package com.eignex.klause.bench.catalog
 internal object QfNraPartialConflictSuite {
     val suite = suite("smtlib-qfnra-partial-conflicts-v1", "Partial numeric conflicts under Boolean guards") {
         format = Format.SMTLIB
-        license = "Apache-2.0 (self-authored Eignex Klause fixtures)"
+        license = FIXTURE_LICENSE
         for (layout in listOf("early", "late")) {
             for (length in listOf(1, 2, 4)) {
                 for ((outcome, expected) in listOf("sat" to Expected.Sat, "unsat" to Expected.Unsat)) {

@@ -10,7 +10,7 @@ internal object SourceFormatSuites {
         },
         suite("mip-power-operands-v1", "MIP power operand declarations") {
             category = Category.OPTIMIZATION
-            license = "Apache-2.0 (self-authored Eignex Klause fixtures)"
+            license = FIXTURE_LICENSE
             vendored("lp-integer-exponent", format = Format.LP, expected = Expected.Sat,
                 relPath = "mip-power-operands-v1/integer-exponent.lp")
             vendored("lp-integer-base", format = Format.LP, expected = Expected.Opt(1),
@@ -22,7 +22,7 @@ internal object SourceFormatSuites {
         },
         suite("mip-decimal-power-v1", "MIP power with a wide binary64 exponent") {
             category = Category.OPTIMIZATION
-            license = "Apache-2.0 (self-authored Eignex Klause fixtures)"
+            license = FIXTURE_LICENSE
             vendored("lp-decimal-power", format = Format.LP, expected = Expected.Sat,
                 relPath = "mip-power-operands-v1/decimal-power.lp")
             vendored("mps-decimal-power", format = Format.MPS, expected = Expected.Sat,
