@@ -54,7 +54,7 @@ class OznApplierTest {
         )
         val sample = Sample(BooleanArray(0), longArrayOf(0L))
 
-        val unusedOut = OznApplier("int: x; output [\"x = \", show(x), \";\\n\"];").render(program, sample)
+        val unusedOut = OznApplier("""int: x; output ["x = ", show(x), ";\n"];""").render(program, sample)
         assertEquals("x = 0;\n----------\n", unusedOut)
 
         val usedOut = OznApplier("array[1..1] of set of int: labels; output [show(labels)];").render(program, sample)
