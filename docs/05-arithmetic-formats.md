@@ -130,6 +130,12 @@ one when omitted. `INDICATORS` lines read
 `IF <row> <column> <0|1>`: the row holds when the integer column takes that value and
 is free at every other value of a wider column. The trigger must equal zero or one as
 an exact rational, and a continuous column is malformed.
+
+Differently named sets within `RHS`, `RANGES` or `BOUNDS` are alternative vectors. Each
+section applies the first set it names and skips the others. An entry may omit the set
+name when the section names at most one set; beside alternatives it is ambiguous and
+malformed.
+
 `Mps.parse` resolves feasibility tolerance from its optional `SemanticOverrides`.
 At zero tolerance it keeps written decimals beside the editable binary64 values.
 Duplicate entries and ranges use exact decimal arithmetic, and a nonzero decimal

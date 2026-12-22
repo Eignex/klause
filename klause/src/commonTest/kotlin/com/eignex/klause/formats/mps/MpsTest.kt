@@ -569,6 +569,69 @@ class MpsTest {
     }
 
     @Test
+    fun `the first named vector of each section should be the one applied`() {
+        val model = Mps.parse(
+            """
+            ROWS
+             N COST
+             G LO
+             L HI
+            COLUMNS
+             X COST 1 LO 1
+             X HI 1
+             Y COST 1
+            RHS
+             A LO 2 HI 3
+             A COST 7
+             B HI 1
+             B COST 5
+            RANGES
+             R1 HI 1
+             R2 HI 2 LO 4
+            BOUNDS
+             UP B1 X 8
+             UP B2 X 1
+             BV B2 Y
+            ENDATA
+            """.trimIndent(),
+        )
+
+        assertEquals(listOf(2.0 to null, 2.0 to 3.0), model.constraints.map { it.lower to it.upper })
+        assertEquals(-7.0, model.objective.constant)
+        assertEquals(
+            listOf(
+                MpsVar("X", integer = false, lower = 0.0, upper = 8.0),
+                MpsVar("Y", integer = false, lower = 0.0, upper = null),
+            ),
+            model.variables,
+        )
+    }
+
+    @Test
+    fun `entries without a set name should join the only named vector`() {
+        val model = Mps.parse(
+            "ROWS\n N COST\n G LO\n L HI\nCOLUMNS\n X LO 1 HI 1\nRHS\n A LO 2\n HI 3\n" +
+                "BOUNDS\n LO 1 X 1\n UP X 8\nENDATA",
+        )
+
+        assertEquals(listOf(2.0 to null, null to 3.0), model.constraints.map { it.lower to it.upper })
+        assertEquals(listOf(MpsVar("X", integer = false, lower = 1.0, upper = 8.0)), model.variables)
+    }
+
+    @Test
+    fun `entries without a set name should be rejected beside alternative vectors`() {
+        val sections = listOf(
+            "RHS\n A C 1\n B C 2\n C 3",
+            "RANGES\n C 3\n A C 1\n B C 2",
+            "BOUNDS\n UP A X 1\n FR X\n UP B X 2",
+        )
+        for (section in sections) {
+            val text = "ROWS\n N COST\n L C\nCOLUMNS\n X C 1\n$section\nENDATA"
+            assertFailsWith<MpsFormatException>(section) { Mps.parse(text) }
+        }
+    }
+
+    @Test
     fun `an INDICATORS entry should gate a row on a binary column`() {
         val text = """
             ROWS

@@ -73,6 +73,25 @@ object Mps {
         var semiRange = false
     }
 
+    // Differently named vectors of one section are alternative problem data, and the first one is the default choice.
+    private class VectorSelection(private val section: String) {
+        private var selected: String? = null
+        private var hasAlternative = false
+        private var hasUnnamed = false
+
+        fun admits(vector: String?): Boolean {
+            when {
+                vector == null -> hasUnnamed = true
+                selected == null -> selected = vector
+                vector != selected -> hasAlternative = true
+            }
+            if (hasUnnamed && hasAlternative) {
+                mpsError("$section entries without a set name are ambiguous beside alternative sets")
+            }
+            return vector == null || vector == selected
+        }
+    }
+
     /** Parse MPS [text] into an [MpsModel]. */
     fun parse(text: String): MpsModel = parse(StringCharSource(text))
 
@@ -101,6 +120,9 @@ object Mps {
         var section = Section.NONE
         var inIntegerMarker = false
         var hasObjective = false
+        val rhsVector = VectorSelection("RHS")
+        val rangesVector = VectorSelection("RANGES")
+        val boundsVector = VectorSelection("BOUNDS")
 
         for (rawLine in source.lineSequence()) {
             // Comments start with `*`; blank lines are skipped. A line with no leading whitespace and a
@@ -166,11 +188,11 @@ object Mps {
                     inIntegerMarker =
                         readColumn(fields, rowByName, vars, varByName, inIntegerMarker, keepDecimals)
 
-                Section.RHS -> readRhs(fields, rowByName, keepDecimals)
+                Section.RHS -> readRhs(fields, rowByName, rhsVector, keepDecimals)
 
-                Section.RANGES -> readRanges(fields, rowByName, keepDecimals)
+                Section.RANGES -> readRanges(fields, rowByName, rangesVector, keepDecimals)
 
-                Section.BOUNDS -> readBounds(fields, varByName, keepDecimals)
+                Section.BOUNDS -> readBounds(fields, varByName, boundsVector, keepDecimals)
 
                 Section.INDICATORS -> readIndicators(fields, rowByName, varByName)
                 Section.SOS -> checkNotNull(orderedSets).read(
@@ -337,16 +359,25 @@ object Mps {
     }
 
     // A value against the objective row becomes the negated objective constant in build.
-    private fun readRhs(fields: List<String>, rowByName: Map<String, Row>, keepDecimals: Boolean) =
-        forEachRowValue(fields, rowByName, "RHS", keepDecimals) { row, value -> row.rhs = value }
+    private fun readRhs(
+        fields: List<String>,
+        rowByName: Map<String, Row>,
+        vector: VectorSelection,
+        keepDecimals: Boolean,
+    ) = forEachRowValue(fields, rowByName, "RHS", vector, keepDecimals) { row, value -> row.rhs = value }
 
-    private fun readRanges(fields: List<String>, rowByName: Map<String, Row>, keepDecimals: Boolean) =
-        forEachRowValue(fields, rowByName, "RANGES", keepDecimals) { row, value -> row.range = value }
+    private fun readRanges(
+        fields: List<String>,
+        rowByName: Map<String, Row>,
+        vector: VectorSelection,
+        keepDecimals: Boolean,
+    ) = forEachRowValue(fields, rowByName, "RANGES", vector, keepDecimals) { row, value -> row.range = value }
 
     private inline fun forEachRowValue(
         fields: List<String>,
         rowByName: Map<String, Row>,
         section: String,
+        vector: VectorSelection,
         keepDecimals: Boolean,
         apply: (Row, MpsSourceNumber) -> Unit,
     ) {
@@ -354,13 +385,15 @@ object Mps {
         // Set names are optional, and may coincide with row names. Field parity is unambiguous: an
         // optional name followed by row/value pairs has an odd field count.
         val start = if (fields.size % 2 == 0) 0 else 1
+        val admitted = vector.admits(if (start == 1) fields[0] else null)
         var i = start
         while (i < fields.size) {
             val rowName = fields[i]
             val value = fields.getOrNull(i + 1)
                 ?: throw MpsFormatException("$section entry missing value for row '$rowName'")
             val row = rowByName[rowName] ?: throw MpsFormatException("$section references unknown row '$rowName'")
-            apply(row, parseNum(value, "$section value", keepDecimals, marker = row.type != RowType.OBJECTIVE))
+            val number = parseNum(value, "$section value", keepDecimals, marker = row.type != RowType.OBJECTIVE)
+            if (admitted) apply(row, number)
             i += 2
         }
     }
@@ -382,7 +415,12 @@ object Mps {
         row.indicator = MpsIndicator(v.index, whenOne)
     }
 
-    private fun readBounds(fields: List<String>, varByName: Map<String, Var>, keepDecimals: Boolean) {
+    private fun readBounds(
+        fields: List<String>,
+        varByName: Map<String, Var>,
+        vector: VectorSelection,
+        keepDecimals: Boolean,
+    ) {
         if (fields.size < 2) throw MpsFormatException("BOUNDS line too short: '${fields.joinToString(" ")}'")
         val type = fields[0].uppercase()
         val valueless = type == "FR" || type == "MI" || type == "PL" || type == "BV"
@@ -391,17 +429,18 @@ object Mps {
         }
         // Fields are positional: `<type> [bound-set] <column> [value]`. A value-less entry may carry a
         // redundant trailing value (`BV B x 1`) only when the bound-set field is present.
-        val col = when {
+        val columnAt = when {
             !valueless -> when (fields.size) {
-                3 -> fields[1]
-                4 -> fields[2]
+                3 -> 1
+                4 -> 2
                 else -> mpsError("BOUNDS $type entry has unexpected fields: '${fields.joinToString(" ")}'")
             }
 
-            fields.size == 2 -> fields[1]
-            fields.size == 3 || fields.size == 4 -> fields[2]
+            fields.size == 2 -> 1
+            fields.size == 3 || fields.size == 4 -> 2
             else -> mpsError("BOUNDS $type entry has unexpected fields: '${fields.joinToString(" ")}'")
         }
+        val col = fields[columnAt]
         val v = varByName[col] ?: throw MpsFormatException("BOUNDS references unknown column '$col'")
         val value = if (valueless) {
             if (fields.size == 4) parseNum(fields[3], "bound value", keepDecimals = false, marker = true)
@@ -409,7 +448,7 @@ object Mps {
         } else {
             parseNum(fields.last(), "bound value", keepDecimals, marker = true)
         }
-        applyBound(v, type, value)
+        if (vector.admits(if (columnAt == 2) fields[1] else null)) applyBound(v, type, value)
     }
 
     private fun applyBound(v: Var, type: String, value: MpsSourceNumber) {

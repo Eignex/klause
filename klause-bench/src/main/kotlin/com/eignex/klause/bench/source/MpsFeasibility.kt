@@ -49,6 +49,7 @@ internal object MpsFeasibility {
         val anchor = zeroRow ?: generateSequence("KLAUSE_ZERO") { "${it}_" }
             .first { name -> lines.none { fields(it).contains(name) } }
         val output = ArrayList<String>()
+        val selectedSets = HashMap<String, String>()
         section = ""
         for (line in lines) {
             if (line.isBlank() || line.startsWith('*')) {
@@ -77,6 +78,8 @@ internal object MpsFeasibility {
                 }
                 "RHS", "RANGES" -> {
                     val namedSet = fields.size % 2 == 1
+                    // The first set is the applied one, so dropping its free-row entries must not promote a later set.
+                    if (namedSet && selectedSets.getOrPut(section) { fields.first() } != fields.first()) continue
                     val pairs = fields.drop(if (namedSet) 1 else 0).chunked(2).filter { it.first() !in freeRows }
                     if (pairs.isNotEmpty()) {
                         val prefix = if (namedSet) listOf(fields.first()) else emptyList()

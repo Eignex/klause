@@ -43,4 +43,14 @@ ENDATA
         assertEquals(listOf(2.0, 0.0), model.constraints.single().coeffs.toList())
         assertEquals(transformed, MpsFeasibility.transform(transformed))
     }
+
+    @Test
+    fun `stripping free rows should not promote an alternative rhs set`() {
+        val source = "ROWS\n N cost\n L limit\nCOLUMNS\n x cost 1 limit 1\n" +
+            "RHS\n first cost 4\n second limit 8\nENDATA"
+
+        val model = Mps.parse(MpsFeasibility.transform(source))
+
+        assertEquals(0.0, model.constraints.single().upper)
+    }
 }
