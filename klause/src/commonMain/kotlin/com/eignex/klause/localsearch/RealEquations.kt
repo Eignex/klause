@@ -19,7 +19,10 @@ internal class RealEquations(private val state: LocalSearchState, support: IntAr
     private val problem = state.problem
     private val count = problem.numRealVars
     private val supported = BooleanArray(count).also { for (r in support) it[r] = true }
-    private val computed = Array(problem.numFactors) { ComputedReal.of(problem.factors[it]) }
+    private val computed = Array(problem.numFactors) {
+        state.checkScoringWork()
+        ComputedReal.of(problem.factors[it])
+    }
 
     // Columns a computed real reads. Solving a linear row for one would leave a product of two unheld columns.
     private val read = BooleanArray(count).also { for (c in computed) c?.operands?.forEach { r -> it[r] = true } }
@@ -98,13 +101,13 @@ internal class RealEquations(private val state: LocalSearchState, support: IntAr
         }
     }
 
+    // An interruption leaves the revision behind, so the next read checks the blocks this one did not reach.
     private fun dropOutdated() {
-        revision = state.assignmentRevision
-        var kept = 0
-        for (index in volatileBlocks.indices) {
+        var index = 0
+        while (index < volatileBlocks.size) {
             val block = volatileBlocks[index]
             if (block.isCurrent()) {
-                volatileBlocks[kept++] = block
+                index++
                 continue
             }
             for (r in block.reals) {
@@ -112,10 +115,13 @@ internal class RealEquations(private val state: LocalSearchState, support: IntAr
                 solvedBy[r] = -1
                 follows[r] = false
             }
+            volatileBlocks[index] = volatileBlocks.last()
+            volatileBlocks.removeAt(volatileBlocks.size - 1)
         }
-        while (volatileBlocks.size > kept) volatileBlocks.removeAt(volatileBlocks.size - 1)
+        revision = state.assignmentRevision
     }
 
+    // Writes to the enclosing maps only once it is solved, so an interrupted solve leaves no trace.
     inner class Block(seed: Int) {
         val reals: IntArray
 
@@ -211,12 +217,14 @@ internal class RealEquations(private val state: LocalSearchState, support: IntAr
 
         fun isCurrent(): Boolean {
             for (i in watched.indices) {
+                state.checkScoringWork()
                 if ((rowOf(watched[i])?.fixesSum(state) == true) != watchedFixed[i]) return false
             }
             var at = 0
             for (e in 0 until computedCount) {
                 val function = checkNotNull(computed[equations[e]])
                 for (k in function.operands.indices) {
+                    state.checkScoringWork()
                     if (function.slope(state, k).toRawBits() != slopes[at++].toRawBits()) return false
                 }
             }
@@ -359,10 +367,10 @@ internal class RealEquations(private val state: LocalSearchState, support: IntAr
 
         // Replaces the column equation e is solved for by the rest of that equation.
         private fun substitute(row: MutableIntDoubleMap, e: Int) {
-            state.checkScoringWork()
             val weight = row.getOrDefault(pivots[e], 0.0)
             row.remove(pivots[e])
             solved[e].forEach { key, value ->
+                state.checkScoringWork()
                 val change = -weight * value
                 if (abs(row.addTo(key, change)) <= CANCELLED * abs(change)) row.remove(key)
             }

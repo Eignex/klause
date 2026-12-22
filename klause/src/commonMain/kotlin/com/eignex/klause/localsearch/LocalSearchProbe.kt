@@ -84,6 +84,24 @@ internal class LocalSearchProbe(
         }
     }
 
+    // Runs work outside a pick with cancellation as its scoring control, charging that control's accounting. Null when
+    // interrupted.
+    fun <T : Any> scoringUnder(cancellation: ExecutionControl, work: () -> T): T? {
+        scoringCancellation = cancellation
+        scoringPolling = cancellation.stopPolling
+        scoringWork = cancellation.accounting
+        scoringCountdown = 0
+        return try {
+            work()
+        } catch (_: LocalSearchScoringInterrupted) {
+            null
+        } finally {
+            scoringCancellation = ExecutionControl.Never
+            scoringPolling = null
+            scoringWork = null
+        }
+    }
+
     // The stop condition of the open pick, for work inside it that polls on its own.
     val scoringControl: ExecutionControl get() = scoringCancellation
 

@@ -17,9 +17,11 @@ import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.solver.objective.ObjectiveSupport
 import com.eignex.klause.solver.objective.ScopedObjective
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import kotlin.random.Random
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -110,6 +112,50 @@ class ScoredObjectiveGuideTest {
         assertEquals(listOf(0), guide.intVars.toList())
         assertEquals(listOf(0), guide.realVars.toList())
     }
+
+    @Test
+    fun `an interrupted elimination should leave no held columns behind`() {
+        val rows = Array<Factor>(30) { row ->
+            Linear.real(
+                intArrayOf(), doubleArrayOf(), IntArray(60) { it },
+                DoubleArray(60) { 1.0 + (row * 7 + it * 13 + row * it) % 11 }, LinearOp.EQ, 0.0,
+            )
+        }
+        val problem = tied(60, rows)
+        var polls = 0
+        val guide = assertNotNull(guided(problem, Objective { 0.0 }).scoredGuide)
+        val fresh = assertNotNull(guided(problem, Objective { 0.0 }).scoredGuide)
+
+        val interrupted = guide.heldReals(ExecutionControl(Cancellation { ++polls > 10 }))
+
+        assertNull(interrupted)
+        assertContentEquals(fresh.heldReals(ExecutionControl.Never), guide.heldReals(ExecutionControl.Never))
+    }
+
+    @Test
+    fun `an interrupted check of the activators should be taken up again`() {
+        val pairs = Array<Factor>(300) {
+            Linear.real(
+                intArrayOf(), doubleArrayOf(), intArrayOf(2 * it, 2 * it + 1), doubleArrayOf(1.0, 1.0),
+                LinearOp.EQ, 0.0, reification = Linear.Reification.IMPLIED, activatorLit = Lit.make(0, true),
+            )
+        }
+        val state = guided(tied(600, pairs, bools = 1), Objective { 0.0 })
+        val guide = assertNotNull(state.scoredGuide)
+        assertEquals(600, guide.heldReals(ExecutionControl.Never)?.size)
+        state.apply(Move.BoolFlip(0))
+        var polls = 0
+
+        val interrupted = guide.heldReals(ExecutionControl(Cancellation { ++polls > 1 }))
+
+        assertNull(interrupted)
+        assertEquals(300, guide.heldReals(ExecutionControl.Never)?.size)
+    }
+
+    private fun tied(count: Int, rows: Array<Factor>, bools: Int = 0) = Problem(
+        bools, 0, emptyArray(), rows, numRealVars = count,
+        realLower = DoubleArray(count), realUpper = DoubleArray(count) { 1.0 },
+    )
 
     private fun guided(problem: Problem, objective: Objective, vararg trueBools: Int): LocalSearchState {
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(1))

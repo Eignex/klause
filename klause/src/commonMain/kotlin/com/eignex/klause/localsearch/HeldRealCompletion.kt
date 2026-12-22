@@ -35,14 +35,27 @@ import kotlin.math.pow
 // residuals accept, and a model without one is decided exactly.
 internal class HeldRealCompletion(
     private val problem: Problem,
-    // Read for each candidate, since the coordinates the held ones fix can differ between discrete assignments.
-    private val held: () -> IntArray,
+    // Read for each candidate, since the coordinates the held ones fix can differ between discrete assignments. Null
+    // when the control stops the read.
+    private val held: (ExecutionControl) -> IntArray?,
     private val encoders: PreparedFactorProjections = problem.selectedFactorProjections(),
 ) : CandidateCompletion {
     constructor(problem: Problem, held: IntArray) : this(problem, { held })
 
-    override fun complete(candidate: Sample, cancellation: ExecutionControl): Completion {
-        val held = held()
+    override fun complete(candidate: Sample, cancellation: ExecutionControl): Completion =
+        withHeld(cancellation) { completeHolding(candidate, it, cancellation) }
+
+    fun nearest(candidate: Sample, cancellation: ExecutionControl): Completion =
+        withHeld(cancellation) { nearestTo(candidate, it, cancellation) }
+
+    private inline fun withHeld(cancellation: ExecutionControl, complete: (IntArray) -> Completion): Completion {
+        var charged = 0L
+        val held = held(cancellation.counting { charged += it })
+        val work = if (charged == 0L) 0L else LeafRealCompletion.movesFor(charged.toDouble())
+        return if (held == null) Completion.Undecided(work) else complete(held).after(work)
+    }
+
+    private fun completeHolding(candidate: Sample, held: IntArray, cancellation: ExecutionControl): Completion {
         // The candidate's own coordinates often complete it, and checking them solves nothing.
         val checked = checkPoint(candidate, cancellation)
         if (checked is Completion.Witness) return checked
@@ -56,9 +69,6 @@ internal class HeldRealCompletion(
         }
         return nearestTo(candidate, held, cancellation).after(work)
     }
-
-    fun nearest(candidate: Sample, cancellation: ExecutionControl): Completion =
-        nearestTo(candidate, held(), cancellation)
 
     // The completion of the candidate's discrete part with the least total distance from its held coordinates. An LP
     // cannot read a product or power of open columns, so one operand of each keeps its value here.
