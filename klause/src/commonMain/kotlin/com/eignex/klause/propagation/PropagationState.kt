@@ -324,6 +324,7 @@ class PropagationState private constructor(
     internal var integerRowMinimumRejections = 0L
     internal var integerRowRetainedSeedUses = 0L
     internal var integerRowRetainedEndpointUses = 0L
+    internal val integerRowQuality = IntegerRowQuality()
     internal var integerRowAttachmentWork = 0L
     internal var integerRowPropagationWork = 0L
     internal var integerRowWidePropagationWork = 0L

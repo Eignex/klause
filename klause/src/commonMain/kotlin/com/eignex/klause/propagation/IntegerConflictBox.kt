@@ -12,6 +12,7 @@ internal class IntegerConflictBox(private val state: PropagationState, private v
     var cursor: Int = state.undo.size
 
     private val pins = MutableLongIntMap()
+    val pinned: Boolean get() = !pins.isEmpty()
     private val pinCauses = MutableLongIntMap()
     private val excesses = mutableMapOf<IntegerConflictRow, Excess>()
 

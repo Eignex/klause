@@ -1765,7 +1765,7 @@ class PropagationSession private constructor(
             else mapOf("coreQueryLearningConsumed" to it.learned.retainedQueryUses)) + conflictAccounting(it)
         if (it.integerRowLearning) counts + IntegerLearningDecline.entries.associate { cause ->
             cause.key to it.integerRowDeclines[cause.ordinal]
-        } + integerDeclineCauses(it) + mapOf(
+        } + integerDeclineCauses(it) + it.integerRowQuality.snapshot() + mapOf(
             "learningIntegerUnusable" to it.integerRowsUnusable,
             "learningIntegerSessions" to 1L,
             "learningIntegerDerived" to it.integerRowsDerived,

@@ -52,6 +52,7 @@ internal class LearnedIntegerPropagator(
         val initial = !fired
         fired = true
         if (!initial) state.integerRowPostInitialFires++
+        state.integerRowQuality.note(row.quality, IntegerRowQuality.Outcome.Fires)
         val workBefore = state.work
         val propagationsBefore = state.propagations
         var consistent = true
@@ -61,6 +62,9 @@ internal class LearnedIntegerPropagator(
         } finally {
             if (!initial && (!consistent || state.propagations != propagationsBefore)) {
                 state.integerRowPostInitialUsefulFires++
+            }
+            if (!consistent || state.propagations != propagationsBefore) {
+                state.integerRowQuality.note(row.quality, IntegerRowQuality.Outcome.Useful)
             }
             state.integerRowPropagationWork += state.work - workBefore
             if (!wordSafe) state.integerRowWidePropagationWork += state.work - workBefore
@@ -115,6 +119,7 @@ internal class LearnedIntegerPropagator(
         if (!summed.synced) return !outsidePublicationSubtree
         state.work++
         state.integerRowPropagationWork++
+        state.integerRowQuality.note(row.quality, IntegerRowQuality.Outcome.Advises)
         if (!summed.advance(term)) return false
         if (outsidePublicationSubtree || !state.integerGuardTrueAt(row.guard)) return false
         return !summed.slackCovers(checkNotNull(compact).bound)

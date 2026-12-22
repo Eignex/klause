@@ -36,6 +36,7 @@ internal class IntegerConflictRow private constructor(
     val bound: BigInt,
     val guard: Int = Lit.NONE,
 ) {
+    var quality: IntArray? = null
     val directionHash: Int = 31 * variables.contentHashCode() + coefficients.contentHashCode()
 
     fun sharingMemory(sample: SharingMemoryObservation, protected: Boolean) {

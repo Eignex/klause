@@ -186,6 +186,7 @@ internal fun PropagationState.addLearnedIntegerRow(row: IntegerConflictRow, lbd:
     work += rows.admissionWork
     work += rows.admit(propagator)
     arithmeticLearningTrace?.stored(factor, "integer")
+    integerRowQuality.note(row.quality, IntegerRowQuality.Outcome.Rows)
 
     val watches = propagator.initialIntEventWatches
     for (term in watches.indices) work += intEvents.subscribeLearnedRow(watches[term], factor, propagator, term)
@@ -281,7 +282,9 @@ internal fun PropagationState.noteLearnedUse(fid: Int) {
 internal fun PropagationState.noteLearnedRowRead(fid: Int) {
     val idx = fid - baseFactorCount
     if (nativeEngine != null || idx !in 0 until learned.size || learned.retiredOf(idx)) return
-    if (learned.store[idx] is LearnedIntegerPropagator) learned.markUsed(idx)
+    val row = learned.store[idx] as? LearnedIntegerPropagator ?: return
+    integerRowQuality.note(row.row.quality, IntegerRowQuality.Outcome.Reads)
+    learned.markUsed(idx)
 }
 
 // Survivors renumber contiguously from `problem.numFactors`, and every watcher list, queue and reason field is

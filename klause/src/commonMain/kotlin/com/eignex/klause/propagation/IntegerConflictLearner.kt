@@ -90,6 +90,7 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
         state.arithmeticLearningTrace?.row("integer.seed-row", row, state)
         if (box.excess(row) <= BIG_ZERO) return decline(IntegerLearningDecline.SeedNotConflicting)
         if (factorId >= state.baseFactorCount) state.integerRowRetainedSeedUses++
+        var steps = 0
         var pivoted = false
         var unasserted = false
         var duplicated = false
@@ -100,6 +101,7 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
                 return decline(IntegerLearningDecline.NoQualifiedEndpoint)
             }
             pivoted = true
+            steps++
             budget.spend(bytes = 48)
             state.arithmeticLearningTrace?.row("integer.pivot-row", event.row, state, event.trail)
             val combination = event.combination
@@ -137,6 +139,12 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
                 val domain = state.intDomains[variable]
                 state.boundEstablishmentLevel(variable, if (lower) domain.min else domain.max, lower) ?: 0
             }.plus(fallback.decisionLevels.toList()).distinct().sorted().toIntArray()
+            val workBefore = state.work
+            val below = if (target > state.bindingTop) state.integerLearningTrailAtLevel?.invoke(target - 1) else null
+            val deeper = below != null && row.assertsAt(state, below)
+            state.work = workBefore
+            row.quality = intArrayOf(if (box.pinned) 1 else 0, IntegerRowQuality.bucket(steps), if (deeper) 1 else 0,
+                IntegerRowQuality.bucket(row.variables.size), IntegerRowQuality.bucket(fallback.lbd))
             return ConflictAnalyzer.AnalysisResult.LearnedIntegerRow(row, target, levels.size, levels, fallback)
         }
     }
