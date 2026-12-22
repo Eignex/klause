@@ -332,6 +332,14 @@ class AmplNlWitnessCheckerTest {
         )
     }
 
+    @Test
+    fun `a quotient with a zero numerator should still scale its row`() {
+        assertJudgedAlike(
+            body = "o2 n1000000 o3 n0 v0", row = "1 0", linear = listOf("0", "1"),
+            verdicts = listOf(doubleArrayOf(1.0, 0.01) to true, doubleArrayOf(1.0, 0.25) to false),
+        )
+    }
+
     private fun assertJudgedAlike(
         body: String,
         row: String,
