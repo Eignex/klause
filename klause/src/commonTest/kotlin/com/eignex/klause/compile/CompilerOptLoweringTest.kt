@@ -5,6 +5,7 @@ import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.Reified
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.GaussianXor
+import com.eignex.klause.factor.bool.Xor
 import com.eignex.klause.factor.global.NValue
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.formats.json.JsonSchema
@@ -821,7 +822,7 @@ class CompilerOptLoweringTest {
 
     @Test
     fun `reified wrapper should reject inert non enforcing body factors`() {
-        val gaussian = GaussianXor(rows = arrayOf(intArrayOf(0)), rhs = booleanArrayOf(true))
+        val gaussian = GaussianXor(listOf(Xor(intArrayOf(Lit.make(0, true)), 1)))
         assertFailsWith<IllegalArgumentException> {
             Reified(auxBoolVar = 1, body = gaussian)
         }
