@@ -23,6 +23,7 @@ import com.eignex.klause.solver.pipeline.ExecutionOperation
 import com.eignex.klause.solver.pipeline.ExecutionOptions
 import com.eignex.klause.solver.pipeline.FiniteEngine
 import com.eignex.klause.solver.pipeline.FiniteSolveOutcome
+import com.eignex.klause.solver.pipeline.FiniteSolveVerdict
 import com.eignex.klause.solver.pipeline.SourceAttachment
 import com.eignex.klause.solver.pipeline.SourceExecutionKind
 import com.eignex.klause.solver.pipeline.SourceExecutionPolicy
@@ -97,6 +98,8 @@ internal object PortfolioArithmeticLearningCapture {
                 val opened = System.nanoTime()
                 val cpuBefore = cpu?.processCpuTime
                 val stop = ExecutionControl.after(timeout.milliseconds)
+                // A factor-backed source has no linear-source outcome; its result comes from the finite outcome.
+                var factorObjective: LinearObjective? = null
                 val setup = if (ref.format == Format.MPS) {
                     val source = requireNotNull(Mps.parse(bytes.decodeToString()).toLinearSourceProblem(
                         cancellation = stop))
@@ -109,6 +112,7 @@ internal object PortfolioArithmeticLearningCapture {
                         ProblemSource.Prepared(out.resolve("source.${ref.format.name.lowercase()}")),
                         Category.CSP, Expected.Unknown)
                     val source = Runners.resolve(local)
+                    factorObjective = source.objective
                     val objective = source.objective?.let { if (source.maximize) it.negated() else it }
                     SourceSetupRequest(SourceAttachment(source.problem),
                         if (objective == null) ExecutionOperation.SATISFY else ExecutionOperation.OPTIMIZE,
@@ -220,6 +224,15 @@ internal object PortfolioArithmeticLearningCapture {
                     }.toString())
                     session.capture.release()
                 }
+                val linear = result.linearSource
+                val sourceConclusion = when (linear) {
+                    null -> completed?.verdict?.let(::conclusion)
+                    else -> linear.conclusion.name
+                }
+                val sourceObjective = when (linear) {
+                    null -> completed?.bestSample?.let { factorObjective?.evaluateExact(it) }?.let(::exactObjective)
+                    else -> linear.incumbent?.objective?.let(::exactObjective)
+                }
                 val record = buildJsonObject {
                     put("event", "arm-result")
                     put("revision", Reports.readGitSha())
@@ -234,8 +247,8 @@ internal object PortfolioArithmeticLearningCapture {
                     put("suite", options["suite"])
                     put("problem", ref.name)
                     put("verdict", completed?.verdict?.name)
-                    put("sourceConclusion", result.linearSource?.conclusion?.name)
-                    put("exactObjective", result.linearSource?.incumbent?.objective?.let(::exactObjective))
+                    put("sourceConclusion", sourceConclusion)
+                    put("exactObjective", sourceObjective)
                     put("nodes", completed?.stats?.search?.nodes?.sum?.toLong())
                     put("stats", completed?.stats?.toString())
                     put("nativeSessionCallbacks", callbacks)
@@ -258,6 +271,14 @@ internal object PortfolioArithmeticLearningCapture {
                 println(record)
             }
         }
+    }
+
+    private fun conclusion(verdict: FiniteSolveVerdict): String = when (verdict) {
+        FiniteSolveVerdict.OPTIMAL -> "OPTIMAL"
+        FiniteSolveVerdict.SAT, FiniteSolveVerdict.BEST_FOUND -> "SATISFIABLE"
+        FiniteSolveVerdict.UNSAT -> "UNSATISFIABLE"
+        FiniteSolveVerdict.UNBOUNDED -> "UNBOUNDED"
+        FiniteSolveVerdict.UNKNOWN -> "UNKNOWN"
     }
 
     private fun exactObjective(value: BigFraction): String? = ExactObjective.parse(value.toString())?.toString()

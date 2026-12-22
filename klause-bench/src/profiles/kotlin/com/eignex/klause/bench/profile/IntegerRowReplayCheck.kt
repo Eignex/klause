@@ -112,8 +112,7 @@ internal object IntegerRowReplayCheck {
             put("matchesCase", match?.second)
             put("replay", if (qualifies && match?.second == true) match.third else null)
             put("rows", JsonArray(rows.map { row ->
-                JsonObject(row.filterKeys { it in setOf("session", "id", "factor", "rederived", "laterUse", "novel",
-                    "qualifies", "failure", "rules", "premiseKinds") })
+                JsonObject(row.filterKeys { it in ROW_SUMMARY_KEYS })
             }))
         }
     }
@@ -166,6 +165,10 @@ private fun JsonObject.obj(key: String): JsonObject? = this[key] as? JsonObject
 private fun JsonObject.flag(key: String): Boolean = (this[key] as? JsonPrimitive)?.booleanOrNull == true
 
 private const val NO_GUARD = -1
+private val NON_INTEGER_LINEAR_KEYS = listOf("realVars", "boolLits", "intCoefficients", "realCoefficients", "realBound",
+    "realLower", "realUpper", "boolCoefficients")
+private val ROW_SUMMARY_KEYS =
+    setOf("session", "id", "factor", "rederived", "laterUse", "novel", "qualifies", "failure", "rules", "premiseKinds")
 private val ZERO = bigIntOf(0)
 private val ONE = bigIntOf(1)
 
@@ -216,14 +219,18 @@ internal class ReplayRow(val variables: IntArray, val coefficients: List<BigInt>
     }
 }
 
-// Declared integer domain endpoints of the prepared model: the only box a retained row may rest on.
-internal class DeclaredBox(private val lower: List<BigInt>, private val upper: List<BigInt>) {
+// Declared integer domain endpoints of the prepared model: the only box a retained row may rest on. A null side is
+// open; only a rule that rests on it fails.
+internal class DeclaredBox(private val lower: List<BigInt?>, private val upper: List<BigInt?>) {
     fun origin(variable: Int, coefficient: BigInt): BigInt =
-        if (coefficient > ZERO) upper[variable] else lower[variable]
+        if (coefficient > ZERO) upper(variable) else lower(variable)
 
-    fun span(variable: Int): BigInt = upper[variable] - lower[variable]
-    fun lower(variable: Int): BigInt = lower[variable]
-    fun upper(variable: Int): BigInt = upper[variable]
+    fun span(variable: Int): BigInt = upper(variable) - lower(variable)
+    fun lower(variable: Int): BigInt = endpoint(lower, variable)
+    fun upper(variable: Int): BigInt = endpoint(upper, variable)
+
+    private fun endpoint(sides: List<BigInt?>, variable: Int): BigInt =
+        sides.getOrNull(variable) ?: fail("variable $variable has no closed declared bound")
 }
 
 internal object ReplayArithmetic {
@@ -311,6 +318,7 @@ internal object ReplayArithmetic {
 // The integer rows a model JSON states, by factor index, in normalized form with their guards.
 internal class ModelRows(model: JsonObject) {
     val factorCount: Int
+    val columns: Int
     val box: DeclaredBox
     val rows: List<List<ReplayRow>>
     private val elements: Map<Int, JsonObject>
@@ -319,8 +327,11 @@ internal class ModelRows(model: JsonObject) {
         val factors = model["factors"]?.jsonArray ?: JsonArray(emptyList())
         factorCount = factors.size
         val ints = model["ints"]?.jsonArray ?: JsonArray(emptyList())
-        box = DeclaredBox(ints.map { bigInteger(it.jsonObject.getValue("lower")) },
-            ints.map { bigInteger(it.jsonObject.getValue("upper")) })
+        columns = ints.size
+        fun side(key: String) = ints.map { column ->
+            column.jsonObject[key]?.takeIf { it !is JsonNull }?.let(::bigInteger)
+        }
+        box = DeclaredBox(side("lower"), side("upper"))
         rows = factors.map { factor -> (factor.jsonObject["linear"] as? JsonObject)?.let(::linearRows).orEmpty() }
         elements = factors.withIndex().mapNotNull { (index, factor) ->
             (factor.jsonObject["element"] as? JsonObject)?.let { index to it }
@@ -331,9 +342,10 @@ internal class ModelRows(model: JsonObject) {
 
     private fun linearRows(payload: JsonObject): List<ReplayRow> {
         val vars = payload["vars"]?.jsonArray?.map { it.jsonPrimitive.int } ?: return emptyList()
-        val integral = listOf("realVars", "boolLits", "intCoefficients", "realCoefficients", "realBound",
-            "realLower", "realUpper", "boolCoefficients").none { (payload[it] as? JsonArray)?.isNotEmpty() == true ||
-            payload[it] is JsonPrimitive && payload[it] !is JsonNull }
+        val integral = NON_INTEGER_LINEAR_KEYS.none { key ->
+            val value = payload[key]
+            (value as? JsonArray)?.isNotEmpty() == true || (value is JsonPrimitive && value !is JsonNull)
+        }
         if (!integral || payload.flag("strict") || payload.flag("lowerStrict") || payload.flag("upperStrict")) {
             return emptyList()
         }
@@ -364,6 +376,7 @@ internal class ModelRows(model: JsonObject) {
             "EQ" -> listOf(le(bound, guard), ge(bound, guard))
             else -> emptyList()
         }
+
         // The complement of the relation, which holds when an equivalence's activator is false.
         fun failing(guard: Int): List<ReplayRow?> = when (op) {
             "LE" -> listOf(ge(bound + ONE, guard))
@@ -379,6 +392,10 @@ internal class ModelRows(model: JsonObject) {
         }.filterNotNull()
     }
 }
+
+private class ReplayFailure(message: String) : Exception(message)
+
+private fun fail(message: String): Nothing = throw ReplayFailure(message)
 
 private fun bigInteger(element: JsonElement): BigInt = parseBigInt(element.jsonPrimitive.content)
 
@@ -396,8 +413,6 @@ private class SessionReplay(private val capture: JsonObject) {
     private val prepared = preparedText?.let { ModelRows(Json.parseToJsonElement(it).jsonObject) }
     private val original = capture.string("original")?.let { ModelRows(Json.parseToJsonElement(it).jsonObject) }
     private val rederived = HashMap<Int, ReplayRow>()
-
-    private class Failure(message: String) : Exception(message)
 
     fun rows(): List<JsonObject> {
         val integrity = when {
@@ -424,7 +439,7 @@ private class SessionReplay(private val capture: JsonObject) {
                     admitted += Triple(id, factor, index)
                     outcomes[id] = if (integrity != null) null to integrity else try {
                         replay(id, windowStart, index, windowIds) to null
-                    } catch (failure: Failure) {
+                    } catch (failure: ReplayFailure) {
                         null to failure.message
                     }
                     factorIds[factor] = id
@@ -445,11 +460,17 @@ private class SessionReplay(private val capture: JsonObject) {
         return admitted.map { (id, factor, _) ->
             val (derivation, failure) = outcomes.getValue(id)
             val row = rederived[id]
-            val novel = row != null && listOfNotNull(prepared, original).none { model ->
+            // Novelty against the source needs its rows over the integer columns the prepared rows index.
+            val noveltyGap = when {
+                original == null -> "capture has no original model for the novelty check"
+                original.columns != prepared?.columns -> "original and prepared models index different integer columns"
+                else -> null
+            }
+            val novel = row != null && noveltyGap == null && listOfNotNull(prepared, original).none { model ->
                 model.rows.any { candidates -> candidates.any { it.impliesAlone(row) } }
             }
             val laterUse = id in laterUses
-            val reason = failure ?: when {
+            val reason = failure ?: noveltyGap ?: when {
                 !novel -> "admitted row is a source or prepared row"
                 !laterUse -> "admitted row has no later use"
                 else -> null
@@ -483,14 +504,15 @@ private class SessionReplay(private val capture: JsonObject) {
     private fun recordedRow(index: Int): ReplayRow {
         val kind = events[index].kind
         val guard = events.getOrNull(index + 1)?.takeIf { it.kind == "$kind.guard" }
-            ?: throw Failure("$kind has no guard record")
+            ?: fail("$kind has no guard record")
         val terms = ArrayList<Pair<Int, BigInt>>()
         var cursor = index + 2
         while (cursor < events.size && events[cursor].kind.startsWith("$kind.")) {
             if (events[cursor].kind == "$kind.endpoint") terms += events[cursor].int(0) to events[cursor].data[1]
             cursor++
         }
-        if (terms.map { it.first } != terms.map { it.first }.sorted().distinct()) throw Failure("$kind is unsorted")
+        val variables = terms.map { it.first }
+        if (variables != variables.sorted().distinct()) fail("$kind is unsorted")
         return ReplayRow(terms.map { it.first }.toIntArray(), terms.map { it.second }, events[index].data[0],
             guard.int(0))
     }
@@ -512,9 +534,9 @@ private class SessionReplay(private val capture: JsonObject) {
         val model = checkNotNull(prepared)
         val window = (start until stored)
         fun first(kind: String) = window.firstOrNull { events[it].kind == kind }
-        val seedEvent = first("analysis.seed") ?: throw Failure("derivation has no seed")
-        val seedRow = first("integer.seed-row") ?: throw Failure("derivation has no seed row")
-        val derived = first("integer.derived") ?: throw Failure("derivation has no derived row")
+        val seedEvent = first("analysis.seed") ?: fail("derivation has no seed")
+        val seedRow = first("integer.seed-row") ?: fail("derivation has no seed row")
+        val derived = first("integer.derived") ?: fail("derivation has no derived row")
         val cutoffs = window.filter { events[it].kind == "integer.cutoff-source" }.map { events[it].int(0) }.toSet()
         val premises = ArrayList<JsonObject>()
         fun premise(factor: Int, recorded: ReplayRow, label: String): ReplayRow {
@@ -526,7 +548,7 @@ private class SessionReplay(private val capture: JsonObject) {
                     rederived[learned]?.takeIf { it == recorded }
                 }
             }
-            row ?: throw Failure("$label premise from factor $factor is not a $kind row")
+            row ?: fail("$label premise from factor $factor is not a $kind row")
             premises += buildJsonObject {
                 put("factor", factor)
                 put("kind", kind)
@@ -546,19 +568,19 @@ private class SessionReplay(private val capture: JsonObject) {
                     val pivot = event.int(0)
                     val rounding = event.int(3)
                     val reasonIndex = (index + 1 until derived).firstOrNull { events[it].kind == "integer.pivot-row" }
-                        ?: throw Failure("step ${steps.size + 1} has no reason row")
+                        ?: fail("step ${steps.size + 1} has no reason row")
                     val reason = premise(event.int(1), recordedRow(reasonIndex), "step ${steps.size + 1}")
                     val operand = when (rounding) {
                         0 -> reason
                         1 -> ReplayArithmetic.rounded(reason, reason.coefficient(pivot).abs(), model.box)
                             ?.takeIf { it !== reason }
                         2 -> ReplayArithmetic.divided(reason, pivot, model.box,
-                            liveIndex?.let(::liveBox) ?: throw Failure("step ${steps.size + 1} has no live box"))
+                            liveIndex?.let(::liveBox) ?: fail("step ${steps.size + 1} has no live box"))
                             ?.takeIf { it !== reason }
                         else -> null
-                    } ?: throw Failure("step ${steps.size + 1} rounding $rounding does not apply")
+                    } ?: fail("step ${steps.size + 1} rounding $rounding does not apply")
                     val combination = ReplayArithmetic.combine(row, operand, pivot)
-                        ?: throw Failure("step ${steps.size + 1} has no combination at variable $pivot")
+                        ?: fail("step ${steps.size + 1} has no combination at variable $pivot")
                     row = ReplayArithmetic.rounded(combination, ONE, model.box) ?: combination
                     liveIndex = null
                     steps += buildJsonObject {
@@ -569,11 +591,11 @@ private class SessionReplay(private val capture: JsonObject) {
                 }
             }
         }
-        if (steps.isEmpty()) throw Failure("derivation eliminated no endpoint")
-        if (row != recordedRow(derived)) throw Failure("rederived row differs from the derived row")
+        if (steps.isEmpty()) fail("derivation eliminated no endpoint")
+        if (row != recordedRow(derived)) fail("rederived row differs from the derived row")
         val admittedIndex = (stored + 1 until events.size).firstOrNull { events[it].kind == "integer.stored-row" }
-            ?.takeIf { it == stored + 1 } ?: throw Failure("capture has no admitted row")
-        if (row != recordedRow(admittedIndex)) throw Failure("rederived row differs from the admitted row")
+            ?.takeIf { it == stored + 1 } ?: fail("capture has no admitted row")
+        if (row != recordedRow(admittedIndex)) fail("rederived row differs from the admitted row")
         rederived[id] = row
         return buildJsonObject {
             put("row", row.json())
@@ -582,17 +604,18 @@ private class SessionReplay(private val capture: JsonObject) {
         }
     }
 
-    // A selected variable-array Element supplies `result - cell = 0` under the index-equality atom.
+    // A selected variable-array Element supplies `result - cell = 0` under the index-equality atom. Its serialized
+    // payload names `index`, `result` and `vars`, with `indexOffset` defaulting to 1.
     private fun elementRow(factor: Int, recorded: ReplayRow, model: ModelRows): ReplayRow? {
         val element = model.element(factor) ?: return null
-        if (element["arrIsVars"]?.jsonPrimitive?.booleanOrNull != true) return null
         val literal = (0 until events.size).firstOrNull {
             events[it].kind.endsWith(".guard-literal") && events[it].int(0) == recorded.guard
         }?.let { events[it] } ?: return null
-        val index = element["idx"]?.jsonPrimitive?.int ?: return null
+        if (element.flag("real")) return null
+        val index = element["index"]?.jsonPrimitive?.int ?: return null
         val result = element["result"]?.jsonPrimitive?.int ?: return null
-        val offset = element["indexOffset"]?.jsonPrimitive?.int ?: 0
-        val cells = element["arr"]?.jsonArray?.map { it.jsonPrimitive.long } ?: return null
+        val offset = element["indexOffset"]?.jsonPrimitive?.int ?: 1
+        val cells = element["vars"]?.jsonArray?.map { it.jsonPrimitive.long } ?: return null
         // Atom payload: literal, level, integer variable, kind ordinal (EQ is 2) and threshold.
         if (literal.int(2) != index || literal.int(3) != 2 || recorded.guard and 1 != 0) return null
         val cell = cells.getOrNull((literal.data[4].toString().toLong() - offset).toInt())?.toInt() ?: return null
