@@ -12,11 +12,13 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchSolver
+import com.eignex.klause.localsearch.Move
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.solver.Assignment
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.objective.BoundedObjective
-import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.objective.IncrementalObjective
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.objective.ObjectiveBox
 import com.eignex.klause.solver.objective.ObjectiveScorer
@@ -229,31 +231,30 @@ class PortfolioScoredObjectiveTest {
             }
         }
         assertFailsWith<PipelineConfigException> {
-            PortfolioBuilder.buildExplicit(grid, listOf("fjump/fixed"), 0, Kind.COP, Objective(::productScore))
+            PortfolioBuilder.buildExplicit(grid, listOf("fjump/fixed"), 0, Kind.COP,
+                objective = Objective(::productScore))
         }
     }
 
     @Test
     fun `an explicit pool of every local search arm should leave out the linear ones`() {
-        val workers = PortfolioBuilder.buildExplicit(grid, listOf("all"), 1, Kind.COP, Objective(::productScore))
+        val workers = PortfolioBuilder.buildExplicit(grid, listOf("all"), 1, Kind.COP,
+            objective = Objective(::productScore))
 
         assertTrue(workers.any { it.label == "ls/cbls/fixed" } && workers.none { it.label in linearOnly })
         workers.forEach { it.close() }
     }
 
     @Test
-    fun `a linear objective should compose the same pool through either overload`() {
-        val linear = LinearObjective(intCoefficients = longArrayOf(-1, -2))
-        val scenario = PortfolioScenario.sequential(Kind.COP, arms = 16)
+    fun `a linear guide beside a caller score should be rejected`() {
+        val guide = object : IncrementalObjective {
+            override fun evaluate(sample: Sample): Double = productScore(sample)
+            override fun deltaIfApplied(assignment: Assignment, move: Move): Double = 0.0
+        }
 
-        val direct = PortfolioBuilder.build(grid, scenario, linear)
-        val scored = PortfolioBuilder.build(grid, scenario, linear as Objective)
-
-        assertEquals(direct.map { it.label }, scored.map { it.label })
-        assertTrue(direct.any { it.label in linearOnly })
-        direct.forEach { it.close() }
-        val result = Portfolio.thompson(scored).use { it.minimize(ExecutionControl.Never) }
-        assertEquals(-8.0, assertIs<MinimizeResult.Optimal>(result).objective)
+        assertFailsWith<IllegalArgumentException> {
+            PortfolioBuilder.build(grid, PortfolioScenario.sequential(Kind.COP), Objective(::productScore), guide)
+        }
     }
 
     private fun minimize(objective: Objective, scenario: PortfolioScenario): MinimizeResult =
