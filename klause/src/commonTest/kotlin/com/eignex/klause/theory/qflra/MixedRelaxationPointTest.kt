@@ -70,15 +70,12 @@ class MixedRelaxationPointTest {
     }
 
     @Test
-    fun `rows that only look tight together should not be reported as a contradiction`() {
+    fun `a row violated below float tolerance should replace the bound the float optimum rests on`() {
         val near = BigFraction.of(1L, 1_000_000_000L)
         val rows = listOf(exactColumnLower(0, BigFraction.ZERO), exactColumnLower(0, near))
-        val contradictions = ArrayList<RefutedIntegerGuess>()
 
-        recoverRelaxationPoint(
-            1, doubleArrayOf(1e-9), rows, ExecutionControl.Never, onContradiction = contradictions::add,
-        )
+        val point = recoverRelaxationPoint(1, doubleArrayOf(0.0), rows, ExecutionControl.Never)
 
-        assertTrue(contradictions.isEmpty())
+        assertEquals(listOf(near), point)
     }
 }
