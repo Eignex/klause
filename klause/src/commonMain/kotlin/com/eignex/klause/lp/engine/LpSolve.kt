@@ -528,12 +528,15 @@ private fun certifyLpResultWithin(
             return CertifiedLpResult(null, null, null, null, null, false, { null })
         }
         val remembered = counterResults?.read(model, policy)
-        if (remembered != null && claim.satisfiedBy(remembered) && !stopped()) {
+        val belowTarget = claim == LpClaim.BOUND && boundTarget != null &&
+            remembered?.bound?.let { it.value < boundTarget } == true
+        if (remembered != null && claim.satisfiedBy(remembered) && !belowTarget && !stopped()) {
             return CertifiedLpResult(result, remembered.bound, remembered.witness, null, null,
                 model.hasIntegralObjective(), { null }, certificationReused = true)
         }
         if (result != null && claim == LpClaim.BOUND) {
-            val direct = certifyLpBound(model, result.duals, observer, policy, cancellation)
+            val direct = remembered?.bound
+                ?: certifyLpBound(model, result.duals, observer, policy, cancellation)
                 ?: (solver as? ComponentLpSolverCapability)?.exactBound(observer, policy)
             val targeted = certifyLpBoundAtTarget(
                 model, result, direct, boundTarget, reconstructionLimits, cancellation, observer, policy,
@@ -543,7 +546,7 @@ private fun certifyLpResultWithin(
                     observer, policy, result.basis)
             } else
                 null
-            val certified = CertifiedLpResult(result, targeted ?: checked?.bound, null, null, null,
+            val certified = CertifiedLpResult(result, targeted ?: checked?.bound, remembered?.witness, null, null,
                 model.hasIntegralObjective(), { null }, reconstruction = checked?.metrics)
             if (!stopped()) counterResults?.remember(model, certified, policy)
             return if (stopped()) CertifiedLpResult(null, null, null, null, null, false, { null }) else certified
