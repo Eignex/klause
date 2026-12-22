@@ -74,6 +74,7 @@ internal class PolynomialQuadraticLifting(
     private fun power(base: Affine, degree: Int): Affine {
         if (degree == 0) return Affine(BigFraction.ONE)
         if (degree == 1) return base
+        if (base.coefficients.isEmpty()) return Affine(constantRationalPower(base.constant, degree, stop))
         var remaining = degree
         var factor = coordinate(base)
         var result: Int? = null

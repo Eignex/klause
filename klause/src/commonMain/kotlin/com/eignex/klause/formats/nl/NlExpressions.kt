@@ -20,11 +20,14 @@ import com.eignex.klause.lowering.PolynomialRealLowering.Companion.equivalent
 import com.eignex.klause.lowering.PolynomialRealLowering.Companion.negate
 import com.eignex.klause.lowering.PolynomialRealLowering.Companion.not
 import com.eignex.klause.lowering.PolynomialRealLowering.Companion.or
-import com.eignex.klause.lowering.PolynomialRealLowering.Companion.power
 import com.eignex.klause.lowering.PolynomialRealLowering.Companion.product
 import com.eignex.klause.lowering.PolynomialRealLowering.Companion.rational
 import com.eignex.klause.lowering.PolynomialRealLowering.Companion.relation
 import com.eignex.klause.lowering.PolynomialRealLowering.Companion.sum
+import com.eignex.klause.lowering.PolynomialSourceRepresentationDeclined
+import com.eignex.klause.lowering.constantRationalPower
+import com.eignex.klause.lowering.polynomialSourceCheckpoint
+import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.bigIntOf
@@ -36,13 +39,12 @@ import com.eignex.util.numbers.unaryMinus
 private typealias Frame = NlExpressionFrame<LocatedValue>
 
 internal class NlExpressions(
-    private val lines: NlRecords,
     private val exact: Boolean,
     private val declarations: Int,
-    private val coordinateLimit: Int,
     private val lowering: PolynomialRealLowering,
     private val functions: FunctionSourceLowering,
     private val commonValue: (Int) -> NlExpressionValue.Number?,
+    private val cancellation: ExecutionControl,
 ) {
     private var hasNativeFunctions = false
     private val pi by lazy(LazyThreadSafetyMode.NONE) {
@@ -74,7 +76,6 @@ internal class NlExpressions(
             isProvablyNonnegative(expression.base, variables)
         is PolynomialExpression.Sum -> expression.operands.all { isProvablyNonnegative(it, variables) }
         is PolynomialExpression.Product -> expression.operands.all { isProvablyNonnegative(it, variables) }
-        else -> false
     }
 
     fun numericalDefinition(domain: PolynomialRealFormula): NlNumericalDefinition? = numericalDefinitions[domain]
@@ -91,47 +92,194 @@ internal class NlExpressions(
         orders[expression] = argument
     }
 
-    fun number(): NlExpressionValue.Number = read().numberValue()
+    fun number(root: NlSyntaxExpr): NlExpressionValue.Number = lower(root).numberValue()
 
-    fun condition(): NlExpressionValue.Condition {
-        val value = read()
+    fun condition(root: NlSyntaxExpr): NlExpressionValue.Condition {
+        val value = lower(root)
         return NlExpressionValue.Condition(value.condition(), value.domain)
     }
 
-    private fun read(): LocatedValue = lines.readExpression(
-        arity = { line, opcode ->
-            line.size(1)
-            if (opcode == null) line.error("expected an NL operation number")
-            lines.operandCount(opcode, validate = true) ?: line.error("unsupported NL operation $opcode")
-        },
-        leaf = { line, _ -> leaf(line) },
-        operation = { frame -> LocatedValue(frame.line, evaluate(frame)) },
-    )
+    fun affineConstant(value: NlExpressionValue.Number): BigFraction? =
+        if (value.domain == TRUE) constantRational(value.expression) else null
 
-    private fun leaf(line: NlLine): LocatedValue {
-        line.size(1)
-        val value = when (line.tag) {
-            'n', 's', 'l' -> {
-                if (line.tag != 'n' && line.fields.first().substring(1).toLongOrNull() == null) {
-                    line.error("invalid integral NL constant")
+    private fun lower(root: NlSyntaxExpr): LocatedValue {
+        val stack = ArrayDeque<Pair<NlSyntaxExpr, Boolean>>()
+        val values = ArrayDeque<LocatedValue>()
+        stack.addLast(root to false)
+        while (stack.isNotEmpty()) {
+            cancellation.polynomialSourceCheckpoint(1L)
+            val (node, combine) = stack.removeLast()
+            when (node) {
+                is NlSyntaxExpr.Const -> {
+                    val value = NlExpressionValue.Number(
+                        constant(node.value),
+                        negativeZero = PolynomialRealFormula.Constant(node.negativeZero),
+                    )
+                    values.addLast(LocatedValue(node.line, value))
                 }
-                val value = line.taggedFraction(exact)
-                val negativeZero = value.isZero && line.taggedNegative()
-                NlExpressionValue.Number(constant(value), negativeZero = PolynomialRealFormula.Constant(negativeZero))
-            }
 
-            'v' -> {
-                val id = line.recordIndex(coordinateLimit)
-                val coordinate = PolynomialExpression.Variable(SourceRealId(id))
-                if (id < declarations) NlExpressionValue.Number(coordinate) else {
-                    val common = commonValue(id) ?: line.error("undefined NL common expression $id")
-                    if (exact) common else NlExpressionValue.Number(coordinate, negativeZero = common.negativeZero)
+                is NlSyntaxExpr.Var -> {
+                    val coordinate = PolynomialExpression.Variable(SourceRealId(node.id))
+                    val value = if (node.id < declarations) NlExpressionValue.Number(coordinate) else {
+                        val common = commonValue(node.id)
+                            ?: node.line.error("undefined NL common expression ${node.id}")
+                        if (exact) common else NlExpressionValue.Number(coordinate, negativeZero = common.negativeZero)
+                    }
+                    values.addLast(LocatedValue(node.line, value))
+                }
+
+                is NlSyntaxExpr.Op -> {
+                    if (!combine && node.operands.isNotEmpty()) {
+                        stack.addLast(node to true)
+                        for (operand in node.operands.asReversed()) stack.addLast(operand to false)
+                    } else {
+                        val frame = NlExpressionFrame<LocatedValue>(node.line, node.opcode, node.operands.size)
+                        val operands = arrayOfNulls<LocatedValue>(node.operands.size)
+                        for (index in node.operands.lastIndex downTo 0) operands[index] = values.removeLast()
+                        for (operand in operands) frame.values.add(checkNotNull(operand))
+                        values.addLast(LocatedValue(node.line, evaluate(frame)))
+                    }
                 }
             }
-
-            else -> line.error("unsupported NL expression '${line.tag}'")
         }
-        return LocatedValue(line, value)
+        return values.removeLast()
+    }
+
+    // Evaluates constant-only expressions lazily for constant-sensitive positions (exponents, divisors,
+    // piecewise slopes/breakpoints) under the caller's execution control.
+    private fun constantRational(expression: PolynomialExpression): BigFraction? {
+        if (expression is PolynomialExpression.Constant) {
+            return BigFraction.of(expression.numerator, expression.denominator)
+        }
+        val pending = ArrayDeque<Pair<PolynomialExpression, Boolean>>()
+        val evaluated = HashMap<PolynomialExpression, BigFraction>()
+        pending.addLast(expression to false)
+        while (pending.isNotEmpty()) {
+            cancellation.polynomialSourceCheckpoint(1L)
+            val (node, combine) = pending.removeLast()
+            if (node in evaluated) continue
+            when (node) {
+                is PolynomialExpression.Variable -> return null
+                is PolynomialExpression.Constant ->
+                    evaluated[node] = BigFraction.of(node.numerator, node.denominator)
+
+                is PolynomialExpression.Power -> {
+                    if (!combine) {
+                        pending.addLast(node to true)
+                        pending.addLast(node.base to false)
+                    } else {
+                        evaluated[node] = constantRationalPower(
+                            evaluated.getValue(node.base), node.exponent, cancellation,
+                        )
+                    }
+                }
+
+                is PolynomialExpression.Sum -> {
+                    if (!combine) {
+                        pending.addLast(node to true)
+                        for (operand in node.operands.asReversed()) pending.addLast(operand to false)
+                    } else {
+                        var total = BigFraction.ZERO
+                        for (operand in node.operands) {
+                            val next = evaluated.getValue(operand)
+                            val bits = maxOf(total.maxBitLength(), next.maxBitLength()).toLong()
+                            cancellation.polynomialSourceCheckpoint(maxOf(1L, bits / Long.SIZE_BITS))
+                            total += next
+                        }
+                        evaluated[node] = total
+                    }
+                }
+
+                is PolynomialExpression.Product -> {
+                    if (!combine) {
+                        pending.addLast(node to true)
+                        for (operand in node.operands.asReversed()) pending.addLast(operand to false)
+                    } else {
+                        var total = BigFraction.ONE
+                        for (operand in node.operands) {
+                            val next = evaluated.getValue(operand)
+                            val bits = total.maxBitLength().toLong() + next.maxBitLength().toLong()
+                            if (bits > Int.MAX_VALUE) {
+                                throw PolynomialSourceRepresentationDeclined(
+                                    "constant NL product exceeds representable bit width",
+                                )
+                            }
+                            cancellation.polynomialSourceCheckpoint(maxOf(1L, bits / Long.SIZE_BITS))
+                            total *= next
+                        }
+                        evaluated[node] = total
+                    }
+                }
+            }
+        }
+        return evaluated[expression]
+    }
+
+    // Determines the sign of constant expressions without expanding large powers unless a sum cancels.
+    private fun constantSignum(expression: PolynomialExpression): Int? {
+        if (expression is PolynomialExpression.Constant) return expression.numerator.signum()
+        val pending = ArrayDeque<Pair<PolynomialExpression, Boolean>>()
+        val signs = HashMap<PolynomialExpression, Int>()
+        pending.addLast(expression to false)
+        while (pending.isNotEmpty()) {
+            cancellation.polynomialSourceCheckpoint(1L)
+            val (node, combine) = pending.removeLast()
+            if (node in signs) continue
+            when (node) {
+                is PolynomialExpression.Variable -> return null
+                is PolynomialExpression.Constant -> signs[node] = node.numerator.signum()
+
+                is PolynomialExpression.Power -> {
+                    if (!combine) {
+                        pending.addLast(node to true)
+                        pending.addLast(node.base to false)
+                    } else {
+                        val baseSign = signs.getValue(node.base)
+                        signs[node] = when {
+                            node.exponent == 0 -> 1
+                            baseSign == 0 -> 0
+                            baseSign > 0 || (node.exponent and 1) == 0 -> 1
+                            else -> -1
+                        }
+                    }
+                }
+
+                is PolynomialExpression.Product -> {
+                    if (!combine) {
+                        pending.addLast(node to true)
+                        for (operand in node.operands.asReversed()) pending.addLast(operand to false)
+                    } else {
+                        var sign = 1
+                        for (operand in node.operands) {
+                            sign *= signs.getValue(operand)
+                            if (sign == 0) break
+                        }
+                        signs[node] = sign
+                    }
+                }
+
+                is PolynomialExpression.Sum -> {
+                    if (!combine) {
+                        pending.addLast(node to true)
+                        for (operand in node.operands.asReversed()) pending.addLast(operand to false)
+                    } else {
+                        var combined = 0
+                        var mixed = false
+                        for (operand in node.operands) {
+                            val next = signs.getValue(operand)
+                            if (next == 0) continue
+                            if (combined == 0) combined = next
+                            else if (combined != next) {
+                                mixed = true
+                                break
+                            }
+                        }
+                        signs[node] = if (!mixed) combined else (constantRational(node)?.signum() ?: return null)
+                    }
+                }
+            }
+        }
+        return signs[expression]
     }
 
     private fun evaluate(frame: Frame): NlExpressionValue {
@@ -166,12 +314,14 @@ internal class NlExpressions(
         fun operand(index: Int) = frame.values[index].numberValue()
         return when (frame.opcode) {
             0 -> nlAllSigns(listOf(operand(0).negativeZero, operand(1).negativeZero))
-            1, 6 -> nlAllSigns(listOf(operand(0).negativeZero, operand(1).negatedZero()))
-            2 -> nlSignedZero(nlIsZero(result), operand(0), operand(1))
-            3 -> nlSignedZero(nlIsZero(operand(0).expression), operand(0), operand(1))
+            1, 6 -> nlAllSigns(listOf(operand(0).negativeZero, operand(1).negatedZero(::constantSignum)))
+            2 -> nlSignedZero(nlIsZero(result, ::constantSignum), operand(0), operand(1), ::constantSignum)
+            3 -> nlSignedZero(
+                nlIsZero(operand(0).expression, ::constantSignum), operand(0), operand(1), ::constantSignum,
+            )
             5 -> powerNegativeZero(operand(0), operand(1).expression)
             11, 12 -> extremumNegativeZero(frame.values, result)
-            16 -> operand(0).negatedZero()
+            16 -> operand(0).negatedZero(::constantSignum)
             35 -> nlSelectZeroSign(frame.values[0].condition(), operand(1).negativeZero, operand(2).negativeZero)
             15, 37, 38, 39, 40, 41, 49, 51 -> operand(0).negativeZero
             64 -> null
@@ -184,7 +334,7 @@ internal class NlExpressions(
         exponent: PolynomialExpression,
     ): PolynomialRealFormula? {
         if (base.negativeZero == FALSE) return FALSE
-        val degree = rational(exponent) ?: return null
+        val degree = constantRational(exponent) ?: return null
         if (!degree.isInteger || degree.signum() <= 0 || degree.num.rem(bigIntOf(2L)).isZero()) return FALSE
         return base.negativeZero
     }
@@ -209,7 +359,7 @@ internal class NlExpressions(
             1 -> sum(listOf(number(0), negate(number(1))))
             2 -> product(listOf(number(0), number(1)))
             16 -> negate(number(0))
-            82 -> power(number(0), 2)
+            82 -> PolynomialExpression.Power(number(0), 2)
 
             else -> frame.line.error("unsupported numeric NL operation ${frame.opcode}")
         }
@@ -219,28 +369,30 @@ internal class NlExpressions(
         val base = frame.values[0].number()
         val exponent = frame.values[1].number()
         val domain = frame.eagerDomain()
-        val fixedBase = rational(base)
-        val fixedExponent = rational(exponent)
+        val fixedExponent = constantRational(exponent)
         if (fixedExponent == null) {
+            val fixedBase = constantRational(base)
             if (fixedBase != null) return fixedBasePower(frame, fixedBase, exponent, domain)
             variablePowerBases += frame.line to base
             return variablePower(base, exponent, domain)
         }
+        val fixedBase = rational(base)
         val negative = fixedExponent.signum() < 0
         val numerator = if (negative) -fixedExponent.num else fixedExponent.num
         if (fixedExponent.isZero || fixedBase == BigFraction.ONE) return NlExpressionValue.Number(ONE, domain)
         if (fixedBase?.isZero == true) return NlExpressionValue.Number(ZERO, if (negative) FALSE else domain)
         if (fixedExponent.isInteger) {
-            val raised = sourcePower(base, numerator, foldConstant = true)
+            val raised = sourcePower(base, numerator)
             val defined = and(listOf(domain, raised.domain))
             return if (negative) divide(ONE, raised.expression, defined)
             else NlExpressionValue.Number(raised.expression, defined)
         }
-        if (fixedBase != null && fixedBase.signum() < 0) return NlExpressionValue.Number(ZERO, FALSE)
+        val evaluatedBase = fixedBase ?: constantRational(base)
+        if (evaluatedBase != null && evaluatedBase.signum() < 0) return NlExpressionValue.Number(ZERO, FALSE)
         if (!exact) {
             if (fixedExponent.denominatorLongOrNull() == 2L) {
                 val root = squareRoot(NlExpressionValue.Number(base, domain))
-                val raised = sourcePower(root.expression, numerator, foldConstant = true)
+                val raised = sourcePower(root.expression, numerator)
                 val defined = and(listOf(root.domain, raised.domain))
                 return if (negative) divide(ONE, raised.expression, defined)
                 else NlExpressionValue.Number(raised.expression, defined)
@@ -303,7 +455,6 @@ internal class NlExpressions(
     private fun sourcePower(
         base: PolynomialExpression,
         exponent: BigInt,
-        foldConstant: Boolean = false,
     ): NlExpressionValue.Number {
         fun node(value: PolynomialExpression, degree: Int): PolynomialExpression = when (degree) {
             0 -> ONE
@@ -312,11 +463,19 @@ internal class NlExpressions(
         }
         val digits = exponent.toString()
         digits.toIntOrNull()?.let { degree ->
-            return NlExpressionValue.Number(if (foldConstant) power(base, degree) else node(base, degree))
+            return NlExpressionValue.Number(node(base, degree))
         }
         if (!exact) {
             var value: PolynomialExpression = ONE
-            for (digit in digits) value = product(listOf(node(value, 10), node(base, digit.digitToInt())))
+            for (digit in digits) {
+                val tenPower = node(value, 10)
+                val factor = node(base, digit.digitToInt())
+                value = when {
+                    tenPower === ONE -> factor
+                    factor === ONE -> tenPower
+                    else -> PolynomialExpression.Product(listOf(tenPower, factor))
+                }
+            }
             return NlExpressionValue.Number(value)
         }
         val links = ArrayList<PolynomialRealFormula>()
@@ -327,7 +486,14 @@ internal class NlExpressions(
         else linked(base)
         var accumulated: PolynomialExpression = ONE
         for (digit in digits) {
-            accumulated = linked(product(listOf(node(accumulated, 10), node(operand, digit.digitToInt()))))
+            val tenPower = node(accumulated, 10)
+            val factor = node(operand, digit.digitToInt())
+            val combined = when {
+                tenPower === ONE -> factor
+                factor === ONE -> tenPower
+                else -> PolynomialExpression.Product(listOf(tenPower, factor))
+            }
+            accumulated = linked(combined)
         }
         return NlExpressionValue.Number(accumulated, and(links))
     }
@@ -337,7 +503,7 @@ internal class NlExpressions(
         denominator: PolynomialExpression,
         operandsDomain: PolynomialRealFormula,
     ): NlExpressionValue.Number {
-        val divisor = rational(denominator)
+        val divisor = constantRational(denominator)
         if (divisor != null) {
             if (!divisor.isZero) {
                 return NlExpressionValue.Number(
@@ -387,12 +553,12 @@ internal class NlExpressions(
 
     private fun squareRoot(operand: NlExpressionValue.Number): NlExpressionValue.Number {
         val argument = operand.expression
-        val constantSign = rational(argument)?.signum()
+        val constantSign = constantRational(argument)?.signum()
         if (constantSign == 0) return NlExpressionValue.Number(ZERO, operand.domain)
         if (exact && constantSign != null && constantSign < 0) return NlExpressionValue.Number(ZERO, FALSE)
         val root = functions.auxiliaryReal()
         val sign = relation(root, PolynomialRelation.GE, ZERO)
-        val link = relation(power(root, 2), PolynomialRelation.EQ, argument)
+        val link = relation(PolynomialExpression.Power(root, 2), PolynomialRelation.EQ, argument)
         if (!exact) {
             val rootDomain = and(listOf(sign, link))
             numericalDefinitions[rootDomain] = NlNumericalDefinition.PrincipalRoot(root.id.index, argument)
@@ -415,13 +581,13 @@ internal class NlExpressions(
     private fun twoArgumentArctangent(frame: Frame): NlExpressionValue.Number {
         val y = frame.values[0].numberValue()
         val x = frame.values[1].numberValue()
-        val xZero = nlIsZero(x.expression)
-        val yZero = nlIsZero(y.expression)
-        val xNegative = if (yZero == FALSE) nlIsNegative(x.expression) else {
-            x.signBit() ?: frame.line.error("cannot determine the zero sign of the atan2 abscissa")
+        val xZero = nlIsZero(x.expression, ::constantSignum)
+        val yZero = nlIsZero(y.expression, ::constantSignum)
+        val xNegative = if (yZero == FALSE) nlIsNegative(x.expression, ::constantSignum) else {
+            x.signBit(::constantSignum) ?: frame.line.error("cannot determine the zero sign of the atan2 abscissa")
         }
-        val yNegative = if (xNegative == FALSE) nlIsNegative(y.expression) else {
-            y.signBit() ?: frame.line.error("cannot determine the zero sign of the atan2 ordinate")
+        val yNegative = if (xNegative == FALSE) nlIsNegative(y.expression, ::constantSignum) else {
+            y.signBit(::constantSignum) ?: frame.line.error("cannot determine the zero sign of the atan2 ordinate")
         }
         val domain = frame.eagerDomain()
         val negativeZero = nlAllSigns(listOf(y.negativeZero, not(xNegative)))
@@ -526,7 +692,7 @@ internal class NlExpressions(
             val numerator = sum(listOf(ONE, argument))
             val divisor = sum(listOf(ONE, negate(argument)))
             if (!exact) {
-                val value = rational(argument)
+                val value = constantRational(argument)
                 if (value != null && (value <= BigFraction.MINUS_ONE || value >= BigFraction.ONE)) {
                     return NlExpressionValue.Number(ZERO, numericalDomain(FALSE, operand.domain))
                 }
@@ -546,7 +712,7 @@ internal class NlExpressions(
         val acosh = frame.opcode == 52
         if (!exact) return if (acosh) numericalInverseHyperbolicCosine(operand)
         else numericalInverseHyperbolicSine(operand)
-        val radicand = sum(listOf(power(argument, 2), if (acosh) negate(ONE) else ONE))
+        val radicand = sum(listOf(PolynomialExpression.Power(argument, 2), if (acosh) negate(ONE) else ONE))
         val domain = if (acosh) and(listOf(operand.domain, relation(argument, PolynomialRelation.GE, ONE)))
         else operand.domain
         val root = squareRoot(NlExpressionValue.Number(radicand, domain))
@@ -561,7 +727,7 @@ internal class NlExpressions(
     // Factoring the scaled radicand keeps it finite and includes the endpoint one.
     private fun numericalInverseHyperbolicCosine(operand: NlExpressionValue.Number): NlExpressionValue.Number {
         val argument = operand.expression
-        val valid = rational(argument)?.let { PolynomialRealFormula.Constant(it >= BigFraction.ONE) }
+        val valid = constantRational(argument)?.let { PolynomialRealFormula.Constant(it >= BigFraction.ONE) }
             ?: relation(argument, PolynomialRelation.GE, ONE)
         val domain = numericalDomain(valid, operand.domain)
         if (valid == FALSE) return NlExpressionValue.Number(ZERO, domain)
@@ -610,7 +776,7 @@ internal class NlExpressions(
             numericalDefinitions[link] = NlNumericalDefinition.Logarithm(result.id.index, argument)
             return NlExpressionValue.Number(result, and(listOf(operand.domain, link)))
         }
-        val positive = rational(argument)?.let { PolynomialRealFormula.Constant(it.signum() > 0) }
+        val positive = constantRational(argument)?.let { PolynomialRealFormula.Constant(it.signum() > 0) }
             ?: relation(argument, PolynomialRelation.GT, ZERO)
         // A dormant graph node must leave all constraints on its operands to their active consumers.
         val safeArgument = lowering.conditional(positive, argument, ONE)
@@ -621,7 +787,7 @@ internal class NlExpressions(
     private fun piecewise(frame: Frame): NlExpressionValue.Number {
         val input = frame.values.last().number() as? PolynomialExpression.Variable
             ?: frame.line.error("NL piecewise-linear terms require a variable operand")
-        fun coefficient(index: Int): BigFraction = rational(frame.values[index].number())
+        fun coefficient(index: Int): BigFraction = constantRational(frame.values[index].number())
             ?: frame.line.error("NL slopes and breakpoints must be constant")
         var previousSlope = coefficient(0)
         var previousBreak: BigFraction? = null
@@ -822,9 +988,7 @@ internal sealed interface NlExpressionValue {
         override val domain: PolynomialRealFormula = TRUE,
         // Null means the sign at zero cannot be encoded for a consumer that distinguishes it.
         val negativeZero: PolynomialRealFormula? = FALSE,
-    ) : NlExpressionValue {
-        fun affineConstant(): BigFraction? = if (domain == TRUE) rational(expression) else null
-    }
+    ) : NlExpressionValue
 
     data class Condition(val formula: PolynomialRealFormula, override val domain: PolynomialRealFormula) :
         NlExpressionValue

@@ -58,7 +58,7 @@ internal class NlPolynomialModel(
         objective: PolynomialExpression?,
         sense: ObjectiveSense?,
         semantics: EffectiveSourceSemantics,
-    ): AmplNlModel {
+    ): NlLoweredSource {
         val objectiveSpec = objective?.let { expression ->
             val term = QuadraticVariable.Real(SourceRealId(reals.size))
             defineObjective(expression)
@@ -70,7 +70,7 @@ internal class NlPolynomialModel(
         } else {
             NonlinearIntegerProblem(formula, lowering.realCount, 0, integers, reals, emptyMap(), semantics)
         }
-        return AmplNlModel(source, declarations.size, objectiveSpec, sense)
+        return NlLoweredSource(source, objectiveSpec, sense)
     }
 
     fun finishFunctions(
@@ -79,7 +79,7 @@ internal class NlPolynomialModel(
         semantics: EffectiveSourceSemantics,
         functions: FunctionSourceLowering,
         objectiveOrder: PolynomialExpression?,
-    ): AmplNlModel {
+    ): NlLoweredSource {
         // The native optimizer can bound its objective coordinate while the formula checks the function value.
         val cost = objective?.let { functions.expression(defineObjective(it)) }
         val source = TranscendentalProblem(
@@ -87,7 +87,7 @@ internal class NlPolynomialModel(
             cost, sense ?: ObjectiveSense.MINIMIZE, semantics, auxiliaryCount = functions.auxiliaryCount,
             objectiveOrder = objectiveOrder?.let(functions::expression),
         )
-        return AmplNlModel(source, declarations.size, null, sense)
+        return NlLoweredSource(source, null, sense)
     }
 
     private fun defineObjective(expression: PolynomialExpression): PolynomialExpression {

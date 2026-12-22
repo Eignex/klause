@@ -15,21 +15,32 @@ import com.eignex.util.numbers.BigFraction
 private val FALSE = PolynomialRealFormula.Constant(false)
 private val ZERO = constant(BigFraction.ZERO)
 
-internal fun nlIsZero(value: PolynomialExpression): PolynomialRealFormula =
-    rational(value)?.let { PolynomialRealFormula.Constant(it.isZero) } ?: relation(value, PolynomialRelation.EQ, ZERO)
+internal fun nlIsZero(
+    value: PolynomialExpression,
+    constantSign: (PolynomialExpression) -> Int? = { rational(it)?.signum() },
+): PolynomialRealFormula =
+    constantSign(value)?.let { PolynomialRealFormula.Constant(it == 0) }
+        ?: relation(value, PolynomialRelation.EQ, ZERO)
 
-internal fun nlIsNegative(value: PolynomialExpression): PolynomialRealFormula =
-    rational(value)?.let { PolynomialRealFormula.Constant(it.signum() < 0) }
+internal fun nlIsNegative(
+    value: PolynomialExpression,
+    constantSign: (PolynomialExpression) -> Int? = { rational(it)?.signum() },
+): PolynomialRealFormula =
+    constantSign(value)?.let { PolynomialRealFormula.Constant(it < 0) }
         ?: relation(value, PolynomialRelation.LT, ZERO)
 
-internal fun NlExpressionValue.Number.signBit(): PolynomialRealFormula? {
-    val sign = rational(expression)?.signum()
+internal fun NlExpressionValue.Number.signBit(
+    constantSign: (PolynomialExpression) -> Int? = { rational(it)?.signum() },
+): PolynomialRealFormula? {
+    val sign = constantSign(expression)
     if (sign != null && sign != 0) return PolynomialRealFormula.Constant(sign < 0)
-    return negativeZero?.let { or(listOf(nlIsNegative(expression), it)) }
+    return negativeZero?.let { or(listOf(nlIsNegative(expression, constantSign), it)) }
 }
 
-internal fun NlExpressionValue.Number.negatedZero(): PolynomialRealFormula? =
-    nlAllSigns(listOf(nlIsZero(expression), negativeZero?.let(::not)))
+internal fun NlExpressionValue.Number.negatedZero(
+    constantSign: (PolynomialExpression) -> Int? = { rational(it)?.signum() },
+): PolynomialRealFormula? =
+    nlAllSigns(listOf(nlIsZero(expression, constantSign), negativeZero?.let(::not)))
 
 internal fun nlAllSigns(signs: List<PolynomialRealFormula?>): PolynomialRealFormula? {
     if (FALSE in signs) return FALSE
@@ -52,9 +63,10 @@ internal fun nlSignedZero(
     zero: PolynomialRealFormula,
     left: NlExpressionValue.Number,
     right: NlExpressionValue.Number,
+    constantSign: (PolynomialExpression) -> Int? = { rational(it)?.signum() },
 ): PolynomialRealFormula? {
     if (zero == FALSE) return FALSE
-    val first = left.signBit() ?: return null
-    val second = right.signBit() ?: return null
+    val first = left.signBit(constantSign) ?: return null
+    val second = right.signBit(constantSign) ?: return null
     return and(listOf(zero, not(equivalent(first, second))))
 }

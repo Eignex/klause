@@ -1,17 +1,28 @@
 package com.eignex.klause.formats.nl
 
 import com.eignex.klause.formats.FormatException
+import com.eignex.klause.formats.MipPreparedMetadata
 import com.eignex.klause.ir.EffectiveSourceSemantics
+import com.eignex.klause.ir.LinearSourceProblem
+import com.eignex.klause.ir.NonlinearIntegerProblem
 import com.eignex.klause.ir.NumericAuthority
 import com.eignex.klause.ir.ObjectiveSense
+import com.eignex.klause.ir.PolynomialRealProblem
+import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.QuadraticObjectiveSpec
-import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.ir.SourceSemanticsOwner
+import com.eignex.klause.ir.TranscendentalProblem
 import com.eignex.klause.ir.numericalOptimalityTolerance
 import com.eignex.klause.ir.numericalSourceTolerance
+import com.eignex.klause.lowering.PolynomialSourceInterrupted
+import com.eignex.klause.lowering.PolynomialSourceRepresentationDeclined
+import com.eignex.klause.solver.pipeline.DeferredSource
+import com.eignex.klause.solver.pipeline.DeferredSourceOutcome
+import com.eignex.klause.solver.pipeline.SourceAttachment
+import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.io.ByteSource
 import com.eignex.util.io.CharSource
@@ -28,23 +39,92 @@ val amplNlSemantics: SourceSemantics = SourceSemantics(
     optimalityTolerance = numericalOptimalityTolerance,
 )
 
-/** Captured source and objective for an AMPL NL model. */
-class AmplNlModel internal constructor(
-    /** Captured model and declaration interpretation. */
+internal class NlLoweredSource(
     val source: SourceSemanticsOwner,
-    /** Count of coordinates in the NL file's variable block. */
-    val variableCount: Int,
-    /** Objective over a polynomial source. Linear sources capture their objective directly. */
     val objective: QuadraticObjectiveSpec?,
-    /** Source optimization direction, or null for a satisfaction model. */
     val sense: ObjectiveSense?,
-) {
-    /** Whether the source is a polynomial model under a positive feasibility tolerance. */
-    val isNumericalPolynomial: Boolean get() = source is NlNumericalPolynomialSource
+)
 
-    /** Capture the lifted numerical source, returning null if absent or [cancellation] stops lowering. */
-    fun toNumericalPolynomialSource(cancellation: ExecutionControl = ExecutionControl.Never): QuadraticSourceProblem? =
-        (source as? NlNumericalPolynomialSource)?.capture(cancellation)
+/** Parsed AMPL NL syntax awaiting budgeted lowering into a solver source. */
+class AmplNlModel internal constructor(
+    private val document: NlSyntaxDocument,
+) : DeferredSource {
+    /** Effective interpretation captured for the full input. */
+    override val semantics: EffectiveSourceSemantics get() = document.semantics
+
+    /** Count of coordinates in the NL file's variable block. */
+    val variableCount: Int get() = document.header.variables
+
+    /** Source optimization direction, or null for a satisfaction model. */
+    val sense: ObjectiveSense? get() = document.objectiveSense
+
+    /** Source optimization direction, or null for a satisfaction model. */
+    override val embeddedObjectiveSense: ObjectiveSense? get() = document.objectiveSense
+
+    override fun prepare(
+        settings: ProblemSettings,
+        cancellation: ExecutionControl,
+        boundCancellation: ExecutionControl,
+    ): DeferredSourceOutcome {
+        if (cancellation()) return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
+        return try {
+            val lowered = NlLowerer(document, cancellation).lower()
+            when (val captured = lowered.source) {
+                is NlNumericalPolynomialSource -> {
+                    val quadratic = captured.capture(cancellation)
+                        ?: return DeferredSourceOutcome.Declined(
+                            if (cancellation()) TerminationReason.Cancelled else TerminationReason.Unsupported,
+                        )
+                    DeferredSourceOutcome.Ready(
+                        attachment = SourceAttachment(quadratic, settings),
+                        metadata = MipPreparedMetadata(emptyList()),
+                    )
+                }
+
+                is LinearSourceProblem -> DeferredSourceOutcome.Ready(
+                    attachment = SourceAttachment(captured, settings),
+                    metadata = MipPreparedMetadata(emptyList()),
+                )
+
+                is PolynomialRealProblem -> DeferredSourceOutcome.Ready(
+                    attachment = SourceAttachment(captured, settings),
+                    quadraticObjective = lowered.objective,
+                    sense = lowered.sense,
+                    metadata = MipPreparedMetadata(
+                        rowNames = emptyList(),
+                        functionColumnNames = List(variableCount) { "x$it" },
+                        analytic = true,
+                    ),
+                )
+
+                is NonlinearIntegerProblem -> DeferredSourceOutcome.Ready(
+                    attachment = SourceAttachment(captured, settings),
+                    quadraticObjective = lowered.objective,
+                    sense = lowered.sense,
+                    metadata = MipPreparedMetadata(
+                        rowNames = emptyList(),
+                        functionColumnNames = List(variableCount) { "x$it" },
+                        analytic = true,
+                    ),
+                )
+
+                is TranscendentalProblem -> DeferredSourceOutcome.Ready(
+                    attachment = SourceAttachment(captured, settings),
+                    metadata = MipPreparedMetadata(
+                        rowNames = emptyList(),
+                        functionColumnNames = List(variableCount) { "x$it" },
+                        analytic = true,
+                    ),
+                )
+
+                else -> error("unknown NL source type")
+            }
+        } catch (_: PolynomialSourceInterrupted) {
+            DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
+        } catch (declined: PolynomialSourceRepresentationDeclined) {
+            DeferredSourceOutcome.Declined(TerminationReason.RepresentationDeclined, declined.message)
+        }
+    }
 }
 
 /** Reads affine and polynomial models in ASCII and IEEE binary AMPL NL representations. */
@@ -89,7 +169,7 @@ object AmplNl {
 
     private fun parse(input: NlInput, overrides: SemanticOverrides): AmplNlModel {
         val semantics = semantics(overrides, binary = input.header.binary != null)
-        return NlReader(input.records, input.header, semantics).read()
+        return AmplNlModel(NlReader(input.records, input.header, semantics).read())
     }
 
     private fun semantics(overrides: SemanticOverrides, binary: Boolean): EffectiveSourceSemantics {
