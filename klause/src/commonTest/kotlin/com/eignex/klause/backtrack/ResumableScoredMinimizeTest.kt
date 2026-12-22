@@ -207,17 +207,15 @@ class ResumableScoredMinimizeTest : RuntimeInitializedTest() {
     }
 
     @Test
-    fun `an exact bound should prove the optimum without scoring every assignment`() {
-        var scored = 0
+    fun `an exact bound should prove the optimum of a domain the decision limit cannot cover`() {
+        val problem = Problem(0, 1, arrayOf(IntDomain(0, 1_000_000)), emptyArray()).bake()
         val objective = object : WideScore() {
-            override fun evaluateExact(sample: Sample): BigFraction = super.evaluateExact(sample).also { scored++ }
             override fun exactLowerBound(box: ObjectiveBox): BigFraction = exact(box.intLowerBound(0))
         }
 
-        val result = BacktrackSolver(grid).minimize(objective, inOrder)
+        val result = BacktrackSolver(problem).minimize(objective, inOrder.copy(maxDecisions = 100))
 
         assertEquals(objective.exact(0L), assertIs<MinimizeResult.Optimal>(result).exactObjective)
-        assertEquals(1, scored)
     }
 
     @Test
