@@ -103,17 +103,21 @@ internal class ReifiedCumulativeInvariant(
         for (i in starts.indices) {
             if (durations[i] <= 0L || resources[i] <= 0L || !isPresent(i)) continue
             val t = startOf(i)
-            var usage = 0L
+            var remaining = capacity
+            var over = 0L
             for (j in starts.indices) {
                 if (durations[j] <= 0L || resources[j] <= 0L || !isPresent(j)) continue
                 if (taskCoversTime(t, startOf(j), durations[j])) {
-                    usage = saturatedAdd(usage, resources[j])
+                    val demand = resources[j]
+                    if (demand <= remaining) {
+                        remaining -= demand
+                    } else {
+                        over = saturatedAdd(over, demand - remaining)
+                        remaining = 0L
+                    }
                 }
             }
-            if (usage > capacity) {
-                val over = usage - capacity
-                if (over > peakOverage) peakOverage = over
-            }
+            if (over > peakOverage) peakOverage = over
         }
         return peakOverage
     }

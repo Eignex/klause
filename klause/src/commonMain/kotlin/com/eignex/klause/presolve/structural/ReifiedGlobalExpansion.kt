@@ -16,6 +16,7 @@ import com.eignex.klause.presolve.PresolveMatrix
 import com.eignex.klause.presolve.PresolveMatrixCodec
 import com.eignex.klause.presolve.PresolveScan
 import com.eignex.klause.presolve.SourceRebuilds
+import com.eignex.klause.presolve.fitsPresolveWork
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
@@ -24,6 +25,7 @@ import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.plus
+import com.eignex.util.numbers.saturatedAdd
 
 // Budgeted full-width decomposition of compact reified globals on PresolveMatrix. Construction runs off-matrix
 // under PresolveScan so interruption leaves the matrix and source Problem completely unchanged.
@@ -106,13 +108,16 @@ internal object ReifiedGlobalExpansion {
             )
             else -> error("unsupported reified global: ${factor::class.simpleName}")
         }
-        if (!completed || scan.poll()) return Outcome.INTERRUPTED
+        if (!completed || scan.isCancelled()) return Outcome.INTERRUPTED
 
         val addedBools = nextBool - sourceBoolVars
+        val commitWork = estimateCommitWork(factor, addedBools, emitted)
+        if (!scan.fitsPresolveWork(commitWork) || scan.isCancelled()) return Outcome.INTERRUPTED
+
         if (addedBools > 0) matrix.appendBoolColumns(addedBools, scan)
         matrix.tombstone(slot, scan)
         for (rep in emitted) {
-            PresolveMatrixCodec.ingestFactor(
+            val slotId = PresolveMatrixCodec.ingestFactor(
                 matrix = matrix,
                 factor = rep,
                 isImplied = wasImplied,
@@ -120,9 +125,23 @@ internal object ReifiedGlobalExpansion {
                 foldSingleVar = false,
                 markAsModified = true,
             )
+            check(slotId != PresolveMatrixCodec.INGEST_STOPPED) {
+                "reserved reified global expansion commit work unexpectedly exhausted during ingestion"
+            }
         }
         if (addedBools > 0) matrix.pushRebuild(SourceRebuilds(emptyList(), sourceBoolVars = sourceBoolVars))
         return Outcome.EXPANDED
+    }
+
+    private fun estimateCommitWork(original: Factor, addedBools: Int, emitted: List<Factor>): Long {
+        var work = addedBools.toLong()
+        work = saturatedAdd(work, 2L + original.boolVars.size + original.intVars.size)
+        for (rep in emitted) {
+            val extraClause = if (rep is Clause) rep.literals.size.toLong() else 0L
+            val perFactor = 4L + 2L * (rep.boolVars.size + rep.intVars.size) + extraClause
+            work = saturatedAdd(work, perFactor)
+        }
+        return work
     }
 
     // Pairwise first-occurrence encoding: `first_i ↔ p_i ∧ (x_i ∉ except) ∧ ∀ j < i: (¬p_j ∨ x_j ≠ x_i)`.

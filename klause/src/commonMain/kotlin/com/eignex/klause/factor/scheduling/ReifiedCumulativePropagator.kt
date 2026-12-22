@@ -7,7 +7,6 @@ import com.eignex.klause.propagation.OptionalPresence
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
 import com.eignex.util.collections.IntArrayList
-import com.eignex.util.numbers.saturatedAdd
 
 internal class ReifiedCumulativePropagator(
     private val auxBoolVar: Int,
@@ -54,7 +53,8 @@ internal class ReifiedCumulativePropagator(
     }
 
     // Compulsory parts `[lst_j, est_j + d_j)` only step upward at `lst_i`, so checking each active task's `lst_i`
-    // detects every compulsory overload without horizon enumeration or `est + d` wraparound.
+    // detects every compulsory overload without horizon enumeration or `est + d` wraparound. Comparing each demand
+    // against remaining capacity avoids saturation masking an overload when capacity is `Long.MAX_VALUE`.
     private fun hasCompulsoryOverload(state: PropagationState): Boolean {
         for (i in starts.indices) {
             if (durations[i] <= 0L || resources[i] <= 0L) continue
@@ -63,14 +63,14 @@ internal class ReifiedCumulativePropagator(
             val dI = state.intDomains[starts[i]]
             if (!hasCompulsoryPart(dI.min, dI.max, durations[i])) continue
             val t = dI.max
-            var usage = 0L
+            var remaining = capacity
             for (j in starts.indices) {
                 if (durations[j] <= 0L || resources[j] <= 0L) continue
                 if (!OptionalPresence.isDefinitelyPresent(presents, j, state)) continue
                 val dJ = state.intDomains[starts[j]]
                 if (compulsoryCovers(t, dJ.min, dJ.max, durations[j])) {
-                    usage = saturatedAdd(usage, resources[j])
-                    if (usage > capacity) return true
+                    if (resources[j] > remaining) return true
+                    remaining -= resources[j]
                 }
             }
         }
@@ -84,15 +84,15 @@ internal class ReifiedCumulativePropagator(
             if (durations[i] <= 0L || resources[i] <= 0L) continue
             if (OptionalPresence.isDefinitelyAbsent(presents, i, state)) continue
             val dI = state.intDomains[starts[i]]
-            var maxUsage = resources[i]
-            if (maxUsage > capacity) return false
+            if (resources[i] > capacity) return false
+            var remaining = capacity - resources[i]
             for (j in starts.indices) {
                 if (j == i || durations[j] <= 0L || resources[j] <= 0L) continue
                 if (OptionalPresence.isDefinitelyAbsent(presents, j, state)) continue
                 val dJ = state.intDomains[starts[j]]
                 if (canRunAtStart(dI.min, dI.max, dJ.min, dJ.max, durations[j])) {
-                    maxUsage = saturatedAdd(maxUsage, resources[j])
-                    if (maxUsage > capacity) return false
+                    if (resources[j] > remaining) return false
+                    remaining -= resources[j]
                 }
             }
         }

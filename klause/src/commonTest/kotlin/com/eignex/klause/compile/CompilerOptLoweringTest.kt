@@ -2,10 +2,11 @@ package com.eignex.klause.compile
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
-import com.eignex.klause.factor.global.AllDifferent as AllDifferentFactor
 import com.eignex.klause.factor.global.ReifiedNValue
 import com.eignex.klause.factor.scheduling.ReifiedCumulative
 import com.eignex.klause.formats.json.JsonSchema
+import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchSolver
@@ -21,6 +22,7 @@ import com.eignex.klause.model.IntSpec
 import com.eignex.klause.model.NValueExprOpt
 import com.eignex.klause.model.NamedConstraint
 import com.eignex.klause.model.Not
+import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.PresolvePipeline
 import com.eignex.klause.propagation.Assumptions
@@ -38,6 +40,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
+import com.eignex.klause.factor.global.AllDifferent as AllDifferentFactor
 
 class CompilerOptLoweringTest {
     private class AbsentIntZero : VariableSchema() {
@@ -521,5 +524,69 @@ class CompilerOptLoweringTest {
         val a1 = result.assignment.intValue(s1)
         val a2 = result.assignment.intValue(s2)
         assertTrue(a1 < a2 + 2L && a2 < a1 + 2L)
+    }
+
+    @Test
+    fun `reified cumulative at Long MAX_VALUE capacity should detect overflowed demand sum`() {
+        val problem = Problem(
+            numBoolVars = 1,
+            numIntVars = 2,
+            intDomains = arrayOf(IntDomain(0L, 0L), IntDomain(0L, 0L)),
+            factors = arrayOf(
+                ReifiedCumulative(
+                    auxBoolVar = 0,
+                    starts = intArrayOf(0, 1),
+                    durations = longArrayOf(1L, 1L),
+                    resources = longArrayOf(Long.MAX_VALUE, 1L),
+                    capacity = Long.MAX_VALUE,
+                ),
+            ),
+        )
+
+        val direct = BacktrackSolver(problem.bake()).enumerate().single()
+        assertFalse(direct.boolValue(0))
+
+        val ls = LocalSearchSolver(problem.bake()).solve(LocalSearchParams(randomSeed = 0L, maxFlips = 200))
+        assertFalse(assertIs<SolveResult.Sat>(ls).assignment.boolValue(0))
+
+        val presolved = PresolvePipeline.run(problem, null, PresolveConfig.DEFAULT, true)
+        val expanded = BacktrackSolver(presolved.problem.bake()).enumerate().map(presolved.reconstruct).single()
+        assertFalse(expanded.boolValue(0))
+    }
+
+    @Test
+    fun `tight presolve budget should keep reified global intact rather than dropping equivalence clauses`() {
+        val problem = Problem(
+            numBoolVars = 1,
+            numIntVars = 3,
+            intDomains = arrayOf(IntDomain(0L, 2L), IntDomain(0L, 2L), IntDomain(0L, 2L)),
+            factors = arrayOf(
+                ReifiedCumulative(
+                    auxBoolVar = 0,
+                    starts = intArrayOf(0, 1, 2),
+                    durations = longArrayOf(2L, 2L, 2L),
+                    resources = longArrayOf(2L, 2L, 2L),
+                    capacity = 3L,
+                ),
+            ),
+        )
+        val expectedCount = BacktrackSolver(problem.bake()).enumerate().count()
+
+        for (limit in listOf(50L, 150L, 300L, 600L)) {
+            val outcome = PresolvePipeline.run(
+                problem,
+                null,
+                PresolveConfig.parse("off,+structural"),
+                solutionSetSensitive = true,
+                presolveBudget = PresolveBudget(limit),
+            )
+            val solutions = BacktrackSolver(outcome.problem.bake()).enumerate().map(outcome.reconstruct).toList()
+            assertEquals(expectedCount, solutions.size, "budget=$limit")
+            for (sample in solutions) {
+                val s = LongArray(3) { sample.intValue(it) }
+                val overload = s.any { t -> s.count { t >= it && t - it < 2L } >= 2 }
+                assertEquals(!overload, sample.boolValue(0), "budget=$limit")
+            }
+        }
     }
 }
