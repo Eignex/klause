@@ -383,8 +383,10 @@ internal class ArithmeticLearningTrace(
     fun laterUse(factorId: Int, level: Int) {
         if (!captureIntegerLineage || !accepting) return
         val id = storedIds[factorId] ?: return
-        if (!laterUses.add(id)) return
+        if (id in laterUses) return
         record("consumer.later", id.toLong(), factorId.toLong(), level.toLong())
+        // A firing the allowance could not hold leaves the row open for its next useful firing.
+        if (accepting) laterUses += id
     }
 
     fun pin(factorId: Int, variable: Int, bound: Long, kind: String, level: Int) {
