@@ -40,16 +40,21 @@ private class SupportSolve(
     private val meter: ReconstructionMeter,
     private val objective: Boolean,
 ) {
-    private class Cancellation(val terms: Map<Int, BigFraction>, val required: Boolean)
-    private class Pivot(val row: Int, val others: Map<Int, BigFraction>)
+    private class Terms(val rows: IntArray, val values: List<BigFraction>)
+    private class Cancellation(val terms: Terms, val required: Boolean)
+    private class Pivot(val row: Int, val others: Terms)
 
     private val pivots = ArrayList<Pivot>()
     private val pivotOf = IntArray(ray.size) { -1 }
 
+    // The equation being reduced, scattered by row. A cancelled row keeps its zero so it is listed once in touched.
+    private val scattered = arrayOfNulls<BigFraction>(ray.size)
+    private val touched = IntArrayList()
+
     fun solve(): List<BigFraction>? {
         meter.phase = if (objective) ReconstructionPhase.DUAL else ReconstructionPhase.RAY
         meter.step(ray.size.toLong())
-        meter.storage(ray.size * 16L)
+        meter.storage(ray.size * 24L)
         val largest = ray.maxOfOrNull(::abs) ?: return null
         if (largest == 0.0 || !largest.isFinite()) return null
         val supported = BooleanArray(ray.size) { abs(ray[it]) > SUPPORT_TOLERANCE * largest }
@@ -57,7 +62,7 @@ private class SupportSolve(
         // A column with an open side must cancel. Requiring it first keeps an accidental cancellation on a boxed
         // column from displacing it.
         for (equation in cancellations(supported).sortedWith(
-            compareBy({ !it.required }, { it.terms.size }),
+            compareBy({ !it.required }, { it.terms.rows.size }),
         )) {
             if (!eliminate(equation)) return null
         }
@@ -68,28 +73,52 @@ private class SupportSolve(
         val result = ArrayList<Cancellation>()
         for (column in 0 until model.n) {
             meter.step()
-            val terms = LinkedHashMap<Int, BigFraction>()
+            clearScattered()
             model.forEachRationalColumn(column) { row, value ->
                 meter.step()
                 if (supported[row] && !value.isZero) {
                     meter.storage(64L)
-                    terms[row] = value
+                    scatter(row, value)
                 }
             }
-            if (objective) model.exactCost(column).let { if (!it.isZero) terms[ray.lastIndex] = it }
-            if (terms.isEmpty() || !cancels(terms)) continue
+            if (objective) model.exactCost(column).let { if (!it.isZero) scatter(ray.lastIndex, it) }
+            if (touched.isEmpty() || !cancels()) continue
             val bounds = model.exactBounds(column)
             if (bounds.fixed) continue
-            result += Cancellation(terms, bounds.lower == null || bounds.upper == null)
+            result += Cancellation(gather(), bounds.lower == null || bounds.upper == null)
         }
         return result
     }
 
-    private fun cancels(terms: Map<Int, BigFraction>): Boolean {
+    private fun clearScattered() {
+        for (position in 0 until touched.size) scattered[touched[position]] = null
+        touched.clear()
+    }
+
+    private fun scatter(row: Int, value: BigFraction) {
+        if (scattered[row] == null) touched.add(row)
+        scattered[row] = value
+    }
+
+    private fun gather(except: Int = -1, factor: BigFraction? = null): Terms {
+        val rows = IntArrayList(touched.size)
+        val values = ArrayList<BigFraction>(touched.size)
+        for (position in 0 until touched.size) {
+            val row = touched[position]
+            val value = checkNotNull(scattered[row])
+            if (row == except || value.isZero) continue
+            rows.add(row)
+            values += if (factor == null) value else meter.fraction(value * factor)
+        }
+        return Terms(rows.toIntArray(), values)
+    }
+
+    private fun cancels(): Boolean {
         var sum = 0.0
         var magnitude = 0.0
-        for ((row, coefficient) in terms) {
-            val product = ray[row] * coefficient.toDouble()
+        for (position in 0 until touched.size) {
+            val row = touched[position]
+            val product = ray[row] * checkNotNull(scattered[row]).toDouble()
             sum += product
             magnitude += abs(product)
         }
@@ -98,25 +127,58 @@ private class SupportSolve(
 
     // False when a column that must cancel contradicts the float ray.
     private fun eliminate(equation: Cancellation): Boolean {
-        val reduced = LinkedHashMap(equation.terms)
+        clearScattered()
+        for (index in equation.terms.rows.indices) scatter(equation.terms.rows[index], equation.terms.values[index])
         while (true) {
-            // A pivot's row can hold later pivots but no earlier ones, so the smallest index is final once replaced.
-            val next = reduced.keys.filter { pivotOf[it] >= 0 }.minByOrNull { pivotOf[it] } ?: break
-            meter.step(reduced.size.toLong())
-            val factor = checkNotNull(reduced.remove(next))
-            for ((row, coefficient) in pivots[pivotOf[next]].others) {
-                val value = meter.fraction((reduced[row] ?: BigFraction.ZERO) + meter.fraction(factor * coefficient))
-                if (value.isZero) reduced.remove(row) else reduced[row] = value
+            val next = earliestPivot()
+            if (next < 0) break
+            meter.step(touched.size.toLong())
+            val pivot = pivots[next]
+            val factor = checkNotNull(scattered[pivot.row])
+            scattered[pivot.row] = BigFraction.ZERO
+            for (index in pivot.others.rows.indices) {
+                val row = pivot.others.rows[index]
+                val product = meter.fraction(factor * pivot.others.values[index])
+                scatter(row, scattered[row]?.let { meter.fraction(it + product) } ?: product)
             }
         }
-        if (reduced.isEmpty()) return true
-        if (!cancels(reduced)) return !equation.required
-        val row = reduced.keys.maxBy { abs(ray[it] * reduced.getValue(it).toDouble()) }
-        val inverse = meter.fraction(reduced.getValue(row).reciprocal().negated())
-        meter.storage(64L + reduced.size * 64L)
+        val row = largestContribution()
+        if (row < 0) return true
+        if (!cancels()) return !equation.required
+        val inverse = meter.fraction(checkNotNull(scattered[row]).reciprocal().negated())
+        meter.storage(64L + touched.size * 64L)
         pivotOf[row] = pivots.size
-        pivots += Pivot(row, reduced.filterKeys { it != row }.mapValues { meter.fraction(it.value * inverse) })
+        pivots += Pivot(row, gather(except = row, factor = inverse))
         return true
+    }
+
+    // A pivot's row can hold later pivots but no earlier ones, so the smallest index is final once replaced.
+    private fun earliestPivot(): Int {
+        var earliest = -1
+        for (position in 0 until touched.size) {
+            val row = touched[position]
+            val pivot = pivotOf[row]
+            if (pivot >= 0 && (earliest < 0 || pivot < earliest) && !checkNotNull(scattered[row]).isZero) {
+                earliest = pivot
+            }
+        }
+        return earliest
+    }
+
+    private fun largestContribution(): Int {
+        var largest = -1
+        var magnitude = -1.0
+        for (position in 0 until touched.size) {
+            val row = touched[position]
+            val value = checkNotNull(scattered[row])
+            if (value.isZero) continue
+            val contribution = abs(ray[row] * value.toDouble())
+            if (contribution > magnitude) {
+                largest = row
+                magnitude = contribution
+            }
+        }
+        return largest
     }
 
     private fun multipliers(supported: BooleanArray): List<BigFraction>? {
@@ -133,8 +195,9 @@ private class SupportSolve(
         }
         for (pivot in pivots.asReversed()) {
             var value = BigFraction.ZERO
-            for ((row, coefficient) in pivot.others) {
-                value = meter.fraction(value + meter.fraction(coefficient * result[row]))
+            for (index in pivot.others.rows.indices) {
+                val product = meter.fraction(pivot.others.values[index] * result[pivot.others.rows[index]])
+                value = meter.fraction(value + product)
             }
             result[pivot.row] = value
         }
