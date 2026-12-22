@@ -232,12 +232,16 @@ internal fun Compiler.Builder.mdd(e: XmlElement) {
     emitRegular(seq, automaton)
 }
 
-// The state named "root" if it is a source, else the first source that is never a destination.
-private fun mddRoot(trs: InternedTransitions, isSrc: BooleanArray, isDst: BooleanArray): Int {
-    val rootId = trs.idOf("root")
-    if (rootId != -1 && isSrc[rootId]) return rootId
-    for (id in 1..trs.numStates) if (isSrc[id] && !isDst[id]) return id
-    return -1
+// The unique source node with no incoming arcs.
+private fun mddRoot(numStates: Int, isSrc: BooleanArray, isDst: BooleanArray): Int {
+    var root = -1
+    for (id in 1..numStates) {
+        if (isSrc[id] && !isDst[id]) {
+            if (root != -1) throw UnsupportedXcsp3Exception("mdd: multiple root nodes")
+            root = id
+        }
+    }
+    return root
 }
 
 // Flattened-DFA fallback: a `Regular` automaton over the mdd's states (the sinks are the accepting set).
@@ -249,7 +253,7 @@ private fun buildMddAutomaton(trs: InternedTransitions): RegularAutomaton {
         isSrc[trs.srcIds[k]] = true
         isDst[trs.dstIds[k]] = true
     }
-    val q0 = mddRoot(trs, isSrc, isDst)
+    val q0 = mddRoot(q, isSrc, isDst)
     if (q0 == -1) throw UnsupportedXcsp3Exception("mdd: no root node")
     val accepting = IntArrayList()
     for (id in 1..q) if (isDst[id] && !isSrc[id]) accepting.add(id)
@@ -266,7 +270,7 @@ private fun layerMdd(trs: InternedTransitions): LayeredMddData? {
         isSrc[trs.srcIds[k]] = true
         isDst[trs.dstIds[k]] = true
     }
-    val root = mddRoot(trs, isSrc, isDst)
+    val root = mddRoot(q, isSrc, isDst)
     if (root == -1) return null
 
     // CSR adjacency (dst per src) for the layering BFS.
