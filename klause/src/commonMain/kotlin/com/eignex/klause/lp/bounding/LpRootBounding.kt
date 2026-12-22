@@ -199,8 +199,15 @@ private fun LpEngine.standaloneRootLpRelaxationBound(
     cancellation: ExecutionControl,
 ): Double {
     val relaxation = relaxer.build(PropagationSession(problem), globalCuts, cancellation)
-    noteRootOverhead(relaxation.model.extent() * LpNodeOverhead.BUILD)
-    if (relaxation.model.n == 0) return Double.NaN
+    // Charged after the solve, so a slice smaller than the assembly still opens a solve that later slices resume.
+    return try {
+        if (relaxation.model.n == 0) Double.NaN else solveStandaloneRoot(relaxation, cancellation)
+    } finally {
+        noteRootOverhead(relaxation.model.extent() * LpNodeOverhead.BUILD)
+    }
+}
+
+private fun LpEngine.solveStandaloneRoot(relaxation: LpRelaxation, cancellation: ExecutionControl): Double {
     noteRootOverhead(relaxation.model.m.toLong())
     val workLimit = nodeWorkBudget()
     val rowGenLimit = if (params.lpPlan.probe) {

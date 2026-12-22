@@ -1610,7 +1610,9 @@ internal class LpEngine(
     internal fun rootSliceWorkAllowance(): Long? = rootWorkAllowance()?.coerceAtLeast(0L)
 
     internal fun rootPrimalRemainingWork(additionalWork: Long = 0L): Long? {
-        val root = rootWorkLimit.takeIf { it > 0L }?.let { (it - minOf(it, totalSolveOps) - minOf(it, additionalWork)).coerceAtLeast(0L) }
+        val root = rootWorkLimit.takeIf { it > 0L }?.let {
+            (it - minOf(it, totalSolveOps) - minOf(it, additionalWork)).coerceAtLeast(0L)
+        }
         val remaining = lpEffortGovernor.remainingWork()?.let { (it - additionalWork).coerceAtLeast(0L) }
         return when {
             root == null -> remaining
