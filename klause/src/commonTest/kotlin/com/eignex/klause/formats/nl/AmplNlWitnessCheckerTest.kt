@@ -261,7 +261,7 @@ class AmplNlWitnessCheckerTest {
 
     @Test
     fun `the relative tolerance of a row should count cancelling activities and skip its constant`() {
-        val cancelling = twoVariableRow(body = "o2\nv0\nv0", row = "4 0", linear = listOf("0", "-1"))
+        val cancelling = twoVariableRow(body = "o2 v0 v0", row = "4 0", linear = listOf("0", "-1"))
         val shifted = twoVariableRow(body = "n1000000", row = "1 1000000", linear = listOf("1", "0"))
 
         val counted = AmplNl.checkWitness(cancelling, doubleArrayOf(10.0, 100.125), 0.0, 0.001)
@@ -291,21 +291,44 @@ class AmplNlWitnessCheckerTest {
 
     @Test
     fun `a nonlinear row should be judged as its captured source judges it`() {
-        val source = twoVariableRow(
-            body = "o0\no2\nn1000000\no5\nv0\nn2\no64\n2\nn1\nn1\nn3\nv1", row = "1 1000000", linear = listOf("3", "0"),
+        assertJudgedAlike(
+            body = "o0 o2 n1000000 o5 v0 n2 o64 2 n1 n1 n3 v1", row = "1 1000000", linear = listOf("3", "0"),
+            verdicts = listOf(doubleArrayOf(1.0, -2.9375) to true, doubleArrayOf(1.0, -2.75) to false),
         )
+    }
+
+    @Test
+    fun `a zero power should count as a constant when its row is scaled`() {
+        assertJudgedAlike(
+            body = "o2 n1000000 o5 v0 n0", row = "1 1000000", linear = listOf("0", "1"),
+            verdicts = listOf(doubleArrayOf(1.0, 0.01) to false),
+        )
+    }
+
+    @Test
+    fun `products of the same coordinates should cancel before their row is scaled`() {
+        assertJudgedAlike(
+            body = "o2 n1000000 o1 o2 v0 v0 o2 v0 o0 v0 n0", row = "1 0", linear = listOf("0", "1"),
+            verdicts = listOf(doubleArrayOf(1.0, 0.01) to false),
+        )
+    }
+
+    private fun assertJudgedAlike(
+        body: String,
+        row: String,
+        linear: List<String>,
+        verdicts: List<Pair<DoubleArray, Boolean>>,
+    ) {
+        val source = twoVariableRow(body, row, linear)
         val prepared = assertNotNull(SourceSetup.prepare(SourceSetupRequest(
             SourceAttachment(AmplNl.parse(source), ProblemSettings()), ExecutionOperation.SATISFY,
             FiniteEngine.BACKTRACK,
         )).linearSource)
-        for ((offset, admitted) in listOf(0.0625 to true, 0.25 to false)) {
-            val point = doubleArrayOf(1.0, -3.0 + offset)
-
+        for ((point, admitted) in verdicts) {
             val captured = prepared.check(Sample(booleanArrayOf(), longArrayOf(), point), ExecutionControl.Never)
-            val direct = AmplNl.checkWitness(source, point)
 
             assertEquals(admitted, captured is LinearSourceCheck.Accepted)
-            assertEquals(admitted, direct is AmplNlWitnessCheck.Accepted)
+            assertEquals(admitted, AmplNl.checkWitness(source, point) is AmplNlWitnessCheck.Accepted)
         }
     }
 
@@ -335,5 +358,8 @@ class AmplNlWitnessCheckerTest {
          2 0
          0 0
          0 0 0 0 0
-    """.trimIndent() + "\nC0\n$body\nr\n$row\nb\n$bound\n3\nk1\n1\nJ0 2\n0 ${linear[0]}\n1 ${linear[1]}"
+    """.trimIndent() + listOf(
+        "", "C0", body.replace(' ', '\n'), "r", row, "b", bound, "3", "k1", "1", "J0 2",
+        "0 ${linear[0]}", "1 ${linear[1]}",
+    ).joinToString("\n")
 }

@@ -288,10 +288,10 @@ internal object AmplNlWitnessChecker {
         // 3. Check algebraic rows C_i + J_i against r_i.
         fun evaluate(expr: DirectExpr): DirectVal? =
             (evalExpr(expr, coordBoxes, coordExact, coordNegZero, absTol) as? EvalResult.Value)?.value
-        fun columnValue(column: Int, forms: DirectRowForms): DirectVal? =
-            if (column < commonLimit) DirectVal(coordBoxes[column], coordExact[column])
-            else evaluate(forms.atom(column))
         val forms = DirectRowForms(commonLimit, ::evaluate)
+        for (idx in header.variables until commonLimit) {
+            if (required[idx - header.variables]) commonExprs[idx]?.let { forms.define(idx, it) }
+        }
         for (i in 0 until header.rows) {
             // A complementarity row carries no scaled slack, and a free row's body is never evaluated.
             if (rBounds[i] is DirectBound.Complementarity) forms.add(null, emptyList())
@@ -336,7 +336,7 @@ internal object AmplNlWitnessChecker {
                         absoluteRowSlack(tolerance.absolute, rowScale?.exponent(i) ?: 0),
                         forms.offset(i),
                         if (tolerance.relative.isZero) BigFraction.ZERO
-                        else forms.magnitude(i) { columnValue(it, forms) },
+                        else forms.magnitude(i),
                     )
                     if (rangeRes.failure != null) return rangeRes.failure
                     maxViol = maxOf(maxViol, rangeRes.violation)
@@ -464,48 +464,64 @@ internal object AmplNlWitnessChecker {
         }
     }
 
-    // Constrained rows as written: a constant, coefficients of declared and common columns, and one column per
-    // distinct nonlinear term. The constant shifts the bounds, so it never widens the relative slack.
+    // Constrained rows as written: a constant and one coefficient per column. Declared coordinates are columns, and so
+    // is each nonlinear term. Products share a column whenever their operands do; any other term has its own column at
+    // each occurrence. Merging differently would change which coefficients cancel, and with them the row scales. The
+    // constant shifts the bounds, so it never widens the relative slack.
     private class DirectRowForms(
-        private val firstAtom: Int,
+        commonLimit: Int,
         private val evaluate: (DirectExpr) -> DirectVal?,
     ) {
         private class Form {
             var offset: BigFraction = BigFraction.ZERO
             val coefficients = LinkedHashMap<Int, BigFraction>()
 
+            val constant: BigFraction? get() = offset.takeIf { coefficients.isEmpty() }
+
+            // The column this form merely renames.
+            val alias: Int?
+                get() = coefficients.entries.singleOrNull()
+                    ?.takeIf { offset.isZero && it.value == BigFraction.ONE }?.key
+
             fun add(column: Int, coefficient: BigFraction) {
+                if (coefficient.isZero) return
                 val combined = (coefficients[column] ?: BigFraction.ZERO) + coefficient
                 if (combined.isZero) coefficients.remove(column) else coefficients[column] = combined
+            }
+
+            fun add(other: Form, scale: BigFraction) {
+                offset += other.offset * scale
+                for ((column, coefficient) in other.coefficients) add(column, coefficient * scale)
             }
         }
 
         private val rows = ArrayList<Form>()
-        private val atoms = ArrayList<DirectExpr>()
-        private val columns = HashMap<DirectExpr, Int>()
-
-        fun atom(column: Int): DirectExpr = atoms[column - firstAtom]
+        private val terms = (0 until commonLimit).mapTo(ArrayList<DirectExpr>()) { DirectExpr.Var(it) }
+        private val aliases = HashMap<Int, Int>()
+        private val products = HashMap<Pair<Int, Int>, Int>()
+        private val operands = HashMap<DirectExpr, Int>()
 
         fun offset(row: Int): BigFraction = rows[row].offset
 
+        fun define(common: Int, definition: DirectCommon) {
+            capture(definition.expr, definition.linear).alias?.let { aliases[common] = it }
+        }
+
         fun add(body: DirectExpr?, linear: List<Pair<Int, Double>>) {
-            val form = Form()
-            for ((column, coefficient) in linear) form.add(column, fraction(coefficient))
-            if (body != null) collect(body, BigFraction.ONE, form)
-            rows += form
+            rows += capture(body, linear)
         }
 
         fun scale(): ToleranceRowScale = checkNotNull(
-            ToleranceRowScale.of(firstAtom + atoms.size, rows.size, { 1 }, ExecutionControl.Never) { row, _, entry ->
+            ToleranceRowScale.of(terms.size, rows.size, { 1 }, ExecutionControl.Never) { row, _, entry ->
                 for ((column, coefficient) in rows[row].coefficients) entry(column, coefficient.toDouble())
             },
         )
 
         // Rounded toward zero where a term has only an enclosure, so the relative slack is never overstated.
-        fun magnitude(row: Int, value: (Int) -> DirectVal?): BigFraction {
+        fun magnitude(row: Int): BigFraction {
             var total = BigFraction.ZERO
             for ((column, coefficient) in rows[row].coefficients) {
-                val term = value(column) ?: continue
+                val term = evaluate(terms[column]) ?: continue
                 val least = term.exact?.magnitude()
                     ?: BigFraction.ofDouble(maxOf(term.box.lower, -term.box.upper, 0.0))
                     ?: continue
@@ -514,73 +530,134 @@ internal object AmplNlWitnessChecker {
             return total
         }
 
-        private fun collect(expr: DirectExpr, scale: BigFraction, form: Form) {
+        // An affine operand keeps one column per written form within a capture.
+        private fun capture(body: DirectExpr?, linear: List<Pair<Int, Double>>): Form {
+            operands.clear()
+            val form = body?.let(::form) ?: Form()
+            for ((column, coefficient) in linear) form.add(aliases[column] ?: column, fraction(coefficient))
+            return form
+        }
+
+        private fun form(expr: DirectExpr): Form = Form().also { collect(expr, BigFraction.ONE, it) }
+
+        private fun collect(expr: DirectExpr, scale: BigFraction, into: Form) {
             when (expr) {
-                is DirectExpr.Const -> form.offset += scale * fraction(expr.value)
-                is DirectExpr.Var -> form.add(expr.index, scale)
-                is DirectExpr.Piecewise -> collectPiecewise(expr, scale, form)
-                is DirectExpr.Op -> collectOperation(expr, scale, form)
+                is DirectExpr.Const -> into.offset += scale * fraction(expr.value)
+                is DirectExpr.Var -> into.add(aliases[expr.index] ?: expr.index, scale)
+                is DirectExpr.Piecewise -> collectPiecewise(expr, scale, into)
+                is DirectExpr.Op -> collectOperation(expr, scale, into)
             }
         }
 
-        private fun collectPiecewise(expr: DirectExpr.Piecewise, scale: BigFraction, form: Form) {
-            collect(expr.operand, scale * fraction(expr.slopes[0]), form)
+        private fun collectPiecewise(expr: DirectExpr.Piecewise, scale: BigFraction, into: Form) {
+            collect(expr.operand, scale * fraction(expr.slopes[0]), into)
             for (i in expr.breaks.indices) {
                 val change = scale * (fraction(expr.slopes[i + 1]) - fraction(expr.slopes[i]))
                 val breakpoint = expr.breaks[i]
                 val shift = DirectExpr.Const(breakpoint, negZero = false)
-                val hinge = DirectExpr.Op(POSITIVE_DIFFERENCE, listOf(expr.operand, shift))
-                form.add(column(hinge), change)
-                form.offset += change * fraction(minOf(breakpoint, 0.0))
+                into.add(term(DirectExpr.Op(POSITIVE_DIFFERENCE, listOf(expr.operand, shift))), change)
+                into.offset += change * fraction(minOf(breakpoint, 0.0))
             }
         }
 
-        private fun collectOperation(expr: DirectExpr.Op, scale: BigFraction, form: Form) {
+        private fun collectOperation(expr: DirectExpr.Op, scale: BigFraction, into: Form) {
             val args = expr.args
             when (expr.opcode) {
-                0, 54 -> for (arg in args) collect(arg, scale, form)
+                0, 54 -> for (arg in args) collect(arg, scale, into)
                 1 -> {
-                    collect(args[0], scale, form)
-                    collect(args[1], scale.negated(), form)
+                    collect(args[0], scale, into)
+                    collect(args[1], scale.negated(), into)
                 }
-                16 -> collect(args[0], scale.negated(), form)
-                2 -> {
-                    val left = constant(args[0])
-                    val right = if (left == null) constant(args[1]) else null
-                    when {
-                        left != null -> collect(args[1], scale * left, form)
-                        right != null -> collect(args[0], scale * right, form)
-                        else -> form.add(column(expr), scale)
-                    }
-                }
+                16 -> collect(args[0], scale.negated(), into)
+                PRODUCT -> into.add(product(expr), scale)
                 3 -> {
                     val divisor = constant(args[1])
-                    if (divisor == null || divisor.isZero) form.add(column(expr), scale)
-                    else collect(args[0], scale * divisor.reciprocal(), form)
+                    if (divisor == null || divisor.isZero) into.add(term(expr), scale)
+                    else collect(args[0], scale * divisor.reciprocal(), into)
                 }
-                else -> collectTerm(expr, scale, form)
+                POWER -> into.add(power(expr), scale)
+                SQUARE -> into.add(raise(args[0], 2), scale)
+                11, 12 -> if (args.size == 1) collect(args[0], scale, into) else into.add(term(expr), scale)
+                35 -> when (constant(DirectExpr.Op(COUNT, listOf(args[0])))) {
+                    null -> into.add(term(expr), scale)
+                    BigFraction.ZERO -> collect(args[2], scale, into)
+                    else -> collect(args[1], scale, into)
+                }
+                // The inverse hyperbolic tangent reads as half the difference of two logarithms.
+                47 -> {
+                    val half = scale * HALF
+                    into.add(term(DirectExpr.Op(LOG, listOf(DirectExpr.Op(0, listOf(UNIT, args[0]))))), half)
+                    into.add(term(DirectExpr.Op(LOG, listOf(DirectExpr.Op(1, listOf(UNIT, args[0]))))), half.negated())
+                }
+                else -> into.add(term(expr), scale)
             }
         }
 
-        private fun collectTerm(expr: DirectExpr.Op, scale: BigFraction, form: Form) {
-            val base = expr.args.firstOrNull()
-            val value = constant(expr)
-            val exponent = if (expr.opcode == POWER) constant(expr.args[1]) else null
-            when {
-                value != null -> form.offset += scale * value
-                base != null && exponent == BigFraction.ONE -> collect(base, scale, form)
-                base != null && (expr.opcode == SQUARE || exponent == TWO) ->
-                    form.add(column(DirectExpr.Op(PRODUCT, listOf(base, base))), scale)
-                else -> form.add(column(expr), scale)
+        private fun product(expr: DirectExpr.Op): Form {
+            val left = form(expr.args[0])
+            val right = form(expr.args[1])
+            val scalar = left.constant ?: right.constant
+            return if (scalar != null) {
+                Form().also { it.add(if (left.constant != null) right else left, scalar) }
+            } else {
+                unit(product(operand(left, expr.args[0]), operand(right, expr.args[1]), expr))
             }
         }
 
-        private fun column(expr: DirectExpr.Op): Int = columns[expr]
-            ?: (if (expr.opcode == PRODUCT) columns[DirectExpr.Op(PRODUCT, expr.args.reversed())] else null)
-            ?: (firstAtom + atoms.size).also {
-                atoms += expr
-                columns[expr] = it
+        private fun power(expr: DirectExpr.Op): Form {
+            val (base, exponent) = expr.args
+            val fixedBase = constant(base)
+            if (fixedBase == BigFraction.ONE) return Form().also { it.offset = BigFraction.ONE }
+            val degree = constant(exponent) ?: return term(expr)
+            if (degree.isZero) return Form().also { it.offset = BigFraction.ONE }
+            if (fixedBase != null) {
+                val value = if (fixedBase.isZero) BigFraction.ZERO else evaluate(expr)?.exact
+                return if (value == null) term(expr) else Form().also { it.offset = value }
             }
+            val whole = degree.toLongExactOrNull()?.takeIf { it in 1..Int.MAX_VALUE } ?: return term(expr)
+            return raise(base, whole.toInt())
+        }
+
+        // Repeated squaring visits the same products as the equivalent written multiplications.
+        private fun raise(base: DirectExpr, degree: Int): Form {
+            val form = form(base)
+            if (degree == 1) return form
+            if (form.constant != null) {
+                val raised = DirectExpr.Op(POWER, listOf(base, DirectExpr.Const(degree.toDouble(), negZero = false)))
+                return evaluate(raised)?.exact?.let { exact -> Form().also { it.offset = exact } } ?: term(raised)
+            }
+            fun written(exponent: Long) =
+                DirectExpr.Op(POWER, listOf(base, DirectExpr.Const(exponent.toDouble(), negZero = false)))
+            var remaining = degree
+            var factor = operand(form, base)
+            var factorDegree = 1L
+            var result: Int? = null
+            var resultDegree = 0L
+            while (remaining > 0) {
+                if (remaining and 1 != 0) {
+                    resultDegree += factorDegree
+                    result = result?.let { product(it, factor, written(resultDegree)) } ?: factor
+                }
+                remaining = remaining ushr 1
+                if (remaining > 0) {
+                    factorDegree *= 2
+                    factor = product(factor, factor, written(factorDegree))
+                }
+            }
+            return unit(checkNotNull(result))
+        }
+
+        private fun operand(form: Form, expr: DirectExpr): Int =
+            form.alias ?: operands.getOrPut(expr) { column(expr) }
+
+        private fun product(left: Int, right: Int, written: DirectExpr): Int =
+            products.getOrPut(minOf(left, right) to maxOf(left, right)) { column(written) }
+
+        private fun term(expr: DirectExpr): Form = unit(column(expr))
+
+        private fun unit(column: Int): Form = Form().also { it.add(column, BigFraction.ONE) }
+
+        private fun column(expr: DirectExpr): Int = terms.size.also { terms += expr }
 
         private fun constant(expr: DirectExpr): BigFraction? =
             if (expr.isConstant()) evaluate(expr)?.exact else null
@@ -1401,8 +1478,11 @@ internal object AmplNlWitnessChecker {
     private const val PRODUCT = 2
     private const val POWER = 5
     private const val POSITIVE_DIFFERENCE = 6
+    private const val LOG = 43
+    private const val COUNT = 59
     private const val SQUARE = 82
-    private val TWO = BigFraction.ofLong(2L)
+    private val HALF = BigFraction.of(1L, 2L)
+    private val UNIT = DirectExpr.Const(1.0, negZero = false)
 }
 
 private fun BigFraction.magnitude(): BigFraction = if (signum() < 0) negated() else this
