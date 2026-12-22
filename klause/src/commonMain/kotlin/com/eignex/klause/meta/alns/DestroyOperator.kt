@@ -7,6 +7,7 @@ import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.SharedRootLpPoint
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.pollStop
 import com.eignex.util.arrays.emptyIntArray
@@ -21,7 +22,7 @@ internal fun interface DestroyOperator {
         rng: Random,
         problem: BakedProblem,
         incumbent: Sample,
-        objective: LinearObjective,
+        objective: Objective,
         fraction: Double,
     ): FreedVars
 
@@ -29,7 +30,7 @@ internal fun interface DestroyOperator {
         rng: Random,
         problem: BakedProblem,
         incumbent: Sample,
-        objective: LinearObjective,
+        objective: Objective,
         fraction: Double,
         assumptions: Assumptions,
         cancellation: ExecutionControl,
@@ -69,9 +70,10 @@ private const val FINITE_BOUND_MAX: Long = Long.MAX_VALUE / 2L
 private fun objectiveSlack(
     problem: BakedProblem,
     incumbent: Sample,
-    objective: LinearObjective,
+    objective: Objective,
     cancellation: ExecutionControl,
 ): DoubleArray? {
+    require(objective is LinearObjective) { "an objective-slack neighbourhood needs a LinearObjective" }
     val boolCount = problem.numBoolVars
     val total = boolCount + problem.numIntVars
     val slack = DoubleArray(total)
@@ -148,14 +150,14 @@ private object WorstObjectiveDestroy : DestroyOperator {
     private val empty = FreedVars(emptyIntArray(), emptyIntArray())
 
     override fun destroy(
-        rng: Random, problem: BakedProblem, incumbent: Sample, objective: LinearObjective, fraction: Double,
+        rng: Random, problem: BakedProblem, incumbent: Sample, objective: Objective, fraction: Double,
     ): FreedVars = destroy(rng, problem, incumbent, objective, fraction, Assumptions.None, ExecutionControl.Never)
 
     override fun destroy(
         rng: Random,
         problem: BakedProblem,
         incumbent: Sample,
-        objective: LinearObjective,
+        objective: Objective,
         fraction: Double,
         assumptions: Assumptions,
         cancellation: ExecutionControl,
@@ -174,14 +176,14 @@ private class RinsDestroy(private val rootLpPoint: SharedRootLpPoint) : DestroyO
     private val empty = FreedVars(emptyIntArray(), emptyIntArray())
 
     override fun destroy(
-        rng: Random, problem: BakedProblem, incumbent: Sample, objective: LinearObjective, fraction: Double,
+        rng: Random, problem: BakedProblem, incumbent: Sample, objective: Objective, fraction: Double,
     ): FreedVars = destroy(rng, problem, incumbent, objective, fraction, Assumptions.None, ExecutionControl.Never)
 
     override fun destroy(
         rng: Random,
         problem: BakedProblem,
         incumbent: Sample,
-        objective: LinearObjective,
+        objective: Objective,
         fraction: Double,
         assumptions: Assumptions,
         cancellation: ExecutionControl,
@@ -232,14 +234,14 @@ private object ObjectiveClusterDestroy : DestroyOperator {
     private val empty = FreedVars(emptyIntArray(), emptyIntArray())
 
     override fun destroy(
-        rng: Random, problem: BakedProblem, incumbent: Sample, objective: LinearObjective, fraction: Double,
+        rng: Random, problem: BakedProblem, incumbent: Sample, objective: Objective, fraction: Double,
     ): FreedVars = destroy(rng, problem, incumbent, objective, fraction, Assumptions.None, ExecutionControl.Never)
 
     override fun destroy(
         rng: Random,
         problem: BakedProblem,
         incumbent: Sample,
-        objective: LinearObjective,
+        objective: Objective,
         fraction: Double,
         assumptions: Assumptions,
         cancellation: ExecutionControl,
@@ -270,14 +272,14 @@ private object RandomDestroy : DestroyOperator {
     private val empty = FreedVars(emptyIntArray(), emptyIntArray())
 
     override fun destroy(
-        rng: Random, problem: BakedProblem, incumbent: Sample, objective: LinearObjective, fraction: Double,
+        rng: Random, problem: BakedProblem, incumbent: Sample, objective: Objective, fraction: Double,
     ): FreedVars = destroy(rng, problem, incumbent, objective, fraction, Assumptions.None, ExecutionControl.Never)
 
     override fun destroy(
         rng: Random,
         problem: BakedProblem,
         incumbent: Sample,
-        objective: LinearObjective,
+        objective: Objective,
         fraction: Double,
         assumptions: Assumptions,
         cancellation: ExecutionControl,
@@ -320,14 +322,14 @@ private object AdjacencyDestroy : DestroyOperator {
     private val empty = FreedVars(emptyIntArray(), emptyIntArray())
 
     override fun destroy(
-        rng: Random, problem: BakedProblem, incumbent: Sample, objective: LinearObjective, fraction: Double,
+        rng: Random, problem: BakedProblem, incumbent: Sample, objective: Objective, fraction: Double,
     ): FreedVars = destroy(rng, problem, incumbent, objective, fraction, Assumptions.None, ExecutionControl.Never)
 
     override fun destroy(
         rng: Random,
         problem: BakedProblem,
         incumbent: Sample,
-        objective: LinearObjective,
+        objective: Objective,
         fraction: Double,
         assumptions: Assumptions,
         cancellation: ExecutionControl,

@@ -109,10 +109,7 @@ internal class Alns(
         require(maxDestroyFraction in minDestroyFraction..1.0) {
             "maxDestroyFraction ($maxDestroyFraction) must be in [minDestroyFraction, 1]"
         }
-        require(scored == null || (weighted == null && session == null && inner === scored.inner &&
-            (backtrack == null || backtrack === scored.backtrack))) {
-            "a caller-scored ALNS searches only through the engines that know the score"
-        }
+        require(scored == null || weighted == null) { "an ALNS minimizes either soft clauses or a caller's score" }
         require(scored == null || destroyOperators.all { it in scored.destroyOperators }) {
             "a caller-scored ALNS destroys only through operators that read no linear objective"
         }
@@ -149,7 +146,7 @@ internal class Alns(
     private var activeSearch = false
 
     private inner class IncumbentSeeds(
-        private val objective: LinearObjective,
+        private val objective: Objective,
         private val params: LocalSearchParams,
     ) {
         private val exchange = pooledIncumbents ?: params.pooledIncumbents
@@ -184,7 +181,8 @@ internal class Alns(
 
         // A caller-supplied starting point is outside every engine, so it is the one seed checked against the source.
         private fun accepts(sample: Sample, current: Sample?, cancellation: ExecutionControl): Boolean {
-            val checked = finiteWitnessVerifier(problem, objective, assumptions, cancellation, toleranceCheck)
+            // The candidate claims no value, so the check reads no objective.
+            val checked = finiteWitnessVerifier(problem, null, assumptions, cancellation, toleranceCheck)
                 .verify(Candidate(sample, null))
             return checked is Verification.Accepted && !cancellation() && improves(sample, current, cancellation)
         }
@@ -195,11 +193,11 @@ internal class Alns(
                 val value = cost.evaluateExact(sample, cancellation) ?: return false
                 return current == null || cost.evaluateExact(current, cancellation)?.let { value < it } == true
             }
-            if (scored != null) {
-                return scored.score(sample) < (current?.let(scored::score) ?: Double.POSITIVE_INFINITY)
+            if (objective is LinearObjective) {
+                return objective.evaluate(sample).isFinite() &&
+                    (current == null || objective.evaluateExact(sample) < objective.evaluateExact(current))
             }
-            return objective.evaluate(sample).isFinite() &&
-                (current == null || objective.evaluateExact(sample) < objective.evaluateExact(current))
+            return valueOf(objective, sample) < (current?.let { valueOf(objective, it) } ?: Double.POSITIVE_INFINITY)
         }
 
         fun publish(sample: Sample, value: Double) {
@@ -208,13 +206,17 @@ internal class Alns(
         }
     }
 
+    // The value of sample: a score it holds is not computed again.
+    private fun valueOf(objective: Objective, sample: Sample): Double =
+        scored?.score(sample) ?: objective.evaluate(sample)
+
     // Minimizes a linear objective, or the score this ALNS was built for, valuing every point it holds, returns or
     // shares by it.
     override fun minimize(objective: Objective, params: LocalSearchParams): MinimizeResult =
-        minimizeRun(linearOrUnread(objective), params).withSourceSemantics(problem.semantics)
+        minimizeRun(searchedObjective(objective), params).withSourceSemantics(problem.semantics)
 
     @Suppress("TooGenericExceptionCaught", "ThrowingExceptionFromFinally")
-    private fun minimizeRun(objective: LinearObjective, params: LocalSearchParams): MinimizeResult {
+    private fun minimizeRun(objective: Objective, params: LocalSearchParams): MinimizeResult {
         check(!activeSearch) { "an ALNS handle is active" }
         _iterationLog.clear()
         scored?.beginRun()
@@ -246,7 +248,7 @@ internal class Alns(
     }
 
     override fun resumable(objective: Objective, params: LocalSearchParams): ResumableSearch {
-        val searched = linearOrUnread(objective)
+        val searched = searchedObjective(objective)
         check(!activeSearch) { "an ALNS handle is active" }
         _iterationLog.clear()
         scored?.beginRun()
@@ -254,7 +256,8 @@ internal class Alns(
         return RetainedSearch(searched, params)
     }
 
-    private fun linearOrUnread(objective: Objective): LinearObjective {
+    // What the engines are handed: the linear objective itself, or the scorer they share with this ALNS.
+    private fun searchedObjective(objective: Objective): Objective {
         if (scored == null) {
             require(objective is LinearObjective) {
                 "this ALNS minimizes only a LinearObjective; another Objective needs one built with a ScoredAlns"
@@ -262,11 +265,11 @@ internal class Alns(
             return objective
         }
         require(scored.objective === objective) { "this ALNS was not built for the given objective" }
-        return ScoredAlns.UNREAD
+        return scored.scorer
     }
 
     private inner class NeighborhoodSearch(
-        private val objective: LinearObjective,
+        private val objective: Objective,
         params: LocalSearchParams,
         initialSample: Sample,
         private val telemetry: AlnsStatsSink,
@@ -275,7 +278,7 @@ internal class Alns(
     ) : AutoCloseable {
         var bestSample = initialSample
             private set
-        var bestObj = initialCost?.toDouble() ?: valueOf(initialSample)
+        var bestObj = initialCost?.toDouble() ?: valueOf(objective, initialSample)
             private set
         private var bestExact = initialCost
         private var incumbent = bestSample
@@ -286,7 +289,8 @@ internal class Alns(
         private val connected = connectedRepairLp?.let { lp ->
             val solver = backtrack as? BacktrackSolver ?: return@let null
             val params = backtrackParams ?: return@let null
-            ConnectedDiffnRepair(solver, objective, params, lp)
+            val linear = objective as? LinearObjective ?: return@let null
+            ConnectedDiffnRepair(solver, linear, params, lp)
         }
         private var tracedRepair: RepairTrace.Attempt? = null
         private var repairOpened = false
@@ -312,19 +316,18 @@ internal class Alns(
             if (!improves(sample, exact)) return false
             bestSample = sample
             bestExact = exact
-            bestObj = exact?.toDouble() ?: valueOf(sample)
+            bestObj = exact?.toDouble() ?: valueOf(objective, sample)
             incumbent = sample
             incumbentObj = bestObj
             if (publish) pooled.publish(sample, bestObj)
             return true
         }
 
-        private fun valueOf(sample: Sample): Double = scored?.score(sample) ?: objective.evaluate(sample)
-
-        private fun improves(sample: Sample, exact: BigFraction?): Boolean =
-            if (exact != null) exact < checkNotNull(bestExact)
-            else if (scored != null) scored.score(sample) < bestObj
-            else objective.evaluateExact(sample) < objective.evaluateExact(bestSample)
+        private fun improves(sample: Sample, exact: BigFraction?): Boolean = when {
+            exact != null -> exact < checkNotNull(bestExact)
+            objective is LinearObjective -> objective.evaluateExact(sample) < objective.evaluateExact(bestSample)
+            else -> valueOf(objective, sample) < bestObj
+        }
 
         fun finished(params: LocalSearchParams): Boolean =
             iter >= maxIterations ||
@@ -354,10 +357,7 @@ internal class Alns(
             if (!repairOpened && !params.cancellation()) {
                 val started = TimeSource.Monotonic.markNow()
                 try {
-                    repairSearch = backtrackParams?.copy(cancellation = repairCancellation)?.let { repairParams ->
-                        weighted?.openRepair(repairParams)
-                            ?: (backtrack as? BacktrackSolver)?.openRepair(objective, repairParams)
-                    }
+                    repairSearch = backtrackParams?.copy(cancellation = repairCancellation)?.let { openRepair(it) }
                     telemetry.repairCpNodes += repairSearch?.stats?.search?.nodes?.sum?.toLong() ?: 0L
                     repairOpened = true
                 } catch (failure: SearchInitializationCancelled) {
@@ -426,8 +426,8 @@ internal class Alns(
                 tracedRepair = attempt
                 if (attempt != null) {
                     attempt.scopeComplete = freed != null
-                    val exact = bestExact
-                        ?: if (scored == null && problem.numRealVars == 0) objective.evaluateExact(bestSample) else null
+                    val exact = bestExact ?: (objective as? LinearObjective)?.takeIf { problem.numRealVars == 0 }
+                        ?.evaluateExact(bestSample)
                     repairTrace?.recordBest(attempt, bestObj, bestSample, exact)
                 }
                 if (freed == null || params.cancellation()) {
@@ -457,8 +457,11 @@ internal class Alns(
                         telemetry.repairCpNodes += nodes
                         telemetry.repairLsMoves += moves
                     },
-                    recordRepairResult = attempt?.let { entry ->
-                        { result -> repairTrace?.recordResult(entry, result) }
+                    recordRepairResult = if (scored == null && attempt == null) null else {
+                        { result ->
+                            scored?.hold(result)
+                            attempt?.let { repairTrace?.recordResult(it, result) }
+                        }
                     },
                     weightedObjective = weighted?.objective,
                     incumbentScore = scored?.let { incumbentObj },
@@ -476,7 +479,7 @@ internal class Alns(
                 val repairedExact = weighted?.let {
                     it.objective.evaluateExact(repaired, params.cancellation) ?: break
                 }
-                val repairedObj = repairedExact?.toDouble() ?: valueOf(repaired)
+                val repairedObj = repairedExact?.toDouble() ?: valueOf(objective, repaired)
                 repairTrace?.record(attempt, "repaired", repaired)
                 repairTrace?.finish(attempt, RepairEndpoint.Repaired)
 
@@ -521,6 +524,11 @@ internal class Alns(
             useReservation()
             return result()
         }
+
+        // A retained search rebinds an objective row, which a score does not have, so each repair of a scored run
+        // opens a fresh one.
+        private fun openRepair(params: BacktrackParams): RepairSearch? = weighted?.openRepair(params)
+            ?: (objective as? LinearObjective)?.let { (backtrack as? BacktrackSolver)?.openRepair(it, params) }
 
         private fun connectedOffer(
             params: LocalSearchParams,
@@ -590,7 +598,7 @@ internal class Alns(
     // feasibility-tight problems where local search may leave no incumbent at all. It takes a fraction of the run's
     // budget, with BOOTSTRAP_DECISIONS as the safeguard for a deadline-free run; otherwise local search seeds.
     private fun bootstrapIncumbent(
-        objective: LinearObjective,
+        objective: Objective,
         params: LocalSearchParams,
         telemetry: AlnsStatsSink,
     ): MinimizeResult {
@@ -603,6 +611,7 @@ internal class Alns(
                 base.withAssumptions(params.assumptions).copy(maxDecisions = BOOTSTRAP_DECISIONS)
                     .withCancellation(params.cancellation.shorten(BT_BOOTSTRAP_FRACTION)),
             )
+            scored?.hold(cpResult)
             telemetry.bootstrapCpMillis += started.elapsedNow().inWholeMilliseconds
             telemetry.bootstrapCpNodes += cpResult.stats.search.nodes.sum.toLong()
             if (cpResult.assignment != null) return cpResult
@@ -610,6 +619,7 @@ internal class Alns(
         }
         val started = TimeSource.Monotonic.markNow()
         val result = session?.minimize(objective, params) ?: inner.minimize(objective, params)
+        scored?.hold(result)
         telemetry.bootstrapLsMillis += started.elapsedNow().inWholeMilliseconds
         telemetry.bootstrapLsMoves += result.stats.ls.moves.sum.toLong()
         return result
@@ -617,7 +627,7 @@ internal class Alns(
 
     @Suppress("TooGenericExceptionCaught", "UNCHECKED_CAST")
     private inner class RetainedSearch(
-        private val objective: LinearObjective,
+        private val objective: Objective,
         private val params: LocalSearchParams,
     ) : InstructionSlicedSearch, IncumbentBootstrapSearch {
         private val telemetry = AlnsStatsSink()
@@ -769,6 +779,7 @@ internal class Alns(
                 val handle = cpBootstrap
                 val result = if (handle == null) {
                     engine.minimize(objective, bp).also {
+                        scored?.hold(it)
                         telemetry.bootstrapCpNodes += it.stats.search.nodes.sum.toLong()
                     }
                 } else {
@@ -815,6 +826,7 @@ internal class Alns(
                             maxInstructions = minOf(lp.maxInstructions ?: Long.MAX_VALUE, sliceInstructions),
                         )
                         val cold = session?.minimize(objective, bounded) ?: inner.minimize(objective, bounded)
+                        scored?.hold(cold)
                         bootstrapStats = cold.stats
                         telemetry.bootstrapLsMoves += cold.stats.ls.moves.sum.toLong()
                         cold

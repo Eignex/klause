@@ -13,7 +13,6 @@ import com.eignex.klause.solver.RepairSearch
 import com.eignex.klause.solver.RepairSearchStep
 import com.eignex.klause.solver.ResumableOptimizer
 import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.objective.WeightedClauseObjective
 import com.eignex.klause.solver.pipeline.WeightedClauseRelaxation
@@ -82,14 +81,14 @@ internal class WeightedAlns(
 
     private inner class ObjectiveDestroy : DestroyOperator {
         override fun destroy(
-            rng: Random, problem: BakedProblem, incumbent: Sample, objective: LinearObjective, fraction: Double,
+            rng: Random, problem: BakedProblem, incumbent: Sample, objective: Objective, fraction: Double,
         ): FreedVars = destroy(rng, problem, incumbent, objective, fraction, Assumptions.None, ExecutionControl.Never)
 
         override fun destroy(
             rng: Random,
             problem: BakedProblem,
             incumbent: Sample,
-            objective: LinearObjective,
+            objective: Objective,
             fraction: Double,
             assumptions: Assumptions,
             cancellation: ExecutionControl,

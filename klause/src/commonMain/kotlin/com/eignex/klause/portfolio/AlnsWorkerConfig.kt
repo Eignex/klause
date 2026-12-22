@@ -230,12 +230,12 @@ internal class AlnsWorkerConfig private constructor(
         val repair = BacktrackSolver(problem, LpSolveContext.finite(floatLp), pools?.nativeProjection).apply {
             sharedPropagationIndexes = pools?.propagationIndexes
         }
-        val engines = ScoredAlns(scorer, local, repair, definitionalSweep)
+        val scored = ScoredAlns(scorer, problem, definitionalSweep)
         val alns = Alns(
-            inner = engines.inner,
-            destroyOperators = engines.destroyOperators,
+            inner = local,
+            destroyOperators = scored.destroyOperators,
             repairOperators = BacktrackRepair.Defaults,
-            backtrack = engines.backtrack,
+            backtrack = repair,
             backtrackParams = BacktrackParams(
                 randomSeed = seed + index, nodeBudget = nodeBudget, toleranceCheck = toleranceCheck,
             ),
@@ -245,7 +245,7 @@ internal class AlnsWorkerConfig private constructor(
             acceptanceFor = acceptanceFactory(),
             literalSweep = definitionalSweep,
             rng = Random(seed + index),
-            scored = engines,
+            scored = scored,
         )
         return PortfolioWorker.ofScored(
             workerLabel,
