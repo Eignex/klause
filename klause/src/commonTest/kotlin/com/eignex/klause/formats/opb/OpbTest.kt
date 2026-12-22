@@ -74,6 +74,80 @@ class OpbTest {
     }
 
     @Test
+    fun `permitted opb and wbo token spacing should be accepted`() {
+        val cases = listOf(
+            """
+            soft:5;
+            min:+1 x1 ;
+            [ 3 ] +1 x1 >=1 ;
+            +1 x1<=-1 ;
+            +1 x1=+1;
+            """.trimIndent(),
+            """
+            soft: 5 ;
+            min: +1 x1 ;
+            [3]+1 x1>=1;
+            +1 x1 <=-1 ;
+            +1 x1 =+1 ;
+            """.trimIndent(),
+            """
+            soft:5 ;
+            min:+1 x1;
+            [ +3 ]+1 x1 >= 1;
+            +1 x1 <= -1;
+            +1 x1 = 1;
+            """.trimIndent(),
+        )
+        for (text in cases) {
+            val doc = Opb.parse(text)
+            assertEquals(1, doc.numDeclaredVars, text)
+            val header = assertIs<OpbStatement.SoftHeader>(doc.statements[0], text)
+            assertEquals(5L, header.top, text)
+            val objective = assertIs<OpbStatement.Objective>(doc.statements[1], text)
+            assertEquals(bigIntOf(1), objective.terms.single().coefficient, text)
+            val soft = assertIs<OpbStatement.Constraint>(doc.statements[2], text)
+            assertEquals(3L, soft.softCost, text)
+            assertEquals(PbOp.GE, soft.relation.op, text)
+            assertEquals(bigIntOf(1), soft.relation.bound, text)
+            val le = assertIs<OpbStatement.Constraint>(doc.statements[3], text)
+            assertEquals(PbOp.LE, le.relation.op, text)
+            assertEquals(bigIntOf(-1), le.relation.bound, text)
+            val eq = assertIs<OpbStatement.Constraint>(doc.statements[4], text)
+            assertEquals(PbOp.EQ, eq.relation.op, text)
+            assertEquals(bigIntOf(1), eq.relation.bound, text)
+        }
+    }
+
+    @Test
+    fun `malformed bracketed soft costs should be rejected`() {
+        val malformed = listOf(
+            "[] +1 x1 >= 1 ;",
+            "[3 4] +1 x1 >= 1 ;",
+            "[3 +1 x1 >= 1 ;",
+            "[3] ;",
+            "[abc] +1 x1 >= 1 ;",
+        )
+        for (text in malformed) {
+            assertFailsWith<OpbFormatException>(text) { Opb.parse(text) }
+        }
+    }
+
+    @Test
+    fun `non-positive variable indices should be rejected before zero-based indexing`() {
+        val malformed = listOf(
+            "min: +1 x-2147483648 ;",
+            "+1 x-2147483648 >= 1 ;",
+            "+1 ~x-2147483648 >= 1 ;",
+            "+1 x0 >= 1 ;",
+            "+1 x-1 >= 1 ;",
+            "+1 x+0 >= 1 ;",
+        )
+        for (text in malformed) {
+            assertFailsWith<OpbFormatException>(text) { Opb.parse(text) }
+        }
+    }
+
+    @Test
     fun `a min objective should fold its negation constant during preparation`() {
         val text = """
             min: 2 x1 +3 ~x2 ;
