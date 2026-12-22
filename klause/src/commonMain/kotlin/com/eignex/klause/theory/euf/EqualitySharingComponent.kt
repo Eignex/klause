@@ -248,10 +248,9 @@ class EqualitySharingComponent(
             if (assigned == positive) continue
             val proof = cc.explainEquality(merge.termA, merge.termB) ?: continue
             if (assigned != null) {
-                val negLit = eqLit xor 1
-                val conflict = if (negLit in proof) proof else IntArray(proof.size + 1).also {
+                val conflict = if (eqLit in proof) proof else IntArray(proof.size + 1).also {
                     proof.copyInto(it)
-                    it[proof.size] = negLit
+                    it[proof.size] = eqLit
                 }
                 pendingMerges.clear()
                 return ComponentResult.Conflict(SearchExplanation(conflict))
@@ -296,10 +295,9 @@ class EqualitySharingComponent(
                 }
                 val proof = cc.explainEquality(existingRep.term, entry.term) ?: return ComponentCheck.Indeterminate
                 if (assigned != null) {
-                    val negLit = eqLit xor 1
-                    val conflict = if (negLit in proof) proof else IntArray(proof.size + 1).also {
+                    val conflict = if (eqLit in proof) proof else IntArray(proof.size + 1).also {
                         proof.copyInto(it)
-                        it[proof.size] = negLit
+                        it[proof.size] = eqLit
                     }
                     return ComponentCheck.Infeasible(SearchExplanation(conflict))
                 }

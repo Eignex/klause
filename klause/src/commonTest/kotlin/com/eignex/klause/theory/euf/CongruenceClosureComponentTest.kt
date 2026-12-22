@@ -193,6 +193,51 @@ class CongruenceClosureComponentTest {
     }
 
     @Test
+    fun `shared boolean variable across multiple equality watches should enforce all bound equalities`() {
+        val cc = CongruenceClosureComponent()
+        val a = cc.addConstant()
+        val b = cc.addConstant()
+        val c = cc.addConstant()
+        val d = cc.addConstant()
+
+        assertTrue(cc.addEqualityLiteral(Lit.make(0, true), a, b))
+        assertTrue(cc.addEqualityLiteral(Lit.make(0, true), c, d))
+        assertTrue(cc.addUnconditionalEquality(a, b))
+        assertTrue(cc.addUnconditionalDisequality(c, d))
+
+        val session = SearchSession(listOf(cc), atoms = SearchAtomRegistry(1))
+        assertIs<ComponentResult.Conflict>(session.initialize())
+    }
+
+    @Test
+    fun `opposite polarity watches on same boolean variable should conflict with valid explanation`() {
+        val cc = CongruenceClosureComponent()
+        val a = cc.addConstant()
+        val b = cc.addConstant()
+        val c = cc.addConstant()
+        val d = cc.addConstant()
+
+        // b0: a = b, b1: c = d, b2: a = b (reified), !b2: c = d (reified).
+        assertTrue(cc.addEqualityLiteral(Lit.make(0, true), a, b))
+        assertTrue(cc.addEqualityLiteral(Lit.make(1, true), c, d))
+        assertTrue(cc.addEqualityLiteral(Lit.make(2, true), a, b))
+        assertTrue(cc.addEqualityLiteral(Lit.make(2, false), c, d))
+
+        val session = SearchSession(listOf(cc), atoms = SearchAtomRegistry(3))
+        assertIs<ComponentResult.Consistent>(session.initialize())
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
+        assertEquals(true, session.boolValue(2))
+
+        val conflict = assertIs<ComponentResult.Conflict>(session.push(SearchDecision.Bool(Lit.make(1, true))))
+        val literals = assertNotNull(conflict.explanation?.literals)
+        // Every literal in the conflict clause must be false under the current trail.
+        for (lit in literals) {
+            val expected = (lit and 1) == 0
+            assertEquals(!expected, session.boolValue(lit ushr 1))
+        }
+    }
+
+    @Test
     fun `work budget exhaustion should stop propagation cleanly as indeterminate`() {
         val cc = CongruenceClosureComponent()
         val terms = IntArray(20) { cc.addConstant() }

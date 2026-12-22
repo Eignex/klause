@@ -7,6 +7,7 @@ import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchAtomRegistry
 import com.eignex.klause.solver.search.SearchComponent
+import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchExactIntValue
 import com.eignex.klause.solver.search.SearchExactRealValue
 import com.eignex.klause.solver.search.SearchIntValue
@@ -190,6 +191,37 @@ class EqualitySharingComponentTest {
                 val xVal = assertNotNull(sat.model.valueOf(SearchExactRealValue(SourceRealId(vx))))
                 val yVal = assertNotNull(sat.model.valueOf(SearchExactRealValue(SourceRealId(vy))))
                 assertNotEquals(xVal, yVal)
+            }
+        }
+    }
+
+    @Test
+    fun `shared merge contradicting already false shared equality literal should explain with false literals`() {
+        IncrementalLiraComponent().use { lira ->
+            val cc = CongruenceClosureComponent()
+            val sharer = EqualitySharingComponent(cc, lira)
+
+            val a = cc.addConstant(sort = 1)
+            val b = cc.addConstant(sort = 1)
+            val va = lira.addIntVariable()
+            val vb = lira.addIntVariable()
+            sharer.shareIntTerm(a, va)
+            sharer.shareIntTerm(b, vb)
+
+            // Non-reified watch b0 -> (a = b) so CC does not conflict directly when shared eqLit is false.
+            assertTrue(cc.addEqualityLiteral(Lit.make(0, true), a, b, reified = false))
+
+            val session = SearchSession(listOf(cc, lira, sharer), atoms = SearchAtomRegistry(1))
+            assertIs<ComponentResult.Consistent>(session.initialize())
+            val sharedLit = assertNotNull(sharer.equalityLiteral(session, a, b))
+
+            // Assert sharedLit = false at level 1, then push b0 = true at level 2.
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(sharedLit xor 1)))
+            val conflict = assertIs<ComponentResult.Conflict>(session.push(SearchDecision.Bool(Lit.make(0, true))))
+            val clause = assertNotNull(conflict.explanation?.literals)
+            for (lit in clause) {
+                val positive = (lit and 1) == 0
+                assertEquals(!positive, session.boolValue(lit ushr 1))
             }
         }
     }

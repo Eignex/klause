@@ -306,18 +306,9 @@ class CongruenceClosureComponent : SearchComponent {
         this.context = context
         if (context.cancelled()) return ComponentResult.Indeterminate
         if (decision !is SearchDecision.Bool) return ComponentResult.Consistent
-        val bucket = eqWatchesByBoolVar[decision.literal ushr 1] ?: return ComponentResult.Consistent
         syncLevel(context.decisionLevel)
-        for (watchIdx in bucket) {
-            val watch = eqWatches[watchIdx]
-            if (decision.literal == watch.literal) {
-                cc.enqueueEquality(watch.lhs, watch.rhs, watch.literal)
-            } else if (watch.reified && decision.literal == (watch.literal xor 1)) {
-                val conflict = assertDisequality(watch.lhs, watch.rhs, decision.literal, context.decisionLevel)
-                if (conflict != null) return ComponentResult.Conflict(conflict)
-            }
-        }
-        return ComponentResult.Consistent
+        val conflict = applyBoolLiteral(decision.literal, context.decisionLevel)
+        return if (conflict != null) ComponentResult.Conflict(conflict) else ComponentResult.Consistent
     }
 
     override fun retract(decisionLevel: Int) {
@@ -430,21 +421,27 @@ class CongruenceClosureComponent : SearchComponent {
                 edge.appliedLevel = context.decisionLevel
             }
         }
-        if (cc.hasPendingMerges()) {
-            val ok = cc.propagate(
-                charge = ::chargeContext,
-                cancelled = context::cancelled,
-                onMerge = { repA, repB -> handleMerge(repA, repB, context.decisionLevel) },
-            )
-            if (!ok) {
-                pendingConflict?.let { conflict ->
-                    pendingConflict = null
-                    return ComponentResult.Conflict(conflict)
+        while (cc.hasPendingMerges() || pendingPropLits.size > 0) {
+            if (cc.hasPendingMerges()) {
+                val ok = cc.propagate(
+                    charge = ::chargeContext,
+                    cancelled = context::cancelled,
+                    onMerge = { repA, repB -> handleMerge(repA, repB, context.decisionLevel) },
+                )
+                if (!ok) {
+                    pendingConflict?.let { conflict ->
+                        pendingConflict = null
+                        return ComponentResult.Conflict(conflict)
+                    }
+                    return ComponentResult.Indeterminate
                 }
-                return ComponentResult.Indeterminate
+            }
+            if (pendingPropLits.size > 0) {
+                val drained = drainPropagations(context)
+                if (drained !is ComponentResult.Consistent) return drained
             }
         }
-        return drainPropagations(context)
+        return ComponentResult.Consistent
     }
 
     override fun check(context: SearchContext): ComponentCheck {
@@ -630,6 +627,20 @@ class CongruenceClosureComponent : SearchComponent {
         pendingPropB.clear()
     }
 
+    private fun applyBoolLiteral(literal: Int, level: Int): SearchExplanation? {
+        val bucket = eqWatchesByBoolVar[literal ushr 1] ?: return null
+        for (watchIdx in bucket) {
+            val watch = eqWatches[watchIdx]
+            if (literal == watch.literal) {
+                cc.enqueueEquality(watch.lhs, watch.rhs, watch.literal)
+            } else if (watch.reified && literal == (watch.literal xor 1)) {
+                val conflict = assertDisequality(watch.lhs, watch.rhs, literal, level)
+                if (conflict != null) return conflict
+            }
+        }
+        return null
+    }
+
     private fun drainPropagations(context: SearchContext): ComponentResult {
         var index = 0
         while (index < pendingPropLits.size) {
@@ -646,10 +657,9 @@ class CongruenceClosureComponent : SearchComponent {
             if (assigned == positive) continue
             val proof = cc.explainEquality(lhs, rhs, ::chargeContext) ?: continue
             if (assigned != null) {
-                val negLit = literal xor 1
-                val conflict = if (negLit in proof) proof else IntArray(proof.size + 1).also {
+                val conflict = if (literal in proof) proof else IntArray(proof.size + 1).also {
                     proof.copyInto(it)
-                    it[proof.size] = negLit
+                    it[proof.size] = literal
                 }
                 clearPendingPropagations()
                 return ComponentResult.Conflict(SearchExplanation(conflict))
@@ -661,6 +671,12 @@ class CongruenceClosureComponent : SearchComponent {
             if (res !is ComponentResult.Consistent) {
                 clearPendingPropagations()
                 return res
+            }
+            // SearchSession skips self-delivery of implied literals, so activate peer watches on this variable.
+            val peerConflict = applyBoolLiteral(literal, context.decisionLevel)
+            if (peerConflict != null) {
+                clearPendingPropagations()
+                return ComponentResult.Conflict(peerConflict)
             }
         }
         clearPendingPropagations()

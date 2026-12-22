@@ -22,109 +22,103 @@ import kotlin.test.assertTrue
 
 class ArrayTheoryComponentTest {
     @Test
-    fun `read-over-write at same and different indices should enforce McCarthy axioms`() {
-        // Unsat: select(store(a, i, v), i) != v
-        run {
-            val cc = CongruenceClosureComponent()
-            val arrays = ArrayTheoryComponent(cc)
-            arrays.registerArraySort(ARRAY_SORT, INDEX_SORT, VALUE_SORT)
+    fun `read-over-write at same index should refute value mismatch`() {
+        val cc = CongruenceClosureComponent()
+        val arrays = ArrayTheoryComponent(cc)
+        arrays.registerArraySort(ARRAY_SORT, INDEX_SORT, VALUE_SORT)
 
-            val a = cc.addConstant(ARRAY_SORT)
-            val i = cc.addConstant(INDEX_SORT)
-            val v = cc.addConstant(VALUE_SORT)
-            val stored = arrays.addStore(a, i, v)
-            val read = arrays.addSelect(stored, i)
-            assertTrue(cc.addUnconditionalDisequality(read, v))
+        val a = cc.addConstant(ARRAY_SORT)
+        val i = cc.addConstant(INDEX_SORT)
+        val v = cc.addConstant(VALUE_SORT)
+        val stored = arrays.addStore(a, i, v)
+        val read = arrays.addSelect(stored, i)
+        assertTrue(cc.addUnconditionalDisequality(read, v))
 
-            val session = SearchSession(listOf(cc, arrays), atoms = SearchAtomRegistry(0))
-            assertIs<ComponentResult.Conflict>(session.initialize())
-        }
-
-        // Unsat: i != j and select(store(a, i, v), j) != select(a, j)
-        run {
-            val cc = CongruenceClosureComponent()
-            val arrays = ArrayTheoryComponent(cc)
-            arrays.registerArraySort(ARRAY_SORT, INDEX_SORT, VALUE_SORT)
-
-            val a = cc.addConstant(ARRAY_SORT)
-            val i = cc.addConstant(INDEX_SORT)
-            val j = cc.addConstant(INDEX_SORT)
-            val v = cc.addConstant(VALUE_SORT)
-            val stored = arrays.addStore(a, i, v)
-            val readStored = arrays.addSelect(stored, j)
-            val readBase = arrays.addSelect(a, j)
-            assertTrue(cc.addUnconditionalDisequality(i, j))
-            assertTrue(cc.addUnconditionalDisequality(readStored, readBase))
-
-            val session = SearchSession(listOf(cc, arrays), atoms = SearchAtomRegistry(0))
-            assertIs<ComponentResult.Consistent>(session.initialize())
-            assertIs<SearchResult.Exhausted>(session.solve(0))
-        }
-
-        // Sat: select(store(a, i, v), j) != select(a, j) with unconstrained i, j forces i = j.
-        run {
-            val cc = CongruenceClosureComponent()
-            val arrays = ArrayTheoryComponent(cc)
-            arrays.registerArraySort(ARRAY_SORT, INDEX_SORT, VALUE_SORT)
-
-            val a = cc.addConstant(ARRAY_SORT)
-            val i = cc.addConstant(INDEX_SORT)
-            val j = cc.addConstant(INDEX_SORT)
-            val v = cc.addConstant(VALUE_SORT)
-            val stored = arrays.addStore(a, i, v)
-            val readStored = arrays.addSelect(stored, j)
-            val readBase = arrays.addSelect(a, j)
-            assertTrue(cc.addUnconditionalDisequality(readStored, readBase))
-
-            val session = SearchSession(listOf(cc, arrays), atoms = SearchAtomRegistry(0))
-            assertIs<ComponentResult.Consistent>(session.initialize())
-            assertIs<SearchResult.Satisfied>(session.solve(0))
-            val model = cc.snapshotModel()
-            assertTrue(model.areEqual(i, j))
-            assertFalse(model.areEqual(readStored, readBase))
-        }
+        val session = SearchSession(listOf(cc, arrays), atoms = SearchAtomRegistry(0))
+        assertIs<ComponentResult.Conflict>(session.initialize())
     }
 
     @Test
-    fun `extensionality should refute redundant store and non-explicit array separation under UF`() {
-        // Unsat: store(a, i, select(a, i)) != a
-        run {
-            val cc = CongruenceClosureComponent()
-            val arrays = ArrayTheoryComponent(cc)
-            arrays.registerArraySort(ARRAY_SORT, INDEX_SORT, VALUE_SORT)
+    fun `read-over-write at different indices should refute base mismatch`() {
+        val cc = CongruenceClosureComponent()
+        val arrays = ArrayTheoryComponent(cc)
+        arrays.registerArraySort(ARRAY_SORT, INDEX_SORT, VALUE_SORT)
 
-            val a = cc.addConstant(ARRAY_SORT)
-            val i = cc.addConstant(INDEX_SORT)
-            val ai = arrays.addSelect(a, i)
-            val same = arrays.addStore(a, i, ai)
-            assertTrue(cc.addUnconditionalDisequality(same, a))
+        val a = cc.addConstant(ARRAY_SORT)
+        val i = cc.addConstant(INDEX_SORT)
+        val j = cc.addConstant(INDEX_SORT)
+        val v = cc.addConstant(VALUE_SORT)
+        val stored = arrays.addStore(a, i, v)
+        val readStored = arrays.addSelect(stored, j)
+        val readBase = arrays.addSelect(a, j)
+        assertTrue(cc.addUnconditionalDisequality(i, j))
+        assertTrue(cc.addUnconditionalDisequality(readStored, readBase))
 
-            val session = SearchSession(listOf(cc, arrays), atoms = SearchAtomRegistry(0))
-            assertIs<ComponentResult.Consistent>(session.initialize())
-            assertIs<SearchResult.Exhausted>(session.solve(0))
-        }
+        val session = SearchSession(listOf(cc, arrays), atoms = SearchAtomRegistry(0))
+        assertIs<ComponentResult.Consistent>(session.initialize())
+        assertIs<SearchResult.Exhausted>(session.solve(0))
+    }
 
-        // Unsat: select(a, i) = v and f(store(a, i, v)) != f(a) (no explicit disequality between arrays).
-        run {
-            val cc = CongruenceClosureComponent()
-            val arrays = ArrayTheoryComponent(cc)
-            arrays.registerArraySort(ARRAY_SORT, INDEX_SORT, VALUE_SORT)
+    @Test
+    fun `read-over-write mismatch with unconstrained indices should force index equality`() {
+        val cc = CongruenceClosureComponent()
+        val arrays = ArrayTheoryComponent(cc)
+        arrays.registerArraySort(ARRAY_SORT, INDEX_SORT, VALUE_SORT)
 
-            val f = cc.addFunctionSymbol()
-            val a = cc.addConstant(ARRAY_SORT)
-            val i = cc.addConstant(INDEX_SORT)
-            val v = cc.addConstant(VALUE_SORT)
-            val ai = arrays.addSelect(a, i)
-            val stored = arrays.addStore(a, i, v)
-            val fStored = cc.addApplication(f, intArrayOf(stored), VALUE_SORT)
-            val fA = cc.addApplication(f, intArrayOf(a), VALUE_SORT)
-            assertTrue(cc.addUnconditionalEquality(ai, v))
-            assertTrue(cc.addUnconditionalDisequality(fStored, fA))
+        val a = cc.addConstant(ARRAY_SORT)
+        val i = cc.addConstant(INDEX_SORT)
+        val j = cc.addConstant(INDEX_SORT)
+        val v = cc.addConstant(VALUE_SORT)
+        val stored = arrays.addStore(a, i, v)
+        val readStored = arrays.addSelect(stored, j)
+        val readBase = arrays.addSelect(a, j)
+        assertTrue(cc.addUnconditionalDisequality(readStored, readBase))
 
-            val session = SearchSession(listOf(arrays, cc), atoms = SearchAtomRegistry(0))
-            assertIs<ComponentResult.Consistent>(session.initialize())
-            assertIs<SearchResult.Exhausted>(session.solve(0))
-        }
+        val session = SearchSession(listOf(cc, arrays), atoms = SearchAtomRegistry(0))
+        assertIs<ComponentResult.Consistent>(session.initialize())
+        assertIs<SearchResult.Satisfied>(session.solve(0))
+        val model = cc.snapshotModel()
+        assertTrue(model.areEqual(i, j))
+        assertFalse(model.areEqual(readStored, readBase))
+    }
+
+    @Test
+    fun `extensionality should refute redundant store disequality`() {
+        val cc = CongruenceClosureComponent()
+        val arrays = ArrayTheoryComponent(cc)
+        arrays.registerArraySort(ARRAY_SORT, INDEX_SORT, VALUE_SORT)
+
+        val a = cc.addConstant(ARRAY_SORT)
+        val i = cc.addConstant(INDEX_SORT)
+        val ai = arrays.addSelect(a, i)
+        val same = arrays.addStore(a, i, ai)
+        assertTrue(cc.addUnconditionalDisequality(same, a))
+
+        val session = SearchSession(listOf(cc, arrays), atoms = SearchAtomRegistry(0))
+        assertIs<ComponentResult.Consistent>(session.initialize())
+        assertIs<SearchResult.Exhausted>(session.solve(0))
+    }
+
+    @Test
+    fun `extensionality should refute non-explicit array separation under uninterpreted function`() {
+        val cc = CongruenceClosureComponent()
+        val arrays = ArrayTheoryComponent(cc)
+        arrays.registerArraySort(ARRAY_SORT, INDEX_SORT, VALUE_SORT)
+
+        val f = cc.addFunctionSymbol()
+        val a = cc.addConstant(ARRAY_SORT)
+        val i = cc.addConstant(INDEX_SORT)
+        val v = cc.addConstant(VALUE_SORT)
+        val ai = arrays.addSelect(a, i)
+        val stored = arrays.addStore(a, i, v)
+        val fStored = cc.addApplication(f, intArrayOf(stored), VALUE_SORT)
+        val fA = cc.addApplication(f, intArrayOf(a), VALUE_SORT)
+        assertTrue(cc.addUnconditionalEquality(ai, v))
+        assertTrue(cc.addUnconditionalDisequality(fStored, fA))
+
+        val session = SearchSession(listOf(arrays, cc), atoms = SearchAtomRegistry(0))
+        assertIs<ComponentResult.Consistent>(session.initialize())
+        assertIs<SearchResult.Exhausted>(session.solve(0))
     }
 
     @Test
