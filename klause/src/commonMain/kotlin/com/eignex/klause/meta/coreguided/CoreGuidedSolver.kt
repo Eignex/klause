@@ -11,6 +11,7 @@ import com.eignex.klause.solver.Session
 import com.eignex.klause.solver.Solver
 import com.eignex.klause.solver.StatelessSession
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.withSourceSemantics
@@ -28,12 +29,18 @@ internal class CoreGuidedSolver(
     ResumableOptimizer<BacktrackParams> {
     override fun session(): Session<BacktrackParams> = StatelessSession(this)
 
-    override fun resumable(objective: LinearObjective, params: BacktrackParams): ResumableSearch =
-        CoreGuidedSearch(problem, objective, params, lpSolveContext, maximumWork = maximumWork,
+    override fun resumable(objective: Objective, params: BacktrackParams): ResumableSearch {
+        // Cores relax the terms of a linear objective; a score has none.
+        require(objective is LinearObjective) {
+            "core-guided search minimizes only a LinearObjective; another Objective needs a search by its score, " +
+                "such as BacktrackSolver"
+        }
+        return CoreGuidedSearch(problem, objective, params, lpSolveContext, maximumWork = maximumWork,
             maximumMillis = maximumMillis, coreRefinement = coreRefinement, continueProductive = continueProductive,
             nativeWatchProjection = nativeWatchProjection)
+    }
 
-    override fun minimize(objective: LinearObjective, params: BacktrackParams): MinimizeResult =
+    override fun minimize(objective: Objective, params: BacktrackParams): MinimizeResult =
         resumable(objective, params).use { handle ->
             var result: MinimizeResult? = null
             var incumbent: MinimizeResult.WithSample? = null

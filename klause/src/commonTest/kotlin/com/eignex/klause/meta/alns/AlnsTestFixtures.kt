@@ -16,6 +16,7 @@ import com.eignex.klause.solver.Optimizer
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.incumbent.IncumbentExchange
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.result.TerminationReason
 import kotlin.test.assertNotNull
@@ -76,7 +77,7 @@ internal object AlnsTestFixtures {
 
     fun bootstrapAt(problem: BakedProblem, sample: Sample) =
         object : Optimizer<LocalSearchParams> by NoFeasibleLs(problem) {
-            override fun minimize(objective: LinearObjective, params: LocalSearchParams): MinimizeResult =
+            override fun minimize(objective: Objective, params: LocalSearchParams): MinimizeResult =
                 MinimizeResult.BestFound(sample, objective.evaluate(sample), TerminationReason.BudgetExhausted)
         }
 
@@ -103,7 +104,7 @@ internal object AlnsTestFixtures {
     )
 
     class NoFeasibleLs(override val problem: BakedProblem) : Optimizer<LocalSearchParams> {
-        override fun minimize(objective: LinearObjective, params: LocalSearchParams): MinimizeResult =
+        override fun minimize(objective: Objective, params: LocalSearchParams): MinimizeResult =
             MinimizeResult.Unknown(TerminationReason.BudgetExhausted)
 
         override fun solve(params: LocalSearchParams) = error("unused")

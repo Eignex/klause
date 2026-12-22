@@ -109,13 +109,7 @@ class LocalSearchSolver(
      * Opening an overlapping handle or executing another search throws [IllegalStateException]. Completion,
      * failure and [ResumableSearch.close] release ownership.
      */
-    override fun resumable(objective: LinearObjective, params: LocalSearchParams): ResumableSearch =
-        engine.resumable(objective, params)
-
-    /**
-     * [resumable] for an [objective] known only by its score, with the descent and limits of the scored [minimize].
-     */
-    fun resumable(objective: Objective, params: LocalSearchParams): ResumableSearch =
+    override fun resumable(objective: Objective, params: LocalSearchParams): ResumableSearch =
         engine.resumable(objective, params)
 
     override fun samples(params: LocalSearchParams): Sequence<Sample> = engine.samples(params, warm = null)
@@ -142,14 +136,7 @@ class LocalSearchSolver(
             }
         }
 
-    override fun openImprovements(
-        objective: LinearObjective,
-        params: LocalSearchParams,
-    ): SearchStream<MinimizeResult> =
-        engine.openImprovements(objective, params, warm = null)
-
-    /** The [improvements] of the scored [minimize] as a stream the caller closes. */
-    fun openImprovements(objective: Objective, params: LocalSearchParams): SearchStream<MinimizeResult> =
+    override fun openImprovements(objective: Objective, params: LocalSearchParams): SearchStream<MinimizeResult> =
         engine.openImprovements(objective, params, warm = null)
 
     /** A [LocalSearchSession] that keeps learned factor weights across calls. */
@@ -159,28 +146,19 @@ class LocalSearchSolver(
      * Best-effort minimization under the hard constraints. Local search is incomplete, so the verdict is
      * [MinimizeResult.BestFound] or [MinimizeResult.Unknown], except a model root propagation refutes, which is
      * [MinimizeResult.Infeasible].
-     */
-    override fun minimize(objective: LinearObjective, params: LocalSearchParams): MinimizeResult =
-        engine.improvements(objective, params, warm = null).last()
-
-    override fun improvements(objective: LinearObjective, params: LocalSearchParams): Sequence<MinimizeResult> =
-        engine.improvements(objective, params, warm = null)
-
-    /**
-     * Best-effort minimization of any [objective] through its score, with the verdicts of the linear overload. Moves
-     * at feasibility are graded by the score of the point they reach, using the capabilities [objective] implements;
-     * a reported value is always [Objective.evaluate] of the returned sample. A point the objective does not admit,
-     * or scores as non-finite, guides the walk without being reported. Continuous columns are held where they were
-     * scored when a solution allows it and are otherwise moved as little as possible, and the point is valued again.
      *
-     * The descending strategy, [optimizeStrategy] or else [strategy], must be [FeasibleDescent.SelfOwned]; an
-     * objective other than [LinearObjective] is otherwise rejected with [IllegalArgumentException].
+     * An [objective] other than a [LinearObjective] is searched through its score. Moves at feasibility are graded by
+     * the score of the point they reach, using the capabilities [objective] implements; a reported value is always
+     * [Objective.evaluate] of the returned sample. A point the objective does not admit, or scores as non-finite,
+     * guides the walk without being reported. Continuous columns are held where they were scored when a solution
+     * allows it and are otherwise moved as little as possible, and the point is valued again. The descending strategy,
+     * [optimizeStrategy] or else [strategy], must then be [FeasibleDescent.SelfOwned], and is otherwise rejected with
+     * [IllegalArgumentException].
      */
-    fun minimize(objective: Objective, params: LocalSearchParams): MinimizeResult =
+    override fun minimize(objective: Objective, params: LocalSearchParams): MinimizeResult =
         engine.improvements(objective, params, warm = null).last()
 
-    /** Each strict improvement of the scored [minimize], then its final verdict. */
-    fun improvements(objective: Objective, params: LocalSearchParams): Sequence<MinimizeResult> =
+    override fun improvements(objective: Objective, params: LocalSearchParams): Sequence<MinimizeResult> =
         engine.improvements(objective, params, warm = null)
 
     /** Solve once and return a [SolveResult]. */
@@ -196,5 +174,5 @@ class LocalSearchSolver(
     fun enumerate(): Sequence<Sample> = enumerate(LocalSearchParams())
 
     /** Optimise against [objective] under the hard constraints. */
-    fun minimize(objective: LinearObjective): MinimizeResult = minimize(objective, LocalSearchParams())
+    fun minimize(objective: Objective): MinimizeResult = minimize(objective, LocalSearchParams())
 }

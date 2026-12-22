@@ -17,6 +17,7 @@ import com.eignex.klause.localsearch.LocalSearchSolver
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.result.SampleResult
 import com.eignex.klause.util.ExecutionControl
@@ -247,6 +248,33 @@ class SessionTest {
         assertTrue(stream.isDone)
         session.push(Assumptions(bools = mapOf(0 to true)))
         assertTrue(assertIs<SolveResult.Sat>(session.solve(BacktrackParams(randomSeed = 0L))).assignment.bools[0])
+    }
+
+    @Test
+    fun `every optimization entry should minimize a caller score under the pushed scope`() {
+        val problem = Problem(0, 2, Array(2) { IntDomain(0, 3) }, emptyArray()).bake()
+        // Lowest at the origin; the scope leaves (2, 2) at score 2.
+        val objective = Objective { sample ->
+            val gap = sample.intValue(0) - sample.intValue(1)
+            (gap * gap + sample.intValue(0)).toDouble()
+        }
+        val params = BacktrackParams(randomSeed = 0L)
+        val entries = listOf<(Session<BacktrackParams>) -> MinimizeResult>(
+            { it.minimize(objective, params) },
+            { it.improvements(objective, params).last() },
+            { session -> session.openImprovements(objective, params).use { it.last() } },
+            { session ->
+                val handle = assertNotNull(session.resumable(objective, params))
+                handle.use { assertNotNull(it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {}) }
+            },
+        )
+
+        for (minimize in entries) {
+            val session = BacktrackSolver(problem).session()
+            session.push(Assumptions.None.withInt(0, 2L))
+
+            assertEquals(2.0, assertIs<MinimizeResult.Optimal>(minimize(session)).objective)
+        }
     }
 
     @Test

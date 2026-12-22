@@ -8,7 +8,6 @@ import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.Solver
 import com.eignex.klause.solver.SolverParams
-import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.solver.result.MinimizeResult
@@ -73,20 +72,11 @@ class BruteForceSolver(override val problem: BakedProblem) :
     }
 
     /**
-     * Lowest-objective assignment found within the step cap: the exact minimum when the walk exhausts the
-     * space, otherwise the best seen.
-     */
-    override fun minimize(objective: LinearObjective, params: BruteForceParams): MinimizeResult =
-        minimizeScored(objective, params)
-
-    /**
      * Lowest-scoring assignment [objective] admits within the step cap: the minimum over admitted points when
      * the walk exhausts the space, otherwise the best seen. An exhausted walk whose feasible points are all
      * rejected returns [MinimizeResult.Unknown] with [TerminationReason.SolutionsRejected].
      */
-    fun minimize(objective: Objective, params: BruteForceParams): MinimizeResult = minimizeScored(objective, params)
-
-    private fun minimizeScored(objective: Objective, params: BruteForceParams): MinimizeResult {
+    override fun minimize(objective: Objective, params: BruteForceParams): MinimizeResult {
         val scorer = ObjectiveScorer.of(objective)
         var bestObj = Double.POSITIVE_INFINITY
         var best: Sample? = null

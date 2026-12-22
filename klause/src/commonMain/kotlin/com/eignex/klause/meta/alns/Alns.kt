@@ -208,8 +208,10 @@ internal class Alns(
         }
     }
 
-    override fun minimize(objective: LinearObjective, params: LocalSearchParams): MinimizeResult =
-        minimizeRun(objective, params).withSourceSemantics(problem.semantics)
+    // Minimizes a linear objective, or the score this ALNS was built for, valuing every point it holds, returns or
+    // shares by it.
+    override fun minimize(objective: Objective, params: LocalSearchParams): MinimizeResult =
+        minimizeRun(linearOrUnread(objective), params).withSourceSemantics(problem.semantics)
 
     @Suppress("TooGenericExceptionCaught", "ThrowingExceptionFromFinally")
     private fun minimizeRun(objective: LinearObjective, params: LocalSearchParams): MinimizeResult {
@@ -243,26 +245,23 @@ internal class Alns(
         }
     }
 
-    override fun resumable(objective: LinearObjective, params: LocalSearchParams): ResumableSearch {
+    override fun resumable(objective: Objective, params: LocalSearchParams): ResumableSearch {
+        val searched = linearOrUnread(objective)
         check(!activeSearch) { "an ALNS handle is active" }
         _iterationLog.clear()
         scored?.beginRun()
         activeSearch = true
-        return RetainedSearch(objective, params)
+        return RetainedSearch(searched, params)
     }
 
-    // Minimizes the score this ALNS was built for, valuing every point it holds, returns or shares by it. A linear
-    // objective takes the linear search.
-    fun minimize(objective: Objective, params: LocalSearchParams): MinimizeResult =
-        minimize(linearOrUnread(objective), params)
-
-    // As the linear overload, for the score this ALNS was built for.
-    fun resumable(objective: Objective, params: LocalSearchParams): ResumableSearch =
-        resumable(linearOrUnread(objective), params)
-
     private fun linearOrUnread(objective: Objective): LinearObjective {
-        if (objective is LinearObjective) return objective
-        require(scored?.objective === objective) { "this ALNS was not built for the given objective" }
+        if (scored == null) {
+            require(objective is LinearObjective) {
+                "this ALNS minimizes only a LinearObjective; another Objective needs one built with a ScoredAlns"
+            }
+            return objective
+        }
+        require(scored.objective === objective) { "this ALNS was not built for the given objective" }
         return ScoredAlns.UNREAD
     }
 

@@ -20,6 +20,7 @@ import com.eignex.klause.solver.SlicePausableSearch
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.StatelessSession
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.result.LocalSearchStats
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.result.SolveStats
@@ -497,7 +498,7 @@ class PortfolioWorkAccountingTest {
         val solver = object : ResumableOptimizer<BacktrackParams> by TrackingResumableOptimizer(handle) {
             override fun session() = StatelessSession(this)
 
-            override fun resumable(objective: LinearObjective, params: BacktrackParams): ResumableSearch {
+            override fun resumable(objective: Objective, params: BacktrackParams): ResumableSearch {
                 openingDeadline = params.cancellation.deadline()
                 clock += 5.milliseconds
                 remainingMillis = (-checkNotNull(openingDeadline).elapsedNow()).inWholeMilliseconds.coerceAtLeast(0L)

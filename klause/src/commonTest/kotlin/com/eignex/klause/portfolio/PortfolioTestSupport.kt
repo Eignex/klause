@@ -18,6 +18,7 @@ import com.eignex.klause.solver.SlicePausableSearch
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.Solver
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.result.SolveStats
 import com.eignex.klause.solver.result.TerminationReason
@@ -78,9 +79,9 @@ internal class TrackingResumableOptimizer(private val handle: ResumableSearch) :
     override fun samples(params: BacktrackParams): Sequence<Sample> = emptySequence()
     override fun enumerate(params: BacktrackParams): Sequence<Sample> = emptySequence()
 
-    override fun minimize(objective: LinearObjective, params: BacktrackParams): MinimizeResult = error("not used")
+    override fun minimize(objective: Objective, params: BacktrackParams): MinimizeResult = error("not used")
 
-    override fun resumable(objective: LinearObjective, params: BacktrackParams): ResumableSearch = handle
+    override fun resumable(objective: Objective, params: BacktrackParams): ResumableSearch = handle
 }
 
 internal class CountingResumableSolve(

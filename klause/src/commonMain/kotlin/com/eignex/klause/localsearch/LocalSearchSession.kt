@@ -7,7 +7,7 @@ import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.SearchStream
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.StatelessSession
-import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.result.SampleResult
 
@@ -48,29 +48,29 @@ class LocalSearchSession(override val solver: LocalSearchSolver) : StatelessSess
     override fun samples(config: SamplingConfig, params: LocalSearchParams): Sequence<Sample> =
         super.samples(config, params)
     override fun enumerate(params: LocalSearchParams): Sequence<Sample> = super.enumerate(params)
-    override fun minimize(objective: LinearObjective, params: LocalSearchParams): MinimizeResult =
+    override fun minimize(objective: Objective, params: LocalSearchParams): MinimizeResult =
         super.minimize(objective, params)
-    override fun improvements(objective: LinearObjective, params: LocalSearchParams): Sequence<MinimizeResult> =
+    override fun improvements(objective: Objective, params: LocalSearchParams): Sequence<MinimizeResult> =
         super.improvements(objective, params)
 
     override fun resumableSolve(params: LocalSearchParams): ResumableSolve = checkNotNull(super.resumableSolve(params))
 
-    override fun resumable(objective: LinearObjective, params: LocalSearchParams): ResumableSearch =
+    override fun resumable(objective: Objective, params: LocalSearchParams): ResumableSearch =
         checkNotNull(super.resumable(objective, params))
 
     internal override fun solveScoped(params: LocalSearchParams): SolveResult = solver.engine.solve(params, warm)
     internal override fun resumableSolveScoped(params: LocalSearchParams): ResumableSolve =
         solver.engine.resumableSolve(params, warm)
-    internal override fun resumableScoped(objective: LinearObjective, params: LocalSearchParams): ResumableSearch =
+    internal override fun resumableScoped(objective: Objective, params: LocalSearchParams): ResumableSearch =
         solver.engine.resumable(objective, params, warm)
     internal override fun samplesScoped(params: LocalSearchParams): Sequence<Sample> =
         solver.engine.samples(params, warm)
     internal override fun enumerateScoped(params: LocalSearchParams): Sequence<Sample> =
         solver.engine.samples(params, warm)
-    internal override fun minimizeScoped(objective: LinearObjective, params: LocalSearchParams): MinimizeResult =
+    internal override fun minimizeScoped(objective: Objective, params: LocalSearchParams): MinimizeResult =
         solver.engine.improvements(objective, params, warm).last()
     internal override fun improvementsScoped(
-        objective: LinearObjective,
+        objective: Objective,
         params: LocalSearchParams,
     ): Sequence<MinimizeResult> =
         solver.engine.improvements(objective, params, warm)
@@ -84,7 +84,7 @@ class LocalSearchSession(override val solver: LocalSearchSolver) : StatelessSess
     internal override fun openEnumerateScoped(params: LocalSearchParams): SearchStream<Sample> =
         solver.engine.openSamples(params, warm)
     internal override fun openImprovementsScoped(
-        objective: LinearObjective,
+        objective: Objective,
         params: LocalSearchParams,
     ): SearchStream<MinimizeResult> =
         solver.engine.openImprovements(objective, params, warm)

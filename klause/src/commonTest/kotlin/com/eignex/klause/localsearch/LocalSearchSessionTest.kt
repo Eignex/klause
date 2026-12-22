@@ -5,6 +5,7 @@ import com.eignex.klause.count.SampleQuality
 import com.eignex.klause.count.SamplingConfig
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.ir.Factor
+import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.strategy.Cbls
@@ -15,8 +16,10 @@ import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.SearchStream
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.util.ExecutionControl
+import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -139,6 +142,32 @@ class LocalSearchSessionTest {
     }
 
     @Test
+    fun `a caller score should be minimized under the session scope`() {
+        val problem = Problem(0, 2, Array(2) { IntDomain(0, 9) }, emptyArray()).bake()
+        val objective = Objective { abs(it.intValue(0) - it.intValue(1)).toDouble() + it.intValue(0) }
+        val params = LocalSearchParams(randomSeed = 0L, maxFlips = 200L)
+        val entries = listOf<(LocalSearchSession) -> MinimizeResult?>(
+            { it.minimize(objective, params) },
+            { it.improvements(objective, params).last() },
+            { session ->
+                session.resumable(objective, params).use {
+                    it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {}
+                }
+            },
+        )
+
+        for (minimize in entries) {
+            val session = LocalSearchSolver(problem).session()
+            session.push(Assumptions.None.withInt(1, 4L))
+
+            val best = assertIs<MinimizeResult.BestFound>(minimize(session))
+
+            assertEquals(4L, best.sample.intValue(1))
+            assertEquals(4.0, best.objective)
+        }
+    }
+
+    @Test
     fun `optimization should stop when a sibling spends the shared allowance`() {
         val budget = NodeBudget(10L)
         val session = LocalSearchSolver(weightLearningProblem().bake()).session()
@@ -165,6 +194,7 @@ class LocalSearchSessionTest {
                 session.openSamples(SamplingConfig(quality = SampleQuality.ACCURATE, seed = 1L), params)
             },
             { session, params -> session.openImprovements(LinearObjective(boolWeights = longArrayOf(1, 2)), params) },
+            { session, params -> session.openImprovements(Objective { if (it.boolValue(0)) 1.0 else 2.0 }, params) },
         )
         for ((index, open) in factories.withIndex()) {
             val problem = Problem(

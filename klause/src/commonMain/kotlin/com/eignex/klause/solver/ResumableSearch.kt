@@ -1,7 +1,7 @@
 package com.eignex.klause.solver
 
 import com.eignex.klause.propagation.Assumptions
-import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.result.SolveStats
 import com.eignex.klause.solver.result.TerminationReason
@@ -116,7 +116,7 @@ interface ResumableOptimizer<P : SolverParams> : Optimizer<P> {
     /** Open a fresh [ResumableSearch] minimising [objective] under [params]. The invocation token
      *  bounds construction. Tokens bound with [SolverParams.withLifetimeCancellation] persist through
      *  every [ResumableSearch.runSlice], composing with its `global` token and slice allowance. */
-    fun resumable(objective: LinearObjective, params: P): ResumableSearch
+    fun resumable(objective: Objective, params: P): ResumableSearch
 }
 
 /**

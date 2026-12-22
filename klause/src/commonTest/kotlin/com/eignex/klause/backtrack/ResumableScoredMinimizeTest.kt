@@ -243,9 +243,8 @@ class ResumableScoredMinimizeTest : RuntimeInitializedTest() {
     }
 
     @Test
-    fun `a linear objective should keep its linear search behind the scored entry point`() {
-        val objective: Objective =
-            LinearObjective(intCoefficients = longArrayOf(-1L), realCoefficients = doubleArrayOf(-1.0))
+    fun `a linear objective should be proved over the real columns a score leaves open`() {
+        val objective = LinearObjective(intCoefficients = longArrayOf(-1L), realCoefficients = doubleArrayOf(-1.0))
 
         val result = BacktrackSolver(mixed).minimize(objective, inOrder)
 

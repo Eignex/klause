@@ -16,8 +16,6 @@ import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchSolver
 import com.eignex.klause.meta.alns.AlnsTestFixtures.chainProblem
 import com.eignex.klause.meta.alns.AlnsTestFixtures.chainSweep
-import com.eignex.klause.meta.alns.AlnsTestFixtures.selectObjective
-import com.eignex.klause.meta.alns.AlnsTestFixtures.selectProblem
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.Sample
@@ -233,17 +231,19 @@ class ScoredAlnsTest : RuntimeInitializedTest() {
     }
 
     @Test
-    fun `a linear objective should run the linear search behind the scored entry point`() {
-        fun alns() = Alns(LocalSearchSolver(selectProblem()), repairOperators = AlnsTestFixtures.scaledRepairOperators,
-            maxIterations = 3, flipsPerIteration = 50L, rng = Random(1))
-        val scoredEntry = alns()
-        val linearEntry = alns()
+    fun `an objective the ALNS was not built for should be rejected`() {
+        val score = Objective(::productScore)
+        val linear = LinearObjective(intCoefficients = longArrayOf(1, 1))
+        val cases = listOf(
+            Alns(LocalSearchSolver(grid)) to score,
+            repairing(grid, score) to Objective { productScore(it) + 1.0 },
+            repairing(grid, score) to linear,
+        )
 
-        val result = scoredEntry.minimize(selectObjective as Objective, AlnsTestFixtures.starvedBootstrap())
-        val reference = linearEntry.minimize(selectObjective, AlnsTestFixtures.starvedBootstrap())
-
-        assertContentEquals(assertNotNull(reference.assignment).bools, assertNotNull(result.assignment).bools)
-        assertEquals(linearEntry.iterationLog, scoredEntry.iterationLog)
+        for ((alns, objective) in cases) {
+            assertFailsWith<IllegalArgumentException> { alns.minimize(objective, origin) }
+            assertFailsWith<IllegalArgumentException> { alns.resumable(objective, origin) }
+        }
     }
 
     @Test
