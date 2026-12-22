@@ -681,4 +681,35 @@ class CompilerOptLoweringTest {
         )
         assertIs<SolveResult.Unknown>(result)
     }
+
+    @Test
+    fun `native reified cumulative local search scoring should stop when cancelled mid scan`() {
+        val tasks = 64
+        val problem = Problem(
+            numBoolVars = 1,
+            numIntVars = tasks,
+            intDomains = Array(tasks) { IntDomain(0L, 1L) },
+            factors = arrayOf(
+                Clause(intArrayOf(Lit.make(0, true))),
+                ReifiedCumulative(
+                    auxBoolVar = 0,
+                    starts = IntArray(tasks) { it },
+                    durations = LongArray(tasks) { 1L },
+                    resources = LongArray(tasks) { 1L },
+                    capacity = (tasks - 1).toLong(),
+                ),
+            ),
+        )
+        val initial = Sample(bools = booleanArrayOf(true), ints = LongArray(tasks) { 0L })
+        var polls = 0
+        val result = LocalSearchSolver(problem.bake()).solve(
+            LocalSearchParams(
+                randomSeed = 0L,
+                maxFlips = 50L,
+                initialAssignment = initial,
+                cancellation = ExecutionControl { ++polls > 5 },
+            ),
+        )
+        assertIs<SolveResult.Unknown>(result)
+    }
 }

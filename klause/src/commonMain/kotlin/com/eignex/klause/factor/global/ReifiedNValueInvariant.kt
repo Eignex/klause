@@ -28,6 +28,7 @@ internal class ReifiedNValueInvariant(
         val counts = MutableLongIntMap()
         var distinct = 0
         for (i in xs.indices) {
+            state.checkScoringWork()
             if (!presentFn(state, i)) continue
             val value = state.assignment.intValue(xs[i])
             val prev = counts.getOrDefault(value, 0)
@@ -96,6 +97,7 @@ internal class ReifiedNValueInvariant(
         if (presents.isNotEmpty()) {
             val touched = MutableLongIntMap()
             for (i in presents.indices) {
+                state.checkScoringWork()
                 if (Lit.variable(presents[i]) != boolVar) continue
                 val wasP = presentFn(state, i)
                 val value = state.assignment.intValue(xs[i])
@@ -152,6 +154,7 @@ internal class ReifiedNValueInvariant(
             }
         }
         for (i in xs.indices) {
+            state.checkScoringWork()
             if (!presentFn(state, i)) continue
             val d = state.rootDomains[xs[i]]
             val cur = state.assignment.intValue(xs[i])
@@ -167,7 +170,11 @@ internal class ReifiedNValueInvariant(
     }
 
     private fun simulateDistinct(state: LocalSearchState, s: NValueState, intVar: Int, newValue: Long): Int {
-        val occurrences = countPresentOccurrences(xs, intVar, state) { st, i -> presentFn(st, i) }
+        var occurrences = 0
+        for (i in xs.indices) {
+            state.checkScoringWork()
+            if (xs[i] == intVar && presentFn(state, i)) occurrences++
+        }
         if (occurrences == 0) return s.distinctCount
         val old = state.assignment.intValue(intVar)
         if (old == newValue) return s.distinctCount

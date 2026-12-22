@@ -34,7 +34,7 @@ internal class ReifiedCumulativeInvariant(
     override fun deltaIfIntSet(state: LocalSearchState, factorId: Int, intVar: Int, newValue: Long): Int {
         val aux = state.assignment.boolValue(auxBoolVar)
         val before = degree(aux, state.longPayload[factorId], state.violationSoftCap)
-        val after = computePeakOverage(state, overrideVar = intVar, overrideValue = newValue)
+        val after = computePeakOverage(state, overrideVar = intVar, overrideValue = newValue, interruptible = true)
         return degree(aux, after, state.violationSoftCap) - before
     }
 
@@ -50,7 +50,12 @@ internal class ReifiedCumulativeInvariant(
         val oldAux = state.assignment.boolValue(auxBoolVar)
         val newAux = if (boolVar == auxBoolVar) !oldAux else oldAux
         val before = degree(oldAux, state.longPayload[factorId], state.violationSoftCap)
-        val after = computePeakOverage(state, flippedBool = boolVar)
+        val affectsPresence = presents.any { Lit.variable(it) == boolVar }
+        val after = if (affectsPresence) {
+            computePeakOverage(state, flippedBool = boolVar, interruptible = true)
+        } else {
+            state.longPayload[factorId]
+        }
         return degree(newAux, after, state.violationSoftCap) - before
     }
 
@@ -67,6 +72,7 @@ internal class ReifiedCumulativeInvariant(
         if (!isViolated(state, factorId)) return
         sink.addBoolFlip(auxBoolVar)
         for (i in starts.indices) {
+            state.checkScoringWork()
             if (durations[i] <= 0L || resources[i] <= 0L) continue
             if (!OptionalPresence.isPresentInAssignment(presents, i, state)) continue
             val variable = starts[i]
@@ -87,6 +93,7 @@ internal class ReifiedCumulativeInvariant(
         overrideVar: Int = -1,
         overrideValue: Long = 0L,
         flippedBool: Int = -1,
+        interruptible: Boolean = false,
     ): Long {
         fun isPresent(index: Int): Boolean {
             if (presents.isEmpty()) return true
@@ -101,11 +108,13 @@ internal class ReifiedCumulativeInvariant(
         }
         var peakOverage = 0L
         for (i in starts.indices) {
+            if (interruptible) state.checkScoringWork()
             if (durations[i] <= 0L || resources[i] <= 0L || !isPresent(i)) continue
             val t = startOf(i)
             var remaining = capacity
             var over = 0L
             for (j in starts.indices) {
+                if (interruptible) state.checkScoringWork()
                 if (durations[j] <= 0L || resources[j] <= 0L || !isPresent(j)) continue
                 if (taskCoversTime(t, startOf(j), durations[j])) {
                     val demand = resources[j]
