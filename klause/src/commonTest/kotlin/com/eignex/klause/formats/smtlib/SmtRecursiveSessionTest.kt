@@ -53,6 +53,35 @@ class SmtRecursiveSessionTest {
         assertEquals("7", result.model?.evaluate(SExprReader("(f 3)").readAll().single()))
     }
 
+    @Test
+    fun `a terminating recursive definition is left to the source that determines it`() {
+        val source = """
+            (declare-const y Int)
+            (define-fun-rec f ((x Int)) Int (ite (<= x 0) 0 (+ 1 (f (- x 1)))))
+            (assert (= (f 1) y))
+            (check-sat)
+        """.trimIndent()
+
+        val result = solveSmtRecursiveSession(source, ::solve, candidateLimit = 0)
+
+        assertEquals("((define-fun y () Int 1))", result.model?.render())
+    }
+
+    @Test
+    fun `a chosen recursive interpretation is rendered after the helpers it uses`() {
+        val source = """
+            (define-const seven Int 7)
+            (define-const unused Int 8)
+            (define-fun-rec f ((x Int)) Int (ite true (ite (= x x) seven (f x)) (f x)))
+            (assert (= (f 3) 7))
+            (check-sat)
+        """.trimIndent()
+
+        val result = solveSmtRecursiveSession(source, ::solve)
+
+        assertEquals("((define-fun seven () Int 7) (define-fun f ((x Int)) Int seven))", result.model?.render())
+    }
+
     private fun solve(source: String): SmtSessionResult {
         val parsed = admitSmt(source)
         return when (val result = BacktrackSolver.source(parsed.model).solve(BacktrackParams(randomSeed = 0L))) {
