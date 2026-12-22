@@ -134,7 +134,7 @@ private fun FlatZincCompiler.emitTruncDivMod(a: Int, b: Int, qVar: Int?, remVar:
         quotient = qVar,
         remainder = remVar,
         freshInt = { d -> allocInt("__divmod_${a}_${b}_i${intDomains.size}", d.min, d.max) },
-        freshBool = { allocBool("__divmod_${a}_${b}_b${builder.numBoolVars}") },
+        freshBool = { allocBool("__divmod_${a}_${b}_b$numBoolVars") },
         relations = divModRelations,
     )
     factors.addAll(res.factors)
