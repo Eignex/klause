@@ -183,9 +183,11 @@ internal class RealEquations(private val state: LocalSearchState, support: IntAr
             eliminate()
 
             var entries = 0
-            for (row in solved) row.forEach { key, _ ->
-                columnOf.addTo(key, 1)
-                entries++
+            for (row in solved) {
+                row.forEach { key, _ ->
+                    columnOf.addTo(key, 1)
+                    entries++
+                }
             }
             val keys = columnOf.keysToIntArray()
             starts = IntArray(keys.size + 1)
@@ -196,10 +198,12 @@ internal class RealEquations(private val state: LocalSearchState, support: IntAr
             targets = IntArray(entries)
             weights = DoubleArray(entries)
             val filled = starts.copyOf()
-            for (e in solved.indices) solved[e].forEach { key, weight ->
-                val slot = filled[columnOf.getOrDefault(key, -1)]++
-                targets[slot] = pivots[e]
-                weights[slot] = weight
+            for (e in solved.indices) {
+                solved[e].forEach { key, weight ->
+                    val slot = filled[columnOf.getOrDefault(key, -1)]++
+                    targets[slot] = pivots[e]
+                    weights[slot] = weight
+                }
             }
             for (e in pivots.indices) if (pivots[e] >= 0) solvedBy[pivots[e]] = e
             for (e in pivots.indices) if (pivots[e] >= 0) follows[pivots[e]] = followsSupport(e)

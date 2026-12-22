@@ -67,11 +67,11 @@ internal class RealSegments(private val state: LocalSearchState, private val equ
         fun addRow(reals: IntArray, rates: DoubleArray, lower: Double, upper: Double): Boolean {
             terms.clear()
             source.clear()
-            for (i in reals.indices) column(reals[i]).let {
-                if (it >= 0) {
-                    terms.add(it)
-                    source.add(i)
-                }
+            for (i in reals.indices) {
+                val term = column(reals[i])
+                if (term < 0) continue
+                terms.add(term)
+                source.add(i)
             }
             val weights = DoubleArray(source.size) { rates[source[it]] }
             if (weights.any { !it.isFinite() }) return false
