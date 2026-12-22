@@ -2,6 +2,8 @@ package com.eignex.klause.bench.catalog
 
 import com.eignex.klause.bench.source.CommittedCorpusIndexes
 import org.junit.jupiter.api.BeforeAll
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -63,6 +65,20 @@ class SuitesTest {
         for (case in cases) {
             assertNotNull(index.entry("non-incremental/$logic/${case.problem}.smt2"), case.problem)
         }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = [
+        "pb-comp", "pb-comp-wbo", "pb07-opb", "xcsp3-csp", "miplib2017", "mittelmann-lp", "smtlib-qfrdl",
+    ])
+    fun `a committed index classifies every source of a suite`(id: String) {
+        val layout = assertNotNull(byId.getValue(id).sourceLayout)
+        val index = assertNotNull(CommittedCorpusIndexes.load(layout.collection.id))
+
+        val sources = layout.layout.discover(index.files.map { it.path })
+
+        assertTrue(sources.isNotEmpty())
+        assertEquals(emptyList(), sources.filter { index.entry(layout.member(it.name))?.kind == null })
     }
 
     @Test
