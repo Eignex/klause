@@ -51,11 +51,14 @@ class IntegerRowReplayCheckTest {
             event("$kind.endpoint", variable, coefficient, 0, 6, 0, -1, -1)
         }
 
-    private fun capture(admittedX0: Long): List<String> {
+    // With [throughCutoff] the reason 2·x0 - x1 <= 0 is the objective cutoff, factor 2, of the objective 2·x0 - x1.
+    private fun capture(admittedX0: Long, throughCutoff: Boolean = false): List<String> {
         val admitted = listOf(0L to admittedX0, 2L to -1L)
+        val reasonFactor = if (throughCutoff) 2L else 1L
         val events = listOf(event("analysis.begin", 0, 2, 10), event("analysis.seed", 0, 2)) +
             row("integer.seed-row", listOf(0L to 2L, 1L to 1L, 2L to -1L)) +
-            event("integer.eliminate", 1, 1, 5, 0) +
+            listOfNotNull(event("integer.cutoff-source", 2).takeIf { throughCutoff }) +
+            event("integer.eliminate", 1, reasonFactor, 5, 0) +
             row("integer.pivot-row", listOf(0L to 2L, 1L to -1L)) +
             row("integer.derived", admitted) +
             event("integer.stored", 0, 2) +
@@ -68,6 +71,12 @@ class IntegerRowReplayCheckTest {
             put("original", model)
             put("prepared", model)
             put("preparedSha256", sha256(model.encodeToByteArray()))
+            put("preparedObjective", buildJsonObject {
+                put("constant", 0)
+                put("boolWeights", JsonArray(emptyList()))
+                put("intCoefficients", JsonArray(listOf(2, -1, 0).map(::JsonPrimitive)))
+                put("realTerms", 0)
+            })
             put("trace", buildJsonObject { put("events", JsonArray(events)) })
         }
         val arm = buildJsonObject {
@@ -92,5 +101,14 @@ class IntegerRowReplayCheckTest {
 
         assertFalse(report.getValue("qualifies").jsonPrimitive.boolean)
         assertFalse(report.getValue("rows").jsonArray.single().jsonObject.getValue("rederived").jsonPrimitive.boolean)
+    }
+
+    @Test
+    fun `row rederived through an objective cutoff should not qualify`() {
+        val report = IntegerRowReplayCheck.check(capture(admittedX0 = 4, throughCutoff = true), case = null)
+
+        val row = report.getValue("rows").jsonArray.single().jsonObject
+        assertTrue(row.getValue("rederived").jsonPrimitive.boolean)
+        assertFalse(report.getValue("qualifies").jsonPrimitive.boolean)
     }
 }
