@@ -1,0 +1,262 @@
+# 3. Input formats
+
+Klause reads models from a Kotlin DSL, from JSON and from nine file formats. Each format
+grew up in its own community and has its own idea of what a variable, a number and an
+objective mean. A frontend has to preserve those ideas while turning everything into the
+shared [source model](02-models.md).
+
+Most mistakes in this area are quiet. A solver that reads `0.1` as a nearby binary
+fraction, or gives an undeclared integer a range the author never wrote, will usually
+return something plausible. This chapter covers where the formats differ and what Klause
+does about it.
+
+## The common contract
+
+Reading a model happens in two steps.
+
+```mermaid
+flowchart LR
+    A[Text] -->|parse| B["Syntax as written<br/>names, numbers, structure"]
+    B -->|"lower, on the<br/>solve budget"| C["Source model<br/>variables, factors, objective"]
+    C --> D[Presolve and routing]
+    B -.->|malformed or<br/>inexpressible| E[Input error]
+    C -.->|out of budget| F[UNKNOWN]
+```
+
+**Parsing** reads the file as a stream and has no deadline. It costs time in proportion to
+the size of the file, and it does no solving work. **Lowering** turns syntax into
+variables and factors. It can be expensive: a 64-bit multiplier in SMT-LIB becomes
+thousands of small constraints. For the formats where this matters, lowering is part of
+preparation and is charged to the solve budget like everything else. If the budget runs
+out, the parsed document is intact and can be prepared again with a larger one. FlatZinc
+and XCSP3 are already close to the factor vocabulary, and are lowered as they are read.
+
+Two rules hold for every frontend:
+
+- **Reject what cannot be expressed.** If an encoding cannot match what the format says a
+  construct means, the file is refused with a message that names the construct. An
+  approximation would produce answers to a different problem.
+- **Do not choose a solver.** A frontend describes the problem. Recognizing that a group
+  of pairwise disequalities is really an "all different" is useful, but it is analysis, so
+  it belongs in [presolve](04-presolve.md), where every format benefits from it.
+
+## What each format assumes
+
+| Format | Describes | Numbers | Range when none is declared |
+|---|---|---|---|
+| Kotlin DSL, JSON | Any model | Exact integers, binary64 reals taken exactly | Integers must be stated; reals open |
+| DIMACS, WCNF, OPB/WBO | Boolean constraints, weighted preferences | Exact integers | No integer variables |
+| XCSP3 | Finite constraint programming | Exact integers | Must be stated |
+| FlatZinc | Compiled MiniZinc models | Exact integers, floats within tolerance | Integers -1,000,000 to 1,000,000; floats open |
+| LP | Mixed-integer programs | Within tolerance | From 0 upward |
+| MPS | Mixed-integer programs | Within tolerance | Integers 0 to 1; reals from 0 upward |
+| AMPL NL | Nonlinear programs | Within tolerance | Must be stated |
+| SMT-LIB | Logical formulas over arithmetic | Exact rationals | Open |
+
+The last column deserves attention. An integer column in an MPS file with no bounds at all
+is a 0/1 variable by convention. Adding the seemingly harmless declaration "at least 0"
+can change the optimum, because the column now has a declared range with no upper end. The
+same undeclared integer in SMT-LIB is any integer at all. Klause follows each convention,
+lets the caller replace the defaults, and says so in its default output when that was
+done.
+
+The number column has a similar twist. In numerical mode, MPS and LP literals become the
+nearest binary64 values. With `--exact` they are read as the decimals that were written,
+so `0.1` is one tenth.
+
+## The Kotlin DSL
+
+The DSL is for applications that build models in code. A schema is a class whose
+properties declare variables and constraints. Compiling it gives a source model together
+with typed handles, which later translate a solution back into Kotlin values. The plant
+from chapter 1 appears as a schema in [chapter
+15](15-library-and-cli.md#a-model-in-kotlin).
+
+Beyond Booleans, integers and reals, a schema can declare variables that range over names
+such as `"day"` and `"night"`, set variables, and optional variables that may be absent.
+These are conveniences: they become Booleans with constraints tying them together, and the
+handles hide that encoding from the caller. Globals, conditionals and comparisons can be
+combined in one expression, and most relations can sit under an implication or a negation.
+
+Two decisions shape the DSL. First, structure survives compilation. `x.min(y)` stays a
+minimum and an array lookup stays an array selection, so search, LP and local search each
+see the relation the author wrote. Second, an integer must have its range stated, and
+leaving a side open is a separate, visible choice. Code has no format convention to fall
+back on, and a silent default would be a guess.
+
+Real coefficients are taken as exactly the binary64 value that the Kotlin program holds,
+and there is no default tolerance. Models from the DSL are therefore solved in [exact
+mode](08-numbers.md).
+
+## JSON models
+
+There are two JSON forms, for two audiences.
+
+**Schema JSON** is the DSL as data. It keeps names and expressions and is meant to be
+written by other programs or by hand:
+
+```json
+{"entries": {
+  "a": "bool",
+  "x": {"int": [0, 10]},
+  "idleA": {"constraint": {"implies": [{"notRef": "a"}, {"eq": [{"ref": "x"}, 0]}]}}}}
+```
+
+This says that without pump A there is no flow. The vocabulary is that of the DSL: logic,
+integer and real arithmetic, set relations, and global constraints for assignment,
+scheduling, packing, routing, tables and automata. The library can generate a JSON Schema
+document that lists it in full, for editors and validators. Integer expressions accept
+only integer literals, so a stray `2.5` is an error and is never rounded.
+
+**Problem JSON** is a compiled source model written down. Variables are numbered, and the
+document includes redundancy marks, resource settings and the rules for reading its
+numbers. It exists so that a model from any frontend can be stored or sent elsewhere and
+come back identical. A custom constraint takes part by registering how it is written. The
+same document can also be stored in binary serialization formats.
+
+Klause and its sibling library Kumulant share a small expression language, described in
+the [portable expression
+profile](../klause/src/jvmTest/resources/portable-expression/README.md).
+
+## Boolean and finite formats
+
+**DIMACS** is the simplest case: clauses over numbered Booleans, and each clause becomes a
+factor. **WCNF** adds soft clauses with weights, and asks for the assignment that violates
+as little weight as possible. This is an objective, but not one written as a sum over
+variables.
+
+Klause keeps the soft clauses in their original form and derives what each mechanism
+needs. Local search scores violated clauses directly. A complete search needs a linear
+objective, so its private view gives a soft clause an extra Boolean that means "this one
+is violated" and puts the price there. A soft clause of a single literal can often carry
+its cost on that literal directly. Reported costs are always recomputed from the original
+clauses.
+
+**OPB** states weighted sums of Booleans, such as `3x + 2y - 5z >= 1`, with constraint
+coefficients of any size. Objective coefficients must fit in 64 bits. The sum is kept as
+one relation. Expanding it into clauses would lose the arithmetic that [cutting
+planes](06-learning.md) work with. Products of literals are allowed and mean "all of
+these". Each distinct product gets one shared Boolean. **WBO** adds soft constraints and
+an optional ceiling on the total penalty, which becomes a hard constraint of its own.
+
+**XCSP3** is rich in global constraints, and the work consists of matching each one to a
+native factor: tables, automata, bin packing, circuits, scheduling and so on. Matching has
+to be exact about details that vary between systems, such as whether a zero-length task
+occupies its position or what an index counts from. A form that the native factor cannot
+represent faithfully is rejected. Constraints that the file marks as redundant or
+symmetry-breaking keep that mark as a [hint](02-models.md#hints).
+
+## FlatZinc and MiniZinc
+
+MiniZinc models are compiled to FlatZinc before a solver sees them. The compiler asks a
+library which constraints the solver understands and rewrites the rest into simpler ones.
+[Klause's library](../klause-mzn-lib/README.md) lists the ones with a native counterpart,
+from linear rows and the common globals to trigonometric functions. The longer that list,
+the more structure survives compilation.
+
+Models also bring advice. Search annotations say which variables to branch on first, and
+definitions say which variable is computed from which others. Klause keeps these as hints.
+The default engine is free to ignore a search annotation, and `-e fixed` lets it decide
+the branching order.
+
+FlatZinc is where tolerance needs the most care, because a model can mix integer logic
+with real arithmetic. Relations over integers and Booleans never read the tolerance. Three
+real-valued cases show the choices involved.
+
+**Strict inequalities.** The default slack is one ten-millionth. Applied to `x < y`, it
+would accept `x = y`, and the word "strictly" would mean nothing. Numerical mode therefore
+reads an unconditional strict inequality as `x <= y - 0.000001`, following MiniZinc's own
+convention, and gives that row no slack. The margin is larger than the default slack, so
+`x < y` together with `y <= x` remains infeasible. In exact mode a strict inequality is
+simply strict.
+
+**Products.** Take `z = x * y` where another constraint sets `y` to 0.5. It is tempting to
+replace the product by `z = 0.5x`. But `y` is only 0.5 to within the slack, and if `x` is
+a million, that small freedom in `y` moves `z` by up to 0.1. The replacement would reject
+points the model accepts, and could even make the model look infeasible. Klause keeps the
+product and lets the [nonlinear machinery](11-nonlinear-arithmetic.md) handle it. Local
+search may use the simplified form, because all it does is propose points that are then
+checked against the original.
+
+**Exact mode.** Here the literals keep their binary64 values and rounding is no longer
+forgiven. The number written `0.01` is stored slightly too large, so `r = 0.01 * 200`
+together with `r <= 2` has no exact solution. That surprises people who use `--exact` in
+the hope of a better answer. It is a more literal one.
+
+The decimals a user reads in the output are themselves a rounded version of the solution.
+Under tolerance, Klause checks the printed values against the model before printing them.
+
+## Mixed-integer formats
+
+**LP** and **MPS** describe the same kind of model, one in readable algebra and the other
+in columns. Both support integers, ranges and indicator rows that apply only when a binary
+variable has a given value. Beyond that they allow sets where only one or two neighboring
+variables may be nonzero, minima and maxima, piecewise-linear curves, quadratic terms and
+functions such as the exponential. The two formats share one lowering. Sets, minima,
+maxima and piecewise-linear curves become rows guarded by choices, while quadratic terms
+and functions go to the [nonlinear machinery](11-nonlinear-arithmetic.md).
+
+MPS has no way to write infinity, so practice settled on a magnitude: a bound of `1e20` or
+more is read as no bound. In numerical mode Klause also drops constraint coefficients of
+`1e-16` or less, which are below binary64 resolution next to a coefficient of one, and
+rejects coefficients of `1e100` or more. The command line says how many it dropped. Exact
+mode keeps every coefficient.
+
+**What a tolerance measures.** An absolute slack of one ten-millionth means one thing for
+`x + y <= 3` and something far harsher for the same row multiplied by a million. The LP
+engine avoids this by rescaling rows with powers of two before it solves. The acceptance
+check uses the same kind of scaling, computed once from the file's own coefficients, so
+that engine and checker have the same idea of a small miss. Because the scale depends only
+on the file, the verdict on a point cannot depend on how the search found it. If a point
+misses a row by more than the written tolerance, but within its scaled one, the output
+says so.
+
+**AMPL NL** is a solver interchange format in which each constraint is an expression tree.
+The trees are lowered into a shared graph, so a common subexpression that the file defines
+once is also constrained once. Functions bring domains with them: `log(x)` needs a
+positive `x`, and a quotient needs a nonzero divisor. A domain is a hard requirement with
+no slack, but it applies only where the expression is actually used. In `if x > 0 then
+log(x) else 0`, the logarithm imposes nothing when `x` is negative. Even the sign of a
+written zero is kept, since the two-argument arctangent depends on it.
+
+## SMT-LIB
+
+SMT-LIB comes from program verification, where a formula is a claim about code and
+rounding would defeat the purpose. Numerals are exact rationals, integers are unbounded,
+and there is no tolerance to configure. Klause supports quantifier-free formulas over
+Booleans, integers, reals, fixed-width bitvectors, arrays and uninterpreted functions,
+with common extensions for one objective and for `exp`, `log`, `sin` and `cos`.
+
+**Bitvectors become circuits.** A 32-bit word is lowered to 32 Booleans, and addition to
+the same carry chain a hardware adder uses. The search then sees ordinary Boolean
+structure and can learn about single bits, at the price of large encodings for
+multiplication and division. Conversions between words and integers stay exact. Turning an
+unbounded integer into an 8-bit word introduces a quotient `k` with `x = word + 256k`, and
+neither `x` nor `k` receives an invented bound.
+
+**Arrays and functions are reduced to the terms that occur.** A function symbol without a
+definition may be any function, as long as equal arguments give equal results. Only
+finitely many applications appear in a formula, so it is enough to give each one a result
+variable and to enforce that rule between them. Arrays follow the same idea with rules for
+reading after writing.
+
+**Partial functions are total.** SMT-LIB says that `x / 0` has *some* value, unspecified
+but always the same for the same `x`. A formula claiming that `n` divided by zero is 7 is
+therefore satisfiable. Klause gives such results their own variables, requires
+consistency, and includes the chosen interpretation when it reports the model.
+
+A solution of the reduced problem is not yet a solution of the formula. Words, arrays and
+functions are rebuilt from the private variables, and the original operations are
+evaluated on them before `sat` is reported.
+
+**A script is a conversation.** Files contain commands: assert this, check, push a scope,
+add something, check again, pop. A session tracks which declarations and assertions are
+active at each point, and every check solves a snapshot of them. Nothing leaks between
+checks, and each one is prepared for the formula it actually has. The cost is that
+preparation is repeated. After an `unsat`, the session can look for a smaller set of named
+assertions that is still contradictory, by repeatedly solving subsets with the QuickXplain
+algorithm (Junker, 2004).
+
+---
+
+Previous: [2. Models and meaning](02-models.md) · [Contents](README.md) · Next: [4. Presolve](04-presolve.md)
