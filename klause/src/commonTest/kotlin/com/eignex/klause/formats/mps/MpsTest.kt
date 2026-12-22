@@ -610,8 +610,21 @@ class MpsTest {
     @Test
     fun `entries without a set name should join the only named vector`() {
         val model = Mps.parse(
-            "ROWS\n N COST\n G LO\n L HI\nCOLUMNS\n X LO 1 HI 1\nRHS\n A LO 2\n HI 3\n" +
-                "BOUNDS\n LO 1 X 1\n UP X 8\nENDATA",
+            """
+            ROWS
+             N COST
+             G LO
+             L HI
+            COLUMNS
+             X LO 1 HI 1
+            RHS
+             A LO 2
+             HI 3
+            BOUNDS
+             LO 1 X 1
+             UP X 8
+            ENDATA
+            """.trimIndent(),
         )
 
         assertEquals(listOf(2.0 to null, null to 3.0), model.constraints.map { it.lower to it.upper })
@@ -621,13 +634,13 @@ class MpsTest {
     @Test
     fun `entries without a set name should be rejected beside alternative vectors`() {
         val sections = listOf(
-            "RHS\n A C 1\n B C 2\n C 3",
-            "RANGES\n C 3\n A C 1\n B C 2",
-            "BOUNDS\n UP A X 1\n FR X\n UP B X 2",
+            "RHS" to " A C 1\n B C 2\n C 3",
+            "RANGES" to " C 3\n A C 1\n B C 2",
+            "BOUNDS" to " UP A X 1\n FR X\n UP B X 2",
         )
-        for (section in sections) {
-            val text = "ROWS\n N COST\n L C\nCOLUMNS\n X C 1\n$section\nENDATA"
-            assertFailsWith<MpsFormatException>(section) { Mps.parse(text) }
+        for ((section, entries) in sections) {
+            val lines = listOf("ROWS", " N COST", " L C", "COLUMNS", " X C 1", section, entries, "ENDATA")
+            assertFailsWith<MpsFormatException>(section) { Mps.parse(lines.joinToString("\n")) }
         }
     }
 

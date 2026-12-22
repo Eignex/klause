@@ -46,8 +46,17 @@ ENDATA
 
     @Test
     fun `stripping free rows should not promote an alternative rhs set`() {
-        val source = "ROWS\n N cost\n L limit\nCOLUMNS\n x cost 1 limit 1\n" +
-            "RHS\n first cost 4\n second limit 8\nENDATA"
+        val source = """
+            ROWS
+             N cost
+             L limit
+            COLUMNS
+             x cost 1 limit 1
+            RHS
+             first cost 4
+             second limit 8
+            ENDATA
+        """.trimIndent()
 
         val model = Mps.parse(MpsFeasibility.transform(source))
 
