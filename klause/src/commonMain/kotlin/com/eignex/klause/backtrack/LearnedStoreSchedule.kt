@@ -13,8 +13,8 @@ import com.eignex.klause.util.pollStop
 // been admitted since the previous pass, a pass retires down to it. A window a restart started finishes at the next
 // boundary. General retirement is logical, protects every row a current or saved reason names and renumbers nothing,
 // so a general pass may run at any decision level. Native retirement protects root reasons only, so a native pass
-// runs at decision level 0. No pass runs while a repair binding is open: the rows admitted under it retire together at
-// unbind.
+// runs at decision level 0, and the native cap ceiling stays with the restart passes. No pass runs while a repair
+// binding is open: the rows admitted under it retire together at unbind.
 internal class LearnedStoreSchedule {
     private var observedPasses = -1L
     private var passAdmissions = 0L
@@ -23,6 +23,10 @@ internal class LearnedStoreSchedule {
     private var interval = FIRST_REDUCTION_CONFLICTS
     private var nextReduction = -1L
 
+    // Native cap windows also start at restarts, with their own retention rule, and continue there; the schedule
+    // continues only a native window it started.
+    private var ownsNativeWindow = false
+
     fun reset() {
         observedPasses = -1L
         passAdmissions = 0L
@@ -30,28 +34,33 @@ internal class LearnedStoreSchedule {
         sweepPending = false
         interval = FIRST_REDUCTION_CONFLICTS
         nextReduction = -1L
+        ownsNativeWindow = false
     }
 
     fun run(session: PropagationSession, params: BacktrackParams, protectedPublication: Boolean, conflicts: Long) {
         val cap = params.maxLearnedClauses ?: return
         if (protectedPublication || session.bindingInForce) return
-        if (session.usesNativeSat && session.decisionLevel != 0) return
+        val native = session.usesNativeSat
+        if (native && session.decisionLevel != 0) return
         observePasses(session)
         if (nextReduction < 0L) nextReduction = conflicts + interval
         val admissions = session.learnedAdmissions
+        var started = false
         if (admissions >= resumeAt) {
             when {
-                session.learnedCapWindowPending -> reduce(session, params, cap, 0)
+                session.learnedCapWindowPending -> if (!native || ownsNativeWindow) reduce(session, params, cap, 0)
 
                 conflicts >= nextReduction -> {
+                    started = true
                     interval += REDUCTION_INTERVAL_INCREMENT
                     nextReduction = conflicts + interval
                     reduce(session, params, cap, IDLE_RETIRED_PER_MILLE)
                 }
 
-                session.reducibleLearnedClauseCount > cap && admissions - passAdmissions >= capInterval(cap) ->
-                    reduce(session, params, cap, 0)
+                !native && session.reducibleLearnedClauseCount > cap &&
+                    admissions - passAdmissions >= capInterval(cap) -> reduce(session, params, cap, 0)
             }
+            if (native) ownsNativeWindow = session.learnedCapWindowPending && (ownsNativeWindow || started)
         }
         if (sweepPending) sweep(session, params)
     }
@@ -59,6 +68,7 @@ internal class LearnedStoreSchedule {
     private fun observePasses(session: PropagationSession) {
         val passes = session.learnedCapPasses
         if (passes == observedPasses) return
+        ownsNativeWindow = false
         if (observedPasses >= 0L) {
             sweepPending = true
             passAdmissions = session.learnedAdmissions
