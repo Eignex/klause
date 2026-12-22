@@ -732,27 +732,28 @@ class LpEngineTest {
     @Test
     fun `root query cancellation preserves completed preparation for node queries`() {
         val problem = boundedLpEngineProblem().bake()
-        val sink = SolveStatsSink("retained-root-preparation")
-        val rootToken = ExecutionControl {
-            (sink.snapshot().lp.phases["TEMPLATE_PREPARATION_NODE"]?.calls ?: 0L) > 0L
-        }
+        var rootPolls = 0
+        val rootToken = ExecutionControl { rootPolls++ > 0 }
         LpEngine(problem, LinearObjective(intCoefficients = LongArray(3) { 2L }),
             LpParams(lpPlan = LpPlan(bounding = true, componentOwnership = true,
-                probe = false, rootCutHarvest = false)), sink,
+                probe = false, rootCutHarvest = false)), SolveStatsSink("retained-root-preparation"),
             projections = FactorProjectionProviders.Default.prepare(problem)).use { engine ->
             val cp = CpSearchComponent(PropagationSession(problem))
             engine.cpAdapter.attach(cp.session, feasibility = false)
             SearchSession(listOf(cp, engine.propagator)).initialize()
             val relaxer = assertNotNull(engine.lpRelaxer)
+            assertTrue(engine.prepareRootLayout(ExecutionControl.Never, ExecutionControl.Never))
 
             val root = engine.rootLpRelaxationBound(relaxer, emptyList(), rootToken)
-            val prepared = sink.snapshot().lp.phases["TEMPLATE_PREPARATION_NODE"]?.calls ?: 0L
+            val spent = engine.totalSolveWork()
+            val ready = engine.prepareRootLayout(ExecutionControl.Never, ExecutionControl.Never)
+            val repeated = engine.totalSolveWork() - spent
             val node = assertNotNull(engine.nodeRelaxation(relaxer, cp.session))
             val bound = assertNotNull(engine.solveNode(node.model, null, ExecutionControl.Never)?.second).objective
 
             assertTrue(root.isNaN())
-            assertTrue(prepared > 0L)
-            assertEquals(prepared, sink.snapshot().lp.phases["TEMPLATE_PREPARATION_NODE"]?.calls)
+            assertTrue(ready)
+            assertEquals(0L, repeated)
             assertEquals(3.0, bound)
         }
     }
