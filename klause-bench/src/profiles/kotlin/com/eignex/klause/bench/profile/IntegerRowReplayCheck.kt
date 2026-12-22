@@ -113,7 +113,7 @@ internal object IntegerRowReplayCheck {
             put("replay", if (qualifies && match?.second == true) match.third else null)
             put("rows", JsonArray(rows.map { row ->
                 JsonObject(row.filterKeys { it in setOf("session", "id", "factor", "rederived", "laterUse", "novel",
-                    "qualifies", "failure") })
+                    "qualifies", "failure", "rules", "premiseKinds") })
             }))
         }
     }
@@ -464,10 +464,17 @@ private class SessionReplay(private val capture: JsonObject) {
                 put("novel", novel)
                 put("qualifies", reason == null)
                 put("failure", reason)
-                derivation?.let { put("derivation", it) }
+                derivation?.let {
+                    put("derivation", it)
+                    put("rules", summary(it, "steps", "rule"))
+                    put("premiseKinds", summary(it, "premises", "kind"))
+                }
             }
         }
     }
+
+    private fun summary(derivation: JsonObject, list: String, key: String): JsonArray =
+        JsonArray(derivation.getValue(list).jsonArray.map { it.jsonObject.getValue(key) })
 
     // A single model row with the same terms, a compatible guard and no weaker bound implies the admitted row.
     private fun ReplayRow.impliesAlone(admitted: ReplayRow): Boolean =
