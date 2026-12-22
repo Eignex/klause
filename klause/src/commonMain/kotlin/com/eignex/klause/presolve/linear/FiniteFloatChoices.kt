@@ -2,6 +2,7 @@ package com.eignex.klause.presolve.linear
 
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
+import com.eignex.klause.factor.arithmetic.ProductChoices
 import com.eignex.klause.factor.arithmetic.RealFiniteDomain
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.table.Element
@@ -44,8 +45,10 @@ private class FiniteFloatChoices(
     private val scan: ScanMeter,
     private val choiceLimit: Int,
 ) {
+    private val relaxesFeasibility = source.semantics.relaxesFeasibility
     private val choices = HashMap<Int, DoubleArray>()
-    private val existingDomains = HashMap<Int, RealFiniteDomain>()
+    private val existingDomains = HashMap<Int, MutableList<RealFiniteDomain>>()
+    private val productChoices = HashMap<Int, ProductChoices>()
     private val integerFloatSources = HashMap<Int, Int>()
     private val lowerImplied = HashMap<Int, Pair<Int, Double>>()
     private val upperImplied = HashMap<Int, Pair<Int, Double>>()
@@ -55,6 +58,10 @@ private class FiniteFloatChoices(
 
     private fun visit(units: Long = 1L) {
         if (!scan.visit(units)) throw FiniteFloatChoiceInterrupted()
+    }
+
+    private fun checkBudget(units: Long) {
+        if (!scan.visit(maxOf(1L, units)) || !scan.check()) throw FiniteFloatChoiceInterrupted()
     }
 
     fun infer(): Problem? {
@@ -70,7 +77,7 @@ private class FiniteFloatChoices(
             when (factor) {
                 is RealFiniteDomain -> {
                     val values = factor.values
-                    existingDomains[factor.variable] = factor
+                    existingDomains.getOrPut(factor.variable) { ArrayList(2) }.add(factor)
                     recordChoices(factor.variable, values)
                 }
 
@@ -135,7 +142,7 @@ private class FiniteFloatChoices(
     }
 
     private fun recordIntToFloat(intVar: Int, realVar: Int, isDirectFlatZincInt2Float: Boolean) {
-        if (source.semantics.relaxesFeasibility) {
+        if (relaxesFeasibility) {
             // Only direct FlatZinc int2float conversions substitute an integer operand under positive slack;
             // general scaled rows (e.g. 1e-8 * (n - x) = 0) admit slack scaled by their coefficients.
             if (isDirectFlatZincInt2Float) integerFloatSources[realVar] = intVar
@@ -225,12 +232,18 @@ private class FiniteFloatChoices(
     private fun recordChoices(variable: Int, rawValues: DoubleArray) {
         val sorted = sortedDistinct(rawValues)
         val existing = choices[variable]
-        choices[variable] = if (existing == null) sorted else intersectSorted(existing, sorted)
+        choices[variable] = when {
+            existing == null -> sorted
+            // Under positive feasibility tolerance, distinct nominal sets can still overlap within tolerance bands.
+            // Keep the smaller source set without intersecting away tolerance-feasible points.
+            relaxesFeasibility -> if (sorted.size < existing.size) sorted else existing
+            else -> intersectSorted(existing, sorted)
+        }
     }
 
     private fun sortedDistinct(values: DoubleArray): DoubleArray {
         if (values.isEmpty()) return DoubleArray(0)
-        visit(values.size.toLong())
+        checkBudget(values.size.toLong())
         val copy = DoubleArray(values.size) { canonicalDouble(values[it]) }
         copy.sort()
         var unique = 1
@@ -291,12 +304,9 @@ private class FiniteFloatChoices(
         }
         for ((variable, values) in choices) {
             visit()
-            val prior = existingDomains[variable]
-            if (prior != null && prior.size == values.size &&
-                (0 until prior.size).all { prior.valueAt(it) == values[it] }
-            ) {
-                continue
-            }
+            val priors = existingDomains[variable]
+            if (priors != null && priors.any { prior -> sameValues(prior, values) }) continue
+            checkBudget(values.size.toLong())
             factors.add(RealFiniteDomain(variable, values))
             implied.add(factors.size - 1)
             changed = true
@@ -308,8 +318,17 @@ private class FiniteFloatChoices(
         return source.withFactors(factors.toTypedArray(), mask)
     }
 
+    private fun sameValues(prior: RealFiniteDomain, values: DoubleArray): Boolean {
+        if (prior.size != values.size) return false
+        for (index in values.indices) {
+            visit()
+            if (prior.valueAt(index) != values[index]) return false
+        }
+        return true
+    }
+
     private fun upgradeProduct(factor: Product): Product {
-        if (source.semantics.relaxesFeasibility) {
+        if (relaxesFeasibility) {
             val first = integerFloatSources[factor.a]
             val integer = first ?: integerFloatSources[factor.b]
             if (integer != null) {
@@ -322,7 +341,12 @@ private class FiniteFloatChoices(
         val selectA = aValues != null && (bValues == null || aValues.size <= bValues.size)
         val values = if (selectA) aValues else bValues ?: return factor
         val selected = if (selectA) factor.a else factor.b
-        return Product.real(factor.a, factor.b, factor.result, selected, values)
+        val cached = productChoices[selected]
+        if (cached != null) return Product.real(factor.a, factor.b, factor.result, cached)
+        checkBudget(values.size.toLong())
+        val created = ProductChoices.fromSortedDistinct(selected, values)
+        productChoices[selected] = created
+        return Product.real(factor.a, factor.b, factor.result, created)
     }
 
     private fun canonicalDouble(value: Double): Double = if (value == 0.0) 0.0 else value

@@ -13,9 +13,12 @@ import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.presolve.linear.withFiniteFloatChoices
+import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.solveSample
+import com.eignex.klause.solver.validation.capturedRealAcceptance
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -330,5 +333,70 @@ class FlatZincFiniteFloatProductsTest {
         )
 
         assertNull(problem.withFiniteFloatChoices(ExecutionControl.Never))
+    }
+
+    @Test
+    fun `overlapping numerical finite real domains should remain satisfiable`() {
+        val semantics = SourceSemantics(
+            format = SourceFormat.MPS,
+            feasibilityTolerance = SourceTolerance(
+                absolute = SemanticRational.of(bigIntOf(1L), bigIntOf(10_000_000L)),
+            ),
+        ).resolve()
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = 0,
+            intDomains = emptyArray(),
+            factors = arrayOf(
+                RealFiniteDomain(0, doubleArrayOf(1.0)),
+                RealFiniteDomain(0, doubleArrayOf(1.00000001)),
+            ),
+            numRealVars = 1,
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(2.0),
+            semantics = semantics,
+        )
+
+        assertNull(problem.withFiniteFloatChoices(ExecutionControl.Never))
+        val accepts = assertNotNull(capturedRealAcceptance(problem, ExecutionControl.Never))
+        assertTrue(accepts(Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(1.0))))
+
+        val fzn = parseFlatZinc(
+            """
+            var 1..1: i;
+            var 1..1: j;
+            var float: x;
+            constraint array_float_element(i, [1.0], x);
+            constraint array_float_element(j, [1.00000001], x);
+            solve satisfy;
+            """.trimIndent(),
+        )
+        assertIs<SolveResult.Sat>(BacktrackSolver.source(fzn.problem).solveSample(BacktrackParams(randomSeed = 0L)))
+    }
+
+    @Test
+    fun `product choice materialization should charge payload size and stop on exhaustion`() {
+        val count = 128
+        val entries = (1..count).joinToString(", ") { "$it.0" }
+        val program = parseFlatZinc(
+            """
+            var 1..$count: i;
+            var float: x;
+            var float: y;
+            var float: z;
+            constraint array_float_element(i, [$entries], x);
+            constraint float_times(x, y, z);
+            solve satisfy;
+            """.trimIndent(),
+            exactFloats = true,
+        )
+        var charged = 0L
+        val control = ExecutionControl(
+            cancellationPredicate = { charged >= count.toLong() * 2L },
+            accounting = WorkMeter { units -> charged += units },
+        )
+
+        assertNull(program.problem.withFiniteFloatChoices(control))
+        assertTrue(charged >= count.toLong() * 2L)
     }
 }
