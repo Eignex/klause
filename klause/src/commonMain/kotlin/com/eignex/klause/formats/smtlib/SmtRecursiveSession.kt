@@ -278,7 +278,8 @@ private inline fun forEachSymbol(root: SExpr, cancellation: ExecutionControl, ac
     }
 }
 
-// The recursive equations alone can admit several functions, so the response states the interpretation that was checked.
+// Without proven termination the source equations do not determine these functions, so the response states the
+// interpretation that was checked.
 private class InterpretedRecursionModel(
     private val checked: SmtSessionModel,
     private val interpretations: List<SExpr>,

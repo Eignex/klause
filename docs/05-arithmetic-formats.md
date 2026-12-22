@@ -649,9 +649,9 @@ query error without replacing the retained model.
 
 A rendered model defines the declared symbols and leaves source definitions out, since the
 source already fixes them and a replay against it rejects a second definition. `get-value`
-still evaluates them. A recursive function is defined in the model only when its equations
-leave it open and the solver chose the checked interpretation, together with the helpers
-that interpretation uses.
+still evaluates them. A recursive function whose calls provably terminate is left to
+the source too. Otherwise the model defines it by the total interpretation the solver chose
+and checked, preceded by the helpers that interpretation uses.
 
 Recursive command-session definitions use necessary ground equations for
 refutation. A satisfying result requires either a total interpretation whose equations pass a counterexample
