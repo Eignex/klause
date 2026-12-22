@@ -12,11 +12,8 @@ import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.minus
-import com.eignex.util.numbers.mulExactOrNull
-import com.eignex.util.numbers.subExactOrNull
 import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toLongExact
-import kotlin.math.abs
 
 internal class LearnedIntegerPropagator(
     val row: IntegerConflictRow,
@@ -29,8 +26,11 @@ internal class LearnedIntegerPropagator(
     override val boolVars: IntArray =
         if (row.guard == Lit.NONE) emptyIntArray() else intArrayOf(Lit.variable(row.guard))
     override val intVars: IntArray = row.variables
-    internal val compact: LinearPropagator? = compactRow()
-    private val wordSafe = admissionState != null && compact != null && wordActivityFits(compact, admissionState)
+    internal val compact: LinearPropagator? = row.compactCoefficients()?.let {
+        LinearPropagator(boolVars, intVars, it, intVars, LinearOp.LE, row.bound.toLongExact())
+    }
+    private val wordSafe = admissionState != null && compact != null &&
+        row.wordActivityFits(compact.coeffs, admissionState)
     internal val activity: LearnedRowActivity? = if (!wordSafe) null else {
         LearnedRowActivity(checkNotNull(admissionState), checkNotNull(compact).coeffs, intVars)
     }
@@ -117,40 +117,6 @@ internal class LearnedIntegerPropagator(
 
     override fun conflictReason(state: PropagationState, factorId: Int): IntArray =
         explainRow(state, -1, state.undo.size)
-
-    private fun compactRow(): LinearPropagator? {
-        if (!row.bound.fitsLong() || row.coefficients.any { !it.fitsLong() }) return null
-        val coefficients = LongArray(intVars.size)
-        var remaining = Long.MAX_VALUE
-        for (index in coefficients.indices) {
-            val value = row.coefficients[index].toLongExact()
-            if (value == Long.MIN_VALUE) return null
-            val magnitude = if (value < 0L) -value else value
-            if (magnitude > remaining) return null
-            remaining -= magnitude
-            coefficients[index] = value
-        }
-        return LinearPropagator(boolVars, intVars, coefficients, intVars, LinearOp.LE, row.bound.toLongExact())
-    }
-
-    private fun wordActivityFits(linear: LinearPropagator, state: PropagationState): Boolean {
-        // Every partial sum and each term width must fit for all siblings of the admission trail.
-        var remaining = Long.MAX_VALUE
-        for (index in intVars.indices) {
-            state.work++
-            val domain = state.rootDomains[intVars[index]]
-            val coefficient = linear.coeffs[index]
-            val first = mulExactOrNull(coefficient, domain.min) ?: return false
-            val second = mulExactOrNull(coefficient, domain.max) ?: return false
-            if (first == Long.MIN_VALUE || second == Long.MIN_VALUE ||
-                subExactOrNull(maxOf(first, second), minOf(first, second)) == null
-            ) return false
-            val magnitude = maxOf(abs(first), abs(second))
-            if (magnitude > remaining) return false
-            remaining -= magnitude
-        }
-        return true
-    }
 
     private fun explainRow(state: PropagationState, excluded: Int, trail: Int): IntArray {
         val literals = ArrayList<Int>()

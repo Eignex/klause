@@ -46,6 +46,43 @@ internal class IntegerConflictRow private constructor(
         sample.owned(bound, 32L + (bound.magnitudeBitLength().toLong() + 7) / 8, protected)
     }
 
+    // Signed-word coefficients whose magnitudes sum within a word, with a word bound, or null.
+    fun compactCoefficients(): LongArray? {
+        if (!bound.fitsLong() || coefficients.any { !it.fitsLong() }) return null
+        val compact = LongArray(variables.size)
+        var remaining = Long.MAX_VALUE
+        for (index in compact.indices) {
+            val value = coefficients[index].toLongExact()
+            if (value == Long.MIN_VALUE) return null
+            val magnitude = if (value < 0L) -value else value
+            if (magnitude > remaining) return null
+            remaining -= magnitude
+            compact[index] = value
+        }
+        return compact
+    }
+
+    // Whether word arithmetic covers [compact] over the root domains: every term width and every partial sum of term
+    // magnitudes fits, for all siblings of the current trail. The word kernel of learned rows requires it.
+    fun wordActivityFits(compact: LongArray, state: PropagationState,
+        budget: ArithmeticLearningBudget? = null): Boolean {
+        var remaining = Long.MAX_VALUE
+        for (index in variables.indices) {
+            if (budget == null) state.work++ else budget.spend()
+            val domain = state.rootDomains[variables[index]]
+            val coefficient = compact[index]
+            val first = mulExactOrNull(coefficient, domain.min) ?: return false
+            val second = mulExactOrNull(coefficient, domain.max) ?: return false
+            if (first == Long.MIN_VALUE || second == Long.MIN_VALUE ||
+                subExactOrNull(maxOf(first, second), minOf(first, second)) == null
+            ) return false
+            val magnitude = maxOf(kotlin.math.abs(first), kotlin.math.abs(second))
+            if (magnitude > remaining) return false
+            remaining -= magnitude
+        }
+        return true
+    }
+
     fun coefficient(variable: Int): BigInt {
         val index = variables.binarySearchInt(variable)
         return if (index < 0) BIG_ZERO else coefficients[index]

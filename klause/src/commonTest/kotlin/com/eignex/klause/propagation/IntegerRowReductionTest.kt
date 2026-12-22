@@ -143,6 +143,26 @@ class IntegerRowReductionTest {
     }
 
     @Test
+    fun `a reason divided to a unit pivot should keep every feasible tight point`() {
+        for (fixedAtDeclaredMinimum in listOf(false, true)) {
+            val row = assertNotNull(IntegerConflictRow.source(LinearPropagator(intArrayOf(), intArrayOf(0, 1),
+                longArrayOf(3, -2), intArrayOf(0, 1), LinearOp.LE, 7), useLo = true))
+            val state = PropagationState(Problem(0, 2,
+                arrayOf(IntDomain(0, 3), IntDomain(-3, 0)), emptyArray()), Assumptions.None)
+            state.undoLogging = true
+            if (fixedAtDeclaredMinimum) assertTrue(state.tightenIntMax(1, -3))
+
+            val divided = assertNotNull(row.dividedAtPivot(state, 0))
+
+            assertEquals(bigIntOf(1), divided.coefficient(0))
+            for ((x, y) in listOf(1L to -2L, 0L to -3L, 2L to 0L)) {
+                val activity = divided.coefficient(0) * bigIntOf(x) + divided.coefficient(1) * bigIntOf(y)
+                assertTrue(activity <= divided.bound, "fixed=$fixedAtDeclaredMinimum x=$x y=$y")
+            }
+        }
+    }
+
+    @Test
     fun `branch tightening should not enter a box reduction`() {
         val row = assertNotNull(IntegerConflictRow.source(LinearPropagator(intArrayOf(), intArrayOf(0, 1),
             longArrayOf(3, -2), intArrayOf(0, 1), LinearOp.LE, 0), useLo = true))

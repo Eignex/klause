@@ -367,8 +367,11 @@ and does not itself enable integer learning.
 per cause: `Root`, `FallbackNonasserting`, `FallbackEmpty`, `FallbackTarget`,
 `AssertionUnavailable`, `SeedSource`, `SeedBooleanTerms`, `SeedNormalization`,
 `SeedNotConflicting`, `NoQualifiedEndpoint`, `CombinationLostConflict`, the allowance
-causes `Work` and `Allocation`, and `Overflow`. `learningIntegerUnusable` counts derived
+causes `Work` and `Allocation`, `Overflow` and `Wide`. `learningIntegerUnusable` counts derived
 rows whose mapped assertion or shared premises are unavailable, once per row.
+`learningIntegerDividedReasons` counts resolution steps that used the divided reason, and
+`learningIntegerPropagationWorkWide` the part of `learningIntegerPropagationWork` spent in
+retained rows outside the word kernel.
 
 `learningIntegerEndpointDecline{Cause}` splits `NoQualifiedEndpoint` by the latest discovery
 stage any endpoint of the row reached, one count per decline, so the causes sum to the
@@ -401,11 +404,20 @@ a bound conflict of that equality is arithmetic; Element support explanations re
 clause reasons and cannot supply a numerical endpoint reason. Repeated cells keep
 their selected index guard, and a result alias supplies no arithmetic row.
 
-Opposite-sign nonnegative combinations use exact coefficients, activity and
-gcd normalization with downward rounding. Saturation and scaled mixed-integer
-rounding derive valid rows from declared box endpoints, preserving conflict
-under the live bounds before admission. Checked-word kernels use arbitrary
-precision when necessary.
+Each resolution step first divides the reason by its pivot coefficient, with the
+division rule pseudo-Boolean learning uses, over distances from the declared box
+endpoint that maximizes the activity. A term the divisor does not divide is weakened
+by its remainder or rounded up, whichever keeps more violation on the live box, so
+the pivot coefficient becomes one and the conflict side enters the sum unscaled.
+Learned coefficients then stay near the conflict's instead of multiplying at every
+step. When the divided sum no longer conflicts, the step falls back to the exact
+opposite-sign combination, which scales both rows to cancel the pivot. Combinations use
+exact coefficients, activity and gcd normalization with downward rounding. Saturation
+and scaled mixed-integer rounding derive valid rows from declared box endpoints,
+preserving conflict under the live bounds before admission. Checked-word kernels use
+arbitrary precision when necessary. An asserting row whose activity over the root
+domains leaves the signed-word kernel of retained rows is declined, and the conflict
+keeps its clause.
 
 Endpoint discovery considers historical arithmetic sources and their guard
 truth, raw bounds and domain membership. The analysis spends per-analysis work

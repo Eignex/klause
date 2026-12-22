@@ -120,6 +120,11 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
                 unasserted = true
                 continue
             }
+            // Rows beyond the word kernel propagate in exact arithmetic at every wake; the clause keeps the conflict.
+            val compact = row.compactCoefficients()
+            if (compact == null || !row.wordActivityFits(compact, state, budget)) {
+                return decline(IntegerLearningDecline.Wide)
+            }
             val metadataSize = row.variables.size.toLong() + fallback.decisionLevels.size
             budget.spend(work = metadataSize * (Long.SIZE_BITS - metadataSize.countLeadingZeroBits()),
                 bytes = metadataSize * 40)
@@ -330,23 +335,40 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
                 domain.min, domain.max, marker[2].toLong())
             return endpointDecline(IntegerEndpointDecline.RawEndpoint)
         }
-        var resolution = row.resolveConflict(sourceRow, variable, state, budget, liveExcess) ?: run {
-            state.arithmeticLearningTrace?.record("integer.endpoint-decline.combination-shape-or-guard")
-            return endpointDecline(IntegerEndpointDecline.CombinationShape)
+        // Trace rounding: 0 exact combination, 1 mixed-integer rounded reason, 2 unit-pivot division.
+        var rounding = 2L
+        val combination = dividedCombination(row, sourceRow, variable) ?: run {
+            rounding = 0L
+            var resolution = row.resolveConflict(sourceRow, variable, state, budget, liveExcess) ?: run {
+                state.arithmeticLearningTrace?.record("integer.endpoint-decline.combination-shape-or-guard")
+                return endpointDecline(IntegerEndpointDecline.CombinationShape)
+            }
+            if (resolution === IntegerConflictRow.ConflictCombination.Nonconflicting) {
+                rounding = 1L
+                val reduced = sourceRow.reduced(state, sourceRow.coefficient(variable).abs(), budget)
+                if (reduced == null || reduced === sourceRow) {
+                    return endpointDecline(IntegerEndpointDecline.Nonconflicting)
+                }
+                resolution = row.resolveConflict(reduced, variable, state, budget, liveExcess)
+                    ?: return endpointDecline(IntegerEndpointDecline.CombinationShape)
+            }
+            (resolution as? IntegerConflictRow.ConflictCombination.Violated)?.row
+                ?: return endpointDecline(IntegerEndpointDecline.Nonconflicting)
         }
-        val roundedReason = resolution === IntegerConflictRow.ConflictCombination.Nonconflicting
-        if (roundedReason) {
-            val reduced = sourceRow.reduced(state, sourceRow.coefficient(variable).abs(), budget)
-            if (reduced == null || reduced === sourceRow) return endpointDecline(IntegerEndpointDecline.Nonconflicting)
-            resolution = row.resolveConflict(reduced, variable, state, budget, liveExcess)
-                ?: return endpointDecline(IntegerEndpointDecline.CombinationShape)
-        }
-        val combination = (resolution as? IntegerConflictRow.ConflictCombination.Violated)?.row
-            ?: return endpointDecline(IntegerEndpointDecline.Nonconflicting)
+        if (rounding == 2L) state.integerRowDividedReasons++
         if (factorId >= state.baseFactorCount) state.integerRowRetainedEndpointUses++
         state.arithmeticLearningTrace?.record("integer.eliminate", variable.toLong(), factorId.toLong(),
-            marker[2].toLong(), if (roundedReason) 1L else 0L)
+            marker[2].toLong(), rounding)
         return BoundEvent(sourceRow, marker[2], key, combination)
+    }
+
+    // The reason divided to a unit pivot, added to the unscaled conflict side, when that sum still conflicts.
+    private fun dividedCombination(row: IntegerConflictRow, reason: IntegerConflictRow,
+        variable: Int): IntegerConflictRow? {
+        val unit = reason.dividedAtPivot(state, variable, budget) ?: return null
+        if (unit === reason) return null
+        return (row.resolveConflict(unit, variable, state, budget, liveExcess)
+            as? IntegerConflictRow.ConflictCombination.Violated)?.row
     }
 
     private class BoundEvent(
@@ -373,6 +395,7 @@ internal enum class IntegerLearningDecline(val trace: String, val key: String) {
     Work("work", "learningIntegerDeclineWork"),
     Allocation("allocation", "learningIntegerDeclineAllocation"),
     Overflow("overflow", "learningIntegerDeclineOverflow"),
+    Wide("wide", "learningIntegerDeclineWide"),
 }
 
 internal fun PropagationState.declineIntegerRow(cause: IntegerLearningDecline) {
