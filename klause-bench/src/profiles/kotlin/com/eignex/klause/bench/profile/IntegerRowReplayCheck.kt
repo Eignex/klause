@@ -162,8 +162,8 @@ private fun JsonObject.obj(key: String): JsonObject? = this[key] as? JsonObject
 private fun JsonObject.flag(key: String): Boolean = (this[key] as? JsonPrimitive)?.booleanOrNull == true
 
 private const val NO_GUARD = -1
-private val NON_INTEGER_LINEAR_KEYS = listOf("realVars", "boolLits", "intCoefficients", "realCoefficients", "realBound",
-    "realLower", "realUpper", "boolCoefficients")
+private val NON_INTEGER_TERM_KEYS = listOf("realVars", "boolLits", "boolCoefficients")
+private val FLOAT_LINEAR_KEYS = listOf("intCoefficients", "realCoefficients", "realBound", "realLower", "realUpper")
 private val ROW_SUMMARY_KEYS =
     setOf("session", "id", "factor", "rederived", "laterUse", "novel", "qualifies", "failure", "rules", "premiseKinds")
 private val ZERO = bigIntOf(0)
@@ -347,11 +347,13 @@ internal class ModelRows(model: JsonObject) {
     // The rows of an integer linear payload, none for a row over real or Boolean terms, or null when the checker
     // cannot state an integer row.
     private fun linearRows(payload: JsonObject): List<ReplayRow>? {
-        val integral = NON_INTEGER_LINEAR_KEYS.none { key ->
+        fun present(key: String): Boolean {
             val value = payload[key]
-            (value as? JsonArray)?.isNotEmpty() == true || (value is JsonPrimitive && value !is JsonNull)
+            return (value as? JsonArray)?.isNotEmpty() == true || (value is JsonPrimitive && value !is JsonNull)
         }
-        if (!integral) return emptyList()
+        if (NON_INTEGER_TERM_KEYS.any(::present)) return emptyList()
+        // A binary64-backed row over integer columns can state the same row; the checker reads only exact rows.
+        if (FLOAT_LINEAR_KEYS.any(::present)) return null
         val vars = payload["vars"]?.jsonArray?.map { it.jsonPrimitive.int } ?: return null
         val coefficients = (payload["coefficients"] ?: payload["wideCoefficients"])?.jsonArray?.map(::bigInteger)
         if (coefficients == null || coefficients.size != vars.size) return null
