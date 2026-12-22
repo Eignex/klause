@@ -1763,6 +1763,11 @@ abstract interface com.eignex.klause.solver.objective/BoundedObjective : com.eig
 
 abstract interface com.eignex.klause.solver.objective/ConcurrentObjective : com.eignex.klause.solver.objective/Objective // com.eignex.klause.solver.objective/ConcurrentObjective|null[0]
 
+abstract interface com.eignex.klause.solver.objective/ExactObjective : com.eignex.klause.solver.objective/Objective { // com.eignex.klause.solver.objective/ExactObjective|null[0]
+    abstract fun evaluateExact(com.eignex.klause.solver/Sample): com.eignex.util.numbers/BigFraction? // com.eignex.klause.solver.objective/ExactObjective.evaluateExact|evaluateExact(com.eignex.klause.solver.Sample){}[0]
+    open fun exactLowerBound(com.eignex.klause.solver.objective/ObjectiveBox): com.eignex.util.numbers/BigFraction? // com.eignex.klause.solver.objective/ExactObjective.exactLowerBound|exactLowerBound(com.eignex.klause.solver.objective.ObjectiveBox){}[0]
+}
+
 abstract interface com.eignex.klause.solver.objective/IncrementalObjective : com.eignex.klause.solver.objective/Objective { // com.eignex.klause.solver.objective/IncrementalObjective|null[0]
     abstract fun deltaIfApplied(com.eignex.klause.solver/Assignment, com.eignex.klause.localsearch/Move): kotlin/Double // com.eignex.klause.solver.objective/IncrementalObjective.deltaIfApplied|deltaIfApplied(com.eignex.klause.solver.Assignment;com.eignex.klause.localsearch.Move){}[0]
 }
@@ -5075,15 +5080,19 @@ sealed interface com.eignex.klause.solver.result/MinimizeResult { // com.eignex.
             abstract fun <get-sample>(): com.eignex.klause.solver/Sample // com.eignex.klause.solver.result/MinimizeResult.WithSample.sample.<get-sample>|<get-sample>(){}[0]
         open val assignment // com.eignex.klause.solver.result/MinimizeResult.WithSample.assignment|{}assignment[0]
             open fun <get-assignment>(): com.eignex.klause.solver/Sample // com.eignex.klause.solver.result/MinimizeResult.WithSample.assignment.<get-assignment>|<get-assignment>(){}[0]
+        open val exactObjective // com.eignex.klause.solver.result/MinimizeResult.WithSample.exactObjective|{}exactObjective[0]
+            open fun <get-exactObjective>(): com.eignex.util.numbers/BigFraction? // com.eignex.klause.solver.result/MinimizeResult.WithSample.exactObjective.<get-exactObjective>|<get-exactObjective>(){}[0]
         open val objectiveValue // com.eignex.klause.solver.result/MinimizeResult.WithSample.objectiveValue|{}objectiveValue[0]
             open fun <get-objectiveValue>(): kotlin/Double // com.eignex.klause.solver.result/MinimizeResult.WithSample.objectiveValue.<get-objectiveValue>|<get-objectiveValue>(){}[0]
     }
 
     final class BestFound : com.eignex.klause.solver.result/MinimizeResult.WithSample { // com.eignex.klause.solver.result/MinimizeResult.BestFound|null[0]
-        constructor <init>(com.eignex.klause.solver/Sample, kotlin/Double, com.eignex.klause.solver.result/TerminationReason, com.eignex.klause.solver.result/SolveStats = ..., com.eignex.klause.solver.evidence/SourceResultEvidence? = ..., com.eignex.klause.ir/EffectiveSourceSemantics? = ...) // com.eignex.klause.solver.result/MinimizeResult.BestFound.<init>|<init>(com.eignex.klause.solver.Sample;kotlin.Double;com.eignex.klause.solver.result.TerminationReason;com.eignex.klause.solver.result.SolveStats;com.eignex.klause.solver.evidence.SourceResultEvidence?;com.eignex.klause.ir.EffectiveSourceSemantics?){}[0]
+        constructor <init>(com.eignex.klause.solver/Sample, kotlin/Double, com.eignex.klause.solver.result/TerminationReason, com.eignex.klause.solver.result/SolveStats = ..., com.eignex.klause.solver.evidence/SourceResultEvidence? = ..., com.eignex.klause.ir/EffectiveSourceSemantics? = ..., com.eignex.util.numbers/BigFraction? = ...) // com.eignex.klause.solver.result/MinimizeResult.BestFound.<init>|<init>(com.eignex.klause.solver.Sample;kotlin.Double;com.eignex.klause.solver.result.TerminationReason;com.eignex.klause.solver.result.SolveStats;com.eignex.klause.solver.evidence.SourceResultEvidence?;com.eignex.klause.ir.EffectiveSourceSemantics?;com.eignex.util.numbers.BigFraction?){}[0]
 
         final val evidence // com.eignex.klause.solver.result/MinimizeResult.BestFound.evidence|{}evidence[0]
             final fun <get-evidence>(): com.eignex.klause.solver.evidence/SourceResultEvidence? // com.eignex.klause.solver.result/MinimizeResult.BestFound.evidence.<get-evidence>|<get-evidence>(){}[0]
+        final val exactObjective // com.eignex.klause.solver.result/MinimizeResult.BestFound.exactObjective|{}exactObjective[0]
+            final fun <get-exactObjective>(): com.eignex.util.numbers/BigFraction? // com.eignex.klause.solver.result/MinimizeResult.BestFound.exactObjective.<get-exactObjective>|<get-exactObjective>(){}[0]
         final val objective // com.eignex.klause.solver.result/MinimizeResult.BestFound.objective|{}objective[0]
             final fun <get-objective>(): kotlin/Double // com.eignex.klause.solver.result/MinimizeResult.BestFound.objective.<get-objective>|<get-objective>(){}[0]
         final val reason // com.eignex.klause.solver.result/MinimizeResult.BestFound.reason|{}reason[0]
@@ -5101,7 +5110,8 @@ sealed interface com.eignex.klause.solver.result/MinimizeResult { // com.eignex.
         final fun component4(): com.eignex.klause.solver.result/SolveStats // com.eignex.klause.solver.result/MinimizeResult.BestFound.component4|component4(){}[0]
         final fun component5(): com.eignex.klause.solver.evidence/SourceResultEvidence? // com.eignex.klause.solver.result/MinimizeResult.BestFound.component5|component5(){}[0]
         final fun component6(): com.eignex.klause.ir/EffectiveSourceSemantics? // com.eignex.klause.solver.result/MinimizeResult.BestFound.component6|component6(){}[0]
-        final fun copy(com.eignex.klause.solver/Sample = ..., kotlin/Double = ..., com.eignex.klause.solver.result/TerminationReason = ..., com.eignex.klause.solver.result/SolveStats = ..., com.eignex.klause.solver.evidence/SourceResultEvidence? = ..., com.eignex.klause.ir/EffectiveSourceSemantics? = ...): com.eignex.klause.solver.result/MinimizeResult.BestFound // com.eignex.klause.solver.result/MinimizeResult.BestFound.copy|copy(com.eignex.klause.solver.Sample;kotlin.Double;com.eignex.klause.solver.result.TerminationReason;com.eignex.klause.solver.result.SolveStats;com.eignex.klause.solver.evidence.SourceResultEvidence?;com.eignex.klause.ir.EffectiveSourceSemantics?){}[0]
+        final fun component7(): com.eignex.util.numbers/BigFraction? // com.eignex.klause.solver.result/MinimizeResult.BestFound.component7|component7(){}[0]
+        final fun copy(com.eignex.klause.solver/Sample = ..., kotlin/Double = ..., com.eignex.klause.solver.result/TerminationReason = ..., com.eignex.klause.solver.result/SolveStats = ..., com.eignex.klause.solver.evidence/SourceResultEvidence? = ..., com.eignex.klause.ir/EffectiveSourceSemantics? = ..., com.eignex.util.numbers/BigFraction? = ...): com.eignex.klause.solver.result/MinimizeResult.BestFound // com.eignex.klause.solver.result/MinimizeResult.BestFound.copy|copy(com.eignex.klause.solver.Sample;kotlin.Double;com.eignex.klause.solver.result.TerminationReason;com.eignex.klause.solver.result.SolveStats;com.eignex.klause.solver.evidence.SourceResultEvidence?;com.eignex.klause.ir.EffectiveSourceSemantics?;com.eignex.util.numbers.BigFraction?){}[0]
         final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.solver.result/MinimizeResult.BestFound.equals|equals(kotlin.Any?){}[0]
         final fun hashCode(): kotlin/Int // com.eignex.klause.solver.result/MinimizeResult.BestFound.hashCode|hashCode(){}[0]
         final fun toString(): kotlin/String // com.eignex.klause.solver.result/MinimizeResult.BestFound.toString|toString(){}[0]
@@ -5134,10 +5144,12 @@ sealed interface com.eignex.klause.solver.result/MinimizeResult { // com.eignex.
     }
 
     final class Optimal : com.eignex.klause.solver.result/MinimizeResult.WithSample { // com.eignex.klause.solver.result/MinimizeResult.Optimal|null[0]
-        constructor <init>(com.eignex.klause.solver/Sample, kotlin/Double, com.eignex.klause.solver.result/SolveStats = ..., com.eignex.klause.solver.evidence/SourceResultEvidence? = ..., com.eignex.klause.ir/EffectiveSourceSemantics? = ..., kotlin/Double? = ...) // com.eignex.klause.solver.result/MinimizeResult.Optimal.<init>|<init>(com.eignex.klause.solver.Sample;kotlin.Double;com.eignex.klause.solver.result.SolveStats;com.eignex.klause.solver.evidence.SourceResultEvidence?;com.eignex.klause.ir.EffectiveSourceSemantics?;kotlin.Double?){}[0]
+        constructor <init>(com.eignex.klause.solver/Sample, kotlin/Double, com.eignex.klause.solver.result/SolveStats = ..., com.eignex.klause.solver.evidence/SourceResultEvidence? = ..., com.eignex.klause.ir/EffectiveSourceSemantics? = ..., kotlin/Double? = ..., com.eignex.util.numbers/BigFraction? = ...) // com.eignex.klause.solver.result/MinimizeResult.Optimal.<init>|<init>(com.eignex.klause.solver.Sample;kotlin.Double;com.eignex.klause.solver.result.SolveStats;com.eignex.klause.solver.evidence.SourceResultEvidence?;com.eignex.klause.ir.EffectiveSourceSemantics?;kotlin.Double?;com.eignex.util.numbers.BigFraction?){}[0]
 
         final val evidence // com.eignex.klause.solver.result/MinimizeResult.Optimal.evidence|{}evidence[0]
             final fun <get-evidence>(): com.eignex.klause.solver.evidence/SourceResultEvidence? // com.eignex.klause.solver.result/MinimizeResult.Optimal.evidence.<get-evidence>|<get-evidence>(){}[0]
+        final val exactObjective // com.eignex.klause.solver.result/MinimizeResult.Optimal.exactObjective|{}exactObjective[0]
+            final fun <get-exactObjective>(): com.eignex.util.numbers/BigFraction? // com.eignex.klause.solver.result/MinimizeResult.Optimal.exactObjective.<get-exactObjective>|<get-exactObjective>(){}[0]
         final val gapBound // com.eignex.klause.solver.result/MinimizeResult.Optimal.gapBound|{}gapBound[0]
             final fun <get-gapBound>(): kotlin/Double? // com.eignex.klause.solver.result/MinimizeResult.Optimal.gapBound.<get-gapBound>|<get-gapBound>(){}[0]
         final val objective // com.eignex.klause.solver.result/MinimizeResult.Optimal.objective|{}objective[0]
@@ -5155,7 +5167,8 @@ sealed interface com.eignex.klause.solver.result/MinimizeResult { // com.eignex.
         final fun component4(): com.eignex.klause.solver.evidence/SourceResultEvidence? // com.eignex.klause.solver.result/MinimizeResult.Optimal.component4|component4(){}[0]
         final fun component5(): com.eignex.klause.ir/EffectiveSourceSemantics? // com.eignex.klause.solver.result/MinimizeResult.Optimal.component5|component5(){}[0]
         final fun component6(): kotlin/Double? // com.eignex.klause.solver.result/MinimizeResult.Optimal.component6|component6(){}[0]
-        final fun copy(com.eignex.klause.solver/Sample = ..., kotlin/Double = ..., com.eignex.klause.solver.result/SolveStats = ..., com.eignex.klause.solver.evidence/SourceResultEvidence? = ..., com.eignex.klause.ir/EffectiveSourceSemantics? = ..., kotlin/Double? = ...): com.eignex.klause.solver.result/MinimizeResult.Optimal // com.eignex.klause.solver.result/MinimizeResult.Optimal.copy|copy(com.eignex.klause.solver.Sample;kotlin.Double;com.eignex.klause.solver.result.SolveStats;com.eignex.klause.solver.evidence.SourceResultEvidence?;com.eignex.klause.ir.EffectiveSourceSemantics?;kotlin.Double?){}[0]
+        final fun component7(): com.eignex.util.numbers/BigFraction? // com.eignex.klause.solver.result/MinimizeResult.Optimal.component7|component7(){}[0]
+        final fun copy(com.eignex.klause.solver/Sample = ..., kotlin/Double = ..., com.eignex.klause.solver.result/SolveStats = ..., com.eignex.klause.solver.evidence/SourceResultEvidence? = ..., com.eignex.klause.ir/EffectiveSourceSemantics? = ..., kotlin/Double? = ..., com.eignex.util.numbers/BigFraction? = ...): com.eignex.klause.solver.result/MinimizeResult.Optimal // com.eignex.klause.solver.result/MinimizeResult.Optimal.copy|copy(com.eignex.klause.solver.Sample;kotlin.Double;com.eignex.klause.solver.result.SolveStats;com.eignex.klause.solver.evidence.SourceResultEvidence?;com.eignex.klause.ir.EffectiveSourceSemantics?;kotlin.Double?;com.eignex.util.numbers.BigFraction?){}[0]
         final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.solver.result/MinimizeResult.Optimal.equals|equals(kotlin.Any?){}[0]
         final fun hashCode(): kotlin/Int // com.eignex.klause.solver.result/MinimizeResult.Optimal.hashCode|hashCode(){}[0]
         final fun toString(): kotlin/String // com.eignex.klause.solver.result/MinimizeResult.Optimal.toString|toString(){}[0]

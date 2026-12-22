@@ -4,6 +4,7 @@ import com.eignex.klause.localsearch.Move
 import com.eignex.klause.solver.Assignment
 import com.eignex.klause.solver.Sample
 import com.eignex.util.concurrent.parallelRun
+import com.eignex.util.numbers.BigFraction
 import java.util.concurrent.CyclicBarrier
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -40,6 +41,7 @@ class ObjectiveScorerOverlapTest {
             { scorer.guideScores(listOf(sample)) },
             { checkNotNull(scorer.incremental).deltaIfApplied(Assignment(1, 0), Move.BoolFlip(0)) },
             { scorer.lowerBound(EmptyBox) },
+            { scorer.exactLowerBound(EmptyBox) },
         )
         val start = CyclicBarrier(calls.size)
         parallelRun(calls.map { call ->
@@ -53,13 +55,15 @@ class ObjectiveScorerOverlapTest {
 
 // Every method stays in flight for a bounded number of yields, or until it meets another call.
 internal open class OverlapDetector(private val yields: Int) :
-    SelectiveObjective, BatchObjective, BoundedObjective, IncrementalObjective {
+    SelectiveObjective, BatchObjective, BoundedObjective, IncrementalObjective, ExactObjective {
     val overlapped = AtomicBoolean(false)
     private val inFlight = AtomicInteger(0)
 
     override val batchLimit: Int get() = 1
 
     override fun evaluate(sample: Sample): Double = 0.0.also { linger() }
+    override fun evaluateExact(sample: Sample): BigFraction = BigFraction.ZERO.also { linger() }
+    override fun exactLowerBound(box: ObjectiveBox): BigFraction = BigFraction.ZERO.also { linger() }
     override fun admits(sample: Sample): Boolean = true.also { linger() }
     override fun evaluateBatch(samples: List<Sample>, scores: DoubleArray) = linger()
     override fun lowerBound(box: ObjectiveBox): Double = 0.0.also { linger() }

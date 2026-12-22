@@ -9,6 +9,7 @@ import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.Solver
 import com.eignex.klause.solver.SolverParams
 import com.eignex.klause.solver.objective.Objective
+import com.eignex.klause.solver.objective.ObjectiveScore
 import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.result.TerminationReason
@@ -77,23 +78,24 @@ class BruteForceSolver(override val problem: BakedProblem) :
      * rejected returns [MinimizeResult.Unknown] with [TerminationReason.SolutionsRejected].
      */
     override fun minimize(objective: Objective, params: BruteForceParams): MinimizeResult {
-        val scorer = ObjectiveScorer.of(objective)
-        var bestObj = Double.POSITIVE_INFINITY
+        val scorer = ObjectiveScorer.of(objective, problem.semantics)
+        var bestScore = ObjectiveScore.NONE
         var best: Sample? = null
         var feasible = false
         val budget = StepBudget(params.effectiveStepCap)
         for (s in walkWithBudget(params, budget)) {
             feasible = true
-            val obj = scorer.incumbentScore(s) ?: continue
-            if (obj < bestObj) {
-                bestObj = obj
+            val score = scorer.incumbentScore(s) ?: continue
+            if (score < bestScore) {
+                bestScore = score
                 best = s
             }
         }
         val exhausted = !budget.capped
         return when {
-            best != null && exhausted -> MinimizeResult.Optimal(best, bestObj)
-            best != null -> MinimizeResult.BestFound(best, bestObj, TerminationReason.BudgetExhausted)
+            best != null && exhausted -> MinimizeResult.Optimal(best, bestScore.value, exactObjective = bestScore.exact)
+            best != null -> MinimizeResult.BestFound(best, bestScore.value, TerminationReason.BudgetExhausted,
+                exactObjective = bestScore.exact)
             // Feasible points exist, so the model is not refuted; none of them may be reported.
             exhausted && feasible -> MinimizeResult.Unknown(TerminationReason.SolutionsRejected)
             exhausted -> MinimizeResult.Infeasible()

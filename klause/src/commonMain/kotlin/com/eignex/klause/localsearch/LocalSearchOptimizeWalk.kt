@@ -9,6 +9,7 @@ import com.eignex.klause.solver.RootLpPoint
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
+import com.eignex.klause.solver.objective.ObjectiveScore
 import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.result.SearchEvent
@@ -50,7 +51,7 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
     // assignment's Long evaluation would wrap.
     val wideObjective = objective is LinearObjective && objective.isWideOver(state.rootDomains)
 
-    var bestObj = Double.POSITIVE_INFINITY
+    var bestScore = ObjectiveScore.NONE
     var bestSample: Sample? = null
     var bestWeightedCost: BigFraction? = null
     var bestCostInfeasible: Long = Long.MAX_VALUE
@@ -69,17 +70,18 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
         exchange = params.pooledIncumbents.takeIf { weighted == null },
         importEnabled = effectiveAssumptions.isEmpty,
         evaluate = {
-            if (scorer == null) objective.evaluate(it) else scorer.incumbentScore(it) ?: Double.POSITIVE_INFINITY
+            if (scorer == null) ObjectiveScore.binary64(objective.evaluate(it))
+            else scorer.incumbentScore(it) ?: ObjectiveScore.NONE
         },
         timing = timing,
     )
 
     // Restart policies require a feasible anchor; residual violation cannot certify one.
     fun restartAnchor(): Sample? {
-        pooled.poll(bestObj)?.let { (sample, obj) ->
-            bestObj = obj
+        pooled.poll(bestScore)?.let { (sample, score) ->
+            bestScore = score
             bestSample = sample
-            scored?.incumbentScore = obj
+            scored?.holdIncumbent(sample, score)
         }
         // A refused point that scores below the incumbent still marks the region worth searching.
         return scored?.refusedAnchor() ?: bestSample
@@ -123,7 +125,7 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
 
     fun reportProgress() {
         progress.optimization(
-            totalFlips, restartCount, stallCount, bestObj, bestSample != null,
+            totalFlips, restartCount, stallCount, bestScore.value, bestSample != null,
             bestCostInfeasible, bestFoundAtMs, checkpoint,
         )
     }
@@ -257,6 +259,7 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
                 objective.evaluate(state.assignment)
             }
             val currentBest = bestSample
+            val bestObj = bestScore.value
             val weightedExactImprovement = weighted != null && obj == bestObj && obj >= 9_007_199_254_740_992.0 &&
                 bestWeightedCost?.let { weighted.exactCost() < it } == true
             val wideLinearImprovement = liveSnapshot != null && wideObjective && objective is LinearObjective &&
@@ -264,9 +267,12 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
                 currentBest.symbolicReals == null && currentBest.algebraicReals == null &&
                 !hasSameCoordinates(liveSnapshot, currentBest) &&
                 objective.evaluateExact(liveSnapshot) < objective.evaluateExact(currentBest)
-            if ((startWitness != null || obj < bestObj || weightedExactImprovement || wideLinearImprovement) &&
-                scored?.isRefused() != true && state.intValuesInDomain()
-            ) {
+            val mayImprove = when {
+                startWitness != null -> scored?.isRefused() != true
+                scored != null -> scored.mayImprove(obj)
+                else -> obj < bestObj || weightedExactImprovement || wideLinearImprovement
+            }
+            if (mayImprove && state.intValuesInDomain()) {
                 val decided = startWitness ?: decide(
                     state,
                     liveSnapshot ?: state.assignment.snapshot(),
@@ -294,26 +300,28 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
                 }
                 val solution = decided.sample
                 val moved = completer != null && adoptReals(state, solution)
-                val solved = if (scorer != null) scorer.incumbentScore(solution) ?: Double.POSITIVE_INFINITY
-                else if (completer != null || wideObjective) objective.evaluate(solution)
-                else obj
+                val solved = if (scorer != null) scorer.incumbentScore(solution) ?: ObjectiveScore.NONE
+                else ObjectiveScore.binary64(
+                    if (completer != null || wideObjective) objective.evaluate(solution) else obj,
+                )
                 val previous = bestSample
                 val improves = if (weightedExactImprovement) true else if ((completer != null || wideObjective) &&
                     objective is LinearObjective && previous != null &&
                     solution.symbolicReals == null && solution.algebraicReals == null &&
                     previous.symbolicReals == null && previous.algebraicReals == null
-                ) objective.evaluateExact(solution) < objective.evaluateExact(previous) else solved < bestObj
+                ) objective.evaluateExact(solution) < objective.evaluateExact(previous) else solved < bestScore
                 if (improves) {
                     completionMisses = 0
-                    bestObj = solved
+                    bestScore = solved
                     bestSample = solution
                     bestWeightedCost = weighted?.exactCost()
-                    scored?.incumbentScore = solved
+                    scored?.holdIncumbent(solution, solved, committed = true)
                     bestFoundAtMs = sink.elapsedMs()
-                    params.onEvent?.invoke(SearchEvent.Incumbent(solved))
-                    pooled.publish(solution, solved)
+                    params.onEvent?.invoke(SearchEvent.Incumbent(solved.value))
+                    pooled.publish(solution, solved.value)
                     reportProgress()
-                    yield(MinimizeResult.BestFound(solution, solved, TerminationReason.BudgetExhausted))
+                    yield(MinimizeResult.BestFound(solution, solved.value, TerminationReason.BudgetExhausted,
+                        exactObjective = solved.exact))
                     if (unboundedEmpty) break
                     cancelCountdown = 0
                     continue
@@ -460,10 +468,10 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
     sink.timedOut = reason == TerminationReason.BudgetExhausted
     sink.ls.recordWork(moves = totalFlips, restarts = restartCount, stalls = stallCount)
     progress.charge(totalFlips)
-    // Feasible incumbent → violation 0 at bestObj; else carry the lowest residual cost reached.
+    // Feasible incumbent → violation 0 at its score; else carry the lowest residual cost reached.
     // Long.MAX_VALUE means we never improved on the initial assignment, so leave violation NaN.
     if (bestSample != null) {
-        sink.ls.recordIncumbent(objective = bestObj, violation = 0.0, foundAtMs = bestFoundAtMs)
+        sink.ls.recordIncumbent(objective = bestScore.value, violation = 0.0, foundAtMs = bestFoundAtMs)
     } else if (bestCostInfeasible != Long.MAX_VALUE) {
         sink.ls.recordIncumbent(
             objective = Double.NaN,
@@ -474,7 +482,8 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
     onFinished()
     yield(
         if (bestSample != null) {
-            MinimizeResult.BestFound(bestSample, bestObj, reason, sink.snapshot())
+            MinimizeResult.BestFound(bestSample, bestScore.value, reason, sink.snapshot(),
+                exactObjective = bestScore.exact)
         } else {
             MinimizeResult.Unknown(reason, sink.snapshot())
         },

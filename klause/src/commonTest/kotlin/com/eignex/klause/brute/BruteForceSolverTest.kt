@@ -8,6 +8,7 @@ import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.objective.SelectiveObjective
+import com.eignex.klause.solver.objective.WideScore
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.result.TerminationReason
 import kotlin.test.Test
@@ -70,6 +71,18 @@ class BruteForceSolverTest {
         val optimal = assertIs<MinimizeResult.Optimal>(result)
         assertEquals(listOf(2L, 3L), optimal.sample.ints.toList())
         assertEquals(2.0, optimal.objective)
+    }
+
+    @Test
+    fun `minimize should prove the exact optimum among scores that tie in binary64`() {
+        val solver = BruteForceSolver(Problem(0, 2, arrayOf(grid, grid), emptyArray()).bake())
+        val objective = WideScore { productScore(it).toLong() }
+
+        val result = solver.minimize(objective, BruteForceParams())
+
+        val optimal = assertIs<MinimizeResult.Optimal>(result)
+        assertEquals(listOf(2L, 3L), optimal.sample.ints.toList())
+        assertEquals(objective.exact(2L), optimal.exactObjective)
     }
 
     @Test

@@ -27,7 +27,7 @@ import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.lifetimeCancellation
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
-import com.eignex.klause.solver.objective.ceilingDouble
+import com.eignex.klause.solver.objective.ObjectiveScore
 import com.eignex.klause.solver.resources.LS_INSTRUCTIONS_PER_WORK
 import com.eignex.klause.solver.result.AlnsStats
 import com.eignex.klause.solver.result.MinimizeResult
@@ -197,7 +197,7 @@ internal class Alns(
                 return objective.evaluate(sample).isFinite() &&
                     (current == null || objective.evaluateExact(sample) < objective.evaluateExact(current))
             }
-            return valueOf(objective, sample) < (current?.let { valueOf(objective, it) } ?: Double.POSITIVE_INFINITY)
+            return scoreOf(objective, sample) < (current?.let { scoreOf(objective, it) } ?: ObjectiveScore.NONE)
         }
 
         fun publish(sample: Sample, value: Double) {
@@ -206,9 +206,9 @@ internal class Alns(
         }
     }
 
-    // The value of sample: a score it holds is not computed again.
-    private fun valueOf(objective: Objective, sample: Sample): Double =
-        scored?.score(sample) ?: objective.evaluate(sample)
+    // The score of sample: one it holds is not computed again.
+    private fun scoreOf(objective: Objective, sample: Sample): ObjectiveScore =
+        scored?.score(sample) ?: ObjectiveScore.binary64(objective.evaluate(sample))
 
     // Minimizes a linear objective, or the score this ALNS was built for, valuing every point it holds, returns or
     // shares by it.
@@ -278,11 +278,10 @@ internal class Alns(
     ) : AutoCloseable {
         var bestSample = initialSample
             private set
-        var bestObj = initialCost?.toDouble() ?: valueOf(objective, initialSample)
-            private set
-        private var bestExact = initialCost
+        private var bestScore = initialCost?.let(ObjectiveScore::exact) ?: scoreOf(objective, initialSample)
+        val bestObj: Double get() = bestScore.value
         private var incumbent = bestSample
-        private var incumbentObj = bestObj
+        private var incumbentScore = bestScore
         private val acceptancePolicy = acceptanceFor?.invoke(bestObj) ?: acceptance
         private var repairSearch: RepairSearch? = null
         private var connectedWorkRemainder = 0L
@@ -315,18 +314,17 @@ internal class Alns(
             val exact = weighted?.let { it.objective.evaluateExact(sample, cancellation) ?: return false }
             if (!improves(sample, exact)) return false
             bestSample = sample
-            bestExact = exact
-            bestObj = exact?.toDouble() ?: valueOf(objective, sample)
+            bestScore = exact?.let(ObjectiveScore::exact) ?: scoreOf(objective, sample)
             incumbent = sample
-            incumbentObj = bestObj
+            incumbentScore = bestScore
             if (publish) pooled.publish(sample, bestObj)
             return true
         }
 
         private fun improves(sample: Sample, exact: BigFraction?): Boolean = when {
-            exact != null -> exact < checkNotNull(bestExact)
+            exact != null -> exact < checkNotNull(bestScore.exact)
             objective is LinearObjective -> objective.evaluateExact(sample) < objective.evaluateExact(bestSample)
-            else -> valueOf(objective, sample) < bestObj
+            else -> scoreOf(objective, sample) < bestScore
         }
 
         fun finished(params: LocalSearchParams): Boolean =
@@ -426,7 +424,7 @@ internal class Alns(
                 tracedRepair = attempt
                 if (attempt != null) {
                     attempt.scopeComplete = freed != null
-                    val exact = bestExact ?: (objective as? LinearObjective)?.takeIf { problem.numRealVars == 0 }
+                    val exact = bestScore.exact ?: (objective as? LinearObjective)?.takeIf { problem.numRealVars == 0 }
                         ?.evaluateExact(bestSample)
                     repairTrace?.recordBest(attempt, bestObj, bestSample, exact)
                 }
@@ -452,7 +450,7 @@ internal class Alns(
                 val context = RepairContext(
                     inner, perIterParams, objective, pinAssumptions, incumbent, freed, rng, session,
                     backtrack = backtrack, backtrackParams = backtrackParams,
-                    repairSearch = repairSearch, bestObjective = bestExact?.ceilingDouble() ?: bestObj,
+                    repairSearch = repairSearch, bestObjective = bestScore.upperValue,
                     recordInnerWork = { nodes, moves ->
                         telemetry.repairCpNodes += nodes
                         telemetry.repairLsMoves += moves
@@ -464,7 +462,7 @@ internal class Alns(
                         }
                     },
                     weightedObjective = weighted?.objective,
-                    incumbentScore = scored?.let { incumbentObj },
+                    incumbentScore = incumbentScore.takeIf { scored != null },
                 )
                 val repairStarted = TimeSource.Monotonic.markNow()
                 val repaired = repairOperators[repairIdx].repair(context)
@@ -479,12 +477,12 @@ internal class Alns(
                 val repairedExact = weighted?.let {
                     it.objective.evaluateExact(repaired, params.cancellation) ?: break
                 }
-                val repairedObj = repairedExact?.toDouble() ?: valueOf(objective, repaired)
+                val repairedScore = repairedExact?.let(ObjectiveScore::exact) ?: scoreOf(objective, repaired)
                 repairTrace?.record(attempt, "repaired", repaired)
                 repairTrace?.finish(attempt, RepairEndpoint.Repaired)
 
                 val isNewBest = improves(repaired, repairedExact)
-                val accept = isNewBest || acceptancePolicy.accept(repairedObj, incumbentObj, rng)
+                val accept = isNewBest || acceptancePolicy.accept(repairedScore.value, incumbentScore.value, rng)
                 val reward = when {
                     isNewBest -> newBestReward
                     accept -> acceptedReward
@@ -497,8 +495,8 @@ internal class Alns(
                         destroyIdx,
                         repairIdx,
                         freed.bools.size + freed.ints.size,
-                        incumbentObj,
-                        repairedObj,
+                        incumbentScore.value,
+                        repairedScore.value,
                         accept,
                         isNewBest,
                     ),
@@ -506,13 +504,12 @@ internal class Alns(
 
                 if (isNewBest) {
                     bestSample = repaired
-                    bestObj = repairedObj
-                    bestExact = repairedExact
-                    pooled.publish(repaired, repairedObj)
+                    bestScore = repairedScore
+                    pooled.publish(repaired, repairedScore.value)
                 }
                 if (accept) {
                     incumbent = repaired
-                    incumbentObj = repairedObj
+                    incumbentScore = repairedScore
                 }
                 if (isNewBest) {
                     onIncumbent?.invoke(result())
@@ -583,6 +580,7 @@ internal class Alns(
             reason = TerminationReason.BudgetExhausted,
             stats = SolveStats(alns = telemetry.snapshot()),
             semantics = problem.semantics,
+            exactObjective = bestScore.exact.takeIf { scored != null },
         )
 
         override fun close() {

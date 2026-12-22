@@ -2,6 +2,7 @@ package com.eignex.klause.solver.objective
 
 import com.eignex.klause.solver.Sample
 import com.eignex.util.arrays.emptyIntArray
+import com.eignex.util.numbers.BigFraction
 
 /**
  * The variables a score reads, by original-problem variable id. Input arrays are copied and exported arrays
@@ -77,6 +78,30 @@ interface BoundedObjective : Objective {
     /** A value no assignment inside [box] scores below under [Objective.evaluate], or negative infinity when none is
      *  known. */
     fun lowerBound(box: ObjectiveBox): Double
+}
+
+/**
+ * An [Objective] whose score has an exact value. Where the model's semantics are exact, engines compare incumbents and
+ * bounds by [evaluateExact], and results carry it as
+ * [com.eignex.klause.solver.result.MinimizeResult.WithSample.exactObjective] beside its nearest finite binary64 value.
+ * [Objective.evaluate] then only guides the search, so it may tie or misorder points the exact score tells apart. A
+ * model with a positive feasibility tolerance is searched by [Objective.evaluate] alone.
+ *
+ * The exact score reads only the support of a [ScopedObjective].
+ */
+interface ExactObjective : Objective {
+    /**
+     * Exact objective value of [sample]; lower is better. It must be the same for the same sample throughout one
+     * solve. Null marks a point that cannot become an incumbent.
+     */
+    fun evaluateExact(sample: Sample): BigFraction?
+
+    /**
+     * A value no assignment inside [box] scores below under [evaluateExact], or null when none is known. Complete
+     * search discards a box whose bound cannot improve on the incumbent, as with [BoundedObjective.lowerBound], which
+     * bounds [Objective.evaluate] and so prunes nothing under exact scores.
+     */
+    fun exactLowerBound(box: ObjectiveBox): BigFraction? = null
 }
 
 /**
