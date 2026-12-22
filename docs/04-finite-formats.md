@@ -104,13 +104,13 @@ Constraints keep their global structure where Klause has a matching factor:
 
 | XCSP3 constraint | Retained relation |
 |---|---|
-| `extension` | Positive tables become `Table` with wildcards and ranges in short tuples. Negative tables use a complemented table or exact nogood clauses |
+| `extension` | Positive tables become `Table` and negative tables become `ConflictTable`, both retaining wildcards and ranges in short tuples without parse-time complementation |
 | `intension` | Linear relations become `Linear` (unconditional or reified); disjunctions of single-variable comparisons become one `ComparisonClause`; other Boolean structure uses Tseitin literals |
-| `sum`, `count`, `knapsack`, `binPacking` | Exact linear rows over the terms or over reified 0/1 channels; `count` needs one constant value, `binPacking` constant sizes and a `le` capacity, constant per-bin limits or loads |
+| `sum`, `count`, `knapsack`, `binPacking` | Exact linear rows over the terms or over reified 0/1 channels; `count` needs one constant value, `binPacking` constant sizes with constant per-bin limits or loads, or a compact `BinPacking` factor for a `le`/`lt` capacity condition |
 | `allDifferent`, `allEqual`, `ordered`, `instantiation` | `AllDifferent` (with `except`, per row and column for matrices), `AllDifferentTuples` for multiple lists, pairwise equalities, `Increasing` chains (or difference rows with lengths) and fixings |
 | `element`, `channel`, `minimum`, `maximum` | `Element` (including constant and variable matrices), `Inverse` and channel rows, `ArrayMinMax` with optional index |
 | `cardinality`, `nValues`, `precedence`, `lex` | `GlobalCardinality` (with `closed`), `NValue`, `ValuePrecede`, `LexLess` chains including matrix rows and columns |
-| `regular`, `mdd` | `Regular` automata; a cleanly layered MDD becomes an `Mdd`, other diagrams fall back to an automaton |
+| `regular`, `mdd` | `SparseRegular` automata over original signed-word symbols; a cleanly layered MDD becomes an `Mdd`, other diagrams fall back to `SparseRegular` |
 | `cumulative`, `noOverlap`, `circuit` | `Cumulative` with a `le` capacity, unit `Cumulative` for one-dimensional no-overlap, `Diffn` for rectangles and pairwise separation for higher dimensions, `Circuit` with subcircuit semantics and a size constraint |
 | `group`, `slide`, `block` | Instantiated per argument row |
 
@@ -119,9 +119,13 @@ Some forms are rejected because the retained factor cannot express them, such as
 conditions other than an upper capacity.
 
 An ignored zero length exempts the whole box from separation. Automata keep
-signed-word transition labels. Layered diagrams use them directly. A `Regular`
-table has one column per distinct label, linked to the source by an affine
-shift when possible and an `Element` lookup otherwise.
+signed-word transition labels in sparse form (`SparseRegular`) without
+materializing a states-by-alphabet table or symbol-index channels during parsing;
+layered diagrams use them directly as `Mdd`. Budgeted structural presolve may
+lower narrow `BinPacking`, small closed `ConflictTable` and small dense
+`SparseRegular` factors onto linear/pseudo-Boolean rows, complemented `Table`
+and dense `Regular` respectively while leaving wider or interrupted factors
+intact.
 
 A logical operand of an `intension` is a relation, another logical expression, the
 literal 0 or 1, or a variable whose declared domain lies within 0..1. The format

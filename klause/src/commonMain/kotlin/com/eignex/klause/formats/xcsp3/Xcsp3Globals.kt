@@ -6,6 +6,7 @@ import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.circuit.Circuit
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.global.AllDifferentTuples
+import com.eignex.klause.factor.global.BinPacking
 import com.eignex.klause.factor.global.GlobalCardinality
 import com.eignex.klause.factor.global.Increasing
 import com.eignex.klause.factor.global.Inverse
@@ -610,16 +611,19 @@ internal fun Compiler.Builder.binPacking(e: XmlElement) {
         // since an empty bin's total 0 satisfies `≤ k`; other operators would bind empty bins, so they are rejected.
         condEl != null -> {
             val condText = condEl.textContent.trim()
-            val (op, _) = condition(condText)
+            val (op, cap) = condition(condText)
             if (op != LinearOp.LE) {
                 throw UnsupportedXcsp3Exception("binPacking: only a (le/lt, k) <condition> is supported")
             }
-            val loBin = items.minOf { domains[it].min }
-            val hiBin = items.maxOf { domains[it].max }
-            for (b in loBin..hiBin) {
-                val ind = IntArray(items.size) { i -> eqValue01(items[i], b) }
-                postCondition(sizes.copyOf(), ind, condText)
+            if (items.isEmpty()) return
+            for (s in sizes) {
+                if (s < 0) throw UnsupportedXcsp3Exception("binPacking: negative sizes are unsupported")
             }
+            if (cap < 0) {
+                factors.add(Clause(intArrayOf(Lit.negate(trueLit()))))
+                return
+            }
+            factors.add(BinPacking(items, LongArray(sizes.size) { sizes[it].toLong() }, cap.toLong()))
         }
 
         else -> throw UnsupportedXcsp3Exception("binPacking: neither <condition> nor <loads>")

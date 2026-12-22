@@ -104,9 +104,9 @@ class PreparedFactorSupportTest(
         val selected = FactorProjectionProviders.Default.prepare(source)
         val nativeOnly = setOf(
             "exactRealEquality", "realFunction", "xor", "gaussianXor", "reifiedCardinality", "allDifferentTuples",
-            "globalCardinality", "nValue", "reifiedNValue", "sort", "valuePrecede", "lexLess", "inverse",
+            "globalCardinality", "nValue", "reifiedNValue", "binPacking", "sort", "valuePrecede", "lexLess", "inverse",
             "symmetricAllDifferent", "circuit", "rootedTree", "cumulative", "reifiedCumulative", "diffn", "table",
-            "regular", "mdd", "symmetryHandling",
+            "conflictTable", "regular", "sparseRegular", "mdd", "symmetryHandling",
         )
         val kind = name.substringBeforeLast("-")
         val completeEncoding = kind !in nativeOnly

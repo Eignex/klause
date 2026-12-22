@@ -111,6 +111,14 @@ internal fun Factor.buildPropagatorProjection(preparation: FactorProjectionPrepa
         auxBoolVar, starts, durations, resources, capacity, presents, boolVars, intVars,
     )
 
+    is BinPacking -> BinPackingPropagator(boolVars, intVars, bins, sizes, capacity)
+
+    is ConflictTable -> ConflictTablePropagator(boolVars, intVars, xs, tuples, arity, numTuples, hi)
+
+    is SparseRegular -> SparseRegularPropagator(
+        boolVars, intVars, seq, numStates, srcStates, symbols, dstStates, q0, accepting,
+    )
+
     is DivMod -> if (isWide) WideDivModPropagator(this) else DivModPropagator(this)
 
     is Product -> ProductPropagator(a, b, result, boolVars, intVars)

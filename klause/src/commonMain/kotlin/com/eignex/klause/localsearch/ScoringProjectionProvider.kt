@@ -102,10 +102,10 @@ object BuiltInScoringProjectionProvider : ScoringProjectionProvider {
         is RealFunction -> continuous
         is GaussianXor -> redundant
         is SymmetryHandling -> symmetry
-        is Table, is RootedTree, is Mdd, is Regular, is GlobalCardinality, is NValue,
-        is SymmetricAllDifferent, is Inverse, is ValuePrecede, is DivMod, is Increasing,
-        is Circuit, is Cumulative, is ReifiedCumulative, is ReifiedNValue, is Diffn, is ComparisonClause, is Xor,
-        is LexLess, is Sort, is AllDifferentTuples -> graded
+        is Table, is ConflictTable, is RootedTree, is Mdd, is Regular, is SparseRegular, is GlobalCardinality,
+        is NValue, is SymmetricAllDifferent, is Inverse, is ValuePrecede, is DivMod, is Increasing,
+        is Circuit, is Cumulative, is ReifiedCumulative, is ReifiedNValue, is BinPacking, is Diffn,
+        is ComparisonClause, is Xor, is LexLess, is Sort, is AllDifferentTuples -> graded
         is Invariant -> custom
         is Propagator -> propagationOnly
         else -> null

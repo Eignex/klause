@@ -148,7 +148,7 @@ internal object Compiler {
 
         // A group's rows share one `<transitions>` String object, so the last automaton is cached by identity.
         internal var cachedAutomatonText: String? = null
-        internal var cachedAutomaton: RegularAutomaton? = null
+        internal var cachedAutomaton: SparseAutomaton? = null
 
         internal var cachedMddText: String? = null
         internal var cachedMddResult: MddResult? = null
@@ -156,6 +156,9 @@ internal object Compiler {
         // Rows share the parsed tuple arrays read-only; an identical high-arity table per row can exhaust the heap.
         internal var cachedSupportsText: String? = null
         internal var cachedSupportTemplate: SupportTemplate? = null
+
+        internal var cachedConflictsText: String? = null
+        internal var cachedConflictTemplate: ConflictTemplate? = null
 
         fun declareVar(e: XmlElement) {
             when (e.tag) {

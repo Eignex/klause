@@ -100,6 +100,12 @@ internal fun Factor.buildInvariantProjection(domains: Array<IntDomain>?): Invari
 
     is ReifiedCumulative -> ReifiedCumulativeInvariant(auxBoolVar, starts, durations, resources, capacity, presents)
 
+    is BinPacking -> BinPackingInvariant(bins, sizes, capacity)
+
+    is ConflictTable -> ConflictTableInvariant(xs, tuples, arity, numTuples, hi)
+
+    is SparseRegular -> SparseRegularInvariant(seq, numStates, srcStates, symbols, dstStates, q0, accepting)
+
     is ObjectiveBoundFactor ->
         if (realVars.isEmpty() && (domains == null || !objectiveSumIsWide(boolWeights, intVars, intCoeffs, domains))) {
             ObjectiveBoundInvariant(boolVars, boolWeights, intVars, intCoeffs, bound)

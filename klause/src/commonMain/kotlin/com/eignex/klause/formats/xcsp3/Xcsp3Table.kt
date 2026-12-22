@@ -1,19 +1,13 @@
 package com.eignex.klause.formats.xcsp3
 
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.factor.table.ConflictTable
 import com.eignex.klause.factor.table.Table
-import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.lowering.reifyLinear
 import com.eignex.klause.lowering.trueLit
-import com.eignex.util.arrays.binarySearchLong
-import com.eignex.util.collections.IntArrayList
-import com.eignex.util.collections.LongArrayList
-import com.eignex.util.collections.LongHashSet
 
-// A tuple column may be a value, a `*` wildcard, or a `lo..hi` range. Positive tables keep these as short-support
-// cells and negative tables lower to one nogood per forbidden tuple, so both stay linear in the written tuples
-// rather than in the Cartesian product the wildcards denote.
+// A tuple column may be a value, a `*` wildcard, or a `lo..hi` range. Positive and negative tables retain
+// short-tuple bounds directly so parsing stays linear in the written tuples rather than the Cartesian product.
 
 internal fun Compiler.Builder.extension(e: XmlElement) {
     val vars = listVars(e)
@@ -33,93 +27,47 @@ internal fun Compiler.Builder.extension(e: XmlElement) {
     }
 }
 
-// Selects the representation, not a size limit: below it a negative table is complemented to a positive Table
-// for GAC-strength STR2 propagation; above it, nogood clauses avoid building an astronomical complement.
-private const val COMPLEMENT_MATERIALIZE_CEILING = 1_000_000L
+// Shared across a group's rows. [hi] is null for a fully ground table; [triviallyUnsat] flags a fully unbounded
+// forbidden row, which rules out every assignment.
+internal class ConflictTemplate(val triviallyUnsat: Boolean, val tuples: LongArray, val hi: LongArray?)
 
-// GAC matters for dense binary negative tables, where the forward checking of nogood clauses is far too weak.
-// STR2: C. Lecoutre, "STR2: optimized simple tabular reduction for table constraints", Constraints 16(4),
-// 2011, https://doi.org/10.1007/s10601-011-9107-6.
-internal fun Compiler.Builder.postConflicts(vars: IntArray, text: String) {
-    val rows = parseShortRows(text, vars.size)
-    var product = 1L
-    for (v in vars) {
-        val values = domains[v].spanOrNull(COMPLEMENT_MATERIALIZE_CEILING / product)
-            ?: return postConflictClauses(vars, rows)
-        product *= values.size
-    }
-    postConflictComplement(vars, rows)
+@Suppress("AvoidReferentialEquality")
+private inline fun Compiler.Builder.conflictTemplateFor(
+    text: String,
+    compute: () -> ConflictTemplate,
+): ConflictTemplate {
+    cachedConflictTemplate?.let { if (text === cachedConflictsText) return it }
+    val built = compute()
+    cachedConflictsText = text
+    cachedConflictTemplate = built
+    return built
 }
 
-internal fun Compiler.Builder.postConflictComplement(vars: IntArray, rows: ShortRows) {
+internal fun Compiler.Builder.postConflicts(vars: IntArray, text: String) {
     val arity = vars.size
-    val doms = vars.map { v -> domains[v].span().let { values -> LongArray(values.size) { values.valueAt(it) } } }
-    val nRows = rows.lo.size / arity
-
-    // A tuple of per-column domain indices encodes to one mixed-radix Long, maintained incrementally down the
-    // recursion, so no tuple is boxed per row or per enumerated point.
-    val stride = LongArray(arity)
-    var acc = 1L
-    for (c in 0 until arity) {
-        stride[c] = acc
-        acc *= doms[c].size
-    }
-
-    // Ground forbidden rows go in the code set; rows with a `*`/range cell are scanned per combination.
-    // A ground row carrying a value outside its column's domain matches no combination, so it is dropped.
-    val forbiddenPoints = LongHashSet()
-    val intervalRows = ArrayList<Int>()
-    for (r in 0 until nRows) {
-        val point = (0 until arity).all { rows.lo[r * arity + it] == rows.hi[r * arity + it] }
-        if (!point) {
-            intervalRows.add(r)
-            continue
-        }
-        var code = 0L
-        var inDomain = true
-        for (c in 0 until arity) {
-            val idx = doms[c].binarySearchLong(rows.lo[r * arity + c])
-            if (idx < 0) {
-                inDomain = false
-                break
-            }
-            code += idx * stride[c]
-        }
-        if (inDomain) forbiddenPoints.add(code)
-    }
-
-    val allowed = LongArrayList()
-    var count = 0
-    val combo = LongArray(arity)
-    fun matchesInterval(): Boolean {
-        for (r in intervalRows) {
-            if ((0 until arity).all { combo[it] in rows.lo[r * arity + it]..rows.hi[r * arity + it] }) {
-                return true
-            }
-        }
-        return false
-    }
-    fun rec(p: Int, code: Long) {
-        if (p == arity) {
-            if (code !in forbiddenPoints && !matchesInterval()) {
-                for (c in 0 until arity) allowed.add(combo[c])
-                count++
-            }
-            return
-        }
-        val dom = doms[p]
-        val s = stride[p]
-        for (idx in dom.indices) {
-            combo[p] = dom[idx]
-            rec(p + 1, code + idx * s)
-        }
-    }
-    rec(0, 0L)
-    if (count == 0) {
+    val tpl = conflictTemplateFor(text) { buildConflictTemplate(arity, text) }
+    if (tpl.triviallyUnsat) {
         factors.add(Clause(intArrayOf(Lit.negate(trueLit()))))
         return
     }
-    factors.add(Table(xs = vars, tuples = allowed.toLongArray()))
+    if (tpl.tuples.isEmpty()) return
+    factors.add(ConflictTable(xs = vars, tuples = tpl.tuples, hi = tpl.hi))
+}
+
+private fun Compiler.Builder.buildConflictTemplate(arity: Int, text: String): ConflictTemplate {
+    val rows = parseShortRows(text, arity)
+    val n = rows.lo.size / arity
+    for (r in 0 until n) {
+        var allFree = true
+        for (c in 0 until arity) {
+            if (!(rows.lo[r * arity + c] == Long.MIN_VALUE && rows.hi[r * arity + c] == Long.MAX_VALUE)) {
+                allFree = false
+                break
+            }
+        }
+        if (allFree) return ConflictTemplate(triviallyUnsat = true, tuples = LongArray(0), hi = null)
+    }
+    return ConflictTemplate(triviallyUnsat = false, tuples = rows.lo, hi = if (rows.short) rows.hi else null)
 }
 
 // Shared across a group's rows. [hi] is null for a fully ground table; [triviallySat] flags a fully unbounded
@@ -156,42 +104,6 @@ private fun Compiler.Builder.buildSupportTemplate(arity: Int, text: String): Sup
         if (allFree) return SupportTemplate(triviallySat = true, tuples = LongArray(0), hi = null)
     }
     return SupportTemplate(triviallySat = false, tuples = rows.lo, hi = if (rows.short) rows.hi else null)
-}
-
-// Each nogood is the disjunction of every column differing from its cell; a `*` column contributes nothing.
-internal fun Compiler.Builder.postConflictClauses(vars: IntArray, rows: ShortRows) {
-    val arity = vars.size
-    val n = rows.lo.size / arity
-    for (r in 0 until n) {
-        val lits = IntArrayList()
-        for (c in 0 until arity) {
-            val lo = rows.lo[r * arity + c]
-            val hiC = rows.hi[r * arity + c]
-            when {
-                // `*`: forbids regardless — omit
-                lo == Long.MIN_VALUE && hiC == Long.MAX_VALUE -> Unit
-
-                lo == hiC -> lits.add(
-                    Lit.negate(reifyLinear(longArrayOf(1), intArrayOf(vars[c]), LinearOp.EQ, lo)),
-                )
-
-                else -> {
-                    if (lo != Long.MIN_VALUE) {
-                        lits.add(reifyLinear(longArrayOf(1), intArrayOf(vars[c]), LinearOp.LE, lo - 1))
-                    }
-                    if (hiC != Long.MAX_VALUE) {
-                        lits.add(reifyLinear(longArrayOf(1), intArrayOf(vars[c]), LinearOp.GE, hiC + 1))
-                    }
-                }
-            }
-        }
-        if (lits.isEmpty()) {
-            // A fully unbounded forbidden tuple rules out every assignment ⇒ unsatisfiable.
-            factors.add(Clause(intArrayOf(Lit.negate(trueLit()))))
-            return
-        }
-        factors.add(Clause(lits.toIntArray()))
-    }
 }
 
 // Row-major inclusive cell bounds. A ground table carries no second array, since a multi-MB table would otherwise
