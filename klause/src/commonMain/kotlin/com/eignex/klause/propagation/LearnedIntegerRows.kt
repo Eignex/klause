@@ -25,7 +25,7 @@ internal class LearnedIntegerRows : AbstractList<LearnedIntegerPropagator>() {
     val trimmingWork: Long
         get() {
             val primary = minOf(size, PAGE_SIZE)
-            var work = directions.trimmingWork + if (entries.size > primary) primary * 2L + 1L else 0L
+            var work = if (entries.size > primary) primary * 2L + 1L else 0L
             if (size <= PAGE_SIZE) return work + if (pages.isNotEmpty()) 4L else 0L
             val count = tailPages
             val last = tailSize
@@ -37,13 +37,13 @@ internal class LearnedIntegerRows : AbstractList<LearnedIntegerPropagator>() {
     val trimmingScratchBytes: Long
         get() {
             val primary = minOf(size, PAGE_SIZE)
-            var slots = if (entries.size > primary) primary.toLong() else 0L
+            var slots = if (entries.size > primary) primary else 0
             if (size > PAGE_SIZE) {
                 val count = tailPages
                 if (pages.size > count) slots += count
                 if (checkNotNull(pages[count - 1]).size > tailSize) slots += tailSize
             }
-            return (slots + directions.trimmingSlots) * Long.SIZE_BYTES
+            return slots.toLong() * Long.SIZE_BYTES
         }
     private val tailPages: Int get() = ((size.toLong() - PAGE_SIZE + PAGE_MASK) ushr PAGE_SHIFT).toInt()
     private val tailSize: Int get() = ((size - PAGE_SIZE - 1) and PAGE_MASK) + 1
@@ -112,7 +112,6 @@ internal class LearnedIntegerRows : AbstractList<LearnedIntegerPropagator>() {
     }
 
     fun trim() {
-        directions.trim()
         val primary = minOf(size, PAGE_SIZE)
         if (entries.size > primary) entries = entries.copyOf(primary)
         if (size <= PAGE_SIZE) {
