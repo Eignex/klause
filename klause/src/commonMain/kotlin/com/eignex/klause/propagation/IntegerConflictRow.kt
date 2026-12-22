@@ -20,6 +20,7 @@ import com.eignex.util.numbers.div
 import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.floorDiv
 import com.eignex.util.numbers.gcd
+import com.eignex.util.numbers.gcdMagnitude
 import com.eignex.util.numbers.magnitudeBitLength
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.mulExactOrNull
@@ -640,7 +641,7 @@ internal class IntegerConflictRow private constructor(
                 if (build) budget?.scalarWords()
                 val coefficient = keptCoefficients[index]
                 if (coefficient == Long.MIN_VALUE) return WORD_OVERFLOW
-                divisor = wordGcd(divisor, kotlin.math.abs(coefficient))
+                divisor = gcdMagnitude(divisor, coefficient).toLong()
                 if (divisor == 1L) break
             }
             val height = Int.SIZE_BITS - size.countLeadingZeroBits()
@@ -667,7 +668,7 @@ internal class IntegerConflictRow private constructor(
                 if (build) budget?.scalarWords()
                 val coefficient = coefficients[index]
                 if (coefficient == Long.MIN_VALUE) return WORD_OVERFLOW
-                divisor = wordGcd(divisor, kotlin.math.abs(coefficient))
+                divisor = gcdMagnitude(divisor, coefficient).toLong()
                 if (divisor == 1L) break
             }
             if (build) budget?.spend(work = size.toLong(), bytes = size.toLong() * 16)
@@ -686,18 +687,8 @@ internal class IntegerConflictRow private constructor(
 
         private fun fromWords(variables: IntArray, coefficients: LongArray, size: Int, bound: Long,
             guard: Int): IntegerConflictRow =
-            IntegerConflictRow(variables.copyOf(size), Array(size) { bigIntOf(coefficients[it]) }, bigIntOf(bound), guard)
-
-        private fun wordGcd(first: Long, second: Long): Long {
-            var a = first
-            var b = second
-            while (b != 0L) {
-                val next = a % b
-                a = b
-                b = next
-            }
-            return a
-        }
+            IntegerConflictRow(variables.copyOf(size), Array(size) { bigIntOf(coefficients[it]) }, bigIntOf(bound),
+                guard)
 
         private fun wordScalar(state: PropagationState, budget: ArithmeticLearningBudget?) {
             if (budget == null) state.checkIntegerWordScalarWork() else budget.scalarWords()
