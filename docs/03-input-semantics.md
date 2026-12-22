@@ -379,8 +379,12 @@ Nested integer `min`/`max` expressions retain `ArrayMinMax` factors over their
 operands, including repeated references. Array selection retains a zero-based
 `Element`, and integer conditionals channel their condition to a 0/1 index over an
 `Element` of the else and then values. Reified surrounding comparisons keep the
-original condition polarity. Finite consumers use native filtering and scoring;
-arithmetic consumers use the [selection encodings](02-model.md#factor-projection-selection).
+original condition polarity. Reified `nValueOpt`, `cumulative` and `cumulativeOpt`
+retain compact `ReifiedNValue` and `ReifiedCumulative` factors over full-width
+64-bit columns without enumerating domains or horizons at compile time; structural
+presolve decomposes them under the preparation budget when needed. Finite consumers
+use native filtering and scoring; arithmetic consumers use the
+[selection encodings](02-model.md#factor-projection-selection).
 
 Shared `lowering` helpers on `ProblemBuilder` construct finite integer auxiliaries,
 affine defining equalities, Boolean-to-integer channels and native arithmetic and

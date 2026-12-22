@@ -103,6 +103,14 @@ internal fun Factor.buildPropagatorProjection(preparation: FactorProjectionPrepa
 
     is NValue -> nValuePropagator()
 
+    is ReifiedNValue -> ReifiedNValuePropagator(
+        auxBoolVar, n, xs, mode, presents, exceptSorted, boolVars, intVars,
+    )
+
+    is ReifiedCumulative -> ReifiedCumulativePropagator(
+        auxBoolVar, starts, durations, resources, capacity, presents, boolVars, intVars,
+    )
+
     is DivMod -> if (isWide) WideDivModPropagator(this) else DivModPropagator(this)
 
     is Product -> ProductPropagator(a, b, result, boolVars, intVars)

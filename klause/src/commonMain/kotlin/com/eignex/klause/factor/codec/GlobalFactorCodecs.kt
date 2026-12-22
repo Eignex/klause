@@ -9,6 +9,7 @@ import com.eignex.klause.factor.global.Increasing
 import com.eignex.klause.factor.global.Inverse
 import com.eignex.klause.factor.global.LexLess
 import com.eignex.klause.factor.global.NValue
+import com.eignex.klause.factor.global.ReifiedNValue
 import com.eignex.klause.factor.global.Sort
 import com.eignex.klause.factor.global.SymmetricAllDifferent
 import com.eignex.klause.factor.global.ValuePrecede
@@ -57,6 +58,16 @@ internal class GlobalCardinalityPayload(
 
 @Serializable
 internal class NValuePayload(
+    val n: Int,
+    val xs: IntArray,
+    val mode: NValue.Mode = NValue.Mode.Eq,
+    val presents: IntArray? = null,
+    val except: LongArray? = null,
+)
+
+@Serializable
+internal class ReifiedNValuePayload(
+    val reified: Int,
     val n: Int,
     val xs: IntArray,
     val mode: NValue.Mode = NValue.Mode.Eq,
@@ -159,6 +170,15 @@ internal fun globalFactorCodecs(): List<FactorCodec<*, *>> = listOf(
         "nValue",
         { NValuePayload(it.n, it.xs, it.mode, it.presents.orNullIfEmpty(), it.exceptSet.orNullIfEmpty()) },
         { NValue(it.n, it.xs, it.mode, it.presents ?: IntArray(0), it.except ?: LongArray(0)) },
+    ),
+    factorCodec<ReifiedNValue, ReifiedNValuePayload>(
+        "reifiedNValue",
+        {
+            ReifiedNValuePayload(
+                it.auxBoolVar, it.n, it.xs, it.mode, it.presents.orNullIfEmpty(), it.exceptSet.orNullIfEmpty(),
+            )
+        },
+        { ReifiedNValue(it.reified, it.n, it.xs, it.mode, it.presents ?: IntArray(0), it.except ?: LongArray(0)) },
     ),
     factorCodec<Increasing, IncreasingPayload>(
         "increasing",

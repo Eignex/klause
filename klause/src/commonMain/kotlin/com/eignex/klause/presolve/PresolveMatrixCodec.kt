@@ -44,7 +44,7 @@ import com.eignex.util.numbers.unaryMinus
 // Single boundary adapter between immutable Problem factors and session-owned PresolveMatrix.
 // Isolates all linear factor subclass ingestion and materialization in one file.
 internal object PresolveMatrixCodec {
-    private const val INGEST_STOPPED = Int.MIN_VALUE
+    internal const val INGEST_STOPPED = Int.MIN_VALUE
 
     // Ingests Problem into a session-owned PresolveMatrix, folding unconditional 0/1-var rows when
     // foldSingleVar is true. Returns null if control stops before load completes; charged work stays on control.
