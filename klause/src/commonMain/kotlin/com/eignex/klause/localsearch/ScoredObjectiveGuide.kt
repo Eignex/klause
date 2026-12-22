@@ -84,17 +84,17 @@ internal class ScoredObjectiveGuide(
         if (scorer.exact && committed) refusedRevision = state.assignmentRevision
     }
 
-    // Whether the committed assignment, graded as this score, is worth completing as the next incumbent. Points tied
-    // with the incumbent in binary64 can still have a lower exact score, which is asked for before their constraints
-    // are checked again.
+    // Whether the committed assignment, graded as this score, is worth completing as the next incumbent. A guide may tie
+    // or misorder points their exact scores tell apart, so one it ranks no better is asked for its exact score, before
+    // its constraints are checked again.
     fun mayImprove(score: Double): Boolean {
         if (isRefused()) return false
         if (score < incumbentGuide) return true
-        if (!scorer.exact || score > incumbentGuide) return false
-        val sample = state.assignment.snapshot()
-        val improves = scorer.incumbentScore(sample)?.let { it < incumbentScore } == true
-        if (!improves) refuse(sample, score)
-        return improves
+        if (!scorer.exact) return false
+        val exact = scorer.incumbentScore(state.assignment.snapshot())
+        if (exact != null && exact < incumbentScore) return true
+        refusedRevision = state.assignmentRevision
+        return false
     }
 
     override fun evaluate(sample: Sample): Double = scorer.guideScore(sample)

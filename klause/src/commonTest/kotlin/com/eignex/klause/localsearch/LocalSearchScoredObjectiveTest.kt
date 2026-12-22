@@ -102,17 +102,15 @@ class LocalSearchScoredObjectiveTest {
     }
 
     @Test
-    fun `a guide that disagrees with the exact score should not decide the incumbent`() {
-        val objective = object : WideScore(tail = { 10L - it.intValue(0) }) {
+    fun `an exactly better point the guide ranks worse should become the incumbent`() {
+        val objective = object : WideScore(tail = { 3L - it.intValue(0) }) {
             override fun evaluate(sample: Sample): Double = sample.intValue(0).toDouble()
         }
+        val solver = LocalSearchSolver(line(3), SimulatedAnnealing.optimizer(Geometric(10.0, 0.999, 1.0)))
 
-        val incumbents = LocalSearchSolver(line(10)).improvements(objective, fromZero(maxFlips = 60))
-            .filterIsInstance<MinimizeResult.BestFound>().toList()
+        val result = solver.minimize(objective, fromZero(maxFlips = 400))
 
-        val scores = incumbents.map { checkNotNull(it.exactObjective) }
-        assertEquals(incumbents.map { objective.evaluateExact(it.sample) }, scores)
-        assertTrue(scores.zipWithNext().all { (standing, next) -> next <= standing }, "$scores")
+        assertEquals(objective.exact(0L), assertIs<MinimizeResult.BestFound>(result).exactObjective)
     }
 
     @Test
