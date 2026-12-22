@@ -54,7 +54,7 @@ internal object ComponentSignatures {
     private fun isTimingKey(key: String): Boolean =
         key.endsWith("Ms") || key.endsWith("Ns") || key.endsWith("Time") ||
             key.endsWith("Seconds") || key.contains("Millis") || key.contains("Nanos") ||
-            key.endsWith("_Ns") || key.endsWith("_Ms")
+            key.endsWith("_Ns") || key.endsWith("_Ms") || key.contains("Latency")
 
     private fun isLpCounter(key: String): Boolean = !isTimingKey(key) &&
         !key.startsWith("lpHarvest") &&

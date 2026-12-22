@@ -44,6 +44,22 @@ class ComponentSignaturesTest {
     }
 
     @Test
+    fun `search signature should ignore latency buckets and keep work counters`() {
+        val fast = mapOf(
+            "nodes" to "12",
+            "nativeInprocessParityVisits" to "40",
+            "nativeInprocessParityLatencyUnder1ms" to "1",
+        )
+        val slow = fast - "nativeInprocessParityLatencyUnder1ms" + ("nativeInprocessParityLatencyUnder10ms" to "1")
+        val moreWork = fast + ("nativeInprocessParityVisits" to "41")
+
+        val signature = ComponentSignatures.fromStats(fast)["search"]
+
+        assertEquals(signature, ComponentSignatures.fromStats(slow)["search"])
+        assertNotEquals(signature, ComponentSignatures.fromStats(moreWork)["search"])
+    }
+
+    @Test
     fun `solve record should retain component signatures across JSON serialization`() {
         val stats = listOf(
             "%%%mzn-stat: presolvedModelSignature=${"1".repeat(64)}",
