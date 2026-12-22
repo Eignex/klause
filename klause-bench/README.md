@@ -1050,7 +1050,8 @@ decides the #3843 protocol v3 replay locally on a downloaded capture. It loads e
 captured prepared model, the prepared objective or an earlier row it rederived itself, recomputes every step
 in its own exact arithmetic (pivot combination with gcd normalization, saturation, scaled rounding and the
 division rule over declared box distances) and compares the result with the derived and admitted rows. A
-row qualifies with a later firing and no single source or prepared row implying it. `case` is one line of
+row qualifies with a later firing, no single source or prepared row implying it and no objective cutoff anywhere
+in its premise closure; a cutoff holds only beside an incumbent the capture does not carry. `case` is one line of
 `lab cases --json`; its source digest, objective and terminal status must match. `format=tsv` prints only
 the REPLAY line (`arm problem seed repetition`) of a qualifying, matching capture.
 `route=single` is the default fixed-seed backtrack traversal below and rejects `seed`.

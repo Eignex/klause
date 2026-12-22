@@ -104,6 +104,7 @@ internal object IntegerRowReplayCheck {
             put("admittedRows", rows.size)
             put("rederivedRows", rows.count { it["rederived"]?.jsonPrimitive?.booleanOrNull == true })
             put("laterUsedRows", rows.count { it["laterUse"]?.jsonPrimitive?.booleanOrNull == true })
+            put("cutoffFreeRows", rows.count { it["cutoffFree"]?.jsonPrimitive?.booleanOrNull == true })
             put("qualifyingRows", rows.count { it["qualifies"]?.jsonPrimitive?.booleanOrNull == true })
             put("row", selected ?: JsonNull)
             put("matchesCase", match?.second)
@@ -165,7 +166,10 @@ private const val NO_GUARD = -1
 private val NON_INTEGER_TERM_KEYS = listOf("realVars", "boolLits", "boolCoefficients")
 private val FLOAT_LINEAR_KEYS = listOf("intCoefficients", "realCoefficients", "realBound", "realLower", "realUpper")
 private val ROW_SUMMARY_KEYS =
-    setOf("session", "id", "factor", "rederived", "laterUse", "novel", "qualifies", "failure", "rules", "premiseKinds")
+    setOf(
+        "session", "id", "factor", "rederived", "laterUse", "novel", "cutoffFree", "qualifies", "failure", "rules",
+        "premiseKinds",
+    )
 private val ZERO = bigIntOf(0)
 private val ONE = bigIntOf(1)
 
@@ -438,6 +442,10 @@ private class SessionReplay(private val capture: JsonObject) {
     private val original = capture.string("original")?.let { ModelRows(Json.parseToJsonElement(it).jsonObject) }
     private val rederived = HashMap<Int, ReplayRow>()
 
+    // Rederived rows whose premise closure holds no objective cutoff: a cutoff is valid only beside an incumbent the
+    // capture does not carry, so a row resting on one is no replay from original premises.
+    private val cutoffFree = HashSet<Int>()
+
     fun rows(): List<JsonObject> {
         val integrity = when {
             preparedText == null || prepared == null -> "capture has no prepared model"
@@ -499,8 +507,10 @@ private class SessionReplay(private val capture: JsonObject) {
                 model.rows.any { candidates -> candidates.any { it.impliesAlone(row) } }
             }
             val laterUse = id in laterUses
+            val free = row != null && id in cutoffFree
             val reason = failure ?: noveltyGap ?: when {
                 !novel -> "admitted row is a source or prepared row"
+                !free -> "admitted row rests on an objective cutoff"
                 !laterUse -> "admitted row has no later use"
                 else -> null
             }
@@ -512,6 +522,7 @@ private class SessionReplay(private val capture: JsonObject) {
                 put("rederived", derivation != null)
                 put("laterUse", laterUse)
                 put("novel", novel)
+                put("cutoffFree", free)
                 put("qualifies", reason == null)
                 put("failure", reason)
                 derivation?.let {
@@ -568,6 +579,7 @@ private class SessionReplay(private val capture: JsonObject) {
         val derived = first("integer.derived") ?: fail("derivation has no derived row")
         val cutoffs = window.filter { events[it].kind == "integer.cutoff-source" }.map { events[it].int(0) }.toSet()
         val premises = ArrayList<JsonObject>()
+        var free = true
         fun premise(factor: Int, recorded: ReplayRow, label: String): ReplayRow {
             val (kind, row) = when {
                 factor in 0 until model.factorCount -> "prepared" to model.rows[factor].firstOrNull { it == recorded }
@@ -578,6 +590,7 @@ private class SessionReplay(private val capture: JsonObject) {
                 }
             }
             row ?: fail("$label premise from factor $factor is not a $kind row")
+            if (kind == "objective-cutoff" || (kind == "learned" && factorIds[factor] !in cutoffFree)) free = false
             premises += buildJsonObject {
                 put("factor", factor)
                 put("kind", kind)
@@ -626,8 +639,10 @@ private class SessionReplay(private val capture: JsonObject) {
             ?.takeIf { it == stored + 1 } ?: fail("capture has no admitted row")
         if (row != recordedRow(admittedIndex)) fail("rederived row differs from the admitted row")
         rederived[id] = row
+        if (free) cutoffFree += id
         return buildJsonObject {
             put("row", row.json())
+            put("cutoffFree", free)
             put("premises", JsonArray(premises))
             put("steps", JsonArray(steps))
         }
