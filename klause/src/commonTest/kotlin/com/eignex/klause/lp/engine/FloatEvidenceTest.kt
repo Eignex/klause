@@ -120,6 +120,28 @@ class FloatEvidenceTest {
     }
 
     @Test
+    fun `a float ray should not refute through an implied bound whose row underflows`() {
+        // a x + a y = 2^-1074 and 2^52 x = 1.5 hold at x = 3 * 2^-53 with y = -2^-53 and a = 2^-1022.
+        fun number(value: Double) = ExactLpNumber.of(checkNotNull(BigFraction.ofDouble(value)))
+        fun fixed(value: Double) = number(value).let { ExactLpColumn(ExactLpBounds(ExactLpSide(it), ExactLpSide(it))) }
+        val unit = 1.0 / (1L shl 53)
+        val smallestNormal = 2.2250738585072014e-308
+        val source = ExactLpModel(
+            listOf(
+                listOf(ExactLpEntry(0, number(smallestNormal)), ExactLpEntry(1, number((1L shl 52).toDouble()))),
+                listOf(ExactLpEntry(0, number(smallestNormal))),
+            ),
+            listOf(number(Double.MIN_VALUE), number(1.5)),
+            listOf(ExactLpColumn(ExactLpBounds(ExactLpSide(number(0.0)))), fixed(-unit), fixed(0.0), fixed(0.0)),
+            List(2) { ExactLpRow() },
+            ExactLpObjective(List(4) { number(0.0) }),
+        )
+        val model = assertNotNull(LpExactState(source).toWorkingModel())
+
+        assertFalse(floatRayRefutes(model, doubleArrayOf(0.0, 1.0)))
+    }
+
+    @Test
     fun `a float ray should refute an open column that cancels exactly`() {
         val model = LpBuilder().apply {
             val x = addVar(0L, 1L)
