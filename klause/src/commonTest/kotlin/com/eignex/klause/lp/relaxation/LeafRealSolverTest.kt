@@ -25,6 +25,7 @@ import com.eignex.klause.simplex.exact.ExactContinuationLimits
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.validation.FiniteSourceAcceptance
+import com.eignex.klause.solver.validation.LeafToleranceModel
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
@@ -578,5 +579,88 @@ class LeafRealSolverTest {
         )
 
         assertEquals(LpVerdict.INDETERMINATE, result.verdict)
+    }
+
+    @Test
+    fun `weakening integer pins should emit changed regions once`() {
+        val problem = Problem(
+            0,
+            1,
+            arrayOf(IntDomain(1, 3)),
+            arrayOf(
+                Product.mixed(0, 0, 1),
+                Linear(longArrayOf(), intArrayOf(), doubleArrayOf(1.0), intArrayOf(1), LinearOp.EQ, 6L),
+            ),
+            numRealVars = 2,
+            realLower = doubleArrayOf(0.0, 0.0),
+            realUpper = doubleArrayOf(5.0, 8.0),
+        )
+
+        LeafRealSolver(problem, null).use { owner ->
+            val first = owner.solve(Sample(booleanArrayOf(), longArrayOf(1L)))
+            val afterFirst = owner.emittedRegions
+            val second = owner.solve(Sample(booleanArrayOf(), longArrayOf(2L)))
+            val afterSecond = owner.emittedRegions
+
+            assertEquals(LpVerdict.INFEASIBLE, first.verdict)
+            assertEquals(LpVerdict.ATTAINED_OPTIMUM, second.verdict)
+            assertEquals(listOf(BigFraction.ofLong(3L), BigFraction.ofLong(6L)), second.exactReals)
+            assertEquals(1L, afterSecond - afterFirst)
+        }
+    }
+
+    @Test
+    fun `retained tolerance retries should reuse widened relaxation across pinned leaves`() {
+        fun realRow(op: LinearOp, rhs: Double) =
+            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), op, rhs)
+        val nominal = Problem(
+            0,
+            1,
+            arrayOf(IntDomain(0, 1)),
+            arrayOf(
+                realRow(LinearOp.GE, 1.000000075),
+                realRow(LinearOp.LE, 0.999999925),
+            ),
+            numRealVars = 1,
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(2.0),
+        )
+        val widenedProblem = Problem(
+            0,
+            1,
+            arrayOf(IntDomain(0, 1)),
+            arrayOf(
+                Linear(intArrayOf(0), doubleArrayOf(-1.0), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 0.0),
+                realRow(LinearOp.GE, 1.0),
+            ),
+            numRealVars = 1,
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(2.0),
+        )
+        val widened = LeafToleranceModel(
+            widenedProblem,
+            LinearObjective(realCoefficients = doubleArrayOf(1.0)),
+            reconstruct = { it },
+            witnessOnly = false,
+            restoreReals = { _, reals, _ -> reals },
+        )
+        val acceptance = FiniteSourceAcceptance(
+            accepts = { sample -> sample.intValue(0) == 1L && sample.approximateRealValue(0) in 0.999999..1.000001 },
+            permitsToleranceOptimum = true,
+            leafToleranceModel = { widened },
+        )
+
+        LeafRealSolver(nominal, null, context = LpSolveContext.finite(true)).use { owner ->
+            val first = owner.solve(Sample(booleanArrayOf(), longArrayOf(0L)), toleranceCheck = acceptance)
+            val afterFirst = owner.toleranceEmittedRegions
+            val second = owner.solve(Sample(booleanArrayOf(), longArrayOf(1L)), toleranceCheck = acceptance)
+            val afterSecond = owner.toleranceEmittedRegions
+
+            assertEquals(LpVerdict.INFEASIBLE, first.verdict)
+            assertTrue(afterFirst > 0L)
+            assertEquals(LpVerdict.TOLERANCE_OPTIMUM, second.verdict)
+            assertEquals(1.0, second.reals.single(), 1e-6)
+            assertEquals(afterFirst, afterSecond)
+        }
     }
 }

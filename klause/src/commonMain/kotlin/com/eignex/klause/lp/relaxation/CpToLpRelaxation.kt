@@ -629,17 +629,27 @@ internal class CpToLpRelaxation(
             checkCancellation()
             var c = if (region == null) intCol[intVar] else sparseIntCol.getOrDefault(intVar, -1)
             if (c == -1) {
-                val dom = columnDomains.intDomain(intVar)
                 val intBounds = problem.intBounds
                 val openLo = columnDomains.honorsOpenSides && !intBounds.hasLower(intVar)
                 val openHi = columnDomains.honorsOpenSides && !intBounds.hasUpper(intVar)
-                val template = preparationTemplates?.bound(intVar)?.takeIf {
-                    it.lower == dom.min && it.upper == dom.max &&
-                        it.statedLower == intBounds.hasLower(intVar) && it.statedUpper == intBounds.hasUpper(intVar)
+                val dom = if (openLo || openHi) null else columnDomains.intDomain(intVar)
+                val template = dom?.let {
+                    preparationTemplates?.bound(intVar)?.takeIf { t ->
+                        t.lower == it.min && t.upper == it.max &&
+                            t.statedLower == intBounds.hasLower(intVar) && t.statedUpper == intBounds.hasUpper(intVar)
+                    }
                 }
                 if (template != null) templateBounds++
-                val lower = if (!openLo && openHi) intBounds.lower(intVar) else template?.lower ?: dom.min
-                val upper = if (openLo && !openHi) intBounds.upper(intVar) else template?.upper ?: dom.max
+                val lower = when {
+                    openLo -> Long.MIN_VALUE
+                    openHi -> intBounds.lower(intVar)
+                    else -> template?.lower ?: requireNotNull(dom).min
+                }
+                val upper = when {
+                    openHi -> Long.MAX_VALUE
+                    openLo -> intBounds.upper(intVar)
+                    else -> template?.upper ?: requireNotNull(dom).max
+                }
                 columnBounds?.let {
                     it.first[intVar] = lower
                     it.second[intVar] = upper
@@ -1150,13 +1160,14 @@ internal class CpToLpRelaxation(
                 cancellation.charge(1L)
                 onTemplateWork(1L)
                 checkCancellation()
-                val root = problem.rootDomainOf(variable)
                 val bounds = problem.intBounds
+                val root = if (bounds.hasLower(variable) && bounds.hasUpper(variable)) {
+                    problem.rootDomainOf(variable)
+                } else null
                 val rootImplied = when (relation) {
-                    LinearOp.LE -> bounds.hasUpper(variable) && root.max <= threshold
-                    LinearOp.GE -> bounds.hasLower(variable) && root.min >= threshold
-                    LinearOp.EQ -> bounds.hasLower(variable) && bounds.hasUpper(variable) &&
-                        root.min == threshold && root.max == threshold
+                    LinearOp.LE -> bounds.hasUpper(variable) && (root?.max ?: bounds.upper(variable)) <= threshold
+                    LinearOp.GE -> bounds.hasLower(variable) && (root?.min ?: bounds.lower(variable)) >= threshold
+                    LinearOp.EQ -> root != null && root.min == threshold && root.max == threshold
                     LinearOp.NE -> false
                 }
                 if (!rootImplied) return false
