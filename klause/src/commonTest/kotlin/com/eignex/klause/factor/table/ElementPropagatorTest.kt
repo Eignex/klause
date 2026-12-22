@@ -4,10 +4,7 @@ import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.selector.Vsids
 import com.eignex.klause.factor.ConflictReasonOracle
-import com.eignex.klause.factor.FactorPropagationOracle
 import com.eignex.klause.factor.PropagationReasonOracle
-import com.eignex.klause.factor.ConflictReasonOracle
-import com.eignex.klause.factor.FactorPropagationOracle
 import com.eignex.klause.factor.PropagationReasonOracle.Outcome
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.Factor
@@ -26,6 +23,7 @@ import com.eignex.klause.propagation.mark
 import com.eignex.klause.propagation.propagate
 import com.eignex.klause.propagation.reasonOf
 import com.eignex.klause.propagation.undoTo
+import com.eignex.klause.solver.Sample
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -356,6 +354,7 @@ class ElementPropagatorTest {
 
     @Test
     fun `variable-array lazy result explanation should stay sound under historical bounds and later carves`() {
+        val element = Element(idx = 0, result = 1, arr = longArrayOf(2, 3, 4, 5), arrIsVars = true, indexOffset = 0)
         val problem = Problem(
             numBoolVars = 0,
             numIntVars = 6,
@@ -367,9 +366,7 @@ class ElementPropagatorTest {
                 IntDomain(0, 4),
                 IntDomain(0, 4),
             ),
-            factors = arrayOf<Factor>(
-                Element(idx = 0, result = 1, arr = longArrayOf(2, 3, 4, 5), arrIsVars = true, indexOffset = 0),
-            ),
+            factors = arrayOf<Factor>(element),
         )
         val state = PropagationState(problem, Assumptions.None)
         state.undoLogging = true
@@ -391,11 +388,12 @@ class ElementPropagatorTest {
         check(state.tightenIntMin(3, 3L) && state.tightenIntMax(5, 1L))
 
         val reason = state.reasonOf(lazyReason)!!
-        assertHistoricalReasonSound(problem, state, atDeduction, reason, excludedResult = 2L)
+        assertHistoricalReasonSound(problem, state, element, atDeduction, reason, longArrayOf(0L, 2L, 4L))
     }
 
     @Test
     fun `variable-array lazy result explanation should stay sound with aliased cells and index interior holes`() {
+        val element = Element(idx = 0, result = 1, arr = longArrayOf(2, 3, 2, 3), arrIsVars = true, indexOffset = 0)
         val problem = Problem(
             numBoolVars = 0,
             numIntVars = 4,
@@ -405,9 +403,7 @@ class ElementPropagatorTest {
                 IntDomain(0, 4).excludeValue(2),
                 IntDomain(0, 4),
             ),
-            factors = arrayOf<Factor>(
-                Element(idx = 0, result = 1, arr = longArrayOf(2, 3, 2, 3), arrIsVars = true, indexOffset = 0),
-            ),
+            factors = arrayOf<Factor>(element),
         )
         val state = PropagationState(problem, Assumptions.None)
         state.undoLogging = true
@@ -427,15 +423,16 @@ class ElementPropagatorTest {
         check(state.tightenIntMax(0, 0L))
 
         val reason = state.reasonOf(lazyReason)!!
-        assertHistoricalReasonSound(problem, state, atDeduction, reason, excludedResult = 3L)
+        assertHistoricalReasonSound(problem, state, element, atDeduction, reason, longArrayOf(0L, 2L, 3L))
     }
 
     private fun assertHistoricalReasonSound(
         problem: Problem,
         state: PropagationState,
+        element: Element,
         atDeduction: Array<IntDomain>,
         reason: IntArray,
-        excludedResult: Long,
+        excludedResults: LongArray,
     ) {
         // Every cited literal must already be falsified by the domains that held at the deduction boundary.
         for (lit in reason) {
@@ -451,11 +448,23 @@ class ElementPropagatorTest {
             }
             assertTrue(falsifiedAtBoundary, "literal $lit was not falsified at the deduction boundary")
         }
-        // Every model solution must either avoid the excluded value or satisfy at least one clause literal.
-        for (solution in FactorPropagationOracle.enumerateSat(problem, "element-historical", null)) {
-            val implied = solution.ints[1] != excludedResult ||
-                reason.any { lit -> ConflictReasonOracle.litTrueUnder(problem, state, lit, solution) }
-            assertTrue(implied, "reason failed to imply result != $excludedResult on ${solution.ints.toList()}")
+        // One representative assignment per root index position and excluded value: all other variables sit inside
+        // atDeduction so only literals ruling out idx = iv or arr[pos] = excludedResult can satisfy the clause.
+        val idxRoot = problem.intDomains[element.idx]
+        for (excludedResult in excludedResults) {
+            for (pos in element.arr.indices) {
+                val iv = element.indexOffset + pos.toLong()
+                if (iv !in idxRoot) continue
+                val cell = element.arr[pos].toInt()
+                if (excludedResult !in problem.intDomains[cell]) continue
+                val ints = LongArray(problem.numIntVars) { v -> atDeduction[v].min }
+                ints[element.idx] = iv
+                ints[element.result] = excludedResult
+                ints[cell] = excludedResult
+                val witness = Sample(BooleanArray(0), ints)
+                val ruledOut = reason.any { lit -> ConflictReasonOracle.litTrueUnder(problem, state, lit, witness) }
+                assertTrue(ruledOut, "reason failed to rule out idx=$iv with result=$excludedResult")
+            }
         }
     }
 }
