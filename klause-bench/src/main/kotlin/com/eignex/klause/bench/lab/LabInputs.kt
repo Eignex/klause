@@ -22,13 +22,14 @@ import java.util.HexFormat
 
 internal object LabInputs {
     const val RUNTIME = "klause-bench/build/lab-runtime/minizinc"
+    internal const val PORTABLE_CORPUS_DIR = ".portable"
 
     fun resolve(ref: ProblemRef, inputOnly: Boolean = false): List<BenchInput> =
         indexed(ref) ?: materialized(ref, inputOnly)
 
     // The lab fetches each input by content hash for the case that needs it, and verify checks it before the solve.
     // MiniZinc models stay materialized: their include directories and dependency scan need real trees and content.
-    private fun indexed(ref: ProblemRef): List<BenchInput>? {
+    internal fun indexed(ref: ProblemRef): List<BenchInput>? {
         if (!CorpusFetcher.declaredInputs || ref.format == Format.MINIZINC) return null
         return (listOf(ref.source to "model") + listOfNotNull(ref.data?.let { it to "data" })).map { (source, role) ->
             declared(source, role) ?: return null
@@ -50,9 +51,12 @@ internal object LabInputs {
             view.index.entry(CorpusFiles.plainPath(selected.path))
         } ?: return null
         val path = "${collection.id}/${entry.path}"
-        // Nonportable inputs need a staged file even when the index supplies their identity.
-        if (!portable(path)) return null
-        return BenchInput(path, BenchInputRoot.CORPUS, role, entry.sha256)
+        val declaredPath = if (portable(path)) {
+            path
+        } else {
+            portableCorpusPath(entry.path.substringAfterLast('/'), entry.sha256)
+        }
+        return BenchInput(declaredPath, BenchInputRoot.CORPUS, role, entry.sha256)
     }
 
     private fun materialized(ref: ProblemRef, inputOnly: Boolean): List<BenchInput> = buildList {
@@ -166,8 +170,18 @@ internal object LabInputs {
             }
             if (!portable(relative)) {
                 requireNotNull(sha256) { "Input directory requires a portable name: $relative" }
-                val staged = stage(source, logical.fileName.toString(), content, sha256, packed)
-                return BenchInput(source.relativize(staged).invariantPath(), BenchInputRoot.SOURCE, role, sha256)
+                val stagedRelative = if (root == source) {
+                    portableSourcePath(logical.fileName.toString(), sha256)
+                } else {
+                    portableCorpusPath(logical.fileName.toString(), sha256)
+                }
+                val staged = stage(root, stagedRelative, content, sha256, packed)
+                return BenchInput(
+                    root.relativize(staged).invariantPath(),
+                    if (root == source) BenchInputRoot.SOURCE else BenchInputRoot.CORPUS,
+                    role,
+                    sha256,
+                )
             }
             if (packed != null && copyVerified(content, logical, requireNotNull(sha256)) && root != source) {
                 CorpusFetcher.cache().recordSizesUnder(logical.toFile())
@@ -186,13 +200,20 @@ internal object LabInputs {
         }
     }
 
-    private fun stage(source: Path, name: String, content: Path, sha256: String, packed: Path?): Path {
-        val portableName = name.map {
-            if (it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it in "._-") it else '_'
-        }.joinToString("").takeLast(160)
-        val staged = source.resolve("klause-bench/build/lab-inputs/$sha256/input-$portableName")
+    internal fun portableCorpusPath(name: String, sha256: String): String =
+        "$PORTABLE_CORPUS_DIR/$sha256/input-${portableName(name)}"
+
+    private fun portableSourcePath(name: String, sha256: String): String =
+        "klause-bench/build/lab-inputs/$sha256/input-${portableName(name)}"
+
+    private fun portableName(name: String): String = name.map {
+        if (it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it in "._-") it else '_'
+    }.joinToString("").takeLast(160)
+
+    private fun stage(root: Path, stagedRelative: String, content: Path, sha256: String, packed: Path?): Path {
+        val staged = root.resolve(stagedRelative)
         Files.createDirectories(staged.parent)
-        require(staged.parent.toRealPath().startsWith(source)) { "Input staging escapes source" }
+        require(staged.parent.toRealPath().startsWith(root)) { "Input staging escapes root" }
         copyVerified(content, staged, sha256)
         if (packed != null) {
             val sibling = staged.resolveSibling(staged.fileName.toString() + CorpusFiles.SUFFIX)
@@ -202,7 +223,7 @@ internal object LabInputs {
                 HexFormat.of().formatHex(digest.digest())
             }
         }
-        require(staged.toRealPath().startsWith(source)) { "Input staging escapes source" }
+        require(staged.toRealPath().startsWith(root)) { "Input staging escapes root" }
         return staged
     }
 

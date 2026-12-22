@@ -52,7 +52,7 @@ and records original-source identity, bounded default/protected preparation, and
 generators that move objective columns. It does not solve or establish performance.
 
 Corpus input indexes are committed under `klause-bench/corpus-index/<collection>.tsv.gz`
-(`path<TAB>sha256<TAB>bytes`), so portable inputs with decoded entries can be planned offline
+(`path<TAB>sha256<TAB>bytes`), so indexed inputs with decoded entries can be planned offline
 without source files. Regenerate them from complete collection trees with
 `CommittedCorpusIndexes CORPUS_CACHE WORKSPACE [COLLECTION...]` on the bench classpath.
 The generator records decoded bytes under plain names for compressed members. Plans use those
@@ -360,11 +360,11 @@ The status sweep carries no placement tags. The `klause-reference*` recipes keep
 Compiler tree identity is shared within one plan; each case execution verifies its pinned tree again.
 Include trees are scanned when each workload is planned.
 
-Corpus files with names outside the lab's portable path contract are staged in
-`klause-bench/build/lab-inputs` under their decoded content hash. Plans declare the
-plain staged file, with a packed sibling when the source is compressed. Selection
-identities stay fixed. Private workspace cleanup removes these staged files.
-Report filenames escape nonportable characters; records retain original problem identities.
+Corpus files with names outside the lab's portable path contract are declared and staged under
+`.portable/<sha256>/input-<name>` inside the corpus root, using their decoded content hash so
+committed indexes plan them offline without fetching the archive. Materialization writes the
+plain staged file, with a packed sibling when the source is compressed. Selection identities
+stay fixed. Report filenames escape nonportable characters; records retain original problem identities.
 Each case keeps its solve record once, as `details` in `result.json`, and the solver stdout once,
 as `report/cli.stdout`.
 A minimal lab request is:

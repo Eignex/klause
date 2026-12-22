@@ -1,5 +1,6 @@
 package com.eignex.klause.bench.source
 
+import com.eignex.klause.bench.lab.LabInputs
 import com.eignex.klause.bench.profile.SourcePreparationCapture
 import com.github.luben.zstd.ZstdInputStreamNoFinalizer
 import com.github.luben.zstd.ZstdOutputStreamNoFinalizer
@@ -147,8 +148,12 @@ internal object CorpusFiles {
     // whole, since they hold MiniZinc corpora that `minizinc` and git read as real files.
     fun compressTree(root: File, log: (String) -> Unit = {}): Compressed {
         val staging = stagingRoot.absoluteFile
+        val portable = File(CorpusFetcher.cacheRoot, LabInputs.PORTABLE_CORPUS_DIR).absoluteFile
         val tree = root.walkTopDown()
-            .onEnter { it.name != ".git" && !File(it, ".git").exists() && it.absoluteFile != staging }
+            .onEnter {
+                it.name != ".git" && !File(it, ".git").exists() &&
+                    it.absoluteFile != staging && it.absoluteFile != portable
+            }
             .filter { it.isFile }
             .toList()
         tree.filter { it.name.endsWith(PARTIAL_SUFFIX) }.forEach { it.delete() }
