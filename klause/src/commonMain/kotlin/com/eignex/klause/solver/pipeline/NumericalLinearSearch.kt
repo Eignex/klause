@@ -8,6 +8,7 @@ import com.eignex.klause.bnb.BnbColumnKind
 import com.eignex.klause.bnb.BnbIncumbentCheck
 import com.eignex.klause.bnb.BnbNodeLpResult
 import com.eignex.klause.bnb.BnbProbeResult
+import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.lp.SourceLpBudget
@@ -32,6 +33,7 @@ import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.toLongExact
+import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.round
 
@@ -41,13 +43,30 @@ internal sealed interface NumericalLinearStep {
     data class Stopped(val reason: TerminationReason) : NumericalLinearStep
 }
 
+internal enum class NumericalDiveDirection {
+    NEAREST,
+    UP,
+    DOWN,
+}
+
+internal enum class NumericalRepairExit {
+    PREPARE_DECLINED,
+    LP_INFEASIBLE,
+    LP_STOPPED,
+    SPLIT_STOPPED,
+    SAMPLE_DECLINED,
+    CUTOFF_DOMINATED,
+    BUDGET_PAUSED,
+    BAND_FAILED,
+}
+
 internal sealed interface NumericalRepairStep {
     data object Paused : NumericalRepairStep
-    data object Finished : NumericalRepairStep
+    data class Finished(val exit: NumericalRepairExit) : NumericalRepairStep
     data class RelaxedPoint(val point: DoubleArray) : NumericalRepairStep
     data class Branch(val coordinate: SourceCoordinate, val threshold: BigFraction,
         val upperFirst: Boolean) : NumericalRepairStep
-    data class FixedPose(val sample: Sample) : NumericalRepairStep
+    data class FixedPose(val sample: Sample, val fromInfeasible: Boolean = false) : NumericalRepairStep
     data class Witness(val sample: Sample) : NumericalRepairStep
 }
 
@@ -481,65 +500,169 @@ internal class NumericalLinearSearch(
         region?.takeIf { it.booleans == condition.bools }?.rows
             ?: source.rows(condition, stop)?.also { region = Region(condition.bools, it) }
 
+    fun repairPoint(
+        condition: SourceCondition,
+        lifetime: ExecutionControl,
+        slice: ExecutionControl,
+        quantum: Long,
+        largerPreparationOfferPossible: Boolean,
+    ): NumericalRepairStep {
+        val checking = lifetime or slice
+        val frame = repairFrame?.takeIf { it.condition === condition }
+            ?: prepareRepair(condition, checking)?.also { repairFrame = it }
+            ?: return pausedOrFinished(slice, lifetime, NumericalRepairExit.PREPARE_DECLINED)
+        val point = frame.point ?: when (val step = advanceRepairPoint(frame, lifetime, quantum,
+            largerPreparationOfferPossible, pointOnly = true)) {
+            is NumericalRepairStep.RelaxedPoint -> step.point.also { frame.point = it }
+            else -> return step
+        }
+        return NumericalRepairStep.RelaxedPoint(point)
+    }
+
     fun repair(
         condition: SourceCondition,
         lifetime: ExecutionControl,
         slice: ExecutionControl,
         quantum: Long,
         largerPreparationOfferPossible: Boolean,
-        pointOnly: Boolean,
         cutoff: BigFraction?,
+        diveDirection: NumericalDiveDirection = NumericalDiveDirection.NEAREST,
     ): NumericalRepairStep {
         val checking = lifetime or slice
         val frame = repairFrame?.takeIf { it.condition === condition }
             ?: prepareRepair(condition, checking)?.also { repairFrame = it }
-            ?: return if (slice() && !lifetime()) NumericalRepairStep.Paused else NumericalRepairStep.Finished
-        val point = frame.point ?: run {
-            when (val solved = lp.advance(frame.rows, frame.box.sides, lifetime, quantum,
-                largerPreparationOfferPossible)) {
-                is NumericalLinearLpResult.Optimal -> solved.point
-                is NumericalLinearLpResult.Unbounded -> solved.point
-                NumericalLinearLpResult.Paused -> return NumericalRepairStep.Paused
-                NumericalLinearLpResult.Infeasible -> {
-                    return if (pointOnly) NumericalRepairStep.Finished else fixedPose(frame.box, condition)
-                }
-                else -> return NumericalRepairStep.Finished
-            }.also { frame.point = it }
+            ?: return pausedOrFinished(slice, lifetime, NumericalRepairExit.PREPARE_DECLINED)
+        val point = frame.point ?: when (val step = advanceRepairPoint(frame, lifetime, quantum,
+            largerPreparationOfferPossible, pointOnly = false)) {
+            is NumericalRepairStep.RelaxedPoint -> step.point.also { frame.point = it }
+            else -> return step
         }
-        if (pointOnly) return NumericalRepairStep.RelaxedPoint(point)
         if (checking()) return NumericalRepairStep.Paused
-
-        val branch = split(point, frame.box)
-        if (branch is NumericalLinearStep.Split) {
-            val value = point[source.problem.numRealVars + branch.coordinate.id]
-            return NumericalRepairStep.Branch(branch.coordinate, branch.threshold,
-                upperFirst = round(value) <= branch.threshold.toDouble())
-        }
-        if (branch is NumericalLinearStep.Stopped) return NumericalRepairStep.Finished
-        val sample = sample(point, condition, frame.box) ?: return NumericalRepairStep.Finished
+        repairSplit(point, frame.box, diveDirection)?.let { return it }
+        val sample = sample(point, condition, frame.box)
+            ?: return NumericalRepairStep.Finished(NumericalRepairExit.SAMPLE_DECLINED)
         val value = source.context.linearValue(sample, checking)
         val freshOfferPossible =
             largerPreparationOfferPossible || (budget.funding?.availableWork ?: quantum) < quantum
-        val checked = value != null && (cutoff == null || value < cutoff) && !checking() && accept(sample, checking)
+        val withinCutoff = value != null && (cutoff == null || value < cutoff)
+        val checked = withinCutoff && !checking() && accept(sample, checking)
         return when {
             checked && !checking() -> NumericalRepairStep.Witness(sample)
             checking() || (budget.paused && freshOfferPossible) -> NumericalRepairStep.Paused
-            budget.paused -> NumericalRepairStep.Finished
-            value != null && (cutoff == null || value < cutoff) -> NumericalRepairStep.FixedPose(sample)
-            else -> NumericalRepairStep.Finished
+            budget.paused -> NumericalRepairStep.Finished(NumericalRepairExit.BUDGET_PAUSED)
+            withinCutoff -> NumericalRepairStep.FixedPose(sample, fromInfeasible = false)
+            else -> NumericalRepairStep.Finished(NumericalRepairExit.CUTOFF_DOMINATED)
         }
+    }
+
+    private fun pausedOrFinished(
+        slice: ExecutionControl,
+        lifetime: ExecutionControl,
+        exit: NumericalRepairExit,
+    ): NumericalRepairStep =
+        if (slice() && !lifetime()) NumericalRepairStep.Paused else NumericalRepairStep.Finished(exit)
+
+    private fun advanceRepairPoint(
+        frame: RepairFrame,
+        lifetime: ExecutionControl,
+        quantum: Long,
+        largerPreparationOfferPossible: Boolean,
+        pointOnly: Boolean,
+    ): NumericalRepairStep = when (val solved = lp.advance(frame.rows, frame.box.sides, lifetime, quantum,
+        largerPreparationOfferPossible)) {
+        is NumericalLinearLpResult.Optimal -> NumericalRepairStep.RelaxedPoint(solved.point)
+        is NumericalLinearLpResult.Unbounded -> NumericalRepairStep.RelaxedPoint(solved.point)
+        NumericalLinearLpResult.Paused -> NumericalRepairStep.Paused
+        NumericalLinearLpResult.Infeasible -> if (pointOnly) {
+            NumericalRepairStep.Finished(NumericalRepairExit.LP_INFEASIBLE)
+        } else {
+            fixedPose(frame.box, frame.condition)
+        }
+        is NumericalLinearLpResult.Stopped -> NumericalRepairStep.Finished(NumericalRepairExit.LP_STOPPED)
+    }
+
+    private fun repairSplit(
+        point: DoubleArray,
+        box: BranchBox,
+        direction: NumericalDiveDirection,
+    ): NumericalRepairStep? {
+        val model = source.problem
+        var bestId = -1
+        var bestThreshold: BigFraction? = null
+        var bestValue = 0.0
+        var bestScore = Double.POSITIVE_INFINITY
+        for (id in 0 until model.numIntVars) {
+            val value = point[model.numRealVars + id]
+            val fl = floor(value)
+            val threshold = BigFraction.ofDouble(fl)
+                ?: return NumericalRepairStep.Finished(NumericalRepairExit.SPLIT_STOPPED)
+            val nearest = round(value)
+            val frac = abs(value - nearest)
+            val inHole = isRepairHole(model.intDomainOrNull(id), nearest, frac, threshold)
+            if (frac <= REPAIR_INTEGRALITY_TOL && !inHole) continue
+            val next = threshold + BigFraction.ONE
+            if (box.lower[id]?.let { next <= it } == true || box.upper[id]?.let { threshold >= it } == true) continue
+            if (threshold.toDouble() >= next.toDouble()) {
+                return NumericalRepairStep.Finished(NumericalRepairExit.SPLIT_STOPPED)
+            }
+            val score = repairBranchScore(inHole, direction, value, fl, frac)
+            if (score < bestScore) {
+                bestScore = score
+                bestId = id
+                bestThreshold = threshold
+                bestValue = value
+            }
+        }
+        if (bestId < 0) return null
+        val chosen = requireNotNull(bestThreshold)
+        val upperFirst = when (direction) {
+            NumericalDiveDirection.UP -> false
+            NumericalDiveDirection.DOWN -> true
+            NumericalDiveDirection.NEAREST -> round(bestValue) <= chosen.toDouble()
+        }
+        return NumericalRepairStep.Branch(source.coordinate(bestId), chosen, upperFirst)
+    }
+
+    private fun isRepairHole(
+        domain: IntDomain?,
+        nearest: Double,
+        frac: Double,
+        threshold: BigFraction,
+    ): Boolean {
+        if (domain == null) return false
+        val nearestLong = if (frac <= REPAIR_INTEGRALITY_TOL) {
+            BigFraction.ofDouble(nearest)?.numeratorLongOrNull()
+        } else null
+        return nearestLong?.let { it !in domain } ?: (threshold.numeratorLongOrNull()?.let { it !in domain } == true)
+    }
+
+    private fun repairBranchScore(
+        inHole: Boolean,
+        direction: NumericalDiveDirection,
+        value: Double,
+        fl: Double,
+        frac: Double,
+    ): Double = when {
+        inHole -> -1.0
+        direction == NumericalDiveDirection.UP -> (fl + 1.0) - value
+        direction == NumericalDiveDirection.DOWN -> value - fl
+        else -> frac
     }
 
     private fun fixedPose(box: BranchBox, condition: SourceCondition): NumericalRepairStep {
         val model = source.problem
         val integers = LongArray(model.numIntVars)
         for (id in integers.indices) {
-            val value = box.lower[id] ?: return NumericalRepairStep.Finished
-            if (value != box.upper[id]) return NumericalRepairStep.Finished
-            integers[id] = value.numeratorLongOrNull() ?: return NumericalRepairStep.Finished
+            val value = box.lower[id] ?: return NumericalRepairStep.Finished(NumericalRepairExit.LP_INFEASIBLE)
+            if (value != box.upper[id]) return NumericalRepairStep.Finished(NumericalRepairExit.LP_INFEASIBLE)
+            integers[id] = value.numeratorLongOrNull()
+                ?: return NumericalRepairStep.Finished(NumericalRepairExit.LP_INFEASIBLE)
         }
         val bools = BooleanArray(model.numBoolVars) { condition.bools.getValue(it) }
-        return NumericalRepairStep.FixedPose(Sample(bools, integers, DoubleArray(model.numRealVars)))
+        return NumericalRepairStep.FixedPose(
+            Sample(bools, integers, DoubleArray(model.numRealVars)),
+            fromInfeasible = true,
+        )
     }
 
     private fun prepareRepair(condition: SourceCondition, stop: ExecutionControl): RepairFrame? {
@@ -738,3 +861,5 @@ internal class NumericalLinearSearch(
 
     override fun close() = lp.close()
 }
+
+internal const val REPAIR_INTEGRALITY_TOL = 1e-6
