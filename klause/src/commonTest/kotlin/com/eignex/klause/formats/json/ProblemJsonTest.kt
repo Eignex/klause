@@ -305,6 +305,7 @@ class ProblemJsonTest {
     @Test
     fun `malformed documents should fail at their path`() {
         val cases = listOf(
+            """{"bools": -1}""" to "$.bools:",
             """{"ints": [{"lower": 3, "upper": 0}]}""" to "$.ints[0]:",
             """{"ints": [{"lower": 0, "upper": 9, "values": [[0, 1], [2, 3]]}]}""" to "$.ints[0]:",
             """{"bools": 1, "factors": [{"clause": {"literals": [0]}}], "implied": [2]}""" to "$.implied[0]:",
@@ -312,6 +313,46 @@ class ProblemJsonTest {
             """{"bools": 1, "extra": 1}""" to "unknown key 'extra'",
             factorDocument("""{"linear": {"vars": [0], "op": "LE", "bound": 2, "wideBound": "5"}}""") to
                 "$.factors[0].linear:",
+            factorDocument(
+                """{"linear": {"vars": [0], "coefficients": [1], "op": "LE", "bound": 2, "lower": "0"}}""",
+            ) to "$.factors[0].linear:",
+            factorDocument(
+                """{"linear": {"vars": [0], "coefficients": [1], "op": "LE", "bound": 2, "upper": "5"}}""",
+            ) to "$.factors[0].linear:",
+            factorDocument(
+                """{"linear": {"vars": [0], "coefficients": [1], "op": "LE", "bound": 2, "lowerStrict": true}}""",
+            ) to "$.factors[0].linear:",
+            factorDocument(
+                """{"linear": {"vars": [0], "coefficients": [1], "op": "LE", "bound": 2, "lowerDivisor": "2"}}""",
+            ) to "$.factors[0].linear:",
+            factorDocument("""{"linear": {"vars": [0], "coefficients": [1], "bound": 2, "lower": "0"}}""") to
+                "$.factors[0].linear:",
+            factorDocument("""{"linear": {"vars": [0], "coefficients": [1], "strict": true, "lower": "0"}}""") to
+                "$.factors[0].linear:",
+            factorDocument(
+                """{"linear": {"vars": [0], "intCoefficients": [1.0], "op": "LE", """ +
+                    """"realBound": 2.0, "realLower": 0.0}}""",
+            ) to "$.factors[0].linear:",
+            factorDocument(
+                """{"linear": {"vars": [0], "intCoefficients": [1.0], "realBound": 2.0, "realLower": 0.0}}""",
+            ) to "$.factors[0].linear:",
+            factorDocument(
+                """{"linear": {"vars": [0], "intCoefficients": [1.0], "op": "LE", """ +
+                    """"realBound": 2.0, "lowerDivisor": "2"}}""",
+            ) to "$.factors[0].linear:",
+            factorDocument(
+                """{"linear": {"vars": [0], "coefficients": [1], "op": "LE", "bound": 2, "activatorLit": -1}}""",
+            ) to "$.factors[0].linear:",
+            """{"reals": [{}], "factors": [{"linear": {"vars": [], "realVars": [1073741824], """ +
+                """"coefficients": [1], "op": "LE", "bound": 1}}]}""" to "$.factors[0].linear:",
+            """{"reals": [{}], "factors": [{"linear": {"vars": [], "realVars": [536870912], """ +
+                """"coefficients": [1], "lower": "0"}}]}""" to "$.factors[0].linear:",
+            """{"ints": [{}], "reals": [{}], "factors": [{"linear": {"vars": [1073741824], """ +
+                """"realVars": [0], "coefficients": [1, 1], "op": "LE", "bound": 1}}]}""" to "$.factors[0].linear:",
+            """{"bools": 1, "factors": [{"linear": {"vars": [], "boolLits": [1073741824], """ +
+                """"coefficients": [1], "op": "LE", "bound": 1}}]}""" to "$.factors[0].linear:",
+            """{"factors": [{"table": {"vars": [], "tuples": []}}]}""" to "$.factors[0].table:",
+            """{"factors": [{"table": {"vars": [], "tuples": [[]]}}]}""" to "$.factors[0].table:",
             factorDocument("""{"divMod": {"dividend": 0, "quotient": 0, "remainder": 0, "constantDivisor": "x"}}""") to
                 "expected a decimal integer string, got 'x'",
         )
