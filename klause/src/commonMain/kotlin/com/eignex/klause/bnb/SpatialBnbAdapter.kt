@@ -540,7 +540,6 @@ internal class SpatialBnbAdapter(
         stop: ExecutionControl,
     ): BnbIncumbentCheck {
         if (stop()) return BnbIncumbentCheck.Indeterminate(TerminationReason.Cancelled)
-        if (numericalMode && liesBeyondFiniteValues()) return unresolvedLeaf(node, result)
         var currentRes = result
         var currentPrimal = currentRes.primal
         var currentExactPrimal =
@@ -604,6 +603,8 @@ internal class SpatialBnbAdapter(
                 }
             }
         }
+
+        if (numericalMode && opensPastFiniteValues()) return unresolvedLeaf(node, currentRes)
 
         // 3. Branch on any unfixed guarded-row activator whose guarded row is currently violated,
         //    so discrete guards (e.g. float_ne selectors) are never starved behind unrelated nonlinear splits.
@@ -671,10 +672,12 @@ internal class SpatialBnbAdapter(
         reason = TerminationReason.RepresentationDeclined,
     )
 
-    // A coordinate past the largest finite double has no point to propose, and splitting the others gives it none. The
-    // box can still hold a real solution, so it stays unresolved.
-    private fun liesBeyondFiniteValues(): Boolean =
-        nodeBoxes.any { it.lower >= Double.MAX_VALUE || it.upper <= -Double.MAX_VALUE }
+    // A coordinate open past the largest finite double leaves that end as its only point, and splitting the others
+    // gives it no more. The box can still hold a real solution, so it stays unresolved.
+    private fun opensPastFiniteValues(): Boolean = nodeBoxes.any {
+        (it.lower >= Double.MAX_VALUE && it.upper == Double.POSITIVE_INFINITY) ||
+            (it.upper <= -Double.MAX_VALUE && it.lower == Double.NEGATIVE_INFINITY)
+    }
 
     override fun fallbackBranch(node: BnbNode, result: BnbNodeLpResult.Optimal, stop: ExecutionControl): BnbBranch? {
         // First check unfixed discrete columns.
