@@ -8053,6 +8053,7 @@ final class com.eignex.klause.factor.global/BinPacking : com.eignex.klause.ir/Fa
     final val variables // com.eignex.klause.factor.global/BinPacking.variables|{}variables[0]
         final fun <get-variables>(): com.eignex.klause.ir/VarList // com.eignex.klause.factor.global/BinPacking.variables.<get-variables>|<get-variables>(){}[0]
 
+    final fun isValueAnonymous(): kotlin/Boolean // com.eignex.klause.factor.global/BinPacking.isValueAnonymous|isValueAnonymous(){}[0]
     final fun remap(com.eignex.klause.ir/VarRemap): com.eignex.klause.ir/Factor // com.eignex.klause.factor.global/BinPacking.remap|remap(com.eignex.klause.ir.VarRemap){}[0]
     final fun remapValues(kotlin/Function1<kotlin/Long, kotlin/Long>): com.eignex.klause.ir/Factor // com.eignex.klause.factor.global/BinPacking.remapValues|remapValues(kotlin.Function1<kotlin.Long,kotlin.Long>){}[0]
     final fun structuralKey(): com.eignex.klause.ir/StructuralKey // com.eignex.klause.factor.global/BinPacking.structuralKey|structuralKey(){}[0]
