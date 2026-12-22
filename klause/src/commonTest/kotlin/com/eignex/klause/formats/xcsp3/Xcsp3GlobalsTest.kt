@@ -275,6 +275,88 @@ class Xcsp3GlobalsTest {
     }
 
     @Test
+    fun `circuit with a supplied size should reject empty and unit cycles`() {
+        for (size in listOf("0", "1")) {
+            val parsed = parse(
+                "<circuit><list>x y</list><size>$size</size></circuit>",
+                """<var id="x">0..1</var><var id="y">0..1</var>""",
+            )
+            assertEquals(emptySet(), solutions(parsed, 2), size)
+        }
+        val variableSize = parse(
+            "<circuit><list>x y</list><size>s</size></circuit>",
+            """<var id="x">0..1</var><var id="y">0..1</var><var id="s">0..2</var>""",
+        )
+        assertEquals(setOf(listOf(1L, 0L, 2L)), solutions(variableSize, 3))
+    }
+
+    @Test
+    fun `circuit should honor startIndex on list or circuit element`() {
+        val twoNode = listOf(
+            """<circuit><list startIndex="1">x y</list></circuit>""",
+            """<circuit startIndex="1">x y</circuit>""",
+        )
+        for (constraint in twoNode) {
+            val parsed = parse(constraint, """<var id="x">1..2</var><var id="y">1..2</var>""")
+            assertEquals(setOf(listOf(2L, 1L)), solutions(parsed, 2), constraint)
+        }
+        val sized = parse(
+            """<circuit><list startIndex="1">x y z</list><size>2</size></circuit>""",
+            """<var id="x">1..3</var><var id="y">1..3</var><var id="z">1..3</var>""",
+        )
+        assertEquals(
+            setOf(listOf(2L, 1L, 3L), listOf(3L, 2L, 1L), listOf(1L, 3L, 2L)),
+            solutions(sized, 3),
+        )
+    }
+
+    @Test
+    fun `circuit with conflicting startIndex attributes should be rejected`() {
+        assertFailsWith<UnsupportedXcsp3Exception> {
+            parse(
+                """<circuit startIndex="1"><list startIndex="2">x y</list></circuit>""",
+                """<var id="x">1..2</var><var id="y">1..2</var>""",
+            )
+        }
+    }
+
+    @Test
+    fun `precedence with covered attribute should require every listed value to appear`() {
+        val coveredForms = listOf(
+            """<precedence><list>x y</list><values covered="true">0 1</values></precedence>""",
+            """<precedence covered="true"><list>x y</list><values>0 1</values></precedence>""",
+        )
+        for (constraint in coveredForms) {
+            val parsed = parse(constraint, """<var id="x">0..1</var><var id="y">0..1</var>""")
+            assertEquals(setOf(listOf(0L, 1L)), solutions(parsed, 2), constraint)
+        }
+        val uncovered = parse(
+            """<precedence><list>x y</list><values covered="false">0 1</values></precedence>""",
+            """<var id="x">0..1</var><var id="y">0..1</var>""",
+        )
+        assertEquals(setOf(listOf(0L, 0L), listOf(0L, 1L)), solutions(uncovered, 2))
+        val tooManyValues = parse(
+            """<precedence><list>x y</list><values covered="true">0 1 2</values></precedence>""",
+            """<var id="x">0..2</var><var id="y">0..2</var>""",
+        )
+        assertEquals(emptySet(), solutions(tooManyValues, 2))
+    }
+
+    @Test
+    fun `precedence with invalid or conflicting covered attributes should be rejected`() {
+        val malformed = listOf(
+            """<precedence covered="true"><list>x y</list><values covered="false">0 1</values></precedence>""",
+            """<precedence><list>x y</list><values covered="maybe">0 1</values></precedence>""",
+            """<precedence covered="true">x y</precedence>""",
+        )
+        for (constraint in malformed) {
+            assertFailsWith<UnsupportedXcsp3Exception>(constraint) {
+                parse(constraint, """<var id="x">0..1</var><var id="y">0..1</var>""")
+            }
+        }
+    }
+
+    @Test
     fun `strict sum conditions should retain thresholds beyond 32-bit limits`() {
         for (condition in listOf("(lt,-2147483648)", "(gt,2147483647)")) {
             val parsed = parse(

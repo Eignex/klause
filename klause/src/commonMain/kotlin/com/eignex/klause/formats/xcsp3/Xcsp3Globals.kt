@@ -19,6 +19,7 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.lowering.postValuePrecedence
 import com.eignex.klause.lowering.reifyLinear
+import com.eignex.klause.lowering.trueLit
 import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableLongIntMap
@@ -286,22 +287,38 @@ internal fun Compiler.Builder.taskDims(text: String): Pair<LongArray, IntArray> 
 }
 
 internal fun Compiler.Builder.circuit(e: XmlElement) {
-    val offset = e.attr("startIndex").ifBlank { "0" }.toInt()
-    if (offset != 0) throw UnsupportedXcsp3Exception("circuit: only startIndex=0 supported")
-    val succ = refList(listText(e))
-    // XCSP3 `circuit` (Semantics 46) is a subcircuit of size > 1. A subcircuit Circuit also admits the empty
-    // assignment, so the number of nodes with succ(i) ≠ i is pinned to <size>, or to at least one, which with the
-    // rejection of a lone included node gives size ≥ 2.
+    val offset = selectionOffset(e)
+    val rawSucc = refList(listText(e))
+    val sizeEl = e.child("size")
+    // XCSP3 `circuit` (Semantics 46) requires a single cycle of size > 1.
+    if (rawSucc.size < 2) {
+        sizeEl?.let { singleTermVar(it.textContent.trim()) }
+        factors.add(Clause(intArrayOf(Lit.negate(trueLit()))))
+        return
+    }
+    val succ = if (offset == 0) {
+        rawSucc
+    } else {
+        IntArray(rawSucc.size) { i ->
+            val shifted = newAuxVar(0L, (rawSucc.size - 1).toLong())
+            val coeffs = longArrayOf(1L, -1L)
+            val vars = intArrayOf(shifted, rawSucc[i])
+            factors.add(Linear(coeffs, vars, LinearOp.EQ, -offset.toLong()))
+            defineLinear(shifted, coeffs, vars, -offset.toLong())
+            shifted
+        }
+    }
+    // A subcircuit Circuit also admits the empty assignment, so at least one node must have succ(i) ≠ i
+    // (which with the rejection of a lone included node gives size ≥ 2), even when `<size>` is supplied.
     factors.add(Circuit(succ = succ, subcircuit = true))
     val included = IntArray(succ.size) { reifyLinear(intArrayOf(1), intArrayOf(succ[it]), LinearOp.NE, it) }
-    val sizeEl = e.child("size")
+    factors.add(Clause(included))
     if (sizeEl != null) {
         val sizeVar = singleTermVar(sizeEl.textContent.trim())
+        factors.add(Linear(intArrayOf(1), intArrayOf(sizeVar), LinearOp.GE, 2))
         val chans = IntArray(included.size) { litTo01(included[it]) }
         val coeffs = IntArray(chans.size + 1) { if (it < chans.size) 1 else -1 }
         factors.add(Linear(coeffs, chans + sizeVar, LinearOp.EQ, 0))
-    } else {
-        factors.add(Clause(included))
     }
 }
 
@@ -642,14 +659,49 @@ internal fun Compiler.Builder.distinctCountVar(vars: IntArray, except: Set<Int> 
 
 // With no `<values>`, the chain runs over the sorted union of the variables' domain values.
 internal fun Compiler.Builder.precedence(e: XmlElement) {
-    if (e.attr("covered").equals("true", ignoreCase = true)) {
-        throw UnsupportedXcsp3Exception("precedence: covered form")
-    }
+    val valuesEl = e.child("values")
+    val covered = precedenceCovered(e, valuesEl)
     // The list may be a <list> child or, in the symmetry-breaking shorthand, direct content.
     val vars = refList(listText(e))
-    val values = parseInts(e.child("values")?.textContent)
-    if (values == null) factors.postValuePrecedence(vars, domains)
-    else factors.postValuePrecedence(vars, values.widenToLong())
+    val values = parseInts(valuesEl?.textContent)
+    if (valuesEl != null && values == null) {
+        throw UnsupportedXcsp3Exception("precedence: non-integer <values>")
+    }
+    if (values == null) {
+        if (covered) throw UnsupportedXcsp3Exception("precedence: covered requires <values>")
+        factors.postValuePrecedence(vars, domains)
+        return
+    }
+    val chain = values.widenToLong()
+    factors.postValuePrecedence(vars, chain)
+    if (covered && chain.isNotEmpty()) {
+        if (vars.isEmpty()) {
+            factors.add(Clause(intArrayOf(Lit.negate(trueLit()))))
+        } else {
+            val last = chain.last()
+            val eqLast = IntArray(vars.size) { reifyLinear(longArrayOf(1L), intArrayOf(vars[it]), LinearOp.EQ, last) }
+            factors.add(Clause(eqLast))
+        }
+    }
+}
+
+private fun precedenceCovered(element: XmlElement, valuesEl: XmlElement?): Boolean {
+    val standard = parseBooleanAttr(valuesEl?.attr("covered"), "precedence", "covered")
+    val legacy = parseBooleanAttr(element.attr("covered"), "precedence", "covered")
+    if (standard != null && legacy != null && standard != legacy) {
+        throw UnsupportedXcsp3Exception("precedence: conflicting covered attributes")
+    }
+    return standard ?: legacy ?: false
+}
+
+private fun parseBooleanAttr(raw: String?, constraint: String, attribute: String): Boolean? {
+    val text = raw.orEmpty().trim()
+    if (text.isEmpty()) return null
+    return when {
+        text.equals("true", ignoreCase = true) -> true
+        text.equals("false", ignoreCase = true) -> false
+        else -> throw UnsupportedXcsp3Exception("$constraint: invalid $attribute '$text'")
+    }
 }
 
 // A Cumulative with unit heights and capacity 1.
