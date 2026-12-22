@@ -10,8 +10,10 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SemanticOverrides
+import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchSolver
+import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.model.AllDifferent
 import com.eignex.klause.model.AllDifferentOpt
 import com.eignex.klause.model.BoolRef
@@ -37,6 +39,7 @@ import com.eignex.klause.solver.pipeline.OpenTheoryResult
 import com.eignex.klause.solver.pipeline.toSample
 import com.eignex.klause.solver.solveSample
 import com.eignex.klause.util.ExecutionControl
+import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -630,32 +633,31 @@ class CompilerOptLoweringTest {
         val quarterMax = Long.MAX_VALUE / 4L
         val problem = Problem(
             numBoolVars = 1,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(0L, 16L), IntDomain(0L, 16L)),
+            numIntVars = 3,
+            intDomains = arrayOf(IntDomain(0L, 16L), IntDomain(0L, 16L), IntDomain(0L, 16L)),
             factors = arrayOf(
                 Clause(intArrayOf(Lit.make(0, true))),
                 ReifiedCumulative(
                     auxBoolVar = 0,
-                    starts = intArrayOf(0, 1),
-                    durations = longArrayOf(8L, 8L),
-                    resources = longArrayOf(quarterMax, quarterMax),
-                    capacity = quarterMax,
+                    starts = intArrayOf(0, 1, 2),
+                    durations = longArrayOf(8L, 8L, 8L),
+                    resources = longArrayOf(quarterMax, quarterMax, quarterMax),
+                    capacity = 2L * quarterMax,
                 ),
             ),
         )
 
         val presolved = PresolvePipeline.run(problem, null, PresolveConfig.parse("off,+structural"), true)
+        val state = LocalSearchState(LocalSearchModel.open(presolved.problem), Random(0))
+        for (b in 0 until presolved.problem.numBoolVars) state.assignment.setBool(b, true)
+        state.assignment.setInt(0, 0L)
+        state.assignment.setInt(1, 0L)
+        state.assignment.setInt(2, 0L)
+        state.recompute()
+        assertTrue(state.cost > 0L)
         val baked = presolved.problem.bake()
-        val overlapped = BacktrackParams(assumptions = Assumptions(ints = mapOf(0 to 0L, 1 to 0L)))
+        val overlapped = BacktrackParams(assumptions = Assumptions(ints = mapOf(0 to 0L, 1 to 0L, 2 to 0L)))
         assertIs<SolveResult.Unsat>(BacktrackSolver(baked).solve(overlapped))
-        val ls = LocalSearchSolver(baked).solve(
-            LocalSearchParams(
-                randomSeed = 0L,
-                maxFlips = 100,
-                assumptions = Assumptions(ints = mapOf(0 to 0L, 1 to 0L)),
-            ),
-        )
-        assertFalse(ls is SolveResult.Sat)
     }
 
     @Test
