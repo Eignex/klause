@@ -120,16 +120,17 @@ object SmtLib {
         unboundedIntHi: Long = DEFAULT_UNBOUNDED_INT_HI,
         semanticOverrides: SemanticOverrides = SemanticOverrides(),
     ): SmtLibDocument {
-        val semantics = try {
-            resolveSmtLibSemantics(unboundedIntLo, unboundedIntHi, semanticOverrides)
-        } catch (error: Throwable) {
-            source.close()
-            throw error
+        var transferred = false
+        return try {
+            val semantics = resolveSmtLibSemantics(unboundedIntLo, unboundedIntHi, semanticOverrides)
+            transferred = true
+            val commands = readSmtCommands(source)
+            SmtLibDocument(
+                commands, unboundedIntLo, unboundedIntHi, semantics, embeddedSmtObjectiveSense(commands),
+            )
+        } finally {
+            if (!transferred) source.close()
         }
-        val commands = readSmtCommands(source)
-        return SmtLibDocument(
-            commands, unboundedIntLo, unboundedIntHi, semantics, embeddedSmtObjectiveSense(commands),
-        )
     }
 
     /** Open and parse one source once, closing it when finished or on error. */

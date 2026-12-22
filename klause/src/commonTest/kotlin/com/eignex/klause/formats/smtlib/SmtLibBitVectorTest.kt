@@ -251,6 +251,23 @@ class SmtLibBitVectorTest {
     }
 
     @Test
+    fun `wide bitvector allocations should observe poll-only cancellation without eager array allocation`() {
+        for (source in listOf(
+            "(declare-const word (_ BitVec 2147483647))",
+            "(assert (= (_ bv1 2147483647) (_ bv1 2147483647)))",
+            "(assert (= ((_ zero_extend 2147483646) #b0) (_ bv0 2147483647)))",
+            "(assert (= ((_ repeat 2147483647) #b0) (_ bv0 2147483647)))",
+            "(declare-const x Int) (assert (= ((_ int_to_bv 2147483647) x) (_ bv0 2147483647)))",
+        )) {
+            val document = SmtLib.parse(source)
+            var polls = 0
+            val stop = ExecutionControl(Cancellation { ++polls > 64 })
+            val declined = assertIs<DeferredSourceOutcome.Declined>(document.prepare(ProblemSettings(), stop), source)
+            assertEquals(TerminationReason.Cancelled, declined.reason, source)
+        }
+    }
+
+    @Test
     fun `constant circuit construction should honor the containing cancellation token`() {
         var polls = 0
         val cancellation = ExecutionControl(Cancellation { ++polls > 1000 })

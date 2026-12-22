@@ -8,8 +8,8 @@ import com.eignex.klause.formats.dimacs.Dimacs
 import com.eignex.klause.formats.flatzinc.linearObjective
 import com.eignex.klause.formats.flatzinc.parseFlatZinc
 import com.eignex.klause.formats.flatzinc.sourceAttachment
-import com.eignex.klause.formats.smtlib.admitSmt
 import com.eignex.klause.formats.smtlib.SmtValue
+import com.eignex.klause.formats.smtlib.admitSmt
 import com.eignex.klause.ir.BoolFoldDefinition
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp

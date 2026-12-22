@@ -209,9 +209,15 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, private val c
         val type = type(sortNode)
         values[key] = when (type) {
             is Type.Bits -> {
-                val names = List(type.width) { fresh("Bool").text }
+                val names = ArrayList<String>()
+                val bits = ArrayList<SExpr>()
+                repeat(type.width) {
+                    val bit = fresh("Bool")
+                    names.add(bit.text)
+                    bits.add(bit)
+                }
                 bitNames[name] = names
-                Value.Bits(names.map(::atom))
+                Value.Bits(bits)
             }
             is Type.Scalar -> {
                 output.add(command)
@@ -528,7 +534,8 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, private val c
             requireType(arguments[0], intType)
             checkWidth(indices[0].toLong())
             val argument = observeScalar(arguments[0])
-            val bits = List(indices[0]) { fresh("Bool") }
+            val bits = ArrayList<SExpr>()
+            repeat(indices[0]) { bits.add(fresh("Bool")) }
             val modulus = atom((BIG_ONE shl indices[0]).toString())
             val quotient = fresh("Int")
             output.add(form("assert", form("=", scalar(argument),
@@ -618,11 +625,14 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, private val c
         var value = parseBigInt(digits)
         if (value.magnitudeBitLength() > width) smtUnsupported("bitvector numeral exceeds its declared width")
         val two = bigIntOf(2)
-        return Value.Bits(List(width) {
+        val bits = ArrayList<SExpr>()
+        repeat(width) {
+            cancellation.polynomialSourceCheckpoint(1)
             val bit = if (value % two == BIG_ZERO) zero else one
             value /= two
-            bit
-        })
+            bits.add(bit)
+        }
+        return Value.Bits(bits)
     }
 
     private fun type(expression: SExpr): Type = when (expression) {

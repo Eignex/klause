@@ -169,12 +169,26 @@ internal class BitVectorCircuit<T>(private val gates: BitVectorGates<T>) {
 
     fun extend(value: List<T>, count: Int, signed: Boolean): List<T> {
         require(value.isNotEmpty() && count >= 0 && count <= Int.MAX_VALUE - value.size)
-        return value + List(count) { if (signed) value.last() else zero }
+        val fill = if (signed) value.last() else zero
+        val result = ArrayList<T>(value.size)
+        result.addAll(value)
+        repeat(count) {
+            gates.step()
+            result.add(fill)
+        }
+        return result
     }
 
     fun repeat(value: List<T>, count: Int): List<T> {
         require(value.isNotEmpty() && count > 0 && count <= Int.MAX_VALUE / value.size)
-        return List(value.size * count) { value[it % value.size] }
+        val result = ArrayList<T>(value.size)
+        repeat(count) {
+            for (bit in value) {
+                gates.step()
+                result.add(bit)
+            }
+        }
+        return result
     }
 
     fun rotate(value: List<T>, amount: Int, right: Boolean): List<T> {
