@@ -1316,30 +1316,38 @@ class AmplNlTest {
     }
 
     @Test
-    fun `numerical solving should evaluate zero raised to a variable exponent with its domain`() {
-        fun zeroPowerModel(rhs: String, xBound: String): String = """
-            g3 1 1 0
-             1 1 0 0 0
-             1 0
-             0 0
-             1 0 0
-             0 0 0 1
-             0 0 0 0 0
-             0 0
-             0 0
-             0 0 0 0 0
-            C0
-            o5
-            n0
-            v0
-            r
-            4 $rhs
-            b
-            4 $xBound
-        """.trimIndent()
-
+    fun `numerical solving should evaluate zero raised to a positive variable exponent`() {
         assertEquals(LinearSourceConclusion.SATISFIABLE, solveNumericalSource(zeroPowerModel("0", "2")))
+    }
+
+    @Test
+    fun `numerical solving should evaluate zero raised to a zero variable exponent`() {
         assertEquals(LinearSourceConclusion.SATISFIABLE, solveNumericalSource(zeroPowerModel("1", "0")))
+    }
+
+    @Test
+    fun `numerical solving should reject zero raised to a negative variable exponent`() {
         assertEquals(LinearSourceConclusion.UNSATISFIABLE, solveNumericalSource(zeroPowerModel("0", "-1")))
     }
+
+    private fun zeroPowerModel(rhs: String, xBound: String): String = """
+        g3 1 1 0
+         1 1 0 0 0
+         1 0
+         0 0
+         1 0 0
+         0 0 0 1
+         0 0 0 0 0
+         0 0
+         0 0
+         0 0 0 0 0
+        C0
+        o5
+        n0
+        v0
+        r
+        4 $rhs
+        b
+        4 $xBound
+    """.trimIndent()
 }
