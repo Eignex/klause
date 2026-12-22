@@ -1,5 +1,6 @@
 package com.eignex.klause.localsearch
 
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.DefinitionHint
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -162,13 +163,20 @@ internal class BooleanDefinitionRepair(
         if (current == target) return true
         if (sink.allowsBool(v)) {
             if (ctx.boolFlips.add(v)) ctx.parts.add(Move.BoolFlip(v))
-            return ctx.parts.size <= MAX_FOLD_COMPOUND_PARTS
+            if (ctx.parts.size > MAX_FOLD_COMPOUND_PARTS) return false
+            return satisfyImpliedRows(v, target, branchChoice, depth, ctx)
         }
         if (!sink.allowsDefinedBool(v)) return false
         val network = state.invariants ?: return false
         val literal = network.booleanLiteral(v)
         if (literal != null) {
-            return resolveBoolEdit(Lit.variable(literal), target == Lit.isPositive(literal), branchChoice, depth + 1, ctx)
+            return resolveBoolEdit(
+                Lit.variable(literal),
+                target == Lit.isPositive(literal),
+                branchChoice,
+                depth + 1,
+                ctx,
+            )
         }
         val unary = network.unaryPredicate(v)
         if (unary != null) {
@@ -178,6 +186,34 @@ internal class BooleanDefinitionRepair(
         val writerIdx = network.boolWriter(v)
         if (writerIdx < 0) return false
         return resolveNodeEdit(network.node(writerIdx), target, branchChoice, depth, ctx)
+    }
+
+    // Aligns implied or reified integer rows activated by flipping a searched Boolean in a fold compound.
+    private fun satisfyImpliedRows(
+        boolVar: Int,
+        target: Boolean,
+        branchChoice: Int,
+        depth: Int,
+        ctx: CompoundContext,
+    ): Boolean {
+        val occ = state.projection.boolOccurrences[boolVar]
+        val scanCap = minOf(occ.size, MAX_IMPLIED_SCAN)
+        var checked = 0
+        for (i in 0 until scanCap) {
+            val row = state.problem.factors[occ[i]] as? Linear ?: continue
+            if (!row.isImpliedIntegerRow && !row.isReifiedIntegerRow) continue
+            if (row.activatorBoolVar != boolVar) continue
+            val activates = Lit.isPositive(row.activatorLit) == target
+            if (row.isImpliedIntegerRow && !activates) continue
+            if (++checked > MAX_IMPLIED_ROWS) break
+            val constants = row.integerConstants ?: continue
+            val coeffs = LongArray(row.vars.size) { constants.coeff(it) }
+            val spec = LinearSpec(row.vars, coeffs, constants.bound)
+            if (!resolveLinearEdit(spec, row.op, row.strict, activates, branchChoice, depth, ctx)) {
+                return false
+            }
+        }
+        return true
     }
 
     private fun resolveNodeEdit(
@@ -527,5 +563,7 @@ internal class BooleanDefinitionRepair(
         const val MAX_DEPTH = 16
         const val MAX_FOLD_COMPOUND_PARTS = 64
         const val MAX_MEMBERSHIP_SCAN = 32L
+        const val MAX_IMPLIED_SCAN = 64
+        const val MAX_IMPLIED_ROWS = 4
     }
 }

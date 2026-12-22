@@ -588,7 +588,11 @@ class LiteralChannelRepairTest {
                 bound = 1,
             ),
             DefinitionHint.Fold(
-                BoolFoldDefinition(3, intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true)), isAnd = true),
+                BoolFoldDefinition(
+                    3,
+                    intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true)),
+                    isAnd = true,
+                ),
             ),
         )
         val sweep = assertNotNull(DefinitionalSweep.fromSource(problem, hints))
@@ -647,5 +651,48 @@ class LiteralChannelRepairTest {
 
         assertEquals(0L, state.cost)
         assertTrue(state.assignment.boolValue(2))
+    }
+
+    @Test
+    fun `conjunction fold over implied linear activators should align integers with Boolean flips`() {
+        // b0 -> (x0 = x2), b1 -> (x1 = x3), b2 <=> (b0 /\ b1); clause demands b2.
+        val problem = Problem(
+            numBoolVars = 3,
+            numIntVars = 4,
+            intDomains = Array(4) { IntDomain(1, 3) },
+            factors = arrayOf<Factor>(
+                Linear.implied(Lit.make(0, true), intArrayOf(1, -1), intArrayOf(0, 2), LinearOp.EQ, 0),
+                Linear.implied(Lit.make(1, true), intArrayOf(1, -1), intArrayOf(1, 3), LinearOp.EQ, 0),
+                Clause(intArrayOf(Lit.make(2, true))),
+            ),
+        )
+        val sweep = assertNotNull(
+            DefinitionalSweep.infer(
+                problem,
+                boolFolds = listOf(
+                    BoolFoldDefinition(2, intArrayOf(Lit.make(0, true), Lit.make(1, true)), isAnd = true),
+                ),
+            ),
+        )
+        val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
+        state.invariants = sweep.network(4, 3)
+        state.assignment.setInt(0, 1)
+        state.assignment.setInt(1, 2)
+        state.assignment.setInt(2, 2)
+        state.assignment.setInt(3, 3)
+        sweep.sweep(state.assignment, state.rootDomains)
+        state.recompute()
+        assertEquals(1L, state.cost)
+
+        state.factors[2].proposeRepairMoves(state, 2, state.moveSink)
+        val move = state.moveSink.list.first()
+        val predicted = state.netDelta(move)
+        state.apply(move)
+
+        assertEquals(-1L, predicted)
+        assertEquals(0L, state.cost)
+        assertTrue(state.assignment.boolValue(2))
+        assertEquals(state.assignment.intValue(0), state.assignment.intValue(2))
+        assertEquals(state.assignment.intValue(1), state.assignment.intValue(3))
     }
 }

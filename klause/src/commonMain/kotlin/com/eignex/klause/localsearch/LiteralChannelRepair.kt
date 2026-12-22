@@ -58,7 +58,8 @@ internal class LiteralChannelRepair(
         if (predicate == null) {
             val writerIdx = network.boolWriter(b)
             if (writerIdx < 0) return 0
-            return BooleanDefinitionRepair(state, sink, this).propose(network.node(writerIdx), desired, depth, remaining)
+            return BooleanDefinitionRepair(state, sink, this)
+                .propose(network.node(writerIdx), desired, depth, remaining)
         }
         val domain = state.rootDomains[predicate.input]
         val equality = (predicate.op == LinearOp.EQ && desired) || (predicate.op == LinearOp.NE && !desired)
