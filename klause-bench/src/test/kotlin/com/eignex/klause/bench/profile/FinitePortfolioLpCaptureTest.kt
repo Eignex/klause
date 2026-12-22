@@ -54,8 +54,7 @@ class FinitePortfolioLpCaptureTest {
             resolvedLbTreeSearch = false,
             resolvedRootMaxWork = 1000L,
             resolvedBoundMaxDepth = 0,
-            resolvedRootBudgetMillis = 1000L,
-            resolvedRootBudgetFraction = 0.5,
+            resolvedRootWorkFraction = 0.5,
             resolvedLpWorkBudgetFraction = 0.25,
         )
 
@@ -89,8 +88,7 @@ class FinitePortfolioLpCaptureTest {
             resolvedLbTreeSearch = null,
             resolvedRootMaxWork = null,
             resolvedBoundMaxDepth = null,
-            resolvedRootBudgetMillis = null,
-            resolvedRootBudgetFraction = null,
+            resolvedRootWorkFraction = null,
             resolvedLpWorkBudgetFraction = null,
         )
 
@@ -157,8 +155,7 @@ class FinitePortfolioLpCaptureTest {
             resolvedLbTreeSearch = null,
             resolvedRootMaxWork = null,
             resolvedBoundMaxDepth = null,
-            resolvedRootBudgetMillis = null,
-            resolvedRootBudgetFraction = null,
+            resolvedRootWorkFraction = null,
             resolvedLpWorkBudgetFraction = null,
         )
 
@@ -204,18 +201,17 @@ class FinitePortfolioLpCaptureTest {
             resolvedLbTreeSearch = false,
             resolvedRootMaxWork = 1000L,
             resolvedBoundMaxDepth = 0,
-            resolvedRootBudgetMillis = 1000L,
-            resolvedRootBudgetFraction = 0.5,
+            resolvedRootWorkFraction = 0.5,
             resolvedLpWorkBudgetFraction = 0.25,
         )
         val payload = when (variant) {
             "valid-signed-policy" -> original.copy(disposition = "NOT_CONSIDERED", baseCellCap = -1L,
                 resolvedBounding = false, resolvedProbe = false, resolvedBoundMaxDepth = -1,
-                resolvedRootMaxWork = -1L, resolvedRootBudgetMillis = -1L,
-                resolvedRootBudgetFraction = -0.5, resolvedLpWorkBudgetFraction = 2.0)
+                resolvedRootMaxWork = -1L,
+                resolvedRootWorkFraction = -0.5, resolvedLpWorkBudgetFraction = 2.0)
             "schema" -> original.copy(schema = 2)
             "disposition" -> original.copy(disposition = "NOT_CONSIDERED")
-            "fraction" -> original.copy(resolvedRootBudgetFraction = Double.NaN)
+            "fraction" -> original.copy(resolvedRootWorkFraction = Double.NaN)
             else -> original
         }
         val window = FinitePortfolioLpCapture.RootPointWindow("any")
@@ -229,10 +225,10 @@ class FinitePortfolioLpCaptureTest {
             if (variant == "valid-signed-policy") {
                 val json = snapshot.events.single().json().getValue("admission").jsonObject
                 for (name in listOf("baseCellCap", "resolvedBoundMaxDepth",
-                    "resolvedRootMaxWork", "resolvedRootBudgetMillis")) {
+                    "resolvedRootMaxWork")) {
                     assertEquals(-1L, json.getValue(name).jsonPrimitive.long)
                 }
-                assertEquals("-0.5", json.getValue("resolvedRootBudgetFraction").jsonPrimitive.content)
+                assertEquals("-0.5", json.getValue("resolvedRootWorkFraction").jsonPrimitive.content)
                 assertEquals("2.0", json.getValue("resolvedLpWorkBudgetFraction").jsonPrimitive.content)
             }
         } else {

@@ -348,8 +348,7 @@ object LpAutoConfig {
                 resolvedLbTreeSearch = plan.lbTreeSearch,
                 resolvedRootMaxWork = plan.rootMaxWork,
                 resolvedBoundMaxDepth = plan.boundMaxDepth,
-                resolvedRootBudgetMillis = plan.rootBudgetMillis,
-                resolvedRootBudgetFraction = plan.rootBudgetFraction,
+                resolvedRootWorkFraction = plan.rootWorkFraction,
                 resolvedLpWorkBudgetFraction = plan.lpWorkBudgetFraction,
             )
         } else null

@@ -598,6 +598,28 @@ class ResumableMinimizeTest {
     }
 
     @Test
+    fun `an expired slice clock should not weaken the root bound`() {
+        val weights = intArrayOf(6, 7, 2, 3, 5, 9, 4, 3, 4)
+        val profits = longArrayOf(7, 5, 4, 3, 8, 6, 5, 8, 6)
+        val problem = Problem(0, weights.size, Array(weights.size) { IntDomain(0, 1) },
+            arrayOf(Linear(weights.copyOf(), IntArray(weights.size) { it }, LinearOp.LE, 25))).bake()
+        val objective = LinearObjective(intCoefficients = LongArray(profits.size) { -profits[it] })
+
+        val bounds = listOf(0L, Long.MAX_VALUE).map { sliceMillis ->
+            var first: Double? = null
+            val params = BacktrackParams(randomSeed = 62L, lpPlan = LpPlan(bounding = true),
+                objectiveLowerBoundSink = { if (first == null) first = it })
+            ResumableMinimize(BacktrackSolver(problem), objective, params).use { search ->
+                search.runSlice(ExecutionControl.Never, sliceMillis, 100_000L) {}
+            }
+            first
+        }
+
+        assertNotNull(bounds[1])
+        assertEquals(bounds[1], bounds[0])
+    }
+
+    @Test
     fun `retained search should revalidate a pooled witness and tighten its first root`() {
         var firstMaximum: Long? = null
         val selector = object : VariableSelector {

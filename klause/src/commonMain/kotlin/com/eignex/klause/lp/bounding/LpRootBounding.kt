@@ -46,13 +46,6 @@ internal fun LpEngine.rootLpRelaxationBound(
     relaxer: CpToLpRelaxation,
     globalCuts: List<Cut>,
     cancellation: ExecutionControl = ExecutionControl.Never,
-): Double = rootLpRelaxationBound(relaxer, globalCuts, cancellation, cancellation)
-
-internal fun LpEngine.rootLpRelaxationBound(
-    relaxer: CpToLpRelaxation,
-    globalCuts: List<Cut>,
-    cancellation: ExecutionControl,
-    preparationCancellation: ExecutionControl,
 ): Double {
     val timer = LpPhaseTimer(sink.lp.certificationObserver(LpRoute.ROOT), LpSolvePhase.ROOT_QUERY)
     val before = totalSolveWork()
@@ -68,7 +61,7 @@ internal fun LpEngine.rootLpRelaxationBound(
     var stage = "ENTRY"
     val bound = try {
         if (retainedRootEnabled) {
-            retainedRootLpRelaxationBound(relaxer, sourceCuts, cancellation, preparationCancellation) { stage = it }
+            retainedRootLpRelaxationBound(relaxer, sourceCuts, cancellation) { stage = it }
         } else {
             stage = "AT_SOURCE_LAYOUT"
             standaloneRootLpRelaxationBound(relaxer, sourceCuts, cancellation).also {
@@ -93,7 +86,6 @@ private fun LpEngine.retainedRootLpRelaxationBound(
     relaxer: CpToLpRelaxation,
     globalCuts: List<Cut>,
     cancellation: ExecutionControl,
-    preparationCancellation: ExecutionControl,
     observeStage: (String) -> Unit,
 ): Double {
     if (retainedRootRemainingWork() <= 0L) {
@@ -111,7 +103,7 @@ private fun LpEngine.retainedRootLpRelaxationBound(
     }
     observeStage("AT_SOURCE_LAYOUT")
     val relaxation = (if (root == null) {
-        val preparation = preparationCancellation or params.cancellation or
+        val preparation = cancellation or params.cancellation or
             ExecutionControl { retainedRootRemainingWork() <= 0L }
         sourceRootRelaxation(relaxer, globalCuts, preparation)
     } else nodeRelaxation(relaxer, root, globalCuts)) ?: run {
@@ -207,6 +199,7 @@ private fun LpEngine.standaloneRootLpRelaxationBound(
     cancellation: ExecutionControl,
 ): Double {
     val relaxation = relaxer.build(PropagationSession(problem), globalCuts, cancellation)
+    noteRootOverhead(relaxation.model.extent() * LpNodeOverhead.BUILD)
     if (relaxation.model.n == 0) return Double.NaN
     noteRootOverhead(relaxation.model.m.toLong())
     val workLimit = nodeWorkBudget()
@@ -529,6 +522,7 @@ internal fun LpEngine.harvestRootCuts(
         var relaxation = sink.lp.cutLifecycle.measureShared("ASSEMBLY") {
             relaxer.build(session, cancellation = cancellation)
         }
+        noteRootOverhead(relaxation.model.extent() * LpNodeOverhead.BUILD)
         if (relaxation.model.n == 0) return emptyList()
         if (!cutSeparationSupported(relaxation, cancellation, root = true)) return emptyList()
         val baseRows = relaxation.model.m
@@ -592,6 +586,7 @@ internal fun LpEngine.harvestRootCuts(
                 relaxation = observeRootCutBuild(selected.size) {
                     sink.lp.cutLifecycle.measureShared("ASSEMBLY") { relaxer.build(session, selected, cancellation) }
                 }
+                noteRootOverhead(relaxation.model.extent() * LpNodeOverhead.BUILD)
                 activateCutAttribution(relaxation)
                 val replacement = dualSimplex(relaxation.model, cancellation)
                 ownedSimplex = replacement

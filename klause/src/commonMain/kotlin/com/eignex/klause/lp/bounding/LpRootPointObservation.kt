@@ -117,7 +117,6 @@ internal class LpRootAdmissionObservation(
     val resolvedLbTreeSearch: Boolean? = null,
     val resolvedRootMaxWork: Long? = null,
     val resolvedBoundMaxDepth: Int? = null,
-    val resolvedRootBudgetMillis: Long? = null,
-    val resolvedRootBudgetFraction: Double? = null,
+    val resolvedRootWorkFraction: Double? = null,
     val resolvedLpWorkBudgetFraction: Double? = null,
 )

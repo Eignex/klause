@@ -47,7 +47,7 @@ class BacktrackWorkerConfigTest {
             val kinds = mutableListOf<PooledGuidanceKind>()
             val recipe = BacktrackRecipe("observed") { _, _ ->
                 BacktrackParams(randomSeed = 0L,
-                    lpPlan = LpPlan(rootBudgetMillis = 0L, rootCutHarvest = false))
+                    lpPlan = LpPlan(rootMaxWork = 1L, rootCutHarvest = false))
             }
             val guided = BacktrackWorkerConfig(recipe).withGuidanceObserver { _, event -> kinds.add(event.kind) }
             val config = if (root) guided.withRootPointObserver { _, event -> rootStages.add(event.stage) } else guided
@@ -91,7 +91,7 @@ class BacktrackWorkerConfigTest {
             }
             val recipe = BacktrackRecipe("guided") { _, _ ->
                 BacktrackParams(randomSeed = 0L, valueSelector = SolutionGuided(IndomainMin),
-                    lpPlan = LpPlan(bounding = true, rootBudgetMillis = 0L, rootCutHarvest = false))
+                    lpPlan = LpPlan(bounding = true, rootMaxWork = 1L, rootCutHarvest = false))
             }
             val config = BacktrackWorkerConfig(recipe).let { config ->
                 if (observed) config.withGuidanceObserver { worker, event ->
@@ -141,7 +141,7 @@ class BacktrackWorkerConfigTest {
             var reads = 0
             val recipe = BacktrackRecipe("guided") { _, _ ->
                 BacktrackParams(randomSeed = 0L, valueSelector = SolutionGuided(IndomainMin),
-                    lpPlan = LpPlan(bounding = true, rootBudgetMillis = 0L, rootCutHarvest = false))
+                    lpPlan = LpPlan(bounding = true, rootMaxWork = 1L, rootCutHarvest = false))
             }
             val worker = BacktrackWorkerConfig(recipe).materialize(problem, index = 0, armId = 0,
                 seed = 0L, lsLambda = 1.0, objective = objective, lsObjective = null,

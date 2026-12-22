@@ -78,7 +78,7 @@ class PortfolioBuilderTest {
         val recipe = BacktrackRecipe("guided") { _, onEvent ->
             BacktrackParams(randomSeed = 0L, variableSelector = InputOrder, valueSelector = SolutionGuided(IndomainMin),
                 phaseSaving = true,
-                lpPlan = LpPlan(bounding = true, rootBudgetMillis = 0L, rootCutHarvest = false),
+                lpPlan = LpPlan(bounding = true, rootMaxWork = 1L, rootCutHarvest = false),
                 onEvent = onEvent)
         }
         val scenario = PortfolioScenario(cores = 1, arms = 1, kind = Kind.COP, engine = EngineMix.BACKTRACK,

@@ -32,6 +32,7 @@ import kotlin.math.floor
 internal fun LpEngine.shaveObjectiveLb(objectiveVar: Int, ascending: Boolean, token: ExecutionControl): Long? {
     if (!ascending || objectiveVar < 0 || lpRelaxer == null) return null
     val root = PropagationSession(problem)
+    primalPropagationWork += root.work
     if (root.isUnsatAtRoot) return null
     var candidate = root.intDomain(objectiveVar).min
     var improved: Long? = null
@@ -41,6 +42,7 @@ internal fun LpEngine.shaveObjectiveLb(objectiveVar: Int, ascending: Boolean, to
         if (s.isUnsatAtRoot) break
         val infeasible = s.implyIntAtMost(objectiveVar, candidate) is PropagationResult.Unsat ||
             pruneNode(s, Double.POSITIVE_INFINITY, objectiveVar, ascending)
+        primalPropagationWork += s.work
         if (!infeasible) break
         candidate += 1
         improved = candidate
@@ -54,6 +56,7 @@ internal class ShavedBound(val varId: Int, val lo: Long, val hi: Long)
 internal fun LpEngine.shaveVariableBounds(token: ExecutionControl): List<ShavedBound> {
     if (lpRelaxer == null) return emptyList()
     val root = PropagationSession(problem, token)
+    primalPropagationWork += root.work
     if (root.isUnsatAtRoot) return emptyList()
     val out = ArrayList<ShavedBound>()
     var probes = 0
@@ -391,7 +394,9 @@ private fun LpEngine.infeasibleUnder(v: Int, bound: Long, atMost: Boolean, token
     val s = PropagationSession(problem, token)
     if (s.isUnsatAtRoot || s.fixpointCancelled || token()) return false
     val assumed = if (atMost) s.implyIntAtMost(v, bound) else s.implyIntAtLeast(v, bound)
-    return assumed is PropagationResult.Unsat || pruneNode(s, Double.POSITIVE_INFINITY, -1, true)
+    val infeasible = assumed is PropagationResult.Unsat || pruneNode(s, Double.POSITIVE_INFINITY, -1, true)
+    primalPropagationWork += s.work
+    return infeasible
 }
 
 // Probe cap for each shaving, redundancy and implied-equality pass.

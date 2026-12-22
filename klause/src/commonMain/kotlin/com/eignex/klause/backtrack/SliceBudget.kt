@@ -25,6 +25,8 @@ internal class SliceBudget(
     var workBounded: Boolean = false
         private set
 
+    private var clockHeld = false
+
     // Relative counters avoid overflowing an absolute node end for a large offered allowance.
     private var nodeStart = 0L
     private var nodeAllowance = 0L
@@ -101,7 +103,18 @@ internal class SliceBudget(
 
     fun expired(): Boolean {
         charge()
-        return workExpired() || timeExpired()
+        return workExpired() || (!(clockHeld && workBounded) && timeExpired())
+    }
+
+    // Runs work that no later slice repeats. In a counted slice only work ends it, since a clock would leave a slow
+    // machine with a smaller result for the rest of the search. A slice with no work budget keeps its deadline.
+    inline fun <T> untilWorkExpires(block: () -> T): T {
+        clockHeld = true
+        try {
+            return block()
+        } finally {
+            clockHeld = false
+        }
     }
 
     fun workExpired(): Boolean = workBounded && sliceSpent() >= nodeAllowance
