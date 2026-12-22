@@ -2,7 +2,7 @@ package com.eignex.klause.factor.arithmetic
 
 import com.eignex.klause.RuntimeInitializedTest
 import com.eignex.klause.backtrack.BacktrackSolver
-import com.eignex.klause.formats.smtlib.SmtLib
+import com.eignex.klause.formats.smtlib.admitSmt
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.VarRemap
@@ -32,7 +32,7 @@ import kotlin.test.assertTrue
 class AffineAbsTest : RuntimeInitializedTest() {
     @Test
     fun `finite wide absolute value should retain digit coordinates and the native relation`() {
-        val input = SmtLib.parse(
+        val input = admitSmt(
             "(declare-const x Int) (assert (<= (- 2) x 2)) " +
                 "(assert (= (abs (* 9223372036854775808 x)) 9223372036854775808))",
         )
@@ -47,7 +47,7 @@ class AffineAbsTest : RuntimeInitializedTest() {
 
     @Test
     fun `wide source witnesses should preserve magnitudes beyond signed word coordinates`() {
-        val input = SmtLib.parse(
+        val input = admitSmt(
             "(declare-const x Int) (assert (= x 9223372036854775808)) " +
                 "(assert (= (abs (+ 9223372036854775808 x)) 18446744073709551616))",
         )

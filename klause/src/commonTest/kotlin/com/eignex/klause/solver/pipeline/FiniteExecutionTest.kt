@@ -9,7 +9,7 @@ import com.eignex.klause.formats.flatzinc.parseFlatZinc
 import com.eignex.klause.formats.flatzinc.prepareSourceExecution
 import com.eignex.klause.formats.flatzinc.sourceAttachment
 import com.eignex.klause.formats.flatzinc.writeFlatZincSolution
-import com.eignex.klause.formats.smtlib.SmtLib
+import com.eignex.klause.formats.smtlib.admitSmt
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
@@ -831,7 +831,7 @@ class FiniteExecutionTest {
     @Test
     fun `a mixed request with only heuristic arms should retain its resolved admission`() {
         val invocation = SourceSetup.prepare(SourceSetupRequest(
-            SmtLib.parse("(declare-const b Bool) (assert b)").source,
+            admitSmt("(declare-const b Bool) (assert b)").source,
             ExecutionOperation.SATISFY, FiniteEngine.MIXED,
         ))
         val request = SourceExecutionRequest(invocation, ExecutionOptions(
@@ -848,7 +848,7 @@ class FiniteExecutionTest {
     @Test
     fun `preparation diagnostics should have no resolved search admission`() {
         val invocation = SourceSetup.prepare(SourceSetupRequest(
-            SmtLib.parse("(declare-const b Bool) (assert b)").source,
+            admitSmt("(declare-const b Bool) (assert b)").source,
             ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK,
         ))
         val request = SourceExecutionRequest(invocation, ExecutionOptions(ExecutionOption.dryRunPresolve(true)))
@@ -863,7 +863,7 @@ class FiniteExecutionTest {
     @Test
     fun `containing cancellation before preparation should not invent a worker admission`() {
         val invocation = SourceSetup.prepare(SourceSetupRequest(
-            SmtLib.parse("(declare-const b Bool) (assert b)").source,
+            admitSmt("(declare-const b Bool) (assert b)").source,
             ExecutionOperation.SATISFY, FiniteEngine.MIXED,
         ))
         var cancelled = false

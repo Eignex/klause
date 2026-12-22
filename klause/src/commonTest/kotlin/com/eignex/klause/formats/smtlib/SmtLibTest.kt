@@ -75,7 +75,7 @@ class SmtLibTest : RuntimeInitializedTest() {
     }
 
     private fun solve(text: String): LongArray {
-        val parsed = SmtLib.parse(text)
+        val parsed = admitSmt(text)
         if (parsed.model.sourceRoute() == ProblemPipeline.EXACT_LIRA) {
             val assignment = liaSat(parsed.model)
             return LongArray(parsed.intVarNames.values.maxOrNull()?.plus(1) ?: 0) { v ->
@@ -92,7 +92,7 @@ class SmtLibTest : RuntimeInitializedTest() {
     @Test
     fun `machine equality conditions should retain difference scheduling coverage`() {
         for (sameMachine in listOf(true, false)) {
-            val parsed = SmtLib.parse(
+            val parsed = admitSmt(
                 """
                     (set-logic QF_IDL)
                     (declare-const m0 Int) (declare-const m1 Int)
@@ -123,7 +123,7 @@ class SmtLibTest : RuntimeInitializedTest() {
 
     @Test
     fun `open QF LIRA should return an exact mixed witness`() {
-        val parsed = SmtLib.parse(
+        val parsed = admitSmt(
             """
                 (set-logic QF_LIRA)
                 (declare-const x Int) (declare-const y Real)
@@ -142,7 +142,7 @@ class SmtLibTest : RuntimeInitializedTest() {
 
     @Test
     fun `open QF LIRA should retain a BigInt branch bound`() {
-        val parsed = SmtLib.parse(
+        val parsed = admitSmt(
             """
                 (set-logic QF_LIRA)
                 (declare-const x Int) (declare-const y Real)
@@ -158,7 +158,7 @@ class SmtLibTest : RuntimeInitializedTest() {
 
     @Test
     fun `open QF LRA equality should return an exact rational witness`() {
-        val parsed = SmtLib.parse(
+        val parsed = admitSmt(
             "(set-logic QF_LRA) (declare-const x Real) (assert (= x (/ 1.0 3.0))) (check-sat)",
         )
 
@@ -171,7 +171,7 @@ class SmtLibTest : RuntimeInitializedTest() {
     @Test
     fun `an integer should reject equality with a bitvector literal`() {
         val text = "(declare-const x Int) (assert (= x #xFF))"
-        assertFailsWith<UnsupportedSmtException> { SmtLib.parse(text) }
+        assertFailsWith<UnsupportedSmtException> { admitSmt(text) }
     }
 
     @Test
@@ -183,7 +183,7 @@ class SmtLibTest : RuntimeInitializedTest() {
             (assert (or (>= x 7) (>= y 7)))
             (minimize (+ x y))
         """.trimIndent()
-        val parsed = SmtLib.parse(text)
+        val parsed = admitSmt(text)
         val obj = requireNotNull(parsed.objective)
         val r = BacktrackSolver(parsed.bounded().bake()).minimize(obj.toLinearObjective(), BacktrackParams())
         assertTrue(r is MinimizeResult.Optimal, "expected Optimal, got $r")
@@ -220,7 +220,7 @@ class SmtLibTest : RuntimeInitializedTest() {
 
     @Test
     fun `a strict real interval should solve to a point strictly inside`() {
-        val parsed = SmtLib.parse(
+        val parsed = admitSmt(
             "(declare-const x Real) (assert (< x 2.5)) (assert (> x 2.4)) (check-sat)",
         )
         val r = BacktrackSolver(parsed.bounded().bake()).solve(BacktrackParams())
@@ -231,7 +231,7 @@ class SmtLibTest : RuntimeInitializedTest() {
 
     @Test
     fun `a strict boundary conflict over reals should be unsat`() {
-        val parsed = SmtLib.parse(
+        val parsed = admitSmt(
             "(declare-const x Real) (assert (< x 2.0)) (assert (>= x 2.0)) (check-sat)",
         )
         val r = BacktrackSolver(parsed.bounded().bake()).solve(BacktrackParams())
@@ -240,7 +240,7 @@ class SmtLibTest : RuntimeInitializedTest() {
 
     @Test
     fun `an open mixed integer-real model should not be materialized for CP`() {
-        val parsed = SmtLib.parse(
+        val parsed = admitSmt(
             """
             (declare-const r Real) (declare-const n Int)
             (assert (= r 2.5)) (assert (>= n 2)) (assert (<= n 2)) (assert (= n (to_int r)))
@@ -252,7 +252,7 @@ class SmtLibTest : RuntimeInitializedTest() {
 
     @Test
     fun `a fully bounded model should remain finite`() {
-        val parsed = SmtLib.parse(
+        val parsed = admitSmt(
             "(declare-fun x () Int) (assert (>= x 0)) (assert (<= x 5)) (assert (>= x 8)) (check-sat)",
         )
         assertEquals(ProblemPipeline.FINITE_CP, parsed.model.sourceRoute())
@@ -265,7 +265,7 @@ class SmtLibTest : RuntimeInitializedTest() {
     }
 
     private fun soleIntValue(text: String): BigInt {
-        val parsed = SmtLib.parse(text)
+        val parsed = admitSmt(text)
         if (parsed.model.sourceRoute() == ProblemPipeline.EXACT_LIRA) {
             return liaSat(parsed.model).ints[parsed.intVarNames.values.first()]
         }
@@ -283,7 +283,7 @@ class SmtLibTest : RuntimeInitializedTest() {
             "(assert \"unterminated",
         )
         for (text in malformed) {
-            assertFailsWith<FormatException>(text) { SmtLib.parse(text) }
+            assertFailsWith<FormatException>(text) { admitSmt(text) }
         }
     }
 
@@ -297,7 +297,7 @@ class SmtLibTest : RuntimeInitializedTest() {
             (check-sat)
         """.trimIndent() + "\n"
         fun shape(source: CharSource) =
-            SmtLib.parse(source).model.let { Triple(it.numBoolVars, it.numIntVars, it.factors.size) }
+            admitSmt(source).model.let { Triple(it.numBoolVars, it.numIntVars, it.factors.size) }
         assertEquals(shape(StringCharSource(text)), shape(perCharSource(text)))
     }
 }

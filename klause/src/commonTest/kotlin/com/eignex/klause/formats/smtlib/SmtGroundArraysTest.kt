@@ -202,7 +202,7 @@ class SmtGroundArraysTest {
 
     @Test
     fun `array integer elements should not receive scalar declaration overrides`() {
-        val source = SmtLib.parse("(declare-const a (Array Bool Int)) (assert (= (select a true) 100))", 0, 2)
+        val source = admitSmt("(declare-const a (Array Bool Int)) (assert (= (select a true) 100))", 0, 2)
 
         val model = source.reconstructModel({ true }, { "100" }, { "0.0" })
 
@@ -511,5 +511,5 @@ class SmtGroundArraysTest {
         }
     }
 
-    private fun source(script: String): SmtLibProblem = SmtLib.parse(script)
+    private fun source(script: String): SmtLibProblem = admitSmt(script)
 }

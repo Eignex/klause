@@ -23,7 +23,7 @@ import kotlin.test.assertIs
 class SmtLibDistinctTest {
     @Test
     fun `open distinct integer positions should retain one source global`() {
-        val source = SmtLib.parse("(declare-const x Int) (declare-const y Int) (assert (distinct x y x))")
+        val source = admitSmt("(declare-const x Int) (declare-const y Int) (assert (distinct x y x))")
 
         val relation = assertIs<AllDifferent>(source.model.factors.single())
 
@@ -33,7 +33,7 @@ class SmtLibDistinctTest {
 
     @Test
     fun `repeated asserted integer positions should reject every finite point`() {
-        val source = SmtLib.parse("(declare-const x Int) (assert (<= 0 x 1)) (assert (distinct x x))")
+        val source = admitSmt("(declare-const x Int) (assert (<= 0 x 1)) (assert (distinct x x))")
 
         val result = BacktrackSolver(source.model.bake()).solve()
 
@@ -42,7 +42,7 @@ class SmtLibDistinctTest {
 
     @Test
     fun `asserted Boolean distinct should retain literal complements without integer channels`() {
-        val source = SmtLib.parse("(declare-const b Bool) (declare-const c Bool) (assert (distinct b (not c)))")
+        val source = admitSmt("(declare-const b Bool) (declare-const c Bool) (assert (distinct b (not c)))")
 
         val points = BacktrackSolver(source.model.bake()).enumerate().map {
             it.boolValue(source.boolVarNames.getValue("b")) to it.boolValue(source.boolVarNames.getValue("c"))
@@ -55,7 +55,7 @@ class SmtLibDistinctTest {
 
     @Test
     fun `a false distinct reifier should require an original affine collision`() {
-        val source = SmtLib.parse("(declare-const x Int) (declare-const y Int) " +
+        val source = admitSmt("(declare-const x Int) (declare-const y Int) " +
             "(assert (<= 0 x 1)) (assert (<= 0 y 1)) (assert (not (distinct (+ x 1) y)))")
 
         val points = BacktrackSolver(source.model.bake()).enumerate().map {
@@ -68,7 +68,7 @@ class SmtLibDistinctTest {
 
     @Test
     fun `three Boolean distinct operands should refute the original pigeonhole constraint`() {
-        val source = SmtLib.parse("(declare-const a Bool) (declare-const b Bool) (declare-const c Bool) " +
+        val source = admitSmt("(declare-const a Bool) (declare-const b Bool) (declare-const c Bool) " +
             "(assert (distinct a b c))")
 
         val result = BacktrackSolver(source.model.bake()).solve()
@@ -79,7 +79,7 @@ class SmtLibDistinctTest {
 
     @Test
     fun `false real distinct should retain an exact rational collision`() {
-        val source = SmtLib.parse("(declare-const x Real) (assert (not (distinct x (/ 1 3))))")
+        val source = admitSmt("(declare-const x Real) (assert (not (distinct x (/ 1 3))))")
 
         val result = BacktrackSolver.source(source.model).solve()
 
@@ -90,7 +90,7 @@ class SmtLibDistinctTest {
 
     @Test
     fun `mixed distinct operands should keep integer and real coordinate namespaces`() {
-        val source = SmtLib.parse("(declare-const i Int) (declare-const x Real) " +
+        val source = admitSmt("(declare-const i Int) (declare-const x Real) " +
             "(assert (= i 0)) (assert (= x 1.0)) (assert (distinct i x))")
 
         val result = BacktrackSolver.source(source.model).solve()
@@ -104,7 +104,7 @@ class SmtLibDistinctTest {
     @Test
     fun `wide affine distinct coefficients should retain their original integer coordinates`() {
         val coefficient = "100000000000000000000000000000000000001"
-        val source = SmtLib.parse("(declare-const x Int) (declare-const y Int) " +
+        val source = admitSmt("(declare-const x Int) (declare-const y Int) " +
             "(assert (distinct (* $coefficient x) (* $coefficient y)))")
 
         val relation = source.model.factors.filterIsInstance<AllDifferent>().single { it.isAffine }
@@ -138,7 +138,7 @@ class SmtLibDistinctTest {
 
     @Test
     fun `negated function distinct should retain invalid logarithm domains`() {
-        val input = SmtLib.parse("(assert (not (distinct (log 0) (log 0))))")
+        val input = admitSmt("(assert (not (distinct (log 0) (log 0))))")
         val source = assertIs<TranscendentalProblem>(input.source.originalSource)
 
         val result = OpenTheoryPipeline.execute(source.pipelineRequest(), engine = FiniteEngine.BACKTRACK).result
@@ -148,7 +148,7 @@ class SmtLibDistinctTest {
 
     @Test
     fun `a true alternative should retain all function distinct operand domains`() {
-        val input = SmtLib.parse("(assert (or true (distinct (log 0) (log 0))))")
+        val input = admitSmt("(assert (or true (distinct (log 0) (log 0))))")
         val source = assertIs<TranscendentalProblem>(input.source.originalSource)
 
         val result = OpenTheoryPipeline.execute(source.pipelineRequest(), engine = FiniteEngine.BACKTRACK).result
@@ -158,7 +158,7 @@ class SmtLibDistinctTest {
 
     @Test
     fun `an unused Boolean distinct binding should retain its function operand domains`() {
-        val input = SmtLib.parse("(assert (let ((d (distinct (log 0) (log 0)))) true))")
+        val input = admitSmt("(assert (let ((d (distinct (log 0) (log 0)))) true))")
         val source = assertIs<TranscendentalProblem>(input.source.originalSource)
 
         val result = OpenTheoryPipeline.execute(source.pipelineRequest(), engine = FiniteEngine.BACKTRACK).result

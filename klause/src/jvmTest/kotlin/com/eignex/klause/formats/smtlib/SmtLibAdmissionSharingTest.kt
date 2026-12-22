@@ -39,7 +39,7 @@ class SmtLibAdmissionSharingTest(private val sort: String, private val helper: B
             append(')')
         }
 
-        val model = SmtLib.parse(text).model
+        val model = admitSmt(text).model
 
         assertTrue(model.numBoolVars <= levels * 8 + 2,
             "Shared scalar source created ${model.numBoolVars} Boolean variables")

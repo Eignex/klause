@@ -7,10 +7,12 @@ import com.eignex.klause.bench.report.Reports
 import com.eignex.klause.bench.source.CorpusFetcher
 import com.eignex.klause.bench.source.CorpusFiles
 import com.eignex.klause.formats.smtlib.SmtLib
+import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.solver.pipeline.ExecutionOperation
 import com.eignex.klause.solver.pipeline.FiniteEngine
 import com.eignex.klause.solver.pipeline.OpenTheoryPipeline
 import com.eignex.klause.solver.pipeline.PlannedSearch
+import com.eignex.klause.solver.pipeline.SourceAttachment
 import com.eignex.klause.solver.pipeline.SourceProblemRoute
 import com.eignex.klause.solver.pipeline.SourceSetup
 import com.eignex.klause.solver.pipeline.SourceSetupRequest
@@ -55,10 +57,11 @@ internal object ExactFeasibilityCapture {
         out.resolve("source.smt2").writeBytes(bytes)
         Reports.writeJson(out.resolve("provenance.json").path, InstalledBuild.reference)
         val stop = ExecutionControl.after(10_000.milliseconds)
-        val compiled = SmtLib.parse(bytes.decodeToString(), cancellation = stop)
-        require(compiled.objective == null)
+        val document = SmtLib.parse(bytes.decodeToString())
+        require(document.embeddedObjectiveSense == null)
         val invocation = SourceSetup.prepare(SourceSetupRequest(
-            compiled.source, ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK, cancellation = stop,
+            SourceAttachment(document, ProblemSettings()), ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK,
+            cancellation = stop,
         ))
         val request = (invocation.route as? SourceProblemRoute.OpenTheory)?.request
             ?: error("source did not select exact linear execution")

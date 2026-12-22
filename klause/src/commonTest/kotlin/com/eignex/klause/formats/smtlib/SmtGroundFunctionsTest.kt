@@ -17,7 +17,7 @@ import kotlin.test.assertTrue
 class SmtGroundFunctionsTest : RuntimeInitializedTest() {
     @Test
     fun `alias formals do not replace lexically captured free sorts`() {
-        val parsed = SmtLib.parse("""
+        val parsed = admitSmt("""
             (declare-sort U 0)
             (define-sort Captured () U)
             (define-sort Alias (U) Captured)
@@ -36,7 +36,7 @@ class SmtGroundFunctionsTest : RuntimeInitializedTest() {
 
     @Test
     fun `shadowing alias parameters preserve equality with captured source sorts`() {
-        val parsed = SmtLib.parse("""
+        val parsed = admitSmt("""
             (declare-sort U 0)
             (define-sort Captured () U)
             (define-sort Alias (U) Captured)
@@ -53,7 +53,7 @@ class SmtGroundFunctionsTest : RuntimeInitializedTest() {
     @Test
     fun `shadowing alias parameters cannot admit numeric terms at captured free sorts`() {
         assertFailsWith<UnsupportedSmtException> {
-            SmtLib.parse("""
+            admitSmt("""
                 (declare-sort U 0)
                 (define-sort Captured () U)
                 (define-sort Alias (U) Captured)
@@ -65,7 +65,7 @@ class SmtGroundFunctionsTest : RuntimeInitializedTest() {
 
     @Test
     fun `quoted underscore sort constructors retain their declared rank`() {
-        val parsed = SmtLib.parse("""
+        val parsed = admitSmt("""
             (declare-sort |_| 1)
             (declare-const x (|_| Int))
             (assert (= x x))
@@ -78,7 +78,7 @@ class SmtGroundFunctionsTest : RuntimeInitializedTest() {
 
     @Test
     fun `quoted grammar words remain ordinary declared function symbols`() {
-        val parsed = SmtLib.parse("""
+        val parsed = admitSmt("""
             (declare-fun |let| (Bool) Bool)
             (define-fun |as| ((x Bool)) Bool (|let| x))
             (assert (|as| true))
@@ -92,7 +92,7 @@ class SmtGroundFunctionsTest : RuntimeInitializedTest() {
 
     @Test
     fun `quoted Core constants and sorts retain interpreted meaning`() {
-        val parsed = SmtLib.parse("""
+        val parsed = admitSmt("""
             (declare-const word (_ BitVec 1))
             (declare-const flag |Bool|)
             (declare-const n |Int|)
@@ -123,7 +123,7 @@ class SmtGroundFunctionsTest : RuntimeInitializedTest() {
         )
 
         for (text in cases) {
-            val parsed = SmtLib.parse(text)
+            val parsed = admitSmt(text)
             val result = BacktrackSolver.source(parsed.model).solve()
 
             assertIs<OpenTheoryResult.Unsat>(result, text)
@@ -132,7 +132,7 @@ class SmtGroundFunctionsTest : RuntimeInitializedTest() {
 
     @Test
     fun `finite function lookups preserve congruence through nested applications`() {
-        val parsed = SmtLib.parse("""
+        val parsed = admitSmt("""
             (declare-sort U 0)
             (declare-const a U)
             (declare-const b U)
@@ -152,7 +152,7 @@ class SmtGroundFunctionsTest : RuntimeInitializedTest() {
 
     @Test
     fun `congruence includes arguments outside proven finite coverage`() {
-        val parsed = SmtLib.parse("""
+        val parsed = admitSmt("""
             (declare-sort U 0)
             (declare-const a U)
             (declare-const b U)
@@ -176,7 +176,7 @@ class SmtGroundFunctionsTest : RuntimeInitializedTest() {
 
     @Test
     fun `finite function lookups keep integer bounds closed`() {
-        val parsed = SmtLib.parse("""
+        val parsed = admitSmt("""
             (declare-sort U 0)
             (declare-const a U)
             (declare-const b U)
@@ -219,7 +219,7 @@ class SmtGroundFunctionsTest : RuntimeInitializedTest() {
 
     @Test
     fun `interpreted integer arguments and results retain arbitrary precision`() {
-        val parsed = SmtLib.parse("""
+        val parsed = admitSmt("""
             (declare-const x Int)
             (declare-fun f (Int) Int)
             (assert (= x 1000000000000000000000000000000))
@@ -236,7 +236,7 @@ class SmtGroundFunctionsTest : RuntimeInitializedTest() {
 
     @Test
     fun `integer coordinates retain real ranks in function arguments`() {
-        val parsed = SmtLib.parse("""
+        val parsed = admitSmt("""
             (declare-const n Int)
             (declare-fun f (Real) Bool)
             (assert (= n 3))
@@ -254,7 +254,7 @@ class SmtGroundFunctionsTest : RuntimeInitializedTest() {
 
     @Test
     fun `congruence uses exact arithmetic equality of arguments`() {
-        val parsed = SmtLib.parse("""
+        val parsed = admitSmt("""
             (declare-fun f (Real Int Bool) Int)
             (assert (distinct (f 0.5 (+ 1 1) (not false)) (f (/ 1 2) 2 true)))
         """.trimIndent())
@@ -266,7 +266,7 @@ class SmtGroundFunctionsTest : RuntimeInitializedTest() {
 
     @Test
     fun `free sort witnesses reconstruct typed total functions`() {
-        val parsed = SmtLib.parse("""
+        val parsed = admitSmt("""
             (declare-sort U 0)
             (declare-const a U)
             (declare-const b U)
@@ -290,7 +290,7 @@ class SmtGroundFunctionsTest : RuntimeInitializedTest() {
 
     @Test
     fun `free sort identities do not appear in public integer name maps`() {
-        val parsed = SmtLib.parse("(declare-sort U 0) (declare-const a U) (declare-const n Int)")
+        val parsed = admitSmt("(declare-sort U 0) (declare-const a U) (declare-const n Int)")
 
         assertEquals(setOf("n"), parsed.intVarNames.keys)
         assertTrue(parsed.boolVarNames.isEmpty())
@@ -299,7 +299,7 @@ class SmtGroundFunctionsTest : RuntimeInitializedTest() {
 
     @Test
     fun `unused functions have source typed defaults`() {
-        val parsed = SmtLib.parse("(declare-sort U 0) (declare-fun f (Int) U)")
+        val parsed = admitSmt("(declare-sort U 0) (declare-fun f (Int) U)")
 
         val result = BacktrackSolver.source(parsed.model).solve()
 
@@ -312,7 +312,7 @@ class SmtGroundFunctionsTest : RuntimeInitializedTest() {
 
     @Test
     fun `ground function defaults remain coherent across independent retained interpretations`() {
-        val parsed = SmtLib.parse("""
+        val parsed = admitSmt("""
             (declare-fun f (Bool) Bool)
             (declare-fun g (Bool) Bool)
             (define-sort Flag () Bool)
@@ -337,7 +337,7 @@ class SmtGroundFunctionsTest : RuntimeInitializedTest() {
 
     @Test
     fun `macro expansion and parallel lets preserve their lexical bindings`() {
-        val parsed = SmtLib.parse("""
+        val parsed = admitSmt("""
             (declare-sort U 0)
             (declare-const a U)
             (declare-const b U)
@@ -354,7 +354,7 @@ class SmtGroundFunctionsTest : RuntimeInitializedTest() {
 
     @Test
     fun `function arguments can use zero arity declarations and qualified constants`() {
-        val parsed = SmtLib.parse("""
+        val parsed = admitSmt("""
             (declare-sort U 0)
             (declare-fun a () U)
             (declare-fun f (U) U)
@@ -390,7 +390,7 @@ class SmtGroundFunctionsTest : RuntimeInitializedTest() {
 
     @Test
     fun `quoted numeral symbols remain distinct from numeric arguments`() {
-        val parsed = SmtLib.parse("""
+        val parsed = admitSmt("""
             (declare-const |0| Int)
             (declare-fun f (Int) Int)
             (assert (= |0| 2))
@@ -404,7 +404,7 @@ class SmtGroundFunctionsTest : RuntimeInitializedTest() {
 
     @Test
     fun `integer declaration overrides do not constrain function results or free identities`() {
-        val parsed = SmtLib.parse("""
+        val parsed = admitSmt("""
             (declare-sort U 0)
             (declare-const a U)
             (declare-const b U)
@@ -429,7 +429,7 @@ class SmtGroundFunctionsTest : RuntimeInitializedTest() {
 
         for (assertion in cases) {
             assertFailsWith<UnsupportedSmtException> {
-                SmtLib.parse("(declare-sort U 0) (declare-sort V 0) " +
+                admitSmt("(declare-sort U 0) (declare-sort V 0) " +
                     "(declare-const a U) (declare-const b V) (declare-fun f (U) U) $assertion")
             }
         }
@@ -437,7 +437,7 @@ class SmtGroundFunctionsTest : RuntimeInitializedTest() {
 
     @Test
     fun `sort aliases substitute their parameters simultaneously`() {
-        val parsed = SmtLib.parse("""
+        val parsed = admitSmt("""
             (declare-sort U 0)
             (declare-sort V 0)
             (define-sort First (A B) A)
@@ -455,7 +455,7 @@ class SmtGroundFunctionsTest : RuntimeInitializedTest() {
 
     @Test
     fun `sort aliases preserve interpreted scalar declarations`() {
-        val parsed = SmtLib.parse("""
+        val parsed = admitSmt("""
             (define-sort Count () Int)
             (declare-const n Count)
             (assert (= n 1000000000000000000000000000000))
@@ -471,12 +471,12 @@ class SmtGroundFunctionsTest : RuntimeInitializedTest() {
     fun `sort aliases cannot refer to themselves or later declarations`() {
         val cases = listOf("(define-sort A () A)", "(define-sort A () B) (declare-sort B 0)")
 
-        for (text in cases) assertFailsWith<UnsupportedSmtException> { SmtLib.parse(text) }
+        for (text in cases) assertFailsWith<UnsupportedSmtException> { admitSmt(text) }
     }
 
     @Test
     fun `result qualifications check source types without coercion`() {
-        val parsed = SmtLib.parse("""
+        val parsed = admitSmt("""
             (declare-sort U 0)
             (declare-const a U)
             (declare-fun f (U) U)
@@ -491,7 +491,7 @@ class SmtGroundFunctionsTest : RuntimeInitializedTest() {
     @Test
     fun `qualifying a user function does not cast its result`() {
         assertFailsWith<UnsupportedSmtException> {
-            SmtLib.parse("(declare-fun f (Int) Int) (assert (= ((as f Real) 1) 1.0))")
+            admitSmt("(declare-fun f (Int) Int) (assert (= ((as f Real) 1) 1.0))")
         }
     }
 
@@ -502,7 +502,7 @@ class SmtGroundFunctionsTest : RuntimeInitializedTest() {
         val applications = (0..40).joinToString(" ") { "(assert (= (f $it) $it))" }
 
         assertFailsWith<CancellationException> {
-            SmtLib.parse("(declare-fun f (Int) Int) $applications", cancellation = cancellation)
+            admitSmt("(declare-fun f (Int) Int) $applications", cancellation = cancellation)
         }
         assertTrue(work >= 100)
     }

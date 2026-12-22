@@ -22,7 +22,7 @@ import kotlin.test.assertTrue
 class SmtLibAffineRealTablesTest {
     @Test
     fun `a complete affine table links its scalar Boolean channels without rounding`() {
-        val source = SmtLib.parse(
+        val source = admitSmt(
             """
             (declare-const a Bool) (declare-const b Bool)
             (declare-const x Real) (declare-const y Real) (declare-const t Real)
@@ -51,7 +51,7 @@ class SmtLibAffineRealTablesTest {
     fun `every original affine table branch retains its witness`() {
         for ((a, b, expected) in listOf(Triple(false, false, "5"), Triple(true, false, "7"),
             Triple(false, true, "8"), Triple(true, true, "10"))) {
-            val source = SmtLib.parse(
+            val source = admitSmt(
                 """
                 (declare-const a Bool) (declare-const b Bool)
                 (declare-const x Real) (declare-const y Real) (declare-const t Real)
@@ -76,7 +76,7 @@ class SmtLibAffineRealTablesTest {
     fun `a missing conflicting or nonlinear table entry withholds the affine relation`() {
         for (last in listOf("", "(assert (=> (and a b) (= t 11)))",
             "(assert (=> (and a b) (= t 10))) (assert (=> (and a b) (= t 12)))")) {
-            val source = SmtLib.parse(
+            val source = admitSmt(
                 """
                 (declare-const a Bool) (declare-const b Bool)
                 (declare-const x Real) (declare-const y Real) (declare-const t Real)
@@ -98,7 +98,7 @@ class SmtLibAffineRealTablesTest {
 
     @Test
     fun `a complete table without every scalar channel supplies no affine relation`() {
-        val source = SmtLib.parse(
+        val source = admitSmt(
             """
             (declare-const a Bool) (declare-const b Bool)
             (declare-const x Real) (declare-const t Real)
@@ -118,7 +118,7 @@ class SmtLibAffineRealTablesTest {
 
     @Test
     fun `nested source conjunctions and shared equality bindings retain complete table coverage`() {
-        val source = SmtLib.parse(
+        val source = admitSmt(
             """
             (declare-const a Bool) (declare-const b Bool)
             (declare-const x Real) (declare-const y Real) (declare-const t Real)
@@ -142,7 +142,7 @@ class SmtLibAffineRealTablesTest {
 
     @Test
     fun `a source arithmetic predicate cannot masquerade as a declared Boolean table input`() {
-        val source = SmtLib.parse(
+        val source = admitSmt(
             """
             (declare-const a Bool) (declare-const z Real)
             (declare-const x Real) (declare-const y Real) (declare-const t Real)
@@ -271,7 +271,7 @@ class SmtLibAffineRealTablesTest {
 
     @Test
     fun `channel endpoint differences remain exact beyond a signed word`() {
-        val source = SmtLib.parse(
+        val source = admitSmt(
             """
             (declare-const a Bool) (declare-const b Bool)
             (declare-const x Real) (declare-const y Real) (declare-const t Real)

@@ -1,7 +1,7 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.backtrack.NodeBudget
-import com.eignex.klause.formats.smtlib.SmtLib
+import com.eignex.klause.formats.smtlib.admitSmt
 import com.eignex.klause.ir.LinearSourceObjective
 import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.LinearSourceTerm
@@ -39,7 +39,7 @@ class SourceExecutionControlsTest {
             override fun isCancelled() = current()
             override fun deadline() = current.deadline()
         }
-        val source = SmtLib.parse("(declare-const x Real) (declare-const y Real) (assert (<= (+ x y) 1))").source
+        val source = admitSmt("(declare-const x Real) (declare-const y Real) (assert (<= (+ x y) 1))").source
         val invocation = SourceSetup.prepare(
             SourceSetupRequest(source, ExecutionOperation.SATISFY, FiniteEngine.MIXED, cancellation = stop),
         )
@@ -55,7 +55,7 @@ class SourceExecutionControlsTest {
     fun `source binding should retain an independent earlier timeout`() {
         val clock = TestTimeSource()
         val stop = ExecutionControl.until(clock.markNow() + 3.seconds)
-        val source = SmtLib.parse("(declare-const x Real) (declare-const y Real) (assert (<= (+ x y) 1))").source
+        val source = admitSmt("(declare-const x Real) (declare-const y Real) (assert (<= (+ x y) 1))").source
         val invocation = SourceSetup.prepare(
             SourceSetupRequest(source, ExecutionOperation.SATISFY, FiniteEngine.MIXED, cancellation = stop),
         )
@@ -70,7 +70,7 @@ class SourceExecutionControlsTest {
     fun `resolved native controls should retain the captured invocation stop`() {
         var stopped = false
         val cancellation = ExecutionControl { stopped }
-        val source = SmtLib.parse("(declare-const x Real) (declare-const y Real) (assert (<= (+ x y) 1))").source
+        val source = admitSmt("(declare-const x Real) (declare-const y Real) (assert (<= (+ x y) 1))").source
         val invocation = SourceSetup.prepare(
             SourceSetupRequest(
                 source, ExecutionOperation.SATISFY, FiniteEngine.MIXED, cancellation = cancellation,
@@ -85,7 +85,7 @@ class SourceExecutionControlsTest {
 
     @Test
     fun `incremental linear control should bind to ordinary source execution`() {
-        val parsed = SmtLib.parse("(declare-const x Real) (declare-const y Real) " +
+        val parsed = admitSmt("(declare-const x Real) (declare-const y Real) " +
             "(assert (<= (+ (* 2 x) (* 3 y)) 1))")
         val invocation = SourceSetup.prepare(SourceSetupRequest(parsed.source,
             ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK))
@@ -139,7 +139,7 @@ class SourceExecutionControlsTest {
 
     @Test
     fun `finite execution should reject limits without an applicable companion`() {
-        val source = SmtLib.parse("(declare-const b Bool) (assert b)").source
+        val source = admitSmt("(declare-const b Bool) (assert b)").source
         val invocation = SourceSetup.prepare(SourceSetupRequest(source, ExecutionOperation.SATISFY, FiniteEngine.MIXED))
         for (pair in listOf("max-flips=1", "max-instructions=1", "alns-iterations=1", "source-lp-operations=4",
             "source-cuts=false")) {
@@ -195,7 +195,7 @@ class SourceExecutionControlsTest {
 
     @Test
     fun `incremental linear control should leave finite source solving available`() {
-        val source = SmtLib.parse("(declare-const b Bool) (assert b)").source
+        val source = admitSmt("(declare-const b Bool) (assert b)").source
         for (engine in listOf(FiniteEngine.FIXED, FiniteEngine.BACKTRACK, FiniteEngine.MIXED)) {
             for (enabled in listOf(false, true)) {
                 for (applicationFactory in listOf(false, true)) {
@@ -218,7 +218,7 @@ class SourceExecutionControlsTest {
     @Test
     fun `finite source execution should reject malformed incremental linear controls`() {
         val invocation = SourceSetup.prepare(SourceSetupRequest(
-            SmtLib.parse("(declare-const b Bool) (assert b)").source,
+            admitSmt("(declare-const b Bool) (assert b)").source,
             ExecutionOperation.SATISFY, FiniteEngine.MIXED,
         ))
 
@@ -255,11 +255,11 @@ class SourceExecutionControlsTest {
                 LinearSourceProblem(listOf(LinearSourceVariable("x", true)), emptyList()),
                 ProblemSettings(),
             ) to SourceExecutionKind.LINEAR,
-            SmtLib.parse("(declare-const x Real) (assert (> x 0))").source to SourceExecutionKind.LINEAR,
-            SmtLib.parse("(declare-const x Real) (assert (= (* x x) 2))").source to SourceExecutionKind.POLYNOMIAL,
-            SmtLib.parse("(declare-const x Int) (assert (= (* x x) 2))").source to
+            admitSmt("(declare-const x Real) (assert (> x 0))").source to SourceExecutionKind.LINEAR,
+            admitSmt("(declare-const x Real) (assert (= (* x x) 2))").source to SourceExecutionKind.POLYNOMIAL,
+            admitSmt("(declare-const x Int) (assert (= (* x x) 2))").source to
                 SourceExecutionKind.NONLINEAR_INTEGER,
-            SmtLib.parse("(declare-const x Real) (assert (= (sin x) 0))").source to SourceExecutionKind.FUNCTIONS,
+            admitSmt("(declare-const x Real) (assert (= (sin x) 0))").source to SourceExecutionKind.FUNCTIONS,
         )
         for ((source, expectedKind) in cases) {
             for (enabled in listOf(false, true)) {
@@ -312,7 +312,7 @@ class SourceExecutionControlsTest {
             "(declare-const x Real) (assert (= (* x x) 2))",
             "(declare-const x Int) (assert (= (* x x) 2))",
             "(declare-const x Real) (assert (= (sin x) 0))",
-        ).map { SmtLib.parse(it).source } + SourceAttachment(
+        ).map { admitSmt(it).source } + SourceAttachment(
             LinearSourceProblem(listOf(LinearSourceVariable("x", true)), emptyList()), ProblemSettings(),
         )
         val budget = NodeBudget(3)
@@ -336,7 +336,7 @@ class SourceExecutionControlsTest {
 
     @Test
     fun `source options should keep node and native arithmetic allowances independent`() {
-        val source = SmtLib.parse("(declare-const x Real) (assert (> x 0))").source
+        val source = admitSmt("(declare-const x Real) (assert (> x 0))").source
         val invocation = SourceSetup.prepare(SourceSetupRequest(
             source, ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK,
         ))
@@ -354,7 +354,7 @@ class SourceExecutionControlsTest {
 
     @Test
     fun `native source unlimited limits should preserve their native sentinels`() {
-        val source = SmtLib.parse("(declare-const x Int) (assert (= (* x x) 2))").source
+        val source = admitSmt("(declare-const x Int) (assert (= (* x x) 2))").source
         val invocation = SourceSetup.prepare(SourceSetupRequest(
             source, ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK,
         ))
@@ -373,7 +373,7 @@ class SourceExecutionControlsTest {
 
     @Test
     fun `source native zero work should stop arithmetic without spending the node ledger`() {
-        val source = SmtLib.parse("(declare-const x Real) (assert (= (* x x) 2))").source
+        val source = admitSmt("(declare-const x Real) (assert (= (* x x) 2))").source
         val invocation = SourceSetup.prepare(SourceSetupRequest(
             source, ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK,
         ))
@@ -389,7 +389,7 @@ class SourceExecutionControlsTest {
 
     @Test
     fun `source option seeds should bind the same default and override to every strategy`() {
-        val source = SmtLib.parse("(declare-const x Real) (assert (= (* x x) 2))").source
+        val source = admitSmt("(declare-const x Real) (assert (= (* x x) 2))").source
         for ((options, fallback, expected) in listOf(
             Triple(ExecutionOptions(), null, 0L),
             Triple(ExecutionOptions(), 19L, 19L),
@@ -409,7 +409,7 @@ class SourceExecutionControlsTest {
 
     @Test
     fun `source options should reject conflicting containing allowances`() {
-        val source = SmtLib.parse("(declare-const x Real) (assert (> x 0))").source
+        val source = admitSmt("(declare-const x Real) (assert (> x 0))").source
         val invocation = SourceSetup.prepare(SourceSetupRequest(
             source, ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK,
         ))
@@ -428,7 +428,7 @@ class SourceExecutionControlsTest {
 
     @Test
     fun `a finite application factory should not replace the containing node ledger`() {
-        val source = SmtLib.parse("(declare-const b Bool) (assert b)").source
+        val source = admitSmt("(declare-const b Bool) (assert b)").source
         val invocation = SourceSetup.prepare(SourceSetupRequest(
             source, ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK,
         ))
@@ -452,7 +452,7 @@ class SourceExecutionControlsTest {
             "(declare-const x Real) (assert (= (sin x) 0))",
         )) {
             val invocation = SourceSetup.prepare(SourceSetupRequest(
-                SmtLib.parse(text).source,
+                admitSmt(text).source,
                 ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK,
             ))
 
@@ -466,7 +466,7 @@ class SourceExecutionControlsTest {
 
     @Test
     fun `default finite source controls should retain the selected engine and containing allowance`() {
-        val source = SmtLib.parse("(declare-const b Bool) (assert b)").source
+        val source = admitSmt("(declare-const b Bool) (assert b)").source
         for (engine in FiniteEngine.entries) {
             val invocation = SourceSetup.prepare(SourceSetupRequest(source, ExecutionOperation.SATISFY, engine))
             val budget = NodeBudget(4)
@@ -489,7 +489,7 @@ class SourceExecutionControlsTest {
         ))
 
         val invocation = SourceSetup.prepare(SourceSetupRequest(
-            SmtLib.parse("(declare-const x Real) (assert (= (* x x) 2))").source,
+            admitSmt("(declare-const x Real) (assert (= (* x x) 2))").source,
             ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK,
         ))
         val params = SourceExecutionRequest(invocation, options, randomSeed = 17).polynomial.strategy
@@ -507,7 +507,7 @@ class SourceExecutionControlsTest {
         val options = ExecutionOptions.parse(listOf("nia-candidates=7", "nia-moves=11", "nra-work-limit=128"))
 
         val invocation = SourceSetup.prepare(SourceSetupRequest(
-            SmtLib.parse("(declare-const x Int) (assert (= (* x x) 2))").source,
+            admitSmt("(declare-const x Int) (assert (= (* x x) 2))").source,
             ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK,
         ))
         val params = assertNotNull(SourceExecutionRequest(invocation, options).nonlinearInteger)

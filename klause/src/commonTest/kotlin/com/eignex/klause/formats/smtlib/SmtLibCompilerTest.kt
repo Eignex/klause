@@ -13,7 +13,7 @@ class SmtLibCompilerTest {
     @Test
     fun `a duplicate declaration should be rejected`() {
         val error = assertFailsWith<UnsupportedSmtException> {
-            SmtLib.parse("(declare-const x Int) (declare-const x Bool)")
+            admitSmt("(declare-const x Int) (declare-const x Bool)")
         }
 
         assertTrue(error.message!!.contains("duplicate declaration of 'x'"))
@@ -22,7 +22,7 @@ class SmtLibCompilerTest {
     @Test
     fun `a malformed ite should report a format error`() {
         val error = assertFailsWith<UnsupportedSmtException> {
-            SmtLib.parse("(declare-const x Int) (assert (= x (ite true 1)))")
+            admitSmt("(declare-const x Int) (assert (= x (ite true 1)))")
         }
 
         assertTrue(error.message!!.contains("ite"))
@@ -31,7 +31,7 @@ class SmtLibCompilerTest {
     @Test
     fun `a macro should reject unsupported parameter sorts`() {
         val error = assertFailsWith<UnsupportedSmtException> {
-            SmtLib.parse("(define-fun f ((x BitVec)) Int x)")
+            admitSmt("(define-fun f ((x BitVec)) Int x)")
         }
 
         assertTrue(error.message!!.contains("unsupported sort 'BitVec'"))
@@ -39,7 +39,7 @@ class SmtLibCompilerTest {
 
     @Test
     fun `a let-bound distinct should reject equal values`() {
-        val parsed = SmtLib.parse(
+        val parsed = admitSmt(
             """
                 (set-logic QF_LIA)
                 (declare-fun x () Int)

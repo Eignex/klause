@@ -1,6 +1,7 @@
 package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.lowering.PolynomialSourceInterrupted
+import com.eignex.klause.lowering.PolynomialSourceRepresentationDeclined
 import com.eignex.klause.util.ExecutionControl
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -283,6 +284,13 @@ class SmtLibSession private constructor(
             channels.regular(smtSessionError(error.message.orEmpty()))
         } catch (error: IllegalArgumentException) {
             channels.regular(smtSessionError(error.message ?: "invalid command"))
+        } catch (error: PolynomialSourceRepresentationDeclined) {
+            if (commandName in setOf("check-sat", "check-sat-assuming")) {
+                result = SmtSessionResult("unknown", reasonUnknown = error.message ?: "representation declined")
+                channels.regular("unknown")
+            } else {
+                channels.regular(smtSessionError(error.message ?: "representation declined"))
+            }
         } catch (error: PolynomialSourceInterrupted) {
             val cancellationError = CancellationException("SMT command processing interrupted")
             cancellationError.addSuppressed(error)
@@ -676,7 +684,7 @@ class SmtLibSession private constructor(
         ): SmtLibSession = SmtLibSession(
             respond, cancellation, diagnostic, openAppend, version, authors, defaultSessionValidate,
         ) { commands ->
-            solveSmtRecursiveCommands(commands, { solve(SmtSessionSnapshot(it, cancellation)) }, cancellation)
+            solveSmtRecursiveCommands(commands, { solve(SmtSessionSnapshot(it)) }, cancellation)
         }
 
         private val START_OPTIONS = setOf(":produce-models", ":produce-assertions", ":produce-assignments",

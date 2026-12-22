@@ -1,6 +1,6 @@
 package com.eignex.klause.solver.pipeline
 
-import com.eignex.klause.formats.smtlib.SmtLib
+import com.eignex.klause.formats.smtlib.admitSmt
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
 import com.eignex.klause.formats.smtlib.realSource
 import com.eignex.klause.ir.BoundOverride
@@ -16,7 +16,7 @@ import kotlin.test.assertSame
 class NativeExecutionSemanticsTest {
     @Test
     fun `polynomial execution should retain effective real defaults after cancellation`() {
-        val source = SmtLib.parse(
+        val source = admitSmt(
             "(declare-const x Real) (assert (= (* x x) 1))",
             semanticOverrides = SemanticOverrides(undeclaredReals = BoundsOverride(
                 upper = BoundOverride.Value(SemanticRational.ONE),

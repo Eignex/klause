@@ -2,7 +2,6 @@ package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.config.DEFAULT_UNBOUNDED_INT_HI
 import com.eignex.klause.config.DEFAULT_UNBOUNDED_INT_LO
-import com.eignex.klause.config.KlauseConfig
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.LinearObjectiveSpec
 import com.eignex.klause.ir.ObjectiveSense
@@ -12,14 +11,32 @@ import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SourceSemanticsOwner
 import com.eignex.klause.solver.Sample
+import com.eignex.klause.solver.pipeline.DeferredSource
+import com.eignex.klause.solver.pipeline.DeferredSourceOutcome
 import com.eignex.klause.solver.pipeline.OpenTheoryAssignment
 import com.eignex.klause.solver.pipeline.SourceAttachment
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.io.CharSource
 import com.eignex.util.io.StringCharSource
-import kotlin.coroutines.cancellation.CancellationException
 
-/** An SMT-LIB source decoded and lowered into klause's representation. */
+/** Parsed SMT-LIB commands awaiting budgeted reduction and lowering into a solver source. */
+class SmtLibDocument internal constructor(
+    private val commands: List<SExpr>,
+    private val unboundedIntLo: Long,
+    private val unboundedIntHi: Long,
+    override val semantics: EffectiveSourceSemantics,
+    override val embeddedObjectiveSense: ObjectiveSense?,
+) : DeferredSource {
+    override fun prepare(
+        settings: ProblemSettings,
+        cancellation: ExecutionControl,
+        boundCancellation: ExecutionControl,
+    ): DeferredSourceOutcome = prepareSmtDocument(
+        commands, unboundedIntLo, unboundedIntHi, settings, cancellation, boundCancellation, semantics,
+    )
+}
+
+/** An SMT-LIB source lowered into klause's representation and model reconstruction recipes. */
 data class SmtLibProblem(
     /** Original engine-neutral source and its captured interpretation and settings. */
     val source: SourceAttachment,
@@ -86,56 +103,58 @@ data class SmtLibProblem(
     ) : this(SourceAttachment(model), objective, intVarNames, boolVarNames, realVarNames, sense)
 }
 
-/** SMT-LIB source admission with exact declarations and captured caller defaults. */
+/** Deadline-free SMT-LIB command parsing into an immutable [SmtLibDocument]. */
 object SmtLib {
-    /** Admit [text] as one source for the shared setup pipeline. */
+    /** Parse [text] into an immutable [SmtLibDocument] for the shared preparation pipeline. */
     fun parse(
         text: String,
         unboundedIntLo: Long = DEFAULT_UNBOUNDED_INT_LO,
         unboundedIntHi: Long = DEFAULT_UNBOUNDED_INT_HI,
-        settings: ProblemSettings = KlauseConfig.current.problemSettings(),
-        cancellation: ExecutionControl = ExecutionControl.Never,
         semanticOverrides: SemanticOverrides = SemanticOverrides(),
-    ): SmtLibProblem = parse(
-        { StringCharSource(text) }, unboundedIntLo, unboundedIntHi, settings, cancellation, semanticOverrides,
-    )
+    ): SmtLibDocument = parse({ StringCharSource(text) }, unboundedIntLo, unboundedIntHi, semanticOverrides)
 
-    /** Admit [source], closing it once when closeable, including refusal before the first read. */
+    /** Parse [source], closing it once when finished or on error. */
     fun parse(
         source: CharSource,
         unboundedIntLo: Long = DEFAULT_UNBOUNDED_INT_LO,
         unboundedIntHi: Long = DEFAULT_UNBOUNDED_INT_HI,
-        settings: ProblemSettings = KlauseConfig.current.problemSettings(),
-        cancellation: ExecutionControl = ExecutionControl.Never,
         semanticOverrides: SemanticOverrides = SemanticOverrides(),
-    ): SmtLibProblem {
-        var transferred = false
-        return try {
-            parse(
-                {
-                    transferred = true
-                    source
-                },
-                unboundedIntLo, unboundedIntHi, settings, cancellation, semanticOverrides,
-            )
-        } finally {
-            if (!transferred) source.close()
+    ): SmtLibDocument {
+        val semantics = try {
+            resolveSmtLibSemantics(unboundedIntLo, unboundedIntHi, semanticOverrides)
+        } catch (error: Throwable) {
+            source.close()
+            throw error
         }
+        val commands = readSmtCommands(source)
+        return SmtLibDocument(
+            commands, unboundedIntLo, unboundedIntHi, semantics, embeddedSmtObjectiveSense(commands),
+        )
     }
 
-    /**
-     * Open and parse one source, retaining its commands through lowering.
-     * A closeable source is closed once. Other sources are exhausted unless interrupted.
-     * @throws CancellationException when admission stops before a complete source is available.
-     */
+    /** Open and parse one source once, closing it when finished or on error. */
     fun parse(
         openSource: () -> CharSource,
         unboundedIntLo: Long = DEFAULT_UNBOUNDED_INT_LO,
         unboundedIntHi: Long = DEFAULT_UNBOUNDED_INT_HI,
-        settings: ProblemSettings = KlauseConfig.current.problemSettings(),
-        cancellation: ExecutionControl = ExecutionControl.Never,
         semanticOverrides: SemanticOverrides = SemanticOverrides(),
-    ): SmtLibProblem = admitSmtSource(
-        unboundedIntLo, unboundedIntHi, settings, cancellation, semanticOverrides,
-    ) { readSmtCommands(openSource(), cancellation) }
+    ): SmtLibDocument {
+        val semantics = resolveSmtLibSemantics(unboundedIntLo, unboundedIntHi, semanticOverrides)
+        val commands = readSmtCommands(openSource())
+        return SmtLibDocument(
+            commands, unboundedIntLo, unboundedIntHi, semantics, embeddedSmtObjectiveSense(commands),
+        )
+    }
+
+    internal fun parseCommands(
+        commands: List<SExpr>,
+        unboundedIntLo: Long = DEFAULT_UNBOUNDED_INT_LO,
+        unboundedIntHi: Long = DEFAULT_UNBOUNDED_INT_HI,
+        semanticOverrides: SemanticOverrides = SemanticOverrides(),
+    ): SmtLibDocument {
+        val semantics = resolveSmtLibSemantics(unboundedIntLo, unboundedIntHi, semanticOverrides)
+        return SmtLibDocument(
+            commands.toList(), unboundedIntLo, unboundedIntHi, semantics, embeddedSmtObjectiveSense(commands),
+        )
+    }
 }

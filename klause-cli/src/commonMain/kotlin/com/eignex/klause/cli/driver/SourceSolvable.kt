@@ -22,6 +22,7 @@ import com.eignex.klause.solver.pipeline.SourceSetupRequest
 import com.eignex.klause.solver.pipeline.executionKind
 import com.eignex.klause.solver.pipeline.sourceObjective
 import com.eignex.klause.solver.result.LpStats
+import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.time.TimeSource
 
@@ -84,11 +85,13 @@ internal fun attachedSourceSolvable(
     objective: LinearObjective? = null,
     renderFinite: (Sample) -> String = { error("source requires its exact coordinate renderer") },
     exactObjectiveValue: ((Sample) -> BigFraction)? = null,
+    preparationStop: ExecutionControl? = null,
+    onPrepared: (PreparedSourceInvocation) -> Unit = {},
 ): Solvable {
     val start = TimeSource.Monotonic.markNow()
     var lpStats = LpStats()
     val invocation = context.routingPreparationCancellation().use { scope ->
-        val stop = scope.control
+        val stop = preparationStop?.let { scope.control or it } ?: scope.control
         val request = if (quadraticObjective != null) {
             SourceSetupRequest(
                 source,
@@ -116,6 +119,7 @@ internal fun attachedSourceSolvable(
         }
         SourceSetup.prepare(request) { lpStats = it }
     }
+    onPrepared(invocation)
     val elapsed = start.elapsedNow().inWholeMilliseconds
     context.logRoute(invocation.route, elapsed)
     if (invocation.route is SourceProblemRoute.Finite) {

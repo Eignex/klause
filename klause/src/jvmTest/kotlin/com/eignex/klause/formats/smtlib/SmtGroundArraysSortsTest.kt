@@ -24,7 +24,7 @@ class SmtGroundArraysSortsTest(private val constructor: String, private val argu
     @Test
     fun `applied free array index sorts should retain their declared spelling`() {
         val sort = SmtSort.Uninterpreted(constructor, arguments)
-        val parsed = SmtLib.parse("(declare-sort $constructor ${arguments.size}) " +
+        val parsed = admitSmt("(declare-sort $constructor ${arguments.size}) " +
             "(declare-const a (Array ${sort.toSmtLib()} Bool)) " +
             "(declare-const i ${sort.toSmtLib()}) (assert (select a i))")
 

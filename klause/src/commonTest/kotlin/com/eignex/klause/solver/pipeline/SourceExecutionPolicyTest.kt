@@ -4,7 +4,7 @@ import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.formats.mps.Mps
 import com.eignex.klause.formats.mps.toLinearSourceProblem
-import com.eignex.klause.formats.smtlib.SmtLib
+import com.eignex.klause.formats.smtlib.admitSmt
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
@@ -64,7 +64,7 @@ class SourceExecutionPolicyTest {
         )
         for (source in sources) {
             val invocation = SourceSetup.prepare(SourceSetupRequest(
-                SmtLib.parse(source).source, ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK,
+                admitSmt(source).source, ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK,
             ))
 
             val request = SourceExecutionRequest(invocation, ExecutionOptions(), presolveConfig = PresolveConfig.NONE)
@@ -76,7 +76,7 @@ class SourceExecutionPolicyTest {
     @Test
     fun `native formula sources should explain unavailable individual reductions`() {
         val invocation = SourceSetup.prepare(SourceSetupRequest(
-            SmtLib.parse("(declare-const x Int) (assert (= (* x x) 2))").source,
+            admitSmt("(declare-const x Int) (assert (= (* x x) 2))").source,
             ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK,
         ))
 
@@ -102,7 +102,7 @@ class SourceExecutionPolicyTest {
     fun `deferred finite policy should retain containing controls and application hooks`() {
         val invocation = SourceSetup.prepare(
             SourceSetupRequest(
-                SmtLib.parse("(declare-const b Bool) (assert b)").source,
+                admitSmt("(declare-const b Bool) (assert b)").source,
                 ExecutionOperation.SATISFY,
                 FiniteEngine.BACKTRACK,
             )
@@ -144,7 +144,7 @@ class SourceExecutionPolicyTest {
     fun `linear source preparation should receive typed presolve tuning`() {
         val invocation = SourceSetup.prepare(
             SourceSetupRequest(
-                SmtLib.parse("(declare-const x Real) (assert (> x 0))").source,
+                admitSmt("(declare-const x Real) (assert (> x 0))").source,
                 ExecutionOperation.SATISFY,
                 FiniteEngine.BACKTRACK,
             )
@@ -168,7 +168,7 @@ class SourceExecutionPolicyTest {
     fun `presolve effort tuning should preserve implicit local search emphasis`() {
         val invocation = SourceSetup.prepare(
             SourceSetupRequest(
-                SmtLib.parse("(declare-const b Bool) (assert b)").source,
+                admitSmt("(declare-const b Bool) (assert b)").source,
                 ExecutionOperation.SATISFY,
                 FiniteEngine.LOCAL_SEARCH,
             )

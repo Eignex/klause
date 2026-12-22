@@ -6,7 +6,6 @@ import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.cli.driver.Solvable
 import com.eignex.klause.cli.driver.SolveCore
 import com.eignex.klause.cli.driver.attachedSourceSolvable
-import com.eignex.klause.cli.driver.interruptedSolvable
 import com.eignex.klause.cli.fileName
 import com.eignex.klause.cli.nowMillis
 import com.eignex.klause.cli.openInputText
@@ -17,6 +16,7 @@ import com.eignex.klause.cli.output.arithmeticObjectiveText
 import com.eignex.klause.cli.output.sourceQualified
 import com.eignex.klause.formats.smtlib.SExprReader
 import com.eignex.klause.formats.smtlib.SmtLib
+import com.eignex.klause.formats.smtlib.SmtLibProblem
 import com.eignex.klause.formats.smtlib.SmtLibSession
 import com.eignex.klause.formats.smtlib.SmtSessionModel
 import com.eignex.klause.formats.smtlib.SmtSessionSnapshot
@@ -31,9 +31,10 @@ import com.eignex.klause.solver.evidence.SourceClaim
 import com.eignex.klause.solver.evidence.SourceValue
 import com.eignex.klause.solver.objective.toLinearObjective
 import com.eignex.klause.solver.pipeline.OpenTheoryAssignment
+import com.eignex.klause.solver.pipeline.SourceAttachment
 import com.eignex.klause.solver.result.LinearOptimizationResult
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
-import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.withBoundedPolling
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.compareTo
@@ -63,7 +64,7 @@ internal object SmtLibMode : CliMode {
                     solve = { snapshot ->
                         val queryContext = sessionQueryContext(context, session)
                         val started = nowMillis()
-                        val solvable = loadSource(path, queryContext, snapshot)
+                        val solvable = loadSource(path, queryContext, snapshot, session.reproducibleResourceLimit)
                         queryContext.loadElapsedMs = nowMillis() - started
                         val observations = ArrayList<String>()
                         val captured = SmtSessionOutput(
@@ -100,50 +101,57 @@ internal object SmtLibMode : CliMode {
             return true
         }
 
-        override fun load(path: String, context: RunContext): Solvable = loadSource(path, context, null)
+        override fun load(path: String, context: RunContext): Solvable = loadSource(path, context, null, 0L)
 
-        private fun loadSource(path: String, context: RunContext, snapshot: SmtSessionSnapshot?): Solvable {
+        private fun loadSource(
+            path: String,
+            context: RunContext,
+            snapshot: SmtSessionSnapshot?,
+            reproducibleLimit: Long,
+        ): Solvable {
             val config = context.config
             val overrides = context.sourceOverrides(smtLibSemantics)
             latestSourceObjective = null
             latestInterpretation = null
-            val admissionStart = TimeSource.Monotonic.markNow()
+            val parseStart = TimeSource.Monotonic.markNow()
+            val document = snapshot?.parse(overrides) ?: SmtLib.parse(
+                { openInputText(path) },
+                semanticOverrides = overrides,
+            )
+            val parseElapsedMs = parseStart.elapsedNow().inWholeMilliseconds
             val stop = context.invocationStop.withBoundedPolling()
-            val parsed = try {
-                snapshot?.parse(config.problemSettings(), overrides) ?: SmtLib.parse(
-                    { openInputText(path) },
-                    settings = config.problemSettings(),
-                    cancellation = stop,
-                    semanticOverrides = overrides,
-                )
-            } catch (_: CancellationException) {
-                return interruptedSolvable(
-                    if (stop()) TerminationReason.Timeout else TerminationReason.Cancelled,
-                    admissionStart.elapsedNow().inWholeMilliseconds,
-                )
-            }
-            val ints = parsed.intVarNames
-            val bools = parsed.boolVarNames
-            val reals = parsed.realVarNames
-            cliLogger(context.options.verbose, context.diagnostic, context.commentPrefix).v {
-                "parsed ${fileName(path)}: bool=${bools.size} int=${ints.size} real=${reals.size}"
-            }
-            val objective = parsed.objective?.toLinearObjective()
-            return attachedSourceSolvable(
-                parsed.source,
+            val preparationStop = if (reproducibleLimit > 0L) {
+                ExecutionControl { (context.presolveBudget?.remaining() ?: 1L) <= 0L }
+            } else null
+            var prepared: SmtLibProblem? = null
+            val solvable = attachedSourceSolvable(
+                SourceAttachment(document, config.problemSettings()),
                 context,
                 { assignment ->
-                    parsed.reconstructSessionModel(assignment, stop).also { latestInterpretation = it }.render()
+                    checkNotNull(prepared).reconstructSessionModel(assignment, stop)
+                        .also { latestInterpretation = it }.render()
                 },
-                admissionStart.elapsedNow().inWholeMilliseconds,
-                parsed.quadraticObjective,
-                parsed.sense,
-                objective = objective,
+                parseElapsedMs,
                 renderFinite = { sample ->
-                    latestSourceObjective = objective?.evaluateExact(sample)
-                    parsed.reconstructSessionModel(sample, stop).also { latestInterpretation = it }.render()
+                    val problem = checkNotNull(prepared)
+                    latestSourceObjective = problem.objective?.toLinearObjective()?.evaluateExact(sample)
+                    problem.reconstructSessionModel(sample, stop).also { latestInterpretation = it }.render()
+                },
+                preparationStop = preparationStop,
+                onPrepared = { invocation ->
+                    val problem = invocation.deferredMetadata as? SmtLibProblem
+                    prepared = problem
+                    cliLogger(context.options.verbose, context.diagnostic, context.commentPrefix).v {
+                        if (problem != null) {
+                            "parsed ${fileName(path)}: bool=${problem.boolVarNames.size} " +
+                                "int=${problem.intVarNames.size} real=${problem.realVarNames.size}"
+                        } else {
+                            "parsed ${fileName(path)}"
+                        }
+                    }
                 },
             )
+            return solvable
         }
 
         override fun output(context: RunContext): OutputProtocol = SmtLibOutput { latestSourceObjective }

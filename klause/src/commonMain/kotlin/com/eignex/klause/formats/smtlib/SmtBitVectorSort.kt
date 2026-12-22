@@ -1,5 +1,6 @@
 package com.eignex.klause.formats.smtlib
 
+import com.eignex.klause.lowering.PolynomialSourceRepresentationDeclined
 import com.eignex.util.numbers.magnitudeBitLength
 import com.eignex.util.numbers.parseBigInt
 
@@ -19,7 +20,9 @@ internal fun smtBitVectorLiteralSort(text: String): SmtSort? {
             if (radix == 2) it != '0' && it != '1' else it !in '0'..'9' && it !in 'a'..'f' && it !in 'A'..'F'
         }) smtUnsupported("invalid bitvector literal")
     val width = digits.length.toLong() * if (radix == 2) 1 else 4
-    if (width > Int.MAX_VALUE) smtUnsupported("bitvector literal width exceeds the encoding budget")
+    if (width > Int.MAX_VALUE) {
+        throw PolynomialSourceRepresentationDeclined("bitvector literal width exceeds representable size")
+    }
     return SmtSort.BitVector(width.toInt())
 }
 
@@ -59,30 +62,49 @@ internal fun smtIndexedBitVectorSort(indexed: SExpr.SList, arguments: List<SmtSo
             it.isNotEmpty() && it.all { digit -> digit in '0'..'9' }
         }) {
         if (arguments.isNotEmpty() || indices.size != 1) return null
-        val sort = bitVectorSort(indices[0].toLongOrNull() ?: return null) ?: return null
+        val sort = bitVectorSort(parsePositiveWidth(indices[0]) ?: return null) ?: return null
         if (parseBigInt(operator.drop(2)).magnitudeBitLength() > sort.width) return null
         return sort
     }
     if (operator == "int_to_bv" || operator == "int2bv") {
         if (arguments != listOf(SmtSort.Int) || indices.size != 1) return null
-        return bitVectorSort(indices[0].toLongOrNull() ?: return null)
+        return bitVectorSort(parsePositiveWidth(indices[0]) ?: return null)
     }
     val value = arguments.singleOrNull() as? SmtSort.BitVector ?: return null
     if (operator == "rotate_left" || operator == "rotate_right") return if (indices.size == 1) value else null
-    val numbers = indices.map { it.toLongOrNull() ?: return null }
+    val numbers = indices.map { parseIndex(it) }
     return when (operator) {
         "extract" -> if (numbers.size == 2 && numbers[0] < value.width && numbers[0] >= numbers[1]) {
             bitVectorSort(numbers[0] - numbers[1] + 1)
         } else null
-        "zero_extend", "sign_extend" -> if (numbers.size == 1 && numbers[0] <= Int.MAX_VALUE - value.width) {
+        "zero_extend", "sign_extend" -> if (numbers.size == 1) {
+            if (numbers[0] > Int.MAX_VALUE.toLong() - value.width) {
+                throw PolynomialSourceRepresentationDeclined("bitvector width exceeds representable size")
+            }
             bitVectorSort(value.width + numbers[0])
         } else null
-        "repeat" -> if (numbers.size == 1 && numbers[0] > 0 && numbers[0] <= Int.MAX_VALUE.toLong() / value.width) {
+        "repeat" -> if (numbers.size == 1 && numbers[0] > 0) {
+            if (numbers[0] > Int.MAX_VALUE.toLong() / value.width) {
+                throw PolynomialSourceRepresentationDeclined("bitvector width exceeds representable size")
+            }
             bitVectorSort(value.width * numbers[0])
         } else null
         else -> null
     }
 }
 
-private fun bitVectorSort(width: Long): SmtSort.BitVector? =
-    if (width in 1..Int.MAX_VALUE.toLong()) SmtSort.BitVector(width.toInt()) else null
+private fun parsePositiveWidth(text: String): Long? {
+    if (text.all { it == '0' }) return null
+    return text.toLongOrNull()
+        ?: throw PolynomialSourceRepresentationDeclined("bitvector width exceeds representable size")
+}
+
+private fun parseIndex(text: String): Long = text.toLongOrNull()
+    ?: throw PolynomialSourceRepresentationDeclined("bitvector index exceeds representable size")
+
+private fun bitVectorSort(width: Long): SmtSort.BitVector? = when {
+    width <= 0L -> null
+    width > Int.MAX_VALUE.toLong() ->
+        throw PolynomialSourceRepresentationDeclined("bitvector width exceeds representable size")
+    else -> SmtSort.BitVector(width.toInt())
+}

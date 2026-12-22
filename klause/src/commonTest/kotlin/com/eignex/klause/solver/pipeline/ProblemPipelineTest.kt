@@ -4,7 +4,7 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.global.NValue
-import com.eignex.klause.formats.smtlib.SmtLib
+import com.eignex.klause.formats.smtlib.admitSmt
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
@@ -523,7 +523,7 @@ class ProblemPipelineTest {
 
     @Test
     fun `exact SMT-LIB real model with bounded auxiliary integers routes to open theory`() {
-        val parsed = SmtLib.parse(
+        val parsed = admitSmt(
             """
             (set-logic QF_LRA)
             (declare-const b Bool)

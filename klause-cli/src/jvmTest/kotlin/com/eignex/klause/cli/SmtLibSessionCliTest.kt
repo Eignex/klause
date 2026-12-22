@@ -279,4 +279,26 @@ class SmtLibSessionCliTest {
 
         assertEquals(listOf("unknown", "unsat"), lines)
     }
+
+    @Test
+    fun `reproducible resource limit declines oversized bitvector lowering as unknown`() {
+        val source = File.createTempFile("smt-bv-rlimit", ".smt2")
+        source.writeText(
+            """
+            (set-option :reproducible-resource-limit 100)
+            (declare-const x (_ BitVec 1000000))
+            (assert (= x x))
+            (check-sat)
+            """.trimIndent(),
+        )
+
+        val output = try {
+            captureStdout { assertEquals(0, runCli(arrayOf("-e", "cp", source.absolutePath))) }
+        } finally {
+            source.delete()
+        }
+        val lines = output.trim().lines().filterNot { it.startsWith(";") }
+
+        assertEquals(listOf("unknown"), lines)
+    }
 }

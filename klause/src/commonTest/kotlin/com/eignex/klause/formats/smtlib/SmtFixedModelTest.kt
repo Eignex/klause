@@ -12,7 +12,7 @@ import kotlin.test.assertFailsWith
 class SmtFixedModelTest {
     @Test
     fun `declared pi keeps its retained value instead of the real-function constant`() {
-        val parsed = SmtLib.parse("(declare-const pi Real)")
+        val parsed = admitSmt("(declare-const pi Real)")
         val sample = Sample(BooleanArray(parsed.encodingBoolVarNames.size), LongArray(parsed.encodingIntVarNames.size),
             DoubleArray(parsed.encodingRealVarNames.size),
             exactReals = List(parsed.encodingRealVarNames.size) { BigFraction.ZERO })
@@ -25,7 +25,7 @@ class SmtFixedModelTest {
 
     @Test
     fun `declared exp keeps its total function table instead of the real-function extension`() {
-        val parsed = SmtLib.parse("(declare-fun exp (Real) Real)")
+        val parsed = admitSmt("(declare-fun exp (Real) Real)")
         val sample = Sample(BooleanArray(parsed.encodingBoolVarNames.size), LongArray(parsed.encodingIntVarNames.size),
             DoubleArray(parsed.encodingRealVarNames.size),
             exactReals = List(parsed.encodingRealVarNames.size) { BigFraction.ZERO })
@@ -38,7 +38,7 @@ class SmtFixedModelTest {
 
     @Test
     fun `approximate real samples cannot become certified retained interpretations`() {
-        val parsed = SmtLib.parse("(declare-const x Real)")
+        val parsed = admitSmt("(declare-const x Real)")
         val sample = Sample(BooleanArray(parsed.encodingBoolVarNames.size), LongArray(parsed.encodingIntVarNames.size),
             DoubleArray(parsed.encodingRealVarNames.size))
 
@@ -47,7 +47,7 @@ class SmtFixedModelTest {
 
     @Test
     fun `direct source reconstruction retains implicit named definitions`() {
-        val parsed = SmtLib.parse("(assert (! true :named label))")
+        val parsed = admitSmt("(assert (! true :named label))")
         val model = parsed.reconstructSessionModel(Sample(booleanArrayOf(), longArrayOf()))
 
         val result = model.evaluate(SExpr.Atom("label"))
@@ -57,7 +57,7 @@ class SmtFixedModelTest {
 
     @Test
     fun `quoted indexed operator symbols retain their standard bitvector identity`() {
-        val parsed = SmtLib.parse("")
+        val parsed = admitSmt("")
         val model = parsed.reconstructSessionModel(Sample(booleanArrayOf(), longArrayOf()))
 
         val result = model.evaluate(SExprReader("((_ |extract| 0 0) (_ |bv10| 4))").readAll().single())
@@ -67,7 +67,7 @@ class SmtFixedModelTest {
 
     @Test
     fun `rotation queries reduce arbitrary numeral indices to the word width`() {
-        val parsed = SmtLib.parse("")
+        val parsed = admitSmt("")
         val model = parsed.reconstructSessionModel(Sample(booleanArrayOf(), longArrayOf()))
 
         val result = model.evaluate(SExprReader("((_ rotate_left 18446744073709551617) #b1001)")
@@ -78,7 +78,7 @@ class SmtFixedModelTest {
 
     @Test
     fun `numeric symbol binders keep numeral literals distinct from quoted identifiers`() {
-        val parsed = SmtLib.parse("")
+        val parsed = admitSmt("")
         val model = parsed.reconstructSessionModel(Sample(booleanArrayOf(), longArrayOf()))
         val terms = listOf("(let ((|1| 9)) 1)", "(let ((|1| 9)) |1|)")
 
@@ -89,7 +89,7 @@ class SmtFixedModelTest {
 
     @Test
     fun `Boolean constants retain quoted and qualified builtin identity`() {
-        val parsed = SmtLib.parse("")
+        val parsed = admitSmt("")
         val model = parsed.reconstructSessionModel(Sample(booleanArrayOf(), longArrayOf()))
         val terms = listOf("true", "|true|", "(as |true| Bool)")
 
@@ -103,7 +103,7 @@ class SmtFixedModelTest {
 
     @Test
     fun `qualified helper calls retain quoted grammar-word identities`() {
-        val parsed = SmtLib.parse("(define-fun |let| ((x Int)) Int (+ x 1))")
+        val parsed = admitSmt("(define-fun |let| ((x Int)) Int (+ x 1))")
         val model = parsed.reconstructSessionModel(Sample(booleanArrayOf(), longArrayOf()))
 
         val result = model.evaluate(SExprReader("((as |let| Int) 2)").readAll().single())
@@ -114,7 +114,7 @@ class SmtFixedModelTest {
 
     @Test
     fun `polymorphic helper queries specialize type qualifiers at their actual rank`() {
-        val parsed = SmtLib.parse("""
+        val parsed = admitSmt("""
             (declare-sort-parameter A)
             (define-fun identity ((x A)) A x)
         """.trimIndent())
@@ -130,7 +130,7 @@ class SmtFixedModelTest {
         val roots = AlgebraicArithmetic()
         val first = roots.roots(RationalPolynomial.of(-2, 0, 1)).last()
         val second = roots.roots(RationalPolynomial.of(-4, 0, 0, 0, 1)).last()
-        val parsed = SmtLib.parse("(declare-const a Real) (declare-const b Real)")
+        val parsed = admitSmt("(declare-const a Real) (declare-const b Real)")
         val sample = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(0.0, 0.0),
             algebraicReals = listOf(first, second))
 
@@ -165,7 +165,7 @@ class SmtFixedModelTest {
 
     @Test
     fun `bitvector queries preserve indexed wiring and overflow semantics`() {
-        val parsed = SmtLib.parse("(declare-const x (_ BitVec 4))")
+        val parsed = admitSmt("(declare-const x (_ BitVec 4))")
         val model = parsed.reconstructSessionModel(Sample(BooleanArray(4), longArrayOf()))
 
         val term = SExprReader("((_ extract 3 0) (concat #b1111 (bvadd x #b1010)))").readAll().single()
@@ -176,7 +176,7 @@ class SmtFixedModelTest {
 
     @Test
     fun `queries reject malformed arities before touching the retained model`() {
-        val parsed = SmtLib.parse("(declare-const p Bool)")
+        val parsed = admitSmt("(declare-const p Bool)")
         val model = parsed.reconstructSessionModel(Sample(booleanArrayOf(true), longArrayOf()))
 
         assertFailsWith<UnsupportedSmtException> {
@@ -187,7 +187,7 @@ class SmtFixedModelTest {
 
     @Test
     fun `lazy polymorphic queries keep the fixed family at a previously unseen rank`() {
-        val parsed = SmtLib.parse("""
+        val parsed = admitSmt("""
             (declare-sort-parameter A)
             (declare-const x A)
             (assert (= x x))

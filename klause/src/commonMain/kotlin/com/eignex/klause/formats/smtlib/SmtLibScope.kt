@@ -1,5 +1,6 @@
 package com.eignex.klause.formats.smtlib
 
+import com.eignex.klause.lowering.PolynomialSourceRepresentationDeclined
 import com.eignex.klause.lowering.polynomialSourceCheckpoint
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.runtime.identityHash
@@ -403,8 +404,11 @@ internal class SmtLibScope(
                         if (widthText.isEmpty() || widthText.any { it !in '0'..'9' }) {
                             smtUnsupported("invalid bitvector width")
                         }
+                        if (widthText.all { it == '0' }) smtUnsupported("invalid bitvector width")
                         val width = widthText.toIntOrNull()
-                        if (width == null || width <= 0) smtUnsupported("invalid bitvector width")
+                            ?: throw PolynomialSourceRepresentationDeclined(
+                                "bitvector width exceeds representable size",
+                            )
                         values.addLast(SmtSort.BitVector(width))
                     } else if (combine) {
                         val args = List(node.items.size - 1) { values.removeLast() }.reversed()

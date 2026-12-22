@@ -5,7 +5,7 @@ import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.backtrack.selector.IndomainMin
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.formats.smtlib.SmtLib
+import com.eignex.klause.formats.smtlib.admitSmt
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
 import com.eignex.klause.formats.smtlib.realSource
 import com.eignex.klause.ir.IntDomain
@@ -62,7 +62,7 @@ class PolynomialStrategyAdaptersTest {
 
     @Test
     fun `ordinary frontend products retain the full damped transition counterexample`() {
-        val source = SmtLib.parse(
+        val source = admitSmt(
             """
             (set-info :smt-lib-version 2.6)
             (set-logic QF_NRA)

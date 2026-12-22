@@ -34,7 +34,7 @@ class SmtSourceModelTest {
 
     @Test
     fun `original declaration order and spellings should survive exact fallback`() {
-        val source = SmtLib.parse("(declare-const |result| Real) (declare-const flag Bool) " +
+        val source = admitSmt("(declare-const |result| Real) (declare-const flag Bool) " +
             "(assert (= (* result result) 2.0))")
 
         val model = source.reconstructModel({ true }, { error("unexpected integer") },
@@ -71,7 +71,7 @@ class SmtSourceModelTest {
 
     @Test
     fun `failed original checks should withhold reconstructed models`() {
-        val source = SmtLib.parse("(declare-const flag Bool) (assert flag)")
+        val source = admitSmt("(declare-const flag Bool) (assert flag)")
             .copy(sourceChecks = listOf(SmtSourceCheck { false }))
 
         assertFailsWith<IllegalArgumentException> {
@@ -97,7 +97,7 @@ class SmtSourceModelTest {
 
     @Test
     fun `composed private bindings should stay out of original models`() {
-        val source = SmtLib.parse("(declare-const flag Bool) (assert flag)")
+        val source = admitSmt("(declare-const flag Bool) (assert flag)")
         val declaration = SmtSourceDeclaration("word", emptyList(), SmtSort.BitVector(1))
         val composite = source.copy(sourceBindings = listOf(SmtSourceBinding(declaration,
             SmtReconstruction { values -> values.value("private") })),
@@ -110,7 +110,7 @@ class SmtSourceModelTest {
 
     @Test
     fun `cancelled reconstruction should not publish a partial model`() {
-        val source = SmtLib.parse("(declare-const flag Bool)")
+        val source = admitSmt("(declare-const flag Bool)")
 
         assertFailsWith<CancellationException> {
             source.reconstructModel({ true }, { "0" }, { "0.0" }, ExecutionControl { true })

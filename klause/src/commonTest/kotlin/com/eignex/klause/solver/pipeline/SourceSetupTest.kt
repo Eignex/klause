@@ -8,7 +8,7 @@ import com.eignex.klause.formats.dimacs.Dimacs
 import com.eignex.klause.formats.flatzinc.linearObjective
 import com.eignex.klause.formats.flatzinc.parseFlatZinc
 import com.eignex.klause.formats.flatzinc.sourceAttachment
-import com.eignex.klause.formats.smtlib.SmtLib
+import com.eignex.klause.formats.smtlib.admitSmt
 import com.eignex.klause.formats.smtlib.SmtValue
 import com.eignex.klause.ir.BoolFoldDefinition
 import com.eignex.klause.ir.IntDomain
@@ -51,7 +51,7 @@ import kotlin.test.assertTrue
 class SourceSetupTest {
     @Test
     fun `one product source should isolate optional bounds and assumptions across preparations`() {
-        val source = SmtLib.parse(
+        val source = admitSmt(
             "(declare-const |x value| Int) (declare-const y Int) " +
                 "(assert (<= 1 |x value| 2)) (assert (= y (+ |x value| 1))) (assert (<= (* |x value| y) 6))",
         )
@@ -93,7 +93,7 @@ class SourceSetupTest {
 
     @Test
     fun `optional bound exhaustion should leave an exact product with its original witness`() {
-        val source = SmtLib.parse(
+        val source = admitSmt(
             "(declare-const x Int) (declare-const y Int) " +
                 "(assert (= x 2)) (assert (= y (+ x 1))) (assert (= (* x y) 6)) " +
                 "(assert (= (div y 2) 1)) (assert (= (mod y 2) 1))",
@@ -115,7 +115,7 @@ class SourceSetupTest {
 
     @Test
     fun `a containing stop during product bounding should prevent required admission`() {
-        val source = SmtLib.parse(
+        val source = admitSmt(
             "(declare-const n Int) (declare-const m Int) (declare-const x Real) " +
                 "(assert (and (>= m 0) (<= m 1) (= n (+ m 1)))) " +
                 "(assert (= (* (to_real n) x) 4))",
@@ -135,7 +135,7 @@ class SourceSetupTest {
 
     @Test
     fun `a transient containing stop during optional closure should remain visible to required setup`() {
-        val source = SmtLib.parse(
+        val source = admitSmt(
             "(declare-const x Int) (declare-const y Int) " +
                 "(assert (<= 1 x 3)) (assert (= y (+ x 1))) (maximize (* y y))",
         )

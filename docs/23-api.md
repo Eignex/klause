@@ -78,7 +78,7 @@ visited, including when its size exactly equals the assignment budget.
 
 Source setup is the one dispatcher every frontend and the CLI use. Attach a
 canonical `Problem` with `SourceAttachment(problem, definitionHints, searchHints)`
-or a syntax-only `DeferredSource` (`CnfDocument`, `WcnfDocument`, `OpbDocument`, `LpModel`, `MpsModel`, `AmplNlModel`)
+or a syntax-only `DeferredSource` (`CnfDocument`, `WcnfDocument`, `OpbDocument`, `LpModel`, `MpsModel`, `AmplNlModel`, `SmtLibDocument`)
 with `SourceAttachment(source, settings)` and call
 `SourceSetup.prepare(SourceSetupRequest(...))`; the objective uses original
 direction and units. A `DeferredSource` runs its lowering inside `SourceSetup.prepare`
@@ -91,12 +91,12 @@ without integer columns from a numerical source, keep finite execution. Native s
 with explicit `ProblemSettings` and keep their exact formula and objective. Hints are
 described under [source definition materialization](12-local-search.md#source-definition-materialization).
 
-Reuse `SmtLibProblem.source` across calls to `SourceSetup.prepare`. Supply the
-original objective and sense on each request. The optional `boundCancellation`
-can leave products open for exact execution. The containing `cancellation` also
-limits required preparation. Pass each returned invocation to `SourceSetup.execute`
-with its own assumptions and reconstruct its checked assignment through
-`SmtLibProblem.reconstructModel`.
+Reuse an immutable `SmtLibDocument` across calls to `SourceSetup.prepare` via
+`SourceAttachment(document, settings)`. The optional `boundCancellation` can stop
+bound inference and leave products open for exact execution; the containing
+`cancellation` limits required reductions and lowering. Pass each returned
+invocation to `SourceSetup.execute` with its own assumptions and reconstruct its
+checked assignment through `(invocation.deferredMetadata as SmtLibProblem).reconstructModel`.
 
 `functions.withFactors(problem)` composes a `TranscendentalProblem` with native
 relations sharing its declaration-ordered Boolean, integer and real IDs. Attach the

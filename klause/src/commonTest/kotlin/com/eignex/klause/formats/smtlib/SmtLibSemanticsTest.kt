@@ -29,7 +29,7 @@ class SmtLibSemanticsTest {
     fun `both factor parse entries should capture exact open declaration semantics`() {
         val text = "(declare-const x Int) (declare-const y Real)"
 
-        val sources = listOf(SmtLib.parse(text), SmtLib.parse(StringCharSource(text)))
+        val sources = listOf(admitSmt(text), admitSmt(StringCharSource(text)))
 
         for (source in sources) {
             assertSame(source.model.semantics, source.semantics)
@@ -47,7 +47,7 @@ class SmtLibSemanticsTest {
             BoundOverride.Value(Long.MIN_VALUE), BoundOverride.Value(Long.MAX_VALUE),
         ))
 
-        val source = SmtLib.parse("(declare-const x Int)", semanticOverrides = overrides)
+        val source = admitSmt("(declare-const x Int)", semanticOverrides = overrides)
 
         assertFalse(source.model.intBounds.isOpenLower(0))
         assertFalse(source.model.intBounds.isOpenUpper(0))
@@ -57,7 +57,7 @@ class SmtLibSemanticsTest {
 
     @Test
     fun `legacy integer ranges should constrain source declarations after bound inference`() {
-        val source = SmtLib.parse("(declare-const x Int) (assert (= x 3))", unboundedIntLo = 0, unboundedIntHi = 2)
+        val source = admitSmt("(declare-const x Int) (assert (= x 3))", unboundedIntLo = 0, unboundedIntHi = 2)
 
         val result = BacktrackSolver.source(source.model).solve()
 
@@ -69,7 +69,7 @@ class SmtLibSemanticsTest {
     fun `explicit open replacements should override legacy finite endpoints`() {
         val overrides = SemanticOverrides(undeclaredIntegers = BoundsOverride(BoundOverride.Open, BoundOverride.Open))
 
-        val source = SmtLib.parse("(declare-const x Int)", 0, 2, semanticOverrides = overrides)
+        val source = admitSmt("(declare-const x Int)", 0, 2, semanticOverrides = overrides)
 
         assertTrue(source.model.intBounds.isOpenLower(0))
         assertTrue(source.model.intBounds.isOpenUpper(0))
@@ -82,7 +82,7 @@ class SmtLibSemanticsTest {
         val overrides = SemanticOverrides(undeclaredReals = BoundsOverride(
             BoundOverride.Value(third), BoundOverride.Value(third),
         ))
-        val source = SmtLib.parse("(declare-const x Real) (assert (< x (/ 1 3)))", semanticOverrides = overrides)
+        val source = admitSmt("(declare-const x Real) (assert (< x (/ 1 3)))", semanticOverrides = overrides)
 
         val result = BacktrackSolver.source(source.model).solve()
 
@@ -95,7 +95,7 @@ class SmtLibSemanticsTest {
         val overrides = SemanticOverrides(undeclaredReals = BoundsOverride(
             upper = BoundOverride.Value(SemanticRational.ZERO),
         ))
-        val input = SmtLib.parse(
+        val input = admitSmt(
             "(declare-const x Real) (assert (= (* x x) 1)) (assert (> x 0))",
             semanticOverrides = overrides,
         )
@@ -108,7 +108,7 @@ class SmtLibSemanticsTest {
     @Test
     fun `nonlinear integer helpers should enforce caller declaration bounds`() {
         val overrides = SemanticOverrides(undeclaredIntegers = BoundsOverride(upper = BoundOverride.Value(0L)))
-        val input = SmtLib.parse(
+        val input = admitSmt(
             "(declare-const x Int) (define-fun square ((y Int)) Int (* y y)) " +
                 "(assert (= (square x) 1)) (assert (> x 0))",
             semanticOverrides = overrides,
@@ -123,7 +123,7 @@ class SmtLibSemanticsTest {
     fun `function fallback should enforce exact rational bounds on original declarations`() {
         val third = SemanticRational.of(bigIntOf(1), bigIntOf(3))
         val overrides = SemanticOverrides(undeclaredReals = BoundsOverride(upper = BoundOverride.Value(third)))
-        val input = SmtLib.parse(
+        val input = admitSmt(
             "(declare-const x Real) (assert (= (exp 0) 1)) (assert (> x (/ 1 3)))",
             semanticOverrides = overrides,
         )
@@ -143,10 +143,10 @@ class SmtLibSemanticsTest {
         )
 
         for (replacement in replacements) {
-            assertFailsWith<IllegalArgumentException> { SmtLib.parse("", semanticOverrides = replacement) }
+            assertFailsWith<IllegalArgumentException> { admitSmt("", semanticOverrides = replacement) }
             var opened = false
             assertFailsWith<IllegalArgumentException> {
-                SmtLib.parse({
+                admitSmt({
                     opened = true
                     StringCharSource("")
                 }, semanticOverrides = replacement)
@@ -163,7 +163,7 @@ class SmtLibSemanticsTest {
 
             val source = Compiler.Builder(Long.MIN_VALUE, Long.MAX_VALUE).build()
 
-            assertEquals(SmtLib.parse("").model.settings, source.model.settings)
+            assertEquals(admitSmt("").model.settings, source.model.settings)
             assertEquals(17L, source.model.settings.largeSpanThreshold)
         } finally {
             KlauseConfig.current = saved

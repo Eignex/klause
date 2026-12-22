@@ -2,7 +2,9 @@ package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.TranscendentalProblem
+import com.eignex.klause.solver.pipeline.DeferredSourceOutcome
 import com.eignex.klause.solver.pipeline.ExecutionOperation
 import com.eignex.klause.solver.pipeline.FiniteEngine
 import com.eignex.klause.solver.pipeline.FinitePipeline
@@ -19,6 +21,7 @@ import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.pipeline.pipelineRequest
 import com.eignex.klause.solver.pipeline.solve
 import com.eignex.klause.solver.pipeline.sourceRoute
+import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
@@ -33,7 +36,7 @@ import kotlin.test.assertTrue
 class SmtLibBitVectorTest {
     @Test
     fun `source solving should publish only original width correct bitvector declarations`() {
-        val parsed = SmtLib.parse("(declare-const |word| (_ BitVec 129)) " +
+        val parsed = admitSmt("(declare-const |word| (_ BitVec 129)) " +
             "(assert (= word #b${"1".repeat(129)})) " +
             "(assert (= (bvadd word (_ bv1 129)) (_ bv0 129)))")
         val invocation = SourceSetup.prepare(SourceSetupRequest(parsed.source,
@@ -53,7 +56,7 @@ class SmtLibBitVectorTest {
 
     @Test
     fun `source solving should refute impossible unsigned comparisons`() {
-        val parsed = SmtLib.parse("(declare-const word (_ BitVec 3)) (assert (bvult word #b000))")
+        val parsed = admitSmt("(declare-const word (_ BitVec 3)) (assert (bvult word #b000))")
         val invocation = SourceSetup.prepare(SourceSetupRequest(parsed.source,
             ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK))
 
@@ -65,7 +68,7 @@ class SmtLibBitVectorTest {
 
     @Test
     fun `symbolic division and oversized shifts should preserve total source semantics`() {
-        val parsed = SmtLib.parse("(declare-const x (_ BitVec 4)) (declare-const y (_ BitVec 4)) " +
+        val parsed = admitSmt("(declare-const x (_ BitVec 4)) (declare-const y (_ BitVec 4)) " +
             "(assert (= x #b1000)) (assert (= y #b0000)) " +
             "(assert (= (bvudiv x y) #b1111)) (assert (= (bvsdiv x y) #b0001)) " +
             "(assert (= (bvurem x y) x)) (assert (= (bvsrem x y) x)) (assert (= (bvsmod x y) x)) " +
@@ -80,7 +83,7 @@ class SmtLibBitVectorTest {
 
     @Test
     fun `generated conversion coordinates should ignore source integer endpoint overrides`() {
-        val parsed = SmtLib.parse("(declare-const word (_ BitVec 4)) " +
+        val parsed = admitSmt("(declare-const word (_ BitVec 4)) " +
             "(assert (= word #b1111)) (assert (= (ubv_to_int word) 15)) " +
             "(assert (= (sbv_to_int word) (- 1))) (assert (= ((_ int_to_bv 4) 255) word))",
             unboundedIntLo = 0, unboundedIntHi = 2)
@@ -93,7 +96,7 @@ class SmtLibBitVectorTest {
 
     @Test
     fun `integer conversion should retain source coordinates past machine precision`() {
-        val parsed = SmtLib.parse("(declare-const x Int) (assert (= x 36893488147419103233)) " +
+        val parsed = admitSmt("(declare-const x Int) (assert (= x 36893488147419103233)) " +
             "(assert (= ((_ int_to_bv 1) x) #b1))")
         var work = 0L
         val meter = WorkMeter { work += it }
@@ -120,7 +123,7 @@ class SmtLibBitVectorTest {
         )
 
         for (source in sources) {
-            val parsed = SmtLib.parse("(declare-const b (_ BitVec 1)) $source")
+            val parsed = admitSmt("(declare-const b (_ BitVec 1)) $source")
 
             assertIs<OpenTheoryResult.Unsat>(BacktrackSolver.source(parsed.model).solve(), source)
         }
@@ -128,7 +131,7 @@ class SmtLibBitVectorTest {
 
     @Test
     fun `qualified bitvector identifiers should retain their selected result sort`() {
-        val parsed = SmtLib.parse("(declare-const b (_ BitVec 2)) (assert (= (as b (_ BitVec 2)) #b10)) " +
+        val parsed = admitSmt("(declare-const b (_ BitVec 2)) (assert (= (as b (_ BitVec 2)) #b10)) " +
             "(assert (= ((as bvadd (_ BitVec 2)) #b01 #b01) b)) " +
             "(assert (= ((as (_ extract 0 0) (_ BitVec 1)) b) #b0))")
 
@@ -136,14 +139,14 @@ class SmtLibBitVectorTest {
 
         assertEquals(SmtValue.BitVector("10"), parsed.reconstructModel(assignment).values.single().second)
         assertFailsWith<UnsupportedSmtException> {
-            SmtLib.parse("(assert (= ((as bvadd (_ BitVec 1)) #b01 #b01) #b0))")
+            admitSmt("(assert (= ((as bvadd (_ BitVec 1)) #b01 #b01) #b0))")
         }
-        assertFailsWith<UnsupportedSmtException> { SmtLib.parse("(assert (= (as (bvadd #b0 #b1) (_ BitVec 1)) #b1))") }
+        assertFailsWith<UnsupportedSmtException> { admitSmt("(assert (= (as (bvadd #b0 #b1) (_ BitVec 1)) #b1))") }
     }
 
     @Test
     fun `quoted indexed bitvector symbols should preserve their bare meanings`() {
-        val parsed = SmtLib.parse("(declare-const b (_ |BitVec| 2)) (assert (= b (_ |bv1| 2))) " +
+        val parsed = admitSmt("(declare-const b (_ |BitVec| 2)) (assert (= b (_ |bv1| 2))) " +
             "(assert (= ((_ |extract| 0 0) b) #b1)) " +
             "(assert (= ((_ |rotate_left| 1) b) #b10)) " +
             "(assert (= ((_ |rotate_right| 1) b) #b10)) " +
@@ -170,7 +173,7 @@ class SmtLibBitVectorTest {
             "(assert (= ((_ |int_to_bv| |1|) 1) #b1))",
         )
 
-        for (source in sources) assertFailsWith<UnsupportedSmtException>(source) { SmtLib.parse(source) }
+        for (source in sources) assertFailsWith<UnsupportedSmtException>(source) { admitSmt(source) }
     }
 
     @Test
@@ -182,7 +185,7 @@ class SmtLibBitVectorTest {
         )
 
         for (body in bodies) {
-            val parsed = SmtLib.parse("(declare-const b (_ BitVec 1)) $body")
+            val parsed = admitSmt("(declare-const b (_ BitVec 1)) $body")
             val source = assertIs<TranscendentalProblem>(parsed.source.originalSource)
 
             assertIs<OpenTheoryResult.Unsat>(OpenTheoryPipeline.execute(source.pipelineRequest(),
@@ -192,7 +195,7 @@ class SmtLibBitVectorTest {
 
     @Test
     fun `inactive bitvector helper branches should retain local scalar domains`() {
-        val parsed = SmtLib.parse("(define-fun f ((x Real)) (_ BitVec 1) #b0) " +
+        val parsed = admitSmt("(define-fun f ((x Real)) (_ BitVec 1) #b0) " +
             "(assert (= (ite true #b1 (f (log 0))) #b1))")
         val source = assertIs<TranscendentalProblem>(parsed.source.originalSource)
 
@@ -203,7 +206,7 @@ class SmtLibBitVectorTest {
     @Test
     fun `wide integer conversions should retain every source bit`() {
         val word = "#b1${"0".repeat(128)}"
-        val parsed = SmtLib.parse("(assert (= (ubv_to_int $word) 340282366920938463463374607431768211456)) " +
+        val parsed = admitSmt("(assert (= (ubv_to_int $word) 340282366920938463463374607431768211456)) " +
             "(assert (= (sbv_to_int $word) (- 340282366920938463463374607431768211456)))")
 
         val result = BacktrackSolver.source(parsed.model).solve()
@@ -218,7 +221,7 @@ class SmtLibBitVectorTest {
             "(define-fun bad () (_ BitVec 1) (bvand #b0 #b00))",
             "(assert (= ((_ extract 4 0) #b0000) #b00000))",
             "(assert (= ((_ repeat 0) #b0) #b0))",
-            "(assert (= ((_ zero_extend 2147483647) #b0) #b0))",
+            "(assert (= ((_ zero_extend 1) #b0) #b0))",
             "(assert (= ((_ rotate_left -1) #b0) #b0))",
             "(assert (= ((_ int_to_bv 4) 1.5) #b0001))",
             "(assert (= (_ bv16 4) #b0000))",
@@ -226,14 +229,25 @@ class SmtLibBitVectorTest {
             "(declare-const bad (_ BitVec 0))",
         )
 
-        for (source in invalid) assertFailsWith<UnsupportedSmtException>(source) { SmtLib.parse(source) }
+        for (source in invalid) assertFailsWith<UnsupportedSmtException>(source) { admitSmt(source) }
     }
 
     @Test
-    fun `resource excessive widths should fail before allocating bit coordinates`() {
-        assertFailsWith<UnsupportedSmtException> { SmtLib.parse("(declare-const word (_ BitVec 1000001))") }
-        assertFailsWith<UnsupportedSmtException> { SmtLib.parse("(assert (= (_ bv1 2147483647) (_ bv1 2147483647)))") }
-        assertFailsWith<UnsupportedSmtException> { SmtLib.parse("(assert (= (ubv_to_int (_ bv1 100000)) 1))") }
+    fun `resource excessive widths should decline under preparation budget before allocating bit coordinates`() {
+        for (source in listOf(
+            "(declare-const word (_ BitVec 1000001))",
+            "(assert (= (_ bv1 2147483647) (_ bv1 2147483647)))",
+            "(assert (= (ubv_to_int (_ bv1 100000)) 1))",
+        )) {
+            val document = SmtLib.parse(source)
+            var work = 0L
+            val stop = ExecutionControl(Cancellation { work >= 1_000_000L }, WorkMeter { work += it })
+            val declined = assertIs<DeferredSourceOutcome.Declined>(document.prepare(ProblemSettings(), stop), source)
+            assertEquals(TerminationReason.Cancelled, declined.reason, source)
+        }
+        val overflow = SmtLib.parse("(assert (= ((_ zero_extend 2147483647) #b0) #b0))")
+        val declined = assertIs<DeferredSourceOutcome.Declined>(overflow.prepare(ProblemSettings()))
+        assertEquals(TerminationReason.RepresentationDeclined, declined.reason)
     }
 
     @Test
@@ -242,7 +256,7 @@ class SmtLibBitVectorTest {
         val cancellation = ExecutionControl(Cancellation { ++polls > 1000 })
 
         assertFailsWith<CancellationException> {
-            SmtLib.parse("(assert (= (bvmul #b${"0".repeat(256)} #b${"0".repeat(256)}) (_ bv0 256)))",
+            admitSmt("(assert (= (bvmul #b${"0".repeat(256)} #b${"0".repeat(256)}) (_ bv0 256)))",
                 cancellation = cancellation)
         }
     }

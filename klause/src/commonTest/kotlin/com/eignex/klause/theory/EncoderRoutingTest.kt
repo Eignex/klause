@@ -9,7 +9,7 @@ import com.eignex.klause.formats.mps.Mps
 import com.eignex.klause.formats.mps.checkMpsWitness
 import com.eignex.klause.formats.mps.toLinearSourceProblem
 import com.eignex.klause.formats.mps.toProblem
-import com.eignex.klause.formats.smtlib.SmtLib
+import com.eignex.klause.formats.smtlib.admitSmt
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
@@ -388,7 +388,7 @@ class EncoderRoutingTest {
     @Test
     fun `relaxation only encoders should not authorize open source enforcement`() {
         val input = assertIs<Problem>((
-            SmtLib.parse(
+            admitSmt(
                 "(declare-const x Real) (assert (> x 0))",
             )).source.originalSource)
         val providers = FactorProjectionProviders(
@@ -438,7 +438,7 @@ class EncoderRoutingTest {
     @Test
     fun `difference only providers should enforce their factors in the linear theory`() {
         val input = assertIs<Problem>((
-            SmtLib.parse(
+            admitSmt(
                 "(declare-const x Int) (declare-const y Int) " +
                     "(assert (<= (- x y) 0)) (assert (<= (- y x) (- 1)))",
             )).source.originalSource)
@@ -680,7 +680,7 @@ class EncoderRoutingTest {
 
     @Test
     fun `a Boolean relation installed in the linear component should be fully enforced`() {
-        val input = assertIs<Problem>((SmtLib.parse("(declare-const b Bool) (assert b)")).source.originalSource)
+        val input = assertIs<Problem>((admitSmt("(declare-const b Bool) (assert b)")).source.originalSource)
         val source = input
         val providers = FactorProjectionProviders(propagation = PropagationProjectionProvider { null })
         val plan = assertNotNull(source.prepareExecutionPlan(providers).componentPlan)
@@ -696,7 +696,7 @@ class EncoderRoutingTest {
 
     @Test
     fun `one check should suffice for an encoded Boolean witness`() {
-        val source = assertIs<Problem>(SmtLib.parse("(declare-const b Bool) (assert b)").source.originalSource)
+        val source = assertIs<Problem>(admitSmt("(declare-const b Bool) (assert b)").source.originalSource)
         val providers = FactorProjectionProviders(propagation = PropagationProjectionProvider { null })
         val plan = assertNotNull(source.prepareExecutionPlan(providers).componentPlan)
 
@@ -711,7 +711,7 @@ class EncoderRoutingTest {
 
     @Test
     fun `presolve should reconstruct a Boolean eliminated from linear completion`() {
-        val source = assertIs<Problem>(SmtLib.parse("(declare-const b Bool) (assert b)").source.originalSource)
+        val source = assertIs<Problem>(admitSmt("(declare-const b Bool) (assert b)").source.originalSource)
         val providers = FactorProjectionProviders(propagation = PropagationProjectionProvider { null })
         val prepared = source.prepareExecutionPlan(providers)
         val ownership = assertNotNull(prepared.componentPlan)
@@ -728,7 +728,7 @@ class EncoderRoutingTest {
     fun `open heuristic entry points should control selected encoder construction`() {
         for (entry in listOf("routed", "legacy", "neighborhood", "portfolio")) {
             val source = (
-                SmtLib.parse(
+                admitSmt(
                     "(declare-const x Real) (assert (= x 1))",
                 )).model
             var cancelled = false

@@ -5,7 +5,7 @@ import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.global.AllDifferent
-import com.eignex.klause.formats.smtlib.SmtLib
+import com.eignex.klause.formats.smtlib.admitSmt
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
@@ -402,7 +402,7 @@ class EncoderTest {
     @Test
     fun `actual preparation should discard construction cancelled inside a selected installer`() {
         val source = (
-            SmtLib.parse(
+            admitSmt(
                 "(declare-const x Real) (assert (= x 1))",
             )).model
         var cancelled = false
@@ -436,7 +436,7 @@ class EncoderTest {
     @Test
     fun `selected linear encoders should detect correlated source contradiction`() {
         val input = assertIs<Problem>((
-            SmtLib.parse(
+            admitSmt(
                 "(declare-const x Real) (declare-const y Real) " +
                     "(assert (<= x y)) (assert (< y x))",
             )).source.originalSource)
@@ -562,7 +562,7 @@ class EncoderTest {
     @Test
     fun `guarded provider installation should retract a refuted query before its sibling`() {
         val input = assertIs<Problem>((
-            SmtLib.parse(
+            admitSmt(
                 "(declare-const b Bool) (declare-const x Real) " +
                     "(assert (or (not b) (>= x 1))) (assert (= x 0))",
             )).source.originalSource)
@@ -600,7 +600,7 @@ class EncoderTest {
     @Test
     fun `a resource decline should discard an emitted relation before source admission`() {
         val input = assertIs<Problem>((
-            SmtLib.parse(
+            admitSmt(
                 "(declare-const x Real) (assert (= x 1))",
             )).source.originalSource)
         val providers = FactorProjectionProviders(
@@ -625,7 +625,7 @@ class EncoderTest {
     @Test
     fun `source optimization should retain an explicit encoder resource decline`() {
         val input = (
-            SmtLib.parse(
+            admitSmt(
                 "(declare-const x Real) (assert (= x 1)) (minimize x)",
             ))
         val providers = FactorProjectionProviders(

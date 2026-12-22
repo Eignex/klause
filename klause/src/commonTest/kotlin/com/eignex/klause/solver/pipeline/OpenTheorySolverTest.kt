@@ -7,7 +7,7 @@ import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.global.AllDifferent
-import com.eignex.klause.formats.smtlib.SmtLib
+import com.eignex.klause.formats.smtlib.admitSmt
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -87,7 +87,7 @@ class OpenTheorySolverTest {
 
     @Test
     fun `separate integer linear openings should report their own primary LP work`() {
-        val parsed = SmtLib.parse(
+        val parsed = admitSmt(
             """
                 (set-logic QF_LIA)
                 (declare-const x Int) (declare-const y Int)
@@ -108,7 +108,7 @@ class OpenTheorySolverTest {
 
     @Test
     fun `a decision limited integer opening should retain primary LP work before the limit`() {
-        val parsed = SmtLib.parse(
+        val parsed = admitSmt(
             """
                 (set-logic QF_LIA)
                 (declare-const b Bool)
@@ -302,7 +302,7 @@ class OpenTheorySolverTest {
 
     @Test
     fun `relative integer choices should keep guarded source equalities and disequalities`() {
-        val parsed = SmtLib.parse(
+        val parsed = admitSmt(
             """
                 (set-logic QF_IDL)
                 (declare-const x Int) (declare-const y Int) (declare-const z Int) (declare-const r Int)
@@ -326,7 +326,7 @@ class OpenTheorySolverTest {
 
     @Test
     fun `relative integer traversal should refute incompatible source disequalities`() {
-        val parsed = SmtLib.parse(
+        val parsed = admitSmt(
             """
                 (set-logic QF_IDL)
                 (declare-const x Int) (declare-const y Int) (declare-const z Int) (declare-const r Int)
@@ -347,7 +347,7 @@ class OpenTheorySolverTest {
 
     @Test
     fun `a spent presolve phase should leave signed difference witnesses searchable`() {
-        val parsed = SmtLib.parse(
+        val parsed = admitSmt(
             """
                 (set-logic QF_IDL)
                 (declare-const x Int) (declare-const y Int) (declare-const z Int)
@@ -377,7 +377,7 @@ class OpenTheorySolverTest {
 
     @Test
     fun `a spent presolve phase should leave signed difference contradictions searchable`() {
-        val parsed = SmtLib.parse(
+        val parsed = admitSmt(
             """
                 (set-logic QF_IDL)
                 (declare-const x Int) (declare-const y Int) (declare-const z Int)
@@ -403,7 +403,7 @@ class OpenTheorySolverTest {
 
     @Test
     fun `required encoders should keep the invocation meter after presolve stops`() {
-        val parsed = SmtLib.parse(
+        val parsed = admitSmt(
             """
                 (set-logic QF_IDL)
                 (declare-const x Int) (declare-const y Int)
@@ -555,7 +555,7 @@ class OpenTheorySolverTest {
 
     @Test
     fun `the open exact LIRA route should assemble its theory assignment`() {
-        val parsed = SmtLib.parse(
+        val parsed = admitSmt(
             """
                 (set-logic QF_LIRA)
                 (declare-const x Int) (declare-const y Real)
@@ -613,7 +613,7 @@ class OpenTheorySolverTest {
 
     @Test
     fun `exact source witnesses should stay readable after native producer closure`() {
-        val parsed = SmtLib.parse(
+        val parsed = admitSmt(
             """
                 (set-logic QF_LRA)
                 (declare-const x Real)

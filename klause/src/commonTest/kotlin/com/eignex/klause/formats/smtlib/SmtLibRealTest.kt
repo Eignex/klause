@@ -19,7 +19,7 @@ import kotlin.test.assertIs
 class SmtLibRealTest {
     @Test
     fun `identical folded real comparisons should share one predicate literal`() {
-        val source = SmtLib.parse(
+        val source = admitSmt(
             """
                 (declare-const x Real)
                 (declare-const a Bool)
@@ -38,7 +38,7 @@ class SmtLibRealTest {
     @Test
     fun `repeated real predicates should agree in either Boolean polarity`() {
         for (truth in listOf(false, true)) {
-            val source = SmtLib.parse(
+            val source = admitSmt(
                 """
                     (declare-const x Real)
                     (declare-const a Bool)
@@ -59,7 +59,7 @@ class SmtLibRealTest {
     @Test
     fun `strict and closed real predicates should retain different boundary truth`() {
         for ((closed, strict) in listOf("<=" to "<", ">=" to ">")) {
-            val source = SmtLib.parse(
+            val source = admitSmt(
                 """
                     (declare-const x Real)
                     (declare-const a Bool)
@@ -80,7 +80,7 @@ class SmtLibRealTest {
 
     @Test
     fun `opposite real comparison directions should retain different truth`() {
-        val source = SmtLib.parse(
+        val source = admitSmt(
             """
                 (declare-const x Real)
                 (declare-const a Bool)
@@ -100,7 +100,7 @@ class SmtLibRealTest {
 
     @Test
     fun `integer and real predicate coordinates should retain separate namespaces`() {
-        val source = SmtLib.parse(
+        val source = admitSmt(
             """
                 (declare-const n Int)
                 (declare-const x Real)
@@ -122,7 +122,7 @@ class SmtLibRealTest {
 
     @Test
     fun `nearby wide rational predicates should retain exact truth`() {
-        val source = SmtLib.parse(
+        val source = admitSmt(
             """
                 (declare-const x Real)
                 (declare-const a Bool)
@@ -142,7 +142,7 @@ class SmtLibRealTest {
 
     @Test
     fun `shared real predicates should retain helper and local coordinate scopes`() {
-        val source = SmtLib.parse(
+        val source = admitSmt(
             """
                 (declare-const x Real)
                 (declare-const y Real)
@@ -165,8 +165,8 @@ class SmtLibRealTest {
 
     @Test
     fun `each source parse should allocate its own real predicate names`() {
-        SmtLib.parse("(declare-const x Real) (assert (or (> x 0.0) false))")
-        val source = SmtLib.parse(
+        admitSmt("(declare-const x Real) (assert (or (> x 0.0) false))")
+        val source = admitSmt(
             """
                 (declare-const y Real)
                 (declare-const a Bool)
@@ -184,7 +184,7 @@ class SmtLibRealTest {
     @Test
     fun `wide real coefficients should retain original coordinates and exact witness values`() {
         val coefficient = "100000000000000000000000000000000000000000000000001"
-        val source = SmtLib.parse("(declare-const x Real) (assert (= (* $coefficient x) 1))")
+        val source = admitSmt("(declare-const x Real) (assert (= (* $coefficient x) 1))")
 
         val result = BacktrackSolver.source(source.model).solve()
 
@@ -200,7 +200,7 @@ class SmtLibRealTest {
     @Test
     fun `wide integer bindings should retain exact coefficients in real comparisons`() {
         val coefficient = "100000000000000000000000000000000000000000000000001"
-        val source = SmtLib.parse(
+        val source = admitSmt(
             "(declare-const n Int) (declare-const x Real) (assert (= n 1)) " +
                 "(assert (let ((wide (* $coefficient n))) (= wide x)))",
         )
@@ -216,7 +216,7 @@ class SmtLibRealTest {
     @Test
     fun `wide reified strict comparisons should preserve an excluded boundary`() {
         val coefficient = "100000000000000000000000000000000000000000000000001"
-        val source = SmtLib.parse(
+        val source = admitSmt(
             "(declare-const x Real) (assert (= (* $coefficient x) 1)) " +
                 "(assert (or (< (* $coefficient x) 0) (> (* $coefficient x) 1)))",
         )
@@ -231,7 +231,7 @@ class SmtLibRealTest {
     fun `wide rational integer comparisons should preserve reified lattice truth`() {
         val numerator = "100000000000000000000000000000000000000000000000001"
         val denominator = "100000000000000000000000000000000000000000000000000"
-        val source = SmtLib.parse(
+        val source = admitSmt(
             "(declare-const n Int) (declare-const b Bool) (assert (= n 1)) " +
                 "(assert (= b (< (/ (* $numerator (to_real n)) $denominator) 1))) (assert (not b))",
         )

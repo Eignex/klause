@@ -22,6 +22,7 @@ internal object Compiler {
         internal val settings: ProblemSettings = KlauseConfig.current.problemSettings(),
         internal val conditionalEqualities: SmtLibConditionalEquality = SmtLibConditionalEquality(),
         internal val sourceCancellation: ExecutionControl = ExecutionControl.Never,
+        internal val boundCancellation: ExecutionControl = sourceCancellation,
         internal val semantics: EffectiveSourceSemantics = resolveSmtLibSemantics(unboundedIntLo, unboundedIntHi),
         internal val semanticDeclarations: Set<String>? = null,
     ) :

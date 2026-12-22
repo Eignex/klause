@@ -148,7 +148,7 @@ class SmtAnnotationsTest {
 
     @Test
     fun `single source assumptions accept arithmetic formulas`() {
-        val result = SmtLib.parse("(declare-const x Int) (check-sat-assuming ((> x 2) (< x 5)))")
+        val result = admitSmt("(declare-const x Int) (check-sat-assuming ((> x 2) (< x 5)))")
 
         assertTrue("x" in result.intVarNames)
     }

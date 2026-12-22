@@ -1,6 +1,6 @@
 package com.eignex.klause.solver.pipeline
 
-import com.eignex.klause.formats.smtlib.SmtLib
+import com.eignex.klause.formats.smtlib.admitSmt
 import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.LinearSourceVariable
 import com.eignex.klause.ir.ProblemSettings
@@ -28,7 +28,7 @@ class SourceExecutionPolicyApplicabilityTest(private val sourceText: String?) {
 
     @Test
     fun `native sources should reject explicit finite LP policy before constructing workers`() {
-        val source = sourceText?.let { SmtLib.parse(it).source } ?: SourceAttachment(
+        val source = sourceText?.let { admitSmt(it).source } ?: SourceAttachment(
             LinearSourceProblem(listOf(LinearSourceVariable("x", true)), emptyList()),
             ProblemSettings(),
         )
@@ -52,7 +52,7 @@ class SourceExecutionPolicyApplicabilityTest(private val sourceText: String?) {
 
     @Test
     fun `native sources should reject explicit pricing even when it equals the default`() {
-        val source = sourceText?.let { SmtLib.parse(it).source } ?: SourceAttachment(
+        val source = sourceText?.let { admitSmt(it).source } ?: SourceAttachment(
             LinearSourceProblem(listOf(LinearSourceVariable("x", true)), emptyList()),
             ProblemSettings(),
         )
@@ -72,7 +72,7 @@ class SourceExecutionPolicyApplicabilityTest(private val sourceText: String?) {
 
     @Test
     fun `native presolve tuning should require canonical source preparation`() {
-        val source = sourceText?.let { SmtLib.parse(it).source } ?: SourceAttachment(
+        val source = sourceText?.let { admitSmt(it).source } ?: SourceAttachment(
             LinearSourceProblem(listOf(LinearSourceVariable("x", true)), emptyList()),
             ProblemSettings(),
         )
@@ -90,7 +90,7 @@ class SourceExecutionPolicyApplicabilityTest(private val sourceText: String?) {
 
     @Test
     fun `preparation diagnostics should require a supported source phase`() {
-        val source = sourceText?.let { SmtLib.parse(it).source } ?: SourceAttachment(
+        val source = sourceText?.let { admitSmt(it).source } ?: SourceAttachment(
             LinearSourceProblem(listOf(LinearSourceVariable("x", true)), emptyList()), ProblemSettings(),
         )
         val invocation = SourceSetup.prepare(SourceSetupRequest(
@@ -107,7 +107,7 @@ class SourceExecutionPolicyApplicabilityTest(private val sourceText: String?) {
 
     @Test
     fun `disabled preparation diagnostics should retain native execution admission`() {
-        val source = sourceText?.let { SmtLib.parse(it).source } ?: SourceAttachment(
+        val source = sourceText?.let { admitSmt(it).source } ?: SourceAttachment(
             LinearSourceProblem(listOf(LinearSourceVariable("x", true)), emptyList()), ProblemSettings(),
         )
         val invocation = SourceSetup.prepare(SourceSetupRequest(

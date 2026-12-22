@@ -20,7 +20,7 @@ class SmtLibProductsTest {
         val declarations = "(declare-const |left side| Int) (declare-const y Int) " +
             "(define-fun times ((p Int) (q Int)) Int (* p q)) "
         for (term in listOf("(let ((v |left side|)) (* v y))", "(times |left side| y)")) {
-            val parsed = SmtLib.parse(declarations +
+            val parsed = admitSmt(declarations +
                 "(assert (= $term 6)) (maximize (+ 7 (* 2 |left side|)))")
 
             val product = parsed.model.factors.filterIsInstance<Product>().single()
@@ -38,7 +38,7 @@ class SmtLibProductsTest {
     @Test
     fun `scalar factors and trivial powers should not create nonlinear coordinates`() {
         for (term in listOf("(* 3 x)", "(* x 3)", "(^ x 0)", "(^ x 1)")) {
-            val parsed = SmtLib.parse("(declare-const x Int) (assert (= $term 1))")
+            val parsed = admitSmt("(declare-const x Int) (assert (= $term 1))")
 
             assertEquals(1, parsed.model.numIntVars)
             assertTrue(parsed.model.factors.none { it is Product || it is Power })
@@ -47,7 +47,7 @@ class SmtLibProductsTest {
 
     @Test
     fun `bounded product lowering should preserve the complete source solution set`() {
-        val parsed = SmtLib.parse(
+        val parsed = admitSmt(
             "(declare-const x Int) (declare-const y Int) " +
                 "(assert (and (<= 1 x 3) (<= 1 y 3) (= (* x y) 6)))",
         )
@@ -61,7 +61,7 @@ class SmtLibProductsTest {
 
     @Test
     fun `bounded integer real products should use the shared mixed product factor`() {
-        val parsed = SmtLib.parse(
+        val parsed = admitSmt(
             "(declare-const x Int) (declare-const y Real) " +
                 "(assert (and (<= 1 x 3) (= (* (to_real x) y) 6)))",
         )
@@ -71,7 +71,7 @@ class SmtLibProductsTest {
 
     @Test
     fun `bounded powers should retain one native relation`() {
-        val parsed = SmtLib.parse("(declare-const x Int) (assert (and (<= 0 x 2) (= (^ x 4) 16)))")
+        val parsed = admitSmt("(declare-const x Int) (assert (and (<= 0 x 2) (= (^ x 4) 16)))")
 
         assertEquals(4, parsed.model.factors.filterIsInstance<Power>().single().exponent)
         assertTrue(parsed.model.factors.none { it is Product })
@@ -83,14 +83,14 @@ class SmtLibProductsTest {
             "(assert (= x (- 9223372036854775808))) (assert (<= 1 y 2)) " +
             "(assert (= (* (+ (- x) 1) y) 1))"
 
-        val result = BacktrackSolver.source(SmtLib.parse(source).model).solve()
+        val result = BacktrackSolver.source(admitSmt(source).model).solve()
 
         assertIs<OpenTheoryResult.Unsat>(result)
     }
 
     @Test
     fun `an unrestricted square should reconstruct its signed root`() {
-        val source = SmtLib.parse("(declare-const x Int) (assert (= (* x x) 4))")
+        val source = admitSmt("(declare-const x Int) (assert (= (* x x) 4))")
 
         val result = BacktrackSolver.source(source.model).solve()
 
@@ -107,7 +107,7 @@ class SmtLibProductsTest {
         )
 
         for (source in sources) {
-            val captured = SmtLib.parse(source)
+            val captured = admitSmt(source)
 
             assertIs<NonlinearIntegerProblem>(captured.source.originalSource)
         }

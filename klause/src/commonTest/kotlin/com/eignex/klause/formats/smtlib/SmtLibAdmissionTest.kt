@@ -47,7 +47,7 @@ class SmtLibAdmissionTest {
         val prefix = "(declare-const |x 1| Int) (declare-const y Int) (assert (= (* |x 1| y) 6)) "
         val terms = listOf("(div |x 1| y)", "(mod |x 1| y)", "(** y |x 1|)", "(to_int (/ 1.0 (to_real y)))")
         for (expression in terms) {
-            val source = SmtLib.parse(prefix + "(assert (= $expression 1))")
+            val source = admitSmt(prefix + "(assert (= $expression 1))")
 
             assertEquals(setOf("|x 1|", "y"), source.intVarNames.keys, expression)
             assertEquals(source.intVarNames, source.encodingIntVarNames.filterKeys { it in source.intVarNames })
@@ -60,7 +60,7 @@ class SmtLibAdmissionTest {
     @Test
     fun `an open product beside a native arithmetic term should retain both operand coordinates`() {
         for (expression in listOf("(div x 3)", "(mod x 3)", "(abs x)", "(to_int (/ (to_real y) 2.0))")) {
-            val source = SmtLib.parse("(declare-const x Int) (declare-const y Int) " +
+            val source = admitSmt("(declare-const x Int) (declare-const y Int) " +
                 "(assert (= (* x y) $expression))")
 
             val product = source.model.factors.filterIsInstance<Product>().single()
@@ -83,7 +83,7 @@ class SmtLibAdmissionTest {
             repeat(levels + 2) { append(')') }
         }
 
-        val source = SmtLib.parse(text)
+        val source = admitSmt(text)
 
         assertTrue(source.model.numBoolVars <= levels * 8 + 2,
             "Shared scalar source created ${source.model.numBoolVars} Boolean variables")
@@ -91,7 +91,7 @@ class SmtLibAdmissionTest {
 
     @Test
     fun `inconsistent integer scalar equations should retain a linear source`() {
-        val source = SmtLib.parse(
+        val source = admitSmt(
             """
             (set-info :smt-lib-version 2.6)
             (set-logic QF_LIA)
@@ -116,7 +116,7 @@ class SmtLibAdmissionTest {
     @Test
     fun `inconsistent integer premises should select a refuted route before nonlinear execution`() {
         for (product in listOf("", "(assert (= (* x3 x4) 0))")) {
-            val source = SmtLib.parse(
+            val source = admitSmt(
                 "(declare-const x1 Int) (declare-const x2 Int) (declare-const x3 Int) (declare-const x4 Int) " +
                     "(assert (= (+ x1 x2) 8)) (assert (= x1 (* 3 x3))) (assert (= x2 (* 6 x4))) $product",
             )
@@ -130,7 +130,7 @@ class SmtLibAdmissionTest {
 
     @Test
     fun `feasible integer scalar equations should retain exact linear witnesses`() {
-        val source = SmtLib.parse(
+        val source = admitSmt(
             "(declare-const x1 Int) (declare-const x2 Int) (declare-const x3 Int) (declare-const x4 Int) " +
                 "(assert (= (+ x1 x2) 9)) (assert (= x1 (* 3 x3))) (assert (= x2 (* 6 x4)))",
         )
@@ -147,14 +147,14 @@ class SmtLibAdmissionTest {
     @Test
     fun `refuted integer premises should not admit unsupported nonlinear syntax`() {
         assertFailsWith<UnsupportedSmtException> {
-            SmtLib.parse("(declare-const x Int) (declare-const y Int) " +
+            admitSmt("(declare-const x Int) (declare-const y Int) " +
                 "(assert (= (* 2 x) (+ (* 2 y) 1))) (assert (= (^ x (- 1)) 0))")
         }
     }
 
     @Test
     fun `feasible open nonlinear premises should retain exact nonlinear source admission`() {
-        val source = SmtLib.parse(
+        val source = admitSmt(
             "(declare-const x Int) (declare-const y Int) " +
                 "(assert (= (* 2 x) (+ (* 2 y) 2))) (assert (= (* x y) 0))",
         )
@@ -167,7 +167,7 @@ class SmtLibAdmissionTest {
 
     @Test
     fun `refuted nonlinear premises should retain source objective units and direction`() {
-        val source = SmtLib.parse(
+        val source = admitSmt(
             "(declare-const x Int) (declare-const y Int) " +
                 "(assert (= (* 2 x) (+ (* 2 y) 1))) (assert (= (* x y) 0)) " +
                 "(maximize (+ 7 (* 2 x)))",
@@ -180,7 +180,7 @@ class SmtLibAdmissionTest {
 
     @Test
     fun `refuted integer premises should retain unsupported function objective capture`() {
-        val source = SmtLib.parse(
+        val source = admitSmt(
             "(declare-const x Int) (declare-const y Int) " +
                 "(assert (= (* 2 x) (+ (* 2 y) 1))) (assert (= (* x y) 0)) " +
                 "(maximize (exp (to_real x)))",
@@ -202,7 +202,7 @@ class SmtLibAdmissionTest {
         )
 
         for (text in texts) {
-            val source = SmtLib.parse(text, settings = settings)
+            val source = admitSmt(text, settings = settings)
 
             assertSame(settings, source.source.settings)
         }
@@ -210,7 +210,7 @@ class SmtLibAdmissionTest {
 
     @Test
     fun `native source metadata should retain declaration spelling`() {
-        val source = SmtLib.parse(
+        val source = admitSmt(
             "(declare-const |angle value| Real) (assert (= |angle value| (exp 0)))",
         )
 
@@ -219,7 +219,7 @@ class SmtLibAdmissionTest {
 
     @Test
     fun `maximized affine source objectives should retain original units`() {
-        val source = SmtLib.parse(
+        val source = admitSmt(
             "(declare-const i Int) (assert (<= 0 i 2)) (maximize (+ 7 (* 2 i)))",
         )
 
@@ -232,7 +232,7 @@ class SmtLibAdmissionTest {
 
     @Test
     fun `an unrelated open linear integer should preserve a bounded mixed product source`() {
-        val input = SmtLib.parse(
+        val input = admitSmt(
             "(declare-const n Int) (declare-const q Int) (declare-const x Real) (declare-const y Real) " +
                 "(assert (and (>= n 1) (<= n 2) (>= q 0) (= x 2) (= y 4))) " +
                 "(assert (= (* (to_real n) x) y)) (check-sat)",
@@ -272,7 +272,7 @@ class SmtLibAdmissionTest {
 
     @Test
     fun `proved operand bounds should retain native products and finite distinctness during setup`() {
-        val source = SmtLib.parse(
+        val source = admitSmt(
             "(declare-const n Int) (declare-const m Int) (declare-const k Int) " +
                 "(declare-const x Real) (declare-const y Real) " +
                 "(assert (and (>= m 0) (<= m 1) (>= k 0) (<= k 2) (or (= k 0) (= k 2)) (= n (+ m 1)))) " +
@@ -299,7 +299,7 @@ class SmtLibAdmissionTest {
 
     @Test
     fun `genuine open nonlinear integers should retain the original exact source`() {
-        val source = SmtLib.parse(
+        val source = admitSmt(
             "(declare-const n Int) (declare-const x Real) (declare-const y Real) " +
                 "(assert (>= n 0)) (assert (= x 2)) (assert (= (* (to_real n) x) y)) (check-sat)",
         )
@@ -323,7 +323,7 @@ class SmtLibAdmissionTest {
             "(define-fun f () Bool 3)",
         )) {
             assertFailsWith<UnsupportedSmtException> {
-                SmtLib.parse("$definition (declare-const x Real) (assert (= x 1)) (check-sat)")
+                admitSmt("$definition (declare-const x Real) (assert (= x 1)) (check-sat)")
             }
         }
     }
@@ -338,7 +338,7 @@ class SmtLibAdmissionTest {
         )) {
             var opens = 0
 
-            val input = SmtLib.parse({
+            val input = admitSmt({
                 opens++
                 StringCharSource("(declare-const x Real) $definition (assert $assertion) (check-sat)")
             })
@@ -352,7 +352,7 @@ class SmtLibAdmissionTest {
     fun `unused nonlinear helpers should preserve nonincremental session rejection`() {
         for (suffix in listOf("(check-sat) (check-sat)", "(check-sat) (assert (= x 2))")) {
             assertFailsWith<UnsupportedSmtException> {
-                SmtLib.parse(
+                admitSmt(
                     "(define-fun f ((y Real)) Real (* y y)) " +
                         "(declare-const x Real) (assert (= x 1)) $suffix",
                 )
@@ -363,7 +363,7 @@ class SmtLibAdmissionTest {
     @Test
     fun `lexical fallback should reject an assertion using a later helper`() {
         assertFailsWith<UnsupportedSmtException> {
-            SmtLib.parse(
+            admitSmt(
                 "(assert (= (f 1) 1)) (define-fun f ((x Real)) Real x) (check-sat)",
             )
         }
@@ -371,7 +371,7 @@ class SmtLibAdmissionTest {
 
     @Test
     fun `integer helper sorts without integer declarations should retain linear admission`() {
-        val input = SmtLib.parse(
+        val input = admitSmt(
             "(define-fun f ((n Int)) Int (+ n 1)) (declare-const x Real) " +
                 "(assert (= x (to_real (f 2)))) (check-sat)",
         )
@@ -381,7 +381,7 @@ class SmtLibAdmissionTest {
 
     @Test
     fun `nonlinear mixed integer sources should retain their integer coordinate semantics`() {
-        val input = SmtLib.parse(
+        val input = admitSmt(
             "(declare-const x Real) (declare-const n Int) (assert (= (* x x) (to_real n))) (check-sat)",
         )
 
@@ -400,7 +400,7 @@ class SmtLibAdmissionTest {
         )
 
         for (suffix in suffixes) {
-            assertFailsWith<UnsupportedSmtException> { SmtLib.parse(declaration + suffix) }
+            assertFailsWith<UnsupportedSmtException> { admitSmt(declaration + suffix) }
         }
     }
 
@@ -409,7 +409,7 @@ class SmtLibAdmissionTest {
         val source = "(declare-const x Int) (declare-const y Int) " +
             "(assert (and (<= 1 x 3) (<= 1 y 3) (= (* x y) -2)))"
 
-        assertFailsWith<UnsupportedSmtException> { SmtLib.parse(source) }
+        assertFailsWith<UnsupportedSmtException> { admitSmt(source) }
     }
 
     @Test
@@ -417,7 +417,7 @@ class SmtLibAdmissionTest {
         val source = "(assert (= (* x y) 6)) (declare-const x Int) (declare-const y Int) " +
             "(assert (and (<= 1 x 3) (<= 1 y 3)))"
 
-        assertFailsWith<UnsupportedSmtException> { SmtLib.parse(source) }
+        assertFailsWith<UnsupportedSmtException> { admitSmt(source) }
     }
 
     @Test
@@ -425,12 +425,12 @@ class SmtLibAdmissionTest {
         val source = "(declare-const x Int) (declare-const |x| Int) " +
             "(assert (and (<= 1 x 3) (<= 1 |x| 3) (= (* x |x|) 6)))"
 
-        assertFailsWith<UnsupportedSmtException> { SmtLib.parse(source) }
+        assertFailsWith<UnsupportedSmtException> { admitSmt(source) }
     }
 
     @Test
     fun `function admission should preserve original declaration identities`() {
-        val input = SmtLib.parse(
+        val input = admitSmt(
             "(declare-const i Int) (declare-const y Real) (assert (= y (exp (to_real i)))) (check-sat)",
         )
 
@@ -442,7 +442,7 @@ class SmtLibAdmissionTest {
 
     @Test
     fun `lexical helpers should preserve original function equations`() {
-        val input = SmtLib.parse(
+        val input = admitSmt(
             "(declare-const x Real) (define-fun f ((t Real)) Real (exp t)) (assert (= (f x) 2)) (check-sat)",
         )
         val source = assertIs<TranscendentalProblem>((input).source.originalSource)
@@ -454,7 +454,7 @@ class SmtLibAdmissionTest {
 
     @Test
     fun `numeric conditionals should keep inactive log branches outside the source domain`() {
-        val input = SmtLib.parse(
+        val input = admitSmt(
             "(declare-const b Bool) (assert b) (assert (= (ite b 1 (log 0)) 1)) (check-sat)",
         )
         val source = assertIs<TranscendentalProblem>((input).source.originalSource)
@@ -466,7 +466,7 @@ class SmtLibAdmissionTest {
 
     @Test
     fun `Boolean simplification should not erase a required function domain`() {
-        val input = SmtLib.parse("(assert (or true (= (log 0) 1))) (check-sat)")
+        val input = admitSmt("(assert (or true (= (log 0) 1))) (check-sat)")
         val source = assertIs<TranscendentalProblem>((input).source.originalSource)
 
         val result = OpenTheoryPipeline.execute(source.pipelineRequest(), engine = FiniteEngine.BACKTRACK).result
@@ -476,7 +476,7 @@ class SmtLibAdmissionTest {
 
     @Test
     fun `zero powers should retain their original function domain`() {
-        val input = SmtLib.parse("(assert (= (^ (log 0) 0) 1)) (check-sat)")
+        val input = admitSmt("(assert (= (^ (log 0) 0) 1)) (check-sat)")
         val source = assertIs<TranscendentalProblem>((input).source.originalSource)
 
         val result = OpenTheoryPipeline.execute(source.pipelineRequest(), engine = FiniteEngine.BACKTRACK).result
@@ -486,7 +486,7 @@ class SmtLibAdmissionTest {
 
     @Test
     fun `function names shadowed by polynomial helpers should retain factor mathematics`() {
-        val input = SmtLib.parse(
+        val input = admitSmt(
             "(define-fun exp ((t Real)) Real (* t t)) (declare-const x Real) (assert (= (exp x) 2)) (check-sat)",
         )
 
@@ -497,7 +497,7 @@ class SmtLibAdmissionTest {
     @Test
     fun `declared pi should retain its original sort and factor admission`() {
         for ((sort, value) in listOf("Int" to "2", "Real" to "2", "Bool" to "true")) {
-            val input = SmtLib.parse("(declare-const pi $sort) (assert (= pi $value)) (check-sat)")
+            val input = admitSmt("(declare-const pi $sort) (assert (= pi $value)) (check-sat)")
             val source = (input)
 
             val result = BacktrackSolver.source(source.model).solve()
@@ -515,7 +515,7 @@ class SmtLibAdmissionTest {
     @Test
     fun `function names should retain linear integer helper meanings`() {
         for (name in listOf("exp", "log", "sin", "cos", "pi")) {
-            val input = SmtLib.parse(
+            val input = admitSmt(
                 "(define-fun $name ((n Int)) Int (+ n 1)) (declare-const x Int) " +
                     "(assert (<= 0 x 3)) (assert (= ($name x) 3)) (check-sat)",
             )
@@ -530,7 +530,7 @@ class SmtLibAdmissionTest {
 
     @Test
     fun `source objectives should be retained when exact function optimization is unavailable`() {
-        val input = SmtLib.parse(
+        val input = admitSmt(
             "(declare-const x Real) (assert (> (exp x) 0)) (minimize (* x x)) (check-sat)",
         )
         val source = assertIs<TranscendentalProblem>((input).source.originalSource)
@@ -543,7 +543,7 @@ class SmtLibAdmissionTest {
 
     @Test
     fun `function source assumptions should retain original Boolean correlation`() {
-        val input = SmtLib.parse(
+        val input = admitSmt(
             "(declare-const b Bool) (declare-const x Real) (assert (= (exp x) 2)) (check-sat-assuming (b))",
         )
         val source = assertIs<TranscendentalProblem>((input).source.originalSource)
@@ -565,7 +565,7 @@ class SmtLibAdmissionTest {
                 ($direction (+ (/ 7 3) $term)) (check-sat)
             """.trimIndent()
 
-            val captured = (SmtLib.parse(text))
+            val captured = (admitSmt(text))
 
             assertIs<Problem>(captured.source.originalSource)
             assertEquals(sense, captured.sense)

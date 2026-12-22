@@ -36,7 +36,7 @@ class SmtLibAdmissionExposureTest(private val source: String) {
 
     @Test
     fun `ground helper exposure should preserve source contradictions`() {
-        val parsed = SmtLib.parse(source)
+        val parsed = admitSmt(source)
 
         val result = BacktrackSolver.source(parsed.model).solve()
 

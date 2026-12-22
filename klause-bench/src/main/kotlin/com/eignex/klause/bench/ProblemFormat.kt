@@ -180,21 +180,28 @@ internal object SmtLibFormat : ProblemFormat {
     override val format = Format.SMTLIB
     override val inProcess = true
     override fun ingest(file: File): Ingested {
-        val parsed = SmtLib.parse(CorpusFiles.readText(file))
-        require(parsed.quadraticObjective == null) { "finite in-process benchmark requires an affine source objective" }
-        val objective = parsed.objective?.toLinearObjective()
-        val maximize = parsed.sense == ObjectiveSense.MAXIMIZE
+        val settings = KlauseConfig.current.problemSettings()
+        val prepared = when (val outcome = SmtLib.parse(CorpusFiles.readText(file)).prepare(settings)) {
+            is DeferredSourceOutcome.Ready -> outcome
+            is DeferredSourceOutcome.Refuted -> return Ingested(refutedBenchProblem(outcome.semantics, settings))
+            is DeferredSourceOutcome.Declined -> error("${file.name}: SMT-LIB preparation declined: ${outcome.reason}")
+        }
+        require(prepared.quadraticObjective == null) {
+            "finite in-process benchmark requires an affine source objective"
+        }
+        val objective = prepared.objective
+        val maximize = prepared.sense == ObjectiveSense.MAXIMIZE
         return Ingested(
             lazy {
-                val source = parsed.source.originalSource as? Problem
+                val source = prepared.attachment.originalSource as? Problem
                 check(source?.hasFiniteIntegerRanges() == true) {
                     "${file.name}: in-process benchmarks require a finite factor source; use the CLI for open models"
                 }
-                val operation = if (objective != null || parsed.source.embeddedObjectiveSense != null) {
+                val operation = if (objective != null || prepared.attachment.embeddedObjectiveSense != null) {
                     ExecutionOperation.OPTIMIZE
                 } else ExecutionOperation.SATISFY
                 val invocation = SourceSetup.prepare(SourceSetupRequest(
-                    parsed.source, operation, FiniteEngine.BACKTRACK, objective, maximize,
+                    prepared.attachment, operation, FiniteEngine.BACKTRACK, objective, maximize,
                     boundCancellation = ExecutionControl { true },
                 ))
                 check(invocation.route is SourceProblemRoute.Finite) {
@@ -203,7 +210,7 @@ internal object SmtLibFormat : ProblemFormat {
                 invocation.finiteShape().problem.bake()
             },
             if (maximize) objective?.negated() else objective,
-            parsed.sense == ObjectiveSense.MAXIMIZE,
+            maximize,
         )
     }
 }

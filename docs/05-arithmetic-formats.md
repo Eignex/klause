@@ -492,11 +492,15 @@ arithmetic mechanism.
 
 ### Supported models
 
-`SmtLib.parse` returns one `SmtLibProblem` with a `SourceAttachment`, declared name
-maps and the original objective and direction. Callers pass
-`SmtLibProblem.source` to [source setup](23-api.md#source-setup), as the CLI does;
-the frontend never classifies a source by the solver it will need. Interruption
-throws `CancellationException` before any source is published.
+`SmtLib.parse` parses SMT-LIB commands deadline-free into an immutable
+`SmtLibDocument` (`DeferredSource`) without running theory reductions, bitvector
+expansion, bound inference or arithmetic rewrites. Callers attach the document with
+`SourceAttachment(document, settings)` and pass it to [source setup](23-api.md#source-setup),
+as the CLI does; the frontend never classifies a source by the solver it will need.
+Budgeted preparation lowers the document under the caller's `cancellation` and
+`boundCancellation`, placing the resulting `SmtLibProblem` on `DeferredSourceOutcome.Ready.metadata`
+(retained on `PreparedSourceInvocation.deferredMetadata`). Interruption or representation
+limits decline cleanly without invalidating the parsed document.
 
 The SMT-LIB 2.7 target is quantifier-free formulas over Boolean logic, exact
 integer and real arithmetic, and fixed-size bitvectors. Formulas can mix these
@@ -543,8 +547,10 @@ least the word width retain the SMT-LIB values.
 integer remains open.
 Private bits reconstruct width-correct source binary values, and an independent
 arbitrary-precision evaluator checks each original bitvector operation against its
-encoded inputs and output before a reconstructed model is published. Circuit width,
-gate and work budgets stop admission cleanly, including constant-folded operations.
+encoded inputs and output before a reconstructed model is published. Bitvector
+lowering charges width, coordinate and gate work against the caller's preparation
+control rather than enforcing private circuit caps, declining cleanly as undecided
+when the budget or representable width is exceeded.
 
 ### Ground functions and type parameters
 

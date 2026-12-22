@@ -30,7 +30,7 @@ class SmtGroundArraysIdentifiersTest(private val source: String) {
 
     @Test
     fun `array identifier spellings should preserve contradictions`() {
-        val parsed = SmtLib.parse(source)
+        val parsed = admitSmt(source)
 
         val result = BacktrackSolver.source(parsed.model).solve()
 
