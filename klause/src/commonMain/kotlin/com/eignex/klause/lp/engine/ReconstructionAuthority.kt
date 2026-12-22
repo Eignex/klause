@@ -277,6 +277,9 @@ internal class ReconstructionAuthority private constructor(
         if (n < 0 || m < 0 || n.toLong() + m > meter.limits.maxCoordinates) {
             throw ReconstructionStop(ReconstructionDecline.DIMENSION)
         }
+        if (source != null && source.layoutStorage.totalNonzeros + m > meter.limits.maxEntries) {
+            throw ReconstructionStop(ReconstructionDecline.DIMENSION)
+        }
         meter.storage(size.toLong() * 96L)
         val captureSize = source?.keySize ?: requireNotNull(floating).let {
             (it.doubleView?.colVal?.size ?: it.csc.colVal.size).toLong() * 3L
@@ -288,6 +291,13 @@ internal class ReconstructionAuthority private constructor(
             meter.storage(captureSize * 8L)
         }
         if (floating?.finiteExactInput() == false) throw ReconstructionStop(ReconstructionDecline.INVALID_INPUT)
+        if (source == null) {
+            val floatingEntries = (requireNotNull(floating).doubleView?.colVal?.size
+                ?: floating.csc.colVal.size).toLong() + m
+            if (floatingEntries > meter.limits.maxEntries) {
+                throw ReconstructionStop(ReconstructionDecline.DIMENSION)
+            }
+        }
         var entries = 0
         var maximumBits = 0
         fun admit(value: BigFraction) {

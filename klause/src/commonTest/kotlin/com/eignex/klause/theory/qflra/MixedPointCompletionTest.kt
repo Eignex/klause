@@ -316,4 +316,122 @@ class MixedPointCompletionTest {
         assertNull(point)
         assertTrue(charged > 0L)
     }
+
+    @Test
+    fun `integer only completion should accept a rounded candidate satisfying every row`() {
+        val rows = listOf(
+            exactColumnLower(0, BigFraction.ONE),
+            exactColumnLower(1, BigFraction.ofLong(3)),
+            ExactRationalInequality(
+                intArrayOf(0, 1),
+                listOf(BigFraction.ONE, BigFraction.ONE),
+                BigFraction.ofLong(4),
+            ),
+        )
+
+        val point = assertNotNull(
+            completeMixedPoint(0, 2, doubleArrayOf(1.0000001, 2.9999999), rows, ExecutionControl.Never),
+        )
+
+        assertEquals(listOf(BigFraction.ONE, BigFraction.ofLong(3)), point)
+        assertTrue(point.satisfiesSourceRows(rows))
+    }
+
+    @Test
+    fun `integer only completion should reject a rounded candidate violating a row`() {
+        val rows = listOf(
+            ExactRationalInequality(intArrayOf(0), listOf(BigFraction.ofLong(2)), BigFraction.ONE),
+            ExactRationalInequality(intArrayOf(0), listOf(BigFraction.ofLong(-2)), BigFraction.MINUS_ONE),
+        )
+
+        val point = completeMixedPoint(0, 1, doubleArrayOf(0.5), rows, ExecutionControl.Never)
+
+        assertNull(point)
+    }
+
+    @Test
+    fun `sparse equality repair should handle more than 256 real columns`() {
+        val realColumns = 320
+        val third = BigFraction.ofLong(3).reciprocal()
+        val rows = ArrayList<ExactRationalInequality>()
+        rows += exactColumnLower(0, third)
+        rows += exactColumnUpper(0, third)
+        rows += exactColumnLower(1, third)
+        rows += exactColumnUpper(1, third)
+        for (column in 2 until realColumns) {
+            rows += ExactRationalInequality(
+                intArrayOf(0, 1, column),
+                listOf(BigFraction.ONE, BigFraction.ONE, BigFraction.MINUS_ONE),
+                BigFraction.ZERO,
+            )
+            rows += ExactRationalInequality(
+                intArrayOf(0, 1, column),
+                listOf(BigFraction.MINUS_ONE, BigFraction.MINUS_ONE, BigFraction.ONE),
+                BigFraction.ZERO,
+            )
+        }
+        rows += ExactRationalInequality(
+            intArrayOf(realColumns - 1),
+            listOf(BigFraction.ONE),
+            BigFraction.ONE,
+            strict = true,
+        )
+        val primal = DoubleArray(realColumns + 1) { index ->
+            when {
+                index < 2 -> 1.0 / 3.0
+                index < realColumns -> 0.7
+                else -> 1.0
+            }
+        }
+
+        val point = assertNotNull(completeMixedPoint(realColumns, 1, primal, rows, ExecutionControl.Never))
+
+        assertEquals(third + third, point[realColumns - 1])
+        assertTrue(point.satisfiesSourceRows(rows))
+    }
+
+    @Test
+    fun `sparse equality elimination should complete free reals past 256 columns`() {
+        val realColumns = 320
+        val rows = ArrayList<ExactRationalInequality>()
+        rows += exactColumnLower(1, BigFraction.ZERO)
+        rows += exactColumnUpper(1, BigFraction.ZERO)
+        for (column in 2 until realColumns) {
+            rows += ExactRationalInequality(
+                intArrayOf(0, 1, column),
+                listOf(BigFraction.ONE, BigFraction.ONE, BigFraction.MINUS_ONE),
+                BigFraction.ZERO,
+            )
+            rows += ExactRationalInequality(
+                intArrayOf(0, 1, column),
+                listOf(BigFraction.MINUS_ONE, BigFraction.MINUS_ONE, BigFraction.ONE),
+                BigFraction.ZERO,
+            )
+        }
+        rows += ExactRationalInequality(intArrayOf(0), listOf(BigFraction.MINUS_ONE), BigFraction.ZERO, strict = true)
+        rows += ExactRationalInequality(
+            intArrayOf(realColumns - 1),
+            listOf(BigFraction.ONE),
+            BigFraction.ONE,
+            strict = true,
+        )
+        val primal = DoubleArray(realColumns + 1) { if (it == realColumns) 1.0 else 0.0 }
+
+        val point = assertNotNull(
+            completeMixedPoint(
+                realColumns,
+                1,
+                primal,
+                rows,
+                ExecutionControl.Never,
+                realCompletion = { columns, residual, stop ->
+                    completeMixedRealComponents(columns, residual, SourceLpBudget(), stop)
+                },
+            ),
+        )
+
+        assertTrue(point[0] > BigFraction.ZERO && point[0] < BigFraction.ONE)
+        assertEquals(point[0], point[realColumns - 1])
+        assertTrue(point.satisfiesSourceRows(rows))
+    }
 }

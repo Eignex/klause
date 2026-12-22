@@ -23,6 +23,7 @@ internal class LpLayoutStorage private constructor(
     private val rowUnits: LongArray,
     val columnUnits: Long,
 ) {
+    val totalNonzeros: Long = nonzeros.sum()
     val total: Long = columnUnits + rowUnits.sum()
 
     fun weights(rows: LpScopedRows): LpLayoutWeight {

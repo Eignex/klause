@@ -530,7 +530,7 @@ private fun certifyLpResultWithin(
                 model.hasIntegralObjective(), { null }, certificationReused = true)
         }
         if (result != null && claim == LpClaim.BOUND) {
-            val direct = certifyLpBound(model, result.duals, observer, policy)
+            val direct = certifyLpBound(model, result.duals, observer, policy, cancellation)
                 ?: (solver as? ComponentLpSolverCapability)?.exactBound(observer, policy)
             val checked = if (direct == null && !stopped()) {
                 certifyLpBoundOnly(model, result.duals, reconstructionLimits, cancellation,
@@ -576,7 +576,7 @@ private fun certifyLpResultWithin(
                 val constantBound = if (!meteredProofs && continued.conflict == null && !stopped() &&
                     (0 until model.numVars).all { model.exactCost(it).isZero }
                 ) {
-                    certifyLpBound(model, DoubleArray(model.m), observer, policy).takeUnless { stopped() }
+                    certifyLpBound(model, DoubleArray(model.m), observer, policy, cancellation).takeUnless { stopped() }
                 } else {
                     null
                 }
@@ -595,7 +595,7 @@ private fun certifyLpResultWithin(
         meteredProofs || claim == LpClaim.FEASIBLE_COMPLETION || claim == LpClaim.CONTRADICTION
     }
     var bound = direct
-        ?.let { certifyLpBound(model, it.duals, observer, policy) }
+        ?.let { certifyLpBound(model, it.duals, observer, policy, cancellation) }
         ?: direct?.let { component?.exactBound(observer, policy) }
         ?: remembered?.bound
     var witness = remembered?.witness ?: earlyWitness

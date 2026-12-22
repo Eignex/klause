@@ -392,10 +392,11 @@ Boolean and disjunction is chosen and every finite integer is fixed, the compone
 tries to turn that float point into an exact witness:
 
 The recovery first fixes private rounded integer guesses and checks exact real
-proposals. If necessary, it repairs paired source equations and completes the
-connected residuals through the [source LP owner](20-linear-programming.md). All
-stages share the caller's allowance. Strict residuals require a certified positive
-margin.
+proposals (or checks the rounded integers directly on integer-only models). If
+necessary, it repairs paired source equations using sparse elimination budgeted
+on fill and elimination work, and completes the connected residuals through the
+[source LP owner](20-linear-programming.md). All stages share the caller's
+allowance. Strict residuals require a certified positive margin.
 
 The full rows, strictness, integrality and source reconstruction still gate
 acceptance. A failed guess supplies no conflict or bound; the component returns to

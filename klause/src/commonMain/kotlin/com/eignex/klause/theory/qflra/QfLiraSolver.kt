@@ -2268,8 +2268,9 @@ class ExactLiraSearchComponent internal constructor(
         ) {
             return ComponentResult.Consistent
         }
+        val hasNumericVars = model.numRealVars > 0 || model.numIntVars > 0
         val partialConflictOnly = completeTraversalObserved && unassignedBooleans > 0 &&
-            context.decisionLevel > 0 && model.numRealVars > 0 &&
+            context.decisionLevel > 0 && hasNumericVars &&
             solveContext.certificationPolicy === ProductionLpCertificationPolicy
         if (completeTraversalObserved && acceptsRetainedSourcePoint()) {
             if (!context.consumeCheck()) return ComponentResult.Indeterminate
@@ -2318,7 +2319,7 @@ class ExactLiraSearchComponent internal constructor(
         }
         if (!context.consumeCheck()) return ComponentResult.Indeterminate
         val retained = retainedLpPoint
-        if (retained != null && (model.numIntVars == 0 || model.numRealVars > 0) &&
+        if (retained != null &&
             solveContext.certificationPolicy === ProductionLpCertificationPolicy &&
             system.acceptsPoint(retained, lpStop)
         ) {
@@ -2424,7 +2425,7 @@ class ExactLiraSearchComponent internal constructor(
                 }
             }
         } else if (candidate == null && mixedPointCompletion && result.float?.optimal == true &&
-            model.numIntVars > 0 && model.numRealVars > 0 &&
+            model.numIntVars > 0 &&
             solveContext.certificationPolicy === ProductionLpCertificationPolicy
         ) {
             val coordinates = model.numRealVars + model.numIntVars
@@ -2450,7 +2451,8 @@ class ExactLiraSearchComponent internal constructor(
         ) != null
 
     private fun isOpenBranchPartialConflict(context: SearchContext, hasOpenBranch: Boolean): Boolean =
-        completeTraversalObserved && hasOpenBranch && context.decisionLevel > 0 && model.numRealVars > 0 &&
+        completeTraversalObserved && hasOpenBranch && context.decisionLevel > 0 &&
+            (model.numRealVars > 0 || model.numIntVars > 0) &&
             solveContext.certificationPolicy === ProductionLpCertificationPolicy
 
     private fun solvePrimaryLp(claim: LpClaim) =

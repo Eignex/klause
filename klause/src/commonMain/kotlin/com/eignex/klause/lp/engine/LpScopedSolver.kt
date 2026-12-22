@@ -6,6 +6,7 @@ import com.eignex.klause.simplex.exact.ExactContinuationLimits
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.pollStop
 import com.eignex.klause.util.workScheduled
+import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.saturatedAdd
 
 @Suppress("TooGenericExceptionCaught") // Ownership boundaries preserve arbitrary primary and cleanup failures.
@@ -55,6 +56,19 @@ internal class LpScopedSolver(
         }
     val floatFundingStopped: Boolean get() = floatPaused &&
         (lastFloatTermination == LpFloatTermination.WORK || lastFloatTermination == LpFloatTermination.PIVOTS)
+    private var lastPartialModel: ExactLpModel? = null
+    private var lastPartialStrictMarginColumn: Int = -1
+    private var lastPartialPolicy: LpCertificationPolicy? = null
+    private var lastPartialResult: CertifiedLpResult? = null
+    private var partialBoundDimensionDeclinedRevision: Long = -1L
+    private var partialBoundDimensionDeclinedCoords: Int = -1
+    private var partialBoundDimensionDeclinedEntries: Int = -1
+    private var failedDirectDualRevision: Long = -1L
+    private var failedDirectDualPopRevision: Long = -1L
+    private var failedDirectDualObjective: ExactLpObjective? = null
+    private var failedDirectDuals: DoubleArray? = null
+    private var failedDirectDualColumn: Int = -1
+    private var failedDirectDualUpper: Boolean = false
     private var closed = false
     private var workingActive = false
     var lastWorkingMetrics: LpWorkingMetrics? = null
@@ -398,27 +412,41 @@ internal class LpScopedSolver(
         if (state.conflict != null) discardFloatProgress()
         certifyBoundConflict(state, token, context.certificationPolicy, observer, LpClaim.CONTRADICTION)?.let {
             if (token()) return null
+            clearPartialCache()
             lastResult = it
             lastMetrics = LpSolveMetrics()
             lastFloatTermination = null
             return it
         }
+        reusedPartialResult(strictMarginColumn)?.let { cached ->
+            lastResult = cached
+            lastMetrics = LpSolveMetrics()
+            lastFloatTermination = null
+            return cached
+        }
         val float = LpPhaseTimer(observer.takeUnless { context.numericalDeductions }, LpSolvePhase.SCOPED_FLOAT)
         val attempt = solveFloat(null, token)
         lastFloatTermination?.let { float.finish(it.name, lastMetrics.workOps, lastMetrics.pivots) }
-        if (attempt == null) return null
+        if (attempt == null) {
+            clearPartialCache()
+            return null
+        }
         val floatRes = attempt.second
         val claim = if (floatRes != null) {
             if (!floatRes.optimal || strictMarginColumn < 0 ||
                 (strictMarginColumn < floatRes.primal.size && floatRes.primal[strictMarginColumn] > 1e-6)
             ) {
-                return CertifiedLpResult(floatRes, null, null, null, null, false, { null }).also {
-                    lastResult = it
-                }
+                val quick = CertifiedLpResult(floatRes, null, null, null, null, false, { null })
+                rememberPartialResult(state.model, strictMarginColumn, quick)
+                lastResult = quick
+                return quick
             }
             LpClaim.BOUND
         } else {
             LpClaim.CONTRADICTION
+        }
+        if (claim == LpClaim.BOUND && floatRes != null && partialBoundDimensionDeclined()) {
+            return solveDirectPartialBound(attempt.first, floatRes, strictMarginColumn, counterResults, observer, token)
         }
         val certified = certifyLpResult(
             requireNotNull(state.ownerWorkingModel()),
@@ -446,9 +474,130 @@ internal class LpScopedSolver(
             reconstructionLimits = context.reconstructionLimits,
             basisLimits = context.basisLimits,
         )
-        if (token()) return null
+        if (token()) {
+            clearPartialCache()
+            return null
+        }
+        if (claim == LpClaim.BOUND && certified.bound == null &&
+            certified.reconstruction?.decline == ReconstructionDecline.DIMENSION
+        ) {
+            partialBoundDimensionDeclinedRevision = state.matrixRevision
+            partialBoundDimensionDeclinedCoords = context.reconstructionLimits.maxCoordinates
+            partialBoundDimensionDeclinedEntries = context.reconstructionLimits.maxEntries
+        }
+        rememberPartialResult(state.model, strictMarginColumn, certified)
         lastResult = certified
         return certified
+    }
+
+    private fun reusedPartialResult(strictMarginColumn: Int): CertifiedLpResult? {
+        if (pendingFloat != null || state.conflict != null ||
+            context.certificationPolicy !== ProductionLpCertificationPolicy ||
+            lastPartialModel !== state.model ||
+            lastPartialStrictMarginColumn != strictMarginColumn ||
+            lastPartialPolicy !== context.certificationPolicy
+        ) {
+            return null
+        }
+        return lastPartialResult
+    }
+
+    private fun partialBoundDimensionDeclined(): Boolean =
+        context.certificationPolicy === ProductionLpCertificationPolicy &&
+            state.matrixRevision == partialBoundDimensionDeclinedRevision &&
+            context.reconstructionLimits.maxCoordinates <= partialBoundDimensionDeclinedCoords &&
+            context.reconstructionLimits.maxEntries <= partialBoundDimensionDeclinedEntries
+
+    private fun solveDirectPartialBound(
+        solver: LpSolver,
+        floatRes: FloatLpResult,
+        strictMarginColumn: Int,
+        counterResults: LpCounterResults?,
+        observer: LpCertificationObserver?,
+        token: ExecutionControl,
+    ): CertifiedLpResult? {
+        val working = requireNotNull(state.ownerWorkingModel())
+        val direct = if (isKnownFailedDirectDual(floatRes.duals)) {
+            null
+        } else {
+            var missingColumn = -1
+            var missingUpper = false
+            val checked = certifyLpBound(
+                working, floatRes.duals, observer, context.certificationPolicy, token,
+            ) { column, upper ->
+                missingColumn = column
+                missingUpper = upper
+            } ?: (solver as? ComponentLpSolverCapability)?.exactBound(observer, context.certificationPolicy)
+            if (checked == null && missingColumn >= 0 && !token()) {
+                failedDirectDualRevision = state.matrixRevision
+                failedDirectDualPopRevision = state.popRevision
+                failedDirectDualObjective = state.model.objective
+                failedDirectDuals = floatRes.duals.copyOf()
+                failedDirectDualColumn = missingColumn
+                failedDirectDualUpper = missingUpper
+            }
+            checked
+        }
+        if (token()) {
+            clearPartialCache()
+            return null
+        }
+        val certified = CertifiedLpResult(floatRes, direct, null, null, null, working.hasIntegralObjective(), { null })
+        if (direct != null) {
+            (counterResults ?: checkedResults).remember(working, certified, context.certificationPolicy)
+        }
+        rememberPartialResult(state.model, strictMarginColumn, certified)
+        lastResult = certified
+        return certified
+    }
+
+    private fun isKnownFailedDirectDual(duals: DoubleArray): Boolean {
+        val previous = failedDirectDuals ?: return false
+        if (state.matrixRevision != failedDirectDualRevision ||
+            state.popRevision != failedDirectDualPopRevision ||
+            state.model.objective !== failedDirectDualObjective ||
+            failedDirectDualColumn !in 0 until state.model.numVars ||
+            !duals.contentEquals(previous)
+        ) {
+            return false
+        }
+        val bounds = state.model.effectiveBounds(failedDirectDualColumn)
+        return if (failedDirectDualUpper) bounds.upper == null else bounds.lower == null
+    }
+
+    private fun clearDirectDualCache() {
+        failedDirectDualRevision = -1L
+        failedDirectDualPopRevision = -1L
+        failedDirectDualObjective = null
+        failedDirectDuals = null
+        failedDirectDualColumn = -1
+        failedDirectDualUpper = false
+    }
+
+    private fun clearPartialCache() {
+        lastPartialModel = null
+        lastPartialStrictMarginColumn = -1
+        lastPartialPolicy = null
+        lastPartialResult = null
+    }
+
+    private fun rememberPartialResult(
+        model: ExactLpModel,
+        strictMarginColumn: Int,
+        result: CertifiedLpResult,
+    ) {
+        val refuting = result.verdict == LpVerdict.INFEASIBLE ||
+            (strictMarginColumn >= 0 && result.lowerBound?.let { it >= BigFraction.ZERO } == true)
+        if (context.certificationPolicy === ProductionLpCertificationPolicy &&
+            result.float?.optimal == true && !refuting
+        ) {
+            lastPartialModel = model
+            lastPartialStrictMarginColumn = strictMarginColumn
+            lastPartialPolicy = context.certificationPolicy
+            lastPartialResult = result
+        } else {
+            clearPartialCache()
+        }
     }
 
     private fun tryRetainedFeasibility(
@@ -901,6 +1050,8 @@ internal class LpScopedSolver(
         requireAvailable()
         check(!closed) { "scoped solver is closed" }
         discardFloatProgress()
+        clearPartialCache()
+        clearDirectDualCache()
         require(working.source === state) { "working model belongs to another source state" }
         require(allowance == null || (allowance.work > 0L && allowance.iterations > 0))
         val childWork = allowance?.work?.let { if (workLimit > 0L) minOf(it, workLimit) else it } ?: workLimit
@@ -1405,6 +1556,8 @@ internal class LpScopedSolver(
         closed = true
         continuationCache.clear()
         checkedResults.declineStorage()
+        clearPartialCache()
+        clearDirectDualCache()
         lastResult = null
         val current = solver
         solver = null

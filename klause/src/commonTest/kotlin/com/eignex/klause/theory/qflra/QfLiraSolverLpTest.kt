@@ -11,20 +11,25 @@ import com.eignex.klause.ir.RealConstants
 import com.eignex.klause.ir.RealConsts
 import com.eignex.klause.ir.TaggedLinearRow
 import com.eignex.klause.ir.Term
+import com.eignex.klause.lp.engine.ExactBasisLimits
 import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpCertificationPolicy
 import com.eignex.klause.lp.engine.LpEngineFactory
 import com.eignex.klause.lp.engine.LpFloatAllowance
 import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.LpPricingOptions
+import com.eignex.klause.lp.engine.LpRefinementLimits
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.PersistentLpSolver
 import com.eignex.klause.lp.engine.ProductionLpEngineFactory
+import com.eignex.klause.lp.engine.ReconstructionLimits
 import com.eignex.klause.lp.engine.RevisedSimplex
 import com.eignex.klause.simplex.basis.BasisArithmeticException
 import com.eignex.klause.simplex.basis.BasisSolver
 import com.eignex.klause.simplex.basis.IndexedVector
 import com.eignex.klause.simplex.basis.KotlinBasisSolver
+import com.eignex.klause.simplex.basis.RationalBasisLimits
+import com.eignex.klause.simplex.exact.ExactContinuationLimits
 import com.eignex.klause.solver.pipeline.componentPlan
 import com.eignex.klause.solver.pipeline.search
 import com.eignex.klause.solver.result.SmtStatsSink
@@ -710,6 +715,147 @@ class QfLiraSolverLpTest {
             val point = assertNotNull(session.model().valueOf(component.assignmentKey)).ints
             assertEquals(BIG_ONE, point[0] - point[1])
             assertTrue(point[0] + point[1] >= bigIntOf(3))
+        }
+    }
+
+    @Test
+    fun `pure integer retained point reuse should skip redundant LP queries on compatible guards`() {
+        var unavailable = false
+        val factory = TrackingLpFactory { solver, allowance ->
+            check(!unavailable) { "numerical repair is unavailable" }
+            solver.resolveBounds(allowance)
+        }
+        val source = Problem(
+            1,
+            intBounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(4), null, null),
+            factors = arrayOf(
+                Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 0),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 4),
+            ),
+        )
+        ExactLiraSearchComponent(source).use { component ->
+            component.solveWith(LpSolveContext(factory))
+            val session = SearchSession(listOf(component), atoms = SearchAtomRegistry(1))
+            assertIs<ComponentResult.Consistent>(session.initialize())
+            unavailable = true
+
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
+
+            assertIs<ComponentCheck.Feasible>(component.check(session))
+            val value = assertNotNull(session.model().valueOf(component.assignmentKey)).ints.single()
+            assertTrue(value >= BIG_ZERO && value <= bigIntOf(4))
+        }
+    }
+
+    @Test
+    fun `pure integer open Boolean branches should keep full complete witness checks`() {
+        val open = Bits(2).also {
+            it.set(0)
+            it.set(1)
+        }
+        val source = Problem(
+            2,
+            intBounds = IntBounds.fromModelBounds(longArrayOf(0, 0), longArrayOf(0, 0), open, open),
+            factors = arrayOf(
+                Linear.reified(Lit.make(0, true), intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 2),
+                Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 5),
+            ),
+        )
+        ExactLiraSearchComponent(source).use { component ->
+            component.observeCompleteTraversal()
+            val session = SearchSession(listOf(component), atoms = SearchAtomRegistry(2))
+            assertIs<ComponentResult.Consistent>(session.initialize())
+
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(1, true))))
+            assertIs<ComponentCheck.Feasible>(component.check(session))
+            val values = assertNotNull(session.model().valueOf(component.assignmentKey)).ints
+            assertTrue(values[0] + values[1] >= bigIntOf(2))
+            assertTrue(values[0] <= bigIntOf(5))
+        }
+    }
+
+    @Test
+    fun `pure integer partial conflict only checks should still refute infeasible branches`() {
+        val open = Bits(2).also {
+            it.set(0)
+            it.set(1)
+        }
+        val source = Problem(
+            3,
+            intBounds = IntBounds.fromModelBounds(longArrayOf(0, 0), longArrayOf(0, 0), open, open),
+            factors = arrayOf(
+                Linear.reified(Lit.make(0, true), intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 1),
+                Linear.reified(Lit.make(1, true), intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 2),
+                Linear.reified(Lit.make(2, true), intArrayOf(1), intArrayOf(0), LinearOp.GE, 0),
+            ),
+        )
+        ExactLiraSearchComponent(source).use { component ->
+            component.observeCompleteTraversal()
+            val session = SearchSession(listOf(component), atoms = SearchAtomRegistry(3))
+            assertIs<ComponentResult.Consistent>(session.initialize())
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
+
+            val conflict = assertIs<ComponentResult.Conflict>(session.push(SearchDecision.Bool(Lit.make(1, true))))
+
+            val explanation = assertNotNull(conflict.explanation)
+            assertContentEquals(
+                intArrayOf(Lit.make(0, false), Lit.make(1, false)),
+                explanation.literals.sortedArray(),
+            )
+        }
+    }
+
+    @Test
+    fun `integer only complete leaves should recover a checked witness when exact LP reconstruction declines`() {
+        val factory = TrackingLpFactory { solver, allowance ->
+            solver.resolveBounds(allowance)?.let { res ->
+                FloatLpResult(
+                    res.basis,
+                    res.objective,
+                    res.duals,
+                    res.primal.copyOf().also { it[0] += 1e-6 },
+                    optimal = true,
+                    exactState = res.exactState,
+                )
+            }
+        }
+        val open = Bits(2).also {
+            it.set(0)
+            it.set(1)
+        }
+        val source = Problem(
+            1,
+            intBounds = IntBounds.fromModelBounds(longArrayOf(0, 0), longArrayOf(0, 0), open, open),
+            factors = arrayOf(
+                Linear.reified(Lit.make(0, true), intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 3),
+                Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 1),
+                Linear(intArrayOf(1), intArrayOf(1), LinearOp.GE, 2),
+            ),
+        )
+        val declinedContext = LpSolveContext(
+            engineFactory = factory,
+            refinementLimits = LpRefinementLimits(maxRounds = 0, maxCoordinates = 0),
+            exactContinuationLimits = ExactContinuationLimits(maxRows = 0, maxColumns = 0),
+            reconstructionLimits = ReconstructionLimits(maxCoordinates = 0),
+            basisLimits = ExactBasisLimits(
+                factor = RationalBasisLimits(dimension = 0),
+                verification = ReconstructionLimits(maxCoordinates = 0),
+            ),
+        )
+        ExactLiraSearchComponent(source).use { component ->
+            component.solveWith(declinedContext)
+            component.observeCompleteTraversal()
+            component.useMixedPointCompletion()
+            val session = SearchSession(listOf(component), atoms = SearchAtomRegistry(1))
+            assertIs<ComponentResult.Consistent>(session.initialize())
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
+
+            val result = assertIs<SearchResult.Satisfied>(session.solve(1))
+
+            val values = assertNotNull(result.model.valueOf(component.assignmentKey)).ints
+            assertEquals(bigIntOf(1), values[0])
+            assertEquals(bigIntOf(2), values[1])
         }
     }
 
