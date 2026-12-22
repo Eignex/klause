@@ -254,7 +254,7 @@ internal object ReifiedGlobalExpansion {
         emitEquivAnd: (Int, IntArray) -> Unit,
         resetToUnit: (Int, Boolean) -> Unit,
     ): Boolean {
-        if (matrix.columns.boolValueOrNull(factor.auxBoolVar) == true) {
+        if (matrix.columns.boolValueOrNull(factor.auxBoolVar) == true && canDowngradeToCumulative(matrix, factor)) {
             if (!visit()) return false
             emitted.add(
                 Cumulative(factor.starts, factor.durations, factor.resources, factor.capacity, factor.presents),
@@ -359,6 +359,22 @@ internal object ReifiedGlobalExpansion {
             resetToUnit(factor.auxBoolVar, true)
         } else {
             emitEquivAnd(factor.auxBoolVar, okLits.toIntArray())
+        }
+        return true
+    }
+
+    // Only downgrade to native Cumulative when summed demands and end times stay inside signed Long,
+    // avoiding wraparound in CumulativeInvariant's dense profile or horizon bounds.
+    private fun canDowngradeToCumulative(matrix: PresolveMatrix, factor: ReifiedCumulative): Boolean {
+        var totalDemand = 0L
+        for (i in factor.starts.indices) {
+            val d = factor.durations[i]
+            val r = factor.resources[i]
+            if (d <= 0L || r <= 0L) continue
+            if (r > Long.MAX_VALUE - totalDemand) return false
+            totalDemand += r
+            val v = factor.starts[i]
+            if (!matrix.columns.hasIntUpper(v) || matrix.columns.intUpper(v) > Long.MAX_VALUE - d) return false
         }
         return true
     }

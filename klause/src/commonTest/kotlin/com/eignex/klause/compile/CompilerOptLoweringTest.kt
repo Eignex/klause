@@ -2,10 +2,12 @@ package com.eignex.klause.compile
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.global.ReifiedNValue
 import com.eignex.klause.factor.scheduling.ReifiedCumulative
 import com.eignex.klause.formats.json.JsonSchema
 import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.localsearch.LocalSearchParams
@@ -552,6 +554,13 @@ class CompilerOptLoweringTest {
         val presolved = PresolvePipeline.run(problem, null, PresolveConfig.DEFAULT, true)
         val expanded = BacktrackSolver(presolved.problem.bake()).enumerate().map(presolved.reconstruct).single()
         assertFalse(expanded.boolValue(0))
+
+        val pinnedTrue = problem.withFactors(problem.factors + Clause(intArrayOf(Lit.make(0, true))))
+        val structuralOnly = PresolvePipeline.run(pinnedTrue, null, PresolveConfig.parse("off,+structural"), true)
+        val lsPinned = LocalSearchSolver(structuralOnly.problem.bake()).solve(
+            LocalSearchParams(randomSeed = 0L, maxFlips = 200),
+        )
+        assertFalse(lsPinned is SolveResult.Sat)
     }
 
     @Test
