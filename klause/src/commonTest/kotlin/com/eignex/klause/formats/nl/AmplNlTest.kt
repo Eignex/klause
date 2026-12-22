@@ -696,8 +696,18 @@ class AmplNlTest {
     @Test
     fun `an affine NL model with constant power divisors should remain affine`() {
         val expressions = listOf(
-            "o3\nn1\no5\nn2\nn2",
-            "o5\nn2\nn-2",
+            """
+            o3
+            n1
+            o5
+            n2
+            n2
+            """.trimIndent(),
+            """
+            o5
+            n2
+            n-2
+            """.trimIndent(),
         )
         for (body in expressions) {
             val text = """
