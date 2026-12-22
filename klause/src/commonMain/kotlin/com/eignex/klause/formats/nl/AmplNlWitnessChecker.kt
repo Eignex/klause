@@ -578,11 +578,17 @@ internal object AmplNlWitnessChecker {
                 POWER -> into.add(power(expr), scale)
                 SQUARE -> into.add(raise(args[0], 2), scale)
                 11, 12 -> if (args.size == 1) collect(args[0], scale, into) else into.add(term(expr), scale)
-                35 -> when (constant(DirectExpr.Op(COUNT, listOf(args[0])))) {
-                    null -> into.add(term(expr), scale)
-                    BigFraction.ZERO -> collect(args[2], scale, into)
-                    else -> collect(args[1], scale, into)
+                35 -> collectSelection(expr, scale, into)
+                39 -> if (constant(args[0])?.isZero != true) into.add(term(expr), scale)
+                48 -> if (!isZeroAngle(args[0], args[1])) into.add(term(expr), scale)
+                59 -> for (arg in args) {
+                    when (fixedTruth(arg)) {
+                        true -> into.offset += scale
+                        false -> Unit
+                        null -> into.add(term(DirectExpr.Op(59, listOf(arg))), scale)
+                    }
                 }
+                60 -> for (arg in args.drop(1)) into.add(term(DirectExpr.Op(60, listOf(args[0], arg))), scale)
                 // The inverse hyperbolic tangent reads as half the difference of two logarithms.
                 47 -> {
                     val half = scale * HALF
@@ -592,6 +598,38 @@ internal object AmplNlWitnessChecker {
                 else -> into.add(term(expr), scale)
             }
         }
+
+        private fun collectSelection(expr: DirectExpr.Op, scale: BigFraction, into: Form) {
+            val (condition, whenTrue, whenFalse) = expr.args
+            val selected = fixedTruth(condition)
+            if (selected != null) {
+                collect(if (selected) whenTrue else whenFalse, scale, into)
+                return
+            }
+            val shared = form(whenTrue).alias?.takeIf { it == form(whenFalse).alias }
+            if (shared != null) into.add(shared, scale) else into.add(term(expr), scale)
+        }
+
+        // Only the shape of a condition fixes it. A comparison stays open even between constants, as in source capture.
+        private fun fixedTruth(expr: DirectExpr): Boolean? {
+            if (expr !is DirectExpr.Op) return null
+            return when (expr.opcode) {
+                20, 71 -> fixedJunction(expr.args, absorbing = true)
+                21, 70 -> fixedJunction(expr.args, absorbing = false)
+                34 -> fixedTruth(expr.args[0])?.not()
+                74 -> true.takeIf { expr.args.size < 2 }
+                else -> null
+            }
+        }
+
+        private fun fixedJunction(args: List<DirectExpr>, absorbing: Boolean): Boolean? {
+            val truths = args.map(::fixedTruth)
+            return if (absorbing in truths) absorbing else (!absorbing).takeIf { null !in truths }
+        }
+
+        private fun isZeroAngle(ordinate: DirectExpr, abscissa: DirectExpr): Boolean =
+            constant(ordinate)?.isZero == true && constant(abscissa) != null &&
+                evaluate(abscissa)?.signNegative() == false
 
         private fun product(expr: DirectExpr.Op): Form {
             val left = form(expr.args[0])
@@ -659,8 +697,9 @@ internal object AmplNlWitnessChecker {
 
         private fun column(expr: DirectExpr): Int = terms.size.also { terms += expr }
 
+        // Polynomial arithmetic over constants. A constant argument of any other function keeps that function's column.
         private fun constant(expr: DirectExpr): BigFraction? =
-            if (expr.isConstant()) evaluate(expr)?.exact else null
+            if (expr.isConstant()) form(expr).constant else null
 
         private fun DirectExpr.isConstant(): Boolean = when (this) {
             is DirectExpr.Const -> true
@@ -1479,7 +1518,6 @@ internal object AmplNlWitnessChecker {
     private const val POWER = 5
     private const val POSITIVE_DIFFERENCE = 6
     private const val LOG = 43
-    private const val COUNT = 59
     private const val SQUARE = 82
     private val HALF = BigFraction.of(1L, 2L)
     private val UNIT = DirectExpr.Const(1.0, negZero = false)
