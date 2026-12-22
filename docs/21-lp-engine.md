@@ -57,7 +57,9 @@ model, whose presolved rows, cuts and auxiliary columns can take other exponents
 rows, source and derived, carry no tolerance of their own: the engine's feasibility
 tolerance on its own scaled rows is their row tolerance.
 Safeguards include small-pivot checks, refactorization, logical repair, unscaled
-recovery, Bland recovery and deterministic cost perturbation. Artificial-box and
+recovery, Bland recovery and deterministic cost perturbation. The dual repairs a slack
+start or a basis retained across bound edits by seating each mispriced column on the
+side its reduced cost admits, boxing a side the model leaves open. Artificial-box and
 perturbed models can improve a start or break a stall. Their bounds and rays
 supply no original-source authority. A feasibility phase and subsequent objective
 iteration spend the same solve allowance.

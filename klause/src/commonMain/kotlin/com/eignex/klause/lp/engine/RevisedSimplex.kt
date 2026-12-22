@@ -1855,11 +1855,13 @@ internal class RevisedSimplex(
         }
         // A zero objective keeps the real bounds and lets the dual phase prove infeasibility before primal pricing.
         val feasibilityOnly = dualRepair && after == null && enforced == null
+        var retainedRepair = false
         if (dualRepair && !feasibilityOnly) {
-            // Only the slack start is boxed: a warm or kept basis carries a pivot path the primal can
-            // continue, and boxing it would trade that for a cold dual.
+            // A new objective or matrix can misprice many columns, and the primal continues that pivot path. A bound
+            // edit or pop keeps every reduced cost, so only the columns that lost their seat need a flip or a box.
             val slackStart = !kept && !observations.warmStarted && after != null
-            if (!slackStart || !installArtificialBounds()) {
+            retainedRepair = kept && sameObjective && before != null && after != null && before.sameMatrix(after)
+            if (!(slackStart || retainedRepair) || !installArtificialBounds()) {
                 if (kept && before != null && after != null && before.model.objective != after.model.objective) {
                     observations.objectiveWarmAttempts++
                     observations.objectiveWarmRepairs++
@@ -1904,7 +1906,7 @@ internal class RevisedSimplex(
             }
             DualPhaseResult.PRIMAL_HANDOFF -> {
                 costPerturbation.clear()
-                handArtificialBasisToPrimal(progress)
+                handArtificialBasisToPrimal(progress, retainedRepair)
             }
             DualPhaseResult.NUMERICAL_FAILURE -> {
                 costPerturbation.clear()
@@ -2247,12 +2249,15 @@ internal class RevisedSimplex(
             }
         }
 
-    // The primal would only reseat artificial seats arbitrarily, so it restarts from the slack start.
-    private suspend fun handArtificialBasisToPrimal(progress: SolveProgress): FloatLpResult? {
+    // The primal would only reseat the artificial seats of a slack start arbitrarily, so it restarts there. A retained
+    // basis has few such seats, and its pivots stay useful.
+    private suspend fun handArtificialBasisToPrimal(progress: SolveProgress, retained: Boolean): FloatLpResult? {
         observations.numericalMetrics.artificialHandoffs++
         artificialBounds.clear()
-        coldStart()
-        if (refactorize(LpRefactorReason.PRIMAL) == SimplexBasisRefactor.FAILED) return null
+        if (!retained) {
+            coldStart()
+            if (refactorize(LpRefactorReason.PRIMAL) == SimplexBasisRefactor.FAILED) return null
+        }
         return solvePrimalCore(null, reuse = true, reset = false, progress = progress)
     }
 

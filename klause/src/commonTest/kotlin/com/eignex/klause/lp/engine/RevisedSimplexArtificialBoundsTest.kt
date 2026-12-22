@@ -170,4 +170,54 @@ class RevisedSimplexArtificialBoundsTest {
             assertEquals(4_999_999.0, result.objective)
         }
     }
+
+    @Test
+    fun `retracting a tight bound should keep the retained basis on the dual path to the optimum`() {
+        // min −x₁ − x₂ over x₁ + 2x₂ ≤ 4, 3x₁ + x₂ ≤ 6: the popped x₁ ≤ 1 held x₁ at a side it no longer has.
+        val trail = retractedTrail()
+
+        RevisedSimplex(assertNotNull(trail.state.toWorkingModel())).use { solver ->
+            assertNotNull(solver.solve())
+            assertTrue(trail.pop(0))
+            assertTrue(solver.adopt(trail.state))
+            val result = assertNotNull(solver.solve())
+            val certified = certifyLpResult(assertNotNull(trail.state.ownerWorkingModel()), solver, result)
+
+            assertEquals(1, solver.lastNumericalMetrics.artificialStarts)
+            assertEquals(0, solver.lastNumericalMetrics.artificialHandoffs)
+            assertEquals(LpVerdict.ATTAINED_OPTIMUM, certified.verdict)
+            assertEquals(BigFraction.ofLong(-14L) * BigFraction.ofLong(5L).reciprocal(), certified.lowerBound)
+        }
+    }
+
+    @Test
+    fun `a contradiction asserted after a retraction should keep its exact certificate`() {
+        val trail = retractedTrail()
+
+        RevisedSimplex(assertNotNull(trail.state.toWorkingModel())).use { solver ->
+            assertNotNull(solver.solve())
+            assertTrue(trail.pop(0))
+            assertTrue(trail.push())
+            assertTrue(trail.assertBound(0, false, ExactLpSide(ExactLpNumber.of(3L)), 1L))
+            assertTrue(solver.adopt(trail.state))
+            val result = solver.solve()
+            val certified = certifyLpResult(assertNotNull(trail.state.ownerWorkingModel()), solver, result)
+
+            assertNull(result)
+            assertEquals(LpVerdict.INFEASIBLE, certified.verdict)
+        }
+    }
+
+    private fun retractedTrail(): LpBoundTrail {
+        val model = working(
+            listOf(listOf(0 to 1L, 1 to 3L), listOf(0 to 2L, 1 to 1L)),
+            listOf(4L, 6L),
+            List(4) { nonnegative },
+            listOf(-1L, -1L, 0L, 0L),
+        )
+        val trail = LpBoundTrail(assertNotNull(model.exactState).model)
+        assertTrue(trail.push())
+        assertTrue(trail.assertBound(0, true, ExactLpSide(ExactLpNumber.of(1L)), 0L))
+        return trail
+    }
 }
