@@ -404,7 +404,25 @@ class LocalSearchScoredObjectiveTest {
         val incumbents = LocalSearchSolver(problem).improvements(objective, realStart(80, 1.0, 1.0, 1.0))
             .filterIsInstance<MinimizeResult.WithSample>().toList()
 
-        assertTrue(incumbents.last().objectiveValue < 1e-5)
+        assertTrue(incumbents.last().objectiveValue < 1e-5, "${incumbents.map { it.objectiveValue to it.sample.reals.toList() }}")
+        for (r in incumbents) assertIs<Verification.Accepted<*, *>>(verifyRealCoordinates(problem, r.sample))
+    }
+
+    @Test
+    fun `a score of a product and both operands should descend to its minimum`() {
+        val problem = Problem(
+            0, 0, emptyArray(), arrayOf<Factor>(Product.real(0, 1, 2)), numRealVars = 3,
+            realLower = DoubleArray(3), realUpper = doubleArrayOf(10.0, 10.0, 100.0),
+        ).bake()
+        val target = doubleArrayOf(2.0, 3.0, 6.0)
+        val objective = Objective { s ->
+            target.indices.sumOf { (s.approximateRealValue(it) - target[it]).let { gap -> gap * gap } }
+        }
+
+        val incumbents = LocalSearchSolver(problem).improvements(objective, realStart(80, 1.0, 1.0, 1.0))
+            .filterIsInstance<MinimizeResult.WithSample>().toList()
+
+        assertTrue(incumbents.last().objectiveValue < 1e-5, "${incumbents.map { it.objectiveValue }}")
         for (r in incumbents) assertIs<Verification.Accepted<*, *>>(verifyRealCoordinates(problem, r.sample))
     }
 
