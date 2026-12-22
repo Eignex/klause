@@ -24,6 +24,8 @@ import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.lp.relaxation.LpSourcePreparation
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
+import com.eignex.klause.presolve.PresolveEmphasis
+import com.eignex.klause.presolve.PresolvePass
 import com.eignex.klause.presolve.PresolvePipeline
 import com.eignex.klause.presolve.presolvedModelSignature
 import com.eignex.klause.propagation.BakedProblem
@@ -69,6 +71,31 @@ class FinitePipelineTest {
             .map { prepared.reconstruct(it).ints.single() }.toList()
 
         assertEquals(listOf(1L), values)
+    }
+
+    @Test
+    fun `covering preparation should reach every source solution once under every requested reduction`() {
+        val source = Problem(2, 4, Array(4) { IntDomain(0, 2) }, arrayOf(
+            Linear(longArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 2L),
+            Linear(longArrayOf(1, 1), intArrayOf(2, 3), LinearOp.LE, 3L),
+            Linear.implied(Lit.make(0, true), longArrayOf(1), intArrayOf(1), LinearOp.LE, 1L),
+            Linear.implied(Lit.make(1, true), longArrayOf(1), intArrayOf(2), LinearOp.GE, 1L),
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+        ))
+        fun solutions(problem: BakedProblem, lift: (Sample) -> Sample) =
+            BacktrackSolver(problem).enumerate(BacktrackParams(randomSeed = 0L))
+                .map { lift(it).let { point -> point.ints.toList() to point.bools.toList() } }.toList()
+
+        val prepared = FinitePipeline.prepare(FinitePipelineRequest(
+            source, FiniteEngine.BACKTRACK, presolveConfig = PresolveConfig(
+                PresolveEmphasis.DEFAULT, PresolvePass.entries.associateWith { true },
+            ), explicitPresolveConfig = true, solutionCoverage = true,
+        ))
+
+        val reached = solutions(prepared.executableProblem(), prepared.reconstruct)
+        assertTrue(prepared.problem.numFactors < source.numFactors)
+        assertEquals(solutions(source.bake()) { it }.toSet(), reached.toSet())
+        assertEquals(reached.distinct().size, reached.size)
     }
 
     @Test

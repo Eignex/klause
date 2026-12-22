@@ -153,7 +153,7 @@ class SourceMappingTest {
         assertNull(DefinitionHint.BooleanReference(0).remap(coordinates))
         assertEquals(0, assertNotNull(DefinitionHint.IntegerReference(0).remap(coordinates)).output)
         assertTrue(mapping.guarantees.reconstructability)
-        assertTrue(mapping.guarantees.projectedSolutions)
+        assertFalse(mapping.guarantees.projectedSolutions)
         assertFalse(mapping.guarantees.bijection)
     }
 

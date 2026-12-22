@@ -806,7 +806,7 @@ object Presolver {
         val mapping = SourceMapping(
             problem,
             transformed,
-            firedList.transformationGuarantees(),
+            firedList.transformationGuarantees(context),
             host.composedRebuilds(),
             liftDescribedByRebuild = host.liftDescribedByRebuild,
             lift = host.composedLift(),

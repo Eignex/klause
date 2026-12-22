@@ -389,6 +389,26 @@ class ComparisonClauseFoldTest {
     }
 
     @Test
+    fun `an indicator that only implies its comparison should stay when every solution must remain reachable`() {
+        val model = problemOf(
+            2,
+            Array(2) { IntDomain(0, 2) },
+            listOf(
+                Linear.implied(Lit.make(0, true), longArrayOf(1L), intArrayOf(0), LinearOp.LE, 1L),
+                Linear.implied(Lit.make(1, true), longArrayOf(1L), intArrayOf(1), LinearOp.EQ, 2L),
+                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+            ),
+        )
+        val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(model.bake(), foldSingleVar = false))
+
+        val result = ComparisonClauseFold.foldOnMatrix(
+            matrix, matrix.newCursor(), objectiveBoolVars = emptySet(), foldImplied = false,
+        )
+
+        assertFalse(result.changed)
+    }
+
+    @Test
     fun `sole use implied comparison with opposite clause polarity should not fold`() {
         val model = problemOf(
             2,

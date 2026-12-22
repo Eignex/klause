@@ -30,6 +30,8 @@ data class PresolveContext(
     val keepBinaryComparisons: Boolean = false,
     /** Exact objective available for substitution, or null for protection-only contexts. */
     val linearObjective: LinearObjective? = null,
+    /** Whether reconstruction must reach every source solution, as a score presolve cannot read requires. */
+    val solutionCoverage: Boolean = false,
 ) {
     internal fun withObjective(objective: LinearObjective?): PresolveContext {
         if (objective == null || linearObjective == null || objective === linearObjective) return this
@@ -77,11 +79,13 @@ data class PresolveContext(
             solutionSetSensitive: Boolean = false,
             modelBreaksSymmetry: Boolean = false,
             transformObjective: Boolean = false,
+            solutionCoverage: Boolean = false,
         ): PresolveContext {
             if (objective == null) {
                 return PresolveContext(
                     solutionSetSensitive = solutionSetSensitive,
                     modelBreaksSymmetry = modelBreaksSymmetry,
+                    solutionCoverage = solutionCoverage,
                 )
             }
             return PresolveContext(
@@ -90,6 +94,7 @@ data class PresolveContext(
                 booleanObjectiveWeights(objective),
                 modelBreaksSymmetry,
                 linearObjective = objective.takeIf { transformObjective },
+                solutionCoverage = solutionCoverage,
             )
         }
     }

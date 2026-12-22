@@ -217,9 +217,19 @@ class PreparedSourcePlan private constructor(
             quadraticSense,
             objective,
             sourceWeightedClauses,
+            operation.callerScored,
         ),
         finiteSourceMapping,
     )
+
+    internal fun withCallerScore(): PreparedSourcePlan {
+        require(!hasLinearSourceCoordinates && sourceWeightedClauses == null && operation.objective == null &&
+            quadraticObjective == null) { "the source retains its own objective" }
+        return PreparedSourcePlan(preparation, PreparedOperationBinding(callerScored = true), finiteSourceMapping)
+    }
+
+    internal fun retainingCallerScore(binding: PreparedSourcePlan): PreparedSourcePlan =
+        if (binding.operation.callerScored) withCallerScore() else this
 
     internal fun withFiniteSourceMapping(mapping: SourceMapping?): PreparedSourcePlan =
         if (mapping == null) this else PreparedSourcePlan(preparation, operation, mapping)

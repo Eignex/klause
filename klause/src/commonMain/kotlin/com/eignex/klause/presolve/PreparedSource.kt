@@ -28,8 +28,13 @@ internal class PreparedSource(
     private val config: PresolveConfig = PresolveConfig.NONE,
     internal var elapsed: Duration = Duration.ZERO,
     val transformObjective: Boolean = false,
+    // Whether the passes ran under PresolveContext.solutionCoverage, which the next phase must keep.
+    val solutionCoverage: Boolean = false,
 ) {
-    val mapping: SourceMapping = SourceMapping(source, problem, passesFired.transformationGuarantees(), rebuild)
+    val mapping: SourceMapping = SourceMapping(
+        source, problem,
+        passesFired.transformationGuarantees(PresolveContext(solutionCoverage = solutionCoverage)), rebuild,
+    )
 
     var components: IndependentComponentStats? = null
 
@@ -54,7 +59,12 @@ internal class PreparedSource(
 
     companion object {
         // For an input that has already passed this phase.
-        fun unchanged(problem: Problem, budget: PresolveBudget?, transformObjective: Boolean = false): PreparedSource =
+        fun unchanged(
+            problem: Problem,
+            budget: PresolveBudget?,
+            transformObjective: Boolean = false,
+            solutionCoverage: Boolean = false,
+        ): PreparedSource =
             PreparedSource(
                 source = problem,
                 problem = problem,
@@ -64,6 +74,7 @@ internal class PreparedSource(
                 rebuild = SourceRebuilds.NONE,
                 budget = budget,
                 transformObjective = transformObjective,
+                solutionCoverage = solutionCoverage,
             )
     }
 }

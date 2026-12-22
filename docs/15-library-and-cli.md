@@ -84,6 +84,8 @@ nonlinear real arithmetic use `BacktrackSolver.source(...)` or
 routing described in [chapter 4](04-presolve.md#closing-open-bounds-and-choosing-a-route)
 and return exact values, including integers of any size and irrational numbers. They solve
 and optimize, and do not offer sessions or enumeration, which depend on the finite engine.
+They also accept a scoring function as the objective. That search is finite, so a model
+that needs an arithmetic theory is answered "unknown" as unsupported.
 
 Applications that read files use the same setup step as the command line: parse a
 document, prepare it for an operation, and execute it, with a separate budget for each

@@ -10,6 +10,7 @@ import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.encodingPreparationScope
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.result.LpStats
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.validation.statesStrictMargin
@@ -40,6 +41,10 @@ class SourceSetupRequest private constructor(
     internal val requiresQuadraticCompletion: Boolean = false,
     /** Opt into exact separation over an absolute-tolerance linear source's accepted set. */
     val linearToleranceEnvelope: Boolean = false,
+    /** Score the caller minimizes over original source samples, when the operation supplies one. */
+    val callerObjective: Objective? = null,
+    // Coordinate frame of the samples the score reads, for a caller holding a compiled schema.
+    internal val scoreFrame: Any? = null,
 ) {
     /** Bind an affine operation or the objective already embedded in a native formula. */
     constructor(
@@ -81,6 +86,33 @@ class SourceSetupRequest private constructor(
         providers, cancellation, boundCancellation, quadraticObjective,
     )
 
+    /**
+     * Bind a caller's score, minimized over the original samples of a factor source without an objective of its own.
+     * Only a finite route can search by a score, so execution declines a source that routes elsewhere. A
+     * [LinearObjective] keeps its affine structure through its own binding and is refused here.
+     */
+    constructor(
+        source: SourceAttachment,
+        engine: FiniteEngine,
+        callerObjective: Objective,
+        providers: FactorProjectionProviders = source.providers,
+        cancellation: ExecutionControl = ExecutionControl.Never,
+        boundCancellation: ExecutionControl = cancellation,
+    ) : this(source, engine, callerObjective, providers, cancellation, boundCancellation, scoreFrame = null)
+
+    internal constructor(
+        source: SourceAttachment,
+        engine: FiniteEngine,
+        callerObjective: Objective,
+        providers: FactorProjectionProviders,
+        cancellation: ExecutionControl,
+        boundCancellation: ExecutionControl,
+        scoreFrame: Any?,
+    ) : this(
+        source, ExecutionOperation.OPTIMIZE, engine, null, false, providers, cancellation, boundCancellation, null,
+        callerObjective = callerObjective, scoreFrame = scoreFrame,
+    )
+
     internal constructor(
         source: SourceAttachment,
         engine: FiniteEngine,
@@ -103,7 +135,10 @@ class SourceSetupRequest private constructor(
             "linear tolerance envelopes require a linear source"
         }
         val embedded = source.embeddedObjectiveSense
-        require(embedded == null || (objective == null && quadraticObjective == null)) {
+        require(callerObjective !is LinearObjective) {
+            "a linear objective binds as an affine source objective, not as a caller's score"
+        }
+        require(embedded == null || (objective == null && quadraticObjective == null && callerObjective == null)) {
             "an embedded source objective cannot be replaced by another objective"
         }
         require(embedded == null || maximize == (embedded == ObjectiveSense.MAXIMIZE)) {
@@ -111,7 +146,7 @@ class SourceSetupRequest private constructor(
         }
         require(
             (operation == ExecutionOperation.OPTIMIZE) ==
-                (objective != null || quadraticObjective != null || embedded != null),
+                (objective != null || quadraticObjective != null || callerObjective != null || embedded != null),
         ) {
             "optimization and its source objective must be bound together"
         }
@@ -123,6 +158,7 @@ class SourceSetupRequest private constructor(
     internal fun withCertifiedProblem(problem: Problem): SourceSetupRequest = SourceSetupRequest(
         source.withFactorProblem(problem), operation, engine, objective, maximize, providers,
         cancellation, boundCancellation, quadraticObjective, requiresQuadraticCompletion, linearToleranceEnvelope,
+        callerObjective, scoreFrame,
     )
 
     internal fun finiteObjective(workingObjective: LinearObjective? = objective): LinearObjective? {
@@ -197,6 +233,9 @@ object SourceSetup {
             }
         }
         request.source.formula?.let { formula ->
+            if (request.callerObjective != null) {
+                return SourceRouteSelection(request, unscoredRoute(TerminationReason.Unsupported), stop)
+            }
             if (formula is AttachedSourceFormula.Linear) {
                 formula.quadratic?.let { return prepareNumericalQuadraticSource(request, it, stop, onLpStats) }
                 return prepareLinearSource(request, formula.problem, stop, onLpStats)
@@ -217,7 +256,11 @@ object SourceSetup {
         val activeRequest = if (problem === rawProblem) request else request.withCertifiedProblem(problem)
         if (problem.factors.any {
                 it is com.eignex.klause.factor.arithmetic.ExactRealEquality && it.value.algebraic == null
-            }) return SourceRouteSelection(activeRequest, prepareExactRealSource(activeRequest, stop), stop)
+            }) {
+            val exact = if (activeRequest.callerObjective != null) unscoredRoute(TerminationReason.Unsupported)
+            else prepareExactRealSource(activeRequest, stop)
+            return SourceRouteSelection(activeRequest, exact, stop)
+        }
         val projections = (problem as? BakedProblem)?.factorProjections
             ?.takeIf { it.providers === activeRequest.providers } ?: activeRequest.providers.prepare(problem)
         val polynomialStop = polynomialCancellation.withPreparationStop(stop)
@@ -246,14 +289,20 @@ object SourceSetup {
             preparationCancellation = stop,
             polynomialCancellation = polynomialStop,
             onLpStats = onLpStats,
-            routePureRealToTheory = problem.semantics.effective.feasibilityTolerance?.isExact != false ||
-                activeRequest.operation == ExecutionOperation.ENUMERATE || problem.statesOpenRealComparison(),
+            // A theory never completes a caller's score, so such a source stays finite wherever its leaves can.
+            routePureRealToTheory = activeRequest.callerObjective == null && (
+                problem.semantics.effective.feasibilityTolerance?.isExact != false ||
+                    activeRequest.operation == ExecutionOperation.ENUMERATE || problem.statesOpenRealComparison()
+                ),
             allowRealSelectors = activeRequest.operation in sourceOperations,
             nominalFloatOperands = activeRequest.engine.isWitnessOnly,
         )
-        val selected = if (weighted != null && linearUnits == null && route is SourceProblemRoute.Finite) {
-            route.copy(preparedPlan = route.preparedPlan.withWeightedClauses(weighted))
-        } else route
+        val selected = when {
+            activeRequest.callerObjective != null -> scoredRoute(route, stop)
+            weighted != null && linearUnits == null && route is SourceProblemRoute.Finite ->
+                route.copy(preparedPlan = route.preparedPlan.withWeightedClauses(weighted))
+            else -> route
+        }
         return SourceRouteSelection(activeRequest, selected, stop)
     }
 
@@ -263,6 +312,15 @@ object SourceSetup {
         ready: DeferredSourceOutcome.Ready,
         stop: ExecutionControl,
     ): SourceSetupRequest {
+        if (outer.callerObjective != null) {
+            require(ready.objective == null && ready.quadraticObjective == null) {
+                "an embedded source objective cannot be replaced by another objective"
+            }
+            return SourceSetupRequest(
+                attached, outer.engine, outer.callerObjective, outer.providers, stop, outer.boundCancellation,
+                outer.scoreFrame,
+            )
+        }
         val quadratic = ready.quadraticObjective ?: outer.quadraticObjective
         if (quadratic != null) {
             return SourceSetupRequest(
@@ -297,6 +355,29 @@ object SourceSetup {
         )
     }
 }
+
+// The finite search behind [route] bound to a caller's score, or a decline when another procedure owns the source.
+private fun scoredRoute(route: SourceProblemRoute, stop: ExecutionControl): SourceProblemRoute = when (route) {
+    is SourceProblemRoute.Finite -> route.copy(preparedPlan = route.preparedPlan.withCallerScore())
+
+    SourceProblemRoute.Refuted -> route
+
+    is SourceProblemRoute.NativeFormula -> unscoredRoute(route.preparationReason ?: TerminationReason.Unsupported)
+
+    is SourceProblemRoute.UnsupportedOpen -> unscoredRoute(
+        when {
+            route.preparedPlan.decline != PreparedPlanDecline.RESOURCE -> TerminationReason.Unsupported
+            stop() -> stopReason(stop)
+            else -> TerminationReason.BudgetExhausted
+        },
+    )
+
+    is SourceProblemRoute.OpenTheory, is SourceProblemRoute.PolynomialTheory ->
+        unscoredRoute(TerminationReason.Unsupported)
+}
+
+private fun unscoredRoute(reason: TerminationReason): SourceProblemRoute.NativeFormula =
+    SourceProblemRoute.NativeFormula(null, reason, "a caller's score needs a finite route over a factor source")
 
 private fun stopReason(stop: ExecutionControl): TerminationReason {
     val deadline = stop.deadline()

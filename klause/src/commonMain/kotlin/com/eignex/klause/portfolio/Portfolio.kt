@@ -1696,7 +1696,7 @@ private fun PortfolioWorker.schedulingArm() = SchedulingArm(
 private const val MIN_TURN_WORK = 512L
 
 // A linear objective's value can be derived again from its coefficients. A caller's score can only be asked for again.
-private fun scoreVerifier(scorer: ObjectiveScorer): CandidateVerifier<Sample, Double?> = CandidateVerifier {
+internal fun scoreVerifier(scorer: ObjectiveScorer): CandidateVerifier<Sample, Double?> = CandidateVerifier {
     // A point claimed without a value answers satisfaction, which no score refuses.
     val claimed = it.objective ?: return@CandidateVerifier Verification.Accepted(it)
     when (val score = scorer.incumbentScore(it.assignment)?.value) {

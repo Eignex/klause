@@ -13,6 +13,9 @@ data class TransformationGuarantees(
     /** Reconstructed distinct source assignments cover the complete source solution set. */
     val projectedSolutions: Boolean,
 ) {
+    // Whether scoring lifted witnesses alone reaches the best source solution of any score.
+    internal val coversSource: Boolean get() = reconstructability && projectedSolutions
+
     /** Guarantees retained by applying this transformation before [next]. */
     fun then(next: TransformationGuarantees): TransformationGuarantees = TransformationGuarantees(
         satisfiability && next.satisfiability,
@@ -26,5 +29,8 @@ data class TransformationGuarantees(
     companion object {
         /** A transform that retains every guarantee. */
         val IDENTITY = TransformationGuarantees(true, true, true, true, true)
+
+        // Every source solution stays reachable, possibly from more than one reduced witness.
+        internal val COVERING = TransformationGuarantees(true, true, true, false, true)
     }
 }

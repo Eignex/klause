@@ -469,10 +469,15 @@ enum class PresolvePass(
     val guarantees: TransformationGuarantees
         get() = when {
             preservesSolutionSet -> TransformationGuarantees.IDENTITY
-            this == ELIMINATE_AFFINE_SINGLETONS || this == IMPLICATION_GRAPH || this == FOLD_COMPARISON_CLAUSES ->
-                TransformationGuarantees(true, true, true, false, true)
+            this == ELIMINATE_AFFINE_SINGLETONS || this == IMPLICATION_GRAPH -> TransformationGuarantees.COVERING
             else -> TransformationGuarantees(true, true, true, false, false)
         }
+
+    // Folding an indicator that only implies its comparison drops the solutions leaving it false while the comparison
+    // holds, so the fold covers the source only where the context keeps it to equivalences.
+    internal fun guaranteesUnder(context: PresolveContext): TransformationGuarantees =
+        if (this == FOLD_COMPARISON_CLAUSES && context.solutionCoverage) TransformationGuarantees.COVERING
+        else guarantees
 
     // Single matrix execution hook shared by all Stage.PROBLEM passes in both source and finite sessions.
     internal fun applyMatrix(
@@ -604,6 +609,7 @@ enum class PresolvePass(
                 ctx.keepBinaryComparisons,
                 ctx.objectiveIntVars,
                 control,
+                foldImplied = !ctx.solutionCoverage,
             )
             MatrixPassResult(r.changed, infeasible = false, interrupted = r.interrupted)
         }

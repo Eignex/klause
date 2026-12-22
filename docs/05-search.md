@@ -189,6 +189,12 @@ values differ: `2^60` and `2^60 + 1` round to the same number. A function can th
 supply a rational score as well. In [exact mode](08-numbers.md) that score decides which
 solution is better and what is proved, while the rounded one still guides the search.
 
+The function always reads complete solutions of the original model, although the search
+works on the [reduced one](04-presolve.md#undoing-it). Each candidate is restored before it
+is scored. When the function bounds a branch, the ranges it sees are computed from the
+remaining ones through the same undo list, so a substituted `y = 12 - x` has the range that
+`x` leaves it.
+
 ## At a leaf
 
 When all Booleans and integers are decided, a model with real variables still needs values

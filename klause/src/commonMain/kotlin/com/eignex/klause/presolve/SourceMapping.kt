@@ -129,5 +129,7 @@ internal fun SourceMapping.retainedCoordinates(
     return VarRemap.takeCoordinates(bools, ints)
 }
 
-internal fun List<PresolvePass>.transformationGuarantees(): TransformationGuarantees =
-    fold(TransformationGuarantees.IDENTITY) { acc, pass -> acc.then(pass.guarantees) }
+internal fun List<PresolvePass>.transformationGuarantees(
+    context: PresolveContext = PresolveContext.EMPTY,
+): TransformationGuarantees =
+    fold(TransformationGuarantees.IDENTITY) { acc, pass -> acc.then(pass.guaranteesUnder(context)) }

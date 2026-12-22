@@ -31,6 +31,7 @@ import com.eignex.klause.solver.Assignment
 import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.objective.evaluateCost
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.theory.BuiltInEncoderProvider
@@ -187,6 +188,33 @@ class SourceSetupTest {
         val weighted = assertNotNull(invocation.finiteShape().preparedPlan.weightedClauses)
         assertEquals(document.numOriginalBoolVars, weighted.numOriginalBoolVars)
         assertEquals(document.fixedCost, weighted.fixedCost)
+    }
+
+    @Test
+    fun `a caller score should survive deferred source preparation`() {
+        val document = Dimacs.parse("p cnf 2 1\n1 2 0")
+        val score = Objective { sample -> sample.bools.count { it }.toDouble() }
+
+        val invocation = SourceSetup.prepare(
+            SourceSetupRequest(SourceAttachment(document), FiniteEngine.BACKTRACK, score),
+        )
+        val result = SourceSetup.execute(SourceExecutionRequest(invocation, ExecutionOptions()))
+
+        val finite = assertIs<SourceExecutionResult.Finite>(result).result
+        val outcome = assertIs<FiniteSolveOutcome.Completed>(finite.outcome)
+        assertEquals(FiniteSolveVerdict.OPTIMAL, outcome.verdict)
+        assertEquals(1, assertNotNull(outcome.bestSample).bools.count { it })
+    }
+
+    @Test
+    fun `a caller score should not replace an objective its source states`() {
+        val document = Dimacs.parseWcnf("h 1 2 0\n5 1 0\n")
+
+        assertFailsWith<IllegalArgumentException> {
+            SourceSetup.prepare(SourceSetupRequest(
+                SourceAttachment(document), FiniteEngine.BACKTRACK, Objective { 0.0 },
+            ))
+        }
     }
 
     @Test
