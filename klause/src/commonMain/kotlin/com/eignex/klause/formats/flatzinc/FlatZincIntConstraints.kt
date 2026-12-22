@@ -126,7 +126,6 @@ internal fun FlatZincCompiler.emitIntMod(c: FznConstraint) {
 }
 
 private fun FlatZincCompiler.emitTruncDivMod(a: Int, b: Int, qVar: Int?, remVar: Int?) {
-    var n = 0
     val res = IntFunctionLowering.truncatedDivMod(
         a,
         b,
@@ -134,8 +133,8 @@ private fun FlatZincCompiler.emitTruncDivMod(a: Int, b: Int, qVar: Int?, remVar:
         intDomains[b],
         quotient = qVar,
         remainder = remVar,
-        freshInt = { d -> allocInt("__divmod_${a}_${b}_i${n++}", d.min, d.max) },
-        freshBool = { allocBool("__divmod_${a}_${b}_b${n++}") },
+        freshInt = { d -> allocInt("__divmod_${a}_${b}_i${intDomains.size}", d.min, d.max) },
+        freshBool = { allocBool("__divmod_${a}_${b}_b${builder.numBoolVars}") },
         relations = divModRelations,
     )
     factors.addAll(res.factors)

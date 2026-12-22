@@ -366,4 +366,55 @@ class FlatZincIntConstraintsTest {
             assertEquals(expected, actual, constraint)
         }
     }
+
+    @Test
+    fun `int_mod of minimum signed word by minus one should allow zero remainder`() {
+        val program = parseFlatZinc(
+            """
+            constraint int_mod(-9223372036854775808, -1, 0);
+            solve satisfy;
+            """.trimIndent(),
+        )
+
+        assertIs<SolveResult.Sat>(BacktrackSolver(program.problem.bake()).solve(BacktrackParams(randomSeed = 0L)))
+    }
+
+    @Test
+    fun `int_mod of minimum signed word by variable divisor should allow minus one and forbid zero`() {
+        val program = parseFlatZinc(
+            """
+            var -9223372036854775808..-9223372036854775807: a;
+            var -1..0: b;
+            var -1..1: r;
+            constraint int_mod(a, b, r);
+            solve satisfy;
+            """.trimIndent(),
+        )
+        val aVar = program.intVarsByName.getValue("a")
+        val bVar = program.intVarsByName.getValue("b")
+        val rVar = program.intVarsByName.getValue("r")
+
+        val actual = BacktrackSolver(program.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L))
+            .map { Triple(it.ints[aVar], it.ints[bVar], it.ints[rVar]) }
+            .toSet()
+
+        assertEquals(setOf(Triple(Long.MIN_VALUE, -1L, 0L), Triple(Long.MIN_VALUE + 1L, -1L, 0L)), actual)
+    }
+
+    @Test
+    fun `int_mod followed by int_div of minimum signed word by minus one should stay unsatisfiable`() {
+        val program = parseFlatZinc(
+            """
+            var -9223372036854775808..-9223372036854775808: a;
+            var -1..-1: b;
+            var 0..0: r;
+            var -9223372036854775808..9223372036854775807: q;
+            constraint int_mod(a, b, r);
+            constraint int_div(a, b, q);
+            solve satisfy;
+            """.trimIndent(),
+        )
+
+        assertIs<SolveResult.Unsat>(BacktrackSolver(program.problem.bake()).solve(BacktrackParams(randomSeed = 0L)))
+    }
 }

@@ -184,4 +184,36 @@ class DivModRelationTest {
         assertEquals(4, assertIs<DivMod>(second.factors.single()).quotient)
         assertEquals(5, second.remainder)
     }
+
+    @Test
+    fun `remainder only relation should preserve zero remainder for minimum signed word by minus one`() {
+        for (convention in DivisionConvention.entries) {
+            val index = DivModRelationIndex()
+            val relation = index.retain(
+                0,
+                1,
+                IntDomain(Long.MIN_VALUE, Long.MIN_VALUE),
+                IntDomain(-1L, -1L),
+                quotient = null,
+                remainder = 2,
+                freshInt = { error("unexpected allocation") },
+                convention = convention,
+            )
+            val problem = Problem(
+                0,
+                3,
+                arrayOf(
+                    IntDomain(Long.MIN_VALUE, Long.MIN_VALUE),
+                    IntDomain(-1L, -1L),
+                    IntDomain(-1L, 1L),
+                ),
+                relation.factors.toTypedArray(),
+            )
+
+            val session = PropagationSession(problem)
+
+            assertFalse(session.isUnsatAtRoot)
+            assertEquals(IntDomain(0L, 0L), session.intDomain(2))
+        }
+    }
 }
