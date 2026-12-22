@@ -129,7 +129,7 @@ open class VariableSchema : Schema<SchemaEntry>() {
      * Set variable over a nominal universe of labels. The labels are fixed at schema
      * construction; the decoder returns a [Set]<String> of currently-selected labels.
      */
-    protected fun multiple(vararg labels: String) = labels.toList().let { ls ->
+    protected fun multiple(vararg labels: String) = labels.toList().distinct().let { ls ->
         register(MultipleSpec(ls)) { NominalSetHandle(it, ls) }
     }
 

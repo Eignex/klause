@@ -160,6 +160,9 @@ class CompiledSchema internal constructor(
         sourceBinding.isOriginal(sample)
         val layout = setLayouts[handle.name]
             ?: error("No set variable named '${handle.name}'")
+        if (handle.name in setLabels) {
+            error("set '${handle.name}' is a nominal-set var; use `decode(NominalSetHandle, ...)` instead")
+        }
         val out = LinkedHashSet<Int>()
         for (i in 0 until layout.size) {
             if (sample.boolValue(layout.indicatorBoolIds[i])) out.add(layout.universe[i])
