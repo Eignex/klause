@@ -565,9 +565,22 @@ class MpsModeTest {
     fun `a mixed optimum should be proved on the source rows and printed in decimals`() {
         val source = File.createTempFile("mps-source-rows", ".mps").apply {
             writeText(
-                "ROWS\n N COST\n G R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n x COST 1 R 1\n" +
-                    " M1 'MARKER' 'INTEND'\n y COST 3 R 0.1\nRHS\n RHS R 2.05\n" +
-                    "BOUNDS\n UP B x 10\n UP B y 10\nENDATA\n",
+                """
+                ROWS
+                 N COST
+                 G R
+                COLUMNS
+                 M0 'MARKER' 'INTORG'
+                 x COST 1 R 1
+                 M1 'MARKER' 'INTEND'
+                 y COST 3 R 0.1
+                RHS
+                 RHS R 2.05
+                BOUNDS
+                 UP B x 10
+                 UP B y 10
+                ENDATA
+                """.trimIndent(),
             )
             deleteOnExit()
         }
@@ -585,8 +598,24 @@ class MpsModeTest {
     fun `binary64 numerals over integers should keep the points their decimals admit`() {
         val source = File.createTempFile("mps-integer-decimals", ".mps").apply {
             writeText(
-                "ROWS\n N COST\n E R\n G S\nCOLUMNS\n M0 'MARKER' 'INTORG'\n X COST 1 R 0.9\n X S 1\n" +
-                    " Y R -1\n M1 'MARKER' 'INTEND'\nRHS\n RHS S 1\nBOUNDS\n UP B X 20\n UP B Y 20\nENDATA\n",
+                """
+                ROWS
+                 N COST
+                 E R
+                 G S
+                COLUMNS
+                 M0 'MARKER' 'INTORG'
+                 X COST 1 R 0.9
+                 X S 1
+                 Y R -1
+                 M1 'MARKER' 'INTEND'
+                RHS
+                 RHS S 1
+                BOUNDS
+                 UP B X 20
+                 UP B Y 20
+                ENDATA
+                """.trimIndent(),
             )
             deleteOnExit()
         }
