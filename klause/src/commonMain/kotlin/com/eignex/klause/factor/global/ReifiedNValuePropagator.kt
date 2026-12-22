@@ -4,9 +4,10 @@ import com.eignex.klause.factor.arithmetic.internals.collectHoleAndBoundAntecede
 import com.eignex.klause.factor.arithmetic.internals.reifiedAuxTail
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.values
+import com.eignex.klause.propagation.InterruptiblePropagator
 import com.eignex.klause.propagation.OptionalPresence
 import com.eignex.klause.propagation.PropagationState
-import com.eignex.klause.propagation.Propagator
+import com.eignex.klause.propagation.checkFiniteWork
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.arrays.binarySearchLong
 import com.eignex.util.collections.IntArrayList
@@ -23,7 +24,9 @@ internal class ReifiedNValuePropagator(
     private val exceptSorted: LongArray,
     val boolVars: IntArray,
     val intVars: IntArray,
-) : Propagator {
+) : InterruptiblePropagator {
+
+    override fun interrupted(state: PropagationState, factorId: Int) = Unit
 
     override fun conflictReason(state: PropagationState, factorId: Int): IntArray? {
         val auxVal = state.boolValues[auxBoolVar]
@@ -84,6 +87,7 @@ internal class ReifiedNValuePropagator(
     private fun computeMinDistinct(state: PropagationState): Int {
         val candidates = IntArrayList(xs.size)
         for (i in xs.indices) {
+            state.checkFiniteWork()
             if (!OptionalPresence.isDefinitelyPresent(presents, i, state)) continue
             val d = state.intDomains[xs[i]]
             if (exceptSorted.isEmpty() || !overlapsExcept(d.min, d.max)) {
@@ -101,6 +105,7 @@ internal class ReifiedNValuePropagator(
         var disjoint = 0
         var lastMax = Long.MIN_VALUE
         for (idx in order) {
+            state.checkFiniteWork()
             val d = state.intDomains[candidates[idx]]
             if (disjoint == 0 || d.min > lastMax) {
                 disjoint++
@@ -116,6 +121,7 @@ internal class ReifiedNValuePropagator(
         var smallDomains = true
         var nonAbsentCount = 0
         for (i in xs.indices) {
+            state.checkFiniteWork()
             if (OptionalPresence.isDefinitelyAbsent(presents, i, state)) continue
             nonAbsentCount++
             val d = state.intDomains[xs[i]]
@@ -130,8 +136,10 @@ internal class ReifiedNValuePropagator(
         if (unfixed == 0 || !smallDomains) return upper
         val union = LongHashSet()
         for (i in xs.indices) {
+            state.checkFiniteWork()
             if (OptionalPresence.isDefinitelyAbsent(presents, i, state)) continue
             state.intDomains[xs[i]].values.forEach { v ->
+                state.checkFiniteWork()
                 if (exceptSorted.binarySearchLong(v) < 0) union.add(v)
             }
         }

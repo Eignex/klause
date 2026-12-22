@@ -3,9 +3,10 @@ package com.eignex.klause.factor.scheduling
 import com.eignex.klause.factor.arithmetic.internals.collectHoleAndBoundAntecedents
 import com.eignex.klause.factor.arithmetic.internals.reifiedAuxTail
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.propagation.InterruptiblePropagator
 import com.eignex.klause.propagation.OptionalPresence
 import com.eignex.klause.propagation.PropagationState
-import com.eignex.klause.propagation.Propagator
+import com.eignex.klause.propagation.checkFiniteWork
 import com.eignex.util.collections.IntArrayList
 
 internal class ReifiedCumulativePropagator(
@@ -17,7 +18,9 @@ internal class ReifiedCumulativePropagator(
     private val presents: IntArray,
     val boolVars: IntArray,
     val intVars: IntArray,
-) : Propagator {
+) : InterruptiblePropagator {
+
+    override fun interrupted(state: PropagationState, factorId: Int) = Unit
 
     override fun conflictReason(state: PropagationState, factorId: Int): IntArray? {
         val auxVal = state.boolValues[auxBoolVar]
@@ -41,6 +44,7 @@ internal class ReifiedCumulativePropagator(
     private fun propagateWhenTrue(state: PropagationState, auxAnt: Int): Boolean {
         if (presents.isEmpty()) return true
         for (i in starts.indices) {
+            state.checkFiniteWork()
             if (durations[i] <= 0L || resources[i] <= capacity) continue
             if (OptionalPresence.isDefinitelyAbsent(presents, i, state)) continue
             val lit = presents[i]
@@ -57,6 +61,7 @@ internal class ReifiedCumulativePropagator(
     // against remaining capacity avoids saturation masking an overload when capacity is `Long.MAX_VALUE`.
     private fun hasCompulsoryOverload(state: PropagationState): Boolean {
         for (i in starts.indices) {
+            state.checkFiniteWork()
             if (durations[i] <= 0L || resources[i] <= 0L) continue
             if (!OptionalPresence.isDefinitelyPresent(presents, i, state)) continue
             if (resources[i] > capacity) return true
@@ -65,6 +70,7 @@ internal class ReifiedCumulativePropagator(
             val t = dI.max
             var remaining = capacity
             for (j in starts.indices) {
+                state.checkFiniteWork()
                 if (durations[j] <= 0L || resources[j] <= 0L) continue
                 if (!OptionalPresence.isDefinitelyPresent(presents, j, state)) continue
                 val dJ = state.intDomains[starts[j]]
@@ -81,12 +87,14 @@ internal class ReifiedCumulativePropagator(
     // non-absent active task fits within `capacity`, the cumulative relation holds for every completion.
     private fun cannotOverload(state: PropagationState): Boolean {
         for (i in starts.indices) {
+            state.checkFiniteWork()
             if (durations[i] <= 0L || resources[i] <= 0L) continue
             if (OptionalPresence.isDefinitelyAbsent(presents, i, state)) continue
             val dI = state.intDomains[starts[i]]
             if (resources[i] > capacity) return false
             var remaining = capacity - resources[i]
             for (j in starts.indices) {
+                state.checkFiniteWork()
                 if (j == i || durations[j] <= 0L || resources[j] <= 0L) continue
                 if (OptionalPresence.isDefinitelyAbsent(presents, j, state)) continue
                 val dJ = state.intDomains[starts[j]]

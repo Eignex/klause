@@ -657,4 +657,28 @@ class CompilerOptLoweringTest {
         )
         assertFalse(ls is SolveResult.Sat)
     }
+
+    @Test
+    fun `native reified cumulative propagation should stop when cancelled mid scan`() {
+        val tasks = 64
+        val problem = Problem(
+            numBoolVars = 1,
+            numIntVars = tasks,
+            intDomains = Array(tasks) { IntDomain(0L, 0L) },
+            factors = arrayOf(
+                ReifiedCumulative(
+                    auxBoolVar = 0,
+                    starts = IntArray(tasks) { it },
+                    durations = LongArray(tasks) { 1L },
+                    resources = LongArray(tasks) { 1L },
+                    capacity = tasks.toLong(),
+                ),
+            ),
+        )
+        var polls = 0
+        val result = BacktrackSolver(problem.bake()).solve(
+            BacktrackParams(cancellation = ExecutionControl { ++polls > 2 }),
+        )
+        assertIs<SolveResult.Unknown>(result)
+    }
 }
