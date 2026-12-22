@@ -58,9 +58,6 @@ interface SearchExecutionControls : SearchExecutionAccounting {
     /** Select a native operation allowance without renewing the containing allowance. */
     fun operationAllowance(parent: ExecutionControl): ExecutionControl = parent.shorten(0.5)
 
-    // Whether the allowance only shortens the deadline of its parent, so it stops nothing else.
-    internal val allowanceSharesDeadline: Boolean get() = false
-
     /** Report a stopped or declined operation. */
     fun reportStop(cause: SearchStopCause)
 
@@ -106,7 +103,7 @@ class SearchExecutionControlAdapter(
 
     override fun operationAllowance(parent: ExecutionControl): ExecutionControl = allowance(parent)
 
-    override val allowanceSharesDeadline: Boolean get() = allowance === halfRemainingDeadline
+    internal val usesDefaultAllowance: Boolean get() = allowance === halfRemainingDeadline
 
     override fun reportStop(cause: SearchStopCause) {
         if ((
@@ -129,6 +126,10 @@ class SearchExecutionControlAdapter(
         if (cause == SearchStopCause.OperationAllowance || cause == SearchStopCause.RepresentationDecline) cause = null
     }
 }
+
+// The default allowance only shortens its parent's deadline. Other implementations may stop on anything.
+internal val SearchExecutionControls.allowanceSharesDeadline: Boolean
+    get() = this is SearchExecutionControlAdapter && usesDefaultAllowance
 
 private val halfRemainingDeadline: (ExecutionControl) -> ExecutionControl = { it.shorten(0.5) }
 
