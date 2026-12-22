@@ -145,6 +145,18 @@ class PolynomialArithmeticTest {
     }
 
     @Test
+    fun `the first subresultant should expose the single shared root`() {
+        val shared = arithmetic.subtract(x, y)
+        val left = arithmetic.multiply(shared, arithmetic.add(arithmetic.power(x, 2), Polynomial.ONE))
+        val right = arithmetic.multiply(shared, arithmetic.subtract(x, constant(3)))
+
+        val (constant, leading) = arithmetic.firstSubresultant(left, right, 0)
+
+        assertEquals(constant(10), leading)
+        assertEquals(arithmetic.multiply(leading, arithmetic.negate(y)), constant)
+    }
+
+    @Test
     fun `affine subresultants agree with Sylvester determinants without matrix allocation`() {
         val z = Polynomial.variable(2)
         for ((left, right) in listOf(

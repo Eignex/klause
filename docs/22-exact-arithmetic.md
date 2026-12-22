@@ -124,7 +124,8 @@ certified enclosures then select the unique result root. No fixed precision deci
 equality or order. Rational sector samples lie strictly between ordered algebraic
 boundaries.
 
-Exact interval separation supplies a sign where possible. Overlapping zero
+Exact interval separation supplies a sign where possible, with a bounded number of
+refinements when a polynomial mixes independent roots. Overlapping zero
 requires exact image construction or root comparison. Published polynomial images
 can retain an expression in one owned algebraic root, which permits arithmetic and
 comparison in their common field. The caller owns evaluation caches and work.
@@ -133,8 +134,10 @@ Specialization for CAD lifting substitutes earlier exact coordinates and trims
 vanishing coefficients using exact sign. Rational coefficients use direct root
 isolation. Correlated algebraic images and multi-coordinate irrational
 specializations construct a shared primitive-element field when admitted by
-caller limits, reusing lifted relations via back-substitution, and fall back to
-individual coefficient elimination and candidate checking otherwise. Every
+caller limits, reusing lifted relations via back-substitution. The first subresultant
+of a square-free root combination expresses both roots in that field with one modular
+inverse, computed on integer coefficients. Refused specializations fall back to
+individual coefficient elimination and candidate checking. Every
 route returns all and only the distinct specialized real roots.
 
 ### Invocation resources

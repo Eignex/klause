@@ -283,6 +283,18 @@ internal class PolynomialArithmetic(
         return@operation quotient
     }
 
+    // The first subresultant `leading * x + constant`, as (constant, leading): the common divisor up to a unit
+    // wherever the operands share exactly one root and keep their degrees (G. E. Collins, "Subresultants and
+    // reduced polynomial remainder sequences", J. ACM 14(1), 1967, https://doi.org/10.1145/321371.321381).
+    fun firstSubresultant(left: Polynomial, right: Polynomial, variable: Int): Pair<Polynomial, Polynomial> =
+        execution.operation {
+            step()
+            val a = coefficients(left, variable)
+            val b = coefficients(right, variable)
+            require(a.lastIndex > 0 && b.lastIndex > 0 && a.lastIndex.toLong() + b.lastIndex > 2)
+            return@operation determinant(matrix(a, b, 1, trailing = 0)) to determinant(matrix(a, b, 1))
+        }
+
     // Determinant of the Sylvester matrix.
     fun resultant(left: Polynomial, right: Polynomial, variable: Int): Polynomial = execution.operation {
         step()
@@ -457,10 +469,16 @@ internal class PolynomialArithmetic(
         }
     }
 
-    private fun matrix(a: List<Polynomial>, b: List<Polynomial>, index: Int): PolynomialEliminationMatrix {
+    // `trailing` is the power whose coefficients fill the last column; `index` itself gives the principal one.
+    private fun matrix(
+        a: List<Polynomial>,
+        b: List<Polynomial>,
+        index: Int,
+        trailing: Int = index,
+    ): PolynomialEliminationMatrix {
         val size = a.lastIndex.toLong() + b.lastIndex - 2L * index
         checkMatrixCells(size, size, limits.exactMatrixCells ?: Long.MAX_VALUE)
-        val initial = SylvesterEntries(a, b, index)
+        val initial = SylvesterEntries(a, b, index, trailing)
         val dimension = size.toInt()
         val dense = if (dimension > DENSE_MATRIX_SIDE) null else Array(dimension) { row ->
             step()
@@ -520,17 +538,25 @@ private class SylvesterEntries(
     private val left: List<Polynomial>,
     private val right: List<Polynomial>,
     index: Int,
+    trailing: Int,
 ) {
     private val leftRows = right.lastIndex - index
+    private val lastColumn = left.lastIndex + right.lastIndex - 2 * index - 1
+    private val lastColumnShift = index - trailing
 
     operator fun get(row: Int, column: Int): Polynomial {
         val coefficients = if (row < leftRows) left else right
         val shift = if (row < leftRows) row else row - leftRows
-        val offset = column - shift
+        val offset = column - shift + if (column == lastColumn) lastColumnShift else 0
         return if (offset in coefficients.indices) coefficients[coefficients.lastIndex - offset] else Polynomial.ZERO
     }
 
     fun copyRow(row: Int, target: Array<Polynomial>, step: () -> Unit) {
+        copyShiftedRow(row, target, step)
+        if (lastColumnShift != 0) target[lastColumn] = this[row, lastColumn]
+    }
+
+    private fun copyShiftedRow(row: Int, target: Array<Polynomial>, step: () -> Unit) {
         val coefficients = if (row < leftRows) left else right
         val shift = if (row < leftRows) row else row - leftRows
         if (coefficients is SparseCoefficients<*>) {

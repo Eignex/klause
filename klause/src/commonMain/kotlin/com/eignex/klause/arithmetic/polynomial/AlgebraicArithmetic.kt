@@ -511,11 +511,40 @@ internal class AlgebraicArithmetic(val arithmetic: PolynomialArithmetic = Polyno
                 return@operation evaluateRational(polynomial, coordinates).signum()
             }
             enclosedSignAt(polynomial, coordinates)?.let { return@operation it }
+            refinedSignAt(polynomial, coordinates)?.let { return@operation it }
             captureSingleExpression(polynomial, coordinates)?.let { (base, expression) ->
                 return@operation signAtValue(expression, base)
             }
             sign(evaluate(polynomial, coordinates))
         }
+
+    // A sign over several independent roots needs their common field only when it is zero. A few interval halvings
+    // separate the usual nonzero value from zero for far less than one field construction.
+    private fun refinedSignAt(polynomial: Polynomial, coordinates: Map<Int, AlgebraicReal>): Int? = try {
+        refineSign(polynomial, coordinates)
+    } catch (_: PolynomialResourceLimit) {
+        null
+    }
+
+    private fun refineSign(polynomial: Polynomial, coordinates: Map<Int, AlgebraicReal>): Int? {
+        val origins = ArrayList<AlgebraicReal>()
+        val point = HashMap<Int, AlgebraicReal>()
+        for (id in polynomial.variables) {
+            arithmetic.step()
+            val value = coordinates.getValue(id)
+            if (value.definingPolynomial.sparse) return null
+            point[id] = value
+            if (value.rational != null) continue
+            val origin = value.image?.base ?: value
+            if (origins.none { sameIndexedRoot(it, origin) }) origins.add(origin)
+        }
+        if (origins.size < 2) return null
+        repeat(SIGN_REFINEMENTS) {
+            for (id in polynomial.variables) point[id] = refine(point.getValue(id))
+            enclosedSignAt(polynomial, point)?.let { return it }
+        }
+        return null
+    }
 
     fun enclosedSignAt(polynomial: Polynomial, coordinates: Map<Int, AlgebraicReal>): Int? =
         arithmetic.execution.operation {
@@ -742,7 +771,7 @@ internal class AlgebraicArithmetic(val arithmetic: PolynomialArithmetic = Polyno
                         resolveExtensionCoordinate(value, origins, originExpressions, modulus)
                     }
                     val factor = modularPower(expression, exponent, modulus)
-                    product = univariate.divide(univariate.multiply(product, factor), modulus).second
+                    product = univariate.multiplyModulo(product, factor, modulus)
                 }
             }
             if (!scalar.isZero) {
@@ -765,11 +794,11 @@ internal class AlgebraicArithmetic(val arithmetic: PolynomialArithmetic = Polyno
         while (remaining != 0) {
             arithmetic.step()
             if (remaining and 1 != 0) {
-                result = univariate.divide(univariate.multiply(result, factor), modulus).second
+                result = univariate.multiplyModulo(result, factor, modulus)
             }
             remaining = remaining ushr 1
             if (remaining != 0) {
-                factor = univariate.divide(univariate.multiply(factor, factor), modulus).second
+                factor = univariate.multiplyModulo(factor, factor, modulus)
             }
         }
         return result
@@ -839,8 +868,9 @@ internal class AlgebraicArithmetic(val arithmetic: PolynomialArithmetic = Polyno
     }
 
     private fun cachedExtension(origins: List<AlgebraicReal>): SimpleExtension? {
-        for (entry in extensionCache) {
+        for (position in extensionCache.indices) {
             arithmetic.step()
+            val entry = extensionCache[position]
             if (entry.bases.size != origins.size) continue
             var matches = true
             for (index in origins.indices) {
@@ -849,7 +879,11 @@ internal class AlgebraicArithmetic(val arithmetic: PolynomialArithmetic = Polyno
                     break
                 }
             }
-            if (matches) return entry.extension
+            if (matches) {
+                // Lifting returns to the tuples of a shared prefix, so eviction keeps the recently used ones.
+                extensionCache.addLast(extensionCache.removeAt(position))
+                return entry.extension
+            }
         }
         val built = buildSimpleExtension(origins, this) ?: return null
         if (extensionCache.size >= EXTENSION_CACHE_CAPACITY) extensionCache.removeFirst()
@@ -1160,5 +1194,6 @@ internal class AlgebraicArithmetic(val arithmetic: PolynomialArithmetic = Polyno
 
     private companion object {
         const val EXTENSION_CACHE_CAPACITY = 32
+        const val SIGN_REFINEMENTS = 8
     }
 }
