@@ -156,7 +156,7 @@ Read `klause-bench/README.md` before benchmarking. In short:
 
 ## Eignex dependencies
 
-- koblas, kumulant, skema, kpermute, util and kbuild are eignex repositories, checked out beside this one.
+- kumulant, skema, kpermute, util and kbuild are eignex repositories, checked out beside this one.
   When one of them is slow, wrong or missing something klause needs, fix it in that repository and then
   bump its pin in `build.gradle.kts` to the published snapshot.
 - Never work around an eignex dependency in klause. That includes hand-rolled copies of its kernels,
