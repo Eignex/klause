@@ -113,6 +113,8 @@ internal fun IntegerConflictRow.dividedAtPivot(
     val divisor = coefficient(variable).abs()
     if (divisor == BIG_ZERO) return null
     if (divisor == BIG_ONE) return this
+    // Both tiers open with this charge, so it also funds the word tier's uncharged pass and scratch arrays.
+    budget?.spend(work = variables.size.toLong(), bytes = variables.size.toLong() * 96)
     // The word tier, as in [IntegerConflictRow.resolveConflict]: an uncharged pass finds whether everything fits a
     // word, and only then the charged pass builds the same row with the same charges.
     val words = if (divisor.fitsLong()) coefficientWords() else null
@@ -122,7 +124,6 @@ internal fun IntegerConflictRow.dividedAtPivot(
             return dividedWords(state, words, word, budget, build = true) as IntegerConflictRow?
         }
     }
-    budget?.spend(work = variables.size.toLong(), bytes = variables.size.toLong() * 96)
     val origins = Array(variables.size) { BIG_ZERO }
     val spans = Array(variables.size) { BIG_ZERO }
     val reaches = Array(variables.size) { BIG_ZERO }
@@ -180,7 +181,6 @@ private fun IntegerConflictRow.dividedWords(
     val overflow = IntegerConflictRow.WORD_OVERFLOW
     if (!bound.fitsLong()) return overflow
     val size = variables.size
-    if (build) budget?.spend(work = size.toLong(), bytes = size.toLong() * 96)
     val origins = LongArray(size)
     val spans = LongArray(size)
     val reaches = LongArray(size)
@@ -190,7 +190,7 @@ private fun IntegerConflictRow.dividedWords(
     if (exactBound == Long.MIN_VALUE) return overflow
     var degree = -exactBound
     for (index in 0 until size) {
-        if (build) budget?.spend()
+        if (build) budget?.spend() else budget?.poll()
         val declared = state.problem.intDomainOrNull(variables[index]) ?: return null
         val live = state.intDomains[variables[index]]
         val coefficient = words[index]
@@ -210,7 +210,7 @@ private fun IntegerConflictRow.dividedWords(
     var weakened = degree
     for (index in 0 until size) {
         val weight = weights[index]
-        if (build) budget?.scalarWords()
+        if (build) budget?.scalarWords() else budget?.poll()
         val remainder = weight % divisor
         if (remainder == 0L) continue
         if (build) {
@@ -228,7 +228,7 @@ private fun IntegerConflictRow.dividedWords(
         weights[index] = weight - remainder
     }
     for (index in 0 until size) {
-        if (build) budget?.scalarWords()
+        if (build) budget?.scalarWords() else budget?.poll()
         weights[index] = ceilDivLong(weights[index], divisor)
     }
     if (build) budget?.scalarWords()
@@ -239,7 +239,7 @@ private fun IntegerConflictRow.dividedWords(
     for (index in 0 until size) {
         val weight = weights[index]
         val signed = if (words[index] > 0L) weight else -weight
-        if (build) budget?.scalarWords()
+        if (build) budget?.scalarWords() else budget?.poll()
         val contribution = mulExactOrNull(signed, origins[index]) ?: return overflow
         if (build) budget?.scalarWords()
         nextBound = addExactOrNull(nextBound, contribution) ?: return overflow

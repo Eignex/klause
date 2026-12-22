@@ -43,6 +43,13 @@ internal class ArithmeticLearningBudget(
 
     // The charge of [scalar] when both operands fit a word, for callers that hold them as words.
     fun scalarWords() = spend(1, 96)
+
+    // A cancellation poll without a charge, for passes that charge nothing.
+    fun poll() = state.finiteWork.check()
+
+    // Whether [work] more units stay within this allowance and the containing work limit.
+    fun affords(work: Long): Boolean =
+        work <= state.workLimit - state.work && work <= limits.work - (state.work - initialWork)
 }
 
 internal fun PropagationState.checkIntegerScalarWork(left: BigInt, right: BigInt = left) {
