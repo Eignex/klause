@@ -43,7 +43,7 @@ class PolynomialCellSearchTest {
     @Test
     fun `settled predicates should not consume work in every descendant cell`() {
         val settled = (1L..40L).map {
-            PolynomialAtom(polynomial.add(polynomial.multiply(x, constant(it)), constant(100)), PolynomialRelation.GT)
+            PolynomialAtom(polynomial.add(polynomial.power(x, 2), constant(it)), PolynomialRelation.GT)
         }
         val pending = (1L..20L).map {
             PolynomialAtom(polynomial.subtract(y, constant(it)), PolynomialRelation.NE)
@@ -54,7 +54,7 @@ class PolynomialCellSearchTest {
         )
         val atoms = settled + pending + contradiction
 
-        assertNull(search(atoms, maximumWork = 40_000))
+        assertNull(search(atoms, maximumWork = 22_000))
     }
 
     private fun search(atoms: List<PolynomialAtom>, maximumWork: Long? = null): Map<Int, AlgebraicReal>? {
