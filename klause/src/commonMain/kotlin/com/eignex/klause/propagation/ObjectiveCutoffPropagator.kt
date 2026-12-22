@@ -9,7 +9,6 @@ import com.eignex.klause.factor.arithmetic.internals.linearSumRange
 import com.eignex.klause.factor.arithmetic.internals.propagateLinearInterval
 import com.eignex.klause.factor.arithmetic.internals.wideSideReason
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.ir.Lit
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BIG_ONE
@@ -48,20 +47,18 @@ internal class ObjectiveCutoffPropagator(
     var bound: BigInt? = null
         private set
 
-    // An integer-only row is the Linear factor's own propagator at the current bound, at the width the bound needs.
-    internal var linear: LinearPropagator? = null
-        private set
+    private val row = CutoffRowTerms(CutoffBoolTerms(boolVars, weights), intVars, coefficients)
 
-    // A mixed row runs in words while `|bound| + Σ |weights|` fits, so the Boolean share of the activity and the
-    // integer terms' bound never overflow; otherwise it runs in exact arithmetic.
-    private var compact = false
-    private var compactBound = 0L
+    // Under a repair binding, the row's residual over the terms the binding left free; see [bindResidual].
+    private var residual: CutoffRowTerms? = null
 
-    private val wideCoefficients: Array<BigInt> by lazy(LazyThreadSafetyMode.NONE) {
-        Array(coefficients.size) { bigIntOf(coefficients[it]) }
-    }
-    private val weightMagnitude: BigInt = weights.fold(BIG_ZERO) { total, w -> total + bigIntOf(w).abs() }
-    private val terms = CutoffBoolTerms(boolVars, weights)
+    // Each row term's index among the residual's terms, -1 for a term the binding fixed; read while [residual] is set.
+    private val boolSlot = IntArray(boolVars.size)
+    private val intSlot = IntArray(intVars.size)
+
+    // An integer-only row is the Linear factor's own propagator over the whole row at the current bound, at the width
+    // the bound needs. Integer row learning reads it as the row's source, so its terms stay those reasons name.
+    internal val linear: LinearPropagator? get() = row.linear
 
     val integerOnly: Boolean get() = boolVars.isEmpty()
 
@@ -71,40 +68,93 @@ internal class ObjectiveCutoffPropagator(
     }
 
     // A Boolean term raises the least activity when it leaves its minimizing value, which falsifies this literal.
-    override val initialBoolWatchers: IntArray = IntArray(boolVars.size) { minimizingLiteral(it) }
-
-    private fun minimizingLiteral(k: Int): Int = terms.minimizingLiteral(k)
+    override val initialBoolWatchers: IntArray = IntArray(boolVars.size) { row.terms.minimizingLiteral(it) }
 
     /** Hold `activity ≤ next`; false when [next] does not tighten the bound in force. */
     fun tighten(next: BigInt): Boolean {
         val current = bound
         if (current != null && next >= current) return false
         bound = next
-        if (integerOnly) {
-            if (next.fitsLong()) {
-                linear =
-                    LinearPropagator(emptyIntArray(), intVars, coefficients, intVars, LinearOp.LE, next.toLongExact())
-            } else {
-                linear = LinearPropagator(intVars, intVars, wideCoefficients, LinearOp.LE, next)
-            }
-        } else {
-            compact = (next.abs() + weightMagnitude).fitsLong()
-            if (compact) compactBound = next.toLongExact()
-        }
+        row.hold(next, integerOnly)
+        residual?.hold(next, integerOnly)
         return true
+    }
+
+    /**
+     * Under the binding in force, run as the residual over the terms not fixed at or below its top: the fixed terms
+     * fold into the bound once, and propagation and explanation then visit the free terms alone. Nothing at or below
+     * the top moves while the binding holds, and the analysis drops the fixed terms as binding facts, so every
+     * deduction and reason the residual gives is the row's less those facts. Reason payloads keep naming row terms,
+     * and the watches stay. The residual is built once per binding; [restoreFullRow] ends it.
+     */
+    fun bindResidual(state: PropagationState) {
+        val rowBound = bound ?: return
+        if (residual != null) return
+        val top = state.bindingTop
+        var fixedActivity = BIG_ZERO
+        var freeBools = 0
+        for (k in boolVars.indices) {
+            state.work++
+            val v = boolVars[k]
+            val value = state.boolValues[v]
+            if (value != null && state.booleanReasons.levelAt(v) <= top) {
+                boolSlot[k] = -1
+                if (value) fixedActivity += bigIntOf(weights[k])
+            } else {
+                boolSlot[k] = freeBools++
+            }
+        }
+        var freeInts = 0
+        for (j in intVars.indices) {
+            state.work++
+            val v = intVars[j]
+            val d = state.intDomains[v]
+            if (d.min == d.max && state.intLevel[v] <= top) {
+                intSlot[j] = -1
+                fixedActivity += bigIntOf(coefficients[j]) * bigIntOf(d.min)
+            } else {
+                intSlot[j] = freeInts++
+            }
+        }
+        if (freeBools == boolVars.size && freeInts == intVars.size) return
+        val boolTerm = IntArray(freeBools)
+        for (k in boolVars.indices) if (boolSlot[k] >= 0) boolTerm[boolSlot[k]] = k
+        val intTerm = IntArray(freeInts)
+        for (j in intVars.indices) if (intSlot[j] >= 0) intTerm[intSlot[j]] = j
+        val view = CutoffRowTerms(
+            row.terms.restrictedTo(boolSlot, freeBools),
+            IntArray(freeInts) { intVars[intTerm[it]] },
+            LongArray(freeInts) { coefficients[intTerm[it]] },
+            fixedActivity, boolTerm, intTerm, boolSlot, intSlot,
+        )
+        view.hold(rowBound, integerOnly)
+        residual = view
+    }
+
+    /** End the residual of [bindResidual]: the whole row runs again. */
+    fun restoreFullRow() {
+        residual = null
     }
 
     override fun propagate(state: PropagationState, factorId: Int): Boolean {
         if (bound == null) return true
-        linear?.let { return it.propagate(state, factorId) }
-        return if (compact) propagateMixed(state, factorId) else propagateExact(state)
+        val view = residual ?: row
+        view.linear?.let { return it.propagate(state, factorId) }
+        return if (view.compact) propagateMixed(state, factorId, view) else propagateExact(state, view)
     }
 
+    // A residual reason with no literal rests on binding facts alone; the row's reason cites them, so the analysis
+    // sees the binding refuted rather than a conflict with no reason.
     override fun conflictReason(state: PropagationState, factorId: Int): IntArray? {
-        linear?.let { return it.conflictReason(state, factorId) }
-        if (compact) return mixedConflictReason(state)
-        val overshoot = exactMinimum(state, polled = false) - checkNotNull(bound) - BIG_ONE
-        return exactReason(state, -1, -1, cutoffExcess(overshoot))
+        residual?.let { view -> conflictReason(state, factorId, view)?.takeIf { it.isNotEmpty() }?.let { return it } }
+        return conflictReason(state, factorId, row)
+    }
+
+    private fun conflictReason(state: PropagationState, factorId: Int, view: CutoffRowTerms): IntArray? {
+        view.linear?.let { return it.conflictReason(state, factorId) }
+        if (view.compact) return mixedConflictReason(state, view)
+        val overshoot = exactMinimum(state, view, polled = false) - view.bound - BIG_ONE
+        return exactReason(state, view, -1, -1, cutoffExcess(overshoot))
     }
 
     // Integer targets carry the Linear helper's payload; their bound read every Boolean term, so each is cited. A
@@ -117,27 +167,49 @@ internal class ObjectiveCutoffPropagator(
         atLevel: Int,
     ): IntArray? {
         val boolTarget = if (payload.size == BOOL_TARGET_PAYLOAD) payload[0] else -1
+        val intTarget = if (boolTarget < 0) payload[0] else -1
+        val view = explainingView(state, atLevel, boolTarget, intTarget)
         val linearPayload = if (boolTarget < 0) payload else MIN_SIDE_PAYLOAD
-        val integers = explainLinearBound(state, coefficients, intVars, linearPayload, atTrail, atLevel)
+        val integers = explainLinearBound(state, view.coefficients, view.intVars, linearPayload, atTrail, atLevel,
+            excludeIdx = view.intSlotOf(intTarget))
         if (integerOnly) return integers
         val out = IntArrayList()
         integers?.let { for (literal in it) out.add(literal) }
         val excess = if (boolTarget < 0) 0L else readCutoffExcess(payload, 1)
-        terms.premises(state, atTrail, atLevel, boolTarget, excess, out)
+        view.terms.premises(state, atTrail, atLevel, view.boolSlotOf(boolTarget), excess, out)
         return out.toIntArray()
     }
 
+    // A deduction above the binding top came after every fixed term was fixed, so the residual explains it; one at or
+    // below the top, or on a term the residual folded, takes the row.
+    private fun explainingView(state: PropagationState, atLevel: Int, boolTarget: Int, intTarget: Int): CutoffRowTerms {
+        val view = residual ?: return row
+        return when {
+            atLevel <= state.bindingTop -> row
+            boolTarget >= 0 && boolSlot[boolTarget] < 0 -> row
+            intTarget >= 0 && intSlot[intTarget] < 0 -> row
+            else -> view
+        }
+    }
+
     // A reason built now: every term set at the current decision level stays cited.
-    private fun boolPremises(state: PropagationState, excluded: Int, excess: Long, out: IntArrayList): Long =
-        terms.premises(state, -1, state.levelToDecisionVar.size, excluded, excess, out)
+    private fun boolPremises(
+        state: PropagationState,
+        view: CutoffRowTerms,
+        excluded: Int,
+        excess: Long,
+        out: IntArrayList,
+    ): Long = view.terms.premises(state, -1, state.levelToDecisionVar.size, excluded, excess, out)
 
     // Propagation polls cancellation per term; a conflict reason, built during analysis, only counts work.
-    private fun boolMinimum(state: PropagationState, polled: Boolean): Long {
+    private fun boolMinimum(state: PropagationState, view: CutoffRowTerms, polled: Boolean): Long {
+        val vars = view.terms.vars
+        val weights = view.terms.weights
         var total = 0L
-        for (k in boolVars.indices) {
+        for (k in vars.indices) {
             if (polled) state.checkFiniteWork() else state.work++
             val w = weights[k]
-            total += when (state.boolValues[boolVars[k]]) {
+            total += when (state.boolValues[vars[k]]) {
                 true -> w
                 false -> 0L
                 null -> if (w < 0L) w else 0L
@@ -146,25 +218,27 @@ internal class ObjectiveCutoffPropagator(
         return total
     }
 
-    private fun propagateMixed(state: PropagationState, factorId: Int): Boolean {
-        val upper = compactBound - boolMinimum(state, polled = true)
-        if (!propagateLinearInterval(state, coefficients, intVars, 0L, upper, hasLower = false, hasUpper = true,
-                factorId = factorId)
+    private fun propagateMixed(state: PropagationState, factorId: Int, view: CutoffRowTerms): Boolean {
+        val upper = view.compactBound - boolMinimum(state, view, polled = true)
+        if (!propagateLinearInterval(state, view.coefficients, view.intVars, 0L, upper, hasLower = false,
+                hasUpper = true, factorId = factorId, termIndex = view.intTerm)
         ) return false
         // Tightening reads the other side of each term, so the integer minimum is the one the pass started from. A
         // minimum past 64 bits skips the Boolean pass, as the Linear helper skips its tightenings; it re-runs once the
         // domains narrow.
-        val slack = integerMinimum(state)?.let { subExactOrNull(upper, it) } ?: return true
+        val slack = integerMinimum(state, view)?.let { subExactOrNull(upper, it) } ?: return true
         val rootFact = state.currentLevel == 0
-        for (k in boolVars.indices) {
+        val vars = view.terms.vars
+        val weights = view.terms.weights
+        for (k in vars.indices) {
             state.checkFiniteWork()
-            val v = boolVars[k]
+            val v = vars[k]
             if (state.boolValues[v] != null) continue
             val w = weights[k]
             val magnitude = if (w < 0L) -w else w
             if (magnitude <= slack) continue
             val reason = if (rootFact) null else state.lazyReasonSlots(BOOL_TARGET_PAYLOAD, factorId).also {
-                it[LAZY_PAYLOAD] = k
+                it[LAZY_PAYLOAD] = view.boolTermOf(k)
                 writeCutoffExcess(it, LAZY_PAYLOAD + 1, magnitude - slack - 1)
             }
             if (!state.pinBool(v, w < 0L, reason)) return false
@@ -172,12 +246,12 @@ internal class ObjectiveCutoffPropagator(
         return true
     }
 
-    private fun integerMinimum(state: PropagationState): Long? {
+    private fun integerMinimum(state: PropagationState, view: CutoffRowTerms): Long? {
         var total = 0L
-        for (j in intVars.indices) {
+        for (j in view.intVars.indices) {
             state.work++
-            val d = state.intDomains[intVars[j]]
-            val c = coefficients[j]
+            val d = state.intDomains[view.intVars[j]]
+            val c = view.coefficients[j]
             val term = mulExactOrNull(c, if (c > 0L) d.min else d.max) ?: return null
             total = addExactOrNull(total, term) ?: return null
         }
@@ -186,13 +260,15 @@ internal class ObjectiveCutoffPropagator(
 
     // As the Linear factor's `≤` reason, over the integer terms, beside the Boolean terms off their minimizing value.
     // The Boolean terms left uncited spend part of the overshoot; the integer terms lift only by what remains.
-    private fun mixedConflictReason(state: PropagationState): IntArray {
+    private fun mixedConflictReason(state: PropagationState, view: CutoffRowTerms): IntArray {
         val out = IntArrayList()
-        val upper = compactBound - boolMinimum(state, polled = false)
+        val coefficients = view.coefficients
+        val intVars = view.intVars
+        val upper = view.compactBound - boolMinimum(state, view, polled = false)
         val range = linearSumRange(state, coefficients, intVars)
         val unbounded = range[0] == Long.MIN_VALUE && range[1] == Long.MAX_VALUE
         val overshoot = if (unbounded) -1L else range[0] - upper - 1
-        val slack = overshoot - boolPremises(state, -1, if (overshoot < 0) 0L else overshoot, out)
+        val slack = overshoot - boolPremises(state, view, -1, if (overshoot < 0) 0L else overshoot, out)
         val integers = when {
             unbounded -> collectLinearTightenAntecedents(state, intVars, excludeIdx = -1, extraLit = 0)
             slack < 0 ->
@@ -205,68 +281,82 @@ internal class ObjectiveCutoffPropagator(
 
     // Every operand is a BigInt. A derived integer bound beyond 64 bits cannot constrain a word domain, so skipping
     // it is exact.
-    private fun propagateExact(state: PropagationState): Boolean {
-        val limit = checkNotNull(bound)
-        val minimum = exactMinimum(state, polled = true)
+    private fun propagateExact(state: PropagationState, view: CutoffRowTerms): Boolean {
+        val limit = view.bound
+        val minimum = exactMinimum(state, view, polled = true)
         if (minimum > limit) return false
         val slack = limit - minimum
         val rootFact = state.currentLevel == 0
-        for (j in intVars.indices) {
+        for (j in view.intVars.indices) {
             state.checkFiniteWork()
-            val v = intVars[j]
+            val v = view.intVars[j]
             val d = state.intDomains[v]
-            val c = coefficients[j]
-            val step = slack / wideCoefficients[j].abs()
+            val c = view.coefficients[j]
+            val step = slack / view.wideCoefficients[j].abs()
             if (c > 0L) {
                 val next = bigIntOf(d.min) + step
                 if (!next.fitsLong() || next.toLongExact() >= d.max) continue
-                val reason = if (rootFact) null else exactReason(state, j, -1, 0L)
+                val reason = if (rootFact) null else exactReason(state, view, j, -1, 0L)
                 if (!state.tightenIntMax(v, next.toLongExact(), reason)) return false
             } else {
                 val next = bigIntOf(d.max) - step
                 if (!next.fitsLong() || next.toLongExact() <= d.min) continue
-                val reason = if (rootFact) null else exactReason(state, j, -1, 0L)
+                val reason = if (rootFact) null else exactReason(state, view, j, -1, 0L)
                 if (!state.tightenIntMin(v, next.toLongExact(), reason)) return false
             }
         }
-        for (k in boolVars.indices) {
+        val vars = view.terms.vars
+        val weights = view.terms.weights
+        for (k in vars.indices) {
             state.checkFiniteWork()
-            val v = boolVars[k]
+            val v = vars[k]
             val magnitude = bigIntOf(weights[k]).abs()
             if (state.boolValues[v] != null || magnitude <= slack) continue
-            val reason = if (rootFact) null else exactReason(state, -1, k, cutoffExcess(magnitude - slack - BIG_ONE))
+            val reason = if (rootFact) {
+                null
+            } else {
+                exactReason(state, view, -1, k, cutoffExcess(magnitude - slack - BIG_ONE))
+            }
             if (!state.pinBool(v, weights[k] < 0L, reason)) return false
         }
         return true
     }
 
     // Propagation polls cancellation per term; a conflict reason, built during analysis, only counts work.
-    private fun exactMinimum(state: PropagationState, polled: Boolean): BigInt {
+    private fun exactMinimum(state: PropagationState, view: CutoffRowTerms, polled: Boolean): BigInt {
+        val vars = view.terms.vars
+        val weights = view.terms.weights
         var minimum = BIG_ZERO
-        for (k in boolVars.indices) {
+        for (k in vars.indices) {
             if (polled) state.checkFiniteWork() else state.work++
             val w = weights[k]
-            when (state.boolValues[boolVars[k]]) {
+            when (state.boolValues[vars[k]]) {
                 true -> minimum += bigIntOf(w)
                 false -> Unit
                 null -> if (w < 0L) minimum += bigIntOf(w)
             }
         }
-        for (j in intVars.indices) {
+        for (j in view.intVars.indices) {
             if (polled) state.checkFiniteWork() else state.work++
-            val d = state.intDomains[intVars[j]]
-            val c = coefficients[j]
-            minimum += wideCoefficients[j] * bigIntOf(if (c > 0L) d.min else d.max)
+            val d = state.intDomains[view.intVars[j]]
+            val c = view.coefficients[j]
+            minimum += view.wideCoefficients[j] * bigIntOf(if (c > 0L) d.min else d.max)
         }
         return minimum
     }
 
     // The integer terms stay cited at their least-activity bounds, so only Boolean terms spend [excess].
-    private fun exactReason(state: PropagationState, excludedInt: Int, excludedBool: Int, excess: Long): IntArray {
+    private fun exactReason(
+        state: PropagationState,
+        view: CutoffRowTerms,
+        excludedInt: Int,
+        excludedBool: Int,
+        excess: Long,
+    ): IntArray {
         val out = IntArrayList()
-        boolPremises(state, excludedBool, excess, out)
-        wideSideReason(state, intVars, wideCoefficients, useLo = true, excludeIdx = excludedInt, auxLit = null)
-            ?.let { for (literal in it) out.add(literal) }
+        boolPremises(state, view, excludedBool, excess, out)
+        wideSideReason(state, view.intVars, view.wideCoefficients, useLo = true, excludeIdx = excludedInt,
+            auxLit = null)?.let { for (literal in it) out.add(literal) }
         return out.toIntArray()
     }
 
@@ -277,4 +367,60 @@ internal class ObjectiveCutoffPropagator(
         // Every integer term's least-activity bound, as it stood, with no term excluded and no lifting.
         val MIN_SIDE_PAYLOAD = intArrayOf(-1, 1, 0, 0, 0, 0)
     }
+}
+
+// The terms a cutoff row visits and the bound they answer to: the whole row, or a binding's residual over the terms it
+// left free, whose bound is the row's less the activity of the terms it fixed. A residual term's row index is
+// `boolTerm(k)` or `intTerm(j)`, and `boolSlot`/`intSlot` invert them, so a reason payload names row terms whichever
+// view writes or reads it.
+private class CutoffRowTerms(
+    val terms: CutoffBoolTerms,
+    val intVars: IntArray,
+    val coefficients: LongArray,
+    private val fixedActivity: BigInt = BIG_ZERO,
+    private val boolTerm: IntArray? = null,
+    val intTerm: IntArray? = null,
+    private val boolSlot: IntArray? = null,
+    private val intSlot: IntArray? = null,
+) {
+    val wideCoefficients: Array<BigInt> by lazy(LazyThreadSafetyMode.NONE) {
+        Array(coefficients.size) { bigIntOf(coefficients[it]) }
+    }
+    private val weightMagnitude: BigInt = terms.weights.fold(BIG_ZERO) { total, w -> total + bigIntOf(w).abs() }
+
+    var bound: BigInt = BIG_ZERO
+        private set
+
+    // An integer-only row delegates to the Linear factor's propagator at the width the bound needs.
+    var linear: LinearPropagator? = null
+        private set
+
+    // A mixed row runs in words while `|bound| + Σ |weights|` fits, so the Boolean share of the activity and the
+    // integer terms' bound never overflow; otherwise it runs in exact arithmetic.
+    var compact = false
+        private set
+    var compactBound = 0L
+        private set
+
+    fun hold(rowBound: BigInt, integerOnly: Boolean) {
+        val next = rowBound - fixedActivity
+        bound = next
+        if (integerOnly) {
+            linear = if (next.fitsLong()) {
+                LinearPropagator(emptyIntArray(), intVars, coefficients, intVars, LinearOp.LE, next.toLongExact(),
+                    intTerm)
+            } else {
+                LinearPropagator(intVars, intVars, wideCoefficients, LinearOp.LE, next)
+            }
+        } else {
+            compact = (next.abs() + weightMagnitude).fitsLong()
+            if (compact) compactBound = next.toLongExact()
+        }
+    }
+
+    fun boolTermOf(k: Int): Int = boolTerm?.get(k) ?: k
+
+    fun boolSlotOf(term: Int): Int = if (term < 0) term else boolSlot?.get(term) ?: term
+
+    fun intSlotOf(term: Int): Int = if (term < 0) term else intSlot?.get(term) ?: term
 }

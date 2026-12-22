@@ -27,8 +27,11 @@ internal class LinearPropagator private constructor(
     val op: LinearOp,
     private val compactBound: Long,
     private val wideBound: BigInt?,
+    private val termIndex: IntArray?,
 ) : Propagator {
 
+    // A delegate over part of a row passes each term's index in that row as `termIndex`: its lazy reasons name terms
+    // by it, so only the row's own factor explains them.
     constructor(
         boolVars: IntArray,
         intVars: IntArray,
@@ -36,7 +39,8 @@ internal class LinearPropagator private constructor(
         vars: IntArray,
         op: LinearOp,
         bound: Long,
-    ) : this(boolVars, intVars, coeffs, null, vars, op, bound, null)
+        termIndex: IntArray? = null,
+    ) : this(boolVars, intVars, coeffs, null, vars, op, bound, null, termIndex)
 
     constructor(
         intVars: IntArray,
@@ -44,7 +48,7 @@ internal class LinearPropagator private constructor(
         coeffs: Array<BigInt>,
         op: LinearOp,
         bound: BigInt,
-    ) : this(emptyIntArray(), intVars, null, coeffs, vars, op, 0L, bound)
+    ) : this(emptyIntArray(), intVars, null, coeffs, vars, op, 0L, bound, null)
 
     val isWide: Boolean get() = compactCoeffs == null
 
@@ -75,7 +79,7 @@ internal class LinearPropagator private constructor(
     override fun propagate(state: PropagationState, factorId: Int): Boolean {
         val compact = compactCoeffs
         return if (compact != null) {
-            propagateLinearBounds(state, compact, vars, op, compactBound, factorId = factorId)
+            propagateLinearBounds(state, compact, vars, op, compactBound, factorId = factorId, termIndex = termIndex)
         } else {
             wideEnforceRow(state, vars, checkNotNull(wideCoeffs), op, checkNotNull(wideBound), auxLit = null)
         }

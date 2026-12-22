@@ -181,7 +181,8 @@ internal fun collectLinearLiftedAntecedents(
 }
 
 // The `collectLinearLiftedAntecedents` reason for a deduction recorded by `linearLazyReason`, rebuilt from the
-// bounds as they stood at undo-log position `atTrail` and level `atLevel`.
+// bounds as they stood at undo-log position `atTrail` and level `atLevel`. A caller explaining over part of the
+// recorded row passes the excluded term's index among `vars` as `excludeIdx`.
 internal fun explainLinearBound(
     state: PropagationState,
     coeffs: LongArray,
@@ -189,9 +190,9 @@ internal fun explainLinearBound(
     payload: IntArray,
     atTrail: Int,
     atLevel: Int,
+    excludeIdx: Int = payload[0],
 ): IntArray? = state.withLinearBoundReasonScratch(vars.size) { scratch ->
     val useLo = payload[1] != 0
-    val excludeIdx = payload[0]
     val n = vars.size
     val bound = scratch.bound
     val level = scratch.level
@@ -480,12 +481,13 @@ internal fun propagateLinearBounds(
     extraLit: Int = 0,
     includeExtraLit: Boolean = false,
     factorId: Int = -1,
+    termIndex: IntArray? = null,
 ): Boolean = propagateLinearInterval(
     state, coeffs, vars, bound, bound,
     hasLower = op != LinearOp.LE,
     hasUpper = op != LinearOp.GE,
     excludesPoint = op == LinearOp.NE,
-    extraLit, includeExtraLit, factorId,
+    extraLit, includeExtraLit, factorId, termIndex,
 )
 
 @Suppress("LongParameterList")
@@ -501,6 +503,7 @@ internal fun propagateLinearInterval(
     extraLit: Int = 0,
     includeExtraLit: Boolean = false,
     factorId: Int = -1,
+    termIndex: IntArray? = null,
 ): Boolean {
     if (hasLower && hasUpper && lower > upper) return false
     val n = vars.size
@@ -573,6 +576,7 @@ internal fun propagateLinearInterval(
         extraLit,
         includeExtraLit,
         factorId,
+        termIndex,
     )
 }
 
@@ -685,16 +689,18 @@ private fun tightenLinearTerms(
     extraLit: Int,
     includeExtraLit: Boolean,
     factorId: Int,
+    termIndex: IntArray? = null,
 ): Boolean {
     val rootFact = state.currentLevel == 0
     // A sum's reason costs O(arity) to build, and lifting it materializes order atoms that every later bound move
     // must wake; most are never read, so it is recorded lazily and built only if conflict analysis reaches it,
-    // from the bounds the undo log recovers.
+    // from the bounds the undo log recovers. A lazy reason names its term by `termIndex(i)` when given: the index
+    // in the row whose factor explains it, of which these terms are part.
     val lazy = state.undoLogging && factorId >= 0
     fun reason(i: Int, useLo: Boolean, budget: Long): IntArray? = when {
         rootFact -> null
 
-        lazy -> linearLazyReason(state, factorId, i, useLo, budget, extraLit, includeExtraLit)
+        lazy -> linearLazyReason(state, factorId, termIndex?.get(i) ?: i, useLo, budget, extraLit, includeExtraLit)
 
         else -> collectLinearLiftedAntecedents(
             state,

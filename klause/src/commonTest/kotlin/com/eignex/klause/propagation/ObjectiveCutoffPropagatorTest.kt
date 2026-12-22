@@ -130,6 +130,49 @@ class ObjectiveCutoffPropagatorTest {
     }
 
     @Test
+    fun `a second binding should propagate the cutoff over the terms it leaves free`() {
+        val session = PropagationSession(Problem(0, 3, Array(3) { IntDomain(0, 10) }, emptyList()), nativeSat = false)
+        session.holdObjectiveCutoff(longArrayOf(), longArrayOf(1, 1, 1))
+        session.pinInt(0, 6)
+        session.beginBindingScope(session.decisionLevel)
+        session.tightenObjectiveCutoff(bigIntOf(8))
+        session.popToLevel(0)
+        session.endBindingScope()
+        session.pinInt(1, 1)
+        session.beginBindingScope(session.decisionLevel)
+        session.tightenObjectiveCutoff(bigIntOf(8))
+
+        assertIs<PropagationResult.Implied>(session.pinIntAtLeast(2, 5))
+
+        assertEquals(2L, session.intDomain(0).max)
+        assertEquals(7L, session.intDomain(2).max)
+    }
+
+    @Test
+    fun `a clause learned through a binding residual should admit every point the binding admits`() {
+        for (decided in listOf(1, 3)) {
+            val linked = listOf(
+                Linear(intArrayOf(1, -1), intArrayOf(4 - decided, 4), LinearOp.GE, 0),
+                Linear(intArrayOf(1, -1), intArrayOf(5, 4 - decided), LinearOp.GE, 0),
+                Linear(intArrayOf(1, -2), intArrayOf(2, 5), LinearOp.GE, 0),
+            )
+            val session = PropagationSession(Problem(0, 6, Array(6) { IntDomain(0, 10) }, linked), nativeSat = false)
+            session.holdObjectiveCutoff(longArrayOf(), longArrayOf(1, 1, 1, 1))
+            session.pinInt(0, 6)
+            session.beginBindingScope(session.decisionLevel)
+            session.tightenObjectiveCutoff(bigIntOf(9))
+            val top = session.decisionLevel
+            session.pinIntAtLeast(decided, 1)
+            val conflict = assertIs<PropagationResult.Unsat>(session.pinIntAtLeast(4, 1))
+            val learned = assertIs<ConflictAnalyzer.AnalysisResult.Learned>(conflict.learnedClause)
+            session.popToLevel(top)
+            session.addLearnedClause(Clause(learned.literals), 2)
+
+            assertIs<PropagationResult.Implied>(session.pinIntAtLeast(4, 1), "decided=$decided")
+        }
+    }
+
+    @Test
     fun `cancellation inside the cutoff propagation returns the level to its state before the call`() {
         val terms = 80
         var cancelled = false

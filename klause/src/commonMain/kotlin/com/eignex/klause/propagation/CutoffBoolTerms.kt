@@ -11,9 +11,28 @@ import com.eignex.util.numbers.toLongExact
 
 // The Boolean terms `weights(k)·bool(vars(k))` of an objective cutoff. A term off its minimizing value raises the least
 // activity by its magnitude `|weights(k)|`; `byWeight` lists the terms heaviest first.
-internal class CutoffBoolTerms(val vars: IntArray, val weights: LongArray) {
+internal class CutoffBoolTerms private constructor(val vars: IntArray, val weights: LongArray, order: IntArray?) {
+    constructor(vars: IntArray, weights: LongArray) : this(vars, weights, null)
+
     // Magnitudes compare unsigned, so a weight of Long.MIN_VALUE, whose magnitude 2^63 reads negative, sorts heaviest.
-    val byWeight: IntArray = argsortBy(vars.size) { a, b -> magnitude(b).toULong().compareTo(magnitude(a).toULong()) }
+    val byWeight: IntArray = order
+        ?: argsortBy(vars.size) { a, b -> magnitude(b).toULong().compareTo(magnitude(a).toULong()) }
+
+    // The [count] terms whose `slot(k)` is not -1, each at index `slot(k)`, still heaviest first without a sort.
+    fun restrictedTo(slot: IntArray, count: Int): CutoffBoolTerms {
+        val keptVars = IntArray(count)
+        val keptWeights = LongArray(count)
+        for (k in vars.indices) {
+            val at = slot[k]
+            if (at < 0) continue
+            keptVars[at] = vars[k]
+            keptWeights[at] = weights[k]
+        }
+        val order = IntArray(count)
+        var next = 0
+        for (k in byWeight) if (slot[k] >= 0) order[next++] = slot[k]
+        return CutoffBoolTerms(keptVars, keptWeights, order)
+    }
 
     // Unsigned: Long.MIN_VALUE stands for 2^63.
     fun magnitude(k: Int): Long = if (weights[k] < 0L) -weights[k] else weights[k]
