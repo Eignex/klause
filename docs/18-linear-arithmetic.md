@@ -418,11 +418,19 @@ bounds with the live premises of the combined rows. A row without a live premise
 leaves the refutation valid but unexplained.
 
 Otherwise the component solves the source rows that are tight at the float
-optimum for a rational relaxation point. A point that satisfies every row either
-is a witness or supplies a fractional coordinate to the ordinary integer
-branching. Without such a point, an integer inequality from a false residual still
-allows an exhaustive split beside one of its guessed coordinates, which excludes
-the guess and nothing else.
+optimum for a rational relaxation point. Float tolerances can admit rows that no
+single point meets. A row that the solution violates either completes a positive
+combination of source rows, which refutes the leaf with the same cited premises,
+or replaces a tight row that blocks such a combination. A point that satisfies
+every row either is a witness or supplies a fractional coordinate to the ordinary
+integer branching. Without such a point, an integer inequality from a false
+residual still allows an exhaustive split beside one of its guessed coordinates,
+which excludes the guess and nothing else.
+
+A strict row whose terms are all integer with integral coefficients enters the
+live LP and the source rows as the closed row at its neighbouring integer. The
+float LP optimizes over the closure, so it would otherwise rest on the excluded
+endpoint.
 
 Complete workers and open local search can share checked incumbents under the same
 source and objective through [portfolios](14-portfolio.md). Candidate integer
