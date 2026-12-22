@@ -292,6 +292,17 @@ public final class com/eignex/klause/backtrack/BacktrackRecipe {
 	public final fun getLabel ()Ljava/lang/String;
 }
 
+public final class com/eignex/klause/backtrack/BacktrackSession : com/eignex/klause/solver/StatelessSession {
+	public fun <init> (Lcom/eignex/klause/backtrack/BacktrackSolver;)V
+	public fun close ()V
+	public fun getSolver ()Lcom/eignex/klause/backtrack/BacktrackSolver;
+	public synthetic fun getSolver ()Lcom/eignex/klause/solver/Solver;
+	public final fun reset ()V
+	public fun solve (Lcom/eignex/klause/backtrack/BacktrackParams;)Lcom/eignex/klause/solver/SolveResult;
+	public synthetic fun solve (Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/solver/SolveResult;
+	public synthetic fun solveScoped$com_eignex_klause (Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/solver/SolveResult;
+}
+
 public final class com/eignex/klause/backtrack/BacktrackSolver : com/eignex/klause/solver/Optimizer, com/eignex/klause/solver/ResumableOptimizer, com/eignex/klause/solver/ResumableSolver, com/eignex/klause/solver/Solver {
 	public static final field Companion Lcom/eignex/klause/backtrack/BacktrackSolver$Companion;
 	public fun <init> (Lcom/eignex/klause/propagation/BakedProblem;)V
@@ -335,7 +346,8 @@ public final class com/eignex/klause/backtrack/BacktrackSolver : com/eignex/klau
 	public fun samples (Lcom/eignex/klause/count/SamplingConfig;Lcom/eignex/klause/backtrack/BacktrackParams;)Lkotlin/sequences/Sequence;
 	public synthetic fun samples (Lcom/eignex/klause/count/SamplingConfig;Lcom/eignex/klause/solver/SolverParams;)Lkotlin/sequences/Sequence;
 	public synthetic fun samples (Lcom/eignex/klause/solver/SolverParams;)Lkotlin/sequences/Sequence;
-	public fun session ()Lcom/eignex/klause/solver/Session;
+	public fun session ()Lcom/eignex/klause/backtrack/BacktrackSession;
+	public synthetic fun session ()Lcom/eignex/klause/solver/Session;
 	public final fun solve ()Lcom/eignex/klause/solver/SolveResult;
 	public fun solve (Lcom/eignex/klause/backtrack/BacktrackParams;)Lcom/eignex/klause/solver/SolveResult;
 	public synthetic fun solve (Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/solver/SolveResult;
@@ -11482,6 +11494,8 @@ public abstract interface class com/eignex/klause/solver/Session : java/lang/Aut
 	public fun sample (Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/solver/result/SampleResult;
 	public fun samples (Lcom/eignex/klause/count/SamplingConfig;Lcom/eignex/klause/solver/SolverParams;)Lkotlin/sequences/Sequence;
 	public abstract fun samples (Lcom/eignex/klause/solver/SolverParams;)Lkotlin/sequences/Sequence;
+	public fun satisfyUnderAssumptions (Lcom/eignex/klause/propagation/Assumptions;Lcom/eignex/klause/solver/SolverParams;Z)Lcom/eignex/klause/solver/result/SatisfyResult;
+	public static synthetic fun satisfyUnderAssumptions$default (Lcom/eignex/klause/solver/Session;Lcom/eignex/klause/propagation/Assumptions;Lcom/eignex/klause/solver/SolverParams;ZILjava/lang/Object;)Lcom/eignex/klause/solver/result/SatisfyResult;
 	public abstract fun solve (Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/solver/SolveResult;
 }
 
@@ -11506,6 +11520,8 @@ public final class com/eignex/klause/solver/Session$DefaultImpls {
 	public static fun resumableSolve (Lcom/eignex/klause/solver/Session;Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/solver/ResumableSolve;
 	public static fun sample (Lcom/eignex/klause/solver/Session;Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/solver/result/SampleResult;
 	public static fun samples (Lcom/eignex/klause/solver/Session;Lcom/eignex/klause/count/SamplingConfig;Lcom/eignex/klause/solver/SolverParams;)Lkotlin/sequences/Sequence;
+	public static fun satisfyUnderAssumptions (Lcom/eignex/klause/solver/Session;Lcom/eignex/klause/propagation/Assumptions;Lcom/eignex/klause/solver/SolverParams;Z)Lcom/eignex/klause/solver/result/SatisfyResult;
+	public static synthetic fun satisfyUnderAssumptions$default (Lcom/eignex/klause/solver/Session;Lcom/eignex/klause/propagation/Assumptions;Lcom/eignex/klause/solver/SolverParams;ZILjava/lang/Object;)Lcom/eignex/klause/solver/result/SatisfyResult;
 }
 
 public abstract interface class com/eignex/klause/solver/SolveResult {
@@ -11686,6 +11702,7 @@ public class com/eignex/klause/solver/StatelessSession : com/eignex/klause/solve
 	public fun sample (Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/solver/result/SampleResult;
 	public fun samples (Lcom/eignex/klause/count/SamplingConfig;Lcom/eignex/klause/solver/SolverParams;)Lkotlin/sequences/Sequence;
 	public fun samples (Lcom/eignex/klause/solver/SolverParams;)Lkotlin/sequences/Sequence;
+	public fun satisfyUnderAssumptions (Lcom/eignex/klause/propagation/Assumptions;Lcom/eignex/klause/solver/SolverParams;Z)Lcom/eignex/klause/solver/result/SatisfyResult;
 	public fun solve (Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/solver/SolveResult;
 }
 

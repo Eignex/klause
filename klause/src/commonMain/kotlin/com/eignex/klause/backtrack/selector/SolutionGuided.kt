@@ -12,13 +12,11 @@ import kotlin.random.Random
  * Demirović, Chu and Stuckey, "Solution-Based Phase Saving for CP", CP 2018
  * (https://doi.org/10.1007/978-3-319-98334-9_7).
  */
-class SolutionGuided(private val base: ValueSelector) :
-    ValueSelector,
-    SelectorConfigKeyed {
+class SolutionGuided(private val base: ValueSelector) : ValueSelector {
 
     override fun fresh() = SolutionGuided(base.fresh())
 
-    override fun configKey(): Any = listOf("SolutionGuided", base.configKey())
+    internal fun configKey(): Any = listOf("SolutionGuided", base.configKey())
 
     private var bools: BooleanArray? = null
     private var ints: LongArray? = null

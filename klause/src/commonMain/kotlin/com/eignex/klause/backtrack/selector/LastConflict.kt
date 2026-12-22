@@ -13,13 +13,11 @@ import kotlin.random.Random
  * Picks the variable of the most recent conflict while it is unpinned, otherwise delegates to [base]. The
  * priority clears when that variable commits or on restart.
  */
-class LastConflict(private val base: VariableSelector) :
-    VariableSelector,
-    SelectorConfigKeyed {
+class LastConflict(private val base: VariableSelector) : VariableSelector {
 
     override fun fresh() = LastConflict(base.fresh())
 
-    override fun configKey(): Any = listOf("LastConflict", base.configKey())
+    internal fun configKey(): Any = listOf("LastConflict", base.configKey())
 
     private var pending: VarRef? = null
 

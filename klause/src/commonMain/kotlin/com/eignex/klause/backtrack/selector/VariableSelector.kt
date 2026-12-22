@@ -48,9 +48,18 @@ internal interface SelectorConfigKeyed {
     fun configKey(): Any
 }
 
-internal fun VariableSelector.configKey(): Any = (this as? SelectorConfigKeyed)?.configKey() ?: this
+internal fun VariableSelector.configKey(): Any = when (this) {
+    is Chb -> configKey()
+    is LastConflict -> configKey()
+    is SelectorConfigKeyed -> configKey()
+    else -> this
+}
 
-internal fun ValueSelector.configKey(): Any = (this as? SelectorConfigKeyed)?.configKey() ?: this
+internal fun ValueSelector.configKey(): Any = when (this) {
+    is SolutionGuided -> configKey()
+    is SelectorConfigKeyed -> configKey()
+    else -> this
+}
 
 // `argmax key(v) / dom(v)` over a heap keyed on the undivided score, with ints stored at `numBool + v`.
 // Pops are restored so the heap stays complete across calls.
