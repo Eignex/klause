@@ -3,11 +3,13 @@ package com.eignex.klause.localsearch
 import com.eignex.klause.backtrack.tolerantReals
 import com.eignex.klause.factor.arithmetic.Abs
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
@@ -66,6 +68,38 @@ class HeldRealCompletionTest {
             .complete(point(1.5, 2.0, 3.0), ExecutionControl.Never)
 
         assertEquals(listOf(1.5, 2.0, 3.0), assertIs<Completion.Witness>(completion).sample.reals.toList())
+    }
+
+    @Test
+    fun `a product should be completed around an operand that is held`() {
+        val problem = reals(3, Product.real(0, 1, 2))
+
+        val completion = HeldRealCompletion(problem, intArrayOf(0, 1))
+            .complete(point(0.1, 0.3, 0.03), ExecutionControl.Never)
+
+        val product = BigFraction.ofDouble(0.1)!! * BigFraction.ofDouble(0.3)!!
+        assertEquals(product, assertIs<Completion.Witness>(completion).sample.exactReals?.get(2))
+    }
+
+    @Test
+    fun `a power should be completed around a held base`() {
+        fun real(id: Int) = Power.Coordinate.Real(SourceRealId(id))
+        val problem = reals(2, Power(real(0), 3, real(1)))
+
+        val completion = HeldRealCompletion(problem, intArrayOf(0)).complete(point(0.1, 0.0), ExecutionControl.Never)
+
+        val base = BigFraction.ofDouble(0.1)!!
+        assertEquals(base * base * base, assertIs<Completion.Witness>(completion).sample.exactReals?.get(1))
+    }
+
+    @Test
+    fun `a point off a product should move to a completion that keeps one operand`() {
+        val problem = reals(3, Product.real(0, 1, 2))
+
+        val completion = HeldRealCompletion(problem, intArrayOf(0, 1, 2))
+            .complete(point(2.0, 3.0, 5.0), ExecutionControl.Never)
+
+        assertEquals(listOf(2.0, 2.5, 5.0), assertIs<Completion.Witness>(completion).sample.reals.toList())
     }
 
     @Test

@@ -84,6 +84,9 @@ internal class LocalSearchProbe(
         }
     }
 
+    // The stop condition of the open pick, for work inside it that polls on its own.
+    val scoringControl: ExecutionControl get() = scoringCancellation
+
     fun checkScoringWork() {
         scoringWork?.charge(1L)
         if (scoringCancellation === ExecutionControl.Never) return

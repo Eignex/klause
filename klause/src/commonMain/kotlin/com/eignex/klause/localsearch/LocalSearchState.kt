@@ -535,6 +535,9 @@ class LocalSearchState private constructor(
     internal var weightedScoring: WeightedClauseScoring? = null
     internal var scoredGuide: ScoredObjectiveGuide? = null
 
+    // Moves' worth of LP work that proposals spent since the walk last counted it.
+    internal var proposalWork = 0L
+
     internal fun prepareObjectiveDelta(objective: Objective): Sequence<Unit> = sequence {
         val functional = objective as? FunctionalObjective ?: return@sequence
         val net = invariants

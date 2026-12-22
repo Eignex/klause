@@ -41,6 +41,9 @@ internal class ScoredObjectiveGuide(
         realVars = reals.toIntArray()
     }
 
+    // Moves along the real columns, prepared when a walk first asks for them.
+    val realMoves: RealMoves by lazy(LazyThreadSafetyMode.NONE) { RealMoves(state, realVars) }
+
     private var score = Double.POSITIVE_INFINITY
     private var scoreRevision = -1L
 

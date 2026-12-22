@@ -121,6 +121,48 @@ internal class FloatLinearInvariant private constructor(
             op == LinearOp.EQ &&
             realCoeff(realVar).let { it != 0.0 && it.isFinite() }
 
+    internal val realColumns: IntArray get() = realVars
+    internal val realWeights: DoubleArray get() = realCoeffs
+    internal val isConditional: Boolean get() = reification != Linear.Reification.NONE
+
+    // Whether the row fixes its sum at the current discrete assignment, so its reals move only together.
+    internal fun fixesSum(state: LocalSearchState): Boolean {
+        val active = isActive(state)
+        if (reification == Linear.Reification.IMPLIED && !active) return false
+        val want = reification != Linear.Reification.EQUIVALENT || active
+        if (interval != null) return want && interval.lower != null && interval.lower == interval.upper
+        return op == if (want) LinearOp.EQ else LinearOp.NE
+    }
+
+    // The sum less the value fixesSum holds it at.
+    internal fun excess(state: LocalSearchState, factorId: Int): Double =
+        -sumOf(state, factorId).sum.negatedResidual(interval?.lower ?: bound)
+
+    // How far the sum can rise, or fall, before the row breaks; zero when it stands at or past that side.
+    internal fun room(state: LocalSearchState, factorId: Int, rising: Boolean): Double {
+        val active = isActive(state)
+        if (reification == Linear.Reification.IMPLIED && !active) return Double.POSITIVE_INFINITY
+        val want = reification != Linear.Reification.EQUIVALENT || active
+        if (fixesSum(state)) return 0.0
+        val limit: Double
+        val open: Boolean
+        if (interval != null) {
+            if (!want) return Double.POSITIVE_INFINITY
+            limit = (if (rising) interval.upper else interval.lower) ?: return Double.POSITIVE_INFINITY
+            open = if (rising) interval.upperStrict else interval.lowerStrict
+        } else {
+            // A refused inequality holds strictly on its other side.
+            if (op != LinearOp.LE && op != LinearOp.GE) return Double.POSITIVE_INFINITY
+            if (((op == LinearOp.LE) == want) != rising) return Double.POSITIVE_INFINITY
+            limit = bound
+            open = if (want) strict else !strict
+        }
+        val acc = sumOf(state, factorId)
+        if (acc.sum.overflowed) return 0.0
+        val left = acc.sum.negatedResidual(limit).let { if (rising) it else -it }
+        return maxOf(0.0, if (open) left - 2.0 * tolerance else left)
+    }
+
     internal fun solveForReal(state: LocalSearchState, factorId: Int, realVar: Int): Double {
         val c = realCoeff(realVar)
         if (c == 0.0 || !c.isFinite()) return Double.NaN

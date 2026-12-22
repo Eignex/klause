@@ -129,9 +129,9 @@ restart state belong to the retained run.
 
 ### Continuous candidate completion
 
-Finite moves change discrete coordinates; continuous coordinates are completed for
-each finite candidate rather than searched. A run that descends a caller's score draws
-them at restarts and keeps the values it graded, as described below. A finite projection uses
+Finite moves change discrete coordinates, and continuous coordinates are completed for
+each finite candidate. A run that descends a caller's score also searches the continuous
+coordinates and keeps the values it graded, as described below. A finite projection uses
 `CandidateCompletion` when the source requires arithmetic coordinates, even if its
 assignment has no continuous buffer. The completion service checks the pinned
 finite candidate against those constraints; a rejected or indeterminate candidate
@@ -171,12 +171,16 @@ conditioned query, and polynomial completion must accept the unchanged finite po
 A completed witness is heuristic incumbent evidence, never an optimum proof.
 
 A run that descends a [caller's score](12-local-search.md#scored-objectives) grades
-continuous coordinates, so its default completion holds the ones the score can read. A
-real that a maintained row definition computes is not held; its inputs are. When every
-coordinate is held, checking the relations decides the point without an LP. Otherwise
-the held columns are fixed and the residual LP completes the rest. Only a held point
-that is refuted or left undecided starts a second LP, which minimizes the total distance
-from the held values; so does an infeasible start, whose coordinates were never graded.
+continuous coordinates, so its default completion holds the ones the score can read,
+except those the other held ones determine through an equation. Binary64 values rarely
+satisfy an equation exactly, and leaving one coordinate open lets the completion do so.
+The candidate's own coordinates are checked first, without an LP. If they fail and some
+coordinate is not held, the held columns are fixed and the residual LP completes the
+rest. A point still refuted or undecided starts a second LP, which minimizes the total
+distance from the held values; so does an infeasible start, whose coordinates were never
+graded. A real product or power is linear once an operand is fixed, so both LPs read it as
+that row: the first when an operand is held, the second by keeping one operand's value,
+in which case it refutes nothing.
 Cancellation leaves the candidate undecided and starts no further LP. The model's
 semantics select one arithmetic for all of these steps: exact, or the float LP judged by
 the source residuals.
