@@ -68,6 +68,18 @@ internal class ExactComparison(
     // strengthening it.
     fun directionAt(values: ExactColumnValues): LinearOp = if (activityAt(values) < bound) LinearOp.LE else LinearOp.GE
 
+    // Integral terms take no value between a strict integer bound and its neighbour, so an LP over the tightened row
+    // cannot rest on an endpoint the strict row excludes.
+    fun integerTightened(): ExactComparison {
+        if (!strict || hasReals || !ordered.coefficients.all { it.isInteger }) return this
+        val tightened = when (op) {
+            LinearOp.LE -> bound.ceil() - BigFraction.ONE
+            LinearOp.GE -> bound.floor() + BigFraction.ONE
+            LinearOp.EQ, LinearOp.NE -> return this
+        }
+        return ExactComparison(ordered, tightened, op, strict = false, hasReals = false)
+    }
+
     fun rowsInto(rows: MutableList<ExactRationalInequality>, values: ExactColumnValues) =
         rowsInto(rows, if (op == LinearOp.NE) directionAt(values) else null)
 

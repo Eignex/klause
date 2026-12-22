@@ -277,7 +277,7 @@ internal class ExactLiraReductionCache(
             } else {
                 null
             }
-            comparison.rowsInto(rows, direction)
+            comparison.integerTightened().rowsInto(rows, direction)
         }
         for (atom in node.sourceBranches) {
             if (cancellation()) return null

@@ -402,7 +402,7 @@ internal class LiveQfLraSystem(
 
     fun assertComparison(comparison: ExactComparison, direction: LinearOp?, premise: SearchAtomPremise): Boolean {
         val rows = ArrayList<ExactRationalInequality>(2)
-        comparison.rowsInto(rows, direction)
+        comparison.integerTightened().rowsInto(rows, direction)
         for ((index, row) in rows.withIndex()) {
             val negated = comparison.op == LinearOp.GE ||
                 (comparison.op == LinearOp.NE && direction == LinearOp.GE) ||
@@ -433,7 +433,7 @@ internal class LiveQfLraSystem(
             if (lp.state?.depth == 0 && batch.hasBoundsBelow(pointColumns) && !batch.flush()) return batch.conflict
             val comparison = input.comparison
             val rows = ArrayList<ExactRationalInequality>(2)
-            comparison.rowsInto(rows)
+            comparison.integerTightened().rowsInto(rows)
             for ((side, row) in rows.withIndex()) {
                 if (stop.pollStop()) return false
                 val negated = comparison.op == LinearOp.GE || (comparison.op == LinearOp.EQ && side == 1)
