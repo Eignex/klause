@@ -3,6 +3,7 @@ package com.eignex.klause.factor.table
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.selector.Vsids
+import com.eignex.klause.factor.ConflictReasonOracle
 import com.eignex.klause.factor.PropagationReasonOracle
 import com.eignex.klause.factor.PropagationReasonOracle.Outcome
 import com.eignex.klause.factor.arithmetic.Linear
@@ -22,6 +23,7 @@ import com.eignex.klause.propagation.mark
 import com.eignex.klause.propagation.propagate
 import com.eignex.klause.propagation.reasonOf
 import com.eignex.klause.propagation.undoTo
+import com.eignex.klause.solver.Sample
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -347,6 +349,122 @@ class ElementPropagatorTest {
             }
 
             assertEquals(if (iter % 2 == 0) Outcome.DEDUCTION else Outcome.CONFLICT, outcome)
+        }
+    }
+
+    @Test
+    fun `variable-array lazy result explanation should stay sound under historical bounds and later carves`() {
+        val element = Element(idx = 0, result = 1, arr = longArrayOf(2, 3, 4, 5), arrIsVars = true, indexOffset = 0)
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = 6,
+            intDomains = arrayOf(
+                IntDomain(0, 3).excludeValue(2),
+                IntDomain(0, 4),
+                IntDomain(0, 4),
+                IntDomain(0, 4),
+                IntDomain(0, 4),
+                IntDomain(0, 4),
+            ),
+            factors = arrayOf<Factor>(element),
+        )
+        val state = PropagationState(problem, Assumptions.None)
+        state.undoLogging = true
+        state.currentLevel = 1
+        // Index leaves 0 (bound) and keeps 1 and 3 live; root hole at 2 needs no premise.
+        check(state.tightenIntMin(0, 1L))
+        // Live cells 3 (pos 1) and 5 (pos 3) both lack 0 (below min), 2 (interior hole), and 4 (above max).
+        check(state.tightenIntMin(3, 1L) && state.excludeIntValue(3, 2L) && state.tightenIntMax(3, 3L))
+        check(state.tightenIntMin(5, 1L) && state.excludeIntValue(5, 2L) && state.tightenIntMax(5, 3L))
+        val atDeduction = Array(problem.numIntVars) { state.intDomains[it] }
+        state.currentFactor = 0
+
+        check(state.factorAt(0).propagate(state, 0))
+        val lazyReason = state.holeReasonFor(1, 2L)
+
+        // Mutate idx and live cells after the deduction boundary before materializing the lazy reason.
+        state.currentLevel = 2
+        check(state.excludeIntValue(0, 1L))
+        check(state.tightenIntMin(3, 3L) && state.tightenIntMax(5, 1L))
+
+        val reason = state.reasonOf(lazyReason)!!
+        assertHistoricalReasonSound(problem, state, element, atDeduction, reason, longArrayOf(0L, 2L, 4L))
+    }
+
+    @Test
+    fun `variable-array lazy result explanation should stay sound with aliased cells and index interior holes`() {
+        val element = Element(idx = 0, result = 1, arr = longArrayOf(2, 3, 2, 3), arrIsVars = true, indexOffset = 0)
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = 4,
+            intDomains = arrayOf(
+                IntDomain(0, 3),
+                IntDomain(0, 4),
+                IntDomain(0, 4).excludeValue(2),
+                IntDomain(0, 4),
+            ),
+            factors = arrayOf<Factor>(element),
+        )
+        val state = PropagationState(problem, Assumptions.None)
+        state.undoLogging = true
+        state.currentLevel = 1
+        // Carve index 1 and 3 so only positions 0 and 2 (both aliasing cell 2) stay live.
+        check(state.excludeIntValue(0, 1L) && state.tightenIntMax(0, 2L))
+        // Cell 2 loses 0 (bound), 2 (root hole), and 3 (interior hole).
+        check(state.tightenIntMin(2, 1L) && state.excludeIntValue(2, 3L))
+        val atDeduction = Array(problem.numIntVars) { state.intDomains[it] }
+        state.currentFactor = 0
+
+        check(state.factorAt(0).propagate(state, 0))
+        val lazyReason = state.holeReasonFor(1, 3L)
+
+        // Narrow index further after the deduction boundary before explaining.
+        state.currentLevel = 2
+        check(state.tightenIntMax(0, 0L))
+
+        val reason = state.reasonOf(lazyReason)!!
+        assertHistoricalReasonSound(problem, state, element, atDeduction, reason, longArrayOf(0L, 2L, 3L))
+    }
+
+    private fun assertHistoricalReasonSound(
+        problem: Problem,
+        state: PropagationState,
+        element: Element,
+        atDeduction: Array<IntDomain>,
+        reason: IntArray,
+        excludedResults: LongArray,
+    ) {
+        // Every cited literal must already be falsified by the domains that held at the deduction boundary.
+        for (lit in reason) {
+            val atom = Lit.variable(lit) - problem.numBoolVars
+            val v = state.atoms.intVar[atom]
+            val threshold = state.atoms.threshold[atom]
+            val positive = Lit.isPositive(lit)
+            val d = atDeduction[v]
+            val falsifiedAtBoundary = when (state.atoms.kind[atom]) {
+                AtomKind.GE -> if (positive) d.max < threshold else d.min >= threshold
+                AtomKind.LE -> if (positive) d.min > threshold else d.max <= threshold
+                AtomKind.EQ -> if (positive) threshold !in d else d.min == threshold && d.max == threshold
+            }
+            assertTrue(falsifiedAtBoundary, "literal $lit was not falsified at the deduction boundary")
+        }
+        // One representative assignment per root index position and excluded value: all other variables sit inside
+        // atDeduction so only literals ruling out idx = iv or arr[pos] = excludedResult can satisfy the clause.
+        val idxRoot = state.rootDomains[element.idx]
+        for (excludedResult in excludedResults) {
+            for (pos in element.arr.indices) {
+                val iv = element.indexOffset + pos.toLong()
+                if (iv !in idxRoot) continue
+                val cell = element.arr[pos].toInt()
+                if (excludedResult !in state.rootDomains[cell]) continue
+                val ints = LongArray(problem.numIntVars) { v -> atDeduction[v].min }
+                ints[element.idx] = iv
+                ints[element.result] = excludedResult
+                ints[cell] = excludedResult
+                val witness = Sample(BooleanArray(0), ints)
+                val ruledOut = reason.any { lit -> ConflictReasonOracle.litTrueUnder(problem, state, lit, witness) }
+                assertTrue(ruledOut, "reason failed to rule out idx=$iv with result=$excludedResult")
+            }
         }
     }
 }
