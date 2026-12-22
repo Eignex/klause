@@ -65,7 +65,12 @@ internal class NlReader(
                 'G' -> readGradient(record)
                 'k', 'K' -> readColumnCounts(record)
                 'x', 'd' -> readGuess(record)
-                'S' -> readSuffix(record)
+                'S' -> {
+                    if (!record.isAdvisorySuffix()) {
+                        record.error("NL suffix '${record.fields[2]}' is unsupported")
+                    }
+                    lines.skipSuffix(record, header, exact)
+                }
                 'L' -> readLogical(record)
                 'V' -> readCommon(record)
                 'F' -> record.error("unsupported NL '${record.tag}' record")
@@ -247,53 +252,16 @@ internal class NlReader(
     }
 
     private fun readColumnCounts(record: NlLine) {
-        record.size(1)
         if (hasColumnCounts) record.error("duplicate Jacobian column counts")
         hasColumnCounts = true
-        val count = record.fields.first().substring(1).toIntOrNull()
-        if (count != header.variables - 1 || count < 0) record.error("invalid Jacobian column count")
-        repeat(count) {
-            val size = lines.read("Jacobian column size", NlRecordKind.WORD)
-            size.size(1)
-            size.longCount(0)
-        }
+        lines.skipColumnCounts(record, header)
     }
 
     private fun readGuess(record: NlLine) {
-        record.size(1)
         val primal = record.tag == 'x'
         if (if (primal) primalGuess else dualGuess) record.error("duplicate initial guess block")
         if (primal) primalGuess = true else dualGuess = true
-        val limit = if (primal) header.variables else header.rows
-        val count = record.fields.first().substring(1).toIntOrNull()?.takeIf { it in 0..limit }
-            ?: record.error("invalid number of initial guesses")
-        repeat(count) {
-            val guess = lines.read("initial guess", NlRecordKind.TERM)
-            guess.size(2)
-            guess.index(0, limit)
-            guess.fraction(1, exact)
-        }
-    }
-
-    private fun readSuffix(record: NlLine) {
-        record.size(3)
-        val name = record.fields[2]
-        if (name !in ADVISORY_SUFFIXES) record.error("NL suffix '$name' is unsupported")
-        val kind = record.fields.first().substring(1).toIntOrNull()?.takeIf { it in 0..7 }
-            ?: record.error("invalid suffix kind")
-        val limit = when (kind and 3) {
-            0 -> header.variables
-            1 -> header.rows + header.logicalRows
-            2 -> header.objectives
-            else -> 1
-        }
-        val valueKind = if (kind and 4 == 0) NlRecordKind.INTEGER_TERM else NlRecordKind.TERM
-        repeat(record.count(1)) {
-            val entry = lines.read("suffix value", valueKind)
-            entry.size(2)
-            entry.index(0, limit)
-            entry.fraction(1, exact)
-        }
+        lines.skipGuess(record, header, exact)
     }
 }
 
@@ -720,7 +688,5 @@ private fun NlComplementarity.validate(declaration: LinearSourceVariable) {
 }
 
 private fun BigFraction.semantic(): SemanticRational = SemanticRational.of(num, den)
-
-private val ADVISORY_SUFFIXES = setOf("priority", "direction", "sstatus")
 
 private fun nlFormatError(message: String): Nothing = throw AmplNlFormatException(message)
