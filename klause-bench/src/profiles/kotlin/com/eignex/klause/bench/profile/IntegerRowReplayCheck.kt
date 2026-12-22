@@ -315,12 +315,14 @@ internal object ReplayArithmetic {
     }
 }
 
-// The integer rows a model JSON states, by factor index, in normalized form with their guards.
+// The integer rows a model JSON states, by factor index, in normalized form with their guards. An integer row the
+// checker cannot state keeps its variables in [opaque], so a novelty check can tell it is incomplete.
 internal class ModelRows(model: JsonObject) {
     val factorCount: Int
     val columns: Int
     val box: DeclaredBox
     val rows: List<List<ReplayRow>>
+    val opaque: List<IntArray>
     private val elements: Map<Int, JsonObject>
 
     init {
@@ -332,7 +334,12 @@ internal class ModelRows(model: JsonObject) {
             column.jsonObject[key]?.takeIf { it !is JsonNull }?.let(::bigInteger)
         }
         box = DeclaredBox(side("lower"), side("upper"))
-        rows = factors.map { factor -> (factor.jsonObject["linear"] as? JsonObject)?.let(::linearRows).orEmpty() }
+        val payloads = factors.map { it.jsonObject["linear"] as? JsonObject }
+        val stated = payloads.map { payload -> payload?.let(::linearRows) }
+        rows = stated.map { it.orEmpty() }
+        opaque = payloads.indices.filter { payloads[it] != null && stated[it] == null }.mapNotNull { index ->
+            payloads[index]?.get("vars")?.jsonArray?.map { it.jsonPrimitive.int }?.sorted()?.distinct()?.toIntArray()
+        }
         elements = factors.withIndex().mapNotNull { (index, factor) ->
             (factor.jsonObject["element"] as? JsonObject)?.let { index to it }
         }.toMap()
@@ -340,56 +347,74 @@ internal class ModelRows(model: JsonObject) {
 
     fun element(factor: Int): JsonObject? = elements[factor]
 
-    private fun linearRows(payload: JsonObject): List<ReplayRow> {
-        val vars = payload["vars"]?.jsonArray?.map { it.jsonPrimitive.int } ?: return emptyList()
+    // The rows of an integer linear payload, none for a row over real or Boolean terms, or null when the checker
+    // cannot state an integer row.
+    private fun linearRows(payload: JsonObject): List<ReplayRow>? {
         val integral = NON_INTEGER_LINEAR_KEYS.none { key ->
             val value = payload[key]
             (value as? JsonArray)?.isNotEmpty() == true || (value is JsonPrimitive && value !is JsonNull)
         }
-        if (!integral || payload.flag("strict") || payload.flag("lowerStrict") || payload.flag("upperStrict")) {
-            return emptyList()
-        }
+        if (!integral) return emptyList()
+        val vars = payload["vars"]?.jsonArray?.map { it.jsonPrimitive.int } ?: return null
         val coefficients = (payload["coefficients"] ?: payload["wideCoefficients"])?.jsonArray?.map(::bigInteger)
-            ?: return emptyList()
-        if (coefficients.size != vars.size) return emptyList()
+        if (coefficients == null || coefficients.size != vars.size) return null
         val upper = vars.indices.map { vars[it] to coefficients[it] }
         val lower = vars.indices.map { vars[it] to -coefficients[it] }
         fun le(bound: BigInt, guard: Int) = ReplayRow.of(upper, bound, guard)
         fun ge(bound: BigInt, guard: Int) = ReplayRow.of(lower, -bound, guard)
         val reification = payload.string("reification") ?: "NONE"
         val activator = payload["activatorLit"]?.jsonPrimitive?.int ?: NO_GUARD
-        val op = payload.string("op")
-        val bound = (payload["bound"] ?: payload["wideBound"])?.let(::bigInteger)
-        if (op == null) {
-            // Side divisors scale an interval's sides; the checker loads only unscaled intervals.
-            val scaled = listOf("lowerDivisor", "upperDivisor").any { side ->
-                payload[side]?.let { bigInteger(it) != ONE } == true
-            }
-            if (reification != "NONE" || scaled) return emptyList()
-            return listOfNotNull(payload["upper"]?.let { le(bigInteger(it), NO_GUARD) },
-                payload["lower"]?.let { ge(bigInteger(it), NO_GUARD) })
+        val op = payload.string("op") ?: return intervalRows(payload, reification, ::le, ::ge)
+        // A strict comparison over integer activity tightens to the adjacent integer bound.
+        val strict = payload.flag("strict")
+        val stated = (payload["bound"] ?: payload["wideBound"])?.let(::bigInteger) ?: return null
+        val bound = when {
+            !strict -> stated
+            op == "LE" -> stated - ONE
+            op == "GE" -> stated + ONE
+            else -> return null
         }
-        if (bound == null) return emptyList()
-        fun holding(guard: Int): List<ReplayRow?> = when (op) {
+        fun holding(guard: Int): List<ReplayRow?>? = when (op) {
             "LE" -> listOf(le(bound, guard))
             "GE" -> listOf(ge(bound, guard))
             "EQ" -> listOf(le(bound, guard), ge(bound, guard))
-            else -> emptyList()
+            "NE" -> emptyList()
+            else -> null
         }
 
         // The complement of the relation, which holds when an equivalence's activator is false.
-        fun failing(guard: Int): List<ReplayRow?> = when (op) {
+        fun failing(guard: Int): List<ReplayRow?>? = when (op) {
             "LE" -> listOf(ge(bound + ONE, guard))
             "GE" -> listOf(le(bound - ONE, guard))
             "NE" -> listOf(le(bound, guard), ge(bound, guard))
-            else -> emptyList()
+            "EQ" -> emptyList()
+            else -> null
         }
-        return when (reification) {
+        val rows = when (reification) {
             "NONE" -> holding(NO_GUARD)
             "IMPLIED" -> holding(activator)
-            "EQUIVALENT" -> holding(activator) + failing(activator xor 1)
-            else -> emptyList()
-        }.filterNotNull()
+            "EQUIVALENT" -> holding(activator)?.let { held -> failing(activator xor 1)?.let { held + it } }
+            else -> null
+        }
+        return rows?.filterNotNull()
+    }
+
+    // Side divisors scale an interval's sides; the checker states only unscaled, unreified intervals.
+    private fun intervalRows(
+        payload: JsonObject,
+        reification: String,
+        le: (BigInt, Int) -> ReplayRow?,
+        ge: (BigInt, Int) -> ReplayRow?,
+    ): List<ReplayRow>? {
+        val scaled = listOf("lowerDivisor", "upperDivisor").any { side ->
+            payload[side]?.let { bigInteger(it) != ONE } == true
+        }
+        if (reification != "NONE" || scaled) return null
+        val upper = payload["upper"]?.takeIf { it !is JsonNull }?.let(::bigInteger)
+            ?.let { if (payload.flag("upperStrict")) it - ONE else it }
+        val lower = payload["lower"]?.takeIf { it !is JsonNull }?.let(::bigInteger)
+            ?.let { if (payload.flag("lowerStrict")) it + ONE else it }
+        return listOfNotNull(upper?.let { le(it, NO_GUARD) }, lower?.let { ge(it, NO_GUARD) })
     }
 }
 
@@ -464,6 +489,9 @@ private class SessionReplay(private val capture: JsonObject) {
             val noveltyGap = when {
                 original == null -> "capture has no original model for the novelty check"
                 original.columns != prepared?.columns -> "original and prepared models index different integer columns"
+                row != null && listOfNotNull(prepared, original).any { model ->
+                    model.opaque.any { it.contentEquals(row.variables) }
+                } -> "a source or prepared row over the same variables cannot be stated"
                 else -> null
             }
             val novel = row != null && noveltyGap == null && listOfNotNull(prepared, original).none { model ->
