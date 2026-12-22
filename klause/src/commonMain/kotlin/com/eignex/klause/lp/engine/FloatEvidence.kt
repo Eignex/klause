@@ -946,8 +946,33 @@ internal fun floatRayRefutes(
     if (ray.size != model.m || !model.finiteExactInput(cancellation)) return false
     val normalized = normalizedRay(ray) ?: return false
     val view = FloatEvidenceModel(model)
-    return farkasSign(view, normalized, lazy { RowView(view) }, ExactDoubleArithmetic()) != null && !cancellation()
+    val rows = lazy { RowView(view) }
+    val rounding = ExactDoubleArithmetic()
+    val refutes = farkasSign(view, normalized, rows, rounding) != null ||
+        farkasSign(view, wholeMultiples(normalized), rows, rounding) != null
+    return refutes && !cancellation()
 }
+
+// `ray` over its smallest multiplier, with the ones that come out next to a whole number rounded to it. A multiplier
+// such as 1e-7 on a row scaled by 1e7 leaves a residue on a column that cancels, and an open column forgives none;
+// whole multipliers cancel it exactly.
+private fun wholeMultiples(ray: DoubleArray): DoubleArray {
+    var smallest = Double.POSITIVE_INFINITY
+    for (value in ray) if (abs(value) > RAY_NOISE) smallest = minOf(smallest, abs(value))
+    return DoubleArray(ray.size) { i ->
+        val scaled = ray[i] / smallest
+        val whole = round(scaled)
+        when {
+            abs(ray[i]) <= RAY_NOISE -> 0.0
+            abs(scaled - whole) <= WHOLE_MULTIPLE_TOLERANCE * abs(scaled) -> whole
+            else -> scaled
+        }
+    }
+}
+
+// Multipliers of a ray with largest magnitude one that count as zero beside the rest.
+private const val RAY_NOISE: Double = 1e-12
+private const val WHOLE_MULTIPLE_TOLERANCE: Double = 1e-9
 
 // `ray` scaled to a largest magnitude of one; null when it is zero or not finite.
 private fun normalizedRay(ray: DoubleArray): DoubleArray? {

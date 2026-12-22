@@ -142,6 +142,19 @@ class FloatEvidenceTest {
     }
 
     @Test
+    fun `a float ray should refute open columns that cancel up to the rounding of its multipliers`() {
+        // x - y = 0 and y - x >= 1, the first scaled by 1e7.
+        val model = LpBuilder().apply {
+            val x = addFreeVar(0L, null)
+            val y = addFreeVar(0L, null)
+            addRow(intArrayOf(x, y), longArrayOf(10_000_000L, -10_000_000L), Relation.EQ, 0L)
+            addRow(intArrayOf(x, y), longArrayOf(-1L, 1L), Relation.GE, 1L)
+        }.build(Sense.MINIMIZE)
+
+        assertTrue(listOf(1.0, -1.0).any { floatRayRefutes(model, doubleArrayOf(1e-7, it)) })
+    }
+
+    @Test
     fun `a float ray should refute an open column that cancels exactly`() {
         val model = LpBuilder().apply {
             val x = addVar(0L, 1L)
