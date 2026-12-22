@@ -1,0 +1,245 @@
+package com.eignex.klause.theory.euf
+
+import com.eignex.klause.solver.search.ComponentCheck
+import com.eignex.klause.solver.search.ComponentResult
+import com.eignex.klause.solver.search.SearchComponent
+import com.eignex.klause.solver.search.SearchContext
+import com.eignex.klause.solver.search.SearchExplanation
+import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.IntHashSet
+import com.eignex.util.collections.MutableIntIntMap
+import com.eignex.util.collections.MutableIntObjectMap
+import com.eignex.util.collections.MutableLongIntMap
+
+/**
+ * Live extensional array theory [SearchComponent] layered over [CongruenceClosureComponent].
+ *
+ * Enforces McCarthy read-over-write axioms and extensionality lazily through permanent dynamic
+ * lemmas on [SearchContext.addLemma], without eager upfront array expansion or Ackermannization.
+ *
+ * @param cc Backing congruence-closure component owning array, index, and element terms.
+ * @param equalityLiteralProvider Supplies canonical equality literals (for example from
+ *   [EqualitySharingComponent.equalityLiteral] when indexes or elements are shared with arithmetic).
+ * @param onNewTerm Optional callback notified whenever lazy read-over-write or extensionality
+ *   creates a fresh index witness or `select` term of a given sort.
+ */
+class ArrayTheoryComponent(
+    private val cc: CongruenceClosureComponent,
+    private val equalityLiteralProvider: (SearchContext, Int, Int) -> Int? = { ctx, a, b ->
+        cc.equalityLiteral(ctx, a, b)
+    },
+    private val onNewTerm: ((term: Int, sort: Int) -> Unit)? = null,
+) : SearchComponent {
+    private val selectSymbol = cc.addFunctionSymbol()
+    private val storeSymbol = cc.addFunctionSymbol()
+
+    private val arraySorts = MutableIntObjectMap<ArraySortSpec>()
+    private val selects = ArrayList<SelectTerm>()
+    private val stores = ArrayList<StoreTerm>()
+    private val selectIntern = MutableLongIntMap()
+    private val extensionalityWitnesses = MutableLongIntMap()
+
+    /** Register [arraySort] as the sort of arrays mapping [indexSort] to [elementSort]. */
+    fun registerArraySort(arraySort: Int, indexSort: Int, elementSort: Int) {
+        arraySorts.put(arraySort, ArraySortSpec(indexSort, elementSort))
+    }
+
+    /** True when [sort] has been registered as an array sort. */
+    fun isArraySort(sort: Int): Boolean = arraySorts[sort] != null
+
+    /** Intern `select(array, index)` in [cc] and register it for lazy read-over-write reasoning. */
+    fun addSelect(array: Int, index: Int): Int {
+        val sort = arraySorts[cc.sortOf(array)]
+            ?: error("term $array has unregistered array sort ${cc.sortOf(array)}")
+        val key = CongruenceClosure.packPair(array, index)
+        val existing = selectIntern.getOrDefault(key, -1)
+        if (existing >= 0) return existing
+        val before = cc.termCount
+        val term = cc.addApplication(selectSymbol, intArrayOf(array, index), sort = sort.elementSort)
+        selectIntern.put(key, term)
+        selects.add(SelectTerm(term, array, index, cc.sortOf(array)))
+        if (term >= before) onNewTerm?.invoke(term, sort.elementSort)
+        return term
+    }
+
+    /**
+     * Intern `store(array, index, value)` in [cc], register it for lazy read-over-write reasoning,
+     * and record the McCarthy read-over-write-same equation `select(store(a, i, v), i) = v`.
+     */
+    fun addStore(array: Int, index: Int, value: Int): Int {
+        val arraySort = cc.sortOf(array)
+        require(arraySorts[arraySort] != null) { "term $array has unregistered array sort $arraySort" }
+        val before = cc.termCount
+        val term = cc.addApplication(storeSymbol, intArrayOf(array, index, value), sort = arraySort)
+        if (term >= before) {
+            stores.add(StoreTerm(term, array, index, value, arraySort))
+            onNewTerm?.invoke(term, arraySort)
+            val selfRead = addSelect(term, index)
+            cc.addUnconditionalEquality(selfRead, value)
+        }
+        return term
+    }
+
+    override fun check(context: SearchContext): ComponentCheck {
+        if (context.cancelled()) return ComponentCheck.Indeterminate
+        val ccCheck = cc.check(context)
+        if (ccCheck !is ComponentCheck.Feasible) return ccCheck
+        checkReadOverWrite(context)?.let { return it }
+        checkExtensionality(context)?.let { return it }
+        return ComponentCheck.Feasible
+    }
+
+    private fun checkReadOverWrite(context: SearchContext): ComponentCheck? {
+        for (store in stores) {
+            val storeRep = cc.representative(store.term)
+            for (readIdx in 0 until selects.size) {
+                context.executionControls.cancellation.charge(1L)
+                if (context.cancelled()) return ComponentCheck.Indeterminate
+                val read = selects[readIdx]
+                if (read.arraySort != store.arraySort) continue
+                if (cc.representative(read.array) != storeRep) continue
+                if (cc.areEqual(store.index, read.index)) {
+                    if (cc.areEqual(read.term, store.value)) continue
+                    return emitRowSameLemma(context, store, read)
+                }
+                val baseRead = addSelect(store.baseArray, read.index)
+                if (cc.areEqual(read.term, baseRead)) continue
+                return emitRowDiffLemma(context, store, read, baseRead)
+            }
+        }
+        return null
+    }
+
+    private fun emitRowSameLemma(context: SearchContext, store: StoreTerm, read: SelectTerm): ComponentCheck {
+        val lits = IntHashSet()
+        if (store.term != read.array) {
+            val proof = cc.explainEquality(store.term, read.array) ?: return ComponentCheck.Indeterminate
+            for (lit in proof) lits.add(lit)
+        }
+        if (store.index != read.index) {
+            val proof = cc.explainEquality(store.index, read.index) ?: return ComponentCheck.Indeterminate
+            for (lit in proof) lits.add(lit)
+        }
+        val eqVal = equalityLiteralProvider(context, read.term, store.value)
+            ?: return ComponentCheck.Indeterminate
+        lits.add(eqVal)
+        return injectLemma(context, lits.toIntArray())
+    }
+
+    private fun emitRowDiffLemma(
+        context: SearchContext,
+        store: StoreTerm,
+        read: SelectTerm,
+        baseRead: Int,
+    ): ComponentCheck {
+        val lits = IntHashSet()
+        if (store.term != read.array) {
+            val proof = cc.explainEquality(store.term, read.array) ?: return ComponentCheck.Indeterminate
+            for (lit in proof) lits.add(lit)
+        }
+        if (cc.areDisequal(store.index, read.index)) {
+            val proof = cc.explainDisequality(store.index, read.index) ?: return ComponentCheck.Indeterminate
+            for (lit in proof) lits.add(lit)
+        } else {
+            val eqIdx = equalityLiteralProvider(context, store.index, read.index)
+                ?: return ComponentCheck.Indeterminate
+            lits.add(eqIdx)
+        }
+        val eqRead = equalityLiteralProvider(context, read.term, baseRead)
+            ?: return ComponentCheck.Indeterminate
+        lits.add(eqRead)
+        return injectLemma(context, lits.toIntArray())
+    }
+
+    private fun checkExtensionality(context: SearchContext): ComponentCheck? {
+        // Group distinct equivalence classes per registered array sort using the smallest term id per class.
+        val classesBySort = MutableIntObjectMap<IntArrayList>()
+        val seenReps = MutableIntIntMap()
+        val sortIds = IntArrayList()
+        for (term in 0 until cc.termCount) {
+            context.executionControls.cancellation.charge(1L)
+            if (context.cancelled()) return ComponentCheck.Indeterminate
+            val sort = cc.sortOf(term)
+            if (arraySorts[sort] == null) continue
+            val rep = cc.representative(term)
+            if (seenReps.getOrDefault(rep, -1) >= 0) continue
+            seenReps.put(rep, term)
+            var list = classesBySort[sort]
+            if (list == null) {
+                list = IntArrayList()
+                classesBySort.put(sort, list)
+                sortIds.add(sort)
+            }
+            list.add(term)
+        }
+        for (sIdx in 0 until sortIds.size) {
+            val sortId = sortIds[sIdx]
+            val spec = arraySorts[sortId] ?: continue
+            val reps = classesBySort[sortId] ?: continue
+            for (i in 0 until reps.size) {
+                val a = reps[i]
+                for (j in i + 1 until reps.size) {
+                    context.executionControls.cancellation.charge(1L)
+                    if (context.cancelled()) return ComponentCheck.Indeterminate
+                    val b = reps[j]
+                    if (cc.areEqual(a, b)) continue
+                    if (hasSeparatingSelect(a, b)) continue
+                    val pairKey = CongruenceClosure.unorderedPair(a, b)
+                    var witness = extensionalityWitnesses.getOrDefault(pairKey, -1)
+                    if (witness < 0) {
+                        witness = cc.addConstant(sort = spec.indexSort)
+                        extensionalityWitnesses.put(pairKey, witness)
+                        onNewTerm?.invoke(witness, spec.indexSort)
+                    }
+                    val readA = addSelect(a, witness)
+                    val readB = addSelect(b, witness)
+                    if (cc.areDisequal(readA, readB)) continue
+                    val eqReads = equalityLiteralProvider(context, readA, readB)
+                        ?: return ComponentCheck.Indeterminate
+                    if (cc.areDisequal(a, b)) {
+                        val diseqProof = cc.explainDisequality(a, b) ?: return ComponentCheck.Indeterminate
+                        val clause = IntArray(diseqProof.size + 1)
+                        diseqProof.copyInto(clause)
+                        clause[diseqProof.size] = eqReads xor 1
+                        return injectLemma(context, clause)
+                    }
+                    val eqArrays = equalityLiteralProvider(context, a, b) ?: return ComponentCheck.Indeterminate
+                    return injectLemma(context, intArrayOf(eqArrays, eqReads xor 1))
+                }
+            }
+        }
+        return null
+    }
+
+    private fun hasSeparatingSelect(a: Int, b: Int): Boolean {
+        val repA = cc.representative(a)
+        val repB = cc.representative(b)
+        for (i in 0 until selects.size) {
+            val r1 = selects[i]
+            if (cc.representative(r1.array) != repA) continue
+            for (j in 0 until selects.size) {
+                val r2 = selects[j]
+                if (cc.representative(r2.array) != repB) continue
+                if (cc.areEqual(r1.index, r2.index) && cc.areDisequal(r1.term, r2.term)) return true
+            }
+        }
+        return false
+    }
+
+    private fun injectLemma(context: SearchContext, literals: IntArray): ComponentCheck =
+        when (val res = context.addLemma(SearchExplanation(literals))) {
+            ComponentResult.Consistent -> ComponentCheck.Feasible
+            is ComponentResult.Conflict -> ComponentCheck.Infeasible(res.explanation)
+            ComponentResult.Indeterminate -> ComponentCheck.Indeterminate
+        }
+
+    private data class ArraySortSpec(val indexSort: Int, val elementSort: Int)
+    private data class SelectTerm(val term: Int, val array: Int, val index: Int, val arraySort: Int)
+    private data class StoreTerm(
+        val term: Int,
+        val baseArray: Int,
+        val index: Int,
+        val value: Int,
+        val arraySort: Int,
+    )
+}
