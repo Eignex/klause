@@ -370,14 +370,16 @@ class IndexedPlanningTest {
         assertTrue(withProperties(cache, declared = true) { ProblemKind.isCop(opb("model.opb.zst")) })
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = ["cop", "csp"])
-    fun `committed kinds fill a capped selection without corpus bytes`(kind: String) = withCache { cache ->
+    @Test
+    fun `committed kinds split the pseudo-Boolean set without corpus bytes`() = withCache { cache ->
         withProperties(cache, declared = true) {
-            val selected = KlauseCli.selectProblems(mapOf("set" to "pb", "kind" to kind, "max" to "5", "seed" to "7"))
+            fun names(kind: String) = KlauseCli.selectProblems(mapOf("set" to "pb", "kind" to kind)).map { it.ref.name }
 
-            assertEquals(5, selected.size)
-            assertTrue(cache.listFiles().orEmpty().none { !it.name.startsWith(".") })
+            val (decision, optimization) = names("csp") to names("cop")
+
+            assertTrue(decision.isNotEmpty() && decision.all { "DEC-" in it })
+            assertTrue(optimization.isNotEmpty() && optimization.none { "DEC-" in it })
+            assertTrue(cache.listFiles().orEmpty().all { it.name.startsWith(".") })
         }
     }
 
