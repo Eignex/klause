@@ -12,6 +12,7 @@ import com.eignex.klause.factor.global.internals.ReginGraphScratch
 import com.eignex.klause.factor.global.internals.ReginTarjanScratch
 import com.eignex.klause.factor.scheduling.internals.SchedulingScratch
 import com.eignex.klause.factor.scheduling.internals.SchedulingSortScratch
+import com.eignex.klause.factor.table.SparseRegularPropagator
 import com.eignex.klause.factor.table.internals.RegularExplainer
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
@@ -417,6 +418,7 @@ class PropagationState private constructor(
 
     internal var reginValueRows: Array<IntArray> = emptyArray()
 
+    internal var sparseRegularScratch: SparseRegularPropagator.Scratch? = null
     internal var regularCutScratch: RegularExplainer.Scratch? = null
     internal var hallReasonScratch: HallReasonScratch? = null
     internal var reginDirtyScratch: ReginDirtyScratch? = null

@@ -90,18 +90,42 @@ internal class SparseRegularInvariant(
         }
     }
 
+    internal class Scratch(states: Int) {
+        val first = IntArray(states + 1)
+        val second = IntArray(states + 1)
+        val active = IntArrayList()
+        val next = IntArrayList()
+    }
+
     private fun computeDistance(
         state: LocalSearchState,
         overrideVar: Int = -1,
         overrideValue: Long = 0L,
         interruptible: Boolean = false,
     ): Int {
+        val scratch = state.sparseRegularScratch?.takeIf { it.first.size > numStates }
+            ?.also { state.sparseRegularScratch = null } ?: Scratch(numStates)
+        val result = distance(state, overrideVar, overrideValue, interruptible, scratch)
+        if (scratch.first.size <= MAX_RETAINED) state.sparseRegularScratch = scratch
+        return result
+    }
+
+    private fun distance(
+        state: LocalSearchState,
+        overrideVar: Int,
+        overrideValue: Long,
+        interruptible: Boolean,
+        scratch: Scratch,
+    ): Int {
         val n = seq.size
         val inf = n + 1
-        var curCost = IntArray(numStates + 1) { inf }
-        var nextCost = IntArray(numStates + 1) { inf }
-        var active = IntArrayList()
-        var nextActive = IntArrayList()
+        var curCost = scratch.first
+        var nextCost = scratch.second
+        var active = scratch.active
+        var nextActive = scratch.next
+        curCost.fill(inf, 0, numStates + 1)
+        nextCost.fill(inf, 0, numStates + 1)
+        active.clear()
         curCost[q0] = 0
         active.add(q0)
         for (i in 0 until n) {
@@ -141,6 +165,7 @@ internal class SparseRegularInvariant(
     }
 
     private companion object {
+        const val MAX_RETAINED = 1 shl 16
         const val MAX_REPAIR_MOVES = 4
     }
 }

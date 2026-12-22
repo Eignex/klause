@@ -605,6 +605,12 @@ order alternatives by bounded hypothetical propagation. Neither estimate supplie
 deduction authority, and interrupted or unfunded ordering retains the untested
 alternatives.
 
+Sparse automata keep the forward frontier and two distinct backward layers in
+state-owned scratch storage. A fully supported position needs no survivor
+snapshot. The first edit captures its premises before changing the sequence.
+The solver retains buffers only for bounded frontiers, sequences, state sets
+and transition sets. Larger automata use temporary storage.
+
 `DivMod` skips endpoint arithmetic when it can enumerate the full operand product.
 It collects premises before the first tuple edit and skips fully supported domains
 by comparing cardinalities. It can retain state-owned tuples to filter operand and output
