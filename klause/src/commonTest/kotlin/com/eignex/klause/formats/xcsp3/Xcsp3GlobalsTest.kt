@@ -142,6 +142,40 @@ class Xcsp3GlobalsTest {
     }
 
     @Test
+    fun `an mdd with an internal node named root should choose its root by graph structure`() {
+        val diagrams = listOf(
+            "(a,0,root)(root,1,t)",
+            "(a,0,mid)(mid,1,t)",
+            "(a,0,root)(root,1,t)(a,1,t)",
+        )
+        for (transitions in diagrams) {
+            val parsed = parse(
+                "<mdd><list>x y</list><transitions>$transitions</transitions></mdd>",
+                """<var id="x">0..1</var><var id="y">0..1</var>""",
+            )
+
+            assertEquals(setOf(listOf(0L, 1L)), solutions(parsed, 2), transitions)
+        }
+    }
+
+    @Test
+    fun `an mdd without a unique root node should be rejected`() {
+        val diagrams = listOf(
+            "(a,0,b)(b,1,a)",
+            "(root,0,root)",
+            "(a,0,t)(b,1,t)",
+        )
+        for (transitions in diagrams) {
+            assertFailsWith<UnsupportedXcsp3Exception>(transitions) {
+                parse(
+                    "<mdd><list>x y</list><transitions>$transitions</transitions></mdd>",
+                    """<var id="x">0..1</var><var id="y">0..1</var>""",
+                )
+            }
+        }
+    }
+
+    @Test
     fun `strict sum conditions should retain thresholds beyond 32-bit limits`() {
         for (condition in listOf("(lt,-2147483648)", "(gt,2147483647)")) {
             val parsed = parse(
