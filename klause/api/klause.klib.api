@@ -50,6 +50,17 @@ final enum class com.eignex.klause.count/SampleQuality : kotlin/Enum<com.eignex.
     final fun values(): kotlin/Array<com.eignex.klause.count/SampleQuality> // com.eignex.klause.count/SampleQuality.values|values#static(){}[0]
 }
 
+final enum class com.eignex.klause.count/SamplingStopReason : kotlin/Enum<com.eignex.klause.count/SamplingStopReason> { // com.eignex.klause.count/SamplingStopReason|null[0]
+    enum entry CountUndecided // com.eignex.klause.count/SamplingStopReason.CountUndecided|null[0]
+    enum entry NoUsableCell // com.eignex.klause.count/SamplingStopReason.NoUsableCell|null[0]
+
+    final val entries // com.eignex.klause.count/SamplingStopReason.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<com.eignex.klause.count/SamplingStopReason> // com.eignex.klause.count/SamplingStopReason.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): com.eignex.klause.count/SamplingStopReason // com.eignex.klause.count/SamplingStopReason.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<com.eignex.klause.count/SamplingStopReason> // com.eignex.klause.count/SamplingStopReason.values|values#static(){}[0]
+}
+
 final enum class com.eignex.klause.factor.arithmetic/DivisionConvention : kotlin/Enum<com.eignex.klause.factor.arithmetic/DivisionConvention> { // com.eignex.klause.factor.arithmetic/DivisionConvention|null[0]
     enum entry EUCLIDEAN // com.eignex.klause.factor.arithmetic/DivisionConvention.EUCLIDEAN|null[0]
     enum entry TRUNCATING // com.eignex.klause.factor.arithmetic/DivisionConvention.TRUNCATING|null[0]
@@ -7551,6 +7562,13 @@ final class com.eignex.klause.count/SamplingConfig { // com.eignex.klause.count/
     final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.count/SamplingConfig.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // com.eignex.klause.count/SamplingConfig.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // com.eignex.klause.count/SamplingConfig.toString|toString(){}[0]
+}
+
+final class com.eignex.klause.count/SamplingStoppedException : kotlin/IllegalStateException { // com.eignex.klause.count/SamplingStoppedException|null[0]
+    constructor <init>(com.eignex.klause.count/SamplingStopReason) // com.eignex.klause.count/SamplingStoppedException.<init>|<init>(com.eignex.klause.count.SamplingStopReason){}[0]
+
+    final val reason // com.eignex.klause.count/SamplingStoppedException.reason|{}reason[0]
+        final fun <get-reason>(): com.eignex.klause.count/SamplingStopReason // com.eignex.klause.count/SamplingStoppedException.reason.<get-reason>|<get-reason>(){}[0]
 }
 
 final class com.eignex.klause.count/XorHashFamily { // com.eignex.klause.count/XorHashFamily|null[0]

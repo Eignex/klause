@@ -269,8 +269,7 @@ open class StatelessSession<P : SolverParams>(override val solver: Solver<P>) : 
 
     private fun qualitySamples(config: SamplingConfig, params: P): Sequence<Sample> = when (config.quality) {
         SampleQuality.CHEAP -> samplesScoped(params)
-        SampleQuality.ACCURATE -> solver.problem.countingScope(params.assumptions)
-            .accurateSamples(config) { samplesScoped(params) }
+        SampleQuality.ACCURATE -> solver.problem.countingScope(params.assumptions).accurateSamples(config)
     }
 
     override fun approximateCount(config: ApproxCountConfig): Count {

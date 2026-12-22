@@ -141,9 +141,25 @@ enum class SampleQuality {
      * Near-uniform draws via XOR-hashing (UniGen2). An accuracy-validation tool: far more
      * expensive than [CHEAP], used to check how biased the cheap path is. Uniformity concerns the
      * Boolean/integer projection; real completions retain their coordinates and exact rational payloads.
+     * Sampling that cannot keep the guarantee throws [SamplingStoppedException] instead of yielding a biased draw.
      */
     ACCURATE,
 }
+
+/** Why [SampleQuality.ACCURATE] sampling stopped. */
+enum class SamplingStopReason {
+    /** Some of the space could not be searched to exhaustion, so the number of solutions is not known. */
+    CountUndecided,
+
+    /** Repeated hashing found no cell of a usable size. */
+    NoUsableCell,
+}
+
+/** Ends [SampleQuality.ACCURATE] sampling that has no further near-uniform draw; earlier draws keep their guarantee. */
+class SamplingStoppedException(
+    /** Why sampling stopped. */
+    val reason: SamplingStopReason,
+) : IllegalStateException("accurate sampling stopped: $reason")
 
 /**
  * Configuration for [com.eignex.klause.solver.Solver.samples] (the quality-tiered overload).

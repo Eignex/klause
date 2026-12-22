@@ -1173,6 +1173,19 @@ public final class com/eignex/klause/count/SamplingConfig {
 	public fun toString ()Ljava/lang/String;
 }
 
+public final class com/eignex/klause/count/SamplingStopReason : java/lang/Enum {
+	public static final field CountUndecided Lcom/eignex/klause/count/SamplingStopReason;
+	public static final field NoUsableCell Lcom/eignex/klause/count/SamplingStopReason;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/eignex/klause/count/SamplingStopReason;
+	public static fun values ()[Lcom/eignex/klause/count/SamplingStopReason;
+}
+
+public final class com/eignex/klause/count/SamplingStoppedException : java/lang/IllegalStateException {
+	public fun <init> (Lcom/eignex/klause/count/SamplingStopReason;)V
+	public final fun getReason ()Lcom/eignex/klause/count/SamplingStopReason;
+}
+
 public final class com/eignex/klause/count/XorHashFamily {
 	public fun <init> ([IJ)V
 	public final fun draw (I)Ljava/util/List;

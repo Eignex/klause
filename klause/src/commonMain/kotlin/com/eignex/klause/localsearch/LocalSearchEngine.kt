@@ -432,19 +432,17 @@ internal class LocalSearchEngine(
         return guarded(streamImpl(params, eff, warm).filterNotNull().map { it.withSourceSemantics(problem.semantics) })
     }
 
-    fun openSamples(
-        params: LocalSearchParams,
-        warm: WarmState?,
-        transform: (Sequence<Sample>) -> Sequence<Sample> = { it },
-    ): SearchStream<Sample> {
+    fun openSamples(params: LocalSearchParams, warm: WarmState?): SearchStream<Sample> = openSamples {
+        val supported = localSearchSupports(model, completion != null)
+        val effective = if (supported) model.pinsUnder(params.assumptions) else null
+        if (effective == null) emptySequence() else streamImpl(params, effective, warm).filterNotNull()
+    }
+
+    // Holds the solver while the caller draws from source.
+    fun openSamples(source: () -> Sequence<Sample>): SearchStream<Sample> {
         val ownership = acquireSearch()
         return runCatching {
-            val supported = localSearchSupports(model, completion != null)
-            val effective = if (supported) model.pinsUnder(params.assumptions) else null
-            val sequence = if (effective == null) emptySequence()
-            else streamImpl(params, effective, warm).filterNotNull()
-            transform(sequence).map { it.withSourceSemantics(problem.semantics) }
-                .asSearchStream(release = ownership::release)
+            source().map { it.withSourceSemantics(problem.semantics) }.asSearchStream(release = ownership::release)
         }.getOrElse {
             ownership.release()
             throw it
