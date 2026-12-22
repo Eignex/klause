@@ -5,6 +5,7 @@ import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.IncrementalObjective
 import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.solver.objective.ObjectiveSupport
+import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
@@ -43,6 +44,11 @@ internal class ScoredObjectiveGuide(
 
     // Moves along the real columns, prepared when a walk first asks for them.
     val realMoves: RealMoves by lazy(LazyThreadSafetyMode.NONE) { RealMoves(state, realVars) }
+
+    // The real columns whose values a completion keeps, or null when the control stops their preparation. A completion
+    // runs outside a pick, so the preparation polls and charges the control it is given.
+    fun heldReals(cancellation: ExecutionControl): IntArray? =
+        state.probe.scoringUnder(cancellation) { realMoves.heldReals() }
 
     private var score = Double.POSITIVE_INFINITY
     private var scoreRevision = -1L

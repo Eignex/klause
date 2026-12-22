@@ -39,7 +39,7 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
     val scored = state.scoredGuide
     val weighted = state.weightedScoring
     val holding = if (scored != null && completesByDefault(scorer)) {
-        HeldRealCompletion(problem, scored.realMoves::heldReals, model.selection ?: problem.selectedFactorProjections())
+        HeldRealCompletion(problem, scored::heldReals, model.selection ?: problem.selectedFactorProjections())
     } else null
     val completer: CandidateCompletion? = holding ?: completion
     // An infeasible start was never graded, so nothing is lost by moving its coordinates.

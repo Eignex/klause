@@ -71,6 +71,14 @@ class HeldRealCompletionTest {
     }
 
     @Test
+    fun `a completion that cannot read its held coordinates should decide nothing`() {
+        val completion = HeldRealCompletion(reals(1), { null })
+
+        assertIs<Completion.Undecided>(completion.complete(point(1.0), ExecutionControl.Never))
+        assertIs<Completion.Undecided>(completion.nearest(point(1.0), ExecutionControl.Never))
+    }
+
+    @Test
     fun `a product should be completed around an operand that is held`() {
         val problem = reals(3, Product.real(0, 1, 2))
 
