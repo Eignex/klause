@@ -3,12 +3,15 @@ package com.eignex.klause.count
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.localsearch.LocalSearchParams
+import com.eignex.klause.localsearch.LocalSearchSolver
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.Sample
@@ -17,6 +20,7 @@ import com.eignex.klause.solver.validation.verifyOpenWitness
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
@@ -178,6 +182,32 @@ class UniGenTest {
             session.pop()
             assertEquals(1L, session.samples(config, params).first().intValue(0))
         }
+    }
+
+    @Test
+    fun `accurate sampling should stop with a reason when the count stays undecided`() {
+        val model = Problem(
+            1,
+            0,
+            emptyArray(),
+            arrayOf(Product.real(0, 0, 1)),
+            numRealVars = 2,
+            realLower = doubleArrayOf(1.0, 2.0),
+            realUpper = doubleArrayOf(1.0, 2.0),
+        ).bake()
+        val config = SamplingConfig(quality = SampleQuality.ACCURATE, seed = 0L)
+        val local = LocalSearchSolver(model)
+
+        val stops = listOf(
+            assertFailsWith<SamplingStoppedException> {
+                BacktrackSolver(model).samples(config, BacktrackParams(randomSeed = 0L)).first()
+            },
+            assertFailsWith<SamplingStoppedException> {
+                local.openSamples(config, LocalSearchParams(maxFlips = 2L, randomSeed = 0L)).use { it.next() }
+            },
+        )
+
+        assertEquals(List(2) { SamplingStopReason.CountUndecided }, stops.map { it.reason })
     }
 
     @Test

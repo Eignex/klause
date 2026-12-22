@@ -127,8 +127,8 @@ constraints that cut the space into cells of roughly equal size, counts one cell
 completely and scales up. It repeats this many times and takes the median, so the answer
 comes with a stated confidence. A small space is simply counted exactly. **Accurate
 sampling** uses the same cells to draw solutions close to uniformly, which a plain search
-would not do, since it favors whatever its heuristics like. If the sampler finds no usable
-cell it falls back to ordinary sampling, without that guarantee.
+would not do, since it favors whatever its heuristics like. If the sampler cannot
+count the space or finds no usable cell, it stops and reports why.
 
 Both count combinations of the discrete variables only. A real variable can take
 infinitely many values, so it counts as satisfied or not for each discrete combination. A

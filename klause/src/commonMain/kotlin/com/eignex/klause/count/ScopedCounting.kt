@@ -32,11 +32,8 @@ internal fun BakedProblem.scopedExactCount(config: ExactCountConfig): Sequence<C
     if (rootDeductions is PropagationResult.Unsat) sequenceOf(zeroCount.copy(semantics = semantics))
     else AnytimeCounter.run(this, config)
 
-internal fun BakedProblem.accurateSamples(
-    config: SamplingConfig,
-    fallback: () -> Sequence<Sample>,
-): Sequence<Sample> =
-    if (rootDeductions is PropagationResult.Unsat) emptySequence() else UniGen.samples(this, config, fallback)
+internal fun BakedProblem.accurateSamples(config: SamplingConfig): Sequence<Sample> =
+    if (rootDeductions is PropagationResult.Unsat) emptySequence() else UniGen.samples(this, config)
 
 private val zeroCount = Count(0L, 0L, 0L, exact = true, confidence = 1.0)
 

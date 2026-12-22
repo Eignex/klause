@@ -191,11 +191,13 @@ interface Solver<P : SolverParams> {
 
     /**
      * Quality-tiered sampling. [SampleQuality.CHEAP] delegates to [samples]; [SampleQuality.ACCURATE] runs
-     * near-uniform UniGen2 XOR-hashing over the projection's bits. The sequence is lazy and unbounded.
+     * near-uniform UniGen2 XOR-hashing over the projection's bits. The sequence is lazy, and an accurate one ends
+     * only when there is no solution. If no further near-uniform draw is possible, it throws
+     * [com.eignex.klause.count.SamplingStoppedException] with the reason.
      */
     fun samples(config: SamplingConfig, params: P): Sequence<Sample> = when (config.quality) {
         SampleQuality.CHEAP -> samples(params)
-        SampleQuality.ACCURATE -> problem.countingScope(params.assumptions).accurateSamples(config) { samples(params) }
+        SampleQuality.ACCURATE -> problem.countingScope(params.assumptions).accurateSamples(config)
     }
 
     /**

@@ -14,14 +14,11 @@ import kotlin.random.Random
 //
 // Estimates the projected count C once with ApproxMC. A small enough C is enumerated and sampled exactly. Otherwise
 // it draws `m ≈ log2(C / pivot)` hashes and picks uniformly from a cell whose size lands in [loThresh, hiThresh],
-// retrying out-of-band cells with a fresh family and falling back to cheapFallback after MAX_CONSECUTIVE_REJECTS.
+// retrying out-of-band cells with a fresh family. It throws SamplingStoppedException rather than yield a sample
+// without that guarantee.
 internal object UniGen {
 
-    fun samples(
-        problem: BakedProblem,
-        config: SamplingConfig,
-        cheapFallback: () -> Sequence<Sample>,
-    ): Sequence<Sample> = sequence {
+    fun samples(problem: BakedProblem, config: SamplingConfig): Sequence<Sample> = sequence {
         val ctx = CellContext.resolve(problem, config.samplingSet, config.intSamplingSet)
         val kappa = config.tolerance
         val pivot = ceil(4.03 * (1.0 + 1.0 / kappa) * (1.0 + 1.0 / kappa)).toInt()
@@ -40,10 +37,7 @@ internal object UniGen {
         )
         val count = estimate.estimate
         if (count == 0L && estimate.exact) return@sequence
-        if (estimate.confidence == 0.0) {
-            yieldAll(cheapFallback())
-            return@sequence
-        }
+        if (estimate.confidence == 0.0) throw SamplingStoppedException(SamplingStopReason.CountUndecided)
 
         var seedCounter = config.seed ?: Random.Default.nextLong()
 
@@ -71,8 +65,7 @@ internal object UniGen {
                 yield(s)
             } else if (++consecutiveRejects >= MAX_CONSECUTIVE_REJECTS) {
                 // Hashing can't find an in-band cell (highly skewed count or hard slices).
-                yieldAll(cheapFallback())
-                return@sequence
+                throw SamplingStoppedException(SamplingStopReason.NoUsableCell)
             }
         }
     }

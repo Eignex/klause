@@ -131,8 +131,8 @@ class LocalSearchSolver(
     ): SearchStream<Sample> =
         when (config.quality) {
             SampleQuality.CHEAP -> engine.openSamples(params, warm)
-            SampleQuality.ACCURATE -> engine.openSamples(params, warm) { fallback ->
-                problem.countingScope(params.assumptions).accurateSamples(config) { fallback }
+            SampleQuality.ACCURATE -> engine.openSamples {
+                problem.countingScope(params.assumptions).accurateSamples(config)
             }
         }
 
