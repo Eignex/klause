@@ -578,6 +578,56 @@ class BnbEngineTest {
     }
 
     @Test
+    fun `interrupted node rows leave no partial batch on the driver`() {
+        fun variable(upper: Long) = ExactLpColumn(
+            ExactLpBounds(ExactLpSide(ExactLpNumber.of(0L)), ExactLpSide(ExactLpNumber.of(upper))),
+            integral = false,
+        )
+        val slack = ExactLpColumn(ExactLpBounds(ExactLpSide(ExactLpNumber.of(0L))), integral = false)
+        val model = ExactLpModel(
+            matrix = List(2) { listOf(ExactLpEntry(0, ExactLpNumber.of(1L))) },
+            rhs = listOf(ExactLpNumber.of(8L)),
+            columns = listOf(variable(4L), variable(4L), slack),
+            rows = listOf(ExactLpRow()),
+            objective = ExactLpObjective(List(3) { ExactLpNumber.of(if (it < 2) -1L else 0L) }),
+        )
+        val rows = List(2) { column ->
+            BnbLocalRow(
+                LpScopedRow(
+                    id = 100L,
+                    terms = ExactLpRowTerms.fromColumns(intArrayOf(column)) { ExactLpNumber.of(1L) },
+                    rhs = ExactLpNumber.of(column + 1L),
+                    logical = slack,
+                    metadata = ExactLpRow(global = false),
+                ),
+            )
+        }
+        val root = BnbNode(
+            id = 1L, parent = null, depth = 0, boundChanges = emptyList(), localRows = emptyList(),
+            dualBound = Double.NEGATIVE_INFINITY, exactDualBound = null, warmBasis = null,
+            branchColumn = -1, branchUpper = false, branchFraction = Double.NaN,
+            parentLpObjective = Double.NEGATIVE_INFINITY, estimate = Double.NEGATIVE_INFINITY,
+        )
+        var polls = 0
+        do {
+            var remaining = polls++
+            val applied = BnbNodeLpDriver(
+                LpScopedSolver(LpExactState(model), context = LpSolveContext.finite(true)),
+            ).use { driver ->
+                assertEquals(true, driver.syncTo(root))
+                requireNotNull(driver.solveCurrentFloat(root, null, ExecutionControl.Never).second)
+                val outcome = driver.applyNodeEdits(emptyList(), rows, ExecutionControl { remaining-- <= 0 })
+                assertEquals(if (outcome == true) 3 else 1, driver.solver.state.rows.activeCount)
+                if (outcome == true) {
+                    val (_, bounded) = driver.solveCurrentFloat(root, null, ExecutionControl.Never)
+                    assertEquals(-3.0, requireNotNull(bounded).objective, 1e-6)
+                }
+                outcome
+            }
+        } while (applied != true)
+    }
+
+    @Test
     fun `reliability brancher does not overwrite strong reliable candidate with weak probed candidate`() {
         val store = PseudocostStore(reliabilityThreshold = 2)
         // Column 0 is reliable with huge gains (100.0 per unit).
