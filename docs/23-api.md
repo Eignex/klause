@@ -17,7 +17,7 @@ which Klause exposes transitively. Import these types from `com.eignex.util.coll
 | `config`, `ir` model declarations | Configuration capture, source bounds/value sets, `Problem`, literals and structural factor descriptions |
 | `solver` entry points and results | `Solver`, `Optimizer`, `SolverParams`, `Session`, `SearchStream`, their result/value types and resumable operation contracts |
 | Built-in solver facades | Engine construction, parameters, presets and counting/sampling entry points |
-| `solver.objective` | Linear objective construction/evaluation; `Objective` and `IncrementalObjective` scoring extensions |
+| `solver.objective` | Linear objective construction/evaluation; `Objective`, `SelectiveObjective` and `IncrementalObjective` scoring extensions |
 | `ir.Factor`, factor data and remapping | Stable membership/structural keys, affine/remapping refusal contracts and immutable borrowed factor payloads |
 | `solver.search` component protocols | Decisions, explanations, context, component/brancher/blocker interfaces, contributed model keys and immutable assembled reads |
 | `theory` protocols | Batch `Theory`, its fragment-check contract and authoritative exact assignment values; incremental participants use `SearchComponent` |
@@ -33,7 +33,8 @@ accounting; charging does not evaluate cancellation.
 Supported extensions supply the behavior their interfaces document. A custom factor
 keeps borrowed arrays and structural keys stable, and registers a `FactorCodec` to be
 written as problem JSON; a custom component supplies complete
-checks and sound explanations; a custom objective agrees at feasible assignments.
+checks and sound explanations; a custom objective returns one score per sample, and an
+incremental view agrees with it at feasible assignments.
 The type system does not certify these obligations. The
 [custom factor publication check](09-search.md#custom-factor-publication-checks)
 pins every candidate coordinate when a propagation-only factor has no local checker.
@@ -72,7 +73,9 @@ offer for continuous or open models.
 `BruteForceSolver` walks finite assignments under `maxSteps` and `maxInstructions`.
 A capped walk without a witness returns `Unknown`; infeasibility requires exhausting
 the assignment space. Optimization certifies the optimum when the entire space is
-visited, including when its size exactly equals the assignment budget.
+visited, including when its size exactly equals the assignment budget. It minimizes any
+`Objective` by its score. Under a `SelectiveObjective` the optimum is the best admitted
+point, and a space whose feasible points are all rejected ends `Unknown`.
 
 ### Source setup
 

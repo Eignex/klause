@@ -3,8 +3,11 @@ package com.eignex.klause.brute
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.intdomain.intDomainFromSurvivors
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.objective.Objective
+import com.eignex.klause.solver.objective.SelectiveObjective
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.result.TerminationReason
 import kotlin.test.Test
@@ -57,4 +60,52 @@ class BruteForceSolverTest {
         assertEquals(9, actual.size)
         assertEquals(expected, actual.toSet())
     }
+
+    @Test
+    fun `minimize should prove the optimum of a caller scored product`() {
+        val solver = BruteForceSolver(Problem(0, 2, arrayOf(grid, grid), emptyArray()).bake())
+
+        val result = solver.minimize(Objective(::productScore), BruteForceParams())
+
+        val optimal = assertIs<MinimizeResult.Optimal>(result)
+        assertEquals(listOf(2L, 3L), optimal.sample.ints.toList())
+        assertEquals(2.0, optimal.objective)
+    }
+
+    @Test
+    fun `minimize should return the best admitted point when the optimum is rejected`() {
+        val solver = BruteForceSolver(Problem(0, 2, arrayOf(grid, grid), emptyArray()).bake())
+        val objective = object : SelectiveObjective {
+            override fun evaluate(sample: Sample): Double = productScore(sample)
+            override fun admits(sample: Sample): Boolean = sample.ints.toList() != listOf(2L, 3L)
+        }
+
+        val result = solver.minimize(objective, BruteForceParams())
+
+        val optimal = assertIs<MinimizeResult.Optimal>(result)
+        assertEquals(listOf(3L, 2L), optimal.sample.ints.toList())
+        assertEquals(3.0, optimal.objective)
+    }
+
+    @Test
+    fun `minimize should not refute a model whose feasible points are all rejected`() {
+        val solver = BruteForceSolver(Problem(0, 2, arrayOf(grid, grid), emptyArray()).bake())
+        val objective = object : SelectiveObjective {
+            override fun evaluate(sample: Sample): Double = productScore(sample)
+            override fun admits(sample: Sample): Boolean = false
+        }
+
+        val result = solver.minimize(objective, BruteForceParams())
+
+        assertEquals(TerminationReason.SearchExhausted, assertIs<MinimizeResult.Unknown>(result).reason)
+    }
+}
+
+private val grid = intDomainFromSurvivors(longArrayOf(0, 1, 2, 3))
+
+// Minimized at (2, 3) with score 2; the runner-up is (3, 2) with score 3.
+private fun productScore(sample: Sample): Double {
+    val x = sample.intValue(0)
+    val y = sample.intValue(1)
+    return ((x * y - 6) * (x * y - 6) + x).toDouble()
 }

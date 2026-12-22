@@ -21,16 +21,41 @@ import com.eignex.util.numbers.toLongExact
 import kotlin.jvm.JvmOverloads
 
 /**
- * A local-search scoring view of an assignment; lower is better. The optimizer API itself takes
- * [LinearObjective]; this abstracts it and its optional [IncrementalObjective] view.
+ * A score of an assignment; lower is better. [evaluate] on a [Sample] is the canonical value of a feasible
+ * point: every engine reports and compares that value, so it must return the same result for the same sample
+ * throughout one solve. A non-finite value marks a point that cannot become an incumbent.
+ *
+ * An [com.eignex.klause.solver.Optimizer] takes the exact [LinearObjective]. An engine with an `Objective`
+ * entry point searches any implementation through its score alone and proves an optimum only by covering
+ * every assignment.
  */
-interface Objective {
-    /** Objective value of [sample]; lower is better. */
+fun interface Objective {
+    /** Canonical objective value of [sample]; lower is better. */
     fun evaluate(sample: Sample): Double
 
     /** Objective value of the live [assignment]; lower is better. Hot implementations override the
      *  default to avoid its per-call snapshot copy. */
     fun evaluate(assignment: Assignment): Double = evaluate(assignment.snapshot())
+}
+
+/**
+ * An [Objective] that also says which feasible points may be reported. A point [admits] rejects stays a valid
+ * search state: an engine may score it and search around it, but never returns it, takes a cutoff from its
+ * score or counts it toward a proof. An optimum is the best admitted point.
+ */
+interface SelectiveObjective : Objective {
+    /** Whether feasible [sample] may become an incumbent; the same answer for the same sample throughout one
+     *  solve. */
+    fun admits(sample: Sample): Boolean
+}
+
+// The one path by which an engine values a candidate incumbent, so engines agree on every reported score.
+internal class ObjectiveScorer(private val objective: Objective) {
+    /** Canonical score of feasible [sample], or null when it cannot become an incumbent. */
+    fun incumbentScore(sample: Sample): Double? {
+        if (objective is SelectiveObjective && !objective.admits(sample)) return null
+        return objective.evaluate(sample).takeIf(Double::isFinite)
+    }
 }
 
 /**
