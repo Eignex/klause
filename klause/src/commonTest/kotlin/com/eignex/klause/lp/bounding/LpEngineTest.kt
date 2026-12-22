@@ -733,8 +733,9 @@ class LpEngineTest {
     fun `root query cancellation preserves completed preparation for node queries`() {
         val problem = boundedLpEngineProblem().bake()
         val sink = SolveStatsSink("retained-root-preparation")
-        var rootPolls = 0
-        val rootToken = ExecutionControl { rootPolls++ > 0 }
+        val rootToken = ExecutionControl {
+            (sink.snapshot().lp.phases["TEMPLATE_PREPARATION_NODE"]?.calls ?: 0L) > 0L
+        }
         LpEngine(problem, LinearObjective(intCoefficients = LongArray(3) { 2L }),
             LpParams(lpPlan = LpPlan(bounding = true, componentOwnership = true,
                 probe = false, rootCutHarvest = false)), sink,
@@ -744,8 +745,7 @@ class LpEngineTest {
             SearchSession(listOf(cp, engine.propagator)).initialize()
             val relaxer = assertNotNull(engine.lpRelaxer)
 
-            val root = engine.rootLpRelaxationBound(relaxer, emptyList(), rootToken,
-                preparationCancellation = ExecutionControl.Never)
+            val root = engine.rootLpRelaxationBound(relaxer, emptyList(), rootToken)
             val prepared = sink.snapshot().lp.phases["TEMPLATE_PREPARATION_NODE"]?.calls ?: 0L
             val node = assertNotNull(engine.nodeRelaxation(relaxer, cp.session))
             val bound = assertNotNull(engine.solveNode(node.model, null, ExecutionControl.Never)?.second).objective
