@@ -64,15 +64,15 @@ class NativeLpAdapterTest {
             val ref = ProblemRef("source", Format.SMTLIB, ProblemSource.Prepared(source), Category.SAT,
                 Expected.Unknown)
             val entry = ResolvedProblem(ref, lazy { error("unexpected model ingestion") })
-            var input: String? = null
+            var input: List<String>? = null
 
             SolverInvocation.runCli(entry, SolverInvocation.Settings(completeAssignment = true),
                 Budget(), false, executable) { command ->
-                input = File(command.single { it.endsWith(".smt2") }).readText()
+                input = File(command.single { it.endsWith(".smt2") }).readLines()
                 SolverInvocationFakeProcess("".byteInputStream(), stdout = "sat\n()\n")
             }
 
-            assertEquals("(set-option :produce-models true)\n(check-sat)\n(get-model)\n", input)
+            assertEquals(listOf("(set-option :produce-models true)", "(check-sat)", "(get-model)"), input)
             assertEquals("(check-sat)", source.readText())
         } finally {
             root.deleteRecursively()

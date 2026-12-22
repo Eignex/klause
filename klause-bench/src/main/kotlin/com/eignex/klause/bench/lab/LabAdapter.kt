@@ -25,6 +25,7 @@ import com.eignex.klause.bench.target.collectionOf
 import com.eignex.lab.bench.*
 import kotlinx.serialization.json.JsonObject
 import java.io.File
+import java.io.PrintStream
 import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Instant
@@ -58,7 +59,7 @@ internal fun runLabSuite(args: Array<String>, suite: BenchSuite) {
     BenchCli.execute(suite, args, stdout = prepareLabOutput())
 }
 
-private fun prepareLabOutput(): java.io.PrintStream {
+private fun prepareLabOutput(): PrintStream {
     val protocolOutput = System.out
     System.setOut(System.err)
     configureLabPaths()
