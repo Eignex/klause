@@ -486,6 +486,20 @@ internal class SpatialExpressionGraph(
         return repaired
     }
 
+    /** The least value the objective can take over [boxes], rounded down; `-Infinity` without an objective. */
+    fun objectiveLowerBound(boxes: Array<RealBox>): Double {
+        val terms = objective ?: return Double.NEGATIVE_INFINITY
+        var total = terms.exactConstant.toOutwardLowerDouble()
+        for (c in terms.coefficients.indices) {
+            if (terms.coefficients[c] == 0.0 && terms.exactCoefficients?.get(c)?.isZero != false) continue
+            val coefficient = terms.exactCoefficients?.get(c)?.let {
+                RealBox(it.toOutwardLowerDouble(), it.toOutwardUpperDouble())
+            } ?: RealBox.point(terms.coefficients[c])
+            total = (total + coefficient.timesOutward(boxes[c]).lower).nextDown()
+        }
+        return if (total.isNaN()) Double.NEGATIVE_INFINITY else total
+    }
+
     /**
      * Build the base [ExactLpModel] containing all structural columns and linear rows (with no
      * nonlinear estimators yet — those are added per node as scoped local rows).
