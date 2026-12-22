@@ -7,26 +7,29 @@ import com.eignex.util.collections.IntArrayList
 // A repair binding conditions everything learned under it: facts at or below [top] are the binding's, so analysis
 // drops them and whatever is admitted from here on holds only while the binding does.
 internal fun PropagationState.beginBindingScope(top: Int) {
-    check(top > 0 && bindingAdmissionStart < 0)
+    check(top > 0 && bindingLearnedFloor < 0)
     bindingTop = top
-    bindingAdmissionStart = nextLearnedAdmissionKey
+    bindingLearnedFloor = learned.size
+    nativeEngine?.beginBindingScope()
 }
 
 // Retires every own derivation admitted under the binding: learned clauses, units, pseudo-Boolean and integer rows
-// alike, in one pass back from the newest admission. Peer imports, structural channeling and permanent rows, the
-// cutoff row among them, were never conditioned on the binding and stay. The caller has retracted every level at
-// which a scoped row could be a reason, so no trail slot names a retired row.
+// alike, in one pass from the newest row down to the floor. A row already retired and reclaimed meanwhile reads as
+// retired. Peer imports, structural channeling and permanent rows, the cutoff row among them, were never conditioned
+// on the binding and stay. The caller has retracted every level at which a scoped row could be a reason, so no trail
+// slot names a retired row.
 internal fun PropagationState.endBindingScope() {
-    val start = bindingAdmissionStart
-    if (start < 0) return
+    val floor = bindingLearnedFloor
+    if (floor < 0) return
     bindingTop = 0
-    bindingAdmissionStart = -1L
-    nativeEngine?.retireAdmittedSince(start)
+    bindingLearnedFloor = -1
+    bindingStale = false
+    nativeEngine?.endBindingScope()
     var retired = false
     var units = false
     var attached = false
     var index = learned.size - 1
-    while (index >= 0 && learned.store.admission(index) >= start) {
+    while (index >= floor) {
         work++
         if (index != objectiveCutoffIndex && !learned.retiredOf(index) &&
             learned.store[index, GeneralLearnedRows.PERMANENT] == 0 &&
@@ -72,7 +75,7 @@ private fun PropagationState.dropRetiredFactors(factors: IntArrayList) {
 // for the whole binding, so null comes back. Outside a binding the clause comes back unchanged.
 internal fun PropagationState.bindingScopedClause(literals: IntArray): IntArray? {
     val top = bindingTop
-    if (bindingAdmissionStart < 0) return literals
+    if (bindingLearnedFloor < 0) return literals
     var kept = 0
     val out = IntArray(literals.size)
     for (literal in literals) {

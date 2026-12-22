@@ -296,11 +296,15 @@ internal fun PropagationState.forgetLearnedClauses(
     val remap = IntArray(n) // remap[i] = new learned index, or -1 if dropped
     work += n
     var newCount = 0
+    var floorSurvivors = -1
     for (i in 0 until n) {
         work++
+        if (i == bindingLearnedFloor) floorSurvivors = newCount
         remap[i] = if (retained[i]) newCount++ else -1
     }
     if (newCount == n) return true
+    if (bindingLearnedFloor >= n) floorSurvivors = newCount
+    if (bindingLearnedFloor >= 0) bindingLearnedFloor = floorSurvivors
     subtreeIntegerRowIndex = remap.getOrElse(subtreeIntegerRowIndex) { -1 }
     check(objectiveCutoffIndex < 0 || remap[objectiveCutoffIndex] == objectiveCutoffIndex)
     expiredSubtreeIntegerRowIndex = remap.getOrElse(expiredSubtreeIntegerRowIndex) { -1 }
@@ -459,6 +463,7 @@ private fun PropagationState.addGeneralLearnedRow(
     permanent: Boolean,
     origin: Int,
 ) {
+    checkBindingCurrent()
     val rows = learned.store
     work += rows.admissionWork + 1L
     check(nextLearnedAdmissionKey < Long.MAX_VALUE)
