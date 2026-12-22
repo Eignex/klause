@@ -190,6 +190,7 @@ class PropagationSession private constructor(
     }
 
     private fun levelPush(m: PropagationState.LevelMark) {
+        state.checkBindingCurrent()
         if (levelTop == levelStates.size) {
             levelStates = levelStates.copyOf(levelStates.size * 2)
             levelStamp = levelStamp.copyOf(levelStates.size)
@@ -806,6 +807,7 @@ class PropagationSession private constructor(
             state.work += 8L
             state.selectedRetirements.resetScope()
         }
+        if (state.bindingLearnedFloor >= 0) state.bindingStale = true
         state.undoTo(requireNotNull(levelStates[0]))
         if (levelTop > 1) levelTruncateAfterRoot()
         clearPins()
@@ -1890,7 +1892,7 @@ class PropagationSession private constructor(
     internal var withholdsExports = false
 
     // True while a repair binding conditions what this session learns.
-    internal val bindingInForce: Boolean get() = state.bindingAdmissionStart >= 0
+    internal val bindingInForce: Boolean get() = state.bindingLearnedFloor >= 0
 
     // Conditions later learning on the binding whose top is native level `top`.
     internal fun beginBindingScope(top: Int) = state.beginBindingScope(top)
@@ -2119,6 +2121,7 @@ class PropagationSession private constructor(
         require(level in 0..trail.size) {
             "popToLevel($level): out of range [0, ${trail.size}]"
         }
+        if (state.bindingLearnedFloor >= 0 && level < state.bindingTop) state.bindingStale = true
         while (trail.size > level) {
             val e = trail[trail.size - 1]
             trail.removeAtSwap(trail.size - 1)
