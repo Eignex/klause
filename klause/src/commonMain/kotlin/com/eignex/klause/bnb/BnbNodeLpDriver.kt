@@ -166,7 +166,8 @@ internal class BnbNodeLpDriver(
     }
 
     // Probe `x[column] <= floorValue` and `x[column] >= floorValue + 1` via warm-started float dual
-    // simplex capped at `iterationLimit` iterations per side. Runs no exact certification.
+    // simplex capped at `iterationLimit` iterations per side. Runs no exact certification. With `checkRefutation` an
+    // infeasible side counts only when its float ray refutes it.
     fun probeColumnFloat(
         column: Int,
         floorValue: Long,
@@ -174,13 +175,23 @@ internal class BnbNodeLpDriver(
         iterationLimit: Int,
         stop: ExecutionControl,
         workLimit: Long = 0L,
+        checkRefutation: Boolean = false,
     ): BnbProbeResult? {
         if (iterationLimit <= 0 || stop()) return null
         val savedDepth = solver.state.depth
         return try {
             val down =
-                probeSide(column, upper = true, floorValue, parentBasis, iterationLimit, workLimit, savedDepth, stop)
-                    ?: return null
+                probeSide(
+                    column,
+                    upper = true,
+                    floorValue,
+                    parentBasis,
+                    iterationLimit,
+                    workLimit,
+                    savedDepth,
+                    checkRefutation,
+                    stop,
+                ) ?: return null
             if (stop()) return null
             val up = probeSide(
                 column,
@@ -190,6 +201,7 @@ internal class BnbNodeLpDriver(
                 iterationLimit,
                 workLimit,
                 savedDepth,
+                checkRefutation,
                 stop,
             ) ?: return null
             BnbProbeResult(down, up)
@@ -208,6 +220,7 @@ internal class BnbNodeLpDriver(
         iterationLimit: Int,
         workLimit: Long,
         savedDepth: Int,
+        checkRefutation: Boolean,
         stop: ExecutionControl,
     ): BnbProbeSide? {
         if (!solver.push(stop)) return null
@@ -241,7 +254,11 @@ internal class BnbNodeLpDriver(
             val iters = metrics.pivots
             val term = solver.lastFloatTermination
             when (term) {
-                LpFloatTermination.INFEASIBLE_CANDIDATE -> BnbProbeSide(null, infeasible = true, iterations = iters)
+                LpFloatTermination.INFEASIBLE_CANDIDATE -> BnbProbeSide(
+                    objective = null,
+                    infeasible = !checkRefutation || solver.floatRayRefutes(stop),
+                    iterations = iters,
+                )
                 LpFloatTermination.OPTIMAL_CANDIDATE -> {
                     val obj = attempt?.second?.objective?.takeIf { it.isFinite() }
                     BnbProbeSide(obj, infeasible = false, iterations = iters)

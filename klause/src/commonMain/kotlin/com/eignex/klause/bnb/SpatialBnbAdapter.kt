@@ -336,9 +336,15 @@ internal class SpatialBnbAdapter(
     ): BnbNodeLpResult {
         val workingModel = driver.solver.state.ownerWorkingModel()
         return when (term) {
-            LpFloatTermination.INFEASIBLE_CANDIDATE -> {
-                sink.lp.observeInfeasiblePrune()
-                BnbNodeLpResult.Infeasible(exactCertified = false, iterations = iters)
+            // Nonlinear envelopes over wide boxes mix magnitudes the simplex tolerances cannot resolve, so only a
+            // checked ray closes the node; otherwise it keeps its inherited bound and splits.
+            LpFloatTermination.INFEASIBLE_CANDIDATE -> when {
+                driver.solver.floatRayRefutes(stop) -> {
+                    sink.lp.observeInfeasiblePrune()
+                    BnbNodeLpResult.Infeasible(exactCertified = false, iterations = iters)
+                }
+                stop() -> BnbNodeLpResult.Indeterminate(reason = TerminationReason.Cancelled, iterations = iters)
+                else -> fallbackNodeResult(node, null, iters)
             }
             LpFloatTermination.OPTIMAL_CANDIDATE -> {
                 val res = floatRes ?: return fallbackNodeResult(node, null, iters)
@@ -514,7 +520,14 @@ internal class SpatialBnbAdapter(
         stop: ExecutionControl,
     ): BnbProbeResult? {
         if (!numericalMode) return null
-        return driver.probeColumnFloat(column, floorValue, result.basis, iterationLimit, stop)
+        return driver.probeColumnFloat(
+            column,
+            floorValue,
+            result.basis,
+            iterationLimit,
+            stop,
+            checkRefutation = true,
+        )
     }
 
     @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "ReturnCount")
@@ -556,6 +569,7 @@ internal class SpatialBnbAdapter(
                 when (val refined = solveNodeLp(node, currentRes.basis, stop)) {
                     is BnbNodeLpResult.Infeasible -> return BnbIncumbentCheck.Infeasible
                     is BnbNodeLpResult.Optimal -> {
+                        if (refined.isFallback) return@repeat
                         currentRes = refined
                         currentPrimal = refined.primal
                         currentExactPrimal =
@@ -1576,7 +1590,7 @@ internal class SpatialBnbAdapter(
             if (!solver.replaceObjective(probeObj, stop)) return false to null
             val attempt = solver.solveFloat(warm = null, token = stop, allowance = allowance)
             val term = solver.lastFloatTermination
-            if (term == LpFloatTermination.INFEASIBLE_CANDIDATE) return true to null
+            if (term == LpFloatTermination.INFEASIBLE_CANDIDATE) return solver.floatRayRefutes(stop) to null
             if (term == LpFloatTermination.OPTIMAL_CANDIDATE) {
                 val res = attempt?.second
                 val wm = solver.state.ownerWorkingModel()
