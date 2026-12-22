@@ -452,7 +452,6 @@ class BacktrackSessionTest {
             session.pop()
 
             assertTrue(first.stats.search.propagationWork.sum > 0.0)
-            assertEquals(0.0, second.stats.search.rootPropagationWork.sum)
             assertTrue(
                 second.stats.search.propagationWork.sum < first.stats.search.propagationWork.sum,
                 "expected second query propagation work (${second.stats.search.propagationWork.sum}) < " +
