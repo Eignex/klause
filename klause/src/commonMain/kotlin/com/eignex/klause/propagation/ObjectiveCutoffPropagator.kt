@@ -9,6 +9,7 @@ import com.eignex.klause.factor.arithmetic.internals.linearSumRange
 import com.eignex.klause.factor.arithmetic.internals.propagateLinearInterval
 import com.eignex.klause.factor.arithmetic.internals.wideSideReason
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.util.SharingMemoryObservation
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BIG_ONE
@@ -20,6 +21,7 @@ import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.div
 import com.eignex.util.numbers.fitsLong
+import com.eignex.util.numbers.magnitudeBitLength
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.mulExactOrNull
 import com.eignex.util.numbers.plus
@@ -134,6 +136,18 @@ internal class ObjectiveCutoffPropagator(
     /** End the residual of [bindResidual]: the whole row runs again. */
     fun restoreFullRow() {
         residual = null
+    }
+
+    // Everything the row and a live residual retain, beside the arrays every learned row reports.
+    fun sharingMemory(sample: SharingMemoryObservation, protected: Boolean) {
+        sample.owned(this, ROW_FIELD_BYTES, protected)
+        sample.owned(weights, weights.size.toLong() * Long.SIZE_BYTES, protected)
+        sample.owned(coefficients, coefficients.size.toLong() * Long.SIZE_BYTES, protected)
+        sample.owned(boolSlot, boolSlot.size.toLong() * Int.SIZE_BYTES, protected)
+        sample.owned(intSlot, intSlot.size.toLong() * Int.SIZE_BYTES, protected)
+        bound?.let { sample.owned(it, 32L + (it.magnitudeBitLength().toLong() + 7) / 8, protected) }
+        row.sharingMemory(sample, protected)
+        residual?.sharingMemory(sample, protected)
     }
 
     override fun propagate(state: PropagationState, factorId: Int): Boolean {
@@ -366,6 +380,9 @@ internal class ObjectiveCutoffPropagator(
 
         // Every integer term's least-activity bound, as it stood, with no term excluded and no lifting.
         val MIN_SIDE_PAYLOAD = intArrayOf(-1, 1, 0, 0, 0, 0)
+
+        // Object header and the reference and scalar fields beside the arrays it owns.
+        const val ROW_FIELD_BYTES = 96L
     }
 }
 
@@ -383,9 +400,9 @@ private class CutoffRowTerms(
     private val boolSlot: IntArray? = null,
     private val intSlot: IntArray? = null,
 ) {
-    val wideCoefficients: Array<BigInt> by lazy(LazyThreadSafetyMode.NONE) {
-        Array(coefficients.size) { bigIntOf(coefficients[it]) }
-    }
+    private var wide: Array<BigInt>? = null
+    val wideCoefficients: Array<BigInt>
+        get() = wide ?: Array(coefficients.size) { bigIntOf(coefficients[it]) }.also { wide = it }
     private val weightMagnitude: BigInt = terms.weights.fold(BIG_ZERO) { total, w -> total + bigIntOf(w).abs() }
 
     var bound: BigInt = BIG_ZERO
@@ -418,9 +435,53 @@ private class CutoffRowTerms(
         }
     }
 
+    // The term arrays, the slot maps a residual shares with its row, the exact operands and the delegate.
+    fun sharingMemory(sample: SharingMemoryObservation, protected: Boolean) {
+        sample.owned(this, VIEW_FIELD_BYTES, protected)
+        ints(sample, terms.vars, protected)
+        longs(sample, terms.weights, protected)
+        ints(sample, terms.byWeight, protected)
+        ints(sample, intVars, protected)
+        longs(sample, coefficients, protected)
+        boolTerm?.let { ints(sample, it, protected) }
+        intTerm?.let { ints(sample, it, protected) }
+        boolSlot?.let { ints(sample, it, protected) }
+        intSlot?.let { ints(sample, it, protected) }
+        exact(sample, fixedActivity, protected)
+        exact(sample, bound, protected)
+        wide?.let { exacts(sample, it, protected) }
+        linear?.let { delegate ->
+            sample.owned(delegate, VIEW_FIELD_BYTES, protected)
+            ints(sample, delegate.boolVars, protected)
+            ints(sample, delegate.intVars, protected)
+            ints(sample, delegate.vars, protected)
+            ints(sample, delegate.initialIntEventWatches, protected)
+            if (!delegate.isWide) longs(sample, delegate.coeffs, protected)
+            delegate.wideCoeffsOrNull?.let { exacts(sample, it, protected) }
+            exact(sample, delegate.exactBound, protected)
+        }
+    }
+
     fun boolTermOf(k: Int): Int = boolTerm?.get(k) ?: k
 
     fun boolSlotOf(term: Int): Int = if (term < 0) term else boolSlot?.get(term) ?: term
 
     fun intSlotOf(term: Int): Int = if (term < 0) term else intSlot?.get(term) ?: term
+}
+
+// Object header and reference fields of a row view or its delegate, beside the arrays it owns.
+private const val VIEW_FIELD_BYTES = 64L
+
+private fun ints(sample: SharingMemoryObservation, value: IntArray, protected: Boolean) =
+    sample.owned(value, value.size.toLong() * Int.SIZE_BYTES, protected)
+
+private fun longs(sample: SharingMemoryObservation, value: LongArray, protected: Boolean) =
+    sample.owned(value, value.size.toLong() * Long.SIZE_BYTES, protected)
+
+private fun exact(sample: SharingMemoryObservation, value: BigInt, protected: Boolean) =
+    sample.owned(value, 32L + (value.magnitudeBitLength().toLong() + 7) / 8, protected)
+
+private fun exacts(sample: SharingMemoryObservation, values: Array<BigInt>, protected: Boolean) {
+    sample.ownedReferences(values, values.size.toLong(), protected)
+    for (value in values) exact(sample, value, protected)
 }

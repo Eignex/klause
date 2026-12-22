@@ -185,6 +185,7 @@ private fun PropagationState.learnedSharingMemory(
                 addLong(propagator.weights)
             }
             is LearnedExactPbPropagator -> propagator.sharingMemory(sample, retained)
+            is ObjectiveCutoffPropagator -> propagator.sharingMemory(sample, retained)
             is LearnedIntegerPropagator -> {
                 protectedInteger = protectedInteger || retained
                 add(propagator.row.variables)

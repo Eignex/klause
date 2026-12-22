@@ -12,6 +12,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -170,6 +171,21 @@ class ObjectiveCutoffPropagatorTest {
 
             assertIs<PropagationResult.Implied>(session.pinIntAtLeast(4, 1), "decided=$decided")
         }
+    }
+
+    @Test
+    fun `a live binding residual should count against the learned memory limit`() {
+        val session = PropagationSession(Problem(0, 50, Array(50) { IntDomain(0, 10) }, emptyList()), nativeSat = false)
+        session.holdObjectiveCutoff(longArrayOf(), LongArray(50) { 1L })
+        session.tightenObjectiveCutoff(bigIntOf(200))
+        session.pinInt(0, 6)
+        session.beginBindingScope(session.decisionLevel)
+        val limit = checkNotNull(session.reclaimLearnedMemory(Long.MAX_VALUE).beforeBytes)
+        session.tightenObjectiveCutoff(bigIntOf(200))
+
+        val result = session.reclaimLearnedMemory(limit)
+
+        assertNotEquals(ReclamationStatus.WITHIN_LIMIT, result.status)
     }
 
     @Test
