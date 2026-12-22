@@ -1050,14 +1050,16 @@ class AlgebraicArithmeticTest {
     @Test
     fun `mixed root signs should be exact for coordinates of different degrees`() {
         val x = arithmetic.roots(RationalPolynomial.of(-1, -1, 0, 1)).single()
-        val y = arithmetic.roots(RationalPolynomial.of(1, 0, -5, 0, 2)).last()
-        val product = arithmetic.multiply(x, y)
-        val difference = polynomial.subtract(polynomial.multiply(Polynomial.variable(0), Polynomial.variable(1)),
-            Polynomial.variable(2))
-        val nudged = polynomial.add(difference, Polynomial.constant(BigFraction.of(1, 1_000_000_000_000)))
-        val point = mapOf(0 to x, 1 to y, 2 to product)
+        val y = arithmetic.roots(RationalPolynomial.of(-3, 0, 1)).last()
+        val vx = Polynomial.variable(0)
+        val vy = Polynomial.variable(1)
+        val cubic = polynomial.subtract(polynomial.subtract(polynomial.power(vx, 3), vx), Polynomial.ONE)
+        val quadratic = polynomial.subtract(polynomial.power(vy, 2), Polynomial.constant(BigFraction.ofLong(3)))
+        val vanishing = polynomial.add(polynomial.multiply(cubic, vy), polynomial.multiply(quadratic, vx))
+        val nudged = polynomial.add(vanishing, Polynomial.constant(BigFraction.of(1, 1_000_000_000_000)))
+        val point = mapOf(0 to x, 1 to y)
 
-        assertEquals(0, arithmetic.signAt(difference, point))
+        assertEquals(0, arithmetic.signAt(vanishing, point))
         assertEquals(1, arithmetic.signAt(nudged, point))
         assertEquals(-1, arithmetic.signAt(polynomial.negate(nudged), point))
     }
