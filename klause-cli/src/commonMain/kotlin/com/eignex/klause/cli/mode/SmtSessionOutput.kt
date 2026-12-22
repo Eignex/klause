@@ -4,13 +4,7 @@ import com.eignex.klause.cli.output.ArithmeticOutput
 import com.eignex.klause.cli.output.Verdict
 import com.eignex.klause.cli.output.VerdictContext
 import com.eignex.klause.cli.output.softVerdictCause
-import com.eignex.klause.cli.stats.caStatPairs
-import com.eignex.klause.cli.stats.lpStatPairs
-import com.eignex.klause.cli.stats.lsStatPairs
-import com.eignex.klause.cli.stats.openTheoryStatPairs
-import com.eignex.klause.cli.stats.portfolioStatPairs
-import com.eignex.klause.cli.stats.presolveStatPairs
-import com.eignex.klause.cli.stats.searchStatPairs
+import com.eignex.klause.cli.stats.solveStatPairs
 import com.eignex.klause.formats.smtlib.SmtSessionModel
 import com.eignex.klause.formats.smtlib.SmtSessionResult
 import com.eignex.klause.solver.evidence.SourceValue
@@ -69,11 +63,7 @@ internal class SmtSessionOutput(
         if (status == "unknown") reason?.let(comment)
     }
     override fun onStatistics(stats: SolveStats, solveTimeMs: Long, solutions: Long) {
-        val pairs = listOf("solveTime" to "${solveTimeMs / 1000.0}", "solutions" to "$solutions") +
-            presolveStatPairs(stats) + searchStatPairs(stats) + caStatPairs(stats) +
-            openTheoryStatPairs(stats, solveTimeMs) + lpStatPairs(stats) + lsStatPairs(stats, solveTimeMs) +
-            portfolioStatPairs(stats)
-        onAllowanceStatistics(pairs)
+        onAllowanceStatistics(solveStatPairs(stats, solveTimeMs, solutions, includeSearch = true))
     }
     override fun onAllowanceStatistics(pairs: List<Pair<String, String>>) {
         statistics += pairs
