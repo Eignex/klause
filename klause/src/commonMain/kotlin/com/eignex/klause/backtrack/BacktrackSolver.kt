@@ -26,6 +26,7 @@ import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.Solver
 import com.eignex.klause.solver.SourceStrategy
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.pipeline.FiniteEngine
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.result.SampleResult
@@ -51,7 +52,8 @@ import kotlin.time.ComparableTimeMark
  *  - [samples] — independent randomized solves, one model per yield; duplicates are possible.
  *  - [enumerate] — distinct models from one DFS traversal, with an optional rolling-window
  *    Hamming-distance filter.
- *  - [minimize] — branch-and-bound over a [LinearObjective]. Complete but exponential.
+ *  - [minimize] — branch-and-bound over a [LinearObjective], or over any [Objective] by its score alone.
+ *    Complete but exponential.
  *
  *  Complete enumeration on `n` unpinned bools walks up to `2^n` branches. Use
  *  [BacktrackParams.maxDecisions] to cap exploration on large problems.
@@ -107,6 +109,9 @@ class BacktrackSolver internal constructor(
     /** Optimise against [objective] under the hard constraints. */
     fun minimize(objective: LinearObjective): MinimizeResult = minimize(objective, BacktrackParams())
 
+    /** Optimise against the score of [objective] under the hard constraints. */
+    fun minimize(objective: Objective): MinimizeResult = minimize(objective, BacktrackParams())
+
     /**
      * Open an explicit-state, pausable branch-and-bound over [objective]. See [ResumableSearch].
      * [BacktrackParams.cancellation] bounds construction, while a separately bound lifetime token persists.
@@ -116,6 +121,14 @@ class BacktrackSolver internal constructor(
             ResumableMinimize(this, objective, params)
         } else {
             PreparingMinimize(this, objective, params)
+        }
+
+    /** As the [LinearObjective] overload, for an [objective] known by its score; see [minimize]. */
+    fun resumable(objective: Objective, params: BacktrackParams): ResumableSearch =
+        if (objective is LinearObjective) {
+            resumable(objective, params)
+        } else {
+            ResumableScoredMinimize(this, objective, params)
         }
 
     internal fun hasAtomicOptimizationOpening(params: BacktrackParams): Boolean =
@@ -429,6 +442,33 @@ class BacktrackSolver internal constructor(
         )
     }
 
+    /** As the [LinearObjective] overload, for an [objective] known by its score; see [minimize]. */
+    fun openImprovements(objective: Objective, params: BacktrackParams): SearchStream<MinimizeResult> {
+        if (objective is LinearObjective) return openImprovements(objective, params)
+        var search: ResumableScoredMinimize? = null
+        var finished = false
+        return PullSearchStream(
+            pull = {
+                val cursor = search
+                    ?: ResumableScoredMinimize(this, objective, params, pausable = false).also { search = it }
+                when (val event = cursor.runUntilEvent()) {
+                    is StepEvent.Incumbent -> event.result
+                    is StepEvent.Terminal -> {
+                        finished = true
+                        event.result
+                    }
+                    StepEvent.Paused -> null
+                }
+            },
+            release = {
+                val cursor = search
+                search = null
+                cursor?.close()
+            },
+            terminal = { finished },
+        )
+    }
+
     // Keeps the terminal search outcome for finite orchestration.
     internal fun enumerationOutcomes(params: BacktrackParams): SearchStream<SearchOutcome> {
         var traversal: CpSatisfactionTraversal? = null
@@ -462,6 +502,28 @@ class BacktrackSolver internal constructor(
     /** Branch-and-bound minimization; the last result of [improvements]. */
     override fun minimize(objective: LinearObjective, params: BacktrackParams): MinimizeResult =
         improvements(objective, params).last()
+
+    /**
+     * Lowest-scoring assignment [objective] admits, over an [objective] known only by its score; the last result
+     * of [improvements]. The search decides every discrete variable, scores each feasible assignment it completes
+     * and reports [MinimizeResult.Optimal] once it has covered the space. A
+     * [com.eignex.klause.solver.objective.ScopedObjective] lets one assignment stand for every other that agrees on
+     * its support, and a [com.eignex.klause.solver.objective.BoundedObjective] prunes against the incumbent.
+     *
+     * Real variables take one feasible completion per discrete assignment, so a score that may read them ends
+     * [MinimizeResult.BestFound]. A space whose feasible points are all rejected ends [MinimizeResult.Unknown]
+     * with [TerminationReason.SearchExhausted]. A [LinearObjective] takes the linear search.
+     */
+    fun minimize(objective: Objective, params: BacktrackParams): MinimizeResult =
+        improvements(objective, params).last()
+
+    /** As the [LinearObjective] overload, for an [objective] known by its score; see [minimize]. */
+    fun improvements(objective: Objective, params: BacktrackParams): Sequence<MinimizeResult> =
+        if (objective is LinearObjective) {
+            improvements(objective, params)
+        } else {
+            sequence { for (result in openImprovements(objective, params)) yield(result) }
+        }
 
     /**
      * Anytime variant of [minimize]: yields one [MinimizeResult.BestFound] per new incumbent, followed by exactly
