@@ -184,7 +184,7 @@ class CorpusDownloadTest {
                 downloader.fetch(URI("https://corpus.invalid/archive"), File(root, "archive"))
             }
 
-            assertEquals(4, attempts)
+            assertEquals(CorpusDownload.ATTEMPTS, attempts)
             assertEquals(emptyList(), root.list()!!.toList())
         } finally {
             root.deleteRecursively()
@@ -329,9 +329,54 @@ class CorpusDownloadTest {
                 downloader.fetch(URI("https://corpus.invalid/archive"), destination)
             }
 
-            assertEquals(4, attempts)
+            assertEquals(CorpusDownload.ATTEMPTS, attempts)
             assertFalse(destination.exists())
             assertEquals(emptyList(), root.list()!!.toList())
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `transient failures back off exponentially up to the cap and honor bounded Retry-After`() {
+        val root = Files.createTempDirectory("corpusdownload").toFile()
+        try {
+            val pauses = mutableListOf<Long>()
+            val downloader = CorpusDownload(open = { uri ->
+                object : HttpURLConnection(uri.toURL()) {
+                    override fun connect() = Unit
+                    override fun disconnect() = Unit
+                    override fun usingProxy() = false
+                    override fun getResponseCode() = 503
+                }
+            }, pause = { pauses += it })
+
+            assertFailsWith<CorpusUnavailable> {
+                downloader.fetch(URI("https://corpus.invalid/archive"), File(root, "archive"))
+            }
+            assertEquals(listOf(1_000L, 2_000L, 4_000L, 8_000L, 16_000L, 30_000L), pauses)
+
+            val headerPauses = mutableListOf<Long>()
+            var attempt = 0
+            val withRetryAfter = CorpusDownload(open = { uri ->
+                val current = attempt++
+                object : HttpURLConnection(uri.toURL()) {
+                    override fun connect() = Unit
+                    override fun disconnect() = Unit
+                    override fun usingProxy() = false
+                    override fun getResponseCode() = if (current < 2) 429 else 200
+                    override fun getHeaderField(name: String): String? =
+                        if (name == "Retry-After") (if (current == 0) "5" else "120") else null
+                    override fun getInputStream() = "complete".byteInputStream()
+                    override fun getContentLengthLong() = -1L
+                }
+            }, pause = { headerPauses += it })
+
+            val target = File(root, "recovered")
+            withRetryAfter.fetch(URI("https://corpus.invalid/archive"), target)
+
+            assertEquals(listOf(5_000L, 30_000L), headerPauses)
+            assertEquals("complete", target.readText())
         } finally {
             root.deleteRecursively()
         }

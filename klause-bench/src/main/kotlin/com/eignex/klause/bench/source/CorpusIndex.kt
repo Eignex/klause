@@ -12,6 +12,7 @@ import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import java.security.MessageDigest
 import java.util.HexFormat
+import java.util.concurrent.ConcurrentHashMap
 import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
 
@@ -92,6 +93,10 @@ internal object CommittedCorpusIndexes {
     const val DIRECTORY = "klause-bench/corpus-index"
     private const val HEADER = "path\tsha256\tbytes"
 
+    private data class CacheKey(val path: String, val modified: Long, val bytes: Long)
+
+    private val cache = ConcurrentHashMap<CacheKey, CorpusIndex>()
+
     fun file(workspace: File, id: String): File = File(workspace, "$DIRECTORY/$id.tsv.gz")
 
     fun fromSources(id: String, collection: File): CorpusIndex {
@@ -121,16 +126,19 @@ internal object CommittedCorpusIndexes {
 
     fun load(id: String, workspace: File? = runCatching { CorpusFetcher.workspaceRoot() }.getOrNull()): CorpusIndex? {
         val file = workspace?.let { file(it, id) }?.takeIf { it.isFile } ?: return null
-        val lines = GZIPInputStream(file.inputStream()).bufferedReader().use { it.readLines() }
-        require(lines.firstOrNull() == HEADER) { "committed corpus index '$id' has no header" }
-        return CorpusIndex(
-            id,
-            lines.drop(1).filter { it.isNotEmpty() }.map { line ->
-                val fields = line.split('\t')
-                require(fields.size == 3) { "committed corpus index '$id' has a malformed line" }
-                CorpusIndex.Entry(fields[0], fields[1], fields[2].toLong())
-            },
-        )
+        val key = CacheKey(file.toPath().toAbsolutePath().normalize().toString(), file.lastModified(), file.length())
+        return cache.computeIfAbsent(key) {
+            val lines = GZIPInputStream(file.inputStream()).bufferedReader().use { reader -> reader.readLines() }
+            require(lines.firstOrNull() == HEADER) { "committed corpus index '$id' has no header" }
+            CorpusIndex(
+                id,
+                lines.drop(1).filter { line -> line.isNotEmpty() }.map { line ->
+                    val fields = line.split('\t')
+                    require(fields.size == 3) { "committed corpus index '$id' has a malformed line" }
+                    CorpusIndex.Entry(fields[0], fields[1], fields[2].toLong())
+                },
+            )
+        }
     }
 
     fun write(index: CorpusIndex, workspace: File) {
@@ -148,6 +156,8 @@ internal object CommittedCorpusIndexes {
                 }
             }
             Files.move(pending, target.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
+            val normalized = target.toPath().toAbsolutePath().normalize().toString()
+            cache.keys.removeIf { it.path == normalized }
         } finally {
             Files.deleteIfExists(pending)
         }

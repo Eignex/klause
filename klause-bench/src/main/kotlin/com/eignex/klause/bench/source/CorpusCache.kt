@@ -1,5 +1,6 @@
 package com.eignex.klause.bench.source
 
+import com.eignex.klause.bench.lab.LabInputs
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
@@ -32,19 +33,20 @@ internal class CorpusCache(
         if (first) writeMeta(id, readMeta(id).apply { setProperty(LAST_USED, clock().toString()) })
     }
 
+    fun markUsedUnder(dir: File) {
+        managedTop(dir)?.let { markUsed(it.name) }
+    }
+
     fun recordSize(id: String) {
         writeMeta(id, readMeta(id).apply { setProperty(BYTES, sizeOf(File(root, id)).toString()) })
     }
 
     fun recordSizesUnder(dir: File) {
-        val top = root.absoluteFile
-        if (dir.absoluteFile == top) {
+        if (dir.canonicalFile == root.canonicalFile) {
             collectionDirs().forEach { recordSize(it.name) }
             return
         }
-        var cur: File? = dir.absoluteFile
-        while (cur != null && cur.parentFile != top) cur = cur.parentFile
-        if (cur != null && !cur.name.startsWith(".")) recordSize(cur.name)
+        managedTop(dir)?.let { recordSize(it.name) }
     }
 
     fun collections(): List<Entry> {
@@ -72,7 +74,19 @@ internal class CorpusCache(
     }
 
     private fun collectionDirs(): List<File> =
-        root.listFiles { f -> f.isDirectory && !f.name.startsWith(".") }.orEmpty().toList()
+        root.listFiles(::managedDir).orEmpty().toList()
+
+    private fun managedDir(file: File): Boolean =
+        file.isDirectory && (!file.name.startsWith(".") || file.name == LabInputs.PORTABLE_CORPUS_DIR)
+
+    private fun managedTop(dir: File): File? {
+        val top = root.canonicalFile
+        val target = dir.canonicalFile
+        if (target == top) return null
+        var cur: File? = target
+        while (cur != null && cur.parentFile != top) cur = cur.parentFile
+        return cur?.takeIf(::managedDir)
+    }
 
     private fun entry(dir: File, pinned: Set<String>): Entry {
         val meta = readMeta(dir.name)

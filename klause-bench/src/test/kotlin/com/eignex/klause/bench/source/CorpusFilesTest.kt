@@ -163,11 +163,15 @@ class CorpusFilesTest {
     @Test
     fun `compressTree should compress instances in place and leave MiniZinc sources plain`() {
         val root = Files.createTempDirectory("corpusfiles").toFile()
+        val saved = System.getProperty("klause.bench.corpusCache")
         try {
+            System.setProperty("klause.bench.corpusCache", root.path)
             File(root, "fam").mkdirs()
             File(root, "fam/inst.mps").writeText("NAME inst\nROWS\n N obj\nCOLUMNS\nRHS\nENDATA\n")
             File(root, "fam/model.mzn").writeText("var 1..3: x;\nsolve satisfy;\n")
             File(root, "fam/data.dzn").writeText("n = 3;\n")
+            File(root, ".portable/hash").mkdirs()
+            File(root, ".portable/hash/input-model.opb").writeText("* #variable=1 #constraint=1\n+1 x1 >= 1;\n")
 
             val done = CorpusFiles.compressTree(root)
 
@@ -176,7 +180,10 @@ class CorpusFilesTest {
             assertTrue(File(root, "fam/inst.mps.zst").isFile)
             assertTrue(File(root, "fam/model.mzn").isFile)
             assertTrue(File(root, "fam/data.dzn").isFile)
+            assertTrue(File(root, ".portable/hash/input-model.opb").isFile)
         } finally {
+            if (saved == null) System.clearProperty("klause.bench.corpusCache")
+            else System.setProperty("klause.bench.corpusCache", saved)
             root.deleteRecursively()
         }
     }

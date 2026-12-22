@@ -72,6 +72,7 @@ internal class CorpusDownload(
         repeat(ATTEMPTS) { attempt ->
             val partial = Files.createTempFile(parent, ".download-", ".partial")
             var connection: URLConnection? = null
+            var retryAfterMs: Long? = null
             try {
                 connection = corpusTransport { open(uri) }.apply {
                     connectTimeout = 10_000
@@ -84,6 +85,7 @@ internal class CorpusDownload(
                 if (failure.status !in RETRYABLE_STATUS || exhausted(attempt)) {
                     throw if (failure.status in RETRYABLE_STATUS) CorpusUnavailable(failure) else failure
                 }
+                retryAfterMs = retryAfterMs(connection as? HttpURLConnection)
             } catch (failure: CorpusUnavailable) {
                 if (exhausted(attempt)) throw failure
             } finally {
@@ -93,11 +95,22 @@ internal class CorpusDownload(
                 }
                 Files.deleteIfExists(partial)
             }
-            pause(250L shl attempt)
+            pause(pauseMs(attempt, retryAfterMs))
         }
     }
 
     private fun exhausted(attempt: Int): Boolean = Thread.currentThread().isInterrupted || attempt == ATTEMPTS - 1
+
+    private fun pauseMs(attempt: Int, retryAfterMs: Long?): Long {
+        val backoff = (INITIAL_PAUSE_MS shl attempt).coerceAtMost(MAX_PAUSE_MS)
+        return maxOf(backoff, retryAfterMs ?: 0L).coerceAtMost(MAX_PAUSE_MS)
+    }
+
+    private fun retryAfterMs(connection: HttpURLConnection?): Long? {
+        val seconds = connection?.getHeaderField("Retry-After")?.trim()?.toLongOrNull() ?: return null
+        if (seconds < 0) return null
+        return seconds.coerceAtMost(MAX_PAUSE_MS / 1000L) * 1000L
+    }
 
     private fun transfer(connection: URLConnection, partial: Path) {
         if (connection is HttpURLConnection) {
@@ -127,8 +140,10 @@ internal class CorpusDownload(
 
     internal class HttpFailure(val status: Int) : IOException("corpus download returned HTTP $status")
 
-    private companion object {
-        const val ATTEMPTS = 4
+    internal companion object {
+        const val ATTEMPTS = 7
+        const val INITIAL_PAUSE_MS = 1_000L
+        const val MAX_PAUSE_MS = 30_000L
         val RETRYABLE_STATUS = setOf(408, 429, 500, 502, 503, 504)
     }
 }

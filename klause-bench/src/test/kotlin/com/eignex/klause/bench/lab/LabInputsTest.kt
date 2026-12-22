@@ -75,11 +75,16 @@ class LabInputsTest {
 
     @ParameterizedTest
     @CsvSource(
-        "model with spaces.cnf,CORPUS",
-        "normalized-ppp:1-12.cnf,SOURCE",
-        "directory:one/model.cnf,SOURCE",
+        "model with spaces.cnf,false,CORPUS",
+        "normalized-ppp:1-12.cnf,false,CORPUS",
+        "directory:one/model.cnf,false,CORPUS",
+        "normalized-ppp:1-12.cnf,true,SOURCE",
     )
-    fun `corpus symlink resolves to a portable input`(name: String, expectedRoot: BenchInputRoot) {
+    fun `nonportable inputs resolve to portable staged files under their own root`(
+        name: String,
+        inSource: Boolean,
+        expectedRoot: BenchInputRoot,
+    ) {
         val root = Files.createTempDirectory("lab-inputs-")
         val workspaceProperty = System.getProperty("klause.workspace.root")
         val corpusProperty = System.getProperty("klause.bench.corpusCache")
@@ -87,14 +92,16 @@ class LabInputsTest {
             val source = Files.createDirectory(root.resolve("source"))
             val corpus = Files.createDirectory(root.resolve("corpus"))
             val linked = Files.createSymbolicLink(root.resolve("linked corpus"), corpus)
-            val original = corpus.resolve(name)
+            val originalRoot = if (inSource) source else corpus
+            val original = originalRoot.resolve(name)
             Files.createDirectories(original.parent)
             Files.writeString(original, "p cnf 1 1\n1 0\n")
             System.setProperty("klause.workspace.root", source.toString())
             System.setProperty("klause.bench.corpusCache", linked.toString())
+            val resolvedFile = if (inSource) original else linked.resolve(name)
             val ref = ProblemRef(
                 "model", Format.DIMACS,
-                ProblemSource.Prepared(linked.resolve(name).toFile()),
+                ProblemSource.Prepared(resolvedFile.toFile()),
                 Category.SAT, Expected.Unknown,
             )
 
@@ -107,7 +114,7 @@ class LabInputsTest {
             assertTrue(input.path.endsWith(original.fileName.toString().replace(':', '_')))
             assertContentEquals(Files.readAllBytes(original), Files.readAllBytes(LabInputs.path(input, context)))
             assertEquals(inputs, LabInputs.resolve(ref))
-            if (input.root == BenchInputRoot.SOURCE) {
+            if (':' in name) {
                 Files.writeString(LabInputs.path(input, context), "corrupt")
                 assertEquals(inputs, LabInputs.resolve(ref))
                 assertContentEquals(Files.readAllBytes(original), Files.readAllBytes(LabInputs.path(input, context)))
