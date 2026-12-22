@@ -34,7 +34,7 @@ internal class FlatZincParser(private val lexer: FlatZincLexer) {
         val t = peek()
         if (t !is FznToken.Kw) return false
         return when (t.keyword) {
-            "var", "par", "array", "bool", "int", "float" -> true
+            "var", "par", "array", "bool", "int", "float", "set" -> true
             else -> false
         }
     }
