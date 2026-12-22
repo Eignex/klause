@@ -94,6 +94,9 @@ class BacktrackSolver internal constructor(
         fun source(schema: VariableSchema): SourceStrategy = source(schema.compile())
     }
 
+    /** Open a stateful session retaining root-valid learned clauses, branching activities, and LP basis state. */
+    override fun session(): BacktrackSession = BacktrackSession(this)
+
     /** Solve once and return a [SolveResult]. */
     fun solve(): SolveResult = solve(BacktrackParams())
 

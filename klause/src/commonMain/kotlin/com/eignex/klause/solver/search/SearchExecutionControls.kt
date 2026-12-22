@@ -123,6 +123,10 @@ class SearchExecutionControlAdapter(
     override fun beginOperation() {
         if (cause == SearchStopCause.OperationAllowance || cause == SearchStopCause.RepresentationDecline) cause = null
     }
+
+    internal fun clearQueryStop() {
+        cause = null
+    }
 }
 
 private val SearchStopCause?.isAllowance: Boolean get() = when (this) {

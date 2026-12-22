@@ -34,7 +34,10 @@ private class CpBranchingState(private val session: PropagationSession) : Branch
 
 // The view is cached per session: a heuristic that keeps an order heap detects reuse by state identity,
 // so a fresh view each pick would look like a fresh solve.
-private class NeutralVariableSelector(private val branching: VariableBranching<BranchingState>) : VariableSelector {
+private class NeutralVariableSelector(private val branching: VariableBranching<BranchingState>) :
+    VariableSelector,
+    SelectorConfigKeyed {
+    override fun configKey(): Any = (branching as? NeutralVsids)?.configKey() ?: branching
     private var view: CpBranchingState? = null
     private var viewOf: PropagationSession? = null
 

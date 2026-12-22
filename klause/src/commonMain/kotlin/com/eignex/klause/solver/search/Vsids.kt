@@ -19,6 +19,8 @@ class Vsids(private val decay: Double = 0.95, private val rescaleThreshold: Doub
 
     override fun fresh() = Vsids(decay, rescaleThreshold)
 
+    internal fun configKey(): Any = listOf("Vsids", decay.toBits(), rescaleThreshold.toBits())
+
     init {
         require(decay in 0.5..0.999) { "VSIDS decay must be in 0.5..0.999, got $decay" }
     }

@@ -14,13 +14,16 @@ internal class ActivityBasedSearch(
     private val decay: Double = 0.999,
     private val resetOnRestart: Boolean = false,
     private val rescaleThreshold: Double = 1e100,
-) : VariableSelector {
+) : VariableSelector,
+    SelectorConfigKeyed {
 
     init {
         require(decay in 0.5..0.9999) { "ABS decay must be in 0.5..0.9999, got $decay" }
     }
 
     override fun fresh() = ActivityBasedSearch(decay, resetOnRestart, rescaleThreshold)
+
+    override fun configKey(): Any = listOf("ActivityBasedSearch", decay.toBits(), resetOnRestart, rescaleThreshold.toBits())
 
     private var increment: Double = 1.0
 

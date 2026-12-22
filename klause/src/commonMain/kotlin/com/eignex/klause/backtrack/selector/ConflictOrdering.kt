@@ -11,9 +11,13 @@ import kotlin.random.Random
 // Problems", CP 2015, https://doi.org/10.1007/978-3-319-23219-5_10): picks the unpinned variable with the
 // most recent conflict stamp; never-stamped variables fall through to `base`. Stamps persist across
 // restarts, since the conflict structure is a property of the constraint network.
-internal class ConflictOrdering(private val base: VariableSelector) : VariableSelector {
+internal class ConflictOrdering(private val base: VariableSelector) :
+    VariableSelector,
+    SelectorConfigKeyed {
 
     override fun fresh() = ConflictOrdering(base.fresh())
+
+    override fun configKey(): Any = listOf("ConflictOrdering", base.configKey())
 
     private var counter: Long = 0
     private var boolStamp: LongArray = emptyLongArray()

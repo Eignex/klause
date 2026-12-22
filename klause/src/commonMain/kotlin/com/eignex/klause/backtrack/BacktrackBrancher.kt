@@ -36,7 +36,7 @@ internal fun BacktrackParams.leafColumns(
 internal class BacktrackBrancher(
     private val session: PropagationSession,
     params: BacktrackParams,
-    private val sink: SolveStatsSink?,
+    private var sink: SolveStatsSink?,
     private val branching: BacktrackBranching = BacktrackBranching.Selectors,
     private val nativeConflict: () -> PropagationResult.Unsat? = { null },
     leafColumns: LeafColumns? = null,
@@ -52,8 +52,8 @@ internal class BacktrackBrancher(
     } else params.valueSelector.fresh()
     private val phase = PhaseSaving(session.problem.numBoolVars, session.problem.numIntVars, params)
     private val rng = Random(params.randomSeed ?: Random.Default.nextLong())
-    private val onEvent = params.onEvent
-    private val branchObserver = params.branchObserver
+    private var onEvent = params.onEvent
+    private var branchObserver = params.branchObserver
     private var restartCount = 0L
 
     // A replayed point leads every value order, restarts included, until a decision it led conflicts.
@@ -120,6 +120,19 @@ internal class BacktrackBrancher(
     private fun clearHint() {
         hint = null
         hinted.clear()
+    }
+
+    internal fun resetForQuery(
+        sink: SolveStatsSink?,
+        onEvent: ((SearchEvent) -> Unit)?,
+        branchObserver: SearchBranchAttemptObserver?,
+    ) {
+        this.sink = sink
+        this.onEvent = onEvent
+        this.branchObserver = branchObserver
+        nextRootCount = 0L
+        restartCount = 0L
+        clearHint()
     }
 
     override fun onAttempt(decision: SearchDecision, context: SearchContext) {
