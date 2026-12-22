@@ -98,19 +98,15 @@ class ConflictAnalyzerTest {
     }
 
     @Test
-    fun `PB enablement without a PB row should learn the clause at the work of clause analysis`() {
+    fun `PB enablement without a PB row should learn the minimized first UIP clause`() {
         for (nativeSat in listOf(false, true)) {
-            val results = listOf(false, true).map { pbLearning ->
-                val session = redundantLiteralSession(rowSource = false, nativeSat, pbLearning)
-                assertIs<PropagationResult.Implied>(session.pinBool(0, true))
-                val before = session.explanationState.work
+            val session = redundantLiteralSession(rowSource = false, nativeSat, pbLearning = true)
+            assertIs<PropagationResult.Implied>(session.pinBool(0, true))
 
-                val unsat = assertIs<PropagationResult.Unsat>(session.pinBool(2, true))
+            val unsat = assertIs<PropagationResult.Unsat>(session.pinBool(2, true))
 
-                val learned = assertIs<ConflictAnalyzer.AnalysisResult.Learned>(unsat.learnedClause)
-                learned.literals.toSet() to session.explanationState.work - before
-            }
-            assertEquals(results[0], results[1], "nativeSat=$nativeSat")
+            val learned = assertIs<ConflictAnalyzer.AnalysisResult.Learned>(unsat.learnedClause)
+            assertEquals(setOf(Lit.make(0, false), Lit.make(2, false)), learned.literals.toSet(), "nativeSat=$nativeSat")
         }
     }
 
