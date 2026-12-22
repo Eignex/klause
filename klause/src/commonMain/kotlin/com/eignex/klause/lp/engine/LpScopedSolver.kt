@@ -318,6 +318,7 @@ internal class LpScopedSolver(
         sparsePointRecovery: Boolean = false,
         claim: LpClaim = LpClaim.ATTAINED_OPTIMUM,
         completeUnbounded: Boolean = true,
+        boundTarget: BigFraction? = null,
     ): CertifiedLpResult? {
         requireAvailable()
         if (closed || token()) {
@@ -391,6 +392,7 @@ internal class LpScopedSolver(
             ),
             reconstructionLimits = context.reconstructionLimits,
             basisLimits = context.basisLimits,
+            boundTarget = boundTarget,
         )
         observation?.finish(certified, certified.certificationReused)
         if (token()) return null
@@ -479,6 +481,7 @@ internal class LpScopedSolver(
             ),
             reconstructionLimits = context.reconstructionLimits,
             basisLimits = context.basisLimits,
+            boundTarget = BigFraction.ZERO,
         )
         if (token()) {
             clearPartialCache()
@@ -548,8 +551,16 @@ internal class LpScopedSolver(
             clearPartialCache()
             return null
         }
-        val certified = CertifiedLpResult(floatRes, direct, null, null, null, working.hasIntegralObjective(), { null })
-        if (direct != null) {
+        val bound = certifyLpBoundAtTarget(
+            working, floatRes, direct, BigFraction.ZERO, context.reconstructionLimits, token, observer,
+            context.certificationPolicy,
+        )
+        if (token()) {
+            clearPartialCache()
+            return null
+        }
+        val certified = CertifiedLpResult(floatRes, bound, null, null, null, working.hasIntegralObjective(), { null })
+        if (bound != null) {
             (counterResults ?: checkedResults).remember(working, certified, context.certificationPolicy)
         }
         rememberPartialResult(state.model, strictMarginColumn, certified)

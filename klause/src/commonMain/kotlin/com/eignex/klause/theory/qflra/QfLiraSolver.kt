@@ -21,6 +21,7 @@ import com.eignex.klause.lp.bounding.LpPropagator
 import com.eignex.klause.lp.bounding.LpSearchPolicy
 import com.eignex.klause.lp.bounding.LpSeparatorGate
 import com.eignex.klause.lp.closeSourceLpOwners
+import com.eignex.klause.lp.engine.CertifiedLpResult
 import com.eignex.klause.lp.engine.ExactBasisMetrics
 import com.eignex.klause.lp.engine.ExactLpModel
 import com.eignex.klause.lp.engine.ExactLpNumber
@@ -31,6 +32,7 @@ import com.eignex.klause.lp.engine.LpCertificationObserver
 import com.eignex.klause.lp.engine.LpCertifier
 import com.eignex.klause.lp.engine.LpCertifierCost
 import com.eignex.klause.lp.engine.LpClaim
+import com.eignex.klause.lp.engine.LpFloatTermination
 import com.eignex.klause.lp.engine.LpPhaseMetrics
 import com.eignex.klause.lp.engine.LpPricingOptions
 import com.eignex.klause.lp.engine.LpSolveContext
@@ -2372,7 +2374,8 @@ class ExactLiraSearchComponent internal constructor(
         }
         var projectedWitness: ExactLiraAssignment? = null
         if (!lpPartialConflictOnly && result != null && result.verdict != LpVerdict.INFEASIBLE &&
-            system.usesStrictMargin && !system.hasPositiveMargin(result.exactPrimal) && !operationStop()
+            system.usesStrictMargin && !system.hasPositiveMargin(result.exactPrimal) &&
+            !repeatsDeclinedRefutation(result) && !operationStop()
         ) {
             // The auxiliary margin can be zero at a point that satisfies every original strict row.
             if (complete && solveContext.certificationPolicy === ProductionLpCertificationPolicy) {
@@ -2471,8 +2474,17 @@ class ExactLiraSearchComponent internal constructor(
             (model.numRealVars > 0 || model.numIntVars > 0) &&
             solveContext.certificationPolicy === ProductionLpCertificationPolicy
 
+    // A bound query over the same rows ends on the same float ray, which the feasibility query could not certify.
+    private fun repeatsDeclinedRefutation(result: CertifiedLpResult): Boolean =
+        result.float == null && result.exactPrimal == null &&
+            lp.floatTermination == LpFloatTermination.INFEASIBLE_CANDIDATE
+
     private fun solvePrimaryLp(claim: LpClaim) =
-        lp.solve(sparsePointRecovery = true, claim = claim).also {
+        lp.solve(
+            sparsePointRecovery = true,
+            claim = claim,
+            boundTarget = BigFraction.ZERO.takeIf { system.usesStrictMargin },
+        ).also {
             primaryLpObserver?.observeDualLeavingPricing(lp.lastMetrics)
         }
 

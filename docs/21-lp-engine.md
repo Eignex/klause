@@ -282,6 +282,17 @@ selected contribution is strict. Bounds and scoped rows contribute their premise
 The state-ray check resolves every supported side and row against current
 premises before publication.
 
+A floating ray carries solve noise outside its support, and its entries can be
+ratios with no common denominator small enough to round to. When rounding the whole
+ray fails the check, the state-ray check keeps the entries above the noise and
+solves them exactly, up to scale, from the columns whose aggregate coefficient
+must vanish. The solved multipliers are another candidate for the same check.
+
+A bound request can name the value it needs. If the float objective reaches that value
+and the bound from rounded duals does not, the duals are solved exactly in the same
+way, with the objective as one more row whose multiplier stays minus one. The bound is
+then evaluated from the exact duals against every column.
+
 Unboundedness requires a feasible point and direction `r` with `M r = 0` and
 `c^T r < 0` for minimization, with recession signs following each column's bounded
 sides. Mixed-integer publication also requires an integer-feasible point and an
