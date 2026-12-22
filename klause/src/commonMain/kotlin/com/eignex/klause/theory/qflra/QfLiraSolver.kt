@@ -2825,11 +2825,23 @@ class ExactLiraSearchComponent internal constructor(
             if (retained != null) {
                 val rows = agreementSourceRows(context)
                 if (rows != null) {
-                    candidate = completeMixedPoint(model.numRealVars, model.numIntVars, retained, rows, lpStop,
-                        onStage = ::observeCompleteStage,
-                        realCompletion = { columns, residual, token ->
-                            reduction.completeReals(columns, residual, token, ::observeCompleteStage)
-                        })
+                    val refuted = completeFloatCandidate(retained, rows)
+                    if (refuted != null) {
+                        refutedLeaf(refuted, rows, context)?.let {
+                            outcome = it
+                            smtStats?.observeConflict(it.explanation)
+                            observeCompleteStage("INTEGER_GUESS_CONFLICT")
+                            return null
+                        }
+                    }
+                    if (candidate == null && !operationStop()) {
+                        candidate = recoverRelaxationPoint(
+                            model.numRealVars + model.numIntVars, retained, rows, lpStop, ::observeCompleteStage,
+                        )
+                    }
+                    if (candidate == null && refuted != null && !operationStop()) {
+                        excludeGuess(refuted, context)?.let { return it }
+                    }
                 } else {
                     observeCompleteStage("RECOVERY_ROWS_UNAVAILABLE")
                 }
@@ -2909,6 +2921,74 @@ class ExactLiraSearchComponent internal constructor(
                     ComponentCheck.Indeterminate
                 }
             }
+        }
+        return null
+    }
+
+    private fun completeFloatCandidate(
+        primal: DoubleArray,
+        rows: List<ExactRationalInequality>,
+    ): RefutedIntegerGuess? {
+        var refuted: RefutedIntegerGuess? = null
+        candidate = completeMixedPoint(
+            model.numRealVars, model.numIntVars, primal, rows, lpStop,
+            onStage = ::observeCompleteStage,
+            realCompletion = { columns, residual, token ->
+                reduction.completeReals(columns, residual, token, ::observeCompleteStage)
+            },
+            onRefuted = { refuted = it },
+        )
+        return refuted
+    }
+
+    // The guessed integers are not premises. The leaf is refuted only when its live integer bounds alone keep the
+    // consequence false; a cited row without a live premise leaves that refutation valid but unexplained.
+    private fun refutedLeaf(
+        refuted: RefutedIntegerGuess,
+        rows: List<ExactRationalInequality>,
+        context: SearchContext,
+    ): ComponentCheck.Infeasible? {
+        val state = lp.state ?: return null
+        val arithmetic = MixedPointArithmetic(lpStop)
+        val row = refuted.consequence
+        val premises = ArrayList<SearchAtomPremise>(row.columns.size + refuted.sourceRows.size)
+        var slack = row.rhs
+        for (index in row.columns.indices) {
+            val coefficient = row.coefficients[index]
+            val upper = coefficient < BigFraction.ZERO
+            val value = state.activeSide(row.columns[index], upper)?.side?.number?.value ?: return null
+            slack = arithmetic.subtractProduct(slack, coefficient, value) ?: return null
+            premises += lp.activeBoundPremise(row.columns[index], upper) ?: SearchAtomPremise.Unavailable
+        }
+        if (if (row.strict) slack > BigFraction.ZERO else slack >= BigFraction.ZERO) return null
+        for (source in refuted.sourceRows) {
+            premises += system.entailingPremise(rows[source]) ?: SearchAtomPremise.Unavailable
+        }
+        if (operationStop()) return null
+        return ComponentCheck.Infeasible(context.explainAtoms(SearchAtomPremise.All(premises)))
+    }
+
+    // Splitting beside a guessed coordinate is exhaustive for any value. Each split seats one bound of the consequence
+    // at the guess, so a guess repeated down the branch reaches refutedLeaf after its cited coordinates run out.
+    private fun excludeGuess(refuted: RefutedIntegerGuess, context: SearchContext): List<SearchDecision>? {
+        val state = lp.state ?: return null
+        if (!context.executionControls.canCommitDecision()) return null
+        val row = refuted.consequence
+        for (index in row.columns.indices) {
+            val column = row.columns[index]
+            val value = refuted.guess[column - model.numRealVars]
+            val lower = state.activeSide(column, false)?.side?.number?.value
+            val upper = state.activeSide(column, true)?.side?.number?.value
+            val decreasing = row.coefficients[index] > BigFraction.ZERO
+            val threshold = if (decreasing) value - BigFraction.ONE else value
+            if ((lower != null && threshold < lower) || (upper != null && threshold >= upper)) continue
+            val split = SourceBoundAtom.integerSplit(
+                context,
+                listOf(SourceBoundTerm(SearchIntValue(column - model.numRealVars), BigFraction.ONE)),
+                threshold,
+            ) ?: return null
+            observeCompleteStage("INTEGER_GUESS_SPLIT")
+            return if (decreasing) split.alternatives() else split.alternatives().reversed()
         }
         return null
     }

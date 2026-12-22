@@ -10,6 +10,7 @@ internal fun prepareMixedEqualityRepair(
     rows: List<ExactRationalInequality>,
     stop: ExecutionControl,
     onStage: ((String) -> Unit)? = null,
+    onFalse: ((FalseRowCombination) -> Unit)? = null,
 ): MixedEqualityRepair? {
     if (columns !in 1..MAX_REPAIR_COLUMNS) {
         onStage?.invoke("RECOVERY_EQUALITY_LIMIT")
@@ -25,13 +26,24 @@ internal fun prepareMixedEqualityRepair(
     onStage?.invoke("RECOVERY_EQUALITY_PAIRED")
     stop.charge(3L * columns + equalities.size.toLong() * sortLogWeight(equalities.size) + 1L)
     if (stop()) return null
-    equalities.sortBy { it.terms.size }
-    val pivots = arrayOfNulls<ExactRationalInequality>(columns)
-    val eliminator = SparseEqualityEliminator(pivots, work, SparseEliminationBudget(stop, onStage), stop, onStage)
+    equalities.sortBy { it.key.terms.size }
+    val elimination = EqualityElimination(columns, work, stop)
+    val eliminator = SparseEqualityEliminator(elimination, work, SparseEliminationBudget(stop, onStage), stop, onStage)
     for (equality in equalities) {
-        if (!eliminator.eliminate(equality)) return null
+        when (eliminator.eliminate(equality)) {
+            EliminationOutcome.PIVOT, EliminationOutcome.REDUNDANT -> Unit
+
+            EliminationOutcome.FALSE -> {
+                onStage?.invoke("RECOVERY_EQUALITY_FALSE")
+                val reversed = eliminator.bound > BigFraction.ZERO
+                if (onFalse != null) elimination.combine(equality, reversed, eliminator.steps)?.let(onFalse)
+                return null
+            }
+
+            EliminationOutcome.DECLINED -> return null
+        }
     }
-    return MixedEqualityRepair(pivots, stop, onStage)
+    return MixedEqualityRepair(elimination, stop, onStage, onFalse)
 }
 
 private fun collectPairedEqualities(
@@ -40,11 +52,11 @@ private fun collectPairedEqualities(
     work: MixedPointArithmetic,
     stop: ExecutionControl,
     onStage: ((String) -> Unit)?,
-): ArrayList<MixedEqualityKey>? {
-    val directions = HashMap<MixedEqualityKey, Int>()
-    val equalities = ArrayList<MixedEqualityKey>()
+): ArrayList<PairedEquality>? {
+    val directions = HashMap<MixedEqualityKey, PairedEquality>()
+    val equalities = ArrayList<PairedEquality>()
     var entries = 0L
-    for (row in rows) {
+    for ((index, row) in rows.withIndex()) {
         stop.charge(4L * row.columns.size + 3L)
         entries += row.columns.size + 1L
         if (entries > MAX_REPAIR_ENTRIES) {
@@ -55,107 +67,32 @@ private fun collectPairedEqualities(
         if (row.columns.any { it !in 0 until columns }) return null
         if (!row.coefficients.all(work::admitted) || !work.admitted(row.rhs)) return null
         if (row.strict) continue
-        val first = row.coefficients.firstOrNull { !it.isZero } ?: continue
-        val reversed = first < BigFraction.ZERO
-        val terms = row.columns.indices.filter { !row.coefficients[it].isZero }.map {
-            row.columns[it] to if (reversed) row.coefficients[it].negated() else row.coefficients[it]
-        }
-        val key = MixedEqualityKey(terms, if (reversed) row.rhs.negated() else row.rhs)
-        val previous = directions[key] ?: 0
-        val next = previous or if (reversed) 2 else 1
-        directions[key] = next
-        if (next == 3 && previous != 3) equalities += key
+        val reversed = row.isReversed() ?: continue
+        val key = row.equalityKey(reversed)
+        val pair = directions.getOrPut(key) { PairedEquality(key) }
+        val alreadyPaired = pair.paired
+        pair.cite(index, reversed)
+        if (pair.paired && !alreadyPaired) equalities += pair
     }
     return equalities
 }
 
-private class SparseEqualityEliminator(
-    private val pivots: Array<ExactRationalInequality?>,
-    private val work: MixedPointArithmetic,
-    private val budget: SparseEliminationBudget,
-    private val stop: ExecutionControl,
-    private val onStage: ((String) -> Unit)?,
-) {
-    private val heap = IntMinHeap()
-
-    fun eliminate(equality: MixedEqualityKey): Boolean {
-        stop.charge(3L * equality.terms.size + 1L)
-        if (stop()) return false
-        val coefficients = HashMap<Int, BigFraction>(equality.terms.size * 2)
-        heap.clear()
-        for ((column, coefficient) in equality.terms) {
-            if (coefficient.isZero) continue
-            coefficients[column] = coefficient
-            heap.push(column)
-        }
-        var bound = equality.bound
-        var lastPivot = -1
-        while (!heap.isEmpty()) {
-            val pivot = heap.popMin()
-            if (pivot == lastPivot) continue
-            lastPivot = pivot
-            val pivotCoefficient = coefficients[pivot] ?: continue
-            if (pivotCoefficient.isZero) {
-                coefficients.remove(pivot)
-                continue
-            }
-            if (pivot !in pivots.indices) return false
-            val previous = pivots[pivot]
-            if (previous == null) {
-                if (!budget.commitEntries(coefficients.size + 1L)) return false
-                stop.charge(coefficients.size.toLong() * sortLogWeight(coefficients.size) + 1L)
-                if (stop()) return false
-                pivots[pivot] = exactRow(coefficients, bound)
-                onStage?.invoke("RECOVERY_EQUALITY_PIVOT")
-                return true
-            }
-            bound = substitute(pivot, pivotCoefficient, previous, coefficients, bound) ?: return false
-        }
-        return !coefficients.isEmpty() || bound.isZero
-    }
-
-    private fun substitute(
-        pivot: Int,
-        pivotCoefficient: BigFraction,
-        previous: ExactRationalInequality,
-        coefficients: HashMap<Int, BigFraction>,
-        bound: BigFraction,
-    ): BigFraction? {
-        if (!budget.chargeElimination(previous.columns.size + 1L)) return null
-        val scale = work.quotient(pivotCoefficient, previous.coefficients.first()) ?: return null
-        coefficients.remove(pivot)
-        val nextBound = work.subtractProduct(bound, scale, previous.rhs) ?: return null
-        for (index in 1 until previous.columns.size) {
-            val column = previous.columns[index]
-            val value = work.subtractProduct(
-                coefficients[column] ?: BigFraction.ZERO, scale, previous.coefficients[index],
-            ) ?: return null
-            if (value.isZero) {
-                coefficients.remove(column)
-            } else if (coefficients.put(column, value) == null) {
-                heap.push(column)
-                if (!budget.admitsFill(coefficients.size + 1L)) return null
-            }
-        }
-        return nextBound
-    }
-}
-
 internal class MixedEqualityRepair(
-    private val pivots: Array<ExactRationalInequality?>,
+    private val elimination: EqualityElimination,
     private val stop: ExecutionControl,
     private val onStage: ((String) -> Unit)?,
+    private val onFalse: ((FalseRowCombination) -> Unit)? = null,
 ) {
     private val work = MixedPointArithmetic(stop)
 
     fun point(guess: List<BigFraction>): List<BigFraction>? {
         stop.charge(2L * guess.size)
-        if (guess.size != pivots.size || stop() || !guess.all(work::admitted)) return null
+        if (guess.size != elimination.columns || stop() || !guess.all(work::admitted)) return null
         val point = guess.toMutableList()
-        for (pivot in pivots.indices.reversed()) {
+        for (pivot in (0 until elimination.columns).reversed()) {
             stop.charge(1L)
             if (stop()) return null
-            val equation = pivots[pivot] ?: continue
+            val equation = elimination.equation(pivot) ?: continue
             var value = equation.rhs
             for (index in 1 until equation.columns.size) {
                 value = work.subtractProduct(value, equation.coefficients[index], point[equation.columns[index]])
@@ -173,13 +110,13 @@ internal class MixedEqualityRepair(
         val residual = ArrayList<ExactRationalInequality>()
         val budget = SparseEliminationBudget(stop, onStage)
         val heap = IntMinHeap()
-        for (row in rows) {
-            if (!reduceRow(row, residual, budget, heap)) return null
+        for ((index, row) in rows.withIndex()) {
+            if (!reduceRow(index, row, residual, budget, heap)) return null
         }
         val free = if (residual.isEmpty()) {
-            List(pivots.size) { BigFraction.ZERO }
+            List(elimination.columns) { BigFraction.ZERO }
         } else {
-            realCompletion?.invoke(pivots.size, residual, stop) ?: return null
+            realCompletion?.invoke(elimination.columns, residual, stop) ?: return null
         }
         if (stop()) return null
         onStage?.invoke("RECOVERY_EQUALITY_FREE_POINT")
@@ -187,6 +124,7 @@ internal class MixedEqualityRepair(
     }
 
     private fun reduceRow(
+        source: Int,
         row: ExactRationalInequality,
         residual: ArrayList<ExactRationalInequality>,
         budget: SparseEliminationBudget,
@@ -201,9 +139,10 @@ internal class MixedEqualityRepair(
             val coefficient = row.coefficients[index]
             if (coefficient.isZero) continue
             coefficients[column] = coefficient
-            if (pivots[column] != null) heap.push(column)
+            if (elimination.hasPivot(column)) heap.push(column)
         }
         var bound = row.rhs
+        val steps = EliminationSteps()
         var lastPivot = -1
         while (!heap.isEmpty()) {
             val pivot = heap.popMin()
@@ -211,9 +150,10 @@ internal class MixedEqualityRepair(
             lastPivot = pivot
             val coefficient = coefficients.remove(pivot) ?: continue
             if (coefficient.isZero) continue
-            val equation = pivots[pivot] ?: continue
+            val equation = elimination.equation(pivot) ?: continue
             if (!budget.chargeElimination(equation.columns.size + 1L)) return false
             val scale = work.quotient(coefficient, equation.coefficients.first()) ?: return false
+            steps.add(pivot, scale)
             bound = work.subtractProduct(bound, scale, equation.rhs) ?: return false
             for (index in 1 until equation.columns.size) {
                 val column = equation.columns[index]
@@ -223,7 +163,7 @@ internal class MixedEqualityRepair(
                 if (value.isZero) {
                     coefficients.remove(column)
                 } else if (coefficients.put(column, value) == null) {
-                    if (pivots[column] != null) heap.push(column)
+                    if (elimination.hasPivot(column)) heap.push(column)
                     if (!budget.admitsFill(coefficients.size + 1L)) return false
                 }
             }
@@ -231,6 +171,7 @@ internal class MixedEqualityRepair(
         if (coefficients.isEmpty()) {
             if (if (row.strict) BigFraction.ZERO >= bound else BigFraction.ZERO > bound) {
                 onStage?.invoke("RECOVERY_EQUALITY_RESIDUAL_FALSE")
+                if (onFalse != null) elimination.combine(source, steps)?.let(onFalse)
                 return false
             }
             return true
@@ -243,92 +184,3 @@ internal class MixedEqualityRepair(
     }
 }
 
-private class SparseEliminationBudget(
-    private val stop: ExecutionControl,
-    private val onStage: ((String) -> Unit)?,
-) {
-    private var entries = 0L
-    private var eliminationWork = 0L
-
-    fun admitsFill(pendingEntries: Long): Boolean {
-        if (entries + pendingEntries > MAX_REPAIR_ENTRIES) {
-            onStage?.invoke("RECOVERY_EQUALITY_LIMIT")
-            return false
-        }
-        return true
-    }
-
-    fun commitEntries(added: Long): Boolean {
-        entries += added
-        if (entries > MAX_REPAIR_ENTRIES) {
-            onStage?.invoke("RECOVERY_EQUALITY_LIMIT")
-            return false
-        }
-        return true
-    }
-
-    fun chargeElimination(units: Long): Boolean {
-        eliminationWork += units
-        stop.charge(units)
-        if (eliminationWork > MAX_REPAIR_ELIMINATION_WORK) {
-            onStage?.invoke("RECOVERY_EQUALITY_LIMIT")
-            return false
-        }
-        return !stop()
-    }
-}
-
-private class IntMinHeap {
-    private var data = IntArray(16)
-    private var size = 0
-
-    fun isEmpty(): Boolean = size == 0
-
-    fun clear() {
-        size = 0
-    }
-
-    fun push(value: Int) {
-        if (size == data.size) data = data.copyOf(data.size * 2)
-        var index = size++
-        while (index > 0) {
-            val parent = (index - 1) ushr 1
-            val parentValue = data[parent]
-            if (parentValue <= value) break
-            data[index] = parentValue
-            index = parent
-        }
-        data[index] = value
-    }
-
-    fun popMin(): Int {
-        val min = data[0]
-        val last = data[--size]
-        if (size > 0) {
-            var index = 0
-            val half = size ushr 1
-            while (index < half) {
-                var child = (index shl 1) + 1
-                var childValue = data[child]
-                val right = child + 1
-                if (right < size && data[right] < childValue) {
-                    child = right
-                    childValue = data[right]
-                }
-                if (last <= childValue) break
-                data[index] = childValue
-                index = child
-            }
-            data[index] = last
-        }
-        return min
-    }
-}
-
-private fun sortLogWeight(count: Int): Long = (1 + Int.SIZE_BITS - count.countLeadingZeroBits()).toLong()
-
-private data class MixedEqualityKey(val terms: List<Pair<Int, BigFraction>>, val bound: BigFraction)
-
-private const val MAX_REPAIR_COLUMNS = 10000
-private const val MAX_REPAIR_ENTRIES = 65536L
-private const val MAX_REPAIR_ELIMINATION_WORK = 262144L

@@ -407,8 +407,22 @@ on fill and elimination work, and completes the connected residuals through the
 allowance. Strict residuals require a certified positive margin.
 
 The full rows, strictness, integrality and source reconstruction still gate
-acceptance. A failed guess supplies no conflict or bound; the component returns to
-ordinary branching.
+acceptance. A failed guess alone supplies no conflict or bound.
+
+Elimination can leave a false constant row once the integers are fixed. Its
+steps replay into positive multipliers over the source rows, and re-adding those
+rows exactly cancels every real column. What remains is an integer inequality
+that holds throughout the leaf and that the guess violates. When the live integer
+bounds already keep it false, the leaf is refuted and the conflict cites those
+bounds with the live premises of the combined rows. A row without a live premise
+leaves the refutation valid but unexplained.
+
+Otherwise the component solves the source rows that are tight at the float
+optimum for a rational relaxation point. A point that satisfies every row either
+is a witness or supplies a fractional coordinate to the ordinary integer
+branching. Without such a point, an integer inequality from a false residual still
+allows an exhaustive split beside one of its guessed coordinates, which excludes
+the guess and nothing else.
 
 Complete workers and open local search can share checked incumbents under the same
 source and objective through [portfolios](14-portfolio.md). Candidate integer
@@ -442,9 +456,11 @@ result authority. Every recovery stage charges the current operation allowance.
 [ExactLiraSearchComponent](../klause/src/commonMain/kotlin/com/eignex/klause/theory/qflra/QfLiraSolver.kt)
 implements exact mixed checks and complementary integer decisions.
 [MixedPointCompletion](../klause/src/commonMain/kotlin/com/eignex/klause/theory/qflra/MixedPointCompletion.kt),
-[MixedEqualityRepair](../klause/src/commonMain/kotlin/com/eignex/klause/theory/qflra/MixedEqualityRepair.kt)
-and [MixedRealCompletion](../klause/src/commonMain/kotlin/com/eignex/klause/theory/qflra/MixedRealCompletion.kt)
-implement witness recovery.
+[MixedEqualityRepair](../klause/src/commonMain/kotlin/com/eignex/klause/theory/qflra/MixedEqualityRepair.kt),
+[MixedRealCompletion](../klause/src/commonMain/kotlin/com/eignex/klause/theory/qflra/MixedRealCompletion.kt)
+and [MixedRelaxationPoint](../klause/src/commonMain/kotlin/com/eignex/klause/theory/qflra/MixedRelaxationPoint.kt)
+implement witness recovery over the elimination in
+[SparseEqualityElimination](../klause/src/commonMain/kotlin/com/eignex/klause/theory/qflra/SparseEqualityElimination.kt).
 [ComponentPlan](../klause/src/commonMain/kotlin/com/eignex/klause/solver/pipeline/ComponentPlan.kt)
 owns finite/theory decomposition; the open route is `EXACT_LIRA`.
 

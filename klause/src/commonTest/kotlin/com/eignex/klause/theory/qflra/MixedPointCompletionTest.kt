@@ -434,4 +434,62 @@ class MixedPointCompletionTest {
         assertEquals(point[0], point[realColumns - 1])
         assertTrue(point.satisfiesSourceRows(rows))
     }
+
+    @Test
+    fun `a false residual should yield the integer consequence of the rows it combines`() {
+        val one = BigFraction.ONE
+        val minus = BigFraction.MINUS_ONE
+        // Subtracting the equations leaves 2 * r1 = n, so r1 >= 1 needs n >= 2.
+        val rows = listOf(
+            ExactRationalInequality(intArrayOf(0, 1, 2, 3), listOf(one, one, one, minus), BigFraction.ZERO),
+            ExactRationalInequality(intArrayOf(0, 1, 2, 3), listOf(minus, minus, minus, one), BigFraction.ZERO),
+            ExactRationalInequality(intArrayOf(0, 1, 2), listOf(one, minus, one), BigFraction.ZERO),
+            ExactRationalInequality(intArrayOf(0, 1, 2), listOf(minus, one, minus), BigFraction.ZERO),
+            exactColumnLower(1, one),
+            exactColumnUpper(0, BigFraction.ofLong(9)),
+        )
+        val refuted = ArrayList<RefutedIntegerGuess>()
+
+        val point = completeMixedPoint(
+            3, 1, doubleArrayOf(1.0, 1.0, 0.0, 1.0), rows, ExecutionControl.Never, onRefuted = refuted::add,
+        )
+
+        assertNull(point)
+        val guess = refuted.single()
+        assertEquals(listOf(3), guess.consequence.columns.toList())
+        val threshold = guess.consequence.rhs * guess.consequence.coefficients.single().reciprocal()
+        assertTrue(guess.consequence.coefficients.single() < BigFraction.ZERO)
+        assertEquals(BigFraction.ofLong(2), threshold)
+        assertTrue(5 !in guess.sourceRows)
+    }
+
+    @Test
+    fun `contradictory equalities should yield an integer consequence without a residual point query`() {
+        val one = BigFraction.ONE
+        val minus = BigFraction.MINUS_ONE
+        val two = BigFraction.ofLong(2)
+        val five = BigFraction.ofLong(5)
+        val rows = listOf(
+            ExactRationalInequality(intArrayOf(0, 1, 2, 3), listOf(one, one, minus, minus), BigFraction.ZERO),
+            ExactRationalInequality(intArrayOf(0, 1, 2, 3), listOf(minus, minus, one, one), BigFraction.ZERO),
+            ExactRationalInequality(intArrayOf(0, 1, 2), listOf(two, two, two.negated()), five),
+            ExactRationalInequality(intArrayOf(0, 1, 2), listOf(two.negated(), two.negated(), two), five.negated()),
+        )
+        for (guess in listOf(1L, 4L)) {
+            var refuted: RefutedIntegerGuess? = null
+
+            val point = completeMixedPoint(
+                3, 1, doubleArrayOf(0.0, 0.0, 0.0, guess.toDouble()), rows, ExecutionControl.Never,
+                realCompletion = { _, _, _ -> error("a refuted guess has no real completion") },
+                onRefuted = { refuted = it },
+            )
+
+            assertNull(point)
+            val consequence = assertNotNull(refuted).consequence
+            val threshold = consequence.rhs * consequence.coefficients.single().reciprocal()
+            assertEquals(five * two.reciprocal(), threshold)
+            // A guess below 5/2 is refuted by n >= 5/2, one above by n <= 5/2.
+            assertEquals(guess == 4L, consequence.coefficients.single() > BigFraction.ZERO)
+        }
+    }
 }
