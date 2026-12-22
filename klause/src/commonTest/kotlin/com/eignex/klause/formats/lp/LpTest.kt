@@ -552,4 +552,66 @@ class LpTest {
         assertEquals(ofLong(0), source.variables[0].lower)
         assertEquals(ofLong(1), source.variables[0].upper)
     }
+
+    @Test
+    fun `repeated row terms should keep their authored activities for relative tolerance`() {
+        val tolerance = SourceTolerance(
+            SemanticRational.of(bigIntOf(1), bigIntOf(100)),
+            SemanticRational.of(bigIntOf(1), bigIntOf(100)),
+        )
+        val model = Lp.parse(
+            """
+            Subject To
+                cancel: x - x = 1
+            Bounds
+                x = 100
+            End
+            """.trimIndent(),
+            SemanticOverrides(feasibilityTolerance = tolerance),
+        )
+        val source = model.preparedLinear()
+
+        assertEquals(
+            listOf(LinearSourceTerm(0, ofLong(1)), LinearSourceTerm(0, ofLong(-1))),
+            source.rows.single().terms,
+        )
+        assertIs<LinearSourceCheck.Accepted>(
+            checkLinearSourceWitness(source, listOf(BigFraction.ofLong(100)), ExecutionControl.Never),
+        )
+        assertIs<LinearSourceCheck.Rejected>(
+            checkLinearSourceWitness(source, listOf(BigFraction.ofLong(10)), ExecutionControl.Never),
+        )
+        val outcome = SourceSetup.execute(
+            SourceExecutionRequest(
+                SourceSetup.prepare(
+                    SourceSetupRequest(
+                        SourceAttachment(model, ProblemSettings()),
+                        ExecutionOperation.SATISFY,
+                        FiniteEngine.FIXED,
+                    ),
+                ),
+            ),
+        )
+        assertIs<SourceExecutionResult.Satisfiable>(outcome)
+    }
+
+    @Test
+    fun `repeated row terms should contribute to source row scaling`() {
+        val tolerance = SourceTolerance(
+            SemanticRational.of(bigIntOf(1), bigIntOf(1_000_000)),
+            SemanticRational.ZERO,
+        )
+        val source = Lp.parse(
+            """
+            Subject To
+                scaled: 1000000 x - 1000000 x = 1
+            End
+            """.trimIndent(),
+            SemanticOverrides(feasibilityTolerance = tolerance),
+        ).preparedLinear()
+
+        assertIs<LinearSourceCheck.Accepted>(
+            checkLinearSourceWitness(source, listOf(BigFraction.ZERO), ExecutionControl.Never),
+        )
+    }
 }

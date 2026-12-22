@@ -254,7 +254,7 @@ class LpModel internal constructor(
         for ((rowIndex, row) in rows.withIndex()) {
             cancellation.charge(1L)
             if (cancellation()) return null
-            val terms = coalesceLinearTerms(row.terms, cancellation) ?: return null
+            val terms = captureRowTerms(row.terms, cancellation) ?: return null
             linearRows += LinearSourceRow(
                 terms, row.lower?.let { project(it).semantic() },
                 row.upper?.let { project(it).semantic() }, row.indicator,
@@ -356,6 +356,22 @@ class LpModel internal constructor(
             val range = requireNotNull(policy.undeclaredReals)
             LinearSourceVariable(column.name, false, range.lower, range.upper)
         }
+    }
+
+    // Keep repeated row terms separate so relative tolerance and equilibration see the authored activities.
+    private fun captureRowTerms(
+        raw: List<LpRawTerm>,
+        cancellation: ExecutionControl,
+    ): List<LinearSourceTerm>? {
+        if (raw.isEmpty()) return emptyList()
+        val result = ArrayList<LinearSourceTerm>(raw.size)
+        for (term in raw) {
+            cancellation.charge(1L)
+            if (cancellation()) return null
+            val coefficient = project(term.coefficient)
+            if (!coefficient.isZero) result += LinearSourceTerm(term.column, coefficient.semantic())
+        }
+        return result
     }
 
     private fun coalesceLinearTerms(
