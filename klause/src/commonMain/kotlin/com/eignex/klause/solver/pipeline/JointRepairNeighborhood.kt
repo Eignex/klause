@@ -326,8 +326,11 @@ internal class JointRepairNeighborhood private constructor(
         }
 
         // Frees the first `integers` columns; the side choices behind them only connect rows, like the reals.
-        fun prepare(model: BooleanColumnModel, integers: Int, cancellation: ExecutionControl):
-            JointRepairNeighborhood? {
+        fun prepare(
+            model: BooleanColumnModel,
+            integers: Int,
+            cancellation: ExecutionControl,
+        ): JointRepairNeighborhood? {
             val reals = model.problem.numRealVars
             val columnCount = reals + model.problem.numIntVars
             if (cancellation()) return null

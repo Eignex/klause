@@ -159,8 +159,10 @@ internal class BooleanColumnModel private constructor(
             }
         }
 
-        private fun ExactRationalInequality.relaxedBy(guards: List<Guard>, excess: BigFraction):
-            ExactRationalInequality {
+        private fun ExactRationalInequality.relaxedBy(
+            guards: List<Guard>,
+            excess: BigFraction,
+        ): ExactRationalInequality {
             val terms = LinkedHashMap<Int, BigFraction>()
             for (index in columns.indices) terms.add(columns[index], coefficients[index])
             var bound = rhs
