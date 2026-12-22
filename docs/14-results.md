@@ -49,10 +49,11 @@ only and says nothing about the model.
 
 ## What tolerance does to a claim
 
-Under a positive tolerance there are really two sets of solutions: the ones that satisfy
-the model exactly, and the slightly larger set that is accepted. For the plant, a flow of
+A positive tolerance is the error a solve is allowed, and a point is accepted when it
+misses each constraint by no more than the slack. For the plant, a flow of
 `x + y = 11.99999999` is accepted under the default slack although it is strictly below
-12.
+12. Acceptance is all that the tolerance promises. A model whose only solutions lie within
+the slack may be reported feasible or infeasible.
 
 Candidate points are measured with exact arithmetic even in numerical mode. The point
 itself came from floating point, but how far it misses each source constraint is computed

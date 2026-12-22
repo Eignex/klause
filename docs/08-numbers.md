@@ -65,15 +65,15 @@ It would be easy to let a numerical solve switch to exact arithmetic when it get
 Klause does not do this. In numerical mode an undecided case answers `UNKNOWN`, and the
 user can run the model again with `--exact`.
 
-One reason is meaning. The two modes answer different questions. Under a tolerance, a
-model can have solutions that the exact model lacks. An exact refutation of one branch and
-a tolerance-accepted solution in another would be statements about two different models,
-and combining them would give a verdict about neither.
+The reason is cost. Exact arithmetic can be slower by orders of magnitude, and its running
+time is hard to predict. A fallback would make a fast solve slow at unpredictable moments,
+for users who have said that they do not need the extra precision. An honest `UNKNOWN`
+leaves that decision with them.
 
-The other reason is cost. Exact arithmetic can be slower by orders of magnitude, and its
-running time is hard to predict. A fallback would make a fast solve slow at unpredictable
-moments, for users who have said that they do not need the extra precision. An honest
-`UNKNOWN` leaves that decision with them.
+The tolerance is the error a numerical solve is allowed. It does not define a second,
+larger model that every step has to preserve. A deduction that happens to be more precise
+than the tolerance requires is welcome, and a model whose only solutions lie within the
+slack may be reported feasible or infeasible.
 
 Three things look like exceptions and are not:
 
