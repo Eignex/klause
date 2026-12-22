@@ -12,6 +12,7 @@ import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class ConflictAnalyzerTest {
@@ -121,6 +122,30 @@ class ConflictAnalyzerTest {
         assertEquals(setOf(Lit.make(0, false), Lit.make(2, false)), learned.literals.toSet())
         assertEquals(1, learned.backjumpLevel)
         assertTrue(learned.asserting)
+    }
+
+    @Test
+    fun `minimizing a derived clause below the conflict level should keep it asserting`() {
+        val state = PropagationState(Problem(4, 0, emptyArray(), emptyArray()), Assumptions.None)
+        state.currentLevel = 1
+        assertTrue(state.pinBool(0, true))
+        assertTrue(state.pinBool(1, true))
+        state.currentLevel = 2
+        assertTrue(state.pinBool(2, true, intArrayOf(Lit.make(0, false), Lit.make(1, false))))
+        state.currentLevel = 3
+        assertTrue(state.pinBool(3, true))
+        val graph = object : ReasonGraph {
+            override fun universeSize(): Int = 4
+            override fun levelOf(v: Int): Int = state.booleanReasons.levelAt(v)
+            override fun antecedentsOf(v: Int): IntArray? = state.reasonOf(state.booleanReasons.antecedentsAt(v))
+        }
+        val derived = intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(2, false))
+
+        val finished = assertNotNull(ClauseResolvent(state, graph).finishDerived(derived, currentLevel = 3))
+
+        assertTrue(finished.asserting)
+        assertEquals(1, finished.backjumpLevel)
+        assertEquals(derived.toSet(), finished.literals.toSet())
     }
 
     // x0 implies x1 and x2 implies x3 and x4, so the first-UIP clause (not x0 or not x1 or not x2) carries not x1

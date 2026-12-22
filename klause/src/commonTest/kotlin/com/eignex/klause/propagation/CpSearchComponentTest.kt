@@ -1,8 +1,10 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.table.Table
+import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -11,6 +13,8 @@ import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchAtomPremise
 import com.eignex.klause.solver.search.SearchAtomRegistry
+import com.eignex.klause.solver.search.SearchBoolValue
+import com.eignex.klause.solver.search.SearchBranchAttemptObserver
 import com.eignex.klause.solver.search.SearchComponent
 import com.eignex.klause.solver.search.SearchConflictResolution
 import com.eignex.klause.solver.search.SearchContext
@@ -873,6 +877,49 @@ class CpSearchComponentTest {
 
         assertEquals(0, session.learnedClauseCount)
         assertEquals(true, session.boolValue(0))
+    }
+
+    @Test
+    fun `a cancelled conflict analysis should pause before exploring chronological siblings`() {
+        val problem = Problem(
+            numBoolVars = 7,
+            numIntVars = 0,
+            intDomains = emptyArray(),
+            factors = arrayOf<Factor>(
+                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true), Lit.make(3, true))),
+                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true), Lit.make(3, false))),
+                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, false), Lit.make(3, true))),
+                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, false), Lit.make(3, false))),
+                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false), Lit.make(2, true), Lit.make(3, true))),
+                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false), Lit.make(2, true), Lit.make(3, false))),
+                Cardinality(intArrayOf(Lit.make(4, true), Lit.make(5, true), Lit.make(6, true)), min = 1, max = 2),
+            ),
+        )
+        var cancelled = false
+        var attempts = 0
+        val propagation = PropagationSession(problem, nativeSat = false, pbLearning = true)
+        val cp = CpSearchComponent(propagation, branching = CpBranching.None)
+        val session = SearchSession(listOf(cp), cancellation = ExecutionControl { cancelled })
+        assertIs<ComponentResult.Consistent>(session.initialize())
+        val run = session.openRun(
+            numBoolVars = 7,
+            observer = object : SearchBranchAttemptObserver {
+                override fun onAttempt(decision: SearchDecision, context: SearchContext) {
+                    attempts++
+                    if (attempts == 3) cancelled = true
+                }
+            },
+            lifecycle = object : SearchRunLifecycle {
+                override fun onCancellation(context: SearchContext): SearchRunDisposition = SearchRunDisposition.Pause
+            },
+        )
+
+        assertIs<SearchRunEvent.Paused>(run.next())
+        assertEquals(3, attempts)
+        cancelled = false
+
+        val satisfied = assertIs<SearchRunEvent.Satisfied>(run.next())
+        assertEquals(true, satisfied.model.valueOf(SearchBoolValue(0)))
     }
 }
 
