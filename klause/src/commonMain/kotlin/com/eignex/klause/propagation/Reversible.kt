@@ -109,6 +109,10 @@ internal class RevIntArray(private val state: PropagationState, size: Int, init:
 
     operator fun get(i: Int): Int = data[i]
 
+    fun copyInto(destination: IntArray) {
+        data.copyInto(destination)
+    }
+
     operator fun set(i: Int, v: Int) {
         if (v == data[i]) return
         if (state.undoLogging) {
