@@ -9,6 +9,7 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.ScanMeter
 import com.eignex.util.collections.IntArrayList
@@ -104,7 +105,9 @@ private class FiniteFloatChoices(
         if (factor.isUnconditional && factor.vars.size == 1 && factor.singleOp == LinearOp.EQ) {
             val intCoeff = constants.intCoefficients.exactAt(0) ?: return
             if (constants.bound == 0.0 && !intCoeff.isZero && (intCoeff + realCoeff).isZero) {
-                recordIntToFloat(factor.vars[0], realVar)
+                val isDirectFlatZincInt2Float = source.semantics.effective.format == SourceFormat.FLATZINC &&
+                    intCoeff == BigFraction.ONE && realCoeff == BigFraction.MINUS_ONE
+                recordIntToFloat(factor.vars[0], realVar, isDirectFlatZincInt2Float)
             }
             return
         }
@@ -131,9 +134,11 @@ private class FiniteFloatChoices(
         }
     }
 
-    private fun recordIntToFloat(intVar: Int, realVar: Int) {
+    private fun recordIntToFloat(intVar: Int, realVar: Int, isDirectFlatZincInt2Float: Boolean) {
         if (source.semantics.relaxesFeasibility) {
-            integerFloatSources[realVar] = intVar
+            // Only direct FlatZinc int2float conversions substitute an integer operand under positive slack;
+            // general scaled rows (e.g. 1e-8 * (n - x) = 0) admit slack scaled by their coefficients.
+            if (isDirectFlatZincInt2Float) integerFloatSources[realVar] = intVar
             return
         }
         if (!source.intBounds.hasLower(intVar) || !source.intBounds.hasUpper(intVar)) return

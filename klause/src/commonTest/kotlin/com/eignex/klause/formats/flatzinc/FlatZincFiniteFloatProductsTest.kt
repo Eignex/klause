@@ -2,12 +2,21 @@ package com.eignex.klause.formats.flatzinc
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.arithmetic.RealFiniteDomain
+import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.ir.SourceFormat
+import com.eignex.klause.ir.SourceSemantics
+import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.presolve.linear.withFiniteFloatChoices
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.solveSample
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -295,5 +304,31 @@ class FlatZincFiniteFloatProductsTest {
         val domain = prepared.factors.filterIsInstance<RealFiniteDomain>().single()
         assertEquals(1, domain.size)
         assertEquals(size.toDouble(), domain.valueAt(0))
+    }
+
+    @Test
+    fun `scaled mixed rows under positive tolerance should not substitute integer operands into real products`() {
+        val semantics = SourceSemantics(
+            format = SourceFormat.MPS,
+            feasibilityTolerance = SourceTolerance(
+                absolute = SemanticRational.of(bigIntOf(1L), bigIntOf(10_000_000L)),
+            ),
+        ).resolve()
+        assertTrue(semantics.relaxesFeasibility)
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = 1,
+            intDomains = arrayOf(IntDomain(1, 1)),
+            factors = arrayOf(
+                Linear(intArrayOf(0), doubleArrayOf(1e-8), intArrayOf(0), doubleArrayOf(-1e-8), LinearOp.EQ, 0.0),
+                Product.real(0, 1, 2),
+            ),
+            numRealVars = 3,
+            realLower = doubleArrayOf(1.0, 9.0, 11.0),
+            realUpper = doubleArrayOf(2.0, 11.0, 11.0),
+            semantics = semantics,
+        )
+
+        assertNull(problem.withFiniteFloatChoices(ExecutionControl.Never))
     }
 }
