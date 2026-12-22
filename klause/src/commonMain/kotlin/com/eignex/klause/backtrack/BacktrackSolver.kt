@@ -59,8 +59,7 @@ import kotlin.time.ComparableTimeMark
 class BacktrackSolver internal constructor(
     override val problem: BakedProblem,
     internal val lpSolveContext: LpSolveContext,
-    private val nativeProjection: PropagationProblem?,
-    internal val mixedIntegerBlockFastPath: Boolean,
+    private val nativeProjection: PropagationProblem? = null,
     internal val scopeFirstIntegerRow: Boolean = false,
 ) : Solver<BacktrackParams>,
     Optimizer<BacktrackParams>,
@@ -69,9 +68,6 @@ class BacktrackSolver internal constructor(
 
     /** Solve a baked problem whose LP deductions are certified exactly. */
     constructor(problem: BakedProblem) : this(problem, LpSolveContext.Production)
-
-    internal constructor(problem: BakedProblem, lpSolveContext: LpSolveContext,
-        nativeProjection: PropagationProblem? = null) : this(problem, lpSolveContext, nativeProjection, false)
 
     internal fun propagationProjection(nativeSat: Boolean, model: BakedProblem = problem): PropagationProblem =
         if (nativeSat && nativeProjection?.isNativeSatEligible == true && nativeProjection.problem === model) {
@@ -148,6 +144,7 @@ class BacktrackSolver internal constructor(
             this,
             objective,
             params.copy(assumptions = Assumptions.None, objectiveBoundSupplier = { activeCutoff },
+                sharedIncumbents = null,
                 cancellation = handleCancellation.withLifetime(handleCancellation)),
             rebindable = true,
             exactObjectiveBoundSupplier = { activeExactCutoff.takeIf { exactCompletion } },

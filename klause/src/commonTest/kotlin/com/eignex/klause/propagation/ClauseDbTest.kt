@@ -206,7 +206,7 @@ class ClauseDbTest {
         session.addLearnedClause(Clause(intArrayOf(0, 2)), 9)
         val factor = session.problem.numFactors + 1
 
-        session.maintainCapWindow(1, 128L, 128L, { false }) { false }
+        session.maintainCapWindow(0, 128L, 128L, { false }) { false }
         session.pinBool(0, false)
 
         assertNull(session.boolValue(1))
@@ -226,6 +226,28 @@ class ClauseDbTest {
         val retired = session.maintainCapWindow(1, 65_536L, 1_048_576L, { false }) { false }
 
         assertEquals(0, retired)
+        assertTrue(session.isLearnedClause(index))
+    }
+
+    @Test
+    fun `windows sharing a reference snapshot should retire unreferenced rows and protect a live bound reason`() {
+        val session = PropagationSession(Problem(3, 1, arrayOf(IntDomain(0, 10)), emptyArray()), nativeSat = false)
+        val atom = session.explanationState.atomVarLe(0, 5)
+        val index = session.learnedClauseCount
+        session.addLearnedClause(Clause(intArrayOf(0, Lit.make(atom, true))), 9)
+        session.addLearnedClause(Clause(intArrayOf(1)), 1, permanent = true)
+        for (threshold in 1L..4L) {
+            val open = session.explanationState.atomVarGe(0, threshold)
+            session.addLearnedClause(Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true), Lit.make(open, true))), 9)
+        }
+        val references = LearnedReferenceScope()
+
+        var retired = 0
+        repeat(16) {
+            retired += session.maintainCapWindow(1, 256L, 1_048_576L, { false }, references = references) { false }
+        }
+
+        assertEquals(4, retired)
         assertTrue(session.isLearnedClause(index))
     }
 
@@ -274,7 +296,7 @@ class ClauseDbTest {
 
         repeat(4) { attempt ->
             val before = session.work
-            retired += session.maintainCapWindow(1, 64L, 128L, { false }) { false }
+            retired += session.maintainCapWindow(0, 64L, 128L, { false }) { false }
             assertTrue(session.work - before <= 64L)
             if (attempt == 0) session.addLearnedClause(Clause(intArrayOf(0, 2)), 9)
         }
@@ -517,6 +539,23 @@ class ClauseDbTest {
 
         assertEquals(true, session.boolValue(0))
         assertEquals(1L, session.learnedLifecycle()["learningPbConsumed"])
+    }
+
+    @Test
+    fun `a learned integer row renumbered by compaction should keep propagating its bound`() {
+        val session = PropagationSession(Problem(0, 3, Array(3) { IntDomain(0, 10) }, Array(3) {
+            Linear(intArrayOf(1), intArrayOf(it), LinearOp.LE, 10)
+        }), nativeSat = false)
+        for (vars in listOf(intArrayOf(0, 1), intArrayOf(1, 2))) {
+            session.addLearnedIntegerRow(requireNotNull(IntegerConflictRow.source(LinearPropagator(intArrayOf(), vars,
+                longArrayOf(1, 1), vars, LinearOp.LE, 10), useLo = true)), 2)
+        }
+        session.forgetLearnedClauses { index, _ -> index == 1 }
+        session.pinIntAtLeast(1, 2)
+
+        session.pinIntAtLeast(1, 7)
+
+        assertEquals(3L, session.intDomain(2).max)
     }
 
     @Test

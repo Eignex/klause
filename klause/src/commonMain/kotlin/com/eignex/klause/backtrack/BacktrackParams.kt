@@ -119,10 +119,12 @@ data class BacktrackParams(
      */
     val solutionPhasing: Boolean = false,
     /**
-     * Cap on the learned-clause database size. Once exceeded, a forgetting pass at each restart keeps permanent
-     * clauses and glue clauses (LBD ≤ [lbdGlueThreshold]) and the lowest-LBD rest up to the cap (G. Audemard,
-     * L. Simon, "Predicting learnt clauses quality in modern SAT solvers", IJCAI 2009,
-     * https://www.ijcai.org/Proceedings/09/Papers/074.pdf). `null` (default) disables forgetting.
+     * Cap on the learned-clause database size. Once exceeded, a forgetting pass keeps permanent clauses and glue
+     * clauses (LBD ≤ [lbdGlueThreshold]) and the lowest-LBD rest up to the cap (G. Audemard, L. Simon, "Predicting
+     * learnt clauses quality in modern SAT solvers", IJCAI 2009, https://www.ijcai.org/Proceedings/09/Papers/074.pdf).
+     * Passes run at restarts; native SAT passes count every active clause. The general store counts only clauses that
+     * may retire and also runs a pass at a node boundary once a tenth of the cap has been learned since the last one.
+     * `null` (default) disables forgetting.
      */
     val maxLearnedClauses: Int? = null,
     /** Optional modeled retained-byte soft limit; reclamation also runs without restarts. */
@@ -201,6 +203,13 @@ data class BacktrackParams(
      * which yield no sound lower bound. `null` (default) disables external bound sharing.
      */
     val objectiveBoundSupplier: (() -> Double)? = null,
+    /**
+     * Verified incumbents of the pool [objectiveBoundSupplier] reads, in this search's coordinates. A
+     * minimization that holds an objective cutoff row bounds the row, at its search root, by the best of them as
+     * well as its own incumbent, evaluated exactly from the assignment. A search given these reports exhaustion as
+     * a search exhausted under a shared bound, never as optimality. `null` (default) disables it.
+     */
+    val sharedIncumbents: IncumbentSource<Sample, *>? = null,
     /**
      * Sink for objective lower bounds this worker proves, such as the root LP relaxation bound. Every published
      * value is a sound lower bound on the optimum. `null` (default) disables lower-bound sharing.

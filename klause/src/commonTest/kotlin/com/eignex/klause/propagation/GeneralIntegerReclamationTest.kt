@@ -9,6 +9,7 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -46,6 +47,18 @@ class GeneralIntegerReclamationTest {
         session.addLearnedIntegerRow(next, 2)
         assertNotNull(state.intEvents.overflow)
         assertEquals(IntDomain(0, 8), session.intDomain(0))
+    }
+
+    @Test
+    fun `an empty integer cache should keep the held objective cutoff awake`() {
+        val session = PropagationSession(Problem(0, 2, Array(2) { IntDomain(0, 10) }, emptyList()), nativeSat = false)
+        session.holdObjectiveCutoff(longArrayOf(), longArrayOf(1, 1))
+        session.tightenObjectiveCutoff(bigIntOf(5))
+
+        session.reclaimLearnedMemory(0L, maxWork = 65_536L, maxScratchBytes = 1_048_576L)
+        session.pinIntAtLeast(0, 4)
+
+        assertEquals(1L, session.intDomain(1).max)
     }
 
     @Test
@@ -123,7 +136,7 @@ class GeneralIntegerReclamationTest {
             assertTrue(session.work - work <= 256L)
         }
 
-        assertEquals(4, events.size)
+        assertEquals(2, events.size)
         assertEquals(bytes, events.primitiveCapacityBytes)
         assertEquals(references, events.referenceCapacity)
         assertEquals(reason, state.intMaxReason[0])
@@ -160,10 +173,10 @@ class GeneralIntegerReclamationTest {
             repeat(8) { session.maintainCapWindow(0, 32_768L, 4096L, { false }) { false } }
             repeat(64) {
                 val work = session.work
-                maintenance.run(session, params, null, null)
+                maintenance.run(session, params, null, null, 0L)
                 assertTrue(session.work - work <= 32_768L)
             }
-            assertEquals(4, events.size)
+            assertEquals(2, events.size)
             assertEquals(bytes, events.primitiveCapacityBytes)
             assertEquals(references, events.referenceCapacity)
             assertEquals(20_001, session.activeLearnedClauseCount)

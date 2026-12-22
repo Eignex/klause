@@ -59,8 +59,14 @@ cutoff premises, including rows used to substitute continuous terms; an unexpres
 scope withholds the consequence. With LP learning enabled, a bounded deduplicating
 pool admits each row tightening as an implication in the persistent CP session, so it
 survives undo and propagates in sibling branches. These clauses assume no incumbent
-cutoff. See
+cutoff, so an explanation that rests on the objective cutoff never enters the pool. See
 [LP consumer contracts](20-linear-programming.md#consumers-explanations-and-cuts).
+
+A reduced-cost fixing records its reason as a lazy premise payload: the bound
+endpoints and literals its certificate read, captured when the fixing is made.
+Reading the reason checks that each endpoint still holds and allocates its bound
+atom then, so a fixing no conflict reaches allocates no atom; a bound implied at the
+root drops out. A held objective cutoff row is a root fact and is never cited.
 
 An external fixing enters CP at the active decision depth without a CP factor owner.
 Its explicit premises, when supplied, remain its reason. An immediate contradiction
@@ -95,20 +101,20 @@ shared conflict with usable reasons asserts and backjumps, while a sound resolve
 that cannot assert keeps chronological fallback. Unexplained component
 publications cannot supply missing antecedents.
 
-After a traversal blocks a consumed model at root, a resolver that does not declare
-`resolvesAfterModelBlock` applies no native resolution: the run discards it and
-backtracks chronologically. The CP component declares it only for a model without
-integer columns or factors. When discrete single-variable optimization excludes a
-consumed model at root through the tightened objective bound alone, no point
-blocker is posted and native conflict resolution stays active.
+A traversal that blocks a consumed model at root keeps resolving conflicts the same
+way: optimization, satisfaction and enumeration apply an asserting learned
+consequence at its level and step back one level on any other failure. The blocker
+is a clause in the search scope, never an arithmetic source, so learned clauses,
+PB rows and integer rows derived after it follow from the source constraints, the
+objective cutoff and the blockers.
+Discrete single-variable optimization excludes a consumed model at root through the
+tightened objective bound alone and posts no point blocker.
 
 Native analyses are counted by seed: `learningAnalysisArithmeticSeeds` and
 `learningAnalysisFactorSeeds` for factor conflicts with and without an integer
 arithmetic source, `learningAnalysisClauseSeeds` for external conflict clauses and
-`learningAnalysisDecisionSeeds` for a decision against a prior pin.
-`learningModelBlockDiscards` counts resolutions discarded after a model block and
-`learningModelBlockBackjumpDiscards` those among them that carried an asserting
-backjump. These and the PB counters below omit a zero count from the report.
+`learningAnalysisDecisionSeeds` for a decision against a prior pin. These and the PB
+counters below omit a zero count from the report.
 
 ## Learned-object authority and lifetime
 
@@ -130,6 +136,44 @@ compatible problem and objective contexts; repair pools filter permanent asserti
 Clauses attributed to another origin keep it and are not re-exported. PB and integer
 rows are not clause-portable. Shared component clauses remain session-local; source
 refutations import only into conditions that imply their recorded support.
+The objective cutoff row of a minimization belongs to that scope too. The session
+registers it permanent ahead of every learned object and outside the lifecycle stages,
+so compaction keeps it and its lazy reasons keep naming it. The native lane holds the
+cutoff in its engine, outside the clause store, so compaction and retirement never
+reach it; its lazy reasons name it through a reserved reason slot, not a handle, and
+its pins and conflicts feed clause analysis like a clause's. A clause a worker learns
+from its cutoff or blockers excludes only points no better than an incumbent it has
+offered or a verified incumbent the pool holds. A worker that exhausts after importing
+such a clause, or under a row that followed a shared incumbent, reports exhaustion
+under a shared bound; the portfolio reads optimality from its own pool once every lane
+has checked its pending incumbents.
+
+A rebindable neighborhood search scopes its learning to the binding in force. Its
+binding top is the search run's stable root level as the rebind sets it; every fact at
+or below it, a pin, a consequence of one, or a bound atom, holds for the whole binding.
+Conflict analysis therefore drops such a literal instead of citing it or resolving
+through it: clause resolution and minimization skip it, pseudo-Boolean resolution
+substitutes its value, integer row learning does not pivot through a bound fixed there,
+and shared analysis filters it from every resolvent. A conflict that rests on no literal
+above the top refutes the binding, and the search reports it exhausted as it does a root
+conflict. Explanations may skip premises at or below the top for the same reason; the
+linear and cutoff-term explanations do. Clauses built outside conflict analysis while
+the binding holds, LP nogoods and reduced-cost fixings, take the same treatment; an LP
+nogood still pending when the binding ends is dropped. Every deduction made while the
+binding holds is stamped no lower than the top, so no fact conditioned on the binding
+reads as a root fact. Every own object admitted under the binding, clause, unit,
+pseudo-Boolean or integer row, native or shared, holds only under it. Ending the
+binding first retracts to a shared level whose native level lies below the top, so no
+reason names such an object, then retires them all in one pass from the newest object
+down to the first index admitted under the binding. Each store records that index when
+the binding begins; compaction, the only renumbering, moves it with the rows. A
+retraction below the top while the binding holds would leave analysis dropping literals
+that are not binding facts, so the session rejects any propagation, assertion or
+learning between such a retraction and the end of the binding. Peer imports, structural
+channeling, permanent rows and the cutoff row with its bound stay, as does everything
+admitted before the first binding. A binding that adds no native level conditions
+nothing. While a binding holds, the search exports no clause and publishes no LP
+nogood; it keeps importing.
 
 Retraction removes assignments, not admitted deductions. Learned units and objects
 whose implications retract are examined again after undo. Pending attachments survive
@@ -150,6 +194,8 @@ its retained lifetime. Native and shared reports remain separate. Source asserti
 means a checked application in a compatible condition, and a returned unit can still
 be declined by traversal before consumption. These counters describe ownership and
 use, not proof coverage or independent validation.
+`learningFailuresWithoutReason` counts the traversal's node prunes and the conflicts
+that no component resolves into a learned consequence; it is omitted while zero.
 
 ### Learned memory
 
@@ -196,7 +242,9 @@ and uses the model's factor indices as clause handles. Compatible workers borrow
 immutable index of source-order handles and units from their propagation projection.
 Workers keep private watch changes, metadata and learned payloads.
 Propagation is two-watched-literal unit propagation driven directly by the
-trail, sharing the general pins, antecedents and conflict analyzer.
+trail, sharing the general pins, antecedents and conflict analyzer. A minimization's
+objective cutoff runs at each unit-propagation fixpoint (see
+[traversal](09-search.md#traversal-and-branching)).
 A satisfied blocker settles a posting before the clause is scanned.
 
 Reduction ranks native learned clauses in a bounded window by LBD and stable
@@ -208,6 +256,13 @@ Interruptions preserve pending cleanup and its charges. A general restart
 defers unfired learned attachments before resetting the worklist. Compaction
 remaps pending factor IDs in both the worklist and the atom wake queue.
 Native clause propagation advances its own trail cursor.
+
+Learned clauses over integer bound atoms post into the atom watch lists with blocking
+literals, as Boolean postings do, and refresh them when a fire finds the other watch
+true (see [finite propagation](09-search.md#finite-propagation)). A clause that a true
+blocker satisfies is not dispatched when its watched bound literal becomes false.
+Learned pseudo-Boolean rows, integer-row guards and the objective cutoff row post
+without a blocker and wake on every falsification.
 
 Root simplification retires a pure-Boolean clause it has replaced through an opaque
 admission handle captured before the replacement is admitted. Captured handles hold
@@ -267,7 +322,8 @@ rows and integer columns. An explicit `integerRowLearning` setting, recipe pool,
 count or source search annotation uses the configured learning mode. The admission
 and reuse controls apply to the selected workers without changing that scope.
 Neighborhood repair searches keep a stable root and assert fragment pins as named
-assumptions above it, so integer row learning and shared atom names survive rebinds.
+assumptions above it, so shared atom names survive rebinds; rows learned under a
+binding retire with it.
 
 The automatic `selector-switch` route can scope its first admitted nonroot row
 to the publication subtree. Retraction below it retires its propagation and
@@ -283,6 +339,9 @@ resolved endpoint must name a historical arithmetic source with its exact guard
 false-literal and historical guard truth. Compact lazy markers retain their deduction
 boundary; eager arithmetic endpoints reconstruct that boundary from the bound journal.
 Original and retained arithmetic rows can supply both conflict seeds and endpoint reasons.
+The objective cutoff row of an all-integer objective supplies both through its compact
+or arbitrary-precision linear projection. A cutoff row with Boolean terms explains its
+deductions to clause analysis but declines as a seed and endpoint.
 Resolution checks violation on the merged integer terms before normalizing the
 conflicting row. The activity is a multiple of the coefficient divisor, so flooring
 the normalized bound preserves the comparison.
@@ -302,15 +361,26 @@ and does not itself enable integer learning.
 
 `learningIntegerDecline{Cause}` counts derivations that produced no row, one counter
 per cause: `Root`, `FallbackNonasserting`, `FallbackEmpty`, `FallbackTarget`,
-`AssertionUnavailable`, `SeedSource`, `SeedNormalization`, `SeedNotConflicting`,
-`NoQualifiedEndpoint`, `CombinationLostConflict`, the allowance causes `Work` and
-`Allocation`, and `Overflow`. `learningIntegerUnusable` counts derived rows whose
-mapped assertion or shared premises are unavailable, once per row.
+`AssertionUnavailable`, `SeedSource`, `SeedBooleanTerms`, `SeedNormalization`,
+`SeedNotConflicting`, `NoQualifiedEndpoint`, `CombinationLostConflict`, the allowance
+causes `Work` and `Allocation`, and `Overflow`. `learningIntegerUnusable` counts derived
+rows whose mapped assertion or shared premises are unavailable, once per row.
+
+`learningIntegerEndpointDecline{Cause}` splits `NoQualifiedEndpoint` by the latest discovery
+stage any endpoint of the row reached, one count per decline, so the causes sum to the
+decline total; `IntegerEndpointDecline` lists the stages in order, from bound reasons
+that are no arithmetic source to arithmetic reasons that decline on history, guards,
+shape or rounding. `learningIntegerEndpointPresent{Cause}` counts declines in which any
+endpoint reached each stage, and `learningIntegerEndpointAfter{Pivot,Unasserted,Duplicate}`
+count declines whose derivation had already eliminated an endpoint or produced a
+nonasserting or duplicate row. `learningIntegerUnusable{Cause}` splits
+`learningIntegerUnusable` by the first failed check, one cause per `IntegerRowUnusable`
+entry. Zero counts are omitted.
 
 `integerRowReuse=false` keeps retained rows' propagation, historical clausal
 explanations and lifetime, and excludes those rows as arithmetic seeds and endpoint
-reasons in later analysis. Derivation, attachment and firing charge native work,
-including incomplete work.
+reasons in later analysis. Derivation, attachment, firing and the upkeep of row
+activities charge native work, including incomplete work.
 Event and retirement counters describe store ownership and use.
 
 The raw requested bound, reconstructed at the deduction's trail position, must
@@ -344,16 +414,18 @@ first-UIP clause's native backjump and at the
 mapped shared target, preserving clausal backjump selection. The raw assertion target
 must have been a member of its historical domain: a later carve cannot remove that
 earlier membership, and a historical hole cannot supply a raw bound assertion.
-For a sole finite component with named integer decisions, shared bound publications
-can retain the establishment position and the shared decision prefix until a reader
-needs the proof. Only the live owning component can resolve the native checkpoint,
-scoped root and assertion revision. Native graph visits and shared premise visits
-spend one proof allowance. Native reason construction follows the propagation work
-and cancellation limits. Inherited publications must precede the proof that cites
-them, and named facts must have been active at publication. The shared walk caches
-the reconstructed terms after validating the complete proof. A missing historical
-reason or retracted prefix leaves the shared premise unavailable. Other component
-configurations freeze the proof at publication.
+A finite component publishes each integer bound above its root as a handle: the
+native establishment position and level, and the shared decision prefix. A reader
+expands the handle into the proof the first time it needs it. The handle stays valid
+while the native level and the shared prefix stay on their trails, since a later
+mark of a live level only extends the journal past the position. The replay checks
+that the bound held at the position and was established at the published level. Each
+replay walks native history under the allowance an eager proof had, and the reader's
+proof allowance counts the terms it yields. Native reason construction follows the
+propagation work and cancellation limits. Inherited publications must precede the
+proof that cites them, and named facts must have been active at publication. The
+shared walk caches the reconstructed terms after validating the complete proof. A
+missing historical reason or retracted prefix leaves the shared premise unavailable.
 
 Foreign unavailable bound premises keep clause analysis. Retained rows
 deduplicate only compatible guards and normalized terms with a stronger bound.
@@ -409,8 +481,24 @@ while it advances, taking further attempts within the same slice; an unfunded
 attempt lets search proceed and stays retryable at later restarts. A completed pass
 waits for the next restart before aging tiers again, and reaching the active quota
 completes the pending pass without starting another tier epoch. Below the cap,
-retired-slot cleanup uses the containing grant without aging tier policy. The SAT
-preset enables capped tiered retention:
+retired-slot cleanup uses the containing grant without aging tier policy.
+
+The general store reduces between restarts on a conflict schedule. At a node boundary
+after the fixpoint, a pass starts once an interval of recorded conflicts has passed since
+the previous scheduled pass; the interval grows by a fixed increment after each one. Such
+a pass keeps core rows, mid rows, rows used since the previous pass and protected rows,
+ranks every remaining idle row and retires a fixed share of them, worst LBD first, so the
+store grows with the conflicts instead of filling to the cap. The cap stays a hard
+ceiling and counts only rows that may retire; permanent rows (model blockers, channeling
+clauses, the objective cutoff row) take no share of it. Once those rows exceed the cap
+and a tenth of the cap has been admitted since the last completed pass, a pass retires
+down to it. Passes take funded steps at any decision level:
+the general policy protects every row a current reason, saved undo reason or pending
+first attachment names. With a peer exchange, such a step retires only rows admitted
+before the last glue export. Compaction stays at restarts and roots. The native lane
+counts every active clause against its cap and reduces only at restarts.
+
+The SAT preset enables capped tiered retention:
 
 | Tier | Initial classification | Lifetime |
 |---|---|---|

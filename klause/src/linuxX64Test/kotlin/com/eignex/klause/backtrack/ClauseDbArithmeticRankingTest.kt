@@ -37,7 +37,7 @@ internal class ClauseDbArithmeticRankingTest {
                     longArrayOf(1), intArrayOf(0), LinearOp.LE, 10), useLo = true))
                 session.addLearnedIntegerRow(row, 10)
             } else session.addLearnedPb(longArrayOf(1, 1, 1), clause.literals, 1, 10)
-            val params = BacktrackParams(maxLearnedClauses = cap, tieredLearnedDb = true)
+            val params = BacktrackParams(maxLearnedClauses = 4, tieredLearnedDb = true)
 
             repeat(64) {
                 if (session.activeLearnedClauseCount <= cap) return@repeat

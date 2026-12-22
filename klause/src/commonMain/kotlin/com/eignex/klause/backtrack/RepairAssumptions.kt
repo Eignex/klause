@@ -45,13 +45,20 @@ internal class RepairAssumptionBinder {
     private val appliedDecisions = ArrayList<SearchDecision>()
     private val appliedLevels = IntArrayList()
 
-    fun prepare(session: SearchSession, desired: List<SearchDecision>, forceReset: Boolean): Int {
+    // [keptLevel] caps the shared level the retained prefix may reach.
+    fun prepare(
+        session: SearchSession,
+        desired: List<SearchDecision>,
+        forceReset: Boolean,
+        keptLevel: Int = Int.MAX_VALUE,
+    ): Int {
         var keep = 0
         if (!forceReset) {
             while (keep < appliedDecisions.size && keep < desired.size && appliedDecisions[keep] == desired[keep]) {
                 keep++
             }
-            while (keep > 0 && appliedLevels[keep - 1] > session.decisionLevel) keep--
+            val ceiling = minOf(session.decisionLevel, keptLevel)
+            while (keep > 0 && appliedLevels[keep - 1] > ceiling) keep--
         }
         val targetLevel = if (keep == 0) 0 else appliedLevels[keep - 1]
         session.popTo(targetLevel)

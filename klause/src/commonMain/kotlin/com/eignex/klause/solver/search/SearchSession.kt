@@ -73,7 +73,6 @@ class SearchSession(
     private var activeComponent: SearchComponent? = null
     private var conflictResolver: SearchConflictResolver? = null
     private var conflictOwner: SearchComponent? = null
-    private var assertingAfterModelBlock = false
     private var lastPushCreatedLevel = false
     private var unassignListener: SearchUnassignListener? = null
     private val learnedUnassignments = SearchUnassignListener { variable ->
@@ -90,11 +89,9 @@ class SearchSession(
     override val decisionLevel: Int get() = trail.decisionLevel
     internal fun decisionPrefix(root: Int): List<SearchDecision> = trail.decisionPrefix(root)
 
-    internal fun premisePrefix(owner: SearchComponent): SearchTrail.PremisePrefix? =
-        if (singleComponent === owner && atoms != null) trail.premisePrefix() else null
+    internal fun premisePrefix(): SearchTrail.PremisePrefix = trail.premisePrefix()
 
-    internal fun premiseOwner(prefix: SearchTrail.PremisePrefix): SearchComponent? =
-        singleComponent?.takeIf { trail.retains(prefix) }
+    internal fun retainsPremise(prefix: SearchTrail.PremisePrefix): Boolean = trail.retains(prefix)
 
     internal fun canCiteFrom(prefix: SearchTrail.PremisePrefix, literal: Int): Boolean =
         trail.canCiteFrom(prefix, literal)
@@ -312,22 +309,10 @@ class SearchSession(
 
     /** Assert [decision], then run a shared propagation round. */
     fun push(decision: SearchDecision): ComponentResult {
+        checkBindingCurrent()
         lastPushCreatedLevel = false
         return recordAndDispatch(decision, source = null)
     }
-
-    internal fun pushAfterModelBlock(decision: SearchDecision): ComponentResult {
-        val previous = assertingAfterModelBlock
-        assertingAfterModelBlock = true
-        return try {
-            push(decision)
-        } finally {
-            assertingAfterModelBlock = previous
-        }
-    }
-
-    internal fun withholdsNativeBackjumpFor(resolver: SearchConflictResolver): Boolean =
-        assertingAfterModelBlock && singleComponent === resolver && !resolver.resolvesAfterModelBlock
 
     internal fun lastPushCreatedLevel(): Boolean = lastPushCreatedLevel
 
@@ -436,6 +421,7 @@ class SearchSession(
 
     private fun retractTo(decisionLevel: Int) {
         if (decisionLevel == this.decisionLevel) return
+        if (bindingTop > 0 && decisionLevel < bindingTop) bindingStale = true
         trail.retractTo(decisionLevel, if (learning.hasReasons) learnedUnassignments else unassignListener)
         learning.onRetraction(trail.boolTrail.size)
         singleComponent?.retract(decisionLevel) ?: components.forEach { it.retract(decisionLevel) }
@@ -443,6 +429,7 @@ class SearchSession(
 
     /** Run all components until each has observed the current shared state once. */
     fun propagate(): ComponentResult {
+        checkBindingCurrent()
         while (true) {
             selfPublicationsPending = false
             while (trail.pendingAssertions.isNotEmpty()) {
@@ -502,11 +489,11 @@ class SearchSession(
         return ComponentCheck.Feasible
     }
 
-    internal fun conflictResolution(): Pair<SearchConflictResolver, SearchConflictResolution>? {
+    internal fun conflictResolution(): SearchConflictResolution? {
         val resolver = conflictResolver ?: return null
         conflictResolver = null
         conflictOwner = null
-        return resolver to resolver.resolveConflict(this)
+        return resolver.resolveConflict(this)
     }
 
     internal val hasNativeConflictResolver: Boolean
@@ -524,8 +511,10 @@ class SearchSession(
         if (!clause.all(::isFalseLiteral)) return null
         var remainingResolutions = trail.booleanCount
         while (true) {
-            val conflictLevel = clause.maxOf { literal -> levelOf(literal) }
-            if (conflictLevel == 0) return SearchConflictResolution.Exhausted
+            clause = withoutBindingFacts(clause)
+            // At or below the binding top the conflict refutes the binding itself, as one at level zero does the root.
+            val conflictLevel = clause.maxOfOrNull { literal -> levelOf(literal) } ?: 0
+            if (conflictLevel <= bindingTop) return SearchConflictResolution.Exhausted
             if (clause.count { literal -> levelOf(literal) == conflictLevel } == 1) {
                 val levels = clause.map { literal -> levelOf(literal) }
                     .distinct()
@@ -851,6 +840,7 @@ class SearchSession(
     internal val glueClauseCount: Long get() = learning.glueClauses
 
     internal val rootFixedCount: Int get() = trail.rootFixedCount
+    internal val trailSize: Int get() = trail.size
 
     internal fun learnedLifecycle(): Map<String, Long> = learning.lifecycle.snapshot()
 
@@ -877,7 +867,60 @@ class SearchSession(
     }
 
     private fun learn(literals: IntArray) {
-        learning.learn(literals, this)
+        checkBindingCurrent()
+        if (bindingTop == 0) {
+            learning.learn(literals, this)
+            return
+        }
+        // A clause satisfied at or below the binding top holds for the whole binding and teaches nothing under it.
+        for (literal in literals) {
+            if (isTrueLiteral(literal) && levelOf(literal) <= bindingTop) return
+        }
+        learning.learn(withoutBindingFacts(literals), this)
+    }
+
+    // The shared level of the repair binding in force: facts at or below it are the binding's, so conflict analysis
+    // drops them, and every clause learned meanwhile holds only under the binding. Zero outside a binding.
+    internal var bindingTop = 0
+        private set
+
+    // Set when a retraction removes a binding level while the scope is still open. Analysis would then drop literals
+    // that are not binding facts, so nothing may propagate, assert or learn until the scope ends.
+    private var bindingStale = false
+
+    private fun checkBindingCurrent() {
+        check(!bindingStale) { "a retraction removed the binding while its scope was open" }
+    }
+
+    internal fun beginBindingScope() {
+        check(bindingTop == 0 && decisionLevel > 0)
+        bindingTop = decisionLevel
+        learning.beginBindingScope()
+    }
+
+    // The caller has already retracted to below the binding top, so no clause learned under it is a reason.
+    internal fun endBindingScope() {
+        if (bindingTop == 0) return
+        check(decisionLevel < bindingTop)
+        bindingTop = 0
+        bindingStale = false
+        learning.endBindingScope()
+    }
+
+    private fun withoutBindingFacts(clause: IntArray): IntArray {
+        if (bindingTop == 0) return clause
+        var kept = 0
+        for (literal in clause) if (!isFalseLiteral(literal) || levelOf(literal) > bindingTop) kept++
+        if (kept == clause.size) return clause
+        val out = IntArray(kept)
+        kept = 0
+        for (literal in clause) if (!isFalseLiteral(literal) || levelOf(literal) > bindingTop) out[kept++] = literal
+        return out
+    }
+
+    private fun isTrueLiteral(literal: Int): Boolean {
+        val value = boolValue(literal ushr 1) ?: return false
+        return value == (literal and 1 == 0)
     }
 
     private fun runComponents(

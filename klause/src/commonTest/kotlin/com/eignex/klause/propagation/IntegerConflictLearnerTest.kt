@@ -51,7 +51,7 @@ import kotlin.test.assertTrue
 
 class IntegerConflictLearnerTest : RuntimeInitializedTest() {
     @Test
-    fun `an integer conflict after blocking a model should keep the clause fallback`() {
+    fun `an integer conflict after blocking a model should derive a row`() {
         for (booleans in 0..1) {
             val native = PropagationSession(
                 Problem(booleans, 3, arrayOf(IntDomain(0, 6), IntDomain(0, 12), IntDomain(0, 24)), arrayOf(
@@ -59,10 +59,7 @@ class IntegerConflictLearnerTest : RuntimeInitializedTest() {
                     Linear(intArrayOf(2, -1), intArrayOf(0, 1), LinearOp.LE, 0),
                 )),
                 pbLearning = booleans != 0,
-            ).apply {
-                enableIntegerRowLearning()
-                configureMixedIntegerBlockFastPath(booleans != 0)
-            }
+            ).apply { enableIntegerRowLearning() }
             val conflictingBranch = SearchDecision.IntAtLeast(0, 2)
             var modelReturned = false
             val cp = CpSearchComponent(native, branching = CpBranching { session, sourceIntId ->
@@ -78,14 +75,11 @@ class IntegerConflictLearnerTest : RuntimeInitializedTest() {
             })
             val search = SearchSession(listOf(cp), atoms = SearchAtomRegistry(booleans))
             var learned: ConflictAnalyzer.AnalysisResult? = null
-            lateinit var bumped: IntArray
-            val state = native.explanationState
             val run = search.openRun(booleans, modelContinuation = SearchModelContinuation.BlockAtRoot,
                 observer = object : SearchRunObserver {
                     override fun onConflict(decision: SearchDecision?) {
                         if (decision == conflictingBranch) {
                             learned = cp.lastConflict?.learnedClause
-                            bumped = state.conflictAnalyzer.lastBumpIntVars().toIntArray()
                         }
                     }
                 })
@@ -94,36 +88,9 @@ class IntegerConflictLearnerTest : RuntimeInitializedTest() {
 
             assertIs<SearchRunEvent.Satisfied>(run.next())
 
-            val clause = assertIs<ConflictAnalyzer.AnalysisResult.Learned>(learned)
-            assertTrue(clause.asserting)
-            assertEquals(booleans + 1, clause.backjumpLevel)
-            assertContentEquals(intArrayOf(Lit.make(state.atomVarLe(2, 7), false),
-                Lit.make(state.atomVarGe(0, 2), false)), clause.literals)
-            assertContentEquals(intArrayOf(1, 0, 2), bumped)
-            if (booleans != 0) assertTrue(state.integerRowMixedModelBlockSkips > 0)
+            val row = assertIs<ConflictAnalyzer.AnalysisResult.LearnedIntegerRow>(learned)
+            assertEquals(booleans + 1, row.backjumpLevel)
         }
-    }
-
-    @Test
-    fun `a Boolean fallback should keep analysis available after blocking a model`() {
-        val native = PropagationSession(Problem(1, 3,
-            arrayOf(IntDomain(0, 6), IntDomain(0, 12), IntDomain(0, 7)), arrayOf(
-                Linear.reified(Lit.make(0, true), intArrayOf(-1), intArrayOf(0), LinearOp.LE, -2),
-                Linear(intArrayOf(2, -1), intArrayOf(0, 1), LinearOp.LE, 0),
-                Linear.reified(Lit.make(0, true), intArrayOf(2, 1, -1), intArrayOf(0, 1, 2), LinearOp.LE, 0),
-            )), pbLearning = true).apply {
-            enableIntegerRowLearning()
-            configureMixedIntegerBlockFastPath(true)
-        }
-        val state = native.explanationState
-
-        val conflict = assertIs<PropagationResult.Unsat>(state.conflictAnalyzer.withoutUnappliedIntegerRows {
-            native.pinBool(0, true)
-        })
-
-        val clause = assertIs<ConflictAnalyzer.AnalysisResult.Learned>(conflict.learnedClause)
-        assertContentEquals(intArrayOf(Lit.make(0, false)), clause.literals)
-        assertEquals(0L, state.integerRowMixedModelBlockSkips)
     }
 
     @Test
@@ -573,6 +540,34 @@ class IntegerConflictLearnerTest : RuntimeInitializedTest() {
             assertEquals(bigIntOf(0), learned.row.bound)
             assertEquals(1, learned.backjumpLevel)
         }
+    }
+
+    @Test
+    fun `an integer objective cutoff should seed a learned row`() {
+        val native = PropagationSession(Problem(0, 3,
+            arrayOf(IntDomain(0, 6), IntDomain(0, 12), IntDomain(0, 8)), arrayOf(
+                Linear(intArrayOf(2, -1), intArrayOf(0, 1), LinearOp.LE, 0),
+            )), pbLearning = false).apply { enableIntegerRowLearning() }
+        native.holdObjectiveCutoff(longArrayOf(), longArrayOf(2, 1, -1))
+        native.tightenObjectiveCutoff(bigIntOf(0))
+        assertIs<PropagationResult.Implied>(native.pinIntAtMost(2, 7))
+
+        val conflict = assertIs<PropagationResult.Unsat>(native.pinIntAtLeast(0, 2))
+
+        assertIs<ConflictAnalyzer.AnalysisResult.LearnedIntegerRow>(conflict.learnedClause)
+    }
+
+    @Test
+    fun `an objective cutoff over Boolean and integer terms should fall back from a row seed to a clause`() {
+        val native = PropagationSession(Problem(1, 2, Array(2) { IntDomain(0, 5) }, arrayOf(
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 2),
+        )), pbLearning = false).apply { enableIntegerRowLearning() }
+        native.holdObjectiveCutoff(longArrayOf(2), longArrayOf(1, 1))
+        native.tightenObjectiveCutoff(bigIntOf(3))
+
+        val conflict = assertIs<PropagationResult.Unsat>(native.pinBool(0, true))
+
+        assertIs<ConflictAnalyzer.AnalysisResult.Learned>(conflict.learnedClause)
     }
 
     @Test

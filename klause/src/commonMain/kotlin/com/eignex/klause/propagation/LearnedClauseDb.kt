@@ -4,6 +4,7 @@ import com.eignex.klause.solver.search.LearnedKind
 import com.eignex.klause.solver.search.LearnedLifecycle
 import com.eignex.klause.solver.search.LearnedStage
 import com.eignex.klause.util.OriginCounts
+import com.eignex.klause.util.SharingMemoryObservation
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.storage.borrowBackingArray
 
@@ -56,6 +57,38 @@ internal class LearnedClauseDb(
     internal val activeCount: Int get() = size - retiredCount
 
     internal fun retiredOf(index: Int): Boolean = store[index, GeneralLearnedRows.STAGES] and RETIRED != 0
+
+    // One bit per slot mirrors the retired stage, so the propagation path tests retirement without reading the row
+    // page. Bits at or past `size` stay clear: retirement sets one below it, and compaction clears the set and marks
+    // only the retired survivors.
+    private var retiredBits = EMPTY_RETIRED_BITS
+
+    internal val retiredBitWords: Long get() = retiredBits.size.toLong()
+
+    internal fun retiredBit(index: Int): Boolean {
+        val word = index ushr 6
+        return word < retiredBits.size && retiredBits[word] and (1L shl index) != 0L
+    }
+
+    internal fun markRetiredBit(index: Int) {
+        val word = index ushr 6
+        if (word >= retiredBits.size) retiredBits = retiredBits.copyOf(maxOf(word + 1, retiredBits.size * 2))
+        retiredBits[word] = retiredBits[word] or (1L shl index)
+    }
+
+    // Compaction re-marks only the retired survivors, so the bitmap restarts empty instead of keeping its high-water
+    // words; a store that shrank releases them.
+    internal fun clearRetiredBits() {
+        retiredBits = EMPTY_RETIRED_BITS
+    }
+
+    // One bit per slot, retired ones included, until compaction drops the retired slots.
+    internal fun observeRetiredBits(sample: SharingMemoryObservation, retained: Boolean): Long {
+        val bytes = retiredBits.size.toLong() * Long.SIZE_BYTES
+        sample.owned(retiredBits, bytes, retained)
+        return bytes
+    }
+
     internal fun usedOf(index: Int): Boolean = store[index, GeneralLearnedRows.STAGES] and RECENT_USED != 0
     internal fun markUsed(index: Int) {
         store[index, GeneralLearnedRows.STAGES] = store[index, GeneralLearnedRows.STAGES] or RECENT_USED
@@ -102,6 +135,7 @@ internal class LearnedClauseDb(
     internal fun retire(index: Int, kind: LearnedKind) {
         check(store[index, GeneralLearnedRows.PERMANENT] == 0 && !retiredOf(index))
         store[index, GeneralLearnedRows.STAGES] = store[index, GeneralLearnedRows.STAGES] or RETIRED
+        markRetiredBit(index)
         retiredCount++
         enqueueRetiredMetadata(index)
         if (kind != LearnedKind.Clause) nonClauseCount--
@@ -141,6 +175,7 @@ internal class LearnedClauseDb(
     private companion object {
         const val RETIRED = 8
         const val RECENT_USED = 32
+        val EMPTY_RETIRED_BITS = LongArray(0)
     }
 }
 

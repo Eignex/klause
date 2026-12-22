@@ -15,9 +15,10 @@ internal fun PropagationState.moveBoolWatcher(factorId: Int, oldLit: Int, newLit
         val index = atomLitWatchIndex(oldLit)
         val posting = atoms.watchersByLit[index]
         if (posting != null) {
-            val position = posting.indexOf(factorId)
+            val position = atomWatchPosition(factorId, index, posting)
             if (position >= 0) {
-                posting.removeAtSwap(position)
+                dropAtomWatchPosition(factorId, index, posting, position)
+                swapPopWatch(posting, checkNotNull(atoms.blockersByLit[index]), position)
                 rewindWatchCleanup(problem.numBoolVars * 2 + index, position)
             }
         }
@@ -106,3 +107,36 @@ internal fun PropagationState.resyncBoolWatchPos(lit: Int) {
         work += index.pos.put(packWatch(index.factorAt(lit, i), lit), i)
     }
 }
+
+// A false watched bound literal whose clause the other watch satisfies takes that watch as its blocker, so later
+// falsifications skip the clause while the watch stays true. Boolean postings keep their installed blocker.
+internal fun PropagationState.refreshAtomBlocker(factorId: Int, watched: Int, blocker: Int) {
+    if (Lit.variable(watched) < problem.numBoolVars) return
+    val index = atomLitWatchIndex(watched)
+    val posting = atoms.watchersByLit[index] ?: return
+    val position = atomWatchPosition(factorId, index, posting)
+    if (position >= 0) checkNotNull(atoms.blockersByLit[index])[position] = blocker
+}
+
+// A short posting scans faster than a hash probe; a longer one records the position its first scan finds.
+internal fun PropagationState.atomWatchPosition(factorId: Int, slot: Int, posting: IntArrayList): Int {
+    if (posting.size <= SCANNED_ATOM_POSTING) return posting.indexOf(factorId)
+    val key = packWatch(factorId, slot)
+    val recorded = atoms.watchPositions.getOrDefault(key, -1)
+    if (recorded in 0 until posting.size && posting[recorded] == factorId) return recorded
+    val found = posting.indexOf(factorId)
+    if (found >= 0) atoms.watchPositions.put(key, found) else if (recorded >= 0) atoms.watchPositions.remove(key)
+    return found
+}
+
+// Runs before the swap-pop at [position], which moves the posting's last factor into that position.
+internal fun PropagationState.dropAtomWatchPosition(factorId: Int, slot: Int, posting: IntArrayList, position: Int) {
+    if (atoms.watchPositions.isEmpty()) return
+    atoms.watchPositions.remove(packWatch(factorId, slot))
+    val last = posting.size - 1
+    if (position == last) return
+    val moved = packWatch(posting[last], slot)
+    if (atoms.watchPositions.containsKey(moved)) atoms.watchPositions.put(moved, position)
+}
+
+private const val SCANNED_ATOM_POSTING = 16

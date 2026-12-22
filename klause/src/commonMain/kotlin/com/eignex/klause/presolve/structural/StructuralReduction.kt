@@ -7,8 +7,11 @@ import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
+import com.eignex.klause.factor.global.BinPacking
 import com.eignex.klause.factor.global.ReifiedNValue
 import com.eignex.klause.factor.scheduling.ReifiedCumulative
+import com.eignex.klause.factor.table.ConflictTable
+import com.eignex.klause.factor.table.SparseRegular
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FactorReduction
 import com.eignex.klause.ir.IntDomain
@@ -142,6 +145,27 @@ internal object StructuralReduction {
                     when (ReifiedGlobalExpansion.expandOnMatrix(matrix, slot, target, scan)) {
                         ReifiedGlobalExpansion.Outcome.EXPANDED -> changed = true
                         ReifiedGlobalExpansion.Outcome.INTERRUPTED -> {
+                            interrupted = true
+                            break@slotLoop
+                        }
+                    }
+                    continue
+                }
+                if (target is BinPacking || target is ConflictTable || target is SparseRegular) {
+                    when (CompactFactorExpansion.expandOnMatrix(matrix, slot, target, scan)) {
+                        CompactFactorExpansion.Outcome.EXPANDED -> {
+                            changed = true
+                            if (matrix.infeasible) {
+                                matrix.syncCursor(cursor)
+                                return@use StructuralReductionResult(
+                                    changed = true,
+                                    infeasible = true,
+                                    interrupted = false,
+                                )
+                            }
+                        }
+                        CompactFactorExpansion.Outcome.SKIPPED -> Unit
+                        CompactFactorExpansion.Outcome.INTERRUPTED -> {
                             interrupted = true
                             break@slotLoop
                         }

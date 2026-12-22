@@ -94,6 +94,9 @@ internal class NativeSatState(
     // Every literal in `boolPinOrder[0, bcpHead)` is propagated; backtrack truncates it to the trail size.
     var bcpHead = 0
 
+    // A minimization's incumbent cutoff, held for the session once installed; it runs whenever BCP drains.
+    internal var objectiveCutoff: NativeObjectiveCutoff? = null
+
     private var retiredRootSources: IntHashSet? = null
 
     private fun isRetired(handle: Int): Boolean = if (handle < baseCount) {
@@ -459,6 +462,7 @@ internal class NativeSatState(
         }
         state.work += learnedPayloads.admissionWork(lits.size, ownedLiterals)
         learnedPayloads.add(lits, ownedLiterals)
+        state.checkBindingCurrent()
         state.work += metadata.admissionWork
         check(state.nextLearnedAdmissionKey < Long.MAX_VALUE)
         metadata.add(lbd, permanent, origin, state.nextLearnedAdmissionKey++)
@@ -484,6 +488,7 @@ internal class NativeSatState(
             if (metadata[index, NativeLearnedMetadata.STAGES] and 1 == 0) sample.retain(protected, index)
         }
         val protectedRows = protected.size > 0 || permanentCount > 0
+        objectiveCutoff?.sharingMemory(sample)
         capRanking.sharingMemory(sample, protectedRows)
         defaultCapIndex?.sharingMemory(sample, protectedRows)
         sample.ownedReferences(this, 1L, protectedRows)
@@ -824,6 +829,11 @@ internal class NativeSatState(
             metadata[index, NativeLearnedMetadata.BOOL_REASONS] > 0 ||
             metadata[index, NativeLearnedMetadata.STAGES] and 2 != 0
         ) return LearnedRetirementResult(LearnedRetirementStatus.ProtectedFloor)
+        retireRow(index, budget)
+        return LearnedRetirementResult(LearnedRetirementStatus.Retired, payloadReleased = true)
+    }
+
+    private fun retireRow(index: Int, budget: ReclamationPreparation) {
         val owner = defaultCapIndex
         if (owner?.hasIndexedRows == true) owner.prepareUntrackedRetirement(retiredCount + 1, budget)
         budget.visit(40L + (owner?.retiredHandleInvalidationWork(index) ?: 0L))
@@ -838,7 +848,55 @@ internal class NativeSatState(
         val capIndex = defaultCapIndex
         if (capIndex?.hasIndexedRows == false) defaultCapIndex = null
         else capIndex?.invalidateRetiredHandle(index)
-        return LearnedRetirementResult(LearnedRetirementStatus.Retired, payloadReleased = true)
+    }
+
+    // Learned index of the first row admitted under the binding in force, or -1 outside one. [forget] keeps it on the
+    // first surviving row admitted under the binding.
+    private var bindingFloor = -1
+
+    internal fun beginBindingScope() {
+        check(bindingFloor < 0)
+        bindingFloor = learnedCount
+    }
+
+    // Retires every own derivation admitted under the binding, units and rows awaiting a recheck included. The caller
+    // has retracted every level at which one of them could be a reason.
+    internal fun endBindingScope() {
+        val floor = bindingFloor
+        if (floor < 0) return
+        bindingFloor = -1
+        val budget = ReclamationPreparation(Long.MAX_VALUE, Long.MAX_VALUE, { false }) { state.work += it }
+        var units = false
+        withOwnershipBudget(budget) {
+            var index = learnedCount - 1
+            while (index >= floor) {
+                state.work++
+                if (!retiredOf(index) && metadata[index, NativeLearnedMetadata.PERMANENT] == 0 &&
+                    metadata[index, NativeLearnedMetadata.ORIGIN] == OWN_ORIGIN
+                ) {
+                    check(metadata[index, NativeLearnedMetadata.BOOL_REASONS] == 0)
+                    if (literalCountOf(index) == 1) units = true
+                    retireRow(index, budget)
+                }
+                index--
+            }
+        }
+        if (units) {
+            var kept = 0
+            for (i in 0 until learnedUnits.size) {
+                state.work++
+                if (!isRetired(learnedUnits[i])) learnedUnits[kept++] = learnedUnits[i]
+            }
+            learnedUnits.truncateTo(kept)
+        }
+        var pending = 0
+        for (i in recheckHead until rechecks.size) {
+            state.work++
+            if (!isRetired(rechecks[i])) rechecks[pending++] = rechecks[i]
+        }
+        rechecks.truncateTo(pending)
+        recheckHead = 0
+        unitsPending = learnedUnits.size > 0
     }
 
     internal fun capWindowStatistics(): Map<String, Long> = buildMap {
@@ -952,12 +1010,16 @@ internal class NativeSatState(
         state.work += learnedCount
         var survivors = 0
         var retiredSurvivors = false
+        var floorSurvivors = -1
         for (i in 0 until learnedCount) {
             state.work++
+            if (i == bindingFloor) floorSurvivors = survivors
             remap[i] = if (retained[i]) survivors++ else -1
             if (retained[i] && retiredOf(i)) retiredSurvivors = true
         }
         if (survivors == learnedCount) return
+        if (bindingFloor >= learnedCount) floorSurvivors = survivors
+        if (bindingFloor >= 0) bindingFloor = floorSurvivors
         state.work += state.selectedRetirements.remapWork
         state.selectedRetirements.remap(remap)
 
@@ -1078,6 +1140,7 @@ internal class NativeSatState(
     fun onRetraction() {
         unitsPending = learnedUnits.size > 0
         pendingConflict = false
+        objectiveCutoff?.retract()
     }
 
     fun recheckAfterUndo(fid: Int) {
@@ -1176,21 +1239,27 @@ internal class NativeSatState(
         var fireCount = 0
         val trail = state.boolPinOrder
         val truthPage = boolTruth.borrowContiguous()
-        while (bcpHead < trail.size) {
-            if (pollable) {
-                val due = polling?.due(1) ?: ((fireCount and CANCEL_POLL_MASK) == 0)
-                if (due && cancellation()) {
-                    state.runCancelled = true
-                    return null
+        while (true) {
+            while (bcpHead < trail.size) {
+                if (pollable) {
+                    val due = polling?.due(1) ?: ((fireCount and CANCEL_POLL_MASK) == 0)
+                    if (due && cancellation()) {
+                        state.runCancelled = true
+                        return null
+                    }
+                    fireCount++
                 }
-                fireCount++
+                val v = trail[bcpHead]
+                bcpHead++
+                val falseLit = Lit.make(v, !state.boolValueAt(v))
+                if (!propagateFalse(falseLit, truthPage)) return state.conflictLevels
             }
-            val v = trail[bcpHead]
-            bcpHead++
-            val falseLit = Lit.make(v, !state.boolValueAt(v))
-            if (!propagateFalse(falseLit, truthPage)) return state.conflictLevels
+            // The cutoff checks each clause fixpoint, so its conflicts surface on the level that caused them, and
+            // the terms it pins feed BCP again.
+            val cutoff = objectiveCutoff ?: return null
+            if (!cutoff.propagate(cancellation)) return if (state.runCancelled) null else state.conflictLevels
+            if (bcpHead == trail.size) return null
         }
-        return null
     }
 
     // Returns false on conflict.

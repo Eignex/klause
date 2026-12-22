@@ -20,7 +20,6 @@ import com.eignex.lab.bench.BenchRequest
 import com.github.luben.zstd.ZstdOutputStreamNoFinalizer
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.params.ParameterizedTest
-import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -32,6 +31,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class IndexedPlanningTest {
@@ -68,8 +68,8 @@ class IndexedPlanningTest {
     )
 
     @ParameterizedTest
-    @CsvSource("model,CORPUS", "model:part,SOURCE")
-    fun `planning identifies decoded corpus bytes across zstd encodings`(name: String, root: BenchInputRoot) =
+    @ValueSource(strings = ["model", "model:part"])
+    fun `planning identifies decoded corpus bytes across zstd encodings`(name: String) =
         withCache { cache ->
             val workspace = File(cache, "workspace").apply { mkdir() }
             val suite = Catalog.dynamicSuites.first { it.id == "smtlib-qflra" }
@@ -98,13 +98,12 @@ class IndexedPlanningTest {
                 val different = plan(changed, checksum = true)
 
                 val digest = sha256(original)
-                val expectedPath = if (root == BenchInputRoot.CORPUS) "${archive.collection.id}/$relative" else
-                    "klause-bench/build/lab-inputs/$digest/input-model_part.smt2"
-                assertEquals(BenchInput(expectedPath, root, "model", digest), first)
+                val expectedPath = if (':' !in name) "${archive.collection.id}/$relative" else
+                    ".portable/$digest/input-model_part.smt2"
+                assertEquals(BenchInput(expectedPath, BenchInputRoot.CORPUS, "model", digest), first)
                 assertEquals(first, second)
                 assertEquals(sha256(changed), different.sha256)
-                val inputRoot = if (root == BenchInputRoot.CORPUS) cache else workspace
-                val plain = File(inputRoot, different.path)
+                val plain = File(cache, different.path)
                 assertEquals(changed, plain.readText())
                 assertEquals(changed, CorpusFiles.readText(File("${plain.path}.zst")))
             } finally {
@@ -261,6 +260,76 @@ class IndexedPlanningTest {
 
         assertEquals(expected, inputs.single())
         assertFalse(File(cache, collection.id).exists())
+    }
+
+    @Test
+    fun `nonportable committed corpus inputs plan offline identically to materialized staging`() = withCache { cache ->
+        val materialized = File(cache, "materialized")
+        val tree = File(materialized, collection.id)
+        val samples = mapOf(
+            "set/family-a/normalized-ppp:1,3-13,19.cnf" to "p cnf 1 1\n1 0\n",
+            "set/dir:one/model.cnf" to "p cnf 1 1\n-1 0\n",
+        )
+        for ((rel, text) in samples) {
+            val plain = File(tree, rel).apply {
+                parentFile.mkdirs()
+                writeText(text)
+            }
+            CorpusFiles.compress(plain)
+        }
+        val workspace = File(cache, "workspace")
+        CommittedCorpusIndexes.write(CommittedCorpusIndexes.fromSources(collection.id, tree), workspace)
+        val saved = System.getProperty("klause.workspace.root")
+        try {
+            System.setProperty("klause.workspace.root", workspace.path)
+            val fresh = File(cache, "fresh")
+            val declared = planned(fresh, declared = true)
+            assertFalse(File(fresh, collection.id).exists(), "nonportable indexed inputs must not fetch corpus bytes")
+
+            val actual = planned(materialized, declared = false)
+
+            assertEquals(declared, actual)
+            assertTrue(declared.all { it.root == BenchInputRoot.CORPUS && ':' !in it.path })
+            assertEquals(
+                setOf(
+                    ".portable/${sha256(samples.getValue("set/family-a/normalized-ppp:1,3-13,19.cnf"))}/" +
+                        "input-normalized-ppp_1_3-13_19.cnf",
+                    ".portable/${sha256(samples.getValue("set/dir:one/model.cnf"))}/input-model.cnf",
+                ),
+                declared.map { it.path }.toSet(),
+            )
+            for (input in actual) {
+                assertTrue(File(materialized, input.path).isFile)
+                assertTrue(File(materialized, "${input.path}.zst").isFile)
+            }
+        } finally {
+            if (saved == null) System.clearProperty("klause.workspace.root")
+            else System.setProperty("klause.workspace.root", saved)
+        }
+    }
+
+    @Test
+    fun `committed OPB selections declare nonportable members offline without fetching`() = withCache { cache ->
+        withProperties(cache, declared = true) {
+            val pbComp = Catalog.uncapped("pb-comp").problems
+            val nonportable = pbComp.filter { ':' in it.name }
+            assertTrue(nonportable.isNotEmpty())
+            val sample = nonportable.take(2) +
+                Catalog.uncapped("pb-comp-wbo").problems.first() +
+                Catalog.uncapped("pb07-opb").problems.first() +
+                Catalog.uncapped("pb-comp-2025").problems.first()
+
+            for (ref in sample) {
+                val inputs = assertNotNull(LabInputs.indexed(ref), "expected offline declared input for ${ref.name}")
+                val model = inputs.single()
+                assertEquals(BenchInputRoot.CORPUS, model.root)
+                assertNotNull(model.sha256)
+                assertFalse(':' in model.path)
+            }
+            assertFalse(File(cache, "pb-comp-2024").exists())
+            assertFalse(File(cache, "pb-comp-2025").exists())
+            assertFalse(File(cache, "pb07-other").exists())
+        }
     }
 
     @Test

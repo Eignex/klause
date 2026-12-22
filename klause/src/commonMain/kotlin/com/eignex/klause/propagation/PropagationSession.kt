@@ -19,6 +19,7 @@ import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.numbers.BIG_ZERO
+import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.minus
@@ -168,8 +169,6 @@ class PropagationSession private constructor(
         val level: Int,
         val levelStamp: Long,
         val root: Int,
-        val rootStamp: Long,
-        val assertionRevision: Long,
     )
 
     internal fun premiseOrigin(root: Int): PremiseOrigin? {
@@ -180,26 +179,24 @@ class PropagationSession private constructor(
             mark.pinOrderSize != native.boolPinOrder.size
         ) return null
         val level = levelTop - 1
-        return PremiseOrigin(mark.undoSize, level, levelStamp[level], root, levelStamp[root], assertionRevision)
+        return PremiseOrigin(mark.undoSize, level, levelStamp[level], root)
     }
 
+    // The journal below a live level only grows: a later mark of the same level extends it past the origin, and
+    // rewinding below the origin pops its level. The stamp renews on push, so a retained stamp proves the prefix up
+    // to the origin unchanged, and with it the root beneath.
     internal fun premiseState(origin: PremiseOrigin): PropagationState? = retainedState?.takeIf {
-        origin.level < levelTop && levelStamp[origin.level] == origin.levelStamp &&
-            levelStamp[origin.root] == origin.rootStamp && origin.assertionRevision == assertionRevision &&
-            origin.position <= it.undoTop
-    }
-
-    private fun setLevelMark(level: Int, mark: PropagationState.LevelMark) {
-        levelStates[level] = mark
-        levelStamp[level] = ++nextLevelStamp
+        origin.level < levelTop && levelStamp[origin.level] == origin.levelStamp && origin.position <= it.undoTop
     }
 
     private fun levelPush(m: PropagationState.LevelMark) {
+        state.checkBindingCurrent()
         if (levelTop == levelStates.size) {
             levelStates = levelStates.copyOf(levelStates.size * 2)
             levelStamp = levelStamp.copyOf(levelStates.size)
         }
-        setLevelMark(levelTop++, m)
+        levelStates[levelTop] = m
+        levelStamp[levelTop++] = ++nextLevelStamp
     }
     private fun levelPop() {
         levelTop--
@@ -223,7 +220,6 @@ class PropagationSession private constructor(
     private val trail: IntArrayList = IntArrayList()
     private var seededRestrictions: DeducedRestrictions = DeducedRestrictions.None
     private var scopedLearnedAssertion = false
-    private var assertionRevision = 0L
 
     private fun decisionBoolPin(variable: Int): Int {
         val native = nativeBoolPins
@@ -238,7 +234,6 @@ class PropagationSession private constructor(
 
     private fun recordScopedAssertion() {
         scopedLearnedAssertion = true
-        assertionRevision++
     }
 
     private var scopeNextIntegerRow = false
@@ -263,7 +258,7 @@ class PropagationSession private constructor(
         val conflict = state.inprocessingFixpoint(-1, cancellation)
         if (conflict != null) bakedUnsat = PropagationResult.Unsat(conflictLevels = conflict)
         inprocessingRootPending = state.runCancelled
-        if (!inprocessingRootPending) setLevelMark(levelTop - 1, state.mark())
+        if (!inprocessingRootPending) levelStates[levelTop - 1] = state.mark()
         true
     }
 
@@ -342,14 +337,14 @@ class PropagationSession private constructor(
         if (conflict != null) {
             return@withRequiredInprocessingCancellation revertAndUnsat(conflict).also { bakedUnsat = it }
         }
-        if (!inprocessingRootPending) setLevelMark(levelTop - 1, state.mark())
+        if (!inprocessingRootPending) levelStates[levelTop - 1] = state.mark()
         if (inprocessingRootPending) PropagationResult.Implied.EMPTY else impliedSince(base)
     }
 
     internal fun markRootUnsat() {
         check(canSimplifyRoot)
         bakedUnsat = PropagationResult.Unsat(conflictLevels = emptyIntArray())
-        setLevelMark(levelTop - 1, state.mark())
+        levelStates[levelTop - 1] = state.mark()
     }
 
     internal val attachedParityCount: Int get() = state.attachedParities?.size ?: 0
@@ -364,7 +359,7 @@ class PropagationSession private constructor(
             if (conflict != null) {
                 return@withRequiredInprocessingCancellation revertAndUnsat(conflict).also { bakedUnsat = it }
             }
-            if (!inprocessingRootPending) setLevelMark(levelTop - 1, state.mark())
+            if (!inprocessingRootPending) levelStates[levelTop - 1] = state.mark()
             if (inprocessingRootPending) PropagationResult.Implied.EMPTY else impliedSince(base)
         }
 
@@ -720,7 +715,7 @@ class PropagationSession private constructor(
             mark = marks.next()
             if (mark == null) yield(null)
         }
-        setLevelMark(levelTop - 1, mark)
+        levelStates[levelTop - 1] = mark
         yield(impliedSince(base))
     }.iterator()
 
@@ -812,6 +807,7 @@ class PropagationSession private constructor(
             state.work += 8L
             state.selectedRetirements.resetScope()
         }
+        if (state.bindingLearnedFloor >= 0) state.bindingStale = true
         state.undoTo(requireNotNull(levelStates[0]))
         if (levelTop > 1) levelTruncateAfterRoot()
         clearPins()
@@ -1148,10 +1144,6 @@ class PropagationSession private constructor(
         scopeNextIntegerRow = enabled
     }
 
-    internal fun configureMixedIntegerBlockFastPath(enabled: Boolean) {
-        state.mixedIntegerBlockFastPath = enabled
-    }
-
     /** Enable exact mandatory integer-row learning for subsequent finite conflicts. */
     fun enableIntegerRowLearning() {
         check(!state.incremental)
@@ -1245,7 +1237,7 @@ class PropagationSession private constructor(
         // the next failed pin's revert rewinds them while the constraint stays registered, and search can
         // re-derive the same conflict forever.
         if (state.runCancelled) return PropagationResult.Implied.EMPTY
-        setLevelMark(levelTop - 1, state.mark())
+        levelStates[levelTop - 1] = state.mark()
         return impliedSince(base)
     }
 
@@ -1257,6 +1249,67 @@ class PropagationSession private constructor(
     fun assertObjectiveBound(v: Int, bound: Long, atMost: Boolean): PropagationResult {
         val atom = if (atMost) state.atomVarLe(v, bound) else state.atomVarGe(v, bound)
         return addLearnedClause(Clause(intArrayOf(Lit.make(atom, true))), lbd = 1, permanent = true)
+    }
+
+    private var objectiveCutoff: ObjectiveCutoffPropagator? = null
+    private var objectiveCutoffFactor = -1
+
+    // Registered before search, ahead of every learned object, and bound only by [tightenObjectiveCutoff]. Every
+    // nonzero term must name a variable of this problem: a row over part of the objective would cut off improvements.
+    // The native lane, whose models have no integer variables, holds it in its engine beside the clauses.
+    internal fun holdObjectiveCutoff(boolWeights: LongArray, intCoefficients: LongArray) {
+        val native = state.nativeEngine
+        check(objectiveCutoff == null && native?.objectiveCutoff == null && decisionLevel == 0)
+        val bools = boolWeights.indices.filter { boolWeights[it] != 0L }
+        val ints = intCoefficients.indices.filter { intCoefficients[it] != 0L }
+        require(bools.all { it < problem.numBoolVars } && ints.all { it < problem.numIntVars }) {
+            "an objective cutoff row must cover every objective term"
+        }
+        if (native != null) {
+            val terms = CutoffBoolTerms(bools.toIntArray(), LongArray(bools.size) { boolWeights[bools[it]] })
+            native.objectiveCutoff = NativeObjectiveCutoff(state, terms, boolWeights)
+            return
+        }
+        val row = ObjectiveCutoffPropagator(
+            bools.toIntArray(), LongArray(bools.size) { boolWeights[bools[it]] },
+            ints.toIntArray(), LongArray(ints.size) { intCoefficients[ints[it]] },
+        )
+        objectiveCutoffFactor = state.addObjectiveCutoff(row)
+        objectiveCutoff = row
+    }
+
+    /**
+     * Tighten the held objective cutoff to `activity ≤ bound` at the search root, which assumptions may place above
+     * level 0, and propagate it there; a bound no tighter than the one in force keeps that bound and propagates the row
+     * again, so every root the search re-establishes holds the row's fixpoint. The deductions join the current level's
+     * baseline. Returns [PropagationResult.Unsat] when the bound empties that level, and null when cancellation cut
+     * the fixpoint: the level then returns to its state before the call with [fixpointCancelled] clear, and the row
+     * keeps the bound, which stays sound, until a later call propagates it.
+     */
+    internal fun tightenObjectiveCutoff(bound: BigInt): PropagationResult? {
+        val native = state.nativeEngine?.objectiveCutoff
+        val row = objectiveCutoff
+        check(row != null || native != null) { "no objective cutoff is held" }
+        bakedUnsat?.let { return it }
+        val first = row != null && row.bound == null
+        if (row?.tighten(bound) ?: checkNotNull(native).tighten(bound)) recordScopedAssertion()
+        state.finiteWork.cancellation = cancellation
+        val base = state.undoTop
+        val before = state.mark()
+        if (first) state.subscribeObjectiveCutoff(checkNotNull(row), objectiveCutoffFactor)
+        val conflict = state.runToFixpoint(allFactors = false, initialFactor = objectiveCutoffFactor,
+            cancellation = cancellation)
+        if (conflict != null) return revertAndUnsat(conflict)
+        if (state.runCancelled) {
+            state.deferUnfiredAttachments()
+            state.undoTo(before)
+            state.runCancelled = false
+            return null
+        }
+        levelStates[levelTop - 1] = state.mark()
+        // After the row's run at a binding's conditioned root, so the terms that run fixed fold too.
+        if (bindingInForce) row?.bindResidual(state)
+        return impliedSince(base)
     }
 
     /**
@@ -1284,8 +1337,20 @@ class PropagationSession private constructor(
     fun implyIntAtMostWithReason(v: Int, hi: Long, reason: IntArray): PropagationResult =
         implyAtCurrentLevel { state.tightenIntMax(v, hi, reason) }
 
+    // Like the eager reason variants, but the reason stays a [PremiseList] payload until analysis reads it.
+    internal fun implyIntAtMostWithPremises(v: Int, hi: Long, premises: IntArray): PropagationResult =
+        implyAtCurrentLevel { state.tightenIntMax(v, hi, state.premiseReason(premises)) }
+
+    internal fun implyIntAtLeastWithPremises(v: Int, lo: Long, premises: IntArray): PropagationResult =
+        implyAtCurrentLevel { state.tightenIntMin(v, lo, state.premiseReason(premises)) }
+
+    internal fun implyBoolWithPremises(v: Int, value: Boolean, premises: IntArray): PropagationResult =
+        implyAtCurrentLevel { state.pinBool(v, value, state.premiseReason(premises)) }
+
+    internal fun premiseLiterals(premises: IntArray): IntArray = state.premiseLiterals(premises)
+
     private fun implyAtCurrentLevel(apply: () -> Boolean): PropagationResult {
-        if (decisionLevel == 0) recordScopedAssertion() else assertionRevision++
+        if (decisionLevel == 0) recordScopedAssertion()
         bakedUnsat?.let { return it }
         val base = state.undoTop
         state.currentFactor = -1
@@ -1300,7 +1365,7 @@ class PropagationSession private constructor(
         // Fold into the current level's baseline so a later same-level revert keeps it, and so
         // popLast of this level — and only this level — discards it. Mirrors addLearnedClause.
         if (state.runCancelled) return PropagationResult.Implied.EMPTY
-        setLevelMark(levelTop - 1, state.mark())
+        levelStates[levelTop - 1] = state.mark()
         return impliedSince(base)
     }
 
@@ -1324,8 +1389,30 @@ class PropagationSession private constructor(
         return published
     }
 
+    // A general store whose retired slots outnumber its live rows, at a quiescent session root. Compaction there frees
+    // at least half the slots, so funding it whole costs work in proportion to the slots it frees plus one pass over
+    // the model's watch lists and reasons, and that pass recurs only after as many retirements as there are live rows.
+    internal val learnedCompactionDue: Boolean
+        get() {
+            val state = retainedState ?: return false
+            if (state.nativeEngine != null || state.incremental) return false
+            val live = state.learned.activeCount
+            return state.learned.size - live > live && decisionLevel == 0 && !fixpointCancelled &&
+                !inprocessingRootPending && !state.rootFixpointPending && state.pendingFiniteMutation == null &&
+                !state.factorQueue.pending && state.dirtyBools.isEmpty() && state.dirtyInts.isEmpty() &&
+                state.atoms.dirtyFactors.isEmpty()
+        }
+
     internal val activeLearnedClauseCount: Int
         get() = retainedState?.let { it.nativeEngine?.activeCount ?: it.learned.activeCount } ?: 0
+
+    // The rows a cap counts: native counts every active clause, the general store only rows that may retire.
+    internal val reducibleLearnedClauseCount: Int
+        get() = retainedState?.let { state ->
+            state.nativeEngine?.activeCount ?: state.learned.let {
+                it.activeCount - it.permanentClauseCount - it.permanentArithmeticCount
+            }
+        } ?: 0
 
     internal val learnedRetirementGeneration: Long
         get() = retainedState?.selectedRetirements?.generation ?: -1L
@@ -1429,6 +1516,47 @@ class PropagationSession private constructor(
     internal val nativeCapContinuationHeap: Long get() = state.nativeEngine?.capContinuationHeap ?: 0L
     internal val nativeCapContinuationOperation: Long get() = state.nativeEngine?.capContinuationOperation ?: 0L
 
+    internal val generalCapWindowPending: Boolean
+        get() = retainedState?.let { it.nativeEngine == null && it.learned.capRanking.hasPending } == true
+    internal val generalCapPasses: Long
+        get() = retainedState?.takeIf { it.nativeEngine == null }?.learned?.capRanking?.passes ?: 0L
+
+    // Changes whenever a general window step moves its cursor, heap or pending operation.
+    internal val generalCapPosition: Triple<Long, Long, Long>?
+        get() = retainedState?.takeIf { it.nativeEngine == null }?.learned?.capRanking?.let {
+            Triple(it.continuationCursor, it.continuationHeap, it.continuationOperation)
+        }
+
+    /** Admission keys issued so far; each learned row takes the next one, so this counts admissions. */
+    internal val learnedAdmissions: Long get() = retainedState?.nextLearnedAdmissionKey ?: 0L
+
+    /** Admission key bound below which every own row was offered to the last glue export. */
+    internal val exportedLearnedAdmissions: Long get() = retainedState?.exportedLearnedAdmissions ?: 0L
+
+    internal fun learnedClauseAdmission(learnedIndex: Int): Long = state.learned.store.admission(learnedIndex)
+
+    /**
+     * Run the handle-preserving retired-row cleanup: integer-row cache entries, metadata pages and retired watch
+     * postings. It renumbers nothing, so it is valid at any decision level. True when nothing retired remains to clean.
+     */
+    internal fun sweepRetiredLearned(
+        maxWork: Long,
+        maxScratchBytes: Long,
+        cancelled: () -> Boolean,
+        polling: StopPolling? = null,
+    ): LearnedSweep {
+        val owner = retainedState ?: return LearnedSweep.Done
+        if (owner.nativeEngine != null || fixpointCancelled || inprocessingRootPending) return LearnedSweep.Stalled
+        val budget = ReclamationPreparation(maxWork, maxScratchBytes, cleanupCancellation(cancelled, polling)) {
+            owner.work += it
+        }
+        return when {
+            owner.sweepRetiredLearnedMemory(budget) -> LearnedSweep.Done
+            budget.progressed -> LearnedSweep.Advanced
+            else -> LearnedSweep.Stalled
+        }
+    }
+
     internal fun maintainCapWindow(
         cap: Int,
         maxWork: Long,
@@ -1437,14 +1565,19 @@ class PropagationSession private constructor(
         canDrop: (Int) -> Boolean = { true },
         nativePolicy: NativeCapConfiguration? = null,
         polling: StopPolling? = null,
+        references: LearnedReferenceScope? = null,
+        retiredPerMille: Int = 0,
         keep: (Int) -> Boolean,
     ): Int {
-        if (retainedState == null || decisionLevel != 0 || fixpointCancelled || isUnsatAtRoot ||
-            inprocessingRootPending
+        // The general policy protects every row a current or saved reason names, at any level; native protection
+        // covers root reasons only.
+        if (retainedState == null || (decisionLevel != 0 && state.nativeEngine != null) || fixpointCancelled ||
+            isUnsatAtRoot || inprocessingRootPending
         ) return 0
         val polled = cleanupCancellation(cancelled, polling)
         val retired = state.nativeEngine?.maintainCapWindow(cap, maxWork, maxScratchBytes, polled, canDrop, keep,
-            nativePolicy) ?: state.maintainGeneralCapWindow(cap, maxWork, maxScratchBytes, polled, canDrop, keep)
+            nativePolicy) ?: state.maintainGeneralCapWindow(cap, maxWork, maxScratchBytes, polled, canDrop, keep,
+            references, retiredPerMille)
         if (retired > 0) learnedClauseRevision++
         return retired
     }
@@ -1468,6 +1601,19 @@ class PropagationSession private constructor(
 
     internal fun analyzeConflictClause(conflictClause: IntArray): ConflictAnalyzer.AnalysisResult =
         state.conflictAnalyzer.analyzeConflictClause(conflictClause)
+
+    // Whether every literal of a false clause is false at level 0, so the clause refutes the root itself; analysis
+    // learns nothing from such a clause.
+    internal fun refutesRoot(clause: IntArray): Boolean {
+        val bools = problem.numBoolVars
+        for (literal in clause) {
+            val variable = Lit.variable(literal)
+            val level = if (variable < bools) state.booleanReasons.levelAt(variable)
+            else state.atomLevelForConflict(state.atomIdOf(variable))
+            if (level > 0) return false
+        }
+        return true
+    }
 
     /** True when this session runs the native-SAT lane; its learned clauses live in the arena store,
      *  not the general database, so clause-database introspection routes differently. */
@@ -1605,12 +1751,10 @@ class PropagationSession private constructor(
             else mapOf("coreQueryLearningConsumed" to it.learned.retainedQueryUses)) + conflictAccounting(it)
         if (it.integerRowLearning) counts + IntegerLearningDecline.entries.associate { cause ->
             cause.key to it.integerRowDeclines[cause.ordinal]
-        } + mapOf(
+        } + integerDeclineCauses(it) + mapOf(
             "learningIntegerUnusable" to it.integerRowsUnusable,
             "learningIntegerSessions" to 1L,
             "learningIntegerDerived" to it.integerRowsDerived,
-            "learningIntegerModelBlockSkips" to it.integerRowModelBlockSkips,
-            "learningIntegerMixedModelBlockSkips" to it.integerRowMixedModelBlockSkips,
             "learningIntegerProbeSkips" to it.integerRowProbeSkips,
             "learningIntegerAdmissionDeclined" to it.integerRowAdmissionsDeclined,
             "learningIntegerAdmitted" to counts.getOrElse("learningIntegerAdmitted") { 0L },
@@ -1629,14 +1773,24 @@ class PropagationSession private constructor(
         ) else counts
     } ?: retiredLifecycle
 
+    // Splits of learningIntegerDeclineNoQualifiedEndpoint and learningIntegerUnusable; zero counts are omitted.
+    private fun integerDeclineCauses(state: PropagationState): Map<String, Long> = buildMap {
+        for (cause in IntegerEndpointDecline.entries) {
+            put(cause.key, state.integerEndpointDeclines[cause.ordinal])
+            put(cause.presentKey, state.integerEndpointPresent[cause.ordinal])
+        }
+        put("learningIntegerEndpointAfterPivot", state.integerEndpointDeclinesAfterPivot)
+        put("learningIntegerEndpointAfterUnasserted", state.integerEndpointDeclinesAfterUnasserted)
+        put("learningIntegerEndpointAfterDuplicate", state.integerEndpointDeclinesAfterDuplicate)
+        for (cause in IntegerRowUnusable.entries) put(cause.key, state.integerRowsUnusableBy[cause.ordinal])
+    }.filterValues { it != 0L }
+
     // Zero counts are omitted, so sessions that never analyse a conflict report no extra keys.
     private fun conflictAccounting(state: PropagationState): Map<String, Long> = mapOf(
         "learningAnalysisArithmeticSeeds" to state.analysisArithmeticSeeds,
         "learningAnalysisFactorSeeds" to state.analysisFactorSeeds,
         "learningAnalysisClauseSeeds" to state.analysisClauseSeeds,
         "learningAnalysisDecisionSeeds" to state.analysisDecisionSeeds,
-        "learningModelBlockDiscards" to state.modelBlockDiscards,
-        "learningModelBlockBackjumpDiscards" to state.modelBlockBackjumpDiscards,
         "learningPbAttempted" to state.pbDerivationsAttempted,
         "learningPbDerived" to state.pbDerivations,
         "learningPbDeclinedFailed" to state.pbDeclinesFailed,
@@ -1679,7 +1833,9 @@ class PropagationSession private constructor(
         maxVisits: Int,
         cancellation: ExecutionControl,
     ): List<RetainedBooleanClause> {
-        if (scopedLearnedAssertion || !seededRestrictions.isEmpty || fixpointCancelled) return emptyList()
+        if (scopedLearnedAssertion || bindingInForce || !seededRestrictions.isEmpty || fixpointCancelled) {
+            return emptyList()
+        }
         val count = learnedClauseCount
         if (count == 0) return emptyList()
         val retained = ArrayList<RetainedBooleanClause>()
@@ -1734,6 +1890,24 @@ class PropagationSession private constructor(
     fun exportGlueClauses(maxLbd: Int, maxLen: Int, skipPermanent: Boolean = false): List<SharedClause> =
         checkNotNull(exportGlueClausesBounded(maxLbd, maxLen, skipPermanent) { false })
 
+    // Set by a search whose learning rests on a bound no peer shares, such as a repair's objective cutoff row.
+    internal var withholdsExports = false
+
+    // True while a repair binding conditions what this session learns.
+    internal val bindingInForce: Boolean get() = state.bindingLearnedFloor >= 0
+
+    // Conditions later learning on the binding whose top is native level `top`.
+    internal fun beginBindingScope(top: Int) = state.beginBindingScope(top)
+
+    // Retires everything learned under the binding, once every level a scoped row could explain is retracted.
+    internal fun endBindingScope() {
+        objectiveCutoff?.restoreFullRow()
+        state.endBindingScope()
+    }
+
+    // `literals` conditioned on the binding in force, or null when the binding satisfies them.
+    internal fun bindingScopedClause(literals: IntArray): IntArray? = state.bindingScopedClause(literals)
+
     internal fun exportGlueClausesBounded(
         maxLbd: Int,
         maxLen: Int,
@@ -1742,6 +1916,7 @@ class PropagationSession private constructor(
         cancelled: () -> Boolean,
     ): List<SharedClause>? {
         val out = ArrayList<SharedClause>()
+        if (withholdsExports) return out
         var tokens = LongArray(0)
         for (i in 0 until learnedClauseCount) {
             if (cancelled()) return null
@@ -1780,7 +1955,9 @@ class PropagationSession private constructor(
                 SharedClause(exported, emptyLongArray(), lbd, key)
             } else asSharedClause(exported, lbd, key))
         }
-        return out.takeUnless { cancelled() }
+        if (cancelled()) return null
+        state.exportedLearnedAdmissions = state.nextLearnedAdmissionKey
+        return out
     }
 
     // Also publishes globally valid nogoods (LP Farkas certificates) outside the glue filter.
@@ -1949,6 +2126,7 @@ class PropagationSession private constructor(
         require(level in 0..trail.size) {
             "popToLevel($level): out of range [0, ${trail.size}]"
         }
+        if (state.bindingLearnedFloor >= 0 && level < state.bindingTop) state.bindingStale = true
         while (trail.size > level) {
             val e = trail[trail.size - 1]
             trail.removeAtSwap(trail.size - 1)

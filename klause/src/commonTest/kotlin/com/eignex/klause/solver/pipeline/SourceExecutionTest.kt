@@ -297,11 +297,12 @@ class SourceExecutionTest {
 
     @Test
     fun `finite optimization should retain native interruption after another invocation completes`() {
-        val source = Problem(2, 0, emptyArray(), arrayOf(Clause(
-            intArrayOf(Lit.make(0, true), Lit.make(1, true)),
-        )))
+        val source = Problem(4, 0, emptyArray(), arrayOf(
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+            Clause(intArrayOf(Lit.make(2, true), Lit.make(3, true))),
+        ))
         val attachment = SourceAttachment(source)
-        val objective = LinearObjective(boolWeights = longArrayOf(1, 2), constant = 7)
+        val objective = LinearObjective(boolWeights = longArrayOf(1, 1, 1, 1), constant = 7)
         val stopped = SourceSetup.prepare(SourceSetupRequest(
             attachment, ExecutionOperation.OPTIMIZE, FiniteEngine.BACKTRACK, objective,
         ))
@@ -312,7 +313,7 @@ class SourceExecutionTest {
         val first = assertIs<SourceExecutionResult.Finite>(SourceSetup.execute(SourceExecutionRequest(
             stopped, finiteRequest = { shape ->
                 FiniteSolveRequest(shape, SourceFiniteControls.Backtrack(
-                    BacktrackParams(maxDecisions = 2L, nativeSat = false),
+                    BacktrackParams(maxDecisions = 3L, nativeSat = false, randomSeed = 0L),
                 ))
             },
         )))

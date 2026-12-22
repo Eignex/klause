@@ -138,6 +138,50 @@ class ClauseDbTest {
     }
 
     @Test
+    fun `learned clauses renumbered by a root compaction should reach the same fixpoint`() {
+        val session = PropagationSession(Problem(8, 0, emptyArray(), arrayOf<Factor>()), nativeSat = false)
+        retiredJunk(session)
+        for (v in 0 until 4) session.addLearnedClause(Clause(intArrayOf(Lit.make(v, false), Lit.make(v + 1, true))), 2)
+        session.pinBool(0, true)
+        val before = List(8) { session.boolValue(it) }
+        session.popLast()
+
+        forgetIfOverCap(session, BacktrackParams(maxLearnedClauses = 8, learnedMemoryWork = 8L))
+        session.pinBool(0, true)
+
+        assertEquals(session.activeLearnedClauseCount, session.learnedClauseCount)
+        assertEquals(before, List(8) { session.boolValue(it) })
+    }
+
+    @Test
+    fun `clauses renumbered by a root compaction should keep propagating after a later retirement`() {
+        val session = PropagationSession(Problem(8, 0, emptyArray(), arrayOf<Factor>()), nativeSat = false)
+        retiredJunk(session)
+        for (v in 0 until 4) session.addLearnedClause(Clause(intArrayOf(Lit.make(v, false), Lit.make(v + 1, true))), 2)
+        forgetIfOverCap(session, BacktrackParams(maxLearnedClauses = 8, learnedMemoryWork = 8L))
+
+        retiredJunk(session, count = 1)
+        session.pinBool(0, true)
+
+        assertEquals(true, session.boolValue(4))
+    }
+
+    @Test
+    fun `a root literal should keep its learned reason across a compaction that renumbers it`() {
+        val session = PropagationSession(Problem(8, 0, emptyArray(), arrayOf<Factor>()), nativeSat = false)
+        retiredJunk(session)
+        session.addLearnedClause(Clause(intArrayOf(Lit.make(0, true))), 1)
+        val reason = intArrayOf(Lit.make(0, false), Lit.make(1, true))
+        session.addLearnedClause(Clause(reason), 2)
+
+        forgetIfOverCap(session, BacktrackParams(maxLearnedClauses = 8, learnedMemoryWork = 8L))
+
+        assertEquals(session.activeLearnedClauseCount, session.learnedClauseCount)
+        assertEquals(true, session.boolValue(1))
+        assertEquals(reason.toSet(), assertNotNull(session.boolReasonClause(1)).toSet())
+    }
+
+    @Test
     fun `retired slot cleanup should respect the containing work grant`() {
         for (native in listOf(false, true)) {
             for (grant in listOf(0L, 1L, 10L)) {
@@ -160,20 +204,18 @@ class ClauseDbTest {
     }
 
     @Test
-    fun `appended permanent clauses should reduce a pending cap quota`() {
-        for (native in listOf(false, true)) {
-            val session = PropagationSession(chainProblem().bake(), nativeSat = native)
-            for (lbd in listOf(9, 8, 7)) session.addLearnedClause(Clause(intArrayOf(1, 3, 4)), lbd)
-            val params = BacktrackParams(maxLearnedClauses = 2, learnedMemoryWork = 64L)
-            forgetIfOverCap(session, params)
+    fun `appended permanent clauses should reduce a pending native cap quota`() {
+        val session = PropagationSession(chainProblem().bake(), nativeSat = true)
+        for (lbd in listOf(9, 8, 7)) session.addLearnedClause(Clause(intArrayOf(1, 3, 4)), lbd)
+        val params = BacktrackParams(maxLearnedClauses = 2, learnedMemoryWork = 64L)
+        forgetIfOverCap(session, params)
 
-            session.addLearnedClause(Clause(intArrayOf(1, 3, 4)), 9, permanent = true)
-            repeat(32) { forgetIfOverCap(session, params) }
+        session.addLearnedClause(Clause(intArrayOf(1, 3, 4)), 9, permanent = true)
+        repeat(32) { forgetIfOverCap(session, params) }
 
-            assertEquals(2, session.activeLearnedClauseCount)
-            assertTrue(session.isLearnedClause(2))
-            assertTrue(session.isLearnedClause(3))
-        }
+        assertEquals(2, session.activeLearnedClauseCount)
+        assertTrue(session.isLearnedClause(2))
+        assertTrue(session.isLearnedClause(3))
     }
 
     @Test
@@ -226,14 +268,14 @@ class ClauseDbTest {
     }
 
     @Test
-    fun `general production caps should retire locals above a permanent floor`() {
+    fun `general caps should retire locals beside a production permanent floor`() {
         for (cap in listOf(4_000, 20_000)) {
             val session = PropagationSession(chainProblem().bake(), nativeSat = false)
             repeat(cap) { session.addLearnedClause(Clause(intArrayOf(1, 3, 4)), 9, permanent = true) }
             session.addLearnedClause(Clause(intArrayOf(1, 3, 4)), 9)
             val before = session.work
 
-            forgetIfOverCap(session, BacktrackParams(maxLearnedClauses = cap, tieredLearnedDb = true))
+            forgetIfOverCap(session, BacktrackParams(maxLearnedClauses = 0, tieredLearnedDb = true))
 
             assertEquals(cap, session.activeLearnedClauseCount)
             assertEquals(1L, session.learnedLifecycle()["learningClauseRetired"])
@@ -314,6 +356,20 @@ class ClauseDbTest {
             forgetIfOverCap(session, params)
             assertEquals(5, session.learnedClauseLbd(0))
             assertEquals(1, session.learnedClauseCount)
+        }
+    }
+
+    // Learned clauses over the last three variables, retired, so they outnumber the live rows added after them.
+    private fun retiredJunk(session: PropagationSession, count: Int = 8) {
+        val first = session.learnedClauseCount
+        repeat(count) {
+            session.addLearnedClause(Clause(intArrayOf(Lit.make(5, true), Lit.make(6, true), Lit.make(7, true))), 9)
+        }
+        for (index in first until first + count) {
+            val capture = session.queueLearnedRetirement(index, session.learnedRetirementGeneration,
+                65_536L, 65_536L, 65_536L) { false }
+            session.authorizeLearnedRetirement(assertNotNull(capture.handle), true, 65_536L, 65_536L) { false }
+            session.advanceLearnedRetirements(65_536L, 65_536L, { false }, publicationPending = false)
         }
     }
 

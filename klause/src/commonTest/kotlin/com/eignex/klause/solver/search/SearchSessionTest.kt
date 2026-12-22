@@ -496,6 +496,47 @@ class SearchSessionTest {
         assertTrue(observedLevels!!.contentEquals(intArrayOf(1, 4)))
     }
 
+    @Test
+    fun `a trail size restart policy should restart when propagated facts deepen the trail`() {
+        var restartRequested = false
+        val restart = object : SearchRestartPolicy {
+            override fun recordConflict(lbd: Int, trailSize: Int) {
+                restartRequested = trailSize > 2
+            }
+
+            override fun shouldRestart(decisionsThisRun: Long): Boolean = restartRequested
+
+            override fun onRestart() {
+                restartRequested = false
+            }
+        }
+        var restarts = 0
+        val publisher = object : SearchComponent {
+            override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult {
+                if (decision !is SearchDecision.Bool || Lit.variable(decision.literal) != 0) {
+                    return ComponentResult.Consistent
+                }
+                val published = context.publish(Lit.make(2, true))
+                if (published !is ComponentResult.Consistent) return published
+                return context.publish(SearchDecision.IntAtMost(7, 4))
+            }
+
+            override fun onRestart(context: SearchContext) {
+                restarts++
+            }
+        }
+        val session = SearchSession(listOf(publisher))
+        val run = session.openRun(
+            numBoolVars = 3,
+            params = SearchSolveParams(restart = restart),
+            nodePolicy = backjumpOnceAtLevelTwo(conflictLbd = 3, levels = intArrayOf(1)),
+        )
+
+        assertIs<SearchRunEvent.Satisfied>(run.next())
+
+        assertEquals(1, restarts)
+    }
+
     private fun backjumpOnceAtLevelTwo(
         conflictLbd: Int,
         levels: IntArray,

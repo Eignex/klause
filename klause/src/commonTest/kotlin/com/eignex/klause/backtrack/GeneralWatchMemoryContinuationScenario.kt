@@ -28,7 +28,7 @@ internal fun generalWatchMemoryContinuationScenario(permanentCount: Int) {
 
     repeat(32) {
         val before = session.work
-        maintenance.run(session, params, null, null)
+        maintenance.run(session, params, null, null, 0L)
         assertTrue(session.work - before <= 32_768L)
     }
 
@@ -38,7 +38,7 @@ internal fun generalWatchMemoryContinuationScenario(permanentCount: Int) {
     assertEquals(generation, session.learnedRetirementGeneration)
     assertEquals(reason, assertNotNull(session.boolReasonClause(1)).toList())
     val before = session.work
-    maintenance.run(session, params, null, null)
+    maintenance.run(session, params, null, null, 0L)
     assertEquals(before, session.work)
     session.pinBool(4, false)
     assertEquals(true, session.boolValue(5))

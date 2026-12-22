@@ -37,6 +37,7 @@ import com.eignex.klause.lp.engine.integerCertify
 import com.eignex.klause.lp.relaxation.LpExplanation
 import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.lp.relaxation.RootDomains
+import com.eignex.klause.propagation.ConflictAnalyzer.AnalysisResult.Learned
 import com.eignex.klause.propagation.CpSearchComponent
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.FactorProjectionProviders
@@ -52,6 +53,7 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
@@ -780,7 +782,7 @@ class CpLpAdapterTest {
                 ),
             )
             val boundLiterals = IntArray(3) { cp.session.boundLeLit(it, 1, positive = false) }
-            assertEquals(setOf(1) + boundLiterals.toSet(), assertNotNull(engine.lastBackjump()).literals.toSet())
+            assertEquals(setOf(1) + boundLiterals.toSet(), assertIs<Learned>(engine.lastBackjump()).literals.toSet())
             shared.popTo(0)
             for (variable in 0..2) shared.push(SearchDecision.IntAtMost(variable, 1))
             shared.push(SearchDecision.Bool(1))

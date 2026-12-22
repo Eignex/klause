@@ -1,16 +1,12 @@
 package com.eignex.klause.formats.xcsp3
 
-import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.table.Element
-import com.eignex.klause.factor.table.Regular
-import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.factor.table.SparseRegular
 import com.eignex.klause.lowering.LayeredMddData
 import com.eignex.klause.lowering.packLayeredMdd
-import com.eignex.util.arrays.binarySearchLong
+import com.eignex.util.arrays.argsortBy
 import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
-import com.eignex.util.collections.LongHashSet
 
 // Assigns ids `1..n` in first-occurrence order, keyed on char ranges of the transitions text so a repeated state
 // name allocates nothing. The range hash is our own because String.hashCode is not guaranteed identical across
@@ -143,23 +139,20 @@ private fun internTransitions(text: String, firstState: String? = null): Interne
     )
 }
 
-// Each 1-based transition column names a source symbol, independent of the sequence a group row constrains.
-internal class RegularAutomaton(
+// Deduplicated deterministic sparse transitions shared across a group's rows.
+internal class SparseAutomaton(
     val numStates: Int,
-    val alphabet: LongArray,
-    val transitions: LongArray,
+    val srcStates: IntArray,
+    val symbols: LongArray,
+    val dstStates: IntArray,
     val q0: Int,
     val accepting: IntArray,
-) {
-    val offset: Long? = alphabet.first().let { first ->
-        if (first + alphabet.lastIndex == alphabet.last() && first >= 1L - Long.MAX_VALUE) 1L - first else null
-    }
-}
+)
 
 // Group rows share one `<transitions>` String object and distinct constraints hold distinct objects, so `===`
 // reuses within a group and never conflates unrelated text. A throw is not cached.
 @Suppress("AvoidReferentialEquality")
-private inline fun Compiler.Builder.automatonFor(text: String, compute: () -> RegularAutomaton): RegularAutomaton {
+private inline fun Compiler.Builder.automatonFor(text: String, compute: () -> SparseAutomaton): SparseAutomaton {
     cachedAutomaton?.let { if (text === cachedAutomatonText) return it }
     val built = compute()
     cachedAutomatonText = text
@@ -167,23 +160,41 @@ private inline fun Compiler.Builder.automatonFor(text: String, compute: () -> Re
     return built
 }
 
-// The table spans the distinct symbols, even when two labels are a signed word apart.
-private fun buildAutomaton(trs: InternedTransitions, numStates: Int, q0: Int, accepting: IntArray): RegularAutomaton {
-    val distinct = LongHashSet()
-    for (symbol in trs.symbols) distinct.add(symbol)
-    val alphabet = distinct.toLongArray().also { it.sort() }
-    val table = LongArray(numStates * alphabet.size) // 0 = dead state
-    for (k in trs.symbols.indices) {
-        val column = alphabet.binarySearchLong(trs.symbols[k])
-        val cell = (trs.srcIds[k] - 1) * alphabet.size + column
-        val dst = trs.dstIds[k].toLong()
-        val existing = table[cell]
-        if (existing != 0L && existing != dst) {
-            throw UnsupportedXcsp3Exception("regular/mdd: nondeterministic transitions are unsupported")
-        }
-        table[cell] = dst
+// Validates determinism and deduplicates identical triples in O(E log E) without a states × alphabet table.
+private fun buildAutomaton(trs: InternedTransitions, numStates: Int, q0: Int, accepting: IntArray): SparseAutomaton {
+    val n = trs.symbols.size
+    val order = argsortBy(n) { a, b ->
+        val cmpSrc = trs.srcIds[a].compareTo(trs.srcIds[b])
+        if (cmpSrc != 0) cmpSrc else trs.symbols[a].compareTo(trs.symbols[b])
     }
-    return RegularAutomaton(numStates, alphabet, table, q0, accepting)
+    val keptSrc = IntArray(n)
+    val keptSym = LongArray(n)
+    val keptDst = IntArray(n)
+    var kept = 0
+    for (i in order.indices) {
+        val k = order[i]
+        val s = trs.srcIds[k]
+        val sym = trs.symbols[k]
+        val d = trs.dstIds[k]
+        if (kept > 0 && keptSrc[kept - 1] == s && keptSym[kept - 1] == sym) {
+            if (keptDst[kept - 1] != d) {
+                throw UnsupportedXcsp3Exception("regular/mdd: nondeterministic transitions are unsupported")
+            }
+            continue
+        }
+        keptSrc[kept] = s
+        keptSym[kept] = sym
+        keptDst[kept] = d
+        kept++
+    }
+    return SparseAutomaton(
+        numStates = numStates,
+        srcStates = if (kept == n) keptSrc else keptSrc.copyOf(kept),
+        symbols = if (kept == n) keptSym else keptSym.copyOf(kept),
+        dstStates = if (kept == n) keptDst else keptDst.copyOf(kept),
+        q0 = q0,
+        accepting = accepting,
+    )
 }
 
 internal fun Compiler.Builder.regular(e: XmlElement) {
@@ -250,8 +261,8 @@ private fun mddRoot(numStates: Int, isSrc: BooleanArray, isDst: BooleanArray): I
     return root
 }
 
-// Flattened-DFA fallback: a `Regular` automaton over the mdd's states (the sinks are the accepting set).
-private fun buildMddAutomaton(trs: InternedTransitions): RegularAutomaton {
+// Flattened-DFA fallback: a sparse automaton over the mdd's states (the sinks are the accepting set).
+private fun buildMddAutomaton(trs: InternedTransitions): SparseAutomaton {
     val q = trs.numStates
     val isSrc = BooleanArray(q + 1)
     val isDst = BooleanArray(q + 1)
@@ -330,30 +341,15 @@ private fun layerMdd(trs: InternedTransitions): LayeredMddData? {
     )
 }
 
-// Contiguous labels admit an affine shift unless moving the first label to 1 overflows.
-private fun Compiler.Builder.emitRegular(seqVars: IntArray, automaton: RegularAutomaton) {
+private fun Compiler.Builder.emitRegular(seqVars: IntArray, automaton: SparseAutomaton) {
     if (seqVars.isEmpty()) throw UnsupportedXcsp3Exception("regular/mdd: empty sequence list")
-    val offset = automaton.offset
-    val seq = if (offset == 0L) {
-        seqVars
-    } else {
-        IntArray(seqVars.size) { i ->
-            val sv = seqVars[i]
-            val c = newAuxVar(1L, automaton.alphabet.size.toLong())
-            if (offset == null) {
-                factors.add(Element(c, sv, automaton.alphabet, arrIsVars = false, indexOffset = 1))
-            } else {
-                factors.add(Linear(longArrayOf(1, -1), intArrayOf(c, sv), LinearOp.EQ, offset))
-            }
-            c
-        }
-    }
     factors.add(
-        Regular(
-            seq = seq,
+        SparseRegular(
+            seq = seqVars,
             numStates = automaton.numStates,
-            alphabetSize = automaton.alphabet.size,
-            transitions = automaton.transitions,
+            srcStates = automaton.srcStates,
+            symbols = automaton.symbols,
+            dstStates = automaton.dstStates,
             q0 = automaton.q0,
             accepting = automaton.accepting,
         ),

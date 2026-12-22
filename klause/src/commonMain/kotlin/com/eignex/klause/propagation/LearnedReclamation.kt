@@ -8,6 +8,8 @@ import com.eignex.util.collections.storage.borrowBackingArray
 
 internal enum class ReclamationStatus { WITHIN_LIMIT, RECLAIMED, PROTECTED_FLOOR, DEFERRED, CANCELLED }
 
+internal enum class LearnedSweep { Done, Advanced, Stalled }
+
 internal data class LearnedReclamation(
     val status: ReclamationStatus,
     val beforeBytes: Long? = null,
@@ -135,16 +137,19 @@ internal fun PropagationState.prepareReclamation(
     nativeEngine?.prepareReclamation(budget, retained, keep)?.let { return retained }
     for (i in 0 until count) {
         budget.visit()
-        retained[i] = retained[i] || (i != expiredSubtreeIntegerRowIndex && !learned.retiredOf(i) &&
-            (learned.store[i, GeneralLearnedRows.PERMANENT] == 1 || keep(i, learned.store[i, GeneralLearnedRows.LBD])))
+        val kept = i != expiredSubtreeIntegerRowIndex && !learned.retiredOf(i) &&
+            (learned.store[i, GeneralLearnedRows.PERMANENT] == 1 || keep(i, learned.store[i, GeneralLearnedRows.LBD]))
+        retained[i] = retained[i] || i <= objectiveCutoffIndex || kept
     }
     budget.atomic(factorQueue.size.toLong() * 3L + atoms.dirtyFactors.size * 3L + learned.pendingAttach.size,
         (factorQueue.size.toLong() + atoms.dirtyFactors.size) * Int.SIZE_BYTES)
     watches.prepareStagedRemap(budget)
     budget.atomic(watches.pos.primitiveCapacityBytes,
         (watches.pos.primitiveCapacityBytes + watches.pos.referenceCapacity * Long.SIZE_BYTES) * 2L)
-    budget.atomic(watches.pos.size.toLong() * watches.pos.size)
-    for (lists in listOf(watches.byLit.asList(), watches.blockersByLit.asList(), atoms.watchersByLit)) {
+    val positions = watches.pos.size.toLong()
+    budget.atomic(minOf(positions * positions, positions * POSITION_REBUILD_PUT_WORK + baseFactorCount + 1L))
+    for (lists in listOf(watches.byLit.asList(), watches.blockersByLit.asList(), atoms.watchersByLit,
+        atoms.blockersByLit)) {
         for (list in lists) {
             budget.visit()
             budget.atomic(
@@ -155,15 +160,18 @@ internal fun PropagationState.prepareReclamation(
     }
     if (intEvents.overflow != null) {
         intEvents.overflow?.let { overflow ->
-            budget.atomic(overflow.primitiveCapacityBytes + overflow.size.toLong() * overflow.size,
+            val keys = overflow.size.toLong()
+            budget.atomic(overflow.primitiveCapacityBytes + minOf(keys * keys, keys * OVERFLOW_KEY_REMAP_WORK + 16L),
                 overflow.primitiveCapacityBytes * 2L + overflow.referenceCapacity.toLong() * Long.SIZE_BYTES * 2L)
             overflow.forEach({ budget.visit(it) }) { _, posting ->
-                val capacity = posting.borrowBackingArray().size.toLong()
-                budget.atomic(capacity, capacity * Int.SIZE_BYTES)
+                val capacity = posting.capacity.toLong()
+                val columns = if (posting.advisorCapacity > 0) 3L else 1L
+                budget.atomic(capacity * columns, capacity * Int.SIZE_BYTES * columns)
             }
         }
     }
     learned.store.prepareRemap(budget)
+    budget.atomic(learned.retiredBitWords)
     for (column in listOf(learned.units, learned.pendingAttach, learned.capCandidates)) {
         budget.atomic(
             column.borrowBackingArray().size.toLong(),
@@ -200,11 +208,13 @@ internal fun PropagationState.ownLearned(sample: com.eignex.klause.util.SharingM
             longs(prop.weights)
         }
         is LearnedExactPbPropagator -> prop.sharingMemory(sample, protected)
+        is ObjectiveCutoffPropagator -> prop.sharingMemory(sample, protected)
         is LearnedIntegerPropagator -> {
             sample.owned(prop, Int.SIZE_BYTES + Byte.SIZE_BYTES.toLong(), protected)
             ints(prop.row.variables)
             prop.row.sharingMemory(sample, protected)
             prop.compact?.let { longs(it.coeffs) }
+            prop.activity?.sharingMemory(sample, protected)
         }
     }
     ints(learned.store.payload(index) as? IntArray)
@@ -223,3 +233,13 @@ internal fun trimLearnedCandidates(candidates: IntArrayList, budget: Reclamation
     candidates.trim()
     budget.advanced()
 }
+
+// Rebuilding the Boolean watch position index puts every entry once, so its charge grows linearly; the square of the
+// index size is the smaller reserve only for small indexes. A put costs 4, its row at most 9 to allocate, a
+// directory path at most 18 for each of the 8 nibble levels of an Int factor id, and an entry past a factor's first two
+// literals at most 6 plus one AVL insertion of 16 * (46 + 2) + 32. The base row table costs `baseFactorCount + 1` once.
+private const val POSITION_REBUILD_PUT_WORK = 4L + 9L + 18L * 8L + 6L + 16L * 48L + 32L
+
+// Remapping one int-event overflow key re-inserts it into a crit-bit tree over non-negative Int keys: at most 32 levels
+// down, 31 back up and a 16-unit node, plus the key's own unit. Each posting's entries are funded with the posting.
+private const val OVERFLOW_KEY_REMAP_WORK = 1L + 32L + 31L + 16L

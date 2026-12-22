@@ -3,6 +3,7 @@ package com.eignex.klause.backtrack
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.ClauseTier
+import com.eignex.klause.propagation.LearnedReferenceScope
 import com.eignex.klause.propagation.NativeCapConfiguration
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
@@ -25,32 +26,41 @@ internal fun forgetIfOverCap(
     val cap = params.maxLearnedClauses ?: return
     val startWork = session.work
     val cancelled = { params.cancellation() }
-    if (session.activeLearnedClauseCount > cap || session.nativeCapWindowPending) {
+    if (session.reducibleLearnedClauseCount > cap || session.nativeCapWindowPending) {
         forgetWindow(session, params, cap, startWork, cancelled)
     }
     if (session.learnedClauseCount > session.activeLearnedClauseCount) {
+        // A due compaction is funded whole: its preflight scales with the slots it frees, and a window-sized grant
+        // never covers a store that has outgrown one window, so retired slots would otherwise accumulate for good.
+        val due = session.learnedCompactionDue
         session.compactLearnedClauses(
-            (params.learnedMemoryWork - (session.work - startWork)).coerceAtLeast(0L),
-            params.learnedMemoryScratchBytes, cancelled, polling = params.cancellation.stopPolling) { _, _ -> true }
+            if (due) Long.MAX_VALUE else (params.learnedMemoryWork - (session.work - startWork)).coerceAtLeast(0L),
+            if (due) Long.MAX_VALUE else params.learnedMemoryScratchBytes, cancelled,
+            polling = params.cancellation.stopPolling) { _, _ -> true }
     }
 }
 
-private fun forgetWindow(
+internal fun forgetWindow(
     session: PropagationSession,
     params: BacktrackParams,
     cap: Int,
     startWork: Long,
     cancelled: () -> Boolean,
+    admittedBefore: Long = Long.MAX_VALUE,
+    references: LearnedReferenceScope? = null,
+    retiredPerMille: Int = 0,
 ) {
     val retired = session.maintainCapWindow(cap,
         (params.learnedMemoryWork - (session.work - startWork)).coerceAtLeast(0L),
         params.learnedMemoryScratchBytes, cancelled, { index ->
             !session.learnedClausePermanent(index) && session.learnedClauseLbd(index) > params.lbdGlueThreshold &&
+                (admittedBefore == Long.MAX_VALUE || session.learnedClauseAdmission(index) < admittedBefore) &&
                 (!params.tieredLearnedDb || (session.learnedClauseTier(index) == ClauseTier.LOCAL &&
                     !session.learnedClauseUsedSinceReduction(index)))
         }, nativePolicy = if (session.usesNativeSat) NativeCapConfiguration(
             params.tieredLearnedDb, params.lbdGlueThreshold, params.midLbdThreshold,
-        ) else null, polling = params.cancellation.stopPolling) { index ->
+        ) else null, polling = params.cancellation.stopPolling, references = references,
+        retiredPerMille = retiredPerMille) { index ->
         val lbd = session.learnedClauseLbd(index)
         if (!params.tieredLearnedDb) {
             lbd <= params.lbdGlueThreshold

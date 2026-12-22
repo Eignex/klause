@@ -22,8 +22,10 @@ internal class LearnedMemoryMaintenance {
     )
 
     private var observed: Position? = null
+    private val schedule = LearnedStoreSchedule()
     fun reset() {
         observed = null
+        schedule.reset()
     }
 
     fun run(
@@ -31,7 +33,9 @@ internal class LearnedMemoryMaintenance {
         params: BacktrackParams,
         inprocessing: Inprocessing?,
         stats: SearchStatsSink?,
+        conflicts: Long,
     ) {
+        schedule.run(session, params, inprocessing?.retainsPublication == true, conflicts)
         val limit = params.learnedMemoryBytes ?: return
         fun position() = Position(session.sharingIdentity, limit, params.learnedMemoryWork,
             params.learnedMemoryScratchBytes, session.learnedClauseCount, session.learnedClauseRevision,

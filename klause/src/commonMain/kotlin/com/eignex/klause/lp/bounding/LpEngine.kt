@@ -81,6 +81,7 @@ import com.eignex.klause.lp.relaxation.toleranceUnboundedLeaf
 import com.eignex.klause.lp.relaxation.withModel
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.ConflictAnalyzer.AnalysisResult.Learned
+import com.eignex.klause.propagation.ConflictAnalyzer.AnalysisResult.LearnedConstraint
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.PreparedFactorProjections
 import com.eignex.klause.solver.RootLpPoint
@@ -1778,11 +1779,20 @@ internal class LpEngine(
         forgetRetainedRoot()
     }
 
-    private var lpBackjump: Learned? = null
+    private var lpBackjump: LearnedConstraint? = null
+
+    // A node conflict the CP session raised rather than the certificate: the session's analysis of a fixing or
+    // objective bound that failed its fixpoint, or the clause of a fixing that emptied its domain. Cleared per node.
+    internal var nodeLearned: LearnedConstraint? = null
+    internal var nodeConflictClause: IntArray? = null
 
     // Cutoff that reduced-cost fixing reads in place of a lower pruning cutoff, so fixings never depend on an
     // optimality gap; NaN fixes against the pruning cutoff.
     internal var fixingCutoff = Double.NaN
+
+    // The least objective value a propagating cutoff row held by the search refutes; NaN when no row is held. A node
+    // reaching it already failed propagation, so the domain-sum prune skips any cutoff at or above it.
+    internal var heldObjectiveCutoff = Double.NaN
 
     // A lower bound on every point of the last pruned node: positive infinity for a prune that read no
     // objective bound, the pruning cutoff where the arm records nothing tighter.
@@ -2053,7 +2063,7 @@ internal class LpEngine(
         return filter
     }
 
-    fun lastBackjump(): Learned? = lpBackjump
+    fun lastBackjump(): LearnedConstraint? = lpBackjump
 
     // Exact residual verdict at a full-assignment leaf. An infeasible leaf pools a theory lemma over the
     // activating literals. FEASIBLE and ATTAINED_OPTIMUM reals complete the assignment exactly;
@@ -2199,6 +2209,8 @@ internal class LpEngine(
     ): Boolean {
         requireOpen()
         lpBackjump = null
+        nodeLearned = null
+        nodeConflictClause = null
         lastPruneBound = effectiveBound
         for (b in bounds) {
             if (deferSimplex && b is LpSimplexBound) continue
@@ -2253,6 +2265,7 @@ internal class LpEngine(
             objectiveVar: Int,
             objectiveAscending: Boolean,
         ): Boolean {
+            if (effectiveBound >= heldObjectiveCutoff) return false
             if (!effectiveBound.isFinite() || abs(effectiveBound) >= EXACT_LONG_DOUBLE) {
                 return linearBoundDominates(session, effectiveBound)
             }
@@ -2387,19 +2400,34 @@ internal class LpEngine(
                 while (lpBasisByDepth.size <= depth) lpBasisByDepth.add(null)
                 lpBasisByDepth[depth] = outcome.basis
             }
-            val explanation = outcome.explanation
-            if (explanation != null) {
-                val analyzed = session.analyzeConflictClause(explanation) as? Learned
-                if (analyzed != null && analyzed.asserting) {
-                    lpBackjump = analyzed
-                } else {
-                    lpNogoods?.add(
-                        explanation,
-                    )
-                }
-            }
+            if (outcome.prune) observeConsequence(session, outcome)
             lpLadder.record(outcome.prune)
             return outcome.prune
+        }
+    }
+
+    // Only an asserting consequence backjumps; a non-asserting one leaves the prune to step back one level, and a
+    // clause false at the root is the empty consequence. A clause that assumes no incumbent is pooled for restarts.
+    private fun observeConsequence(session: PropagationSession, outcome: LpNodeOutcome) {
+        val clause = outcome.explanation ?: nodeConflictClause
+        val consequence = if (clause != null) {
+            session.analyzeConflictClause(clause) as? LearnedConstraint
+                ?: if (!session.fixpointCancelled && session.refutesRoot(clause)) {
+                    Learned(IntArray(0), 0, 0, IntArray(0))
+                } else null
+        } else nodeLearned
+        val status = when {
+            consequence == null -> "BARE"
+            consequence.asserting -> "ASSERTING"
+            else -> "NONASSERTING"
+        }
+        sink.lp.certificationObserver(LpRoute.NODE).observePhase(
+            LpPhaseMetrics(LpSolvePhase.NODE_DEDUCTION, "PRUNE_${outcome.kind ?: "OTHER"}_$status", 0L),
+        )
+        if (consequence != null && consequence.asserting) {
+            lpBackjump = consequence
+        } else if (outcome.explanation != null && !outcome.restsOnCutoff) {
+            lpNogoods?.add(outcome.explanation)
         }
     }
 

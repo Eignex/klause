@@ -185,9 +185,30 @@ internal fun PropagationState.addLearnedIntegerRow(row: IntegerConflictRow, lbd:
     rows.admit(propagator)
     arithmeticLearningTrace?.stored(factor, "integer")
 
-    for (variable in row.variables) work += intEvents.subscribeMidlifeBounds(variable, factor)
+    val watches = propagator.initialIntEventWatches
+    for (term in watches.indices) work += intEvents.subscribeLearnedRow(watches[term], factor, propagator, term)
     if (row.guard != Lit.NONE) installLitWatch(row.guard xor 1, factor)
     return factor
+}
+
+// The cutoff row is the session's bound, not a derivation, so it enters no learned-object lifecycle. Every index up to
+// its own survives compaction, so the lazy reasons that name it keep naming it.
+internal fun PropagationState.addObjectiveCutoff(propagator: ObjectiveCutoffPropagator): Int {
+    check(nativeEngine == null && !incremental && objectiveCutoffIndex < 0)
+    val factor = totalFactorCount
+    addGeneralLearnedRow(propagator, 0, 1, permanent = true, OWN_ORIGIN)
+    learned.nonClauseCount++
+    work++
+    work += learned.trackCapObject(learned.size - 1, isPermanent = true)
+    objectiveCutoffIndex = learned.size - 1
+    return factor
+}
+
+// Deferred to the first bound, so a session that never finds an incumbent never wakes the row.
+internal fun PropagationState.subscribeObjectiveCutoff(propagator: ObjectiveCutoffPropagator, factor: Int) {
+    intEvents.switchOn()
+    for (packed in propagator.initialIntEventWatches) work += intEvents.subscribeMidlife(packed, factor)
+    for (literal in propagator.initialBoolWatchers) installLitWatch(literal, factor, NO_BLOCKER)
 }
 
 internal fun PropagationState.addLearnedClause(
@@ -244,7 +265,7 @@ internal fun PropagationState.noteLearnedUse(fid: Int) {
         return
     }
     val idx = fid - problem.numFactors
-    if (idx !in 0 until learned.size || learned.retiredOf(idx)) return
+    if (idx !in 0 until learned.size || learned.retiredOf(idx) || idx == objectiveCutoffIndex) return
     noteLearnedStage(idx, LearnedStage.Consumed, 2)
     if (!learned.usedOf(idx)) learned.importUses.note(learned.store[idx, GeneralLearnedRows.ORIGIN])
     learned.markUsed(idx)
@@ -275,12 +296,17 @@ internal fun PropagationState.forgetLearnedClauses(
     val remap = IntArray(n) // remap[i] = new learned index, or -1 if dropped
     work += n
     var newCount = 0
+    var floorSurvivors = -1
     for (i in 0 until n) {
         work++
+        if (i == bindingLearnedFloor) floorSurvivors = newCount
         remap[i] = if (retained[i]) newCount++ else -1
     }
     if (newCount == n) return true
+    if (bindingLearnedFloor >= n) floorSurvivors = newCount
+    if (bindingLearnedFloor >= 0) bindingLearnedFloor = floorSurvivors
     subtreeIntegerRowIndex = remap.getOrElse(subtreeIntegerRowIndex) { -1 }
+    check(objectiveCutoffIndex < 0 || remap[objectiveCutoffIndex] == objectiveCutoffIndex)
     expiredSubtreeIntegerRowIndex = remap.getOrElse(expiredSubtreeIntegerRowIndex) { -1 }
     work += selectedRetirements.remapWork
     selectedRetirements.remap(remap)
@@ -300,6 +326,8 @@ internal fun PropagationState.forgetLearnedClauses(
         rows.reset()
     }
     work += learned.resetCapIndex()
+    work += learned.retiredBitWords
+    learned.clearRetiredBits()
     var w = 0
     for (i in 0 until n) {
         work++
@@ -314,6 +342,7 @@ internal fun PropagationState.forgetLearnedClauses(
             work += learned.store.move(i, w)
             if (learned.retiredOf(w)) {
                 learned.retiredCount++
+                learned.markRetiredBit(w)
                 learned.enqueueRetiredMetadata(w)
             } else {
                 work += learned.trackCapObject(w, learned.store[w, GeneralLearnedRows.PERMANENT] == 1, learnedKind(w))
@@ -353,22 +382,32 @@ internal fun PropagationState.forgetLearnedClauses(
     }
 
     // A learned clause watching a bound atom registers in the atom lists.
-    for (list in atoms.watchersByLit) {
+    // Renumbering invalidates every recorded atom watch position; lookups rebuild them on demand.
+    atoms.watchPositions.clear()
+    for (literal in atoms.watchersByLit.indices) {
         work++
-        if (list == null) continue
+        val list = atoms.watchersByLit[literal] ?: continue
+        val blockers = checkNotNull(atoms.blockersByLit[literal])
         var wi = 0
         for (r in 0 until list.size) {
             work++
             val fid = list[r]
+            val blocker = blockers[r]
             if (fid < refBase) {
+                blockers[wi] = blocker
                 list[wi++] = fid
             } else {
                 val newLearnedIdx = remap[fid - refBase]
-                if (newLearnedIdx >= 0) list[wi++] = refBase + newLearnedIdx
+                if (newLearnedIdx >= 0) {
+                    blockers[wi] = blocker
+                    list[wi++] = refBase + newLearnedIdx
+                }
             }
         }
         list.truncateTo(wi)
+        blockers.truncateTo(wi)
         list.trim()
+        blockers.trim()
     }
 
     // Renumbering learned fids and shifting list positions invalidates every back pointer.
@@ -424,6 +463,7 @@ private fun PropagationState.addGeneralLearnedRow(
     permanent: Boolean,
     origin: Int,
 ) {
+    checkBindingCurrent()
     val rows = learned.store
     work += rows.admissionWork + 1L
     check(nextLearnedAdmissionKey < Long.MAX_VALUE)
@@ -482,6 +522,7 @@ internal fun PropagationState.deferLearnedAttachment(fid: Int) {
 }
 
 private fun PropagationState.noteLearnedStage(index: Int, stage: LearnedStage, bit: Int) {
+    if (index == objectiveCutoffIndex) return
     if (learned.store[index, GeneralLearnedRows.STAGES] and bit != 0) return
     learned.store[index, GeneralLearnedRows.STAGES] = learned.store[index, GeneralLearnedRows.STAGES] or bit
     learned.lifecycle.note(learnedKind(index), stage)
@@ -497,11 +538,16 @@ internal fun PropagationState.referencedLearned(count: Int): BooleanArray {
     return retained
 }
 
-internal fun PropagationState.collectLearnedReferences(retained: BooleanArray, visit: () -> Unit) {
+internal fun PropagationState.collectLearnedReferences(retained: BooleanArray, visit: () -> Unit) =
+    forEachLearnedReference(retained.size, visit) { retained[it] = true }
+
+// Each learned row index below [count] that a current reason, bound reason or unattached pending row names, with
+// repeats.
+internal fun PropagationState.forEachLearnedReference(count: Int, visit: () -> Unit, reference: (Int) -> Unit) {
     fun protect(fid: Int) {
         visit()
         val index = fid - baseFactorCount
-        if (index in retained.indices) retained[index] = true
+        if (index in 0 until count) reference(index)
     }
     booleanReasons.forEachFactorPage(visit) { it.forEach(::protect) }
     intMinReason.forEach(::protect)

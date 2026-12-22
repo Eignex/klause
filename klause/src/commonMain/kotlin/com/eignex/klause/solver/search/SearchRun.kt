@@ -42,8 +42,19 @@ class SearchRun internal constructor(
     private var resumeAfterSolution = false
     private var lastModel: AssembledSearchModel? = null
     private var pendingModel: AssembledSearchModel? = null
-    private var consumedModel = false
     internal var excludeModelAtRoot: ((AssembledSearchModel) -> SearchRunDisposition?)? = null
+
+    // The level the run never backtracks below: 0, or the conditioned root a scoped run was reset at.
+    internal val rootLevel: Int get() = minimumDecisionLevel
+
+    // Failures that reach the traversal as a prune without a reason, or as a conflict no component resolves into a
+    // learned consequence; each steps back chronologically. Spans resets, like the session's learning counters.
+    internal var failuresWithoutReason = 0L
+        private set
+
+    // A zero count is omitted, as in the session's conflict accounting.
+    internal fun learningAccounting(): Map<String, Long> =
+        if (failuresWithoutReason == 0L) emptyMap() else mapOf("learningFailuresWithoutReason" to failuresWithoutReason)
     private var terminal: SearchRunEvent? = null
     internal var recordComponentStops = false
     internal var componentStop: SearchComponentStop? = null
@@ -135,7 +146,6 @@ class SearchRun internal constructor(
         return when (session.blockModelAtRoot(model)) {
             ComponentResult.Consistent -> {
                 onConsistent()
-                consumedModel = true
                 lifecycle.onModelBlocked(session).toEvent(SearchComponentStop.Site.ModelBlocked)
             }
             is ComponentResult.Conflict -> onConflict()
@@ -277,6 +287,7 @@ class SearchRun internal constructor(
 
                 SearchNodeDisposition.Prune -> {
                     observer.onConflict(null)
+                    failuresWithoutReason++
                     if (!backtrack()) return stopAfterBacktrack()
                     continue
                 }
@@ -509,7 +520,7 @@ class SearchRun internal constructor(
                 if (!decision.tightens(session)) continue
                 if (!session.executionControls.canCommitDecision()) return Advance.Budget
                 branchObserver?.onAttempt(decision, session)
-                result = if (consumedModel) session.pushAfterModelBlock(decision) else session.push(decision)
+                result = session.push(decision)
             }
             if (result == ComponentResult.Consistent && session.lastPushCreatedLevel()) {
                 when (val checked = finishDecision?.invoke(session)) {
@@ -630,11 +641,11 @@ class SearchRun internal constructor(
     }
 
     private fun resolveConflict(): Boolean {
-        val (resolver, resolution) = session.conflictResolution() ?: return false
-        if (consumedModel && !resolver.resolvesAfterModelBlock) {
-            resolver.discardedAfterModelBlock(resolution)
+        val resolution = session.conflictResolution() ?: run {
+            failuresWithoutReason++
             return false
         }
+        if (resolution == SearchConflictResolution.Chronological) failuresWithoutReason++
         when (resolution) {
             SearchConflictResolution.Chronological -> return false
 
@@ -683,7 +694,7 @@ class SearchRun internal constructor(
                 return SearchLearnedConflictResult.Chronological
             }
             learnedApplied = true
-            params.restart.recordConflict(conflict.lbd, session.decisionLevel)
+            params.restart.recordConflict(conflict.lbd, session.trailSize)
             observer.onLearnedConflict(conflict)
             session.popTo(target)
             while (frames.isNotEmpty() && frames.last().level >= target) frames.removeLast()
@@ -807,7 +818,7 @@ class SearchRun internal constructor(
         if (modelContinuation != SearchModelContinuation.Chronological || queryRoot != minimumDecisionLevel ||
             !started || terminal != null || sawIndeterminate || leafRetries?.pending == true ||
             pendingModel != null || lastModel != null ||
-            consumedModel || pendingCancellation || pendingCheck || retryingAssertion || unfinishedDecision != null ||
+            pendingCancellation || pendingCheck || retryingAssertion || unfinishedDecision != null ||
             learnedPropagationPending ||
             budgetInterrupted) return false
         val frame = frames.firstOrNull() ?: return false
@@ -858,7 +869,6 @@ class SearchRun internal constructor(
         resumeAfterSolution = false
         lastModel = null
         pendingModel = null
-        consumedModel = false
         terminal = null
         componentStop = null
         componentStopReplayed = false

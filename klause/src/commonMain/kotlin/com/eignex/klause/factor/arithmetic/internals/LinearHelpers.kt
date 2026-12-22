@@ -164,7 +164,7 @@ internal fun collectLinearLiftedAntecedents(
         val d = state.intDomains[v]
         bound[j] = if (citeMin) d.min else d.max
         level[j] = if (citeMin) state.intMinLevel[v] else state.intMaxLevel[v]
-        aboveRoot[j] = state.intLevel[v] > 0
+        aboveRoot[j] = state.intLevel[v] > state.bindingTop
         lift[j] = liftable(state, v, citeMin, level[j])
     }
     liftedAntecedents(
@@ -181,7 +181,8 @@ internal fun collectLinearLiftedAntecedents(
 }
 
 // The `collectLinearLiftedAntecedents` reason for a deduction recorded by `linearLazyReason`, rebuilt from the
-// bounds as they stood at undo-log position `atTrail` and level `atLevel`.
+// bounds as they stood at undo-log position `atTrail` and level `atLevel`. A caller explaining over part of the
+// recorded row passes the excluded term's index among `vars` as `excludeIdx`.
 internal fun explainLinearBound(
     state: PropagationState,
     coeffs: LongArray,
@@ -189,9 +190,9 @@ internal fun explainLinearBound(
     payload: IntArray,
     atTrail: Int,
     atLevel: Int,
+    excludeIdx: Int = payload[0],
 ): IntArray? = state.withLinearBoundReasonScratch(vars.size) { scratch ->
     val useLo = payload[1] != 0
-    val excludeIdx = payload[0]
     val n = vars.size
     val bound = scratch.bound
     val level = scratch.level
@@ -202,18 +203,25 @@ internal fun explainLinearBound(
     aboveRoot.fill(false, toIndex = n)
     val decisions = state.levelToDecisionVar
     val numBools = state.problem.numBoolVars
+    val top = state.bindingTop
+    // Above the binding top nothing at or below it moves, so a term whose live bound was set there still has it.
+    val frozenTerms = top > 0 && atLevel > top
     for (j in 0 until n) {
         state.work++
         if (j == excludeIdx || coeffs[j] == 0L) continue
         val v = vars[j]
         val citeMin = if (useLo) coeffs[j] > 0 else coeffs[j] < 0
+        if (frozenTerms && (if (citeMin) state.intMinLevel[v] else state.intMaxLevel[v]) <= top) {
+            bound[j] = if (citeMin) state.intDomains[v].min else state.intDomains[v].max
+            continue
+        }
         val root = state.rootDomains[v]
         val b = state.boundAt(v, citeMin, atTrail)
         bound[j] = b
         if (if (citeMin) b <= root.min else b >= root.max) continue
         val l = state.boundEstablishmentLevel(v, b, citeMin) ?: 0
         level[j] = l
-        aboveRoot[j] = l > 0
+        aboveRoot[j] = l > top
         // As `liftable`, against the deduction's level: below it any weaker atom serves; at it, only a decision.
         // Only a level decided on this very variable can be one, so only then is the move's reason built.
         val decided = l in 1..decisions.size && decisions[l - 1] == numBools + v &&
@@ -473,12 +481,13 @@ internal fun propagateLinearBounds(
     extraLit: Int = 0,
     includeExtraLit: Boolean = false,
     factorId: Int = -1,
+    termIndex: IntArray? = null,
 ): Boolean = propagateLinearInterval(
     state, coeffs, vars, bound, bound,
     hasLower = op != LinearOp.LE,
     hasUpper = op != LinearOp.GE,
     excludesPoint = op == LinearOp.NE,
-    extraLit, includeExtraLit, factorId,
+    extraLit, includeExtraLit, factorId, termIndex,
 )
 
 @Suppress("LongParameterList")
@@ -494,6 +503,7 @@ internal fun propagateLinearInterval(
     extraLit: Int = 0,
     includeExtraLit: Boolean = false,
     factorId: Int = -1,
+    termIndex: IntArray? = null,
 ): Boolean {
     if (hasLower && hasUpper && lower > upper) return false
     val n = vars.size
@@ -566,6 +576,7 @@ internal fun propagateLinearInterval(
         extraLit,
         includeExtraLit,
         factorId,
+        termIndex,
     )
 }
 
@@ -594,6 +605,26 @@ internal fun propagateWordSafeLinearUpperBound(
         state.work += vars.size
         return true
     }
+    return tightenLinearTerms(
+        state, coeffs, vars, lower = 0L, upper = bound, hasLower = false, hasUpper = true,
+        sumLo = minimum, sumHi = 0L, loOverflow = false, hiOverflow = false,
+        extraLit = extraLit, includeExtraLit = includeExtraLit, factorId = -1,
+    )
+}
+
+// [propagateWordSafeLinearUpperBound] from a maintained least activity, which must equal the sum of the current bounds
+// that minimize each term.
+@Suppress("LongParameterList")
+internal fun propagateWordSafeLinearUpperBoundFrom(
+    state: PropagationState,
+    coeffs: LongArray,
+    vars: IntArray,
+    bound: Long,
+    minimum: Long,
+    extraLit: Int,
+    includeExtraLit: Boolean,
+): Boolean {
+    if (minimum > bound) return false
     return tightenLinearTerms(
         state, coeffs, vars, lower = 0L, upper = bound, hasLower = false, hasUpper = true,
         sumLo = minimum, sumHi = 0L, loOverflow = false, hiOverflow = false,
@@ -658,16 +689,18 @@ private fun tightenLinearTerms(
     extraLit: Int,
     includeExtraLit: Boolean,
     factorId: Int,
+    termIndex: IntArray? = null,
 ): Boolean {
     val rootFact = state.currentLevel == 0
     // A sum's reason costs O(arity) to build, and lifting it materializes order atoms that every later bound move
     // must wake; most are never read, so it is recorded lazily and built only if conflict analysis reaches it,
-    // from the bounds the undo log recovers.
+    // from the bounds the undo log recovers. A lazy reason names its term by `termIndex(i)` when given: the index
+    // in the row whose factor explains it, of which these terms are part.
     val lazy = state.undoLogging && factorId >= 0
     fun reason(i: Int, useLo: Boolean, budget: Long): IntArray? = when {
         rootFact -> null
 
-        lazy -> linearLazyReason(state, factorId, i, useLo, budget, extraLit, includeExtraLit)
+        lazy -> linearLazyReason(state, factorId, termIndex?.get(i) ?: i, useLo, budget, extraLit, includeExtraLit)
 
         else -> collectLinearLiftedAntecedents(
             state,

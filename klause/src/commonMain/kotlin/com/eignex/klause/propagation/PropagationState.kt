@@ -6,6 +6,7 @@ import com.eignex.klause.factor.bool.ClausePropagator
 import com.eignex.klause.factor.bool.GaussianXor
 import com.eignex.klause.factor.bool.IndexedPresolveClausePropagator
 import com.eignex.klause.factor.global.AffineMatchingScratch
+import com.eignex.klause.factor.global.internals.HallReasonScratch
 import com.eignex.klause.factor.global.internals.ReginDirtyScratch
 import com.eignex.klause.factor.global.internals.ReginGraphScratch
 import com.eignex.klause.factor.global.internals.ReginTarjanScratch
@@ -277,9 +278,11 @@ class PropagationState private constructor(
         if (upper) out.add(Lit.make(atomVarLe(v, d.max), false))
     }
 
+    // Under a binding every deduction is stamped at least at its top, so no fact that holds only under the binding
+    // reads as a root fact; analysis treats either stamp as a binding fact. Outside a binding the top is 0.
     internal var currentLevel: Int = 0
         set(value) {
-            field = value
+            field = if (value < bindingTop) bindingTop else value
             deferredLevelClause = null
         }
 
@@ -311,10 +314,7 @@ class PropagationState private constructor(
     internal var integerRowLearning = false
     internal var integerRowAdmission = true
     internal var integerRowReuse = true
-    internal var mixedIntegerBlockFastPath = false
     internal var integerRowsDerived = 0L
-    internal var integerRowModelBlockSkips = 0L
-    internal var integerRowMixedModelBlockSkips = 0L
     internal var integerRowProbeSkips = 0L
     internal var integerRowAdmissionsDeclined = 0L
     internal var integerRowAnalysisWork = 0L
@@ -328,18 +328,42 @@ class PropagationState private constructor(
     internal var integerRowFirstSubtreeExits = 0L
     internal var integerRowFirstSiblingWakeSkips = 0L
     internal val integerRowDeclines = LongArray(IntegerLearningDecline.entries.size)
+    internal val integerEndpointDeclines = LongArray(IntegerEndpointDecline.entries.size)
+    internal val integerEndpointPresent = LongArray(IntegerEndpointDecline.entries.size)
+    internal var integerEndpointDeclinesAfterPivot = 0L
+    internal var integerEndpointDeclinesAfterUnasserted = 0L
+    internal var integerEndpointDeclinesAfterDuplicate = 0L
     internal var integerRowsUnusable = 0L
+    internal val integerRowsUnusableBy = LongArray(IntegerRowUnusable.entries.size)
     internal var analysisArithmeticSeeds = 0L
     internal var analysisFactorSeeds = 0L
     internal var analysisClauseSeeds = 0L
     internal var analysisDecisionSeeds = 0L
-    internal var modelBlockDiscards = 0L
-    internal var modelBlockBackjumpDiscards = 0L
     internal var pbDerivationsAttempted = 0L
     internal var pbDerivations = 0L
     internal var pbDeclinesFailed = 0L
     internal var pbDeclinesOverflow = 0L
     internal var pbDeclinesResource = 0L
+
+    // While a repair binding is in force, the level of its top: every fact at or below it holds for the whole
+    // binding, so conflict analysis neither cites nor resolves through one, and whatever is learned holds only
+    // under the binding. Zero outside a binding, where the root alone plays that part.
+    internal var bindingTop = 0
+
+    // General-store index of the first row admitted under the binding in force, or -1 outside one. Compaction is the
+    // only renumbering, and it keeps the index on the first surviving row admitted under the binding.
+    internal var bindingLearnedFloor = -1
+
+    // Set when a retraction removes a binding level while the scope is still open. Analysis would then drop literals
+    // that are not binding facts, so nothing may propagate, assert or learn until the scope ends.
+    internal var bindingStale = false
+
+    internal fun checkBindingCurrent() {
+        check(!bindingStale) { "a retraction removed the binding while its scope was open" }
+    }
+
+    // Learned index of the session's objective cutoff row, or -1. Every index up to it survives compaction.
+    internal var objectiveCutoffIndex = -1
     internal var subtreeIntegerRowIndex = -1
     internal var expiredSubtreeIntegerRowIndex = -1
     internal var arithmeticLearningLimits = ArithmeticLearningLimits()
@@ -394,6 +418,7 @@ class PropagationState private constructor(
 
     internal var reginValueRows: Array<IntArray> = emptyArray()
 
+    internal var hallReasonScratch: HallReasonScratch? = null
     internal var reginDirtyScratch: ReginDirtyScratch? = null
 
     internal var reginTarjanScratch: ReginTarjanScratch? = null
@@ -500,6 +525,7 @@ class PropagationState private constructor(
     )
     internal val selectedRetirements = LearnedRetirementRequests()
     internal var nextLearnedAdmissionKey = 0L
+    internal var exportedLearnedAdmissions = 0L
 
     // The native SAT lane does not use CP propagators or occurrence indices. Keep their tables
     // deferred so a clause-only state does not retain both representations of every factor.
@@ -745,6 +771,12 @@ class PropagationState private constructor(
 
     // Excludes the objective constant and integer terms; valid only once installed.
     internal fun objectiveBoolLowerBound(): Long = objBoolBaseConst + (objBoolPenalty?.value ?: 0L)
+
+    // Whether the installed counter sums the terms of [weights], so its reading bounds that objective.
+    internal fun objectiveBoolBoundTracks(weights: LongArray): Boolean {
+        val installed = objBoolWeights ?: return false
+        return installed === weights || installed.contentEquals(weights)
+    }
 
     /** Current undo-log size; [PropagationSession] diffs a push by the variables mutated since a position. */
     val undoTop: Int get() = undo.size
@@ -1081,6 +1113,7 @@ class PropagationState private constructor(
         cancellation: ExecutionControl = ExecutionControl.Never,
         skipExpensiveBake: Boolean = false,
     ): IntArray? {
+        checkBindingCurrent()
         val start = monotonicNanos()
         finiteWork.cancellation = cancellation
         try {
@@ -1094,6 +1127,7 @@ class PropagationState private constructor(
     }
 
     internal fun inprocessingFixpoint(initialFactor: Int, cancellation: ExecutionControl): IntArray? {
+        checkBindingCurrent()
         val start = monotonicNanos()
         val previousFloor = cancelFloor
         cancelFloor = 0
@@ -1545,12 +1579,26 @@ class PropagationState private constructor(
         events.dirtyKinds[v] = 0
         for (kind in 0 until IntEvent.COUNT) {
             if (mask and (1 shl kind) == 0) continue
-            events.forEachWatcher(IntEvent.pack(v, kind), !staged, { work += it }) { fid ->
+            if (staged) adviseLearnedRows(v, kind)
+            events.forEachWatcher(IntEvent.pack(v, kind), !staged, { work += it }, { fid, row, term ->
+                work++
+                if (row.advise(this, term)) enqueue(queue, fid)
+            }) { fid ->
                 work++
                 enqueue(queue, fid)
                 accumulateDirtyVar(fid, v)
                 visit()
             }
+        }
+    }
+
+    // The seed fixpoint wakes base subscribers only, but every bound move must reach a summed activity.
+    private fun adviseLearnedRows(v: Int, kind: Int) {
+        val posting = intEvents.overflow?.get(IntEvent.pack(v, kind)) ?: return
+        for (i in 0 until posting.size) {
+            work++
+            val row = posting.advisor(i) ?: continue
+            if (row.advise(this, posting.term(i))) propEnq(posting.factor(i))
         }
     }
 

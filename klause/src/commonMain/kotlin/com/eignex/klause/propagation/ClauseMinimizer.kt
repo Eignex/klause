@@ -161,7 +161,7 @@ internal class ClauseMinimizer(private val state: PropagationState, private val 
                     failed = true
                     break
                 }
-                if (graph.levelOf(u) <= 0) continue
+                if (graph.levelOf(u) <= state.bindingTop) continue
                 if (u < inClause.size && inClause[u]) continue
                 // A back-edge is a cycle and cannot be proven redundant.
                 if (u < onPath.size && onPath[u]) {

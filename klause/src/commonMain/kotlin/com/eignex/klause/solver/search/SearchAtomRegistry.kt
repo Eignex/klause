@@ -119,11 +119,30 @@ sealed interface SearchAtomPremise {
     data object Unavailable : SearchAtomPremise
 }
 
+// A replay walks native history as an eager publication built its proof, under the same allowance. The reader's
+// node allowance counts only the terms the replay yields, so a proof reads at the cost of its eager form.
+private const val PREMISE_REPLAY_VISITS = 4096
+
 internal class SearchPremiseReplayBudget(var remaining: Int) {
+    // Whether the publication's historical state no longer reproduces the replayed bound.
+    var historyLost = false
+        private set
+
     fun visit(): Boolean {
         if (remaining <= 0) return false
         remaining--
         return true
+    }
+
+    // A replay that declines for want of allowance spends the rest, so its reader can tell the allowance stopped it.
+    fun exhaust(): Nothing? {
+        remaining = 0
+        return null
+    }
+
+    fun lostHistory(): Nothing? {
+        historyLost = true
+        return null
     }
 }
 
@@ -164,30 +183,48 @@ fun SearchContext.explainAtoms(
     if (maxNodes <= 0) return null
     val literals = LinkedHashSet<Int>()
     if (conclusion != null) literals.add(atomLiteral(conclusion) ?: return null)
-    if (!visitAtomPremises(premise, maxNodes) { literals.add(it) }) return null
+    if (visitAtomPremises(premise, maxNodes) { literals.add(it) } != AtomPremiseVisit.Complete) return null
     if (literals.size > maxNodes) return null
     return SearchExplanation(literals.toIntArray())
 }
 
 internal fun SearchContext.canExplainAtoms(premise: SearchAtomPremise, maxNodes: Int = 4096): Boolean =
+    visitAtomPremises(premise, maxNodes) {} == AtomPremiseVisit.Complete
+
+// Why an atom premise expansion stopped; [Complete] names every premise.
+internal enum class AtomPremiseVisit {
+    Complete,
+    Limit,
+    Unavailable,
+    Uncited,
+    ReplayOwner,
+    ReplayOrder,
+    ReplayHistory,
+    ReplayBuild,
+    Cancelled
+}
+
+internal fun SearchContext.atomPremiseVisit(premise: SearchAtomPremise, maxNodes: Int = 4096): AtomPremiseVisit =
     visitAtomPremises(premise, maxNodes) {}
 
 private inline fun SearchContext.visitAtomPremises(
     premise: SearchAtomPremise,
     maxNodes: Int,
     literal: (Int) -> Unit,
-): Boolean {
-    if (maxNodes <= 0) return false
+): AtomPremiseVisit {
+    if (maxNodes <= 0) return AtomPremiseVisit.Limit
     when (premise) {
         is SearchAtomPremise.Asserted -> {
-            val active = atomLiteral(premise.decision) ?: return false
-            if (boolValue(active ushr 1) != (active and 1 == 0)) return false
+            val active = atomLiteral(premise.decision) ?: return AtomPremiseVisit.Uncited
+            if (boolValue(active ushr 1) != (active and 1 == 0)) return AtomPremiseVisit.Uncited
             literal(active xor 1)
-            return true
+            return AtomPremiseVisit.Complete
         }
 
-        is SearchAtomPremise.All -> if (premise.replay == null && premise.premises.isEmpty()) return true
-        SearchAtomPremise.Unavailable -> return false
+        is SearchAtomPremise.All -> if (premise.replay == null && premise.premises.isEmpty()) {
+            return AtomPremiseVisit.Complete
+        }
+        SearchAtomPremise.Unavailable -> return AtomPremiseVisit.Unavailable
     }
     val pending = ArrayDeque<SearchAtomPremise>()
     pending.add(premise)
@@ -195,39 +232,51 @@ private inline fun SearchContext.visitAtomPremises(
     var reconstructed: MutableMap<DeferredSearchPremise, List<SearchAtomPremise>>? = null
     val search = this as? SearchSession
     val expanded = HashSet<SearchAtomPremise.All>()
+    var expandedUnder: HashSet<Pair<SearchAtomPremise.All, SearchTrail.PremisePrefix>>? = null
     var remaining = maxNodes
     while (pending.isNotEmpty()) {
-        if (remaining-- <= 0) return false
+        if (remaining-- <= 0) return AtomPremiseVisit.Limit
         val origin = pendingOrigins?.removeLast()
-        if (origin != null && search?.cancelled() != false) return false
+        if (origin != null && search?.cancelled() != false) return AtomPremiseVisit.Cancelled
         when (val current = pending.removeLast()) {
             is SearchAtomPremise.Asserted -> {
-                val active = atomLiteral(current.decision) ?: return false
-                if (boolValue(active ushr 1) != (active and 1 == 0)) return false
-                if (origin != null && search?.canCiteFrom(origin, active) != true) return false
+                val active = atomLiteral(current.decision) ?: return AtomPremiseVisit.Uncited
+                if (boolValue(active ushr 1) != (active and 1 == 0)) return AtomPremiseVisit.Uncited
+                if (origin != null && search?.canCiteFrom(origin, active) != true) return AtomPremiseVisit.Uncited
                 literal(active xor 1)
             }
 
             is SearchAtomPremise.All -> {
                 if (origin == null && !expanded.add(current)) continue
+                // Citation checks depend only on the node and its replay prefix, so one visit per pair decides them.
+                if (origin != null) {
+                    val seen = expandedUnder ?: HashSet<Pair<SearchAtomPremise.All, SearchTrail.PremisePrefix>>()
+                        .also { expandedUnder = it }
+                    if (!seen.add(current to origin)) continue
+                }
                 val replay = current.replay
                 val childOrigin = replay?.prefix ?: origin
                 val children = if (replay == null) current.premises else {
-                    if (search == null || search.cancelled() || search.premiseOwner(replay.prefix) == null) return false
+                    if (search == null) return AtomPremiseVisit.ReplayOwner
+                    if (search.cancelled()) return AtomPremiseVisit.Cancelled
+                    if (!search.retainsPremise(replay.prefix)) return AtomPremiseVisit.ReplayOwner
                     // A replay can use earlier publications, including on the same Boolean prefix.
                     if (origin != null && (replay.prefix.serial >= origin.serial || replay.prefix.pins > origin.pins)) {
-                        return false
+                        return AtomPremiseVisit.ReplayOrder
                     }
-                    val available = remaining - pending.size
-                    val budget = SearchPremiseReplayBudget(available)
+                    val budget = SearchPremiseReplayBudget(PREMISE_REPLAY_VISITS)
                     val rebuilt = replay.terms ?: reconstructed?.get(replay) ?: run {
-                        val terms = replay.build(search, budget) ?: return false
+                        val terms = replay.build(search, budget)
+                            ?: return when {
+                                budget.remaining <= 0 -> AtomPremiseVisit.Limit
+                                budget.historyLost -> AtomPremiseVisit.ReplayHistory
+                                else -> AtomPremiseVisit.ReplayBuild
+                            }
                         val unsettled = reconstructed ?: HashMap<DeferredSearchPremise, List<SearchAtomPremise>>()
                             .also { reconstructed = it }
                         unsettled[replay] = terms
                         terms
                     }
-                    remaining -= available - budget.remaining
                     if (pendingOrigins == null) {
                         pendingOrigins = ArrayDeque<SearchTrail.PremisePrefix?>(pending.size).apply {
                             repeat(pending.size) { addLast(null) }
@@ -235,15 +284,15 @@ private inline fun SearchContext.visitAtomPremises(
                     }
                     rebuilt
                 }
-                if (children.size > remaining - pending.size) return false
+                if (children.size > remaining - pending.size) return AtomPremiseVisit.Limit
                 pending.addAll(children)
                 pendingOrigins?.let { origins -> repeat(children.size) { origins.addLast(childOrigin) } }
             }
 
-            SearchAtomPremise.Unavailable -> return false
+            SearchAtomPremise.Unavailable -> return AtomPremiseVisit.Unavailable
         }
     }
     // Historical validation can reject a currently stronger premise that disappears after backtracking.
     reconstructed?.forEach { (replay, terms) -> replay.retain(terms) }
-    return true
+    return AtomPremiseVisit.Complete
 }

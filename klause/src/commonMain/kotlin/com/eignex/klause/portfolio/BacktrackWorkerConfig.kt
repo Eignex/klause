@@ -333,10 +333,8 @@ internal class BacktrackWorkerConfig(
             }
             return worker.also { it.backtrackArm = recipe.arm }
         }
-        val mixedIntegerBlockFastPath = objective != null &&
-            (recipe.arm == BacktrackArm.SatOptimized || recipe.arm == BacktrackArm.SelectorSwitch)
         val solver = BacktrackSolver(
-            problem, context, matchedPools?.nativeProjection, mixedIntegerBlockFastPath, scopeFirstIntegerRow,
+            problem, context, matchedPools?.nativeProjection, scopeFirstIntegerRow,
         )
         val session = StatelessSession(solver)
         worker = PortfolioWorker.of(
@@ -346,6 +344,7 @@ internal class BacktrackWorkerConfig(
             params,
             objective = objective,
             withBound = withBound,
+            withSharedIncumbents = if (objective != null) { p, shared -> p.copy(sharedIncumbents = shared) } else null,
         ).bindEvidence(evidenceModel).also {
             if (objective == null) it.booleanProofRecipe = BooleanProofRecipe(solver, params) { cancellation, open ->
                 session.openOwnedSolve(params.withCancellation(cancellation)) { scoped ->

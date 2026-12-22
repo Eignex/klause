@@ -22,6 +22,7 @@ internal class SearchTrail {
     private var sparseBoolPublishers: MutableIntObjectMap<SearchComponent>? = null
     private val intFacts = MutableIntObjectMap<IntFact>()
     private val priorIntFactsAtLevel = ArrayList<MutableIntObjectMap<IntFact?>?>().apply { add(null) }
+    private var intFactEntries = 0
     val pendingAssertions = SearchAssertionQueue()
     val boolTrail = IntArrayList()
     internal var ownershipRevision: Long = 0L
@@ -57,6 +58,10 @@ internal class SearchTrail {
 
     val rootFixedCount: Int get() = levelEnd(0)
     val booleanCount: Int get() = boolTrail.size
+
+    // One entry per Boolean assignment and per integer variable whose facts changed at a level, the trail a
+    // restart policy compares against its recent average.
+    val size: Int get() = boolTrail.size + intFactEntries
 
     fun rawBoolValue(variable: Int): Int {
         val packed = packedAssignment(variable)
@@ -190,8 +195,11 @@ internal class SearchTrail {
             listener?.onUnassign(variable)
         }
         for (current in decisionLevel downTo level + 1) {
-            priorIntFactsAtLevel.removeAt(current)?.forEach { variable, fact ->
-                if (fact == null) intFacts.remove(variable) else intFacts.put(variable, fact)
+            priorIntFactsAtLevel.removeAt(current)?.let { changed ->
+                intFactEntries -= changed.size
+                changed.forEach { variable, fact ->
+                    if (fact == null) intFacts.remove(variable) else intFacts.put(variable, fact)
+                }
             }
         }
         decisions.subList(level, decisionLevel).clear()
@@ -214,6 +222,7 @@ internal class SearchTrail {
         boolReasons = MutableIntObjectMap()
         intFacts.clear()
         priorIntFactsAtLevel.clear()
+        intFactEntries = 0
         priorIntFactsAtLevel.add(null)
         pendingAssertions.clear()
         boolTrail.clear()
@@ -276,7 +285,10 @@ internal class SearchTrail {
         if (candidate == prior) return ComponentResult.Consistent
         val changedAtLevel = priorIntFactsAtLevel[decisionLevel]
             ?: MutableIntObjectMap<IntFact?>().also { priorIntFactsAtLevel[decisionLevel] = it }
-        if (!changedAtLevel.containsKey(variable)) changedAtLevel.put(variable, prior)
+        if (!changedAtLevel.containsKey(variable)) {
+            changedAtLevel.put(variable, prior)
+            intFactEntries++
+        }
         intFacts.put(variable, candidate)
         return ComponentResult.Consistent
     }

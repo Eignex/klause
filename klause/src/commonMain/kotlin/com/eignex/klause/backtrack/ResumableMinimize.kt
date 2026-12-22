@@ -100,9 +100,18 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.bindStopControl
 import com.eignex.klause.util.workScheduled
 import com.eignex.util.numbers.BIG_ONE
+import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.BigInt
+import com.eignex.util.numbers.abs
+import com.eignex.util.numbers.bigIntOf
+import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.fitsLong
+import com.eignex.util.numbers.minus
+import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.saturatedAdd
+import com.eignex.util.numbers.times
+import com.eignex.util.numbers.toDouble
 import com.eignex.util.numbers.toLongExact
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.ceil
@@ -120,6 +129,9 @@ internal sealed interface StepEvent {
 // Caps admitting a pooled or previous candidate (pin check and real completion), composed with the run's own
 // token: it bounds a run with budget to spare whose completion runs away.
 private val LP_VERIFY_BUDGET = 100.milliseconds
+
+// Every integer of at most this magnitude converts to a double exactly.
+private val EXACT_DOUBLE_INTEGER: BigInt = bigIntOf(1L shl 53)
 
 // Branch-and-bound minimization over the shared SearchRun. Owns the incumbent, the LP-relaxation family (built
 // once, so warm starts roll across slices), objective-bound propagation and the stats sink lifecycle.
@@ -272,10 +284,18 @@ internal class ResumableMinimize(
     private var singleObj: SingleIntObjective? = null
     private var discreteObjective = true
     private var objVarBest: Long? = null
-    private val externalShared = params.objectiveBoundSupplier != null
+    private val externalShared = params.objectiveBoundSupplier != null || params.sharedIncumbents != null
     private var lastExternalCutoff = Double.POSITIVE_INFINITY
     private var observedExternalCutoff: Double? = null
     private var lastObjBoundAsserted: Long? = null
+    private var cutoffRow = false
+    private var lastCutoffBound: BigInt? = null
+    private var cutoffRowPending = false
+    private var sharedCutoffVersion = 0L
+    private var sharedCutoffBound: BigInt? = null
+    private var externalRowCutoff = Double.NaN
+    private var externalRowExact: BigFraction? = null
+    private var externalRowBound: BigInt? = null
     private var lastOpenCutoff: Long? = null
 
     private fun externalCutoff(): Double {
@@ -529,7 +549,7 @@ internal class ResumableMinimize(
 
     private lateinit var cp: CpSearchComponent
     private val session: PropagationSession get() = cp.session
-    private val restart = RestartSchedule.from(params)
+    private val restart = ConflictCountingRestart(RestartSchedule.from(params))
     private var decisionLimit = minOf(params.maxDecisions, params.maxInstructions ?: Long.MAX_VALUE)
     private lateinit var brancher: BacktrackBrancher
     private lateinit var searchSession: SearchSession
@@ -584,14 +604,25 @@ internal class ResumableMinimize(
         var intWeighted = false
         var single = -1
         var multiple = false
+        // Every discrete objective holds its incumbent cutoff as a constraint with reasons: a single integer variable
+        // through its bound clause, any other objective through the cutoff row, whatever mix of Boolean and integer
+        // terms it has. The row covers every term or is not held: a term the row leaves out could pay for a larger row
+        // sum in an improving solution.
+        var rowBools = 0
+        var rowInts = 0
+        var uncovered = false
         for (v in objective.boolWeightValues.indices) {
-            boolWeighted = boolWeighted || objective.boolWeightValues[v] != 0L
+            if (objective.boolWeightValues[v] != 0L) {
+                boolWeighted = true
+                if (v < problem.numBoolVars) rowBools++ else uncovered = true
+            }
             if ((v + 1) % 256 == 0) yield(Unit)
         }
         for (v in objective.intCoefficientValues.indices) {
             if (objective.intCoefficientValues[v] != 0L) {
                 intWeighted = true
                 if (single >= 0) multiple = true else single = v
+                if (v < problem.numIntVars) rowInts++ else uncovered = true
             }
             if ((v + 1) % 256 == 0) yield(Unit)
         }
@@ -602,6 +633,7 @@ internal class ResumableMinimize(
         if (!boolWeighted && discreteObjective && single >= 0 && !multiple) {
             singleObj = SingleIntObjective(single, objective.intCoefficientValues[single] > 0L)
         }
+        cutoffRow = discreteObjective && !uncovered && rowBools + rowInts > 0 && singleObj == null
         if (params.objectiveGuidedValues && (boolWeighted || intWeighted)) {
             params = params.copy(valueSelector = SolutionGuided(IndomainBest(objective)))
         }
@@ -631,13 +663,15 @@ internal class ResumableMinimize(
                 rebindable = rebindable,
             )).also {
                 if (params.integerRowLearning) it.enableIntegerRowLearning()
+                if (cutoffRow) it.holdObjectiveCutoff(objective.boolWeightValues, objective.intCoefficientValues)
+                // A repair's row rests on its caller's cutoff, which no peer shares.
+                if (cutoffRow && rebindable) it.withholdsExports = true
                 it.configureArithmeticLearning(params.arithmeticLearningWork, params.arithmeticLearningAllocationBytes)
                 it.configureIntegerRowAdmission(params.integerRowAdmission, params.integerRowReuse)
                 it.configureFirstIntegerRowSubtree(
                     solver.scopeFirstIntegerRow && !rebindable &&
                         params.integerRowLearning && params.integerRowAdmission,
                 )
-                it.configureMixedIntegerBlockFastPath(solver.mixedIntegerBlockFastPath)
                 it.configureScheduling(params.costAwarePropagation)
             },
             branching = CpBranching.None,
@@ -661,7 +695,10 @@ internal class ResumableMinimize(
                 }
             })
             sink.search.propagationWork = { it.session.work }
-            sink.search.learning = { it.session.learnedLifecycle() + it.session.preparationStatistics() }
+            sink.search.learning = {
+                it.session.learnedLifecycle() + it.session.preparationStatistics() +
+                    if (this@ResumableMinimize::run.isInitialized) run.learningAccounting() else emptyMap()
+            }
             sink.search.valueOrdering = { it.session.valueOrdering.snapshot() }
             sink.search.rootPropagationWork = { it.session.rootWork }
             sink.search.propagationNanos = { it.session.propagationNanos }
@@ -974,13 +1011,16 @@ internal class ResumableMinimize(
     }
 
     // LNS repair: asserts new fragment assumptions above the stable root and resets the fragment incumbent, while
-    // learned clauses, integer rows, atom names and LP warm starts survive. The caller keeps the cutoff monotone.
+    // atom names, LP warm starts and the cutoff row's bound survive. The caller keeps the cutoff non-increasing, so
+    // the row stays valid in every later binding; what was learned under the previous binding retires with it.
     fun rebind(assumptions: Assumptions, decisionBudget: Long) {
         globalToken = baseCancellation.lifetimeCancellation()
         startRebind(assumptions)
         if (!baseRootExhausted && !baseRootIndeterminate) {
             val desired = assumptionsToDecisions(assumptions)
-            val start = assumptionBinder.prepare(searchSession, desired, forceReset = session.fixpointCancelled)
+            val start = assumptionBinder.prepare(searchSession, desired, forceReset = session.fixpointCancelled,
+                keptLevel = bindingKeptLevel())
+            endBindingScope()
             var status: ComponentResult = ComponentResult.Consistent
             for (index in start until desired.size) {
                 status = assumptionBinder.pushOne(searchSession, desired[index])
@@ -1006,7 +1046,9 @@ internal class ResumableMinimize(
                 return true
             }
             val decisions = assumptionsToDecisions(assumptions)
-            val start = assumptionBinder.prepare(searchSession, decisions, forceReset = session.fixpointCancelled)
+            val start = assumptionBinder.prepare(searchSession, decisions, forceReset = session.fixpointCancelled,
+                keptLevel = bindingKeptLevel())
+            endBindingScope()
             RepairBinding(assumptions, decisions, start).also { repairBinding = it }
         }
         fun spent() = allowance >= 0L && work - before >= allowance
@@ -1055,6 +1097,12 @@ internal class ResumableMinimize(
         rootIsExhausted = baseRootExhausted
         rootIndeterminate = baseRootIndeterminate
         rootExhausted = if (baseRootExhausted) (problem.baked as? PropagationResult.Unsat)?.let(::coreOf) else null
+        // The binder may pop the level the row last ran at, so the row re-runs at the new conditioned root before
+        // anything relies on its fixpoint there.
+        if (cutoffRow) {
+            cutoffRowPending = true
+            lpEngine.heldObjectiveCutoff = Double.NaN
+        }
     }
 
     private fun applyBindingResult(result: ComponentResult) {
@@ -1074,9 +1122,52 @@ internal class ResumableMinimize(
         }
     }
 
+    // Shared and native levels of the binding top while a binding conditions learning, else -1.
+    private var bindingSharedTop = -1
+    private var bindingNativeTop = -1
+
+    // The highest shared level whose native level lies below the binding top. Retracting to it removes every fact a
+    // row learned under the binding, or a reason that skipped the binding's facts, could have produced.
+    private fun bindingKeptLevel(): Int {
+        if (bindingSharedTop < 0) return Int.MAX_VALUE
+        var level = bindingSharedTop
+        while (level > 0 && cp.nativeLevelOf(level) >= bindingNativeTop) level--
+        return level
+    }
+
+    // Everything learned from here on holds only under the binding just asserted: analysis drops the binding's facts,
+    // and the session withholds its exports until the binding ends. A binding that put no native level above the
+    // root conditions nothing, and its learning stays global as it always was.
+    private fun beginBindingScope() {
+        val sharedTop = searchSession.decisionLevel
+        if (sharedTop == 0) return
+        val nativeTop = cp.nativeLevelOf(sharedTop)
+        if (nativeTop <= cp.nativeLevelOf(0)) return
+        bindingSharedTop = sharedTop
+        bindingNativeTop = nativeTop
+        session.beginBindingScope(nativeTop)
+        searchSession.beginBindingScope()
+        session.withholdsExports = true
+    }
+
+    // The binder has retracted to [bindingKeptLevel], so no row learned under the binding is still a reason.
+    private fun endBindingScope() {
+        if (bindingSharedTop < 0) return
+        check(searchSession.decisionLevel <= bindingKeptLevel())
+        bindingSharedTop = -1
+        bindingNativeTop = -1
+        session.endBindingScope()
+        searchSession.endBindingScope()
+        // An LP nogood still pending was found under the ended binding, and draining it later would scope it to the
+        // next binding or admit it outside any. Dropping it loses only that clause.
+        lpEngine.lpNogoods?.drain()
+        session.withholdsExports = cutoffRow
+    }
+
     private fun finishRebind(decisionBudget: Long) {
         decisionLimit = decisionBudget
         run.resetAtCurrentLevel()
+        if (!rootIsExhausted && !rootIndeterminate) beginBindingScope()
         inprocessing?.reset()
         learnedMemory.reset()
         firstRun = true
@@ -1306,8 +1397,13 @@ internal class ResumableMinimize(
         }
     }
 
-    // True iff the bound empties the root, proving the incumbent optimal.
-    private fun assertObjectiveBoundAtRoot(): Boolean {
+    // Exhausted iff the bound empties the root, proving the incumbent optimal.
+    private fun assertObjectiveBoundAtRoot(): SearchRunDisposition {
+        if (singleObj == null && cutoffRow) return tightenCutoffRowAtRoot()
+        return if (assertObjectiveVarBoundAtRoot()) SearchRunDisposition.Exhausted else SearchRunDisposition.Continue
+    }
+
+    private fun assertObjectiveVarBoundAtRoot(): Boolean {
         val selected = singleObj ?: return false
         val objectiveVar = selected.varId
         val b = objVarBest ?: return false
@@ -1316,6 +1412,97 @@ internal class ResumableMinimize(
         if (threshold == lastObjBoundAsserted) return false
         lastObjBoundAsserted = threshold
         return session.assertObjectiveBound(objectiveVar, threshold, atMost = ascending) is PropagationResult.Unsat
+    }
+
+    // Holds the strict improvement over the best incumbent this search knows, its own or a shared one, on the
+    // session's cutoff row; a repair reads its binding's cutoff in place of a shared incumbent. Exhausted iff it
+    // empties the root.
+    private fun tightenCutoffRowAtRoot(): SearchRunDisposition {
+        val bound = cutoffRowTarget() ?: return SearchRunDisposition.Continue
+        val last = lastCutoffBound
+        // A model that improves nothing still re-runs the row, so the root it is blocked at holds the row's fixpoint,
+        // which the skipped domain-sum prune relies on.
+        val target = if (last != null && bound >= last) last else bound
+        lastCutoffBound = target
+        val result = session.tightenObjectiveCutoff(target)
+        if (result == null) {
+            // The session reverted the cut fixpoint, so the root lacks the row's fixpoint: the domain-sum prune runs
+            // at every cutoff until a later root re-runs the row.
+            lpEngine.heldObjectiveCutoff = Double.NaN
+            cutoffRowPending = true
+            return if (pausable) SearchRunDisposition.Pause else SearchRunDisposition.Indeterminate
+        }
+        cutoffRowPending = false
+        if (result is PropagationResult.Unsat) return SearchRunDisposition.Exhausted
+        // From the incumbent's objective value on, every node already fails the row, so the domain-sum prune would
+        // repeat it.
+        val refuted = target + BIG_ONE + bigIntOf(objective.constant)
+        lpEngine.heldObjectiveCutoff = if (refuted.abs() <= EXACT_DOUBLE_INTEGER) refuted.toDouble() else Double.NaN
+        return SearchRunDisposition.Continue
+    }
+
+    // A repair takes only its binding's cutoff: its fragment incumbents never bind the row, since the next binding's
+    // cutoff may admit points no better than them and a row bound never loosens.
+    private fun cutoffRowTarget(): BigInt? {
+        if (rebindable) return externalCutoffRowBound()
+        val own = incumbents.current()?.assignment?.let { objectiveCutoffRowBound(objective, it) }
+        val shared = sharedCutoffRowBound()
+        return when {
+            own == null -> shared
+            shared == null || own <= shared -> own
+            else -> shared
+        }
+    }
+
+    // The row bound of a repair binding's cutoff, from the value admission compares against: the caller's exact
+    // cutoff, else the exact value of its floating one, so the row admits exactly the points the caller asked for. The
+    // caller's cutoff never increases, so neither does this bound, and whatever the row derived holds in every later
+    // binding.
+    private fun externalCutoffRowBound(): BigInt? {
+        val exact = exactObjectiveBoundSupplier?.invoke()
+        val cutoff = externalCutoff()
+        if (cutoff == externalRowCutoff && exact == externalRowExact) return externalRowBound
+        val value = exact ?: if (cutoff.isFinite()) BigFraction.ofDouble(cutoff) else null
+        val bound = value?.let { (it - BigFraction.ofLong(objective.constant)).ceilInteger() - BIG_ONE }
+        val held = lastCutoffBound
+        require(held == null || (bound != null && bound <= held)) { "repair objective cutoff must be non-increasing" }
+        externalRowCutoff = cutoff
+        externalRowExact = exact
+        externalRowBound = bound
+        return bound
+    }
+
+    // The row bound of the best shared incumbent, evaluated exactly from its verified assignment, so neither the
+    // rounded cutoff the bound supplier reports nor any optimality gap reaches the row. Null until a shared incumbent
+    // assigns every problem variable.
+    private fun sharedCutoffRowBound(): BigInt? {
+        val shared = params.sharedIncumbents?.current() ?: return sharedCutoffBound
+        if (shared.version == sharedCutoffVersion) return sharedCutoffBound
+        sharedCutoffVersion = shared.version
+        val sample = shared.assignment
+        if (sample.numBoolVars < problem.numBoolVars || sample.numIntVars < problem.numIntVars) return sharedCutoffBound
+        val bound = objectiveCutoffRowBound(objective, sample)
+        val standing = sharedCutoffBound
+        if (standing == null || bound < standing) sharedCutoffBound = bound
+        return sharedCutoffBound
+    }
+
+    // A shared incumbent better than the row's bound enters the row at the search root, where no open level holds a
+    // deduction made under the old bound; a row whose fixpoint was cut re-runs there too. A repair takes its
+    // binding's cutoff here, at the binding's conditioned root: the levels below hold only its assumptions and
+    // deductions made under a bound no tighter than the new one, which stay valid under it. Exhausted iff it empties
+    // the root.
+    private fun followCutoffRowAtRoot(): SearchRunDisposition {
+        if (!cutoffRow) return SearchRunDisposition.Continue
+        if (!cutoffRowPending) {
+            val shared = (if (rebindable) externalCutoffRowBound() else sharedCutoffRowBound())
+                ?: return SearchRunDisposition.Continue
+            val last = lastCutoffBound
+            if (last != null && shared >= last) return SearchRunDisposition.Continue
+        }
+        val tightened = tightenCutoffRowAtRoot()
+        if (tightened != SearchRunDisposition.Continue) return tightened
+        return publishRootToPeers()
     }
 
     // Bounds open columns from the incumbent cutoff at level 0; see objectiveCutoffBounds. Re-runs only after an
@@ -1451,7 +1638,9 @@ internal class ResumableMinimize(
             rootLayoutPending = !lpEngine.prepareRootLayout(runEndToken(), runToken(includeSlice = true))
             return null
         }
-        if (initialCandidate == null && pausable && !rebindable && externalShared && restart === NoRestartSchedule) {
+        if (initialCandidate == null && pausable && !rebindable && externalShared &&
+            restart.schedule === NoRestartSchedule
+        ) {
             params.pooledIncumbents?.current()?.takeIf { it.version > initialPoolVersion }?.let {
                 initialPoolVersion = it.version
                 initialCandidate = it.assignment
@@ -1758,12 +1947,24 @@ internal class ResumableMinimize(
         val lpNogoods = lpEngine.lpNogoods ?: return false
         for (entry in lpNogoods.drain()) {
             val nogood = entry.literals
+            if (session.bindingInForce) {
+                // Conditioned on the binding like any derivation under it: it retires with the binding and is never
+                // published. A registered nogood entered the session that way when it was found.
+                if (entry.registered) continue
+                val scoped = session.bindingScopedClause(nogood) ?: continue
+                if (scoped.isEmpty()) return true
+                val res = session.addLearnedClause(Clause(scoped), lbd = scoped.size)
+                if (res is PropagationResult.Unsat) return true
+                continue
+            }
             if (!entry.registered) {
                 val res = session.addLearnedClause(Clause(nogood), lbd = nogood.size, permanent = true)
                 if (res is PropagationResult.Unsat) return true
             }
             // Complete source premises make these feasibility clauses independent of the incumbent.
-            params.clauseExchange?.publishGlobal(session.asSharedClause(nogood, nogood.size))
+            if (!session.withholdsExports) {
+                params.clauseExchange?.publishGlobal(session.asSharedClause(nogood, nogood.size))
+            }
         }
         return false
     }
@@ -1818,6 +2019,15 @@ internal class ResumableMinimize(
                 SearchRunDisposition.Pause -> return SearchNodeDisposition.Pause
                 SearchRunDisposition.Indeterminate -> return SearchNodeDisposition.Indeterminate
                 SearchRunDisposition.Continue -> Unit
+            }
+            if (context.decisionLevel == run.rootLevel) {
+                when (followCutoffRowAtRoot()) {
+                    // A root with no frame left to try, so the prune exhausts the search.
+                    SearchRunDisposition.Exhausted -> return SearchNodeDisposition.Prune
+                    SearchRunDisposition.Pause -> return SearchNodeDisposition.Pause
+                    SearchRunDisposition.Indeterminate -> return SearchNodeDisposition.Indeterminate
+                    SearchRunDisposition.Continue -> Unit
+                }
             }
             val externalBound = externalCutoff()
             val effectiveBound = if (externalBound < bestObj) externalBound else bestObj
@@ -2074,7 +2284,7 @@ internal class ResumableMinimize(
 
     private fun simplify(context: SearchContext, restart: Boolean): SearchRunDisposition {
         session.retainedInprocessingMemory = inprocessing?.let { it::retainedMemory }
-        learnedMemory.run(session, params, inprocessing, sink.search)
+        learnedMemory.run(session, params, inprocessing, sink.search, this@ResumableMinimize.restart.conflicts)
         if (context.decisionLevel != 0) return SearchRunDisposition.Continue
         val refresh = if (restart) inprocessing?.onRestart(session, params) else inprocessing?.onRoot(session, params)
         if (session.isUnsatAtRoot) return SearchRunDisposition.Exhausted
@@ -2107,9 +2317,15 @@ internal class ResumableMinimize(
     private fun applyObjectiveBound(): SearchRunDisposition {
         session.installObjectiveBoolBound(objective.boolWeightValues)
         if (rebindable) return SearchRunDisposition.Continue
-        if (assertObjectiveBoundAtRoot() || tightenOpenColumnsAtRoot()) return SearchRunDisposition.Exhausted
+        val asserted = assertObjectiveBoundAtRoot()
+        if (asserted != SearchRunDisposition.Continue) return asserted
+        if (tightenOpenColumnsAtRoot()) return SearchRunDisposition.Exhausted
+        return publishRootToPeers()
+    }
+
+    // Objective cutoffs alter native CP bounds at the root; peers must see the tightened facts.
+    private fun publishRootToPeers(): SearchRunDisposition {
         if (params.componentFactory == null) return SearchRunDisposition.Continue
-        // Objective cutoffs alter native CP bounds at the root; peers must see the tightened facts.
         val initialized = cp.initialize(searchSession)
         val result = if (initialized == ComponentResult.Consistent) searchSession.propagate() else initialized
         return when (result) {
@@ -2118,4 +2334,25 @@ internal class ResumableMinimize(
             ComponentResult.Indeterminate -> SearchRunDisposition.Indeterminate
         }
     }
+}
+
+// The bound `Σ terms ≤ T − 1` of a cutoff row, T being the objective's working terms at [incumbent] without the
+// constant: the strict improvement every later incumbent must make, exact over integers, and independent of any
+// optimality gap, which only node pruning reads.
+internal fun objectiveCutoffRowBound(objective: LinearObjective, incumbent: Sample): BigInt {
+    var terms = BIG_ZERO
+    for (b in objective.boolWeightValues.indices) {
+        val w = objective.boolWeightValues[b]
+        if (w == 0L) continue
+        require(b < incumbent.numBoolVars) { "the incumbent must assign every objective term" }
+        if (incumbent.boolValue(b)) terms += bigIntOf(w)
+    }
+    for (i in objective.intCoefficientValues.indices) {
+        val c = objective.intCoefficientValues[i]
+        if (c == 0L) continue
+        require(i < incumbent.numIntVars) { "the incumbent must assign every objective term" }
+        terms += bigIntOf(c) * bigIntOf(incumbent.intValue(i))
+    }
+    require(objective.realCoefficientValues.all { it == 0.0 }) { "a cutoff row covers no real term" }
+    return terms - BIG_ONE
 }

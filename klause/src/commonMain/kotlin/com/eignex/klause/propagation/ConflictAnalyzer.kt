@@ -24,7 +24,6 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
 
     // Its bump sets feed VSIDS.
     private var lastResolvent: ConflictResolvent = clauseResolvent
-    private var withholdIntegerRows = false
 
     private var universe = 0
 
@@ -38,18 +37,6 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
     fun lastBumpBoolVars(): IntArrayList = lastResolvent.bumpBoolVars
 
     fun lastBumpIntVars(): IntArrayList = lastResolvent.bumpIntVars
-
-    inline fun <T> withoutUnappliedIntegerRows(action: () -> T): T {
-        if (!state.integerRowLearning) return action()
-        if (state.problem.numBoolVars != 0 && !state.mixedIntegerBlockFastPath) return action()
-        val previous = withholdIntegerRows
-        withholdIntegerRows = true
-        return try {
-            action()
-        } finally {
-            withholdIntegerRows = previous
-        }
-    }
 
     override fun universeSize(): Int = universe
 
@@ -225,7 +212,8 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
         integerProbe: Boolean = false): AnalysisResult {
         state.arithmeticLearningTrace?.record("analysis.seed", seedFactorId.toLong(), currentLevel.toLong())
         state.arithmeticLearningTrace?.clause("analysis.seed-clause", seedReason, state)
-        if (currentLevel <= 0) {
+        // A conflict at or below the binding top refutes the binding itself; nothing above it can be asserted.
+        if (currentLevel <= state.bindingTop) {
             state.arithmeticLearningTrace?.record("analysis.decline.root")
             return AnalysisResult.NotApplicable
         }
@@ -241,20 +229,18 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
             }
             val row = (fallback as? AnalysisResult.Learned)?.takeIf {
                 state.hasIntegerArithmeticSource(seedFactorId).also { supported ->
-                    if (!supported) state.arithmeticLearningTrace?.record("integer.decline.seed-source")
+                    if (supported) return@also
+                    // A cutoff row over Boolean and integer terms explains its conflicts, but no row learner takes it.
+                    if (state.factorAt(seedFactorId) is ObjectiveCutoffPropagator) {
+                        state.declineIntegerRow(IntegerLearningDecline.SeedBooleanTerms)
+                    } else {
+                        state.arithmeticLearningTrace?.record("integer.decline.seed-source")
+                    }
                 }
             }?.let {
-                val probeKeepsClause = integerProbe && state.problem.numBoolVars == 0
-                if (probeKeepsClause || (withholdIntegerRows && keepsModelBlockClause(seedReason, it))) {
-                    if (probeKeepsClause && state.work > state.workLimit) throw FinitePropagationInterrupted()
-                    if (it.asserting && it.literals.isNotEmpty()) {
-                        if (probeKeepsClause) {
-                            state.integerRowProbeSkips++
-                        } else {
-                            state.integerRowModelBlockSkips++
-                            if (state.problem.numBoolVars != 0) state.integerRowMixedModelBlockSkips++
-                        }
-                    }
+                if (integerProbe && state.problem.numBoolVars == 0) {
+                    if (state.work > state.workLimit) throw FinitePropagationInterrupted()
+                    if (it.asserting && it.literals.isNotEmpty()) state.integerRowProbeSkips++
                     lastResolvent = clauseResolvent
                     return it
                 }
@@ -322,21 +308,6 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
             state.arithmeticLearningTrace?.clause("analysis.clause-result", it.literals, state)
         }
         return result
-    }
-
-    private fun keepsModelBlockClause(seedReason: IntArray, fallback: AnalysisResult.Learned): Boolean {
-        val booleans = state.problem.numBoolVars
-        // The component publishes all-Boolean explanations and PB analysis requires a Boolean seed.
-        return booleans == 0 || (containsIntegerAtom(fallback.literals, booleans) &&
-            (pbResolvent == null || containsIntegerAtom(seedReason, booleans)))
-    }
-
-    private fun containsIntegerAtom(literals: IntArray, booleans: Int): Boolean {
-        for (literal in literals) {
-            state.checkFiniteWork()
-            if (Lit.variable(literal) >= booleans) return true
-        }
-        return false
     }
 
     private fun runResolution(resolvent: ConflictResolvent, seedReason: IntArray, currentLevel: Int): AnalysisResult {

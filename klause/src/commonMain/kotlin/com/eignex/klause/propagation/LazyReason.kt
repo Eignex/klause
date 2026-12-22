@@ -22,6 +22,15 @@ internal const val LAZY_PAYLOAD = HEADER
 // base, embedded after the literals, plus those literals.
 private const val EXTENDED = -1
 
+// The factor slot of a lazy reason an external deduction recorded from its premise list ([premiseReason]).
+private const val PREMISES = -3
+
+// The factor slot of a lazy reason for a pin the native lane's objective cutoff made ([objectiveCutoffReason]).
+private const val OBJECTIVE_CUTOFF = -4
+
+// A premise bound takes three payload slots: the variable and side, then the endpoint's high and low words.
+private const val PREMISE_BOUND_SLOTS = 3
+
 // Bound each retained explanation workspace by its number of source terms.
 internal const val RETAINED_REASON_TERMS = 4096
 
@@ -71,6 +80,9 @@ internal inline fun <T> PropagationState.withLinearBoundReasonScratch(
 internal fun isLazyReason(reason: IntArray?): Boolean =
     reason != null && reason.isNotEmpty() && reason[0] == LAZY_MARKER
 
+internal fun isPremiseReason(reason: IntArray?): Boolean =
+    reason != null && isLazyReason(reason) && reason[1] == PREMISES
+
 internal fun PropagationState.lazyReason(payload: IntArray, factorId: Int = currentFactor): IntArray {
     val out = lazyReasonSlots(payload.size, factorId)
     payload.copyInto(out, LAZY_PAYLOAD)
@@ -86,6 +98,86 @@ internal fun PropagationState.lazyReasonSlots(size: Int, factorId: Int = current
     out[2] = undo.size
     out[3] = currentLevel
     return out
+}
+
+// Receives premises one at a time: a literal false now, or an integer bound that holds now.
+internal interface PremiseSink {
+    fun literal(literal: Int)
+    fun bound(variable: Int, upper: Boolean, endpoint: Long)
+}
+
+// The premises of a deduction no factor owns, kept as a lazy reason payload: literals, each false when the deduction is
+// made, then the integer bounds `v ≤ e` or `v ≥ e` it reads, each holding then. Bound atoms are allocated only when
+// analysis builds the reason, at the endpoint recorded here, so the reason cites each bound at the strength the
+// deduction used whatever the domain reads later.
+internal class PremiseList : PremiseSink {
+    val literals = IntArrayList()
+    private val bounds = IntArrayList()
+
+    override fun literal(literal: Int) {
+        literals.add(literal)
+    }
+
+    override fun bound(variable: Int, upper: Boolean, endpoint: Long) {
+        bounds.add((variable shl 1) or (if (upper) 1 else 0))
+        bounds.add((endpoint ushr Int.SIZE_BITS).toInt())
+        bounds.add(endpoint.toInt())
+    }
+
+    fun clear() {
+        literals.clear()
+        bounds.clear()
+    }
+
+    fun payload(): IntArray {
+        val out = IntArray(1 + literals.size + bounds.size)
+        out[0] = literals.size
+        for (i in 0 until literals.size) out[1 + i] = literals[i]
+        for (i in 0 until bounds.size) out[1 + literals.size + i] = bounds[i]
+        return out
+    }
+}
+
+internal fun PropagationState.premiseReason(payload: IntArray): IntArray {
+    val out = IntArray(HEADER + payload.size)
+    out[0] = LAZY_MARKER
+    out[1] = PREMISES
+    out[2] = undo.size
+    out[3] = currentLevel
+    payload.copyInto(out, LAZY_PAYLOAD)
+    return out
+}
+
+// The term the native lane's objective cutoff pinned, and the overshoot its reason may leave uncited.
+internal fun PropagationState.objectiveCutoffReason(term: Int, excess: Long): IntArray {
+    val out = IntArray(HEADER + 3)
+    out[0] = LAZY_MARKER
+    out[1] = OBJECTIVE_CUTOFF
+    out[2] = undo.size
+    out[3] = currentLevel
+    out[LAZY_PAYLOAD] = term
+    writeCutoffExcess(out, LAZY_PAYLOAD + 1, excess)
+    return out
+}
+
+// A bound the root domain implies needs no premise.
+internal fun PropagationState.premiseLiterals(payload: IntArray, from: Int = 0): IntArray {
+    val count = payload[from]
+    val out = IntArrayList(count + (payload.size - from - 1 - count) / PREMISE_BOUND_SLOTS)
+    for (i in 1..count) out.add(payload[from + i])
+    var k = from + 1 + count
+    while (k < payload.size) {
+        val variable = payload[k] ushr 1
+        val upper = payload[k] and 1 == 1
+        val endpoint = (payload[k + 1].toLong() shl Int.SIZE_BITS) or (payload[k + 2].toLong() and 0xFFFFFFFFL)
+        k += PREMISE_BOUND_SLOTS
+        val root = rootDomains[variable]
+        if (if (upper) endpoint >= root.max else endpoint <= root.min) continue
+        val domain = intDomains[variable]
+        check(if (upper) domain.max <= endpoint else domain.min >= endpoint) { "a premise bound must hold when read" }
+        out.add(Lit.make(if (upper) atomVarLe(variable, endpoint) else atomVarGe(variable, endpoint), false))
+    }
+    return out.toIntArray()
 }
 
 // A lazy `base` stays unbuilt, so a bound move that crossed holes or cites its prior bound builds no reason on
@@ -132,6 +224,12 @@ private fun PropagationState.buildLazyReason(marker: IntArray): IntArray {
         val extra = marker.copyOfRange(HEADER + 1, HEADER + 1 + count)
         val base = reasonOf(marker.copyOfRange(HEADER + 1 + count, marker.size))
         if (base == null) extra else base + extra
+    } else if (fid == PREMISES) {
+        premiseLiterals(marker, LAZY_PAYLOAD)
+    } else if (fid == OBJECTIVE_CUTOFF) {
+        checkNotNull(nativeEngine?.objectiveCutoff).explain(
+            marker[LAZY_PAYLOAD], readCutoffExcess(marker, LAZY_PAYLOAD + 1), marker[2], marker[3],
+        )
     } else {
         // A lazily recorded deduction is never a decision, so a reason with no literals (every premise a root
         // fact) is an empty clause body, not the null that marks a decision.

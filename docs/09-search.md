@@ -110,6 +110,9 @@ interrupted registration withhold coverage.
 
 When cancellation pauses before root-model blocking, the completed model and trail
 remain for the next slice. Resuming blocks that model before exploring another.
+After the block the traversal resumes at the root with conflict resolution
+unchanged: an asserting learned consequence backjumps to its level and any other
+failure steps back one level, for optimization, satisfaction and enumeration alike.
 
 Five owners divide the work:
 
@@ -205,10 +208,56 @@ until it completes; see
 
 ## Traversal and branching
 
-An exact Boolean objective can install a permanent pseudo-Boolean strict-improvement
-cutoff at a root even when other integer coordinates remain. Signed normalization
-uses exact arithmetic; a cutoff outside the learned word-sized kernel declines
-without changing ordinary objective bounds.
+A minimization holds its incumbent cutoff as a constraint with reasons whenever its
+objective is discrete: a single integer variable through a bound unit clause, and every
+other objective, Boolean, integer or mixed, through one objective cutoff row in its
+propagation session, registered inactive before search. A non-rebindable search binds
+`Σ terms ≤ T - 1`, where `T` is the working terms, without the constant, of the best
+incumbent it knows: its own or a verified one from `BacktrackParams.sharedIncumbents`,
+evaluated exactly from the assignment, never from the gap or the rounded external
+cutoff. The bound only tightens, and only at the search root: after a model block, at
+a restart or at any node at level 0, so no open level above the root holds a deduction
+made under an older bound. The row filters term domains, pins heavy Boolean terms
+through the shared linear interval kernel and explains every deduction lazily. A
+Boolean deduction records how far its least activity passed the bound; its reason
+leaves out terms set below its own level, lightest first, while their weight stays
+within that overshoot, and keeps every term set at its level, so a conflict clause
+still asserts. Node pruning skips the domain-sum objective bound for any cutoff the
+row already enforces, and a fresher shared cutoff between root visits still prunes
+there. A search given shared incumbents reports exhaustion as exhausted under a shared
+bound.
+
+On the native SAT lane, which a purely clausal problem such as WCNF takes, the
+cutoff is the one constraint the engine holds besides clauses. It reads the bound as
+`penalty ≤ T - 1 - floor`, where the floor sums the negative weights and the penalty,
+the summed magnitude of the terms off their minimizing values, is the trail's
+reversible objective counter. Each time unit propagation reaches a fixpoint the
+cutoff checks it: a penalty past the limit is a conflict whose clause cites the off
+terms, and every open term heavier than the slack is pinned to its cheaper value with
+a lazy reason, after which unit propagation resumes. Terms are kept heaviest first, so
+a check stops at the first term that fits, and a trailed prefix of assigned terms lets
+it skip what an earlier check covered. A limit that does not fit in 64 bits beside the
+term magnitudes sums the penalty exactly instead. `SearchRun` counts every node prune
+and every conflict that no component resolves into a learned consequence as a failure
+without a reason.
+
+A rebindable neighborhood search binds its row to the caller's cutoff,
+`Σ terms ≤ ⌈C - k⌉ - 1` for the exact cutoff `C` and objective constant `k`, at each
+binding's conditioned root, the level above its assumption pins. The binder may pop
+the level the row last ran at, so every rebind re-runs the row there. The caller keeps
+its cutoff non-increasing and the search rejects one that would loosen the row, so
+the row itself holds in every later binding. After that run the row becomes its
+residual for the rest of the binding: the terms fixed at or below the binding top fold
+into its bound once, and propagation and explanation visit the free terms only. The
+fixed terms are binding facts the analysis drops, so a residual reason is the row's
+less those facts. Reasons name terms by their index in the whole row, which integer row
+learning keeps reading as its source, and ending the binding restores the whole row,
+so the next binding folds its own fixed terms. What the search learns under a binding
+holds only under it and retires when it ends; see
+[binding scope](10-learning.md#learned-object-authority-and-lifetime). Fragment incumbents never
+bind the row, since a later binding's cutoff may admit points no better than them. The
+search exports no clause and no global nogood: its row rests on a cutoff no peer
+shares, and its learning on a binding no peer holds.
 
 Branch proposals determine the next exhaustive split. Component hints order its
 alternatives; source-bound atoms give arithmetic decisions stable Boolean names.
@@ -425,7 +474,25 @@ budget with reason metadata. Root export borrows only the settled packed bits.
 
 Learned integer rows install dynamic bound-event subscriptions distinct from
 static source indexes, so retirement and compaction preserve surviving
-watchers and semantic source IDs.
+watchers and semantic source IDs. Each term watches only the event that raises its
+minimizing bound: the conflict test and every tightening target read the least
+activity and that bound, and the other bound decides only whether a target is new.
+A subscription carries the row and the position of its term.
+
+A compact signed-word row keeps its least activity, the sum of each term's
+minimizing bound, in trailed state. Every watched event reaches the row with its
+term before the row is queued, in the seed fixpoint too. The row is queued only when
+the event moved the activity and the slack is below the widest root term span, and
+a firing tightens from the maintained activity. Admission starts the activity from
+root bounds; the first firing, and the first after an undo past it, sums the live
+bounds. Arbitrary-precision rows sum on every firing.
+
+Each clause watch posting keeps a blocking literal beside its factor, for Boolean and
+integer bound-atom literals alike: the clause's other watch when installed, and that
+watch again when a fire finds it true while the bound-literal posting is false. A
+falsified literal wakes only postings whose blocker is not true. A true blocker was
+established no later than the falsified watch, so undo clears the watch first. Watch
+moves, retired-posting cleanup and compaction keep each blocker with its posting.
 
 The undo log orders integer changes. [BoundHistory](../klause/src/commonMain/kotlin/com/eignex/klause/propagation/BoundHistory.kt)
 indexes their trail positions, prior bounds, holes and reversible survivor sets.
@@ -521,6 +588,13 @@ traversals borrow the same state-local Tarjan arrays. Only the current
 graph's labels are valid, and the next traversal overwrites them.
 Incremental and affine matchings reuse bounded rows within a search state.
 Each pass refills the rows from current domains and owns its Hall witnesses.
+The forward Hall traversal borrows the reverse reachability queue and marks
+only nodes without a path to a free value. It clears those marks before the
+next traversal and copies the witness in breadth-first order. Hall explanations
+borrow state-local sets for values and literals, releasing them during nested
+reason construction. Only buffers with at most 4,096 distinct values and
+4,096 literals are retained. Historical translations check root endpoints
+because bound lifting can cross values outside the current domain.
 Affine matchings also reuse adjacency and traversal buffers. A translation
 uses signed words when both endpoints of every operand fit after shifting.
 Wider translations use exact arithmetic.

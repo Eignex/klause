@@ -5,6 +5,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.result.ConflictAnalysisStatsSink
+import com.eignex.klause.solver.search.AtomPremiseVisit
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.RegisteredTheoryDecision
@@ -23,6 +24,7 @@ import com.eignex.klause.solver.search.SearchModelBlocker
 import com.eignex.klause.solver.search.SearchModelKey
 import com.eignex.klause.solver.search.SearchSession
 import com.eignex.klause.solver.search.SearchTheoryDecision
+import com.eignex.klause.solver.search.atomPremiseVisit
 import com.eignex.klause.solver.search.canExplainAtoms
 import com.eignex.klause.solver.search.explainAtoms
 import com.eignex.util.collections.IntArrayList
@@ -85,15 +87,6 @@ class CpSearchComponent(
 
     internal var conflictStats: ConflictAnalysisStatsSink? = null
 
-    override val resolvesAfterModelBlock: Boolean
-        get() = session.problem.numIntVars == 0 && session.problem.factors.isEmpty()
-
-    override fun discardedAfterModelBlock(resolution: SearchConflictResolution) {
-        val state = session.explanationState
-        state.modelBlockDiscards++
-        if (resolution is SearchConflictResolution.Backjump) state.modelBlockBackjumpDiscards++
-    }
-
     override val prefersNativeConflictAnalysis: Boolean
         get() = session.problem.numIntVars == 0 || when (val learned = lastConflict?.learnedClause) {
             is ConflictAnalyzer.AnalysisResult.LearnedPb -> usableMixedPb(learned)
@@ -102,21 +95,20 @@ class CpSearchComponent(
         }
 
     private fun usableIntegerRow(learned: ConflictAnalyzer.AnalysisResult.LearnedIntegerRow): Boolean {
-        val usable = checkIntegerRow(learned)
-        if (!usable) {
-            // Native and mapped resolution can both consult one row.
-            if (learned !== lastUnusableRow) {
-                lastUnusableRow = learned
-                session.explanationState.integerRowsUnusable++
-            }
-            session.explanationState.arithmeticLearningTrace?.record("integer.decline.shared-assertion-or-premise")
+        val unusable = integerRowUnusable(learned) ?: return true
+        // Native and mapped resolution can both consult one row.
+        if (learned !== lastUnusableRow) {
+            lastUnusableRow = learned
+            session.explanationState.integerRowsUnusable++
+            session.explanationState.integerRowsUnusableBy[unusable.ordinal]++
         }
-        return usable
+        session.explanationState.arithmeticLearningTrace?.record("integer.decline.shared-assertion-or-premise")
+        return false
     }
 
-    private fun checkIntegerRow(learned: ConflictAnalyzer.AnalysisResult.LearnedIntegerRow): Boolean {
+    private fun integerRowUnusable(learned: ConflictAnalyzer.AnalysisResult.LearnedIntegerRow): IntegerRowUnusable? {
         try {
-            val context = sharedContext as? SearchSession ?: return false
+            val context = sharedContext as? SearchSession ?: return IntegerRowUnusable.SharedContext
             var nativeTarget = sharedRootLevel
             for (level in minOf(nativeLevelBySharedLevel.size - 1, analysisSharedLevel - 1) downTo 0) {
                 if (nativeLevelBySharedLevel[level] <= learned.backjumpLevel) {
@@ -125,8 +117,8 @@ class CpSearchComponent(
                 }
             }
             val state = session.explanationState
-            val trail = state.integerLearningTrailAtLevel?.invoke(nativeTarget) ?: return false
-            if (!learned.row.assertsAt(state, trail)) return false
+            val trail = state.integerLearningTrailAtLevel?.invoke(nativeTarget) ?: return IntegerRowUnusable.TargetTrail
+            if (!learned.row.assertsAt(state, trail)) return IntegerRowUnusable.MappedAssertion
             if (learned.row.guard != Lit.NONE) {
                 val guard = learned.row.guard
                 val variable = Lit.variable(guard)
@@ -134,30 +126,48 @@ class CpSearchComponent(
                     SearchAtomPremise.Asserted(SearchDecision.Bool(guard))
                 } else {
                     val atom = state.atomIdOf(variable)
-                    if (!Lit.isPositive(guard) || state.atoms.kind[atom] != AtomKind.EQ) return false
+                    if (!Lit.isPositive(guard) || state.atoms.kind[atom] != AtomKind.EQ) {
+                        return IntegerRowUnusable.GuardShape
+                    }
                     val source = sourceIntId(state.atoms.intVar[atom])
                     val value = state.atoms.threshold[atom]
-                    if (context.intLowerBound(source) != value || context.intUpperBound(source) != value) return false
+                    if (context.intLowerBound(source) != value || context.intUpperBound(source) != value) {
+                        return IntegerRowUnusable.GuardShape
+                    }
                     SearchAtomPremise.All(listOf(context.intLowerBoundPremise(source),
                         context.intUpperBoundPremise(source)))
                 }
                 if (!context.canExplainAtoms(premise, maxNodes = 128)) {
-                    return false
+                    return IntegerRowUnusable.GuardPremise
                 }
             }
             for (variable in learned.row.variables) {
-                if (context.cancelled()) return false
+                if (context.cancelled()) return IntegerRowUnusable.Cancelled
                 val source = sourceIntId(variable)
-                if (!context.canExplainAtoms(context.intLowerBoundPremise(source), maxNodes = 128)) return false
-                if (!context.canExplainAtoms(context.intUpperBoundPremise(source), maxNodes = 128)) return false
+                boundPremiseUnusable(context.atomPremiseVisit(context.intLowerBoundPremise(source), maxNodes = 128))
+                    ?.let { return it }
+                boundPremiseUnusable(context.atomPremiseVisit(context.intUpperBoundPremise(source), maxNodes = 128))
+                    ?.let { return it }
             }
-            return !context.cancelled()
+            return if (context.cancelled()) IntegerRowUnusable.Cancelled else null
         } catch (_: CheckedLongOverflowException) {
-            return false
+            return IntegerRowUnusable.Overflow
         } catch (_: FinitePropagationInterrupted) {
             session.explanationState.runCancelled = true
-            return false
+            return IntegerRowUnusable.Cancelled
         }
+    }
+
+    private fun boundPremiseUnusable(visit: AtomPremiseVisit): IntegerRowUnusable? = when (visit) {
+        AtomPremiseVisit.Complete -> null
+        AtomPremiseVisit.Limit -> IntegerRowUnusable.BoundPremiseLimit
+        AtomPremiseVisit.Unavailable -> IntegerRowUnusable.BoundPremiseUnavailable
+        AtomPremiseVisit.Uncited -> IntegerRowUnusable.BoundPremiseUncited
+        AtomPremiseVisit.ReplayOwner -> IntegerRowUnusable.BoundPremiseReplayOwner
+        AtomPremiseVisit.ReplayOrder -> IntegerRowUnusable.BoundPremiseReplayOrder
+        AtomPremiseVisit.ReplayHistory -> IntegerRowUnusable.BoundPremiseReplayHistory
+        AtomPremiseVisit.ReplayBuild -> IntegerRowUnusable.BoundPremiseReplayBuild
+        AtomPremiseVisit.Cancelled -> IntegerRowUnusable.Cancelled
     }
 
     private fun usableMixedPb(learned: ConflictAnalyzer.AnalysisResult.LearnedPb): Boolean {
@@ -224,10 +234,11 @@ class CpSearchComponent(
             val publication = context.publish(Lit.make(variable, value))
             if (publication !is ComponentResult.Consistent) return publication
         }
+        val premises = CpPublicationPremises(this, context, sharedRootLevel)
         for (variable in 0 until session.problem.numIntVars) {
             checkPublication()
             val domain = session.intDomain(variable)
-            val lowerPremise = session.sharedBoundPremise(variable, false, context, ::sourceIntId, sharedRootLevel)
+            val lowerPremise = premises.bound(variable, upper = false)
             checkCompleteFixpoint()
             val lower = context.publish(
                 SearchDecision.IntAtLeast(sourceIntId(variable), domain.min),
@@ -235,7 +246,7 @@ class CpSearchComponent(
             )
             if (lower !is ComponentResult.Consistent) return lower
             checkPublication()
-            val upperPremise = session.sharedBoundPremise(variable, true, context, ::sourceIntId, sharedRootLevel)
+            val upperPremise = premises.bound(variable, upper = true)
             checkCompleteFixpoint()
             val upper = context.publish(
                 SearchDecision.IntAtMost(sourceIntId(variable), domain.max),
@@ -267,12 +278,13 @@ class CpSearchComponent(
                 return@sequence
             }
         }
+        val premises = CpPublicationPremises(this@CpSearchComponent, context, sharedRootLevel)
         for (variable in 0 until session.problem.numIntVars) {
             if ((variable + 1) % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
             val domain = session.intDomain(variable)
             val lower = context.publish(
                 SearchDecision.IntAtLeast(sourceIntId(variable), domain.min),
-                session.sharedBoundPremise(variable, false, context, ::sourceIntId, sharedRootLevel),
+                premises.bound(variable, upper = false),
             )
             if (lower !is ComponentResult.Consistent) {
                 yield(lower)
@@ -280,7 +292,7 @@ class CpSearchComponent(
             }
             val upper = context.publish(
                 SearchDecision.IntAtMost(sourceIntId(variable), domain.max),
-                session.sharedBoundPremise(variable, true, context, ::sourceIntId, sharedRootLevel),
+                premises.bound(variable, upper = true),
             )
             if (upper !is ComponentResult.Consistent) {
                 yield(upper)
@@ -294,13 +306,7 @@ class CpSearchComponent(
         decision: SearchDecision,
         context: com.eignex.klause.solver.search.SearchContext,
     ): ComponentResult = session.withCancellation(context.executionControls.cancellation) {
-        if (sharedRootLevel == 0 && (context as? SearchSession)?.withholdsNativeBackjumpFor(this) == true) {
-            session.explanationState.conflictAnalyzer.withoutUnappliedIntegerRows {
-                assertDecision(decision, context)
-            }
-        } else {
-            assertDecision(decision, context)
-        }
+        assertDecision(decision, context)
     }
 
     private fun assertDecision(
@@ -537,8 +543,7 @@ class CpSearchComponent(
         if (booleans !is ComponentResult.Consistent) return booleans
         if (session.problem.numIntVars == 0) return ComponentResult.Consistent
         // Queued assertions are delivered after this callback, keeping the native point fixed.
-        val premises = cursor?.premises ?: CpPublicationPremises(session, context, ::sourceIntId, sharedRootLevel,
-            owner = this).also { cursor?.premises = it }
+        val premises = CpPublicationPremises(this, context, sharedRootLevel)
         val integers = publishFacts(result.intKeys, result.boolKeys.size, cursor) { variable, index ->
             val value = result.intValues[index]
             val source = sourceIntId(variable)
@@ -594,7 +599,6 @@ class CpSearchComponent(
 
     private class PublicationCursor {
         var next = 0
-        var premises: CpPublicationPremises? = null
     }
 
     override val retainsOwnExplanations: Boolean get() = true
@@ -689,6 +693,10 @@ class CpSearchComponent(
             learned.fallbackClause
         else -> learned
     }
+
+    // Native level standing for shared level `sharedLevel`.
+    internal fun nativeLevelOf(sharedLevel: Int): Int =
+        if (sharedLevel < nativeLevelBySharedLevel.size) nativeLevelBySharedLevel[sharedLevel] else sharedRootLevel
 
     /** Shared level corresponding to the latest native level not above [nativeLevel]. */
     fun sharedLevelForNative(nativeLevel: Int): Int {
@@ -815,4 +823,25 @@ internal sealed interface CpRestrictionDecision : SearchTheoryDecision {
 
         override fun hashCode(): Int = 31 * variable + survivors.contentHashCode()
     }
+}
+
+// Why a derived row could not be applied on the shared trail; [key] names the lifecycle counter.
+internal enum class IntegerRowUnusable {
+    SharedContext,
+    TargetTrail,
+    MappedAssertion,
+    GuardShape,
+    GuardPremise,
+    BoundPremiseLimit,
+    BoundPremiseUnavailable,
+    BoundPremiseUncited,
+    BoundPremiseReplayOwner,
+    BoundPremiseReplayOrder,
+    BoundPremiseReplayHistory,
+    BoundPremiseReplayBuild,
+    Cancelled,
+    Overflow,
+    ;
+
+    val key: String = "learningIntegerUnusable$name"
 }
