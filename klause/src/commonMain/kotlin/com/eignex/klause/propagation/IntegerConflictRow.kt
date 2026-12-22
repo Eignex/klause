@@ -83,6 +83,9 @@ internal class IntegerConflictRow private constructor(
         return true
     }
 
+    fun fitsWordKernel(state: PropagationState, budget: ArithmeticLearningBudget? = null): Boolean =
+        compactCoefficients()?.let { wordActivityFits(it, state, budget) } == true
+
     fun coefficient(variable: Int): BigInt {
         val index = variables.binarySearchInt(variable)
         return if (index < 0) BIG_ZERO else coefficients[index]
