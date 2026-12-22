@@ -648,7 +648,7 @@ class MpsTest {
     fun `an objective row with multi-objective fields should be rejected`() {
         val rows = listOf(" N A 1 1 0 0\n N B 2 1 0 0", " N A\n N B 2 1 0 0", " N A 1")
         for (row in rows) {
-            val text = "ROWS\n$row\nCOLUMNS\n X A 1\nENDATA"
+            val text = listOf("ROWS", row, "COLUMNS", " X A 1", "ENDATA").joinToString("\n")
             assertFailsWith<MpsFormatException>(row) { Mps.parse(text) }
         }
     }
@@ -662,7 +662,8 @@ class MpsTest {
             "OBJSENSE\n min" to ObjectiveSense.MINIMIZE,
         )
         for ((section, expected) in cases) {
-            assertEquals(expected, Mps.parse("$section\nROWS\n N COST\nENDATA").sense, section)
+            val text = listOf(section, "ROWS", " N COST", "ENDATA").joinToString("\n")
+            assertEquals(expected, Mps.parse(text).sense, section)
         }
     }
 
@@ -676,7 +677,8 @@ class MpsTest {
             "OBJSENSE MAX\n MIN",
         )
         for (section in sections) {
-            assertFailsWith<MpsFormatException>(section) { Mps.parse("$section\nROWS\n N COST\nENDATA") }
+            val text = listOf(section, "ROWS", " N COST", "ENDATA").joinToString("\n")
+            assertFailsWith<MpsFormatException>(section) { Mps.parse(text) }
         }
     }
 
