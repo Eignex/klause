@@ -228,7 +228,6 @@ internal class LocalSearchWorkerConfig private constructor(
         )
         pools?.localSearchProjection?.let { solver.engine.projection = it }
         pools?.localSearchInvariants?.let { solver.engine.invariantNetwork = it }
-        val session = solver.session()
         val workerLabel = "ls/$label"
         val params = LocalSearchParams(
             randomSeed = seed + index,
@@ -240,14 +239,12 @@ internal class LocalSearchWorkerConfig private constructor(
             pooledIncumbents = pools?.solutions,
             nodeBudget = nodeBudget,
         )
-        return PortfolioWorker.ofScored(
+        return PortfolioWorker.of(
             workerLabel,
             armId,
-            session,
+            solver.session(),
             params,
             scorer,
-            resumable = { solver.engine.resumable(scorer, it, session.warmState) },
-            improvements = { solver.engine.improvements(scorer, it, session.warmState) },
             withWarmStart = { p, sample -> p.copy(initialAssignment = sample) },
             withInstructionBudget = { p, limit ->
                 p.copy(maxInstructions = minOf(p.maxInstructions ?: Long.MAX_VALUE, limit))

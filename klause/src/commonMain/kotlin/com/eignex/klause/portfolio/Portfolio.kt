@@ -193,7 +193,9 @@ class Portfolio(
 
     init {
         require(workers.isNotEmpty()) { "Portfolio must have at least one worker" }
-        require(workers.all { it.scorer === scorer }) { "portfolio workers minimize different objectives" }
+        require(workers.all { it.scorer === scorer }) {
+            "workers of one portfolio must minimize one objective; PortfolioBuilder builds workers that share a score"
+        }
         require(lanes >= 1) { "lanes must be ≥ 1" }
         require(diagnostics == null || lanes == 1) { "diagnostic scheduling requires one lane" }
         require(baseSliceMillis > 0 && maxSliceMillis >= baseSliceMillis) { "invalid slice bounds" }

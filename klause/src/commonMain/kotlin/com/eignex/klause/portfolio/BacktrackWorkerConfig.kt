@@ -395,14 +395,12 @@ internal class BacktrackWorkerConfig(
         }
         val solver = BacktrackSolver(problem, LpSolveContext.finite(numericalLp), pools?.nativeProjection)
         solver.sharedPropagationIndexes = pools?.propagationIndexes
-        worker = PortfolioWorker.ofScored(
+        worker = PortfolioWorker.of(
             workerLabel,
             armId,
             StatelessSession(solver),
             params,
             scorer,
-            resumable = { solver.resumable(scorer, it) },
-            improvements = { solver.improvements(scorer, it) },
             withSharedIncumbents = { p, shared -> p.copy(sharedIncumbents = shared) },
             withBound = { p, supplier -> p.copy(objectiveBoundSupplier = supplier) },
         ).bindEvidence(identity).also {

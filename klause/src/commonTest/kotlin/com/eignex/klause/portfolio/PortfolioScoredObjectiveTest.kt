@@ -10,6 +10,8 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.localsearch.LocalSearchParams
+import com.eignex.klause.localsearch.LocalSearchSolver
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.incumbent.ModelIdentity
@@ -122,17 +124,38 @@ class PortfolioScoredObjectiveTest {
         val scorer = ObjectiveScorer.of(objective)
         val point = Sample(BooleanArray(0), longArrayOf(2, 3))
         val found = scripted(scorer, 0, MinimizeResult.BestFound(point, 2.0, TerminationReason.BudgetExhausted))
-        val solver = BacktrackSolver(grid)
-        val complete = PortfolioWorker.ofScored(
-            "complete", 1, solver.session(), BacktrackParams(randomSeed = 0L), scorer,
-            resumable = { solver.resumable(scorer, it) },
-            improvements = { solver.improvements(scorer, it) },
+        val complete = PortfolioWorker.of(
+            "complete", 1, BacktrackSolver(grid).session(), BacktrackParams(randomSeed = 0L), scorer,
             withBound = { p, supplier -> p.copy(objectiveBoundSupplier = supplier) },
         ).also { it.controlsObjectiveCutoff = true }
 
         val result = Portfolio.thompson(listOf(found, complete)).use { it.minimize(ExecutionControl.Never) }
 
         assertEquals(2.0, assertIs<MinimizeResult.Optimal>(result).objective)
+    }
+
+    @Test
+    fun `a worker wrapped around a session should minimize a caller score`() {
+        val worker = PortfolioWorker.of("ls", 0, LocalSearchSolver(grid).session(),
+            LocalSearchParams(randomSeed = 1L, maxFlips = 200L), Objective(::productScore))
+
+        val streamed = worker.improvements({ Double.POSITIVE_INFINITY }, ExecutionControl.Never).last()
+        val sliced = checkNotNull(worker.newResumableSearch { Double.POSITIVE_INFINITY }).use {
+            it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {}
+        }
+
+        assertEquals(2.0, assertIs<MinimizeResult.BestFound>(streamed).objective)
+        assertEquals(2.0, assertIs<MinimizeResult.BestFound>(sliced).objective)
+    }
+
+    @Test
+    fun `workers wrapped around one caller score should not form a pool`() {
+        val objective = Objective(::productScore)
+        val workers = List(2) {
+            PortfolioWorker.of("bt", it, BacktrackSolver(grid).session(), BacktrackParams(randomSeed = 0L), objective)
+        }
+
+        assertFailsWith<IllegalArgumentException> { Portfolio.thompson(workers) }
     }
 
     @Test
@@ -242,14 +265,9 @@ class PortfolioScoredObjectiveTest {
         override fun admits(sample: Sample): Boolean = admitted(sample)
     }
 
-    private fun scripted(scorer: ObjectiveScorer, armId: Int, result: MinimizeResult): PortfolioWorker {
-        val search = TrackingResumableSearch(result)
-        return PortfolioWorker.ofScored(
-            "scripted", armId, TrackingResumableOptimizer(search).session(), BacktrackParams(randomSeed = 0L), scorer,
-            resumable = { search },
-            improvements = { error("not used") },
-        )
-    }
+    private fun scripted(scorer: ObjectiveScorer, armId: Int, result: MinimizeResult): PortfolioWorker =
+        PortfolioWorker.of("scripted", armId, TrackingResumableOptimizer(TrackingResumableSearch(result)).session(),
+            BacktrackParams(randomSeed = 0L), scorer)
 }
 
 // Minimized at (2, 3) with score 2; the runner-up is (3, 2) with score 3.

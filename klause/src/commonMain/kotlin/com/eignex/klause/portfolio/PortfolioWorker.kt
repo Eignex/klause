@@ -17,6 +17,7 @@ import com.eignex.klause.solver.incumbent.EvidenceKind
 import com.eignex.klause.solver.incumbent.IncumbentSource
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.solver.objective.OptimalityGap
 import com.eignex.klause.solver.pipeline.WeightedClauseRelaxation
@@ -59,7 +60,7 @@ class PortfolioWorker private constructor(
     // In the pool's objective units; null closes bounds exactly.
     internal var optimalityGap: OptimalityGap? = null
 
-    // The caller's score this worker minimizes, shared by every worker of its pool; null for a linear objective.
+    // Values the points of a caller's score, shared by every worker of a pool; null for a linear objective.
     internal var scorer: ObjectiveScorer? = null
 
     internal val signals: Set<Signal>
@@ -259,60 +260,25 @@ class PortfolioWorker private constructor(
          * bound and [withWarmStart] a portfolio incumbent into the params; pass null for an engine without that
          * seam. [withSharedIncumbents] injects the verified incumbents that bound rounds. [withInstructionBudget]
          * installs a counted per-segment allowance; engines without a deterministic segment counter leave it null.
+         *
+         * The session's engine must search the kind of [objective] given. Workers that minimize one caller's score
+         * together share a guard around it, which only [PortfolioBuilder] installs, so a pool of workers wrapped here
+         * holds one worker for an [Objective] that is not a [LinearObjective].
          */
         fun <P : SolverParams> of(
             label: String,
             armId: Int,
             session: Session<P>,
             params: P,
-            objective: LinearObjective? = null,
+            objective: Objective? = null,
             withWarmStart: ((P, Sample) -> P)? = null,
             withInstructionBudget: ((P, Long) -> P)? = null,
             withSharedIncumbents: ((P, IncumbentSource<Sample, *>) -> P)? = null,
             withBound: ((P, () -> Double) -> P)? = null,
-        ): PortfolioWorker = over(
-            label, armId, session, params,
-            minimizer = objective?.let { linear ->
-                Minimizer<P>({ session.resumable(linear, it) }, { session.improvements(linear, it) })
-            },
-            withWarmStart, withInstructionBudget, withSharedIncumbents, withBound,
-        )
-
-        // As of, for a caller's score, which a Session does not take: resumable and improvements enter the engine
-        // behind session directly. The session still serves satisfaction and owns the worker's lifetime.
-        internal fun <P : SolverParams> ofScored(
-            label: String,
-            armId: Int,
-            session: Session<P>,
-            params: P,
-            scorer: ObjectiveScorer,
-            resumable: (P) -> ResumableSearch,
-            improvements: (P) -> Sequence<MinimizeResult>,
-            withWarmStart: ((P, Sample) -> P)? = null,
-            withInstructionBudget: ((P, Long) -> P)? = null,
-            withSharedIncumbents: ((P, IncumbentSource<Sample, *>) -> P)? = null,
-            withBound: ((P, () -> Double) -> P)? = null,
-        ): PortfolioWorker = over(
-            label, armId, session, params, Minimizer(resumable, improvements),
-            withWarmStart, withInstructionBudget, withSharedIncumbents, withBound,
-        ).also { it.scorer = scorer }
-
-        private class Minimizer<P>(
-            val resumable: (P) -> ResumableSearch?,
-            val improvements: (P) -> Sequence<MinimizeResult>,
-        )
-
-        private fun <P : SolverParams> over(
-            label: String,
-            armId: Int,
-            session: Session<P>,
-            params: P,
-            minimizer: Minimizer<P>?,
-            withWarmStart: ((P, Sample) -> P)?,
-            withInstructionBudget: ((P, Long) -> P)?,
-            withSharedIncumbents: ((P, IncumbentSource<Sample, *>) -> P)?,
-            withBound: ((P, () -> Double) -> P)?,
         ): PortfolioWorker {
+            val scorer = objective?.takeIf { it !is LinearObjective }?.let(ObjectiveScorer::of)
+            val searched = scorer ?: objective
+
             // withCancellation declares a SolverParams return on the interface but every
             // backend overrides it covariantly to return its own P; the cast is sound.
             @Suppress("UNCHECKED_CAST")
@@ -324,13 +290,13 @@ class PortfolioWorker private constructor(
             }
             val resumableFn: ((() -> Double, IncumbentSource<Sample, *>?, ExecutionControl?, Sample?) ->
                 ResumableSearch?)? =
-                if (minimizer != null) {
+                if (searched != null) {
                     { readBound, shared, cancellation, warmStart ->
                         val base = cancellation?.let(::withCancel) ?: params
                         var p = withBound?.invoke(base, readBound) ?: base
                         if (shared != null && withSharedIncumbents != null) p = withSharedIncumbents(p, shared)
                         if (warmStart != null && withWarmStart != null) p = withWarmStart(p, warmStart)
-                        minimizer.resumable(p)
+                        session.resumable(searched, p)
                     }
                 } else {
                     null
@@ -342,13 +308,13 @@ class PortfolioWorker private constructor(
                     session.solve(withInstructions(withCancel(c), maxInstructions))
                 },
                 improvementsFn = { readBound, warmStart, c, maxInstructions ->
-                    val minimize = requireNotNull(minimizer) {
+                    val minimized = requireNotNull(searched) {
                         "PortfolioWorker '$label' was built without an objective; cannot stream improvements"
                     }
                     var p = withInstructions(withCancel(c), maxInstructions)
                     p = withBound?.invoke(p, readBound) ?: p
                     if (warmStart != null && withWarmStart != null) p = withWarmStart(p, warmStart)
-                    minimize.improvements(p)
+                    session.improvements(minimized, p)
                 },
                 samplesFn = { c -> session.samples(withCancel(c)) },
                 resumableFn = resumableFn,
@@ -357,7 +323,10 @@ class PortfolioWorker private constructor(
                 },
                 withInstructions = withInstructionBudget != null,
                 closeFn = { session.close() },
-            ).also { it.executionAssumptions = params.assumptions }
+            ).also {
+                it.executionAssumptions = params.assumptions
+                it.scorer = scorer
+            }
         }
 
         // A worker over an engine with no Session. With resumable, a Portfolio resumes one handle each segment
