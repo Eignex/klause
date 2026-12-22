@@ -78,8 +78,8 @@ internal object MiniZincMode : CliMode {
             }
             val applier = mzn.oznPath?.let { OznApplier(readInputText(it)) }
             val render: (Sample) -> String = { sample ->
-                val text =
-                    applier?.render(original, sample) ?: writeFlatZincSolution(original, sample, mzn.outputObjective)
+                val text = applier?.render(original, sample, mzn.outputObjective)
+                    ?: writeFlatZincSolution(original, sample, mzn.outputObjective)
                 if (mzn.completeAssignment) withCompleteAssignment(original, text) {
                     writeFlatZincSolution(original.copy(outputItems = null), sample, true)
                 } else text
@@ -113,7 +113,7 @@ internal object MiniZincMode : CliMode {
             val elapsed = start.elapsedNow().inWholeMilliseconds
             context.logRoute(invocation.route, elapsed)
             return preparedSourceSolvable(invocation, render, { assignment ->
-                val text = applier?.render(original, assignment)
+                val text = applier?.render(original, assignment, mzn.outputObjective)
                     ?: writeFlatZincSolution(original, assignment, mzn.outputObjective)
                 if (mzn.completeAssignment) withCompleteAssignment(original, text) {
                     writeFlatZincSolution(original.copy(outputItems = null), assignment, true)

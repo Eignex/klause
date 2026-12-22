@@ -8652,8 +8652,8 @@ final class com.eignex.klause.formats.flatzinc/FlatZincSearchTier { // com.eigne
 final class com.eignex.klause.formats.flatzinc/OznApplier { // com.eignex.klause.formats.flatzinc/OznApplier|null[0]
     constructor <init>(kotlin/String) // com.eignex.klause.formats.flatzinc/OznApplier.<init>|<init>(kotlin.String){}[0]
 
-    final fun render(com.eignex.klause.formats.flatzinc/FlatZincProgram, com.eignex.klause.solver.pipeline/OpenTheoryAssignment): kotlin/String // com.eignex.klause.formats.flatzinc/OznApplier.render|render(com.eignex.klause.formats.flatzinc.FlatZincProgram;com.eignex.klause.solver.pipeline.OpenTheoryAssignment){}[0]
-    final fun render(com.eignex.klause.formats.flatzinc/FlatZincProgram, com.eignex.klause.solver/Sample): kotlin/String // com.eignex.klause.formats.flatzinc/OznApplier.render|render(com.eignex.klause.formats.flatzinc.FlatZincProgram;com.eignex.klause.solver.Sample){}[0]
+    final fun render(com.eignex.klause.formats.flatzinc/FlatZincProgram, com.eignex.klause.solver.pipeline/OpenTheoryAssignment, kotlin/Boolean = ...): kotlin/String // com.eignex.klause.formats.flatzinc/OznApplier.render|render(com.eignex.klause.formats.flatzinc.FlatZincProgram;com.eignex.klause.solver.pipeline.OpenTheoryAssignment;kotlin.Boolean){}[0]
+    final fun render(com.eignex.klause.formats.flatzinc/FlatZincProgram, com.eignex.klause.solver/Sample, kotlin/Boolean = ...): kotlin/String // com.eignex.klause.formats.flatzinc/OznApplier.render|render(com.eignex.klause.formats.flatzinc.FlatZincProgram;com.eignex.klause.solver.Sample;kotlin.Boolean){}[0]
 }
 
 final class com.eignex.klause.formats.flatzinc/SetVarLayout { // com.eignex.klause.formats.flatzinc/SetVarLayout|null[0]

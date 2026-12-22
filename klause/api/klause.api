@@ -2674,8 +2674,10 @@ public final class com/eignex/klause/formats/flatzinc/OutputItem$ShowVar : com/e
 
 public final class com/eignex/klause/formats/flatzinc/OznApplier {
 	public fun <init> (Ljava/lang/String;)V
-	public final fun render (Lcom/eignex/klause/formats/flatzinc/FlatZincProgram;Lcom/eignex/klause/solver/Sample;)Ljava/lang/String;
-	public final fun render (Lcom/eignex/klause/formats/flatzinc/FlatZincProgram;Lcom/eignex/klause/solver/pipeline/OpenTheoryAssignment;)Ljava/lang/String;
+	public final fun render (Lcom/eignex/klause/formats/flatzinc/FlatZincProgram;Lcom/eignex/klause/solver/Sample;Z)Ljava/lang/String;
+	public final fun render (Lcom/eignex/klause/formats/flatzinc/FlatZincProgram;Lcom/eignex/klause/solver/pipeline/OpenTheoryAssignment;Z)Ljava/lang/String;
+	public static synthetic fun render$default (Lcom/eignex/klause/formats/flatzinc/OznApplier;Lcom/eignex/klause/formats/flatzinc/FlatZincProgram;Lcom/eignex/klause/solver/Sample;ZILjava/lang/Object;)Ljava/lang/String;
+	public static synthetic fun render$default (Lcom/eignex/klause/formats/flatzinc/OznApplier;Lcom/eignex/klause/formats/flatzinc/FlatZincProgram;Lcom/eignex/klause/solver/pipeline/OpenTheoryAssignment;ZILjava/lang/Object;)Ljava/lang/String;
 }
 
 public final class com/eignex/klause/formats/flatzinc/SetVarLayout {

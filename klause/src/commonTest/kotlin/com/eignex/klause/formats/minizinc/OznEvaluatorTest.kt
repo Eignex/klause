@@ -255,4 +255,64 @@ class OznEvaluatorTest {
             assertTrue("overflow" in error.message.orEmpty(), expression)
         }
     }
+
+    @Test
+    fun `top level declarations should resolve lexically rather than under caller locals`() {
+        val cases = listOf(
+            "int: i = 7; int: a = i; output [show([a | i in 1..2])];" to "[7, 7]\n",
+            "int: i = 7; int: a = i; output [show(let { int: i = 99; } in a)];" to "7\n",
+            "int: i = 7; output [show([let { int: b = i + 1; } in b | i in 1..2])];" to "[2, 3]\n",
+        )
+        for ((source, expected) in cases) {
+            assertEquals(expected, render(source), source)
+        }
+        assertFailsWith<OznParseException> {
+            render("int: a = b; int: b = a; output [show(a)];")
+        }
+    }
+
+    @Test
+    fun `formatting builtins should honor width precision JSON and DZN encoding`() {
+        val cases = listOf(
+            """output [show_int(4, 7)];""" to "   7\n",
+            """output [show_int(-4, 7)];""" to "7   \n",
+            """output [show_float(6, 2, 3.5)];""" to "  3.50\n",
+            """output [show_float(-6, 2, 3.5)];""" to "3.50  \n",
+            """output [show_float(0, 0, 2.5)];""" to "2\n",
+            """output [show_float(0, 0, 3.5)];""" to "4\n",
+            """output [show_float(0, 2, -0.05)];""" to "-0.05\n",
+            """output [format(5, 2, 1.5)];""" to " 1.50\n",
+            """output [format(0, 2, 7)];""" to "7\n",
+            """output [format(0, 0, 9007199254740993)];""" to "9007199254740993\n",
+            """output [format(0, 4, true)];""" to "true\n",
+            """output [format(0, 20, [1, 2])];""" to "[1, 2]\n",
+            """output [format_justify_string(-4, "ab")];""" to "ab  \n",
+            """output [format_justify_string(5, 2, "abcd")];""" to "   ab\n",
+            """output [showJSON("a\"b\nc")];""" to '"' + """a\"b\nc""" + "\"\n",
+            """output [showJSON(array2d(1..2, 1..2, [1, 2, 3, 4]))];""" to "[[1, 2], [3, 4]]\n",
+            """output [showJSON({1, 2, 4})];""" to """{"set": [[1, 2], 4]}""" + "\n",
+            """output [show_json(1..3)];""" to """{"set": [[1, 3]]}""" + "\n",
+            """output [showDzn("a\"b")];""" to '"' + """a\"b""" + "\"\n",
+            """output [showDzn(array1d(0..1, [10, 20]))];""" to "array1d(0..1, [10, 20])\n",
+        )
+        for ((source, expected) in cases) {
+            assertEquals(expected, render(source), source)
+        }
+        assertFailsWith<OznParseException> { render("output [show_float(0, -1, 1.0)];") }
+        assertFailsWith<OznParseException> {
+            render("output [showJSON(array3d(1..1001, 1..1001, 1..0, []))];")
+        }
+    }
+
+    @Test
+    fun `multi generator comprehensions should enforce the cumulative work limit`() {
+        val expressions = listOf(
+            "[0 | i in 1..1001, j in 1..1001 where false]",
+            "[0 | i in 1..1000, j in 1..1000, k in 1..1000 where false]",
+            "[[0 | j in 1..1001 where false] | i in 1..1001]",
+        )
+        for (expression in expressions) {
+            assertFailsWith<OznParseException>(expression) { render("output [show($expression)];") }
+        }
+    }
 }
