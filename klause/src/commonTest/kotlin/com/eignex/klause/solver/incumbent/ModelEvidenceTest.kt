@@ -8,6 +8,7 @@ import com.eignex.klause.solver.evidence.SourceCondition
 import com.eignex.klause.solver.evidence.SourceRevision
 import com.eignex.klause.solver.evidence.SourceScope
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.pipeline.prepareExecutionPlan
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.util.numbers.BigFraction
@@ -61,6 +62,26 @@ class ModelEvidenceTest {
         val claim = ModelEvidence.Bound(model, 7.0, certificate)
 
         assertIs<Verification.Rejected>(verifier.verify(claim))
+    }
+
+    @Test
+    fun `verify should accept a caller score bound only for the objective that was minimized`() {
+        val source = Problem(0, 1, arrayOf(IntDomain(7, 9)), emptyArray())
+        val objective = Objective { it.intValue(0).toDouble() }
+        val model = ModelIdentity.of(source, objective)
+        val other = ModelIdentity.of(source, Objective { it.intValue(0).toDouble() })
+        val invocation = EngineInvocation(source.prepareExecutionPlan(), model, objective)
+        val completion = CompletedEngineResult.Minimize(invocation,
+            MinimizeResult.Optimal(Sample(booleanArrayOf(), longArrayOf(7)), 7.0))
+
+        val certificate = assertNotNull(EvidenceCertificate.completed(model, EvidenceKind.Bound, completion))
+
+        val own = ModelEvidenceVerifier<Sample, Double>(model, CandidateVerifier.trusting())
+        val foreign = ModelEvidenceVerifier<Sample, Double>(other, CandidateVerifier.trusting())
+        assertIs<Verification.Accepted<*, *>>(own.verify(ModelEvidence.Bound(model, 7.0, certificate),
+            invocation = invocation))
+        assertIs<Verification.Rejected>(foreign.verify(ModelEvidence.Bound(other, 7.0, certificate),
+            invocation = invocation))
     }
 
     @Test

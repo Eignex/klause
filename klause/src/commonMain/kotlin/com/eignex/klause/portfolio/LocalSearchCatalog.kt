@@ -119,6 +119,9 @@ object LocalSearchCatalog {
     /** Every arm label for [kind], in credit order. */
     fun labels(kind: Kind): List<String> = catalog.labels(rankedArms(kind))
 
+    internal fun labels(kind: Kind, facts: ProblemFacts): List<String> =
+        catalog.labels(rankedArms(kind).filter { facts.offersAll(it.needs) })
+
     /** One fresh recipe for every arm of [kind], in credit order. */
     fun ranked(kind: Kind): List<LocalSearchRecipe> = catalog.ranked(rankedArms(kind))
 
@@ -134,13 +137,14 @@ object LocalSearchCatalog {
 }
 
 // An arm whose restarts perturb its incumbents improves a neighbourhood and every other arm searches for a first
-// solution, except the primary-repair plateau arm, which leads a scheduling roster as its first-solution arm.
-internal enum class LocalSearchArm(val label: String, val role: ArmRole) {
+// solution, except the primary-repair plateau arm, which leads a scheduling roster as its first-solution arm. An arm
+// that descends only through a ratcheted objective row needs a linear objective.
+internal enum class LocalSearchArm(val label: String, val role: ArmRole, val needs: Set<ArmNeed> = emptySet()) {
     CblsFixed("cbls/fixed", ArmRole.FirstSolution),
     CblsPlateauIlsBasin("cbls-plateau/ils-basin", ArmRole.NeighbourhoodImprovement),
     CblsSmoothIlsBasin("cbls-smooth/ils-basin", ArmRole.NeighbourhoodImprovement),
     CblsPrimaryPlateauIlsBasin("cbls-primary-plateau/ils-basin", ArmRole.FirstSolution),
-    ProbsatPlain("probsat/plain", ArmRole.FirstSolution),
-    ProbsatBanditFixed("probsat-bandit/fixed", ArmRole.FirstSolution),
-    FeasibilityJumpFixed("fjump/fixed", ArmRole.FirstSolution),
+    ProbsatPlain("probsat/plain", ArmRole.FirstSolution, setOf(ArmNeed.LinearObjective)),
+    ProbsatBanditFixed("probsat-bandit/fixed", ArmRole.FirstSolution, setOf(ArmNeed.LinearObjective)),
+    FeasibilityJumpFixed("fjump/fixed", ArmRole.FirstSolution, setOf(ArmNeed.LinearObjective)),
 }

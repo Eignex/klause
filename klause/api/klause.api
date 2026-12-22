@@ -9647,9 +9647,13 @@ public final class com/eignex/klause/portfolio/Portfolio$Companion {
 public final class com/eignex/klause/portfolio/PortfolioBuilder {
 	public static final field INSTANCE Lcom/eignex/klause/portfolio/PortfolioBuilder;
 	public final fun build (Lcom/eignex/klause/propagation/BakedProblem;Lcom/eignex/klause/portfolio/PortfolioScenario;Lcom/eignex/klause/solver/objective/LinearObjective;Lcom/eignex/klause/solver/objective/IncrementalObjective;Lcom/eignex/klause/localsearch/DefinitionalSweep;Lkotlin/jvm/functions/Function2;Lcom/eignex/klause/solver/ProblemProfile;)Ljava/util/List;
+	public final fun build (Lcom/eignex/klause/propagation/BakedProblem;Lcom/eignex/klause/portfolio/PortfolioScenario;Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/localsearch/DefinitionalSweep;Lkotlin/jvm/functions/Function2;Lcom/eignex/klause/solver/ProblemProfile;)Ljava/util/List;
 	public static synthetic fun build$default (Lcom/eignex/klause/portfolio/PortfolioBuilder;Lcom/eignex/klause/propagation/BakedProblem;Lcom/eignex/klause/portfolio/PortfolioScenario;Lcom/eignex/klause/solver/objective/LinearObjective;Lcom/eignex/klause/solver/objective/IncrementalObjective;Lcom/eignex/klause/localsearch/DefinitionalSweep;Lkotlin/jvm/functions/Function2;Lcom/eignex/klause/solver/ProblemProfile;ILjava/lang/Object;)Ljava/util/List;
+	public static synthetic fun build$default (Lcom/eignex/klause/portfolio/PortfolioBuilder;Lcom/eignex/klause/propagation/BakedProblem;Lcom/eignex/klause/portfolio/PortfolioScenario;Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/localsearch/DefinitionalSweep;Lkotlin/jvm/functions/Function2;Lcom/eignex/klause/solver/ProblemProfile;ILjava/lang/Object;)Ljava/util/List;
 	public final fun buildExplicit (Lcom/eignex/klause/propagation/BakedProblem;Ljava/util/List;ILcom/eignex/klause/portfolio/Kind;JDLcom/eignex/klause/solver/objective/LinearObjective;Lcom/eignex/klause/solver/objective/IncrementalObjective;Lcom/eignex/klause/localsearch/DefinitionalSweep;Lkotlin/jvm/functions/Function2;)Ljava/util/List;
+	public final fun buildExplicit (Lcom/eignex/klause/propagation/BakedProblem;Ljava/util/List;ILcom/eignex/klause/portfolio/Kind;Lcom/eignex/klause/solver/objective/Objective;JDLcom/eignex/klause/localsearch/DefinitionalSweep;Lkotlin/jvm/functions/Function2;)Ljava/util/List;
 	public static synthetic fun buildExplicit$default (Lcom/eignex/klause/portfolio/PortfolioBuilder;Lcom/eignex/klause/propagation/BakedProblem;Ljava/util/List;ILcom/eignex/klause/portfolio/Kind;JDLcom/eignex/klause/solver/objective/LinearObjective;Lcom/eignex/klause/solver/objective/IncrementalObjective;Lcom/eignex/klause/localsearch/DefinitionalSweep;Lkotlin/jvm/functions/Function2;ILjava/lang/Object;)Ljava/util/List;
+	public static synthetic fun buildExplicit$default (Lcom/eignex/klause/portfolio/PortfolioBuilder;Lcom/eignex/klause/propagation/BakedProblem;Ljava/util/List;ILcom/eignex/klause/portfolio/Kind;Lcom/eignex/klause/solver/objective/Objective;JDLcom/eignex/klause/localsearch/DefinitionalSweep;Lkotlin/jvm/functions/Function2;ILjava/lang/Object;)Ljava/util/List;
 }
 
 public final class com/eignex/klause/portfolio/PortfolioDiagnostics {
@@ -16329,6 +16333,7 @@ public final class com/eignex/klause/solver/result/TerminationReason : java/lang
 	public static final field Cancelled Lcom/eignex/klause/solver/result/TerminationReason;
 	public static final field RepresentationDeclined Lcom/eignex/klause/solver/result/TerminationReason;
 	public static final field SearchExhausted Lcom/eignex/klause/solver/result/TerminationReason;
+	public static final field SolutionsRejected Lcom/eignex/klause/solver/result/TerminationReason;
 	public static final field Timeout Lcom/eignex/klause/solver/result/TerminationReason;
 	public static final field Unsupported Lcom/eignex/klause/solver/result/TerminationReason;
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;

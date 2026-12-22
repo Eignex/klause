@@ -82,7 +82,7 @@ class BruteForceSolver(override val problem: BakedProblem) :
     /**
      * Lowest-scoring assignment [objective] admits within the step cap: the minimum over admitted points when
      * the walk exhausts the space, otherwise the best seen. An exhausted walk whose feasible points are all
-     * rejected returns [MinimizeResult.Unknown] with [TerminationReason.SearchExhausted].
+     * rejected returns [MinimizeResult.Unknown] with [TerminationReason.SolutionsRejected].
      */
     fun minimize(objective: Objective, params: BruteForceParams): MinimizeResult = minimizeScored(objective, params)
 
@@ -105,7 +105,7 @@ class BruteForceSolver(override val problem: BakedProblem) :
             best != null && exhausted -> MinimizeResult.Optimal(best, bestObj)
             best != null -> MinimizeResult.BestFound(best, bestObj, TerminationReason.BudgetExhausted)
             // Feasible points exist, so the model is not refuted; none of them may be reported.
-            exhausted && feasible -> MinimizeResult.Unknown(TerminationReason.SearchExhausted)
+            exhausted && feasible -> MinimizeResult.Unknown(TerminationReason.SolutionsRejected)
             exhausted -> MinimizeResult.Infeasible()
             else -> MinimizeResult.Unknown(TerminationReason.BudgetExhausted)
         }.withSourceSemantics(problem.semantics)

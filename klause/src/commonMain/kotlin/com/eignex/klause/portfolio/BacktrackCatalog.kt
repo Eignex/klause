@@ -271,7 +271,7 @@ internal enum class BacktrackArm(val label: String, val role: ArmRole, val needs
     LpLbTree(
         "lp-lbtree",
         ArmRole.LpBounding,
-        setOf(ArmNeed.Objective, ArmNeed.Relaxation(LpEmphasis.DEFAULT)),
+        setOf(ArmNeed.Objective, ArmNeed.LinearObjective, ArmNeed.Relaxation(LpEmphasis.DEFAULT)),
     ),
     LpConservative("lp-conservative", ArmRole.LpBounding, setOf(ArmNeed.Relaxation(LpEmphasis.CONSERVATIVE))),
     LinUcb("linucb", ArmRole.SelectorDiversity),
@@ -280,5 +280,9 @@ internal enum class BacktrackArm(val label: String, val role: ArmRole, val needs
     DomWdeg("domwdeg", ArmRole.SelectorDiversity),
     FirstFail("first-fail", ArmRole.SelectorDiversity),
     Activity("activity", ArmRole.SelectorDiversity),
-    ObjectiveGuided("objective-guided", ArmRole.SelectorDiversity, setOf(ArmNeed.Objective)),
+    ObjectiveGuided(
+        "objective-guided",
+        ArmRole.SelectorDiversity,
+        setOf(ArmNeed.Objective, ArmNeed.LinearObjective),
+    ),
 }

@@ -34,6 +34,13 @@ enum class TerminationReason {
      * caller combines it with peer results to decide the global verdict.
      */
     SearchExhausted,
+
+    /**
+     * The search covered the whole space and found feasible points, but the objective admits none of them: each is
+     * refused by [com.eignex.klause.solver.objective.SelectiveObjective.admits] or has a non-finite score. The model
+     * is feasible and has no optimum to report.
+     */
+    SolutionsRejected,
 }
 
 /**

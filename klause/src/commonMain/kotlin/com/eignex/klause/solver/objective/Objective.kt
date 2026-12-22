@@ -20,6 +20,8 @@ import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toDouble
 import com.eignex.util.numbers.toLongExact
+import kotlin.concurrent.atomics.AtomicReference
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.jvm.JvmOverloads
 
 /**
@@ -57,15 +59,29 @@ interface SelectiveObjective : Objective {
 // Engines that minimize one objective together share one scorer: it is itself an Objective, and an engine given it
 // uses it as is. It passes one call at a time to an objective that is not a ConcurrentObjective, and holds the lock
 // for that call alone, since the lock is not reentrant.
-internal class ObjectiveScorer(private val objective: Objective) : Objective {
+@OptIn(ExperimentalAtomicApi::class)
+internal class ObjectiveScorer(val objective: Objective) : Objective {
     private val gate = Mutex(concurrent = objective !is ConcurrentObjective)
+    private val thrown = AtomicReference<Throwable?>(null)
+
+    // Takes the first exception a caller's method threw since the last take. A portfolio retires an arm whose engine
+    // fails, but a failing objective is the caller's own and ends the run.
+    fun takeFailure(): Throwable? = thrown.exchange(null)
+
+    @Suppress("TooGenericExceptionCaught") // the caller may throw anything, and it is rethrown untouched
+    private inline fun <T> call(method: () -> T): T = try {
+        gate.guarded(method)
+    } catch (failure: Throwable) {
+        thrown.compareAndSet(null, failure)
+        throw failure
+    }
 
     /** Exact per-move changes, preferred over scoring neighbours. */
     val incremental: IncrementalObjective? = (objective as? IncrementalObjective)?.let(::Changes)
 
     /** Variables the score reads, or null when it may read all of them. */
     val support: ObjectiveSupport?
-        get() = if (objective is ScopedObjective) gate.guarded { objective.support } else null
+        get() = if (objective is ScopedObjective) call { objective.support } else null
 
     /** Whether some feasible points may be refused as incumbents. */
     val selects: Boolean get() = objective is SelectiveObjective
@@ -76,19 +92,19 @@ internal class ObjectiveScorer(private val objective: Objective) : Objective {
     val batchLimit: Int
         get() {
             if (incremental != null || objective !is BatchObjective) return 0
-            return gate.guarded { objective.batchLimit }
+            return call { objective.batchLimit }
                 .also { require(it >= 1) { "batchLimit must be positive, got $it" } }
         }
 
-    override fun evaluate(sample: Sample): Double = gate.guarded { objective.evaluate(sample) }
+    override fun evaluate(sample: Sample): Double = call { objective.evaluate(sample) }
 
-    override fun evaluate(assignment: Assignment): Double = gate.guarded { objective.evaluate(assignment) }
+    override fun evaluate(assignment: Assignment): Double = call { objective.evaluate(assignment) }
 
     fun admits(sample: Sample): Boolean =
-        objective !is SelectiveObjective || gate.guarded { objective.admits(sample) }
+        objective !is SelectiveObjective || call { objective.admits(sample) }
 
     fun lowerBound(box: ObjectiveBox): Double =
-        if (objective is BoundedObjective) gate.guarded { objective.lowerBound(box) } else Double.NEGATIVE_INFINITY
+        if (objective is BoundedObjective) call { objective.lowerBound(box) } else Double.NEGATIVE_INFINITY
 
     /** Canonical score of feasible [sample], or null when it cannot become an incumbent. */
     fun incumbentScore(sample: Sample): Double? =
@@ -103,7 +119,7 @@ internal class ObjectiveScorer(private val objective: Objective) : Objective {
     /** Search guidance for up to [batchLimit] samples in one batch call. */
     fun guideScores(samples: List<Sample>): DoubleArray {
         val scores = DoubleArray(samples.size)
-        gate.guarded { (objective as BatchObjective).evaluateBatch(samples, scores) }
+        call { (objective as BatchObjective).evaluateBatch(samples, scores) }
         for (i in scores.indices) scores[i] = finiteOrWorst(scores[i])
         return scores
     }
@@ -116,7 +132,7 @@ internal class ObjectiveScorer(private val objective: Objective) : Objective {
         override fun evaluate(assignment: Assignment): Double = this@ObjectiveScorer.evaluate(assignment)
 
         override fun deltaIfApplied(assignment: Assignment, move: Move): Double =
-            gate.guarded { source.deltaIfApplied(assignment, move) }
+            call { source.deltaIfApplied(assignment, move) }
     }
 
     companion object {

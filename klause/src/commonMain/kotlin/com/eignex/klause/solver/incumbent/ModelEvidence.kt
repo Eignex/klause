@@ -116,8 +116,12 @@ internal class EvidenceCertificate private constructor(
             if (kind != EvidenceKind.Witness &&
                 completion.evidence?.let { it.engineScope != completion.scope } == true
             ) return null
+            // A caller's score has no source row behind it; the invocation matched above binds the bound to it.
             if ((kind == EvidenceKind.Bound || kind == EvidenceKind.Unbounded) &&
-                completion.scope?.objective == null && completion.invocation?.hasSourceObjective != true
+                completion.scope?.objective == null &&
+                completion.invocation?.let {
+                    it.hasSourceObjective || (kind == EvidenceKind.Bound && it.minimizesCallerScore)
+                } != true
             ) {
                 return null
             }

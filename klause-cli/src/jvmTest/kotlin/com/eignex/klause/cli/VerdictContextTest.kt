@@ -19,6 +19,7 @@ class VerdictContextTest(private val reason: TerminationReason, private val expe
             arrayOf(TerminationReason.Unsupported, "unsupported feature or operation"),
             arrayOf(TerminationReason.RepresentationDeclined, "required representation declined"),
             arrayOf(TerminationReason.SearchExhausted, "search exhausted without a global proof"),
+            arrayOf(TerminationReason.SolutionsRejected, "the objective rejects every feasible point"),
         )
     }
 

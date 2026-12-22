@@ -42,6 +42,7 @@ internal fun VerdictContext.softVerdictCause(): String = when {
     terminationReason == TerminationReason.BudgetExhausted -> "fixed work exhausted"
     terminationReason == TerminationReason.Cancelled -> "cancelled"
     terminationReason == TerminationReason.SearchExhausted -> "search exhausted without a global proof"
+    terminationReason == TerminationReason.SolutionsRejected -> "the objective rejects every feasible point"
     completePool == false -> "no arm in the pool can prove a verdict"
     budgetExhausted -> "budget exhausted"
     else -> "search stopped without a verdict"

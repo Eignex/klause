@@ -13,6 +13,7 @@ import com.eignex.klause.solver.incumbent.CompletedEnginePublication
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.objective.IncrementalObjective
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.solver.result.SearchEvent
 import com.eignex.klause.solver.result.SharingChannel
 
@@ -42,6 +43,18 @@ internal class CoreGuidedWorkerConfig(
 
     internal fun withWorkLimit(limit: Long): CoreGuidedWorkerConfig =
         CoreGuidedWorkerConfig(nodeBudget, limit, null, coreRefinement, false, numericalLp, edit)
+
+    override fun materializeScored(
+        problem: BakedProblem,
+        scorer: ObjectiveScorer,
+        index: Int,
+        armId: Int,
+        seed: Long,
+        lsLambda: Double,
+        definitionalSweep: DefinitionalSweep?,
+        onEvent: ((worker: String, event: SearchEvent) -> Unit)?,
+        pools: SharedPools?,
+    ): PortfolioWorker = rejectScore()
 
     override fun materialize(
         problem: BakedProblem,

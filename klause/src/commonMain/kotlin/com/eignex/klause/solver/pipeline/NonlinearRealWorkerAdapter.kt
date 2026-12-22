@@ -528,7 +528,7 @@ internal sealed class NonlinearRealWorkerAdapter : AutoCloseable {
         private val pointCheck = FinitePointCheck(finite, enforcingFactors)
 
         private fun certified(sample: Sample): Sample = sample.also {
-            val value = binding.executionObjective?.evaluateExact(it)?.toDouble()
+            val value = binding.linearObjective?.evaluateExact(it)?.toDouble()
             it.witnessCertificate =
                 EvidenceCertificate.published(CompletedEnginePublication.Witness(binding, it, value))
         }

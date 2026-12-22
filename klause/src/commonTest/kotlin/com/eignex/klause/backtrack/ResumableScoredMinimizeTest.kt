@@ -126,7 +126,7 @@ class ResumableScoredMinimizeTest : RuntimeInitializedTest() {
 
         val result = BacktrackSolver(grid).minimize(objective, inOrder)
 
-        assertEquals(TerminationReason.SearchExhausted, assertIs<MinimizeResult.Unknown>(result).reason)
+        assertEquals(TerminationReason.SolutionsRejected, assertIs<MinimizeResult.Unknown>(result).reason)
     }
 
     @Test

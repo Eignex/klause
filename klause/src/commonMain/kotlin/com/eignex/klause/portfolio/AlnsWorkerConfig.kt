@@ -19,12 +19,14 @@ import com.eignex.klause.meta.alns.Alns
 import com.eignex.klause.meta.alns.BacktrackRepair
 import com.eignex.klause.meta.alns.DestroyOperator
 import com.eignex.klause.meta.alns.DiffnOrderScope
+import com.eignex.klause.meta.alns.ScoredAlns
 import com.eignex.klause.meta.alns.WeightedAlns
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.objective.IncrementalObjective
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.solver.objective.WeightedClauseObjective
 import com.eignex.klause.solver.pipeline.WeightedClauseRelaxation
 import com.eignex.klause.solver.result.SearchEvent
@@ -202,6 +204,82 @@ internal class AlnsWorkerConfig private constructor(
             }
     }
 
+    // Repairs exchange no clauses, since every one a scored search learns rests on its incumbent. Real columns keep the
+    // engines' own completions, as in the scored local-search arm.
+    override fun materializeScored(
+        problem: BakedProblem,
+        scorer: ObjectiveScorer,
+        index: Int,
+        armId: Int,
+        seed: Long,
+        lsLambda: Double,
+        definitionalSweep: DefinitionalSweep?,
+        onEvent: ((worker: String, event: SearchEvent) -> Unit)?,
+        pools: SharedPools?,
+    ): PortfolioWorker {
+        val workerLabel = "alns/${profile.label}"
+        val local = LocalSearchSolver(
+            problem,
+            definitionalSweep = definitionalSweep,
+            perMoveInvariants = definitionalSweep != null,
+        ).apply {
+            pools?.localSearchProjection?.let { engine.projection = it }
+            pools?.localSearchInvariants?.let { engine.invariantNetwork = it }
+        }
+        val floatLp = numericalLp || problem.semantics.relaxesFeasibility
+        val repair = BacktrackSolver(problem, LpSolveContext.finite(floatLp), pools?.nativeProjection).apply {
+            sharedPropagationIndexes = pools?.propagationIndexes
+        }
+        val engines = ScoredAlns(scorer, local, repair, definitionalSweep)
+        val alns = Alns(
+            inner = engines.inner,
+            destroyOperators = engines.destroyOperators,
+            repairOperators = BacktrackRepair.Defaults,
+            backtrack = engines.backtrack,
+            backtrackParams = BacktrackParams(
+                randomSeed = seed + index, nodeBudget = nodeBudget, toleranceCheck = toleranceCheck,
+            ),
+            minDestroyFraction = profile.minDestroyFraction,
+            maxDestroyFraction = profile.maxDestroyFraction,
+            pooledIncumbents = pools?.solutions,
+            acceptanceFor = acceptanceFactory(),
+            literalSweep = definitionalSweep,
+            rng = Random(seed + index),
+            scored = engines,
+        )
+        return PortfolioWorker.ofScored(
+            workerLabel,
+            armId,
+            alns.session(),
+            searchParams(workerLabel, seed + index, lsLambda, null, onEvent),
+            scorer,
+            resumable = { alns.resumable(scorer, it) },
+            improvements = { sequenceOf(alns.minimize(scorer, it)) },
+            withWarmStart = { p, sample -> p.copy(initialAssignment = sample) },
+            withInstructionBudget = { p, limit ->
+                p.copy(maxInstructions = minOf(p.maxInstructions ?: Long.MAX_VALUE, limit))
+            },
+        ).bindEvidence(ModelIdentity.of(problem, scorer.objective)).also {
+            it.family = ArmFamily.Lns
+            it.nativeProjection = pools?.nativeProjection
+            it.sharedPropagationIndexes = pools?.propagationIndexes
+        }
+    }
+
+    private fun searchParams(
+        workerLabel: String,
+        seed: Long,
+        lsLambda: Double,
+        lsObjective: IncrementalObjective?,
+        onEvent: ((String, SearchEvent) -> Unit)?,
+    ) = LocalSearchParams(
+        randomSeed = seed,
+        costShaping = CostShaping.Linear(lambda = lsLambda),
+        lsObjective = lsObjective,
+        onEvent = onEvent?.let { sink -> { e -> sink(workerLabel, e) } },
+        nodeBudget = nodeBudget,
+    )
+
     private fun repairParams(seed: Long, meter: SharingMeter, tolerance: ((Sample) -> Boolean)?): BacktrackParams {
         // Fragment pins and incumbent bounds stay local to each repair.
         val clauses = SharedClausePool(softLimitBytes = sharingMemoryBytes)
@@ -225,18 +303,11 @@ internal class AlnsWorkerConfig private constructor(
         lsObjective: IncrementalObjective?,
         onEvent: ((String, SearchEvent) -> Unit)?,
     ): PortfolioWorker {
-        val params = LocalSearchParams(
-            randomSeed = seed,
-            costShaping = CostShaping.Linear(lambda = lsLambda),
-            lsObjective = lsObjective,
-            onEvent = onEvent?.let { sink -> { e -> sink(workerLabel, e) } },
-            nodeBudget = nodeBudget,
-        )
         return PortfolioWorker.of(
             workerLabel,
             armId,
             alns.session(),
-            params,
+            searchParams(workerLabel, seed, lsLambda, lsObjective, onEvent),
             objective = objective,
             withWarmStart = { p, sample -> p.copy(initialAssignment = sample) },
             withInstructionBudget = { p, limit ->

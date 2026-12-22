@@ -26,7 +26,7 @@ internal fun OpenTheoryAssignment.toSample(model: Problem, invocation: EngineInv
     ).also { sample ->
         sample.witnessCertificate = invocation?.let { binding ->
             EvidenceCertificate.published(CompletedEnginePublication.Witness(binding, sample,
-                binding.executionObjective?.evaluateExact(sample)?.toDouble()))
+                binding.linearObjective?.evaluateExact(sample)?.toDouble()))
         }
     }
 }

@@ -69,7 +69,8 @@ source units for exact nonrational scores and incumbent publications. The baked
 `BacktrackSolver` and `LocalSearchSolver` keep their finite
 sessions, streams, enumeration and resumable APIs, which source strategies do not
 offer for continuous or open models. `BacktrackSolver` also minimizes any `Objective`
-[by its score](09-search.md#caller-scored-objectives).
+[by its score](09-search.md#caller-scored-objectives), and `PortfolioBuilder.build` and
+`buildExplicit` compose a pool over one.
 Engines that share an objective call it one at a time unless it is a
 `ConcurrentObjective`; an order-dependent score is reproducible only on one lane
 with `reproducible=true`.
@@ -79,7 +80,8 @@ A capped walk without a witness returns `Unknown`; infeasibility requires exhaus
 the assignment space. Optimization certifies the optimum when the entire space is
 visited, including when its size exactly equals the assignment budget. It minimizes any
 `Objective` by its score. Under a `SelectiveObjective` the optimum is the best admitted
-point, and a space whose feasible points are all rejected ends `Unknown`.
+point, and a space whose feasible points are all rejected ends `Unknown` with
+`SolutionsRejected`.
 
 ### Source setup
 
