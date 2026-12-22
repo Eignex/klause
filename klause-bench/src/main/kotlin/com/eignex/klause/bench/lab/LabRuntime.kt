@@ -21,21 +21,26 @@ internal object LabRuntime {
             "com.eignex.klause.bench.lab.LabAdapterKt", "solve-record", input.toString(), report.toString()))
     }
 
+    fun jvmOptions(case: BenchCase): List<String> = buildList {
+        val p = case.parameters
+        add("-Xmx${p.getValue("heap-mib")}m")
+        add("-XX:ActiveProcessorCount=${case.resources.cpus}")
+        when (p.getValue("gc")) {
+            "default" -> Unit
+            "serial" -> add("-XX:+UseSerialGC")
+            "parallel" -> add("-XX:+UseParallelGC")
+            "g1" -> add("-XX:+UseG1GC")
+            "z" -> add("-XX:+UseZGC")
+            else -> error("Unsupported GC")
+        }
+    }
+
     fun environment(case: BenchCase, context: BenchContext): Map<String, String> {
         val p = case.parameters
-        val runtime = buildList {
-            add("-Xmx${p.getValue("heap-mib")}m")
-            add("-XX:ActiveProcessorCount=${case.resources.cpus}")
-            when (p.getValue("gc")) {
-                "serial" -> add("-XX:+UseSerialGC")
-                "parallel" -> add("-XX:+UseParallelGC")
-                "g1" -> add("-XX:+UseG1GC")
-                "z" -> add("-XX:+UseZGC")
-            }
-        }
         val report = context.outputDirectory.resolve("report")
         val measurement = p.getValue("measurement")
         val recordsJfr = measurement in setOf("jfr", "compilation", "compilation+log")
+        val runtime = jvmOptions(case)
         val options = runtime + buildList {
             p["jvm-tier"]?.let { add("-XX:TieredStopAtLevel=$it") }
             if (recordsJfr) {

@@ -2,7 +2,6 @@ package com.eignex.klause.bench.lab
 
 import com.eignex.klause.bench.source.CorpusFiles
 import com.eignex.lab.bench.BenchCase
-import com.eignex.lab.bench.BenchCli
 import com.eignex.lab.bench.BenchContext
 import com.eignex.lab.bench.BenchDescriptor
 import com.eignex.lab.bench.BenchInputRoot
@@ -20,12 +19,7 @@ import java.security.MessageDigest
 import java.util.HexFormat
 
 /** Plain-byte identities for selected, hash-verified lab inputs without model execution. */
-fun main(args: Array<String>) {
-    val protocolOutput = System.out
-    System.setOut(System.err)
-    configureLabPaths()
-    BenchCli.execute(SourceIdentitySuite, args, stdout = protocolOutput)
-}
+fun main(args: Array<String>) = runLabSuite(args, SourceIdentitySuite)
 
 internal object SourceIdentitySuite : BenchSuite {
     override fun describe() = BenchDescriptor("source-identity", "Decoded input hashes without solver execution")

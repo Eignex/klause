@@ -65,7 +65,18 @@ internal object SolverInvocation {
     internal class Failure(val result: Result, message: String, cause: Throwable? = null) :
         IllegalStateException(message, cause)
 
-    fun run(entry: ResolvedProblem, settings: Settings, budget: Budget, optimize: Boolean): Result {
+    fun run(entry: ResolvedProblem, settings: Settings, budget: Budget, optimize: Boolean): Result =
+        runCli(entry, settings, budget, optimize, klauseCliBin()) { ProcessBuilder(it).start() }
+            .copy(buildProvenance = InstalledBuild.current)
+
+    fun runCli(
+        entry: ResolvedProblem,
+        settings: Settings,
+        budget: Budget,
+        optimize: Boolean,
+        executable: File,
+        startProcess: (List<String>) -> Process,
+    ): Result {
         val file = if (entry.ref.format == Format.MINIZINC) {
             MiniZincRunner().compileFzn(entry.ref)
         } else {
@@ -85,15 +96,16 @@ internal object SolverInvocation {
         return withSourceInput(file, budget, staging = settings.sourceStaging,
             observeHarness = if (settings.observeSourceHarness) ({ SourceHarnessObservation.start() }) else null,
             prepareInput = if (settings.completeAssignment && entry.ref.format == Format.SMTLIB) {
-                { input, checkpoint, solve -> SmtModelInput.withInput(input, checkpoint, solve) }
+                SmtModelInput::withInput
             } else null,
         ) { plain, remaining ->
-            val cmd = klauseCommand(entry, settings, remaining, optimize, plain)
+            val cmd = klauseCommand(entry, settings, remaining, optimize, plain, executable)
             try {
                 invoke(
                     cmd,
                     dialectFor(entry.ref.format),
-                    hardTimeoutMs = remaining.timeoutMillis * 2 + 20_000,
+                    hardTimeoutMs = remaining.hardTimeoutMs,
+                    startProcess = startProcess,
                     captureDirectory = settings.captureDirectory,
                     measureResources = settings.measureResources,
                     stdoutFile = settings.stdoutFile,
@@ -102,7 +114,7 @@ internal object SolverInvocation {
             } catch (failure: Failure) {
                 throw Failure(failure.result.copy(compiledInputHashes = compiled), failure.message.orEmpty(), failure)
             }
-        }.copy(buildProvenance = InstalledBuild.current)
+        }
     }
 
     internal fun withSourceInput(

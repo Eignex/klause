@@ -6,11 +6,13 @@ import com.eignex.klause.bench.catalog.Format
 import com.eignex.klause.bench.catalog.ProblemRef
 import com.eignex.klause.bench.catalog.ProblemSource
 import com.eignex.klause.bench.metric.SolverInvocation
+import com.eignex.klause.bench.metric.SolverInvocationFakeProcess
 import com.eignex.klause.bench.runner.Budget
 import com.eignex.klause.bench.runner.ResolvedProblem
 import com.eignex.lab.bench.BenchRequest
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import java.io.File
 import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -48,6 +50,33 @@ class NativeLpAdapterTest {
         val request = BenchRequest(parameters = mapOf("suite" to "mps-core", "name" to "blend-tiny", key to value))
 
         assertFailsWith<IllegalArgumentException> { NativeLpSuite.plan(request) }
+    }
+
+    @Test
+    fun `native SMT complete assignment requests the model on a staged copy`() {
+        val root = Files.createTempDirectory("native-smt").toFile()
+        try {
+            val executable = root.resolve("klause.kexe").apply {
+                writeText("fixture")
+                setExecutable(true)
+            }
+            val source = root.resolve("input.smt2").apply { writeText("(check-sat)") }
+            val ref = ProblemRef("source", Format.SMTLIB, ProblemSource.Prepared(source), Category.SAT,
+                Expected.Unknown)
+            val entry = ResolvedProblem(ref, lazy { error("unexpected model ingestion") })
+            var input: List<String>? = null
+
+            SolverInvocation.runCli(entry, SolverInvocation.Settings(completeAssignment = true),
+                Budget(), false, executable) { command ->
+                input = File(command.single { it.endsWith(".smt2") }).readLines()
+                SolverInvocationFakeProcess("".byteInputStream(), stdout = "sat\n()\n")
+            }
+
+            assertEquals(listOf("(set-option :produce-models true)", "(check-sat)", "(get-model)"), input)
+            assertEquals("(check-sat)", source.readText())
+        } finally {
+            root.deleteRecursively()
+        }
     }
 
     @ParameterizedTest

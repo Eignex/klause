@@ -24,12 +24,7 @@ import java.time.Instant
 import java.util.Base64
 
 /** Records an ordinary public library consumer with independently checked original-source coordinates. */
-fun main(args: Array<String>) {
-    val protocolOutput = System.out
-    System.setOut(System.err)
-    configureLabPaths()
-    BenchCli.execute(LpLibrarySuite, args, stdout = protocolOutput)
-}
+fun main(args: Array<String>) = runLabSuite(args, LpLibrarySuite)
 
 internal object LpLibrarySuite : BenchSuite {
     private val runtime get() = requireNotNull(System.getenv("KLAUSE_LP_CALLER_RUNTIME"))
@@ -64,14 +59,7 @@ internal object LpLibrarySuite : BenchSuite {
         } else emptyList()
         val executable = root.resolve("klause/build/bin/linuxX64/lpProfileReleaseExecutable/klause-lp-profile.kexe")
         val javaHome = File(System.getProperty("java.home"))
-        val options = listOf("-Xmx${p.getValue("heap-mib")}m", "-XX:ActiveProcessorCount=1") + when (p.getValue("gc")) {
-            "default" -> emptyList()
-            "serial" -> listOf("-XX:+UseSerialGC")
-            "parallel" -> listOf("-XX:+UseParallelGC")
-            "g1" -> listOf("-XX:+UseG1GC")
-            "z" -> listOf("-XX:+UseZGC")
-            else -> error("Unsupported caller GC")
-        }
+        val options = LabRuntime.jvmOptions(case)
         val harness = NativeCliBuild.harnessIdentity(root)
         val environment = System.getenv() + ("KLAUSE_DEBUG" to p.getValue("debug"))
         val stagedFiles = if (runtime == "jvm") NativeCliBuild.treeIdentity(profileRoot) else emptyMap()
@@ -112,7 +100,7 @@ internal object LpLibrarySuite : BenchSuite {
                         "com.eignex.klause.bench.profile.LpLifecycleProfileKt")
                 invokeLibrarySource(input, budget, settings.seed) { arguments, remaining ->
                     SolverInvocation.invoke(command + arguments, SolverInvocation.Dialect.PB_COMPETITION,
-                        hardTimeoutMs = remaining.timeoutMillis * 2 + 20_000, captureDirectory = report.toFile(),
+                        hardTimeoutMs = remaining.hardTimeoutMs, captureDirectory = report.toFile(),
                         measureResources = settings.measureResources, startProcess = { argv ->
                             ProcessBuilder(argv).apply { environment()["KLAUSE_DEBUG"] = p.getValue("debug") }.start()
                         }).copy(buildProvenance = provenance)

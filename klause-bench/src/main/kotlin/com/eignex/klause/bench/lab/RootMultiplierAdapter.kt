@@ -11,7 +11,6 @@ import com.eignex.klause.bench.report.Reports
 import com.eignex.klause.bench.runner.Budget
 import com.eignex.klause.bench.source.CorpusFetcher
 import com.eignex.lab.bench.BenchCase
-import com.eignex.lab.bench.BenchCli
 import com.eignex.lab.bench.BenchContext
 import com.eignex.lab.bench.BenchDescriptor
 import com.eignex.lab.bench.BenchRequest
@@ -24,12 +23,7 @@ import java.nio.file.Files
 import java.time.Instant
 
 /** Measures isolated, equally funded root multiplier producers and records the downstream solve. */
-fun main(args: Array<String>) {
-    val protocol = System.out
-    System.setOut(System.err)
-    configureLabPaths()
-    BenchCli.execute(RootMultiplierAdapter, args, stdout = protocol)
-}
+fun main(args: Array<String>) = runLabSuite(args, RootMultiplierAdapter)
 
 internal object RootMultiplierAdapter : BenchSuite {
     override fun describe() = BenchDescriptor("root-multipliers", "Paired LP root multiplier producers")
@@ -145,7 +139,7 @@ internal object RootMultiplierAdapter : BenchSuite {
             val arguments = settings.map { (name, value) -> "$name=$value" } +
                 listOf("source=${plain.absolutePath}", "sha256=$hash", "timeout-ms=${remaining.timeoutMillis}")
             SolverInvocation.invoke(command + arguments, SolverInvocation.Dialect.PB_COMPETITION,
-                hardTimeoutMs = remaining.timeoutMillis * 2L + 20_000L, captureDirectory = report,
+                hardTimeoutMs = remaining.hardTimeoutMs, captureDirectory = report,
                 measureResources = true, startProcess = { invocation ->
                     ProcessBuilder(invocation).apply { environment().putAll(environment) }.start()
                 })

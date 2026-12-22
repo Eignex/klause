@@ -2,7 +2,6 @@ package com.eignex.klause.bench.lab
 
 import com.eignex.klause.bench.source.CorpusFetcher
 import com.eignex.lab.bench.BenchCase
-import com.eignex.lab.bench.BenchCli
 import com.eignex.lab.bench.BenchContext
 import com.eignex.lab.bench.BenchDescriptor
 import com.eignex.lab.bench.BenchMetric
@@ -20,12 +19,7 @@ import java.nio.file.Files
 import java.util.concurrent.TimeUnit
 
 /** Paired production clausal-walk buffer allocation and latency measurements. */
-fun main(args: Array<String>) {
-    val protocolOutput = System.out
-    System.setOut(System.err)
-    configureLabPaths()
-    BenchCli.execute(ClausePrimalBuffersSuite, args, stdout = protocolOutput)
-}
+fun main(args: Array<String>) = runLabSuite(args, ClausePrimalBuffersSuite)
 
 internal object ClausePrimalBuffersSuite : BenchSuite {
     override fun describe() = BenchDescriptor("clause-primal-buffers", "Production clausal repair buffer costs")

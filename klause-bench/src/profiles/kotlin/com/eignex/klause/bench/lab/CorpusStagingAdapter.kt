@@ -3,7 +3,6 @@ package com.eignex.klause.bench.lab
 import com.eignex.klause.bench.profile.CorpusStagingControls
 import com.eignex.klause.bench.profile.CorpusStagingProfile
 import com.eignex.lab.bench.BenchCase
-import com.eignex.lab.bench.BenchCli
 import com.eignex.lab.bench.BenchContext
 import com.eignex.lab.bench.BenchDescriptor
 import com.eignex.lab.bench.BenchInput
@@ -19,12 +18,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 /** Corpus IO diagnostics using frozen, hash-verified lab inputs. */
-fun main(args: Array<String>) {
-    val protocolOutput = System.out
-    System.setOut(System.err)
-    configureLabPaths()
-    BenchCli.execute(CorpusStagingSuite, args, stdout = protocolOutput)
-}
+fun main(args: Array<String>) = runLabSuite(args, CorpusStagingSuite)
 
 internal object CorpusStagingSuite : BenchSuite {
     override fun describe() = BenchDescriptor("corpus-staging", "Source IO diagnostics without solver execution")

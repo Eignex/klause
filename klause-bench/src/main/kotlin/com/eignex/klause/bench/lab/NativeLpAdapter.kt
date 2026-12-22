@@ -14,7 +14,6 @@ import com.eignex.klause.bench.metric.SolverInvocation
 import com.eignex.klause.bench.report.Reports
 import com.eignex.klause.bench.runner.Budget
 import com.eignex.klause.bench.runner.Runners
-import com.eignex.klause.bench.source.CorpusFetcher
 import com.eignex.lab.bench.*
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -23,12 +22,7 @@ import java.nio.file.Files
 import java.time.Instant
 
 /** Plans original MPS and SMT-LIB sources through the ordinary Native CLI and lab checker protocol. */
-fun main(args: Array<String>) {
-    val protocolOutput = System.out
-    System.setOut(System.err)
-    configureLabPaths()
-    BenchCli.execute(NativeLpSuite, args, stdout = protocolOutput)
-}
+fun main(args: Array<String>) = runLabSuite(args, NativeLpSuite)
 
 internal object NativeLpSuite : BenchSuite {
     override fun describe() = BenchDescriptor("klause-native-lp", "Original MPS and SMT-LIB Native CLI qualification")
@@ -106,17 +100,7 @@ internal object NativeLpSuite : BenchSuite {
         val ref = ProblemRef(case.attributes.getValue("problem"), Format.valueOf(case.attributes.getValue("format")),
             ProblemSource.Prepared(LabInputs.path(case.inputs.single { it.role == "model" }, context).toFile()),
             Category.valueOf(case.attributes.getValue("category")), Expected.Unknown)
-        val report = context.outputDirectory.resolve("report")
-        val settings = SolverInvocation.Settings(
-            engine = p.getValue("engine").takeUnless { it == "default" },
-            processors = case.resources.cpus,
-            seed = p.getValue("seed").toLong(),
-            params = p.filterKeys { it.startsWith("param.") }.map { (k, v) -> "${k.removePrefix("param.")}=$v" },
-            lp = p["lp"], presolve = p["presolve"], exact = p["exact"]?.toBooleanStrict() ?: false,
-            captureDirectory = report.toFile(), measureResources = p.getValue("measurement") != "none",
-            completeAssignment = p["complete-assignment"]?.toBooleanStrict() ?: false,
-            verbose = p["verbose"]?.toBooleanStrict(),
-        )
+        val settings = case.cliSettings(context)
         val budget = Budget(p.getValue("timeout-ms").toLong())
         val timestamp = Instant.now().toString()
         val sha = Reports.readGitSha()
@@ -130,21 +114,9 @@ internal object NativeLpSuite : BenchSuite {
             val entry = Runners.resolve(ref, settings.exact)
             SolveMetric.solve(entry, settings, budget, timestamp, sha, installedBuild = { identity },
                 invoke = { current, options, allowance, optimize ->
-                    SolverInvocation.withSourceInput(CorpusFetcher.resolve(current.ref.source), allowance) {
-                            file,
-                            remaining,
-                        ->
-                        val command = SolverInvocation.klauseCommand(current, options, remaining, optimize,
-                            file, executable)
-                        SolverInvocation.invoke(command, SolverInvocation.dialectFor(current.ref.format),
-                            hardTimeoutMs = remaining.timeoutMillis * 2 + 20_000,
-                            captureDirectory = options.captureDirectory, measureResources = options.measureResources,
-                            startProcess = { argv ->
-                                ProcessBuilder(argv).apply {
-                                    environment()["KLAUSE_DEBUG"] = p.getValue("debug")
-                                }.start()
-                            }).copy(buildProvenance = identity)
-                    }
+                    SolverInvocation.runCli(current, options, allowance, optimize, executable) { argv ->
+                        ProcessBuilder(argv).apply { environment()["KLAUSE_DEBUG"] = p.getValue("debug") }.start()
+                    }.copy(buildProvenance = identity)
                 }).first
         }.getOrElse { failure ->
             SolveMetric.loadFailureRecord(ref, settings, budget, timestamp, sha, failure).copy(

@@ -1,7 +1,6 @@
 package com.eignex.klause.bench.lab
 
 import com.eignex.lab.bench.BenchCase
-import com.eignex.lab.bench.BenchCli
 import com.eignex.lab.bench.BenchContext
 import com.eignex.lab.bench.BenchDescriptor
 import com.eignex.lab.bench.BenchProtocol
@@ -13,12 +12,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
 /** Ordinary installed-CLI solves over frozen corpus inputs. */
-fun main(args: Array<String>) {
-    val protocolOutput = System.out
-    System.setOut(System.err)
-    configureLabPaths()
-    BenchCli.execute(FrozenSourceSuite, args, stdout = protocolOutput)
-}
+fun main(args: Array<String>) = runLabSuite(args, FrozenSourceSuite)
 
 internal object FrozenSourceSuite : BenchSuite {
     override fun describe() = BenchDescriptor("frozen-source", "Ordinary solves without corpus discovery")
