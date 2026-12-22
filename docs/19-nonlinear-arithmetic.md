@@ -17,8 +17,10 @@ purely linear real columns remain LP-only and are never branched on.
 
 Finite real memberships use guarded rows with the declaration slack of the
 selected value. A product with finite operand choices multiplies by the selected
-member itself, even when the operand may vary within its tolerance band. Private
-selection columns stay outside the published witness.
+member itself, even when the operand may vary within its tolerance band. Real
+array selections use one selector per admitted index: constant entries through their
+selected sum, variable entries through guarded equalities. Private selection columns
+stay outside the published witness.
 
 ### Expression graph and function table
 

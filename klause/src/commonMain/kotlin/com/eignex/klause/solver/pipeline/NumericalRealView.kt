@@ -3,15 +3,10 @@ package com.eignex.klause.solver.pipeline
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
-import com.eignex.klause.factor.arithmetic.ProductChoices
 import com.eignex.klause.factor.bool.Cardinality
-import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.Factor
-import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.lowering.lowerRealExtremum
 import com.eignex.klause.lp.hasCompleteLpCompletion
 import com.eignex.klause.presolve.SourceMapping
@@ -50,16 +45,6 @@ internal fun Problem.withNumericalRealSemantics(
 ): NumericalRealView? {
     val margin = semantics.effective.feasibilityTolerance.strictMargin()
     if (margin.isZero || control()) return null
-    val tolerance = semantics.effective.feasibilityTolerance
-    val elementByReal = if (lowerChoices) {
-        HashMap<Int, Element>().also { map ->
-            for (factor in factors) {
-                if (factor is Element && factor.isReal && !factor.arrIsVars) map[factor.result] = factor
-            }
-        }
-    } else {
-        emptyMap()
-    }
     val rewritten = ArrayList<Factor>(factors.size)
     val implied = impliedFactorMask?.let { IntArrayList() }
     var changed = false
@@ -94,37 +79,19 @@ internal fun Problem.withNumericalRealSemantics(
                     factor.finiteChoices.size > 1 -> {
                     val choices = factor.finiteChoices
                     if (!scan.visit(choices.size.toLong())) return null
-                    val element = elementByReal[choices.operand]
-                    val guardFactors = ArrayList<Factor>()
-                    val indexGuards = if (element != null && tolerance != null && !tolerance.isExact) {
-                        buildElementProductGuards(
-                            element, choices, tolerance, scan, guardFactors,
-                        ) { numBools++ }
-                    } else null
-                    if (indexGuards != null) {
-                        val guarded = Product.real(
-                            factor.a, factor.b, factor.result, choices.operand,
-                            DoubleArray(choices.size) { choices.valueAt(it) }, indexGuards,
-                        )
-                        rewritten += guardFactors
+                    val guards = IntArray(choices.size) { Lit.make(numBools + it, true) }
+                    val guarded = Product.real(
+                        factor.a, factor.b, factor.result, choices.operand,
+                        DoubleArray(choices.size) { choices.valueAt(it) }, guards,
+                    )
+                    if (guarded.hasCompleteLpCompletion()) {
                         rewritten += guarded
+                        rewritten += Cardinality(guards, 1, 1)
+                        numBools += guards.size
                         loweredChoices = true
                         changed = true
                     } else {
-                        val guards = IntArray(choices.size) { Lit.make(numBools + it, true) }
-                        val guarded = Product.real(
-                            factor.a, factor.b, factor.result, choices.operand,
-                            DoubleArray(choices.size) { choices.valueAt(it) }, guards,
-                        )
-                        if (guarded.hasCompleteLpCompletion()) {
-                            rewritten += guarded
-                            rewritten += Cardinality(guards, 1, 1)
-                            numBools += guards.size
-                            loweredChoices = true
-                            changed = true
-                        } else {
-                            rewritten += factor
-                        }
+                        rewritten += factor
                     }
                 }
 
@@ -151,68 +118,4 @@ internal fun Problem.withNumericalRealSemantics(
         }
         return if (scan.check()) NumericalRealView(model, loweredChoices) else null
     }
-}
-
-private fun canonicalProductValue(value: Double): Double = if (value == 0.0) 0.0 else value
-
-private fun separatedProductMembers(members: Set<Double>, tolerance: SourceTolerance): Boolean {
-    if (members.size <= 1) return true
-    val absolute = BigFraction.of(tolerance.absolute.numerator, tolerance.absolute.denominator)
-    val relative = BigFraction.of(tolerance.relative.numerator, tolerance.relative.denominator)
-    if (relative >= BigFraction.ONE) return false
-    val relativeRadius = relative * (BigFraction.ONE - relative).reciprocal()
-    fun radius(value: BigFraction): BigFraction {
-        val magnitude = if (value.signum() < 0) value.negated() else value
-        val relativeSlack = relativeRadius * magnitude
-        return if (absolute > relativeSlack) absolute else relativeSlack
-    }
-    return members.sorted().map { BigFraction.ofDouble(it) ?: return false }.zipWithNext().all { (left, right) ->
-        right - left > radius(left) + radius(right)
-    }
-}
-
-@Suppress("LongParameterList", "ReturnCount")
-private fun buildElementProductGuards(
-    element: Element,
-    choices: ProductChoices,
-    tolerance: SourceTolerance,
-    scan: ScanMeter,
-    emitted: MutableList<Factor>,
-    allocBool: () -> Int,
-): IntArray? {
-    val table = element.realConstants
-    if (!scan.visit(table.size.toLong())) return null
-    val positions = HashMap<Double, IntArrayList>()
-    for (i in table.indices) {
-        if (!scan.visit(1)) return null
-        positions.getOrPut(canonicalProductValue(table[i])) { IntArrayList(2) }.add(i)
-    }
-    val memberSet = HashSet<Double>(choices.size)
-    for (i in 0 until choices.size) memberSet.add(canonicalProductValue(choices.valueAt(i)))
-    if (positions.keys != memberSet || !separatedProductMembers(positions.keys, tolerance)) return null
-    val guardsByValue = HashMap<Double, Int>(positions.size)
-    for ((value, matches) in positions) {
-        if (!scan.visit(matches.size.toLong())) return null
-        val alternatives = IntArray(matches.size) { k ->
-            val b = allocBool()
-            val lit = Lit.make(b, true)
-            emitted += Linear.reified(
-                lit, longArrayOf(1L), intArrayOf(element.idx), LinearOp.EQ,
-                matches[k].toLong() + element.indexOffset.toLong(),
-            )
-            lit
-        }
-        val guard = if (alternatives.size == 1) {
-            alternatives[0]
-        } else {
-            val out = Lit.make(allocBool(), true)
-            for (alt in alternatives) emitted += Clause(intArrayOf(Lit.negate(alt), out))
-            emitted += Clause(
-                IntArray(alternatives.size + 1) { if (it == 0) Lit.negate(out) else alternatives[it - 1] },
-            )
-            out
-        }
-        guardsByValue[value] = guard
-    }
-    return IntArray(choices.size) { guardsByValue.getValue(canonicalProductValue(choices.valueAt(it))) }
 }

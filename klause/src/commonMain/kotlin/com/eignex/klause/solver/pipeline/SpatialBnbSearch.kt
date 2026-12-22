@@ -33,6 +33,7 @@ import com.eignex.klause.factor.arithmetic.ProductChoices
 import com.eignex.klause.factor.arithmetic.RealFiniteDomain
 import com.eignex.klause.factor.arithmetic.RealFunction
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.LinearRowSet
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.PolynomialRealFormula
@@ -63,6 +64,7 @@ import com.eignex.klause.solver.validation.strictMargin
 import com.eignex.klause.theory.qfnia.checkNonlinearSource
 import com.eignex.klause.theory.qfnra.QfNraAssignment
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
@@ -280,6 +282,45 @@ internal object SpatialBnbGraphBuilder {
             return true
         }
 
+        // One selector per admitted index. Constant entries need only their selected sum, whose relaxation is the hull
+        // of the array; variable entries hold as guarded equalities.
+        fun selectEntry(factor: Element): SpatialBnbGraphResult? {
+            val reads = tolerancePolicy != null && toleranceScope?.isExact(factor.result) == false
+            val rowAbs = if (reads) policyAbs else BigFraction.ZERO
+            val rowRel = if (reads) policyRel else BigFraction.ZERO
+            val index = intOffset + factor.idx
+            val result = realOffset + factor.result
+            val selectors = IntArrayList()
+            val positions = IntArrayList()
+            for (position in 0 until factor.size) {
+                stop.charge(1)
+                if (stop()) return SpatialBnbGraphResult.Unsupported
+                val value = position.toDouble() + factor.indexOffset
+                if (value < columns[index].lower || value > columns[index].upper) continue
+                val selector = addAuxBool()
+                selectors.add(selector)
+                positions.add(position)
+                if (factor.arrIsVars && factor.realEntries[position] != factor.result) {
+                    guardedRows += SpatialGuardedRow(selector, true, SpatialLinearRow(
+                        intArrayOf(result, realOffset + factor.realEntries[position]), doubleArrayOf(1.0, -1.0),
+                        lower = 0.0, upper = 0.0, readsSlack = reads,
+                        exactRowAbsTol = rowAbs, exactRowRelTol = rowRel,
+                    ))
+                }
+            }
+            if (selectors.isEmpty()) return SpatialBnbGraphResult.Infeasible
+            val chosen = selectors.toIntArray()
+            linearRows += SpatialLinearRow(chosen, DoubleArray(chosen.size) { 1.0 }, lower = 1.0, upper = 1.0)
+            val indices = DoubleArray(chosen.size) { positions[it].toDouble() + factor.indexOffset }
+            linearRows += SpatialLinearRow(chosen + index, indices + -1.0, lower = 0.0, upper = 0.0)
+            if (!factor.arrIsVars) {
+                val constants = DoubleArray(chosen.size) { factor.realConstants[positions[it]] }
+                linearRows += SpatialLinearRow(chosen + result, constants + -1.0,
+                    lower = 0.0, upper = 0.0, readsSlack = reads, exactRowAbsTol = rowAbs, exactRowRelTol = rowRel)
+            }
+            return null
+        }
+
         val strictMargin = problem.semantics.effective.feasibilityTolerance.strictMargin()
         for ((factorIdx, factor) in problem.factors.withIndex()) {
             when (factor) {
@@ -348,6 +389,7 @@ internal object SpatialBnbGraphBuilder {
                         return SpatialBnbGraphResult.Unsupported
                     }
                 }
+                is Element -> if (factor.isReal) selectEntry(factor)?.let { return it }
                 is Product -> {
                     val choices = factor.finiteChoices
                     if (choices != null) {

@@ -365,9 +365,10 @@ powers (`float_pow`), and the standard transcendental builtins (`float_sqrt`,
 `float_tan`, `float_asin`, `float_acos`, `float_atan`, `float_sinh`, `float_cosh`,
 `float_tanh`, `float_asinh`, `float_acosh`, `float_atanh`) as `RealFunction`
 factors routed to numerical spatial branch-and-bound. Parsing retains only the
-original relations; [route preparation](07-presolve.md#pipeline) infers finite
-float choices into `RealFiniteDomain` memberships and annotates real `Product`
-operands under its stop control, while unrestricted products go to
+original relations. At zero feasibility tolerance
+[route preparation](07-presolve.md#pipeline) infers finite float choices into
+`RealFiniteDomain` memberships and annotates real `Product` operands under its stop
+control. Products without choices go to
 [polynomial completion](19-nonlinear-arithmetic.md#polynomial-real-arithmetic). Linear
 consumers install alternatives privately; an LP relaxation alone never establishes
 membership or a product.
@@ -376,10 +377,10 @@ At zero feasibility tolerance, [route preparation](07-presolve.md#pipeline)
 can derive integer predicates and product equalities from affine float images.
 With a positive tolerance, the private finite view keeps auxiliary integer
 products for local search. Their values cannot constrain the real results
-because the defining float rows admit slack. A product keeps the
-real operand defined by a scaling row, even when the scale is one. The mixed
-`int2float` row supplies the conversion without an extra finite membership, so
-products of two scaled operands can use numerical polynomial completion.
+because the defining float rows admit slack. A product keeps its authored real
+operands, including those defined by `int2float`, a scaling row, a constant selection
+or a fixed declaration. Replacing one by its nominal value would discard slack that
+the other operand scales, so these products use numerical polynomial completion.
 
 `float_min`, `float_max`, `array_float_minimum` and `array_float_maximum`
 retain real `ArrayMinMax` across tolerances. Finite numerical satisfaction and
