@@ -230,6 +230,7 @@ internal class ExactRealArithmetic(
         return function(ExactRealFunction.LOG, rational(odds))
     }
 
+    @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "ReturnCount")
     fun compare(left: ExactRealValue, right: ExactRealValue, maximumTerms: Int = maximumComparisonTerms): Int? {
         transcendental.step()
         var currentLeft = if (left.certified) left else certify(left)
@@ -238,41 +239,87 @@ internal class ExactRealArithmetic(
             if (same(currentLeft.expression, currentRight.expression)) return 0
             val first = currentLeft.expression as? ExactRealExpression.Function
             val second = currentRight.expression as? ExactRealExpression.Function
-            if (first == null || second == null || first.function != second.function) break
-            when (first.function) {
-                ExactRealFunction.EXP, ExactRealFunction.LOG, ExactRealFunction.ATAN, ExactRealFunction.ASIN,
-                ExactRealFunction.LOGISTIC,
-                -> {
+            if (first != null && second != null && first.function == second.function) {
+                when (first.function) {
+                    ExactRealFunction.EXP, ExactRealFunction.LOG, ExactRealFunction.ATAN, ExactRealFunction.ASIN,
+                    ExactRealFunction.LOGISTIC,
+                    -> {
+                        transcendental.step()
+                        currentLeft = ExactRealValue(first.argument)
+                        currentRight = ExactRealValue(second.argument)
+                        continue
+                    }
+                    ExactRealFunction.ACOS -> {
+                        transcendental.step()
+                        currentLeft = ExactRealValue(second.argument)
+                        currentRight = ExactRealValue(first.argument)
+                        continue
+                    }
+                    ExactRealFunction.SIN, ExactRealFunction.COS -> Unit
+                }
+            }
+            val rightRational = currentRight.rational
+            if (first != null && rightRational != null) {
+                if (rightRational.isZero) {
+                    val zeroArg = first.function.inverseCircularZeroArgument
+                    if (zeroArg != null) {
+                        transcendental.step()
+                        if (first.function == ExactRealFunction.ACOS) {
+                            currentLeft = rational(zeroArg)
+                            currentRight = ExactRealValue(first.argument)
+                        } else {
+                            currentLeft = ExactRealValue(first.argument)
+                            currentRight = rational(zeroArg)
+                        }
+                        continue
+                    }
+                }
+                if (first.function == ExactRealFunction.LOGISTIC) {
+                    if (rightRational.signum() <= 0) return 1
+                    if (rightRational >= BigFraction.ONE) return -1
                     transcendental.step()
                     currentLeft = ExactRealValue(first.argument)
-                    currentRight = ExactRealValue(second.argument)
+                    currentRight = requireNotNull(logisticArgument(rightRational))
+                    continue
                 }
-                ExactRealFunction.ACOS -> {
-                    transcendental.step()
-                    currentLeft = ExactRealValue(second.argument)
-                    currentRight = ExactRealValue(first.argument)
-                }
-                ExactRealFunction.SIN, ExactRealFunction.COS -> break
             }
+            val leftRational = currentLeft.rational
+            if (second != null && leftRational != null) {
+                if (leftRational.isZero) {
+                    val zeroArg = second.function.inverseCircularZeroArgument
+                    if (zeroArg != null) {
+                        transcendental.step()
+                        if (second.function == ExactRealFunction.ACOS) {
+                            currentLeft = ExactRealValue(second.argument)
+                            currentRight = rational(zeroArg)
+                        } else {
+                            currentLeft = rational(zeroArg)
+                            currentRight = ExactRealValue(second.argument)
+                        }
+                        continue
+                    }
+                }
+                if (second.function == ExactRealFunction.LOGISTIC) {
+                    if (leftRational.signum() <= 0) return -1
+                    if (leftRational >= BigFraction.ONE) return 1
+                    transcendental.step()
+                    currentLeft = requireNotNull(logisticArgument(leftRational))
+                    currentRight = ExactRealValue(second.argument)
+                    continue
+                }
+            }
+            break
         }
         if (currentLeft.algebraic != null && currentRight.algebraic != null) {
             return algebraic.compare(requireNotNull(currentLeft.algebraic), requireNotNull(currentRight.algebraic))
         }
         val first = currentLeft.expression as? ExactRealExpression.Function
         val second = currentRight.expression as? ExactRealExpression.Function
-        if (currentRight.rational?.isZero == true) first?.compareWithZero(maximumTerms)?.let { return it }
-        if (currentLeft.rational?.isZero == true) second?.compareWithZero(maximumTerms)?.let { return -it }
         if (first?.function == ExactRealFunction.EXP && currentRight.rational?.signum()?.let { it <= 0 } == true) {
             return 1
         }
         if (second?.function == ExactRealFunction.EXP && currentLeft.rational?.signum()?.let { it <= 0 } == true) {
             return -1
-        }
-        if (first?.function == ExactRealFunction.LOGISTIC && currentRight.rational != null) {
-            return compareLogistic(first.argument, requireNotNull(currentRight.rational), maximumTerms)
-        }
-        if (second?.function == ExactRealFunction.LOGISTIC && currentLeft.rational != null) {
-            return compareLogistic(second.argument, requireNotNull(currentLeft.rational), maximumTerms)?.let { -it }
         }
         val difference = add(listOf(currentLeft, negate(currentRight)))
         difference.algebraic?.let { return algebraic.sign(it) }
@@ -292,19 +339,6 @@ internal class ExactRealArithmetic(
             terms *= 2
         }
         return null
-    }
-
-    private fun ExactRealExpression.Function.compareWithZero(maximumTerms: Int): Int? {
-        val zeroArgument = function.inverseCircularZeroArgument?.let(::rational) ?: return null
-        val actual = ExactRealValue(argument)
-        return if (function == ExactRealFunction.ACOS) compare(zeroArgument, actual, maximumTerms)
-        else compare(actual, zeroArgument, maximumTerms)
-    }
-
-    private fun compareLogistic(argument: ExactRealExpression, other: BigFraction, maximumTerms: Int): Int? {
-        if (other.signum() <= 0) return 1
-        if (other >= BigFraction.ONE) return -1
-        return compare(ExactRealValue(argument), requireNotNull(logisticArgument(other)), maximumTerms)
     }
 
     fun enclose(value: ExactRealValue, terms: Int): RationalEnclosure {

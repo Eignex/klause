@@ -85,6 +85,14 @@ class ExactRealJsonTest : RuntimeInitializedTest() {
         assertEquals(0, decoded.compareExactly(decoded))
         assertEquals(0, ExactRealJson.decodeFromJsonElement(ExactRealJson.encodeToJsonElement(decoded))
             .compareExactly(decoded))
+
+        var deepAtan: kotlinx.serialization.json.JsonElement =
+            kotlinx.serialization.json.JsonObject(mapOf("pi" to kotlinx.serialization.json.JsonObject(emptyMap())))
+        repeat(4000) { deepAtan = kotlinx.serialization.json.JsonObject(mapOf("atan" to deepAtan)) }
+        val atanDecoded = ExactRealJson.decodeFromJsonElement(deepAtan)
+        val zero = ExactRealJson.decodeFromString("\"0\"")
+        assertEquals(1, atanDecoded.compareExactly(zero))
+        assertEquals(-1, zero.compareExactly(atanDecoded))
     }
 
     @Test
