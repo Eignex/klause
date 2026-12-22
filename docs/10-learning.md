@@ -290,6 +290,14 @@ constraint and each reconstructed reason must contain only Boolean coordinates;
 integer order, equality and hole atoms keep clause fallback before Boolean indexing.
 Models without source Boolean variables skip PB analysis because they cannot supply
 a Boolean premise; explicit enablement retains its containing cancellation checks.
+A conflict runs PB analysis only while the session holds a constraint the resolvent
+loads with coefficients: a PB, cardinality or reified PB source, or a retained PB
+row. Over clauses alone, cutting-plane resolution keeps degree one, so saturation
+returns the first-UIP clause the clause resolvent derives more cheaply. The native
+SAT engine and the objective cutoff supply only clauses. A row admitted later, by
+retention or mid-life presolve, enables PB analysis from the next conflict for the
+rest of the session. A unit-coefficient, degree-one PB result is a clause and goes
+through the same minimization as a clause resolvent result.
 An asserting native PB result takes precedence over shared clause analysis and stays
 in the CP store. Other mixed conflicts keep shared clause analysis.
 

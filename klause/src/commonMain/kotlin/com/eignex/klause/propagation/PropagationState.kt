@@ -541,6 +541,19 @@ class PropagationState private constructor(
     internal val baseFactors: Array<out Propagator> by lazy(LazyThreadSafetyMode.NONE) { projection.enginePropagators }
     internal val baseFactorCount: Int = problem.factors.size
 
+    // Whether the PB resolvent can load some factor as a row ([PbConflictResolvent.loadsAsRow]); without one,
+    // cutting-planes resolution only rebuilds a clause. A native base, and a natively watched base clause, is only
+    // a clause; the rest of a general base is scanned once, on the first conflict that asks. Rows admitted later,
+    // learned or mid-life, count from their admission and stay counted after retirement, so the answer only turns
+    // true within a session.
+    private val basePbRowSource: Boolean by lazy(LazyThreadSafetyMode.NONE) {
+        !usesNativeSat && (0 until baseFactorCount).any {
+            !nativeBaseClauseAt(it) && PbConflictResolvent.loadsAsRow(problem, problem.factors[it], factorAt(it))
+        }
+    }
+    internal var admittedPbRows = 0L
+    internal val hasPbRowSource: Boolean get() = admittedPbRows > 0L || basePbRowSource
+
     private val nonBoolWatcherOcc: Array<IntArray> by lazy(LazyThreadSafetyMode.NONE) {
         projection.nonBoolWatcherBoolOccurrences
     }
@@ -970,6 +983,7 @@ class PropagationState private constructor(
         }
         val fid = totalFactorCount
         midlife.store.add(prop)
+        if (PbConflictResolvent.loadsAsRow(problem, factor, prop)) admittedPbRows++
         midlife.factors.add(factor)
         refPayloadStore.add(null)
         // Grown in lockstep so a mid-life consumer's slot exists before `registerFactor` populates it.

@@ -17,7 +17,7 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
     private val booleanReasons = state.booleanReasons
 
     // The sound fallback when PB resolution cannot proceed.
-    private val clauseResolvent: ConflictResolvent = ClauseResolvent(state, this)
+    private val clauseResolvent = ClauseResolvent(state, this)
 
     private val pbResolvent: PbConflictResolvent? =
         if (state.pbLearning && state.problem.numBoolVars > 0) PbConflictResolvent(state, this) else null
@@ -218,6 +218,10 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
             return AnalysisResult.NotApplicable
         }
         universe = state.problem.numBoolVars + state.atoms.intVar.size
+        // Resolving clauses by cutting planes rebuilds the 1UIP clause the clause resolvent derives, at a higher cost
+        // and without its minimization, so the PB resolvent runs only while the session holds a row it loads with
+        // coefficients.
+        val rowResolvent = pbResolvent?.takeIf { state.hasPbRowSource }
         if (state.integerRowLearning && seedFactorId < 0) {
             state.arithmeticLearningTrace?.record("integer.decline.non-factor-seed")
         }
@@ -256,13 +260,13 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
                 lastResolvent = clauseResolvent
                 return row
             }
-            if (pbResolvent == null) {
+            if (rowResolvent == null) {
                 lastResolvent = clauseResolvent
                 return fallback
             }
         }
 
-        pbResolvent?.let { pb ->
+        rowResolvent?.let { pb ->
             state.pbDerivationsAttempted++
             pb.seedFactorId = seedFactorId
             val r = try {
@@ -295,6 +299,8 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
                     val fallback = runResolution(clauseResolvent, seedReason, currentLevel) as? AnalysisResult.Learned
                     fallback?.let { state.arithmeticLearningTrace?.clause("pb.fallback", it.literals, state) }
                     r.copy(fallbackClause = fallback)
+                } else if (r is AnalysisResult.Learned) {
+                    clauseResolvent.finishDerived(r.literals, currentLevel) ?: r
                 } else {
                     r
                 }

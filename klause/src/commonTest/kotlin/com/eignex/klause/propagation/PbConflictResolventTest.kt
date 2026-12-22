@@ -38,8 +38,8 @@ class PbConflictResolventTest {
     @Test
     fun `an exhausted arithmetic allowance should preserve clause analysis`() {
         for (limits in listOf(ArithmeticLearningLimits(work = 0), ArithmeticLearningLimits(allocationBytes = 0))) {
-            val state = PropagationState(Problem(2, 0, emptyArray(), emptyArray()),
-                Assumptions.None, pbLearning = true)
+            val row = Cardinality(intArrayOf(Lit.make(2, true), Lit.make(3, true)), min = 1, max = 2)
+            val state = PropagationState(Problem(4, 0, emptyArray(), arrayOf(row)), Assumptions.None, pbLearning = true)
             state.arithmeticLearningLimits = limits
             state.arithmeticLearningTrace = ArithmeticLearningTrace()
             state.currentLevel = 1

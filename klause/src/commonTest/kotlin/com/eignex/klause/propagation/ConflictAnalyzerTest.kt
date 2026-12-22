@@ -1,6 +1,7 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
@@ -95,6 +96,48 @@ class ConflictAnalyzerTest {
 
         assertEquals(listOf(0L, 1L), listOf(state.analysisClauseSeeds, state.analysisDecisionSeeds))
     }
+
+    @Test
+    fun `PB enablement without a PB row should learn the clause at the work of clause analysis`() {
+        for (nativeSat in listOf(false, true)) {
+            val results = listOf(false, true).map { pbLearning ->
+                val session = redundantLiteralSession(rowSource = false, nativeSat, pbLearning)
+                assertIs<PropagationResult.Implied>(session.pinBool(0, true))
+                val before = session.explanationState.work
+
+                val unsat = assertIs<PropagationResult.Unsat>(session.pinBool(2, true))
+
+                val learned = assertIs<ConflictAnalyzer.AnalysisResult.Learned>(unsat.learnedClause)
+                learned.literals.toSet() to session.explanationState.work - before
+            }
+            assertEquals(results[0], results[1], "nativeSat=$nativeSat")
+        }
+    }
+
+    @Test
+    fun `a clause from PB resolution should drop a literal its antecedents imply`() {
+        val session = redundantLiteralSession(rowSource = true, nativeSat = false, pbLearning = true)
+        assertIs<PropagationResult.Implied>(session.pinBool(0, true))
+
+        val unsat = assertIs<PropagationResult.Unsat>(session.pinBool(2, true))
+
+        val learned = assertIs<ConflictAnalyzer.AnalysisResult.Learned>(unsat.learnedClause)
+        assertEquals(setOf(Lit.make(0, false), Lit.make(2, false)), learned.literals.toSet())
+        assertEquals(1, learned.backjumpLevel)
+        assertTrue(learned.asserting)
+    }
+
+    // x0 implies x1 and x2 implies x3 and x4, so the first-UIP clause (not x0 or not x1 or not x2) carries not x1
+    // redundantly. The optional cardinality row over unrelated variables is a source the PB resolvent loads with
+    // coefficients.
+    private fun redundantLiteralSession(rowSource: Boolean, nativeSat: Boolean, pbLearning: Boolean) =
+        PropagationSession(Problem(8, 0, emptyArray(), buildList<Factor> {
+            add(Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))))
+            add(Clause(intArrayOf(Lit.make(2, false), Lit.make(3, true))))
+            add(Clause(intArrayOf(Lit.make(2, false), Lit.make(4, true))))
+            add(Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(3, false), Lit.make(4, false))))
+            if (rowSource) add(Cardinality((5 until 8).map { Lit.make(it, true) }.toIntArray(), min = 1, max = 2))
+        }.toTypedArray()), nativeSat = nativeSat, pbLearning = pbLearning)
 
     private fun clauses(numBoolVars: Int, vararg literals: IntArray) = Problem(
         numBoolVars = numBoolVars,
