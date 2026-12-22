@@ -8,6 +8,7 @@ import com.eignex.klause.formats.flatzinc.linearObjective
 import com.eignex.klause.formats.flatzinc.parseFlatZinc
 import com.eignex.klause.formats.flatzinc.prepareSourceExecution
 import com.eignex.klause.formats.flatzinc.sourceAttachment
+import com.eignex.klause.formats.flatzinc.toSearchHints
 import com.eignex.klause.formats.flatzinc.writeFlatZincSolution
 import com.eignex.klause.formats.smtlib.admitSmt
 import com.eignex.klause.ir.IntDomain
@@ -626,6 +627,24 @@ class FiniteExecutionTest {
             assertEquals(FiniteSolveVerdict.OPTIMAL, completed.verdict)
             assertTrue(completed.stats.search.learning.getValue("propagationScheduleDispatches") > 0)
         }
+    }
+
+    @Test
+    fun `fixed optimization should keep the annotated value order after a solution`() {
+        val program = parseFlatZinc(
+            "var 0..2: a; var 0..2: b; constraint int_lin_le([1,1], [a,b], 3); " +
+                "solve :: int_search([a,b], input_order, indomain_max, complete) minimize a;",
+        )
+        val shape = FiniteSolveShape(program.problem, true, false, null, program.linearObjective(), null, null,
+            searchHints = assertNotNull(program.searchHints).toSearchHints())
+        val request = SourceExecutionPolicy(lpCeiling = LpConfig.OFF).finiteRequest(
+            shape, FiniteEngine.FIXED, presolveConfig = PresolveConfig.NONE,
+        )
+        val points = ArrayList<List<Long>>()
+
+        FinitePipeline.solve(request, FiniteSolveCallbacks({ points += listOf(it.intValue(0), it.intValue(1)) }, {}))
+
+        assertEquals(listOf(listOf(2L, 1L), listOf(1L, 2L), listOf(0L, 2L)), points)
     }
 
     @Test

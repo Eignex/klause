@@ -149,9 +149,9 @@ which lets another program hold a conversation with the solver over a pipe.
 | `alns` (`lns`) | There is a decent solution to improve and the problem is large |
 | `fixed` | The model's own search annotation should decide the branching order |
 
-When optimizing, `fixed` tries values from the last solution before the annotation's own
-value order. Neither local search nor `alns` proves optimality on its own, although
-presolve may already have settled the problem before they start.
+`fixed` follows the annotation's variable and value order, also when optimizing. Neither
+local search nor `alns` proves optimality on its own, although presolve may already have
+settled the problem before they start.
 
 **Numbers.** `--exact` sets the tolerances to zero and selects [exact
 arithmetic](08-numbers.md). It is the thing to try when a numerical solve ends undecided
