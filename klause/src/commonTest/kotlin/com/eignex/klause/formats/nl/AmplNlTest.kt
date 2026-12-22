@@ -1271,4 +1271,35 @@ class AmplNlTest {
         assertIs<AmplNlWitnessCheck.Rejected>(AmplNl.checkWitness(source, doubleArrayOf(-1.0)))
         assertEquals(LinearSourceConclusion.UNSATISFIABLE, solveNumericalSource(source))
     }
+
+    @Test
+    fun `numerical solving should preserve common dependencies referenced by atan2 signed zero`() {
+        val source = """
+            g3 1 1 0
+             1 1 0 0 0
+             1 0
+             0 0
+             1 0 0
+             0 0 0 1
+             0 0 0 0 0
+             0 0
+             0 0
+             0 0 0 2 0
+            V1 0 1
+            n-1
+            V2 1 1
+            1 0
+            n-0.0
+            C0
+            o48
+            v2
+            n-1
+            r
+            1 -3.0
+            b
+            4 0
+        """.trimIndent()
+
+        assertEquals(LinearSourceConclusion.SATISFIABLE, solveNumericalSource(source))
+    }
 }
