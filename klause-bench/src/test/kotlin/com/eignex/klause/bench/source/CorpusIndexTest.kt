@@ -74,6 +74,30 @@ class CorpusIndexTest {
         }
     }
 
+    @Test
+    fun `committed indexes should keep the kind of each source across regeneration`() {
+        val root = Files.createTempDirectory("inputindex").toFile()
+        try {
+            val cache = File(root, "cache")
+            val tree = File(cache, "fixture").apply { mkdirs() }
+            val workspace = File(root, "workspace")
+            File(tree, "cost.opb").writeText("min: +1 x1 ;\n+1 x1 >= 1 ;\n")
+            File(tree, "plain.opb").writeText("+1 x1 >= 1 ;\n")
+            File(tree, "notes.txt").writeText("min: not a model\n")
+
+            CommittedCorpusIndexes.main(arrayOf(cache.path, workspace.path, "fixture"))
+            CommittedCorpusIndexes.main(arrayOf(cache.path, workspace.path, "fixture"))
+
+            val index = requireNotNull(CommittedCorpusIndexes.load("fixture", workspace))
+            assertEquals(
+                mapOf("cost.opb" to ProblemKind.COP, "notes.txt" to null, "plain.opb" to ProblemKind.CSP),
+                index.files.associate { it.path to it.kind },
+            )
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
     @ParameterizedTest
     @ValueSource(ints = [1, 12])
     fun `input indexes retain original bytes across compressed encodings`(level: Int) {

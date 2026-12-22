@@ -244,7 +244,7 @@ internal object InstanceClassifier {
     }
 
     // Follows local relative `include "..."` model files beside the model or in includeDirs, skipping stdlib includes.
-    private fun readMinizincWithIncludes(file: File, includeDirs: List<File>): String {
+    fun readMinizincWithIncludes(file: File, includeDirs: List<File>): String {
         val directories = (listOfNotNull(file.parentFile) + includeDirs).distinct()
         val visited = HashSet<Path>()
         val combined = StringBuilder()

@@ -156,6 +156,10 @@ internal object CorpusFetcher {
         is ProblemSource.InCode -> error("InCode sources have no file")
     }
 
+    // The stored member when it is already on disk; never fetches.
+    fun materialized(collection: ExternalCollection, relPath: String): File? =
+        stored(File(cacheRoot, "${collection.id}/$relPath")).takeIf { it.isFile }
+
     fun includeDirs(source: ProblemSource): List<File> = if (source is ProblemSource.Prepared) {
         source.includes
     } else if (source is ProblemSource.External && source.collection.includeDirs.isNotEmpty()) {
