@@ -1398,6 +1398,7 @@ abstract interface <#A: com.eignex.klause.solver/SolverParams> com.eignex.klause
     open fun resumableSolve(#A): com.eignex.klause.solver/ResumableSolve? // com.eignex.klause.solver/Session.resumableSolve|resumableSolve(1:0){}[0]
     open fun sample(#A): com.eignex.klause.solver.result/SampleResult // com.eignex.klause.solver/Session.sample|sample(1:0){}[0]
     open fun samples(com.eignex.klause.count/SamplingConfig, #A): kotlin.sequences/Sequence<com.eignex.klause.solver/Sample> // com.eignex.klause.solver/Session.samples|samples(com.eignex.klause.count.SamplingConfig;1:0){}[0]
+    open fun satisfyUnderAssumptions(com.eignex.klause.propagation/Assumptions, #A, kotlin/Boolean = ...): com.eignex.klause.solver.result/SatisfyResult // com.eignex.klause.solver/Session.satisfyUnderAssumptions|satisfyUnderAssumptions(com.eignex.klause.propagation.Assumptions;1:0;kotlin.Boolean){}[0]
 }
 
 abstract interface <#A: com.eignex.klause.solver/SolverParams> com.eignex.klause.solver/Solver { // com.eignex.klause.solver/Solver|null[0]
@@ -6912,6 +6913,17 @@ final class com.eignex.klause.backtrack/BacktrackRecipe { // com.eignex.klause.b
         final fun <get-label>(): kotlin/String // com.eignex.klause.backtrack/BacktrackRecipe.label.<get-label>|<get-label>(){}[0]
 }
 
+final class com.eignex.klause.backtrack/BacktrackSession : com.eignex.klause.solver/StatelessSession<com.eignex.klause.backtrack/BacktrackParams> { // com.eignex.klause.backtrack/BacktrackSession|null[0]
+    constructor <init>(com.eignex.klause.backtrack/BacktrackSolver) // com.eignex.klause.backtrack/BacktrackSession.<init>|<init>(com.eignex.klause.backtrack.BacktrackSolver){}[0]
+
+    final val solver // com.eignex.klause.backtrack/BacktrackSession.solver|{}solver[0]
+        final fun <get-solver>(): com.eignex.klause.backtrack/BacktrackSolver // com.eignex.klause.backtrack/BacktrackSession.solver.<get-solver>|<get-solver>(){}[0]
+
+    final fun close() // com.eignex.klause.backtrack/BacktrackSession.close|close(){}[0]
+    final fun reset() // com.eignex.klause.backtrack/BacktrackSession.reset|reset(){}[0]
+    final fun solve(com.eignex.klause.backtrack/BacktrackParams): com.eignex.klause.solver/SolveResult // com.eignex.klause.backtrack/BacktrackSession.solve|solve(com.eignex.klause.backtrack.BacktrackParams){}[0]
+}
+
 final class com.eignex.klause.backtrack/BacktrackSolver : com.eignex.klause.solver/Optimizer<com.eignex.klause.backtrack/BacktrackParams>, com.eignex.klause.solver/ResumableOptimizer<com.eignex.klause.backtrack/BacktrackParams>, com.eignex.klause.solver/ResumableSolver<com.eignex.klause.backtrack/BacktrackParams>, com.eignex.klause.solver/Solver<com.eignex.klause.backtrack/BacktrackParams> { // com.eignex.klause.backtrack/BacktrackSolver|null[0]
     constructor <init>(com.eignex.klause.propagation/BakedProblem) // com.eignex.klause.backtrack/BacktrackSolver.<init>|<init>(com.eignex.klause.propagation.BakedProblem){}[0]
 
@@ -6936,6 +6948,7 @@ final class com.eignex.klause.backtrack/BacktrackSolver : com.eignex.klause.solv
     final fun sample(): com.eignex.klause.solver.result/SampleResult // com.eignex.klause.backtrack/BacktrackSolver.sample|sample(){}[0]
     final fun samples(): kotlin.sequences/Sequence<com.eignex.klause.solver/Sample> // com.eignex.klause.backtrack/BacktrackSolver.samples|samples(){}[0]
     final fun samples(com.eignex.klause.backtrack/BacktrackParams): kotlin.sequences/Sequence<com.eignex.klause.solver/Sample> // com.eignex.klause.backtrack/BacktrackSolver.samples|samples(com.eignex.klause.backtrack.BacktrackParams){}[0]
+    final fun session(): com.eignex.klause.backtrack/BacktrackSession // com.eignex.klause.backtrack/BacktrackSolver.session|session(){}[0]
     final fun solve(): com.eignex.klause.solver/SolveResult // com.eignex.klause.backtrack/BacktrackSolver.solve|solve(){}[0]
     final fun solve(com.eignex.klause.backtrack/BacktrackParams): com.eignex.klause.solver/SolveResult // com.eignex.klause.backtrack/BacktrackSolver.solve|solve(com.eignex.klause.backtrack.BacktrackParams){}[0]
 
@@ -19140,6 +19153,7 @@ open class <#A: com.eignex.klause.solver/SolverParams> com.eignex.klause.solver/
     open fun resumableSolve(#A): com.eignex.klause.solver/ResumableSolve? // com.eignex.klause.solver/StatelessSession.resumableSolve|resumableSolve(1:0){}[0]
     open fun samples(#A): kotlin.sequences/Sequence<com.eignex.klause.solver/Sample> // com.eignex.klause.solver/StatelessSession.samples|samples(1:0){}[0]
     open fun samples(com.eignex.klause.count/SamplingConfig, #A): kotlin.sequences/Sequence<com.eignex.klause.solver/Sample> // com.eignex.klause.solver/StatelessSession.samples|samples(com.eignex.klause.count.SamplingConfig;1:0){}[0]
+    open fun satisfyUnderAssumptions(com.eignex.klause.propagation/Assumptions, #A, kotlin/Boolean): com.eignex.klause.solver.result/SatisfyResult // com.eignex.klause.solver/StatelessSession.satisfyUnderAssumptions|satisfyUnderAssumptions(com.eignex.klause.propagation.Assumptions;1:0;kotlin.Boolean){}[0]
     open fun solve(#A): com.eignex.klause.solver/SolveResult // com.eignex.klause.solver/StatelessSession.solve|solve(1:0){}[0]
 }
 

@@ -23,7 +23,8 @@ internal class ActivityBasedSearch(
 
     override fun fresh() = ActivityBasedSearch(decay, resetOnRestart, rescaleThreshold)
 
-    override fun configKey(): Any = listOf("ActivityBasedSearch", decay.toBits(), resetOnRestart, rescaleThreshold.toBits())
+    override fun configKey(): Any =
+        listOf("ActivityBasedSearch", decay.toBits(), resetOnRestart, rescaleThreshold.toBits())
 
     private var increment: Double = 1.0
 

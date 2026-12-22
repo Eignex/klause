@@ -409,6 +409,59 @@ class BacktrackSessionTest {
     }
 
     @Test
+    fun `cancelled lp root initialization should not poison later queries`() {
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = 2,
+            intDomains = arrayOf(IntDomain(0, 2), IntDomain(0, 2)),
+            factors = listOf(Linear(longArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 2)),
+        ).bake()
+        val lpParams = BacktrackParams(
+            randomSeed = 0L,
+            lpPlan = LpPlan(bounding = true, warmStart = true, learn = true),
+        )
+
+        BacktrackSolver(problem).session().use { session ->
+            // Poll 1 passes BacktrackSession's pre-check; poll 2 fires inside SearchSession.initialize()
+            // during LP initialization without tripping CP's fixpointCancelled flag.
+            var polls = 0
+            val cancelAtInit = ExecutionControl { ++polls >= 2 }
+            val cancelled = assertIs<SolveResult.Unknown>(
+                session.solve(lpParams.copy(cancellation = cancelAtInit)),
+            )
+            assertEquals(TerminationReason.Cancelled, cancelled.reason)
+
+            val sat = assertIs<SolveResult.Sat>(session.solve(lpParams))
+            assertEquals(2L, sat.assignment.ints[0] + sat.assignment.ints[1])
+        }
+    }
+
+    @Test
+    fun `retained queries should report per query propagation work instead of cumulative totals`() {
+        val problem = gatedPigeonhole(pigeons = 4, holes = 3, extraBools = 1).bake()
+        val gate = 0
+        val params = BacktrackParams(randomSeed = 0L)
+
+        BacktrackSolver(problem).session().use { session ->
+            session.push(Assumptions(bools = mapOf(gate to true)))
+            val first = assertIs<SolveResult.Unsat>(session.solve(params))
+            session.pop()
+
+            session.push(Assumptions(bools = mapOf(gate to true)))
+            val second = assertIs<SolveResult.Unsat>(session.solve(params))
+            session.pop()
+
+            assertTrue(first.stats.search.propagationWork.sum > 0.0)
+            assertEquals(0.0, second.stats.search.rootPropagationWork.sum)
+            assertTrue(
+                second.stats.search.propagationWork.sum < first.stats.search.propagationWork.sum,
+                "expected second query propagation work (${second.stats.search.propagationWork.sum}) < " +
+                    "first (${first.stats.search.propagationWork.sum})",
+            )
+        }
+    }
+
+    @Test
     fun `structural param changes and ownership guards should behave cleanly`() {
         val problem = Problem(
             numBoolVars = 3,

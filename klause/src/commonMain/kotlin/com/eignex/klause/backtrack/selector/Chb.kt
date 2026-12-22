@@ -26,12 +26,11 @@ class Chb(
     private val alphaStep: Double = 1e-6,
     private val conflictReward: Double = 1.0,
     private val assignReward: Double = 0.9,
-) : VariableSelector,
-    SelectorConfigKeyed {
+) : VariableSelector {
 
     override fun fresh() = Chb(alphaStart, alphaFloor, alphaStep, conflictReward, assignReward)
 
-    override fun configKey(): Any = listOf(
+    internal fun configKey(): Any = listOf(
         "Chb",
         alphaStart.toBits(),
         alphaFloor.toBits(),
