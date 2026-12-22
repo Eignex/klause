@@ -5,6 +5,10 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
 import com.eignex.klause.arithmetic.polynomial.RationalPolynomial
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
+import com.eignex.klause.simplex.exact.ContinuationBudget
+import com.eignex.klause.simplex.exact.ContinuationDecline
+import com.eignex.klause.simplex.exact.ContinuationStop
+import com.eignex.klause.simplex.exact.ExactContinuationLimits
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction
@@ -12,6 +16,7 @@ import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.parseBigInt
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
@@ -45,6 +50,23 @@ class QfNraSolverTest {
 
         assertNull(result)
         assertEquals(4L, work.spentWork)
+    }
+
+    @Test
+    fun `exact continuation should observe a containing stop at bounded work intervals`() {
+        val observed = ArrayList<Long>()
+        lateinit var budget: ContinuationBudget
+        val work = QfNraWork(QfNraParams(cancellation = ExecutionControl {
+            observed += budget.work
+            budget.work >= 1000L
+        }))
+        budget = ContinuationBudget(ExactContinuationLimits(), work)
+
+        val stop = assertFailsWith<ContinuationStop> { while (true) budget.step() }
+
+        assertEquals(ContinuationDecline.CANCELLED, stop.reason)
+        assertTrue(budget.work <= 1256L)
+        assertTrue(observed.size < 10)
     }
 
     @Test
