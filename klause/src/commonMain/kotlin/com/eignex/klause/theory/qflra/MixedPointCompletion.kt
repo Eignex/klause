@@ -120,7 +120,8 @@ internal fun completeMixedPoint(
     if (residual.any { it.columns.size > 2 }) {
         onStage?.invoke("RECOVERY_EQUALITY_REPAIR_ATTEMPT")
         val repair = prepareMixedEqualityRepair(realColumns, residual, stop, onStage) { found ->
-            refute(FalseRowCombination(IntArray(found.rows.size) { residualSources[found.rows[it]] }, found.multipliers))
+            val sources = IntArray(found.rows.size) { residualSources[found.rows[it]] }
+            refute(FalseRowCombination(sources, found.multipliers))
         }
         val repaired = realGuess?.let { repair?.point(it) }
         if (stop()) return declined("RECOVERY_STOPPED")
