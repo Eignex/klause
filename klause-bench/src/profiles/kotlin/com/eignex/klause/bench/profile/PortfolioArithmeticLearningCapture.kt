@@ -100,6 +100,7 @@ internal object PortfolioArithmeticLearningCapture {
                 val stop = ExecutionControl.after(timeout.milliseconds)
                 // A factor-backed source has no linear-source outcome; its result comes from the finite outcome.
                 var factorObjective: LinearObjective? = null
+                var factorMaximize = false
                 val setup = if (ref.format == Format.MPS) {
                     val source = requireNotNull(Mps.parse(bytes.decodeToString()).toLinearSourceProblem(
                         cancellation = stop))
@@ -113,6 +114,7 @@ internal object PortfolioArithmeticLearningCapture {
                         Category.CSP, Expected.Unknown)
                     val source = Runners.resolve(local)
                     factorObjective = source.objective
+                    factorMaximize = source.maximize
                     val objective = source.objective?.let { if (source.maximize) it.negated() else it }
                     SourceSetupRequest(SourceAttachment(source.problem),
                         if (objective == null) ExecutionOperation.SATISFY else ExecutionOperation.OPTIMIZE,
@@ -230,7 +232,9 @@ internal object PortfolioArithmeticLearningCapture {
                     else -> linear.conclusion.name
                 }
                 val sourceObjective = when (linear) {
-                    null -> completed?.bestSample?.let { factorObjective?.evaluateExact(it) }?.let(::exactObjective)
+                    // A resolved source keeps its objective in minimization form.
+                    null -> completed?.bestSample?.let { factorObjective?.evaluateExact(it) }
+                        ?.let { if (factorMaximize) it.negated() else it }?.let(::exactObjective)
                     else -> linear.incumbent?.objective?.let(::exactObjective)
                 }
                 val record = buildJsonObject {

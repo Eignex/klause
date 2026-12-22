@@ -32,7 +32,7 @@ internal class ArithmeticLearningTrace(
     var captureIntegerLineage = false
     private var windowStart = 0
     private var wordsAtWindowStart = 0
-    private var windowStored = false
+    private val windowIdentities = HashSet<Int>()
     private var windowOverflow = false
     private val laterUses = HashSet<Int>()
     private var capturedIntegerAttachment = false
@@ -78,12 +78,14 @@ internal class ArithmeticLearningTrace(
     }
 
     private fun closeLineageWindow() {
-        if (windowStored && !windowOverflow) {
+        if (windowIdentities.isNotEmpty() && !windowOverflow) {
             windowStart = events.size
             wordsAtWindowStart = words
-            windowStored = false
+            windowIdentities.clear()
             return
         }
+        // The dropped window takes its admitted rows along, so no later event or premise can name them.
+        storedIds.values.removeAll(windowIdentities)
         var kept = windowStart
         var keptWords = wordsAtWindowStart
         for (index in windowStart until events.size) {
@@ -101,7 +103,7 @@ internal class ArithmeticLearningTrace(
         words = keptWords
         windowStart = events.size
         wordsAtWindowStart = words
-        windowStored = false
+        windowIdentities.clear()
         windowOverflow = false
     }
 
@@ -376,7 +378,7 @@ internal class ArithmeticLearningTrace(
         // An overflowing window is dropped whole, so its row gets no identity that later events could name.
         if (!accepting) return
         storedIds[factorId] = id
-        windowStored = true
+        windowIdentities += id
     }
 
     // The first firing of an admitted row after its initial one that changed a bound or raised a conflict.
