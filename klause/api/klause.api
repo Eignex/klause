@@ -12389,6 +12389,30 @@ public final class com/eignex/klause/solver/objective/AffineQuadraticObjectiveKt
 	public static final fun toQuadraticObjectiveSpec (Lcom/eignex/klause/solver/objective/LinearObjective;)Lcom/eignex/klause/ir/QuadraticObjectiveSpec;
 }
 
+public abstract interface class com/eignex/klause/solver/objective/BatchObjective : com/eignex/klause/solver/objective/Objective {
+	public abstract fun evaluateBatch (Ljava/util/List;[D)V
+	public abstract fun getBatchLimit ()I
+}
+
+public final class com/eignex/klause/solver/objective/BatchObjective$DefaultImpls {
+	public static fun evaluate (Lcom/eignex/klause/solver/objective/BatchObjective;Lcom/eignex/klause/solver/Assignment;)D
+}
+
+public abstract interface class com/eignex/klause/solver/objective/BoundedObjective : com/eignex/klause/solver/objective/Objective {
+	public abstract fun lowerBound (Lcom/eignex/klause/solver/objective/ObjectiveBox;)D
+}
+
+public final class com/eignex/klause/solver/objective/BoundedObjective$DefaultImpls {
+	public static fun evaluate (Lcom/eignex/klause/solver/objective/BoundedObjective;Lcom/eignex/klause/solver/Assignment;)D
+}
+
+public abstract interface class com/eignex/klause/solver/objective/ConcurrentObjective : com/eignex/klause/solver/objective/Objective {
+}
+
+public final class com/eignex/klause/solver/objective/ConcurrentObjective$DefaultImpls {
+	public static fun evaluate (Lcom/eignex/klause/solver/objective/ConcurrentObjective;Lcom/eignex/klause/solver/Assignment;)D
+}
+
 public abstract interface class com/eignex/klause/solver/objective/IncrementalObjective : com/eignex/klause/solver/objective/Objective {
 	public abstract fun deltaIfApplied (Lcom/eignex/klause/solver/Assignment;Lcom/eignex/klause/localsearch/Move;)D
 }
@@ -12434,8 +12458,25 @@ public final class com/eignex/klause/solver/objective/Objective$DefaultImpls {
 	public static fun evaluate (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/solver/Assignment;)D
 }
 
+public abstract interface class com/eignex/klause/solver/objective/ObjectiveBox {
+	public abstract fun boolValue (I)Ljava/lang/Boolean;
+	public abstract fun intLowerBound (I)J
+	public abstract fun intUpperBound (I)J
+	public abstract fun realLowerBound (I)D
+	public abstract fun realUpperBound (I)D
+}
+
 public final class com/eignex/klause/solver/objective/ObjectiveKt {
 	public static final fun toLinearObjective (Lcom/eignex/klause/ir/LinearObjectiveSpec;)Lcom/eignex/klause/solver/objective/LinearObjective;
+}
+
+public final class com/eignex/klause/solver/objective/ObjectiveSupport {
+	public fun <init> ()V
+	public fun <init> ([I[I[I)V
+	public synthetic fun <init> ([I[I[IILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getBools ()[I
+	public final fun getInts ()[I
+	public final fun getReals ()[I
 }
 
 public final class com/eignex/klause/solver/objective/ObjectivesKt {
@@ -12446,6 +12487,14 @@ public final class com/eignex/klause/solver/objective/ObjectivesKt {
 public final class com/eignex/klause/solver/objective/OptimalityGap {
 	public fun <init> (Lcom/eignex/klause/ir/OptimalityTolerance;Lcom/eignex/util/numbers/BigFraction;Lcom/eignex/util/numbers/BigFraction;Z)V
 	public synthetic fun <init> (Lcom/eignex/klause/ir/OptimalityTolerance;Lcom/eignex/util/numbers/BigFraction;Lcom/eignex/util/numbers/BigFraction;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+}
+
+public abstract interface class com/eignex/klause/solver/objective/ScopedObjective : com/eignex/klause/solver/objective/Objective {
+	public abstract fun getSupport ()Lcom/eignex/klause/solver/objective/ObjectiveSupport;
+}
+
+public final class com/eignex/klause/solver/objective/ScopedObjective$DefaultImpls {
+	public static fun evaluate (Lcom/eignex/klause/solver/objective/ScopedObjective;Lcom/eignex/klause/solver/Assignment;)D
 }
 
 public abstract interface class com/eignex/klause/solver/objective/SelectiveObjective : com/eignex/klause/solver/objective/Objective {

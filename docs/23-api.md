@@ -17,7 +17,7 @@ which Klause exposes transitively. Import these types from `com.eignex.util.coll
 | `config`, `ir` model declarations | Configuration capture, source bounds/value sets, `Problem`, literals and structural factor descriptions |
 | `solver` entry points and results | `Solver`, `Optimizer`, `SolverParams`, `Session`, `SearchStream`, their result/value types and resumable operation contracts |
 | Built-in solver facades | Engine construction, parameters, presets and counting/sampling entry points |
-| `solver.objective` | Linear objective construction/evaluation; `Objective`, `SelectiveObjective` and `IncrementalObjective` scoring extensions |
+| `solver.objective` | Linear objective construction/evaluation; `Objective` scoring extensions and their scope, batch, bound, selection and concurrency capabilities |
 | `ir.Factor`, factor data and remapping | Stable membership/structural keys, affine/remapping refusal contracts and immutable borrowed factor payloads |
 | `solver.search` component protocols | Decisions, explanations, context, component/brancher/blocker interfaces, contributed model keys and immutable assembled reads |
 | `theory` protocols | Batch `Theory`, its fragment-check contract and authoritative exact assignment values; incremental participants use `SearchComponent` |

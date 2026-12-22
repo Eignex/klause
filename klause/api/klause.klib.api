@@ -1748,8 +1748,34 @@ abstract interface com.eignex.klause.solver.evidence/SourceSemanticsChecker { //
     open fun objectiveEquals(com.eignex.klause.solver/Sample, com.eignex.klause.solver.evidence/SourceValue, com.eignex.klause.solver.evidence/SourceScope, com.eignex.klause.util/ExecutionControl): com.eignex.klause.solver.evidence/SourceEvidenceCheck // com.eignex.klause.solver.evidence/SourceSemanticsChecker.objectiveEquals|objectiveEquals(com.eignex.klause.solver.Sample;com.eignex.klause.solver.evidence.SourceValue;com.eignex.klause.solver.evidence.SourceScope;com.eignex.klause.util.ExecutionControl){}[0]
 }
 
+abstract interface com.eignex.klause.solver.objective/BatchObjective : com.eignex.klause.solver.objective/Objective { // com.eignex.klause.solver.objective/BatchObjective|null[0]
+    abstract val batchLimit // com.eignex.klause.solver.objective/BatchObjective.batchLimit|{}batchLimit[0]
+        abstract fun <get-batchLimit>(): kotlin/Int // com.eignex.klause.solver.objective/BatchObjective.batchLimit.<get-batchLimit>|<get-batchLimit>(){}[0]
+
+    abstract fun evaluateBatch(kotlin.collections/List<com.eignex.klause.solver/Sample>, kotlin/DoubleArray) // com.eignex.klause.solver.objective/BatchObjective.evaluateBatch|evaluateBatch(kotlin.collections.List<com.eignex.klause.solver.Sample>;kotlin.DoubleArray){}[0]
+}
+
+abstract interface com.eignex.klause.solver.objective/BoundedObjective : com.eignex.klause.solver.objective/Objective { // com.eignex.klause.solver.objective/BoundedObjective|null[0]
+    abstract fun lowerBound(com.eignex.klause.solver.objective/ObjectiveBox): kotlin/Double // com.eignex.klause.solver.objective/BoundedObjective.lowerBound|lowerBound(com.eignex.klause.solver.objective.ObjectiveBox){}[0]
+}
+
+abstract interface com.eignex.klause.solver.objective/ConcurrentObjective : com.eignex.klause.solver.objective/Objective // com.eignex.klause.solver.objective/ConcurrentObjective|null[0]
+
 abstract interface com.eignex.klause.solver.objective/IncrementalObjective : com.eignex.klause.solver.objective/Objective { // com.eignex.klause.solver.objective/IncrementalObjective|null[0]
     abstract fun deltaIfApplied(com.eignex.klause.solver/Assignment, com.eignex.klause.localsearch/Move): kotlin/Double // com.eignex.klause.solver.objective/IncrementalObjective.deltaIfApplied|deltaIfApplied(com.eignex.klause.solver.Assignment;com.eignex.klause.localsearch.Move){}[0]
+}
+
+abstract interface com.eignex.klause.solver.objective/ObjectiveBox { // com.eignex.klause.solver.objective/ObjectiveBox|null[0]
+    abstract fun boolValue(kotlin/Int): kotlin/Boolean? // com.eignex.klause.solver.objective/ObjectiveBox.boolValue|boolValue(kotlin.Int){}[0]
+    abstract fun intLowerBound(kotlin/Int): kotlin/Long // com.eignex.klause.solver.objective/ObjectiveBox.intLowerBound|intLowerBound(kotlin.Int){}[0]
+    abstract fun intUpperBound(kotlin/Int): kotlin/Long // com.eignex.klause.solver.objective/ObjectiveBox.intUpperBound|intUpperBound(kotlin.Int){}[0]
+    abstract fun realLowerBound(kotlin/Int): kotlin/Double // com.eignex.klause.solver.objective/ObjectiveBox.realLowerBound|realLowerBound(kotlin.Int){}[0]
+    abstract fun realUpperBound(kotlin/Int): kotlin/Double // com.eignex.klause.solver.objective/ObjectiveBox.realUpperBound|realUpperBound(kotlin.Int){}[0]
+}
+
+abstract interface com.eignex.klause.solver.objective/ScopedObjective : com.eignex.klause.solver.objective/Objective { // com.eignex.klause.solver.objective/ScopedObjective|null[0]
+    abstract val support // com.eignex.klause.solver.objective/ScopedObjective.support|{}support[0]
+        abstract fun <get-support>(): com.eignex.klause.solver.objective/ObjectiveSupport // com.eignex.klause.solver.objective/ScopedObjective.support.<get-support>|<get-support>(){}[0]
 }
 
 abstract interface com.eignex.klause.solver.objective/SelectiveObjective : com.eignex.klause.solver.objective/Objective { // com.eignex.klause.solver.objective/SelectiveObjective|null[0]
@@ -15051,6 +15077,17 @@ final class com.eignex.klause.solver.objective/LinearObjective : com.eignex.klau
     final fun negated(): com.eignex.klause.solver.objective/LinearObjective // com.eignex.klause.solver.objective/LinearObjective.negated|negated(){}[0]
     final fun singleIntObjective(): com.eignex.klause.solver.objective/SingleIntObjective? // com.eignex.klause.solver.objective/LinearObjective.singleIntObjective|singleIntObjective(){}[0]
     final fun toString(): kotlin/String // com.eignex.klause.solver.objective/LinearObjective.toString|toString(){}[0]
+}
+
+final class com.eignex.klause.solver.objective/ObjectiveSupport { // com.eignex.klause.solver.objective/ObjectiveSupport|null[0]
+    constructor <init>(kotlin/IntArray = ..., kotlin/IntArray = ..., kotlin/IntArray = ...) // com.eignex.klause.solver.objective/ObjectiveSupport.<init>|<init>(kotlin.IntArray;kotlin.IntArray;kotlin.IntArray){}[0]
+
+    final val bools // com.eignex.klause.solver.objective/ObjectiveSupport.bools|{}bools[0]
+        final fun <get-bools>(): kotlin/IntArray // com.eignex.klause.solver.objective/ObjectiveSupport.bools.<get-bools>|<get-bools>(){}[0]
+    final val ints // com.eignex.klause.solver.objective/ObjectiveSupport.ints|{}ints[0]
+        final fun <get-ints>(): kotlin/IntArray // com.eignex.klause.solver.objective/ObjectiveSupport.ints.<get-ints>|<get-ints>(){}[0]
+    final val reals // com.eignex.klause.solver.objective/ObjectiveSupport.reals|{}reals[0]
+        final fun <get-reals>(): kotlin/IntArray // com.eignex.klause.solver.objective/ObjectiveSupport.reals.<get-reals>|<get-reals>(){}[0]
 }
 
 final class com.eignex.klause.solver.objective/OptimalityGap { // com.eignex.klause.solver.objective/OptimalityGap|null[0]
