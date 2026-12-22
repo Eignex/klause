@@ -33,21 +33,14 @@ internal fun prepareCellSearch(
     family: Set<Polynomial>? = null,
 ): Iterator<PolynomialCellSearchResult?> = sequence {
     val coordinates = HashMap<Int, AlgebraicReal>()
-    if (projection.variableCount == 0) {
-        val rejected = rejectedRegionAtom(formula, region, coordinates, arithmetic, algebraic)
-        yield(PolynomialCellSearchResult(if (rejected == null) coordinates else null))
+    val atoms = RegionAtoms(formula, region, projection, arithmetic, algebraic)
+    val refuted = atoms.rejectedAtRoot() != null
+    if (refuted || projection.variableCount == 0) {
+        yield(PolynomialCellSearchResult(if (refuted) null else coordinates))
         return@sequence
     }
     val independent = if (family == null) emptySet()
     else independentRegionAtoms(formula, region, family, fixed, arithmetic)
-    val atomLevels = region.atoms.keys.associateWith { index ->
-        var level = -1
-        for (variable in formula.atoms[index].polynomial.variables) {
-            arithmetic.step()
-            level = maxOf(level, projection.level(variable))
-        }
-        level
-    }
     val frames = ArrayDeque<CadFrame>()
     frames.addLast(liftFrame(projection, 0, coordinates, arithmetic, algebraic, fixed))
     var started = work.spentWork
@@ -71,7 +64,7 @@ internal fun prepareCellSearch(
         }
         coordinates[frame.variable] = coordinate
         if (work.liftedCells < Long.MAX_VALUE) work.liftedCells++
-        val rejected = rejectedRegionAtom(formula, region, coordinates, arithmetic, algebraic, atomLevels)
+        val rejected = atoms.rejectedAt(frame.level, coordinates)
         if (rejected != null) {
             // Unprojected coordinates have one fixed sector sample throughout this family's CAD.
             if (rejected in independent) break
@@ -167,37 +160,65 @@ internal fun regionFeasible(
     coordinates: Map<Int, AlgebraicReal>,
     arithmetic: PolynomialArithmetic,
     algebraic: AlgebraicArithmetic,
-    atomLevels: Map<Int, Int>? = null,
-): Boolean = rejectedRegionAtom(formula, region, coordinates, arithmetic, algebraic, atomLevels) == null
-
-private fun rejectedRegionAtom(
-    formula: PolynomialFormula,
-    region: PolynomialBooleanRegion,
-    coordinates: Map<Int, AlgebraicReal>,
-    arithmetic: PolynomialArithmetic,
-    algebraic: AlgebraicArithmetic,
-    atomLevels: Map<Int, Int>? = null,
-): Int? {
+): Boolean {
     for ((index, required) in region.atoms) {
         arithmetic.step()
         val atom = formula.atoms[index]
-        val level = atomLevels?.getValue(index) ?: atom.polynomial.mainVariable
-        if (level != null && level >= coordinates.size) {
-            if (atomLevels != null) {
-                val signs = try {
-                    partialRegionSigns(atom.polynomial, coordinates, arithmetic, algebraic)
-                } catch (_: PolynomialResourceLimit) {
-                    ALL_SIGNS
-                }
-                val allowed = relationSigns(atom.relation)
-                if (signs and (if (required) allowed else ALL_SIGNS xor allowed) == 0) return index
-            }
-            continue
-        }
-        val sign = algebraic.signAt(atom.polynomial, coordinates)
-        if (atom.holds(sign) != required) return index
+        val variable = atom.polynomial.mainVariable
+        if (variable != null && variable >= coordinates.size) continue
+        if (atom.holds(algebraic.signAt(atom.polynomial, coordinates)) != required) return false
     }
-    return null
+    return true
+}
+
+// Lifting descends only through cells that rejected no atom. A coordinate can therefore change the verdict of
+// just the atoms that mention its variable; every other atom keeps the verdict it had on the shorter prefix.
+private class RegionAtoms(
+    private val formula: PolynomialFormula,
+    private val region: PolynomialBooleanRegion,
+    projection: PolynomialProjection,
+    private val arithmetic: PolynomialArithmetic,
+    private val algebraic: AlgebraicArithmetic,
+) {
+    private val lastLevels = HashMap<Int, Int>()
+    private val mentioning = List(projection.variableCount) {
+        arithmetic.step()
+        ArrayList<Int>()
+    }
+
+    init {
+        for (index in region.atoms.keys) {
+            var last = -1
+            for (variable in formula.atoms[index].polynomial.variables) {
+                arithmetic.step()
+                val level = projection.level(variable)
+                mentioning[level].add(index)
+                last = maxOf(last, level)
+            }
+            lastLevels[index] = last
+        }
+    }
+
+    fun rejectedAtRoot(): Int? = region.atoms.keys.firstOrNull { rejects(it, -1, emptyMap()) }
+
+    fun rejectedAt(level: Int, coordinates: Map<Int, AlgebraicReal>): Int? =
+        mentioning[level].firstOrNull { rejects(it, level, coordinates) }
+
+    private fun rejects(index: Int, level: Int, coordinates: Map<Int, AlgebraicReal>): Boolean {
+        arithmetic.step()
+        val atom = formula.atoms[index]
+        val required = region.atoms.getValue(index)
+        if (lastLevels.getValue(index) <= level) {
+            return atom.holds(algebraic.signAt(atom.polynomial, coordinates)) != required
+        }
+        val signs = try {
+            partialRegionSigns(atom.polynomial, coordinates, arithmetic, algebraic)
+        } catch (_: PolynomialResourceLimit) {
+            ALL_SIGNS
+        }
+        val allowed = relationSigns(atom.relation)
+        return signs and (if (required) allowed else ALL_SIGNS xor allowed) == 0
+    }
 }
 
 private fun partialRegionSigns(
