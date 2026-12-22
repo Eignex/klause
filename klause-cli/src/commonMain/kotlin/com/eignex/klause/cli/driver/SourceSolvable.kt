@@ -132,7 +132,8 @@ internal fun attachedSourceSolvable(
         return Solvable(
             finite = invocation.finiteShape(),
             render = renderFinite,
-            objectiveValue = resolvedObjective?.let { linear -> { sample -> linear.evaluateLong(sample) } },
+            objectiveValue = resolvedObjective?.takeIf { realObjective == null }
+                ?.let { linear -> { sample -> linear.evaluateLong(sample) } },
             continuousObjectiveValue = realObjective?.let { linear -> { sample -> linear.evaluate(sample) } },
             routingLpStats = lpStats,
             routingElapsedMs = admissionElapsedMs + elapsed,

@@ -84,7 +84,9 @@ internal fun linearSolvable(
         objVarId = objective.singleIntObjective()?.varId,
         definitionalSweep = sweep,
         render = render,
-        objectiveValue = { s -> objective.evaluateLong(s).let { if (maximize) -it else it } },
+        objectiveValue = if (continuous == null) {
+            { s -> objective.evaluateLong(s).let { if (maximize) -it else it } }
+        } else null,
         continuousObjectiveValue = continuous,
         routingLpStats = routingLpStats,
         routingElapsedMs = routingElapsedMs,
