@@ -380,7 +380,12 @@ internal class NlExpressions(
         val negative = fixedExponent.signum() < 0
         val numerator = if (negative) -fixedExponent.num else fixedExponent.num
         if (fixedExponent.isZero || fixedBase == BigFraction.ONE) return NlExpressionValue.Number(ONE, domain)
-        if (fixedBase?.isZero == true) return NlExpressionValue.Number(ZERO, if (negative) FALSE else domain)
+        if (fixedBase?.isZero == true) {
+            val guarded = if (negative) {
+                if (exact) FALSE else numericalDomain(FALSE, domain)
+            } else domain
+            return NlExpressionValue.Number(ZERO, guarded)
+        }
         if (fixedExponent.isInteger) {
             val raised = sourcePower(base, numerator)
             val defined = and(listOf(domain, raised.domain))
@@ -388,7 +393,9 @@ internal class NlExpressions(
             else NlExpressionValue.Number(raised.expression, defined)
         }
         val evaluatedBase = fixedBase ?: constantRational(base)
-        if (evaluatedBase != null && evaluatedBase.signum() < 0) return NlExpressionValue.Number(ZERO, FALSE)
+        if (evaluatedBase != null && evaluatedBase.signum() < 0) {
+            return NlExpressionValue.Number(ZERO, if (exact) FALSE else numericalDomain(FALSE, domain))
+        }
         if (!exact) {
             if (fixedExponent.denominatorLongOrNull() == 2L) {
                 val root = squareRoot(NlExpressionValue.Number(base, domain))
@@ -424,8 +431,10 @@ internal class NlExpressions(
         base.isZero -> {
             val nonnegative = relation(exponent, PolynomialRelation.GE, ZERO)
             val zero = relation(exponent, PolynomialRelation.EQ, ZERO)
-            val value = lowering.conditional(zero, ONE, ZERO)
-            NlExpressionValue.Number(value, and(listOf(domain, nonnegative)))
+            val chosen = selectNumber(zero, ONE, ZERO, domain)
+            val guarded = if (exact) and(listOf(chosen.domain, nonnegative))
+            else numericalDomain(nonnegative, chosen.domain)
+            NlExpressionValue.Number(chosen.expression, guarded)
         }
         else -> {
             val scale = naturalLogarithm(NlExpressionValue.Number(constant(base)))

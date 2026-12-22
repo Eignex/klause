@@ -1314,4 +1314,32 @@ class AmplNlTest {
 
         assertEquals(LinearSourceConclusion.SATISFIABLE, solveNumericalSource(source))
     }
+
+    @Test
+    fun `numerical solving should evaluate zero raised to a variable exponent with its domain`() {
+        fun zeroPowerModel(rhs: String, xBound: String): String = """
+            g3 1 1 0
+             1 1 0 0 0
+             1 0
+             0 0
+             1 0 0
+             0 0 0 1
+             0 0 0 0 0
+             0 0
+             0 0
+             0 0 0 0 0
+            C0
+            o5
+            n0
+            v0
+            r
+            4 $rhs
+            b
+            4 $xBound
+        """.trimIndent()
+
+        assertEquals(LinearSourceConclusion.SATISFIABLE, solveNumericalSource(zeroPowerModel("0", "2")))
+        assertEquals(LinearSourceConclusion.SATISFIABLE, solveNumericalSource(zeroPowerModel("1", "0")))
+        assertEquals(LinearSourceConclusion.UNSATISFIABLE, solveNumericalSource(zeroPowerModel("0", "-1")))
+    }
 }
