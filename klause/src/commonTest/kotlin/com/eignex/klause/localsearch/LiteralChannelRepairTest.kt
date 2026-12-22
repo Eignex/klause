@@ -661,8 +661,8 @@ class LiteralChannelRepairTest {
             numIntVars = 4,
             intDomains = Array(4) { IntDomain(1, 3) },
             factors = arrayOf<Factor>(
-                Linear.implied(Lit.make(0, true), intArrayOf(1, -1), intArrayOf(0, 2), LinearOp.EQ, 0),
-                Linear.implied(Lit.make(1, true), intArrayOf(1, -1), intArrayOf(1, 3), LinearOp.EQ, 0),
+                Linear.implied(Lit.make(0, true), longArrayOf(1, -1), intArrayOf(0, 2), LinearOp.EQ, 0L),
+                Linear.implied(Lit.make(1, true), longArrayOf(1, -1), intArrayOf(1, 3), LinearOp.EQ, 0L),
                 Clause(intArrayOf(Lit.make(2, true))),
             ),
         )
