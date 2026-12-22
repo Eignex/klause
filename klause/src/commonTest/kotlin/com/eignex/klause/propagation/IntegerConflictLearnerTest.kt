@@ -36,6 +36,7 @@ import com.eignex.klause.solver.search.VarRef
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
+import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.toLongExact
 import kotlin.random.Random
 import kotlin.test.Test
@@ -1144,11 +1145,30 @@ class IntegerConflictLearnerTest : RuntimeInitializedTest() {
     }
 
     @Test
-    fun `a resolvent beyond word activity should keep the clause fallback`() {
+    fun `a resolvent beyond word activity should be divided into a word and still assert`() {
         val scale = (1L shl 55) + 1
         val native = PropagationSession(Problem(0, 3,
             arrayOf(IntDomain(0, 16), IntDomain(0, 12), IntDomain(0, 1024)), arrayOf(
                 Linear(longArrayOf(7L * (1L shl 52) + 1, -scale), intArrayOf(0, 1), LinearOp.LE, 0),
+                Linear(longArrayOf(2, 2, -1), intArrayOf(0, 1, 2), LinearOp.LE, 0),
+            )), pbLearning = false).apply { enableIntegerRowLearning() }
+        assertIs<PropagationResult.Implied>(native.pinIntAtMost(2, 7))
+
+        val conflict = assertIs<PropagationResult.Unsat>(native.pinIntAtLeast(0, 2))
+
+        val learned = assertIs<ConflictAnalyzer.AnalysisResult.LearnedIntegerRow>(conflict.learnedClause)
+        assertTrue(learned.row.coefficients.all { it.fitsLong() })
+        native.popToLevel(learned.backjumpLevel)
+        assertIs<PropagationResult.Implied>(native.addLearnedIntegerRow(learned.row, learned.lbd))
+        assertEquals(1L, native.intDomain(0).max)
+    }
+
+    @Test
+    fun `a resolvent whose division into a word loses the conflict should keep the clause fallback`() {
+        val scale = (1L shl 55) + 1
+        val native = PropagationSession(Problem(0, 3,
+            arrayOf(IntDomain(0, 16), IntDomain(0, 12), IntDomain(0, 1024)), arrayOf(
+                Linear(longArrayOf(3L * (1L shl 53) + 1, -scale), intArrayOf(0, 1), LinearOp.LE, 0),
                 Linear(longArrayOf(2, 2, -1), intArrayOf(0, 1, 2), LinearOp.LE, 0),
             )), pbLearning = false).apply { enableIntegerRowLearning() }
         assertIs<PropagationResult.Implied>(native.pinIntAtMost(2, 7))

@@ -103,6 +103,16 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
             if (row !== combination && liveExcess(row) <= BIG_ZERO) {
                 return decline(IntegerLearningDecline.CombinationLostConflict)
             }
+            // Dividing here rather than at assertion lets later steps resolve from a row in word arithmetic. An
+            // undivided row stays exact, and a wide asserting row declines below.
+            if (!row.fitsWordKernel(state, budget)) {
+                row.dividedIntoWord(state, budget)?.takeIf {
+                    liveExcess(it) > BIG_ZERO && it.fitsWordKernel(state, budget)
+                }?.let {
+                    state.integerRowWordDivisions++
+                    row = it
+                }
+            }
             val duplicate = state.learned.integerRows?.any {
                 budget.spend()
                 if (it.outsidePublicationSubtree) return@any false

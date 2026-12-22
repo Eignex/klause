@@ -163,6 +163,28 @@ class IntegerRowReductionTest {
     }
 
     @Test
+    fun `a row divided into a word should keep every feasible tight point`() {
+        for (fixedAtDeclaredMinimum in listOf(false, true)) {
+            val scale = bigIntOf(1) shl 62
+            val row = assertNotNull(IntegerConflictRow.source(intArrayOf(0, 1),
+                arrayOf(bigIntOf(3) * scale + bigIntOf(1), -(bigIntOf(2) * scale + bigIntOf(1))),
+                bigIntOf(7) * scale + bigIntOf(3), useLo = true))
+            val state = PropagationState(Problem(0, 2,
+                arrayOf(IntDomain(0, 3), IntDomain(-3, 0)), emptyArray()), Assumptions.None)
+            state.undoLogging = true
+            if (fixedAtDeclaredMinimum) assertTrue(state.tightenIntMax(1, -3))
+
+            val divided = assertNotNull(row.dividedIntoWord(state))
+
+            assertTrue(divided.fitsWordKernel(state))
+            for ((x, y) in listOf(1L to -2L, 0L to -3L, 2L to 0L)) {
+                val activity = divided.coefficient(0) * bigIntOf(x) + divided.coefficient(1) * bigIntOf(y)
+                assertTrue(activity <= divided.bound, "fixed=$fixedAtDeclaredMinimum x=$x y=$y")
+            }
+        }
+    }
+
+    @Test
     fun `branch tightening should not enter a box reduction`() {
         val row = assertNotNull(IntegerConflictRow.source(LinearPropagator(intArrayOf(), intArrayOf(0, 1),
             longArrayOf(3, -2), intArrayOf(0, 1), LinearOp.LE, 0), useLo = true))

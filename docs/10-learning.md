@@ -372,7 +372,8 @@ per cause: `Root`, `FallbackNonasserting`, `FallbackEmpty`, `FallbackTarget`,
 `SeedNotConflicting`, `NoQualifiedEndpoint`, `CombinationLostConflict`, the allowance
 causes `Work` and `Allocation`, `Overflow` and `Wide`. `learningIntegerUnusable` counts derived
 rows whose mapped assertion or shared premises are unavailable, once per row.
-`learningIntegerDividedReasons` counts resolution steps that used the divided reason, and
+`learningIntegerDividedReasons` counts resolution steps that used the divided reason,
+`learningIntegerWordDivisions` resolvents divided as a whole back into the word kernel, and
 `learningIntegerPropagationWorkWide` the part of `learningIntegerPropagationWork` spent in
 retained rows outside the word kernel.
 
@@ -420,8 +421,10 @@ the exact combination. Combinations use exact coefficients, activity and gcd
 normalization with downward rounding. Saturation and scaled mixed-integer rounding
 derive valid rows from declared box endpoints, preserving conflict under the live
 bounds before admission. Checked-word kernels use arbitrary precision when necessary.
-An asserting row whose activity leaves the word kernel is declined, and the conflict
-keeps its clause.
+A resolvent whose activity still leaves the word kernel is divided as a whole, with the
+same rule and the smallest divisor its activity bound guarantees to bring it back, and
+the divided row replaces it when it still conflicts on the live box. An asserting row
+that stays outside the word kernel is declined, and the conflict keeps its clause.
 
 Endpoint discovery considers historical arithmetic sources and their guard
 truth, raw bounds and domain membership. The analysis spends per-analysis work

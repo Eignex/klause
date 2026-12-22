@@ -10,6 +10,7 @@ import com.eignex.util.numbers.ceilDiv
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.div
 import com.eignex.util.numbers.fitsLong
+import com.eignex.util.numbers.maxOf
 import com.eignex.util.numbers.minOf
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.mulExactOrNull
@@ -100,9 +101,7 @@ internal fun IntegerConflictRow.reduced(
 // Divides a reason by its [variable] coefficient so that resolution adds it to the conflict side without scaling
 // that side, which keeps learned coefficients near those of the conflict instead of multiplying them at every
 // step. Terms are distances from the declared box endpoint that maximizes the activity, as in [reduced], so the
-// result holds wherever the reason does. Each term the divisor does not divide is either weakened by its
-// remainder or rounded up, whichever keeps more of the reason's violation on the live box. Null when a coordinate
-// has no declared domain or the divided row holds trivially.
+// result holds wherever the reason does.
 internal fun IntegerConflictRow.dividedAtPivot(
     state: PropagationState,
     variable: Int,
@@ -110,6 +109,44 @@ internal fun IntegerConflictRow.dividedAtPivot(
 ): IntegerConflictRow? {
     val divisor = coefficient(variable).abs()
     if (divisor == BIG_ZERO) return null
+    return divided(state, divisor, budget)
+}
+
+// Divides a row whose activity leaves word arithmetic as a whole, so a wide resolvent can still be retained. Rounding a
+// weight up adds less than one to its quotient, so the divided activity is at most activity/divisor plus the summed
+// root magnitudes; the divisor is the smallest that this bound guarantees to fit. Null when those magnitudes alone
+// fill the room, or as [divided].
+internal fun IntegerConflictRow.dividedIntoWord(
+    state: PropagationState,
+    budget: ArithmeticLearningBudget? = null,
+): IntegerConflictRow? {
+    var activity = BIG_ZERO
+    var magnitudes = BIG_ZERO
+    for (index in variables.indices) {
+        budget?.spend()
+        val domain = state.rootDomains[variables[index]]
+        val magnitude = maxOf(bigIntOf(domain.min).abs(), bigIntOf(domain.max).abs())
+        budget?.scalar(coefficients[index], magnitude)
+        activity += coefficients[index].abs() * magnitude
+        magnitudes += magnitude
+    }
+    // A quarter of the word leaves the bound and the term widths the word kernel also checks.
+    val room = bigIntOf(Long.MAX_VALUE / 4) - magnitudes
+    if (room <= BIG_ZERO) return null
+    budget?.scalar(activity, room)
+    val divisor = ceilDiv(activity, room)
+    if (divisor <= BIG_ONE) return null
+    return divided(state, divisor, budget)
+}
+
+// Divides by [divisor] over distances from the declared box endpoint that maximizes the activity. Each term the
+// divisor does not divide is either weakened by its remainder or rounded up, whichever keeps more of the row's
+// violation on the live box. Null when a coordinate has no declared domain or the divided row holds trivially.
+private fun IntegerConflictRow.divided(
+    state: PropagationState,
+    divisor: BigInt,
+    budget: ArithmeticLearningBudget?,
+): IntegerConflictRow? {
     if (divisor == BIG_ONE) return this
     budget?.spend(work = variables.size.toLong(), bytes = variables.size.toLong() * 96)
     val origins = Array(variables.size) { BIG_ZERO }

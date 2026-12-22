@@ -1768,6 +1768,7 @@ class PropagationSession private constructor(
             "learningIntegerPropagationWork" to it.integerRowPropagationWork,
             "learningIntegerPropagationWorkWide" to it.integerRowWidePropagationWork,
             "learningIntegerDividedReasons" to it.integerRowDividedReasons,
+            "learningIntegerWordDivisions" to it.integerRowWordDivisions,
             "learningIntegerPostInitialFires" to it.integerRowPostInitialFires,
             "learningIntegerPostInitialUsefulFires" to it.integerRowPostInitialUsefulFires,
             "learningIntegerFirstSubtreeExits" to it.integerRowFirstSubtreeExits,
