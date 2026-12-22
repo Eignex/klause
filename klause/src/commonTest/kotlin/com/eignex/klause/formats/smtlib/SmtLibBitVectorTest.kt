@@ -314,10 +314,7 @@ class SmtLibBitVectorTest {
     @Test
     fun `int to bitvector conversion with logarithmic argument should enforce its value`() {
         val parsed = admitSmt("(assert (= ((_ int2bv 1) (to_int (log 1.0))) #b1))")
-        val source = assertIs<TranscendentalProblem>(parsed.source.originalSource)
 
-        assertIs<OpenTheoryResult.Unsat>(
-            OpenTheoryPipeline.execute(source.pipelineRequest(), engine = FiniteEngine.BACKTRACK).result,
-        )
+        assertIs<OpenTheoryResult.Unsat>(BacktrackSolver.source(parsed.model).solve())
     }
 }

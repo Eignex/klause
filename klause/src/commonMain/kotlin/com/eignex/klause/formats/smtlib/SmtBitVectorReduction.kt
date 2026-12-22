@@ -757,11 +757,7 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, private val c
     }
 
     private fun assertGuarded(assertion: SExpr, activation: SExpr?) {
-        when (activation) {
-            null -> output.add(form("assert", assertion))
-            zero -> Unit
-            else -> output.add(form("assert", form("ite", activation, assertion, one)))
-        }
+        output.add(form("assert", if (activation == null) assertion else form("ite", activation, assertion, one)))
     }
 
     private fun containsLog(expression: SExpr): Boolean {
