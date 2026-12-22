@@ -18,6 +18,7 @@ import com.eignex.util.numbers.toLongExact
 internal class LearnedIntegerPropagator(
     val row: IntegerConflictRow,
     admissionState: PropagationState? = null,
+    private val resolutions: Int = 0,
 ) : LearnedPropagator {
     // Admission owns this propagator, so its cache owner can unlink it without scanning other rows.
     internal var retentionSlot = -1
@@ -59,8 +60,9 @@ internal class LearnedIntegerPropagator(
             consistent = propagateRow(state)
             return consistent
         } finally {
-            if (!initial && (!consistent || state.propagations != propagationsBefore)) {
-                state.integerRowPostInitialUsefulFires++
+            if (!consistent || state.propagations != propagationsBefore) {
+                state.integerRowYield.noteUseful(resolutions)
+                if (!initial) state.integerRowPostInitialUsefulFires++
             }
             state.integerRowPropagationWork += state.work - workBefore
             if (!wordSafe) state.integerRowWidePropagationWork += state.work - workBefore
@@ -115,6 +117,7 @@ internal class LearnedIntegerPropagator(
         if (!summed.synced) return !outsidePublicationSubtree
         state.work++
         state.integerRowPropagationWork++
+        state.integerRowYield.noteUpkeep(resolutions)
         if (!summed.advance(term)) return false
         if (outsidePublicationSubtree || !state.integerGuardTrueAt(row.guard)) return false
         return !summed.slackCovers(checkNotNull(compact).bound)

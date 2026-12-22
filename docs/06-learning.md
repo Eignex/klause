@@ -109,12 +109,19 @@ weaker bound of a variable the walk has already handled, and that older bound th
 its own explanation. A bound with no arithmetic explanation, such as a decision, is kept at
 its value while the walk moves past it. Coefficients can grow with every step.
 When the exact combination gets too large, Klause divides one of the rows first and
-accepts a slightly weaker result. A learned integer row is stored together with the clause
-from the same conflict, as each may prune where the other does not.
+accepts a slightly weaker result. A learned integer row can be stored together with the
+clause from the same conflict, as each may prune where the other does not.
 
 Every retained row must be propagated, and the derivation costs work at each conflict. A
 row over many variables tightens some bound almost all the time, so that alone does not
 keep it: a row that no conflict analysis has read for a while is discarded.
+
+A row combined from many others is often weaker than one combined from few, and how much
+weaker depends on the model. The search measures this. It groups rows by how many steps
+their derivation took and compares how often each group tightens a bound for the upkeep it
+costs. When long derivations fall far behind short ones, most of their conflicts keep only
+the clause, and a small sample of the rows is still stored so the comparison stays current.
+
 Integer rows are therefore used selectively. By default only some workers learn them, and
 only when the user selects complete search alone (`-e backtrack`) on one core for a purely
 integer linear optimization model. The default mixed portfolio does not use them.

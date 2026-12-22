@@ -90,16 +90,16 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
         state.arithmeticLearningTrace?.row("integer.seed-row", row, state)
         if (box.excess(row) <= BIG_ZERO) return decline(IntegerLearningDecline.SeedNotConflicting)
         if (factorId >= state.baseFactorCount) state.integerRowRetainedSeedUses++
-        var pivoted = false
+        var resolutions = 0
         var unasserted = false
         var duplicated = false
         while (true) {
             budget.spend()
             val event = resolveLatest(row, trail) ?: run {
-                state.declineIntegerEndpoints(endpointCauses, pivoted, unasserted, duplicated)
+                state.declineIntegerEndpoints(endpointCauses, resolutions > 0, unasserted, duplicated)
                 return decline(IntegerLearningDecline.NoQualifiedEndpoint)
             }
-            pivoted = true
+            resolutions++
             budget.spend(bytes = 48)
             state.arithmeticLearningTrace?.row("integer.pivot-row", event.row, state, event.trail)
             val combination = event.combination
@@ -127,6 +127,7 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
             }
             // Rows beyond the word kernel propagate in exact arithmetic at every wake; the clause keeps the conflict.
             if (!row.fitsWordKernel(state, budget)) return decline(IntegerLearningDecline.Wide)
+            if (!state.integerRowYield.admits(resolutions)) return decline(IntegerLearningDecline.Yield)
             val metadataSize = row.variables.size.toLong() + fallback.decisionLevels.size
             budget.spend(work = metadataSize * (Long.SIZE_BITS - metadataSize.countLeadingZeroBits()),
                 bytes = metadataSize * 40)
@@ -137,7 +138,8 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
                 val domain = state.intDomains[variable]
                 state.boundEstablishmentLevel(variable, if (lower) domain.min else domain.max, lower) ?: 0
             }.plus(fallback.decisionLevels.toList()).distinct().sorted().toIntArray()
-            return ConflictAnalyzer.AnalysisResult.LearnedIntegerRow(row, target, levels.size, levels, fallback)
+            return ConflictAnalyzer.AnalysisResult.LearnedIntegerRow(row, target, levels.size, levels, fallback,
+                resolutions)
         }
     }
 
@@ -424,6 +426,7 @@ internal enum class IntegerLearningDecline(val trace: String, val key: String) {
     Allocation("allocation", "learningIntegerDeclineAllocation"),
     Overflow("overflow", "learningIntegerDeclineOverflow"),
     Wide("wide", "learningIntegerDeclineWide"),
+    Yield("yield", "learningIntegerDeclineYield"),
 }
 
 internal fun PropagationState.declineIntegerRow(cause: IntegerLearningDecline) {
