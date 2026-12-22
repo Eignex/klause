@@ -1,0 +1,166 @@
+# 13. The portfolio
+
+Solving methods for hard combinatorial problems have heavy-tailed running times. A
+strategy that settles one scheduling instance in a second may run for hours on the next,
+and nobody can reliably tell which in advance. The practical answer is to run several
+different strategies and let them help each other. Even on one core, dividing time between
+methods that fail on different problems usually beats betting everything on one.
+
+The portfolio is the part of Klause that does this. It chooses a team of workers for the
+model, divides effort between them, passes discoveries around and decides when the
+combined result is an answer.
+
+## The workers
+
+Workers come from three families.
+
+- **Backtracking workers** search completely, in the sense of [chapter 5](05-search.md).
+  They differ in how much they rely on learning, on LP bounds, or on a particular
+  branching order. They are the ones that can prove things.
+- **Local search workers** walk through complete assignments ([chapter
+  7](07-local-search.md)). They tend to find solutions quickly.
+- **Large neighborhood search** alternates between the two. It fixes most of a good
+  solution and searches the rest thoroughly.
+
+Models that belong to an arithmetic theory use the same portfolio machinery with workers
+built for that theory.
+
+## Choosing a team
+
+More variety is not free. On a single core each extra worker takes time from the others,
+and a worker that suits no part of the problem only delays the first solution. The default
+team for one core has six members, or two for a pure satisfiability problem. What matters
+most is that they cover different jobs.
+
+| Role | What it contributes |
+|---|---|
+| First solution | Local search that heads straight for feasibility |
+| Learning proof | Conflict-driven search, the most likely to finish a proof on logical problems |
+| LP bounding | Search guided and pruned by the linear relaxation |
+| Objective cores | Raises the lower bound by showing which costs are unavoidable |
+| Selector diversity | A different branching order, including the one the model author suggested |
+| Neighborhood improvement | Turns a good solution into a better one |
+
+The model's structure decides which roles are needed. Bounding with an LP makes sense only
+when the relaxation says something. Core-based reasoning needs costs on Boolean choices. A
+model that comes with its own search instructions gets a worker that follows them. Each
+needed role is filled by the best suited worker, a role can be needed twice, and any
+remaining places go to the highest ranked workers left.
+
+The order counts too. For a satisfaction problem, local search goes first because its
+first solution ends the run. For optimization a learning worker goes first, since it can
+settle an easy problem outright and local search never can.
+
+Users can replace the team with a named one, or with a single strategy, using `-e` and the
+strategy parameters. An explicit choice is respected as given.
+
+## Dividing the effort
+
+When there is a core for every worker, everybody simply runs. By default there are more
+workers than that: at least six, and two per core beyond three cores. They take short
+turns, and each worker pauses at the end of its turn with its state intact. Turns start
+small, so that everyone gets an early chance, and grow as the solve goes on, so that
+searches can go deeper. They grow equally for everyone, which keeps the shares comparable.
+
+Choosing who goes next is a bandit problem: spend turns on what has worked, but keep
+checking whether something else has started to work better. Klause uses Thompson sampling
+in two steps. It first draws a family and then a worker within it, so a family does not
+gain influence by having more members. The reward is progress per unit of work. Progress
+includes sharing: a worker whose learned clauses turn out to be useful to others gets
+credit for them. Old evidence fades, since what helps before the first solution is often
+useless after it.
+
+A pure bandit has a blind spot. A complete search that is halfway through a proof shows no
+progress at all until the moment it finishes. Judged by visible results, it would be
+starved exactly when it matters. The scheduler therefore works with guarantees first and
+rewards second:
+
+- Every worker gets an initial turn.
+- Until there is a first solution, complete search keeps a minimum share of the time.
+- Once there is a solution, complete searches that never restart are guaranteed half the
+  time since the last improvement. Most of the standard workers do restart, and compete by
+  reward instead.
+- Whatever remains is assigned by reward.
+
+A worker that makes no headway for several turns may be restarted from a fresh point,
+often the current best solution. A complete search that does not itself use restarts is
+left alone, because throwing away its tree would throw away its proof.
+
+## Working together
+
+```mermaid
+flowchart LR
+    LS[Local search] -->|solutions| P[("Pool:<br/>best solution, bounds, clauses")]
+    LNS[Neighborhood search] -->|solutions| P
+    CP["Complete search<br/>(learning, LP-guided)"] -->|"solutions, bounds, clauses"| P
+    CORE[Core-guided search] -->|"lower bounds"| P
+    P -->|"a cutoff to prune with,<br/>facts to reuse"| C2[Complete workers]
+    P -->|"a better starting point"| H2[Heuristic workers]
+```
+
+The most valuable thing to share is the best solution. For a local search it is a new
+starting point. For a complete search it is a cutoff, because everything at least as
+expensive can now be pruned. In the plant example, a local search that stumbles on cost 23
+lets the tree search discard every branch whose LP bound reaches 23. One proposes, the
+other proves, and neither could finish as fast alone.
+
+Backtracking workers also share learned clauses and proved bounds on variables and on the
+objective. Clauses are kept to the short and promising ones, because each import costs the
+receiver a little on every later step.
+
+### What may be shared
+
+Sharing is where a portfolio can become unsound, since a fact that is true in one worker
+may be false in another. Suppose a repair subproblem fixes pump B to be on, and learns
+something under that condition. Handed to the others as a general truth, it could cut off
+every solution where pump B is off.
+
+Each worker is therefore bound to a description of the question it is answering: which
+model, which objective, under which conditions. A bound or clause is imported only when it
+was derived for the same question the receiver is answering. Solutions travel more freely,
+because a solution of a more restricted problem is a solution of the general one.
+
+Cutoffs need the same care. A complete search that exhausts its tree while pruning against
+a shared cost of 23 has proved that nothing is cheaper than 23. Together with the solution
+of cost 23, that settles optimality. Without a solution it would prove much less than
+"infeasible", even though its tree is empty in both cases. The portfolio remembers which
+cutoffs a search has relied on and draws only the conclusion that follows.
+
+## Raising the floor with cores
+
+One worker deserves separate mention because it approaches optimization from the opposite
+side. Instead of finding solutions and improving them, it starts by assuming that no cost
+is incurred at all, and asks whether that is possible.
+
+Usually it is not, and the refutation names a *core*: a set of costs that cannot all be
+avoided. Suppose three penalties of 5, 4 and 7 form a core. At least one of them must be
+paid, so the total is at least 4. That amount is moved into the lower bound, which leaves
+1, 0 and 3 on the three penalties. The model is then relaxed to say that one of them has
+been paid for, with an extra price on the second. The question is asked again. When the
+assumptions finally hold, the solution found costs exactly the accumulated bound and is
+optimal.
+
+The method excels when the optimum breaks only a few preferences, as in many MaxSAT
+problems, and it can be hopeless when costs are spread thinly over many variables. In a
+single-core portfolio the core worker usually joins only after there is a first solution
+and the ordinary complete workers have stalled. Boolean problems with differing weights
+are the exception. There it gets a short trial early on.
+
+## When the run ends
+
+A run ends when a complete worker finishes a proof that covers the original question, when
+the shared bound meets the best solution within the [optimality
+tolerance](02-models.md#exact-and-approximate-meaning), when one solution is all that was
+asked for, or when the budget is gone.
+
+Workers may fail individually. If one cannot represent the model, or hits an error, it
+retires and the others carry on. Where the portfolio checks solutions itself, as it does
+for the arithmetic theories, a worker whose solution fails is quarantined and its later
+claims are ignored. For ordinary finite models it relies on the worker's own propagation
+and checks. If every worker retires without a conclusion, the result is the best solution
+found so far, without a proof, or `UNKNOWN` if there is none. Either way the reason is
+given.
+
+---
+
+Previous: [12. Budgets and sessions](12-budgets-and-sessions.md) · [Contents](README.md) · Next: [14. Results and evidence](14-results.md)

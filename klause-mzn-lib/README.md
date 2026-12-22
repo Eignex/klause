@@ -47,4 +47,4 @@ which a later `-e` overrides.
 ## Native predicates
 
 Predicates declared in `redefinitions.mzn` reach Klause natively; the rest use MiniZinc's standard
-decompositions. See [native predicate coverage](../docs/04-finite-formats.md#native-predicate-coverage).
+decompositions. See [native predicate coverage](../docs/03-formats.md#flatzinc-and-minizinc).

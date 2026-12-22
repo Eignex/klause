@@ -1,134 +1,142 @@
 # 1. Introduction
 
-Klause is a Kotlin Multiplatform constraint solver. Kotlin schemas and file
-frontends produce source models that complete search, local search and arithmetic
-services solve under one publication contract. Preparation selects the mechanisms;
-changing strategy preserves the source constraints, variable meanings and objective.
-[Solving coverage](03-input-semantics.md#solving-coverage) defines the admitted
-fragments and strategy limits.
+Klause solves constraint problems over Booleans, integers and real numbers. Problems of
+this kind come from communities that rarely share a solver: SAT and MaxSAT, constraint
+programming, mixed-integer programming, and satisfiability modulo theories. Each has its
+own strong technique, and each technique is weak where another one shines. Klause puts
+them behind one model, one search and one definition of what counts as an answer.
 
-## Results and completeness
+This book explains how the parts fit together and why they were built that way. It assumes
+some familiarity with solvers, but not with the code.
 
-Complete workers can certify refutations, bounds and optima. Procedure completeness
-is a separate property: a sound incomplete procedure may prove individual instances,
-while even a complete procedure can stop under resource limits. Local search supplies
-witnesses and incumbents; its failure never refutes the source.
+## A running example
 
-| Claim | Required authority |
+A plant has two pumps. Pump A costs 5 to start and 1 per unit of flow. Pump B costs 4 to
+start and 2 per unit. Each can deliver at most 10 units, and the plant needs 12.
+
+```text
+minimize    5a + 4b + x + 2y
+subject to  x <= 10a
+            y <= 10b
+            x + y >= 12
+            a, b Boolean;  x, y real in [0, 10]
+```
+
+The best plan runs both pumps with `x = 10` and `y = 2`, at cost 23. Small as it is, the
+problem shows most of what follows:
+
+- **Propagation** sees that without pump A the flow `x` is zero, so `y` would have to
+  reach 12, which is impossible. Pump A must run.
+- **Learning** keeps the reason for that dead end as a new constraint, so the search never
+  has to find it again.
+- **Linear programming** ignores that `a` and `b` are yes-or-no and finds a cost of 19.8.
+  No plan can be cheaper than that.
+- **Local search** starts from some plan, repairs what is broken and lowers the cost. It
+  may reach 23 quickly, but it cannot know that 23 is the best.
+
+No single one of these settles every problem. Most of the architecture is about letting
+them work on the same problem without trusting each other more than they deserve.
+
+## The path of a solve
+
+```mermaid
+flowchart LR
+    A[Model file or<br/>Kotlin schema] --> B[Source model]
+    B --> C[Presolve]
+    C --> D{Route}
+    D --> E[Finite search]
+    D --> F[Arithmetic theories]
+    D --> G[Local search]
+    E & F & G <--> H[(Shared solutions<br/>and bounds)]
+    H --> I[Result in the terms<br/>of the source model]
+```
+
+1. **Read.** A [frontend](03-formats.md) turns a file or a Kotlin schema into a [source
+   model](02-models.md). It keeps names, constraints, objective and the rules for reading
+   numbers. It does not choose how to solve anything.
+2. **Prepare.** [Presolve](04-presolve.md) shrinks the model and remembers how to undo
+   each step. Preparation then decides which mechanism is responsible for each variable
+   and each constraint.
+3. **Solve.** A [portfolio](13-portfolio.md) of workers attacks the prepared model. Some
+   are complete searches that can prove things, others are heuristics that only find
+   solutions. They share what they discover.
+4. **Answer.** Solutions are translated back to the original variables. A claim is
+   reported only when something with the [authority to make it](14-results.md) stands
+   behind it.
+
+## What an answer means
+
+Every part of the system follows the same rules for what may be claimed.
+
+| Answer | What must stand behind it |
 |---|---|
-| SAT or feasible incumbent | A complete assignment from an engine that enforces the source, checked against it only where no engine does |
-| UNSAT or infeasible | A completed sound refutation covering the source scope |
-| Optimal | A feasible assignment and a matching bound or exhaustive proof |
-| Unbounded | A source-valid proof of unlimited objective improvement; a feasible point alone is insufficient |
-| Best found | A feasible incumbent without an optimum proof |
-| UNKNOWN | No definitive claim; retain the unsupported feature, representation decline, cancellation or resource cause |
+| Satisfiable | A complete assignment that satisfies the source model |
+| Unsatisfiable | A finished, sound refutation that covers the whole source model |
+| Optimal | A feasible assignment, plus a proof that nothing is better by more than the declared gap, which may be zero |
+| Unbounded | A proof that the objective can improve forever, not just one good point |
+| Best found | A feasible assignment with no proof of optimality |
+| Unknown | None of the above, together with the reason the solver stopped |
 
-A zero heuristic score, a relaxation candidate or satisfaction of an approximated
-model never justifies an exact claim. Approximation and configured tolerance have
-separate contracts in [input semantics](03-input-semantics.md).
+`UNKNOWN` is a normal answer. A solver that runs out of time, meets a fragment it cannot
+decide, or loses too much precision says so. Failing to find a solution is never evidence
+that none exists.
 
-## Model and execution
+Klause certifies linear programming results and checks some derivations in memory. It does
+not write a proof file for a whole solve that a separate checker could replay.
 
-A source model retains declarations, high-level factor relations, an objective and
-[typed semantics](02-model.md#typed-source-semantics). Format defaults define
-numeric authority, undeclared ranges and approximation policies. Caller overrides
-replace applicable defaults before lowering; results retain the effective policy.
-These semantics select no engine.
+## Principles
 
-[Source setup](23-api.md#source-setup) binds the operation, strategy and resources,
-then prepares ownership and execution projections. A factor can participate in
-finite propagation, local scoring, relaxation and arithmetic encoding together.
-Only a complete enforcing mechanism owns its relation; a relaxation provides no
-feasibility authority. [Model representation](02-model.md) defines these roles.
+A few decisions explain much of the design. Later chapters return to them.
 
-Finite propagation owns Boolean and finite integer domains. Arithmetic components
-own real values and open integer state. [Shared search](09-search.md) coordinates
-decisions, retraction and model assembly without inventing finite bounds for open
-coordinates. Frontends parse, lower and render; they never invoke concrete theories.
+**The source model is the authority.** Presolve, relaxations and private reformulations
+all exist to help. None of them may change what the user asked. When a rewritten model and
+the original could disagree, the original wins.
 
-## Independently checkable proof files
+**Keep structure as long as possible.** A scheduling constraint stays a scheduling
+constraint rather than dissolving into thousands of clauses. Each mechanism then takes the
+view of it that it can use best.
 
-Klause [certifies LP results](21-lp-engine.md#lp-certification) and checks
-captured [source derivations](16-evidence.md) in memory, but exports no proof of a
-whole solve for a separate checker. Engine attestations and checked derivations have
-distinct authority, and no witness supplies a missing refutation or bound derivation.
+**A weaker method may help but not decide.** A relaxation can prove a bound but cannot
+declare a point feasible. A heuristic can supply a solution but cannot rule one out.
 
-## System architecture
+**Never guess a bound.** An integer without limits stays without limits. Inventing a large
+range would make the problem finite, and would quietly turn some satisfiable problems into
+unsatisfiable ones.
 
-Dependencies point from policy to mechanism. Model construction preserves source
-meaning; solving policy chooses when to search, check or combine strategies;
-reusable propagation, scoring and numerical kernels perform the work.
+**Exact or numerical, never a mix.** The user's tolerance picks one arithmetic for the
+whole solve. A numerical solve that cannot decide something answers `UNKNOWN` instead of
+quietly switching to exact arithmetic. [Chapter 8](08-numbers.md) explains why.
 
-A solve passes through four stages:
+**One budget for everything.** Time and work limits cover preparation, search and nested
+subproblems together. Starting over or delegating never buys more. [Chapter
+12](12-budgets-and-sessions.md) covers the accounting.
 
-1. A schema compiler or format frontend captures declarations, constraints,
-   objective, names and semantics.
-2. [Presolve](07-presolve.md) reduces the model and retains reconstruction mappings;
-   source setup chooses finite, arithmetic or composed execution.
-3. Complete and heuristic workers run with private mutable state under the
-   containing [resource allowance](06-sessions.md#resource-allowances).
-4. Scoped evidence admits publications; the frontend renders them.
+## How the code is divided
 
-Part III follows those stages. Part IV describes arithmetic services and Part V
-the numerical mechanisms beneath them.
-
-### Repository modules
-
-| Location | Responsibility |
+| Module | Role |
 |---|---|
-| `klause` | Kotlin Multiplatform model, DSL, compilation, formats and solving |
-| `klause-cli` | Shared command-line driver, format dispatch, output protocols and platform seams |
-| `klause-bench` | Non-published JVM tooling; workflow and evidence live in its [README](../klause-bench/README.md) |
-| `klause-mzn-lib` | MiniZinc solver configuration, predicate declarations and CLI wrappers; setup lives in its [README](../klause-mzn-lib/README.md) |
+| `klause` | The solver library: models, the Kotlin DSL, file formats and all solving |
+| `klause-cli` | The command line. It adds no solving behavior of its own |
+| `klause-mzn-lib` | The MiniZinc integration ([README](../klause-mzn-lib/README.md)) |
+| `klause-bench` | Unpublished tooling for experiments ([README](../klause-bench/README.md)) |
 
-The CLI depends on the library and adds no solving behavior of its own: every
-route it runs is reachable through the [library API](23-api.md).
+Inside the library, dependencies point from policy to mechanism.
 
-### Package boundaries
+```mermaid
+flowchart TD
+    F[Frontends<br/>schema DSL, file formats] --> M[Model<br/>variables, factors, semantics]
+    P[Orchestration<br/>pipeline, portfolio, presolve] --> S
+    P --> M
+    S[Solving<br/>search, propagation, learning,<br/>local search, theories, LP relaxation] --> M
+    S --> K[Kernels<br/>simplex, exact arithmetic,<br/>polynomials, difference graphs]
+```
 
-Packages below are under `com.eignex.klause` in
-[commonMain](../klause/src/commonMain/kotlin/com/eignex/klause).
-
-| Package | Owns | Dependency rule |
-|---|---|---|
-| `ir` | Literals, variable descriptions, remapping, structural keys, polynomial source formulas and `Problem` | No engines, compilation or input formats |
-| `model`, `schema`, `compile` | Model expressions, schema DSL and compilation | Use shared IR and lowering |
-| `lowering` | Generic Boolean and constraint encodings | Independent of the schema compiler, formats and theory encoders |
-| `formats` | Parsing and lowering source syntax | Uses shared lowering; no compiler or concrete theory dependency |
-| `factor` | Constraint semantics and factor operations | Supplies mechanisms used by propagation, relaxations and search |
-| `propagation` | Finite domains, explanations and incremental propagators | May use immutable arithmetic representations |
-| `arithmetic.polynomial` | Exact sparse polynomials, elimination and real-root isolation | Shared Util arithmetic and Klause `util` execution controls |
-| `arithmetic.quadratic` | Exact convex quadratic bounds, attainment and rays | Shared Util arithmetic, Klause `util` execution controls and Koblas proposals |
-| `arithmetic.transcendental` | Certified rational function enclosures and affine relaxations | Shared Util arithmetic and Klause `util` execution controls |
-| `arithmetic.real` | Exact symbolic real values with certified comparison | Only numerical kernels; no model or solver state |
-| `arithmetic.difference` | Difference constraints, extraction and non-incremental graph operations | No propagation or search state |
-| `arithmetic.json` | Exact integer, rational and real JSON codecs shared by `factor.codec` and `formats.json` | Reads `ir` and the arithmetic kernels; depends on neither consumer |
-| `simplex.exact` | Fixed-width rational arithmetic and exact feasibility primitives | Uses shared exact rationals from Eignex Util |
-| `simplex.basis` | Sparse floating and rational basis operations | Numerical types and `util`; no search policy |
-| `lp.lattice` | Exact integer echelon/Hermite reduction, transforms and triangular bounds | Leaf depending only on `util` |
-| `lp.engine` | LP solving, basis state and exact certificates | Only `util`, `simplex.exact`, `lp.lattice` and `simplex.basis` among Klause packages |
-| Remaining `lp` packages | Factor relaxations, source reasoning, cuts and bounding policy | Depend on the engine; no reverse dependency |
-| `bound` | Combinatorial bounds over global constraints | Factors, IR, objectives, propagation and relaxation views; no `lp.engine` |
-| `solver.resources` | Decision/move ledgers, instruction conversion and worker quotas | Only `util` |
-| `bnb` | Modular branch-and-bound tree, reliability pseudocost branching, warm-started node LP driver and finite/open adapters | Uses `lp`, `propagation` and `solver`; keeps real box updates and local rows first-class |
-| `backtrack` | Finite CP search policy and DFS integration | Uses propagation and shared search |
-| `localsearch`, `portfolio` | Local-search policy and engine orchestration | Select and schedule solver mechanisms |
-| `meta` | Adaptive large-neighbourhood search and core-guided optimization | Composes solver mechanisms |
-| `count` | Exact/approximate counting and near-uniform sampling | Uses compiled finite models and bounded solver cells |
-| `theory.qflra` | Linear integer, real and mixed checks, with real difference rows handled by certified LP | Reads source models and arithmetic services; no finite-domain materialization |
-| `theory.qfnia` | Sound incomplete nonlinear integer search | Neutral polynomial data and exact real completion; no finite domains |
-| `theory.qfnra` | Complete polynomial-real decision | Neutral polynomial formulas and the exact kernel; no finite domains |
-| `theory.transcendental` | Sound incomplete real function checks and relaxations | Neutral function formulas and numerical kernels; no finite domains |
-| `solver.validation` | Source coordinate checks for points no engine enforced | No orchestration or concrete theories |
-| `solver.pipeline` | Source routing and one verdict surface | Selects theory once; frontends render assignments |
-| `solver.search` | Component protocol, decisions, traversal, retraction, learning and complete checks | No concrete theory, LP, propagation or backtracking dependencies |
-
-Numerical kernels own arithmetic and private storage, while model-facing adapters
-assemble relations, interpret certificates and preserve source scope. The closed
-dependency lists keep those kernels independently replaceable. See
-[linear programming](20-linear-programming.md) and
-[exact arithmetic](22-exact-arithmetic.md).
+The kernels at the bottom know nothing about constraints, variables or search. The simplex
+solver sees a matrix, and the polynomial package sees polynomials. That keeps each one
+testable alone and replaceable. Frontends sit at the other end: they may not call a
+particular theory, so adding a file format never involves deciding how it will be solved,
+and improving a solver helps every format at once.
 
 ---
 
-[Contents](README.md) · Next: [2. Model representation and ownership](02-model.md)
+[Contents](README.md) · Next: [2. Models and meaning](02-models.md)

@@ -1,0 +1,212 @@
+# 4. Presolve
+
+Models are rarely written in the form that is easiest to solve. They contain variables
+that can take only one value, constraints that follow from others, and quantities that are
+just another name for something else. Presolve removes what it can before the search
+begins. Every simplification made here is one that the search would otherwise pay for at
+each node.
+
+The plant from [chapter 1](01-introduction.md) shows how far this can go. The demand is `x
++ y >= 12` and `y` is at most 10, so `x` must be at least 2. Then `x <= 10a` forces `a` to
+be true, and pump A runs. The same argument applies to pump B. Both yes-or-no decisions
+are settled without a search, and what remains is a small linear program.
+
+## Rounds over one matrix
+
+Reductions feed each other. Fixing a variable shortens a row, the shorter row turns out to
+be a duplicate, and dropping the duplicate leaves a variable that occurs only once and can
+be eliminated. A single pass through a list of techniques would miss most of this, so
+presolve works in rounds until nothing changes.
+
+```mermaid
+flowchart TD
+    A[Source model] --> B[Load the matrix]
+    B --> C["Simplify changed rows<br/>and tighten bounds"]
+    C --> D["Merge and eliminate<br/>rows and columns"]
+    D --> E["Boolean reductions,<br/>symmetry, probing"]
+    E --> F{Worth another round?}
+    F -->|yes| C
+    F -->|"no, or out of budget"| G["Reduced model<br/>and undo list"]
+    C & D & E -->|contradiction| H[Infeasible]
+```
+
+All reductions work on one shared, mutable matrix. It holds the bounds of every variable,
+the linear rows, the other constraints, the objective, and an index from each variable to
+the places where it occurs. Models elsewhere in Klause never change after they are built,
+which is what makes them safe to share between workers. Presolve is the exception for a
+practical reason: it may apply thousands of small edits, and building a new model after
+each would dominate the cost.
+
+The matrix also keeps a log of its changes, and each technique remembers how far it has
+read. On its first visit a technique looks at everything. After that it looks only at what
+has changed since, so later rounds are cheap. Edits that belong together are applied as a
+transaction. If the budget runs out halfway through, the finished reductions are kept and
+the unfinished one is rolled back.
+
+Rounds stop when the model barely shrinks any more, after a fixed maximum, or when the
+presolve share of the [budget](12-budgets-and-sessions.md) is spent. Techniques that cost
+more run less often, and one that finds nothing is left alone until something relevant
+changes. The `--presolve` setting chooses how ambitious to be. The default iterates the
+cheap and moderate techniques. The aggressive level adds the expensive ones, such as
+exhaustive probing and Boolean variable elimination.
+
+## What the reductions do
+
+**Tighten.** Bounds are pushed through rows, as in the pump example. Integer rows allow
+more: `4x + 6y <= 13` can be divided by 2 and rounded down to `2x + 3y <= 6`, and `4x + 6y
+= 13` has no solution at all, since the left side is always even. In `5x + 3y = 7`, `x`
+must leave remainder 2 when divided by 3, which removes two thirds of its values when its
+range is small enough to list. Coefficients can be tightened too. For Booleans, `5a + 3b
+>= 3` says no more than `a + b >= 1`, and the second form gives a stronger linear
+relaxation (Savelsbergh, 1994).
+
+**Remove what is implied.** Duplicate rows go, and parallel rows are merged into one with
+the tighter limits. If `x + y <= 12` meets `x + y >= 12`, the result is an equation, which
+opens the way for the next family. Equations that follow from a combination of others are
+found by exact elimination. A combination that adds up to `0 = 1` refutes the model.
+
+**Eliminate variables.** An equation between integers such as `x + y = 12` defines `y` as
+`12 - x`. (Real variables are not substituted out.) Presolve substitutes the definition
+everywhere and drops the variable, as long as the domain of `y` is still enforced and each
+constraint that mentions `y` can state the substitution exactly. A linear row adjusts its
+coefficients and a lookup table can translate its entries. A scheduling constraint has no
+such form, and its variables are kept. Substitution can also fill the matrix, so equations
+and variables are chosen to keep the number of new entries low (Markowitz, 1957).
+
+**Fix by dominance.** Suppose a variable costs money and every constraint is at least as
+easy to satisfy when it is small. Then its lower bound is a safe choice. This is known as
+dual fixing. Other solutions may exist, but some best one looks like this.
+
+**Simplify the logic.** A clause contained in another makes the longer one redundant. At
+the aggressive level, Booleans that imply each other in both directions are merged, and a
+Boolean that occurs only in clauses and carries no cost can be eliminated by combining
+those clauses, if the result is no larger than what it replaces.
+
+**Break symmetry.** If two pumps were identical, every plan would have a mirror image with
+the pumps swapped, and search would explore both. Presolve looks for such swaps, verifies
+that the constraints and the objective are unchanged by them, and adds an ordering that
+leaves one representative. It does not do this when the model says it already has its own
+symmetry breaking, because two orderings can contradict each other.
+
+**Probe.** Assume that a Boolean is true and propagate. A contradiction proves it false.
+Whatever follows from both values holds regardless. Probing finds facts that no single
+constraint shows, but it costs one propagation per guess, so general Boolean probing
+belongs to the aggressive level. By default a limited number of integer bounds is probed
+when there is no objective, and Booleans are probed when the model has reals or open
+integers.
+
+**Recover structure.** Some models arrive with their structure already flattened. A
+complete set of pairwise disequalities is recognized as an "all different", and an integer
+that only takes the values 0 and 1 becomes a Boolean when its constraints are linear rows
+over such integers. Clause learning works better there. The original rows are dropped only
+when the recovered constraint covers them completely.
+
+## Preserving the question
+
+Whether a reduction is allowed depends on what was asked. Dual fixing keeps some optimal
+solution and discards others. That is fine for optimization and wrong for counting. Each
+technique therefore declares what it preserves.
+
+| Reduction | Find one | Optimize | Count or list all |
+|---|---|---|---|
+| Tightening, removing implied rows, clause subsumption, probing | yes | yes | yes |
+| Substituting an equation, merging equivalent Booleans | yes | yes | no |
+| Dominance, symmetry breaking | yes | if the objective agrees | no |
+| Eliminating a Boolean from its clauses | yes | if it carries no cost | no |
+
+The second row may look overly strict, since substituting `y = 12 - x` loses nothing.
+After the substitution, however, `y` is a variable that no constraint mentions. A counting
+search would see it as free and count every value it could take. Klause asks for a
+one-to-one correspondence between solutions before and after, and turns off everything
+else for counting, enumeration and sampling. An explicit request on the command line does
+not override this. Pure local search also leaves out the reductions that discard
+solutions.
+
+Objectives get similar care. A variable in the objective is protected unless the objective
+can be rewritten exactly along with the constraints. Any scaling or constant shift is
+recorded so that bounds and costs can be reported in the original units.
+
+## Undoing it
+
+The user asked about the original variables, so every reduction that removes something
+leaves an instruction for restoring it. For a substitution this is the formula, `y = 12 -
+x`. For two merged columns it is a rule that splits their sum back into two values within
+their bounds. For an eliminated Boolean it is the set of clauses that were removed, from
+which a suitable value can be read. The instructions are replayed in reverse order,
+because a formula may refer to a variable that was itself eliminated later.
+
+An undo list belongs to one particular pair of models. It restores solutions and carries
+no authority for claims. Whether "optimal" for the reduced model means optimal for the
+original depends on what each step preserved, and [chapter 14](14-results.md) describes
+the checks made before anything is reported.
+
+## What tolerance forbids
+
+With exact arithmetic, substituting equals for equals is always safe. With a tolerance it
+is not. Take a slack of `0.0000001` on every row and the constraints
+
+```text
+x = y        y = z        z - x >= 0.0000003
+```
+
+The point `x = 0`, `y = 0.0000001`, `z = 0.0000002` is accepted, because each row is
+missed by no more than its slack. Substituting the equations turns the last row into `0 >=
+0.0000003`, which is missed by three times the slack. Presolve would report a
+contradiction in a model that has acceptable solutions.
+
+Klause therefore leaves out substitution, and other combinations of rows, wherever
+tolerance applies to the equations involved. Bound tightening still runs on such rows,
+with floating-point bounds that are rounded outward and widened by the slack. How much is
+lost depends on the format. FlatZinc separates integers from floats, and its integer rows
+are exact, so they get the full treatment. LP, MPS and NL apply the tolerance to every
+row, including those with only integer variables, and give up more. Exact mode has none of
+these limits.
+
+## Closing open bounds and choosing a route
+
+Presolve and routing also decide which variables can join the [finite
+search](05-search.md). An integer with a missing bound cannot, so preparation first tries
+to prove one. Pushing bounds through single rows is the cheap way and often enough. It
+fails for
+
+```text
+x + y <= 10        x - y <= 2
+```
+
+with both variables open, because each row alone says nothing. Adding them gives `2x <=
+12`, so `x` is at most 6. An LP that maximizes `x` finds this combination, and Klause uses
+one for bounds that rows cannot close on their own. Once the inputs of a product are
+bounded, so is its result, which may in turn close another row.
+
+```mermaid
+flowchart LR
+    A[Reduced model] --> B{"All integers<br/>bounded?"}
+    B -->|yes| C[Finite search]
+    B -->|no| D["Try to prove bounds<br/>rows, LP, products"]
+    D -->|closed| C
+    D -->|still open| E["Arithmetic theory, or<br/>numerical branch and bound"]
+    D -->|contradiction| F[Infeasible]
+```
+
+A bound that cannot be proved is left missing. In exact mode the variable goes to an
+[arithmetic theory](10-linear-theories.md), and the bounded part of the model can still
+use finite propagation. In numerical mode it goes to a branch-and-bound over
+floating-point LPs. Running out of budget here costs speed and does not change the meaning
+of the model. Real variables take part through LP or a theory in either case.
+
+## Independent blocks
+
+A model sometimes consists of parts that share no variables: two plants that happen to be
+in the same file. Solved as one problem, each decision in the first plant multiplies the
+work in the second. Preparation detects such blocks and, for satisfaction and linear
+optimization over finite variables, solves them separately under the same budget.
+
+One infeasible block makes the whole model infeasible, so the search can stop at once. The
+other direction needs every block. A combined solution exists only when each block has
+one, and the combined bound is the sum of the block bounds. If one block has no bound yet,
+neither does the whole. Blocks take turns, short ones at first, so that a complete
+solution appears early and one hard block does not hold back the others.
+
+---
+
+Previous: [3. Input formats](03-formats.md) · [Contents](README.md) · Next: [5. Search and propagation](05-search.md)

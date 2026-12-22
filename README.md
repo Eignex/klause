@@ -51,21 +51,21 @@ To use Klause as a Kotlin Multiplatform library, add `com.eignex:klause:<version
 
 Boolean models can express required rules with SAT and add weighted preferences with MaxSAT. Linear optimization can mix integer decisions with continuous quantities. The SMT-LIB frontend supports quantifier-free formulas over Booleans, integers, reals, and fixed-size bitvectors.
 
-Klause's global constraints include scheduling with variable job durations and resource demands, packing rectangles without overlap, and routing with optional stops. Weighted automata can enforce sequence rules and assign costs to valid sequences. See the [modeling vocabulary](docs/03-input-semantics.md#schema-json).
+Klause's global constraints include scheduling with variable job durations and resource demands, packing rectangles without overlap, and routing with optional stops. Weighted automata can enforce sequence rules and assign costs to valid sequences. See the [modeling vocabulary](docs/03-formats.md#json-models).
 
-Klause reads DIMACS, WCNF, OPB/WBO, XCSP3, MPS, LP, AMPL NL, SMT-LIB and FlatZinc, with an integration for [MiniZinc](klause-mzn-lib/README.md). You can use the same solving API across formats because Klause converts their models to a [shared representation](docs/03-input-semantics.md).
+Klause reads DIMACS, WCNF, OPB/WBO, XCSP3, MPS, LP, AMPL NL, SMT-LIB and FlatZinc, with an integration for [MiniZinc](klause-mzn-lib/README.md). You can use the same solving API across formats because Klause converts their models to a [shared representation](docs/02-models.md).
 
 ## When to use Klause
 
 Klause fits applications that keep a model and ask new questions as inputs change. A product configurator can check each new feature choice against the rules. A test generator can sample different valid inputs. A scheduler can replan assignments when people or equipment become unavailable.
 
-Embed Klause as a Kotlin Multiplatform library for in-process solving, with a [modeling DSL](docs/03-input-semantics.md#schema-lowering) for defining constraints in code. The CLI solves models from files. Deploy Klause as a [Docker server](https://github.com/Eignex/eignex) when applications need to call it over HTTP.
+Embed Klause as a Kotlin Multiplatform library for in-process solving, with a [modeling DSL](docs/03-formats.md#the-kotlin-dsl) for defining constraints in code. The CLI solves models from files. Deploy Klause as a [Docker server](https://github.com/Eignex/eignex) when applications need to call it over HTTP.
 
 ## How Klause solves a model
 
 Klause combines CP-SAT-style constraint search with satisfiability modulo theories (SMT), the approach used by Z3. Its finite-domain search uses lazy clause generation (LCG), following Chuffed's pioneering implementation. Propagators explain why they narrow a variable's domain. When a branch hits a conflict, Klause uses those explanations to learn a clause that rules out the conflicting combination of decisions.
 
-In SMT, theory solvers check whether the constraints are consistent with the current search decisions. Klause uses finite-domain propagation for Boolean and bounded integer choices, and arithmetic theories for unbounded integers and reals. For example, choosing to run a job can activate both a linear budget constraint and a nonlinear energy equation. The arithmetic check considers both constraints together and can fill in missing values or report a conflict to the search. See [how theories work together](docs/17-theories.md#shared-composition-contract).
+In SMT, theory solvers check whether the constraints are consistent with the current search decisions. Klause uses finite-domain propagation for Boolean and bounded integer choices, and arithmetic theories for unbounded integers and reals. For example, choosing to run a job can activate both a linear budget constraint and a nonlinear energy equation. The arithmetic check considers both constraints together and can fill in missing values or report a conflict to the search. See [how theories work together](docs/10-linear-theories.md#how-theories-work-together).
 
 Local search changes values in a candidate assignment to reduce violations or improve the objective. It can use the same arithmetic checks to complete a candidate. On supported models, local search and backtracking can run side by side and share improving solutions while backtracking works toward a proof.
 
@@ -73,9 +73,9 @@ Local search changes values in a candidate assignment to reduce violations or im
 
 Klause uses the same linear programming (LP) engine in its arithmetic theories and in constraint propagation. The linear arithmetic theory can solve its constraints directly to find values or explain a conflict. Nonlinear theories use linear relaxations to bound expressions and rule out impossible regions, then check candidates against the original constraints.
 
-During constraint propagation, Klause builds an LP relaxation from linear constraints and simpler forms of selected global constraints. A shared equipment limit, for example, can give a lower bound on a schedule's finish time. LP bounds can narrow variable domains or rule out branches, and LP conflicts feed into clause learning. See [linear programming in Klause](docs/20-linear-programming.md).
+During constraint propagation, Klause builds an LP relaxation from linear constraints and simpler forms of selected global constraints. A shared equipment limit, for example, can give a lower bound on a schedule's finish time. LP bounds can narrow variable domains or rule out branches, and LP conflicts feed into clause learning. See [linear programming in Klause](docs/09-linear-programming.md).
 
-SMT-LIB uses exact mode by default in Klause. MPS and FlatZinc default to numerical checks with small tolerances and also support exact mode. See the [LP engine documentation](docs/21-lp-engine.md#lp-certification).
+SMT-LIB uses exact mode by default in Klause. MPS and FlatZinc default to numerical checks with small tolerances and also support exact mode. See the [arithmetic modes documentation](docs/08-numbers.md).
 
 Klause draws heavily on CP-SAT and Z3 for its approach to arithmetic during search. The solvers differ in what they use LP for and when they use exact arithmetic.
 
