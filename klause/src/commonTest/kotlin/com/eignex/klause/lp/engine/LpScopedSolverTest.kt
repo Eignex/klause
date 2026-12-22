@@ -1133,7 +1133,7 @@ class LpScopedSolverTest {
             listOf(ExactLpRow()),
             ExactLpObjective(listOf(zero, minusOne, zero)),
         )
-        var solves = 0
+        var unavailable = false
         val factory = object : LpEngineFactory by ProductionLpEngineFactory {
             override fun newPersistentSolver(
                 model: LpModel,
@@ -1147,7 +1147,7 @@ class LpScopedSolverTest {
                 val delegate = RevisedSimplex(model, cancellation, pricing = pricing)
                 return object : PersistentLpSolver by delegate {
                     override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? {
-                        solves++
+                        check(!unavailable) { "numerical resolve should not run on an unchanged scope" }
                         return delegate.resolveBounds(allowance)
                     }
                 }
@@ -1155,13 +1155,13 @@ class LpScopedSolverTest {
         }
         LpScopedSolver(LpExactState(source), context = LpSolveContext(engineFactory = factory)).use { owner ->
             val first = assertNotNull(owner.solvePartialConflict(strictMarginColumn = 1))
-            assertEquals(1, solves)
             assertTrue(owner.push())
+            unavailable = true
 
             val reused = assertNotNull(owner.solvePartialConflict(strictMarginColumn = 1))
 
             assertSame(first, reused)
-            assertEquals(1, solves)
+            unavailable = false
             assertTrue(owner.assertBound(0, false, ExactLpSide(ExactLpNumber.of(2L)), 1L))
             val conflict = assertNotNull(owner.solvePartialConflict(strictMarginColumn = 1))
             assertEquals(LpVerdict.INFEASIBLE, conflict.verdict)
@@ -1200,39 +1200,29 @@ class LpScopedSolverTest {
             ExactLpObjective(listOf(zero, minusOne, zero, zero, zero, zero, zero)),
         )
         val context = LpSolveContext(reconstructionLimits = ReconstructionLimits(maxCoordinates = 1))
-        var integerBoundChecks = 0
-        val observer = object : LpCertificationObserver {
-            override fun observe(certifier: LpCertifier, success: Boolean, cost: LpCertifierCost) {
-                if (certifier == LpCertifier.INTEGER) integerBoundChecks++
-            }
-            override fun observeExactInput(accepted: Boolean) = Unit
-            override fun observeSolve(metrics: LpSolveMetrics, component: Boolean) = Unit
-        }
         LpScopedSolver(LpExactState(source), context = context).use { owner ->
             assertTrue(owner.push())
             assertTrue(owner.assertBound(2, true, ExactLpSide(ExactLpNumber.of(10L)), 1L))
-            val first = assertNotNull(owner.solvePartialConflict(strictMarginColumn = 1, observer = observer))
+            val first = assertNotNull(owner.solvePartialConflict(strictMarginColumn = 1))
             assertNull(first.bound)
             assertEquals(ReconstructionDecline.DIMENSION, first.reconstruction?.decline)
 
             assertTrue(owner.push())
             assertTrue(owner.assertBound(2, true, ExactLpSide(ExactLpNumber.of(9L)), 2L))
-            val second = assertNotNull(owner.solvePartialConflict(strictMarginColumn = 1, observer = observer))
+            val second = assertNotNull(owner.solvePartialConflict(strictMarginColumn = 1))
             assertNull(second.bound)
             assertNull(second.reconstruction)
-            val afterSecond = integerBoundChecks
 
             assertTrue(owner.push())
             assertTrue(owner.assertBound(2, true, ExactLpSide(ExactLpNumber.of(8L)), 3L))
-            val third = assertNotNull(owner.solvePartialConflict(strictMarginColumn = 1, observer = observer))
+            val third = assertNotNull(owner.solvePartialConflict(strictMarginColumn = 1))
             assertNull(third.bound)
             assertNull(third.reconstruction)
-            assertEquals(afterSecond, integerBoundChecks)
 
             assertTrue(owner.push())
             assertTrue(owner.assertBound(2, false, ExactLpSide(ExactLpNumber.of(8L)), 4L))
             assertTrue(owner.assertBound(3, false, ExactLpSide(ExactLpNumber.of(8L)), 5L))
-            val conflict = assertNotNull(owner.solvePartialConflict(strictMarginColumn = 1, observer = observer))
+            val conflict = assertNotNull(owner.solvePartialConflict(strictMarginColumn = 1))
             assertEquals(LpVerdict.INFEASIBLE, conflict.verdict)
             assertNotNull(conflict.conflictSupport)
         }

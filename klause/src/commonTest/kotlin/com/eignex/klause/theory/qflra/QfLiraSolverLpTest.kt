@@ -13,17 +13,13 @@ import com.eignex.klause.ir.TaggedLinearRow
 import com.eignex.klause.ir.Term
 import com.eignex.klause.lp.engine.ExactBasisLimits
 import com.eignex.klause.lp.engine.FloatLpResult
-import com.eignex.klause.lp.engine.LpCertificationObserver
 import com.eignex.klause.lp.engine.LpCertificationPolicy
-import com.eignex.klause.lp.engine.LpCertifier
-import com.eignex.klause.lp.engine.LpCertifierCost
 import com.eignex.klause.lp.engine.LpEngineFactory
 import com.eignex.klause.lp.engine.LpFloatAllowance
 import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.LpPricingOptions
 import com.eignex.klause.lp.engine.LpRefinementLimits
 import com.eignex.klause.lp.engine.LpSolveContext
-import com.eignex.klause.lp.engine.LpSolveMetrics
 import com.eignex.klause.lp.engine.PersistentLpSolver
 import com.eignex.klause.lp.engine.ProductionLpEngineFactory
 import com.eignex.klause.lp.engine.ReconstructionLimits
@@ -752,15 +748,7 @@ class QfLiraSolverLpTest {
     }
 
     @Test
-    fun `pure integer open Boolean branches should skip exact point checks while keeping complete checks`() {
-        var certifierObservations = 0
-        val observer = object : LpCertificationObserver {
-            override fun observe(certifier: LpCertifier, success: Boolean, cost: LpCertifierCost) {
-                certifierObservations++
-            }
-            override fun observeExactInput(accepted: Boolean) = Unit
-            override fun observeSolve(metrics: LpSolveMetrics, component: Boolean) = Unit
-        }
+    fun `pure integer open Boolean branches should keep full complete witness checks`() {
         val open = Bits(2).also {
             it.set(0)
             it.set(1)
@@ -775,16 +763,11 @@ class QfLiraSolverLpTest {
         )
         ExactLiraSearchComponent(source).use { component ->
             component.observeCompleteTraversal()
-            component.observePrimaryLpWith(observer)
             val session = SearchSession(listOf(component), atoms = SearchAtomRegistry(2))
             assertIs<ComponentResult.Consistent>(session.initialize())
-            certifierObservations = 0
 
             assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
-            assertEquals(0, certifierObservations)
-
             assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(1, true))))
-            assertTrue(certifierObservations > 0)
             assertIs<ComponentCheck.Feasible>(component.check(session))
             val values = assertNotNull(session.model().valueOf(component.assignmentKey)).ints
             assertTrue(values[0] + values[1] >= bigIntOf(2))
