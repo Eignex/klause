@@ -450,13 +450,13 @@ class ElementPropagatorTest {
         }
         // One representative assignment per root index position and excluded value: all other variables sit inside
         // atDeduction so only literals ruling out idx = iv or arr[pos] = excludedResult can satisfy the clause.
-        val idxRoot = problem.intDomains[element.idx]
+        val idxRoot = state.rootDomains[element.idx]
         for (excludedResult in excludedResults) {
             for (pos in element.arr.indices) {
                 val iv = element.indexOffset + pos.toLong()
                 if (iv !in idxRoot) continue
                 val cell = element.arr[pos].toInt()
-                if (excludedResult !in problem.intDomains[cell]) continue
+                if (excludedResult !in state.rootDomains[cell]) continue
                 val ints = LongArray(problem.numIntVars) { v -> atDeduction[v].min }
                 ints[element.idx] = iv
                 ints[element.result] = excludedResult
