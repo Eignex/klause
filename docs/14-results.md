@@ -60,18 +60,17 @@ itself came from floating point, but how far it misses each source constraint is
 exactly and compared with the declared slack. This does not make the solve exact. It only
 means that the acceptance rule itself has no rounding error in it.
 
-Negative claims are more delicate. "Infeasible" from a floating-point LP means infeasible
-under the engine's own tolerance, and Klause reports it as such. When the output format
-has room for it, results say whether an optimum is exact, within tolerance, or within the
-declared optimality gap.
+Claims in numerical mode rest on the engine's own tolerance. "Infeasible" and "optimal"
+are what the floating-point engine proves about the constraints as written, and Klause
+reports them as such, with values printed as decimals. When the output format has room for
+it, results say whether an optimum is attained or only within the declared optimality gap.
 
-A few combinations are refused. An accepted point can turn out slightly *better* than the
-proved optimum, since it may use slack the proof did not have. If the difference is more
-than tolerance can explain, the point is reported as the best found and the optimality
-claim is dropped. An unboundedness claim needs a feasible point and a direction that keeps
-every constraint satisfied however far one goes, checked against the source coefficients.
-A tiny violation is harmless at one point and is not harmless when multiplied forever. In
-numerical mode, a drift no larger than rounding error is treated as zero.
+An accepted point can turn out slightly *better* than the proved optimum, since it may use
+slack the proof did not have. It is still reported as optimal. An unboundedness claim needs
+more: a feasible point and a direction that keeps every constraint satisfied however far
+one goes, checked against the source coefficients. A tiny violation is harmless at one
+point and is not harmless when multiplied forever. In numerical mode, a drift no larger
+than rounding error is treated as zero.
 
 ## Bounds without solutions
 

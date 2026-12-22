@@ -32,13 +32,9 @@ import com.eignex.util.numbers.toLongExact
 internal class PreparedLinearSource(
     val view: LinearSourceView,
     val objective: LinearObjective?,
-    val claimsCoverTolerance: Boolean,
-    val acceptedObjectiveBound: BigFraction?,
     val independentChecks: IndependentLinearSourceChecks? = null,
-    // A requested envelope is the exact model the solve decides. One the tolerance alone implies is a widening the
-    // numerical solve reads within its tolerances like any other working model.
+    // The user requested the exact tolerance envelope, and the solve decides that widened model exactly.
     val acceptedModelExact: Boolean = false,
-    val toleranceEnvelope: Boolean = false,
     val quadratic: QuadraticSourceProblem? = null,
     val functionReals: List<Pair<Int, Int>> = emptyList(),
     val workingToleranceDeclarations: List<LinearSourceVariable>? = null,
@@ -105,43 +101,36 @@ internal fun prepareLinearSource(
         source.absoluteToleranceEnvelope(stop) ?: return interrupted()
     } else null
     val numerical = tolerance?.isExact == false
-    val qualification = if (numerical) source.toleranceQualification(stop) else null
-    val covers = !numerical || qualification?.verify() == true
-    val acceptedBound = if (covers || source.objective == null) null else qualification?.objectiveBound()
-    if (stop()) return interrupted()
-    val binary64Text = semantics.format.hasLinearTextTolerance &&
+    val envelope = numerical && explicitWorking != null
+    val binary64Text = numerical && semantics.format.hasLinearTextTolerance &&
         semantics.numericAuthority == NumericAuthority.BINARY64_LITERALS
-    val integerEnvelope = source.extensions.isEmpty() && !covers && tolerance.relative == SemanticRational.ZERO &&
-        (source.hasTypedIntegerRows || (binary64Text && source.variableValues.all { it.integer }))
-    val relativeIntegerRows = binary64Text && !covers && tolerance.relative != SemanticRational.ZERO &&
-        source.variableValues.any { it.integer }
     val needsSemiBands = numerical && source.extensions.any { extension ->
         stop.charge(1L)
         if (stop()) return interrupted()
         extension is LinearSourceExtension.SemiRange && !source.variableValues[extension.column].integer
     }
     val needsExtensionBands = needsSemiBands || (source.countNeedsSourceBands(tolerance, stop) ?: return interrupted())
-    val envelope = numerical && (explicitWorking != null || integerEnvelope)
     val working = when {
         explicitWorking != null -> explicitWorking
         needsExtensionBands -> source.numericalSourceBands(source, stop) ?: return interrupted()
-        integerEnvelope -> source.absoluteToleranceEnvelope(stop) ?: return interrupted()
-        relativeIntegerRows -> source.withRelativeToleranceOnIntegers(stop) ?: return interrupted()
-        binary64Text && !covers -> {
-            val projected = if (tolerance.relative == SemanticRational.ZERO) {
-                source.withAbsoluteToleranceOnIntegers(stop)
-            } else source.withRelativeToleranceOnConstantRows(stop)
-            projected ?: return interrupted()
+        // Integer rounding reads binary64 numerals exactly, so it allows for their error first.
+        binary64Text || (numerical && source.hasTypedIntegerRows) -> {
+            val rounded = when {
+                tolerance.relative == SemanticRational.ZERO -> source.withAbsoluteToleranceOnIntegers(stop)
+                source.variableValues.any { it.integer } -> source.withRelativeToleranceOnIntegers(stop)
+                else -> source.withRelativeToleranceOnConstantRows(stop)
+            }
+            rounded ?: return interrupted()
         }
         else -> source
     }
     val lowered = lowerLinearSource(
         working, request.source.settings, numerical && !envelope, stop,
-        allowIntegralRealBounds = !binary64Text || covers || envelope,
+        allowIntegralRealBounds = !binary64Text || envelope,
     ) ?: return interrupted()
     val view = lowered.retainOriginalSource(source)
     val objective = view.objective?.toLinearObjective()
-    val supported = view.model.finiteRowsSupported(integerEnvelope || relativeIntegerRows)
+    val supported = view.model.finiteRowsSupported(exactIntegerRows = numerical)
     val finiteHeuristic = request.engine == FiniteEngine.LOCAL_SEARCH || request.engine == FiniteEngine.ALNS
     val mayRefute = !numerical && !finiteHeuristic
     val model = if (!supported && mayRefute) {
@@ -152,10 +141,9 @@ internal fun prepareLinearSource(
         requireNotNull(projections).independentOpenComponents(stop) { model.factors[it].finiteRowSupported() }
     } else emptyList()
     if (stop()) return interrupted()
-    val prepared = PreparedLinearSource(view, objective, covers, acceptedBound,
+    val prepared = PreparedLinearSource(view, objective,
         components?.takeIf { it.isNotEmpty() }?.let { IndependentLinearSourceChecks(requireNotNull(projections), it) },
-        acceptedModelExact = envelope && explicitWorking != null && lowered.exact, toleranceEnvelope = envelope,
-        quadratic = quadratic,
+        acceptedModelExact = envelope, quadratic = quadratic,
         workingToleranceDeclarations = working.variableValues.takeIf { needsExtensionBands },
         recoverNumericalBoundary = needsSemiBands)
     if (!supported) {
@@ -166,7 +154,7 @@ internal fun prepareLinearSource(
     }
     val sense = source.objective?.sense ?: ObjectiveSense.MINIMIZE
     val openExtensions = needsExtensionBands && !finiteHeuristic && source.variableValues.any { !it.integer }
-    // The lowered view takes the same route as any factor source; the source overlay only qualifies its claims.
+    // The lowered view takes the same route as any factor source; the source overlay only maps its results.
     // Source bands can admit zero or nonzero values outside the nominal rows and declarations.
     val route = view.model.pipelineRoute(requireNotNull(projections), objective,
         sense == ObjectiveSense.MAXIMIZE, request.boundCancellation, stop, onLpStats = onLpStats,
@@ -176,7 +164,7 @@ internal fun prepareLinearSource(
     return SourceRouteSelection(request, prepared.bind(route), stop, prepared)
 }
 
-internal val LinearSourceProblem.hasTypedIntegerRows: Boolean
+private val LinearSourceProblem.hasTypedIntegerRows: Boolean
     get() = semantics.effective.floats != null && variableValues.all { it.integer }
 
 internal fun LinearSourceView.retainOriginalSource(

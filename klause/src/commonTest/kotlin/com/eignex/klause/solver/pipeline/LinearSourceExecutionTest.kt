@@ -619,7 +619,7 @@ class LinearSourceExecutionTest {
         val completed = assertIs<FiniteSolveOutcome.Completed>(finite.result.outcome)
         val outcome = assertNotNull(result.linearSource)
         val diagnostic = "native=${outcome.nativeConclusion}, source=${outcome.conclusion}, " +
-            "nominal=${outcome.nominalSourceExact}, coverage=${outcome.claimsCoverTolerance}, " +
+            "nominal=${outcome.nominalSourceExact}, " +
             "unrestricted=${outcome.nativeClaimsUnrestricted}, exact=${outcome.incumbent?.exact}, " +
             "values=${outcome.incumbent?.values}, objective=${outcome.incumbent?.objective}, " +
             "arms=${completed.stats.portfolio.arms}"
@@ -818,7 +818,6 @@ class LinearSourceExecutionTest {
         assertEquals(BigFraction.ofLong(31) * BigFraction.ofLong(10).reciprocal(), points.last().objective)
         assertEquals(points.last().objective, outcome.incumbent?.objective)
         assertEquals(LinearSourceConclusion.OPTIMAL, outcome.conclusion)
-        assertTrue(outcome.claimsCoverTolerance)
     }
 
     @Test
@@ -1070,7 +1069,6 @@ class LinearSourceExecutionTest {
         assertEquals(LinearSourceConclusion.UNSATISFIABLE, outcome.nativeConclusion)
         assertTrue(outcome.nominalConstraintsExact)
         assertFalse(outcome.nominalSourceExact)
-        assertTrue(outcome.claimsCoverTolerance)
         assertNull(outcome.incumbent)
     }
 

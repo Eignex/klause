@@ -62,10 +62,9 @@ class CliModeMpsTest {
         }
 
         assertTrue("s OPTIMUM FOUND" in out.lines(), out)
-        assertTrue("o 0.333333333333333314829616256247390992939472198486328125" in out.lines(), out)
-        assertTrue("v X=0.333333333333333314829616256247390992939472198486328125" in out.lines(), out)
-        assertTrue("c optimizationStatus=tolerance-optimum" in out.lines(), out)
-        assertFalse("tolerance-accepted optimality unproved" in out, out)
+        assertTrue("o 0.3333333333333333" in out.lines(), out)
+        assertTrue("v X=0.3333333333333333" in out.lines(), out)
+        assertTrue("c optimizationStatus=attained-optimum" in out.lines(), out)
     }
 
     @Test

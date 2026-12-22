@@ -31,7 +31,7 @@ source feasibility tolerance flags.
 `param.source-infinite-bound`, `param.source-small-coefficient` and
 `param.source-large-coefficient` forward the matching CLI source policy flags.
 `param.source-tolerance-envelope=true` forwards the CLI's opt-in absolute MPS tolerance
-envelope control; its accepted-set bounds retain a separate scope from nominal bounds.
+envelope control; its bounds carry their own `nativeObjectiveBoundScope`.
 
 Declared-input planning uses the complete corpus-pack index even when only a subset
 of its members is materialized locally. Each solve verifies its planned input bytes.
