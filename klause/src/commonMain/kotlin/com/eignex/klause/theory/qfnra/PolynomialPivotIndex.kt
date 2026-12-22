@@ -4,12 +4,9 @@ import com.eignex.klause.arithmetic.polynomial.Polynomial
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.util.collections.IntArrayList
 
-/**
- * Linear pivots of the equations in one elimination table, ordered by [SectionPivot] and then by the order in
- * which equations became pivotable.
- *
- * An equation is scored again only when its terms change or one of its pivot variables changes occurrence count.
- */
+// Linear pivots of the equations in one elimination table, ordered by SectionPivot and then by the order in
+// which equations became pivotable.
+// An equation is scored again only when its terms change or one of its pivot variables changes occurrence count.
 internal class PolynomialPivotIndex(
     slotCount: Int,
     variableCount: Int,

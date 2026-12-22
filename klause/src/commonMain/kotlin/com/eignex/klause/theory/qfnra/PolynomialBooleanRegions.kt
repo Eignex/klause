@@ -176,10 +176,10 @@ internal class PolynomialBooleanRegions(
         return true
     }
 
-    /** Whether the literal under [key] has the opposite value, so no exclusion holding it can be violated. */
+    // Whether the literal under key has the opposite value, so no exclusion holding it can be violated.
     private fun blocks(key: Int): Boolean = state.value(key ushr 1) == TRUE - (key and 1)
 
-    /** The next literal outside the watches that is not at its forbidden value, or -1. */
+    // The next literal outside the watches that is not at its forbidden value, or -1.
     private fun replacement(excluded: Exclusion): Int {
         for (candidate in 2 until excluded.nodes.size) {
             arithmetic.step()
