@@ -506,12 +506,21 @@ internal object Compiler {
         }
 
         private fun retainedDivMod(a: Int, b: Int, mod: Boolean): IntComb {
-            val relation = divModRelations.retain(a, b, domains[a], domains[b],
-                quotient = null, remainder = null,
-                freshInt = { domain -> newAuxVar(domain.min, domain.max) })
+            val relation = divModRelations.retain(
+                a,
+                b,
+                domains[a],
+                domains[b],
+                quotient = null,
+                remainder = null,
+                freshInt = { domain -> newAuxVar(domain.min, domain.max) },
+                requireQuotient = !mod,
+                freshBool = ::newBool,
+            )
             val start = factors.size
             factors.addAll(relation.factors)
-            classes.define(relation.quotient, start)
+            if (relation.quotient >= 0) classes.define(relation.quotient, start)
+            else classes.define(relation.remainder, start)
             return IntComb.Narrow(LinComb(mapOf((if (mod) relation.remainder else relation.quotient) to 1L), 0L))
         }
 

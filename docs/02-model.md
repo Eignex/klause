@@ -157,7 +157,13 @@ the factor and never enter `IntDomain`, the trail or the LP core.
 Frontends share outputs only for identical operands and convention. Schema,
 FlatZinc and XCSP3 compilation use a private `lowering.DivModRelationIndex`, keyed
 by dividend, divisor coordinate or constant, and convention. Additional outputs get
-equality aliases; the index is discarded before solving.
+equality aliases; the index is discarded before solving. When only the remainder is
+requested and `(Long.MIN_VALUE, -1)` lies in the operand domains, the index keeps a
+separate remainder-only entry (with quotient sentinel `-1`) so the unrepresentable
+`2^63` quotient does not rule out remainder `0`: constant `-1` pins the remainder to
+`0` directly, and variable divisors redirect `(Long.MIN_VALUE, -1)` to divisor `1`.
+A later quotient request for the same key upgrades to a full `DivMod` sharing the
+retained remainder.
 `theory.DivModEncoding` builds linear formulas for literal or fixed divisors and
 polynomial formulas for every sign case. Difference encoding is unsupported.
 [Local search](12-local-search.md#definitions-and-repairs) maintains

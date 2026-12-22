@@ -36,6 +36,7 @@ internal object IntFunctionLowering {
 
     class TruncDivMod(val quotient: Int, val remainder: Int, val factors: List<Factor>)
 
+    @Suppress("LongParameterList")
     fun truncatedDivMod(
         a: Int,
         b: Int,
@@ -44,8 +45,9 @@ internal object IntFunctionLowering {
         quotient: Int?,
         remainder: Int?,
         freshInt: (IntDomain) -> Int,
-        @Suppress("UNUSED_PARAMETER") freshBool: () -> Int,
+        freshBool: () -> Int,
         relations: com.eignex.klause.lowering.DivModRelationIndex,
+        requireQuotient: Boolean = quotient != null || remainder == null,
     ): TruncDivMod {
         val relation = relations.retain(
             a,
@@ -55,6 +57,8 @@ internal object IntFunctionLowering {
             quotient,
             remainder,
             freshInt,
+            requireQuotient = requireQuotient,
+            freshBool = freshBool,
         )
         return TruncDivMod(relation.quotient, relation.remainder, relation.factors)
     }

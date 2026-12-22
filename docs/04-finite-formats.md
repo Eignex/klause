@@ -247,7 +247,10 @@ membership keeps signed-word values.
 `int_div` and `int_mod` share truncating
 [DivMod](02-model.md#integer-division-relations) relations for identical operands,
 linking separately declared outputs by exact equalities. A divisor domain containing
-zero keeps its nonzero alternatives.
+zero keeps its nonzero alternatives. When only `int_mod` is posted and
+`(Long.MIN_VALUE, -1)` is in domain, lowering keeps a remainder-only entry without a
+representable quotient so remainder `0` remains feasible unless `int_div` also
+requests a quotient for the same operands.
 
 `all_different_int` and `alldifferent_except_0` retain native `AllDifferent`
 over signed-word domains. Half-reified integer comparisons (`int_*_imp`) and linear

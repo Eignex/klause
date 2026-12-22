@@ -65,6 +65,7 @@ internal fun Lowering.liftDivMod(num: IntExpr, den: IntExpr, returnRemainder: Bo
         freshInt = { d -> intVarOf(newAuxIntVar(d)) },
         freshBool = { newBoolVar() },
         relations = divModRelations,
+        requireQuotient = !returnRemainder,
     )
     factors += res.factors
     val resultId = if (returnRemainder) res.remainder else res.quotient
