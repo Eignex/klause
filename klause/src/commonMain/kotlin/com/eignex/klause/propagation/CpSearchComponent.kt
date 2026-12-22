@@ -395,12 +395,13 @@ class CpSearchComponent(
         recordNativeLevel(context.decisionLevel)
         // A cut fixpoint reports no conflict, so this node stands on factors that never fired: hand it back as
         // undecided for the traversal to retract. A refutation the fixpoint did reach holds, since an
-        // under-propagated state only under-tightens.
-        return if (result is ComponentResult.Consistent && session.fixpointCancelled) {
-            ComponentResult.Indeterminate
-        } else {
-            result
+        // under-propagated state only under-tightens, but a cancelled conflict analysis still asks the traversal
+        // to poll cancellation before pushing another chronological branch.
+        if (session.fixpointCancelled) {
+            if (result is ComponentResult.Consistent) return ComponentResult.Indeterminate
+            context.requestCancellationPoll()
         }
+        return result
     }
 
     private fun result(
@@ -664,7 +665,10 @@ class CpSearchComponent(
         if (nogood.isEmpty()) return ComponentResult.Conflict()
         return when (val result = session.addLearnedClause(Clause(nogood), lbd = nogood.size, permanent = true)) {
             is PropagationResult.Implied -> publish(result, context)
-            is PropagationResult.Unsat -> ComponentResult.Conflict()
+            is PropagationResult.Unsat -> {
+                if (session.fixpointCancelled) context.requestCancellationPoll()
+                ComponentResult.Conflict()
+            }
         }
     }
 
@@ -762,6 +766,7 @@ class CpSearchComponent(
 
                 is PropagationResult.Unsat -> {
                     cascadeConflictObserver?.invoke(result)
+                    if (this@CpSearchComponent.session.fixpointCancelled) session.requestCancellationPoll()
                     val next = mappedLearnedConstraint(
                         result.learnedClause as? ConflictAnalyzer.AnalysisResult.LearnedConstraint)
                     when {

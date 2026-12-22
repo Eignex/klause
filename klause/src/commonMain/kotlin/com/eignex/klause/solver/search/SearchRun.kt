@@ -276,7 +276,8 @@ class SearchRun internal constructor(
             }
         }
         while (true) {
-            if (cancellationPoller.due()) {
+            val pollDue = cancellationPoller.due()
+            if (session.consumeCancellationPollRequest() || pollDue) {
                 if (session.cancelled()) {
                     return lifecycle.onCancellation(session).toEvent(SearchComponentStop.Site.ExecutionControl)
                         ?: finish(SearchRunEvent.Indeterminate.Cancelled)
@@ -513,6 +514,11 @@ class SearchRun internal constructor(
             if (pauseBeforeDecision()) {
                 pendingAdvance = true
                 return Advance.Paused
+            }
+            if (unfinishedDecision == null && session.consumeCancellationPollRequest() && session.cancelled()) {
+                pendingAdvance = true
+                pendingCancellation = true
+                return Advance.Cancelled
             }
             val decision: SearchDecision
             var result: ComponentResult
