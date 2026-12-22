@@ -150,8 +150,10 @@ class DependentEqualitiesTest {
     }
 
     private fun tolerated(factors: List<Factor>) = realProblem(factors, integers = 3).withSourceSemantics(
-        SourceSemantics(SourceFormat.IR,
-            feasibilityTolerance = SourceTolerance(absolute = SemanticRational.of(BIG_ONE, bigIntOf(10_000_000)))).resolve(),
+        SourceSemantics(
+            SourceFormat.IR,
+            feasibilityTolerance = SourceTolerance(absolute = SemanticRational.of(BIG_ONE, bigIntOf(10_000_000))),
+        ).resolve(),
     )
 
     @Test
@@ -164,7 +166,8 @@ class DependentEqualitiesTest {
     @Test
     fun `a dependent real equality with integral data should be dropped under a positive tolerance`() {
         fun row(first: Int, second: Int, bound: Long) = exact(
-            intArrayOf(Term.ofRealVar(first), Term.ofRealVar(second)), listOf(BigFraction.ONE, BigFraction.ONE.negated()),
+            intArrayOf(Term.ofRealVar(first), Term.ofRealVar(second)),
+            listOf(BigFraction.ONE, BigFraction.ONE.negated()),
             BigFraction.ofLong(bound),
         )
         val outcome = dropped(tolerated(listOf(row(0, 1, 1), row(1, 2, 2), row(0, 2, 3))))
