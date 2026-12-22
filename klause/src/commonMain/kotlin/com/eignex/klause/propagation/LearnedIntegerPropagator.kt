@@ -21,6 +21,11 @@ internal class LearnedIntegerPropagator(
 ) : LearnedPropagator {
     // Admission owns this propagator, so its cache owner can unlink it without scanning other rows.
     internal var retentionSlot = -1
+    internal var directionRepresentative = false
+    internal var directionPrevious: LearnedIntegerPropagator? = null
+    internal var directionNext: LearnedIntegerPropagator? = null
+    internal var samePrevious: LearnedIntegerPropagator? = null
+    internal var sameNext: LearnedIntegerPropagator? = null
     internal var outsidePublicationSubtree = false
     private var fired = false
     override val boolVars: IntArray =

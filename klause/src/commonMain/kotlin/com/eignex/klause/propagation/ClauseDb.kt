@@ -184,7 +184,7 @@ internal fun PropagationState.addLearnedIntegerRow(row: IntegerConflictRow, lbd:
         work++
     }
     work += rows.admissionWork
-    rows.admit(propagator)
+    work += rows.admit(propagator)
     arithmeticLearningTrace?.stored(factor, "integer")
 
     val watches = propagator.initialIntEventWatches
@@ -338,7 +338,7 @@ internal fun PropagationState.forgetLearnedClauses(
             if (propagator is LearnedIntegerPropagator) {
                 val rows = checkNotNull(learned.integerRows)
                 work += rows.admissionWork
-                rows.admit(propagator)
+                work += rows.admit(propagator)
             }
             if (propagator is ClausePropagator && propagator.literals.size == 1) learned.units.add(baseFactorCount + w)
             work += learned.store.move(i, w)
