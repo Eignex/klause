@@ -40,11 +40,17 @@ internal class ArithmeticLearningBudget(
         val rightWords = integerWords(right)
         spend(leftWords * rightWords, 64 + (leftWords + rightWords) * 16)
     }
+
+    // The charge of [scalar] when both operands fit a word, for callers that hold them as words.
+    fun scalarWords() = spend(1, 96)
 }
 
 internal fun PropagationState.checkIntegerScalarWork(left: BigInt, right: BigInt = left) {
     spendIntegerWork(integerWords(left) * integerWords(right))
 }
+
+// The charge of [checkIntegerScalarWork] when both operands fit a word.
+internal fun PropagationState.checkIntegerWordScalarWork() = spendIntegerWork(1)
 
 internal fun PropagationState.checkIntegerComparisonWork(
     left: BigInt, right: BigInt, budget: ArithmeticLearningBudget?
