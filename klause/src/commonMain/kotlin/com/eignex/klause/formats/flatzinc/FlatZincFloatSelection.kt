@@ -1,7 +1,6 @@
 package com.eignex.klause.formats.flatzinc
 
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
-import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.LinearOp
 
@@ -16,12 +15,6 @@ internal fun FlatZincCompiler.emitFloatSelection(c: FznConstraint) {
     }
 
     factors.add(Element.real(idx, x.varId, arr))
-    val domain = intDomains[idx]
-    if (x.varId in finiteFloatChoices && domain.min == domain.max &&
-        domain.min in 1L..arr.size.toLong()
-    ) {
-        factors.add(Clause(intArrayOf(exactFloatValueLiteral(x.varId, arr[(domain.min - 1).toInt()]))))
-    }
 }
 
 internal fun FlatZincCompiler.emitRealMinMax(c: FznConstraint, max: Boolean) =

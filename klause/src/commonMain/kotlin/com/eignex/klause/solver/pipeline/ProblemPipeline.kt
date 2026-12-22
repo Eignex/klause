@@ -9,6 +9,7 @@ import com.eignex.klause.presolve.SourceRebuilds
 import com.eignex.klause.presolve.TransformationGuarantees
 import com.eignex.klause.presolve.closeOpenBounds
 import com.eignex.klause.presolve.linear.withAffineRealLinks
+import com.eignex.klause.presolve.linear.withFiniteFloatChoices
 import com.eignex.klause.presolve.linear.withIntegerRealImages
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.FactorProjectionProviders
@@ -291,8 +292,12 @@ private fun Problem.pipelineRouteObserved(
         OpenPresolveResult.Refuted -> return SourceProblemRoute.Refuted
         is OpenPresolveResult.Tightened -> bounded.spec.withProvedDomains(this)
     }
-    val linked = if (source != null && !numericalLp) boundedModel.withAffineRealLinks(boundsStop) else null
-    val routed = linked ?: boundedModel
+    val withChoices = boundedModel.withFiniteFloatChoices(boundsStop)
+    val base = withChoices ?: boundedModel
+    val linked = if (spatialSource == null && !numericalLp && (source != null || withChoices != null)) {
+        base.withAffineRealLinks(boundsStop)
+    } else null
+    val routed = linked ?: base
     if (spatialSource != null) {
         val plan = routed.preparePolynomialExecutionPlan(original = spatialSource, objective = objective,
             maximize = maximize, providers = providers, projections = selection.forEngineView(routed),
@@ -305,7 +310,7 @@ private fun Problem.pipelineRouteObserved(
     // Proved bounds decide whether a finite objective range exists, as they do for the finite lane itself.
     val exactObjective = if (routed === this) exactSourceObjective else
         routeLinearToTheory || routed.requiresExactObjectiveRoute(objective, preparationCancellation)
-    val projections = if (linked == null) selection.forEngineView(routed) else selection.forProblem(routed)
+    val projections = if (routed === boundedModel) selection.forEngineView(routed) else selection.forProblem(routed)
     val preserveLinearTheory = routePureRealToTheory && routed.semantics.effective.format == SourceFormat.SMTLIB
     val realCost = objective?.realCoefficientValues?.any { it != 0.0 } == true
     if (finiteIntegerRanges && !exactObjective && !numericalLp && !preserveLinearTheory) {

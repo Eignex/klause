@@ -200,10 +200,6 @@ internal fun FlatZincCompiler.emitFloatTimes(c: FznConstraint) {
     val aRef = resolveFloatVarOrConst(c.args[0])
     val bRef = resolveFloatVarOrConst(c.args[1])
     val cRef = resolveFloatVarOrConst(c.args[2])
-    if (aRef is FloatRef.Const && bRef is FloatRef.Const) {
-        emitFiniteFloatProduct(aRef, bRef, cRef)
-        return
-    }
     if ((aRef is FloatRef.Const) != (bRef is FloatRef.Const)) {
         val k = (aRef as? FloatRef.Const)?.value ?: (bRef as FloatRef.Const).value
         val xArg = if (aRef is FloatRef.Const) c.args[1] else c.args[0]
@@ -227,18 +223,14 @@ internal fun FlatZincCompiler.emitFloatTimes(c: FznConstraint) {
         )
         return
     }
-    // Only a direct int2float conversion names an integer operand. A scaling row, even at
-    // unit scale, admits its own slack before multiplication.
-    if (aRef is FloatRef.Var && bRef is FloatRef.Var && cRef is FloatRef.Var) {
-        val first = integerFloatSources[aRef.bk.varId]
-        val integer = first ?: integerFloatSources[bRef.bk.varId]
-        if (integer != null) {
-            val real = if (first != null) bRef else aRef
-            factors.add(Product.mixed(integer, real.bk.varId, cRef.bk.varId))
-            return
-        }
+    fun coordinate(ref: FloatRef): FloatCoordinate = when (ref) {
+        is FloatRef.Var -> ref.bk
+        is FloatRef.Const -> resolveFloatElement(
+            FznExpr.FloatLit(ref.value),
+            "__float_product_${floatVars.size}",
+        )
     }
-    emitFiniteFloatProduct(aRef, bRef, cRef)
+    factors.add(Product.real(coordinate(aRef).varId, coordinate(bRef).varId, coordinate(cRef).varId))
 }
 
 internal fun FlatZincCompiler.emitFloatAbs(c: FznConstraint) {

@@ -67,6 +67,13 @@ class Product private constructor(
             Term.ofRealVar(a), Term.ofRealVar(b), Term.ofRealVar(result),
             ProductChoices(operand, values, guards),
         )
+
+        internal fun real(
+            a: Int,
+            b: Int,
+            result: Int,
+            choices: ProductChoices,
+        ): Product = Product(Term.ofRealVar(a), Term.ofRealVar(b), Term.ofRealVar(result), choices)
     }
 
     /** First operand coordinate id (integer for [Kind.INTEGER] and [Kind.MIXED], real for [Kind.REAL]). */
@@ -177,16 +184,17 @@ class Product private constructor(
     }
 }
 
-internal class ProductChoices(val operand: Int, values: DoubleArray, guards: IntArray? = null) {
-    init {
-        require(values.all { it.isFinite() })
-        require(guards == null || (guards.size == values.size && guards.all { it >= 0 }))
-    }
+internal class ProductChoices private constructor(
+    val operand: Int,
+    private val captured: DoubleArray,
+    private val literals: IntArray?,
+    @Suppress("UNUSED_PARAMETER") preSorted: Boolean,
+) {
+    private constructor(operand: Int, normalized: Pair<DoubleArray, IntArray?>) :
+        this(operand, normalized.first, normalized.second, preSorted = true)
 
-    private val entries = values.indices.map { (if (values[it] == 0.0) 0.0 else values[it]) to guards?.get(it) }
-        .distinct().sortedWith(compareBy({ it.first }, { it.second }))
-    private val captured = DoubleArray(entries.size) { entries[it].first }
-    private val literals = guards?.let { IntArray(entries.size) { checkNotNull(entries[it].second) } }
+    constructor(operand: Int, values: DoubleArray, guards: IntArray? = null) :
+        this(operand, normalize(values, guards))
 
     val size: Int get() = captured.size
     val hasGuards: Boolean get() = literals != null
@@ -194,19 +202,53 @@ internal class ProductChoices(val operand: Int, values: DoubleArray, guards: Int
     fun valueAt(index: Int): Double = captured[index]
     fun literalAt(index: Int): Int = checkNotNull(literals)[index]
 
-    fun remap(mapping: VarRemap): ProductChoices = ProductChoices(
-        mapping.real(operand),
-        captured,
-        literals?.let { source -> IntArray(source.size) { mapping.lit(source[it]) } },
-    )
+    fun remap(mapping: VarRemap): ProductChoices = if (literals == null) {
+        ProductChoices(mapping.real(operand), captured, null, preSorted = true)
+    } else {
+        ProductChoices(
+            mapping.real(operand),
+            captured,
+            IntArray(literals.size) { mapping.lit(literals[it]) },
+            preSorted = true,
+        )
+    }
 
     fun nearest(value: Double): Double {
         if (!value.isFinite() || captured.isEmpty()) return Double.NaN
-        val found = entries.binarySearch { it.first.compareTo(value) }
-        if (found >= 0) return captured[found]
-        val next = -found - 1
-        if (next == 0) return captured.first()
-        if (next == captured.size) return captured.last()
-        return if (value - captured[next - 1] <= captured[next] - value) captured[next - 1] else captured[next]
+        var lo = 0
+        var hi = captured.size - 1
+        while (lo <= hi) {
+            val mid = (lo + hi) ushr 1
+            val current = captured[mid]
+            when {
+                current < value -> lo = mid + 1
+                current > value -> hi = mid - 1
+                else -> return current
+            }
+        }
+        if (lo == 0) return captured.first()
+        if (lo == captured.size) return captured.last()
+        return if (value - captured[lo - 1] <= captured[lo] - value) captured[lo - 1] else captured[lo]
+    }
+
+    companion object {
+        fun fromSortedDistinct(operand: Int, sortedValues: DoubleArray): ProductChoices {
+            for (index in sortedValues.indices) {
+                val value = sortedValues[index]
+                require(value.isFinite())
+                if (index > 0) require(sortedValues[index - 1] < value)
+            }
+            return ProductChoices(operand, sortedValues.copyOf(), null, preSorted = true)
+        }
+
+        private fun normalize(values: DoubleArray, guards: IntArray?): Pair<DoubleArray, IntArray?> {
+            require(values.all { it.isFinite() })
+            require(guards == null || (guards.size == values.size && guards.all { it >= 0 }))
+            val entries = values.indices.map { (if (values[it] == 0.0) 0.0 else values[it]) to guards?.get(it) }
+                .distinct().sortedWith(compareBy({ it.first }, { it.second }))
+            val captured = DoubleArray(entries.size) { entries[it].first }
+            val literals = guards?.let { IntArray(entries.size) { checkNotNull(entries[it].second) } }
+            return captured to literals
+        }
     }
 }

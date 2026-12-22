@@ -356,10 +356,11 @@ powers (`float_pow`), and the standard transcendental builtins (`float_sqrt`,
 `float_exp`, `float_ln`, `float_log2`, `float_log10`, `float_sin`, `float_cos`,
 `float_tan`, `float_asin`, `float_acos`, `float_atan`, `float_sinh`, `float_cosh`,
 `float_tanh`, `float_asinh`, `float_acosh`, `float_atanh`) as `RealFunction`
-factors routed to numerical spatial branch-and-bound. Finite float choices
-become `RealFiniteDomain` memberships, products with a finite operand keep
-real `Product` with the declared values, and
-unrestricted products go to [polynomial completion](19-nonlinear-arithmetic.md#polynomial-real-arithmetic). Linear
+factors routed to numerical spatial branch-and-bound. Parsing retains only the
+original relations; [route preparation](07-presolve.md#pipeline) infers finite
+float choices into `RealFiniteDomain` memberships and annotates real `Product`
+operands under its stop control, while unrestricted products go to
+[polynomial completion](19-nonlinear-arithmetic.md#polynomial-real-arithmetic). Linear
 consumers install alternatives privately; an LP relaxation alone never establishes
 membership or a product.
 
