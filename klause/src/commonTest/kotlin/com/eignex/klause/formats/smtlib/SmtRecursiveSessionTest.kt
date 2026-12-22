@@ -72,7 +72,7 @@ class SmtRecursiveSessionTest {
         val source = """
             (define-const seven Int 7)
             (define-const unused Int 8)
-            (define-fun-rec f ((x Int)) Int (ite true (ite (= x x) seven (f x)) (f x)))
+            (define-fun-rec f ((x Int)) Int (ite (= (f x) seven) (f x) seven))
             (assert (= (f 3) 7))
             (check-sat)
         """.trimIndent()
