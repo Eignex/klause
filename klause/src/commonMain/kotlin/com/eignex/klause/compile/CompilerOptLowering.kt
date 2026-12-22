@@ -34,7 +34,12 @@ import com.eignex.klause.model.Not
 import com.eignex.klause.model.Or
 import com.eignex.klause.model.SubcircuitExpr
 import com.eignex.util.arrays.emptyIntArray
+import com.eignex.util.numbers.bigIntOf
+import com.eignex.util.numbers.compareTo
+import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.subExact
+import com.eignex.util.numbers.times
+import com.eignex.util.numbers.toLongExact
 
 /*
  * Reified global constraints return `b ↔ φ` with φ's truth fixed by the source variables in both
@@ -98,18 +103,34 @@ private fun Lowering.witnessAllDifferent(terms: List<IntExpr>): Int? {
 private fun Lowering.witnessAllDifferentOpt(terms: List<IntExpr>, presentLits: IntArray): Int? {
     val n = terms.size
     if (n < ALL_DIFFERENT_WITNESS_MIN_ARITY) return null
-    var lo = Long.MAX_VALUE
-    var hi = Long.MIN_VALUE
-    for (t in terms) {
-        val d = domainOf(t)
-        if (d.min < lo) lo = d.min
-        if (d.max > hi) hi = d.max
-    }
     // Sentinels in [hi + 1, hi + n] are IntLit values, so the window must fit in Int.
-    if (hi > Int.MAX_VALUE - n.toLong() || lo < Int.MIN_VALUE.toLong()) return null
+    val window = affineWindow(terms, Int.MIN_VALUE.toLong(), Int.MAX_VALUE - n.toLong()) ?: return null
+    val lo = window.min
+    val hi = window.max
     val size = allDifferentWindowSize(lo, hi + n) ?: return null
     val ids = IntArray(n) { i -> presenceSubstituted(terms[i], presentLits[i], lo, hi + n, (hi + 1 + i).toInt()) }
     return reifyAllDifferentWitness(ids, lo, size) { min, max -> newIntVar(IntDomain(min, max)) }
+}
+
+// The hull of already lifted terms, or null when some term can leave [least, most].
+private fun Lowering.affineWindow(terms: List<IntExpr>, least: Long, most: Long): IntDomain? {
+    var lo = bigIntOf(most)
+    var hi = bigIntOf(least)
+    for (term in terms) {
+        val form = affine(term)
+        var termLo = bigIntOf(form.constant.toLong())
+        var termHi = termLo
+        for ((name, coefficient) in form.coeffs) {
+            val domain = intDomains[intVarOf(name)]
+            val c = bigIntOf(coefficient.toLong())
+            termLo += c * bigIntOf(if (coefficient > 0) domain.min else domain.max)
+            termHi += c * bigIntOf(if (coefficient > 0) domain.max else domain.min)
+        }
+        if (termLo < bigIntOf(least) || termHi > bigIntOf(most)) return null
+        if (termLo < lo) lo = termLo
+        if (termHi > hi) hi = termHi
+    }
+    return IntDomain(lo.toLongExact(), hi.toLongExact())
 }
 
 // Both directions are pinned: a free absent case would let two absent positions fake a duplicate.

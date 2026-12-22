@@ -323,21 +323,10 @@ internal fun Lowering.assertAllDifferentOpt(expr: AllDifferentOpt) {
     // Pairwise fallback: `(present_i ∧ present_j) → (x_i ≠ x_j)`.
     for (i in lifted.indices) {
         for (j in i + 1 until lifted.size) {
-            val ne = IntCompare(lifted[i], IntCmpOp.NE, lifted[j])
-            val guarded = Implies(
-                And(listOf(boolFromLit(presentLits[i]), boolFromLit(presentLits[j]))),
-                ne,
-            )
-            assertExpr(guarded)
+            val distinct = reifyIntCompare(IntCompare(lifted[i], IntCmpOp.NE, lifted[j]))
+            factors += Clause(intArrayOf(Lit.negate(presentLits[i]), Lit.negate(presentLits[j]), distinct))
         }
     }
-}
-
-private fun Lowering.boolFromLit(lit: Int): BoolExpr {
-    val v = Lit.variable(lit)
-    val name = idToBoolName[v]
-        ?: error("opt: unknown bool var id $v in presence lowering")
-    return BoolRef(name, negated = !Lit.isPositive(lit))
 }
 
 internal fun Lowering.assertCumulativeOpt(expr: CumulativeExprOpt) {
