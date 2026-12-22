@@ -277,4 +277,47 @@ class SmtLibBitVectorTest {
                 cancellation = cancellation)
         }
     }
+
+    @Test
+    fun `bitvector ite with false logarithmic guard should reject the then branch`() {
+        val parsed = admitSmt("(assert (= (ite (> (log 1.0) 0.0) #b1 #b0) #b1))")
+        val source = assertIs<TranscendentalProblem>(parsed.source.originalSource)
+
+        assertIs<OpenTheoryResult.Unsat>(
+            OpenTheoryPipeline.execute(source.pipelineRequest(), engine = FiniteEngine.BACKTRACK).result,
+        )
+    }
+
+    @Test
+    fun `bitvector ite with false logarithmic guard should satisfy the else branch`() {
+        val parsed = admitSmt("(assert (= (ite (> (log 1.0) 0.0) #b1 #b0) #b0))")
+        val source = assertIs<TranscendentalProblem>(parsed.source.originalSource)
+
+        assertIs<OpenTheoryResult.Sat>(
+            OpenTheoryPipeline.execute(source.pipelineRequest(), engine = FiniteEngine.BACKTRACK).result,
+        )
+    }
+
+    @Test
+    fun `inactive outer ite branch should guard nested bitvector ite logarithmic condition`() {
+        val parsed = admitSmt(
+            "(declare-const x Real) (assert (= x 0.0)) " +
+                "(assert (= (ite (> x 0.0) (ite (> (log x) 0.0) #b1 #b0) #b1) #b1))",
+        )
+        val source = assertIs<TranscendentalProblem>(parsed.source.originalSource)
+
+        assertIs<OpenTheoryResult.Sat>(
+            OpenTheoryPipeline.execute(source.pipelineRequest(), engine = FiniteEngine.BACKTRACK).result,
+        )
+    }
+
+    @Test
+    fun `int to bitvector conversion with logarithmic argument should enforce its value`() {
+        val parsed = admitSmt("(assert (= ((_ int2bv 1) (to_int (log 1.0))) #b1))")
+        val source = assertIs<TranscendentalProblem>(parsed.source.originalSource)
+
+        assertIs<OpenTheoryResult.Unsat>(
+            OpenTheoryPipeline.execute(source.pipelineRequest(), engine = FiniteEngine.BACKTRACK).result,
+        )
+    }
 }
