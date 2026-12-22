@@ -61,12 +61,15 @@ a real range can rule out a whole family of integer choices. Real variables that
 only linearly are never split, because the LP already handles them.
 
 In numerical mode, range computations round outward, so that rounding widens a box and
-never cuts a solution from it. Envelopes and LPs are in floating point, and a solution
-counts when the source model accepts it within its tolerance. There are two situations
-where the search gets stuck. A box can become so small that splitting it means nothing at
-the given precision, or a variable can have no finite bound and nothing can be found to
-supply one. Such a box is marked unresolved. The solver can still report the best solution
-it has, but it will not claim that the solution is optimal or that none exists.
+never cuts a solution from it. Envelopes and LPs are in floating point, where rounding can
+make a box look empty when it is not. The LP's claim is therefore checked against the
+envelopes, also in floating point, before the box is closed. If the check fails, the box
+stays open and is split. A solution counts when the source model accepts it within its
+tolerance. There are two situations where the search gets stuck. A box can become so small
+that splitting it means nothing at the given precision, or a variable can have no finite
+bound and nothing can be found to supply one. Such a box is marked unresolved. The solver
+can still report the best solution it has, but it will not claim that the solution is
+optimal or that none exists.
 
 Exact mode uses the same machinery with rational enclosures and certified LPs. For
 polynomials it is mainly a fast filter in front of the complete method below. For

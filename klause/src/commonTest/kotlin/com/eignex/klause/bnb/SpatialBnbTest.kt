@@ -1,5 +1,6 @@
 package com.eignex.klause.bnb
 
+import com.eignex.klause.arithmetic.nonlinear.NonlinearFunctionTable
 import com.eignex.klause.arithmetic.nonlinear.NonlinearOperator
 import com.eignex.klause.arithmetic.nonlinear.RealBox
 import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
@@ -209,6 +210,50 @@ class SpatialBnbTest {
             val terminal = engine.run(ExecutionControl.Never)
             assertIs<BnbTerminal.Stopped>(terminal)
             assertTrue(engine.stats.unresolvedLeaves > 0L)
+        }
+    }
+
+    @Test
+    fun `node relaxation of a wide product chain does not refute a box holding a root`() {
+        // (x + 1)(x + 2)...(x + 12) + 2^-23 x^11 is negative at x = -12 and positive at x = -30.
+        val columns = ArrayList<SpatialColumnSpec>()
+        val rows = ArrayList<SpatialLinearRow>()
+        val ops = ArrayList<SpatialOpNode>()
+        fun column(box: RealBox): Int {
+            columns.add(SpatialColumnSpec("c${columns.size}", BnbColumnKind.REAL, box.lower, box.upper))
+            return columns.lastIndex
+        }
+        fun product(left: Int, right: Int): Int {
+            val factors = listOf(columns[left].numericalBox(), columns[right].numericalBox())
+            val result = column(NonlinearFunctionTable.forwardNumerical(NonlinearOperator.Product, factors) {})
+            ops.add(SpatialOpNode(ops.size, NonlinearOperator.Product, intArrayOf(left, right), result))
+            return result
+        }
+        val x = column(RealBox(-30.0, 10.0))
+        val factors = (1..12).map { shift ->
+            column(RealBox(-30.0 + shift, 10.0 + shift)).also { factor ->
+                val offset = -shift.toDouble()
+                rows.add(
+                    SpatialLinearRow(intArrayOf(x, factor), doubleArrayOf(1.0, -1.0), lower = offset, upper = offset),
+                )
+            }
+        }
+        val chain = factors.reduce(::product)
+        val power = List(11) { x }.reduce(::product)
+        val coefficients = doubleArrayOf(1.0, 1.0 / (1 shl 23))
+        rows.add(SpatialLinearRow(intArrayOf(chain, power), coefficients, lower = 0.0, upper = 0.0))
+        val graph = SpatialExpressionGraph(
+            columns = columns,
+            linearRows = rows,
+            ops = ops,
+            objective = SpatialObjective(DoubleArray(columns.size) { if (it == x) 1.0 else 0.0 }),
+        )
+        val config = SpatialBnbConfig(feasibilityTolerance = 1e-6, operatorResidualAbsTol = 1e-6)
+        val rejecting = SpatialWitnessChecker { _, _, _ -> SpatialWitnessOutcome.Rejected }
+
+        requireNotNull(SpatialBnbAdapter.open(graph, config, rejecting)).use { adapter ->
+            val terminal = BnbEngine(adapter).runSlice(ExecutionControl.Never, sliceNodes = 2L)
+            assertFalse(terminal is BnbTerminal.Infeasible)
         }
     }
 
