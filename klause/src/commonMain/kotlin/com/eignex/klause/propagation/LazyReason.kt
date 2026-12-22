@@ -308,7 +308,7 @@ internal fun PropagationState.boundLiteral(v: Int, lower: Boolean, need: Long, a
 }
 
 // Only a level decided on `v` itself can make the move a decision, so only then is the move's reason built.
-private fun PropagationState.liftableAt(v: Int, lower: Boolean, bound: Long, atLevel: Int): Boolean {
+internal fun PropagationState.liftableAt(v: Int, lower: Boolean, bound: Long, atLevel: Int): Boolean {
     val level = boundEstablishmentLevel(v, bound, lower) ?: return false
     if (level < atLevel) return true
     val decisions = levelToDecisionVar
