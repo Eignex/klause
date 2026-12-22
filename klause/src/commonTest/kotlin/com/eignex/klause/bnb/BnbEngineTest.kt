@@ -6,8 +6,10 @@ import com.eignex.klause.formats.mps.Mps
 import com.eignex.klause.formats.mps.toLinearSourceProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.ProblemSettings
+import com.eignex.klause.ir.Term
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpEmphasis
 import com.eignex.klause.lp.cut.ModelCutSeparator
@@ -25,6 +27,7 @@ import com.eignex.klause.lp.engine.LpFloatTermination
 import com.eignex.klause.lp.engine.LpScopedRow
 import com.eignex.klause.lp.engine.LpScopedSolver
 import com.eignex.klause.lp.engine.LpSolveContext
+import com.eignex.klause.portfolio.isLinearBnbModel
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.pipeline.ExecutionOperation
@@ -193,6 +196,84 @@ class BnbEngineTest {
                 }
             }
         }
+    }
+
+    private fun conditional(activatorLit: Int, relation: LinearOp, bound: Long): Linear = Linear.exact(
+        intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ONE), relation, BigFraction.ofLong(bound),
+        reification = if (activatorLit == Lit.NONE) Linear.Reification.NONE else Linear.Reification.IMPLIED,
+        activatorLit = activatorLit,
+    )
+
+    private fun bnbOptimum(problem: Problem, objective: LinearObjective, numerical: Boolean): MinimizeResult.Optimal {
+        val config = LpConfig(LpEmphasis.DEFAULT)
+        return FiniteBnbSearch(
+            problem = problem.bake(),
+            objective = objective,
+            params = BacktrackParams(randomSeed = 0L, lpConfig = config),
+            lpConfig = config,
+            solveContext = LpSolveContext.finite(numerical),
+            readExternalBound = { Double.POSITIVE_INFINITY },
+        ).use { search ->
+            val optimum = assertIs<MinimizeResult.Optimal>(
+                search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {},
+            )
+            assertTrue((optimum.stats.search.learning["bnbNodes"] ?: 0L) >= 1L)
+            optimum
+        }
+    }
+
+    @Test
+    fun `conditional rows of unbounded activity bind on the branch that fixes their Boolean`() {
+        // Maximize 10a + x over x >= 1 with a -> x <= 5 and not a -> x <= 8. The root relaxation is unbounded.
+        val problem = Problem(
+            numBoolVars = 1, numIntVars = 0, intDomains = emptyArray(),
+            factors = arrayOf(
+                conditional(Lit.NONE, LinearOp.GE, 1),
+                conditional(Lit.make(0, true), LinearOp.LE, 5),
+                conditional(Lit.make(0, false), LinearOp.LE, 8),
+            ),
+            numRealVars = 1, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
+        )
+        val objective = LinearObjective(boolWeights = longArrayOf(-10L), realCoefficients = doubleArrayOf(-1.0))
+        for (numerical in listOf(true, false)) {
+            val optimum = bnbOptimum(problem, objective, numerical)
+            assertEquals(-15.0, optimum.objective, 1e-6)
+            assertEquals(5.0, optimum.assignment.approximateRealValue(0), 1e-6)
+        }
+    }
+
+    @Test
+    fun `a disequality splits into its two sides`() {
+        val terms = intArrayOf(0, 1)
+        val problem = Problem(
+            numBoolVars = 1, numIntVars = 2, intDomains = Array(2) { IntDomain(0, 9) },
+            factors = arrayOf(
+                Linear(intArrayOf(1, 1), terms, LinearOp.GE, 3),
+                Linear(intArrayOf(1, 1), terms, LinearOp.NE, 3),
+                Linear.reified(0, intArrayOf(1, 1), terms, LinearOp.EQ, 4),
+            ),
+        )
+        // Reaching the total 4 costs the Boolean, which outweighs the step to 5.
+        val objective = LinearObjective(boolWeights = longArrayOf(3L), intCoefficients = longArrayOf(2L, 2L))
+        for (numerical in listOf(true, false)) {
+            val optimum = bnbOptimum(problem, objective, numerical)
+            assertEquals(10.0, optimum.objective, 1e-6)
+            assertEquals(5L, optimum.assignment.ints.sum())
+        }
+    }
+
+    @Test
+    fun `the engine serves conditional rows and integer disequalities but no open real side`() {
+        fun model(factor: Linear) = Problem(
+            numBoolVars = 1, numIntVars = 1, intDomains = arrayOf(IntDomain(0, 9)), factors = arrayOf(factor),
+            numRealVars = 1, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(9.0),
+        )
+        val guard = Lit.make(0, true)
+
+        assertTrue(isLinearBnbModel(model(conditional(guard, LinearOp.LE, 5))))
+        assertTrue(isLinearBnbModel(model(Linear.implied(guard, longArrayOf(1), intArrayOf(0), LinearOp.LE, 5))))
+        assertTrue(isLinearBnbModel(model(Linear(longArrayOf(1), intArrayOf(0), LinearOp.NE, 5))))
+        assertFalse(isLinearBnbModel(model(conditional(guard, LinearOp.NE, 5))))
     }
 
     @Test

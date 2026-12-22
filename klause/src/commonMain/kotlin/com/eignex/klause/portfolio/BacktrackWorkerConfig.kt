@@ -469,14 +469,20 @@ internal class BacktrackWorkerConfig(
     }
 }
 
-// Pure linear and Boolean-linear models are represented completely by the LP relaxation, so B&B
-// branches on LP fractionality without needing CDCL learning over non-linear CP globals.
-private fun isLinearBnbModel(problem: Problem): Boolean = problem.factors.all { factor ->
+// Linear and Boolean-linear models are represented completely by the node LPs once conditional rows bind and
+// disequalities split, so B&B branches without needing CDCL learning over non-linear CP globals.
+internal fun isLinearBnbModel(problem: Problem): Boolean = problem.factors.all { factor ->
     when (factor) {
-        is Linear -> factor.singleOp != LinearOp.NE && !factor.isImplied && !factor.isEquivalent
+        is Linear -> factor.realVars.isEmpty() || factor.hasClosedRows
         else -> factor.linearForm is LinearForm.Conjunction
     }
 }
+
+// A strict row or a disequality over a real has an open side, whose optimum the node LP cannot attain.
+private val Linear.hasClosedRows: Boolean
+    get() = (guardedForm ?: linearForm)?.rows.orEmpty().none {
+        it.strict || it.relation == LinearOp.NE || (isEquivalent && it.relation == LinearOp.EQ)
+    }
 
 // Whether this arm runs a cut separator, the only source of cuts it publishes: the plan's own cut or circuit
 // rounds, or a config whose emphasis and overrides admit them for the relaxation to switch on.
