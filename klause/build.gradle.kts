@@ -33,28 +33,9 @@ eignexPublish {
     dokkaSourceLinkRef.set("main")
 }
 
-// Klause is published for the JVM and the Kotlin/Native compute hosts it ships a CLI for; those are
-// the platforms where a solver's startup time and thread use are the point. JavaScript, Wasm, Windows
-// Native and Apple mobile are not published.
-//
-// Default is host-only (jvm + linuxX64): the targets whose tests run on the linux runner, so
-// local build/check and CI use the same target set. The release builds every target via -Ptargets.full.
-val fullTargets = providers.gradleProperty("targets.full").isPresent
-val hostTarget = org.jetbrains.kotlin.konan.target.HostManager.hostOrNull
-
 val skemaPin = "0.4.1-ci.50741204791.1-20261221.061428-1"
 
 kotlin {
-    jvm()
-    if (fullTargets || hostTarget != null) {
-        linuxX64()
-    }
-    if (fullTargets || hostTarget == org.jetbrains.kotlin.konan.target.KonanTarget.LINUX_ARM64) {
-        linuxArm64()
-    }
-    if (fullTargets || hostTarget == org.jetbrains.kotlin.konan.target.KonanTarget.MACOS_ARM64) {
-        macosArm64()
-    }
     applyDefaultHierarchyTemplate()
 
     sourceSets {
@@ -81,10 +62,11 @@ kotlin {
 val lpProfileSources = kotlin.sourceSets.create("lpProfile") {
     kotlin.srcDir(rootProject.file("klause-bench/src/lpProfileMain/kotlin"))
 }
+val hasLinuxX64 = "linuxX64" in kotlin.targets.names
 kotlin.targets.withType<org.jetbrains.kotlin.gradle.targets.jvm.KotlinJvmTarget>().configureEach {
     val main = compilations.getByName("main")
     main.compileTaskProvider.configure {
-        if (fullTargets || hostTarget != null) {
+        if (hasLinuxX64) {
             mustRunAfter("linkLpProfileReleaseExecutableLinuxX64")
         }
     }
