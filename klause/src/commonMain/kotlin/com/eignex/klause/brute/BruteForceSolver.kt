@@ -9,6 +9,8 @@ import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.Solver
 import com.eignex.klause.solver.SolverParams
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.objective.Objective
+import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.withSourceSemantics
@@ -74,12 +76,25 @@ class BruteForceSolver(override val problem: BakedProblem) :
      * Lowest-objective assignment found within the step cap: the exact minimum when the walk exhausts the
      * space, otherwise the best seen.
      */
-    override fun minimize(objective: LinearObjective, params: BruteForceParams): MinimizeResult {
+    override fun minimize(objective: LinearObjective, params: BruteForceParams): MinimizeResult =
+        minimizeScored(objective, params)
+
+    /**
+     * Lowest-scoring assignment [objective] admits within the step cap: the minimum over admitted points when
+     * the walk exhausts the space, otherwise the best seen. An exhausted walk whose feasible points are all
+     * rejected returns [MinimizeResult.Unknown] with [TerminationReason.SearchExhausted].
+     */
+    fun minimize(objective: Objective, params: BruteForceParams): MinimizeResult = minimizeScored(objective, params)
+
+    private fun minimizeScored(objective: Objective, params: BruteForceParams): MinimizeResult {
+        val scorer = ObjectiveScorer(objective)
         var bestObj = Double.POSITIVE_INFINITY
         var best: Sample? = null
+        var feasible = false
         val budget = StepBudget(params.effectiveStepCap)
         for (s in walkWithBudget(params, budget)) {
-            val obj = objective.evaluate(s)
+            feasible = true
+            val obj = scorer.incumbentScore(s) ?: continue
             if (obj < bestObj) {
                 bestObj = obj
                 best = s
@@ -89,6 +104,8 @@ class BruteForceSolver(override val problem: BakedProblem) :
         return when {
             best != null && exhausted -> MinimizeResult.Optimal(best, bestObj)
             best != null -> MinimizeResult.BestFound(best, bestObj, TerminationReason.BudgetExhausted)
+            // Feasible points exist, so the model is not refuted; none of them may be reported.
+            exhausted && feasible -> MinimizeResult.Unknown(TerminationReason.SearchExhausted)
             exhausted -> MinimizeResult.Infeasible()
             else -> MinimizeResult.Unknown(TerminationReason.BudgetExhausted)
         }.withSourceSemantics(problem.semantics)

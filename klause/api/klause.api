@@ -778,6 +778,7 @@ public final class com/eignex/klause/brute/BruteForceSolver : com/eignex/klause/
 	public synthetic fun improvements (Lcom/eignex/klause/solver/objective/LinearObjective;Lcom/eignex/klause/solver/SolverParams;)Lkotlin/sequences/Sequence;
 	public fun minimize (Lcom/eignex/klause/solver/objective/LinearObjective;Lcom/eignex/klause/brute/BruteForceParams;)Lcom/eignex/klause/solver/result/MinimizeResult;
 	public synthetic fun minimize (Lcom/eignex/klause/solver/objective/LinearObjective;Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/solver/result/MinimizeResult;
+	public final fun minimize (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/brute/BruteForceParams;)Lcom/eignex/klause/solver/result/MinimizeResult;
 	public fun openEnumerate (Lcom/eignex/klause/brute/BruteForceParams;)Lcom/eignex/klause/solver/SearchStream;
 	public synthetic fun openEnumerate (Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/solver/SearchStream;
 	public fun openExactCount (Lcom/eignex/klause/count/ExactCountConfig;)Lcom/eignex/klause/solver/SearchStream;
@@ -12445,6 +12446,14 @@ public final class com/eignex/klause/solver/objective/ObjectivesKt {
 public final class com/eignex/klause/solver/objective/OptimalityGap {
 	public fun <init> (Lcom/eignex/klause/ir/OptimalityTolerance;Lcom/eignex/util/numbers/BigFraction;Lcom/eignex/util/numbers/BigFraction;Z)V
 	public synthetic fun <init> (Lcom/eignex/klause/ir/OptimalityTolerance;Lcom/eignex/util/numbers/BigFraction;Lcom/eignex/util/numbers/BigFraction;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+}
+
+public abstract interface class com/eignex/klause/solver/objective/SelectiveObjective : com/eignex/klause/solver/objective/Objective {
+	public abstract fun admits (Lcom/eignex/klause/solver/Sample;)Z
+}
+
+public final class com/eignex/klause/solver/objective/SelectiveObjective$DefaultImpls {
+	public static fun evaluate (Lcom/eignex/klause/solver/objective/SelectiveObjective;Lcom/eignex/klause/solver/Assignment;)D
 }
 
 public final class com/eignex/klause/solver/objective/SingleIntObjective {
