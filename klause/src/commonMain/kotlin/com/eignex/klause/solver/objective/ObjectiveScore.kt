@@ -10,10 +10,10 @@ internal class ObjectiveScore private constructor(val value: Double, val exact: 
 
     // Least double no lower than this score, infinite when it lies above every finite one: the cutoff a consumer of
     // doubles may prune against without losing a point below the score.
-    val upperValue: Double get() = exact?.ceilingDouble()?.coerceAtLeast(-Double.MAX_VALUE) ?: value
+    val upperValue: Double get() = exact?.ceilingDouble() ?: value
 
     // Greatest double no higher than this score, which stays a proved bound wherever the score is one.
-    val lowerValue: Double get() = exact?.floorDouble()?.coerceAtMost(Double.MAX_VALUE) ?: value
+    val lowerValue: Double get() = exact?.floorDouble() ?: value
 
     override fun compareTo(other: ObjectiveScore): Int {
         val left = exact

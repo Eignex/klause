@@ -33,8 +33,10 @@ import com.eignex.klause.solver.objective.numericalSemantics
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
+import com.eignex.util.numbers.shl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -243,6 +245,20 @@ class ResumableScoredMinimizeTest : RuntimeInitializedTest() {
         val optimal = assertIs<MinimizeResult.Optimal>(result)
         assertEquals(objective.exact(3L), optimal.exactObjective)
         assertEquals(objective.exact(0L).toDouble(), optimal.gapBound)
+    }
+
+    @Test
+    fun `a gap bound past the finite doubles should stay below the exact objective`() {
+        val problem = Problem(0, 1, arrayOf(IntDomain(0, 3)), emptyArray()).bake()
+        val gap = OptimalityGap(OptimalityTolerance(SemanticRational.of(bigIntOf(5))))
+        val objective = object : WideScore(base = BIG_ONE shl 2_000) {
+            override fun exactLowerBound(box: ObjectiveBox): BigFraction = exact(box.intLowerBound(0))
+        }
+
+        val result = BacktrackSolver(problem).minimize(objective,
+            inOrder.copy(valueSelector = IndomainMax, optimalityGap = gap))
+
+        assertEquals(Double.MAX_VALUE, assertIs<MinimizeResult.Optimal>(result).gapBound)
     }
 
     @Test

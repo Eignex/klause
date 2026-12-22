@@ -84,9 +84,9 @@ internal class ScoredObjectiveGuide(
         if (scorer.exact && committed) refusedRevision = state.assignmentRevision
     }
 
-    // Whether the committed assignment, graded as this score, is worth completing as the next incumbent. A guide may tie
-    // or misorder points their exact scores tell apart, so one it ranks no better is asked for its exact score, before
-    // its constraints are checked again.
+    // Whether the committed assignment, graded as this score, is worth completing as the next incumbent. A guide may
+    // tie or misorder points their exact scores tell apart, so one it ranks no better is asked for its exact score,
+    // before its constraints are checked again.
     fun mayImprove(score: Double): Boolean {
         if (isRefused()) return false
         if (score < incumbentGuide) return true
