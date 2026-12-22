@@ -14,6 +14,12 @@ internal class LiteralChannelRepair(
 
     fun proposePredicate(indicator: Int, desired: Boolean): Int = proposePredicate(indicator, desired, 0, limit)
 
+    internal fun proposeNestedPredicate(indicator: Int, desired: Boolean, depth: Int, remaining: Int): Int =
+        proposePredicate(indicator, desired, depth, remaining)
+
+    internal fun proposeIntInput(variable: Int, target: Long, depth: Int, remaining: Int): Int =
+        input(variable, target, depth, remaining)
+
     private fun propose(variable: Int, target: Long, depth: Int, remaining: Int): Int {
         if (depth >= MAX_DEPTH || remaining <= 0 || target !in 0L..1L ||
             target !in state.rootDomains[variable] || !sink.allowsDefinedInt(variable)
@@ -48,7 +54,12 @@ internal class LiteralChannelRepair(
             sink.addBoolFlip(source)
             return sink.size - before
         }
-        val predicate = network.unaryPredicate(b) ?: return 0
+        val predicate = network.unaryPredicate(b)
+        if (predicate == null) {
+            val writerIdx = network.boolWriter(b)
+            if (writerIdx < 0) return 0
+            return BooleanDefinitionRepair(state, sink, this).propose(network.node(writerIdx), desired, depth, remaining)
+        }
         val domain = state.rootDomains[predicate.input]
         val equality = (predicate.op == LinearOp.EQ && desired) || (predicate.op == LinearOp.NE && !desired)
         if (equality) {

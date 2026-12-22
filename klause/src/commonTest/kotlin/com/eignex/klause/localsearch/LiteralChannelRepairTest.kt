@@ -5,6 +5,7 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.BoolFoldDefinition
+import com.eignex.klause.ir.DefinitionHint
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -547,5 +548,104 @@ class LiteralChannelRepairTest {
             assertTrue(state.moveSink.list.isEmpty())
             assertEquals(0L, state.cost)
         }
+    }
+
+    @Test
+    fun `multi-input conjunction fold over comparison predicates should propose a joint repair compound`() {
+        // b0 <=> (x0 = x2), b1 <=> (x1 = x3), b2 <=> (op = 1), b3 <=> (b0 /\ b1 /\ b2); clause demands b3.
+        val problem = Problem(
+            numBoolVars = 4,
+            numIntVars = 5,
+            intDomains = arrayOf(
+                IntDomain(1, 3), IntDomain(1, 3), IntDomain(1, 3), IntDomain(1, 3), IntDomain(0, 2),
+            ),
+            factors = arrayOf<Factor>(Clause(intArrayOf(Lit.make(3, true)))),
+        )
+        val hints = listOf(
+            DefinitionHint.Comparison(
+                output = 0,
+                coefficients = longArrayOf(1, -1),
+                inputs = arrayOf<DefinitionHint.Operand>(
+                    DefinitionHint.Operand.Variable(0), DefinitionHint.Operand.Variable(2),
+                ),
+                relation = LinearOp.EQ,
+                bound = 0,
+            ),
+            DefinitionHint.Comparison(
+                output = 1,
+                coefficients = longArrayOf(1, -1),
+                inputs = arrayOf<DefinitionHint.Operand>(
+                    DefinitionHint.Operand.Variable(1), DefinitionHint.Operand.Variable(3),
+                ),
+                relation = LinearOp.EQ,
+                bound = 0,
+            ),
+            DefinitionHint.Comparison(
+                output = 2,
+                coefficients = longArrayOf(1),
+                inputs = arrayOf<DefinitionHint.Operand>(DefinitionHint.Operand.Variable(4)),
+                relation = LinearOp.EQ,
+                bound = 1,
+            ),
+            DefinitionHint.Fold(
+                BoolFoldDefinition(3, intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true)), isAnd = true),
+            ),
+        )
+        val sweep = assertNotNull(DefinitionalSweep.fromSource(problem, hints))
+        val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
+        state.invariants = sweep.network(5, 4)
+        state.assignment.setInt(0, 1)
+        state.assignment.setInt(1, 2)
+        state.assignment.setInt(2, 2)
+        state.assignment.setInt(3, 3)
+        state.assignment.setInt(4, 0)
+        sweep.sweep(state.assignment, state.rootDomains)
+        state.recompute()
+        assertEquals(1L, state.cost)
+
+        state.factors[0].proposeRepairMoves(state, 0, state.moveSink)
+        val moves = state.moveSink.list
+        assertTrue(moves.isNotEmpty())
+        val move = moves.first()
+        val predicted = state.netDelta(move)
+        state.apply(move)
+
+        assertEquals(-1L, predicted)
+        assertEquals(0L, state.cost)
+        assertTrue(state.assignment.boolValue(3))
+        assertEquals(state.assignment.intValue(0), state.assignment.intValue(2))
+        assertEquals(state.assignment.intValue(1), state.assignment.intValue(3))
+        assertEquals(1L, state.assignment.intValue(4))
+    }
+
+    @Test
+    fun `multi-input Boolean fold single-witness direction should repair a single input`() {
+        // b2 <=> (b0 \/ b1); clause demands b2.
+        val problem = Problem(
+            numBoolVars = 3,
+            numIntVars = 0,
+            intDomains = emptyArray(),
+            factors = arrayOf<Factor>(Clause(intArrayOf(Lit.make(2, true)))),
+        )
+        val sweep = assertNotNull(
+            DefinitionalSweep.infer(
+                problem,
+                boolFolds = listOf(
+                    BoolFoldDefinition(2, intArrayOf(Lit.make(0, true), Lit.make(1, true)), isAnd = false),
+                ),
+            ),
+        )
+        val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
+        state.invariants = sweep.network(0, 3)
+        sweep.sweep(state.assignment, state.rootDomains)
+        state.recompute()
+        assertEquals(1L, state.cost)
+
+        state.factors[0].proposeRepairMoves(state, 0, state.moveSink)
+        val move = state.moveSink.list.first()
+        state.apply(move)
+
+        assertEquals(0L, state.cost)
+        assertTrue(state.assignment.boolValue(2))
     }
 }
