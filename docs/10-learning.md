@@ -404,19 +404,20 @@ a bound conflict of that equality is arithmetic; Element support explanations re
 clause reasons and cannot supply a numerical endpoint reason. Repeated cells keep
 their selected index guard, and a result alias supplies no arithmetic row.
 
-Each resolution step first divides the reason by its pivot coefficient, with the
-division rule pseudo-Boolean learning uses, over distances from the declared box
-endpoint that maximizes the activity. A term the divisor does not divide is weakened
-by its remainder or rounded up, whichever keeps more violation on the live box, so
-the pivot coefficient becomes one and the conflict side enters the sum unscaled.
-Learned coefficients then stay near the conflict's instead of multiplying at every
-step. When the divided sum no longer conflicts, the step falls back to the exact
-opposite-sign combination, which scales both rows to cancel the pivot. Combinations use
-exact coefficients, activity and gcd normalization with downward rounding. Saturation
-and scaled mixed-integer rounding derive valid rows from declared box endpoints,
-preserving conflict under the live bounds before admission. Checked-word kernels use
-arbitrary precision when necessary. An asserting row whose activity over the root
-domains leaves the signed-word kernel of retained rows is declined, and the conflict
+Each resolution step keeps the exact opposite-sign combination, which scales both rows
+to cancel the pivot, while its activity over the root domains stays within the
+signed-word kernel of retained rows. Past that, scaling would multiply the conflict
+side's coefficients again at every step, so the step divides the reason by its pivot
+coefficient instead, with the division rule pseudo-Boolean learning uses, over
+distances from the declared box endpoint that maximizes the activity. A term the
+divisor does not divide is weakened by its remainder or rounded up, whichever keeps
+more violation on the live box, so the pivot coefficient becomes one and the conflict
+side enters the sum unscaled. When the divided sum no longer conflicts, the step keeps
+the exact combination. Combinations use exact coefficients, activity and gcd
+normalization with downward rounding. Saturation and scaled mixed-integer rounding
+derive valid rows from declared box endpoints, preserving conflict under the live
+bounds before admission. Checked-word kernels use arbitrary precision when necessary.
+An asserting row whose activity leaves the word kernel is declined, and the conflict
 keeps its clause.
 
 Endpoint discovery considers historical arithmetic sources and their guard

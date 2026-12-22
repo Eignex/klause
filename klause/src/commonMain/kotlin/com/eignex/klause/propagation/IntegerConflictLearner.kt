@@ -121,10 +121,7 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
                 continue
             }
             // Rows beyond the word kernel propagate in exact arithmetic at every wake; the clause keeps the conflict.
-            val compact = row.compactCoefficients()
-            if (compact == null || !row.wordActivityFits(compact, state, budget)) {
-                return decline(IntegerLearningDecline.Wide)
-            }
+            if (!row.fitsWordKernel(state, budget)) return decline(IntegerLearningDecline.Wide)
             val metadataSize = row.variables.size.toLong() + fallback.decisionLevels.size
             budget.spend(work = metadataSize * (Long.SIZE_BITS - metadataSize.countLeadingZeroBits()),
                 bytes = metadataSize * 40)
@@ -335,26 +332,29 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
                 domain.min, domain.max, marker[2].toLong())
             return endpointDecline(IntegerEndpointDecline.RawEndpoint)
         }
+        val exact = row.resolveConflict(sourceRow, variable, state, budget, liveExcess) ?: run {
+            state.arithmeticLearningTrace?.record("integer.endpoint-decline.combination-shape-or-guard")
+            return endpointDecline(IntegerEndpointDecline.CombinationShape)
+        }
+        val exactRow = (exact as? IntegerConflictRow.ConflictCombination.Violated)?.row
         // Trace rounding: 0 exact combination, 1 mixed-integer rounded reason, 2 unit-pivot division.
-        var rounding = 2L
-        val combination = dividedCombination(row, sourceRow, variable) ?: run {
-            rounding = 0L
-            var resolution = row.resolveConflict(sourceRow, variable, state, budget, liveExcess) ?: run {
-                state.arithmeticLearningTrace?.record("integer.endpoint-decline.combination-shape-or-guard")
-                return endpointDecline(IntegerEndpointDecline.CombinationShape)
-            }
-            if (resolution === IntegerConflictRow.ConflictCombination.Nonconflicting) {
+        var rounding = 0L
+        // The exact sum loses nothing while it stays in word arithmetic. Past that, scaling the conflict side to the
+        // pivot multiplies its coefficients at every step, so the reason is divided to a unit pivot instead.
+        val combination = exactRow?.takeIf { it.fitsWordKernel(state, budget) }
+            ?: dividedCombination(row, sourceRow, variable)?.also { rounding = 2L }
+            ?: exactRow
+            ?: run {
                 rounding = 1L
                 val reduced = sourceRow.reduced(state, sourceRow.coefficient(variable).abs(), budget)
                 if (reduced == null || reduced === sourceRow) {
                     return endpointDecline(IntegerEndpointDecline.Nonconflicting)
                 }
-                resolution = row.resolveConflict(reduced, variable, state, budget, liveExcess)
+                val resolution = row.resolveConflict(reduced, variable, state, budget, liveExcess)
                     ?: return endpointDecline(IntegerEndpointDecline.CombinationShape)
+                (resolution as? IntegerConflictRow.ConflictCombination.Violated)?.row
+                    ?: return endpointDecline(IntegerEndpointDecline.Nonconflicting)
             }
-            (resolution as? IntegerConflictRow.ConflictCombination.Violated)?.row
-                ?: return endpointDecline(IntegerEndpointDecline.Nonconflicting)
-        }
         if (rounding == 2L) state.integerRowDividedReasons++
         if (factorId >= state.baseFactorCount) state.integerRowRetainedEndpointUses++
         state.arithmeticLearningTrace?.record("integer.eliminate", variable.toLong(), factorId.toLong(),
