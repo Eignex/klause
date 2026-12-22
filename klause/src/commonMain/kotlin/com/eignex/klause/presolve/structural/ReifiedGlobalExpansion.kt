@@ -363,16 +363,18 @@ internal object ReifiedGlobalExpansion {
         return true
     }
 
-    // Only downgrade to native Cumulative when summed demands and end times stay inside signed Long,
-    // avoiding wraparound in CumulativeInvariant's dense profile or horizon bounds.
+    // Only downgrade to native Cumulative when total task energy (bounding both instantaneous usage
+    // and time-integrated overage) and end times stay inside signed Long.
     private fun canDowngradeToCumulative(matrix: PresolveMatrix, factor: ReifiedCumulative): Boolean {
-        var totalDemand = 0L
+        var totalEnergy = 0L
         for (i in factor.starts.indices) {
             val d = factor.durations[i]
             val r = factor.resources[i]
             if (d <= 0L || r <= 0L) continue
-            if (r > Long.MAX_VALUE - totalDemand) return false
-            totalDemand += r
+            if (r > Long.MAX_VALUE / d) return false
+            val energy = d * r
+            if (energy > Long.MAX_VALUE - totalEnergy) return false
+            totalEnergy += energy
             val v = factor.starts[i]
             if (!matrix.columns.hasIntUpper(v) || matrix.columns.intUpper(v) > Long.MAX_VALUE - d) return false
         }

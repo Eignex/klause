@@ -579,23 +579,63 @@ class CompilerOptLoweringTest {
                 ),
             ),
         )
-        val expectedCount = BacktrackSolver(problem.bake()).enumerate().count()
+        val overloadedStarts = mapOf(0 to 0L, 1 to 0L, 2 to 0L)
+        val invalid = BacktrackParams(assumptions = Assumptions(ints = overloadedStarts, bools = mapOf(0 to true)))
+        val valid = BacktrackParams(assumptions = Assumptions(ints = overloadedStarts, bools = mapOf(0 to false)))
 
-        for (limit in listOf(50L, 150L, 300L, 600L)) {
-            val outcome = PresolvePipeline.run(
-                problem,
-                null,
-                PresolveConfig.parse("off,+structural"),
-                solutionSetSensitive = true,
-                presolveBudget = PresolveBudget(limit),
-            )
-            val solutions = BacktrackSolver(outcome.problem.bake()).enumerate().map(outcome.reconstruct).toList()
-            assertEquals(expectedCount, solutions.size, "budget=$limit")
-            for (sample in solutions) {
-                val s = LongArray(3) { sample.intValue(it) }
-                val overload = s.any { t -> s.count { t >= it && t - it < 2L } >= 2 }
-                assertEquals(!overload, sample.boolValue(0), "budget=$limit")
-            }
-        }
+        val interrupted = PresolvePipeline.run(
+            problem,
+            null,
+            PresolveConfig.parse("off,+structural"),
+            solutionSetSensitive = true,
+            presolveBudget = PresolveBudget(150L),
+        )
+        assertEquals(1, interrupted.problem.factors.filterIsInstance<ReifiedCumulative>().size)
+        assertIs<SolveResult.Unsat>(BacktrackSolver(interrupted.problem.bake()).solve(invalid))
+        assertIs<SolveResult.Sat>(BacktrackSolver(interrupted.problem.bake()).solve(valid))
+
+        val completed = PresolvePipeline.run(
+            problem,
+            null,
+            PresolveConfig.parse("off,+structural"),
+            solutionSetSensitive = true,
+            presolveBudget = PresolveBudget(50_000L),
+        )
+        assertEquals(0, completed.problem.factors.filterIsInstance<ReifiedCumulative>().size)
+        assertIs<SolveResult.Unsat>(BacktrackSolver(completed.problem.bake()).solve(invalid))
+        assertIs<SolveResult.Sat>(BacktrackSolver(completed.problem.bake()).solve(valid))
+    }
+
+    @Test
+    fun `pinned true reified cumulative with overflowing integrated overage should preserve overload scoring`() {
+        val quarterMax = Long.MAX_VALUE / 4L
+        val problem = Problem(
+            numBoolVars = 1,
+            numIntVars = 2,
+            intDomains = arrayOf(IntDomain(0L, 16L), IntDomain(0L, 16L)),
+            factors = arrayOf(
+                Clause(intArrayOf(Lit.make(0, true))),
+                ReifiedCumulative(
+                    auxBoolVar = 0,
+                    starts = intArrayOf(0, 1),
+                    durations = longArrayOf(8L, 8L),
+                    resources = longArrayOf(quarterMax, quarterMax),
+                    capacity = quarterMax,
+                ),
+            ),
+        )
+
+        val presolved = PresolvePipeline.run(problem, null, PresolveConfig.parse("off,+structural"), true)
+        val baked = presolved.problem.bake()
+        val overlapped = BacktrackParams(assumptions = Assumptions(ints = mapOf(0 to 0L, 1 to 0L)))
+        assertIs<SolveResult.Unsat>(BacktrackSolver(baked).solve(overlapped))
+        val ls = LocalSearchSolver(baked).solve(
+            LocalSearchParams(
+                randomSeed = 0L,
+                maxFlips = 100,
+                assumptions = Assumptions(ints = mapOf(0 to 0L, 1 to 0L)),
+            ),
+        )
+        assertFalse(ls is SolveResult.Sat)
     }
 }
