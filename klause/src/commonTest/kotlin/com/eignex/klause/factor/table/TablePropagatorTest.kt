@@ -458,6 +458,7 @@ class TablePropagatorTest {
         val state = PropagationState(problem, Assumptions.None)
         assertNull(state.runToFixpoint(allFactors = true))
         state.undoLogging = true
+        state.levelToDecisionVar.add(problem.numBoolVars + 1)
         state.currentLevel = 1
         check(state.excludeIntValue(1, 1) && state.excludeIntValue(1, 2))
 
