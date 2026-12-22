@@ -10,6 +10,7 @@ Boolean/integer domains; arithmetic components own open integers and reals.
 | Theory | Source fragment | Main mechanism |
 |---|---|---|
 | [Difference logic](#difference-logic) | Integer and real difference constraints | Shared exact linear arithmetic |
+| [Equality, uninterpreted functions and arrays](#equality-uninterpreted-functions-and-arrays) | Ground EUF, extensional arrays and arithmetic sharing | Proof-producing congruence closure, Nelson-Oppen sharing and lazy array lemmas |
 | [Linear real arithmetic](18-linear-arithmetic.md) | Linear real constraints with Boolean structure | Exact rational LP checks |
 | [Linear integer arithmetic](18-linear-arithmetic.md#linear-integer-arithmetic) | Linear integer constraints with Boolean structure | Linear real checks plus integer reductions and branching |
 | [Linear mixed arithmetic](18-linear-arithmetic.md#linear-mixed-arithmetic) | Coupled linear integer/real constraints | The integer route with real completion and point recovery |
@@ -152,6 +153,7 @@ define the batch contract and its search bridge. The encoders in
 factors into theory formulas. The linear and polynomial formula builders for
 `AllDifferent` and `DivMod` live with their encoders. They use shared arithmetic
 and expression helpers from `lowering`. Each theory lives in its own subpackage:
+`theory.euf` (congruence closure, equality sharing and extensional arrays),
 `theory.qflra` (linear real, integer and mixed), `theory.qfnia`,
 `theory.qfnra` and `theory.transcendental`.
 
@@ -162,6 +164,29 @@ Integer difference rows use the [linear integer component](18-linear-arithmetic.
 Real difference rows use the [certified linear real route](18-linear-arithmetic.md).
 In finite-domain search, difference rows propagate as linear factors and join
 the node LP relaxation.
+
+## Equality, uninterpreted functions and arrays
+
+The `theory.euf` package provides live term-level `SearchComponent` engines that
+participate directly in shared CDCL(T) search without altering finite-domain
+`Problem` models:
+
+- `CongruenceClosureComponent` maintains backtrackable equivalence classes over
+  curried binary applications (Nieuwenhuis and Oliveras, 2007), watched equality
+  literals, disequalities and distinct-constant groups. Merging classes
+  propagates implied equalities and builds minimal proof-forest explanations for
+  conflict learning. Terms, applications and watches allocated mid-search are
+  permanent and re-indexed across backtracking.
+- `EqualitySharingComponent` coordinates `CongruenceClosureComponent` with
+  `IncrementalLiraComponent` via model-based Nelson-Oppen equality sharing.
+  Merges between shared integer or real terms propagate eagerly into linear
+  arithmetic through canonical shared equality literals; at candidate leaves,
+  arithmetic equalities absent from congruence closure either propagate known
+  disequalities back to arithmetic or trigger binary interface equality splits.
+- `ArrayTheoryComponent` enforces McCarthy read-over-write and extensionality
+  lazily on top of `CongruenceClosureComponent` using permanent dynamic lemmas
+  through `SearchContext.addLemma` and cached Skolem witnesses for distinct
+  array equivalence classes.
 
 ---
 

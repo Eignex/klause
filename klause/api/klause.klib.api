@@ -18781,6 +18781,74 @@ final class com.eignex.klause.solver/SourceStrategy { // com.eignex.klause.solve
     final fun withProjectionProviders(com.eignex.klause.solver/FactorProjectionProviders): com.eignex.klause.solver/SourceStrategy // com.eignex.klause.solver/SourceStrategy.withProjectionProviders|withProjectionProviders(com.eignex.klause.solver.FactorProjectionProviders){}[0]
 }
 
+final class com.eignex.klause.theory.euf/ArrayTheoryComponent : com.eignex.klause.solver.search/SearchComponent { // com.eignex.klause.theory.euf/ArrayTheoryComponent|null[0]
+    constructor <init>(com.eignex.klause.theory.euf/CongruenceClosureComponent, kotlin/Function3<com.eignex.klause.solver.search/SearchContext, kotlin/Int, kotlin/Int, kotlin/Int?> = ..., kotlin/Function2<kotlin/Int, kotlin/Int, kotlin/Unit>? = ...) // com.eignex.klause.theory.euf/ArrayTheoryComponent.<init>|<init>(com.eignex.klause.theory.euf.CongruenceClosureComponent;kotlin.Function3<com.eignex.klause.solver.search.SearchContext,kotlin.Int,kotlin.Int,kotlin.Int?>;kotlin.Function2<kotlin.Int,kotlin.Int,kotlin.Unit>?){}[0]
+
+    final fun addSelect(kotlin/Int, kotlin/Int): kotlin/Int // com.eignex.klause.theory.euf/ArrayTheoryComponent.addSelect|addSelect(kotlin.Int;kotlin.Int){}[0]
+    final fun addStore(kotlin/Int, kotlin/Int, kotlin/Int): kotlin/Int // com.eignex.klause.theory.euf/ArrayTheoryComponent.addStore|addStore(kotlin.Int;kotlin.Int;kotlin.Int){}[0]
+    final fun check(com.eignex.klause.solver.search/SearchContext): com.eignex.klause.solver.search/ComponentCheck // com.eignex.klause.theory.euf/ArrayTheoryComponent.check|check(com.eignex.klause.solver.search.SearchContext){}[0]
+    final fun isArraySort(kotlin/Int): kotlin/Boolean // com.eignex.klause.theory.euf/ArrayTheoryComponent.isArraySort|isArraySort(kotlin.Int){}[0]
+    final fun registerArraySort(kotlin/Int, kotlin/Int, kotlin/Int) // com.eignex.klause.theory.euf/ArrayTheoryComponent.registerArraySort|registerArraySort(kotlin.Int;kotlin.Int;kotlin.Int){}[0]
+}
+
+final class com.eignex.klause.theory.euf/CongruenceClosureComponent : com.eignex.klause.solver.search/SearchComponent { // com.eignex.klause.theory.euf/CongruenceClosureComponent|null[0]
+    constructor <init>() // com.eignex.klause.theory.euf/CongruenceClosureComponent.<init>|<init>(){}[0]
+
+    final val termCount // com.eignex.klause.theory.euf/CongruenceClosureComponent.termCount|{}termCount[0]
+        final fun <get-termCount>(): kotlin/Int // com.eignex.klause.theory.euf/CongruenceClosureComponent.termCount.<get-termCount>|<get-termCount>(){}[0]
+
+    final fun addApplication(kotlin/Int, kotlin/IntArray, kotlin/Int = ...): kotlin/Int // com.eignex.klause.theory.euf/CongruenceClosureComponent.addApplication|addApplication(kotlin.Int;kotlin.IntArray;kotlin.Int){}[0]
+    final fun addApply(kotlin/Int, kotlin/Int, kotlin/Int = ...): kotlin/Int // com.eignex.klause.theory.euf/CongruenceClosureComponent.addApply|addApply(kotlin.Int;kotlin.Int;kotlin.Int){}[0]
+    final fun addConstant(kotlin/Int = ...): kotlin/Int // com.eignex.klause.theory.euf/CongruenceClosureComponent.addConstant|addConstant(kotlin.Int){}[0]
+    final fun addEqualityLiteral(kotlin/Int, kotlin/Int, kotlin/Int, kotlin/Boolean = ...): kotlin/Boolean // com.eignex.klause.theory.euf/CongruenceClosureComponent.addEqualityLiteral|addEqualityLiteral(kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Boolean){}[0]
+    final fun addFunctionSymbol(): kotlin/Int // com.eignex.klause.theory.euf/CongruenceClosureComponent.addFunctionSymbol|addFunctionSymbol(){}[0]
+    final fun addUnconditionalDisequality(kotlin/Int, kotlin/Int): kotlin/Boolean // com.eignex.klause.theory.euf/CongruenceClosureComponent.addUnconditionalDisequality|addUnconditionalDisequality(kotlin.Int;kotlin.Int){}[0]
+    final fun addUnconditionalEquality(kotlin/Int, kotlin/Int): kotlin/Boolean // com.eignex.klause.theory.euf/CongruenceClosureComponent.addUnconditionalEquality|addUnconditionalEquality(kotlin.Int;kotlin.Int){}[0]
+    final fun areDisequal(kotlin/Int, kotlin/Int): kotlin/Boolean // com.eignex.klause.theory.euf/CongruenceClosureComponent.areDisequal|areDisequal(kotlin.Int;kotlin.Int){}[0]
+    final fun areEqual(kotlin/Int, kotlin/Int): kotlin/Boolean // com.eignex.klause.theory.euf/CongruenceClosureComponent.areEqual|areEqual(kotlin.Int;kotlin.Int){}[0]
+    final fun argumentsOf(kotlin/Int): kotlin/IntArray? // com.eignex.klause.theory.euf/CongruenceClosureComponent.argumentsOf|argumentsOf(kotlin.Int){}[0]
+    final fun assert(com.eignex.klause.solver.search/SearchDecision, com.eignex.klause.solver.search/SearchContext): com.eignex.klause.solver.search/ComponentResult // com.eignex.klause.theory.euf/CongruenceClosureComponent.assert|assert(com.eignex.klause.solver.search.SearchDecision;com.eignex.klause.solver.search.SearchContext){}[0]
+    final fun check(com.eignex.klause.solver.search/SearchContext): com.eignex.klause.solver.search/ComponentCheck // com.eignex.klause.theory.euf/CongruenceClosureComponent.check|check(com.eignex.klause.solver.search.SearchContext){}[0]
+    final fun classMembers(kotlin/Int): kotlin/IntArray // com.eignex.klause.theory.euf/CongruenceClosureComponent.classMembers|classMembers(kotlin.Int){}[0]
+    final fun equalityLiteral(com.eignex.klause.solver.search/SearchContext, kotlin/Int, kotlin/Int): kotlin/Int? // com.eignex.klause.theory.euf/CongruenceClosureComponent.equalityLiteral|equalityLiteral(com.eignex.klause.solver.search.SearchContext;kotlin.Int;kotlin.Int){}[0]
+    final fun explainDisequality(kotlin/Int, kotlin/Int): kotlin/IntArray? // com.eignex.klause.theory.euf/CongruenceClosureComponent.explainDisequality|explainDisequality(kotlin.Int;kotlin.Int){}[0]
+    final fun explainEquality(kotlin/Int, kotlin/Int): kotlin/IntArray? // com.eignex.klause.theory.euf/CongruenceClosureComponent.explainEquality|explainEquality(kotlin.Int;kotlin.Int){}[0]
+    final fun headSymbolOf(kotlin/Int): kotlin/Int // com.eignex.klause.theory.euf/CongruenceClosureComponent.headSymbolOf|headSymbolOf(kotlin.Int){}[0]
+    final fun initialize(com.eignex.klause.solver.search/SearchContext): com.eignex.klause.solver.search/ComponentResult // com.eignex.klause.theory.euf/CongruenceClosureComponent.initialize|initialize(com.eignex.klause.solver.search.SearchContext){}[0]
+    final fun markDistinctConstant(kotlin/Int, kotlin/Int = ...) // com.eignex.klause.theory.euf/CongruenceClosureComponent.markDistinctConstant|markDistinctConstant(kotlin.Int;kotlin.Int){}[0]
+    final fun propagate(com.eignex.klause.solver.search/SearchContext): com.eignex.klause.solver.search/ComponentResult // com.eignex.klause.theory.euf/CongruenceClosureComponent.propagate|propagate(com.eignex.klause.solver.search.SearchContext){}[0]
+    final fun representative(kotlin/Int): kotlin/Int // com.eignex.klause.theory.euf/CongruenceClosureComponent.representative|representative(kotlin.Int){}[0]
+    final fun retract(kotlin/Int) // com.eignex.klause.theory.euf/CongruenceClosureComponent.retract|retract(kotlin.Int){}[0]
+    final fun snapshotModel(): com.eignex.klause.theory.euf/CongruenceModel // com.eignex.klause.theory.euf/CongruenceClosureComponent.snapshotModel|snapshotModel(){}[0]
+    final fun sortOf(kotlin/Int): kotlin/Int // com.eignex.klause.theory.euf/CongruenceClosureComponent.sortOf|sortOf(kotlin.Int){}[0]
+}
+
+final class com.eignex.klause.theory.euf/CongruenceModel { // com.eignex.klause.theory.euf/CongruenceModel|null[0]
+    final val termCount // com.eignex.klause.theory.euf/CongruenceModel.termCount|{}termCount[0]
+        final fun <get-termCount>(): kotlin/Int // com.eignex.klause.theory.euf/CongruenceModel.termCount.<get-termCount>|<get-termCount>(){}[0]
+
+    final fun areEqual(kotlin/Int, kotlin/Int): kotlin/Boolean // com.eignex.klause.theory.euf/CongruenceModel.areEqual|areEqual(kotlin.Int;kotlin.Int){}[0]
+    final fun representative(kotlin/Int): kotlin/Int // com.eignex.klause.theory.euf/CongruenceModel.representative|representative(kotlin.Int){}[0]
+    final fun sortOf(kotlin/Int): kotlin/Int // com.eignex.klause.theory.euf/CongruenceModel.sortOf|sortOf(kotlin.Int){}[0]
+}
+
+final class com.eignex.klause.theory.euf/EqualitySharingComponent : com.eignex.klause.solver.search/SearchBranchProposal, com.eignex.klause.solver.search/SearchBrancher, com.eignex.klause.solver.search/SearchComponent { // com.eignex.klause.theory.euf/EqualitySharingComponent|null[0]
+    constructor <init>(com.eignex.klause.theory.euf/CongruenceClosureComponent, com.eignex.klause.theory.qflra/IncrementalLiraComponent) // com.eignex.klause.theory.euf/EqualitySharingComponent.<init>|<init>(com.eignex.klause.theory.euf.CongruenceClosureComponent;com.eignex.klause.theory.qflra.IncrementalLiraComponent){}[0]
+
+    final val branchKind // com.eignex.klause.theory.euf/EqualitySharingComponent.branchKind|{}branchKind[0]
+        final fun <get-branchKind>(): com.eignex.klause.solver.search/SearchBranchKind // com.eignex.klause.theory.euf/EqualitySharingComponent.branchKind.<get-branchKind>|<get-branchKind>(){}[0]
+
+    final fun check(com.eignex.klause.solver.search/SearchContext): com.eignex.klause.solver.search/ComponentCheck // com.eignex.klause.theory.euf/EqualitySharingComponent.check|check(com.eignex.klause.solver.search.SearchContext){}[0]
+    final fun equalityLiteral(com.eignex.klause.solver.search/SearchContext, kotlin/Int, kotlin/Int): kotlin/Int? // com.eignex.klause.theory.euf/EqualitySharingComponent.equalityLiteral|equalityLiteral(com.eignex.klause.solver.search.SearchContext;kotlin.Int;kotlin.Int){}[0]
+    final fun initialize(com.eignex.klause.solver.search/SearchContext): com.eignex.klause.solver.search/ComponentResult // com.eignex.klause.theory.euf/EqualitySharingComponent.initialize|initialize(com.eignex.klause.solver.search.SearchContext){}[0]
+    final fun nextBranch(com.eignex.klause.solver.search/SearchContext): kotlin.collections/List<com.eignex.klause.solver.search/SearchDecision>? // com.eignex.klause.theory.euf/EqualitySharingComponent.nextBranch|nextBranch(com.eignex.klause.solver.search.SearchContext){}[0]
+    final fun onRestart(com.eignex.klause.solver.search/SearchContext) // com.eignex.klause.theory.euf/EqualitySharingComponent.onRestart|onRestart(com.eignex.klause.solver.search.SearchContext){}[0]
+    final fun propagate(com.eignex.klause.solver.search/SearchContext): com.eignex.klause.solver.search/ComponentResult // com.eignex.klause.theory.euf/EqualitySharingComponent.propagate|propagate(com.eignex.klause.solver.search.SearchContext){}[0]
+    final fun retract(kotlin/Int) // com.eignex.klause.theory.euf/EqualitySharingComponent.retract|retract(kotlin.Int){}[0]
+    final fun shareIntTerm(kotlin/Int, kotlin/Int) // com.eignex.klause.theory.euf/EqualitySharingComponent.shareIntTerm|shareIntTerm(kotlin.Int;kotlin.Int){}[0]
+    final fun shareRealTerm(kotlin/Int, kotlin/Int) // com.eignex.klause.theory.euf/EqualitySharingComponent.shareRealTerm|shareRealTerm(kotlin.Int;kotlin.Int){}[0]
+}
+
 final class com.eignex.klause.theory.qflra/ExactLiraAssignment { // com.eignex.klause.theory.qflra/ExactLiraAssignment|null[0]
     constructor <init>(kotlin/BooleanArray, kotlin/Array<com.eignex.util.numbers/BigInt>, kotlin.collections/List<com.eignex.util.numbers/BigFraction>) // com.eignex.klause.theory.qflra/ExactLiraAssignment.<init>|<init>(kotlin.BooleanArray;kotlin.Array<com.eignex.util.numbers.BigInt>;kotlin.collections.List<com.eignex.util.numbers.BigFraction>){}[0]
 
