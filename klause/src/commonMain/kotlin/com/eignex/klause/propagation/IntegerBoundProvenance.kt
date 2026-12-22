@@ -4,14 +4,15 @@ import com.eignex.util.numbers.subExact
 
 private const val INTEGER_ENDPOINT_WALK = 64
 
+// Whether the bound [requested] by a reason read at [trail] supports the [established] bound its move set.
 internal fun PropagationState.rawIntegerEndpointSupported(
     variable: Int,
     lower: Boolean,
     requested: Long,
     trail: Int,
+    established: Long,
 ): Boolean {
-    val live = intDomains[variable]
-    if ((lower && requested < live.min) || (!lower && requested > live.max)) return false
+    if ((lower && requested < established) || (!lower && requested > established)) return false
     val prior = domainAt(variable, trail)
     if (prior.holeCount == 0L) return true
     // Keep clipped historical exclusions conservative without scanning an unbounded sparse tail.

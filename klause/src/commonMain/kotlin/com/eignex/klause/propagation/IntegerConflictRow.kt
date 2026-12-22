@@ -104,7 +104,7 @@ internal class IntegerConflictRow private constructor(
 
     private fun activity(state: PropagationState, trail: Int?, maximum: Boolean,
         budget: ArithmeticLearningBudget?, excluded: Int = -1): BigInt =
-        activity(variables, coefficients, variables.size, state, trail, maximum, budget, excluded)
+        activity(variables, coefficients, variables.size, state, trail, maximum, budget, excluded, box = null)
 
     fun boundFor(state: PropagationState, variable: Int, trail: Int, budget: ArithmeticLearningBudget? = null): Long? {
         val pivot = variables.binarySearchInt(variable)
@@ -193,15 +193,24 @@ internal class IntegerConflictRow private constructor(
         return minimum - bound
     }
 
+    // The minimum activity over [box] less the bound: positive exactly when the row is violated on the box.
+    fun excess(state: PropagationState, budget: ArithmeticLearningBudget?, box: IntegerConflictBox): BigInt {
+        val minimum = activity(variables, coefficients, variables.size, state, null, maximum = false, budget,
+            box = box)
+        scalar(state, budget, minimum, bound)
+        return minimum - bound
+    }
+
+    // Combination and violation are read on [box], the live domains when null; [excess] overrides both rows' excess.
     fun resolveConflict(other: IntegerConflictRow, variable: Int, state: PropagationState,
-        budget: ArithmeticLearningBudget? = null,
+        budget: ArithmeticLearningBudget? = null, box: IntegerConflictBox? = null,
         excess: ((IntegerConflictRow) -> BigInt)? = null): ConflictCombination? =
         withPivotScales(other, variable, budget) { left, right ->
-            val leftExcess = excess?.invoke(this) ?: liveExcess(state, budget)
-            val rightExcess = excess?.invoke(other) ?: other.liveExcess(state, budget)
-            val words = wordConflict(other, left, right, leftExcess, rightExcess, state, budget)
+            val leftExcess = excess?.invoke(this) ?: box?.excess(this) ?: liveExcess(state, budget)
+            val rightExcess = excess?.invoke(other) ?: box?.excess(other) ?: other.liveExcess(state, budget)
+            val words = wordConflict(other, left, right, leftExcess, rightExcess, state, budget, box)
             if (words !== WORD_OVERFLOW) return@withPivotScales words as ConflictCombination?
-            val minimum = combinationMinimum(other, left, right, leftExcess, rightExcess, state, budget)
+            val minimum = combinationMinimum(other, left, right, leftExcess, rightExcess, state, budget, box)
             when (minimum) {
                 CombinationMinimum.Empty -> null
                 CombinationMinimum.Consistent -> {
@@ -223,7 +232,8 @@ internal class IntegerConflictRow private constructor(
     private enum class CombinationMinimum { Empty, Consistent, Violated }
 
     private fun combinationMinimum(other: IntegerConflictRow, left: BigInt, right: BigInt, leftExcess: BigInt,
-        rightExcess: BigInt, state: PropagationState, budget: ArithmeticLearningBudget?): CombinationMinimum {
+        rightExcess: BigInt, state: PropagationState, budget: ArithmeticLearningBudget?,
+        box: IntegerConflictBox?): CombinationMinimum {
         val firstExcess = scaled(leftExcess, left, state, budget)
         val secondExcess = scaled(rightExcess, right, state, budget)
         scalar(state, budget, firstExcess, secondExcess)
@@ -252,18 +262,19 @@ internal class IntegerConflictRow private constructor(
                         hasTerm = true
                         continue
                     }
-                    val live = state.intDomains[v]
-                    if (hasTerm && live.min == live.max) continue
+                    val low = lowerBound(state, v, box)
+                    val high = upperBound(state, v, box)
+                    if (hasTerm && low == high) continue
                     val aMagnitude = scaled(a.abs(), left, state, budget)
                     val bMagnitude = scaled(b.abs(), right, state, budget)
                     state.checkIntegerComparisonWork(aMagnitude, bMagnitude, budget)
                     val order = aMagnitude.compareTo(bMagnitude)
                     hasTerm = hasTerm || order != 0
-                    if (live.min == live.max) continue
+                    if (low == high) continue
                     // Opposite signs choose opposite endpoints. The smaller scaled magnitude must move across
                     // the interval to use the minimizing endpoint of their combined coefficient.
-                    val lower = bigIntOf(live.min)
-                    val upper = bigIntOf(live.max)
+                    val lower = bigIntOf(low)
+                    val upper = bigIntOf(high)
                     scalar(state, budget, upper, lower)
                     val width = upper - lower
                     val cancelled = if (order <= 0) aMagnitude else bMagnitude
@@ -287,7 +298,8 @@ internal class IntegerConflictRow private constructor(
     // issuing the exact path's charges in its order, each for word operands. Otherwise the exact path runs as if this
     // had not. The first pass runs only when the remaining allowance covers its work, and it polls cancellation.
     private fun wordConflict(other: IntegerConflictRow, left: BigInt, right: BigInt, leftExcess: BigInt,
-        rightExcess: BigInt, state: PropagationState, budget: ArithmeticLearningBudget?): Any? {
+        rightExcess: BigInt, state: PropagationState, budget: ArithmeticLearningBudget?,
+        box: IntegerConflictBox?): Any? {
         if (!affords(state, budget, variables.size.toLong() + other.variables.size)) return WORD_OVERFLOW
         if (!coefficientsFitWords() || !other.coefficientsFitWords() ||
             !left.fitsLong() || !right.fitsLong() || !leftExcess.fitsLong() || !rightExcess.fitsLong() ||
@@ -295,11 +307,11 @@ internal class IntegerConflictRow private constructor(
         ) return WORD_OVERFLOW
         val scales = WordScales(left.toLongExact(), right.toLongExact(), leftExcess.toLongExact(),
             rightExcess.toLongExact())
-        val minimum = wordMinimum(other, scales, state, budget, charging = false) ?: return WORD_OVERFLOW
+        val minimum = wordMinimum(other, scales, state, budget, box, charging = false) ?: return WORD_OVERFLOW
         if (minimum == CombinationMinimum.Violated &&
             wordCombine(other, scales, budget, build = false) === WORD_OVERFLOW
         ) return WORD_OVERFLOW
-        wordMinimum(other, scales, state, budget, charging = true)
+        wordMinimum(other, scales, state, budget, box, charging = true)
         return when (minimum) {
             CombinationMinimum.Empty -> null
             CombinationMinimum.Consistent -> {
@@ -317,7 +329,7 @@ internal class IntegerConflictRow private constructor(
 
     // [combinationMinimum] in words; null when a value leaves a word.
     private fun wordMinimum(other: IntegerConflictRow, scales: WordScales, state: PropagationState,
-        budget: ArithmeticLearningBudget?, charging: Boolean): CombinationMinimum? {
+        budget: ArithmeticLearningBudget?, box: IntegerConflictBox?, charging: Boolean): CombinationMinimum? {
         val left = scales.left
         val right = scales.right
         if (charging && left != 1L) wordScalar(state, budget)
@@ -350,8 +362,9 @@ internal class IntegerConflictRow private constructor(
                         hasTerm = true
                         continue
                     }
-                    val live = state.intDomains[v]
-                    if (hasTerm && live.min == live.max) continue
+                    val low = lowerBound(state, v, box)
+                    val high = upperBound(state, v, box)
+                    if (hasTerm && low == high) continue
                     if (a == Long.MIN_VALUE || b == Long.MIN_VALUE) return null
                     if (charging && left != 1L) wordScalar(state, budget)
                     val aMagnitude = mulExactOrNull(kotlin.math.abs(a), left) ?: return null
@@ -362,9 +375,9 @@ internal class IntegerConflictRow private constructor(
                     }
                     val order = aMagnitude.compareTo(bMagnitude)
                     hasTerm = hasTerm || order != 0
-                    if (live.min == live.max) continue
+                    if (low == high) continue
                     if (charging) wordScalar(state, budget)
-                    val width = subExactOrNull(live.max, live.min) ?: return null
+                    val width = subExactOrNull(high, low) ?: return null
                     val cancelled = if (order <= 0) aMagnitude else bMagnitude
                     if (charging) wordScalar(state, budget)
                     val correction = mulExactOrNull(cancelled, width) ?: return null
@@ -723,14 +736,20 @@ internal class IntegerConflictRow private constructor(
             if (coefficient > BIG_ZERO) floorDiv(residual, coefficient) else ceilDiv(residual, coefficient)
 
         private fun activity(variables: IntArray, coefficients: Array<BigInt>, size: Int, state: PropagationState,
-            trail: Int?, maximum: Boolean, budget: ArithmeticLearningBudget?, excluded: Int = -1): BigInt {
+            trail: Int?, maximum: Boolean, budget: ArithmeticLearningBudget?, excluded: Int = -1,
+            box: IntegerConflictBox? = null): BigInt {
             val sum = ExactIntSum()
             for (i in 0 until size) {
                 visit(state, budget)
                 if (i == excluded) continue
-                val domain = domain(state, variables[i], trail)
                 val coefficient = coefficients[i]
-                val endpoint = if ((coefficient > BIG_ZERO) != maximum) domain.min else domain.max
+                val lower = (coefficient > BIG_ZERO) != maximum
+                val endpoint = if (box != null) {
+                    box.bound(variables[i], lower)
+                } else {
+                    val domain = domain(state, variables[i], trail)
+                    if (lower) domain.min else domain.max
+                }
                 if (coefficient.fitsLong()) {
                     state.checkIntegerWordWork(budget)
                     sum.addProduct(coefficient.toLongExact(), endpoint)
@@ -748,6 +767,12 @@ internal class IntegerConflictRow private constructor(
 
         private fun domain(state: PropagationState, variable: Int, trail: Int?): IntDomain =
             if (trail == null) state.intDomains[variable] else state.domainAt(variable, trail)
+
+        internal fun lowerBound(state: PropagationState, variable: Int, box: IntegerConflictBox?): Long =
+            if (box == null) state.intDomains[variable].min else box.bound(variable, lower = true)
+
+        internal fun upperBound(state: PropagationState, variable: Int, box: IntegerConflictBox?): Long =
+            if (box == null) state.intDomains[variable].max else box.bound(variable, lower = false)
 
         private fun scalar(state: PropagationState, budget: ArithmeticLearningBudget?, left: BigInt, right: BigInt) {
             if (budget == null) state.checkIntegerScalarWork(left, right) else budget.scalar(left, right)

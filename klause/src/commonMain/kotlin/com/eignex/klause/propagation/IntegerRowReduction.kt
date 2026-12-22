@@ -103,12 +103,13 @@ internal fun IntegerConflictRow.reduced(
 // that side, which keeps learned coefficients near those of the conflict instead of multiplying them at every
 // step. Terms are distances from the declared box endpoint that maximizes the activity, as in [reduced], so the
 // result holds wherever the reason does. Each term the divisor does not divide is either weakened by its
-// remainder or rounded up, whichever keeps more of the reason's violation on the live box. Null when a coordinate
-// has no declared domain or the divided row holds trivially.
+// remainder or rounded up, whichever keeps more of the reason's violation on [box], the live domains when null. The
+// box only picks the rounding. Null when a coordinate has no declared domain or the divided row holds trivially.
 internal fun IntegerConflictRow.dividedAtPivot(
     state: PropagationState,
     variable: Int,
     budget: ArithmeticLearningBudget? = null,
+    box: IntegerConflictBox? = null,
 ): IntegerConflictRow? {
     val divisor = coefficient(variable).abs()
     if (divisor == BIG_ZERO) return null
@@ -120,8 +121,8 @@ internal fun IntegerConflictRow.dividedAtPivot(
     val words = if (divisor.fitsLong()) coefficientWords() else null
     if (words != null) {
         val word = divisor.toLongExact()
-        if (dividedWords(state, words, word, budget, build = false) !== IntegerConflictRow.WORD_OVERFLOW) {
-            return dividedWords(state, words, word, budget, build = true) as IntegerConflictRow?
+        if (dividedWords(state, words, word, budget, box, build = false) !== IntegerConflictRow.WORD_OVERFLOW) {
+            return dividedWords(state, words, word, budget, box, build = true) as IntegerConflictRow?
         }
     }
     val origins = Array(variables.size) { BIG_ZERO }
@@ -133,14 +134,16 @@ internal fun IntegerConflictRow.dividedAtPivot(
     for (index in variables.indices) {
         budget?.spend()
         val declared = state.problem.intDomainOrNull(variables[index]) ?: return null
-        val live = state.intDomains[variables[index]]
         val coefficient = coefficients[index]
         val positive = coefficient > BIG_ZERO
         origins[index] = bigIntOf(if (positive) declared.max else declared.min)
         budget?.scalar(bigIntOf(declared.max), bigIntOf(declared.min))
         spans[index] = bigIntOf(declared.max) - bigIntOf(declared.min)
-        reaches[index] = if (positive) bigIntOf(declared.max) - bigIntOf(live.min)
-        else bigIntOf(live.max) - bigIntOf(declared.min)
+        reaches[index] = if (positive) {
+            bigIntOf(declared.max) - bigIntOf(IntegerConflictRow.lowerBound(state, variables[index], box))
+        } else {
+            bigIntOf(IntegerConflictRow.upperBound(state, variables[index], box)) - bigIntOf(declared.min)
+        }
         weights[index] = coefficient.abs()
         budget?.scalar(coefficient, origins[index])
         val contribution = coefficient * origins[index]
@@ -176,6 +179,7 @@ private fun IntegerConflictRow.dividedWords(
     words: LongArray,
     divisor: Long,
     budget: ArithmeticLearningBudget?,
+    box: IntegerConflictBox?,
     build: Boolean,
 ): Any? {
     val overflow = IntegerConflictRow.WORD_OVERFLOW
@@ -192,13 +196,16 @@ private fun IntegerConflictRow.dividedWords(
     for (index in 0 until size) {
         if (build) budget?.spend() else budget?.poll()
         val declared = state.problem.intDomainOrNull(variables[index]) ?: return null
-        val live = state.intDomains[variables[index]]
         val coefficient = words[index]
         val positive = coefficient > 0L
         origins[index] = if (positive) declared.max else declared.min
         if (build) budget?.scalarWords()
         spans[index] = subExactOrNull(declared.max, declared.min) ?: return overflow
-        val reach = if (positive) subExactOrNull(declared.max, live.min) else subExactOrNull(live.max, declared.min)
+        val reach = if (positive) {
+            subExactOrNull(declared.max, IntegerConflictRow.lowerBound(state, variables[index], box))
+        } else {
+            subExactOrNull(IntegerConflictRow.upperBound(state, variables[index], box), declared.min)
+        }
         reaches[index] = reach ?: return overflow
         if (coefficient == Long.MIN_VALUE) return overflow
         weights[index] = kotlin.math.abs(coefficient)
