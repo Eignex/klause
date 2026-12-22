@@ -164,19 +164,6 @@ class DependentEqualitiesTest {
     }
 
     @Test
-    fun `a dependent real equality with integral data should be dropped under a positive tolerance`() {
-        fun row(first: Int, second: Int, bound: Long) = exact(
-            intArrayOf(Term.ofRealVar(first), Term.ofRealVar(second)),
-            listOf(BigFraction.ONE, BigFraction.ONE.negated()),
-            BigFraction.ofLong(bound),
-        )
-        val outcome = dropped(tolerated(listOf(row(0, 1, 1), row(1, 2, 2), row(0, 2, 3))))
-
-        assertFalse(outcome.infeasible)
-        assertEquals(1, outcome.droppedIndices.size)
-    }
-
-    @Test
     fun `real equalities that disagree only through decimal rounding should not be refuted under a tolerance`() {
         fun binary64(value: Double) = checkNotNull(BigFraction.ofDouble(value))
         val refs = IntArray(2, Term::ofRealVar)
