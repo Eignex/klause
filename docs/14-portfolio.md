@@ -269,7 +269,8 @@ ALNS repair pools are worker-private, skip search-conditioned permanent clauses 
 decline direct global nogoods. The finite adapter observes its shared-search learned
 store through a read-only callback that its lifecycle owner clears on close.
 
-A portfolio over a [caller's score](09-search.md#caller-scored-objectives) shares
+`PortfolioBuilder` takes any `Objective` and seats the arms that can minimize it. A
+portfolio over a [caller's score](09-search.md#caller-scored-objectives) shares
 incumbents alone. The score has no row to bound or cut, and each clause a scored search
 learns rests on its own incumbent, so there are no clause, cut, objective-bound or
 variable-bound channels. Every arm holds the same scorer, which alone supplies the
