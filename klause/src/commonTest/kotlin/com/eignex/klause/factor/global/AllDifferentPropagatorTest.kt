@@ -364,7 +364,7 @@ class AllDifferentPropagatorTest {
     }
 
     @Test
-    fun `incremental matching repair should preserve GAC and Hall reasons across single and multiple broken edges`() {
+    fun `incremental matching repair should preserve GAC and Hall reasons across multiple broken edges`() {
         val factor = AllDifferent(IntArray(5) { it }, boundsConsistent = false)
         val problem = Problem(
             numBoolVars = 0,
@@ -372,14 +372,22 @@ class AllDifferentPropagatorTest {
             intDomains = Array(5) { IntDomain(0, 4) },
             factors = arrayOf<Factor>(factor),
         )
-        // First propagate at root so the incremental matching and SCC labels are live, then break multiple matches.
         val outcome = PropagationReasonOracle.assertReasonsImply(problem, "alldiff-repair-multi") { state ->
             check(state.factorAt(0).propagate(state, 0))
-            // Break matched edges for vars 0, 1, 2 simultaneously by forcing {0,1} into {3,4} (a Hall pair).
             state.tightenIntMin(0, 3) && state.tightenIntMin(1, 3) && state.excludeIntValue(2, 2)
         }
         assertEquals(Outcome.DEDUCTION, outcome)
+    }
 
+    @Test
+    fun `incremental matching repair should report a sound Hall conflict when broken matches cannot be augmented`() {
+        val factor = AllDifferent(IntArray(5) { it }, boundsConsistent = false)
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = 5,
+            intDomains = Array(5) { IntDomain(0, 4) },
+            factors = arrayOf<Factor>(factor),
+        )
         val conflict = PropagationReasonOracle.assertReasonsImply(problem, "alldiff-repair-conflict") { state ->
             check(state.factorAt(0).propagate(state, 0))
             state.tightenIntMin(0, 3) && state.tightenIntMin(1, 3) && state.tightenIntMin(2, 3)
