@@ -161,6 +161,9 @@ class FlatZincCompilerTest {
             "var set of 1..3: s; array [1..1] of var set of int: a = [s]; constraint set_in(3, s); solve satisfy;",
             "var set of 1..3: s; var set of int: t = s; constraint set_in(3, s); solve satisfy;",
             "array [1..1] of var set of int: a = [{3}]; solve satisfy;",
+            "array [1..1] of var set of 0..2147483647: a = [{1}]; solve satisfy;",
+            "var set of 1..3: s; array [1..1] of var set of 0..2147483647: a = [s]; " +
+                "constraint set_in(3, s); solve satisfy;",
         )
         for (source in sources) {
             val program = parseFlatZinc(source)
