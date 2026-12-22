@@ -4,12 +4,16 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.Term
+import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.validation.LeafToleranceModel
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -36,6 +40,65 @@ class NumericalJointRepairTest {
         val sample = assertNotNull(assertIs<MinimizeResult.BestFound>(result).assignment)
         assertEquals(listOf(1L, 1L), sample.ints.toList())
         assertEquals(1.0, sample.approximateRealValue(0))
+    }
+
+    private fun bestFound(repair: NumericalJointRepair): Sample {
+        val result = repair.neighborhood(adaptive = false).use { search ->
+            while (!search.advance(ExecutionControl.Never, 50_000)) Unit
+            search.minimizeResult(TerminationReason.BudgetExhausted)
+        }
+        return assertNotNull(assertIs<MinimizeResult.BestFound>(result).assignment)
+    }
+
+    @Test
+    fun `repair moves general integers to their cheapest completion`() {
+        val model = Problem(0, intBounds = IntBounds.fromModelBounds(longArrayOf(0, 0), longArrayOf(9, 9), null, null),
+            factors = arrayOf(
+                Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(-1.0), LinearOp.GE, 0.0),
+                Linear(intArrayOf(0, 1), doubleArrayOf(1.0, -1.0), intArrayOf(), doubleArrayOf(), LinearOp.EQ, 2.0),
+            ), numRealVars = 1, realLower = doubleArrayOf(4.5), realUpper = doubleArrayOf(8.0))
+
+        val sample = bestFound(NumericalJointRepair(model, LinearObjective(intCoefficients = longArrayOf(1, 1)),
+            TheoryParams(maxFlips = 6), accept = { sample, _ ->
+                sample.intValue(0) >= 4.5 && sample.intValue(0) - sample.intValue(1) == 2L
+            }, external = { null }))
+
+        assertEquals(listOf(5L, 3L), sample.ints.toList())
+    }
+
+    @Test
+    fun `repair applies a guarded row of unbounded activity once its guard holds`() {
+        val guard = Lit.make(0, true)
+        fun row(bound: Long, activatorLit: Int) = Linear.exact(
+            intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ONE), LinearOp.LE, BigFraction.ofLong(bound),
+            reification = if (activatorLit == Lit.NONE) Linear.Reification.NONE else Linear.Reification.IMPLIED,
+            activatorLit = activatorLit)
+        val model = Problem(1, intBounds = IntBounds.fromModelBounds(longArrayOf(), longArrayOf(), null, null),
+            factors = arrayOf(row(8, Lit.NONE), row(5, guard)), numRealVars = 1,
+            realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(Double.POSITIVE_INFINITY))
+
+        val sample = bestFound(NumericalJointRepair(model,
+            LinearObjective(boolWeights = longArrayOf(-10), realCoefficients = doubleArrayOf(-1.0)),
+            TheoryParams(maxFlips = 6), accept = { sample, _ ->
+                sample.approximateRealValue(0) <= if (sample.boolValue(0)) 5.0 else 8.0
+            }, external = { null }))
+
+        assertEquals(true, sample.boolValue(0))
+        assertEquals(5.0, sample.approximateRealValue(0))
+    }
+
+    @Test
+    fun `repair chooses a side of a disequality`() {
+        val model = Problem(0, intBounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(9), null, null),
+            factors = arrayOf(
+                Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(-1.0), LinearOp.GE, 0.0),
+                Linear(longArrayOf(1), intArrayOf(0), LinearOp.NE, 3),
+            ), numRealVars = 1, realLower = doubleArrayOf(2.5), realUpper = doubleArrayOf(8.0))
+
+        val sample = bestFound(NumericalJointRepair(model, LinearObjective(intCoefficients = longArrayOf(1)),
+            TheoryParams(maxFlips = 6), accept = { sample, _ -> sample.intValue(0) > 3L }, external = { null }))
+
+        assertEquals(4L, sample.intValue(0))
     }
 
     @Test

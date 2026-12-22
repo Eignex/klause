@@ -13,6 +13,7 @@ import com.eignex.klause.solver.result.SolveStats
 import com.eignex.klause.solver.validation.LeafToleranceModel
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
+import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.fitsLong
 import kotlin.math.abs
@@ -72,7 +73,10 @@ internal class NumericalJointRepair(
     private var isDiveProposal = false
     private var proposalNodes = 0
     private var proposalBacktracks = 0
-    private val diveNodeLimit = minOf(maxOf(MIN_DIVE_NODES, model.numIntVars + DIVE_NODE_SLACK), MAX_DIVE_NODES)
+    private val integerCount = model.numIntVars + model.numBoolVars
+    private val needsColumnModel = BooleanColumnModel.isNeeded(model)
+    private var columnModel: BooleanColumnModel? = null
+    private val diveNodeLimit = minOf(maxOf(MIN_DIVE_NODES, integerCount + DIVE_NODE_SLACK), MAX_DIVE_NODES)
     private var band: BandAttempt? = null
     private var bandLeaf: LeafToleranceModel? = null
     private var bandModel: BandModel? = null
@@ -105,7 +109,7 @@ internal class NumericalJointRepair(
 
     fun neighborhood(adaptive: Boolean): ExactNeighborhood = ExactNeighborhood(
         boolCount = 0,
-        centers = List(model.numIntVars) { BigFraction.ZERO },
+        centers = List(integerCount) { BigFraction.ZERO },
         completion = ExactNeighborhoodCompletion { _, _ -> error("joint repair requires a live work grant") },
         objective = objective,
         coordinateValues = ::integers,
@@ -144,8 +148,24 @@ internal class NumericalJointRepair(
         },
     )
 
-    private fun integers(sample: Sample): List<BigFraction> =
-        List(model.numIntVars) { BigFraction.ofLong(sample.intValue(it)) }
+    // Booleans follow the integers as 0/1 values.
+    private fun integers(sample: Sample): List<BigFraction> = List(integerCount) {
+        if (it < model.numIntVars) BigFraction.of(sample.exactIntValue(it), BIG_ONE)
+        else if (sample.boolValue(it - model.numIntVars)) BigFraction.ONE else BigFraction.ZERO
+    }
+
+    private fun lowerBound(id: Int): Long? =
+        if (id >= model.numIntVars) 0L else model.intBounds.takeIf { it.hasLower(id) }?.lower(id)
+
+    private fun upperBound(id: Int): Long? =
+        if (id >= model.numIntVars) 1L else model.intBounds.takeIf { it.hasUpper(id) }?.upper(id)
+
+    private fun nearestInteger(value: Double, id: Int): BigFraction {
+        var nearest = round(value).toLong()
+        lowerBound(id)?.let { nearest = maxOf(nearest, it) }
+        upperBound(id)?.let { nearest = minOf(nearest, it) }
+        return BigFraction.ofLong(nearest)
+    }
 
     private fun prepare(slice: ExecutionControl, allowance: () -> Long): Boolean {
         val captureWork = quantum(allowance())
@@ -169,12 +189,12 @@ internal class NumericalJointRepair(
         if (lifetime()) return false
         val point = (result as? NumericalRepairStep.RelaxedPoint)?.point
         rootRelaxation = point
-        rootHasFractional = point != null && (0 until model.numIntVars).any { id ->
+        rootHasFractional = point != null && (0 until integerCount).any { id ->
             val value = point[model.numRealVars + id]
             value.isFinite() && abs(value - round(value)) > REPAIR_INTEGRALITY_TOL
         }
         val guidance = buildMap {
-            for (id in 0 until model.numIntVars) {
+            for (id in 0 until integerCount) {
                 point?.get(model.numRealVars + id)?.takeIf(Double::isFinite)?.let {
                     put(SourceCoordinate(SourceCoordinate.Kind.Integer, id), it)
                 }
@@ -182,28 +202,34 @@ internal class NumericalJointRepair(
         }
         guidedIntegers = guidance.size.toLong()
         requireNotNull(selection).guide(guidance)
-        rootCenter = List(model.numIntVars) { id ->
-            val bounds = model.intBounds
-            val value = point?.get(model.numRealVars + id)?.takeIf(Double::isFinite)?.let(::round)
-            BigFraction.ofLong((value?.toLong() ?: 0L).coerceIn(bounds.lower(id), bounds.upper(id)))
+        rootCenter = List(integerCount) { id ->
+            nearestInteger(point?.get(model.numRealVars + id)?.takeIf(Double::isFinite) ?: 0.0, id)
         }
         return true
     }
 
     private fun capture(slice: ExecutionControl, largerOfferPossible: Boolean): Boolean {
         val capture = spending(lifetime or slice)
-        val selectionWasReady = selection != null
-        if (selection == null) selection = JointRepairNeighborhood.prepare(model, capture)
+        val stagesReady = (if (columnModel == null) 0 else 1) + if (selection == null) 0 else 1
+        if (needsColumnModel && columnModel == null) {
+            columnModel = BooleanColumnModel.prepare(model, objective, funding, capture)
+        }
+        val columns = columnModel
+        if (selection == null && (!needsColumnModel || columns != null)) {
+            selection = if (columns == null) JointRepairNeighborhood.prepare(model, capture)
+            else JointRepairNeighborhood.prepare(columns, integerCount, capture)
+        }
         val numerical = if (selection == null) null else
-            NumericalLinearModel.capture(model, objective, funding, capture, rangedIndicators = true)
-        if (numerical == null || numerical.context.coordinates.any { it.kind == SourceCoordinate.Kind.Boolean }) {
-            val selectionReady = !selectionWasReady && selection != null
+            NumericalLinearModel.capture(columns?.problem ?: model, columns?.objective ?: objective, funding, capture,
+                rangedIndicators = true, columnModel = columns)
+        if (numerical == null) {
+            val stageCompleted = stagesReady < (if (columnModel == null) 0 else 1) + if (selection == null) 0 else 1
             declined = funding.exhausted ||
-                (!slice() && (!funding.paused || (!largerOfferPossible && !selectionReady)))
+                (!slice() && (!funding.paused || (!largerOfferPossible && !stageCompleted)))
             return false
         }
         root = numerical.context.scope.condition
-        search = newSearch(numerical)
+        search = newSearch(numerical, columns)
         return true
     }
 
@@ -225,7 +251,7 @@ internal class NumericalJointRepair(
         val lower = condition.lower.mapKeys { (id, _) -> SourceCoordinate(SourceCoordinate.Kind.Integer, id) }
         val upper = condition.upper.mapKeys { (id, _) -> SourceCoordinate(SourceCoordinate.Kind.Integer, id) }
         frontier.clear()
-        frontier.addLast(SourceCondition(condition.bools, lower, upper))
+        frontier.addLast(SourceCondition(lower = lower, upper = upper))
         val dive = activeDive
         isDiveProposal = dive != null
         proposalDirection = dive?.direction ?: NumericalDiveDirection.NEAREST
@@ -245,12 +271,21 @@ internal class NumericalJointRepair(
         val nominal = requireNotNull(search).repair(
             frame, lifetime, slice, quantum, quantum < maximumQueryWork,
             cutoff = condition.cutoff, diveDirection = proposalDirection,
-        )
+        ).inSourceCoordinates()
         recordNominalExit(nominal)
         return if (nominal is NumericalRepairStep.FixedPose && leafToleranceModel != null && !bandsUnavailable) {
             band = BandAttempt(nominal.sample)
             completeBand(slice, condition.cutoff)
         } else nominal
+    }
+
+    private fun NumericalRepairStep.inSourceCoordinates(): NumericalRepairStep {
+        val columns = columnModel ?: return this
+        return when (this) {
+            is NumericalRepairStep.Witness -> NumericalRepairStep.Witness(columns.sourceSample(sample))
+            is NumericalRepairStep.FixedPose -> copy(sample = columns.sourceSample(sample))
+            else -> this
+        }
     }
 
     private fun settleFrontierStep(frame: SourceCondition, step: NumericalRepairStep): ExactNeighborhoodResult {
@@ -289,7 +324,7 @@ internal class NumericalJointRepair(
             val dive = FirstWitnessDive.entries[nextDiveIndex++]
             if (dive.rens) {
                 val pins = rensPins(point)
-                if (pins.isEmpty() || pins.size == model.numIntVars) continue
+                if (pins.isEmpty() || pins.size == integerCount) continue
                 activeDive = dive
                 return ExactNeighborhoodCondition(boolMap, pins, pins, null)
             }
@@ -299,19 +334,11 @@ internal class NumericalJointRepair(
         return null
     }
 
-    private fun rensPins(point: DoubleArray): Map<Int, BigFraction> {
-        val bounds = model.intBounds
-        return buildMap {
-            for (id in 0 until model.numIntVars) {
-                val value = point[model.numRealVars + id]
-                if (!value.isFinite()) continue
-                val rounded = round(value)
-                if (abs(value - rounded) > REPAIR_INTEGRALITY_TOL) continue
-                var clamped = rounded.toLong()
-                if (bounds.hasLower(id) && clamped < bounds.lower(id)) clamped = bounds.lower(id)
-                if (bounds.hasUpper(id) && clamped > bounds.upper(id)) clamped = bounds.upper(id)
-                put(id, BigFraction.ofLong(clamped))
-            }
+    private fun rensPins(point: DoubleArray): Map<Int, BigFraction> = buildMap {
+        for (id in 0 until integerCount) {
+            val value = point[model.numRealVars + id]
+            if (!value.isFinite() || abs(value - round(value)) > REPAIR_INTEGRALITY_TOL) continue
+            put(id, nearestInteger(value, id))
         }
     }
 
@@ -409,8 +436,11 @@ internal class NumericalJointRepair(
         val numerical = NumericalLinearModel.capture(leaf.problem, leaf.objective, funding, checking,
             rangedIndicators = true)
             ?: return null
-        if (numerical.context.coordinates.any { it.kind == SourceCoordinate.Kind.Boolean }) return null
-        return BandModel(leaf, newSearch(numerical)).also { bandModel = it }
+        // A side choice is not a coordinate of the pose, so nothing here can pin it.
+        if (numerical.context.coordinates.any {
+                it.kind == SourceCoordinate.Kind.Boolean && it.id >= leaf.problem.numBoolVars
+            }) return null
+        return BandModel(leaf, newSearch(numerical, columns = null)).also { bandModel = it }
     }
 
     private fun pinBand(attempt: BandAttempt, leaf: LeafToleranceModel, checking: ExecutionControl): SourceCondition? {
@@ -424,7 +454,8 @@ internal class NumericalJointRepair(
             }
         }
         toleranceAttempts++
-        return SourceCondition(lower = pins, upper = pins).also { attempt.condition = it }
+        val bools = (0 until pose.numBoolVars).associateWith(pose::boolValue)
+        return SourceCondition(bools, lower = pins, upper = pins).also { attempt.condition = it }
     }
 
     private fun finishBand(): NumericalRepairStep {
@@ -432,9 +463,10 @@ internal class NumericalJointRepair(
         return NumericalRepairStep.Finished(NumericalRepairExit.BAND_FAILED)
     }
 
-    private fun newSearch(numerical: NumericalLinearModel) =
+    // `columns` maps the search's points back to the source; a band already searches source variables.
+    private fun newSearch(numerical: NumericalLinearModel, columns: BooleanColumnModel?) =
         NumericalLinearSearch(numerical, budget, tolerance = null, accept = { sample, stop ->
-            checkSource(sample, spending(stop))
+            checkSource(columns?.sourceSample(sample) ?: sample, spending(stop))
         }, checkRay = { _, _, _ -> false }, publish = { _, _ -> })
 
     private fun checkSource(sample: Sample, checking: ExecutionControl): Boolean {
