@@ -186,7 +186,6 @@ internal fun PropagationState.addLearnedIntegerRow(row: IntegerConflictRow, lbd:
     work += rows.admissionWork
     work += rows.admit(propagator)
     arithmeticLearningTrace?.stored(factor, "integer")
-    noteLearnedRowRead(factor) // a fresh row survives the first reduction like a fresh clause
 
     val watches = propagator.initialIntEventWatches
     for (term in watches.indices) work += intEvents.subscribeLearnedRow(watches[term], factor, propagator, term)
@@ -261,9 +260,10 @@ internal fun PropagationState.clearLearnedClauseUsed(learnedIndex: Int) {
     learned.clearUsed(learnedIndex)
 }
 
-// Drives three-tier promotion. An integer row is dense and tightens some bound in nearly every window, which says little
-// about its worth, while each live row costs upkeep on every move of its variables. Such a row is promoted only when
-// conflict analysis reads it, by [noteLearnedRowRead].
+// Drives three-tier promotion. An integer row is dense and tightens some bound in nearly every window, which says
+// little about its worth, while each live row costs upkeep on every move of its variables. Its first
+// consequence carries it past one reduction like a fresh clause. From then on only conflict analysis reading the row
+// counts, by [noteLearnedRowRead].
 internal fun PropagationState.noteLearnedUse(fid: Int) {
     nativeEngine?.let {
         it.markUsed(fid)
@@ -271,8 +271,9 @@ internal fun PropagationState.noteLearnedUse(fid: Int) {
     }
     val idx = fid - problem.numFactors
     if (idx !in 0 until learned.size || learned.retiredOf(idx) || idx == objectiveCutoffIndex) return
+    val consumed = learned.store[idx, GeneralLearnedRows.STAGES] and 2 != 0
     noteLearnedStage(idx, LearnedStage.Consumed, 2)
-    if (learned.store[idx] is LearnedIntegerPropagator) return
+    if (consumed && learned.store[idx] is LearnedIntegerPropagator) return
     if (!learned.usedOf(idx)) learned.importUses.note(learned.store[idx, GeneralLearnedRows.ORIGIN])
     learned.markUsed(idx)
 }
