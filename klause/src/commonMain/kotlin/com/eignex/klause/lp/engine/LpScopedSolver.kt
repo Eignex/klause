@@ -317,6 +317,7 @@ internal class LpScopedSolver(
         refinementLimits: LpRefinementLimits = context.refinementLimits,
         sparsePointRecovery: Boolean = false,
         claim: LpClaim = LpClaim.ATTAINED_OPTIMUM,
+        completeUnbounded: Boolean = true,
     ): CertifiedLpResult? {
         requireAvailable()
         if (closed || token()) {
@@ -358,6 +359,11 @@ internal class LpScopedSolver(
         lastFloatTermination?.let { float.finish(it.name, lastMetrics.workOps, lastMetrics.pivots) }
         if (attempt == null) {
             observation?.finish(if (token()) "CANCELLED" else "NO_RESULT")
+            return null
+        }
+        // Exact completion behind an unbounded float ray settles a feasible point, never a bound along that ray.
+        if (!completeUnbounded && lastFloatTermination == LpFloatTermination.UNBOUNDED_CANDIDATE) {
+            observation?.finish("UNBOUNDED")
             return null
         }
         val certified = certifyLpResult(

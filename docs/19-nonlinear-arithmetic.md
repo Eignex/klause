@@ -66,6 +66,8 @@ node, before solving the warm-started node LP:
 4. The node LP solves warm-started from its parent basis. When an active nonlinear
    operator has an unbounded operand that blocks splitting, optimization-based bound
    tightening (OBBT) minimizes and maximizes that column over the current relaxation.
+   A direction whose float LP is unbounded gives no tightening and leaves the split to
+   cover that side.
 
 Branching selects between fractional discrete columns and violated nonlinear real
 columns in the same tree, using reliability pseudocosts and operator violation scores.

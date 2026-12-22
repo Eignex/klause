@@ -1484,7 +1484,9 @@ internal class SpatialBnbAdapter(
         return try {
             if (!solver.replaceObjective(probeObj, stop)) return false to null
             lpQueries++
-            val certified = solver.solve(warm = null, token = stop, claim = LpClaim.BOUND)
+            val certified = solver.solve(
+                warm = null, token = stop, claim = LpClaim.BOUND, completeUnbounded = false,
+            )
             stop.charge(maxOf(1L, solver.lastMetrics.pivots.toLong()))
             if (certified?.verdict == LpVerdict.INFEASIBLE) {
                 lpRefutations++
