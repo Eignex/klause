@@ -19,14 +19,17 @@ import com.eignex.klause.localsearch.LocalSearchSolver
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.model.AllDifferent
 import com.eignex.klause.model.AllDifferentOpt
+import com.eignex.klause.model.And
 import com.eignex.klause.model.BoolRef
 import com.eignex.klause.model.BoolSpec
 import com.eignex.klause.model.CircuitExpr
 import com.eignex.klause.model.CumulativeExpr
 import com.eignex.klause.model.CumulativeExprOpt
 import com.eignex.klause.model.Iff
+import com.eignex.klause.model.IntLit
 import com.eignex.klause.model.IntRef
 import com.eignex.klause.model.IntSpec
+import com.eignex.klause.model.IntSum
 import com.eignex.klause.model.NValueExprOpt
 import com.eignex.klause.model.NamedConstraint
 import com.eignex.klause.model.Not
@@ -573,6 +576,53 @@ class CompilerOptLoweringTest {
         assertTrue(sat.intValue(x) != sat.intValue(y))
         val equal = Assumptions(ints = mapOf(x to 5_000_000_000L, y to 5_000_000_000L))
         assertIs<SolveResult.Unsat>(BacktrackSolver(baked).solve(BacktrackParams(randomSeed = 0L, assumptions = equal)))
+    }
+
+    @Test
+    fun `optional allDifferent over a repeated term should accept compound presences`() {
+        val x = IntRef("x")
+        val a = BoolRef("a")
+        val b = BoolRef("b")
+        val schema = object : VariableSchema() {
+            init {
+                add("x", IntSpec(0, 1))
+                add("a", BoolSpec)
+                add("b", BoolSpec)
+                add("c", NamedConstraint(AllDifferentOpt(listOf(x, x), listOf(And(listOf(a, b)), b))))
+            }
+        }
+        val compiled = schema.compile()
+        val baked = compiled.problem.bake()
+        fun solve(aValue: Boolean): SolveResult {
+            val bools = mapOf(
+                compiled.boolVarIdByName.getValue("a") to aValue,
+                compiled.boolVarIdByName.getValue("b") to true,
+            )
+            return BacktrackSolver(baked).solve(BacktrackParams(assumptions = Assumptions(bools = bools)))
+        }
+        assertIs<SolveResult.Unsat>(solve(aValue = true))
+        assertIs<SolveResult.Sat>(solve(aValue = false))
+    }
+
+    @Test
+    fun `reified optional allDifferent should compile terms whose window exceeds a signed 32 bit integer`() {
+        val n = 4
+        val schema = object : VariableSchema() {
+            init {
+                for (i in 0 until n) add("x$i", IntSpec(0, Int.MAX_VALUE))
+                for (i in 0 until n) add("p$i", BoolSpec)
+                add("b", BoolSpec)
+                val terms = (0 until n).map { IntSum(listOf(IntRef("x$it"), IntLit(1))) }
+                val presents = (0 until n).map { BoolRef("p$it") }
+                add("c", NamedConstraint(Iff(BoolRef("b"), AllDifferentOpt(terms, presents))))
+            }
+        }
+        val compiled = schema.compile()
+        val baked = compiled.problem.bake()
+        val presents = List(n) { true }
+        val top = Int.MAX_VALUE.toLong()
+        assertTrue(satisfiable(compiled, baked, listOf(0L, 1L, 2L, top), presents, flag = true))
+        assertTrue(!satisfiable(compiled, baked, listOf(0L, top, 2L, top), presents, flag = true))
     }
 
     @Test
