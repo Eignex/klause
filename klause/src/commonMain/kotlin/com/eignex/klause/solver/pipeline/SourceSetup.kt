@@ -249,6 +249,7 @@ object SourceSetup {
             routePureRealToTheory = problem.semantics.effective.feasibilityTolerance?.isExact != false ||
                 activeRequest.operation == ExecutionOperation.ENUMERATE || problem.statesOpenRealComparison(),
             allowRealSelectors = activeRequest.operation in sourceOperations,
+            nominalFloatOperands = activeRequest.engine.isWitnessOnly,
         )
         val selected = if (weighted != null && linearUnits == null && route is SourceProblemRoute.Finite) {
             route.copy(preparedPlan = route.preparedPlan.withWeightedClauses(weighted))

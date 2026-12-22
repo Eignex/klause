@@ -5,6 +5,7 @@ import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.arithmetic.RealFiniteDomain
+import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
@@ -438,8 +439,6 @@ class FlatZincFiniteFloatProductsTest {
             "var 1..1: i; var 100.0..100.0: y; constraint array_float_element(i, [1.0], x);" to true,
             "var 1..2: i; var 100.0..101.0: y; constraint array_float_element(i, [0.5, 1.0], x);" to false,
             "var 1..2: i; var 100.0..100.0: y; constraint array_float_element(i, [0.5, 1.0], x);" to true,
-            "var 1..2: i; var 1.0..1.0: one; var 100.0..100.0: y; " +
-                "constraint array_var_float_element(i, [0.5, one], x);" to true,
         )
         for ((declarations, satisfiable) in sources) {
             val bounds = if (satisfiable) "100.000004..200.0" else "101.1..200.0"
@@ -452,5 +451,29 @@ class FlatZincFiniteFloatProductsTest {
             if (satisfiable) assertIs<SolveResult.Sat>(result, declarations)
             else assertIs<SolveResult.Unsat>(result, declarations)
         }
+    }
+
+    @Test
+    fun `a numerical product should scale the slack of a selected variable entry`() {
+        val semantics = SourceSemantics(
+            format = SourceFormat.FLATZINC,
+            feasibilityTolerance = SourceTolerance(
+                absolute = SemanticRational.of(bigIntOf(1L), bigIntOf(10_000_000L)),
+            ),
+        ).resolve()
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = 1,
+            intDomains = arrayOf(IntDomain(1, 2)),
+            factors = arrayOf(Element.real(0, 0, intArrayOf(3, 4)), Product.real(0, 1, 2)),
+            numRealVars = 5,
+            realLower = doubleArrayOf(0.0, 100.0, 100.000004, 0.5, 1.0),
+            realUpper = doubleArrayOf(2.0, 100.0, 200.0, 0.5, 1.0),
+            semantics = semantics,
+        )
+
+        val result = BacktrackSolver.source(problem).solveSample(BacktrackParams(randomSeed = 0L))
+
+        assertIs<SolveResult.Sat>(result)
     }
 }

@@ -46,8 +46,12 @@ import com.eignex.klause.schema.plus
 import com.eignex.klause.schema.rem
 import com.eignex.klause.schema.times
 import com.eignex.klause.solver.SolveResult
+import com.eignex.klause.solver.pipeline.ExecutionOperation
+import com.eignex.klause.solver.pipeline.FiniteEngine
+import com.eignex.klause.solver.pipeline.SourceAttachment
 import com.eignex.klause.solver.pipeline.SourceProblemRoute
-import com.eignex.klause.solver.pipeline.pipelineRoute
+import com.eignex.klause.solver.pipeline.SourceSetup
+import com.eignex.klause.solver.pipeline.SourceSetupRequest
 import com.eignex.skema.SchemaDef
 import com.eignex.util.numbers.CheckedLongOverflowException
 import kotlin.random.Random
@@ -556,7 +560,10 @@ class CompilerLiftTest {
             assertEquals(program.floatVarsByName.getValue("x").varId, source.b)
             if (source.isReal) assertEquals(source.a, source.b)
             else assertEquals(program.intVarsByName.getValue("n"), source.intOperand)
-            val route = assertIs<SourceProblemRoute.Finite>(program.problem.pipelineRoute())
+            val invocation = SourceSetup.prepare(SourceSetupRequest(
+                SourceAttachment(program.problem), ExecutionOperation.SATISFY, FiniteEngine.LOCAL_SEARCH,
+            ))
+            val route = assertIs<SourceProblemRoute.Finite>(invocation.route)
             val problem = route.problem
             val product = problem.factors.filterIsInstance<Product>().single { it.isInteger }
             assertEquals(product.a, product.b)

@@ -16,6 +16,7 @@ import com.eignex.klause.portfolio.ArmFault
 import com.eignex.klause.presolve.ObjectiveAdjustment
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
+import com.eignex.klause.presolve.linear.hasNominalFloatOperands
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.Sample
@@ -372,6 +373,7 @@ internal fun FinitePipeline.solve(
         { improvement -> if (validation.accept(improvement.sample)) callbacks.onImprovement(improvement) },
     )
     val stop = validation?.let { containingStop or it.stop } ?: containingStop
+    val nominalOperands = request.engine.isWitnessOnly && request.shape.finiteProblem.hasNominalFloatOperands()
     fun result(
         preparation: FinitePipelinePreparation,
         elapsed: Duration,
@@ -386,6 +388,7 @@ internal fun FinitePipeline.solve(
                 it.bindCompleteSearchAdmission(completeSearchAdmitted)
                 it.nativeObjectiveBound = nativeObjectiveBound
             }
+            .let { if (nominalOperands) it.withoutExhaustiveClaims() else it }
             .let { validation?.qualify(it) ?: it }
     if (request.shape.sourceInvocation != null && stop()) {
         return result(
@@ -593,11 +596,29 @@ internal fun FinitePipeline.solve(
     ).also { result ->
         result.acceptedSourceRootBound = acceptedSourceRootBound
         val mapping = preparation.sourceMapping
-        if (mapping == null || (mapping.guarantees.objective && mapping.guarantees.reconstructability)) {
+        if (!nominalOperands &&
+            (mapping == null || (mapping.guarantees.objective && mapping.guarantees.reconstructability))
+        ) {
             result.componentBound = (execution as? FiniteExecutionResult.Completed)?.componentBound?.let {
                 mapping?.objectiveAdjustment?.sourceValue(it) ?: it
             }
         }
+    }
+}
+
+// This result as witness evidence only: the searched view may miss source points, so exhausting or bounding it proves
+// nothing about the source.
+private fun FiniteSolveResult.withoutExhaustiveClaims(): FiniteSolveResult {
+    val completed = outcome as? FiniteSolveOutcome.Completed ?: return this
+    val verdict = when (completed.verdict) {
+        FiniteSolveVerdict.UNSAT -> FiniteSolveVerdict.UNKNOWN
+        FiniteSolveVerdict.OPTIMAL -> FiniteSolveVerdict.BEST_FOUND
+        else -> return also { it.nativeObjectiveBound = null }
+    }
+    return FiniteSolveResult(preparation, preparationElapsed, FiniteSolveOutcome.Completed(
+        verdict, completed.stats, completed.solutions, completed.bestSample, completed.elapsedMs,
+    ).withTerminationReason(TerminationReason.RepresentationDeclined)).also {
+        it.bindCompleteSearchAdmission(completeSearchAdmitted)
     }
 }
 

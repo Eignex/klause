@@ -34,6 +34,9 @@ enum class FiniteEngine(
     ALNS("alns"),
     ;
 
+    // Whether the route searches for witnesses without a complete arm that could justify a refutation or bound.
+    internal val isWitnessOnly: Boolean get() = this == LOCAL_SEARCH || this == ALNS
+
     /** Defaults shared by finite-engine route consumers. */
     companion object {
         /** The route used when a frontend provides no explicit choice. */
