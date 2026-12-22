@@ -430,4 +430,27 @@ class FlatZincFiniteFloatProductsTest {
         val y = 134_217_728.0
         assertTrue(accepts(Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(x, y, x * y))))
     }
+
+    @Test
+    fun `a numerical product should scale the slack of its converted or selected operand`() {
+        val sources = listOf(
+            "var 1..1: i; var 100.0..100.0: y; constraint int2float(i, x);" to true,
+            "var 1..1: i; var 100.0..100.0: y; constraint array_float_element(i, [1.0], x);" to true,
+            "var 1..2: i; var 100.0..101.0: y; constraint array_float_element(i, [0.5, 1.0], x);" to false,
+            "var 1..2: i; var 100.0..100.0: y; constraint array_float_element(i, [0.5, 1.0], x);" to true,
+            "var 1..2: i; var 1.0..1.0: one; var 100.0..100.0: y; " +
+                "constraint array_var_float_element(i, [0.5, one], x);" to true,
+        )
+        for ((declarations, satisfiable) in sources) {
+            val bounds = if (satisfiable) "100.000004..200.0" else "101.1..200.0"
+            val program = parseFlatZinc(
+                "var float: x; var $bounds: z; $declarations constraint float_times(x, y, z); solve satisfy;",
+            )
+
+            val result = BacktrackSolver.source(program.problem).solveSample(BacktrackParams(randomSeed = 0L))
+
+            if (satisfiable) assertIs<SolveResult.Sat>(result, declarations)
+            else assertIs<SolveResult.Unsat>(result, declarations)
+        }
+    }
 }

@@ -23,11 +23,15 @@ private const val MAX_EXACT_BINARY64_INT: Long = 9007199254740992L
 // Infers finite real choices from constant real selections, exact integer-to-real images, and
 // disjunctions of reified real equalities, then annotates real products under the caller's stop
 // control. Intersections run in O(n log n) over sorted arrays without modifying the source problem.
+// A choice names a nominal member, and a product scales whatever slack separates its operand from that member. Under a
+// positive feasibility tolerance the authored operands therefore stay authoritative and nothing is inferred.
 internal fun Problem.withFiniteFloatChoices(
     control: ExecutionControl,
     choiceLimit: Int = DEFAULT_FLOAT_CHOICE_LIMIT,
 ): Problem? {
-    if (numRealVars == 0 || semantics.effective.format != SourceFormat.FLATZINC || control()) return null
+    if (numRealVars == 0 || semantics.effective.format != SourceFormat.FLATZINC ||
+        semantics.relaxesFeasibility || control()
+    ) return null
     return ScanMeter(control).use { scan ->
         try {
             FiniteFloatChoices(this, scan, choiceLimit).infer()?.takeIf { scan.check() }
@@ -45,11 +49,9 @@ private class FiniteFloatChoices(
     private val scan: ScanMeter,
     private val choiceLimit: Int,
 ) {
-    private val relaxesFeasibility = source.semantics.relaxesFeasibility
     private val choices = HashMap<Int, DoubleArray>()
     private val existingDomains = HashMap<Int, MutableList<RealFiniteDomain>>()
     private val productChoices = HashMap<Int, ProductChoices>()
-    private val integerFloatSources = HashMap<Int, Int>()
     private val lowerImplied = HashMap<Int, Pair<Int, Double>>()
     private val upperImplied = HashMap<Int, Pair<Int, Double>>()
     private val directEqImplied = HashMap<Int, Pair<Int, Double>>()
@@ -112,9 +114,7 @@ private class FiniteFloatChoices(
         if (factor.isUnconditional && factor.vars.size == 1 && factor.singleOp == LinearOp.EQ) {
             val intCoeff = constants.intCoefficients.exactAt(0) ?: return
             if (constants.bound == 0.0 && !intCoeff.isZero && (intCoeff + realCoeff).isZero) {
-                val isDirectFlatZincInt2Float = source.semantics.effective.format == SourceFormat.FLATZINC &&
-                    intCoeff == BigFraction.ONE && realCoeff == BigFraction.MINUS_ONE
-                recordIntToFloat(factor.vars[0], realVar, isDirectFlatZincInt2Float)
+                recordIntToFloat(factor.vars[0], realVar)
             }
             return
         }
@@ -141,13 +141,7 @@ private class FiniteFloatChoices(
         }
     }
 
-    private fun recordIntToFloat(intVar: Int, realVar: Int, isDirectFlatZincInt2Float: Boolean) {
-        if (relaxesFeasibility) {
-            // Only direct FlatZinc int2float conversions substitute an integer operand under positive slack;
-            // general scaled rows (e.g. 1e-8 * (n - x) = 0) admit slack scaled by their coefficients.
-            if (isDirectFlatZincInt2Float) integerFloatSources[realVar] = intVar
-            return
-        }
+    private fun recordIntToFloat(intVar: Int, realVar: Int) {
         if (!source.intBounds.hasLower(intVar) || !source.intBounds.hasUpper(intVar)) return
         val domain = source.finiteIntDomain(intVar)
         if (domain.min < -MAX_EXACT_BINARY64_INT || domain.max > MAX_EXACT_BINARY64_INT) return
@@ -232,13 +226,7 @@ private class FiniteFloatChoices(
     private fun recordChoices(variable: Int, rawValues: DoubleArray) {
         val sorted = sortedDistinct(rawValues)
         val existing = choices[variable]
-        choices[variable] = when {
-            existing == null -> sorted
-            // Under positive feasibility tolerance, distinct nominal sets can still overlap within tolerance bands.
-            // Keep the smaller source set without intersecting away tolerance-feasible points.
-            relaxesFeasibility -> if (sorted.size < existing.size) sorted else existing
-            else -> intersectSorted(existing, sorted)
-        }
+        choices[variable] = if (existing == null) sorted else intersectSorted(existing, sorted)
     }
 
     private fun sortedDistinct(values: DoubleArray): DoubleArray {
@@ -328,14 +316,6 @@ private class FiniteFloatChoices(
     }
 
     private fun upgradeProduct(factor: Product): Product {
-        if (relaxesFeasibility) {
-            val first = integerFloatSources[factor.a]
-            val integer = first ?: integerFloatSources[factor.b]
-            if (integer != null) {
-                val real = if (first != null) factor.b else factor.a
-                return Product.mixed(integer, real, factor.result)
-            }
-        }
         val aValues = operandChoices(factor.a)
         val bValues = operandChoices(factor.b)
         val selectA = aValues != null && (bValues == null || aValues.size <= bValues.size)
