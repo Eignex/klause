@@ -294,6 +294,31 @@ stays a checked point; the gap changes only which bound closes the search. Bound
 aggregation retains the engine's numerical or exact semantics and creates no
 additional original-source proof authority.
 
+### Caller-scored objectives
+
+A `BacktrackSolver` minimizes any `Objective` through the satisfaction traversal, which
+decides every column. `ScoredModelRules` scores each completed model with the shared
+canonical scorer after assembly, and a strictly lower admitted score becomes the
+incumbent. The linear cutoff row, LP objective bounds and leaf-completed columns take
+no part; an LP plan refutes infeasible nodes only. A `LinearObjective` keeps its own
+search.
+
+Every scored model is excluded at the root. A `ScopedObjective` that reads no real
+excludes the model's values on its support instead, since every assignment agreeing
+there scores equally. A model that `SelectiveObjective.admits` rejects excludes only its
+exact assignment, so an admitted point with the same score stays reachable. A
+`BoundedObjective` prunes a node whose bound over the propagated domains and declared
+real bounds reaches the incumbent, the external cutoff or the gap cutoff. The prune
+gives no reason, so the traversal steps back chronologically. All of these exclusions
+hold only relative to the incumbent, so the session exports no clause.
+
+Real columns take one feasible completion per discrete assignment. That leaf stays open
+when the score may read a real, or when admission rejected the completion: another
+completion could still improve or be admitted. An open leaf is excluded like any other
+and withholds the optimality claim. Exhaustion without one proves the incumbent
+optimal, or refutes the model when no feasible model was seen. Rejected models alone,
+or a shared cutoff, end the search as exhausted without an absolute verdict.
+
 ### Lazy branch selection
 
 `SearchBranchProposal` supplies exhaustive, mutually exclusive alternatives without

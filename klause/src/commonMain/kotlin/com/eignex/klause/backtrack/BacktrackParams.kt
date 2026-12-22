@@ -198,9 +198,10 @@ data class BacktrackParams(
     /** Non-inprocessing propagation work required after any scheduled attempt. */
     val inprocessingCooldown: Long = 0L,
     /**
-     * Shared objective upper bound for branch-and-bound minimization: the search prunes a subtree whose linear
-     * objective lower bound is `≥ supplier()`, alongside its own incumbent. Ignored for non-linear objectives,
-     * which yield no sound lower bound. `null` (default) disables external bound sharing.
+     * Shared objective upper bound for branch-and-bound minimization: the search prunes a subtree whose proved
+     * objective lower bound is `≥ supplier()`, alongside its own incumbent. An objective known only by its score
+     * needs [com.eignex.klause.solver.objective.BoundedObjective] to prune; its improvements must beat the bound
+     * either way. `null` (default) disables external bound sharing.
      */
     val objectiveBoundSupplier: (() -> Double)? = null,
     /**

@@ -68,7 +68,8 @@ function sources. The open result uses minimized units for rational scores and
 source units for exact nonrational scores and incumbent publications. The baked
 `BacktrackSolver` and `LocalSearchSolver` keep their finite
 sessions, streams, enumeration and resumable APIs, which source strategies do not
-offer for continuous or open models.
+offer for continuous or open models. `BacktrackSolver` also minimizes any `Objective`
+[by its score](09-search.md#caller-scored-objectives).
 
 `BruteForceSolver` walks finite assignments under `maxSteps` and `maxInstructions`.
 A capped walk without a witness returns `Unknown`; infeasibility requires exhausting

@@ -22,6 +22,7 @@ import com.eignex.klause.solver.incumbent.IncumbentSubscription
 import com.eignex.klause.solver.result.SolveStatsSink
 import com.eignex.klause.solver.result.UnsatCore
 import com.eignex.klause.solver.result.projectSeedConflictToAssumptions
+import com.eignex.klause.solver.search.AssembledSearchModel
 import com.eignex.klause.solver.search.BooleanBranching
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.FiniteFactorEnforcer
@@ -37,6 +38,7 @@ import com.eignex.klause.solver.search.SearchExecutionControlAdapter
 import com.eignex.klause.solver.search.SearchInvocationResources
 import com.eignex.klause.solver.search.SearchLearnedDbParams
 import com.eignex.klause.solver.search.SearchModelContinuation
+import com.eignex.klause.solver.search.SearchModelDisposition
 import com.eignex.klause.solver.search.SearchModelPolicy
 import com.eignex.klause.solver.search.SearchNodeDisposition
 import com.eignex.klause.solver.search.SearchNodePolicy
@@ -96,7 +98,8 @@ internal class TraversalSlice(
 // propagationCancellation, since a fixpoint cut by a slice would leave the session under-propagated.
 //
 // A singleModel caller takes one model, so the leafColumns columns are completed at leaves rather than decided; an
-// enumeration, a sampler or a counter tells models apart by those columns and keeps deciding them.
+// enumeration, a sampler or a counter tells models apart by those columns and keeps deciding them. A scored caller
+// minimizes: only models its rules accept surface, and what the rules exclude holds for this traversal alone.
 @Suppress("TooGenericExceptionCaught") // ownership boundaries must preserve arbitrary primary and cleanup failures
 internal class CpSatisfactionTraversal(
     private val problem: BakedProblem,
@@ -115,6 +118,7 @@ internal class CpSatisfactionTraversal(
     onPropagationWork: ((() -> Long) -> Unit)? = null,
     retainedRootClauses: List<RetainedBooleanClause> = emptyList(),
     private val onCompletedQuery: ((PropagationSession, Boolean) -> Unit)? = null,
+    scored: ScoredModelRules? = null,
 ) : AutoCloseable {
     private val resources = SearchInvocationResources()
     private val lpResources = ArrayList<LpSearchResource>()
@@ -159,6 +163,8 @@ internal class CpSatisfactionTraversal(
         if (singleModel) params.leafColumns(cp.session) else null,
         rebindable,
         lp = { rootLp },
+        scored = scored,
+        sampleOf = { completion.sample(it, cp).withSourceSemantics(problem.semantics) },
     )
     private val completion: BacktrackCompletion
     private var run: SearchRun? = null
@@ -182,6 +188,10 @@ internal class CpSatisfactionTraversal(
 
     init {
         try {
+            if (scored != null) {
+                cp.session.withholdsExports = true
+                cp.modelNogood = { scored.nogood(cp.session, it) }
+            }
             if (rebindable) {
                 require(problem.numIntVars == 0 && problem.numRealVars == 0 &&
                     problem.factors.all { it is Clause } && !problem.hasSymmetryBreaking &&
@@ -519,6 +529,8 @@ private class CpSatisfactionTraversalPolicy(
     leafColumns: LeafColumns?,
     private val rebindable: Boolean,
     private val lp: () -> LpFeasibilityComponent?,
+    private val scored: ScoredModelRules?,
+    private val sampleOf: (AssembledSearchModel) -> Sample,
 ) : SearchTraversalPolicy,
     SearchRunLifecycle {
     private val restart = ConflictCountingRestart(RestartSchedule.from(params))
@@ -563,7 +575,13 @@ private class CpSatisfactionTraversalPolicy(
     override val observer: SearchRunObserver = brancher
     override val modelContinuation = if (rebindable) SearchModelContinuation.Chronological
     else SearchModelContinuation.BlockAtRoot
-    override val modelPolicy: SearchModelPolicy = SearchModelPolicy.SurfaceAll
+    override val modelPolicy: SearchModelPolicy = scored?.let { rules ->
+        object : SearchModelPolicy {
+            override fun onModel(model: AssembledSearchModel, context: SearchContext): SearchModelDisposition =
+                if (rules.improves(sampleOf(model))) SearchModelDisposition.Surface
+                else SearchModelDisposition.Continue
+        }
+    } ?: SearchModelPolicy.SurfaceAll
     override val pauseBeforeDecision: () -> Boolean = slice?.beforeBranch ?: { false }
     override val nodePolicy: SearchNodePolicy = object : SearchNodePolicy {
         override fun beforeBranch(context: SearchContext): SearchNodeDisposition {
@@ -574,6 +592,7 @@ private class CpSatisfactionTraversalPolicy(
                 SearchRunDisposition.Pause -> return SearchNodeDisposition.Pause
                 SearchRunDisposition.Indeterminate -> return SearchNodeDisposition.Indeterminate
             }
+            if (scored?.prunes(session) == true) return SearchNodeDisposition.Prune
             val feasibility = lp() ?: return SearchNodeDisposition.Expand
             if (!feasibility.engine.pruneNode(session, Double.POSITIVE_INFINITY, -1, true)) {
                 return SearchNodeDisposition.Expand
@@ -677,7 +696,9 @@ private class CpSatisfactionTraversalPolicy(
                 val res = session.addLearnedClause(Clause(nogood), lbd = nogood.size, permanent = true)
                 if (res is PropagationResult.Unsat) return true
             }
-            params.clauseExchange?.publishGlobal(session.asSharedClause(nogood, nogood.size))
+            if (!session.withholdsExports) {
+                params.clauseExchange?.publishGlobal(session.asSharedClause(nogood, nogood.size))
+            }
         }
         return false
     }
