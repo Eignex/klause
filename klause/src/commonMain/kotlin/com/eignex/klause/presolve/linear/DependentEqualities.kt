@@ -45,10 +45,6 @@ internal object DependentEqualities {
 
     private val limits = EchelonLimits(maxRowEntries = 4096, maxTotalEntries = 262144, maxBits = 4096)
 
-    // Rounding a decimal to binary64 leaves about 52 significant bits, which clearing denominators turns into
-    // coefficients of that size. Below half of that, ratios that agree to binary64 precision are equal.
-    private const val ROUNDING_FREE_BITS = 25
-
     fun dropImpliedOnMatrix(
         matrix: PresolveMatrix,
         cursor: MatrixChangeCursor,
@@ -115,6 +111,8 @@ internal object DependentEqualities {
         val rhs = ArrayList<BigInt>()
         val constantDrops = IntArrayList()
         var entries = 0L
+        // Exact elimination decides integer rows only under a tolerance. Binary64 images of `x = 0.1`, `y = 0.2` and
+        // `x + y = 0.3` contradict each other although the decimals agree.
         val relaxed = matrix.columns.relaxesRows
 
         for (slot in 0 until matrix.slotCount) {
@@ -130,8 +128,8 @@ internal object DependentEqualities {
                     return DependentEqualitiesResult(changed = false, infeasible = false, interrupted = true)
                 }
                 PresolveMatrix.recordRowVisit(scan, 1L)
+                if (relaxed && (mRow.hasReals || mRow is MatrixRow.DoubleRow)) continue
                 val exact = exactMatrixRow(mRow, scan) ?: continue
-                if (relaxed && (mRow.hasReals || mRow is MatrixRow.DoubleRow) && mayCarryRounding(exact)) continue
                 if (scan.poll()) {
                     return DependentEqualitiesResult(changed = false, infeasible = false, interrupted = true)
                 }
@@ -162,8 +160,8 @@ internal object DependentEqualities {
                     if (declared.relation != LinearOp.EQ || declared.activator != LinearRow.ALWAYS || declared.strict) {
                         continue
                     }
+                    if (relaxed && !isIntegral(declared)) continue
                     val exact = exactLinearRow(declared, scan) ?: continue
-                    if (relaxed && !isIntegral(declared) && mayCarryRounding(exact)) continue
                     if (scan.poll()) {
                         return DependentEqualitiesResult(changed = false, infeasible = false, interrupted = true)
                     }
@@ -218,12 +216,6 @@ internal object DependentEqualities {
         matrix.syncCursor(cursor)
         return DependentEqualitiesResult(changed = changed, infeasible = false, interrupted = false)
     }
-
-    // Binary64 images of `x = 0.1`, `y = 0.2` and `x + y = 0.3` contradict each other although the decimals agree, so
-    // under a tolerance a row that may hold such images is no premise. Integral rows carry source values.
-    private fun mayCarryRounding(row: Pair<Map<Int, BigInt>, BigInt>): Boolean =
-        row.second.magnitudeBitLength() > ROUNDING_FREE_BITS ||
-            row.first.values.any { it.magnitudeBitLength() > ROUNDING_FREE_BITS }
 
     private fun isIntegral(row: LinearRow): Boolean =
         row.constants is IntegralConstants && (0 until row.size).none { Term.isReal(row.ref(it)) }

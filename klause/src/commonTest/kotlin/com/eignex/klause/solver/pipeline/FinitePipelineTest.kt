@@ -9,8 +9,8 @@ import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.symmetry.SymmetryHandling
 import com.eignex.klause.factor.table.Table
 import com.eignex.klause.formats.flatzinc.flatZincSemantics
-import com.eignex.klause.formats.mps.mpsSemantics
 import com.eignex.klause.formats.json.ProblemJson
+import com.eignex.klause.formats.mps.mpsSemantics
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
