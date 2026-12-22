@@ -1157,11 +1157,12 @@ class PropagationSession private constructor(
         row: IntegerConflictRow,
         lbd: Int,
         captureAttachment: Boolean = false,
+        resolutions: Int = 0,
     ): PropagationResult =
         registerAndPropagate(base = state.undoTop, attachmentStage = if (captureAttachment) "row" else null) {
             val before = state.work
             try {
-                val factor = state.addLearnedIntegerRow(row, lbd)
+                val factor = state.addLearnedIntegerRow(row, lbd, resolutions)
                 if (scopeNextIntegerRow) {
                     scopeNextIntegerRow = false
                     if (decisionLevel > 0) {
@@ -1179,7 +1180,7 @@ class PropagationSession private constructor(
         val publicationBase = state.undoTop
         val capture = state.arithmeticLearningTrace?.beginIntegerAttachment(state, decisionLevel) == true
         if (state.integerRowAdmission) {
-            val result = addLearnedIntegerRow(learned.row, learned.lbd, capture)
+            val result = addLearnedIntegerRow(learned.row, learned.lbd, capture, learned.resolutions)
             if (result is PropagationResult.Unsat || fixpointCancelled) return result
         } else {
             state.integerRowAdmissionsDeclined++
