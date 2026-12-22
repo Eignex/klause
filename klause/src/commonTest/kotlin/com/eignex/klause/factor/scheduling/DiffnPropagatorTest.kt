@@ -18,6 +18,7 @@ import com.eignex.klause.propagation.mark
 import com.eignex.klause.propagation.propagate
 import com.eignex.klause.propagation.reasonOf
 import com.eignex.klause.propagation.undoTo
+import com.eignex.klause.solver.Sample
 import com.eignex.klause.util.ExecutionControl
 import kotlin.random.Random
 import kotlin.test.Test
@@ -162,6 +163,74 @@ class DiffnPropagatorTest {
         val citedVars = reason.map { state.atoms.intVar[Lit.variable(it) - problem.numBoolVars] }.toSet()
         assertTrue(citedVars.all { it in setOf(0, 3, 1, 4) }, "$citedVars")
         ConflictReasonOracle.assertEntailed(problem, state, 0, "diffn-pair")
+    }
+
+    @Test
+    fun `an overlap reason should cover every overlapping position of the box placed last`() {
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = 4,
+            intDomains = Array(4) { IntDomain(0, 30) },
+            factors = arrayOf<Factor>(
+                Diffn(
+                    xs = intArrayOf(0, 1),
+                    ys = intArrayOf(2, 3),
+                    widths = longArrayOf(10, 10),
+                    heights = longArrayOf(10, 10),
+                ),
+            ),
+        )
+        val state = PropagationState(problem, Assumptions.None)
+        state.undoLogging = true
+        for ((level, placement) in listOf(0 to 10L, 2 to 10L, 1 to 12L, 3 to 12L).withIndex()) {
+            state.currentLevel = level + 1
+            state.levelToDecisionVar.add(placement.first)
+            check(state.setInt(placement.first, placement.second))
+        }
+        state.currentFactor = 0
+        check(!state.factorAt(0).propagate(state, 0))
+
+        val reason = state.factorAt(0).conflictReason(state, 0)!!
+
+        val satisfied = (0L..30L).filter { y ->
+            val point = Sample(BooleanArray(0), longArrayOf(10, 12, 10, y))
+            reason.any { ConflictReasonOracle.litTrueUnder(problem, state, it, point) }
+        }
+        assertEquals((0L..30L).filter { it !in 1L..19L }, satisfied)
+    }
+
+    @Test
+    fun `a blocked range should leave an obstacle the slack its neighbour can cover from the root`() {
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = 6,
+            intDomains = arrayOf(
+                IntDomain(0, 20), IntDomain(0, 20), IntDomain(10, 20),
+                IntDomain(0, 0), IntDomain(0, 0), IntDomain(0, 0),
+            ),
+            factors = arrayOf<Factor>(Diffn(
+                xs = intArrayOf(0, 1, 2), ys = intArrayOf(3, 4, 5),
+                widths = longArrayOf(5, 14, 8), heights = longArrayOf(1, 1, 1),
+            )),
+        )
+        val state = PropagationState(problem, Assumptions.None)
+        state.undoLogging = true
+        state.currentLevel = 1
+        state.levelToDecisionVar.add(1)
+        check(state.setInt(1, 3))
+        state.currentLevel = 2
+        state.levelToDecisionVar.add(2)
+        check(state.tightenIntMin(2, 14))
+        state.currentFactor = 0
+        check(!state.factorAt(0).propagate(state, 0))
+
+        val reason = state.factorAt(0).conflictReason(state, 0)!!
+
+        val refuted = (0L..20L).filter { x ->
+            val point = Sample(BooleanArray(0), longArrayOf(0, x, 14, 0, 0, 0))
+            reason.none { ConflictReasonOracle.litTrueUnder(problem, state, it, point) }
+        }
+        assertEquals(listOf(2L, 3L, 4L), refuted)
     }
 
     @Test
@@ -478,7 +547,7 @@ class DiffnPropagatorTest {
         val reason = state.reasonOf(state.intMinAntecedents[1])!!
 
         val cited = reason.map { Lit.variable(it) }.associate { state.atoms.intVar[it] to state.atoms.threshold[it] }
-        assertEquals(mapOf(0 to 0L, 2 to 1L, 3 to 2L, 4 to 2L, 5 to 2L, 6 to 2L, 7 to 2L), cited)
+        assertEquals(mapOf(2 to 1L, 3 to 2L, 4 to 2L, 5 to 2L, 6 to 2L, 7 to 2L), cited)
     }
 
     @Test

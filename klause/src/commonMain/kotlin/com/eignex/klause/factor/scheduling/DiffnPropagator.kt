@@ -10,11 +10,13 @@ import com.eignex.klause.propagation.DiffnEnds
 import com.eignex.klause.propagation.IntEvent
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.boundAt
+import com.eignex.klause.propagation.boundEstablishmentLevel
 import com.eignex.klause.propagation.boundLiteral
 import com.eignex.klause.propagation.checkFiniteWork
 import com.eignex.klause.propagation.collectLevelsForVars
 import com.eignex.klause.propagation.factorAt
 import com.eignex.klause.propagation.lazyReason
+import com.eignex.klause.propagation.liftableAt
 import com.eignex.klause.propagation.seedConflictFactor
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
@@ -160,84 +162,198 @@ internal class DiffnPropagator(
             if (nonStrict && minimum < 0L) le(v, hi(v))
         }
 
-        // The other rectangles' forbidden origin intervals cover every placement in the rejected columns.
-        fun blocked(i: Int, from: Long, to: Long) {
+        // The other rectangles' forbidden origin intervals cover every placement of `i` in the columns `from..to`.
+        // `citeFrom` and `citeTo` name the ends of that range which rest on `i`'s own bounds. Every bound is cited only
+        // as far as the cover needs it: an exact position would be refuted alone, and search would then step through
+        // its neighbours one conflict at a time.
+        fun blocked(i: Int, from: Long, to: Long, citeFrom: Boolean, citeTo: Boolean) {
             val width = least(primary, i)
             val height = least(orthogonal, i)
-            val oLo = lo(opos[i])
-            val oHi = hi(opos[i])
             val movingPrimary = if (expanded) affineEnd(primary, i) else null
             val movingOrthogonal = if (expanded) affineEnd(orthogonal, i) else null
+            val cover = obstacles(i, width, height, movingPrimary, movingOrthogonal)
+            val root = state.rootDomains[pos[i]]
+            val fromLevel = if (citeFrom) levelOf(pos[i], lower = true) else -1
+            val toLevel = if (citeTo) levelOf(pos[i], lower = false) else -1
+            val first = if (citeFrom && fromLevel >= toLevel) cover.widenDown(from, root.min, fromLevel) else from
+            val last = if (citeTo && toLevel > fromLevel) cover.widenUp(to, root.max, toLevel) else to
+            if (citeFrom) ge(pos[i], first)
+            if (citeTo) le(pos[i], last)
+            cover.retain(first, last)
+            val oFrom = cover.reach(lower = true, levelOf(opos[i], lower = true))
+            val oTo = cover.reach(lower = false, levelOf(opos[i], lower = false))
+            ge(opos[i], oFrom)
+            le(opos[i], oTo)
+            cover.narrow(oFrom, oTo) { k, columns, first ->
+                sideRank(if (columns) primary else orthogonal, cover.box[k], first)
+            }
+            val pSize = neededSize(primary, i, width, movingPrimary, cover.box, cover.pFrom, cover.pEntry)
+            val qSize = neededSize(orthogonal, i, height, movingOrthogonal, cover.box, cover.qFrom, cover.qEntry)
+            citeSize(primary, i, pSize)
+            citeSize(orthogonal, i, qSize)
+            for (k in 0 until cover.size) {
+                val j = cover.box[k]
+                citeEntry(primary, j, width, pSize, cover.pFrom[k], cover.pEntry[k], movingPrimary)
+                citeEntry(orthogonal, j, height, qSize, cover.qFrom[k], cover.qEntry[k], movingOrthogonal)
+                citeReach(primary, j, cover.pTo[k])
+                citeReach(orthogonal, j, cover.qTo[k])
+            }
+        }
+
+        // How recently a bound was set, among those a reason may cite below their value. A looser citation of any other
+        // gains nothing: the root already guarantees it, or analysis resolves it at its full strength.
+        private fun slackRank(v: Int, lower: Boolean): Int {
+            val bound = if (lower) lo(v) else hi(v)
+            val root = state.rootDomains[v]
+            return when {
+                bound == (if (lower) root.min else root.max) -> ROOT_BOUND
+                state.liftableAt(v, lower, bound, atLevel) -> levelOf(v, lower)
+                else -> 0
+            }
+        }
+
+        private fun sizeRank(axis: Axis, j: Int): Int =
+            axis.sizeVars?.let { slackRank(it[j], lower = true) } ?: ROOT_BOUND
+
+        private fun sideRank(axis: Axis, j: Int, first: Boolean): Int {
+            val origin = axis.origins[j]
+            if (first) return slackRank(origin, lower = false)
+            return maxOf(slackRank(origin, lower = true), sizeRank(axis, j))
+        }
+
+        // The size box `i` needs for every obstacle to forbid its share, when that size was set after their bounds.
+        @Suppress("LongParameterList")
+        private fun neededSize(axis: Axis, i: Int, size: Long, moving: DiffnEnd?, obstacles: IntArrayList,
+            from: LongArray, entry: LongArrayList): Long {
+            val rank = sizeRank(axis, i)
+            var need = 1L
+            for (k in 0 until obstacles.size) {
+                val origin = axis.origins[obstacles[k]]
+                if (slackRank(origin, lower = false) >= rank) return size
+                val latest = hi(origin)
+                if (usesMovingEnd(moving, from[k], entry[k], latest, size)) continue
+                need = maxOf(need, latest - from[k] + 1L)
+            }
+            return minOf(need, size)
+        }
+
+        private fun usesMovingEnd(moving: DiffnEnd?, from: Long, entry: Long, latest: Long, size: Long): Boolean =
+            moving != null && entry == Long.MIN_VALUE && from < firstBlockedOrigin(latest, size)
+
+        private fun obstacles(i: Int, width: Long, height: Long, movingPrimary: DiffnEnd?, movingOrthogonal: DiffnEnd?):
+            DiffnCover {
+            val oLo = lo(opos[i])
+            val oHi = hi(opos[i])
             val movingPEnd = movingPrimary?.let { endCell(it) } ?: Long.MIN_VALUE
             val movingOEnd = movingOrthogonal?.let { endCell(it) } ?: Long.MIN_VALUE
-            ge(opos[i], oLo)
-            le(opos[i], oHi)
-            citeSize(primary, i, width)
-            citeSize(orthogonal, i, height)
+            val cover = DiffnCover(oLo, oHi) { state.finiteWork.check() }
             for (j in 0 until n) {
                 state.finiteWork.check()
                 if (j == i) continue
                 val w = least(primary, j)
                 val h = least(orthogonal, j)
                 if (w <= 0L || h <= 0L) continue
-                val pLo = lo(pos[j])
                 val pHi = hi(pos[j])
-                val qLo = lo(opos[j])
                 val qHi = hi(opos[j])
-                val pBySize = lastCell(pLo, w)
-                val qBySize = lastCell(qLo, h)
-                val pLink = affineEnd(primary, j)
-                val qLink = affineEnd(orthogonal, j)
-                val pEnd = if (pLink == null) pBySize else maxOf(pBySize, endCell(pLink))
-                val qEnd = if (qLink == null) qBySize else maxOf(qBySize, endCell(qLink))
+                val pEnd = endOf(primary, j, w)
+                val qEnd = endOf(orthogonal, j, h)
                 if (!expanded && (pHi > pEnd || qHi > qEnd)) continue
-                val pEntryBySize = firstBlockedOrigin(pHi, width)
-                val qEntryBySize = firstBlockedOrigin(qHi, height)
-                val pEntry = if (movingPrimary != null && movingPEnd >= pHi) Long.MIN_VALUE else pEntryBySize
-                val qEntry = if (movingOrthogonal != null && movingOEnd >= qHi) Long.MIN_VALUE else qEntryBySize
-                if (pEnd < from || pEntry > minOf(to, pEnd)) continue
-                if (qEnd < oLo || qEntry > minOf(oHi, qEnd)) continue
-                le(pos[j], pHi)
-                if (pLink != null && pEnd > pBySize) citeEnd(pLink) else ge(pos[j], pLo)
-                le(opos[j], qHi)
-                if (qLink != null && qEnd > qBySize) citeEnd(qLink) else ge(opos[j], qLo)
-                citeSize(primary, j, w)
-                citeSize(orthogonal, j, h)
-                if (movingPrimary != null && pEntry < pEntryBySize) {
-                    citeEnd(movingPrimary)
-                }
-                if (movingOrthogonal != null && qEntry < qEntryBySize) {
-                    citeEnd(movingOrthogonal)
-                }
+                val pEntry = if (movingPrimary != null && movingPEnd >= pHi) Long.MIN_VALUE
+                else firstBlockedOrigin(pHi, width)
+                val qEntry = if (movingOrthogonal != null && movingOEnd >= qHi) Long.MIN_VALUE
+                else firstBlockedOrigin(qHi, height)
+                if (pEntry > pEnd || qEnd < oLo || qEntry > minOf(oHi, qEnd)) continue
+                cover.add(j, pEntry, pEnd, qEntry, qEnd, obstacleLevel(j))
+            }
+            return cover
+        }
+
+        private fun endOf(axis: Axis, j: Int, size: Long): Long {
+            val bySize = lastCell(lo(axis.origins[j]), size)
+            return affineEnd(axis, j)?.let { maxOf(bySize, endCell(it)) } ?: bySize
+        }
+
+        private fun obstacleLevel(j: Int): Int = maxOf(
+            maxOf(levelOf(pos[j], lower = true), levelOf(pos[j], lower = false)),
+            maxOf(levelOf(opos[j], lower = true), levelOf(opos[j], lower = false)),
+        )
+
+        // Obstacle `j` starts early enough for a box of `needed` cells to run into it from the origin `from` on.
+        @Suppress("LongParameterList")
+        private fun citeEntry(axis: Axis, j: Int, size: Long, needed: Long, from: Long, entry: Long,
+            moving: DiffnEnd?) {
+            val origin = axis.origins[j]
+            val latest = hi(origin)
+            if (usesMovingEnd(moving, from, entry, latest, size)) {
+                le(origin, latest)
+                citeEnd(checkNotNull(moving))
+            } else {
+                le(origin, maxOf(latest, lastCell(from, needed)))
             }
         }
+
+        // The last cell of `j` is `to` or later. The slack goes to whichever of its origin and size was set last.
+        private fun citeReach(axis: Axis, j: Int, to: Long) {
+            val origin = axis.origins[j]
+            val earliest = lo(origin)
+            val size = least(axis, j)
+            val link = affineEnd(axis, j)
+            if (link != null && to > lastCell(earliest, size)) {
+                citeEnd(link)
+                citeSize(axis, j, minOf(1L, size))
+            } else if (sizeRank(axis, j) > slackRank(origin, lower = true)) {
+                ge(origin, earliest)
+                citeSize(axis, j, (to - earliest + 1L).coerceIn(minOf(1L, size), size))
+            } else {
+                ge(origin, minOf(earliest, firstBlockedOrigin(to, size)))
+                citeSize(axis, j, size)
+            }
+        }
+
+        private fun levelOf(v: Int, lower: Boolean): Int =
+            state.boundEstablishmentLevel(v, if (lower) lo(v) else hi(v), lower) ?: 0
 
         // `i`'s origin moved to `bound` (`lower`) past columns it could not take.
         fun moved(i: Int, lower: Boolean, bound: Long) {
-            if (lower) {
-                ge(pos[i], lo(pos[i]))
-                blocked(i, lo(pos[i]), bound - 1)
-            } else {
-                le(pos[i], hi(pos[i]))
-                blocked(i, bound + 1, hi(pos[i]))
-            }
+            if (lower) blocked(i, lo(pos[i]), bound - 1, citeFrom = true, citeTo = false)
+            else blocked(i, bound + 1, hi(pos[i]), citeFrom = false, citeTo = true)
         }
 
         // `i` has no column left: every column of its range is blocked.
-        fun stuck(i: Int) {
-            ge(pos[i], lo(pos[i]))
-            le(pos[i], hi(pos[i]))
-            blocked(i, lo(pos[i]), hi(pos[i]))
-        }
+        fun stuck(i: Int) = blocked(i, lo(pos[i]), hi(pos[i]), citeFrom = true, citeTo = true)
 
         fun ownDomain(v: Int) {
             ge(v, lo(v))
             le(v, hi(v))
         }
 
-        fun pair(i: Int, j: Int) {
+        private fun pair(i: Int, j: Int) {
             citeBox(i)
             citeBox(j)
+        }
+
+        // `i` and `j` overlap on both axes: on each, neither can end before the other starts.
+        fun overlap(i: Int, j: Int) {
+            for (axis in arrayOf(x, y)) {
+                startsBeforeEnd(axis, i, j)
+                startsBeforeEnd(axis, j, i)
+            }
+        }
+
+        // Box `a` starts no later than the last cell of `b`. The slack goes to the bound set last.
+        private fun startsBeforeEnd(axis: Axis, a: Int, b: Int) {
+            val start = axis.origins[a]
+            val latest = hi(start)
+            if (slackRank(start, lower = false) >= sideRank(axis, b, first = false)) {
+                val size = least(axis, b)
+                val earliest = lo(axis.origins[b])
+                le(start, maxOf(latest, lastCell(earliest, size)))
+                ge(axis.origins[b], earliest)
+                citeSize(axis, b, size)
+            } else {
+                le(start, latest)
+                citeReach(axis, b, latest)
+            }
         }
 
         fun order(earlier: Int, later: Int) {
@@ -657,7 +773,7 @@ internal class DiffnPropagator(
                 if (nonStrict && (x.canVanish(state, j, wJ) || y.canVanish(state, j, hJ))) continue
                 if (!forcedOverlap(state, x, i, j, wI, wJ) || !forcedOverlap(state, y, i, j, hI, hJ)) continue
                 return Region(state, state.undo.size, state.currentLevel, xAxis = true)
-                    .apply { pair(i, j) }.literals()
+                    .apply { overlap(i, j) }.literals()
             }
         }
         return null
@@ -676,6 +792,7 @@ internal class DiffnPropagator(
 
     private companion object {
         const val EXPANDED = 2
+        const val ROOT_BOUND = -1
         val LOWER_FIRST = booleanArrayOf(true, false)
     }
 }
