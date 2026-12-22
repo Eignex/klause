@@ -5,6 +5,7 @@ import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.IncrementalObjective
 import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.solver.objective.ObjectiveSupport
+import com.eignex.util.arrays.argsortBy
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 
@@ -38,8 +39,11 @@ internal class ScoredObjectiveGuide(
     private var score = Double.POSITIVE_INFINITY
     private var scoreRevision = -1L
 
-    // Score change of every candidate of the current assignment graded so far.
-    private val deltas = LinkedHashMap<Move, Double>()
+    // Score changes known for candidates of the current assignment.
+    private val deltas = MoveDeltas()
+
+    // Entries of the captured candidates a batch call has yet to score.
+    private val pending = IntArrayList()
 
     // Without shaping the feasibility fight ignores the objective, so an infeasible point is never scored.
     private val muted: Boolean get() = state.cost != 0L && state.shaping.shapingLambda == 0.0
@@ -71,10 +75,16 @@ internal class ScoredObjectiveGuide(
     override fun deltaIfApplied(assignment: Assignment, move: Move): Double {
         if (muted) return 0.0
         currentScore()
-        deltas[move]?.let { return it }
-        val incremental = scorer.incremental ?: return state.evaluateMove(move, this).objectiveDelta
-        val delta = incremental.deltaIfApplied(assignment, move)
-        return (if (delta.isNaN()) Double.POSITIVE_INFINITY else delta).also { deltas[move] = it }
+        val incremental = scorer.incremental
+        if (incremental == null) {
+            val graded = deltas[deltas.entryOf(move)]
+            return if (graded.isNaN()) state.evaluateMove(move, this).objectiveDelta else graded
+        }
+        val change = incremental.deltaIfApplied(assignment, move)
+        val delta = if (change.isNaN()) Double.POSITIVE_INFINITY else change
+        // A scan asks for an exact change again; only the escape from a refused optimum reads it back.
+        if (scorer.selects) deltas[deltas.entryOf(move)] = delta
+        return delta
     }
 
     // Opens a probe on the committed assignment.
@@ -86,10 +96,12 @@ internal class ScoredObjectiveGuide(
     // Score change of move, which the open probe has applied.
     fun probedDelta(move: Move): Double {
         if (probeMuted) return 0.0
-        return deltas.getOrPut(move) {
+        val entry = deltas.entryOf(move)
+        if (deltas[entry].isNaN()) {
             state.probe.pollScoring()
-            difference(scorer.guideScore(state.assignment))
+            deltas[entry] = difference(scorer.guideScore(state.assignment))
         }
+        return deltas[entry]
     }
 
     // Scores the candidates offerAll offers in batches, leaving their changes for the scan that follows. With
@@ -98,21 +110,28 @@ internal class ScoredObjectiveGuide(
     fun prefetch(feasibleOnly: Boolean, offerAll: (offer: (Move) -> Unit) -> Unit) {
         if (batchLimit == 0) return
         currentScore()
-        val pending = LinkedHashMap<Move, Sample>()
+        pending.clear()
+        var samples = ArrayList<Sample>()
         offerAll { move ->
-            if (move !in deltas && move !in pending) {
-                neighbour(move, feasibleOnly)?.let { pending[move] = it }
-                if (pending.size == batchLimit) flush(pending)
+            val entry = deltas.entryOf(move)
+            if (deltas[entry].isNaN() && entry !in pending) {
+                neighbour(move, feasibleOnly)?.let {
+                    pending.add(entry)
+                    samples.add(it)
+                }
+                if (samples.size == batchLimit) {
+                    gradePending(samples)
+                    samples = ArrayList()
+                }
             }
         }
-        if (pending.isNotEmpty()) flush(pending)
+        if (samples.isNotEmpty()) gradePending(samples)
     }
 
-    private fun flush(pending: LinkedHashMap<Move, Sample>) {
+    private fun gradePending(samples: List<Sample>) {
         state.probe.pollScoring()
-        val scores = scorer.guideScores(pending.values.toList())
-        var next = 0
-        for (move in pending.keys) deltas[move] = difference(scores[next++])
+        val scores = scorer.guideScores(samples)
+        for (i in scores.indices) deltas[pending[i]] = difference(scores[i])
         pending.clear()
     }
 
@@ -120,7 +139,7 @@ internal class ScoredObjectiveGuide(
     // strict descent circle a plateau.
     fun confirms(move: Move): Boolean {
         if (batchLimit == 0) return true
-        deltas.remove(move)
+        deltas[deltas.entryOf(move)] = Double.NaN
         return state.evaluateMove(move, this).objectiveDelta < 0.0
     }
 
@@ -129,13 +148,15 @@ internal class ScoredObjectiveGuide(
     fun admittedNeighbour(): Move? {
         if (!scorer.selects) return null
         val current = currentScore()
-        val improving = deltas.entries.filter { current + it.value < incumbentScore }
-            .sortedBy { it.value }.map { it.key }
-        return improving.firstOrNull { move ->
-            val sample = neighbour(move, feasibleOnly = true)
-            val value = sample?.let(scorer::incumbentScore)
-            value != null && value < incumbentScore
+        val improving = IntArrayList()
+        for (entry in 0 until deltas.size) if (current + deltas[entry] < incumbentScore) improving.add(entry)
+        val order = argsortBy(improving.size) { a, b -> deltas[improving[a]].compareTo(deltas[improving[b]]) }
+        for (position in order) {
+            val move = deltas.moveAt(improving[position])
+            val value = neighbour(move, feasibleOnly = true)?.let(scorer::incumbentScore)
+            if (value != null && value < incumbentScore) return move
         }
+        return null
     }
 
     private fun neighbour(move: Move, feasibleOnly: Boolean): Sample? {
