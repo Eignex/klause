@@ -308,6 +308,8 @@ internal class SmtFixedModel(
         }
         val name = symbol((head as SExpr.Atom).text)
         if (name in declaredNames) return function(name, args, expected)
+        if (name in constructors) return constructorValue(name, args, expected)
+        if (name in selectors) return selectorValue(name, args.single(), expected)
         fun bool(value: Boolean) = SmtValue.Boolean(value)
         fun equality(a: SmtValue, b: SmtValue): Boolean = values.equal(a, b)
             ?: unavailable("model equality is not certified")
@@ -364,8 +366,6 @@ internal class SmtFixedModel(
             "store" -> (args[0] as SmtValue.Array).let { array ->
                 array.copy(entries = array.entries + (args[1] to args[2]))
             }
-            in constructors -> constructorValue(name, args, null)
-            in selectors -> selectorValue(name, args.single(), null)
             else -> null
         }
         if (result != null) return result
