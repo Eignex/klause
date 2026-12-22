@@ -29,6 +29,7 @@ import com.eignex.klause.lp.engine.LpScopedSolver
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.portfolio.isLinearBnbModel
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.pipeline.ExecutionOperation
 import com.eignex.klause.solver.pipeline.FiniteEngine
@@ -40,6 +41,7 @@ import com.eignex.klause.solver.pipeline.SourceSetup
 import com.eignex.klause.solver.pipeline.SourceSetupRequest
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.result.MinimizeResult
+import com.eignex.klause.solver.validation.FiniteSourceAcceptance
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
@@ -204,18 +206,25 @@ class BnbEngineTest {
         activatorLit = activatorLit,
     )
 
-    private fun bnbOptimum(problem: Problem, objective: LinearObjective, numerical: Boolean): MinimizeResult.Optimal {
+    private fun bnbOptimum(
+        problem: Problem,
+        objective: LinearObjective,
+        numerical: Boolean,
+        accepts: (Sample) -> Boolean,
+    ): MinimizeResult.Optimal {
         val config = LpConfig(LpEmphasis.DEFAULT)
         return FiniteBnbSearch(
             problem = problem.bake(),
             objective = objective,
-            params = BacktrackParams(randomSeed = 0L, lpConfig = config),
+            params = BacktrackParams(randomSeed = 0L, lpConfig = config,
+                toleranceCheck = if (numerical) FiniteSourceAcceptance(accepts, true) else null),
             lpConfig = config,
             solveContext = LpSolveContext.finite(numerical),
             readExternalBound = { Double.POSITIVE_INFINITY },
         ).use { search ->
             val optimum = assertIs<MinimizeResult.Optimal>(
                 search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {},
+                "numerical = $numerical",
             )
             assertTrue((optimum.stats.search.learning["bnbNodes"] ?: 0L) >= 1L)
             optimum
@@ -236,7 +245,9 @@ class BnbEngineTest {
         )
         val objective = LinearObjective(boolWeights = longArrayOf(-10L), realCoefficients = doubleArrayOf(-1.0))
         for (numerical in listOf(true, false)) {
-            val optimum = bnbOptimum(problem, objective, numerical)
+            val optimum = bnbOptimum(problem, objective, numerical) {
+                it.approximateRealValue(0) <= (if (it.boolValue(0)) 5.0 else 8.0) + 1e-6
+            }
             assertEquals(-15.0, optimum.objective, 1e-6)
             assertEquals(5.0, optimum.assignment.approximateRealValue(0), 1e-6)
         }
@@ -256,7 +267,9 @@ class BnbEngineTest {
         // Reaching the total 4 costs the Boolean, which outweighs the step to 5.
         val objective = LinearObjective(boolWeights = longArrayOf(3L), intCoefficients = longArrayOf(2L, 2L))
         for (numerical in listOf(true, false)) {
-            val optimum = bnbOptimum(problem, objective, numerical)
+            val optimum = bnbOptimum(problem, objective, numerical) {
+                it.ints.sum() >= 4L && it.boolValue(0) == (it.ints.sum() == 4L)
+            }
             assertEquals(10.0, optimum.objective, 1e-6)
             assertEquals(5L, optimum.assignment.ints.sum())
         }
