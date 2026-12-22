@@ -1,5 +1,6 @@
 package com.eignex.klause.formats.nl
 
+import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.LinearSourceTerm
 import com.eignex.klause.ir.LinearSourceVariable
@@ -15,6 +16,7 @@ import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.evidence.SourceValue
 import com.eignex.klause.solver.pipeline.DeferredSourceOutcome
 import com.eignex.klause.solver.pipeline.ExecutionOperation
+import com.eignex.klause.solver.pipeline.ExecutionOptions
 import com.eignex.klause.solver.pipeline.FiniteEngine
 import com.eignex.klause.solver.pipeline.LinearSourceConclusion
 import com.eignex.klause.solver.pipeline.OpenTheoryExecution
@@ -227,12 +229,17 @@ class AmplNlTest {
         assertEquals(LinearSourceConclusion.SATISFIABLE, result)
     }
 
-    private fun solveNumericalSource(text: String): LinearSourceConclusion? {
+    private fun solveNumericalSource(
+        text: String,
+        operation: ExecutionOperation = ExecutionOperation.SATISFY,
+    ): LinearSourceConclusion? {
         val model = AmplNl.parse(text)
         val invocation = SourceSetup.prepare(SourceSetupRequest(
-            SourceAttachment(model, ProblemSettings()), ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK,
+            SourceAttachment(model, ProblemSettings()), operation, FiniteEngine.BACKTRACK,
         ))
-        return SourceSetup.execute(SourceExecutionRequest(invocation)).linearSource?.conclusion
+        return SourceSetup.execute(
+            SourceExecutionRequest(invocation, ExecutionOptions(), nodeBudget = NodeBudget(100)),
+        ).linearSource?.conclusion
     }
 
     @Test
@@ -1239,7 +1246,10 @@ class AmplNlTest {
         """.trimIndent()
 
         assertIs<AmplNlWitnessCheck.Rejected>(AmplNl.checkWitness(source, doubleArrayOf(-1.0)))
-        assertEquals(LinearSourceConclusion.UNSATISFIABLE, solveNumericalSource(source))
+        assertEquals(
+            LinearSourceConclusion.UNSATISFIABLE,
+            solveNumericalSource(source, ExecutionOperation.OPTIMIZE),
+        )
     }
 
     @Test
