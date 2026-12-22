@@ -27,13 +27,25 @@ internal object ExternalCollections {
         fetch = FetchMethod.GitClone(depth = 1),
         includeDirs = listOf("minizinc/lib"),
     )
+    val miplib2017MittelmannLarge = setOf(
+        "neos-2075418-temuka.mps",
+        "neos-3402454-bohle.mps",
+        "neos-5114902-kasavu.mps",
+        "neos-5157194-moruya.mps",
+        "roi5alpha10n8.mps",
+        "square41.mps",
+        "square47.mps",
+        "supportcase19.mps",
+        "uc720-7-4-4-8.mps",
+    )
+
     val miplib2017 = ExternalCollection(
         id = "miplib2017",
         url = "https://miplib.zib.de/downloads/collection.zip",
         license = "MIPLIB 2017 (academic; freely available for research)",
-        reason = "1065-instance MIP library; the ZIP directory selects the <=16MB instances, " +
-            "and only selected original members are fetched",
-        fetch = FetchMethod.SelectiveZip("mps"),
+        reason = "1065-instance MIP library; the ZIP directory selects the <=16MB instances plus the " +
+            "9 larger Mittelmann benchmark/infeasibility members, and only selected original members are fetched",
+        fetch = FetchMethod.SelectiveZip("mps", alwaysInclude = miplib2017MittelmannLarge),
         maxFileMb = 16,
     )
     val satlibUf20 = ExternalCollection(
@@ -329,4 +341,115 @@ internal object ExternalCollections {
         "uuf50-218", "uuf75-325", "uuf100-430", "uuf125-538", "uuf150-645",
         "uuf175-753", "uuf200-860", "uuf225-960", "uuf250-1065",
     ).associateWith { satlibRnd(it) }
+
+    val mittelmannLp = ExternalCollection(
+        id = "mittelmann-lp",
+        url = "https://plato.asu.edu/ftp/lptestset",
+        license = "Mittelmann LPopt/LPfeas benchmark collection (academic; per-source attributions)",
+        reason = "46 public LPopt/LPfeas instances outside MIPLIB 2010 (plain .mps.bz2 and Netlib MPC); " +
+            "fetched rather than vendored",
+        fetch = FetchMethod.HttpFiles(
+            listOf(
+                "Dual2_5000", "L2CTA3D", "Primal2_1000", "a2864", "datt256_lp", "dlr1", "dlr2", "ex10",
+                "fhnw-binschedule1", "graph40-40", "irish-electricity", "neos-3025225", "neos-5052403-cygnet",
+                "neos-5251015", "physiciansched3-3", "qap15", "rmine15", "s82", "s100", "s250r10",
+                "savsched1", "scpm1", "set-cover-model", "square41", "supportcase10", "thk_48", "thk_63",
+                "tpl-tub-ws1617", "woodlands09",
+            ).map { RemoteFile("$it.mps.bz2", "$it.mps") } + listOf(
+                "L1_sixm250obs" to "L1_sixm250obs.bz2",
+                "L1_sixm1000obs" to "L1_sixm1000obs.bz2",
+                "Linf_520c" to "Linf_520c.bz2",
+                "bdry2" to "bdry2.bz2",
+                "fome13" to "fome/fome13.bz2",
+                "cont1" to "misc/cont1.bz2",
+                "cont11" to "misc/cont11.bz2",
+                "neos" to "misc/neos.bz2",
+                "neos3" to "misc/neos3.bz2",
+                "ns1687037" to "misc/ns1687037.bz2",
+                "ns1688926" to "misc/ns1688926.bz2",
+                "stormG2_1000" to "misc/stormG2_1000.bz2",
+                "nug08-3rd" to "nug/nug08-3rd.bz2",
+                "pds-100" to "pds/pds-100.bz2",
+                "rail4284" to "rail/rail4284.bz2",
+                "stat96v2" to "https://old.sztaki.hu/~meszaros/public_ftp/lptestset/misc/stat96v2.gz",
+                "degme" to "https://old.sztaki.hu/~meszaros/public_ftp/lptestset/New/degme.gz",
+            ).map { (name, remote) -> RemoteFile(remote, "$name.mps", emps = true) },
+        ),
+    )
+
+    val mittelmannNetworkLp = ExternalCollection(
+        id = "mittelmann-network-lp",
+        url = "https://plato.asu.edu/ftp/lptestset/network",
+        license = "Mittelmann Large Network-LP benchmark collection (academic)",
+        reason = "10 downloadable large network-flow LPs (.mps.bz2); fetched rather than vendored",
+        fetch = FetchMethod.HttpFiles(
+            listOf(
+                "16_n14", "i_n13", "lo10", "long15", "netlarge1",
+                "netlarge2", "netlarge3", "netlarge6", "square15", "wide15",
+            ).map { RemoteFile("$it.mps.bz2", "$it.mps") },
+        ),
+    )
+
+    val mittelmannMilpPath = ExternalCollection(
+        id = "mittelmann-milp-path",
+        url = "https://plato.asu.edu/ftp/path",
+        license = "Mittelmann pathological MILP benchmark collection (academic)",
+        reason = "45 pathological MILP instances (.mps.gz); fetched rather than vendored",
+        fetch = FetchMethod.HttpFiles(
+            listOf(
+                "bc", "chrom_1024", "chrom_256", "chrom_512", "neos-849702",
+                "ns1943024", "ns1952667", "ns1954122", "ns2017839", "ns2034125",
+                "ns2070961", "ns2071214", "ns2081729", "ns2082847", "ns2164569",
+                "ns2267839", "ns2319318", "ns2319914", "ns2326618", "ns2350781",
+                "ns2369235", "ns2382816", "ns2394796", "ns2441809", "ns2494475",
+                "ns2844866", "ns29903", "ns2996139", "ns3134812", "ns3337549",
+                "ns3360030", "ns3555904", "ns3633010", "ns3974959", "ns4165869",
+                "ns4228793", "ns43503", "ns4636843", "ns476799", "ns4976508",
+                "ns5013590", "u30t24ramp", "u40t24ramp", "u40t24wc", "u50t24wc",
+            ).map { RemoteFile("$it.mps.gz", "$it.mps") },
+        ),
+    )
+
+    val mittelmannCconvQp = ExternalCollection(
+        id = "mittelmann-cconv-qp",
+        url = "https://plato.asu.edu/ftp/cconv",
+        license = "Mittelmann continuous convex QP supplement (academic)",
+        reason = "10 additional continuous convex QPs in Mittelmann's cconvex table (.mps.gz); " +
+            "fetched rather than vendored",
+        fetch = FetchMethod.HttpFiles(
+            listOf(
+                "QP8585", "QP8803", "bdry3", "co5_1", "cont5",
+                "dist3", "dtoc", "hub1", "rqp1", "twod",
+            ).map { RemoteFile("$it.mps.gz", "$it.mps") },
+        ),
+    )
+
+    val marosMeszaros = ExternalCollection(
+        id = "maros-meszaros",
+        url = "https://www.doc.ic.ac.uk/~im",
+        license = "Maros-Meszaros QP repository (academic; freely available for research)",
+        reason = "138 convex continuous QPs in QPS/MPS format across QPDATA1-3.ZIP; fetched rather than vendored",
+        fetch = FetchMethod.ZipArchives(
+            urls = listOf("QPDATA1.ZIP", "QPDATA2.ZIP", "QPDATA3.ZIP"),
+            renameExtension = "qps" to "mps",
+        ),
+    )
+
+    val qplib = ExternalCollection(
+        id = "qplib",
+        url = "https://qplib.zib.de/qplib.zip",
+        license = "QPLIB (CC-BY 4.0; Furini et al., Mathematical Programming Computation 2019)",
+        reason = "453-instance quadratic programming library (~779MB archive); selective ZIP fetches only " +
+            "selected .lp members",
+        fetch = FetchMethod.SelectiveZip("lp", subDir = "qplib/html/lp"),
+    )
+
+    val minlplib = ExternalCollection(
+        id = "minlplib",
+        url = "https://www.minlplib.org/minlplib_nl.zip",
+        license = "MINLPLib (CC-BY 4.0)",
+        reason = "~1609-instance MINLP and continuous NLP library in AMPL .nl format (~189MB archive); " +
+            "selective ZIP fetches only selected .nl members",
+        fetch = FetchMethod.SelectiveZip("nl", subDir = "minlplib/nl"),
+    )
 }

@@ -101,6 +101,8 @@ internal object InstanceClassifier {
         Regex("""\(\s*\*\s+(?!-?\d+(?:\.\d+)?(?:\s|\)))[^\s()]+\s+(?!-?\d+(?:\.\d+)?(?:\s|\)))""")
 
     private val MPS_INTEGER_BOUNDS = setOf("BV", "LI", "UI", "SI")
+    private val MPS_QUADRATIC_SECTIONS = setOf("QUADOBJ", "QMATRIX", "QCMATRIX", "QSECTION")
+    private const val MAX_TRACKED_CONTINUOUS_COLUMNS = 250_000
     private val LP_INTEGER_HEADERS = setOf(
         "general", "generals", "gen", "integer", "integers", "binary", "binaries", "bin",
         "semi-continuous", "semicontinuous", "semis", "semi",
@@ -108,11 +110,13 @@ internal object InstanceClassifier {
     private val LP_SECTION_BREAKERS = setOf(
         "end", "bounds", "bound", "s.t.", "st", "maximize", "minimize", "max", "min", "sos", "pwl",
     )
+    private val LP_EXPRESSION_SECTIONS = setOf("maximize", "minimize", "max", "min", "s.t.", "st")
     private val LP_CONSTRAINT_OPERATORS = setOf("<=", ">=", "=", "+", "-")
     private val LP_NONLINEAR_OP_REGEX = Regex(
         """\b(?:POW|EXP|EXPA|LOG|LOGA|LOG_\d+(?:\.\d+)?|SIN|COS|TAN|SQRT|POLY|LOGISTIC|NORM)\b|\^""",
         RegexOption.IGNORE_CASE,
     )
+    private val LP_QUADRATIC_TERM_REGEX = Regex("""\[|\^|\*""")
     private val WHITESPACE_REGEX = Regex("""\s+""")
 
     // Deterministic features that depend only on format and collection identity, needing no source bytes.
@@ -144,6 +148,10 @@ internal object InstanceClassifier {
         when (format) {
             Format.MPS -> CorpusFiles.open(file).bufferedReader().use { reader -> mpsLines(reader.lineSequence()) }
             Format.XCSP3 -> CorpusFiles.open(file).bufferedReader().use { reader -> xcsp3Lines(reader.lineSequence()) }
+            Format.LP -> CorpusFiles.open(file).bufferedReader().use { reader -> lpLines(reader.lineSequence()) }
+            Format.AMPL_NL -> CorpusFiles.open(file).bufferedReader().use { reader ->
+                amplNlLines(reader.lineSequence())
+            }
             Format.MINIZINC -> fromSource(Format.MINIZINC, readMinizincWithIncludes(file, includeDirs))
             else -> fromSource(format, CorpusFiles.readText(file))
         }
@@ -151,6 +159,8 @@ internal object InstanceClassifier {
     fun fromSource(format: Format, text: String): InstanceFeatures {
         if (format == Format.MPS) return mpsLines(text.lineSequence())
         if (format == Format.XCSP3) return xcsp3Lines(text.lineSequence())
+        if (format == Format.LP) return lpLines(text.lineSequence())
+        if (format == Format.AMPL_NL) return amplNlLines(text.lineSequence())
         val fmt = format.name.lowercase()
         val effectiveText = if (format == Format.MINIZINC) stripMinizincComments(text) else text
         val features = when (format) {
@@ -159,8 +169,6 @@ internal object InstanceClassifier {
             Format.DIMACS -> sat(fmt, effectiveText)
             Format.SMTLIB -> smtlib(fmt, effectiveText)
             Format.WCNF -> InstanceFeatures(fmt, "sat", 0, 0, boolHeavy = true)
-            Format.LP -> lp(fmt, effectiveText)
-            Format.AMPL_NL -> amplNl(fmt, effectiveText)
             Format.JSON_SCHEMA -> InstanceFeatures(fmt, "arithmetic", 0, 0, boolHeavy = false)
             else -> InstanceFeatures(fmt, "arithmetic", 0, 0, boolHeavy = false)
         }
@@ -189,16 +197,6 @@ internal object InstanceClassifier {
             Format.WCNF -> add("maxsat")
 
             Format.OPB -> add("pb")
-
-            Format.LP -> {
-                if (features.logic == "MIP") add("mip")
-                if (features.structure == "nonlinear") add("nonlinear-real") else add("linear-real")
-            }
-
-            Format.AMPL_NL -> {
-                if (features.logic == "MIP") add("mip")
-                if (features.structure == "nonlinear") add("nonlinear-real") else add("linear-real")
-            }
 
             Format.JSON_SCHEMA -> {
                 if (""""type":"number"""" in text || """"type": "number"""" in text) {
@@ -302,17 +300,25 @@ internal object InstanceClassifier {
         return out.toString()
     }
 
-    // Streams MPS line by line so multi-hundred-MB MIPLIB instances stay flat in memory and scan in milliseconds.
+    // Streams MPS line by line so multi-GB LP/MIPLIB instances stay bounded in memory and scan quickly.
     private fun mpsLines(lines: Sequence<String>): InstanceFeatures {
         var section = ""
         var inInteger = false
         var hasInteger = false
+        var hasQuadratic = false
+        var lastCol = ""
+        var lastIntBoundCol = ""
+        var overflowed = false
+        var outsideIntorgColumns = 0L
+        var integerBoundColumns = 0L
         val continuousColumns = HashSet<String>()
         for (line in lines) {
             if (line.isEmpty() || line[0] == '*') continue
             if (!line[0].isWhitespace()) {
                 section = firstToken(line).uppercase()
                 inInteger = false
+                lastCol = ""
+                lastIntBoundCol = ""
                 continue
             }
             when (section) {
@@ -323,7 +329,18 @@ internal object InstanceClassifier {
                         if (marker) hasInteger = true
                     } else if (!inInteger) {
                         val col = firstToken(line)
-                        if (col.isNotEmpty() && !col.startsWith('$')) continuousColumns += col
+                        if (col.isNotEmpty() && !col.startsWith('$') && col != lastCol) {
+                            lastCol = col
+                            if (overflowed) {
+                                outsideIntorgColumns++
+                            } else if (continuousColumns.add(col) &&
+                                continuousColumns.size >= MAX_TRACKED_CONTINUOUS_COLUMNS
+                            ) {
+                                outsideIntorgColumns = continuousColumns.size.toLong()
+                                continuousColumns.clear()
+                                overflowed = true
+                            }
+                        }
                     }
                 }
 
@@ -334,21 +351,45 @@ internal object InstanceClassifier {
                         hasInteger = true
                         val col = when {
                             kind != "BV" -> tokens.getOrNull(tokens.size - 2)
-                            tokens.size == 2 || tokens.last() in continuousColumns -> tokens.last()
+                            tokens.size == 2 || (!overflowed && tokens.last() in continuousColumns) -> tokens.last()
                             else -> tokens.getOrNull(tokens.size - 2)
                         }
-                        if (col != null) continuousColumns.remove(col)
+                        if (col != null) {
+                            if (overflowed) {
+                                if (col != lastIntBoundCol) {
+                                    lastIntBoundCol = col
+                                    integerBoundColumns++
+                                }
+                            } else {
+                                continuousColumns.remove(col)
+                            }
+                        }
                     }
+                }
+
+                else -> if (section in MPS_QUADRATIC_SECTIONS &&
+                    firstToken(line).let { it.isNotEmpty() && !it.startsWith('$') }
+                ) {
+                    hasQuadratic = true
                 }
             }
         }
         val logic = if (hasInteger) "MIP" else "LP"
+        val structure = if (hasQuadratic) "nonlinear" else "arithmetic"
+        val hasContinuous = if (overflowed) {
+            outsideIntorgColumns > integerBoundColumns
+        } else {
+            continuousColumns.isNotEmpty()
+        }
         val themes = buildSet {
             if (hasInteger) add("mip")
-            if (continuousColumns.isNotEmpty()) add("linear-real")
-            if (isEmpty()) add("linear-real")
+            if (hasQuadratic) {
+                add("nonlinear-real")
+            } else if (hasContinuous || isEmpty()) {
+                add("linear-real")
+            }
         }
-        return InstanceFeatures("mps", "arithmetic", 0, 0, boolHeavy = false, logic = logic, themes = themes)
+        return InstanceFeatures("mps", structure, 0, 0, boolHeavy = false, logic = logic, themes = themes)
     }
 
     private fun mpsIntegerMarker(line: String): Boolean? {
@@ -459,11 +500,13 @@ internal object InstanceClassifier {
         return InstanceFeatures(fmt, "arithmetic", 0, asserts, boolHeavy = false, logic = logic)
     }
 
-    private fun lp(fmt: String, text: String): InstanceFeatures {
+    // Streams LP line by line so large quadratic QPLIB files stay flat in memory.
+    private fun lpLines(lines: Sequence<String>): InstanceFeatures {
         var hasIntegerSection = false
         var hasNonlinear = false
         var inGenCon = false
-        for (raw in text.lineSequence()) {
+        var inExpression = false
+        for (raw in lines) {
             val line = raw.substringBefore('\\').trim()
             if (line.isEmpty()) continue
             val tokens = line.lowercase().split(WHITESPACE_REGEX)
@@ -472,39 +515,69 @@ internal object InstanceClassifier {
             val third = tokens.getOrNull(2)
             val isConstraintLine = tokens.any { it.endsWith(":") || it in LP_CONSTRAINT_OPERATORS }
             when {
-                first == "general" && (second == "constraints" || second == "constraint") -> inGenCon = true
-                first == "gencons" || first == "g.c." -> inGenCon = true
+                first == "general" && (second == "constraints" || second == "constraint") -> {
+                    inGenCon = true
+                    inExpression = false
+                }
+                first == "gencons" || first == "g.c." -> {
+                    inGenCon = true
+                    inExpression = false
+                }
                 first == "nonlinear" && (second == "objective" || second == "constraints") -> {
                     hasNonlinear = true
                     inGenCon = false
+                    inExpression = false
                 }
-                first == "subject" && second == "to" -> inGenCon = false
+                first == "subject" && second == "to" -> {
+                    inGenCon = false
+                    inExpression = true
+                }
                 first == "semi" && second == "-" && third == "continuous" -> {
                     hasIntegerSection = true
                     inGenCon = false
+                    inExpression = false
                 }
                 !isConstraintLine && first in LP_INTEGER_HEADERS -> {
                     hasIntegerSection = true
                     inGenCon = false
+                    inExpression = false
                 }
-                !isConstraintLine && first in LP_SECTION_BREAKERS -> inGenCon = false
+                first in LP_EXPRESSION_SECTIONS -> {
+                    inGenCon = false
+                    inExpression = true
+                    if (LP_QUADRATIC_TERM_REGEX.containsMatchIn(line)) hasNonlinear = true
+                }
+                !isConstraintLine && first in LP_SECTION_BREAKERS -> {
+                    inGenCon = false
+                    inExpression = false
+                }
                 inGenCon && LP_NONLINEAR_OP_REGEX.containsMatchIn(line) -> hasNonlinear = true
+                inExpression && LP_QUADRATIC_TERM_REGEX.containsMatchIn(line) -> hasNonlinear = true
             }
         }
         val logic = if (hasIntegerSection) "MIP" else "LP"
         val structure = if (hasNonlinear) "nonlinear" else "arithmetic"
-        return InstanceFeatures(fmt, structure, 0, 0, boolHeavy = false, logic = logic)
+        val themes = buildSet {
+            if (logic == "MIP") add("mip")
+            if (structure == "nonlinear") add("nonlinear-real") else add("linear-real")
+        }
+        return InstanceFeatures("lp", structure, 0, 0, boolHeavy = false, logic = logic, themes = themes)
     }
 
-    private fun amplNl(fmt: String, text: String): InstanceFeatures {
-        val lines = text.lineSequence().take(7).map { it.substringBefore('#').trim() }.toList()
-        val nlCounts = lines.getOrNull(2)?.split(WHITESPACE_REGEX)?.mapNotNull(String::toIntOrNull).orEmpty()
-        val discreteCounts = lines.getOrNull(6)?.split(WHITESPACE_REGEX)?.mapNotNull(String::toIntOrNull).orEmpty()
+    // Reads only the 7-line ASCII header (present in both ASCII `g` and binary `b` `.nl` files).
+    private fun amplNlLines(lines: Sequence<String>): InstanceFeatures {
+        val header = lines.take(7).map { it.substringBefore('#').trim() }.toList()
+        val nlCounts = header.getOrNull(2)?.split(WHITESPACE_REGEX)?.mapNotNull(String::toIntOrNull).orEmpty()
+        val discreteCounts = header.getOrNull(6)?.split(WHITESPACE_REGEX)?.mapNotNull(String::toIntOrNull).orEmpty()
         val nonlinear = nlCounts.any { it > 0 }
         val integer = discreteCounts.any { it > 0 }
         val logic = if (integer) "MIP" else "LP"
         val structure = if (nonlinear) "nonlinear" else "arithmetic"
-        return InstanceFeatures(fmt, structure, 0, 0, boolHeavy = false, logic = logic)
+        val themes = buildSet {
+            if (logic == "MIP") add("mip")
+            if (structure == "nonlinear") add("nonlinear-real") else add("linear-real")
+        }
+        return InstanceFeatures("ampl_nl", structure, 0, 0, boolHeavy = false, logic = logic, themes = themes)
     }
 
     private fun wordAlternation(words: List<String>): Regex =

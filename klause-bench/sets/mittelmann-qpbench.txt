@@ -1,0 +1,10 @@
+# Mittelmann non-commercial convex QP benchmark (https://plato.asu.edu/ftp/qpbench.html)
+# 8 large convex continuous QPs from the Maros-Meszaros repository.
+maros-meszaros/BOYD1
+maros-meszaros/BOYD2
+maros-meszaros/CONT-201
+maros-meszaros/CONT-300
+maros-meszaros/CVXQP1_L
+maros-meszaros/CVXQP2_L
+maros-meszaros/CVXQP3_L
+maros-meszaros/EXDATA

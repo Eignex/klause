@@ -34,6 +34,7 @@ class SuitesTest {
         "pb-comp-2025",
         "maxsat-unweighted",
         "maxsat-weighted",
+        "minlplib",
     )
 
     @Test
@@ -61,6 +62,48 @@ class SuitesTest {
         assertTrue(cases.isNotEmpty(), "no sweep cases for $logic")
         for (case in cases) {
             assertNotNull(index.entry("non-incremental/$logic/${case.problem}.smt2"), case.problem)
+        }
+    }
+
+    @Test
+    fun `every committed Mittelmann set resolves offline against committed corpus indexes`() {
+        val sets = listOf(
+            "mittelmann-lpopt",
+            "mittelmann-lpfeas",
+            "mittelmann-network-lp",
+            "mittelmann-milp",
+            "mittelmann-mipfeas",
+            "mittelmann-milp-infeas",
+            "mittelmann-milp-path",
+            "mittelmann-qpbench",
+            "mittelmann-qubo",
+            "mittelmann-qplib-binary",
+            "mittelmann-qplib-nonbinary",
+            "mittelmann-qplib-cnconv",
+            "mittelmann-qplib-cconvex",
+            "mittelmann-qplib-convex",
+            "mittelmann-minlp",
+            "mittelmann-minlp-convex",
+            "mittelmann-minlp-nonconvex",
+            "minlplib-nlp",
+        )
+        for (setName in sets) {
+            val entries = ProblemSets.load(listOf(setName))
+            assertTrue(entries.isNotEmpty(), "set '$setName' is empty")
+            for ((suiteId, members) in entries.groupBy { it.suite }) {
+                val suite = assertNotNull(byId[suiteId], "missing suite '$suiteId' for set '$setName'")
+                val layout = assertNotNull(suite.sourceLayout, "suite '$suiteId' has no sourceLayout")
+                val index = assertNotNull(
+                    CommittedCorpusIndexes.load(layout.collection.id),
+                    "missing committed index for '${layout.collection.id}'",
+                )
+                for (member in members) {
+                    assertNotNull(
+                        index.entry(layout.member(member.problem)),
+                        "missing '${layout.member(member.problem)}' in '${layout.collection.id}' for set '$setName'",
+                    )
+                }
+            }
         }
     }
 }

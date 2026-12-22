@@ -88,4 +88,60 @@ class CorpusZipCollectionTest {
             root.deleteRecursively()
         }
     }
+
+    @Test
+    fun `selective zip respects subDir nullable size cap and alwaysInclude`() {
+        val model = """
+            Minimize
+             x
+            End
+        """.trimIndent().encodeToByteArray()
+        val large = ByteArray(2048) { ' '.code.toByte() }
+        val archive = ByteArrayOutputStream().also { out ->
+            ZipOutputStream(out).use { zip ->
+                val entries = listOf(
+                    "qplib/html/lp/QPLIB_0001.lp" to model,
+                    "qplib/html/lp/QPLIB_LARGE.lp" to large,
+                    "qplib/html/lp/QPLIB_DROPPED.lp" to large,
+                    "qplib/html/gms/QPLIB_0001.gms" to model,
+                    "other/QPLIB_0002.lp" to model,
+                )
+                for ((name, bytes) in entries) {
+                    zip.putNextEntry(ZipEntry(name))
+                    zip.write(bytes)
+                    zip.closeEntry()
+                }
+            }
+        }.toByteArray()
+        val downloads = rangeDownload(archive)
+
+        val uncapped = CorpusZipCollection(
+            URI("https://corpus.invalid/qplib.zip"),
+            "lp",
+            maxFileBytes = null,
+            downloads = downloads,
+            subDir = "qplib/html/lp",
+        )
+        assertEquals(
+            listOf(
+                "qplib/html/lp/QPLIB_0001.lp.zst",
+                "qplib/html/lp/QPLIB_LARGE.lp.zst",
+                "qplib/html/lp/QPLIB_DROPPED.lp.zst",
+            ),
+            uncapped.paths,
+        )
+
+        val allowlisted = CorpusZipCollection(
+            URI("https://corpus.invalid/qplib.zip"),
+            "lp",
+            maxFileBytes = 1024,
+            downloads = downloads,
+            subDir = "qplib/html/lp",
+            alwaysInclude = setOf("qplib/html/lp/QPLIB_LARGE.lp"),
+        )
+        assertEquals(
+            listOf("qplib/html/lp/QPLIB_0001.lp.zst", "qplib/html/lp/QPLIB_LARGE.lp.zst"),
+            allowlisted.paths,
+        )
+    }
 }

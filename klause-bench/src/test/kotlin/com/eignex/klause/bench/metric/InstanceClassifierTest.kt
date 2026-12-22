@@ -309,4 +309,92 @@ class InstanceClassifierTest {
         assertEquals("MIP", InstanceClassifier.fromSource(Format.LP, nonlinearMip).logic)
         assertEquals(setOf("mip", "nonlinear-real"), InstanceClassifier.fromSource(Format.LP, nonlinearMip).themes)
     }
+
+    @Test
+    fun `mps quadratic sections classify as nonlinear`() {
+        val qp = """
+            NAME qp
+            ROWS
+             N obj
+             L c1
+            COLUMNS
+                x obj 1 c1 1
+            RHS
+                rhs c1 2
+            QUADOBJ
+                x x 2.0
+            ENDATA
+        """.trimIndent()
+        val miqp = qp.replace("COLUMNS\n", "COLUMNS\n    M1 'MARKER' 'INTORG'\n")
+
+        val qpFeatures = InstanceClassifier.fromSource(Format.MPS, qp)
+        val miqpFeatures = InstanceClassifier.fromSource(Format.MPS, miqp)
+
+        assertEquals("nonlinear", qpFeatures.structure)
+        assertEquals("LP", qpFeatures.logic)
+        assertEquals(setOf("nonlinear-real"), qpFeatures.themes)
+        assertEquals("nonlinear", miqpFeatures.structure)
+        assertEquals("MIP", miqpFeatures.logic)
+        assertEquals(setOf("mip", "nonlinear-real"), miqpFeatures.themes)
+    }
+
+    @Test
+    fun `lp quadratic brackets classify as nonlinear`() {
+        val qplibContinuous = """
+            Minimize
+             obj: x1 + [ 2 x1^2 + 4 x1 * x2 ] / 2
+            Subject To
+             c1: x1 + x2 >= 1
+            End
+        """.trimIndent()
+        val qplibBinary = """
+            Minimize
+             obj: [ x1 * x2 ] / 2
+            Subject To
+             c1: x1 + x2 >= 1
+            Binaries
+             x1 x2
+            End
+        """.trimIndent()
+
+        val cont = InstanceClassifier.fromSource(Format.LP, qplibContinuous)
+        val bin = InstanceClassifier.fromSource(Format.LP, qplibBinary)
+
+        assertEquals("nonlinear", cont.structure)
+        assertEquals("LP", cont.logic)
+        assertEquals(setOf("nonlinear-real"), cont.themes)
+        assertEquals("nonlinear", bin.structure)
+        assertEquals("MIP", bin.logic)
+        assertEquals(setOf("mip", "nonlinear-real"), bin.themes)
+    }
+
+    @Test
+    fun `ampl nl file classification streams only header lines including binary nl`() {
+        val dir = Files.createTempDirectory("nl-classify").toFile()
+        try {
+            val header = """
+                b3 2 1 0 # problem bin
+                 2 1 1 0 0 # vars, constraints, objectives
+                 1 1 # nonlinear constraints, objectives
+                 0 0 # network constraints
+                 2 2 2 # nonlinear vars
+                 0 0 0 1 # linear network vars
+                 1 0 0 0 0 # discrete vars
+                 0 0 # nonzeros
+                 0 0 # max name lengths
+                 0 0 0 0 0 # common exprs
+            """.trimIndent() + "\n"
+            val file = dir.resolve("binary.nl").apply {
+                writeBytes(header.encodeToByteArray() + byteArrayOf(0, -1, 127, -128, 0, 42))
+            }
+
+            val features = InstanceClassifier.classifyFile(Format.AMPL_NL, file)
+
+            assertEquals("nonlinear", features.structure)
+            assertEquals("MIP", features.logic)
+            assertEquals(setOf("mip", "nonlinear-real"), features.themes)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 }

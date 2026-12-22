@@ -1,6 +1,7 @@
 package com.eignex.klause.bench.source
 
 import org.apache.commons.compress.archivers.zip.ZipFile
+import org.apache.commons.compress.compressors.bzip2.BZip2CompressorInputStream
 import java.io.File
 import java.net.URI
 import java.nio.file.Files
@@ -11,22 +12,29 @@ import java.util.zip.GZIPInputStream
 internal class CorpusZipCollection(
     private val uri: URI,
     private val extension: String,
-    private val maxFileBytes: Long,
+    private val maxFileBytes: Long?,
     private val downloads: CorpusDownload,
+    private val subDir: String = "",
+    private val alwaysInclude: Set<String> = emptySet(),
 ) {
-    private data class Member(val path: String, val bytes: Long, val crc: Long)
+    private data class Member(val path: String, val bytes: Long, val compressedBytes: Long, val crc: Long)
 
     private val members: Map<String, Member> by lazy {
+        val prefix = if (subDir.isEmpty()) "" else "${subDir.trimEnd('/')}/"
         archive { zip ->
             val result = LinkedHashMap<String, Member>()
             for (entry in zip.entries.asSequence()) {
                 require(entry.name.split('/').none { it == ".." } && !entry.name.startsWith('/') && '\\' !in entry.name)
                 if (entry.isDirectory) continue
-                val plain = entry.name.removeSuffix(".gz")
-                if (!plain.endsWith(".$extension") || entry.size !in 0..maxFileBytes) continue
+                if (prefix.isNotEmpty() && !entry.name.startsWith(prefix)) continue
+                val plain = stripCompressionSuffix(entry.name)
+                if (!plain.endsWith(".$extension")) continue
+                val overCap = maxFileBytes != null && entry.size !in 0..maxFileBytes
+                if (overCap && plain !in alwaysInclude) continue
                 require(!entry.isUnixSymlink && zip.canReadEntryData(entry))
                 val path = plain + CorpusFiles.SUFFIX
-                require(result.put(path, Member(entry.name, entry.size, entry.crc)) == null) {
+                val compressed = if (entry.compressedSize >= 0L) entry.compressedSize else entry.size
+                require(result.put(path, Member(entry.name, entry.size, compressed, entry.crc)) == null) {
                     "ZIP contains ambiguous instance paths: $plain"
                 }
             }
@@ -41,8 +49,9 @@ internal class CorpusZipCollection(
         val member = requireNotNull(members[path]) { "instance '$path' absent from ZIP collection" }
         val plain = directory.resolve(path.removeSuffix(CorpusFiles.SUFFIX))
         Files.createDirectories(plain.toPath().parent)
+        val limit = maxOf(DEFAULT_RANGE_LIMIT, member.compressedBytes + RANGE_OVERHEAD)
         try {
-            archive { zip ->
+            archive(limit) { zip ->
                 val entry = requireNotNull(zip.getEntry(member.path))
                 require(
                     entry.size == member.bytes && entry.crc == member.crc &&
@@ -52,7 +61,11 @@ internal class CorpusZipCollection(
                 }
                 val checksum = CRC32()
                 CheckedInputStream(zip.getInputStream(entry), checksum).use { packed ->
-                    val input = if (member.path.endsWith(".gz")) GZIPInputStream(packed) else packed
+                    val input = when {
+                        member.path.endsWith(".gz") -> GZIPInputStream(packed)
+                        member.path.endsWith(".bz2") -> BZip2CompressorInputStream(packed)
+                        else -> packed
+                    }
                     input.use { source -> plain.outputStream().use { source.copyTo(it) } }
                 }
                 require(checksum.value == member.crc) { "ZIP member checksum mismatch: ${member.path}" }
@@ -63,9 +76,21 @@ internal class CorpusZipCollection(
         }
     }
 
-    private fun <T> archive(read: (ZipFile) -> T): T = CorpusRangeChannel(uri, downloads).use { channel ->
-        ZipFile.builder().setSeekableByteChannel(channel).setIgnoreLocalFileHeader(true).get().use { zip ->
-            read(zip).also { println("[corpus] ${channel.receipt()}") }
+    private fun stripCompressionSuffix(name: String): String = when {
+        name.endsWith(".gz") -> name.removeSuffix(".gz")
+        name.endsWith(".bz2") -> name.removeSuffix(".bz2")
+        else -> name
+    }
+
+    private fun <T> archive(limit: Long = DEFAULT_RANGE_LIMIT, read: (ZipFile) -> T): T =
+        CorpusRangeChannel(uri, downloads, limit).use { channel ->
+            ZipFile.builder().setSeekableByteChannel(channel).setIgnoreLocalFileHeader(true).get().use { zip ->
+                read(zip).also { println("[corpus] ${channel.receipt()}") }
+            }
         }
+
+    private companion object {
+        const val DEFAULT_RANGE_LIMIT = 32L * 1024 * 1024
+        const val RANGE_OVERHEAD = 4L * 1024 * 1024
     }
 }

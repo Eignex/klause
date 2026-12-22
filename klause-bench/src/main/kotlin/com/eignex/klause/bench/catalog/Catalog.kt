@@ -81,7 +81,22 @@ internal sealed interface FetchMethod {
     data object Zip : FetchMethod
 
     // Discovers `extension` instances from the ZIP directory and materializes only selected members.
-    data class SelectiveZip(val extension: String) : FetchMethod
+    // `subDir` restricts discovery to entries under `<subDir>/`; `alwaysInclude` admits plain paths over `maxFileMb`.
+    data class SelectiveZip(
+        val extension: String,
+        val subDir: String = "",
+        val alwaysInclude: Set<String> = emptySet(),
+    ) : FetchMethod
+
+    // Downloads and extracts multiple ZIP archives (relative to `url` or absolute), optionally renaming one extension.
+    data class ZipArchives(
+        val urls: List<String>,
+        val renameExtension: Pair<String, String>? = null,
+    ) : FetchMethod
+
+    // Fetches individual remote files (relative to `url` or absolute), decompressing `.gz`/`.bz2`/`.xz`/`.lzma` and
+    // optionally expanding Netlib MPC format via `NetlibEmps`.
+    data class HttpFiles(val files: List<RemoteFile>) : FetchMethod
 
     // Fetches the uniquely named member through bounded HTTP ranges, unpacks optional XZ compression and requires
     // the plain bytes to match `sha256`. `name` is a basename, not an archive path.
@@ -103,6 +118,10 @@ internal sealed interface FetchMethod {
 internal data class GbdInstance(val hash: String, val family: String, val name: String, val expected: Expected) {
     val relPath: String get() = "$family/$name.cnf"
 }
+
+// `remotePath` is an absolute URL or a path relative to the collection's `url`; `localRelPath` is the plain path
+// under the collection root.
+internal data class RemoteFile(val remotePath: String, val localRelPath: String, val emps: Boolean = false)
 
 // `reason` records why the collection is fetched instead of vendored.
 internal data class ExternalCollection(
@@ -238,6 +257,7 @@ internal data class ArchiveSourceLayout(val collection: ExternalCollection, val 
         require(name.isNotBlank() && name.length <= 2048)
         require(name.split('/').none { it.isEmpty() || it == "." || it == ".." })
         require(name.none { it == '\\' || it.code < 32 || it.code == 127 })
-        return "${layout.subDir}/$name.${layout.ext}"
+        val prefix = if (layout.subDir.isEmpty()) "" else "${layout.subDir}/"
+        return "$prefix$name.${layout.ext}"
     }
 }
