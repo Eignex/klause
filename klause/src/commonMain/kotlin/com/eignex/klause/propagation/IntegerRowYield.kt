@@ -18,16 +18,17 @@ internal class IntegerRowYield {
     }
 
     // A withheld group still stores a sample of its rows, so its yield follows the search.
-    fun admits(resolutions: Int): Boolean {
+    fun admits(resolutions: Int): Boolean =
+        pays(resolutions) || withheld[group(resolutions)]++ % SAMPLE_INTERVAL == SAMPLE_INTERVAL - 1
+
+    fun pays(resolutions: Int): Boolean {
         val group = group(resolutions)
         if (upkeep[group] < EVIDENCE) return true
         for (shallower in 0 until group) {
             if (upkeep[shallower] < EVIDENCE) continue
             // Compared as doubles, since the products of long counts can pass a word.
             val best = useful[shallower].toDouble() / upkeep[shallower]
-            if (useful[group].toDouble() / upkeep[group] * YIELD_FACTOR < best) {
-                return withheld[group]++ % SAMPLE_INTERVAL == SAMPLE_INTERVAL - 1
-            }
+            if (useful[group].toDouble() / upkeep[group] * YIELD_FACTOR < best) return false
         }
         return true
     }

@@ -18,7 +18,7 @@ import com.eignex.util.numbers.toLongExact
 internal class LearnedIntegerPropagator(
     val row: IntegerConflictRow,
     admissionState: PropagationState? = null,
-    private val resolutions: Int = 0,
+    val resolutions: Int = 0,
 ) : LearnedPropagator, IntEventAdvisor {
     // Admission owns this propagator, so its cache owner can unlink it without scanning other rows.
     internal var retentionSlot = -1

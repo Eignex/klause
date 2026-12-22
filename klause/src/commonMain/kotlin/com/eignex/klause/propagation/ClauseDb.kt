@@ -283,7 +283,8 @@ internal fun PropagationState.noteLearnedUse(fid: Int) {
 internal fun PropagationState.noteLearnedRowRead(fid: Int) {
     val idx = fid - baseFactorCount
     if (nativeEngine != null || idx !in 0 until learned.size || learned.retiredOf(idx)) return
-    if (learned.store[idx] is LearnedIntegerPropagator) learned.markUsed(idx)
+    val row = learned.store[idx] as? LearnedIntegerPropagator ?: return
+    if (integerRowYield.pays(row.resolutions)) learned.markUsed(idx)
 }
 
 // Survivors renumber contiguously from `problem.numFactors`, and every watcher list, queue and reason field is
