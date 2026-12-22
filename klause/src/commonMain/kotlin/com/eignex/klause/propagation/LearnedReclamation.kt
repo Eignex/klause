@@ -208,6 +208,7 @@ internal fun PropagationState.ownLearned(sample: com.eignex.klause.util.SharingM
             longs(prop.weights)
         }
         is LearnedExactPbPropagator -> prop.sharingMemory(sample, protected)
+        is ObjectiveCutoffPropagator -> prop.sharingMemory(sample, protected)
         is LearnedIntegerPropagator -> {
             sample.owned(prop, Int.SIZE_BYTES + Byte.SIZE_BYTES.toLong(), protected)
             ints(prop.row.variables)
