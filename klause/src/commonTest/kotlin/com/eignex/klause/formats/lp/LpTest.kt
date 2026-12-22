@@ -16,6 +16,7 @@ import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.solver.pipeline.DeferredSourceOutcome
 import com.eignex.klause.solver.pipeline.ExecutionOperation
 import com.eignex.klause.solver.pipeline.FiniteEngine
+import com.eignex.klause.solver.pipeline.LinearSourceConclusion
 import com.eignex.klause.solver.pipeline.SourceAttachment
 import com.eignex.klause.solver.pipeline.SourceExecutionRequest
 import com.eignex.klause.solver.pipeline.SourceExecutionResult
@@ -581,18 +582,20 @@ class LpTest {
         assertIs<LinearSourceCheck.Rejected>(
             checkLinearSourceWitness(source, listOf(BigFraction.ofLong(10)), ExecutionControl.Never),
         )
-        val outcome = SourceSetup.execute(
-            SourceExecutionRequest(
-                SourceSetup.prepare(
-                    SourceSetupRequest(
-                        SourceAttachment(model, ProblemSettings()),
-                        ExecutionOperation.SATISFY,
-                        FiniteEngine.FIXED,
+        val outcome = assertNotNull(
+            SourceSetup.execute(
+                SourceExecutionRequest(
+                    SourceSetup.prepare(
+                        SourceSetupRequest(
+                            SourceAttachment(model, ProblemSettings()),
+                            ExecutionOperation.SATISFY,
+                            FiniteEngine.FIXED,
+                        ),
                     ),
                 ),
-            ),
+            ).linearSource,
         )
-        assertIs<SourceExecutionResult.Satisfiable>(outcome)
+        assertEquals(LinearSourceConclusion.SATISFIABLE, outcome.conclusion)
     }
 
     @Test
