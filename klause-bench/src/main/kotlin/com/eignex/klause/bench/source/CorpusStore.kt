@@ -23,7 +23,23 @@ internal class CorpusStore(private val root: File, private val workspace: File =
             collection.mkdirs()
             File(collection, SELECTIVE).writeText("")
         }
-        val target = File(collection, relative).toPath()
+        val plainRelative = CorpusFiles.plainPath(relative)
+        val plainTarget = if (plainRelative != relative) File(collection, plainRelative).toPath() else null
+        val viewPlain = if (plainRelative != relative && root.canonicalFile != workspace.canonicalFile) {
+            File(workspace, "$id/$plainRelative").toPath()
+        } else {
+            null
+        }
+        if (viewPlain != null && Files.isRegularFile(viewPlain, NOFOLLOW_LINKS)) return@locked viewPlain.toFile()
+        val storedTarget = File(collection, relative).toPath()
+        val resolvedRelative = if (plainTarget != null && !Files.isRegularFile(storedTarget, NOFOLLOW_LINKS) &&
+            Files.isRegularFile(plainTarget, NOFOLLOW_LINKS)
+        ) {
+            plainRelative
+        } else {
+            relative
+        }
+        val target = File(collection, resolvedRelative).toPath()
         if (!Files.isRegularFile(target, NOFOLLOW_LINKS)) {
             val parent = File(root, ".fetch").toPath()
             Files.createDirectories(parent)
@@ -46,7 +62,7 @@ internal class CorpusStore(private val root: File, private val workspace: File =
             view.mkdirs()
             File(view, SELECTIVE).writeText("")
         }
-        val copy = File(workspace, "$id/$relative").toPath()
+        val copy = File(workspace, "$id/$resolvedRelative").toPath()
         if (!Files.isRegularFile(copy, NOFOLLOW_LINKS)) {
             Files.createDirectories(copy.parent)
             require(copy.parent.toRealPath().startsWith(view.toPath().toRealPath()))

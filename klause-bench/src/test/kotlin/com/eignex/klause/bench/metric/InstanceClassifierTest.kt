@@ -397,4 +397,31 @@ class InstanceClassifierTest {
             dir.deleteRecursively()
         }
     }
+
+    @Test
+    fun `mps BV bounds identify variables accurately after continuous column tracking overflows`() {
+        val pureBinary = """
+            NAME bin
+            ROWS
+             N obj
+            COLUMNS
+                x1 obj 1
+                x2 obj 2
+                x3 obj 3
+            BOUNDS
+             BV BND x1
+             BV BND x2
+             BV x3 1
+            ENDATA
+        """.trimIndent()
+        val mixed = pureBinary.replace(" BV x3 1\n", "")
+
+        val pureFeatures = InstanceClassifier.mpsLines(pureBinary.lineSequence(), maxTrackedContinuousColumns = 2)
+        val mixedFeatures = InstanceClassifier.mpsLines(mixed.lineSequence(), maxTrackedContinuousColumns = 2)
+
+        assertEquals("MIP", pureFeatures.logic)
+        assertEquals(setOf("mip"), pureFeatures.themes)
+        assertEquals("MIP", mixedFeatures.logic)
+        assertEquals(setOf("mip", "linear-real"), mixedFeatures.themes)
+    }
 }

@@ -301,7 +301,10 @@ internal object InstanceClassifier {
     }
 
     // Streams MPS line by line so multi-GB LP/MIPLIB instances stay bounded in memory and scan quickly.
-    private fun mpsLines(lines: Sequence<String>): InstanceFeatures {
+    internal fun mpsLines(
+        lines: Sequence<String>,
+        maxTrackedContinuousColumns: Int = MAX_TRACKED_CONTINUOUS_COLUMNS,
+    ): InstanceFeatures {
         var section = ""
         var inInteger = false
         var hasInteger = false
@@ -334,7 +337,7 @@ internal object InstanceClassifier {
                             if (overflowed) {
                                 outsideIntorgColumns++
                             } else if (continuousColumns.add(col) &&
-                                continuousColumns.size >= MAX_TRACKED_CONTINUOUS_COLUMNS
+                                continuousColumns.size >= maxTrackedContinuousColumns
                             ) {
                                 outsideIntorgColumns = continuousColumns.size.toLong()
                                 continuousColumns.clear()
@@ -351,7 +354,15 @@ internal object InstanceClassifier {
                         hasInteger = true
                         val col = when {
                             kind != "BV" -> tokens.getOrNull(tokens.size - 2)
-                            tokens.size == 2 || (!overflowed && tokens.last() in continuousColumns) -> tokens.last()
+                            tokens.size == 2 -> tokens.last()
+                            tokens.size == 3 -> if (
+                                (!overflowed && tokens.last() in continuousColumns) ||
+                                (overflowed && tokens.last().toDoubleOrNull() == null)
+                            ) {
+                                tokens.last()
+                            } else {
+                                tokens[1]
+                            }
                             else -> tokens.getOrNull(tokens.size - 2)
                         }
                         if (col != null) {
