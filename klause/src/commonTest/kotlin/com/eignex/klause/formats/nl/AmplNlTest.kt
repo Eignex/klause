@@ -1314,4 +1314,82 @@ class AmplNlTest {
 
         assertEquals(LinearSourceConclusion.SATISFIABLE, solveNumericalSource(source))
     }
+
+    @Test
+    fun `numerical solving should evaluate zero raised to a positive variable exponent`() {
+        val source = """
+            g3 1 1 0
+             1 1 0 0 0
+             1 0
+             0 0
+             1 0 0
+             0 0 0 1
+             0 0 0 0 0
+             0 0
+             0 0
+             0 0 0 0 0
+            C0
+            o5
+            n0
+            v0
+            r
+            4 0
+            b
+            4 2
+        """.trimIndent()
+
+        assertEquals(LinearSourceConclusion.SATISFIABLE, solveNumericalSource(source))
+    }
+
+    @Test
+    fun `numerical solving should evaluate zero raised to a zero variable exponent`() {
+        val source = """
+            g3 1 1 0
+             1 1 0 0 0
+             1 0
+             0 0
+             1 0 0
+             0 0 0 1
+             0 0 0 0 0
+             0 0
+             0 0
+             0 0 0 0 0
+            C0
+            o5
+            n0
+            v0
+            r
+            4 1
+            b
+            4 0
+        """.trimIndent()
+
+        assertEquals(LinearSourceConclusion.SATISFIABLE, solveNumericalSource(source))
+    }
+
+    @Test
+    fun `numerical solving should reject zero raised to a negative variable exponent`() {
+        val source = """
+            g3 1 1 0
+             1 1 0 0 0
+             1 0
+             0 0
+             1 0 0
+             0 0 0 1
+             0 0 0 0 0
+             0 0
+             0 0
+             0 0 0 0 0
+            C0
+            o5
+            n0
+            v0
+            r
+            4 0
+            b
+            4 -1
+        """.trimIndent()
+
+        assertEquals(LinearSourceConclusion.UNSATISFIABLE, solveNumericalSource(source))
+    }
 }
