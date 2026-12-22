@@ -37,7 +37,7 @@ internal class IntegerRowYield {
     private companion object {
         const val GROUPS = Int.SIZE_BITS + 1
         const val EVIDENCE = 100_000L
-        const val YIELD_FACTOR = 8
+        const val YIELD_FACTOR = 4
         const val SAMPLE_INTERVAL = 16L
     }
 }
