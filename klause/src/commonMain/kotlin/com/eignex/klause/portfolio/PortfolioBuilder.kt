@@ -46,58 +46,30 @@ object PortfolioBuilder {
     /**
      * Composes [scenario] and materialises its arms over [problem], classified as [profile].
      *
-     * [objective] is what every optimising worker minimises, null for satisfaction; [lsObjective] is an
-     * optional per-move gradient view of it for local-search workers. Workers call [onEvent] concurrently,
-     * so it must be thread-safe and cheap.
+     * [objective] is what every optimising worker minimises, null for satisfaction. An objective other than a
+     * [LinearObjective] is minimised by its score and needs a scenario of [Kind.COP]. Its workers share one guard, so
+     * they call it one at a time unless it is a [com.eignex.klause.solver.objective.ConcurrentObjective]. The curated
+     * pool then leaves out the arms that bound, ratchet or steer by a linear row, and an explicit pool that names one
+     * is rejected with a [com.eignex.klause.solver.pipeline.PipelineConfigException].
+     *
+     * [lsObjective] is an optional per-move gradient view of a linear objective for local-search workers. Workers
+     * call [onEvent] concurrently, so it must be thread-safe and cheap.
      */
     fun build(
         problem: BakedProblem,
         scenario: PortfolioScenario,
-        objective: LinearObjective? = null,
+        objective: Objective? = null,
         lsObjective: IncrementalObjective? = null,
         definitionalSweep: DefinitionalSweep? = null,
         onEvent: ((worker: String, event: SearchEvent) -> Unit)? = null,
         profile: ProblemProfile = ProblemProfile.of(problem, scenario.kind == Kind.COP),
     ): List<PortfolioWorker> {
-        val binding = runtimeBinding(problem, objective)
-        val factories = factories(problem, scenario, objective, lsObjective, definitionalSweep, onEvent, profile)
-        return materialize(factories, scenario, binding)
-    }
-
-    /**
-     * Composes a [scenario] of [Kind.COP] whose workers minimize [objective] by its score. The workers share one
-     * guard, so they call it one at a time unless it is a [com.eignex.klause.solver.objective.ConcurrentObjective].
-     *
-     * The curated pool leaves out the arms that bound, ratchet or steer by a linear row, and an explicit pool that
-     * names one is rejected with a [com.eignex.klause.solver.pipeline.PipelineConfigException]. A [LinearObjective],
-     * or null for satisfaction, takes the [LinearObjective] overload.
-     */
-    fun build(
-        problem: BakedProblem,
-        scenario: PortfolioScenario,
-        objective: Objective?,
-        definitionalSweep: DefinitionalSweep? = null,
-        onEvent: ((worker: String, event: SearchEvent) -> Unit)? = null,
-        profile: ProblemProfile = ProblemProfile.of(problem, scenario.kind == Kind.COP),
-    ): List<PortfolioWorker> {
-        val linear = objective as? LinearObjective
-        if (objective == null || linear != null) {
-            return build(problem, scenario, linear, null, definitionalSweep, onEvent, profile)
-        }
-        require(scenario.kind == Kind.COP) { "a scenario of Kind.CSP has no objective to minimize" }
-        val scorer = ObjectiveScorer.of(objective)
-        val binding = runtimeBinding(problem, scorer.objective)
+        val scorer = scorerOf(objective, lsObjective, scenario.kind)
+        val binding = runtimeBinding(problem, scorer?.objective ?: objective)
         val factories = factories(
-            problem, scenario, null, null, definitionalSweep, onEvent, profile, false, scorer = scorer,
+            problem, scenario, objective as? LinearObjective, lsObjective, definitionalSweep, onEvent, profile,
+            numericalCompletion = false, scorer = scorer,
         )
-        return materialize(factories, scenario, binding)
-    }
-
-    private fun materialize(
-        factories: List<FinitePortfolioFactory>,
-        scenario: PortfolioScenario,
-        binding: EngineInvocation,
-    ): List<PortfolioWorker> {
         val count = maxOf(factories.size, scenario.cores)
         val quotas = if (scenario.cores > 1) scenario.nodeBudget?.quotas(count) else null
         return materializeBound(count, binding) { index ->
@@ -107,6 +79,16 @@ object PortfolioBuilder {
                 quotas?.get(index) ?: scenario.nodeBudget,
             )
         }
+    }
+
+    // The one scorer a pool shares, or null for an objective its arms read as a linear row.
+    private fun scorerOf(objective: Objective?, lsObjective: IncrementalObjective?, kind: Kind): ObjectiveScorer? {
+        if (objective == null || objective is LinearObjective) return null
+        require(kind == Kind.COP) { "Kind.CSP has no objective to minimize; a caller's score needs Kind.COP" }
+        require(lsObjective == null) {
+            "lsObjective guides a LinearObjective; an objective known by its score implements IncrementalObjective"
+        }
+        return ObjectiveScorer.of(objective)
     }
 
     internal fun factories(
@@ -291,7 +273,8 @@ object PortfolioBuilder {
     /**
      * Materializes the local-search configs in [lsLabels] (`["all"]` selects the whole pool),
      * plus [backtrackWorkers] backtrack arms of [kind]. Bypasses [PortfolioComposition] and
-     * cross-arm sharing for per-worker attribution; remaining wiring matches [build].
+     * cross-arm sharing for per-worker attribution; remaining wiring matches [build]. For an [objective] minimised by
+     * its score, `["all"]` and the backtrack arms leave out the recipes that need a linear objective.
      */
     fun buildExplicit(
         problem: BakedProblem,
@@ -300,46 +283,23 @@ object PortfolioBuilder {
         kind: Kind,
         seed: Long = 0L,
         lsLambda: Double = 1.0,
-        objective: LinearObjective? = null,
+        objective: Objective? = null,
         lsObjective: IncrementalObjective? = null,
         definitionalSweep: DefinitionalSweep? = null,
         onEvent: ((worker: String, event: SearchEvent) -> Unit)? = null,
     ): List<PortfolioWorker> {
-        val arms = explicitArms(lsLabels, backtrackWorkers, kind, ProblemFacts.assumed(kind))
-        return materializeExplicit(problem, arms, objective) { arm, index ->
-            arm.materialize(
-                problem, index, index, seed, lsLambda, objective, lsObjective, definitionalSweep, onEvent, null,
-            )
-        }
-    }
-
-    /**
-     * As the [LinearObjective] overload, minimizing [objective] by its score. `["all"]` and the backtrack arms leave
-     * out the recipes that need a linear objective, and naming one is rejected as in [build].
-     */
-    fun buildExplicit(
-        problem: BakedProblem,
-        lsLabels: List<String>,
-        backtrackWorkers: Int,
-        kind: Kind,
-        objective: Objective?,
-        seed: Long = 0L,
-        lsLambda: Double = 1.0,
-        definitionalSweep: DefinitionalSweep? = null,
-        onEvent: ((worker: String, event: SearchEvent) -> Unit)? = null,
-    ): List<PortfolioWorker> {
         val linear = objective as? LinearObjective
-        if (objective == null || linear != null) {
-            return buildExplicit(
-                problem, lsLabels, backtrackWorkers, kind, seed, lsLambda, linear,
-                definitionalSweep = definitionalSweep, onEvent = onEvent,
-            )
-        }
-        require(kind == Kind.COP) { "a pool of Kind.CSP has no objective to minimize" }
-        val scorer = ObjectiveScorer.of(objective)
-        val arms = explicitArms(lsLabels, backtrackWorkers, kind, ProblemFacts.assumed(kind, linearObjective = false))
-        return materializeExplicit(problem, arms, scorer.objective) { arm, index ->
-            arm.materializeScored(problem, scorer, index, index, seed, lsLambda, definitionalSweep, onEvent, null)
+        val scorer = scorerOf(objective, lsObjective, kind)
+        val facts = ProblemFacts.assumed(kind, linearObjective = scorer == null)
+        val arms = explicitArms(lsLabels, backtrackWorkers, kind, facts)
+        return materializeExplicit(problem, arms, scorer?.objective ?: objective) { arm, index ->
+            if (scorer != null) {
+                arm.materializeScored(problem, scorer, index, index, seed, lsLambda, definitionalSweep, onEvent, null)
+            } else {
+                arm.materialize(
+                    problem, index, index, seed, lsLambda, linear, lsObjective, definitionalSweep, onEvent, null,
+                )
+            }
         }
     }
 
