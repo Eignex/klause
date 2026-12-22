@@ -232,9 +232,10 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
             } else {
                 objective.evaluate(state.assignment)
             }
+            val currentBest = bestSample
             val wideLinearImprovement = weighted == null && wideObjective && objective is LinearObjective &&
-                bestSample != null && obj == bestObj && abs(obj) >= 9_007_199_254_740_992.0 &&
-                objective.evaluateExact(state.assignment.snapshot()) < objective.evaluateExact(bestSample)
+                currentBest != null && obj == bestObj && abs(obj) >= 9_007_199_254_740_992.0 &&
+                objective.evaluateExact(state.assignment.snapshot()) < objective.evaluateExact(currentBest)
             val exactImprovement = (weighted != null && obj == bestObj && obj >= 9_007_199_254_740_992.0 &&
                 bestWeightedCost?.let { weighted.exactCost() < it } == true) || wideLinearImprovement
             if ((startWitness != null || obj < bestObj || exactImprovement) &&
