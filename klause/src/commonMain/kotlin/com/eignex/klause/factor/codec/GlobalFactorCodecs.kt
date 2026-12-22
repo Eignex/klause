@@ -4,6 +4,7 @@ import com.eignex.klause.arithmetic.json.BigFractionSerializer
 import com.eignex.klause.factor.circuit.Circuit
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.global.AllDifferentTuples
+import com.eignex.klause.factor.global.BinPacking
 import com.eignex.klause.factor.global.GlobalCardinality
 import com.eignex.klause.factor.global.Increasing
 import com.eignex.klause.factor.global.Inverse
@@ -95,6 +96,9 @@ internal class SymmetricAllDifferentPayload(val xs: IntArray, val indexOffset: I
 
 @Serializable
 internal class CircuitPayload(val succ: IntArray, val subcircuit: Boolean = false)
+
+@Serializable
+internal class BinPackingPayload(val bins: IntArray, val sizes: LongArray, val capacity: Long)
 
 @Serializable
 private class BinaryGlobalCardinalityPayload(
@@ -210,5 +214,10 @@ internal fun globalFactorCodecs(): List<FactorCodec<*, *>> = listOf(
         "circuit",
         { CircuitPayload(it.succ, it.subcircuit) },
         { Circuit(it.succ, it.subcircuit) },
+    ),
+    factorCodec<BinPacking, BinPackingPayload>(
+        "binPacking",
+        { BinPackingPayload(it.bins, it.sizes, it.capacity) },
+        { BinPacking(it.bins, it.sizes, it.capacity) },
     ),
 )

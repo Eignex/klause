@@ -1,22 +1,32 @@
 package com.eignex.klause.formats.xcsp3
 
+import com.eignex.klause.backtrack.BacktrackParams
+import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.brute.BruteForceParams
 import com.eignex.klause.brute.BruteForceSolver
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.global.AllDifferentTuples
+import com.eignex.klause.factor.global.BinPacking
 import com.eignex.klause.factor.global.Increasing
 import com.eignex.klause.factor.global.NValue
 import com.eignex.klause.factor.table.Element
+import com.eignex.klause.factor.table.Regular
+import com.eignex.klause.factor.table.SparseRegular
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.LocalSearchModel
+import com.eignex.klause.localsearch.LocalSearchParams
+import com.eignex.klause.localsearch.LocalSearchSolver
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.Move
 import com.eignex.klause.presolve.PresolveConfig
+import com.eignex.klause.presolve.PresolvePipeline
 import com.eignex.klause.presolve.Presolver
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.solver.Sample
+import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.util.ExecutionControl
 import kotlin.math.abs
 import kotlin.random.Random
@@ -24,6 +34,7 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -704,10 +715,10 @@ class Xcsp3GlobalsTest {
 
     @Test
     fun `bin packing channels should follow item moves in every capacity form`() {
-        for ((capacity, expectedCost) in listOf(
-            "<limits>3 3</limits>" to 2L,
-            "<condition>(le,3)</condition>" to 2L,
-            "<loads>l0 l1</loads>" to 4L,
+        for ((capacity, expectedCost, hasChannels) in listOf(
+            Triple("<limits>3 3</limits>", 2L, true),
+            Triple("<condition>(le,3)</condition>", 2L, false),
+            Triple("<loads>l0 l1</loads>", 4L, true),
         )) {
             val parsed = parse(
                 "<binPacking><list>x y</list><sizes>2 3</sizes>$capacity</binPacking>",
@@ -716,7 +727,15 @@ class Xcsp3GlobalsTest {
                 <var id="l0">0..5</var><var id="l1">0..5</var>
                 """.trimIndent(),
             )
-            val state = sweptState(parsed, mapOf("x" to 0L, "y" to 1L, "l0" to 2L, "l1" to 3L))
+            val state = if (hasChannels) {
+                sweptState(parsed, mapOf("x" to 0L, "y" to 1L, "l0" to 2L, "l1" to 3L))
+            } else {
+                LocalSearchState(LocalSearchModel.open(parsed.problem), Random(5)).also { st ->
+                    st.assignment.setInt(parsed.intVarNames.getValue("x"), 0L)
+                    st.assignment.setInt(parsed.intVarNames.getValue("y"), 1L)
+                    st.recompute()
+                }
+            }
             val move = Move.IntSet(parsed.intVarNames.getValue("x"), 1)
             val predicted = state.netDelta(move)
 
@@ -1023,5 +1042,126 @@ class Xcsp3GlobalsTest {
 
         assertEquals(1L, state.assignment.intValue(day))
         assertEquals(0L, state.cost)
+    }
+
+    @Test
+    fun `bin packing condition over wide bin labels should parse compactly without spanning gaps`() {
+        val parsed = parse(
+            "<binPacking><list>x y</list><sizes>2 3</sizes><condition>(le,3)</condition></binPacking>",
+            """<var id="x">0 1000000000</var><var id="y">0 1000000000</var>""",
+        )
+        assertEquals(1, parsed.problem.factors.filterIsInstance<BinPacking>().size)
+        assertEquals(0, parsed.problem.numBoolVars)
+
+        val x = parsed.intVarNames.getValue("x")
+        val y = parsed.intVarNames.getValue("y")
+        val baked = parsed.problem.bake()
+        assertIs<SolveResult.Unsat>(
+            BacktrackSolver(baked).solve(BacktrackParams(assumptions = Assumptions(ints = mapOf(x to 0L, y to 0L)))),
+        )
+        assertIs<SolveResult.Sat>(
+            BacktrackSolver(baked).solve(
+                BacktrackParams(assumptions = Assumptions(ints = mapOf(x to 0L, y to 1_000_000_000L))),
+            ),
+        )
+
+        var polls = 0
+        val cancelled = PresolvePipeline.run(
+            parsed.problem,
+            null,
+            PresolveConfig.parse("off,+structural"),
+            solutionSetSensitive = true,
+            cancellation = ExecutionControl { ++polls > 2 },
+        )
+        assertEquals(1, parsed.problem.factors.filterIsInstance<BinPacking>().size)
+        assertEquals(1, cancelled.problem.factors.filterIsInstance<BinPacking>().size)
+
+        val completed = PresolvePipeline.run(
+            parsed.problem,
+            null,
+            PresolveConfig.parse("off,+structural"),
+            solutionSetSensitive = true,
+        )
+        assertEquals(0, completed.problem.factors.filterIsInstance<BinPacking>().size)
+        val presolvedBaked = completed.problem.bake()
+        assertIs<SolveResult.Unsat>(
+            BacktrackSolver(presolvedBaked).solve(
+                BacktrackParams(assumptions = Assumptions(ints = mapOf(x to 1_000_000_000L, y to 1_000_000_000L))),
+            ),
+        )
+        assertIs<SolveResult.Sat>(
+            BacktrackSolver(presolvedBaked).solve(
+                BacktrackParams(assumptions = Assumptions(ints = mapOf(x to 0L, y to 1_000_000_000L))),
+            ),
+        )
+    }
+
+    @Test
+    fun `sparse regular with large state by alphabet product should parse compactly and solve`() {
+        val count = 1500
+        val transitions = buildString {
+            for (k in 0 until count) {
+                val sym = 1_000_000_000L + k
+                append("(q$k,$sym,q${k + 1})")
+            }
+        }
+        val parsed = parse(
+            "<regular><list>x y</list><transitions>$transitions</transitions>" +
+                "<start>q0</start><final>q2</final></regular>",
+            """<var id="x">1000000000..1000000002</var><var id="y">1000000000..1000000002</var>""",
+        )
+        assertEquals(1, parsed.problem.factors.filterIsInstance<SparseRegular>().size)
+        assertEquals(0, parsed.problem.factors.filterIsInstance<Regular>().size)
+        assertEquals(2, parsed.problem.numIntVars)
+
+        val x = parsed.intVarNames.getValue("x")
+        val y = parsed.intVarNames.getValue("y")
+        val baked = parsed.problem.bake()
+        val sat = assertIs<SolveResult.Sat>(BacktrackSolver(baked).solve()).assignment
+        assertEquals(1_000_000_000L, sat.intValue(x))
+        assertEquals(1_000_000_001L, sat.intValue(y))
+        assertIs<SolveResult.Unsat>(
+            BacktrackSolver(baked).solve(BacktrackParams(assumptions = Assumptions(ints = mapOf(x to 1_000_000_001L)))),
+        )
+
+        val ls = assertIs<SolveResult.Sat>(
+            LocalSearchSolver(baked).solve(
+                LocalSearchParams(
+                    randomSeed = 0L,
+                    maxFlips = 200L,
+                    initialAssignment = Sample(
+                        bools = BooleanArray(0),
+                        ints = longArrayOf(1_000_000_002L, 1_000_000_002L),
+                    ),
+                ),
+            ),
+        )
+        assertEquals(1_000_000_000L, ls.assignment.intValue(x))
+        assertEquals(1_000_000_001L, ls.assignment.intValue(y))
+    }
+
+    @Test
+    fun `small dense sparse regular should lower to dense regular in budgeted presolve`() {
+        val parsed = parse(
+            "<regular><list>x y</list><transitions>(a,1,b)(b,2,c)</transitions>" +
+                "<start>a</start><final>c</final></regular>",
+            """<var id="x">1..2</var><var id="y">1..2</var>""",
+        )
+        assertEquals(1, parsed.problem.factors.filterIsInstance<SparseRegular>().size)
+
+        val completed = PresolvePipeline.run(
+            parsed.problem,
+            null,
+            PresolveConfig.parse("off,+structural"),
+            solutionSetSensitive = true,
+        )
+        assertEquals(0, completed.problem.factors.filterIsInstance<SparseRegular>().size)
+        assertEquals(1, completed.problem.factors.filterIsInstance<Regular>().size)
+
+        val x = parsed.intVarNames.getValue("x")
+        val y = parsed.intVarNames.getValue("y")
+        val sat = assertIs<SolveResult.Sat>(BacktrackSolver(completed.problem.bake()).solve()).assignment
+        assertEquals(1L, sat.intValue(x))
+        assertEquals(2L, sat.intValue(y))
     }
 }

@@ -2,13 +2,20 @@ package com.eignex.klause.formats.xcsp3
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.factor.table.ConflictTable
+import com.eignex.klause.factor.table.Table
 import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.presolve.PresolveConfig
+import com.eignex.klause.presolve.PresolvePipeline
+import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.SolveResult
+import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class Xcsp3TableTest {
@@ -63,7 +70,7 @@ class Xcsp3TableTest {
     }
 
     @Test
-    fun `negative table clauses should forbid intervals at integer limits`() {
+    fun `negative table should forbid intervals at integer limits`() {
         val intervals = listOf(
             "-2147483648..-2147483647" to -2147483648L,
             "2147483646..2147483647" to 2147483647L,
@@ -73,12 +80,97 @@ class Xcsp3TableTest {
         for ((interval, value) in intervals) {
             val builder = Compiler.Builder()
             builder.addVar("x", IntDomain(value, value))
-            builder.postConflictClauses(intArrayOf(0), builder.parseShortRows(interval, 1))
+            builder.postConflicts(intArrayOf(0), interval)
 
             val result = BacktrackSolver(builder.build().problem.bake()).solve(BacktrackParams())
 
             assertTrue(result is SolveResult.Unsat, interval)
         }
+    }
+
+    @Test
+    fun `negative table over wide domains should parse compactly without complementation`() {
+        val source = Xcsp3.parse("""
+            <instance type="CSP">
+              <variables>
+                <var id="x">0..1000000</var>
+                <var id="y">0..1000000</var>
+              </variables>
+              <constraints>
+                <extension>
+                  <list>x y</list>
+                  <conflicts>(0,0)(500000,500000)</conflicts>
+                </extension>
+              </constraints>
+            </instance>
+        """.trimIndent())
+
+        val conflictTables = source.problem.factors.filterIsInstance<ConflictTable>()
+        assertEquals(1, conflictTables.size)
+        assertEquals(0, source.problem.factors.filterIsInstance<Table>().size)
+
+        val x = source.intVarNames.getValue("x")
+        val y = source.intVarNames.getValue("y")
+        val baked = source.problem.bake()
+        assertIs<SolveResult.Unsat>(
+            BacktrackSolver(baked).solve(BacktrackParams(assumptions = Assumptions(ints = mapOf(x to 0L, y to 0L)))),
+        )
+        assertIs<SolveResult.Sat>(
+            BacktrackSolver(baked).solve(BacktrackParams(assumptions = Assumptions(ints = mapOf(x to 0L, y to 1L)))),
+        )
+    }
+
+    @Test
+    fun `cancelling budgeted conflict table complementation should leave source intact`() {
+        val source = Xcsp3.parse("""
+            <instance type="CSP">
+              <variables>
+                <var id="x">0..15</var>
+                <var id="y">0..15</var>
+              </variables>
+              <constraints>
+                <extension>
+                  <list>x y</list>
+                  <conflicts>(0,0)(1,2..4)(*,15)</conflicts>
+                </extension>
+              </constraints>
+            </instance>
+        """.trimIndent())
+
+        assertEquals(1, source.problem.factors.filterIsInstance<ConflictTable>().size)
+
+        var polls = 0
+        val cancelled = PresolvePipeline.run(
+            source.problem,
+            null,
+            PresolveConfig.parse("off,+structural"),
+            solutionSetSensitive = true,
+            cancellation = ExecutionControl { ++polls > 3 },
+        )
+        assertEquals(1, source.problem.factors.filterIsInstance<ConflictTable>().size)
+        assertEquals(1, cancelled.problem.factors.filterIsInstance<ConflictTable>().size)
+
+        val completed = PresolvePipeline.run(
+            source.problem,
+            null,
+            PresolveConfig.parse("off,+structural"),
+            solutionSetSensitive = true,
+        )
+        assertEquals(0, completed.problem.factors.filterIsInstance<ConflictTable>().size)
+        assertEquals(1, completed.problem.factors.filterIsInstance<Table>().size)
+
+        val x = source.intVarNames.getValue("x")
+        val y = source.intVarNames.getValue("y")
+        val baked = completed.problem.bake()
+        assertIs<SolveResult.Unsat>(
+            BacktrackSolver(baked).solve(BacktrackParams(assumptions = Assumptions(ints = mapOf(x to 1L, y to 3L)))),
+        )
+        assertIs<SolveResult.Unsat>(
+            BacktrackSolver(baked).solve(BacktrackParams(assumptions = Assumptions(ints = mapOf(x to 7L, y to 15L)))),
+        )
+        assertIs<SolveResult.Sat>(
+            BacktrackSolver(baked).solve(BacktrackParams(assumptions = Assumptions(ints = mapOf(x to 1L, y to 5L)))),
+        )
     }
 
     @Test
