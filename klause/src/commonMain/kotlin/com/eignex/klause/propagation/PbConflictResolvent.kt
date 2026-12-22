@@ -162,8 +162,7 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
         // Weaken only the reason's non-falsified literals whose coefficient the pivot coefficient does not divide,
         // the ones rounding would inflate into spurious slack. Unit-weight reasons are untouched, so the
         // pigeonhole counting structure survives.
-        reason.weakenForDivision(pivot, absB) { lit -> state.litFalse(lit) }
-        reason.divideRoundUp(absB)
+        reason.divideKeeping(pivot, absB) { lit -> state.litFalse(lit) }
         // acc + absA·reason cancels the pivot (opposite signs, |reason pivot| = 1). acc is not scaled.
         if (!acc.addScaled(reason, mulSelf = BIG_ONE, mulOther = absA) || !acc.hasSafeActivity()) {
             if (!failed) state.pbDeclinesOverflow++

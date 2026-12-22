@@ -14,7 +14,6 @@ import com.eignex.util.numbers.gcd
 import com.eignex.util.numbers.minOf
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.plus
-import com.eignex.util.numbers.rem
 import com.eignex.util.numbers.times
 import com.eignex.util.numbers.unaryMinus
 
@@ -172,26 +171,6 @@ internal class PbAccumulator {
         rhs = degree - negatives
     }
 
-    fun weakenForDivision(keepVar: Int, divisor: Long, isFalse: (Int) -> Boolean) =
-        weakenForDivision(keepVar, bigIntOf(divisor), isFalse)
-
-    fun weakenForDivision(keepVar: Int, divisor: BigInt, isFalse: (Int) -> Boolean) {
-        if (divisor <= BIG_ONE) return
-        val iterator = coefficients.iterator()
-        while (iterator.hasNext()) {
-            val (variable, coefficient) = iterator.next()
-            budget?.scalar(coefficient, divisor)
-            if (variable != keepVar && coefficient.abs() % divisor != BIG_ZERO &&
-                !isFalse(Lit.make(variable, coefficient > BIG_ZERO))) {
-                if (coefficient > BIG_ZERO) {
-                    budget?.scalar(rhs, coefficient)
-                    rhs -= coefficient
-                }
-                iterator.remove()
-            }
-        }
-    }
-
     // Substitutes every variable [fixedValue] names, keeping the rest; the result holds wherever those values do.
     fun substitute(fixedValue: (Int) -> Boolean?) {
         val iterator = coefficients.iterator()
@@ -209,17 +188,34 @@ internal class PbAccumulator {
 
     fun divideRoundUp(divisor: Long) = divideRoundUp(bigIntOf(divisor))
 
-    fun divideRoundUp(divisor: BigInt) {
+    fun divideRoundUp(divisor: BigInt) = divideKeeping(Lit.NONE, divisor) { true }
+
+    // Weakens away every literal other than [keepVar] that is not false and whose coefficient [divisor] does not
+    // divide, then divides rounding up.
+    fun divideKeeping(keepVar: Int, divisor: BigInt, isFalse: (Int) -> Boolean) {
         if (divisor <= BIG_ONE) return
-        val priorDegree = positiveDegree()
-        budget?.scalar(priorDegree, divisor)
-        val degree = ceilDiv(priorDegree, divisor)
+        budget?.spend(work = coefficients.size.toLong(), bytes = coefficients.size.toLong() * 16)
+        val variables = coefficients.keys.toIntArray()
+        val signed = Array(variables.size) { coefficients.getValue(variables[it]) }
+        val weights = Array(variables.size) { signed[it].abs() }
+        val degree = divideRoundingUp(weights, positiveDegree(), divisor, budget, span = { BIG_ONE }) { index, _ ->
+            val variable = variables[index]
+            if (variable == keepVar || isFalse(Lit.make(variable, signed[index] > BIG_ZERO))) BIG_ZERO
+            else weights[index]
+        }
         var negatives = BIG_ZERO
-        for ((variable, coefficient) in coefficients) {
-            budget?.scalar(coefficient, divisor)
-            val weight = ceilDiv(coefficient.abs(), divisor)
-            coefficients[variable] = if (coefficient > BIG_ZERO) weight else -weight
-            if (coefficient < BIG_ZERO) negatives += weight
+        for (index in variables.indices) {
+            val weight = weights[index]
+            if (weight == BIG_ZERO) {
+                coefficients.remove(variables[index])
+                continue
+            }
+            val negative = signed[index] < BIG_ZERO
+            coefficients[variables[index]] = if (negative) -weight else weight
+            if (negative) {
+                budget?.scalar(negatives, weight)
+                negatives += weight
+            }
         }
         budget?.scalar(degree, negatives)
         rhs = degree - negatives

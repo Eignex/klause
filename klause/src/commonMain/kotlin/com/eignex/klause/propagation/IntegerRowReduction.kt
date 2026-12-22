@@ -97,6 +97,66 @@ internal fun IntegerConflictRow.reduced(
     return IntegerConflictRow.source(variables, nextCoefficients, nextBound, useLo = true, guard, budget)
 }
 
+// Divides a reason by its [variable] coefficient so that resolution adds it to the conflict side without scaling
+// that side, which keeps learned coefficients near those of the conflict instead of multiplying them at every
+// step. Terms are distances from the declared box endpoint that maximizes the activity, as in [reduced], so the
+// result holds wherever the reason does. Each term the divisor does not divide is either weakened by its
+// remainder or rounded up, whichever keeps more of the reason's violation on the live box. Null when a coordinate
+// has no declared domain or the divided row holds trivially.
+internal fun IntegerConflictRow.dividedAtPivot(
+    state: PropagationState,
+    variable: Int,
+    budget: ArithmeticLearningBudget? = null,
+): IntegerConflictRow? {
+    val divisor = coefficient(variable).abs()
+    if (divisor == BIG_ZERO) return null
+    if (divisor == BIG_ONE) return this
+    budget?.spend(work = variables.size.toLong(), bytes = variables.size.toLong() * 96)
+    val origins = Array(variables.size) { BIG_ZERO }
+    val spans = Array(variables.size) { BIG_ZERO }
+    val reaches = Array(variables.size) { BIG_ZERO }
+    val weights = Array(variables.size) { BIG_ZERO }
+    budget?.scalar(bound)
+    var degree = -bound
+    for (index in variables.indices) {
+        budget?.spend()
+        val declared = state.problem.intDomainOrNull(variables[index]) ?: return null
+        val live = state.intDomains[variables[index]]
+        val coefficient = coefficients[index]
+        val positive = coefficient > BIG_ZERO
+        origins[index] = bigIntOf(if (positive) declared.max else declared.min)
+        budget?.scalar(bigIntOf(declared.max), bigIntOf(declared.min))
+        spans[index] = bigIntOf(declared.max) - bigIntOf(declared.min)
+        reaches[index] = if (positive) bigIntOf(declared.max) - bigIntOf(live.min)
+        else bigIntOf(live.max) - bigIntOf(declared.min)
+        weights[index] = coefficient.abs()
+        budget?.scalar(coefficient, origins[index])
+        val contribution = coefficient * origins[index]
+        budget?.scalar(degree, contribution)
+        degree += contribution
+    }
+    val divided = divideRoundingUp(weights, degree, divisor, budget, span = { spans[it] }) { index, remainder ->
+        val reach = reaches[index]
+        budget?.scalar(remainder, spans[index])
+        budget?.scalar(divisor, reach)
+        // Weakening by the remainder gives up remainder·(span - reach) of live violation and rounding up gives up
+        // (divisor - remainder)·reach; either step alone is sound.
+        if (remainder * (spans[index] - reach) <= (divisor - remainder) * reach) remainder else BIG_ZERO
+    }
+    if (divided <= BIG_ZERO) return null
+    var nextBound = -divided
+    val nextCoefficients = Array(variables.size) { index ->
+        val weight = weights[index]
+        val signed = if (coefficients[index] > BIG_ZERO) weight else -weight
+        budget?.scalar(signed, origins[index])
+        val contribution = signed * origins[index]
+        budget?.scalar(nextBound, contribution)
+        nextBound += contribution
+        signed
+    }
+    return IntegerConflictRow.source(variables, nextCoefficients, nextBound, useLo = true, guard, budget)
+}
+
 // Scaled MIR for nonnegative integer distances from the declared box endpoint.
 private fun reducedWeight(weight: BigInt, divisor: BigInt, remainder: BigInt): BigInt = when {
     remainder == BIG_ZERO || weight <= remainder -> weight
