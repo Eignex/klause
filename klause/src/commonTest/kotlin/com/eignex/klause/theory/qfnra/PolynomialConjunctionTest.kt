@@ -240,4 +240,25 @@ class PolynomialConjunctionTest {
 
         assertEquals(QfNraReason.WorkLimit, assertIs<QfNraResult.Unknown>(result).reason)
     }
+
+    @Test
+    fun `equality remainders merge complementary predicates into a conflict`() {
+        val arithmetic = PolynomialArithmetic()
+        val x = Polynomial.variable(0)
+        val y = Polynomial.variable(1)
+        val z = Polynomial.variable(2)
+        val rhs = arithmetic.add(arithmetic.add(arithmetic.multiply(x, y), arithmetic.power(x, 2)), Polynomial.ONE)
+        val zCube = arithmetic.power(z, 3)
+        val atoms = listOf(
+            PolynomialAtom(arithmetic.subtract(zCube, rhs), PolynomialRelation.EQ),
+            PolynomialAtom(arithmetic.subtract(zCube, Polynomial.constant(BigFraction.ofLong(2))),
+                PolynomialRelation.GT),
+            PolynomialAtom(arithmetic.subtract(rhs, Polynomial.constant(BigFraction.ofLong(2))),
+                PolynomialRelation.LE),
+        )
+
+        val result = preparePolynomialConjunction(atoms, arithmetic).asSequence().filterNotNull().single()
+
+        assertTrue(result.inconsistent)
+    }
 }
