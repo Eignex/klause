@@ -1,14 +1,12 @@
 package com.eignex.klause.cli
 
-import java.io.File
 import kotlin.test.Test
-import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class MpsQuadraticModeTest {
     @Test
     fun `a triangular objective uses a half multiplier on the diagonal`() {
-        val output = solve(
+        val output = solveMip(
             """
             NAME QP
             ROWS
@@ -31,7 +29,7 @@ class MpsQuadraticModeTest {
 
     @Test
     fun `triangular and symmetric matrices should add to the same objective`() {
-        val output = solve(combinedObjective)
+        val output = solveMip(combinedObjective)
 
         assertTrue("s OPTIMUM FOUND" in output.lines(), output)
         assertTrue("o 8" in output.lines(), output)
@@ -40,7 +38,7 @@ class MpsQuadraticModeTest {
 
     @Test
     fun `a fixed quadratic objective should finish within the exact work allowance`() {
-        val output = solve(combinedObjective, "--exact", "--param", "nra-work-limit=10000")
+        val output = solveMip(combinedObjective, "--exact", "--param", "nra-work-limit=10000")
 
         assertTrue("s OPTIMUM FOUND" in output.lines(), output)
         assertTrue("o 8" in output.lines(), output)
@@ -49,7 +47,7 @@ class MpsQuadraticModeTest {
 
     @Test
     fun `numerical matrix addition should preserve cancellation across sections`() {
-        val output = solve(
+        val output = solveMip(
             """
             NAME QP
             ROWS
@@ -74,7 +72,7 @@ class MpsQuadraticModeTest {
 
     @Test
     fun `a quadratic constraint adds both matrix entries to the linear row`() {
-        val output = solve(
+        val output = solveMip(
             """
             NAME QC
             OBJSENSE MAX
@@ -104,7 +102,7 @@ class MpsQuadraticModeTest {
 
     @Test
     fun `quadratic constraint coefficients should respect the source magnitude threshold`() {
-        val output = solve(
+        val output = solveMip(
             """
             NAME QC
             OBJSENSE MAX
@@ -130,7 +128,7 @@ class MpsQuadraticModeTest {
 
     @Test
     fun `a numerical quadratic objective should publish the original value`() {
-        val output = solve(
+        val output = solveMip(
             """
             NAME QP
             ROWS
@@ -155,7 +153,7 @@ class MpsQuadraticModeTest {
 
     @Test
     fun `a numerical quadratic row should use the original activity for relative tolerance`() {
-        val output = solve(
+        val output = solveMip(
             """
             NAME QC
             ROWS
@@ -180,7 +178,7 @@ class MpsQuadraticModeTest {
 
     @Test
     fun `a quadratic row outside its absolute tolerance should be infeasible`() {
-        val output = solve(
+        val output = solveMip(
             """
             NAME QC
             ROWS
@@ -205,7 +203,7 @@ class MpsQuadraticModeTest {
 
     @Test
     fun `a relative band should keep a guarded quadratic source row inactive at another integer value`() {
-        val output = solve(
+        val output = solveMip(
             """
             NAME GUARDED_QP
             ROWS
@@ -235,7 +233,7 @@ class MpsQuadraticModeTest {
 
     @Test
     fun `a stopped numerical spatial solve should withhold a quadratic verdict`() {
-        val output = solve(
+        val output = solveMip(
             """
             NAME QP
             ROWS
@@ -256,7 +254,7 @@ class MpsQuadraticModeTest {
 
     @Test
     fun `a pinned numerical quadratic indicator should enforce its active real row`() {
-        val output = solve(
+        val output = solveMip(
             """
             NAME GUARDED_QC
             ROWS
@@ -284,16 +282,6 @@ class MpsQuadraticModeTest {
         )
 
         assertTrue("s UNSATISFIABLE" in output.lines(), output)
-    }
-
-    private fun solve(text: String, vararg args: String, suffix: String = ".mps"): String {
-        val file = File.createTempFile("klause-quadratic", suffix).apply {
-            writeText(text)
-            deleteOnExit()
-        }
-        return captureStdout {
-            assertEquals(0, runCli(arrayOf("-p", "1", "-e", "cp", *args, file.absolutePath)))
-        }
     }
 
     private val combinedObjective = """
