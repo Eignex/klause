@@ -10,6 +10,7 @@ import com.eignex.klause.solver.objective.ObjectiveBox
 import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.solver.objective.ScopedObjective
 import com.eignex.klause.solver.objective.SelectiveObjective
+import com.eignex.klause.solver.search.AssembledSearchModel
 
 // How a CpSatisfactionTraversal treats its models and nodes while it minimizes a caller-scored objective: it values
 // each completed model, names the columns the model's nogood excludes and prunes by the objective's own bound. Every
@@ -32,7 +33,10 @@ internal class ScoredModelRules(
     private val scoredBools = support?.takeIf { it.realIds.isEmpty() }?.boolIds?.distinct()
     private val scoredInts = support?.takeIf { it.realIds.isEmpty() }?.intIds?.distinct()
     private val scoreReadsReals = problem.numRealVars > 0 && scoredBools == null
-    private var blocksScoredColumns = false
+
+    // The last model whose equals on the scored columns can all be excluded with it. Held by identity, so a model that
+    // was never valued, or was rejected, loses its exact assignment only.
+    private var interchangeable: AssembledSearchModel? = null
 
     var incumbent: Sample? = null
         private set
@@ -56,13 +60,13 @@ internal class ScoredModelRules(
     // NaN when the external cutoff is, which then neither admits a model nor prunes a node.
     private fun cutoff(): Double = minOf(incumbentScore, externalCutoff())
 
-    // Whether the model becomes the new incumbent.
-    fun improves(sample: Sample): Boolean {
+    // Whether [model], completed as [sample], becomes the new incumbent.
+    fun improves(model: AssembledSearchModel, sample: Sample): Boolean {
         sawModel = true
         val score = scorer.incumbentScore(sample)
         // Admission may read any column, so only the score's own refusals extend to the model's equals.
         val rejected = score == null && selective?.admits(sample) == false
-        blocksScoredColumns = !rejected
+        interchangeable = model.takeUnless { rejected }
         if (scoreReadsReals || (rejected && problem.numRealVars > 0)) hasOpenLeaf = true
         if (score == null || !(score < cutoff())) return false
         incumbent = sample
@@ -70,10 +74,10 @@ internal class ScoredModelRules(
         return true
     }
 
-    // The clause excluding the last valued model, or null for its exact assignment. Models that agree on the scored
+    // The clause excluding a consumed model, or null for its exact assignment. Models that agree on the scored
     // columns score equally, and the incumbent only improves, so none of them can replace it.
-    fun nogood(session: PropagationSession, sample: Sample): IntArray? {
-        if (!blocksScoredColumns) return null
+    fun nogood(model: AssembledSearchModel, session: PropagationSession, sample: Sample): IntArray? {
+        if (model !== interchangeable) return null
         val bools = scoredBools ?: return null
         val ints = scoredInts ?: return null
         return IntArray(bools.size + ints.size) {

@@ -651,16 +651,16 @@ class CpSearchComponent(
     override fun check(context: com.eignex.klause.solver.search.SearchContext): ComponentCheck =
         if (session.fixpointCancelled) ComponentCheck.Indeterminate else session.checkSelectedProjection(sourceChecks)
 
-    // The clause a consumed model is excluded by, for a search whose objective rules out more than the model itself;
-    // null, or a null clause, excludes its exact assignment.
-    internal var modelNogood: ((Sample) -> IntArray?)? = null
+    // The clause a consumed model is excluded by, given the model and its native assignment, for a search whose
+    // objective rules out more than the model itself; null, or a null clause, excludes its exact assignment.
+    internal var modelNogood: ((com.eignex.klause.solver.search.AssembledSearchModel, Sample) -> IntArray?)? = null
 
     override fun blockModel(
         model: com.eignex.klause.solver.search.AssembledSearchModel,
         context: com.eignex.klause.solver.search.SearchContext,
     ): ComponentResult {
         val sample = checkNotNull(model.valueOf(assignmentKey))
-        val nogood = modelNogood?.invoke(sample) ?: session.assignmentNogood(sample.bools, sample.ints)
+        val nogood = modelNogood?.invoke(model, sample) ?: session.assignmentNogood(sample.bools, sample.ints)
         if (nogood.isEmpty()) return ComponentResult.Conflict()
         return when (val result = session.addLearnedClause(Clause(nogood), lbd = nogood.size, permanent = true)) {
             is PropagationResult.Implied -> publish(result, context)
