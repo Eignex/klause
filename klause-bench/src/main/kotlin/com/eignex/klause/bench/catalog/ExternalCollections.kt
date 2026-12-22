@@ -80,7 +80,17 @@ internal object ExternalCollections {
         xcsp3Csp,
     )
 
-    private fun smtlibLogic(logic: String) = "https://zenodo.org/records/15493090/files/$logic.tar.zst?download=1"
+    private fun smtlibArchive(
+        logic: String,
+        reason: String,
+        license: String = "SMT-LIB (per-family licenses)",
+    ) = ExternalCollection(
+        id = "smtlib-${logic.lowercase()}",
+        url = "https://zenodo.org/records/15493090/files/$logic.tar.zst?download=1",
+        license = license,
+        reason = reason,
+        fetch = FetchMethod.TarballZst,
+    )
 
     val smtlibGround: Map<String, ExternalCollection> = listOf(
         "QF_ABV", "QF_ALIA", "QF_ANIA", "QF_AUFBV", "QF_AUFLIA", "QF_AUFNIA", "QF_AX",
@@ -88,63 +98,44 @@ internal object ExternalCollections {
         "QF_UFDT", "QF_UFDTLIA", "QF_UFDTLIRA", "QF_UFDTNIA", "QF_UFIDL", "QF_UFLIA",
         "QF_UFLRA", "QF_UFNIA", "QF_UFNRA",
     ).associateWith { logic ->
-        ExternalCollection(
-            id = "smtlib-${logic.lowercase()}",
-            url = smtlibLogic(logic),
+        smtlibArchive(
+            logic,
             license = "SMT-LIB (per-family licenses; preserve source attribution)",
             reason = "ground arithmetic, bitvector, array, datatype and free-function benchmarks; " +
                 "fetched rather than vendored",
-            fetch = FetchMethod.TarballZst,
         )
     }
 
-    val smtlibQfLia = ExternalCollection(
-        id = "smtlib-qf_lia",
-        url = smtlibLogic("QF_LIA"),
-        license = "SMT-LIB (per-family licenses)",
+    val smtlibQfLia = smtlibArchive(
+        "QF_LIA",
         reason = "large benchmark set (656MB compressed, ~13k instances); fetched rather than vendored",
-        fetch = FetchMethod.TarballZst,
     )
 
-    val smtlibQfLra = ExternalCollection(
-        id = "smtlib-qf_lra",
-        url = smtlibLogic("QF_LRA"),
-        license = "SMT-LIB (per-family licenses)",
+    val smtlibQfLra = smtlibArchive(
+        "QF_LRA",
         reason = "real-arithmetic benchmark set (173MB compressed, ~1.7k instances); fetched rather than vendored",
-        fetch = FetchMethod.TarballZst,
     )
 
-    val smtlibQfNra = ExternalCollection(
-        id = "smtlib-qf_nra",
-        url = smtlibLogic("QF_NRA"),
-        license = "SMT-LIB (per-family licenses; preserve source attribution)",
+    val smtlibQfNra = smtlibArchive(
+        "QF_NRA",
         reason = "210801606-byte compressed archive; fetched, not redistributed; " +
             "logic tag does not certify polynomial membership",
-        fetch = FetchMethod.TarballZst,
+        license = "SMT-LIB (per-family licenses; preserve source attribution)",
     )
 
-    val smtlibQfLira = ExternalCollection(
-        id = "smtlib-qf_lira",
-        url = smtlibLogic("QF_LIRA"),
-        license = "SMT-LIB (per-family licenses)",
+    val smtlibQfLira = smtlibArchive(
+        "QF_LIRA",
         reason = "small mixed int/real benchmark set (0.2MB compressed); fetched rather than vendored",
-        fetch = FetchMethod.TarballZst,
     )
 
-    val smtlibQfIdl = ExternalCollection(
-        id = "smtlib-qf_idl",
-        url = smtlibLogic("QF_IDL"),
-        license = "SMT-LIB (per-family licenses)",
+    val smtlibQfIdl = smtlibArchive(
+        "QF_IDL",
         reason = "integer difference-logic benchmark set (408MB compressed); fetched rather than vendored",
-        fetch = FetchMethod.TarballZst,
     )
 
-    val smtlibQfRdl = ExternalCollection(
-        id = "smtlib-qf_rdl",
-        url = smtlibLogic("QF_RDL"),
-        license = "SMT-LIB (per-family licenses)",
+    val smtlibQfRdl = smtlibArchive(
+        "QF_RDL",
         reason = "real difference-logic benchmark set (9.5MB compressed); fetched rather than vendored",
-        fetch = FetchMethod.TarballZst,
     )
 
     private fun satlibRnd(name: String) = ExternalCollection(
