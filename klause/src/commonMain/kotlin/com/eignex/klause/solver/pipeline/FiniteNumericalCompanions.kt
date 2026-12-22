@@ -1,7 +1,9 @@
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.ir.Factor
+import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.ObjectiveSense
-import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.lp.bounding.LpTechnique
 import com.eignex.klause.portfolio.ArmFamily
 import com.eignex.klause.portfolio.CompanionRole
@@ -50,9 +52,8 @@ internal val PreparedSourceInvocation.requestsFiniteNumericalCompanions: Boolean
 
 internal val PreparedSourceInvocation.requestsNumericalJointRepair: Boolean
     get() = operation == ExecutionOperation.OPTIMIZE && linearSource?.let {
-        !it.acceptedModelExact && source.semantics.effective.format == SourceFormat.MPS &&
-            source.semantics.effective.feasibilityTolerance?.isExact == false &&
-            it.view.model.numIntVars > 0 && it.view.model.numRealVars > 0
+        !it.acceptedModelExact && source.semantics.effective.feasibilityTolerance?.isExact == false &&
+            it.view.model.numIntVars + it.view.model.numBoolVars > 0 && it.view.model.numRealVars > 0
     } == true
 
 internal fun finiteNumericalCompanionEligibility(
@@ -94,6 +95,46 @@ internal fun finiteNumericalCompanionEligibility(
     }
     return WorkerEligibility(requirements, declines)
 }
+
+internal fun numericalJointRepairEligibility(
+    problem: BakedProblem,
+    scenario: PortfolioScenario,
+    objective: LinearObjective?,
+    params: TheoryParams,
+): WorkerEligibility {
+    val cost = WorkerConstructionCost(
+        problem.numIntVars.toLong() + problem.numBoolVars + problem.numRealVars, problem.factors.size,
+        lpWorkLimit = params.sourceLpWorkLimit, allocationLimit = params.sourceLpAllocationLimit,
+        activeMillis = scenario.companionActiveMillis, sliceMillis = 250, sliceWork = 5_000,
+    )
+    val requirements = WorkerRequirements(
+        WorkerFragment.AFFINE_MIXED, WorkerObjectiveView.CANONICAL, WorkerProofAuthority.WITNESS_ONLY, cost)
+    val declines = buildList {
+        if (scenario.kind != Kind.COP || objective == null) add("canonical-objective-required")
+        if (scenario.engine != EngineMix.MIXED) add("mixed-pool-required")
+        // An explicit recipe names its whole worker set.
+        if (scenario.explicitArms || scenario.arms != autoArms(scenario.cores) || scenario.btPool != null ||
+            scenario.lsPool != null || scenario.btEdit != null || scenario.annotationArm != null
+        ) add("explicit-finite-recipe")
+        // Without both parts there is no residual for the LP to complete.
+        if (problem.numIntVars + problem.numBoolVars == 0 || problem.numRealVars == 0) {
+            add("integer-continuous-fragment-required")
+        }
+        // The LP has no row for any other relation, so its completions would ignore the constraint.
+        if (problem.factors.any { !it.statesLinearRows }) add("linear-rows-required")
+        // The LP completes the reals of every neighborhood.
+        if (!scenario.lpCeiling.resolved(LpTechnique.BOUNDING)) add("lp-bounding-disabled")
+        // The diagnostic schedule replays deterministic work, which this worker's elapsed budget does not provide.
+        if (scenario.diagnosticWorkLimit != null) add("numerical-work-schedule-unsupported")
+    }
+    return WorkerEligibility(requirements, declines)
+}
+
+private val Factor.statesLinearRows: Boolean
+    get() = when (val form = if (this is Linear && isImplied) guardedForm else linearForm) {
+        is LinearForm.Conjunction, is LinearForm.Disjunction -> form.rows.isNotEmpty()
+        is LinearForm.Relaxation, null -> false
+    }
 
 internal class FiniteNumericalCompanions private constructor(
     private val model: BakedProblem,

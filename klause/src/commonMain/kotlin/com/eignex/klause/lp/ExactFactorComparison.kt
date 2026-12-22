@@ -235,6 +235,30 @@ internal class ExactRowForm(
         )
     }
 
+    // The comparison with each Boolean term over its 0/1 column instead of folded into the bound.
+    fun columnComparison(truth: Boolean, column: (Int) -> Int): ExactComparison {
+        if (!hasBooleanTerms) return comparison(truth) { false }
+        val terms = ordered.toMap().toMutableMap()
+        var bound = rhs
+        for (k in booleanLiterals.indices) {
+            val literal = booleanLiterals[k]
+            val coefficient = booleanCoefficients[k]
+            if (Lit.isPositive(literal)) {
+                terms.add(column(Lit.variable(literal)), coefficient)
+            } else {
+                bound -= coefficient
+                terms.add(column(Lit.variable(literal)), coefficient.negated())
+            }
+        }
+        return ExactComparison(
+            terms,
+            bound,
+            if (truth) relation else relation.complemented(),
+            strict = if (truth) strict else !strict,
+            hasReals = hasReals,
+        )
+    }
+
     fun floatHintTruth(point: DoubleArray, booleanValue: (Int) -> Boolean?): Boolean? {
         var bound = rhs.toDouble()
         if (!bound.isFinite()) return null

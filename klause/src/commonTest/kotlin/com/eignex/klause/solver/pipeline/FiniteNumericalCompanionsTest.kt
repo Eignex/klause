@@ -1,6 +1,7 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.formats.mps.Mps
 import com.eignex.klause.formats.mps.toLinearSourceProblem
 import com.eignex.klause.ir.Factor
@@ -223,6 +224,30 @@ class FiniteNumericalCompanionsTest {
         for ((model, scenario, admitted) in cases) {
             assertEquals(admitted, finiteNumericalCompanionEligibility(model, scenario,
                 LinearObjective(intCoefficients = longArrayOf(1)), TheoryParams()).admitted)
+        }
+    }
+
+    @Test
+    fun `joint repair admits general integers and Booleans on any core count`() {
+        fun model(bools: Int, vararg domains: IntDomain, factors: Array<Factor> = emptyArray()) =
+            Problem(bools, domains.size, arrayOf(*domains), factors, numRealVars = 1,
+                realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0)).bake()
+        val general = model(0, IntDomain(0, 9))
+        val product = model(0, IntDomain(0, 9), IntDomain(0, 9), IntDomain(0, 9), factors = arrayOf(Product(0, 1, 2)))
+        val ordinary = PortfolioScenario.sequential(Kind.COP)
+        val parallel = ordinary.copy(cores = 8, arms = autoArms(8))
+        val cases = listOf(
+            Triple(general, ordinary, true),
+            Triple(general, parallel, true),
+            Triple(model(1), ordinary, true),
+            Triple(product, ordinary, false),
+            Triple(general, ordinary.copy(explicitArms = true), false),
+            Triple(general, ordinary.copy(kind = Kind.CSP), false),
+        )
+
+        for ((model, scenario, admitted) in cases) {
+            assertEquals(admitted, numericalJointRepairEligibility(model, scenario,
+                LinearObjective(realCoefficients = doubleArrayOf(1.0)), TheoryParams()).admitted)
         }
     }
 

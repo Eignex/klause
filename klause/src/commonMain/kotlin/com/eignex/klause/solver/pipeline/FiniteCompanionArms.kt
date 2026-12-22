@@ -120,10 +120,8 @@ internal class FiniteCompanionArms private constructor(
             validation: NumericalRepairValidation, onEvent: ((String, SearchEvent) -> Unit)?,
         ): NumericalRepairArm? {
             val params = requireNotNull(controls.params)
-            val eligibility = finiteNumericalCompanionEligibility(problem, scenario, objective, params)
-            val requirements = eligibility.requirements.copy(authority = WorkerProofAuthority.WITNESS_ONLY,
-                construction = eligibility.requirements.construction.copy(sliceMillis = 250,
-                    lpWorkLimit = params.sourceLpWorkLimit, allocationLimit = params.sourceLpAllocationLimit))
+            val eligibility = numericalJointRepairEligibility(problem, scenario, objective, params)
+            val requirements = eligibility.requirements
             val declines = eligibility.declines
             onEvent?.invoke("portfolio", SearchEvent.WorkerAdmission(JOINT_REPAIR, declines.isEmpty(),
                 requirements.toString(), declines, selected = declines.isEmpty()))

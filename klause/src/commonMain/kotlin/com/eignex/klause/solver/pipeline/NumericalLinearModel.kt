@@ -11,6 +11,7 @@ import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.ToleranceRowScale
 import com.eignex.klause.ir.complemented
+import com.eignex.klause.lp.ExactComparison
 import com.eignex.klause.lp.IntegerRowRounding
 import com.eignex.klause.lp.SourceLpFunding
 import com.eignex.klause.lp.engine.ExactLpBounds
@@ -45,6 +46,7 @@ internal class NumericalLinearModel private constructor(
     private val groups: List<RowGroup>,
     private val clauses: List<Clause>,
     private val cardinalities: List<Cardinality>,
+    private val columnModel: BooleanColumnModel?,
 ) {
     fun coordinate(integer: Int) = SourceCoordinate(SourceCoordinate.Kind.Integer, integer)
 
@@ -94,8 +96,23 @@ internal class NumericalLinearModel private constructor(
                 row.emit(booleans, rows)
             }
         }
+        if (columnModel != null) {
+            rows += columnModel.rows
+            for (index in bindingRows(condition)) rows += columnModel.guardedRows[index].row
+        }
         return rows
     }
+
+    // The guarded rows this node states; the rest of the region does not depend on its integer bounds.
+    fun bindingRows(condition: SourceCondition): List<Int> {
+        val guarded = columnModel?.guardedRows ?: return emptyList()
+        return guarded.indices.filter { index ->
+            guarded[index].isBinding({ integerLower(it, condition) }, { integerUpper(it, condition) })
+        }
+    }
+
+    fun openGuard(point: DoubleArray, lower: Array<BigFraction?>, upper: Array<BigFraction?>) =
+        columnModel?.openGuard(point, lower, upper)
 
     fun hasInvalidChoice(condition: SourceCondition): Boolean {
         val booleans = condition.bools
@@ -187,6 +204,7 @@ internal class NumericalLinearModel private constructor(
             funding: SourceLpFunding,
             stop: ExecutionControl,
             rangedIndicators: Boolean,
+            columnModel: BooleanColumnModel? = null,
         ): NumericalLinearModel? {
             val groups = ArrayList<RowGroup>()
             val clauses = ArrayList<Clause>()
@@ -304,7 +322,15 @@ internal class NumericalLinearModel private constructor(
             val constant = BigFraction.ofLong(objective?.constant ?: 0L)
             val context = SourceProofContext(scope, coordinates, emptyMap(), coefficients, constant,
                 semantics = problem.semantics)
-            return NumericalLinearModel(problem, context, costs, constant, columns, groups, clauses, cardinalities)
+            return NumericalLinearModel(problem, context, costs, constant, columns, groups, clauses, cardinalities,
+                columnModel)
         }
     }
+}
+
+// A strict row keeps its margin, and one over integers alone moves to the neighboring integer.
+internal fun ExactComparison.statedWith(margin: BigFraction): ExactComparison = when {
+    !margin.isZero -> withMargin(margin)
+    strict && !hasReals && (op == LinearOp.LE || op == LinearOp.GE) -> withMargin(BigFraction.ONE)
+    else -> this
 }

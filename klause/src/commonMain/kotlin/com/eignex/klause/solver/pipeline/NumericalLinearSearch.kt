@@ -101,6 +101,7 @@ internal class NumericalLinearSearch(
 
     private class Region(
         val booleans: Map<Int, Boolean>,
+        val bindingRows: List<Int>,
         val rows: List<ExactRationalInequality>,
     )
 
@@ -496,9 +497,11 @@ internal class NumericalLinearSearch(
     private fun rows(
         condition: SourceCondition,
         stop: ExecutionControl,
-    ): List<ExactRationalInequality>? =
-        region?.takeIf { it.booleans == condition.bools }?.rows
-            ?: source.rows(condition, stop)?.also { region = Region(condition.bools, it) }
+    ): List<ExactRationalInequality>? {
+        val binding = source.bindingRows(condition)
+        return region?.takeIf { it.booleans == condition.bools && it.bindingRows == binding }?.rows
+            ?: source.rows(condition, stop)?.also { region = Region(condition.bools, binding, it) }
+    }
 
     fun repairPoint(
         condition: SourceCondition,
@@ -539,6 +542,9 @@ internal class NumericalLinearSearch(
         }
         if (checking()) return NumericalRepairStep.Paused
         repairSplit(point, frame.box, diveDirection)?.let { return it }
+        source.openGuard(point, frame.box.lower, frame.box.upper)?.let {
+            return NumericalRepairStep.Branch(source.coordinate(it.integer), BigFraction.ZERO, upperFirst = !it.value)
+        }
         val sample = sample(point, condition, frame.box)
             ?: return NumericalRepairStep.Finished(NumericalRepairExit.SAMPLE_DECLINED)
         val value = source.context.linearValue(sample, checking)
