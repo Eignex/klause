@@ -4,6 +4,7 @@ import com.eignex.klause.bench.catalog.Category
 import com.eignex.klause.bench.catalog.ExternalCollection
 import com.eignex.klause.bench.catalog.FetchMethod
 import com.eignex.klause.bench.catalog.Format
+import com.eignex.klause.bench.catalog.ProblemSource
 import com.eignex.klause.bench.catalog.RemoteFile
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
@@ -134,5 +135,37 @@ class CorpusFetcherTest {
         )
 
         assertEquals(listOf("a", "b"), selected.map { it.name })
+    }
+
+    @Test
+    fun `selective HTTP member reuses already unpacked plain file without redownloading`() {
+        val root = Files.createTempDirectory("http-reuse").toFile()
+        val properties = listOf(
+            "klause.bench.corpusCache", "klause.bench.corpus.shared", "klause.bench.declaredInputs",
+        ).associateWith(System::getProperty)
+        try {
+            System.setProperty("klause.bench.corpusCache", root.path)
+            System.setProperty("klause.bench.corpus.shared", "false")
+            System.setProperty("klause.bench.declaredInputs", "false")
+            val dir = File(root, "http-reuse").apply { mkdirs() }
+            File(dir, CorpusStore.SELECTIVE).writeText("")
+            val unpacked = File(dir, "qap15.mps").apply { writeText("NAME QAP15") }
+            val collection = ExternalCollection(
+                "http-reuse",
+                "https://example.invalid/files",
+                "test",
+                "test",
+                FetchMethod.HttpFiles(listOf(RemoteFile("qap15.mps.bz2", "qap15.mps"))),
+            )
+
+            val resolved = CorpusFetcher.resolve(ProblemSource.External(collection, "qap15.mps.zst"))
+
+            assertEquals(unpacked.canonicalFile, resolved.canonicalFile)
+        } finally {
+            properties.forEach { (name, value) ->
+                if (value == null) System.clearProperty(name) else System.setProperty(name, value)
+            }
+            root.deleteRecursively()
+        }
     }
 }
