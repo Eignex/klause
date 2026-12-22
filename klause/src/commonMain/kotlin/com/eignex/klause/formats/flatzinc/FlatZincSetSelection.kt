@@ -14,6 +14,7 @@ internal fun FlatZincCompiler.emitSetSelection(constraint: FznConstraint, variab
         when (val argument = constraint.args[1]) {
             is FznExpr.ArrayLit -> argument.elements.map { resolveSetLiteral(it) }
             is FznExpr.Ident -> (arrays[argument.name] as? FlatZincArray.IntSetParam)?.values
+                ?.map { materializeSetElements(it, argument.name) }
                 ?: failHere("array_set_element: expected array of set-of-int parameters")
             else -> failHere("array_set_element: expected a constant set array")
         }

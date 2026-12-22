@@ -306,7 +306,7 @@ defines the composition rule.
 | Selection, extrema and permutations | `Element`, `ArrayMinMax`, `Inverse` with source index offsets |
 | Ordering and precedence | `Increasing`, `LexLess`, `ValuePrecede` |
 | Geometry, scheduling and graphs | `Diffn`, `Cumulative`, `Circuit` with the declared zero-size/cycle semantics and `RootedTree` |
-| Tables and languages | `Table`, `Regular`, `Mdd` |
+| Tables and languages | `Table`, `Regular`, `Mdd` (preserving interval edge labels without expanding ranges) |
 | Packing, window sums and sets | Exact assignment/membership indicators, clauses and weighted rows |
 
 The library normalizes circuit and symmetric-permutation indexes before flattening;

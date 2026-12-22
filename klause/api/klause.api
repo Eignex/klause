@@ -2200,8 +2200,8 @@ public final class com/eignex/klause/factor/table/Element$Companion {
 }
 
 public final class com/eignex/klause/factor/table/Mdd : com/eignex/klause/ir/Factor {
-	public fun <init> ([I[I[I[JI[III)V
-	public synthetic fun <init> ([I[I[I[JI[IIIILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> ([I[I[I[JI[III[J)V
+	public synthetic fun <init> ([I[I[I[JI[III[JILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun canSubstituteAffine (IIII)Z
 	public final fun getAccepting ()[I
 	public fun getBoolVars ()[I
@@ -2214,6 +2214,7 @@ public final class com/eignex/klause/factor/table/Mdd : com/eignex/klause/ir/Fac
 	public final fun getRecordStride ()I
 	public final fun getSeq ()[I
 	public fun getStructuralKeyWeight ()I
+	public final fun getSymbolHi ()[J
 	public final fun getTransitions ()[J
 	public fun getVariables ()Lcom/eignex/klause/ir/VarList;
 	public fun isValueAnonymous ()Z
@@ -2491,6 +2492,24 @@ public final class com/eignex/klause/formats/flatzinc/FlatZincCompilerKt {
 
 public final class com/eignex/klause/formats/flatzinc/FlatZincExecutionProgramKt {
 	public static final fun linearObjective (Lcom/eignex/klause/formats/flatzinc/FlatZincProgram;)Lcom/eignex/klause/solver/objective/LinearObjective;
+}
+
+public final class com/eignex/klause/formats/flatzinc/FlatZincIntSet {
+	public static final field Companion Lcom/eignex/klause/formats/flatzinc/FlatZincIntSet$Companion;
+	public final fun contains (J)Z
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getEnds ()[J
+	public final fun getIntervalCount ()I
+	public final fun getStarts ()[J
+	public fun hashCode ()I
+	public final fun isEmpty ()Z
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/formats/flatzinc/FlatZincIntSet$Companion {
+	public final fun getEMPTY ()Lcom/eignex/klause/formats/flatzinc/FlatZincIntSet;
+	public final fun ofValues ([J)Lcom/eignex/klause/formats/flatzinc/FlatZincIntSet;
+	public final fun range (JJ)Lcom/eignex/klause/formats/flatzinc/FlatZincIntSet;
 }
 
 public class com/eignex/klause/formats/flatzinc/FlatZincParseException : com/eignex/klause/formats/FormatException {

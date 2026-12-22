@@ -14,19 +14,22 @@ import com.eignex.klause.ir.VarList
 import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.ir.hashRemappedKey
 import com.eignex.klause.ir.materializeKey
+import com.eignex.klause.ir.overlapsRange
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
 
 /**
  * Acceptance by a layered multi-valued decision diagram with `seq.size + 1` state layers. Layer `i` of
  * [transitions] spans `layerStarts(i) until layerStarts(i+1)`. When [recordStride] is 4, each record carries a
- * weight and the weights along the accepted path sum to [cost].
+ * weight and the weights along the accepted path sum to [cost]. When [symbolHi] is non-null, record `r` accepts
+ * any integer in `[transitions(r * recordStride + 1), symbolHi(r)]`.
  *
  * Propagation follows Cheng and Yap, "An MDD-based generalized arc consistency algorithm for positive and
  * negative table constraints and some global constraints", Constraints 15(2), 2010,
  * https://doi.org/10.1007/s10601-009-9087-y: forward and backward reachability sweeps prune values with no
  * transition between live states, and the cost variant bounds [cost] by the min/max weighted live path.
  */
+@Suppress("LongParameterList")
 class Mdd(
     /** Sequence variable ids, one per layer. */
     val seq: IntArray,
@@ -44,6 +47,8 @@ class Mdd(
     val recordStride: Int,
     /** Cost variable id, or -1 for a plain (non-cost) MDD. */
     val cost: Int = -1,
+    /** Optional per-record inclusive symbol upper bounds aligned with transition records; `null` for point labels. */
+    val symbolHi: LongArray? = null,
 ) : Factor {
 
     init {
@@ -53,7 +58,18 @@ class Mdd(
         require(recordStride == 3 || recordStride == 4) { "Mdd: stride must be 3 or 4" }
         require(transitions.size % recordStride == 0) { "Mdd: transitions length not a multiple of stride" }
         if (recordStride == 4) require(cost >= 0) { "Mdd: cost-MDD requires cost var" }
+        if (symbolHi != null) {
+            val records = transitions.size / recordStride
+            require(symbolHi.size == records) { "Mdd: symbolHi length must match transition count" }
+            for (r in 0 until records) {
+                require(symbolHi[r] >= transitions[r * recordStride + 1]) {
+                    "Mdd: symbolHi($r) must be >= symbolLo($r)"
+                }
+            }
+        }
     }
+
+    internal fun recordSymbolHi(p: Int): Long = symbolHi?.get(p / recordStride) ?: transitions[p + 1]
 
     override fun remap(mapping: VarRemap): Factor = Mdd(
         mapping.ints(seq),
@@ -64,10 +80,11 @@ class Mdd(
         accepting,
         recordStride,
         if (cost >= 0) mapping.int(cost) else cost,
+        symbolHi,
     )
 
-    // Three scalar words and five array lengths precede or separate the payloads.
-    private val keySize: Int get() = structuralKeyWeight + 8
+    // Four scalar words and five (or six with symbolHi) array lengths precede or separate the payloads.
+    private val keySize: Int get() = structuralKeyWeight + 9 + if (symbolHi != null) 1 else 0
 
     override fun structuralKey(): StructuralKey = materializeKey(FactorKind.MDD, keySize, ::buildKey)
 
@@ -78,7 +95,8 @@ class Mdd(
 
     // The key splices the whole diagram, so the arity-derived default would badly under-size the builder.
     override val structuralKeyWeight: Int
-        get() = seq.size + numStatesPerLayer.size + layerStarts.size + transitions.size + accepting.size
+        get() = seq.size + numStatesPerLayer.size + layerStarts.size + transitions.size +
+            (symbolHi?.size ?: 0) + accepting.size
 
     override fun remapStructuralHash(mapping: VarRemap): Int = hashRemappedKey(FactorKind.MDD, mapping, ::buildKey)
 
@@ -86,16 +104,19 @@ class Mdd(
         sink.int(initial)
         sink.int(recordStride)
         sink.intVarOrSelf(cost)
+        sink.int(if (symbolHi != null) 1 else 0)
         sink.constInts(numStatesPerLayer)
         sink.constInts(layerStarts)
         sink.constLongs(transitions)
+        if (symbolHi != null) sink.constLongs(symbolHi)
         sink.constInts(accepting)
         sink.intVars(seq)
     }
 
-    // Records carry the symbol explicitly, so any map yields a valid diagram and the verifier's key comparison
-    // decides whether it is a symmetry.
-    override fun remapValues(valueMap: (Long) -> Long): Factor {
+    // Records carry the symbol explicitly, so any map yields a valid diagram for point-labeled diagrams and the
+    // verifier's key comparison decides whether it is a symmetry. Interval labels decline value swaps.
+    override fun remapValues(valueMap: (Long) -> Long): Factor? {
+        if (symbolHi != null) return null
         val newTransitions = transitions.copyOf()
         var p = 0
         while (p < newTransitions.size) {
@@ -106,6 +127,12 @@ class Mdd(
     }
 
     override val variables: VarList = SpanIntVars(if (cost >= 0) seq + intArrayOf(cost) else seq.copyOf())
+
+    private fun recordMatches(d: IntDomain, p: Int): Boolean {
+        val lo = transitions[p + 1]
+        val hi = recordSymbolHi(p)
+        return if (lo == hi) lo in d else d.overlapsRange(lo, hi)
+    }
 
     // Drops states that are not both reachable and co-reachable under `domains` and renumbers the survivors
     // densely, baking in once what propagation would redo for the whole solve. An emptied layer is left to the
@@ -126,7 +153,7 @@ class Mdd(
             while (p < end) {
                 val src = transitions[p].toInt()
                 val dst = transitions[p + 2].toInt()
-                if (src in fwd[i].indices && fwd[i][src] && transitions[p + 1] in d && dst in fwd[i + 1].indices) {
+                if (src in fwd[i].indices && fwd[i][src] && recordMatches(d, p) && dst in fwd[i + 1].indices) {
                     fwd[i + 1][dst] = true
                 }
                 p += recordStride
@@ -141,7 +168,7 @@ class Mdd(
             while (p < end) {
                 val src = transitions[p].toInt()
                 val dst = transitions[p + 2].toInt()
-                if (src in fwd[i].indices && fwd[i][src] && transitions[p + 1] in d &&
+                if (src in fwd[i].indices && fwd[i][src] && recordMatches(d, p) &&
                     dst in bwd[i + 1].indices && bwd[i + 1][dst]
                 ) {
                     bwd[i][src] = true
@@ -159,6 +186,8 @@ class Mdd(
         }
         if (newCounts.contentEquals(numStatesPerLayer)) return Unchanged
         val newTransitions = LongArrayList()
+        val newSymbolHi = if (symbolHi != null) LongArrayList() else null
+        var anyInterval = false
         val newStarts = IntArray(n + 1)
         for (i in 0 until n) {
             newStarts[i] = newTransitions.size
@@ -169,12 +198,18 @@ class Mdd(
                 val src = transitions[p].toInt()
                 val dst = transitions[p + 2].toInt()
                 if (src in liveId[i].indices && liveId[i][src] >= 0 && dst in liveId[i + 1].indices &&
-                    liveId[i + 1][dst] >= 0 && transitions[p + 1] in d
+                    liveId[i + 1][dst] >= 0 && recordMatches(d, p)
                 ) {
+                    val lo = transitions[p + 1]
                     newTransitions.add(liveId[i][src].toLong())
-                    newTransitions.add(transitions[p + 1])
+                    newTransitions.add(lo)
                     newTransitions.add(liveId[i + 1][dst].toLong())
                     if (recordStride == 4) newTransitions.add(transitions[p + 3])
+                    if (newSymbolHi != null) {
+                        val hi = recordSymbolHi(p)
+                        if (hi > lo) anyInterval = true
+                        newSymbolHi.add(hi)
+                    }
                 }
                 p += recordStride
             }
@@ -195,6 +230,7 @@ class Mdd(
                     newAccepting.toIntArray(),
                     recordStride,
                     cost,
+                    if (anyInterval) requireNotNull(newSymbolHi).toLongArray() else null,
                 ),
             ),
         )

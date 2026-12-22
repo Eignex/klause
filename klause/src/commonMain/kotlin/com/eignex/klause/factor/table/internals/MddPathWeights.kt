@@ -123,7 +123,7 @@ internal class MddPathWeights private constructor(
             accepting: IntArray,
             visit: () -> Boolean,
         ): MddPathWeights? {
-            if (seq.size > MAX_STATES || initial !in 0 until sizes[0]) return null
+            if (index.hasIntervals || seq.size > MAX_STATES || initial !in 0 until sizes[0]) return null
             var states = 0
             var edges = 0
             for (layer in sizes.indices) {

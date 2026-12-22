@@ -485,7 +485,7 @@ internal class FlatZincCompiler(
         data class Bool(val value: Boolean) : ParamValue
         data class Int(val value: Long) : ParamValue
         data class Float(val value: Double) : ParamValue
-        data class IntSet(val values: LongArray) : ParamValue
+        data class IntSet(val set: FlatZincIntSet) : ParamValue
         data class Array(val arr: FlatZincArray) : ParamValue
     }
 

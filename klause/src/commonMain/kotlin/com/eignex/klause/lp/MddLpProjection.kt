@@ -12,7 +12,7 @@ import com.eignex.util.collections.LongArrayList
 // so an open-sided column is declined: an invented endpoint would refute accepted paths.
 @Suppress("CyclomaticComplexMethod", "NestedBlockDepth", "LongMethod")
 internal fun Mdd.emitLpRelaxation(builder: RelaxationBuilder) {
-    if (!builder.hullEnabled()) return
+    if (!builder.hullEnabled() || symbolHi != null) return
     if (!builder.statesBothBounds(seq)) return
     val reach = forwardReach(builder::rootDomain)?.states ?: return
     val n = seq.size
@@ -72,6 +72,7 @@ internal fun Mdd.estimateLpHull(boxes: RootBoxes): LpSizeEstimate? {
 }
 
 internal suspend fun SequenceScope<Unit>.prepareLpHull(factor: Mdd, boxes: RootBoxes): LpSizeEstimate? {
+    if (factor.symbolHi != null) return null
     val seq = factor.seq
 
     if (!prepareStatesBothBounds(boxes, seq)) return null

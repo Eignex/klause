@@ -113,16 +113,10 @@ internal fun FlatZincCompiler.emitMdd(c: FznConstraint) {
     val from = evalIntConstArray(c.args[4]) // edge source node (1..N)
     val to = evalIntConstArray(c.args[6]) // edge target node (0=terminal, else 1..N)
 
-    fun setOfExpr(e: FznExpr): LongArray = when (e) {
-        is FznExpr.IntSetLit -> e.values.copyOf()
-        is FznExpr.IntRangeLit -> LongArray((e.hi - e.lo + 1).toInt()) { e.lo + it }
-        else -> failHere("mdd: expected set literal label, got ${e::class.simpleName}")
-    }
-    val labels: List<LongArray> = when (val la = c.args[5]) {
-        is FznExpr.ArrayLit -> la.elements.map(::setOfExpr)
+    val labels: List<FlatZincIntSet> = when (val la = c.args[5]) {
+        is FznExpr.ArrayLit -> la.elements.map(::resolveCompactSet)
 
         is FznExpr.Ident -> (arrays[la.name] as? FlatZincArray.IntSetParam)?.values
-            ?.map { row -> LongArray(row.size) { row[it].toLong() } }
             ?: failHere("mdd: `${la.name}` is not a set-of-int parameter array")
 
         else -> unsupportedHere("mdd: unsupported label arg ${la::class.simpleName}")
@@ -145,15 +139,18 @@ internal fun FlatZincCompiler.emitMdd(c: FznConstraint) {
         // lyr == n keeps local index 0 (collapsed onto the terminal); other layers are unreachable.
     }
     val edgeSrc = IntArrayList()
-    val edgeSym = LongArrayList()
+    val edgeSymLo = LongArrayList()
+    val edgeSymHi = LongArrayList()
     val edgeDst = IntArrayList()
     for (e in from.indices) {
         if (nodeLayer[from[e] - 1] !in 0 until n) continue
         val src = from[e] - 1
         val dst = if (to[e] == 0) bigN else to[e] - 1
-        for (v in labels[e]) {
+        val label = labels[e]
+        for (k in 0 until label.intervalCount) {
             edgeSrc.add(src)
-            edgeSym.add(v)
+            edgeSymLo.add(label.starts[k])
+            edgeSymHi.add(label.ends[k])
             edgeDst.add(dst)
         }
     }
@@ -166,8 +163,8 @@ internal fun FlatZincCompiler.emitMdd(c: FznConstraint) {
     }
     val data = packLayeredMdd(
         n, countPerLayer, localIdx, nodeLayer,
-        edgeSrc.toIntArray(), edgeSym.toLongArray(), edgeDst.toIntArray(),
-        initialNode, intArrayOf(bigN),
+        edgeSrc.toIntArray(), edgeSymLo.toLongArray(), edgeDst.toIntArray(),
+        initialNode, intArrayOf(bigN), edgeSymHi = edgeSymHi.toLongArray(),
     )
     factors.add(data.toMdd(seq))
 }

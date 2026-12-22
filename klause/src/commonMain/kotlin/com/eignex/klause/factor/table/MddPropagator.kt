@@ -10,6 +10,7 @@ import com.eignex.klause.propagation.IntEvent
 import com.eignex.klause.propagation.InterruptiblePropagator
 import com.eignex.klause.propagation.PropagationState
 
+@Suppress("LongParameterList")
 internal class MddPropagator(
     val boolVars: IntArray,
     val intVars: IntArray,
@@ -22,6 +23,7 @@ internal class MddPropagator(
     private val recordStride: Int,
     private val cost: Int,
     private val transitionIndex: MddTransitionIndex? = null,
+    private val symbolHi: LongArray? = null,
 ) : InterruptiblePropagator, ExtensionalSupportProvider {
 
     override fun supportCounts(
@@ -45,10 +47,14 @@ internal class MddPropagator(
 
     // Built once and shared with the incremental state, so a large diagram is not indexed twice.
     private val index by lazy(LazyThreadSafetyMode.NONE) {
-        transitionIndex ?: MddTransitionIndex.build(transitions, layerStarts, numStatesPerLayer, recordStride)
+        transitionIndex ?: MddTransitionIndex.build(
+            transitions, layerStarts, numStatesPerLayer, recordStride, symbolHi,
+        )
     }
 
-    private val explainer = MddExplainer(seq, numStatesPerLayer, transitions, initial, accepting, cost) { index }
+    private val explainer = MddExplainer(
+        seq, numStatesPerLayer, transitions, recordStride, initial, accepting, cost, symbolHi,
+    ) { index }
 
     override fun conflictReason(state: PropagationState, factorId: Int): IntArray? = if (state.undoLogging) {
         explainer.conflict(state, state.undo.size)
@@ -57,13 +63,16 @@ internal class MddPropagator(
     }
 
     override fun explain(state: PropagationState, factorId: Int, payload: IntArray, atTrail: Int, atLevel: Int) =
-        if (payload[0] == MddIncrementalState.PRUNE) {
-            val value = if (payload.size < 4) null else {
-                (payload[2].toLong() shl 32) or (payload[3].toLong() and 0xFFFFFFFFL)
+        when (payload[0]) {
+            MddIncrementalState.PRUNE -> {
+                val value = if (payload.size < 4) null else unpackLong(payload[2], payload[3])
+                explainer.prune(state, payload[1], atTrail, value)
             }
-            explainer.prune(state, payload[1], atTrail, value)
-        } else {
-            explainer.costBound(state, lower = payload[1] == 1, atTrail)
+            MddIncrementalState.PRUNE_LOWER ->
+                explainer.pruneBound(state, payload[1], lower = true, unpackLong(payload[2], payload[3]), atTrail)
+            MddIncrementalState.PRUNE_UPPER ->
+                explainer.pruneBound(state, payload[1], lower = false, unpackLong(payload[2], payload[3]), atTrail)
+            else -> explainer.costBound(state, lower = payload[1] == 1, atTrail)
         }
 
     override fun propagate(state: PropagationState, factorId: Int): Boolean {
@@ -71,11 +80,13 @@ internal class MddPropagator(
         val inc = (state.refPayload[factorId] as? MddIncrementalState) ?: run {
             val fresh = MddIncrementalState(
                 state, seq, numStatesPerLayer, layerStarts, transitions, initial, accepting, recordStride, cost,
-                index,
+                index, symbolHi,
             )
             state.refPayload[factorId] = fresh
             fresh
         }
         return inc.propagate(state, factorId)
     }
+
+    private fun unpackLong(hi: Int, lo: Int): Long = (hi.toLong() shl 32) or (lo.toLong() and 0xFFFFFFFFL)
 }

@@ -70,6 +70,7 @@ internal class MddPayload(
     val accepting: IntArray,
     val recordStride: Int,
     val cost: Int? = null,
+    val symbolHi: LongArray? = null,
 )
 
 @Serializable
@@ -233,13 +234,13 @@ internal fun structureFactorCodecs(): List<FactorCodec<*, *>> = listOf(
         {
             MddPayload(
                 it.seq, it.numStatesPerLayer, it.layerStarts, it.transitions, it.initial, it.accepting,
-                it.recordStride, it.cost.takeIf { cost -> cost >= 0 },
+                it.recordStride, it.cost.takeIf { cost -> cost >= 0 }, it.symbolHi,
             )
         },
         {
             Mdd(
                 it.seq, it.statesPerLayer, it.layerStarts, it.transitions, it.initial, it.accepting,
-                it.recordStride, it.cost ?: -1,
+                it.recordStride, it.cost ?: -1, it.symbolHi,
             )
         },
     ),

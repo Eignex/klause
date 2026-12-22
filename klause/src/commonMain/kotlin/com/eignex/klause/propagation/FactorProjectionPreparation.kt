@@ -48,10 +48,13 @@ internal class FactorProjectionPreparation(private val stableSource: Problem?) {
 
     fun mddIndex(mdd: Mdd): MddTransitionIndex = diagrams.getOrPut(
         DiagramRelation(
-            mdd.transitions, mdd.layerStarts, mdd.numStatesPerLayer, mdd.recordStride, mdd.initial, mdd.accepting,
+            mdd.transitions, mdd.symbolHi, mdd.layerStarts, mdd.numStatesPerLayer, mdd.recordStride, mdd.initial,
+            mdd.accepting,
         ),
     ) {
-        MddTransitionIndex.build(mdd.transitions, mdd.layerStarts, mdd.numStatesPerLayer, mdd.recordStride)
+        MddTransitionIndex.build(
+            mdd.transitions, mdd.layerStarts, mdd.numStatesPerLayer, mdd.recordStride, mdd.symbolHi,
+        )
     }
 
     // Arrays use reference identity: equal contents alone do not declare shared immutable relation data.
@@ -66,6 +69,7 @@ internal class FactorProjectionPreparation(private val stableSource: Problem?) {
     @Suppress("AvoidReferentialEquality")
     private class DiagramRelation(
         val transitions: LongArray,
+        val symbolHi: LongArray?,
         val layerStarts: IntArray,
         val states: IntArray,
         val stride: Int,
@@ -73,10 +77,11 @@ internal class FactorProjectionPreparation(private val stableSource: Problem?) {
         val accepting: IntArray,
     ) {
         override fun equals(other: Any?): Boolean = other is DiagramRelation &&
-            transitions === other.transitions && layerStarts === other.layerStarts && states === other.states &&
+            transitions === other.transitions && symbolHi === other.symbolHi &&
+            layerStarts === other.layerStarts && states === other.states &&
             stride == other.stride && initial == other.initial && accepting === other.accepting
 
-        override fun hashCode(): Int = transitions.hashCode() xor layerStarts.hashCode() xor states.hashCode() xor
-            stride xor initial xor accepting.hashCode()
+        override fun hashCode(): Int = transitions.hashCode() xor (symbolHi?.hashCode() ?: 0) xor
+            layerStarts.hashCode() xor states.hashCode() xor stride xor initial xor accepting.hashCode()
     }
 }

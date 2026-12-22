@@ -66,7 +66,12 @@ class OznApplier(oznSource: String) {
         is FlatZincArray.FloatParam -> OznValue.ArrayV(arr.values.map { OznValue.FloatV(it) })
 
         is FlatZincArray.IntSetParam -> OznValue.ArrayV(
-            arr.values.map { values -> OznValue.SetV(LongArray(values.size) { values[it].toLong() }) },
+            arr.values.map { set ->
+                OznValue.SetV(
+                    set.toLongArrayOrNull()
+                        ?: throw OznParseException("set parameter `${arr.name}` too large to materialize"),
+                )
+            },
         )
 
         is FlatZincArray.SetVars -> OznValue.ArrayV(arr.layouts.map { setBindingFrom(it, sample) })
