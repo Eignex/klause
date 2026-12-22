@@ -298,15 +298,15 @@ class PortfolioCompositionTest {
 
         assertEquals(
             listOf(
-                "satOptimized", "cbls/fixed", "lp-default", "alns-balanced", "cbls-plateau/ils-basin",
-                "conflictDriven",
+                "satOptimized", "cbls/fixed", "lp-default", "alns-balanced", "domwdeg",
+                "cbls-plateau/ils-basin",
             ),
             plan.arms.map { it.label },
         )
         assertEquals(
             listOf(
                 ArmRole.LearningProof, ArmRole.FirstSolution, ArmRole.LpBounding, ArmRole.NeighbourhoodImprovement,
-                ArmRole.NeighbourhoodImprovement, ArmRole.LearningProof,
+                ArmRole.SelectorDiversity, ArmRole.NeighbourhoodImprovement,
             ),
             plan.roles,
         )
@@ -332,7 +332,7 @@ class PortfolioCompositionTest {
     fun `a finite model without a relaxation should seat a selector arm before filling`() {
         val cases = listOf(
             Kind.COP to listOf(
-                "satOptimized", "cbls/fixed", "alns-balanced", "selector-switch", "cbls-plateau/ils-basin",
+                "satOptimized", "cbls/fixed", "alns-balanced", "domwdeg", "cbls-plateau/ils-basin",
                 "conflictDriven",
             ),
             Kind.CSP to listOf(
@@ -426,9 +426,24 @@ class PortfolioCompositionTest {
 
         val plan = PortfolioComposition.plan(scenario, facts)
 
-        val selector = plan.arms.indexOfFirst { it.label == "selector-switch" }
+        val selector = plan.arms.indexOfFirst { it.label == "domwdeg" }
         assertEquals("selector-diversity", plan.seats[selector])
         assertTrue(plan.arms.any { it.label == "lp-default" })
+    }
+
+    @Test
+    fun `an annotated finite optimization with a relaxation should seat domwdeg beside its annotation`() {
+        val annotation = BacktrackParams(variableSelector = SmallestDomain, valueSelector = IndomainMin)
+        val scenario = PortfolioScenario.sequential(Kind.COP).copy(annotationArm = annotation)
+        val facts = ProblemFacts(ProblemFacts.assumed(Kind.COP).profile) { true }
+
+        val plan = PortfolioComposition.plan(scenario, facts)
+
+        assertEquals(
+            listOf("satOptimized", "cbls/fixed", "lp-default", "alns-balanced", "annotation", "domwdeg"),
+            plan.arms.map { it.label },
+        )
+        assertEquals(listOf("selector-diversity", "selector-diversity"), plan.seats.takeLast(2))
     }
 
     @Test
@@ -441,7 +456,7 @@ class PortfolioCompositionTest {
         assertEquals(
             listOf(
                 "learning-proof", "first-solution", "lp-bounding", "neighbourhood-improvement",
-                "rank/neighbourhood-improvement", "rank/learning-proof",
+                "selector-diversity", "rank/neighbourhood-improvement",
             ),
             plan.seats,
         )
