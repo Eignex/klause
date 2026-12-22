@@ -13,7 +13,7 @@ import com.eignex.util.collections.IntArrayList
 internal fun FlatZincCompiler.resolveSetVar(e: FznExpr): SetVarLayout = when (e) {
     is FznExpr.Ident -> setVarsByName[e.name] ?: run {
         val members = resolveSetLiteral(e)
-        materialisePinnedSetLayout("__set_param_${e.name}", members)
+        materialisePinnedSetLayout(e.name, members)
     }
 
     is FznExpr.ArrayAccess -> {
@@ -24,19 +24,17 @@ internal fun FlatZincCompiler.resolveSetVar(e: FznExpr): SetVarLayout = when (e)
 
     is FznExpr.IntSetLit, is FznExpr.IntRangeLit -> {
         val members = resolveSetLiteral(e)
-        materialisePinnedSetLayout("__set_lit_${setVarsByName.size}", members)
+        materialisePinnedSetLayout("{${members.joinToString()}}", members)
     }
 
     else -> failHere("expected a set var reference, got ${e::class.simpleName}")
 }
 
+// `name` is the source text for diagnostics; a constant set declares no variable.
 private fun FlatZincCompiler.materialisePinnedSetLayout(name: String, members: IntArray): SetVarLayout {
     val universe = if (members.isEmpty()) intArrayOf(0) else members
-    val indicatorIds = IntArray(universe.size) { i ->
-        allocBool("${name}_${universe[i]}")
-    }
+    val indicatorIds = IntArray(universe.size) { newBool() }
     val layout = SetVarLayout(name, universe, indicatorIds)
-    setVarsByName[name] = layout
     for (i in universe.indices) {
         val inSet = if (members.isEmpty()) false else members.binarySearchInt(universe[i]) >= 0
         factors.add(Clause(intArrayOf(Lit.make(indicatorIds[i], inSet))))
@@ -122,7 +120,7 @@ private fun FlatZincCompiler.emitSetInLiteral(elem: FznExpr, values: IntArray, r
     for (v in values) {
         // Skip hole values to avoid dead channels and unnecessary reifications.
         if (v.toLong() !in dom) continue
-        val chan = allocBool("__set_in_lit_chan_${xVar}_$v")
+        val chan = newBool()
         factors.add(
             Linear.reified(
                 activatorLit = Lit.make(chan, true),
@@ -199,7 +197,7 @@ private fun FlatZincCompiler.emitSetInVarInt(xVar: Int, layout: SetVarLayout, rE
     for (i in layout.elements.indices) {
         val v = layout.elements[i]
         if (v.toLong() !in domain) continue
-        val chan = allocBool("__set_in_chan_${layout.name}_$v")
+        val chan = newBool()
         factors.add(
             Linear.reified(
                 activatorLit = Lit.make(chan, true),
@@ -214,7 +212,7 @@ private fun FlatZincCompiler.emitSetInVarInt(xVar: Int, layout: SetVarLayout, rE
             factors.add(Clause(intArrayOf(Lit.make(chan, false), Lit.make(ind, true))))
             membershipLits.add(Lit.make(chan, true))
         } else {
-            val aux = allocBool("__set_in_aux_${layout.name}_$v")
+            val aux = newBool()
             factors.add(Clause(intArrayOf(Lit.make(aux, false), Lit.make(chan, true))))
             factors.add(Clause(intArrayOf(Lit.make(aux, false), Lit.make(ind, true))))
             factors.add(Clause(intArrayOf(Lit.make(aux, true), Lit.make(chan, false), Lit.make(ind, false))))
@@ -250,7 +248,7 @@ internal fun FlatZincCompiler.emitSetSubset(c: FznConstraint, reified: Boolean) 
     for (i in s.elements.indices) {
         val sBit = s.indicatorBoolIds[i]
         val tIdx = t.layout.indexOf(s.elements[i])
-        val aux = allocBool("__subset_aux_${s.name}_${t.name}_${s.elements[i]}")
+        val aux = newBool()
         auxes.add(Lit.make(aux, true))
         if (tIdx < 0) {
             factors.add(Clause(intArrayOf(Lit.make(aux, false), Lit.make(sBit, false))))
@@ -310,13 +308,13 @@ internal fun FlatZincCompiler.emitSetNe(c: FznConstraint, reified: Boolean) {
     val t = resolveSetVar(c.args[1])
     val eqLit = if (reified) {
         val r = resolveBoolLit(c.args[2])
-        val eqAux = allocBool("__set_ne_eq_${s.name}_${t.name}")
+        val eqAux = newBool()
         val eqLit = Lit.make(eqAux, true)
         factors.add(Clause(intArrayOf(r, eqLit)))
         factors.add(Clause(intArrayOf(Lit.negate(r), Lit.negate(eqLit))))
         eqLit
     } else {
-        val eqAux = allocBool("__set_ne_eq_${s.name}_${t.name}")
+        val eqAux = newBool()
         val eqLit = Lit.make(eqAux, true)
         factors.add(Clause(intArrayOf(Lit.negate(eqLit))))
         eqLit
@@ -355,12 +353,12 @@ internal fun FlatZincCompiler.emitSetLex(c: FznConstraint, strict: Boolean, reif
     }
     val lo = universe.first() - 1
     val hi = universe.last()
-    fun maxOf(set: SetVarLayout, label: String): Int {
+    fun maxOf(set: SetVarLayout): Int {
         val channels = IntArray(set.elements.size)
         for (i in set.elements.indices) {
             val elem = set.elements[i]
             val ind = set.indicatorBoolIds[i]
-            val ch = allocInt("__setlex_${label}_${set.name}_$elem", lo.toLong(), hi.toLong())
+            val ch = newInt(lo.toLong(), hi.toLong())
             channels[i] = ch
             factors.add(
                 Linear.reified(
@@ -371,7 +369,7 @@ internal fun FlatZincCompiler.emitSetLex(c: FznConstraint, strict: Boolean, reif
                     bound = elem,
                 ),
             )
-            val negInd = allocBool("__setlex_${label}_neg_${set.name}_${elem}_${factors.size}")
+            val negInd = newBool()
             factors.add(
                 Clause(
                     intArrayOf(
@@ -398,7 +396,7 @@ internal fun FlatZincCompiler.emitSetLex(c: FznConstraint, strict: Boolean, reif
                 ),
             )
         }
-        val maxVar = allocInt("__setlex_${label}max_${set.name}_${factors.size}", lo.toLong(), hi.toLong())
+        val maxVar = newInt(lo.toLong(), hi.toLong())
         if (channels.isEmpty()) {
             factors.add(Linear(intArrayOf(1), intArrayOf(maxVar), LinearOp.EQ, lo))
         } else {
@@ -406,9 +404,9 @@ internal fun FlatZincCompiler.emitSetLex(c: FznConstraint, strict: Boolean, reif
         }
         return maxVar
     }
-    val xmax = maxOf(s, "x")
-    val ymax = maxOf(t, "y")
-    val b = IntArray(universe.size) { allocBool("__setlex_b_${s.name}_${t.name}_${universe[it]}_${factors.size}") }
+    val xmax = maxOf(s)
+    val ymax = maxOf(t)
+    val b = IntArray(universe.size) { newBool() }
     val emptyLit = Lit
 
     fun indicator(set: SetVarLayout, elem: Int): Int? {
@@ -459,12 +457,12 @@ internal fun FlatZincCompiler.emitSetLex(c: FznConstraint, strict: Boolean, reif
         val sLit = indicator(s, elem)
         val tLit = indicator(t, elem)
         val xmaxLessLit: Int by lazy {
-            val aux = allocBool("__setlex_xmaxlt_${elem}_${factors.size}")
+            val aux = newBool()
             factors.add(Linear.reified(Lit.make(aux, true), intArrayOf(1), intArrayOf(xmax), LinearOp.LE, elem - 1))
             emptyLit.make(aux, true)
         }
         val ymaxGreaterLit: Int by lazy {
-            val aux = allocBool("__setlex_ymaxgt_${elem}_${factors.size}")
+            val aux = newBool()
             factors.add(
                 Linear.reified(Lit.make(aux, true), intArrayOf(-1), intArrayOf(ymax), LinearOp.LE, -(elem + 1)),
             )
@@ -550,9 +548,9 @@ internal fun FlatZincCompiler.emitSetLex(c: FznConstraint, strict: Boolean, reif
             Clause(intArrayOf(emptyLit.negate(r), emptyLit.make(verdict, true))),
         )
     } else {
-        val eqAux = allocBool("__setlex_eq_${s.name}_${t.name}_${factors.size}")
+        val eqAux = newBool()
         emitSetEqChannel(s, t, emptyLit.make(eqAux, true))
-        val strictAux = allocBool("__setlex_strict_${factors.size}")
+        val strictAux = newBool()
         factors.add(
             Clause(
                 intArrayOf(emptyLit.make(strictAux, false), emptyLit.make(verdict, true)),

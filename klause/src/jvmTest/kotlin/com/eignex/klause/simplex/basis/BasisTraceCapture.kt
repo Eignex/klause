@@ -141,12 +141,12 @@ internal object BasisTraceCapture {
 
             is SolveDirective.Minimize -> {
                 require(solve.kind == SolveDirective.ObjKind.Int) { "float MiniZinc objectives are unsupported" }
-                program.problem.minimizeInt(requireNotNull(program.intVarsByName[solve.objVar]))
+                program.problem.minimizeInt(solve.varId)
             }
 
             is SolveDirective.Maximize -> {
                 require(solve.kind == SolveDirective.ObjKind.Int) { "float MiniZinc objectives are unsupported" }
-                program.problem.maximizeInt(requireNotNull(program.intVarsByName[solve.objVar]))
+                program.problem.maximizeInt(solve.varId)
             }
         }
         val relaxation = productionRelaxation(program.problem, objective)

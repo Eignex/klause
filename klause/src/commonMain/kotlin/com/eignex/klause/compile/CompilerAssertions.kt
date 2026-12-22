@@ -15,6 +15,7 @@ import com.eignex.klause.model.And
 import com.eignex.klause.model.AtLeast
 import com.eignex.klause.model.AtMost
 import com.eignex.klause.model.BoolExpr
+import com.eignex.klause.model.BoolLiteral
 import com.eignex.klause.model.BoolRef
 import com.eignex.klause.model.CardinalityExpr
 import com.eignex.klause.model.CircuitExpr
@@ -33,10 +34,10 @@ import com.eignex.klause.model.Iff
 import com.eignex.klause.model.Implies
 import com.eignex.klause.model.IncreasingExpr
 import com.eignex.klause.model.IntCmpOp
+import com.eignex.klause.model.IntColumn
 import com.eignex.klause.model.IntCompare
 import com.eignex.klause.model.IntExpr
 import com.eignex.klause.model.IntLit
-import com.eignex.klause.model.IntRef
 import com.eignex.klause.model.InverseChannel
 import com.eignex.klause.model.LexExpr
 import com.eignex.klause.model.MddExpr
@@ -105,7 +106,7 @@ internal fun Lowering.assertExpr(expr: BoolExpr) {
             factors += Cardinality(lits, expr.min, expr.max)
         }
 
-        is Not, is BoolRef, is NominalEq -> {
+        is Not, is BoolRef, is BoolLiteral, is NominalEq -> {
             factors += Clause(intArrayOf(lowerToLit(expr)))
         }
 
@@ -230,9 +231,9 @@ private fun floatComparison(operation: IntCmpOp): Pair<LinearOp, Boolean> = when
 
 internal fun Lowering.assertAllDifferent(terms: List<IntExpr>) {
     val lifted = terms.map { lift(it) }
-    // The global factor needs distinct bare IntRefs; anything else falls back to pairwise NE.
-    if (lifted.all { it is IntRef }) {
-        val ids = IntArray(lifted.size) { intVarOf((lifted[it] as IntRef).name) }
+    // The global factor needs distinct bare columns; anything else falls back to pairwise NE.
+    if (lifted.all { it is IntColumn }) {
+        val ids = IntArray(lifted.size) { (lifted[it] as IntColumn).id }
         if (ids.toSet().size == ids.size) {
             factors += AllDifferentFactor(ids)
             return
@@ -246,14 +247,14 @@ internal fun Lowering.assertAllDifferent(terms: List<IntExpr>) {
 }
 
 // Channeling globals need concrete var ids, so a lifted residual is materialised as a pinned aux var.
-internal fun Lowering.varIdOfLifted(e: IntExpr): Int = intVarOf(materializeIntVar(lift(e)).name)
+internal fun Lowering.varIdOfLifted(e: IntExpr): Int = materializeIntVar(lift(e))
 
-private fun Lowering.liftToIntRefIds(exprs: List<IntExpr>, context: String, term: String = "start"): IntArray {
+private fun Lowering.liftToColumns(exprs: List<IntExpr>, context: String, term: String = "start"): IntArray {
     val lifted = exprs.map { lift(it) }
-    require(lifted.all { it is IntRef }) {
+    require(lifted.all { it is IntColumn }) {
         "$context: every $term term must be a bare variable reference (no arithmetic)."
     }
-    return IntArray(lifted.size) { intVarOf((lifted[it] as IntRef).name) }
+    return IntArray(lifted.size) { (lifted[it] as IntColumn).id }
 }
 
 internal fun Lowering.assertSymmetricAllDifferent(expr: SymmetricAllDifferent) {
@@ -271,11 +272,11 @@ internal fun Lowering.assertInverse(expr: InverseChannel) {
 internal fun Lowering.assertCircuit(succ: List<IntExpr>, valueOffset: Int, sub: Boolean) {
     val n = succ.size
     val lifted = succ.map { lift(it) }
-    require(lifted.all { it is IntRef }) {
+    require(lifted.all { it is IntColumn }) {
         "${if (sub) "subcircuit" else "circuit"}: every successor term must be a bare " +
             "variable reference (no arithmetic). Got ${lifted.map { it::class.simpleName }}."
     }
-    val srcIds = IntArray(n) { intVarOf((lifted[it] as IntRef).name) }
+    val srcIds = IntArray(n) { (lifted[it] as IntColumn).id }
     val ids = if (valueOffset == 0) {
         srcIds
     } else {
@@ -295,7 +296,7 @@ internal fun Lowering.assertCircuit(succ: List<IntExpr>, valueOffset: Int, sub: 
 }
 
 internal fun Lowering.assertCumulative(expr: CumulativeExpr) {
-    val ids = liftToIntRefIds(expr.starts, "cumulative")
+    val ids = liftToColumns(expr.starts, "cumulative")
     factors += CumulativeFactor(
         starts = ids,
         durations = LongArray(expr.durations.size) { expr.durations[it].toLong() },
@@ -313,8 +314,8 @@ internal fun Lowering.lowerPresences(presents: List<BoolExpr>): IntArray {
 internal fun Lowering.assertAllDifferentOpt(expr: AllDifferentOpt) {
     val lifted = expr.terms.map { lift(it) }
     val presentLits = lowerPresences(expr.presents)
-    if (lifted.all { it is IntRef }) {
-        val ids = IntArray(lifted.size) { intVarOf((lifted[it] as IntRef).name) }
+    if (lifted.all { it is IntColumn }) {
+        val ids = IntArray(lifted.size) { (lifted[it] as IntColumn).id }
         if (ids.toSet().size == ids.size) {
             factors += AllDifferentFactor(ids, presents = presentLits)
             return
@@ -330,7 +331,7 @@ internal fun Lowering.assertAllDifferentOpt(expr: AllDifferentOpt) {
 }
 
 internal fun Lowering.assertCumulativeOpt(expr: CumulativeExprOpt) {
-    val ids = liftToIntRefIds(expr.starts, "cumulativeOpt")
+    val ids = liftToColumns(expr.starts, "cumulativeOpt")
     factors += CumulativeFactor(
         starts = ids,
         durations = LongArray(expr.durations.size) { expr.durations[it].toLong() },
@@ -341,7 +342,7 @@ internal fun Lowering.assertCumulativeOpt(expr: CumulativeExprOpt) {
 }
 
 internal fun Lowering.assertDisjunctiveOpt(expr: DisjunctiveExprOpt) {
-    val ids = liftToIntRefIds(expr.starts, "disjunctiveOpt")
+    val ids = liftToColumns(expr.starts, "disjunctiveOpt")
     factors += CumulativeFactor.unary(
         starts = ids,
         durations = LongArray(expr.durations.size) { expr.durations[it].toLong() },
@@ -350,10 +351,10 @@ internal fun Lowering.assertDisjunctiveOpt(expr: DisjunctiveExprOpt) {
 }
 
 internal fun Lowering.assertNValueOpt(expr: NValueExprOpt) {
-    val xsIds = liftToIntRefIds(expr.xs, "nvalueOpt", term = "xs")
+    val xsIds = liftToColumns(expr.xs, "nvalueOpt", term = "xs")
     val nLifted = lift(expr.n)
-    require(nLifted is IntRef) { "nvalueOpt: n must be a bare variable reference." }
-    val nId = intVarOf(nLifted.name)
+    require(nLifted is IntColumn) { "nvalueOpt: n must be a bare variable reference." }
+    val nId = nLifted.id
     val factorMode = when (expr.mode) {
         NValueMode.EQ -> NValueFactor.Mode.Eq
         NValueMode.AT_LEAST -> NValueFactor.Mode.AtLeast
@@ -368,7 +369,7 @@ internal fun Lowering.assertNValueOpt(expr: NValueExprOpt) {
 }
 
 internal fun Lowering.assertGccOpt(expr: GccExprOpt) {
-    val xsIds = liftToIntRefIds(expr.xs, "gccOpt", term = "xs")
+    val xsIds = liftToColumns(expr.xs, "gccOpt", term = "xs")
     factors += GccFactor(
         xs = xsIds,
         cover = expr.cover.map { it.toLong() }.toLongArray(),
@@ -380,7 +381,7 @@ internal fun Lowering.assertGccOpt(expr: GccExprOpt) {
 }
 
 internal fun Lowering.assertDisjunctive(expr: DisjunctiveExpr) {
-    val ids = liftToIntRefIds(expr.starts, "disjunctive")
+    val ids = liftToColumns(expr.starts, "disjunctive")
     factors += CumulativeFactor.unary(
         starts = ids,
         durations = LongArray(expr.durations.size) { expr.durations[it].toLong() },
@@ -390,32 +391,32 @@ internal fun Lowering.assertDisjunctive(expr: DisjunctiveExpr) {
 internal fun Lowering.assertSort(expr: SortExpr) {
     val liftedXs = expr.xs.map { lift(it) }
     val liftedYs = expr.ys.map { lift(it) }
-    require(liftedXs.all { it is IntRef } && liftedYs.all { it is IntRef }) {
+    require(liftedXs.all { it is IntColumn } && liftedYs.all { it is IntColumn }) {
         "sort: every term must be a bare variable reference (no arithmetic)."
     }
-    val xsIds = IntArray(liftedXs.size) { intVarOf((liftedXs[it] as IntRef).name) }
-    val ysIds = IntArray(liftedYs.size) { intVarOf((liftedYs[it] as IntRef).name) }
+    val xsIds = IntArray(liftedXs.size) { (liftedXs[it] as IntColumn).id }
+    val ysIds = IntArray(liftedYs.size) { (liftedYs[it] as IntColumn).id }
     factors += SortFactor(xs = xsIds, ys = ysIds)
 }
 
 internal fun Lowering.assertIncreasing(expr: IncreasingExpr) {
     val lifted = expr.xs.map { lift(it) }
-    require(lifted.all { it is IntRef }) {
+    require(lifted.all { it is IntColumn }) {
         "increasing: every term must be a bare variable reference (no arithmetic)."
     }
     if (lifted.size < 2) return
-    val ids = IntArray(lifted.size) { intVarOf((lifted[it] as IntRef).name) }
+    val ids = IntArray(lifted.size) { (lifted[it] as IntColumn).id }
     factors += IncreasingFactor(xs = ids, strict = expr.strict)
 }
 
 internal fun Lowering.assertDiffn(expr: DiffnExpr) {
     val liftedX = expr.xs.map { lift(it) }
     val liftedY = expr.ys.map { lift(it) }
-    require(liftedX.all { it is IntRef } && liftedY.all { it is IntRef }) {
+    require(liftedX.all { it is IntColumn } && liftedY.all { it is IntColumn }) {
         "diffn: every coordinate term must be a bare variable reference (no arithmetic)."
     }
-    val xIds = IntArray(liftedX.size) { intVarOf((liftedX[it] as IntRef).name) }
-    val yIds = IntArray(liftedY.size) { intVarOf((liftedY[it] as IntRef).name) }
+    val xIds = IntArray(liftedX.size) { (liftedX[it] as IntColumn).id }
+    val yIds = IntArray(liftedY.size) { (liftedY[it] as IntColumn).id }
     factors += DiffnFactor(
         xs = xIds,
         ys = yIds,
@@ -426,10 +427,10 @@ internal fun Lowering.assertDiffn(expr: DiffnExpr) {
 
 internal fun Lowering.assertRegular(expr: RegularExpr) {
     val lifted = expr.seq.map { lift(it) }
-    require(lifted.all { it is IntRef }) {
+    require(lifted.all { it is IntColumn }) {
         "regular: every sequence term must be a bare variable reference (no arithmetic)."
     }
-    val seqIds = IntArray(lifted.size) { intVarOf((lifted[it] as IntRef).name) }
+    val seqIds = IntArray(lifted.size) { (lifted[it] as IntColumn).id }
     factors += RegularFactor(
         seq = seqIds,
         numStates = expr.numStates,
@@ -448,7 +449,7 @@ internal fun Lowering.assertIntCompare(expr: IntCompare) {
     emitTopLevelCmp(coeffs, op, bound)
 }
 
-internal fun Lowering.emitTopLevelCmp(coeffs: Map<String, Int>, op: IntCmpOp, bound: Long) {
+internal fun Lowering.emitTopLevelCmp(coeffs: Map<Int, Int>, op: IntCmpOp, bound: Long) {
     if (coeffs.isEmpty()) {
         val holds = when (op) {
             IntCmpOp.LE -> 0L <= bound
@@ -466,8 +467,8 @@ internal fun Lowering.emitTopLevelCmp(coeffs: Map<String, Int>, op: IntCmpOp, bo
         return
     }
     if (coeffs.size == 1) {
-        val (name, c) = coeffs.entries.first()
-        emitSingleVar(name, c, op, bound)
+        val (id, c) = coeffs.entries.first()
+        emitSingleVar(id, c, op, bound)
         return
     }
     val (varIds, coeffArr) = coeffsToArrays(coeffs)
@@ -489,10 +490,10 @@ internal fun Lowering.emitTopLevelCmp(coeffs: Map<String, Int>, op: IntCmpOp, bo
     }
 }
 
-internal fun Lowering.emitSingleVar(name: String, coeff: Int, op: IntCmpOp, bound: Long) {
+internal fun Lowering.emitSingleVar(varId: Int, coeff: Int, op: IntCmpOp, bound: Long) {
     // For c ≠ ±1 a Linear factor avoids dividing the bound by c.
     if (coeff == 1) {
-        emitSingleVarCanonical(name, op, bound)
+        emitSingleVarCanonical(varId, op, bound)
         return
     }
     if (coeff == -1) {
@@ -504,16 +505,14 @@ internal fun Lowering.emitSingleVar(name: String, coeff: Int, op: IntCmpOp, boun
             IntCmpOp.NE -> IntCmpOp.NE
             IntCmpOp.LT, IntCmpOp.GT -> error("normalized away")
         }
-        emitSingleVarCanonical(name, flipped, -bound)
+        emitSingleVarCanonical(varId, flipped, -bound)
         return
     }
-    val varId = intVarOf(name)
     factors += Linear(longArrayOf(coeff.toLong()), intArrayOf(varId), op.toLinearOp(), bound)
 }
 
-internal fun Lowering.emitSingleVarCanonical(name: String, op: IntCmpOp, bound: Long) {
-    val v = intVarOf(name)
-    factors += Linear(longArrayOf(1L), intArrayOf(v), op.toLinearOp(), bound)
+internal fun Lowering.emitSingleVarCanonical(varId: Int, op: IntCmpOp, bound: Long) {
+    factors += Linear(longArrayOf(1L), intArrayOf(varId), op.toLinearOp(), bound)
 }
 
 internal fun IntCmpOp.toLinearOp(): LinearOp = when (this) {

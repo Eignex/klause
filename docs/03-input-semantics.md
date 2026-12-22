@@ -393,7 +393,9 @@ affine defining equalities, Boolean-to-integer channels and native arithmetic an
 selection relations for the schema and XCSP3 frontends. Schema lifting reports
 a materialization error when a native product or absolute
 value requires a result beyond one signed-word column. Frontends retain source
-names, diagnostics and definition hints.
+names, diagnostics and definition hints. Schema and FlatZinc lowering refer to a
+generated column by id alone, so it never enters a source name map and no declared
+spelling can alias it.
 
 ### Integer division
 

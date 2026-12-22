@@ -1,6 +1,5 @@
 package com.eignex.klause.formats.flatzinc
 
-import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.formats.flatzinc.FlatZincCompiler.ParamValue
 import com.eignex.klause.ir.Lit
 import com.eignex.util.numbers.BigFraction
@@ -262,7 +261,7 @@ internal fun FlatZincCompiler.evalIntVarArray(e: FznExpr): IntArray = when (e) {
         // A par array in a var-array position becomes fixed singleton vars so the global sees uniform ids.
         is FlatZincArray.IntParam -> IntArray(arr.values.size) {
             val v = arr.values[it]
-            allocInt("__const_int_${v}_${intVars.size}", v, v)
+            newInt(v, v)
         }
 
         else -> failHere("`${e.name}` is not an int var array")
@@ -277,12 +276,7 @@ internal fun FlatZincCompiler.resolveBoolLit(e: FznExpr): Int = when (e) {
         Lit.make(id, true)
     }
 
-    is FznExpr.BoolLit -> {
-        val name = "__const_${if (e.value) "T" else "F"}_${boolVars.size}"
-        val id = allocBool(name)
-        factors.add(Clause(intArrayOf(Lit.make(id, e.value))))
-        Lit.make(id, true)
-    }
+    is FznExpr.BoolLit -> Lit.make(newBool(e.value), true)
 
     is FznExpr.ArrayAccess -> {
         val arr = arrays[e.name] as? FlatZincArray.Vars
@@ -298,19 +292,16 @@ internal fun FlatZincCompiler.resolveBoolLit(e: FznExpr): Int = when (e) {
 
 internal fun FlatZincCompiler.resolveIntVar(e: FznExpr): Int = when (e) {
     is FznExpr.Ident -> intVars[e.name] ?: (params[e.name] as? ParamValue.Int)?.let { p ->
-        allocInt("__const_int_${p.value}_${intVars.size}", p.value, p.value)
+        newInt(p.value, p.value)
     } ?: failHere("undefined int var `${e.name}`")
 
-    is FznExpr.IntLit -> {
-        val name = "__const_int_${e.value}_${intVars.size}"
-        allocInt(name, e.value, e.value)
-    }
+    is FznExpr.IntLit -> newInt(e.value, e.value)
 
     is FznExpr.ArrayAccess -> when (val arr = arrays[e.name]) {
         is FlatZincArray.Vars -> arr.varIds[arrayOffset(arr.varIds.size, e.index, e.name)]
         is FlatZincArray.IntParam -> {
             val v = arr.values[arrayOffset(arr.values.size, e.index, e.name)]
-            allocInt("__const_int_${v}_${intVars.size}", v, v)
+            newInt(v, v)
         }
         else -> failHere("`${e.name}` is not an int array")
     }
@@ -328,7 +319,7 @@ internal fun FlatZincCompiler.resolveVarRef(e: FznExpr, declaredElement: FznType
 
     FznType.IntAny -> resolveIntVar(e)
 
-    is FznType.FloatRange, FznType.FloatAny -> resolveFloatElement(e, "__float_${floatVars.size}").varId
+    is FznType.FloatRange, FznType.FloatAny -> resolveFloatElement(e).varId
 
     is FznType.SetOfInt -> unsupportedHere("set-of-int element refs not supported")
 

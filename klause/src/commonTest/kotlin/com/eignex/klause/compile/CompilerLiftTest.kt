@@ -45,6 +45,7 @@ import com.eignex.klause.schema.ne
 import com.eignex.klause.schema.plus
 import com.eignex.klause.schema.rem
 import com.eignex.klause.schema.times
+import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.pipeline.SourceProblemRoute
 import com.eignex.klause.solver.pipeline.pipelineRoute
 import com.eignex.skema.SchemaDef
@@ -86,7 +87,7 @@ class CompilerLiftTest {
         val x = lowering.bindIntName("x", lowering.newIntVar(IntDomain(-2, 2)))
         val expression = IntSum(listOf(IntRef("x"), IntRef("x"), IntLit(1)))
 
-        val result = lowering.intVarOf(lowering.materializeIntVar(expression).name)
+        val result = lowering.materializeIntVar(lowering.lift(expression))
         val samples = BacktrackSolver(lowering.buildProblem().bake())
             .enumerate(BacktrackParams(randomSeed = 0)).toList()
 
@@ -100,7 +101,7 @@ class CompilerLiftTest {
             val lowering = Lowering(ProblemSettings(), schemaSemantics.resolve())
             lowering.bindIntName("x", lowering.newIntVar(IntDomain(0, 0)))
 
-            assertFailsWith<IllegalArgumentException> { lowering.materializeIntVar(expression) }
+            assertFailsWith<IllegalArgumentException> { lowering.materializeIntVar(lowering.lift(expression)) }
         }
     }
 
@@ -180,7 +181,7 @@ class CompilerLiftTest {
         }
         val sum = IntSum(listOf(IntRef("x"), IntRef("y"), IntRef("z")))
 
-        val domain = lowering.domainOf(sum)
+        val domain = lowering.domainOf(lowering.lift(sum))
 
         assertEquals(IntDomain(1, 1), domain)
     }
@@ -594,5 +595,21 @@ class CompilerLiftTest {
         recompute()
         assertEquals(committed, cost)
         return predicted to committed
+    }
+
+    @Test
+    fun `a lifted expression should not alias a declared integer`() {
+        val compiled = SchemaDef<SchemaEntry>(
+            mapOf(
+                "x" to IntSpec(-3, 3),
+                "__aux_int_0" to IntSpec(0, 0),
+                "magnitude" to NamedConstraint(IntAbs(IntRef("x")) eq 3),
+            ),
+        ).compile()
+
+        val result = BacktrackSolver(compiled.problem.bake()).solve(BacktrackParams(randomSeed = 0L))
+
+        val sample = assertIs<SolveResult.Sat>(result).assignment
+        assertEquals(0L, compiled.decode(IntHandle("__aux_int_0", 0L, 0L), sample))
     }
 }

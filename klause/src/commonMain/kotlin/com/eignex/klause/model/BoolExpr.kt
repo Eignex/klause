@@ -26,6 +26,9 @@ data class BoolRef(
     val negated: Boolean = false,
 ) : BoolExpr
 
+/** An already lowered solver literal; a generated Boolean has no source name to reference. */
+internal data class BoolLiteral(val literal: Int) : BoolExpr
+
 /** `name == label` for a nominal variable. */
 @Serializable
 @SerialName("nomeq")

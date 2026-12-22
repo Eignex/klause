@@ -3,15 +3,19 @@ package com.eignex.klause.compile
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.formats.json.JsonSchema
+import com.eignex.klause.model.BoolRef
+import com.eignex.klause.model.BoolSpec
 import com.eignex.klause.model.IntCmpOp
 import com.eignex.klause.model.IntCompare
 import com.eignex.klause.model.IntLit
 import com.eignex.klause.model.MultipleSpec
 import com.eignex.klause.model.NamedConstraint
 import com.eignex.klause.model.Not
+import com.eignex.klause.model.Or
 import com.eignex.klause.model.SchemaEntry
 import com.eignex.klause.model.SetCard
 import com.eignex.klause.model.SetEq
+import com.eignex.klause.model.SetLiteral
 import com.eignex.klause.model.SetNominalIn
 import com.eignex.klause.model.SetNominalLiteral
 import com.eignex.klause.model.SetRef
@@ -97,5 +101,22 @@ class CompilerSetLoweringTest {
         )
 
         assertFailsWith<IllegalArgumentException> { definition.compile() }
+    }
+
+    @Test
+    fun `a set indicator should not alias a declared Boolean`() {
+        val compiled = SchemaDef<SchemaEntry>(
+            mapOf(
+                "s" to SetSpec(listOf(1, 2)),
+                "__set_ind_0" to BoolSpec,
+                "chosen" to NamedConstraint(Or(listOf(SetEq(SetRef("s"), SetLiteral(listOf(1)))))),
+                "off" to NamedConstraint(Not(BoolRef("__set_ind_0"))),
+            ),
+        ).compile()
+
+        val result = BacktrackSolver(compiled.problem.bake()).solve(BacktrackParams(randomSeed = 0))
+
+        val sample = assertIs<SolveResult.Sat>(result).assignment
+        assertEquals(setOf(1), compiled.decode(IntSetHandle("s", listOf(1, 2)), sample))
     }
 }

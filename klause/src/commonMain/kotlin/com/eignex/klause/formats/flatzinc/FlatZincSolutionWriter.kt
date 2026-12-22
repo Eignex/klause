@@ -193,9 +193,11 @@ internal fun writeFlatZincExactCoordinates(
             val value = sample.exactRealValue(b.varId)
             sb.append("% $prefix: $name = $value;\n")
         }
-        objectiveVarName(program.solve)?.let { name ->
-            val b = program.floatVarsByName[name]
-            val value = if (b != null) sample.exactRealValue(b.varId) else renderScalar(program, sample, name)
+        objectiveColumn(program.solve)?.let { objective ->
+            val value = when (objective.kind) {
+                SolveDirective.ObjKind.Float -> sample.exactRealValue(objective.varId)
+                else -> renderObjective(sample, objective)
+            }
             sb.append("% $prefix: _objective = $value;\n")
         }
     }
@@ -203,22 +205,33 @@ internal fun writeFlatZincExactCoordinates(
 }
 
 internal fun writeFlatZincObjective(program: FlatZincProgram, sample: FlatZincValues): String {
-    val name = objectiveVarName(program.solve) ?: return ""
-    val exact = if (program.semantics.effective.feasibilityTolerance?.isExact != false) {
-        program.floatVarsByName[name]?.let { sample.exactRealValue(it.varId) }
-    } else null
-    val value = exact ?: program.boolVarsByName[name]?.let { if (sample.boolValue(it)) "1" else "0" }
-        ?: renderScalar(program, sample, name)
+    val objective = objectiveColumn(program.solve) ?: return ""
+    val value = when (objective.kind) {
+        SolveDirective.ObjKind.Bool -> if (sample.boolValue(objective.varId)) "1" else "0"
+        SolveDirective.ObjKind.Int -> sample.intValue(objective.varId)
+        SolveDirective.ObjKind.Float -> {
+            val exact = program.semantics.effective.feasibilityTolerance?.isExact != false
+            sample.exactRealValue(objective.varId)?.takeIf { exact } ?: renderObjective(sample, objective)
+        }
+    }
     return "% objective=$value\n"
 }
 
 internal fun writeFlatZincObjectiveValue(program: FlatZincProgram, sample: FlatZincValues): String =
-    objectiveVarName(program.solve)?.let { "_objective = ${renderScalar(program, sample, it)};\n" }.orEmpty()
+    objectiveColumn(program.solve)?.let { "_objective = ${renderObjective(sample, it)};\n" }.orEmpty()
 
-internal fun objectiveVarName(solve: SolveDirective): String? = when (solve) {
-    is SolveDirective.Minimize -> solve.objVar
-    is SolveDirective.Maximize -> solve.objVar
+internal class ObjectiveColumn(val varId: Int, val kind: SolveDirective.ObjKind)
+
+internal fun objectiveColumn(solve: SolveDirective): ObjectiveColumn? = when (solve) {
+    is SolveDirective.Minimize -> ObjectiveColumn(solve.varId, solve.kind)
+    is SolveDirective.Maximize -> ObjectiveColumn(solve.varId, solve.kind)
     SolveDirective.Satisfy -> null
+}
+
+private fun renderObjective(sample: FlatZincValues, objective: ObjectiveColumn): String = when (objective.kind) {
+    SolveDirective.ObjKind.Bool -> sample.boolValue(objective.varId).toString()
+    SolveDirective.ObjKind.Int -> sample.intValue(objective.varId)
+    SolveDirective.ObjKind.Float -> sample.realValue(objective.varId).toString()
 }
 
 private fun renderScalar(program: FlatZincProgram, sample: FlatZincValues, name: String): String {

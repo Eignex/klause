@@ -10,6 +10,7 @@ import com.eignex.klause.lowering.newIntExpression
 import com.eignex.klause.lowering.newIntProduct
 import com.eignex.klause.lowering.productBounds
 import com.eignex.klause.model.IntAbs
+import com.eignex.klause.model.IntColumn
 import com.eignex.klause.model.IntDiv
 import com.eignex.klause.model.IntElement
 import com.eignex.klause.model.IntExpr
@@ -34,7 +35,8 @@ import com.eignex.util.numbers.toLongExact
 // Replaces every non-affine subexpression with an aux var pinned by auxiliary constraints, so assertion and
 // reification see only affine forms.
 internal fun Lowering.lift(expr: IntExpr): IntExpr = when (expr) {
-    is IntRef, is IntLit -> expr
+    is IntColumn, is IntLit -> expr
+    is IntRef -> IntColumn(intVarOf(expr.name))
     is IntScale -> IntScale(expr.coeff, lift(expr.child))
     is IntSum -> IntSum(expr.children.map { lift(it) })
     is IntMin -> liftMinMax(expr.children, isMin = true)
@@ -52,8 +54,8 @@ internal fun Lowering.lift(expr: IntExpr): IntExpr = when (expr) {
 // Truncated-toward-zero semantics (FlatZinc `int_div`/`int_mod`, as `kotlin.Int.rem`): `r` takes the sign
 // of `n`, e.g. `(-7) mod 3 = -1` with `q = -2`. `d ≠ 0` is required up front rather than left to propagation.
 internal fun Lowering.liftDivMod(num: IntExpr, den: IntExpr, returnRemainder: Boolean): IntExpr {
-    val a = divModOperands.getOrPut(num) { intVarOf(materializeIntVar(lift(num)).name) }
-    val b = divModOperands.getOrPut(den) { intVarOf(materializeIntVar(lift(den)).name) }
+    val a = divModOperands.getOrPut(num) { materializeIntVar(lift(num)) }
+    val b = divModOperands.getOrPut(den) { materializeIntVar(lift(den)) }
     require(0 !in intDomains[b]) { "div/mod requires denominator domain to exclude 0; got ${intDomains[b]}" }
     val res = IntFunctionLowering.truncatedDivMod(
         a,
@@ -62,14 +64,14 @@ internal fun Lowering.liftDivMod(num: IntExpr, den: IntExpr, returnRemainder: Bo
         intDomains[b],
         quotient = null,
         remainder = null,
-        freshInt = { d -> intVarOf(newAuxIntVar(d)) },
+        freshInt = { d -> newIntVar(d) },
         freshBool = { newBoolVar() },
         relations = divModRelations,
         requireQuotient = !returnRemainder,
     )
     factors += res.factors
     val resultId = if (returnRemainder) res.remainder else res.quotient
-    return IntRef(idToIntName.getValue(resultId))
+    return IntColumn(resultId)
 }
 
 internal fun Lowering.liftMul(left: IntExpr, right: IntExpr): IntExpr {
@@ -77,34 +79,31 @@ internal fun Lowering.liftMul(left: IntExpr, right: IntExpr): IntExpr {
     val r = lift(right)
     if (l is IntLit) return IntScale(l.value, r)
     if (r is IntLit) return IntScale(r.value, l)
-    val aRef = materializeIntVar(l)
-    val bRef = materializeIntVar(r)
-    val aDom = intDomains[intVarOf(aRef.name)]
-    val bDom = intDomains[intVarOf(bRef.name)]
+    val a = materializeIntVar(l)
+    val b = materializeIntVar(r)
+    val aDom = intDomains[a]
+    val bDom = intDomains[b]
     val productDomain = productBounds(aDom, bDom) ?: throw CheckedLongOverflowException(
         "IntMul cannot materialize a product outside the signed 64-bit range: $aDom * $bDom",
     )
     require(productDomain.min >= Int.MIN_VALUE && productDomain.max <= Int.MAX_VALUE) {
         "IntMul product domain overflows Int: $aDom * $bDom = [${productDomain.min}, ${productDomain.max}]"
     }
-    val result = problemBuilder.newIntProduct(intVarOf(aRef.name), intVarOf(bRef.name), productDomain) {
-        intVarOf(newAuxIntVar(it))
-    }
-    return IntRef(idToIntName.getValue(result))
+    val result = problemBuilder.newIntProduct(a, b, productDomain) { newIntVar(it) }
+    return IntColumn(result)
 }
 
-// Force `expr` into a single `IntRef` for factors that take raw int var ids, like `Product`.
-internal fun Lowering.materializeIntVar(expr: IntExpr): IntRef = when (expr) {
-    is IntRef -> expr
+// Force the lifted `expr` into a single column for factors that take raw int var ids, like `Product`.
+internal fun Lowering.materializeIntVar(expr: IntExpr): Int = when (expr) {
+    is IntColumn -> expr.id
 
     else -> {
         val d = domainOf(expr)
         val negative = subtract(Affine(emptyMap(), 0), affine(expr))
         val coefficients = HashMap<Int, Long>(negative.coeffs.size)
-        for ((name, coefficient) in negative.coeffs) coefficients[intVarOf(name)] = -coefficient.toLong()
+        for ((id, coefficient) in negative.coeffs) coefficients[id] = -coefficient.toLong()
         val expression = IntComb.Narrow(LinComb(coefficients, -negative.constant.toLong()))
-        val result = problemBuilder.newIntExpression(expression, d, freshInt = { intVarOf(newAuxIntVar(it)) })
-        IntRef(idToIntName.getValue(result))
+        problemBuilder.newIntExpression(expression, d, freshInt = { newIntVar(it) })
     }
 }
 
@@ -114,21 +113,14 @@ internal fun Lowering.liftAbs(child: IntExpr): IntExpr {
     val absolute = requireNotNull(absBounds(d)) {
         "IntAbs cannot materialize an absolute value outside the signed 64-bit range: $d"
     }
-    val auxName = newAuxIntVar(IntDomain(0L, absolute.max))
-    val operandId = intVarOf(materializeIntVar(lifted).name)
-    problemBuilder.intAbs(operandId, intVarOf(auxName))
-    return IntRef(auxName)
-}
-
-internal fun Lowering.newAuxIntVar(domain: IntDomain): String {
-    val name = "__aux_int_${auxIntCounter++}"
-    bindIntName(name, newIntVar(domain))
-    return name
+    val aux = newIntVar(IntDomain(0L, absolute.max))
+    problemBuilder.intAbs(materializeIntVar(lifted), aux)
+    return IntColumn(aux)
 }
 
 // The expression must already be lifted to the affine fragment.
 internal fun Lowering.domainOf(expr: IntExpr): IntDomain = when (expr) {
-    is IntRef -> intDomains[intVarOf(expr.name)]
+    is IntColumn -> intDomains[expr.id]
 
     is IntLit -> IntDomain(expr.value.toLong(), expr.value.toLong())
 
@@ -175,11 +167,11 @@ internal fun checkedInt(value: Long, what: () -> String): Int {
     return value.toInt()
 }
 
-// Affine canonical form: Σ coeffs[name] * name + constant.
-internal data class Affine(val coeffs: Map<String, Int>, val constant: Int)
+// Affine canonical form over column ids: Σ coeffs[id] * id + constant.
+internal data class Affine(val coeffs: Map<Int, Int>, val constant: Int)
 
 internal fun Lowering.affine(expr: IntExpr): Affine = when (expr) {
-    is IntRef -> Affine(mapOf(expr.name to 1), 0)
+    is IntColumn -> Affine(mapOf(expr.id to 1), 0)
 
     is IntLit -> Affine(emptyMap(), expr.value)
 
@@ -187,13 +179,13 @@ internal fun Lowering.affine(expr: IntExpr): Affine = when (expr) {
         // Accumulate in Long and narrow once, so a wide coefficient cannot wrap the Int product silently.
         val a = affine(expr.child)
         val c = expr.coeff.toLong()
-        val coeffs = HashMap<String, Int>(a.coeffs.size)
-        for ((k, v) in a.coeffs) coeffs[k] = checkedInt(v * c) { "affine coeff for '$k' ($v · $c)" }
+        val coeffs = HashMap<Int, Int>(a.coeffs.size)
+        for ((k, v) in a.coeffs) coeffs[k] = checkedInt(v * c) { "affine coeff for '${describeInt(k)}' ($v · $c)" }
         Affine(coeffs, checkedInt(a.constant * c) { "affine constant (${a.constant} · $c)" })
     }
 
     is IntSum -> {
-        val coeffs = HashMap<String, Long>()
+        val coeffs = HashMap<Int, Long>()
         var constant = 0L
         for (c in expr.children) {
             val a = affine(c)
@@ -206,16 +198,16 @@ internal fun Lowering.affine(expr: IntExpr): Affine = when (expr) {
     else -> error("affine() called on non-affine expression — caller must lift first: $expr")
 }
 
-private fun narrowCoeffs(coeffs: Map<String, Long>): Map<String, Int> {
-    val out = HashMap<String, Int>(coeffs.size)
+private fun Lowering.narrowCoeffs(coeffs: Map<Int, Long>): Map<Int, Int> {
+    val out = HashMap<Int, Int>(coeffs.size)
     for ((k, v) in coeffs) {
-        if (v != 0L) out[k] = checkedInt(v) { "affine coeff for '$k'" }
+        if (v != 0L) out[k] = checkedInt(v) { "affine coeff for '${describeInt(k)}'" }
     }
     return out
 }
 
 internal fun Lowering.subtract(left: Affine, right: Affine): Affine {
-    val coeffs = HashMap<String, Long>(left.coeffs.size)
+    val coeffs = HashMap<Int, Long>(left.coeffs.size)
     for ((k, v) in left.coeffs) coeffs[k] = v.toLong()
     for ((k, v) in right.coeffs) coeffs[k] = (coeffs[k] ?: 0L) - v
     return Affine(
@@ -224,12 +216,12 @@ internal fun Lowering.subtract(left: Affine, right: Affine): Affine {
     )
 }
 
-internal fun Lowering.coeffsToArrays(coeffs: Map<String, Int>): Pair<IntArray, LongArray> {
+internal fun coeffsToArrays(coeffs: Map<Int, Int>): Pair<IntArray, LongArray> {
     val varIds = IntArray(coeffs.size)
     val coeffArr = LongArray(coeffs.size)
     var i = 0
-    for ((name, c) in coeffs) {
-        varIds[i] = intVarOf(name)
+    for ((id, c) in coeffs) {
+        varIds[i] = id
         coeffArr[i] = c.toLong()
         i++
     }

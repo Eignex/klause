@@ -96,8 +96,7 @@ internal fun FlatZincCompiler.emitIntAbs(c: FznConstraint) {
     expectArity(c, 2)
     val a = resolveIntVar(c.args[0])
     val r = resolveIntVar(c.args[1])
-    var i = 0
-    factors.addAll(IntFunctionLowering.absFactors(a, r) { allocBool("__abs_${a}_${r}_${i++}") })
+    factors.addAll(IntFunctionLowering.absFactors(a, r) { newBool() })
 }
 
 internal fun FlatZincCompiler.emitIntMaxMin(c: FznConstraint, max: Boolean) {
@@ -133,8 +132,8 @@ private fun FlatZincCompiler.emitTruncDivMod(a: Int, b: Int, qVar: Int?, remVar:
         intDomains[b],
         quotient = qVar,
         remainder = remVar,
-        freshInt = { d -> allocInt("__divmod_${a}_${b}_i${intDomains.size}", d.min, d.max) },
-        freshBool = { allocBool("__divmod_${a}_${b}_b$numBoolVars") },
+        freshInt = { d -> newInt(d.min, d.max) },
+        freshBool = { newBool() },
         relations = divModRelations,
     )
     factors.addAll(res.factors)

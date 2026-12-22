@@ -96,7 +96,7 @@ internal fun FlatZincCompiler.emitSetEqChannel(s: SetVarLayout, t: SetVarLayout,
     for (i in s.elements.indices) {
         val sBit = s.indicatorBoolIds[i]
         val tIdx = t.layout.indexOf(s.elements[i])
-        val aux = allocBool("__eq_aux_${s.name}_${t.name}_${s.elements[i]}")
+        val aux = newBool()
         auxes.add(Lit.make(aux, true))
         if (tIdx < 0) {
             factors.add(Clause(intArrayOf(Lit.make(aux, false), Lit.make(sBit, false))))
@@ -108,7 +108,7 @@ internal fun FlatZincCompiler.emitSetEqChannel(s: SetVarLayout, t: SetVarLayout,
     for (i in t.elements.indices) {
         if (s.layout.indexOf(t.elements[i]) < 0) {
             val tBit = t.indicatorBoolIds[i]
-            val aux = allocBool("__eq_aux_${s.name}_${t.name}_only_t_${t.elements[i]}")
+            val aux = newBool()
             auxes.add(Lit.make(aux, true))
             factors.add(Clause(intArrayOf(Lit.make(aux, false), Lit.make(tBit, false))))
             factors.add(Clause(intArrayOf(Lit.make(aux, true), Lit.make(tBit, true))))
@@ -137,7 +137,7 @@ internal fun FlatZincCompiler.emitSetCard(c: FznConstraint) {
         is FznExpr.Ident -> {
             val nVar = resolveIntVar(nExpr)
             val channels = IntArray(s.indicatorBoolIds.size) { i ->
-                val ch = allocInt("__card_chan_${s.name}_${s.elements[i]}", 0L, 1L)
+                val ch = newInt(0L, 1L)
                 channelBoolTo01(factors, s.indicatorBoolIds[i], ch)
                 ch
             }

@@ -74,16 +74,16 @@ sealed interface SolveDirective {
 
     /** Minimize objective directive. */
     data class Minimize(
-        /** Objective variable name. */
-        val objVar: String,
+        /** Objective column id in the namespace of [kind]. */
+        val varId: Int,
         /** Objective variable kind. */
         val kind: ObjKind,
     ) : SolveDirective
 
     /** Maximize objective directive. */
     data class Maximize(
-        /** Objective variable name. */
-        val objVar: String,
+        /** Objective column id in the namespace of [kind]. */
+        val varId: Int,
         /** Objective variable kind. */
         val kind: ObjKind,
     ) : SolveDirective

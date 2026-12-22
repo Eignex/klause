@@ -206,7 +206,7 @@ internal class FlatZincCompiler(
                 intVars[name] = id
             }
 
-            is FznType.FloatRange, FznType.FloatAny -> floatVars[name] = resolveFloatAlias(rhs, name, type)
+            is FznType.FloatRange, FznType.FloatAny -> floatVars[name] = resolveFloatAlias(rhs, type)
 
             is FznType.SetOfInt, is FznType.Array -> failHere(
                 "`$name`: unexpected aliased type ${type::class.simpleName}",
@@ -214,8 +214,8 @@ internal class FlatZincCompiler(
         }
     }
 
-    private fun resolveFloatAlias(rhs: FznExpr, name: String, type: FznType): FloatCoordinate {
-        val coordinate = resolveFloatElement(rhs, name)
+    private fun resolveFloatAlias(rhs: FznExpr, type: FznType): FloatCoordinate {
+        val coordinate = resolveFloatElement(rhs)
         if (type !is FznType.FloatRange) return coordinate
         val id = coordinate.varId
         val narrowed = builder.narrowReal(id, type.lo, type.hi)
@@ -287,9 +287,7 @@ internal class FlatZincCompiler(
                         } else {
                             universeSet.toSortedIntArray()
                         }
-                        val indicatorIds = IntArray(universe.size) { k ->
-                            allocBool("__set_${elemName}_${universe[k]}")
-                        }
+                        val indicatorIds = IntArray(universe.size) { newBool() }
                         val layout = SetVarLayout(elemName, universe, indicatorIds)
                         setVarsByName[elemName] = layout
                         for (k in universe.indices) {
@@ -324,7 +322,7 @@ internal class FlatZincCompiler(
             }
             for ((i, e) in value.elements.withIndex()) {
                 if (coordinates != null) {
-                    val fb = resolveFloatAlias(e, "$name[${i + 1}]", type.element)
+                    val fb = resolveFloatAlias(e, type.element)
                     varIds[i] = fb.varId
                     coordinates.add(fb)
                 } else {
@@ -374,6 +372,8 @@ internal class FlatZincCompiler(
         is FznType.Array -> unsupportedHere("nested arrays not supported")
     }
 
+    // Only declared variables and their array elements enter the name maps. A generated column has no name, so no
+    // source spelling can alias it.
     internal fun allocBool(name: String): Int = builder.newBool(name)
 
     // FlatZinc has one identifier namespace: a duplicate would let a later lookup select a different solver
@@ -390,7 +390,7 @@ internal class FlatZincCompiler(
     // exact infeasibility: a value an approximate encoding cannot represent must reject via failHere, or the
     // instance would be silently reported unsatisfiable.
     internal fun postFalseFactor() {
-        factors.postContradiction(allocBool("__false_$numBoolVars"))
+        factors.postContradiction(newBool())
     }
 
     private fun allocUndeclaredInt(name: String): Int {
@@ -398,6 +398,12 @@ internal class FlatZincCompiler(
         builder.markOpen(id, integerSemantics.lower == null, integerSemantics.upper == null)
         return id
     }
+
+    internal fun newBool(value: Boolean): Int = newBool().also {
+        factors.add(Clause(intArrayOf(Lit.make(it, value))))
+    }
+
+    internal fun newInt(lo: Long, hi: Long): Int = builder.newInt(IntDomain(lo, hi, settings.storage))
 
     internal fun allocInt(name: String, lo: Long, hi: Long): Int =
         builder.newInt(IntDomain(lo, hi, settings.storage), name)
@@ -417,9 +423,7 @@ internal class FlatZincCompiler(
             return
         }
         val elements = universeElements(type.element, name)
-        val indicatorIds = IntArray(elements.size) { i ->
-            allocBool("__set_${name}_${elements[i]}")
-        }
+        val indicatorIds = IntArray(elements.size) { newBool() }
         setVarsByName[name] = SetVarLayout(name, elements, indicatorIds)
         if (initializer != null) {
             val members = resolveSetLiteral(initializer)
@@ -527,6 +531,9 @@ internal class FlatZincCompiler(
         return id
     }
 
+    internal fun newFloat(value: Double): FloatCoordinate =
+        FloatCoordinate(builder.newReal(value, value), value, value)
+
     internal sealed interface ParamValue {
         data class Bool(val value: Boolean) : ParamValue
         data class Int(val value: Long) : ParamValue
@@ -539,70 +546,36 @@ internal class FlatZincCompiler(
         is FznSolve.Satisfy -> SolveDirective.Satisfy
 
         is FznSolve.Minimize -> {
-            val (name, kind) = resolveObjVar(s.obj)
-            SolveDirective.Minimize(name, kind)
+            val (varId, kind) = resolveObjective(s.obj)
+            SolveDirective.Minimize(varId, kind)
         }
 
         is FznSolve.Maximize -> {
-            val (name, kind) = resolveObjVar(s.obj)
-            SolveDirective.Maximize(name, kind)
+            val (varId, kind) = resolveObjective(s.obj)
+            SolveDirective.Maximize(varId, kind)
         }
     }
 
-    internal fun resolveObjVar(e: FznExpr): Pair<String, SolveDirective.ObjKind> {
-        when (e) {
-            is FznExpr.IntLit -> {
-                val name = "__obj_const_${e.value}"
-                val v = e.value
-                if (name !in intVars) {
-                    allocInt(name, v, v)
-                }
-                return name to SolveDirective.ObjKind.Int
-            }
+    private fun resolveObjective(e: FznExpr): Pair<Int, SolveDirective.ObjKind> = when (e) {
+        is FznExpr.IntLit -> newInt(e.value, e.value) to SolveDirective.ObjKind.Int
 
-            is FznExpr.BoolLit -> {
-                val name = "__obj_const_${e.value}"
-                if (name !in boolVars) {
-                    allocBool(name)
-                    factors.add(
-                        Clause(
-                            intArrayOf(Lit.make(boolVars.getValue(name), e.value)),
-                        ),
-                    )
-                }
-                return name to SolveDirective.ObjKind.Bool
-            }
+        is FznExpr.BoolLit -> newBool(e.value) to SolveDirective.ObjKind.Bool
 
-            else -> {}
+        is FznExpr.Ident -> resolveNamedObjective(e.name)
+
+        else -> failHere("solve objective must be a variable name")
+    }
+
+    private fun resolveNamedObjective(name: String): Pair<Int, SolveDirective.ObjKind> {
+        when (val parameter = params[name]) {
+            is ParamValue.Int -> return newInt(parameter.value, parameter.value) to SolveDirective.ObjKind.Int
+            is ParamValue.Bool -> return newBool(parameter.value) to SolveDirective.ObjKind.Bool
+            else -> Unit
         }
-        val name = (e as? FznExpr.Ident)?.name
-            ?: failHere("solve objective must be a variable name")
-        (params[name] as? ParamValue.Int)?.let { p ->
-            val pinName = "__obj_const_$name"
-            val v = p.value
-            if (pinName !in intVars) {
-                allocInt(pinName, v, v)
-            }
-            return pinName to SolveDirective.ObjKind.Int
-        }
-        (params[name] as? ParamValue.Bool)?.let { p ->
-            val pinName = "__obj_const_$name"
-            if (pinName !in boolVars) {
-                allocBool(pinName)
-                factors.add(
-                    Clause(
-                        intArrayOf(Lit.make(boolVars.getValue(pinName), p.value)),
-                    ),
-                )
-            }
-            return pinName to SolveDirective.ObjKind.Bool
-        }
-        return when (name) {
-            in boolVars -> name to SolveDirective.ObjKind.Bool
-            in floatVars -> name to SolveDirective.ObjKind.Float
-            in intVars -> name to SolveDirective.ObjKind.Int
-            else -> failHere("solve objective `$name` is not a declared variable")
-        }
+        boolVars[name]?.let { return it to SolveDirective.ObjKind.Bool }
+        floatVars[name]?.let { return it.varId to SolveDirective.ObjKind.Float }
+        intVars[name]?.let { return it to SolveDirective.ObjKind.Int }
+        failHere("solve objective `$name` is not a declared variable")
     }
 
     internal fun synthesizeOutputItems(): List<OutputItem> {

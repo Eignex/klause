@@ -513,4 +513,41 @@ class FlatZincCompilerTest {
             }
         }
     }
+
+    @Test
+    fun `generated columns should not alias declared variables`() {
+        val cases = listOf(
+            "var 0..0: __obj_const_1; solve minimize 1;" to "% objective=1\n",
+            "var bool: __obj_const_true; constraint bool_eq(__obj_const_true, false); solve maximize true;" to
+                "% objective=1\n",
+            "int: n = 1; var 0..0: __obj_const_n; solve minimize n;" to "% objective=1\n",
+        )
+        for ((source, expected) in cases) {
+            val program = parseFlatZinc(source)
+
+            val result = BacktrackSolver(program.problem.bake()).solve(BacktrackParams(randomSeed = 0L))
+
+            val assignment = assertIs<SolveResult.Sat>(result, source).assignment
+            assertTrue(writeFlatZincSolution(program, assignment).startsWith(expected), source)
+        }
+    }
+
+    @Test
+    fun `a declaration spelled like a set indicator should stay independent of the set`() {
+        val program = parseFlatZinc(
+            """
+            var set of 1..2: s :: output_var;
+            var bool: __set_s_1 :: output_var;
+            constraint set_in(1, s);
+            constraint bool_eq(__set_s_1, false);
+            solve satisfy;
+            """.trimIndent(),
+        )
+
+        val result = BacktrackSolver(program.problem.bake()).solve(BacktrackParams(randomSeed = 0L))
+
+        val output = writeFlatZincSolution(program, assertIs<SolveResult.Sat>(result).assignment)
+        assertTrue("__set_s_1 = false;" in output)
+        assertTrue("s = {1" in output)
+    }
 }

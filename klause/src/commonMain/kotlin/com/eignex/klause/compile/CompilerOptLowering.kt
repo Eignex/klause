@@ -22,11 +22,11 @@ import com.eignex.klause.model.DisjunctiveExpr
 import com.eignex.klause.model.DisjunctiveExprOpt
 import com.eignex.klause.model.GccExprOpt
 import com.eignex.klause.model.IntCmpOp
+import com.eignex.klause.model.IntColumn
 import com.eignex.klause.model.IntCompare
 import com.eignex.klause.model.IntExpr
 import com.eignex.klause.model.IntIfThenElse
 import com.eignex.klause.model.IntLit
-import com.eignex.klause.model.IntRef
 import com.eignex.klause.model.IntSum
 import com.eignex.klause.model.NValueExprOpt
 import com.eignex.klause.model.NValueMode
@@ -84,8 +84,8 @@ internal fun Lowering.reifyAllDifferentOpt(expr: AllDifferentOpt): Int {
 // a value window the global can index.
 private fun Lowering.witnessAllDifferent(terms: List<IntExpr>): Int? {
     if (terms.size < ALL_DIFFERENT_WITNESS_MIN_ARITY) return null
-    if (!terms.all { it is IntRef }) return null
-    val ids = IntArray(terms.size) { intVarOf((terms[it] as IntRef).name) }
+    if (!terms.all { it is IntColumn }) return null
+    val ids = IntArray(terms.size) { (terms[it] as IntColumn).id }
     if (ids.toHashSet().size != ids.size) return null
     var lo = Long.MAX_VALUE
     var hi = Long.MIN_VALUE
@@ -120,8 +120,8 @@ private fun Lowering.affineWindow(terms: List<IntExpr>, least: Long, most: Long)
         val form = affine(term)
         var termLo = bigIntOf(form.constant.toLong())
         var termHi = termLo
-        for ((name, coefficient) in form.coeffs) {
-            val domain = intDomains[intVarOf(name)]
+        for ((id, coefficient) in form.coeffs) {
+            val domain = intDomains[id]
             val c = bigIntOf(coefficient.toLong())
             termLo += c * bigIntOf(if (coefficient > 0) domain.min else domain.max)
             termHi += c * bigIntOf(if (coefficient > 0) domain.max else domain.min)
@@ -141,13 +141,13 @@ private fun Lowering.presenceSubstituted(
     windowHi: Long,
     sentinel: Int,
 ): Int {
-    val name = newAuxIntVar(IntDomain(windowLo, windowHi))
-    val ref = IntRef(name)
+    val column = newIntVar(IntDomain(windowLo, windowHi))
+    val ref = IntColumn(column)
     val isTerm = reifyIntCompare(IntCompare(ref, IntCmpOp.EQ, term))
     val isSentinel = reifyIntCompare(IntCompare(ref, IntCmpOp.EQ, IntLit(sentinel)))
     factors += Clause(intArrayOf(Lit.negate(presentLit), isTerm))
     factors += Clause(intArrayOf(presentLit, isSentinel))
-    return intVarOf(name)
+    return column
 }
 
 // Emits a compact full-width Reified(NValue) factor; budgeted decomposition runs in preparation.

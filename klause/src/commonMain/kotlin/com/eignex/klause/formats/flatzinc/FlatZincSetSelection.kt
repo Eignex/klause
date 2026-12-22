@@ -27,7 +27,7 @@ internal fun FlatZincCompiler.emitSetSelection(constraint: FznConstraint, variab
     val universe = (result.elements.toList() + (variableRows?.flatMap { it.elements.toList() }
         ?: checkNotNull(constantRows).flatMap { it.toList() })).distinct().sorted()
     if (universe.isEmpty()) {
-        val zero = allocInt("__set_selection_zero_${factors.size}", 0, 0)
+        val zero = newInt(0, 0)
         factors.add(Element(index, zero, LongArray(count), arrIsVars = false))
         return
     }
@@ -35,13 +35,13 @@ internal fun FlatZincCompiler.emitSetSelection(constraint: FznConstraint, variab
     for (value in universe) {
         val resultPosition = result.layout.indexOf(value)
         val resultLiteral = if (resultPosition < 0) absent else Lit.make(result.indicatorBoolIds[resultPosition], true)
-        val resultColumn = channelBoolsToInts(intArrayOf(resultLiteral), "set_selection_result_${factors.size}")[0]
+        val resultColumn = channelBoolsToInts(intArrayOf(resultLiteral))[0]
         val entries = if (variableRows != null) {
             val literals = IntArray(count) { row ->
                 val position = variableRows[row].layout.indexOf(value)
                 if (position < 0) absent else Lit.make(variableRows[row].indicatorBoolIds[position], true)
             }
-            channelBoolsToInts(literals, "set_selection_entries_${factors.size}").map(Int::toLong).toLongArray()
+            channelBoolsToInts(literals).map(Int::toLong).toLongArray()
         } else {
             LongArray(count) { row -> if (checkNotNull(constantRows)[row].binarySearchInt(value) >= 0) 1 else 0 }
         }
