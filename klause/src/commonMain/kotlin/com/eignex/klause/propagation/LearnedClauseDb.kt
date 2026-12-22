@@ -4,6 +4,7 @@ import com.eignex.klause.solver.search.LearnedKind
 import com.eignex.klause.solver.search.LearnedLifecycle
 import com.eignex.klause.solver.search.LearnedStage
 import com.eignex.klause.util.OriginCounts
+import com.eignex.klause.util.SharingMemoryObservation
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.storage.borrowBackingArray
 
@@ -79,6 +80,13 @@ internal class LearnedClauseDb(
     // words; a store that shrank releases them.
     internal fun clearRetiredBits() {
         retiredBits = EMPTY_RETIRED_BITS
+    }
+
+    // One bit per slot, retired ones included, until compaction drops the retired slots.
+    internal fun observeRetiredBits(sample: SharingMemoryObservation, retained: Boolean): Long {
+        val bytes = retiredBits.size.toLong() * Long.SIZE_BYTES
+        sample.owned(retiredBits, bytes, retained)
+        return bytes
     }
 
     internal fun usedOf(index: Int): Boolean = store[index, GeneralLearnedRows.STAGES] and RECENT_USED != 0
