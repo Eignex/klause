@@ -614,6 +614,35 @@ internal fun PropagationState.boundAtomEstablishment(atomId: Int, truth: Boolean
     }
 }
 
+// Whether a determined bound atom holds the variable's lower bound up, and the bound it holds.
+internal fun PropagationState.atomBoundsBelow(atomId: Int): Boolean =
+    (atoms.kind[atomId] == AtomKind.GE) == (atomCurrentTruth(atomId) == true)
+
+internal fun PropagationState.atomBound(atomId: Int): Long {
+    val k = atoms.threshold[atomId]
+    if (atomCurrentTruth(atomId) == true) return k
+    return if (atoms.kind[atomId] == AtomKind.GE) k - 1 else k + 1
+}
+
+// Whether the decision that opened `level` moved the bound to what this atom states or past it.
+internal fun PropagationState.decisionSetBound(atomId: Int, level: Int): Boolean {
+    val v = atoms.intVar[atomId]
+    if (!undoLogging || level !in 1..levelToDecisionVar.size) return false
+    if (levelToDecisionVar[level - 1] != problem.numBoolVars + v) return false
+    if (atoms.kind[atomId] == AtomKind.EQ || atomCurrentTruth(atomId) == null) return false
+    val lower = atomBoundsBelow(atomId)
+    val next = boundHistory.movesBefore(v, atomBound(atomId), lower)
+    if (next == 0) return false
+    val i = boundHistory.movePosition(v, next)
+    return if (i >= 0) {
+        (if (lower) undo.minLvl[i] else undo.maxLvl[i]) == level &&
+            (if (lower) undo.minAnt[i] else undo.maxAnt[i]) == null
+    } else {
+        (if (lower) intMinLevel[v] else intMaxLevel[v]) == level &&
+            (if (lower) intMinAntecedents[v] else intMaxAntecedents[v]) == null
+    }
+}
+
 // Read back from the undo log. Citing the live bound's later move would date the atom after literals that cite
 // it, a back edge that leaves 1UIP stranded on an unexplained literal.
 internal fun PropagationState.boundEstablishment(v: Int, k: Long, lower: Boolean): BoundEstablishment? {

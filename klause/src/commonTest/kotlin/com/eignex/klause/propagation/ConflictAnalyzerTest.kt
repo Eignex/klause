@@ -322,4 +322,21 @@ class ConflictAnalyzerTest {
         )
         assertTrue(!learned.asserting)
     }
+
+    @Test
+    fun `reasons that need less than the decided bound should learn the strongest bound they need`() {
+        val problem = Problem(0, 1, arrayOf(IntDomain(0, 20)), emptyArray<Factor>())
+        val state = PropagationState(problem, Assumptions.None)
+        state.undoLogging = true
+        state.currentLevel = 1
+        state.levelToDecisionVar.add(0)
+        check(state.tightenIntMin(0, 10))
+        val conflict = intArrayOf(Lit.make(state.atomVarGe(0, 3), false), Lit.make(state.atomVarGe(0, 5), false))
+
+        val result = state.conflictAnalyzer.analyzeConflictClause(conflict)
+
+        val learned = assertIs<ConflictAnalyzer.AnalysisResult.Learned>(result)
+        assertEquals(listOf(Lit.make(state.atomVarGe(0, 5), false)), learned.literals.toList())
+        assertTrue(learned.asserting)
+    }
 }

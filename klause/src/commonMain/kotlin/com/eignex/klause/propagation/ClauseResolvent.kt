@@ -53,6 +53,11 @@ internal class ClauseResolvent(private val state: PropagationState, private val 
     // 1UIP terminates when resolving a pivot drops this to zero.
     private var currentLevelCount = 0
 
+    // The bound the conflict level's decision set, cited only as far as the reasons met so far need: one literal per
+    // side, since the strongest implies the rest. Resolving a weaker one back to the decided bound would leave a
+    // clause that excludes a single value, and search would step through the domain one conflict at a time.
+    private val decided = intArrayOf(NO_LITERAL, NO_LITERAL)
+
     override val liveAtCurrentLevel: Int get() = currentLevelCount
 
     override fun isFrontier(v: Int): Boolean = seen[v]
@@ -68,6 +73,7 @@ internal class ClauseResolvent(private val state: PropagationState, private val 
         bumpBoolVars.clear()
         bumpIntVars.clear()
         currentLevelCount = 0
+        decided.fill(NO_LITERAL)
         learned.clear()
     }
 
@@ -112,6 +118,7 @@ internal class ClauseResolvent(private val state: PropagationState, private val 
             val lit = pending.last()
             pending.truncateTo(pending.size - 1)
             val v = Lit.variable(lit)
+            if (v >= numBoolVars && citeDecided(lit, currentLevel)) continue
             if (v >= numBoolVars && substituteOffTrail(v, currentLevel)) continue
             if (v >= universe) {
                 // An order literal materialised mid-analysis that `substituteOffTrail` could not resolve
@@ -156,6 +163,24 @@ internal class ClauseResolvent(private val state: PropagationState, private val 
         }
     }
 
+    private fun citeDecided(lit: Int, currentLevel: Int): Boolean {
+        val atomId = Lit.variable(lit) - state.problem.numBoolVars
+        if (atomId >= state.atoms.intVar.size || !state.decisionSetBound(atomId, currentLevel)) return false
+        val lower = state.atomBoundsBelow(atomId)
+        val side = if (lower) 0 else 1
+        val held = decided[side]
+        if (held == NO_LITERAL) {
+            bumpIntVars.add(state.atoms.intVar[atomId])
+            currentLevelCount++
+        } else {
+            val need = state.atomBound(atomId)
+            val cited = state.atomBound(Lit.variable(held) - state.problem.numBoolVars)
+            if (if (lower) need <= cited else need >= cited) return true
+        }
+        decided[side] = lit
+        return true
+    }
+
     // An order literal materialized after its bound crossed never went on the pin trail, so the driver would
     // reach it only after the whole trail, past the facts its reason cites, which would then recur as already
     // resolved and cost the clause its literals. Resolving it where it is cited puts its premises below the
@@ -186,6 +211,7 @@ internal class ClauseResolvent(private val state: PropagationState, private val 
             }
             if (!litsInLearned.contains(lit)) addLearned(lit)
         }
+        for (lit in decided) if (lit != NO_LITERAL && !litsInLearned.contains(lit)) addLearned(lit)
     }
 
     override fun finalizeResult(currentLevel: Int): ConflictAnalyzer.AnalysisResult =
@@ -252,5 +278,9 @@ internal class ClauseResolvent(private val state: PropagationState, private val 
             if (lvl < currentLevel && lvl > best) best = lvl
         }
         return best
+    }
+
+    private companion object {
+        const val NO_LITERAL = -1
     }
 }
