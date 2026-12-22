@@ -56,8 +56,8 @@ private fun collectTightEqualities(
     work: MixedPointArithmetic,
     stop: ExecutionControl,
 ): List<PairedEquality>? {
-    val seen = HashMap<MixedEqualityKey, PairedEquality>()
-    val tight = ArrayList<PairedEquality>()
+    val seen = HashMap<MixedEqualityKey, TightEquality>()
+    val tight = ArrayList<TightEquality>()
     for ((index, row) in rows.withIndex()) {
         stop.charge(4L * row.columns.size + 3L)
         if (stop() || row.columns.any { it !in 0 until columns }) return null
@@ -75,16 +75,23 @@ private fun collectTightEqualities(
         if (!slack.isFinite() || abs(slack) > TIGHT_ABSOLUTE + TIGHT_RELATIVE * scale) continue
         val reversed = row.isReversed() ?: continue
         val key = row.equalityKey(reversed)
-        val pair = seen.getOrPut(key) { PairedEquality(key).also { tight += it } }
-        pair.cite(index, reversed)
+        val entry = seen.getOrPut(key) { TightEquality(PairedEquality(key)).also { tight += it } }
+        entry.equality.cite(index, reversed)
+        entry.doubt = minOf(entry.doubt, if (abs(slack) <= SEATED_RELATIVE * scale) 0.0 else abs(slack))
     }
     stop.charge(tight.size.toLong() * sortLogWeight(tight.size) + 1L)
     if (stop()) return null
-    // Stated equalities are tight at every point, so they take pivots before rows that merely look tight.
-    tight.sortWith(compareBy({ !it.paired }, { it.key.terms.size }))
-    return tight
+    // Stated equalities are tight at every point. A tiny coordinate also looks tight against its bound, so rows whose
+    // slack is only rounding noise take pivots before rows the tolerance merely admits.
+    tight.sortWith(compareBy({ !it.equality.paired }, { it.doubt }, { it.equality.key.terms.size }))
+    return tight.map { it.equality }
+}
+
+private class TightEquality(val equality: PairedEquality) {
+    var doubt = Double.POSITIVE_INFINITY
 }
 
 // The primal feasibility tolerance of the float simplex.
 private const val TIGHT_ABSOLUTE = 1e-6
 private const val TIGHT_RELATIVE = 1e-12
+private const val SEATED_RELATIVE = 1e-9
