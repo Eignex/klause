@@ -890,6 +890,25 @@ class ResumableMinimizeTest {
     }
 
     @Test
+    fun `a repair should reach the optimum its neighbourhood admits under a cutoff over terms the binding fixes`() {
+        val problem = Problem(0, 5, Array(5) { IntDomain(0, 3) }, arrayOf<Factor>(
+            Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, 3),
+            Linear(intArrayOf(1, 1), intArrayOf(3, 4), LinearOp.GE, 3),
+        )).bake()
+        val params = BacktrackParams(randomSeed = 0L, nativeSat = false, variableSelector = InputOrder,
+            valueSelector = IndomainMin, objectiveBoundSupplier = { 10.5 })
+
+        ResumableMinimize(BacktrackSolver(problem), LinearObjective(intCoefficients = longArrayOf(2, 1, 2, 1, 2)),
+            params, pausable = false, rebindable = true).use {
+            it.rebind(Assumptions.None.withInt(0, 2), 100_000L)
+            val found = assertIs<MinimizeResult.BestFound>(it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {})
+
+            assertEquals(listOf(2L, 3L, 0L, 3L, 0L), found.sample.ints.toList())
+            assertEquals(TerminationReason.SearchExhausted, found.reason)
+        }
+    }
+
+    @Test
     fun `rebinding a refuted neighbourhood should report it refuted again`() {
         val problem = Problem(0, 4, Array(4) { IntDomain(0, 3) },
             arrayOf(AllDifferent(intArrayOf(1, 2, 3), 0, 3))).bake()

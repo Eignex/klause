@@ -246,7 +246,13 @@ A rebindable neighborhood search binds its row to the caller's cutoff,
 binding's conditioned root, the level above its assumption pins. The binder may pop
 the level the row last ran at, so every rebind re-runs the row there. The caller keeps
 its cutoff non-increasing and the search rejects one that would loosen the row, so
-the row itself holds in every later binding. What the search learns under a binding
+the row itself holds in every later binding. After that run the row becomes its
+residual for the rest of the binding: the terms fixed at or below the binding top fold
+into its bound once, and propagation and explanation visit the free terms only. The
+fixed terms are binding facts the analysis drops, so a residual reason is the row's
+less those facts. Reasons name terms by their index in the whole row, which integer row
+learning keeps reading as its source, and ending the binding restores the whole row,
+so the next binding folds its own fixed terms. What the search learns under a binding
 holds only under it and retires when it ends; see
 [binding scope](10-learning.md#learned-object-authority-and-lifetime). Fragment incumbents never
 bind the row, since a later binding's cutoff may admit points no better than them. The
