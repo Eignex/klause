@@ -499,7 +499,7 @@ internal object AmplNlWitnessChecker {
         private val terms = (0 until commonLimit).mapTo(ArrayList<DirectExpr>()) { DirectExpr.Var(it) }
         private val aliases = HashMap<Int, Int>()
         private val products = HashMap<Pair<Int, Int>, Int>()
-        private val operands = HashMap<DirectExpr, Int>()
+        private val operands = HashMap<Pair<BigFraction, Map<Int, BigFraction>>, Int>()
 
         fun offset(row: Int): BigFraction = rows[row].offset
 
@@ -530,7 +530,8 @@ internal object AmplNlWitnessChecker {
             return total
         }
 
-        // An affine operand keeps one column per written form within a capture.
+        // Within one capture, operands with the same constant and coefficients share a column. The nonlinear terms
+        // in them have a column per occurrence, so operands that read different occurrences stay apart.
         private fun capture(body: DirectExpr?, linear: List<Pair<Int, Double>>): Form {
             operands.clear()
             val form = body?.let(::form) ?: Form()
@@ -686,7 +687,7 @@ internal object AmplNlWitnessChecker {
         }
 
         private fun operand(form: Form, expr: DirectExpr): Int =
-            form.alias ?: operands.getOrPut(expr) { column(expr) }
+            form.alias ?: operands.getOrPut(form.offset to form.coefficients) { column(expr) }
 
         private fun product(left: Int, right: Int, written: DirectExpr): Int =
             products.getOrPut(minOf(left, right) to maxOf(left, right)) { column(written) }

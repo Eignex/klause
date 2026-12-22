@@ -323,6 +323,15 @@ class AmplNlWitnessCheckerTest {
         )
     }
 
+    @Test
+    fun `products of separately written functions should each scale their row`() {
+        val product = "o2 o0 o39 v0 n1 v0"
+        assertJudgedAlike(
+            body = "o2 n1000000 o1 $product $product", row = "1 0", linear = listOf("0", "1"),
+            verdicts = listOf(doubleArrayOf(1.0, 0.01) to true, doubleArrayOf(1.0, 0.25) to false),
+        )
+    }
+
     private fun assertJudgedAlike(
         body: String,
         row: String,
