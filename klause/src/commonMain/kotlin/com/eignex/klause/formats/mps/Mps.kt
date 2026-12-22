@@ -115,7 +115,7 @@ object Mps {
         var nonlinearObjective: MipExpressionTree.Capture? = null
         var nonlinearRows: MpsNonlinearRows? = null
         var name = ""
-        var sense = ObjectiveSense.MINIMIZE
+        var sense: ObjectiveSense? = null
         var objectiveRow: Row? = null
         var section = Section.NONE
         var inIntegerMarker = false
@@ -152,8 +152,8 @@ object Mps {
                 }
                 // Some files append non-model sections, such as branching priorities, after ENDATA.
                 if (section == Section.ENDATA) break
-                // OBJSENSE may state MAX/MAXIMIZE on the header line itself.
-                if (section == Section.OBJSENSE && isMaximize(fields.getOrNull(1))) sense = ObjectiveSense.MAXIMIZE
+                // OBJSENSE may state the direction on the header line itself.
+                if (section == Section.OBJSENSE && fields.size > 1) sense = readSense(fields.drop(1), sense)
                 if (objectiveRow == null) objectiveRow = rows.firstOrNull { it.type == RowType.OBJECTIVE }
                 if (section == Section.QUADOBJ || section == Section.QMATRIX || section == Section.QCMATRIX) {
                     val matrices = quadratics ?: MpsQuadraticReader(keepDecimals).also { quadratics = it }
@@ -172,7 +172,7 @@ object Mps {
             }
 
             when (section) {
-                Section.OBJSENSE -> if (isMaximize(fields.getOrNull(0))) sense = ObjectiveSense.MAXIMIZE
+                Section.OBJSENSE -> sense = readSense(fields, sense)
 
                 // A lazy constraint is a constraint of the model; a solver may hold it back as an
                 // efficiency choice, but dropping it would admit points the model forbids. Posted as an
@@ -253,7 +253,7 @@ object Mps {
                 binaryColumns,
             )
         } else null
-        return build(name, sense, rows, vars, objectiveRow, keepDecimals, semanticOverrides)
+        return build(name, sense ?: ObjectiveSense.MINIMIZE, rows, vars, objectiveRow, keepDecimals, semanticOverrides)
             .withExtensions(extensions).withQuadratics(quadratics?.capture())
     }
 
@@ -289,8 +289,15 @@ object Mps {
         return name
     }
 
-    private fun isMaximize(token: String?): Boolean =
-        token != null && (token.equals("MAX", true) || token.equals("MAXIMIZE", true))
+    private fun readSense(fields: List<String>, declared: ObjectiveSense?): ObjectiveSense {
+        val sense = when (fields.singleOrNull()?.uppercase()) {
+            "MIN", "MINIMIZE" -> ObjectiveSense.MINIMIZE
+            "MAX", "MAXIMIZE" -> ObjectiveSense.MAXIMIZE
+            else -> mpsError("unknown OBJSENSE value '${fields.joinToString(" ")}'")
+        }
+        if (declared != null && declared != sense) mpsError("contradictory OBJSENSE values")
+        return sense
+    }
 
     // `<type> <name>`. The caller carries the objective-seen flag because rescanning parsed rows per free row
     // is quadratic on a free-row-heavy file.
@@ -304,6 +311,10 @@ object Mps {
             throw MpsFormatException(
                 "ROWS line needs a type and a name: '${fields.joinToString(" ")}'",
             )
+        }
+        // Extra fields on an `N` row give the priority, weight and tolerances of a multi-objective model.
+        if (fields[0].equals("N", true) && fields.size > 2) {
+            mpsError("multi-objective fields on row '${fields[1]}' are not supported")
         }
         // The first free (`N`) row is the objective; any further `N` rows are ignored non-constraint rows.
         val type = when (fields[0].uppercase()) {

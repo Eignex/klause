@@ -645,6 +645,42 @@ class MpsTest {
     }
 
     @Test
+    fun `an objective row with multi-objective fields should be rejected`() {
+        val rows = listOf(" N A 1 1 0 0\n N B 2 1 0 0", " N A\n N B 2 1 0 0", " N A 1")
+        for (row in rows) {
+            val text = "ROWS\n$row\nCOLUMNS\n X A 1\nENDATA"
+            assertFailsWith<MpsFormatException>(row) { Mps.parse(text) }
+        }
+    }
+
+    @Test
+    fun `an objective sense should be read from the header or a data line`() {
+        val cases = listOf(
+            "OBJSENSE MAX" to ObjectiveSense.MAXIMIZE,
+            "OBJSENSE\n maximize" to ObjectiveSense.MAXIMIZE,
+            "OBJSENSE MINIMIZE" to ObjectiveSense.MINIMIZE,
+            "OBJSENSE\n min" to ObjectiveSense.MINIMIZE,
+        )
+        for ((section, expected) in cases) {
+            assertEquals(expected, Mps.parse("$section\nROWS\n N COST\nENDATA").sense, section)
+        }
+    }
+
+    @Test
+    fun `an unrecognized or contradictory objective sense should be rejected`() {
+        val sections = listOf(
+            "OBJSENSE LARGEST",
+            "OBJSENSE\n LARGEST",
+            "OBJSENSE MAX 2",
+            "OBJSENSE\n MAX 2",
+            "OBJSENSE MAX\n MIN",
+        )
+        for (section in sections) {
+            assertFailsWith<MpsFormatException>(section) { Mps.parse("$section\nROWS\n N COST\nENDATA") }
+        }
+    }
+
+    @Test
     fun `an INDICATORS entry should gate a row on a binary column`() {
         val text = """
             ROWS

@@ -120,8 +120,11 @@ uses the ordinary linear source pipeline.
 `NLOBJ`, `NLCONS` and `ENDATA`. Fields are whitespace
 separated, so fixed-column files whose names contain spaces are not supported.
 Row types are `N`, `L`, `G` and `E`; the first `N` row is the objective and later
-free rows are ignored. `LAZYCONS` rows are ordinary constraints, `USERCUTS` are
-skipped, and anything after `ENDATA` is ignored.
+free rows are ignored. An `N` row carrying priority, weight or tolerance fields declares a
+multi-objective model and is rejected. `OBJSENSE` takes `MIN`, `MINIMIZE`, `MAX` or
+`MAXIMIZE` on its header or data line, and any other or contradictory value is rejected.
+`LAZYCONS` rows are ordinary constraints, `USERCUTS` are skipped, and anything after
+`ENDATA` is ignored.
 
 Columns between `'MARKER'` `INTORG` and `INTEND` lines are integers. `BOUNDS` accepts
 `UP`, `LO`, `FX`, `FR`, `MI`, `PL`, `BV`, `UI`, `LI`, `SC` and `SI`. The latter two
