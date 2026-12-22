@@ -301,6 +301,11 @@ optimization returning with an unresolved objective leaf from an undecided
 component. It includes the native stop visible at return, when present. The
 CLI's verbose stream tags the worker; the event changes no result or allowance.
 
+A Boolean notification that only extends the linear component's trail opens no
+operation while the default half-deadline allowance applies: it runs under the
+containing control and its shared countdown. A custom allowance, a containing stop
+and the assignment that completes the Booleans keep the operation and its poll.
+
 Tight loops poll cancellation at bounded checkpoints independently of accounting;
 nested worker operations share one countdown. Entry, bulk allocation, result
 delivery and nonpublication exits force a poll. Batching grants no work, and a

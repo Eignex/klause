@@ -58,6 +58,29 @@ class QfLiraSolverBranchingTest {
     }
 
     @Test
+    fun `an allowance supplied by the controls should stop a partial Boolean assertion`() {
+        val model = Problem(
+            numBoolVars = 3,
+            intBounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(1), null, null),
+            factors = arrayOf(Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 0)),
+        )
+        var spent = false
+        val controls = SearchExecutionControlAdapter(allowance = { parent ->
+            ExecutionControl { parent() || spent }
+        })
+
+        ExactLiraSearchComponent(model).use { component ->
+            val session = SearchSession(listOf(component), executionControls = controls)
+            assertIs<ComponentResult.Consistent>(session.initialize())
+            spent = true
+
+            assertIs<ComponentResult.Indeterminate>(session.push(SearchDecision.Bool(Lit.make(0, true))))
+
+            assertEquals(SearchStopCause.OperationAllowance, controls.stopCause)
+        }
+    }
+
+    @Test
     fun `branching should decline when its operation allowance expires`() {
         val model = Problem(
             numBoolVars = 0,
