@@ -35,6 +35,8 @@ object Dimacs {
     // Hard-clause sentinel when `top` is absent in `.wcnf`.
     private const val HARD_WEIGHT_SENTINEL: Long = Long.MAX_VALUE
 
+    private enum class Section { HEADER, BODY, TRAILER }
+
     /** Parse DIMACS CNF [text] into a [CnfDocument]. */
     fun parse(
         text: String,
@@ -52,50 +54,56 @@ object Dimacs {
         var parsedClauses = 0
         val clauses = mutableListOf<IntArray>()
         var triviallyUnsat = false
-        var sawTrailer = false
+        var section = Section.HEADER
 
         @Suppress("DoubleMutabilityForCollection")
         var current: IntArrayList? = null
         for (rawLine in source.lineSequence()) {
             val line = rawLine.trim()
-            if (line.isEmpty()) continue
-            if (line.startsWith("c")) continue
-            // `%` begins the SATLIB trailer, where a lone `0` is an end-of-file sentinel rather than the empty
-            // clause. Reading continues because some files put a `%` comment before the header.
-            if (line.startsWith("%")) {
-                sawTrailer = true
-                continue
-            }
-            if (line.startsWith("p ") || line.startsWith("p\t")) {
-                val parts = line.splitWhitespace()
-                dimacsRequire(numVars < 0) { "DIMACS file has more than one `p cnf` header" }
-                dimacsRequire(parts.size == 4 && parts[1] == "cnf") {
-                    "Expected `p cnf <nvars> <nclauses>` header, got: '$rawLine'"
+            if (line.isEmpty() || line.startsWith("c")) continue
+            when (section) {
+                Section.TRAILER -> break
+
+                Section.HEADER -> {
+                    // Pre-header `%` lines are comments; only a post-header `%` opens the SATLIB trailer.
+                    if (line.startsWith("%")) continue
+                    if (!line.startsWith("p ") && !line.startsWith("p\t")) {
+                        dimacsError("DIMACS body before `p cnf` header: '$rawLine'")
+                    }
+                    val parts = line.splitWhitespace()
+                    dimacsRequire(parts.size == 4 && parts[1] == "cnf") {
+                        "Expected `p cnf <nvars> <nclauses>` header, got: '$rawLine'"
+                    }
+                    numVars = dimacsInt(parts[2], "`p cnf` variable count")
+                    declaredClauses = dimacsInt(parts[3], "`p cnf` clause count")
+                    dimacsRequire(numVars >= 0) { "DIMACS `p cnf` variable count must be non-negative" }
+                    dimacsRequire(declaredClauses >= 0) { "DIMACS `p cnf` clause count must be non-negative" }
+                    section = Section.BODY
+                    continue
                 }
-                numVars = dimacsInt(parts[2], "`p cnf` variable count")
-                declaredClauses = dimacsInt(parts[3], "`p cnf` clause count")
-                dimacsRequire(numVars >= 0) { "DIMACS `p cnf` variable count must be non-negative" }
-                dimacsRequire(declaredClauses >= 0) { "DIMACS `p cnf` clause count must be non-negative" }
-                continue
+
+                Section.BODY -> {
+                    if (line.startsWith("%")) {
+                        section = Section.TRAILER
+                        continue
+                    }
+                    if (line.startsWith("p ") || line.startsWith("p\t")) {
+                        dimacsError("DIMACS file has more than one `p cnf` header")
+                    }
+                }
             }
-            if (numVars < 0) dimacsError("DIMACS body before `p cnf` header: '$rawLine'")
             for (token in line.splitWhitespace()) {
                 if (token.isEmpty()) continue
                 val lit = token.toIntOrNull()
                     ?: dimacsError("Unparseable DIMACS token: '$token'")
                 if (lit == 0) {
                     val acc = current
-                    when {
-                        acc != null && !acc.isEmpty() -> {
-                            clauses += acc.toIntArray()
-                            parsedClauses++
-                        }
-
-                        !sawTrailer -> {
-                            triviallyUnsat = true
-                            parsedClauses++
-                        }
+                    if (acc != null && !acc.isEmpty()) {
+                        clauses += acc.toIntArray()
+                    } else {
+                        triviallyUnsat = true
                     }
+                    parsedClauses++
                     current = null
                 } else {
                     val v = abs(lit) - 1
@@ -153,29 +161,50 @@ object Dimacs {
         // weight is a fixed cost every solution pays.
         var triviallyUnsat = false
         var fixedCost = 0L
+        var section = Section.HEADER
 
         for (rawLine in source.lineSequence()) {
             val line = rawLine.trim()
-            if (line.isEmpty()) continue
-            if (line.startsWith("c") || line.startsWith("%")) continue
-            if (line.startsWith("p ") || line.startsWith("p\t")) {
-                val parts = line.splitWhitespace()
-                dimacsRequire(!hasOldHeader) { "DIMACS file has more than one `p wcnf` header" }
-                dimacsRequire((parts.size == 4 || parts.size == 5) && parts[1] == "wcnf") {
-                    "Expected `p wcnf <nvars> <nclauses> [<top>]` header, got: '$rawLine'"
+            if (line.isEmpty() || line.startsWith("c")) continue
+            when (section) {
+                Section.TRAILER -> break
+
+                Section.HEADER -> {
+                    if (line.startsWith("%")) continue
+                    if (line.startsWith("p ") || line.startsWith("p\t")) {
+                        val parts = line.splitWhitespace()
+                        dimacsRequire((parts.size == 4 || parts.size == 5) && parts[1] == "wcnf") {
+                            "Expected `p wcnf <nvars> <nclauses> [<top>]` header, got: '$rawLine'"
+                        }
+                        numVars = dimacsInt(parts[2], "`p wcnf` variable count")
+                        declaredClauses = dimacsInt(parts[3], "`p wcnf` clause count")
+                        dimacsRequire(numVars >= 0) { "DIMACS `p wcnf` variable count must be non-negative" }
+                        dimacsRequire(declaredClauses >= 0) { "DIMACS `p wcnf` clause count must be non-negative" }
+                        if (parts.size >= 5) {
+                            top = parts[4].toLongOrNull() ?: dimacsError(
+                                "DIMACS `p wcnf` top is not a 64-bit integer: '${parts[4]}'",
+                            )
+                            dimacsRequire(top > 0) { "DIMACS `p wcnf` top must be positive: $top" }
+                        }
+                        hasOldHeader = true
+                        section = Section.BODY
+                        continue
+                    }
+                    section = Section.BODY
                 }
-                numVars = dimacsInt(parts[2], "`p wcnf` variable count")
-                declaredClauses = dimacsInt(parts[3], "`p wcnf` clause count")
-                dimacsRequire(numVars >= 0) { "DIMACS `p wcnf` variable count must be non-negative" }
-                dimacsRequire(declaredClauses >= 0) { "DIMACS `p wcnf` clause count must be non-negative" }
-                if (parts.size >= 5) {
-                    top = parts[4].toLongOrNull() ?: dimacsError(
-                        "DIMACS `p wcnf` top is not a 64-bit integer: '${parts[4]}'",
-                    )
-                    dimacsRequire(top > 0) { "DIMACS `p wcnf` top must be positive: $top" }
+
+                Section.BODY -> {
+                    if (line.startsWith("%")) {
+                        section = Section.TRAILER
+                        continue
+                    }
+                    if (line.startsWith("p ") || line.startsWith("p\t")) {
+                        dimacsError(
+                            if (hasOldHeader) "DIMACS file has more than one `p wcnf` header"
+                            else "DIMACS `p wcnf` header must precede clauses",
+                        )
+                    }
                 }
-                hasOldHeader = true
-                continue
             }
             val tokens = line.splitWhitespace()
             if (tokens.isEmpty()) continue
