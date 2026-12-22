@@ -47,17 +47,35 @@ internal object OpbSyntax {
             while (i < line.length && line[i].isWhitespace()) i++
             if (i == line.length || line[i] == '*') continue
             while (i < line.length) {
-                if (line[i].isWhitespace()) {
+                val c = line[i]
+                if (c.isWhitespace()) {
                     i++
                     continue
                 }
-                val start = i++
-                if (line[start] != ';') {
-                    while (i < line.length && !line[i].isWhitespace() && line[i] != ';') i++
+                val start = i
+                when {
+                    c == ';' || c == '[' || c == ']' || c == '=' -> i++
+                    (c == '>' || c == '<') && i + 1 < line.length && line[i + 1] == '=' -> i += 2
+                    else -> {
+                        i++
+                        while (i < line.length && !isDelimiter(line, i)) {
+                            if (line[i] == ':') {
+                                i++
+                                break
+                            }
+                            i++
+                        }
+                    }
                 }
                 token(line, start, i)
             }
         }
+    }
+
+    private fun isDelimiter(line: String, index: Int): Boolean {
+        val c = line[index]
+        return c.isWhitespace() || c == ';' || c == '[' || c == ']' || c == '=' ||
+            ((c == '>' || c == '<') && index + 1 < line.length && line[index + 1] == '=')
     }
 
     private fun parseStatement(tokens: StatementTokens): OpbStatement = when {
@@ -67,11 +85,8 @@ internal object OpbSyntax {
             opbRequire(tokens.size <= 2) { "OPB soft header has unexpected tokens: ${tokens.join(0, tokens.size)}" }
             OpbStatement.SoftHeader(top)
         }
-        else -> {
-            val softCost = parseSoftCost(tokens, 0)
-            val bodyFrom = if (softCost != null) 1 else 0
-            OpbStatement.Constraint(softCost, parseRelation(tokens, bodyFrom, tokens.size))
-        }
+        tokens.matches(0, "[") -> OpbStatement.Constraint(parseSoftCost(tokens), parseRelation(tokens, 3, tokens.size))
+        else -> OpbStatement.Constraint(null, parseRelation(tokens, 0, tokens.size))
     }
 
     private fun parseRelation(tokens: StatementTokens, from: Int, to: Int): OpbRelation {
@@ -127,11 +142,11 @@ internal object OpbSyntax {
         return OpbTerms(coefficients.toLongArray(), singleLiterals.toIntArray(), wideCoefficients, products)
     }
 
-    private fun parseSoftCost(tokens: StatementTokens, t: Int): Long? {
-        val start = tokens.startOf(t)
-        val end = tokens.endOf(t)
-        if (end - start < 2 || tokens.charAt(start) != '[' || tokens.charAt(end - 1) != ']') return null
-        return parseLongIn(tokens, start + 1, end - 1, "soft cost").also {
+    private fun parseSoftCost(tokens: StatementTokens): Long {
+        opbRequire(tokens.size >= 3 && tokens.matches(2, "]")) {
+            "OPB soft cost must be '[<weight>]': ${tokens.join(0, tokens.size)}"
+        }
+        return parseLongIn(tokens, tokens.startOf(1), tokens.endOf(1), "soft cost").also {
             opbRequire(it >= 0) { "OPB soft cost must be non-negative: $it" }
         }
     }
@@ -166,8 +181,8 @@ internal object OpbSyntax {
         opbRequire(p < end && tokens.charAt(p) == 'x') { "OPB variable must start with 'x', got '${tokens.token(t)}'" }
         val index = tokens.intOrNull(p + 1, end)
             ?: opbError("OPB variable index not parseable: '${tokens.token(t)}'")
+        opbRequire(index > 0) { "OPB variable index out of range: '${tokens.token(t)}'" }
         val v = index - 1
-        opbRequire(v >= 0) { "OPB variable index out of range: '${tokens.token(t)}'" }
         tokens.maxVariableIndex = maxOf(tokens.maxVariableIndex, index)
         return Lit.make(v, positive = !negated)
     }
