@@ -1200,23 +1200,39 @@ class LpScopedSolverTest {
             ExactLpObjective(listOf(zero, minusOne, zero, zero, zero, zero, zero)),
         )
         val context = LpSolveContext(reconstructionLimits = ReconstructionLimits(maxCoordinates = 1))
+        var integerBoundChecks = 0
+        val observer = object : LpCertificationObserver {
+            override fun observe(certifier: LpCertifier, success: Boolean, cost: LpCertifierCost) {
+                if (certifier == LpCertifier.INTEGER) integerBoundChecks++
+            }
+            override fun observeExactInput(accepted: Boolean) = Unit
+            override fun observeSolve(metrics: LpSolveMetrics, component: Boolean) = Unit
+        }
         LpScopedSolver(LpExactState(source), context = context).use { owner ->
             assertTrue(owner.push())
-            assertTrue(owner.assertBound(2, true, ExactLpSide(ExactLpNumber.of(9L)), 1L))
-            val first = assertNotNull(owner.solvePartialConflict(strictMarginColumn = 1))
+            assertTrue(owner.assertBound(2, true, ExactLpSide(ExactLpNumber.of(10L)), 1L))
+            val first = assertNotNull(owner.solvePartialConflict(strictMarginColumn = 1, observer = observer))
             assertNull(first.bound)
             assertEquals(ReconstructionDecline.DIMENSION, first.reconstruction?.decline)
 
             assertTrue(owner.push())
-            assertTrue(owner.assertBound(2, true, ExactLpSide(ExactLpNumber.of(8L)), 2L))
-            val second = assertNotNull(owner.solvePartialConflict(strictMarginColumn = 1))
+            assertTrue(owner.assertBound(2, true, ExactLpSide(ExactLpNumber.of(9L)), 2L))
+            val second = assertNotNull(owner.solvePartialConflict(strictMarginColumn = 1, observer = observer))
             assertNull(second.bound)
             assertNull(second.reconstruction)
+            val afterSecond = integerBoundChecks
 
             assertTrue(owner.push())
-            assertTrue(owner.assertBound(2, false, ExactLpSide(ExactLpNumber.of(8L)), 3L))
-            assertTrue(owner.assertBound(3, false, ExactLpSide(ExactLpNumber.of(8L)), 4L))
-            val conflict = assertNotNull(owner.solvePartialConflict(strictMarginColumn = 1))
+            assertTrue(owner.assertBound(2, true, ExactLpSide(ExactLpNumber.of(8L)), 3L))
+            val third = assertNotNull(owner.solvePartialConflict(strictMarginColumn = 1, observer = observer))
+            assertNull(third.bound)
+            assertNull(third.reconstruction)
+            assertEquals(afterSecond, integerBoundChecks)
+
+            assertTrue(owner.push())
+            assertTrue(owner.assertBound(2, false, ExactLpSide(ExactLpNumber.of(8L)), 4L))
+            assertTrue(owner.assertBound(3, false, ExactLpSide(ExactLpNumber.of(8L)), 5L))
+            val conflict = assertNotNull(owner.solvePartialConflict(strictMarginColumn = 1, observer = observer))
             assertEquals(LpVerdict.INFEASIBLE, conflict.verdict)
             assertNotNull(conflict.conflictSupport)
         }

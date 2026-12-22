@@ -63,6 +63,12 @@ internal class LpScopedSolver(
     private var partialBoundDimensionDeclinedRevision: Long = -1L
     private var partialBoundDimensionDeclinedCoords: Int = -1
     private var partialBoundDimensionDeclinedEntries: Int = -1
+    private var failedDirectDualRevision: Long = -1L
+    private var failedDirectDualPopRevision: Long = -1L
+    private var failedDirectDualObjective: ExactLpObjective? = null
+    private var failedDirectDuals: DoubleArray? = null
+    private var failedDirectDualColumn: Int = -1
+    private var failedDirectDualUpper: Boolean = false
     private var closed = false
     private var workingActive = false
     var lastWorkingMetrics: LpWorkingMetrics? = null
@@ -511,8 +517,27 @@ internal class LpScopedSolver(
         token: ExecutionControl,
     ): CertifiedLpResult? {
         val working = requireNotNull(state.ownerWorkingModel())
-        val direct = certifyLpBound(working, floatRes.duals, observer, context.certificationPolicy, token)
-            ?: (solver as? ComponentLpSolverCapability)?.exactBound(observer, context.certificationPolicy)
+        val direct = if (isKnownFailedDirectDual(floatRes.duals)) {
+            null
+        } else {
+            var missingColumn = -1
+            var missingUpper = false
+            val checked = certifyLpBound(
+                working, floatRes.duals, observer, context.certificationPolicy, token,
+            ) { column, upper ->
+                missingColumn = column
+                missingUpper = upper
+            } ?: (solver as? ComponentLpSolverCapability)?.exactBound(observer, context.certificationPolicy)
+            if (checked == null && missingColumn >= 0 && !token()) {
+                failedDirectDualRevision = state.matrixRevision
+                failedDirectDualPopRevision = state.popRevision
+                failedDirectDualObjective = state.model.objective
+                failedDirectDuals = floatRes.duals.copyOf()
+                failedDirectDualColumn = missingColumn
+                failedDirectDualUpper = missingUpper
+            }
+            checked
+        }
         if (token()) {
             clearPartialCache()
             return null
@@ -524,6 +549,29 @@ internal class LpScopedSolver(
         rememberPartialResult(state.model, strictMarginColumn, certified)
         lastResult = certified
         return certified
+    }
+
+    private fun isKnownFailedDirectDual(duals: DoubleArray): Boolean {
+        val previous = failedDirectDuals ?: return false
+        if (state.matrixRevision != failedDirectDualRevision ||
+            state.popRevision != failedDirectDualPopRevision ||
+            state.model.objective !== failedDirectDualObjective ||
+            failedDirectDualColumn !in 0 until state.model.numVars ||
+            !duals.contentEquals(previous)
+        ) {
+            return false
+        }
+        val bounds = state.model.effectiveBounds(failedDirectDualColumn)
+        return if (failedDirectDualUpper) bounds.upper == null else bounds.lower == null
+    }
+
+    private fun clearDirectDualCache() {
+        failedDirectDualRevision = -1L
+        failedDirectDualPopRevision = -1L
+        failedDirectDualObjective = null
+        failedDirectDuals = null
+        failedDirectDualColumn = -1
+        failedDirectDualUpper = false
     }
 
     private fun clearPartialCache() {
@@ -1003,6 +1051,7 @@ internal class LpScopedSolver(
         check(!closed) { "scoped solver is closed" }
         discardFloatProgress()
         clearPartialCache()
+        clearDirectDualCache()
         require(working.source === state) { "working model belongs to another source state" }
         require(allowance == null || (allowance.work > 0L && allowance.iterations > 0))
         val childWork = allowance?.work?.let { if (workLimit > 0L) minOf(it, workLimit) else it } ?: workLimit
@@ -1508,6 +1557,7 @@ internal class LpScopedSolver(
         continuationCache.clear()
         checkedResults.declineStorage()
         clearPartialCache()
+        clearDirectDualCache()
         lastResult = null
         val current = solver
         solver = null
