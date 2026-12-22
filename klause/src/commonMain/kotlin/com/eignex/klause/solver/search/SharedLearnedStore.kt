@@ -9,8 +9,11 @@ internal class SharedLearnedStore(private val charge: (Long) -> Unit) {
         var reasonCount = 0
         var attached = false
         var retired = false
+        var permanent = false
         var previous: Row? = null
         var next: Row? = null
+        var permanentPrevious: Row? = null
+        var permanentNext: Row? = null
         var signaturePrevious: Row? = null
         var signatureNext: Row? = null
         var signature: SignatureBucket? = null
@@ -42,6 +45,8 @@ internal class SharedLearnedStore(private val charge: (Long) -> Unit) {
     private val watches = LearnedIndex<Posting>()
     private var first: Row? = null
     private var last: Row? = null
+    private var firstPermanent: Row? = null
+    private var lastPermanent: Row? = null
     private var firstUnit: Row? = null
     private var lastUnit: Row? = null
     private var nextIndex = 0
@@ -61,6 +66,7 @@ internal class SharedLearnedStore(private val charge: (Long) -> Unit) {
         private set
     val lastIndex: Int get() = nextIndex - 1
     val ownedRows: Int get() = objects
+    val hasPermanent: Boolean get() = firstPermanent != null
     val hasRetirement: Boolean get() = retiring != null
     val readWork: Long get() = maxOf(rows.readWork, ranks.readWork)
     val scratchBytes: Long get() = maxOf(maxOf(rows.scratchBytes, ranks.scratchBytes),
@@ -81,6 +87,13 @@ internal class SharedLearnedStore(private val charge: (Long) -> Unit) {
     }
 
     fun add(literals: IntArray, lbd: Int): Row? {
+        val result = findOrAdd(literals, lbd, permanent = false)
+        return if (result?.second == true) result.first else null
+    }
+
+    fun addPermanent(literals: IntArray, lbd: Int): Pair<Row, Boolean>? = findOrAdd(literals, lbd, permanent = true)
+
+    private fun findOrAdd(literals: IntArray, lbd: Int, permanent: Boolean): Pair<Row, Boolean>? {
         if (literals.isEmpty()) return null
         var hash = 0
         for (literal in literals) {
@@ -94,7 +107,10 @@ internal class SharedLearnedStore(private val charge: (Long) -> Unit) {
         while (existing != null) {
             charge(1L)
             val stored = checkNotNull(existing.literals)
-            if (!existing.retired && sameLiterals(stored, literals)) return null
+            if (!existing.retired && sameLiterals(stored, literals)) {
+                if (permanent && !existing.permanent) linkPermanent(existing)
+                return existing to false
+            }
             existing = existing.signatureNext
         }
         charge(rows.mutationWork + ranks.mutationWork + signatures.mutationWork + 160L)
@@ -114,11 +130,34 @@ internal class SharedLearnedStore(private val charge: (Long) -> Unit) {
         last = row
         rows.put(row.index.toLong(), row)
         ranks.put(row.rank, row)
+        if (permanent) linkPermanent(row)
         size++
         objects++
         payloadLiterals += literals.size
         ownershipRevision++
-        return row
+        return row to true
+    }
+
+    private fun linkPermanent(row: Row) {
+        if (row.permanent) return
+        row.permanent = true
+        row.permanentPrevious = lastPermanent
+        lastPermanent?.permanentNext = row
+        if (firstPermanent == null) firstPermanent = row
+        lastPermanent = row
+        ownershipRevision++
+    }
+
+    private fun unlinkPermanent(row: Row) {
+        if (!row.permanent) return
+        row.permanentPrevious?.permanentNext = row.permanentNext
+        row.permanentNext?.permanentPrevious = row.permanentPrevious
+        if (firstPermanent === row) firstPermanent = row.permanentNext
+        if (lastPermanent === row) lastPermanent = row.permanentPrevious
+        row.permanentPrevious = null
+        row.permanentNext = null
+        row.permanent = false
+        ownershipRevision++
     }
 
     fun beginUseWindow(): Long = useEpoch++
@@ -135,6 +174,7 @@ internal class SharedLearnedStore(private val charge: (Long) -> Unit) {
 
     // Retires a row learned under a binding that has ended, a unit included; nothing may still cite it as a reason.
     fun retireScoped(row: Row, budget: SharedReclamationBudget) {
+        check(!row.permanent) { "permanent root-valid lemmas are not retired when a binding ends" }
         if (row.attached && checkNotNull(row.literals).size == 1) {
             var previous: Row? = null
             var unit = firstUnit
@@ -341,6 +381,45 @@ internal class SharedLearnedStore(private val charge: (Long) -> Unit) {
     private fun conflict(row: Row, host: ClauseWatchHost): ComponentResult {
         row.usedEpoch = useEpoch
         return host.conflicted(row.index)
+    }
+
+    fun watchRecheckLevel(row: Row, host: ClauseWatchHost): Int {
+        val literals = row.literals ?: return 0
+        if (literals.size < 2) return 0
+        if (host.truth(literals[1]) != false) return 0
+        if (host.truth(literals[0]) == null) return 0
+        val l0 = host.levelOf(literals[0])
+        val l1 = host.levelOf(literals[1])
+        return if (l0 > l1) l0 else 0
+    }
+
+    fun unassignedPermanentLiteral(host: ClauseWatchHost): Int {
+        var row = firstPermanent
+        while (row != null) {
+            if (!row.retired) {
+                val literals = row.literals
+                if (literals != null && literals.size >= 2 &&
+                    host.truth(literals[0]) != true && host.truth(literals[1]) != true
+                ) {
+                    var satisfied = false
+                    var unassigned = -1
+                    for (literal in literals) {
+                        charge(1L)
+                        when (host.truth(literal)) {
+                            true -> {
+                                satisfied = true
+                                break
+                            }
+                            null -> if (unassigned < 0) unassigned = literal
+                            false -> Unit
+                        }
+                    }
+                    if (!satisfied && unassigned >= 0) return unassigned
+                }
+            }
+            row = row.permanentNext
+        }
+        return -1
     }
 
     private fun orderWatches(literals: IntArray, host: ClauseWatchHost) {

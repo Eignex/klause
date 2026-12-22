@@ -1872,11 +1872,14 @@ abstract interface com.eignex.klause.solver.search/SearchContext { // com.eignex
     abstract fun publish(com.eignex.klause.solver.search/SearchDecision): com.eignex.klause.solver.search/ComponentResult // com.eignex.klause.solver.search/SearchContext.publish|publish(com.eignex.klause.solver.search.SearchDecision){}[0]
     abstract fun publish(kotlin/Int): com.eignex.klause.solver.search/ComponentResult // com.eignex.klause.solver.search/SearchContext.publish|publish(kotlin.Int){}[0]
     abstract fun requestCancellationPoll() // com.eignex.klause.solver.search/SearchContext.requestCancellationPoll|requestCancellationPoll(){}[0]
+    open fun addLemma(com.eignex.klause.solver.search/SearchExplanation): com.eignex.klause.solver.search/ComponentResult // com.eignex.klause.solver.search/SearchContext.addLemma|addLemma(com.eignex.klause.solver.search.SearchExplanation){}[0]
+    open fun allocateBoolean(): kotlin/Int? // com.eignex.klause.solver.search/SearchContext.allocateBoolean|allocateBoolean(){}[0]
     open fun atomLiteral(com.eignex.klause.solver.search/SearchDecision): kotlin/Int? // com.eignex.klause.solver.search/SearchContext.atomLiteral|atomLiteral(com.eignex.klause.solver.search.SearchDecision){}[0]
     open fun intLowerBoundPremise(kotlin/Int): com.eignex.klause.solver.search/SearchAtomPremise // com.eignex.klause.solver.search/SearchContext.intLowerBoundPremise|intLowerBoundPremise(kotlin.Int){}[0]
     open fun intUpperBoundPremise(kotlin/Int): com.eignex.klause.solver.search/SearchAtomPremise // com.eignex.klause.solver.search/SearchContext.intUpperBoundPremise|intUpperBoundPremise(kotlin.Int){}[0]
     open fun publish(com.eignex.klause.solver.search/SearchDecision, com.eignex.klause.solver.search/SearchAtomPremise): com.eignex.klause.solver.search/ComponentResult // com.eignex.klause.solver.search/SearchContext.publish|publish(com.eignex.klause.solver.search.SearchDecision;com.eignex.klause.solver.search.SearchAtomPremise){}[0]
     open fun registerAtom(com.eignex.klause.solver.search/SearchTheoryDecision, com.eignex.klause.solver.search/SearchTheoryDecision): com.eignex.klause.solver.search/SearchTheoryAtom? // com.eignex.klause.solver.search/SearchContext.registerAtom|registerAtom(com.eignex.klause.solver.search.SearchTheoryDecision;com.eignex.klause.solver.search.SearchTheoryDecision){}[0]
+    open fun requestPropagation() // com.eignex.klause.solver.search/SearchContext.requestPropagation|requestPropagation(){}[0]
 }
 
 abstract interface com.eignex.klause.solver.search/SearchExecutionAccounting { // com.eignex.klause.solver.search/SearchExecutionAccounting|null[0]
@@ -18197,6 +18200,8 @@ final class com.eignex.klause.solver.search/RegisteredTheoryDecision : com.eigne
 final class com.eignex.klause.solver.search/SearchAtomRegistry { // com.eignex.klause.solver.search/SearchAtomRegistry|null[0]
     constructor <init>(kotlin/Int, kotlin/Int = ...) // com.eignex.klause.solver.search/SearchAtomRegistry.<init>|<init>(kotlin.Int;kotlin.Int){}[0]
 
+    final val booleanCount // com.eignex.klause.solver.search/SearchAtomRegistry.booleanCount|{}booleanCount[0]
+        final fun <get-booleanCount>(): kotlin/Int // com.eignex.klause.solver.search/SearchAtomRegistry.booleanCount.<get-booleanCount>|<get-booleanCount>(){}[0]
     final val sourceBooleanCount // com.eignex.klause.solver.search/SearchAtomRegistry.sourceBooleanCount|{}sourceBooleanCount[0]
         final fun <get-sourceBooleanCount>(): kotlin/Int // com.eignex.klause.solver.search/SearchAtomRegistry.sourceBooleanCount.<get-sourceBooleanCount>|<get-sourceBooleanCount>(){}[0]
 }
@@ -18447,6 +18452,8 @@ final class com.eignex.klause.solver.search/SearchSession : com.eignex.klause.so
     final var executionControls // com.eignex.klause.solver.search/SearchSession.executionControls|{}executionControls[0]
         final fun <get-executionControls>(): com.eignex.klause.solver.search/SearchExecutionControls // com.eignex.klause.solver.search/SearchSession.executionControls.<get-executionControls>|<get-executionControls>(){}[0]
 
+    final fun addLemma(com.eignex.klause.solver.search/SearchExplanation): com.eignex.klause.solver.search/ComponentResult // com.eignex.klause.solver.search/SearchSession.addLemma|addLemma(com.eignex.klause.solver.search.SearchExplanation){}[0]
+    final fun allocateBoolean(): kotlin/Int? // com.eignex.klause.solver.search/SearchSession.allocateBoolean|allocateBoolean(){}[0]
     final fun atomLiteral(com.eignex.klause.solver.search/SearchDecision): kotlin/Int? // com.eignex.klause.solver.search/SearchSession.atomLiteral|atomLiteral(com.eignex.klause.solver.search.SearchDecision){}[0]
     final fun boolValue(kotlin/Int): kotlin/Boolean? // com.eignex.klause.solver.search/SearchSession.boolValue|boolValue(kotlin.Int){}[0]
     final fun cancelled(): kotlin/Boolean // com.eignex.klause.solver.search/SearchSession.cancelled|cancelled(){}[0]
@@ -18475,6 +18482,7 @@ final class com.eignex.klause.solver.search/SearchSession : com.eignex.klause.so
     final fun reasonFor(kotlin/Int): com.eignex.klause.solver.search/SearchExplanation? // com.eignex.klause.solver.search/SearchSession.reasonFor|reasonFor(kotlin.Int){}[0]
     final fun registerAtom(com.eignex.klause.solver.search/SearchTheoryDecision, com.eignex.klause.solver.search/SearchTheoryDecision): com.eignex.klause.solver.search/SearchTheoryAtom? // com.eignex.klause.solver.search/SearchSession.registerAtom|registerAtom(com.eignex.klause.solver.search.SearchTheoryDecision;com.eignex.klause.solver.search.SearchTheoryDecision){}[0]
     final fun requestCancellationPoll() // com.eignex.klause.solver.search/SearchSession.requestCancellationPoll|requestCancellationPoll(){}[0]
+    final fun requestPropagation() // com.eignex.klause.solver.search/SearchSession.requestPropagation|requestPropagation(){}[0]
     final fun resetRootFacts() // com.eignex.klause.solver.search/SearchSession.resetRootFacts|resetRootFacts(){}[0]
     final fun restart(): com.eignex.klause.solver.search/ComponentResult // com.eignex.klause.solver.search/SearchSession.restart|restart(){}[0]
     final fun solve(kotlin/Int, com.eignex.klause.solver.search/SearchSolveParams = ..., com.eignex.klause.solver.search/SearchCandidateHints = ..., com.eignex.klause.solver.search/BooleanBranching = ..., com.eignex.klause.solver.search/SearchRunObserver = ...): com.eignex.klause.solver.search/SearchResult // com.eignex.klause.solver.search/SearchSession.solve|solve(kotlin.Int;com.eignex.klause.solver.search.SearchSolveParams;com.eignex.klause.solver.search.SearchCandidateHints;com.eignex.klause.solver.search.BooleanBranching;com.eignex.klause.solver.search.SearchRunObserver){}[0]
@@ -18833,6 +18841,35 @@ final class com.eignex.klause.theory.qflra/ExactLraAssignment { // com.eignex.kl
     final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.theory.qflra/ExactLraAssignment.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // com.eignex.klause.theory.qflra/ExactLraAssignment.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // com.eignex.klause.theory.qflra/ExactLraAssignment.toString|toString(){}[0]
+}
+
+final class com.eignex.klause.theory.qflra/IncrementalLiraComponent : com.eignex.klause.solver.search/SearchBranchProposal, com.eignex.klause.solver.search/SearchBrancher, com.eignex.klause.solver.search/SearchComponent, kotlin/AutoCloseable { // com.eignex.klause.theory.qflra/IncrementalLiraComponent|null[0]
+    constructor <init>() // com.eignex.klause.theory.qflra/IncrementalLiraComponent.<init>|<init>(){}[0]
+
+    final val branchKind // com.eignex.klause.theory.qflra/IncrementalLiraComponent.branchKind|{}branchKind[0]
+        final fun <get-branchKind>(): com.eignex.klause.solver.search/SearchBranchKind // com.eignex.klause.theory.qflra/IncrementalLiraComponent.branchKind.<get-branchKind>|<get-branchKind>(){}[0]
+    final val intVarCount // com.eignex.klause.theory.qflra/IncrementalLiraComponent.intVarCount|{}intVarCount[0]
+        final fun <get-intVarCount>(): kotlin/Int // com.eignex.klause.theory.qflra/IncrementalLiraComponent.intVarCount.<get-intVarCount>|<get-intVarCount>(){}[0]
+    final val realVarCount // com.eignex.klause.theory.qflra/IncrementalLiraComponent.realVarCount|{}realVarCount[0]
+        final fun <get-realVarCount>(): kotlin/Int // com.eignex.klause.theory.qflra/IncrementalLiraComponent.realVarCount.<get-realVarCount>|<get-realVarCount>(){}[0]
+
+    final fun addGuardedRow(kotlin/Int, kotlin.collections/List<com.eignex.klause.solver.search/SourceBoundTerm>, com.eignex.klause.ir/LinearOp, com.eignex.util.numbers/BigFraction, kotlin/Boolean = ..., kotlin/Boolean = ...): kotlin/Boolean // com.eignex.klause.theory.qflra/IncrementalLiraComponent.addGuardedRow|addGuardedRow(kotlin.Int;kotlin.collections.List<com.eignex.klause.solver.search.SourceBoundTerm>;com.eignex.klause.ir.LinearOp;com.eignex.util.numbers.BigFraction;kotlin.Boolean;kotlin.Boolean){}[0]
+    final fun addIntVariable(com.eignex.util.numbers/BigInt? = ..., com.eignex.util.numbers/BigInt? = ...): kotlin/Int // com.eignex.klause.theory.qflra/IncrementalLiraComponent.addIntVariable|addIntVariable(com.eignex.util.numbers.BigInt?;com.eignex.util.numbers.BigInt?){}[0]
+    final fun addRealVariable(com.eignex.util.numbers/BigFraction? = ..., com.eignex.util.numbers/BigFraction? = ...): kotlin/Int // com.eignex.klause.theory.qflra/IncrementalLiraComponent.addRealVariable|addRealVariable(com.eignex.util.numbers.BigFraction?;com.eignex.util.numbers.BigFraction?){}[0]
+    final fun addRow(kotlin.collections/List<com.eignex.klause.solver.search/SourceBoundTerm>, com.eignex.klause.ir/LinearOp, com.eignex.util.numbers/BigFraction, kotlin/Boolean = ...): kotlin/Boolean // com.eignex.klause.theory.qflra/IncrementalLiraComponent.addRow|addRow(kotlin.collections.List<com.eignex.klause.solver.search.SourceBoundTerm>;com.eignex.klause.ir.LinearOp;com.eignex.util.numbers.BigFraction;kotlin.Boolean){}[0]
+    final fun assert(com.eignex.klause.solver.search/SearchDecision, com.eignex.klause.solver.search/SearchContext): com.eignex.klause.solver.search/ComponentResult // com.eignex.klause.theory.qflra/IncrementalLiraComponent.assert|assert(com.eignex.klause.solver.search.SearchDecision;com.eignex.klause.solver.search.SearchContext){}[0]
+    final fun check(com.eignex.klause.solver.search/SearchContext): com.eignex.klause.solver.search/ComponentCheck // com.eignex.klause.theory.qflra/IncrementalLiraComponent.check|check(com.eignex.klause.solver.search.SearchContext){}[0]
+    final fun close() // com.eignex.klause.theory.qflra/IncrementalLiraComponent.close|close(){}[0]
+    final fun contributeModel(com.eignex.klause.solver.search/SearchModel, com.eignex.klause.solver.search/SearchContext) // com.eignex.klause.theory.qflra/IncrementalLiraComponent.contributeModel|contributeModel(com.eignex.klause.solver.search.SearchModel;com.eignex.klause.solver.search.SearchContext){}[0]
+    final fun currentIntValue(kotlin/Int): com.eignex.util.numbers/BigInt? // com.eignex.klause.theory.qflra/IncrementalLiraComponent.currentIntValue|currentIntValue(kotlin.Int){}[0]
+    final fun currentRealValue(kotlin/Int): com.eignex.util.numbers/BigFraction? // com.eignex.klause.theory.qflra/IncrementalLiraComponent.currentRealValue|currentRealValue(kotlin.Int){}[0]
+    final fun equalityLiteral(com.eignex.klause.solver.search/SearchContext, kotlin.collections/List<com.eignex.klause.solver.search/SourceBoundTerm>, com.eignex.util.numbers/BigFraction = ...): kotlin/Int? // com.eignex.klause.theory.qflra/IncrementalLiraComponent.equalityLiteral|equalityLiteral(com.eignex.klause.solver.search.SearchContext;kotlin.collections.List<com.eignex.klause.solver.search.SourceBoundTerm>;com.eignex.util.numbers.BigFraction){}[0]
+    final fun initialize(com.eignex.klause.solver.search/SearchContext): com.eignex.klause.solver.search/ComponentResult // com.eignex.klause.theory.qflra/IncrementalLiraComponent.initialize|initialize(com.eignex.klause.solver.search.SearchContext){}[0]
+    final fun nextBranch(com.eignex.klause.solver.search/SearchContext): kotlin.collections/List<com.eignex.klause.solver.search/SearchDecision>? // com.eignex.klause.theory.qflra/IncrementalLiraComponent.nextBranch|nextBranch(com.eignex.klause.solver.search.SearchContext){}[0]
+    final fun onRestart(com.eignex.klause.solver.search/SearchContext) // com.eignex.klause.theory.qflra/IncrementalLiraComponent.onRestart|onRestart(com.eignex.klause.solver.search.SearchContext){}[0]
+    final fun propagate(com.eignex.klause.solver.search/SearchContext): com.eignex.klause.solver.search/ComponentResult // com.eignex.klause.theory.qflra/IncrementalLiraComponent.propagate|propagate(com.eignex.klause.solver.search.SearchContext){}[0]
+    final fun registerInequality(com.eignex.klause.solver.search/SearchContext, kotlin.collections/List<com.eignex.klause.solver.search/SourceBoundTerm>, com.eignex.util.numbers/BigFraction, kotlin/Boolean = ...): com.eignex.klause.solver.search/SearchTheoryAtom? // com.eignex.klause.theory.qflra/IncrementalLiraComponent.registerInequality|registerInequality(com.eignex.klause.solver.search.SearchContext;kotlin.collections.List<com.eignex.klause.solver.search.SourceBoundTerm>;com.eignex.util.numbers.BigFraction;kotlin.Boolean){}[0]
+    final fun retract(kotlin/Int) // com.eignex.klause.theory.qflra/IncrementalLiraComponent.retract|retract(kotlin.Int){}[0]
 }
 
 final class com.eignex.klause.theory.qfnra/ExactNraAssignment { // com.eignex.klause.theory.qfnra/ExactNraAssignment|null[0]

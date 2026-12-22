@@ -16656,6 +16656,7 @@ public final class com/eignex/klause/solver/search/SearchAtomPremise$Unavailable
 public final class com/eignex/klause/solver/search/SearchAtomRegistry {
 	public fun <init> (II)V
 	public synthetic fun <init> (IIILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getBooleanCount ()I
 	public final fun getSourceBooleanCount ()I
 }
 
@@ -16895,6 +16896,8 @@ public final class com/eignex/klause/solver/search/SearchConflictResolver$Defaul
 }
 
 public abstract interface class com/eignex/klause/solver/search/SearchContext {
+	public fun addLemma (Lcom/eignex/klause/solver/search/SearchExplanation;)Lcom/eignex/klause/solver/search/ComponentResult;
+	public fun allocateBoolean ()Ljava/lang/Integer;
 	public fun atomLiteral (Lcom/eignex/klause/solver/search/SearchDecision;)Ljava/lang/Integer;
 	public abstract fun boolValue (I)Ljava/lang/Boolean;
 	public abstract fun cancelled ()Z
@@ -16911,15 +16914,19 @@ public abstract interface class com/eignex/klause/solver/search/SearchContext {
 	public fun publish (Lcom/eignex/klause/solver/search/SearchDecision;Lcom/eignex/klause/solver/search/SearchAtomPremise;)Lcom/eignex/klause/solver/search/ComponentResult;
 	public fun registerAtom (Lcom/eignex/klause/solver/search/SearchTheoryDecision;Lcom/eignex/klause/solver/search/SearchTheoryDecision;)Lcom/eignex/klause/solver/search/SearchTheoryAtom;
 	public abstract fun requestCancellationPoll ()V
+	public fun requestPropagation ()V
 }
 
 public final class com/eignex/klause/solver/search/SearchContext$DefaultImpls {
+	public static fun addLemma (Lcom/eignex/klause/solver/search/SearchContext;Lcom/eignex/klause/solver/search/SearchExplanation;)Lcom/eignex/klause/solver/search/ComponentResult;
+	public static fun allocateBoolean (Lcom/eignex/klause/solver/search/SearchContext;)Ljava/lang/Integer;
 	public static fun atomLiteral (Lcom/eignex/klause/solver/search/SearchContext;Lcom/eignex/klause/solver/search/SearchDecision;)Ljava/lang/Integer;
 	public static fun getExecutionControls (Lcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/SearchExecutionControls;
 	public static fun intLowerBoundPremise (Lcom/eignex/klause/solver/search/SearchContext;I)Lcom/eignex/klause/solver/search/SearchAtomPremise;
 	public static fun intUpperBoundPremise (Lcom/eignex/klause/solver/search/SearchContext;I)Lcom/eignex/klause/solver/search/SearchAtomPremise;
 	public static fun publish (Lcom/eignex/klause/solver/search/SearchContext;Lcom/eignex/klause/solver/search/SearchDecision;Lcom/eignex/klause/solver/search/SearchAtomPremise;)Lcom/eignex/klause/solver/search/ComponentResult;
 	public static fun registerAtom (Lcom/eignex/klause/solver/search/SearchContext;Lcom/eignex/klause/solver/search/SearchTheoryDecision;Lcom/eignex/klause/solver/search/SearchTheoryDecision;)Lcom/eignex/klause/solver/search/SearchTheoryAtom;
+	public static fun requestPropagation (Lcom/eignex/klause/solver/search/SearchContext;)V
 }
 
 public abstract interface class com/eignex/klause/solver/search/SearchDecision {
@@ -17619,6 +17626,8 @@ public final class com/eignex/klause/solver/search/SearchSession : com/eignex/kl
 	public synthetic fun <init> (Ljava/util/List;JLcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/solver/search/SearchLearnedDbParams;Ljava/util/List;Lcom/eignex/klause/solver/search/SearchAtomRegistry;Lcom/eignex/klause/solver/search/SearchExecutionControls;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun <init> (Ljava/util/List;JLcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/solver/search/SearchLearnedDbParams;Ljava/util/List;Lcom/eignex/klause/solver/search/SearchAtomRegistry;Lcom/eignex/klause/solver/search/SearchExecutionControls;Ljava/util/List;)V
 	public synthetic fun <init> (Ljava/util/List;JLcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/solver/search/SearchLearnedDbParams;Ljava/util/List;Lcom/eignex/klause/solver/search/SearchAtomRegistry;Lcom/eignex/klause/solver/search/SearchExecutionControls;Ljava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun addLemma (Lcom/eignex/klause/solver/search/SearchExplanation;)Lcom/eignex/klause/solver/search/ComponentResult;
+	public fun allocateBoolean ()Ljava/lang/Integer;
 	public fun atomLiteral (Lcom/eignex/klause/solver/search/SearchDecision;)Ljava/lang/Integer;
 	public fun boolValue (I)Ljava/lang/Boolean;
 	public fun cancelled ()Z
@@ -17652,6 +17661,7 @@ public final class com/eignex/klause/solver/search/SearchSession : com/eignex/kl
 	public final fun reasonFor (I)Lcom/eignex/klause/solver/search/SearchExplanation;
 	public fun registerAtom (Lcom/eignex/klause/solver/search/SearchTheoryDecision;Lcom/eignex/klause/solver/search/SearchTheoryDecision;)Lcom/eignex/klause/solver/search/SearchTheoryAtom;
 	public fun requestCancellationPoll ()V
+	public fun requestPropagation ()V
 	public final fun resetRootFacts ()V
 	public final fun restart ()Lcom/eignex/klause/solver/search/ComponentResult;
 	public final fun solve (ILcom/eignex/klause/solver/search/SearchSolveParams;Lcom/eignex/klause/solver/search/SearchCandidateHints;Lcom/eignex/klause/solver/search/BooleanBranching;Lcom/eignex/klause/solver/search/SearchRunObserver;)Lcom/eignex/klause/solver/search/SearchResult;
@@ -18178,6 +18188,38 @@ public final class com/eignex/klause/theory/qflra/ExactLraAssignment {
 	public final fun getReals ()Ljava/util/List;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/theory/qflra/IncrementalLiraComponent : com/eignex/klause/solver/search/SearchBranchProposal, com/eignex/klause/solver/search/SearchBrancher, com/eignex/klause/solver/search/SearchComponent, java/lang/AutoCloseable {
+	public fun <init> ()V
+	public final fun addGuardedRow (ILjava/util/List;Lcom/eignex/klause/ir/LinearOp;Lcom/eignex/util/numbers/BigFraction;ZZ)Z
+	public static synthetic fun addGuardedRow$default (Lcom/eignex/klause/theory/qflra/IncrementalLiraComponent;ILjava/util/List;Lcom/eignex/klause/ir/LinearOp;Lcom/eignex/util/numbers/BigFraction;ZZILjava/lang/Object;)Z
+	public final fun addIntVariable (Ljava/math/BigInteger;Ljava/math/BigInteger;)I
+	public static synthetic fun addIntVariable$default (Lcom/eignex/klause/theory/qflra/IncrementalLiraComponent;Ljava/math/BigInteger;Ljava/math/BigInteger;ILjava/lang/Object;)I
+	public final fun addRealVariable (Lcom/eignex/util/numbers/BigFraction;Lcom/eignex/util/numbers/BigFraction;)I
+	public static synthetic fun addRealVariable$default (Lcom/eignex/klause/theory/qflra/IncrementalLiraComponent;Lcom/eignex/util/numbers/BigFraction;Lcom/eignex/util/numbers/BigFraction;ILjava/lang/Object;)I
+	public final fun addRow (Ljava/util/List;Lcom/eignex/klause/ir/LinearOp;Lcom/eignex/util/numbers/BigFraction;Z)Z
+	public static synthetic fun addRow$default (Lcom/eignex/klause/theory/qflra/IncrementalLiraComponent;Ljava/util/List;Lcom/eignex/klause/ir/LinearOp;Lcom/eignex/util/numbers/BigFraction;ZILjava/lang/Object;)Z
+	public fun assert (Lcom/eignex/klause/solver/search/SearchDecision;Lcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentResult;
+	public fun check (Lcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentCheck;
+	public fun close ()V
+	public fun contributeModel (Lcom/eignex/klause/solver/search/SearchModel;Lcom/eignex/klause/solver/search/SearchContext;)V
+	public final fun currentIntValue (I)Ljava/math/BigInteger;
+	public final fun currentRealValue (I)Lcom/eignex/util/numbers/BigFraction;
+	public final fun equalityLiteral (Lcom/eignex/klause/solver/search/SearchContext;Ljava/util/List;Lcom/eignex/util/numbers/BigFraction;)Ljava/lang/Integer;
+	public static synthetic fun equalityLiteral$default (Lcom/eignex/klause/theory/qflra/IncrementalLiraComponent;Lcom/eignex/klause/solver/search/SearchContext;Ljava/util/List;Lcom/eignex/util/numbers/BigFraction;ILjava/lang/Object;)Ljava/lang/Integer;
+	public fun getBranchKind ()Lcom/eignex/klause/solver/search/SearchBranchKind;
+	public final fun getIntVarCount ()I
+	public final fun getRealVarCount ()I
+	public fun getRetainsOwnExplanations ()Z
+	public fun initialize (Lcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentResult;
+	public fun nextBranch (Lcom/eignex/klause/solver/search/SearchContext;)Ljava/util/List;
+	public fun onRestart (Lcom/eignex/klause/solver/search/SearchContext;)V
+	public fun propagate (Lcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentResult;
+	public fun reasonFor (I)Lcom/eignex/klause/solver/search/SearchExplanation;
+	public final fun registerInequality (Lcom/eignex/klause/solver/search/SearchContext;Ljava/util/List;Lcom/eignex/util/numbers/BigFraction;Z)Lcom/eignex/klause/solver/search/SearchTheoryAtom;
+	public static synthetic fun registerInequality$default (Lcom/eignex/klause/theory/qflra/IncrementalLiraComponent;Lcom/eignex/klause/solver/search/SearchContext;Ljava/util/List;Lcom/eignex/util/numbers/BigFraction;ZILjava/lang/Object;)Lcom/eignex/klause/solver/search/SearchTheoryAtom;
+	public fun retract (I)V
 }
 
 public final class com/eignex/klause/theory/qfnra/ExactNraAssignment {

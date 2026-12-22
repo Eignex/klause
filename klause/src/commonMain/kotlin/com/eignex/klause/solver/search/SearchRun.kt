@@ -25,7 +25,8 @@ class SearchRun internal constructor(
         null
     } else {
         object : SearchBranchSources {
-            override fun booleanAlternatives(): List<SearchDecision>? = booleanBranching.alternatives(session)
+            override fun booleanAlternatives(): List<SearchDecision>? =
+                booleanBranching.alternatives(session) ?: session.unassignedLemmaBranch()
             override fun componentAlternatives(kind: SearchBranchKind?): List<SearchDecision>? =
                 session.branchAlternatives(kind)
         }
@@ -322,57 +323,67 @@ class SearchRun internal constructor(
                 SearchNodeDisposition.Pause -> return SearchRunEvent.Paused
             }
             when (val alternatives = if (pendingCheck) Alternatives.Leaf else alternatives()) {
-                is Alternatives.Leaf -> when (val result = session.check().also {
-                    pendingCheck = it == ComponentCheck.Paused
-                }) {
-                    ComponentCheck.Paused -> return SearchRunEvent.Paused
-
-                    ComponentCheck.Feasible -> {
-                        params.restart.onSolution()
-                        val model = session.model().also {
-                            lastModel = it
-                            observer.onModel(it)
-                        }
-                        completeModel(model)?.let { return it }
+                is Alternatives.Leaf -> {
+                    val leaf = session.checkForRun()
+                    if (leaf === SearchSession.LeafCheckResult.Rebranch) {
+                        pendingCheck = false
+                        continue
                     }
+                    when (val result = (leaf as SearchSession.LeafCheckResult.Check).result.also {
+                        pendingCheck = it == ComponentCheck.Paused
+                    }) {
+                        ComponentCheck.Paused -> return SearchRunEvent.Paused
 
-                    is ComponentCheck.Infeasible -> {
-                        observer.onConflict(null)
-                        when (resolveExplainedConflict(result.explanation)) {
-                            LearnedOutcome.RESUMED -> {
-                                if (decisionsSinceRestart > 0 && params.restart.shouldRestart(decisionsSinceRestart)) {
-                                    restart()?.let { return it }
+                        ComponentCheck.Feasible -> {
+                            params.restart.onSolution()
+                            val model = session.model().also {
+                                lastModel = it
+                                observer.onModel(it)
+                            }
+                            completeModel(model)?.let { return it }
+                        }
+
+                        is ComponentCheck.Infeasible -> {
+                            observer.onConflict(null)
+                            when (resolveExplainedConflict(result.explanation)) {
+                                LearnedOutcome.RESUMED -> {
+                                    if (decisionsSinceRestart > 0 &&
+                                        params.restart.shouldRestart(decisionsSinceRestart)
+                                    ) {
+                                        restart()?.let { return it }
+                                    }
+                                    continue
                                 }
+
+                                LearnedOutcome.ABANDONED -> {
+                                    if (!backtrack()) return stopAfterBacktrack()
+                                    continue
+                                }
+
+                                LearnedOutcome.UNAPPLIED -> Unit
+                            }
+                            retainExplanation(result.explanation)
+                            if (decisionsSinceRestart > 0 && params.restart.shouldRestart(decisionsSinceRestart)) {
+                                restart()?.let { return it }
                                 continue
                             }
-
-                            LearnedOutcome.ABANDONED -> {
-                                if (!backtrack()) return stopAfterBacktrack()
-                                continue
+                            if (!resolveConflict() && !backtrack()) {
+                                return stopAfterBacktrack()
                             }
+                        }
 
-                            LearnedOutcome.UNAPPLIED -> Unit
+                        ComponentCheck.Indeterminate -> {
+                            val cancelledDisposition =
+                                if (session.cancelled()) lifecycle.onCancellation(session) else null
+                            if (cancelledDisposition == SearchRunDisposition.Pause) return SearchRunEvent.Paused
+                            if (cancelledDisposition != null) {
+                                rememberIndeterminate()
+                                return cancelledDisposition.toEvent(SearchComponentStop.Site.ExecutionControl)
+                                    ?: finish(SearchRunEvent.Indeterminate.Cancelled)
+                            }
+                            retainLeaf()
+                            if (!backtrack()) return stopAfterBacktrack(indeterminate = true)
                         }
-                        retainExplanation(result.explanation)
-                        if (decisionsSinceRestart > 0 && params.restart.shouldRestart(decisionsSinceRestart)) {
-                            restart()?.let { return it }
-                            continue
-                        }
-                        if (!resolveConflict() && !backtrack()) {
-                            return stopAfterBacktrack()
-                        }
-                    }
-
-                    ComponentCheck.Indeterminate -> {
-                        val cancelledDisposition = if (session.cancelled()) lifecycle.onCancellation(session) else null
-                        if (cancelledDisposition == SearchRunDisposition.Pause) return SearchRunEvent.Paused
-                        if (cancelledDisposition != null) {
-                            rememberIndeterminate()
-                            return cancelledDisposition.toEvent(SearchComponentStop.Site.ExecutionControl)
-                                ?: finish(SearchRunEvent.Indeterminate.Cancelled)
-                        }
-                        retainLeaf()
-                        if (!backtrack()) return stopAfterBacktrack(indeterminate = true)
                     }
                 }
 
@@ -489,7 +500,7 @@ class SearchRun internal constructor(
 
     private fun alternatives(): Alternatives {
         val decisions = if (branchSources == null) {
-            booleanBranching.alternatives(session) ?: session.branchAlternatives()
+            booleanBranching.alternatives(session) ?: session.unassignedLemmaBranch() ?: session.branchAlternatives()
         } else {
             branchSelection.alternatives(branchSources)
         }

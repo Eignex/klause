@@ -3,6 +3,8 @@ package com.eignex.klause.solver.search
 import com.eignex.klause.solver.result.OpenTheoryClauseStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.SharingMemoryObservation
+import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.IntHashSet
 
 /**
  * Shared trailed coordination for finite-domain and theory components. Finite CP participates through a
@@ -70,6 +72,8 @@ class SearchSession(
     )
     internal fun retainedLearningPosition(): Any = learningMemoryPosition()
     private var selfPublicationsPending = false
+    private var inLeafCheck = false
+    private var leafStateChanged = false
     private var activeComponent: SearchComponent? = null
     private var conflictResolver: SearchConflictResolver? = null
     private var conflictOwner: SearchComponent? = null
@@ -99,7 +103,57 @@ class SearchSession(
     override fun boolValue(variable: Int): Boolean? = trail.boolValue(variable)
 
     override fun registerAtom(positive: SearchTheoryDecision, negative: SearchTheoryDecision): SearchTheoryAtom? =
-        if (cancelled()) null else atoms?.register(positive, negative)
+        if (cancelled()) null else atoms?.register(positive, negative, ::admitDynamicAllocation)
+
+    override fun allocateBoolean(): Int? = if (cancelled()) null else atoms?.allocateBoolean(::admitDynamicAllocation)
+
+    private fun admitDynamicAllocation(): Boolean {
+        executionControls.cancellation.charge(DYNAMIC_ATOM_ALLOCATION_WORK)
+        return !cancelled()
+    }
+
+    override fun addLemma(lemma: SearchExplanation): ComponentResult {
+        checkBindingCurrent()
+        if (cancelled()) return ComponentResult.Indeterminate
+        val raw = lemma.literals
+        val seen = IntHashSet(raw.size)
+        val normalized = IntArrayList(raw.size)
+        for (literal in raw) {
+            if (!acceptsLiteral(literal)) return ComponentResult.Indeterminate
+            if (seen.contains(literal xor 1)) return ComponentResult.Consistent
+            if (seen.add(literal)) normalized.add(literal)
+        }
+        val clause = normalized.toIntArray()
+        if (clause.isEmpty()) return ComponentResult.Conflict(SearchExplanation(IntArray(0)))
+        val previous = activeComponent
+        activeComponent = null
+        val result = try {
+            learning.addLemma(clause, this)
+        } finally {
+            activeComponent = previous
+        }
+        if (inLeafCheck && result is ComponentResult.Consistent && !clause.any(::isTrueLiteral)) {
+            leafStateChanged = true
+        }
+        return result
+    }
+
+    override fun requestPropagation() {
+        selfPublicationsPending = true
+        if (inLeafCheck) leafStateChanged = true
+    }
+
+    internal fun unassignedLemmaBranch(): List<SearchDecision>? {
+        val literal = learning.unassignedPermanentLiteral(this)
+        if (literal < 0) return null
+        val positive = atoms?.assertion(literal)
+        val negative = atoms?.assertion(literal xor 1)
+        return if (positive != null && negative != null) {
+            listOf(SearchDecision.Theory(positive), SearchDecision.Theory(negative))
+        } else {
+            listOf(SearchDecision.Bool(literal), SearchDecision.Bool(literal xor 1))
+        }
+    }
 
     override fun atomLiteral(decision: SearchDecision): Int? = if (atoms == null) {
         (decision as? SearchDecision.Bool)?.literal
@@ -204,6 +258,7 @@ class SearchSession(
             value -> ComponentResult.Consistent
 
             UNASSIGNED -> {
+                if (inLeafCheck) leafStateChanged = true
                 assignBool(variable, value, if (publishedTheory) activeComponent else null)
                 if (reason != null) {
                     trail.retainReason(variable, reason)
@@ -423,7 +478,7 @@ class SearchSession(
         if (decisionLevel == this.decisionLevel) return
         if (bindingTop > 0 && decisionLevel < bindingTop) bindingStale = true
         trail.retractTo(decisionLevel, if (learning.hasReasons) learnedUnassignments else unassignListener)
-        learning.onRetraction(trail.boolTrail.size)
+        learning.onRetraction(trail.boolTrail.size, decisionLevel)
         singleComponent?.retract(decisionLevel) ?: components.forEach { it.retract(decisionLevel) }
     }
 
@@ -468,25 +523,65 @@ class SearchSession(
         }
     }
 
+    internal sealed interface LeafCheckResult {
+        data class Check(val result: ComponentCheck) : LeafCheckResult
+        data object Rebranch : LeafCheckResult
+    }
+
     /** Complete the candidate leaf, preserving unknown rather than treating it as infeasible. */
     fun check(): ComponentCheck {
-        conflictResolver = null
-        conflictOwner = null
-        for (component in components) {
-            when (val result = component.check(this)) {
-                ComponentCheck.Feasible -> Unit
-
-                is ComponentCheck.Infeasible -> return result
-
-                ComponentCheck.Paused -> return result
-
-                ComponentCheck.Indeterminate -> {
-                    reportRepresentationDecline()
-                    return result
+        while (true) {
+            when (val outcome = checkForRun()) {
+                is LeafCheckResult.Check -> return outcome.result
+                LeafCheckResult.Rebranch -> {
+                    if (learning.unassignedPermanentLiteral(this) >= 0) return ComponentCheck.Indeterminate
                 }
             }
         }
-        return ComponentCheck.Feasible
+    }
+
+    internal fun checkForRun(): LeafCheckResult {
+        conflictResolver = null
+        conflictOwner = null
+        inLeafCheck = true
+        leafStateChanged = false
+        try {
+            for (component in components) {
+                activeComponent = component
+                val result = try {
+                    component.check(this)
+                } finally {
+                    activeComponent = null
+                }
+                when (result) {
+                    ComponentCheck.Feasible -> {
+                        if (leafStateChanged) {
+                            inLeafCheck = false
+                            return when (val propagated = propagate()) {
+                                ComponentResult.Consistent -> LeafCheckResult.Rebranch
+                                is ComponentResult.Conflict -> LeafCheckResult.Check(
+                                    ComponentCheck.Infeasible(propagated.explanation),
+                                )
+                                ComponentResult.Indeterminate -> LeafCheckResult.Check(ComponentCheck.Indeterminate)
+                            }
+                        }
+                    }
+
+                    is ComponentCheck.Infeasible -> return LeafCheckResult.Check(result)
+
+                    ComponentCheck.Paused -> return LeafCheckResult.Check(result)
+
+                    ComponentCheck.Indeterminate -> {
+                        reportRepresentationDecline()
+                        return LeafCheckResult.Check(result)
+                    }
+                }
+            }
+        } finally {
+            inLeafCheck = false
+        }
+        if (learning.unassignedPermanentLiteral(this) >= 0) return LeafCheckResult.Rebranch
+        return LeafCheckResult.Check(ComponentCheck.Feasible)
     }
 
     internal fun conflictResolution(): SearchConflictResolution? {
@@ -1052,5 +1147,6 @@ class SearchSession(
         const val UNASSIGNED = -1
         const val FALSE = 0
         const val TRUE = 1
+        const val DYNAMIC_ATOM_ALLOCATION_WORK = 16L
     }
 }

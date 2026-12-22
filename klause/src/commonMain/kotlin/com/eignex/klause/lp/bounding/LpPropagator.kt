@@ -30,6 +30,7 @@ import com.eignex.klause.lp.engine.LpScopedSolver
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpSolveMetrics
 import com.eignex.klause.lp.engine.LpSolver
+import com.eignex.klause.lp.engine.LpStructuralColumn
 import com.eignex.klause.lp.engine.reportLpPreparation
 import com.eignex.klause.lp.engine.strongerThan
 import com.eignex.klause.lp.relaxation.LpCutEdit
@@ -399,6 +400,11 @@ internal class LpPropagator(
     }
 
     fun append(row: LpScopedRow, scoped: Boolean): Boolean = owner?.append(row, scoped) == true
+    fun append(
+        columns: List<LpStructuralColumn>,
+        rows: List<LpScopedRow> = emptyList(),
+        scoped: Boolean = false,
+    ): Boolean = owner?.append(columns, rows, scoped) == true
     fun deactivate(row: Long): Boolean = owner?.deactivate(row) == true
 
     fun compact(

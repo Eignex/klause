@@ -566,4 +566,47 @@ class SearchAtomRegistryTest {
             else -> null
         }
     }
+
+    @Test
+    fun `allocateBoolean should reserve unique variables alongside registered theory atoms`() {
+        val registry = SearchAtomRegistry(sourceBooleanCount = 2, maxAtoms = 3)
+        val session = SearchSession(emptyList(), atoms = registry)
+
+        val aux0 = assertNotNull(session.allocateBoolean())
+        val atom = assertNotNull(session.registerAtom(Symbol("p"), Symbol("not p")))
+        val aux1 = assertNotNull(session.allocateBoolean())
+
+        assertEquals(2, aux0)
+        assertEquals(3, atom.positive.literal ushr 1)
+        assertEquals(4, aux1)
+        assertEquals(5, registry.booleanCount)
+        assertNull(session.allocateBoolean())
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(aux0 shl 1)))
+        assertEquals(true, session.boolValue(aux0))
+    }
+
+    @Test
+    fun `default registry should grow past 4096 atoms and bound allocation by caller work allowance`() {
+        val registry = SearchAtomRegistry(sourceBooleanCount = 0)
+        val session = SearchSession(emptyList(), atoms = registry)
+        repeat(4100) {
+            assertNotNull(session.allocateBoolean())
+        }
+        assertEquals(4100, registry.booleanCount)
+
+        var spent = 0L
+        val control = ExecutionControl(
+            cancellationPredicate = { spent >= 32L },
+            accounting = com.eignex.klause.util.WorkMeter { spent += it },
+        )
+        val bounded = SearchSession(
+            emptyList(),
+            cancellation = control,
+            atoms = SearchAtomRegistry(sourceBooleanCount = 0),
+            executionControls = SearchExecutionControlAdapter(control),
+        )
+        assertNotNull(bounded.allocateBoolean())
+        assertNull(bounded.allocateBoolean())
+        assertTrue(spent >= 32L)
+    }
 }

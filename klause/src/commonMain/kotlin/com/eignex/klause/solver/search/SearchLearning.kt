@@ -46,6 +46,8 @@ internal class SearchLearning(
     private var memoryBoundary = -1
     private var memoryEpoch = 0L
     private var memoryDropped = false
+    private class DeferredWatchRecheck(val level: Int, val row: SharedLearnedStore.Row)
+    private val deferredWatchRechecks = ArrayList<DeferredWatchRecheck>()
 
     private fun chargeOrdinary(work: Long) {
         chargeWork(work)
@@ -107,9 +109,22 @@ internal class SearchLearning(
         }
     }
 
-    fun onRetraction(trailSize: Int) {
+    fun onRetraction(trailSize: Int, decisionLevel: Int) {
         if (propagatedTrail > trailSize) propagatedTrail = trailSize
         unitsPending = learned.unitCount > 0
+        if (deferredWatchRechecks.isNotEmpty()) {
+            var write = 0
+            for (index in deferredWatchRechecks.indices) {
+                val entry = deferredWatchRechecks[index]
+                if (entry.row.retired) continue
+                if (entry.level > decisionLevel) {
+                    queueRecheck(entry.row)
+                } else {
+                    deferredWatchRechecks[write++] = entry
+                }
+            }
+            while (deferredWatchRechecks.size > write) deferredWatchRechecks.removeAt(deferredWatchRechecks.lastIndex)
+        }
     }
 
     fun onRootReset() {
@@ -120,6 +135,7 @@ internal class SearchLearning(
             queueRecheck(row)
         }
         reasons = LearnedIndex()
+        deferredWatchRechecks.clear()
         ownershipRevision++
         mutationEpoch++
         propagatedTrail = 0
@@ -149,12 +165,13 @@ internal class SearchLearning(
         recheckCount = 0
         propagatedTrail = 0
         unitsPending = false
+        deferredWatchRechecks.clear()
         capActive = false
         memoryActive = false
     }
 
     private fun protected(row: SharedLearnedStore.Row): Boolean =
-        !row.retired && (row.literals?.size == 1 || row.lbd <= learnedDb.glueLbd ||
+        !row.retired && (row.permanent || row.literals?.size == 1 || row.lbd <= learnedDb.glueLbd ||
             row.reasonCount > 0 || row.stages and 4 != 0)
 
     internal fun retainedMemory(sample: SharingMemoryObservation) {
@@ -258,14 +275,17 @@ internal class SearchLearning(
         learned.finishRetirement(budget)
         var row = learned.next(start - 1L)
         while (row != null) {
-            check(row.reasonCount == 0)
-            if (row.stages and 4 != 0) unlinkAttach(row)
-            removeRecheck(row)
-            learned.retireScoped(row, budget)
-            learned.finishRetirement(budget)
-            lifecycle.note(LearnedKind.Clause, LearnedStage.Retired)
-            ownershipRevision++
-            row = learned.next(row.index.toLong())
+            val nextIndex = row.index.toLong()
+            if (!row.permanent) {
+                check(row.reasonCount == 0)
+                if (row.stages and 4 != 0) unlinkAttach(row)
+                removeRecheck(row)
+                learned.retireScoped(row, budget)
+                learned.finishRetirement(budget)
+                lifecycle.note(LearnedKind.Clause, LearnedStage.Retired)
+                ownershipRevision++
+            }
+            row = learned.next(nextIndex)
         }
         mutationEpoch++
         unitsPending = learned.unitCount > 0
@@ -318,6 +338,42 @@ internal class SearchLearning(
         mutationEpoch++
     }
 
+    fun addLemma(literals: IntArray, host: ClauseWatchHost): ComponentResult {
+        lifecycle.note(LearnedKind.Clause, LearnedStage.Constructed)
+        if (literals.isEmpty()) return ComponentResult.Conflict(SearchExplanation(IntArray(0)))
+        val levels = IntHashSet(literals.size)
+        for (literal in literals) {
+            chargeOrdinary(1L)
+            levels.add(host.levelOf(literal))
+        }
+        chargeOrdinary(literals.size.toLong() + 32L)
+        val added = learned.addPermanent(literals.copyOf(), levels.size)
+            ?: return ComponentResult.Conflict(SearchExplanation(IntArray(0)))
+        val row = added.first
+        if (added.second) {
+            lifecycle.note(LearnedKind.Clause, LearnedStage.Admitted)
+            learnedClauses++
+            if (row.lbd <= GLUE_LBD) glueClauses++
+            peakLearnedClauses = maxOf(peakLearnedClauses, size.toLong())
+        } else if (row.stages and 4 != 0) {
+            unlinkAttach(row)
+        }
+        if (row.stages and 8 == 0) {
+            chargeOrdinary(16L)
+            row.stages = row.stages or 8
+            lifecycle.note(LearnedKind.Clause, LearnedStage.Asserted)
+        }
+        val result = if (row.attached) learned.recheck(row, host) else learned.attach(row, host)
+        val recheckLevel = learned.watchRecheckLevel(row, host)
+        if (recheckLevel > 0) deferredWatchRechecks.add(DeferredWatchRecheck(recheckLevel, row))
+        ownershipRevision++
+        mutationEpoch++
+        return result
+    }
+
+    fun unassignedPermanentLiteral(host: ClauseWatchHost): Int =
+        if (!learned.hasPermanent) -1 else learned.unassignedPermanentLiteral(host)
+
     fun propagate(host: ClauseWatchHost, boolTrail: IntArrayList): ComponentResult {
         while (firstAttach != null) {
             val row = checkNotNull(firstAttach)
@@ -328,6 +384,8 @@ internal class SearchLearning(
             }
             val result = if (row.attached) learned.recheck(row, host) else learned.attach(row, host)
             if (result is ComponentResult.Indeterminate) return result
+            val recheckLevel = learned.watchRecheckLevel(row, host)
+            if (recheckLevel > 0) deferredWatchRechecks.add(DeferredWatchRecheck(recheckLevel, row))
             chargeOrdinary(16L)
             firstAttach = row.attachNext
             firstAttach?.attachPrevious = null
