@@ -32,10 +32,11 @@ permissions:
 env:
   GITHUB_TOKEN: ${{ github.token }}
 
-# A newer push supersedes any in-flight run for the same ref.
+# A newer push supersedes any in-flight run for the same ref. Runs on main finish, because only they save the
+# Gradle caches that pull requests restore; the newest push waits.
 concurrency:
   group: build-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   test:
@@ -60,7 +61,8 @@ jobs:
       # (linuxArm64, macosArm64) are opt-in via -Ptargets.full and build on release.
 
       # Lint runs separately, so -Plint=false keeps detekt and KDoc checks out of this job.
-      # Native tests have their own job because Kover instruments JVM tests.
+      # Native tests have their own job because Kover instruments JVM tests. The lint job checks the ABI, which
+      # needs a native compilation.
       - name: Verify lab SDK caching and retry policy
         run: bash klause-bench/scripts/run-verified-gradle.sh -p buildSrc test
 
@@ -68,7 +70,7 @@ jobs:
         run: bash klause-bench/scripts/run-verified-gradle.sh --retry-buildsrc-metadata -Ptargets.full :klause:compileCommonMainKotlinMetadata
 
       - name: Run JVM tests with coverage
-        run: bash klause-bench/scripts/run-verified-gradle.sh --retry-buildsrc-metadata -Plint=false check -x :klause:linuxX64Test -x :klause-cli:linuxX64Test koverXmlReport :klause-cli:installJvmDist :klause:stageLpProfileJvm
+        run: bash klause-bench/scripts/run-verified-gradle.sh --retry-buildsrc-metadata -Plint=false check -x :klause:linuxX64Test -x :klause-cli:linuxX64Test -x :klause:checkKotlinAbi koverXmlReport :klause-cli:installJvmDist :klause:stageLpProfileJvm
 
       - name: Start the installed JVM CLI
         run: klause-cli/build/install/klause-cli-jvm/bin/klause-cli --version
@@ -85,7 +87,6 @@ jobs:
           path: |
             **/build/reports/tests/
             **/build/test-results/
-            klause/build/kotlin/abi/
           if-no-files-found: ignore
 
       - name: Upload results to Codecov (main only)
@@ -138,7 +139,8 @@ jobs:
           ) > native-diagnostics/watchdog.log 2>&1 &
           # Leave time for Gradle to flush partial reports and for the artifact upload.
           # The runner signals timeout directly so cancellation reaches Gradle's process group.
-          exec timeout --signal=INT --kill-after=60s 30m bash klause/scripts/native-ci.sh :klause:linuxX64Test > >(tee native-diagnostics/gradle.log) 2>&1
+          # Pull requests skip the release links, so the CLI and LP profile compile for native here.
+          exec timeout --signal=INT --kill-after=60s 30m bash klause/scripts/native-ci.sh :klause-cli:compileKotlinLinuxX64 :klause:compileLpProfileKotlinLinuxX64 :klause:linuxX64Test > >(tee native-diagnostics/gradle.log) 2>&1
 
       - name: Upload native test reports
         if: always()
@@ -151,38 +153,16 @@ jobs:
             **/build/test-results/
           if-no-files-found: ignore
 
-  # Release links are the slowest native tasks, so each executable links in its own job beside the tests.
+  # Pull requests that touch the build or native-only sources trigger this workflow themselves.
   native-link:
-    name: Link Linux native ${{ matrix.executable }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - executable: CLI
-            task: :klause-cli:linkReleaseExecutableLinuxX64
-            smoke: klause-cli/build/bin/linuxX64/releaseExecutable/klause-cli.kexe --version
-          - executable: LP profile
-            task: :klause:linkLpProfileReleaseExecutableLinuxX64
-            smoke: ''
-
-    steps:
-      - *checkout
-      - *setup-build
-
-      - name: Link the release executable
-        timeout-minutes: 35
-        env:
-          NATIVE_CACHE_OPTION: ${{ inputs.native-cold-build && '--no-build-cache' || '--build-cache' }}
-          TASK: ${{ matrix.task }}
-        run: bash klause/scripts/native-ci.sh "$TASK"
-
-      - name: Start the executable
-        if: matrix.smoke != ''
-        env:
-          SMOKE: ${{ matrix.smoke }}
-        run: $SMOKE
+    name: Link Linux native
+    if: github.event_name != 'pull_request'
+    uses: ./.github/workflows/native-link.yml
+    with:
+      ref: ${{ inputs.ref }}
+      native-cold-build: ${{ inputs.native-cold-build || false }}
+    secrets:
+      GRADLE_ENCRYPTION_KEY: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
 
   # Detekt and Dokka link validation run in parallel with tests.
   lint:
@@ -195,7 +175,15 @@ jobs:
       - *setup-build
 
       - name: Run linter
-        run: ./gradlew lintDocs checkKdoc checkNativeSafeTestNames
+        run: ./gradlew lintDocs checkKdoc checkNativeSafeTestNames :klause:checkKotlinAbi
+
+      - name: Upload the ABI dump
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: abi-dump
+          path: klause/build/kotlin/abi/
+          if-no-files-found: ignore
 
       - name: Test snapshot publication verification
         run: |

@@ -1,0 +1,81 @@
+name: native-link
+
+# Release links are the slowest native tasks. The build workflow calls this one outside pull requests; a pull
+# request links only when it touches the build or native-only sources.
+on:
+  pull_request:
+    paths:
+      - '**/*.gradle.kts'
+      - '**/gradle.properties'
+      - 'gradle/**'
+      - 'buildSrc/**'
+      - '**/src/native*/**'
+      - '**/src/linux*/**'
+      - 'klause-bench/src/lpProfile*/**'
+      - 'klause/scripts/native-ci.sh'
+      - '.github/actions/setup-build/**'
+      - '.github/scripts/maven-central-mirror.init.gradle.kts'
+      - '.github/workflows/build.yml'
+      - '.github/workflows/native-link.yml'
+  workflow_call:
+    inputs:
+      ref:
+        type: string
+        default: ''
+      native-cold-build:
+        type: boolean
+        default: false
+    secrets:
+      GRADLE_ENCRYPTION_KEY:
+        required: false
+
+permissions:
+  contents: read
+
+env:
+  GITHUB_TOKEN: ${{ github.token }}
+
+# The group differs from the caller's, which would otherwise wait on itself.
+concurrency:
+  group: native-link-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  link:
+    name: Link Linux native ${{ matrix.executable }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - executable: CLI
+            task: :klause-cli:linkReleaseExecutableLinuxX64
+            smoke: klause-cli/build/bin/linuxX64/releaseExecutable/klause-cli.kexe --version
+          - executable: LP profile
+            task: :klause:linkLpProfileReleaseExecutableLinuxX64
+            smoke: ''
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.ref || github.sha }}
+      - name: Set up build
+        uses: ./.github/actions/setup-build
+        with:
+          cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
+
+      - name: Link the release executable
+        timeout-minutes: 35
+        env:
+          NATIVE_CACHE_OPTION: ${{ inputs.native-cold-build && '--no-build-cache' || '--build-cache' }}
+          TASK: ${{ matrix.task }}
+        run: bash klause/scripts/native-ci.sh "$TASK"
+
+      - name: Start the executable
+        if: matrix.smoke != ''
+        env:
+          SMOKE: ${{ matrix.smoke }}
+        run: $SMOKE
