@@ -1,5 +1,6 @@
-package com.eignex.klause.theory.smt
+package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.solver.search.AssembledSearchModel
 import com.eignex.klause.solver.search.AssumptionSearchResult
@@ -12,6 +13,7 @@ import com.eignex.klause.solver.search.SearchBrancher
 import com.eignex.klause.solver.search.SearchComponent
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
+import com.eignex.klause.solver.search.SearchDecisionBudget
 import com.eignex.klause.solver.search.SearchExplanation
 import com.eignex.klause.solver.search.SearchIntValue
 import com.eignex.klause.solver.search.SearchRealValue
@@ -61,7 +63,9 @@ class SmtTermSession(
 
     private val combinedControl = ExecutionControl(
         cancellationPredicate = {
-            cancellation() || queryStop() || (queryWorkLimit > 0L && queryWorkUsed >= queryWorkLimit)
+            cancellation() ||
+                queryStop() ||
+                (queryWorkLimit > 0L && queryWorkUsed >= queryWorkLimit)
         },
         accounting = WorkMeter { units ->
             cancellation.charge(units)
@@ -613,6 +617,8 @@ class SmtTermSession(
      * @param queryCancellation Optional per-query cancellation control combined with the session control.
      * @param maxDecisions Optional per-query decision budget (`Long.MAX_VALUE` for unlimited).
      * @param workLimit Optional deterministic per-query work limit (`0L` for unlimited).
+     * @param minimizeCore Whether to minimize the extracted assumption core on unsatisfiability.
+     * @param nodeBudget Optional shared or per-query [NodeBudget] charging each search decision.
      */
     fun checkSat(
         assumptions: List<SmtTerm> = emptyList(),
@@ -620,6 +626,7 @@ class SmtTermSession(
         maxDecisions: Long = Long.MAX_VALUE,
         workLimit: Long = 0L,
         minimizeCore: Boolean = true,
+        nodeBudget: NodeBudget? = null,
     ): SmtTermCheckResult {
         checkOpen()
         for (assumption in assumptions) {
@@ -657,11 +664,21 @@ class SmtTermSession(
                 }
             }
 
+            val decisionBudget = nodeBudget?.let { budget ->
+                SearchDecisionBudget {
+                    val available = !budget.allowance.exhausted()
+                    budget.allowance.spend()
+                    available
+                }
+            } ?: SearchDecisionBudget.Unlimited
+            val effectiveMaxDecisions = minOf(maxDecisions, nodeBudget?.decisionsLeft() ?: Long.MAX_VALUE)
+
             val result = search.solveWithAssumptions(
                 assumptions = activeLits.toIntArray(),
                 numBoolVars = 0,
-                params = SearchSolveParams(maxDecisions = maxDecisions),
+                params = SearchSolveParams(maxDecisions = effectiveMaxDecisions),
                 observer = observer,
+                decisionBudget = decisionBudget,
             )
             return when (result) {
                 is AssumptionSearchResult.Satisfied -> {
@@ -674,7 +691,8 @@ class SmtTermSession(
                         minimizeAssumptionCore(
                             initialCore = result.unsatCore,
                             scopeActivationLits = scopeActivationSet(scopes),
-                            maxDecisions = maxDecisions,
+                            maxDecisions = effectiveMaxDecisions,
+                            decisionBudget = decisionBudget,
                         )
                     } else {
                         result.unsatCore
@@ -698,6 +716,7 @@ class SmtTermSession(
 
                 AssumptionSearchResult.Indeterminate -> {
                     val reason = when {
+                        nodeBudget?.exhausted() == true || search.decisionBudgetExhausted() -> "node limit"
                         cancellation() || queryStop() -> "interrupted"
                         workLimit > 0L && queryWorkUsed >= workLimit -> "resource limit"
                         else -> "incomplete"
@@ -735,6 +754,7 @@ class SmtTermSession(
         initialCore: IntArray,
         scopeActivationLits: IntHashSet,
         maxDecisions: Long,
+        decisionBudget: SearchDecisionBudget,
     ): IntArray {
         val current = ArrayList<Int>(initialCore.size)
         for (lit in initialCore) current.add(lit)
@@ -758,6 +778,7 @@ class SmtTermSession(
                 assumptions = probe,
                 numBoolVars = 0,
                 params = SearchSolveParams(maxDecisions = maxDecisions),
+                decisionBudget = decisionBudget,
             )
             if (verdict is AssumptionSearchResult.Unsatisfiable) {
                 val kept = IntHashSet()

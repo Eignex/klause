@@ -2,6 +2,7 @@ package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.lowering.PolynomialSourceInterrupted
 import com.eignex.klause.lowering.PolynomialSourceRepresentationDeclined
+import com.eignex.klause.solver.pipeline.SmtIncrementalQueryControls
 import com.eignex.klause.util.ExecutionControl
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -52,6 +53,7 @@ class SmtLibSession private constructor(
     private val authors: String,
     private val validate: (List<SExpr>, ExecutionControl) -> Unit,
     private val incremental: SmtLibIncrementalBackend?,
+    private val incrementalQueryControls: (() -> SmtIncrementalQueryControls)?,
     private val onIncrementalResult: ((SmtSessionResult) -> Unit)?,
     private val solve: (List<SExpr.SList>) -> SmtSessionResult,
 ) : AutoCloseable {
@@ -67,7 +69,7 @@ class SmtLibSession private constructor(
         version: String = "unknown",
         authors: String = "Eignex",
         validate: (List<SExpr>, ExecutionControl) -> Unit = defaultSessionValidate,
-    ) : this(respond, cancellation, diagnostic, openAppend, version, authors, validate, null, null, { commands ->
+    ) : this(respond, cancellation, diagnostic, openAppend, version, authors, validate, null, null, null, { commands ->
         solve(commands.joinToString("\n") { it.smtText() })
     })
 
@@ -432,6 +434,7 @@ class SmtLibSession private constructor(
                 target.entries += prepared.definitions.map { Entry(it, global, named = true) }
             }
             val incrementalOutcome = if (incremental != null && objectiveSource == null && isDefaultValidator()) {
+                val controls = incrementalQueryControls?.invoke() ?: SmtIncrementalQueryControls()
                 incremental.checkSat(
                     assumptions = prepared?.terms.orEmpty(),
                     extraDefinitions = prepared?.definitions.orEmpty(),
@@ -439,6 +442,7 @@ class SmtLibSession private constructor(
                     sourceCommands = commands(),
                     reproducibleResourceLimit = reproducibleResourceLimit,
                     minimizeCore = enabled(":produce-unsat-cores") || enabled(":produce-unsat-assumptions"),
+                    controls = controls,
                 )
             } else {
                 null
@@ -723,15 +727,16 @@ class SmtLibSession private constructor(
             version: String = "unknown",
             authors: String = "Eignex",
         ): SmtLibSession = SmtLibSession(
-            respond, cancellation, diagnostic, openAppend, version, authors, defaultSessionValidate, null, null,
+            respond, cancellation, diagnostic, openAppend, version, authors, defaultSessionValidate, null, null, null,
         ) { commands ->
             solveSmtRecursiveCommands(commands, { solve(SmtSessionSnapshot(it)) }, cancellation)
         }
 
         /**
-         * Run commands incrementally on a persistent [com.eignex.klause.theory.smt.SmtTermSession]
-         * for supported ground EUF, linear arithmetic, and extensional array scripts, falling back
-         * to [fallbackSolve] for unsupported logics, optimization, nonlinear, or recursive scripts.
+         * Run commands incrementally on a persistent [com.eignex.klause.solver.pipeline.SmtTermSession]
+         * via the solver pipeline for supported ground EUF, linear arithmetic, and extensional array
+         * scripts, falling back to [fallbackSolve] for unsupported logics, optimization, nonlinear,
+         * or recursive scripts.
          */
         fun forIncremental(
             fallbackSolve: (SmtSessionSnapshot) -> SmtSessionResult,
@@ -743,6 +748,7 @@ class SmtLibSession private constructor(
             },
             version: String = "unknown",
             authors: String = "Eignex",
+            queryControls: (() -> SmtIncrementalQueryControls)? = null,
             onIncrementalResult: ((SmtSessionResult) -> Unit)? = null,
         ): SmtLibSession = SmtLibSession(
             respond,
@@ -753,6 +759,7 @@ class SmtLibSession private constructor(
             authors,
             defaultSessionValidate,
             SmtLibIncrementalBackend(cancellation),
+            queryControls,
             onIncrementalResult,
         ) { commands ->
             solveSmtRecursiveCommands(commands, { fallbackSolve(SmtSessionSnapshot(it)) }, cancellation)

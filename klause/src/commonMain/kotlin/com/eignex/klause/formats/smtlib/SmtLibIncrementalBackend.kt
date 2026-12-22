@@ -1,12 +1,15 @@
 package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.arithmetic.real.ExactRealValue
-import com.eignex.klause.theory.smt.SmtFunctionSymbol
-import com.eignex.klause.theory.smt.SmtTerm
-import com.eignex.klause.theory.smt.SmtTermCheckResult
-import com.eignex.klause.theory.smt.SmtTermModel
-import com.eignex.klause.theory.smt.SmtTermSession
-import com.eignex.klause.theory.smt.SmtTermSort
+import com.eignex.klause.solver.pipeline.SmtArraySelectEntry
+import com.eignex.klause.solver.pipeline.SmtArrayStoreEntry
+import com.eignex.klause.solver.pipeline.SmtFunctionSymbol
+import com.eignex.klause.solver.pipeline.SmtIncrementalQueryControls
+import com.eignex.klause.solver.pipeline.SmtTerm
+import com.eignex.klause.solver.pipeline.SmtTermCheckResult
+import com.eignex.klause.solver.pipeline.SmtTermModel
+import com.eignex.klause.solver.pipeline.SmtTermSession
+import com.eignex.klause.solver.pipeline.SmtTermSort
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
@@ -228,6 +231,7 @@ internal class SmtLibIncrementalBackend(
         sourceCommands: List<SExpr.SList>,
         reproducibleResourceLimit: Long,
         minimizeCore: Boolean,
+        controls: SmtIncrementalQueryControls,
     ): IncrementalCheckOutcome? {
         if (!isActive()) return null
         val targetFrame = if (globalDefinitions) frames.first() else frames.last()
@@ -261,13 +265,24 @@ internal class SmtLibIncrementalBackend(
             return null
         }
 
-        val maxDecisions = if (reproducibleResourceLimit > 0L) reproducibleResourceLimit else Long.MAX_VALUE
+        val workLimit = when {
+            reproducibleResourceLimit > 0L && controls.workLimit > 0L ->
+                minOf(reproducibleResourceLimit, controls.workLimit)
+            reproducibleResourceLimit > 0L -> reproducibleResourceLimit
+            else -> controls.workLimit
+        }
+        val maxDecisions = if (reproducibleResourceLimit > 0L) {
+            minOf(reproducibleResourceLimit, controls.maxDecisions)
+        } else {
+            controls.maxDecisions
+        }
         val verdict = termSession.checkSat(
             assumptions = assumptionTerms,
-            queryCancellation = cancellation,
+            queryCancellation = controls.cancellation,
             maxDecisions = maxDecisions,
-            workLimit = reproducibleResourceLimit,
+            workLimit = workLimit,
             minimizeCore = minimizeCore,
+            nodeBudget = controls.nodeBudget,
         )
         val stats = listOf(
             "learned-clauses" to termSession.learnedClauseCount.toString(),
@@ -718,12 +733,12 @@ internal class SmtLibIncrementalBackend(
         lateinit var valueOfTerm: (SmtTerm, SmtSort) -> SmtValue
 
         // Index array selects and stores by equivalence-class representative for extensional model synthesis.
-        val selectsByArrayRep = HashMap<Int, ArrayList<com.eignex.klause.theory.smt.SmtArraySelectEntry>>()
+        val selectsByArrayRep = HashMap<Int, ArrayList<SmtArraySelectEntry>>()
         for (sel in termModel.arraySelects) {
             val rep = termModel.representative(sel.array)
             if (rep >= 0) selectsByArrayRep.getOrPut(rep) { ArrayList() }.add(sel)
         }
-        val storeByResultRep = HashMap<Int, com.eignex.klause.theory.smt.SmtArrayStoreEntry>()
+        val storeByResultRep = HashMap<Int, SmtArrayStoreEntry>()
         for (st in termModel.arrayStores) {
             val rep = termModel.representative(st.result)
             val baseRep = termModel.representative(st.base)

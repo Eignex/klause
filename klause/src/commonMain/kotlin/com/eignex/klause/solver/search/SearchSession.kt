@@ -778,6 +778,7 @@ class SearchSession(
         candidateHints: SearchCandidateHints = SearchCandidateHints.None,
         booleanBranching: BooleanBranching = BooleanBranching.SourceOrder(numBoolVars),
         observer: SearchRunObserver = SearchRunObserver.None,
+        decisionBudget: SearchDecisionBudget = SearchDecisionBudget.Unlimited,
     ): AssumptionSearchResult {
         check(bindingTop == 0) { "assumption solving requires no active repair binding" }
         var clauseToLearnAtRoot: IntArray? = null
@@ -847,6 +848,7 @@ class SearchSession(
                 booleanBranching = booleanBranching,
                 candidateHints = candidateHints,
                 observer = observer,
+                decisionBudget = decisionBudget,
             )
             when (val event = run.next()) {
                 is SearchRunEvent.Satisfied -> AssumptionSearchResult.Satisfied(event.model)

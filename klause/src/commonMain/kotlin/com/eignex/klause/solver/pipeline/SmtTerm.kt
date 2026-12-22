@@ -1,6 +1,8 @@
-package com.eignex.klause.theory.smt
+package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.theory.euf.CongruenceModel
+import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
@@ -153,7 +155,11 @@ class SmtTermModel internal constructor(
 
 /** Verdict returned by [SmtTermSession.checkSat]. */
 sealed interface SmtTermCheckResult {
-    /** Active assertions and assumptions are jointly satisfiable. */
+    /**
+     * Active assertions and assumptions are jointly satisfiable.
+     *
+     * @property model Checked interpretation captured at the satisfying leaf.
+     */
     data class Satisfiable(val model: SmtTermModel) : SmtTermCheckResult
 
     /**
@@ -167,6 +173,22 @@ sealed interface SmtTermCheckResult {
         val unsatAssumptionIndices: List<Int>,
     ) : SmtTermCheckResult
 
-    /** Satisfiability could not be decided within the active execution controls. */
+    /**
+     * Satisfiability could not be decided within the active execution controls.
+     *
+     * @property reason Human-readable explanation of why search stopped.
+     */
     data class Unknown(val reason: String) : SmtTermCheckResult
 }
+
+/** Per-query execution controls passed from a caller or CLI into incremental SMT checking. */
+data class SmtIncrementalQueryControls(
+    /** Per-query cancellation and work-accounting control. */
+    val cancellation: ExecutionControl = ExecutionControl.Never,
+    /** Shared or per-query decision node budget, or `null` when unlimited. */
+    val nodeBudget: NodeBudget? = null,
+    /** Per-query decision limit (`Long.MAX_VALUE` when unlimited). */
+    val maxDecisions: Long = Long.MAX_VALUE,
+    /** Deterministic per-query work limit (`0L` when unlimited). */
+    val workLimit: Long = 0L,
+)

@@ -1,5 +1,6 @@
-package com.eignex.klause.theory.smt
+package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BIG_ONE
@@ -149,6 +150,27 @@ class SmtTermSessionTest {
 
             val unlimited = assertIs<SmtTermCheckResult.Satisfiable>(smt.checkSat())
             assertTrue(unlimited.model.intValue(x) >= BIG_ZERO)
+        }
+    }
+
+    @Test
+    fun `node budget should limit incremental search and report unknown when exhausted`() {
+        SmtTermSession().use { smt ->
+            // 4 pigeons in 3 holes requires branching decisions before refutation.
+            val vars = Array(4) { p -> Array(3) { h -> smt.declareConst("p_${p}_$h", SmtTermSort.Bool) } }
+            for (p in 0 until 4) smt.assertFormula(smt.or(vars[p].toList()))
+            for (h in 0 until 3) {
+                for (a in 0 until 4) {
+                    for (b in a + 1 until 4) {
+                        smt.assertFormula(smt.or(listOf(smt.not(vars[a][h]), smt.not(vars[b][h]))))
+                    }
+                }
+            }
+            val budget = NodeBudget(1L)
+            val stopped = assertIs<SmtTermCheckResult.Unknown>(smt.checkSat(nodeBudget = budget))
+            assertEquals("node limit", stopped.reason)
+            assertTrue(budget.exhausted())
+            assertIs<SmtTermCheckResult.Unsatisfiable>(smt.checkSat())
         }
     }
 }
