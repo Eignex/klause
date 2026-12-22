@@ -51,7 +51,7 @@ class ResumableMinimizeGuidanceTest {
             }).bake()
         val objective = LinearObjective(intCoefficients = LongArray(8) { if (it % 4 == 0) 1L else 0L })
         val factory = RecordingLpEngineFactory()
-        val params = BacktrackParams(variableSelector = InputOrder, valueSelector = IndomainMax,
+        val params = BacktrackParams(randomSeed = 0L, variableSelector = InputOrder, valueSelector = IndomainMax,
             lpPlan = LpPlan(bounding = true, probe = true, componentOwnership = true,
                 rootCutHarvest = false, boundMaxDepth = -1))
         val offered = ArrayList<Sample>()
@@ -115,7 +115,7 @@ class ResumableMinimizeGuidanceTest {
                 }
             }
         }
-        val params = BacktrackParams(variableSelector = InputOrder, valueSelector = IndomainMax,
+        val params = BacktrackParams(randomSeed = 0L, variableSelector = InputOrder, valueSelector = IndomainMax,
             lpPlan = LpPlan(bounding = true, probe = true, componentOwnership = true,
                 rootCutHarvest = false, boundMaxDepth = -1))
         val offered = ArrayList<Sample>()
@@ -183,7 +183,7 @@ class ResumableMinimizeGuidanceTest {
                 }
             }
         }
-        val params = BacktrackParams(variableSelector = InputOrder, valueSelector = IndomainMin,
+        val params = BacktrackParams(randomSeed = 0L, variableSelector = InputOrder, valueSelector = IndomainMin,
             phaseSaving = false, targetPhasing = false, solutionPhasing = false, lubyRestartBase = 1,
             lpPlan = LpPlan(bounding = true, probe = true, componentOwnership = true, rootCutHarvest = false))
         BacktrackSolver(problem, LpSolveContext(factory)).resumable(objective, params).use { search ->
@@ -224,7 +224,7 @@ class ResumableMinimizeGuidanceTest {
         for (branching in listOf(false, true)) {
             val attempts = mutableListOf<SearchDecision>()
             val offers = mutableListOf<Double>()
-            val params = BacktrackParams(variableSelector = InputOrder, valueSelector = IndomainMax,
+            val params = BacktrackParams(randomSeed = 0L, variableSelector = InputOrder, valueSelector = IndomainMax,
                 phaseSaving = false, targetPhasing = false, solutionPhasing = false,
                 lpPlan = LpPlan(bounding = true, probe = true, branching = branching,
                     componentOwnership = true, rootCutHarvest = false, boundMaxDepth = -1),
@@ -293,6 +293,7 @@ class ResumableMinimizeGuidanceTest {
                 }
             }
             val params = BacktrackParams(
+                randomSeed = 0L,
                 maxDecisions = 0L,
                 lpPlan = LpPlan(bounding = true, probe = true, rootCutHarvest = false,
                     boundAdaptiveWork = false, rootMaxWork = allowance),
@@ -326,6 +327,7 @@ class ResumableMinimizeGuidanceTest {
         val bounds = ArrayList<Double>()
         val offered = ArrayList<Sample>()
         val params = BacktrackParams(
+            randomSeed = 0L,
             maxDecisions = 0L,
             lpPlan = LpPlan(bounding = true, probe = true, rootCutHarvest = false),
             objectiveLowerBoundSink = { bounds += it },
@@ -399,6 +401,7 @@ class ResumableMinimizeGuidanceTest {
         val published = ArrayList<Double>()
         val offered = ArrayList<Sample>()
         val params = BacktrackParams(
+            randomSeed = 0L,
             maxDecisions = 16L,
             variableSelector = InputOrder,
             valueSelector = IndomainMin,

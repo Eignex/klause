@@ -60,7 +60,7 @@ class CoreGuidedWorkerConfigTest {
         var cancelled = false
         val floors = mutableListOf<Double>()
         val recipe = BacktrackCatalog.recipe(BacktrackArm.CoreGuided).editing {
-            BacktrackParams(nativeSat = false, objectiveLowerBoundSink = {
+            BacktrackParams(randomSeed = 0L, nativeSat = false, objectiveLowerBoundSink = {
                 floors += it
                 cancelled = true
             })
@@ -100,7 +100,7 @@ class CoreGuidedWorkerConfigTest {
         var cancelled = false
         val floors = mutableListOf<Double>()
         val recipe = BacktrackCatalog.recipe(BacktrackArm.CoreGuided).editing {
-            BacktrackParams(objectiveLowerBoundSink = {
+            BacktrackParams(randomSeed = 0L, objectiveLowerBoundSink = {
                 floors += it
                 if (it == 1.0) cancelled = true
             })

@@ -11,7 +11,7 @@ class BacktrackParamsTest {
         quota.spend()
         quota.spend()
 
-        val params = BacktrackParams(nodeBudget = quota).lpParams()
+        val params = BacktrackParams(randomSeed = 0L, nodeBudget = quota).lpParams()
         quota.spend()
 
         assertEquals(79_960_000L, params.componentReuseWorkHorizon)
@@ -20,7 +20,7 @@ class BacktrackParamsTest {
 
     @Test
     fun `LP admission horizon saturates for large node allowances`() {
-        val params = BacktrackParams(nodeBudget = NodeBudget(1_000_000_000_000_000L))
+        val params = BacktrackParams(randomSeed = 0L, nodeBudget = NodeBudget(1_000_000_000_000_000L))
 
         val horizon = params.lpParams().componentReuseWorkHorizon
 
@@ -30,14 +30,17 @@ class BacktrackParamsTest {
     @Test
     fun `non-positive luby units should be rejected during construction`() {
         for (base in listOf(0L, -1L, Long.MIN_VALUE)) {
-            assertFailsWith<IllegalArgumentException> { BacktrackParams(lubyRestartBase = base) }
+            assertFailsWith<IllegalArgumentException> { BacktrackParams(randomSeed = 0L, lubyRestartBase = base) }
         }
     }
 
     @Test
     fun `negative inprocessing warmup should be rejected during construction`() {
         for (work in listOf(-1L, Long.MIN_VALUE)) {
-            assertFailsWith<IllegalArgumentException> { BacktrackParams(inprocessingWarmupWork = work) }
+            assertFailsWith<IllegalArgumentException> { BacktrackParams(
+                randomSeed = 0L,
+                inprocessingWarmupWork = work,
+            ) }
         }
     }
 }

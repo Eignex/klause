@@ -19,7 +19,7 @@ class InprocessingBudgetTest {
         val session = PropagationSession(Problem(2, 0, emptyArray(),
             arrayOf<Factor>(Clause(intArrayOf(0, 2)))).bake())
         val spending = InprocessingSpending(InprocessingKind.Root)
-        val params = BacktrackParams(inprocessingRootWork = 10L)
+        val params = BacktrackParams(randomSeed = 0L, inprocessingRootWork = 10L)
         spending.run(session, params, null, containingWork = 3L) { budget ->
             budget.charge(5)
             assertEquals(0L, budget.remaining)
@@ -37,7 +37,7 @@ class InprocessingBudgetTest {
         val session = PropagationSession(Problem(2, 0, emptyArray(),
             arrayOf<Factor>(Clause(intArrayOf(0, 2)))).bake())
         val spending = InprocessingSpending(InprocessingKind.Root)
-        val params = BacktrackParams(inprocessingRootWork = 3L)
+        val params = BacktrackParams(randomSeed = 0L, inprocessingRootWork = 3L)
         spending.run(session, params, null, containingWork = 10L) { it.charge(5) }
 
         var remaining = 0L
@@ -54,9 +54,12 @@ class InprocessingBudgetTest {
             ))
             val session = PropagationSession(problem.bake(), nativeSat = native)
             val stats = SearchStatsSink()
-            val params = BacktrackParams(rootSimplification = true, rootProbeBatch = 4, vivification = true,
+            val params = BacktrackParams(
+                randomSeed = 0L,
+                rootSimplification = true, rootProbeBatch = 4, vivification = true,
                 subsumption = true, inprocessingRootWork = 0L, inprocessingProbeWork = 0L,
-                inprocessingSubsumeWork = 0L, inprocessingVivifyWork = 0L)
+                inprocessingSubsumeWork = 0L, inprocessingVivifyWork = 0L,
+            )
             val loop = assertNotNull(Inprocessing.from(params, stats))
             val before = session.work
 
@@ -77,7 +80,10 @@ class InprocessingBudgetTest {
             session.addLearnedClause(Clause(intArrayOf(0, 3)), 2)
             session.addLearnedClause(Clause(intArrayOf(0, 2, 4)), 3)
             val stats = SearchStatsSink()
-            val params = BacktrackParams(subsumption = true, inprocessingSubsumeWork = 5L, inprocessingWork = 128L)
+            val params = BacktrackParams(
+                randomSeed = 0L,
+                subsumption = true, inprocessingSubsumeWork = 5L, inprocessingWork = 128L,
+            )
             val loop = assertNotNull(Inprocessing.from(params, stats))
             val before = session.work
 
@@ -110,12 +116,12 @@ class InprocessingBudgetTest {
                 cancelled
             }
 
-            pass.run(session, BacktrackParams(cancellation = cancellation), stats)
+            pass.run(session, BacktrackParams(randomSeed = 0L, cancellation = cancellation), stats)
 
             assertEquals(0, session.decisionLevel)
             assertFalse(session.fixpointCancelled)
             assertTrue(stats.inprocessProbes > 0L)
-            repeat(2) { pass.run(session, BacktrackParams(), stats) }
+            repeat(2) { pass.run(session, BacktrackParams(randomSeed = 0L), stats) }
             assertEquals(1, session.learnedClauseCount)
             assertEquals(setOf(1, 4), session.learnedClauseLiterals(0).toSet())
         }

@@ -45,7 +45,10 @@ class ModelJsonConformanceTest {
         val results = evaluated.associate { (i, case) -> case.name to compiled.intVarIdByName.getValue("r$i") }
 
         val observed = results.mapValues { mutableSetOf<Long>() }
-        for (sample in BacktrackSolver(compiled.problem.bake()).enumerate(BacktrackParams(maxDecisions = 1_000))) {
+        for (sample in BacktrackSolver(compiled.problem.bake()).enumerate(BacktrackParams(
+            randomSeed = 0L,
+            maxDecisions = 1_000,
+        ))) {
             for ((name, id) in results) observed.getValue(name) += sample.intValue(id)
         }
 

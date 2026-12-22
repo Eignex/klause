@@ -1,5 +1,6 @@
 package com.eignex.klause.factor.symmetry
 
+import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.codec.FactorCodecs
@@ -28,7 +29,8 @@ class SymmetryHandlingTest {
                 factor,
             ))
 
-            val representatives = BacktrackSolver(problem.bake()).enumerate().map { it.ints.toList() }.toSet()
+            val representatives = BacktrackSolver(problem.bake()).enumerate(BacktrackParams(randomSeed = 0L))
+                .map { it.ints.toList() }.toSet()
 
             assertEquals(setOf(listOf(0L, 0L), listOf(1L, 0L), listOf(1L, 1L)), representatives)
         }
@@ -46,7 +48,8 @@ class SymmetryHandlingTest {
             symmetry.remap(mapping),
         ))
 
-        val representatives = BacktrackSolver(problem.bake()).enumerate().map { it.ints.toList() }.toSet()
+        val representatives = BacktrackSolver(problem.bake()).enumerate(BacktrackParams(randomSeed = 0L))
+            .map { it.ints.toList() }.toSet()
 
         assertEquals(setOf(listOf(0L, 0L), listOf(0L, 1L), listOf(1L, 1L)), representatives)
     }

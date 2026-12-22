@@ -32,7 +32,7 @@ class MonotoneClausePrimalTest {
             MonotoneClausePrimal.create(
                 BacktrackSolver(problem),
                 objective,
-                BacktrackParams(cancellation = ExecutionControl { primal.models > 1L }),
+                BacktrackParams(randomSeed = 0L, cancellation = ExecutionControl { primal.models > 1L }),
                 ExecutionControl.Never,
             ),
         )
@@ -80,7 +80,7 @@ class MonotoneClausePrimalTest {
             MonotoneClausePrimal.create(
                 BacktrackSolver(problem),
                 objective,
-                BacktrackParams(),
+                BacktrackParams(randomSeed = 0L),
                 ExecutionControl.Never,
             ),
         )
@@ -117,7 +117,7 @@ class MonotoneClausePrimalTest {
             MonotoneClausePrimal.create(
                 solver,
                 objective,
-                BacktrackParams(),
+                BacktrackParams(randomSeed = 0L),
                 ExecutionControl.Never,
             ),
         )
@@ -146,7 +146,7 @@ class MonotoneClausePrimalTest {
             MonotoneClausePrimal.create(
                 solver,
                 objective,
-                BacktrackParams(assumptions = Assumptions(bools = mapOf(2 to true))),
+                BacktrackParams(randomSeed = 0L, assumptions = Assumptions(bools = mapOf(2 to true))),
                 ExecutionControl.Never,
             ),
         )
@@ -172,7 +172,7 @@ class MonotoneClausePrimalTest {
             MonotoneClausePrimal.create(
                 solver,
                 objective,
-                BacktrackParams(),
+                BacktrackParams(randomSeed = 0L),
                 ExecutionControl.Never,
             ),
         )
@@ -202,7 +202,7 @@ class MonotoneClausePrimalTest {
             MonotoneClausePrimal.create(
                 solver,
                 objective,
-                BacktrackParams(),
+                BacktrackParams(randomSeed = 0L),
                 ExecutionControl.Never,
             ),
         )
@@ -236,7 +236,7 @@ class MonotoneClausePrimalTest {
             MonotoneClausePrimal.create(
                 solver,
                 objective,
-                BacktrackParams(assumptions = Assumptions(bools = mapOf(32 to true))),
+                BacktrackParams(randomSeed = 0L, assumptions = Assumptions(bools = mapOf(32 to true))),
                 ExecutionControl.Never,
             ),
         )
@@ -267,7 +267,7 @@ class MonotoneClausePrimalTest {
             MonotoneClausePrimal.create(
                 BacktrackSolver(problem),
                 objective,
-                BacktrackParams(),
+                BacktrackParams(randomSeed = 0L),
                 ExecutionControl.Never,
             ),
         )
@@ -294,7 +294,7 @@ class MonotoneClausePrimalTest {
             MonotoneClausePrimal.create(
                 solver,
                 LinearObjective(boolWeights = longArrayOf(1L)),
-                BacktrackParams(),
+                BacktrackParams(randomSeed = 0L),
                 ExecutionControl.Never,
             ),
         )
@@ -307,7 +307,7 @@ class MonotoneClausePrimalTest {
             MonotoneClausePrimal.create(
                 solver,
                 LinearObjective(boolWeights = longArrayOf(1L)),
-                BacktrackParams(assumptions = Assumptions(bools = mapOf(0 to true))),
+                BacktrackParams(randomSeed = 0L, assumptions = Assumptions(bools = mapOf(0 to true))),
                 ExecutionControl.Never,
             ),
         )
@@ -320,7 +320,7 @@ class MonotoneClausePrimalTest {
             MonotoneClausePrimal.create(
                 solver,
                 LinearObjective(boolWeights = longArrayOf(1L)),
-                BacktrackParams(),
+                BacktrackParams(randomSeed = 0L),
                 ExecutionControl { true },
             ),
         )

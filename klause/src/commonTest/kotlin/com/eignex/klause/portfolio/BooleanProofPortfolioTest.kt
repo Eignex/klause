@@ -104,7 +104,10 @@ class BooleanProofPortfolioTest {
 
     @Test
     fun `automatic task admission should decline nonnative ordered workers`() {
-        val params = BacktrackParams(variableSelector = InputOrder, valueSelector = IndomainMin, nativeSat = false)
+        val params = BacktrackParams(
+            randomSeed = 0L,
+            variableSelector = InputOrder, valueSelector = IndomainMin, nativeSat = false,
+        )
         val scenario = PortfolioScenario(1, 2, Kind.CSP, EngineMix.BACKTRACK,
             btPool = listOf { BacktrackWorkerConfig.ofParams("fixed", params) })
         val workers = PortfolioBuilder.build(problem, scenario)
@@ -172,7 +175,10 @@ class BooleanProofPortfolioTest {
         val scoped = context.copy(scope = context.scope.copy(objective = objective))
 
         assertFailsWith<IllegalArgumentException> {
-            BooleanProofPortfolio(problem, scoped, listOf(0), List(2) { BacktrackParams(nativeSat = false) },
+            BooleanProofPortfolio(problem, scoped, listOf(0), List(2) { BacktrackParams(
+                randomSeed = 0L,
+                nativeSat = false,
+            ) },
                 probeFirst = true)
         }
     }
@@ -220,7 +226,7 @@ class BooleanProofPortfolioTest {
         val pins = mapOf(0 to true)
         val scoped = context.copy(scope = context.scope.copy(condition = SourceCondition(bools = pins)))
         val params = List(2) {
-            BacktrackParams(nativeSat = false, variableSelector = InputOrder,
+            BacktrackParams(randomSeed = 0L, nativeSat = false, variableSelector = InputOrder,
                 valueSelector = IndomainMin, assumptions = Assumptions(bools = pins))
         }
         BooleanProofPortfolio(pinned, scoped, listOf(1), params, probeFirst = true).use { tasks ->
@@ -249,7 +255,7 @@ class BooleanProofPortfolioTest {
 
     @Test
     fun `a completed normal source probe should avoid a task board and peer root`() {
-        val params = List(2) { BacktrackParams(nativeSat = false) }
+        val params = List(2) { BacktrackParams(randomSeed = 0L, nativeSat = false) }
         BooleanProofPortfolio(problem, context, listOf(0), params, probeFirst = true).use { tasks ->
             val first = tasks.open(0, ExecutionControl.Never)
             val result = first.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 5000L)
@@ -265,7 +271,7 @@ class BooleanProofPortfolioTest {
 
     @Test
     fun `losing an adopted probe should return its cube and retain its charges`() {
-        val params = List(2) { BacktrackParams(nativeSat = false) }
+        val params = List(2) { BacktrackParams(randomSeed = 0L, nativeSat = false) }
         BooleanProofPortfolio(problem, context, listOf(0), params, probeFirst = true).use { tasks ->
             val first = tasks.open(0, ExecutionControl.Never)
             assertNull(first.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 1L))
@@ -289,7 +295,7 @@ class BooleanProofPortfolioTest {
             Clause(IntArray(4) { bit -> Lit.make(bit + 2, mask and (1 shl bit) != 0) })
         }).bake()
         val budget = NodeBudget(100L)
-        val params = List(2) { BacktrackParams(nativeSat = false, nodeBudget = budget) }
+        val params = List(2) { BacktrackParams(randomSeed = 0L, nativeSat = false, nodeBudget = budget) }
         BooleanProofPortfolio(quotaProblem, context, listOf(0), params, probeFirst = true).use { tasks ->
             val first = tasks.open(0, ExecutionControl.Never)
             assertNull(first.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 1L))
@@ -309,7 +315,10 @@ class BooleanProofPortfolioTest {
 
     @Test
     fun `a source probe should retain its original session owner through adoption`() {
-        val params = BacktrackParams(variableSelector = InputOrder, valueSelector = IndomainMin, nativeSat = false)
+        val params = BacktrackParams(
+            randomSeed = 0L,
+            variableSelector = InputOrder, valueSelector = IndomainMin, nativeSat = false,
+        )
         val scenario = PortfolioScenario(1, 2, Kind.CSP, EngineMix.BACKTRACK,
             btPool = listOf { BacktrackWorkerConfig.ofParams("fixed", params) })
         val workers = PortfolioBuilder.build(problem, scenario)
@@ -337,7 +346,7 @@ class BooleanProofPortfolioTest {
         for (native in listOf(false, true)) {
             val pool = SharedClausePool()
             val params = List(2) { worker ->
-                BacktrackParams(nativeSat = native,
+                BacktrackParams(randomSeed = 0L, nativeSat = native,
                     variableSelector = InputOrder, valueSelector = IndomainMin,
                     clauseExchange = PoolClauseExchange(pool, origin = worker).conditioned())
             }
@@ -390,7 +399,10 @@ class BooleanProofPortfolioTest {
             Clause(intArrayOf(Lit.make(0, true)) +
                 IntArray(3) { bit -> Lit.make(bit + 2, mask and (1 shl bit) != 0) })
         }).bake()
-        val params = BacktrackParams(variableSelector = InputOrder, valueSelector = IndomainMin, nativeSat = false)
+        val params = BacktrackParams(
+            randomSeed = 0L,
+            variableSelector = InputOrder, valueSelector = IndomainMin, nativeSat = false,
+        )
         val scenario = PortfolioScenario(1, 2, Kind.CSP, EngineMix.BACKTRACK,
             btPool = listOf { BacktrackWorkerConfig.ofParams("fixed", params) })
         val workers = PortfolioBuilder.build(guarded, scenario)
@@ -408,7 +420,10 @@ class BooleanProofPortfolioTest {
 
     @Test
     fun `bound deterministic workers should preserve ordinary portfolio proof admission`() {
-        val params = BacktrackParams(variableSelector = InputOrder, valueSelector = IndomainMin, nativeSat = false)
+        val params = BacktrackParams(
+            randomSeed = 0L,
+            variableSelector = InputOrder, valueSelector = IndomainMin, nativeSat = false,
+        )
         val scenario = PortfolioScenario(1, 2, Kind.CSP, EngineMix.BACKTRACK,
             btPool = listOf { BacktrackWorkerConfig.ofParams("fixed", params) })
         val workers = PortfolioBuilder.build(problem, scenario)
@@ -424,7 +439,10 @@ class BooleanProofPortfolioTest {
 
     @Test
     fun `a task lane should retain the source session exclusive owner until retirement`() {
-        val params = BacktrackParams(variableSelector = InputOrder, valueSelector = IndomainMin, nativeSat = false)
+        val params = BacktrackParams(
+            randomSeed = 0L,
+            variableSelector = InputOrder, valueSelector = IndomainMin, nativeSat = false,
+        )
         val scenario = PortfolioScenario(1, 2, Kind.CSP, EngineMix.BACKTRACK,
             btPool = listOf { BacktrackWorkerConfig.ofParams("fixed", params) })
         val workers = PortfolioBuilder.build(problem, scenario)
@@ -448,7 +466,7 @@ class BooleanProofPortfolioTest {
         val cut = object : CutExchange {
             override fun exchange(sharing: CutSharing) = Unit
         }
-        val params = BacktrackParams(variableSelector = InputOrder, valueSelector = IndomainMin,
+        val params = BacktrackParams(randomSeed = 0L, variableSelector = InputOrder, valueSelector = IndomainMin,
             nativeSat = false, cutExchange = cut)
         val scenario = PortfolioScenario(1, 2, Kind.CSP, EngineMix.BACKTRACK, shareCuts = false,
             btPool = listOf { BacktrackWorkerConfig.ofParams("fixed", params) })
@@ -462,7 +480,10 @@ class BooleanProofPortfolioTest {
 
     @Test
     fun `separately bound invocations should decline a shared task board`() {
-        val params = BacktrackParams(variableSelector = InputOrder, valueSelector = IndomainMin, nativeSat = false)
+        val params = BacktrackParams(
+            randomSeed = 0L,
+            variableSelector = InputOrder, valueSelector = IndomainMin, nativeSat = false,
+        )
         val scenario = PortfolioScenario(1, 2, Kind.CSP, EngineMix.BACKTRACK,
             btPool = listOf { BacktrackWorkerConfig.ofParams("fixed", params) })
         val first = PortfolioBuilder.build(problem, scenario)
@@ -478,7 +499,7 @@ class BooleanProofPortfolioTest {
     fun `a lane should publish source exhaustion only after every disjoint cube closes`() {
         val pool = SharedClausePool()
         val params = List(2) { worker ->
-            BacktrackParams(nativeSat = false,
+            BacktrackParams(randomSeed = 0L, nativeSat = false,
                 clauseExchange = PoolClauseExchange(pool, origin = worker).conditioned())
         }
         BooleanProofPortfolio(problem, context, listOf(0, 1), params).use { tasks ->
@@ -499,7 +520,7 @@ class BooleanProofPortfolioTest {
 
     @Test
     fun `closing a paused lane should return its unresolved coverage to its peer`() {
-        val params = List(2) { BacktrackParams(nativeSat = false) }
+        val params = List(2) { BacktrackParams(randomSeed = 0L, nativeSat = false) }
         BooleanProofPortfolio(problem, context, listOf(0, 1), params).use { tasks ->
             val first = tasks.open(0, ExecutionControl.Never)
             val second = tasks.open(1, ExecutionControl.Never)
@@ -517,7 +538,7 @@ class BooleanProofPortfolioTest {
 
     @Test
     fun `a lane with no available task should leave the schedule to its pending peer`() {
-        val params = List(2) { BacktrackParams(nativeSat = false) }
+        val params = List(2) { BacktrackParams(randomSeed = 0L, nativeSat = false) }
         BooleanProofPortfolio(problem, context, listOf(0), params).use { tasks ->
             val first = tasks.open(0, ExecutionControl.Never)
             val second = tasks.open(1, ExecutionControl.Never)

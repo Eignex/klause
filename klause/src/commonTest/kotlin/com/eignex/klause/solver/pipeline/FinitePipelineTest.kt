@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.ComparisonClause
 import com.eignex.klause.factor.arithmetic.Linear
@@ -63,7 +64,7 @@ class FinitePipelineTest {
         val prepared = FinitePipeline.prepare(FinitePipelineRequest(
             source, FiniteEngine.BACKTRACK, solutionSetSensitive = true,
         ))
-        val values = BacktrackSolver(prepared.executableProblem()).enumerate()
+        val values = BacktrackSolver(prepared.executableProblem()).enumerate(BacktrackParams(randomSeed = 0L))
             .map { prepared.reconstruct(it).ints.single() }.toList()
 
         assertEquals(listOf(1L), values)
@@ -91,7 +92,8 @@ class FinitePipelineTest {
 
         for (engine in listOf(FiniteEngine.FIXED, FiniteEngine.BACKTRACK)) {
             val prepared = FinitePipeline.prepare(FinitePipelineRequest(source, engine, objective))
-            val representatives = BacktrackSolver(prepared.executableProblem()).enumerate().toList()
+            val representatives = BacktrackSolver(prepared.executableProblem())
+                .enumerate(BacktrackParams(randomSeed = 0L)).toList()
 
             assertTrue(prepared.problem.factors.any { it is SymmetryHandling }, engine.id)
             assertEquals(setOf(-5L, -3L, -1L, 1L), representatives.map {
@@ -110,7 +112,8 @@ class FinitePipelineTest {
             val prepared = FinitePipeline.prepare(FinitePipelineRequest(source, engine, objective))
 
             assertTrue(prepared.problem.factors.none { it is SymmetryHandling }, engine.id)
-            assertEquals(24, BacktrackSolver(prepared.executableProblem()).enumerate().count())
+            assertEquals(24, BacktrackSolver(prepared.executableProblem()).enumerate(BacktrackParams(randomSeed = 0L))
+                .count())
         }
     }
 
@@ -126,7 +129,8 @@ class FinitePipelineTest {
             ))
 
             assertTrue(prepared.problem.factors.any { it is SymmetryHandling }, engine.id)
-            assertEquals(4, BacktrackSolver(prepared.executableProblem()).enumerate().count())
+            assertEquals(4, BacktrackSolver(prepared.executableProblem()).enumerate(BacktrackParams(randomSeed = 0L))
+                .count())
         }
     }
 
@@ -139,7 +143,8 @@ class FinitePipelineTest {
             solutionSetSensitive = true,
         ))
 
-        assertEquals(24, BacktrackSolver(prepared.executableProblem()).enumerate().count())
+        assertEquals(24, BacktrackSolver(prepared.executableProblem()).enumerate(BacktrackParams(randomSeed = 0L))
+            .count())
     }
 
     @Test
@@ -379,7 +384,8 @@ class FinitePipelineTest {
         ).executableProblem()
 
         assertEquals(IntDomain(0, 2), prepared.rootIntDomain(0))
-        assertEquals(setOf(1L, 2L), BacktrackSolver(prepared).enumerate().map { it.intValue(0) }.toSet())
+        assertEquals(setOf(1L, 2L), BacktrackSolver(prepared).enumerate(BacktrackParams(randomSeed = 0L))
+            .map { it.intValue(0) }.toSet())
     }
 
     @Test
@@ -413,7 +419,8 @@ class FinitePipelineTest {
         val prepared = preparation.executableProblem()
 
         assertEquals(IntDomain(1, 2), prepared.rootIntDomain(0))
-        assertEquals(setOf(1L, 2L), BacktrackSolver(prepared).enumerate().map { it.intValue(0) }.toSet())
+        assertEquals(setOf(1L, 2L), BacktrackSolver(prepared).enumerate(BacktrackParams(randomSeed = 0L))
+            .map { it.intValue(0) }.toSet())
         val execution = assertNotNull(preparation.executionPlan)
         assertSame(source, execution.originalSource)
         assertSame(prepared, execution.model)
@@ -561,7 +568,7 @@ class FinitePipelineTest {
     fun `a kept 0-1 comparison disjunction should reconstruct source indicator values`() {
         val preparation = FinitePipeline.prepare(FinitePipelineRequest(binaryDisjunction(), FiniteEngine.BACKTRACK))
 
-        val samples = BacktrackSolver(preparation.executableProblem()).enumerate()
+        val samples = BacktrackSolver(preparation.executableProblem()).enumerate(BacktrackParams(randomSeed = 0L))
             .map(preparation.reconstruct).toList()
 
         assertTrue(samples.isNotEmpty())
@@ -664,7 +671,7 @@ class FinitePipelineTest {
                 solutionSetSensitive = true,
             ),
         )
-        val solutions = BacktrackSolver(prepared.executableProblem()).enumerate()
+        val solutions = BacktrackSolver(prepared.executableProblem()).enumerate(BacktrackParams(randomSeed = 0L))
             .map { prepared.reconstruct(it) }
             .map { Triple(it.bools[0], it.ints[0], it.ints[1]) }
             .toSet()

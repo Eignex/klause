@@ -36,7 +36,10 @@ class CompilerSelectionLiftTest {
         val value = compiled.intVarIdByName.getValue("x")
 
         for ((truth, expected) in listOf(false to setOf(0L, 1L), true to setOf(2L))) {
-            val samples = solver.enumerate(BacktrackParams(assumptions = Assumptions(bools = mapOf(choice to truth))))
+            val samples = solver.enumerate(BacktrackParams(
+                randomSeed = 0L,
+                assumptions = Assumptions(bools = mapOf(choice to truth)),
+            ))
 
             assertEquals(expected, samples.map { it.intValue(value) }.toSet())
         }
@@ -101,6 +104,7 @@ class CompilerSelectionLiftTest {
             assertIs<SolveResult.Unsat>(
                 solver.solve(
                     BacktrackParams(
+                        randomSeed = 0L,
                         assumptions = Assumptions(ints = mapOf(compiled.intVarIdByName.getValue("i") to index)),
                     ),
                 ),

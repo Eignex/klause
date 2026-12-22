@@ -35,7 +35,7 @@ class FlatZincSetConstraintsTest {
             """.trimIndent(),
         )
 
-        val result = BacktrackSolver(program.problem.bake()).solve()
+        val result = BacktrackSolver(program.problem.bake()).solve(BacktrackParams(randomSeed = 0L))
 
         assertIs<SolveResult.Unsat>(result)
     }
@@ -51,7 +51,7 @@ class FlatZincSetConstraintsTest {
                 """.trimIndent(),
             )
 
-            val result = BacktrackSolver(program.problem.bake()).solve()
+            val result = BacktrackSolver(program.problem.bake()).solve(BacktrackParams(randomSeed = 0L))
 
             assertIs<SolveResult.Sat>(result)
         }
@@ -69,7 +69,7 @@ class FlatZincSetConstraintsTest {
             """.trimIndent(),
         )
 
-        val result = BacktrackSolver(program.problem.bake()).solve()
+        val result = BacktrackSolver(program.problem.bake()).solve(BacktrackParams(randomSeed = 0L))
 
         assertIs<SolveResult.Sat>(result)
     }

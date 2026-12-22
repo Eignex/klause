@@ -63,7 +63,7 @@ class TranscendentalPortfolioInvocationTest(private val engine: FiniteEngine) {
             maximumDepth = 0,
             strategy = PolynomialStrategyParams(
                 assumptions = Assumptions.None.withBool(0, false),
-                localSearch = LocalSearchParams(maxFlips = 16),
+                localSearch = LocalSearchParams(randomSeed = 0L, maxFlips = 16),
                 alnsIterations = 16,
             ),
         )

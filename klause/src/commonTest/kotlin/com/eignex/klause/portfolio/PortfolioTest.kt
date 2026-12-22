@@ -51,7 +51,7 @@ class PortfolioTest {
     @Test
     fun `a satisfaction arm should resume one handle across its segments`() {
         val solver = CountingResumableSolver(slicesToVerdict = 4)
-        val worker = PortfolioWorker.of("bt", 0, solver.session(), BacktrackParams())
+        val worker = PortfolioWorker.of("bt", 0, solver.session(), BacktrackParams(randomSeed = 0L))
 
         val r = Portfolio.thompson(listOf(worker)).use { it.solve() }
 
@@ -103,7 +103,8 @@ class PortfolioTest {
     @Test
     fun `replicas of one arm should be reported under numbered labels`() {
         val workers = List(3) { index ->
-            PortfolioWorker.of("bt", index, CountingResumableSolver(slicesToVerdict = 20).session(), BacktrackParams())
+            PortfolioWorker.of("bt", index, CountingResumableSolver(slicesToVerdict = 20).session(),
+                BacktrackParams(randomSeed = 0L))
         }
 
         val r = Portfolio.thompson(workers).use { it.solve() }

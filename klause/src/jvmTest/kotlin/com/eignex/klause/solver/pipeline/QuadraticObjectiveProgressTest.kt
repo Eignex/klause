@@ -76,7 +76,7 @@ class QuadraticObjectiveProgressTest(
         val events = mutableListOf<Double>()
         val listener: (SearchEvent) -> Unit = { if (it is SearchEvent.Incumbent) events += it.objective }
         val params = PolynomialTheoryParams(strategy = PolynomialStrategyParams(
-            backtrack = BacktrackParams(onEvent = listener),
+            backtrack = BacktrackParams(randomSeed = 0L, onEvent = listener),
             localSearch = LocalSearchParams(maxFlips = 1, randomSeed = 17, onEvent = listener),
         ))
 

@@ -73,7 +73,7 @@ class PreparedProjectedOperationsTest(
     }
 
     private fun expected(source: Problem): Set<Pair<List<Boolean>, List<Long>>> =
-        BacktrackSolver(source.bake()).enumerate().map(::key).toSet()
+        BacktrackSolver(source.bake()).enumerate(BacktrackParams(randomSeed = 0L)).map(::key).toSet()
 
     private fun key(sample: Sample): Pair<List<Boolean>, List<Long>> =
         (0 until 6).map { sample.boolValue(it) } to (0 until 6).map { sample.intValue(it) }
@@ -84,7 +84,8 @@ class PreparedProjectedOperationsTest(
         val plan = source.prepareExecutionPlan(providers, preferFinite = true)
         assertTrue(plan.capabilities.admission(FiniteEngine.BACKTRACK, ExecutionOperation.ENUMERATE).runnable)
 
-        val actual = BacktrackSolver(source.bake(providers)).enumerate().map(::key).toList()
+        val actual = BacktrackSolver(source.bake(providers)).enumerate(BacktrackParams(randomSeed = 0L))
+            .map(::key).toList()
 
         assertEquals(expected(source), actual.toSet(), "$name $mechanisms")
         assertEquals(actual.size, actual.toSet().size)
@@ -132,7 +133,7 @@ class PreparedProjectedOperationsTest(
 
         val samples = BacktrackSolver(source.bake(providers)).samples(SamplingConfig(
             quality = SampleQuality.ACCURATE, samplingSet = intArrayOf(0), intSamplingSet = intArrayOf(0), seed = 0),
-            BacktrackParams()).take(3).map(::key).toList()
+            BacktrackParams(randomSeed = 0L)).take(3).map(::key).toList()
 
         val expected = expected(source)
         assertEquals(expected.isEmpty(), samples.isEmpty(), "$name $mechanisms")

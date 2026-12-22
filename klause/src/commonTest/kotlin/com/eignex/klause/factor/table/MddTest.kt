@@ -104,12 +104,14 @@ class MddTest {
             intDomains = arrayOf(IntDomain(0, 0), IntDomain(0, 30)),
             factors = arrayOf(diagram),
         )
-        val result = assertIs<SolveResult.Sat>(BacktrackSolver.source(problem).solveSample())
+        val result =
+            assertIs<SolveResult.Sat>(BacktrackSolver.source(problem).solveSample(BacktrackParams(randomSeed = 0L)))
         assertEquals(0L, result.assignment.intValue(0))
         assertEquals(10L, result.assignment.intValue(1))
 
         val decoded = ProblemJson.default.decodeFromString(ProblemJson.default.encodeToString(problem))
-        val roundTripped = assertIs<SolveResult.Sat>(BacktrackSolver.source(decoded).solveSample())
+        val roundTripped =
+            assertIs<SolveResult.Sat>(BacktrackSolver.source(decoded).solveSample(BacktrackParams(randomSeed = 0L)))
         assertEquals(0L, roundTripped.assignment.intValue(0))
         assertEquals(10L, roundTripped.assignment.intValue(1))
 
@@ -142,7 +144,7 @@ class MddTest {
             intDomains = arrayOf(IntDomain(0, 0), IntDomain(5, 5)),
             factors = arrayOf(diagram),
         )
-        assertIs<SolveResult.Unsat>(BacktrackSolver.source(unsat).solveSample())
+        assertIs<SolveResult.Unsat>(BacktrackSolver.source(unsat).solveSample(BacktrackParams(randomSeed = 0L)))
 
         val sat = Problem(
             numBoolVars = 0,
@@ -174,7 +176,8 @@ class MddTest {
             val program = parseFlatZinc(source)
             val mdd = program.problem.factors.filterIsInstance<Mdd>().single()
             assertEquals(1, mdd.transitions.size / mdd.recordStride)
-            val sat = assertIs<SolveResult.Sat>(BacktrackSolver.source(program.problem).solveSample())
+            val sat = assertIs<SolveResult.Sat>(BacktrackSolver.source(program.problem)
+                .solveSample(BacktrackParams(randomSeed = 0L)))
             assertEquals(0L, sat.assignment.intValue(program.intVarsByName.getValue("x")))
         }
     }

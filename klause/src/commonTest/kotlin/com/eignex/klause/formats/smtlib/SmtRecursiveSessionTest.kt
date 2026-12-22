@@ -1,5 +1,6 @@
 package com.eignex.klause.formats.smtlib
 
+import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.solver.pipeline.OpenTheoryResult
 import kotlin.test.Test
@@ -54,7 +55,7 @@ class SmtRecursiveSessionTest {
 
     private fun solve(source: String): SmtSessionResult {
         val parsed = admitSmt(source)
-        return when (val result = BacktrackSolver.source(parsed.model).solve()) {
+        return when (val result = BacktrackSolver.source(parsed.model).solve(BacktrackParams(randomSeed = 0L))) {
             is OpenTheoryResult.Sat -> SmtSessionResult("sat", parsed.reconstructSessionModel(result.assignment))
             is OpenTheoryResult.Unsat -> SmtSessionResult("unsat")
             is OpenTheoryResult.Unknown -> SmtSessionResult("unknown")

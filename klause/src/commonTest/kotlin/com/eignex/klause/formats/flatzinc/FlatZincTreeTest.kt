@@ -1,5 +1,6 @@
 package com.eignex.klause.formats.flatzinc
 
+import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.bake
@@ -22,7 +23,7 @@ class FlatZincTreeTest {
     fun `the restored bridge should admit each spanning tree of the triangle`() {
         val model = triangleWithBridge(true)
 
-        val solutions = BacktrackSolver(model.problem.bake()).enumerate().toList()
+        val solutions = BacktrackSolver(model.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L)).toList()
 
         val triangle = listOf("c", "d", "e").map { model.boolVarsByName.getValue(it) }
         assertEquals(

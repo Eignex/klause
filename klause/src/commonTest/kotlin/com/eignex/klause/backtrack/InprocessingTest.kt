@@ -81,7 +81,7 @@ class InprocessingTest {
         val pass = CountingPass()
         val loop = Inprocessing(listOf(pass), cadence = 3)
         val session = session()
-        val params = BacktrackParams()
+        val params = BacktrackParams(randomSeed = 0L)
         repeat(7) { loop.onRestart(session, params) }
         assertEquals(2, pass.runs)
     }
@@ -91,7 +91,7 @@ class InprocessingTest {
         val pass = CountingPass()
         val loop = Inprocessing(listOf(pass), cadence = 2)
         val session = session()
-        val params = BacktrackParams()
+        val params = BacktrackParams(randomSeed = 0L)
         loop.onRestart(session, params)
         loop.reset()
         loop.onRestart(session, params)
@@ -103,13 +103,19 @@ class InprocessingTest {
 
     @Test
     fun `from should build a loop only for an unseeded search with a pass enabled`() {
-        assertNull(Inprocessing.from(BacktrackParams(inprocessingWork = 0L)))
-        assertNull(Inprocessing.from(BacktrackParams(inprocessingRootWork = 0L)))
-        assertNotNull(Inprocessing.from(BacktrackParams()))
-        assertNotNull(Inprocessing.from(BacktrackParams(vivification = true, inprocessingRootWork = 0L)))
+        assertNull(Inprocessing.from(BacktrackParams(randomSeed = 0L, inprocessingWork = 0L)))
+        assertNull(Inprocessing.from(BacktrackParams(randomSeed = 0L, inprocessingRootWork = 0L)))
+        assertNotNull(Inprocessing.from(BacktrackParams(randomSeed = 0L)))
+        assertNotNull(Inprocessing.from(BacktrackParams(
+            randomSeed = 0L,
+            vivification = true, inprocessingRootWork = 0L,
+        )))
         assertNull(
             Inprocessing.from(
-                BacktrackParams(vivification = true, assumptions = Assumptions(bools = mapOf(0 to true))),
+                BacktrackParams(
+                    randomSeed = 0L,
+                    vivification = true, assumptions = Assumptions(bools = mapOf(0 to true)),
+                ),
             ),
         )
     }
@@ -119,7 +125,7 @@ class InprocessingTest {
         val pass = CountingPass(work = 7L)
         val loop = Inprocessing(listOf(pass), cadence = 100)
         val session = session()
-        val params = BacktrackParams(inprocessingInterval = 1L, inprocessingCooldown = 10L)
+        val params = BacktrackParams(randomSeed = 0L, inprocessingInterval = 1L, inprocessingCooldown = 10L)
 
         session.chargeInprocessingWork(10L)
         loop.onRoot(session, params)
@@ -136,7 +142,7 @@ class InprocessingTest {
         val pass = CountingPass()
         val loop = Inprocessing(listOf(pass), cadence = 100)
         val session = session()
-        val params = BacktrackParams(inprocessingGrowth = 1)
+        val params = BacktrackParams(randomSeed = 0L, inprocessingGrowth = 1)
 
         loop.onRoot(session, params)
         assertEquals(0, pass.runs)
@@ -153,7 +159,7 @@ class InprocessingTest {
             val pass = CountingPass()
             val loop = Inprocessing(listOf(pass), cadence = 1)
             val session = session()
-            val params = BacktrackParams(inprocessingInterval = 1L, inprocessingWarmupWork = 10L)
+            val params = BacktrackParams(randomSeed = 0L, inprocessingInterval = 1L, inprocessingWarmupWork = 10L)
             val opportunity = {
                 if (restart) loop.onRestart(session, params) else loop.onRoot(session, params)
             }
@@ -176,7 +182,7 @@ class InprocessingTest {
         val pass = CountingPass()
         val loop = Inprocessing(listOf(pass), cadence = 100)
         val session = session()
-        val params = BacktrackParams(inprocessingGrowth = 1, inprocessingWarmupWork = 10L)
+        val params = BacktrackParams(randomSeed = 0L, inprocessingGrowth = 1, inprocessingWarmupWork = 10L)
         session.addLearnedClause(Clause(intArrayOf(0, 2)), 2)
         loop.onRoot(session, params)
 
@@ -194,7 +200,7 @@ class InprocessingTest {
         val pass = CountingPass()
         val loop = Inprocessing(listOf(pass), cadence = 1)
         val session = session()
-        val params = BacktrackParams(inprocessingInterval = 1L, inprocessingWarmupWork = 10L)
+        val params = BacktrackParams(randomSeed = 0L, inprocessingInterval = 1L, inprocessingWarmupWork = 10L)
         loop.onRoot(session, params)
         session.chargeInprocessingWork(10L)
         loop.onRoot(session, params)
@@ -213,7 +219,7 @@ class InprocessingTest {
         val pass = CountingPass(grow = true)
         val loop = Inprocessing(listOf(pass), cadence = 100)
         val session = session()
-        val params = BacktrackParams(inprocessingGrowth = 1)
+        val params = BacktrackParams(randomSeed = 0L, inprocessingGrowth = 1)
         session.addLearnedClause(Clause(intArrayOf(0, 2)), 2)
 
         repeat(3) { loop.onRoot(session, params) }
@@ -226,7 +232,7 @@ class InprocessingTest {
         val passes = List(3) { CountingPass(work = 10L) }
         val loop = Inprocessing(passes, cadence = 1)
         val session = session()
-        val params = BacktrackParams(inprocessingWork = 5L)
+        val params = BacktrackParams(randomSeed = 0L, inprocessingWork = 5L)
 
         repeat(3) { loop.onRestart(session, params) }
 
@@ -239,7 +245,7 @@ class InprocessingTest {
         val second = CountingPass()
         val loop = Inprocessing(listOf(first, second), cadence = 1)
 
-        loop.onRestart(session(), BacktrackParams(inprocessingWork = 7L))
+        loop.onRestart(session(), BacktrackParams(randomSeed = 0L, inprocessingWork = 7L))
 
         assertEquals(4L, second.containingWork)
     }
@@ -252,7 +258,7 @@ class InprocessingTest {
         assertIs<ComponentResult.Consistent>(context.initialize())
         val pass = CountingPass(rootUnit = true)
         val loop = Inprocessing(listOf(pass), cadence = 1)
-        val params = BacktrackParams()
+        val params = BacktrackParams(randomSeed = 0L)
         assertTrue(loop.onRestart(session, params))
         assertEquals(0, pass.publications)
 
@@ -272,7 +278,7 @@ class InprocessingTest {
         assertIs<ComponentResult.Consistent>(context.initialize())
         val pass = CountingPass(rootUnit = true)
         val loop = Inprocessing(listOf(pass), cadence = 1)
-        val params = BacktrackParams()
+        val params = BacktrackParams(randomSeed = 0L)
         assertTrue(loop.onRestart(session, params))
 
         val result = loop.refreshRoot(cp, context, params.copy(cancellation = ExecutionControl { true }))
@@ -294,7 +300,7 @@ class InprocessingTest {
         assertIs<ComponentResult.Consistent>(context.initialize())
         val pass = CountingPass(rootUnit = true)
         val loop = Inprocessing(listOf(pass), cadence = 1)
-        val params = BacktrackParams()
+        val params = BacktrackParams(randomSeed = 0L)
         assertTrue(loop.onRestart(session, params))
 
         val result = loop.refreshRoot(cp, context, params)
@@ -309,7 +315,7 @@ class InprocessingTest {
         val pass = CountingPass(work = 10L)
         val loop = Inprocessing(listOf(pass), cadence = 1)
         val session = session()
-        val params = BacktrackParams(inprocessingWork = 5L)
+        val params = BacktrackParams(randomSeed = 0L, inprocessingWork = 5L)
 
         loop.onRestart(session, params)
         loop.reset()
@@ -323,7 +329,7 @@ class InprocessingTest {
         val pass = CountingPass(work = 100L)
         val loop = Inprocessing(listOf(pass), cadence = 1)
         val session = session()
-        val params = BacktrackParams(inprocessingCooldown = 10L)
+        val params = BacktrackParams(randomSeed = 0L, inprocessingCooldown = 10L)
 
         session.chargeInprocessingWork(10L)
         loop.onRestart(session, params)
@@ -339,7 +345,7 @@ class InprocessingTest {
             val cheap = CountingPass(work = 50L)
             val stats = SearchStatsSink()
             val loop = Inprocessing(listOf(RootProbingPass(), cheap), cadence = 1, stats = stats)
-            val params = BacktrackParams(rootProbeBatch = 1, rootProbeImplications = false,
+            val params = BacktrackParams(randomSeed = 0L, rootProbeBatch = 1, rootProbeImplications = false,
                 inprocessingProbeInterval = 100L)
             loop.onRestart(session, params)
 
@@ -360,7 +366,7 @@ class InprocessingTest {
         val session = session()
         val stats = SearchStatsSink()
         val loop = Inprocessing(listOf(RootProbingPass()), cadence = 1, stats = stats)
-        val params = BacktrackParams(rootProbeBatch = 1, rootProbeImplications = false,
+        val params = BacktrackParams(randomSeed = 0L, rootProbeBatch = 1, rootProbeImplications = false,
             inprocessingProbeInterval = 100L)
         loop.onRestart(session, params)
 
@@ -380,7 +386,7 @@ class InprocessingTest {
             val pass = RootProbingPass()
             val stats = SearchStatsSink()
             val loop = Inprocessing(listOf(CountingPass(work = 193L), pass), cadence = 1, stats = stats)
-            val params = BacktrackParams(rootProbeBatch = 1, inprocessingWork = 256L,
+            val params = BacktrackParams(randomSeed = 0L, rootProbeBatch = 1, inprocessingWork = 256L,
                 inprocessingProbeWork = 256L, inprocessingProbeInterval = 10000L)
             loop.onRestart(session, params)
             assertTrue(pass.hasContinuation(session))
@@ -405,7 +411,7 @@ class InprocessingTest {
             val session = PropagationSession(source, nativeSat = native)
             val loop = Inprocessing(listOf(RootProbingPass()), cadence = 1)
             assertNull(session.boolValue(0))
-            val publicationNeeded = loop.onRestart(session, BacktrackParams(rootProbeBatch = 2))
+            val publicationNeeded = loop.onRestart(session, BacktrackParams(randomSeed = 0L, rootProbeBatch = 2))
             session.addLearnedClause(Clause(intArrayOf(0, 1)), 9)
             val count = session.learnedClauseCount
             val revision = session.learnedClauseRevision
@@ -439,7 +445,7 @@ class InprocessingTest {
             assertIs<ComponentResult.Consistent>(context.initialize())
             repeat(1024) { session.addLearnedClause(Clause(intArrayOf(2, 3)), 9) }
             val loop = Inprocessing(listOf(RootProbingPass()), cadence = 1)
-            val params = BacktrackParams(rootProbeBatch = 2)
+            val params = BacktrackParams(randomSeed = 0L, rootProbeBatch = 2)
             assertTrue(loop.onRestart(session, params))
             val work = session.work
             assertNull(loop.refreshRoot(cp, context, params.copy(

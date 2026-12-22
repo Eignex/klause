@@ -43,7 +43,7 @@ class CompilerPowerTest {
             assertEquals(4, power.exponent)
             assertTrue(problem.factors.none { it is Product })
 
-            val values = BacktrackSolver(problem.bake()).enumerate(BacktrackParams(maxDecisions = 100))
+            val values = BacktrackSolver(problem.bake()).enumerate(BacktrackParams(randomSeed = 0L, maxDecisions = 100))
                 .map { it.intValue(0) }.toSet()
 
             assertEquals(setOf(-2L, 2L), values)

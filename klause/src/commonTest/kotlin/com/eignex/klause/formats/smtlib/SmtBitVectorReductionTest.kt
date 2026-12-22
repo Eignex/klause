@@ -1,5 +1,6 @@
 package com.eignex.klause.formats.smtlib
 
+import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.solver.pipeline.OpenTheoryResult
 import com.eignex.klause.util.Cancellation
@@ -48,7 +49,8 @@ class SmtBitVectorReductionTest {
         val source = examples.joinToString("\n") { (expression, value) -> "(assert (= $expression $value))" }
         val (reduced, parsed) = lower(source)
 
-        val assignment = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(parsed.model).solve()).assignment
+        val assignment = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(parsed.model)
+            .solve(BacktrackParams(randomSeed = 0L))).assignment
 
         assertTrue(reduced.checks.all { check ->
             check.check(
@@ -69,7 +71,8 @@ class SmtBitVectorReductionTest {
         )
         val (reduced, parsed) = lower(predicates.joinToString("\n") { "(assert $it)" })
 
-        val assignment = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(parsed.model).solve()).assignment
+        val assignment = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(parsed.model)
+            .solve(BacktrackParams(randomSeed = 0L))).assignment
 
         assertTrue(reduced.checks.all { check ->
             check.check(
@@ -88,7 +91,8 @@ class SmtBitVectorReductionTest {
                 "(assert (= (bvadd x (_ bv1 129)) #b$zeros))",
         )
 
-        val assignment = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(parsed.model).solve()).assignment
+        val assignment = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(parsed.model)
+            .solve(BacktrackParams(randomSeed = 0L))).assignment
 
         assertEquals(129, reduced.bitNames.getValue("x").size)
         assertTrue(reduced.bitNames.getValue("x").all {
@@ -110,7 +114,8 @@ class SmtBitVectorReductionTest {
                 "(assert (= (ubv_to_int #b1001) 9)) (assert (= (sbv_to_int #b1001) (- 7)))",
         )
 
-        val assignment = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(parsed.model).solve()).assignment
+        val assignment = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(parsed.model)
+            .solve(BacktrackParams(randomSeed = 0L))).assignment
 
         assertTrue(reduced.checks.all { check ->
             check.check(
@@ -125,7 +130,8 @@ class SmtBitVectorReductionTest {
         val (reduced, parsed) = lower(
             "(declare-const x (_ BitVec 2)) (assert (= x #b01)) (assert (= (bvadd x #b01) #b10))",
         )
-        val assignment = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(parsed.model).solve()).assignment
+        val assignment = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(parsed.model)
+            .solve(BacktrackParams(randomSeed = 0L))).assignment
         val flipped = reduced.bitNames.getValue("x")[0]
 
         val valid = reduced.checks.all { check ->
@@ -146,7 +152,8 @@ class SmtBitVectorReductionTest {
                 "(assert (let ((x #b1000) (a x)) (= (f a) #b0010)))",
         )
 
-        val assignment = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(parsed.model).solve()).assignment
+        val assignment = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(parsed.model)
+            .solve(BacktrackParams(randomSeed = 0L))).assignment
 
         assertTrue(reduced.checks.all { check ->
             check.check(
@@ -170,7 +177,8 @@ class SmtBitVectorReductionTest {
         )
         val parsed = admitSmt(source)
 
-        val assignment = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(parsed.model).solve()).assignment
+        val assignment = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(parsed.model)
+            .solve(BacktrackParams(randomSeed = 0L))).assignment
 
         assertEquals(SmtValue.BitVector("0".repeat(61) + "111"),
             parsed.reconstructModel(assignment).values.single().second)
@@ -195,7 +203,8 @@ class SmtBitVectorReductionTest {
         )
         val parsed = admitSmt(source)
 
-        val assignment = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(parsed.model).solve()).assignment
+        val assignment = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(parsed.model)
+            .solve(BacktrackParams(randomSeed = 0L))).assignment
 
         assertEquals(
             listOf(SmtValue.BitVector("0".repeat(14) + "10"), SmtValue.BitVector("0".repeat(14) + "11")),

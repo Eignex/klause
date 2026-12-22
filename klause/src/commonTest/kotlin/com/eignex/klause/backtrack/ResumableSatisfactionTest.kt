@@ -45,7 +45,7 @@ class ResumableSatisfactionTest {
             SearchStopCause.Cancelled to TerminationReason.Cancelled,
         )) {
             val solver = BacktrackSolver(Problem(1, 0, emptyArray(), emptyArray()).bake())
-            val params = BacktrackParams(componentFactory = {
+            val params = BacktrackParams(randomSeed = 0L, componentFactory = {
                 listOf(object : SearchComponent {
                     override fun check(context: SearchContext): ComponentCheck {
                         context.executionControls.reportStop(cause)
@@ -108,7 +108,7 @@ class ResumableSatisfactionTest {
             override fun onSearchStart(session: PropagationSession) {
                 native = session
                 repeat(257) { session.addLearnedClause(Clause(intArrayOf(0, 2)), 9) }
-                forgetIfOverCap(session, BacktrackParams(maxLearnedClauses = 128,
+                forgetIfOverCap(session, BacktrackParams(randomSeed = 0L, maxLearnedClauses = 128,
                     learnedMemoryWork = 64L, learnedMemoryScratchBytes = 64L, tieredLearnedDb = false))
                 assertTrue(session.nativeCapWindowPending)
             }
@@ -146,7 +146,7 @@ class ResumableSatisfactionTest {
                 override fun onSearchStart(session: PropagationSession) {
                     native = session
                     repeat(6) { session.addLearnedClause(Clause(intArrayOf(0, 2)), 5) }
-                    forgetIfOverCap(session, BacktrackParams(maxLearnedClauses = 1,
+                    forgetIfOverCap(session, BacktrackParams(randomSeed = 0L, maxLearnedClauses = 1,
                         learnedMemoryWork = 128L, learnedMemoryScratchBytes = 64L, tieredLearnedDb = true))
                     assertTrue(session.nativeCapWindowPending)
                 }
@@ -189,7 +189,7 @@ class ResumableSatisfactionTest {
             override fun onSearchStart(session: PropagationSession) {
                 native = session
                 repeat(6) { session.addLearnedClause(Clause(intArrayOf(0, 2)), 5) }
-                forgetIfOverCap(session, BacktrackParams(maxLearnedClauses = 1,
+                forgetIfOverCap(session, BacktrackParams(randomSeed = 0L, maxLearnedClauses = 1,
                     learnedMemoryWork = 128L, learnedMemoryScratchBytes = 64L, tieredLearnedDb = true))
                 assertTrue(session.nativeCapWindowPending)
                 visits = session.nativeCapTraversalVisits
@@ -263,6 +263,7 @@ class ResumableSatisfactionTest {
             }
         }
         val search = BacktrackSolver(pigeonhole(3, 2).bake()).resumableSolve(BacktrackParams(
+            randomSeed = 0L,
             clauseExchange = exchange, componentFactory = { listOf(component) },
         ))
         repeat(10) { if (native == null) search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 1L) }
@@ -323,7 +324,7 @@ class ResumableSatisfactionTest {
             }
         }
         val search = BacktrackSolver(pigeonhole(3, 2).bake()).resumableSolve(
-            BacktrackParams(componentFactory = { listOf(component) }),
+            BacktrackParams(randomSeed = 0L, componentFactory = { listOf(component) }),
         )
         assertNull(search.runSlice(ExecutionControl.Never, 0L, 1L))
 
@@ -346,7 +347,7 @@ class ResumableSatisfactionTest {
             }.iterator()
         }
         val search = BacktrackSolver(pigeonhole(3, 2).bake()).resumableSolve(
-            BacktrackParams(componentFactory = { listOf(component) }),
+            BacktrackParams(randomSeed = 0L, componentFactory = { listOf(component) }),
         )
         assertEquals(0, batches)
         assertNull(search.runSlice(ExecutionControl.Never, 0L, 1L))
@@ -427,10 +428,10 @@ class ResumableSatisfactionTest {
         val solver = BacktrackSolver(pigeonhole(3, 2).bake())
 
         assertFailsWith<SearchInitializationCancelled> {
-            solver.resumableSolve(BacktrackParams(cancellation = ExecutionControl { true }))
+            solver.resumableSolve(BacktrackParams(randomSeed = 0L, cancellation = ExecutionControl { true }))
         }
 
-        assertIs<SolveResult.Unsat>(runToVerdict(solver.resumableSolve(BacktrackParams()), 1L))
+        assertIs<SolveResult.Unsat>(runToVerdict(solver.resumableSolve(BacktrackParams(randomSeed = 0L)), 1L))
     }
 
     @Test
@@ -439,7 +440,7 @@ class ResumableSatisfactionTest {
             override fun initialize(context: SearchContext): ComponentResult = ComponentResult.Indeterminate
         }
         val search = BacktrackSolver(pigeonhole(3, 2).bake()).resumableSolve(
-            BacktrackParams(componentFactory = { listOf(component) }),
+            BacktrackParams(randomSeed = 0L, componentFactory = { listOf(component) }),
         )
 
         val result = search.use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 0L) }
@@ -451,7 +452,10 @@ class ResumableSatisfactionTest {
     @Test
     fun `resuming satisfaction should not renew the solve node allowance`() {
         val budget = NodeBudget(3L)
-        val search = BacktrackSolver(pigeonhole(6, 5).bake()).resumableSolve(BacktrackParams(nodeBudget = budget))
+        val search = BacktrackSolver(pigeonhole(6, 5).bake()).resumableSolve(BacktrackParams(
+            randomSeed = 0L,
+            nodeBudget = budget,
+        ))
 
         val result = search.use { runToVerdict(it, 1L) }
 
@@ -471,7 +475,7 @@ class ResumableSatisfactionTest {
         val budget = NodeBudget(3L)
         val search = ResumableSatisfaction(
             BacktrackSolver(pigeonhole(6, 5).bake()),
-            BacktrackParams(nativeSat = false, nodeBudget = budget),
+            BacktrackParams(randomSeed = 0L, nativeSat = false, nodeBudget = budget),
             containingSlice = containing,
         )
         deadline = clock.markNow() + 10.seconds
@@ -488,7 +492,7 @@ class ResumableSatisfactionTest {
     fun `a resumed handle should retain its bound lifetime cancellation scope`() {
         var cancelled = false
         val search = BacktrackSolver(pigeonhole(6, 5).bake()).resumableSolve(
-            BacktrackParams().withLifetimeCancellation(ExecutionControl { cancelled }),
+            BacktrackParams(randomSeed = 0L).withLifetimeCancellation(ExecutionControl { cancelled }),
         )
         assertNull(search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 1L))
         cancelled = true

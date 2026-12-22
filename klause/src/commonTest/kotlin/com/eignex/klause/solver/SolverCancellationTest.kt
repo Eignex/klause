@@ -45,7 +45,7 @@ class SolverCancellationTest {
             override fun isCancelled() = false
         }
         val adapted = cancelledWhen(diagnostic::deadline, diagnostic::workScheduled) { diagnostic() }
-        val params = BacktrackParams().withLifetimeCancellation(adapted)
+        val params = BacktrackParams(randomSeed = 0L).withLifetimeCancellation(adapted)
             .withCancellation(ExecutionControl.Never or diagnostic)
 
         assertTrue(params.cancellation.workScheduled())
@@ -55,7 +55,7 @@ class SolverCancellationTest {
 
     @Test
     fun `withCancellation should not replace a lifetime cancellation`() {
-        for (params in listOf<SolverParams>(BacktrackParams(), LocalSearchParams())) {
+        for (params in listOf<SolverParams>(BacktrackParams(randomSeed = 0L), LocalSearchParams(randomSeed = 0L))) {
             val bound = params.withLifetimeCancellation(ExecutionControl { true })
                 .withCancellation(ExecutionControl.Never)
             val token = when (bound) {
@@ -71,7 +71,7 @@ class SolverCancellationTest {
 
     @Test
     fun `constructor cancellation should not be a lifetime cancellation`() {
-        val token = BacktrackParams(cancellation = ExecutionControl { true }).cancellation
+        val token = BacktrackParams(randomSeed = 0L, cancellation = ExecutionControl { true }).cancellation
 
         assertTrue(token())
         assertFalse(token.lifetimeCancellation()())

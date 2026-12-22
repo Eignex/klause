@@ -27,7 +27,7 @@ class ClauseDbTest {
             polls++
             false
         }.bindStopControl()
-        val params = BacktrackParams(maxLearnedClauses = 128, tieredLearnedDb = false,
+        val params = BacktrackParams(randomSeed = 0L, maxLearnedClauses = 128, tieredLearnedDb = false,
             learnedMemoryWork = 256L, learnedMemoryScratchBytes = 64L, cancellation = cancellation)
 
         repeat(128) { forgetIfOverCap(session, params) }
@@ -40,7 +40,7 @@ class ClauseDbTest {
     fun `selected retirement during reservation should finish only the pending tier epoch`() {
         val session = PropagationSession(chainProblem().bake(), nativeSat = true)
         repeat(200) { session.addLearnedClause(Clause(intArrayOf(1, 3, 4)), 6) }
-        val params = BacktrackParams(maxLearnedClauses = 32, tieredLearnedDb = true,
+        val params = BacktrackParams(randomSeed = 0L, maxLearnedClauses = 32, tieredLearnedDb = true,
             learnedMemoryWork = 4096L)
         forgetIfOverCap(session, params)
         assertTrue(session.nativeCapWindowPending)
@@ -72,8 +72,11 @@ class ClauseDbTest {
                 for (lbd in listOf(9, 8, 7, 1)) session.addLearnedClause(Clause(intArrayOf(1, 3, 4)), lbd)
                 val before = session.work
 
-                forgetIfOverCap(session, BacktrackParams(maxLearnedClauses = 2, tieredLearnedDb = tiered,
-                    learnedMemoryWork = 128L))
+                forgetIfOverCap(session, BacktrackParams(
+                    randomSeed = 0L,
+                    maxLearnedClauses = 2, tieredLearnedDb = tiered,
+                    learnedMemoryWork = 128L,
+                ))
 
                 assertTrue(session.work - before <= 128L)
             }
@@ -92,7 +95,10 @@ class ClauseDbTest {
                 session.authorizeLearnedRetirement(assertNotNull(capture.handle), true, 256L, 256L) { false }
                 session.advanceLearnedRetirements(256L, 256L, { false }, publicationPending = false)
 
-                forgetIfOverCap(session, BacktrackParams(maxLearnedClauses = 3, tieredLearnedDb = tiered))
+                forgetIfOverCap(session, BacktrackParams(
+                    randomSeed = 0L,
+                    maxLearnedClauses = 3, tieredLearnedDb = tiered,
+                ))
 
                 assertEquals(listOf(7, 8, 9), List(session.learnedClauseCount) { session.learnedClauseLbd(it) })
             }
@@ -112,8 +118,11 @@ class ClauseDbTest {
                 session.advanceLearnedRetirements(256L, 256L, { false }, publicationPending = false)
                 val events = ArrayList<SearchEvent>()
 
-                forgetIfOverCap(session, BacktrackParams(maxLearnedClauses = 3, tieredLearnedDb = tiered,
-                    onEvent = { events.add(it) }))
+                forgetIfOverCap(session, BacktrackParams(
+                    randomSeed = 0L,
+                    maxLearnedClauses = 3, tieredLearnedDb = tiered,
+                    onEvent = { events.add(it) },
+                ))
 
                 assertEquals(listOf<SearchEvent>(SearchEvent.LearnedDbSweep(kept = 3, dropped = 1)), events)
             }
@@ -130,7 +139,7 @@ class ClauseDbTest {
                 256L, 256L, 1024L) { false }
             session.authorizeLearnedRetirement(assertNotNull(capture.handle), true, 256L, 256L) { false }
             session.advanceLearnedRetirements(256L, 256L, { false }, publicationPending = false)
-            forgetIfOverCap(session, BacktrackParams(maxLearnedClauses = 3, tieredLearnedDb = true))
+            forgetIfOverCap(session, BacktrackParams(randomSeed = 0L, maxLearnedClauses = 3, tieredLearnedDb = true))
 
             assertEquals(List(3) { ClauseTier.UNSET },
                 List(session.learnedClauseCount) { session.learnedClauseTier(it) })
@@ -146,7 +155,7 @@ class ClauseDbTest {
         val before = List(8) { session.boolValue(it) }
         session.popLast()
 
-        forgetIfOverCap(session, BacktrackParams(maxLearnedClauses = 8, learnedMemoryWork = 8L))
+        forgetIfOverCap(session, BacktrackParams(randomSeed = 0L, maxLearnedClauses = 8, learnedMemoryWork = 8L))
         session.pinBool(0, true)
 
         assertEquals(session.activeLearnedClauseCount, session.learnedClauseCount)
@@ -158,7 +167,7 @@ class ClauseDbTest {
         val session = PropagationSession(Problem(8, 0, emptyArray(), arrayOf<Factor>()), nativeSat = false)
         retiredJunk(session)
         for (v in 0 until 4) session.addLearnedClause(Clause(intArrayOf(Lit.make(v, false), Lit.make(v + 1, true))), 2)
-        forgetIfOverCap(session, BacktrackParams(maxLearnedClauses = 8, learnedMemoryWork = 8L))
+        forgetIfOverCap(session, BacktrackParams(randomSeed = 0L, maxLearnedClauses = 8, learnedMemoryWork = 8L))
 
         retiredJunk(session, count = 1)
         session.pinBool(0, true)
@@ -174,7 +183,7 @@ class ClauseDbTest {
         val reason = intArrayOf(Lit.make(0, false), Lit.make(1, true))
         session.addLearnedClause(Clause(reason), 2)
 
-        forgetIfOverCap(session, BacktrackParams(maxLearnedClauses = 8, learnedMemoryWork = 8L))
+        forgetIfOverCap(session, BacktrackParams(randomSeed = 0L, maxLearnedClauses = 8, learnedMemoryWork = 8L))
 
         assertEquals(session.activeLearnedClauseCount, session.learnedClauseCount)
         assertEquals(true, session.boolValue(1))
@@ -194,7 +203,7 @@ class ClauseDbTest {
                 session.advanceLearnedRetirements(256L, 256L, { false }, publicationPending = false)
                 val before = session.work
 
-                forgetIfOverCap(session, BacktrackParams(maxLearnedClauses = 3, tieredLearnedDb = true,
+                forgetIfOverCap(session, BacktrackParams(randomSeed = 0L, maxLearnedClauses = 3, tieredLearnedDb = true,
                     learnedMemoryWork = grant))
 
                 assertEquals(4, session.learnedClauseCount)
@@ -207,7 +216,7 @@ class ClauseDbTest {
     fun `appended permanent clauses should reduce a pending native cap quota`() {
         val session = PropagationSession(chainProblem().bake(), nativeSat = true)
         for (lbd in listOf(9, 8, 7)) session.addLearnedClause(Clause(intArrayOf(1, 3, 4)), lbd)
-        val params = BacktrackParams(maxLearnedClauses = 2, learnedMemoryWork = 64L)
+        val params = BacktrackParams(randomSeed = 0L, maxLearnedClauses = 2, learnedMemoryWork = 64L)
         forgetIfOverCap(session, params)
 
         session.addLearnedClause(Clause(intArrayOf(1, 3, 4)), 9, permanent = true)
@@ -223,7 +232,7 @@ class ClauseDbTest {
         for (native in listOf(false, true)) {
             val session = PropagationSession(chainProblem().bake(), nativeSat = native)
             for (lbd in listOf(9, 8, 7)) session.addLearnedClause(Clause(intArrayOf(1, 3, 4)), lbd)
-            val params = BacktrackParams(maxLearnedClauses = 2, learnedMemoryWork = 64L)
+            val params = BacktrackParams(randomSeed = 0L, maxLearnedClauses = 2, learnedMemoryWork = 64L)
             forgetIfOverCap(session, params)
 
             session.forgetLearnedClauses { index, _ -> index != 0 }
@@ -241,7 +250,7 @@ class ClauseDbTest {
         for (native in listOf(false, true)) {
             val session = PropagationSession(chainProblem().bake(), nativeSat = native)
             for (lbd in listOf(9, 8, 7)) session.addLearnedClause(Clause(intArrayOf(1, 3, 4)), lbd)
-            val params = BacktrackParams(maxLearnedClauses = 2, learnedMemoryWork = 64L)
+            val params = BacktrackParams(randomSeed = 0L, maxLearnedClauses = 2, learnedMemoryWork = 64L)
             forgetIfOverCap(session, params)
 
             session.addLearnedClause(Clause(intArrayOf(1, 3, 4)), 6)
@@ -258,7 +267,10 @@ class ClauseDbTest {
         for (native in listOf(false, true)) {
             val session = PropagationSession(chainProblem().bake(), nativeSat = native)
             for (lbd in listOf(1, 9, 2, 8, 7, 6)) session.addLearnedClause(Clause(intArrayOf(1, 3, 4)), lbd)
-            val params = BacktrackParams(maxLearnedClauses = 3, tieredLearnedDb = true, learnedMemoryWork = 64L)
+            val params = BacktrackParams(
+                randomSeed = 0L,
+                maxLearnedClauses = 3, tieredLearnedDb = true, learnedMemoryWork = 64L,
+            )
 
             repeat(64) { forgetIfOverCap(session, params) }
 
@@ -275,7 +287,7 @@ class ClauseDbTest {
             session.addLearnedClause(Clause(intArrayOf(1, 3, 4)), 9)
             val before = session.work
 
-            forgetIfOverCap(session, BacktrackParams(maxLearnedClauses = 0, tieredLearnedDb = true))
+            forgetIfOverCap(session, BacktrackParams(randomSeed = 0L, maxLearnedClauses = 0, tieredLearnedDb = true))
 
             assertEquals(cap, session.activeLearnedClauseCount)
             assertEquals(1L, session.learnedLifecycle()["learningClauseRetired"])
@@ -290,7 +302,7 @@ class ClauseDbTest {
         repeat(9) { session.addLearnedClause(Clause(intArrayOf(1, 3, 4)), 9) }
         val before = session.work
 
-        forgetIfOverCap(session, BacktrackParams(maxLearnedClauses = 1, learnedMemoryWork = 100L),
+        forgetIfOverCap(session, BacktrackParams(randomSeed = 0L, maxLearnedClauses = 1, learnedMemoryWork = 100L),
             protectedPublication = true)
 
         assertEquals(10, session.activeLearnedClauseCount)
@@ -308,6 +320,7 @@ class ClauseDbTest {
                     val tiers = List(9) { session.learnedClauseTier(it) }
                     val events = ArrayList<SearchEvent>()
                     val params = BacktrackParams(
+                        randomSeed = 0L,
                         maxLearnedClauses = 1,
                         tieredLearnedDb = tiered,
                         learnedMemoryWork = if (mode == "work") 0L else 10_000L,
@@ -336,7 +349,10 @@ class ClauseDbTest {
                 val session = PropagationSession(chainProblem().bake(), nativeSat = native)
                 for (lbd in listOf(9, 8, 7, 1)) session.addLearnedClause(Clause(intArrayOf(1, 3, 4)), lbd)
 
-                forgetIfOverCap(session, BacktrackParams(maxLearnedClauses = 2, tieredLearnedDb = tiered))
+                forgetIfOverCap(session, BacktrackParams(
+                    randomSeed = 0L,
+                    maxLearnedClauses = 2, tieredLearnedDb = tiered,
+                ))
 
                 assertEquals(listOf(7, 1), List(session.learnedClauseCount) { session.learnedClauseLbd(it) })
             }
@@ -348,7 +364,7 @@ class ClauseDbTest {
         for (native in listOf(false, true)) {
             val session = PropagationSession(chainProblem().bake(), nativeSat = native)
             for (lbd in listOf(5, 6, 7, 8)) session.addLearnedClause(Clause(intArrayOf(1, 3, 4)), lbd)
-            val params = BacktrackParams(maxLearnedClauses = 1, tieredLearnedDb = true)
+            val params = BacktrackParams(randomSeed = 0L, maxLearnedClauses = 1, tieredLearnedDb = true)
 
             forgetIfOverCap(session, params)
 
@@ -393,7 +409,7 @@ class ClauseDbTest {
             Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(2, true))),
             lbd = 3,
         )
-        vivify(session, BacktrackParams(vivification = true, vivifyBatch = 8), 0)
+        vivify(session, BacktrackParams(randomSeed = 0L, vivification = true, vivifyBatch = 8), 0)
         assertEquals(1, session.learnedClauseCount)
         return session.learnedClauseLiterals(0).toSet()
     }
@@ -412,7 +428,7 @@ class ClauseDbTest {
             origin = 2,
         )
 
-        vivify(session, BacktrackParams(vivification = true, vivifyBatch = 8), 0)
+        vivify(session, BacktrackParams(randomSeed = 0L, vivification = true, vivifyBatch = 8), 0)
 
         assertEquals(2, session.learnedClauseLiterals(0).size)
         assertEquals(2, session.learnedClauseOrigin(0))
@@ -426,7 +442,7 @@ class ClauseDbTest {
             Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(2, true))),
             lbd = 1,
         )
-        vivify(session, BacktrackParams(vivification = true, vivifyBatch = 8), 0)
+        vivify(session, BacktrackParams(randomSeed = 0L, vivification = true, vivifyBatch = 8), 0)
         assertEquals(2, session.learnedClauseLiterals(0).size)
         assertEquals(1, session.learnedClauseLbd(0))
     }

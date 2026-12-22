@@ -1,5 +1,6 @@
 package com.eignex.klause.formats.smtlib
 
+import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.ProblemSettings
@@ -262,7 +263,7 @@ class SmtLibAdmissionLifecycleTest {
 
         val ready = assertIs<DeferredSourceOutcome.Ready>(document.prepare(ProblemSettings()))
         val problem = assertIs<SmtLibProblem>(ready.metadata)
-        assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(problem.model).solve())
+        assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(problem.model).solve(BacktrackParams(randomSeed = 0L)))
     }
 
     @Test
@@ -287,7 +288,8 @@ class SmtLibAdmissionLifecycleTest {
                 FiniteEngine.BACKTRACK),
         )
         assertIs<SourceProblemRoute.Finite>(invocation.route)
-        val sat = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(problem.model).solve())
+        val sat = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(problem.model)
+            .solve(BacktrackParams(randomSeed = 0L)))
         assertEquals("5", sat.assignment.intValue(problem.intVarNames.getValue("x")))
     }
 

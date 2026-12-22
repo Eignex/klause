@@ -80,7 +80,7 @@ class PortfolioPlanTest {
             scenario.copy(btPool = listOf { BacktrackCatalog.byLabel("clausal-balanced") }),
             scenario.copy(lsPool = listOf { LocalSearchCatalog.byLabel("probsat/plain") }),
             scenario.copy(btEdit = { it }),
-            scenario.copy(annotationArm = BacktrackParams()),
+            scenario.copy(annotationArm = BacktrackParams(randomSeed = 0L)),
         )
 
         for (control in controls) {
@@ -122,7 +122,7 @@ class PortfolioPlanTest {
             scenario.copy(btPool = listOf { BacktrackCatalog.byLabel("clausal-balanced") }),
             scenario.copy(lsPool = listOf { LocalSearchCatalog.byLabel("probsat/plain") }),
             scenario.copy(btEdit = { it }),
-            scenario.copy(annotationArm = BacktrackParams()),
+            scenario.copy(annotationArm = BacktrackParams(randomSeed = 0L)),
         )
 
         for (control in controls) assertTrue(clausalProofShares(control, profile, identities).isEmpty())
@@ -270,7 +270,7 @@ class PortfolioPlanTest {
     fun `root LP overrides should preserve independent node techniques`() {
         val params = EngineParams(listOf("lp-root-cuts=false"))
         val edit = checkNotNull(backtrackOverride(params, allowSelectors = true))
-        val base = BacktrackParams(lpPlan = LpPlan(bounding = true, cuts = true))
+        val base = BacktrackParams(randomSeed = 0L, lpPlan = LpPlan(bounding = true, cuts = true))
 
         val edited = edit(base)
         params.finish("backtrack", BACKTRACK_OVERRIDE_KEYS.joinToString())
@@ -316,6 +316,6 @@ class PortfolioPlanTest {
 
     @Test
     fun `explicit lp-branching param should not override a stated search`() {
-        assertFalse(plan(BacktrackParams(), listOf("lp-branching=true")).params.lpPlan.branching)
+        assertFalse(plan(BacktrackParams(randomSeed = 0L), listOf("lp-branching=true")).params.lpPlan.branching)
     }
 }

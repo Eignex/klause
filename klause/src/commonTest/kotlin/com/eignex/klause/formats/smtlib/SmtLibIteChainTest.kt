@@ -48,7 +48,7 @@ class SmtLibIteChainTest {
             val domains = Array(problem.numIntVars) { i ->
                 if (i == s) IntDomain(v.toLong(), v.toLong()) else problem.rootIntDomain(i)
             }
-            val solved = BacktrackSolver(problem.withIntDomains(domains).bake()).solve(BacktrackParams())
+            val solved = BacktrackSolver(problem.withIntDomains(domains).bake()).solve(BacktrackParams(randomSeed = 0L))
             assertIs<SolveResult.Sat>(solved, "no solution for s = $v")
             solved.assignment.ints[r]
         }

@@ -17,7 +17,7 @@ class PortfolioCompositionTest {
     @Test
     fun `a custom recipe cannot claim a catalog role by choosing its display name`() {
         val scenario = PortfolioScenario.sequential(Kind.COP, engine = EngineMix.BACKTRACK, arms = 1)
-            .copy(btPool = listOf { BacktrackRecipe("lp-default") { _, _ -> BacktrackParams() } })
+            .copy(btPool = listOf { BacktrackRecipe("lp-default") { _, _ -> BacktrackParams(randomSeed = 0L) } })
 
         val plan = PortfolioComposition.plan(scenario, ProblemFacts.assumed(Kind.COP))
 
@@ -105,7 +105,7 @@ class PortfolioCompositionTest {
     fun `disabling automatic root maintenance should retain stock root parameters`() {
         val scenario = PortfolioScenario.sequential(Kind.CSP, engine = EngineMix.BACKTRACK)
             .copy(rootMaintenance = false)
-        val stock = BacktrackParams()
+        val stock = BacktrackParams(randomSeed = 0L)
         for (problemClass in listOf(ProblemClass.Sat, ProblemClass.PseudoBoolean)) {
             val facts = ProblemFacts.assumed(Kind.CSP, problemClass)
 
@@ -190,7 +190,7 @@ class PortfolioCompositionTest {
 
     @Test
     fun `source annotations should preserve their root maintenance policy`() {
-        val requested = BacktrackParams(rootProbeBatch = 5, inprocessingWork = 17L)
+        val requested = BacktrackParams(randomSeed = 0L, rootProbeBatch = 5, inprocessingWork = 17L)
         val scenario = PortfolioScenario.sequential(Kind.CSP, engine = EngineMix.BACKTRACK)
             .copy(annotationArm = requested)
         val facts = ProblemFacts.assumed(Kind.CSP, ProblemClass.PseudoBoolean)
@@ -433,7 +433,10 @@ class PortfolioCompositionTest {
 
     @Test
     fun `an annotated finite optimization with a relaxation should seat domwdeg beside its annotation`() {
-        val annotation = BacktrackParams(variableSelector = SmallestDomain, valueSelector = IndomainMin)
+        val annotation = BacktrackParams(
+            randomSeed = 0L,
+            variableSelector = SmallestDomain, valueSelector = IndomainMin,
+        )
         val scenario = PortfolioScenario.sequential(Kind.COP).copy(annotationArm = annotation)
         val facts = ProblemFacts(ProblemFacts.assumed(Kind.COP).profile) { true }
 
@@ -518,7 +521,10 @@ class PortfolioCompositionTest {
 
     @Test
     fun `an annotated model should seat its source order for selector diversity`() {
-        val annotation = BacktrackParams(variableSelector = SmallestDomain, valueSelector = IndomainMin)
+        val annotation = BacktrackParams(
+            randomSeed = 0L,
+            variableSelector = SmallestDomain, valueSelector = IndomainMin,
+        )
         val budget = NodeBudget(limit = 100)
         for (kind in Kind.entries) {
             val scenario = PortfolioScenario.sequential(kind).copy(annotationArm = annotation, nodeBudget = budget)

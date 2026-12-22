@@ -79,7 +79,7 @@ class RootInprocessingSearchTest {
             Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
             Linear(intArrayOf(-1, 1), intArrayOf(0, 1), LinearOp.LE, 0),
         ))
-        val configured = BacktrackParams(nativeSat = true, variableSelector = InputOrder,
+        val configured = BacktrackParams(randomSeed = 0L, nativeSat = true, variableSelector = InputOrder,
             valueSelector = IndomainMax, rootProbeBatch = 4, inprocessingInterval = 1L,
             inprocessingWork = 4096L, inprocessingProbeWork = 512L)
 
@@ -191,7 +191,7 @@ class RootInprocessingSearchTest {
                 recipient = session
             }
         }
-        val params = BacktrackParams(variableSelector = InputOrder, valueSelector = IndomainMax,
+        val params = BacktrackParams(randomSeed = 0L, variableSelector = InputOrder, valueSelector = IndomainMax,
             lubyRestartBase = 1L, rootSimplification = false, lpConfig = LpConfig.OFF, maxDecisions = 32L,
             clauseExchange = exchange, branchObserver = object : SearchBranchAttemptObserver {
                 override fun onAttempt(decision: SearchDecision, context: SearchContext) {

@@ -1,5 +1,6 @@
 package com.eignex.klause.factor.arithmetic
 
+import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.PropagationReasonOracle
 import com.eignex.klause.factor.PropagationReasonOracle.Outcome
@@ -608,7 +609,8 @@ class LinearTest {
         val remapped = source.remap(VarRemap(intArrayOf(), intArrayOf(0, 0)))
         val model = Problem(0, 1, arrayOf(IntDomain(0, 3)), arrayOf(remapped))
 
-        val result = BacktrackSolver(model.bake()).enumerate().map { it.intValue(0) }.toList()
+        val result = BacktrackSolver(model.bake()).enumerate(BacktrackParams(randomSeed = 0L))
+            .map { it.intValue(0) }.toList()
 
         assertEquals(listOf(2L), result)
     }
@@ -619,7 +621,7 @@ class LinearTest {
         val row = Linear.exact(intArrayOf(Term.ofIntVar(0)), listOf(coefficient), LinearOp.EQ, coefficient)
         val model = Problem(0, 1, arrayOf(IntDomain(0, 2).excludeValue(1)), arrayOf(row))
 
-        val result = BacktrackSolver(model.bake()).solve()
+        val result = BacktrackSolver(model.bake()).solve(BacktrackParams(randomSeed = 0L))
 
         assertIs<SolveResult.Unsat>(result)
     }
@@ -681,7 +683,8 @@ class LinearTest {
                 BigFraction.of(bigIntOf(3), bigIntOf(2)), strict = true)
             val source = Problem(0, 1, arrayOf(IntDomain(0, 3)), arrayOf(row))
 
-            val values = BacktrackSolver(source.bake()).enumerate().map { it.intValue(0) }.sorted().toList()
+            val values = BacktrackSolver(source.bake()).enumerate(BacktrackParams(randomSeed = 0L))
+                .map { it.intValue(0) }.sorted().toList()
 
             assertEquals(expected, values)
         }
@@ -700,7 +703,8 @@ class LinearTest {
         )
         val source = Problem(1, 1, arrayOf(IntDomain(0, 2)), arrayOf(row))
 
-        val points = BacktrackSolver(source.bake()).enumerate().map { it.intValue(0) to it.boolValue(0) }.toSet()
+        val points = BacktrackSolver(source.bake()).enumerate(BacktrackParams(randomSeed = 0L))
+            .map { it.intValue(0) to it.boolValue(0) }.toSet()
 
         assertEquals(setOf(0L to true, 1L to true, 2L to false), points)
     }
@@ -716,7 +720,7 @@ class LinearTest {
             realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY))
 
-        val result = BacktrackSolver.source(source).solve()
+        val result = BacktrackSolver.source(source).solve(BacktrackParams(randomSeed = 0L))
 
         assertIs<OpenTheoryResult.Unsat>(result)
     }
@@ -736,7 +740,7 @@ class LinearTest {
             val source = Problem(1, 0, emptyArray(), arrayOf(row, Clause(intArrayOf(Lit.make(0, false)))),
                 numRealVars = 1, realLower = doubleArrayOf(1.0), realUpper = doubleArrayOf(1.0))
 
-            val result = BacktrackSolver.source(source).solve()
+            val result = BacktrackSolver.source(source).solve(BacktrackParams(randomSeed = 0L))
 
             if (strict) assertIs<OpenTheoryResult.Sat>(result) else assertIs<OpenTheoryResult.Unsat>(result)
         }
@@ -831,7 +835,8 @@ class LinearTest {
             )
             val source = Problem(1, 1, arrayOf(IntDomain(0, 1)), arrayOf(factor))
 
-            val points = BacktrackSolver(source.bake()).enumerate().map { it.bools[0] to it.ints[0] }.toSet()
+            val points = BacktrackSolver(source.bake()).enumerate(BacktrackParams(randomSeed = 0L))
+                .map { it.bools[0] to it.ints[0] }.toSet()
 
             assertEquals(setOf(!whenTrue to 0L, !whenTrue to 1L, whenTrue to 1L), points)
         }

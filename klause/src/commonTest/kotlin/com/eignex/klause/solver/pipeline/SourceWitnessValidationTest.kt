@@ -39,7 +39,7 @@ class SourceWitnessValidationTest {
             SourceSetup.execute(SourceExecutionRequest(invocation,
                 finiteRequest = {
                     FiniteSolveRequest(it,
-                        SourceFiniteControls.Backtrack(BacktrackParams(cancellation = control)))
+                        SourceFiniteControls.Backtrack(BacktrackParams(randomSeed = 0L, cancellation = control)))
                 },
                 theory = TheoryParams(cancellation = control), presolveConfig = PresolveConfig.NONE))
 
@@ -59,7 +59,8 @@ class SourceWitnessValidationTest {
             var publications = 0
 
             val result = SourceSetup.execute(SourceExecutionRequest(invocation,
-                finiteRequest = { FiniteSolveRequest(it, SourceFiniteControls.Backtrack(BacktrackParams())) },
+                finiteRequest = { FiniteSolveRequest(it, SourceFiniteControls.Backtrack(
+                    BacktrackParams(randomSeed = 0L))) },
                 presolveConfig = PresolveConfig.NONE), SourceExecutionCallbacks(
                 finite = FiniteSolveCallbacks({ publications++ }, { publications++ }),
                 onLinearIncumbent = { publications++ }, onQuadraticIncumbent = { publications++ }))
@@ -93,7 +94,8 @@ class SourceWitnessValidationTest {
             var publications = 0
 
             val result = SourceSetup.execute(SourceExecutionRequest(invocation,
-                finiteRequest = { FiniteSolveRequest(it, SourceFiniteControls.Backtrack(BacktrackParams())) },
+                finiteRequest = { FiniteSolveRequest(it, SourceFiniteControls.Backtrack(
+                    BacktrackParams(randomSeed = 0L))) },
                 presolveConfig = PresolveConfig.NONE), SourceExecutionCallbacks(
                 finite = FiniteSolveCallbacks({ publications++ }, { publications++ })))
 
@@ -121,7 +123,7 @@ class SourceWitnessValidationTest {
         var publications = 0
 
         val result = FinitePipeline.solve(FiniteSolveRequest(invocation.finiteShape(),
-            SourceFiniteControls.Backtrack(BacktrackParams())),
+            SourceFiniteControls.Backtrack(BacktrackParams(randomSeed = 0L))),
             FiniteSolveCallbacks({ publications++ }, { publications++ }))
 
         assertEquals(FiniteSolveVerdict.UNKNOWN, assertIs<FiniteSolveOutcome.Completed>(result.outcome).verdict)
@@ -139,9 +141,9 @@ class SourceWitnessValidationTest {
             ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK))
 
         val refused = FinitePipeline.solve(FiniteSolveRequest(first.finiteShape(),
-            SourceFiniteControls.Backtrack(BacktrackParams())), FiniteSolveCallbacks({}, {}))
+            SourceFiniteControls.Backtrack(BacktrackParams(randomSeed = 0L))), FiniteSolveCallbacks({}, {}))
         val allowed = FinitePipeline.solve(FiniteSolveRequest(second.finiteShape(),
-            SourceFiniteControls.Backtrack(BacktrackParams())), FiniteSolveCallbacks({}, {}))
+            SourceFiniteControls.Backtrack(BacktrackParams(randomSeed = 0L))), FiniteSolveCallbacks({}, {}))
 
         assertEquals(FiniteSolveVerdict.UNKNOWN, assertIs<FiniteSolveOutcome.Completed>(refused.outcome).verdict)
         assertEquals(FiniteSolveVerdict.SAT, assertIs<FiniteSolveOutcome.Completed>(allowed.outcome).verdict)
@@ -160,7 +162,10 @@ class SourceWitnessValidationTest {
             ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK))
 
         val result = FinitePipeline.solve(FiniteSolveRequest(invocation.finiteShape(),
-            SourceFiniteControls.Backtrack(BacktrackParams(cancellation = ExecutionControl { stopped }))),
+            SourceFiniteControls.Backtrack(BacktrackParams(
+                randomSeed = 0L,
+                cancellation = ExecutionControl { stopped },
+            ))),
             FiniteSolveCallbacks({}, {}))
 
         assertTrue(stopped)
@@ -181,7 +186,8 @@ class SourceWitnessValidationTest {
             var publications = 0
 
             val result = SourceSetup.execute(SourceExecutionRequest(invocation,
-                finiteRequest = { FiniteSolveRequest(it, SourceFiniteControls.Backtrack(BacktrackParams())) },
+                finiteRequest = { FiniteSolveRequest(it, SourceFiniteControls.Backtrack(
+                    BacktrackParams(randomSeed = 0L))) },
                 presolveConfig = PresolveConfig.NONE), SourceExecutionCallbacks(
                 finite = FiniteSolveCallbacks({ publications++ }, { publications++ }),
                 onLinearIncumbent = { publications++ }, onQuadraticIncumbent = { publications++ }))

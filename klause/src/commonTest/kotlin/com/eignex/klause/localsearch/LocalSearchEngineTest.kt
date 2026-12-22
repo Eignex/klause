@@ -222,6 +222,7 @@ class LocalSearchEngineTest {
             ),
         )
         val params = LocalSearchParams(
+            randomSeed = 0L,
             maxFlips = 1L,
             initialAssignment = Sample(booleanArrayOf(true, true), longArrayOf()),
         )
@@ -277,7 +278,7 @@ class LocalSearchEngineTest {
             ),
         )
 
-        search.samples(LocalSearchParams(maxFlips = 1L), warm = null).toList()
+        search.samples(LocalSearchParams(randomSeed = 0L, maxFlips = 1L), warm = null).toList()
 
         assertEquals(listOf(2L), observed)
     }
@@ -426,7 +427,10 @@ class LocalSearchEngineTest {
         expired = false
         val search = LocalSearchEngine(LocalSearchModel.open(problem), greedyRepairOnRestart = false)
         val warm = WarmState()
-        val params = LocalSearchParams(maxFlips = 2L, initialAssignment = Sample(booleanArrayOf(true), LongArray(0)))
+        val params = LocalSearchParams(
+            randomSeed = 0L,
+            maxFlips = 2L, initialAssignment = Sample(booleanArrayOf(true), LongArray(0)),
+        )
 
         search.resumableSolve(params, warm).use { handle ->
             assertNull(handle.runSlice(ExecutionControl { expired }, Long.MAX_VALUE, -1L))
@@ -455,7 +459,10 @@ class LocalSearchEngineTest {
         val problem = Problem(1, 0, emptyArray(), factors + Clause(intArrayOf(Lit.make(0, true))))
         val search = LocalSearchEngine(LocalSearchModel.open(problem), greedyRepairOnRestart = false)
         val warm = WarmState()
-        val params = LocalSearchParams(maxFlips = 2L, initialAssignment = Sample(booleanArrayOf(false), LongArray(0)))
+        val params = LocalSearchParams(
+            randomSeed = 0L,
+            maxFlips = 2L, initialAssignment = Sample(booleanArrayOf(false), LongArray(0)),
+        )
 
         search.resumableSolve(params, warm).use { handle ->
             assertNull(handle.runSlice(ExecutionControl { expired }, Long.MAX_VALUE, -1L))
@@ -495,7 +502,7 @@ class LocalSearchEngineTest {
 
         search.resumable(
             LinearObjective(boolWeights = longArrayOf(1)),
-            LocalSearchParams(maxFlips = 1L),
+            LocalSearchParams(randomSeed = 0L, maxFlips = 1L),
         ).use { handle ->
             assertNull(handle.runSlice(ExecutionControl { expired }, Long.MAX_VALUE, -1L) { found += it.sample })
             assertEquals(256, initialized.sum())

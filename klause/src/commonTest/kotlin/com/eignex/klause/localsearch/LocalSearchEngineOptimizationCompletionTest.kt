@@ -114,7 +114,7 @@ class LocalSearchEngineOptimizationCompletionTest {
 
         val result = search.improvements(
             LinearObjective(intCoefficients = longArrayOf(1), realCoefficients = doubleArrayOf(10.0)),
-            LocalSearchParams(maxInstructions = 4, initialAssignment = initial),
+            LocalSearchParams(randomSeed = 0L, maxInstructions = 4, initialAssignment = initial),
             null,
         ).last()
 
@@ -151,6 +151,7 @@ class LocalSearchEngineOptimizationCompletionTest {
         val first = search.improvements(
             LinearObjective(intCoefficients = longArrayOf(1), realCoefficients = doubleArrayOf(10.0)),
             LocalSearchParams(
+                randomSeed = 0L,
                 maxInstructions = 4,
                 initialAssignment = Sample(BooleanArray(0), longArrayOf(0), doubleArrayOf(1.0)),
             ),
@@ -198,7 +199,7 @@ class LocalSearchEngineOptimizationCompletionTest {
 
         search.resumable(
             LinearObjective(intCoefficients = longArrayOf(1), realCoefficients = doubleArrayOf(10.0)),
-            LocalSearchParams(maxInstructions = 4, initialAssignment = initial),
+            LocalSearchParams(randomSeed = 0L, maxInstructions = 4, initialAssignment = initial),
         ).use { handle ->
             assertNull(handle.runSlice(ExecutionControl { expired }, Long.MAX_VALUE, -1) { found += it.sample })
             assertTrue(found.isEmpty())
@@ -262,7 +263,7 @@ class LocalSearchEngineOptimizationCompletionTest {
 
         val result = search.improvements(
             LinearObjective(intCoefficients = longArrayOf(1), realCoefficients = doubleArrayOf(10.0)),
-            LocalSearchParams(maxInstructions = 3, initialAssignment = initial),
+            LocalSearchParams(randomSeed = 0L, maxInstructions = 3, initialAssignment = initial),
             null,
         ).last()
 

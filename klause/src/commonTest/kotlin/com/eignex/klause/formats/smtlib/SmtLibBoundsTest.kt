@@ -1,5 +1,6 @@
 package com.eignex.klause.formats.smtlib
 
+import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.solver.pipeline.OpenTheoryResult
@@ -30,7 +31,8 @@ class SmtLibBoundsTest {
         val source = lowerSmtReduction(original.copy(commands = commands), 0, 2, ProblemSettings(),
             ExecutionControl.Never, resolveSmtLibSemantics(0, 2))
 
-        val assignment = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(source.model).solve()).assignment
+        val assignment = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(source.model)
+            .solve(BacktrackParams(randomSeed = 0L))).assignment
 
         assertEquals("15", assignment.intValue(source.encodingIntVarNames.getValue("quotient")))
         assertEquals(setOf("x"), source.intVarNames.keys)
@@ -40,7 +42,7 @@ class SmtLibBoundsTest {
     fun `source integer endpoint overrides should remain premises during inference`() {
         val source = admitSmt("(declare-const x Int) (assert (= x 3))", unboundedIntLo = 0, unboundedIntHi = 2)
 
-        val result = BacktrackSolver.source(source.model).solve()
+        val result = BacktrackSolver.source(source.model).solve(BacktrackParams(randomSeed = 0L))
 
         assertIs<OpenTheoryResult.Unsat>(result)
     }
@@ -73,7 +75,7 @@ class SmtLibBoundsTest {
             val source = admitSmt(smt)
 
             val assignment = assertIs<OpenTheoryResult.Sat>(
-                BacktrackSolver.source(source.model).solve(),
+                BacktrackSolver.source(source.model).solve(BacktrackParams(randomSeed = 0L)),
                 label,
             ).assignment
 
@@ -104,7 +106,7 @@ class SmtLibBoundsTest {
             val source = admitSmt(smt)
 
             val assignment = assertIs<OpenTheoryResult.Sat>(
-                BacktrackSolver.source(source.model).solve(),
+                BacktrackSolver.source(source.model).solve(BacktrackParams(randomSeed = 0L)),
                 label,
             ).assignment
 

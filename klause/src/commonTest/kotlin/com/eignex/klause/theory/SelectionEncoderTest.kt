@@ -133,7 +133,7 @@ class SelectionEncoderTest {
                 ),
             )
 
-            val result = BacktrackSolver.source(source).solve(BacktrackParams(maxDecisions = 100))
+            val result = BacktrackSolver.source(source).solve(BacktrackParams(randomSeed = 0L, maxDecisions = 100))
 
             assertEquals(
                 expected.toString(),
@@ -159,7 +159,7 @@ class SelectionEncoderTest {
             ),
         )
 
-        val result = BacktrackSolver.source(source).solve(BacktrackParams(maxDecisions = 100))
+        val result = BacktrackSolver.source(source).solve(BacktrackParams(randomSeed = 0L, maxDecisions = 100))
 
         assertIs<OpenTheoryResult.Unsat>(result)
     }

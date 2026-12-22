@@ -85,7 +85,7 @@ class AlnsResumableTest {
             }
         }
         val alns = Alns(inner = NoFeasibleLs(problem), backtrack = backtrack)
-        val lns = PortfolioWorker.of("alns", 0, alns.session(), LocalSearchParams(), selectObjective,
+        val lns = PortfolioWorker.of("alns", 0, alns.session(), LocalSearchParams(randomSeed = 0L), selectObjective,
             withInstructionBudget = { params, limit -> params.copy(maxInstructions = limit) },
         ).also { it.family = ArmFamily.Lns }
         var nodesAtSibling: Long? = null
@@ -155,7 +155,8 @@ class AlnsResumableTest {
         }
         val alns = Alns(inner = NoFeasibleLs(problem), backtrack = backtrack, maxIterations = 0)
         val callbacks = mutableListOf<Sample>()
-        val handle = assertIs<InstructionSlicedSearch>(alns.resumable(selectObjective, LocalSearchParams()))
+        val handle = assertIs<InstructionSlicedSearch>(alns.resumable(selectObjective,
+            LocalSearchParams(randomSeed = 0L)))
 
         assertNull(
             handle.runScheduledSlice(ExecutionControl.Never, Long.MAX_VALUE, 50, 40, 1.25) { callbacks += it.sample },
@@ -206,7 +207,8 @@ class AlnsResumableTest {
                 return terminal
             }
         }
-        val handle = Alns(inner = inner, backtrack = backtrack).resumable(selectObjective, LocalSearchParams())
+        val handle = Alns(inner = inner, backtrack = backtrack).resumable(selectObjective,
+            LocalSearchParams(randomSeed = 0L))
 
         handle.runSlice(ExecutionControl.Never, Long.MAX_VALUE) {}
 
@@ -258,7 +260,8 @@ class AlnsResumableTest {
             }
         }
         val alns = Alns(inner = inner, maxIterations = 0)
-        val handle = assertIs<InstructionSlicedSearch>(alns.resumable(selectObjective, LocalSearchParams()))
+        val handle = assertIs<InstructionSlicedSearch>(alns.resumable(selectObjective,
+            LocalSearchParams(randomSeed = 0L)))
         val bootstrap = assertIs<IncumbentBootstrapSearch>(handle)
 
         assertNull(handle.runInstructionSlice(ExecutionControl.Never, Long.MAX_VALUE, 50) {})
@@ -308,7 +311,8 @@ class AlnsResumableTest {
             flipsPerIteration = 50,
         )
         val callbacks = mutableListOf<Sample>()
-        val handle = assertIs<InstructionSlicedSearch>(alns.resumable(selectObjective, LocalSearchParams()))
+        val handle = assertIs<InstructionSlicedSearch>(alns.resumable(selectObjective,
+            LocalSearchParams(randomSeed = 0L)))
 
         repeat(2) {
             assertNull(handle.runInstructionSlice(ExecutionControl.Never, Long.MAX_VALUE,
@@ -351,7 +355,8 @@ class AlnsResumableTest {
             maxIterations = 2,
             flipsPerIteration = 50,
         )
-        val handle = assertIs<InstructionSlicedSearch>(alns.resumable(LinearObjective(), LocalSearchParams()))
+        val handle = assertIs<InstructionSlicedSearch>(alns.resumable(LinearObjective(),
+            LocalSearchParams(randomSeed = 0L)))
 
         assertNull(handle.runInstructionSlice(ExecutionControl { expired }, Long.MAX_VALUE, 50) {})
         assertNotNull(handle.runInstructionSlice(ExecutionControl.Never, Long.MAX_VALUE, 50) {})
@@ -384,7 +389,7 @@ class AlnsResumableTest {
                 maxDestroyFraction = 1.0,
                 maxIterations = 1,
             )
-            val params = LocalSearchParams(assumptions = pins)
+            val params = LocalSearchParams(randomSeed = 0L, assumptions = pins)
 
             val result = if (resumable) {
                 alns.resumable(selectObjective, params).use {
@@ -428,13 +433,13 @@ class AlnsResumableTest {
             }
         }
         val alns = Alns(inner = inner)
-        val handle = alns.resumable(selectObjective, LocalSearchParams())
+        val handle = alns.resumable(selectObjective, LocalSearchParams(randomSeed = 0L))
 
         val failure = assertFailsWith<IllegalArgumentException> {
             handle.runSlice(ExecutionControl.Never, Long.MAX_VALUE) { throw IllegalArgumentException("callback") }
         }
         handle.close()
-        alns.resumable(selectObjective, LocalSearchParams()).close()
+        alns.resumable(selectObjective, LocalSearchParams(randomSeed = 0L)).close()
 
         assertEquals("callback", failure.message)
         assertEquals("child close", failure.suppressedExceptions.single().message)
@@ -476,12 +481,12 @@ class AlnsResumableTest {
             override fun resumable(objective: LinearObjective, params: LocalSearchParams) = ls
         }
         val alns = Alns(inner = inner, backtrack = backtrack)
-        val handle = alns.resumable(selectObjective, LocalSearchParams())
+        val handle = alns.resumable(selectObjective, LocalSearchParams(randomSeed = 0L))
 
         assertNull(handle.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 50) {})
         val failure = assertFailsWith<IllegalStateException> { handle.close() }
         handle.close()
-        alns.resumable(selectObjective, LocalSearchParams()).close()
+        alns.resumable(selectObjective, LocalSearchParams(randomSeed = 0L)).close()
 
         assertEquals("CP close", failure.message)
         assertEquals(1, cpCloses)
@@ -536,7 +541,7 @@ class AlnsResumableTest {
             flipsPerIteration = 50,
         )
         val handle = assertIs<InstructionSlicedSearch>(
-            alns.resumable(selectObjective, LocalSearchParams(maxInstructions = 120)),
+            alns.resumable(selectObjective, LocalSearchParams(randomSeed = 0L, maxInstructions = 120)),
         )
 
         repeat(2) { assertNull(handle.runInstructionSlice(ExecutionControl.Never, Long.MAX_VALUE, 50) {}) }
@@ -564,7 +569,7 @@ class AlnsResumableTest {
 
         val result = Alns(inner = inner, backtrack = backtrack).minimize(
             selectObjective,
-            LocalSearchParams(maxInstructions = 120),
+            LocalSearchParams(randomSeed = 0L, maxInstructions = 120),
         )
 
         assertIs<MinimizeResult.Unknown>(result)
@@ -602,7 +607,7 @@ class AlnsResumableTest {
             flipsPerIteration = 50,
         )
 
-        val result = alns.minimize(selectObjective, LocalSearchParams(maxInstructions = 120))
+        val result = alns.minimize(selectObjective, LocalSearchParams(randomSeed = 0L, maxInstructions = 120))
 
         assertEquals(4, calls)
         assertSame(sample, result.assignment)
@@ -634,7 +639,7 @@ class AlnsResumableTest {
         }
         val context = RepairContext(
             inner = NoFeasibleLs(problem),
-            params = LocalSearchParams(),
+            params = LocalSearchParams(randomSeed = 0L),
             objective = selectObjective,
             pinAssumptions = Assumptions.None,
             incumbent = incumbent,
@@ -664,7 +669,7 @@ class AlnsResumableTest {
                 override fun runSlice(cancellation: ExecutionControl, millis: Long, work: Long) =
                     RepairSearchStep(sample, TerminationReason.SearchExhausted)
             }
-            val context = RepairContext(NoFeasibleLs(problem), LocalSearchParams(), selectObjective,
+            val context = RepairContext(NoFeasibleLs(problem), LocalSearchParams(randomSeed = 0L), selectObjective,
                 Assumptions.None, incumbent, FreedVars(intArrayOf(0), IntArray(0)), repairSearch = retained,
                 recordRepairResult = { observed = it })
 
@@ -694,7 +699,7 @@ class AlnsResumableTest {
             flipsPerIteration = 50,
         )
         val handle = assertIs<InstructionSlicedSearch>(
-            alns.resumable(selectObjective, LocalSearchParams(nodeBudget = budget)),
+            alns.resumable(selectObjective, LocalSearchParams(randomSeed = 0L, nodeBudget = budget)),
         )
 
         val result = handle.use {

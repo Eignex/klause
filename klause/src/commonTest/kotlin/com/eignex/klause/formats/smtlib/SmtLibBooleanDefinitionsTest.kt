@@ -1,5 +1,6 @@
 package com.eignex.klause.formats.smtlib
 
+import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.config.DEFAULT_UNBOUNDED_INT_HI
 import com.eignex.klause.config.DEFAULT_UNBOUNDED_INT_LO
@@ -51,7 +52,7 @@ class SmtLibBooleanDefinitionsTest {
                     """.trimIndent(),
                 )
 
-                val result = BacktrackSolver.source(source.model).solve()
+                val result = BacktrackSolver.source(source.model).solve(BacktrackParams(randomSeed = 0L))
 
                 val point = assertIs<OpenTheoryResult.Sat>(result).assignment
                 assertEquals(truth, point.boolValue(source.boolVarNames.getValue("q")))
@@ -81,7 +82,7 @@ class SmtLibBooleanDefinitionsTest {
                     """.trimIndent(),
                 )
 
-                val result = BacktrackSolver.source(source.model).solve()
+                val result = BacktrackSolver.source(source.model).solve(BacktrackParams(randomSeed = 0L))
 
                 val point = assertIs<OpenTheoryResult.Sat>(result).assignment
                 assertEquals(expected, point.boolValue(source.boolVarNames.getValue("q")))

@@ -224,7 +224,8 @@ class LocalSearchEnginePublicationTest {
         val paired = Portfolio.thompson(listOf(worker)).use {
             assertIs<SolveResult.Sat>(it.solve(ExecutionControl.Never)).assignment
         }
-        val complete = assertIs<SolveResult.Sat>(BacktrackSolver(problem).solve(BacktrackParams())).assignment
+        val complete = assertIs<SolveResult.Sat>(BacktrackSolver(problem).solve(
+            BacktrackParams(randomSeed = 0L))).assignment
 
         for (sample in listOf(standalone, paired, complete)) assertEquals(sample.boolValue(0), sample.boolValue(1))
     }

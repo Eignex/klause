@@ -53,6 +53,6 @@ class SmtLibCompilerTest {
             unboundedIntHi = 1,
         )
 
-        assertIs<SolveResult.Unsat>(BacktrackSolver(parsed.model.bake()).solve(BacktrackParams()))
+        assertIs<SolveResult.Unsat>(BacktrackSolver(parsed.model.bake()).solve(BacktrackParams(randomSeed = 0L)))
     }
 }

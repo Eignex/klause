@@ -60,7 +60,7 @@ class PreparingMinimizeTest {
                 }
             }
         }
-        val params = BacktrackParams(maxDecisions = 0L,
+        val params = BacktrackParams(randomSeed = 0L, maxDecisions = 0L,
             lpPlan = LpPlan(bounding = true, probe = true, componentOwnership = true, rootCutHarvest = false))
         val samples = mutableListOf<MinimizeResult.WithSample>()
         val stopAtWitness = ExecutionControl { samples.isNotEmpty() }
@@ -161,7 +161,7 @@ class PreparingMinimizeTest {
             arrayOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, -1)),
         ).bake()
         val objective = LinearObjective(intCoefficients = longArrayOf(1L))
-        val params = BacktrackParams(objectiveBoundSupplier = { 0.0 })
+        val params = BacktrackParams(randomSeed = 0L, objectiveBoundSupplier = { 0.0 })
         PreparingMinimize(BacktrackSolver(problem), objective, params).use { search ->
             val result = search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) { }
 

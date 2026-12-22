@@ -60,7 +60,7 @@ class LocalSearchEngineCompletionTest {
 
             val result = search.improvements(
                 LinearObjective(intCoefficients = longArrayOf(1), realCoefficients = doubleArrayOf(realCoefficient)),
-                LocalSearchParams(maxInstructions = 5, initialAssignment = initial), null,
+                LocalSearchParams(randomSeed = 0L, maxInstructions = 5, initialAssignment = initial), null,
             ).last()
 
             val best = assertIs<MinimizeResult.BestFound>(result)
@@ -92,7 +92,7 @@ class LocalSearchEngineCompletionTest {
 
         val result = search.improvements(
             LinearObjective(realCoefficients = doubleArrayOf(1.0)),
-            LocalSearchParams(maxInstructions = 5,
+            LocalSearchParams(randomSeed = 0L, maxInstructions = 5,
                 initialAssignment = Sample(BooleanArray(0), longArrayOf(0), doubleArrayOf(0.0))), null,
         ).last()
 
@@ -123,7 +123,7 @@ class LocalSearchEngineCompletionTest {
 
             val result = search.improvements(
                 LinearObjective(realCoefficients = doubleArrayOf(1.0)),
-                LocalSearchParams(maxInstructions = 10,
+                LocalSearchParams(randomSeed = 0L, maxInstructions = 10,
                     initialAssignment = Sample(BooleanArray(0), longArrayOf(1), doubleArrayOf(0.0))), null,
             ).last()
 
@@ -156,7 +156,7 @@ class LocalSearchEngineCompletionTest {
             })
 
         search.resumable(LinearObjective(realCoefficients = doubleArrayOf(1.0)),
-            LocalSearchParams(maxInstructions = 5,
+            LocalSearchParams(randomSeed = 0L, maxInstructions = 5,
                 initialAssignment = Sample(BooleanArray(0), longArrayOf(0), doubleArrayOf(0.0))),
         ).use { handle ->
             assertNull(handle.runSlice(ExecutionControl { expired }, Long.MAX_VALUE, -1L) {})
@@ -190,7 +190,7 @@ class LocalSearchEngineCompletionTest {
             completion = { _, _ -> error("completion must not start after the allowance is exhausted") })
 
         val result = search.improvements(LinearObjective(realCoefficients = doubleArrayOf(1.0)),
-            LocalSearchParams(maxInstructions = 1,
+            LocalSearchParams(randomSeed = 0L, maxInstructions = 1,
                 initialAssignment = Sample(BooleanArray(0), longArrayOf(0), doubleArrayOf(0.0))), null,
         ).last()
 
@@ -226,7 +226,10 @@ class LocalSearchEngineCompletionTest {
 
         for (assumptions in listOf(Assumptions.None, Assumptions.None.withInt(0, 1))) {
             search.improvements(LinearObjective(realCoefficients = doubleArrayOf(1.0)),
-                LocalSearchParams(maxInstructions = 2, initialAssignment = initial, assumptions = assumptions),
+                LocalSearchParams(
+                    randomSeed = 0L,
+                    maxInstructions = 2, initialAssignment = initial, assumptions = assumptions,
+                ),
                 null,
             ).last()
         }
@@ -257,7 +260,7 @@ class LocalSearchEngineCompletionTest {
             })
 
         val result = search.improvements(LinearObjective(realCoefficients = doubleArrayOf(1.0)),
-            LocalSearchParams(maxInstructions = 10,
+            LocalSearchParams(randomSeed = 0L, maxInstructions = 10,
                 initialAssignment = Sample(BooleanArray(0), longArrayOf(1), doubleArrayOf(0.0))), null,
         ).last()
 
@@ -279,7 +282,7 @@ class LocalSearchEngineCompletionTest {
             greedyRepairOnRestart = false, completion = LeafRealCompletion(problem, null))
         val initial = Sample(BooleanArray(0), LongArray(0), doubleArrayOf(0.0))
 
-        val result = search.solve(LocalSearchParams(maxFlips = 1, initialAssignment = initial), null)
+        val result = search.solve(LocalSearchParams(randomSeed = 0L, maxFlips = 1, initialAssignment = initial), null)
 
         val point = assertIs<SolveResult.Sat>(result).assignment
         assertEquals(listOf(BigFraction.ofLong(3).reciprocal()), point.exactReals)
@@ -301,7 +304,10 @@ class LocalSearchEngineCompletionTest {
         val budget = NodeBudget(100)
 
         val result = search.improvements(objective,
-            LocalSearchParams(maxFlips = 1, initialAssignment = initial, nodeBudget = budget), null).last()
+            LocalSearchParams(
+                randomSeed = 0L,
+                maxFlips = 1, initialAssignment = initial, nodeBudget = budget,
+            ), null).last()
 
         val best = assertIs<MinimizeResult.BestFound>(result)
         assertEquals(listOf(BigFraction.ofLong(3).reciprocal()), best.sample.exactReals)
@@ -341,7 +347,7 @@ class LocalSearchEngineCompletionTest {
         )
         val search = LocalSearchEngine(LocalSearchModel.of(problem.bake()),
             completion = { _, _ -> error("an exhausted allowance cannot begin completion") })
-        val params = LocalSearchParams(nodeBudget = NodeBudget(0))
+        val params = LocalSearchParams(randomSeed = 0L, nodeBudget = NodeBudget(0))
 
         val solve = search.solve(params, null)
         val optimize = search.improvements(LinearObjective(realCoefficients = doubleArrayOf(1.0)), params, null).last()
@@ -360,7 +366,10 @@ class LocalSearchEngineCompletionTest {
         }
         var polls = 0
 
-        search.resumableSolve(LocalSearchParams(maxFlips = 1L, initialAssignment = initial)).use { handle ->
+        search.resumableSolve(LocalSearchParams(
+            randomSeed = 0L,
+            maxFlips = 1L, initialAssignment = initial,
+        )).use { handle ->
             val paused = handle.runSlice(ExecutionControl { ++polls >= 3 }, Long.MAX_VALUE, -1L)
 
             assertNull(paused)
@@ -388,7 +397,7 @@ class LocalSearchEngineCompletionTest {
 
         search.resumable(
             LinearObjective(intCoefficients = longArrayOf(1)),
-            LocalSearchParams(maxFlips = 1L, initialAssignment = initial),
+            LocalSearchParams(randomSeed = 0L, maxFlips = 1L, initialAssignment = initial),
         ).use { handle ->
             assertNull(handle.runSlice(ExecutionControl { expired }, Long.MAX_VALUE, -1L) { found += it.sample })
             assertEquals(0.0, handle.stats.ls.moves.sum)

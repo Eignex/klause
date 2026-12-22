@@ -222,7 +222,7 @@ class CompilerLiftTest {
         val x = compiled.intVarIdByName.getValue("x")
         val b = compiled.boolVarIdByName.getValue("b")
 
-        val values = BacktrackSolver(compiled.problem.bake()).enumerate().map {
+        val values = BacktrackSolver(compiled.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L)).map {
             it.intValue(x) to it.boolValue(b)
         }.toSet()
 
@@ -238,7 +238,8 @@ class CompilerLiftTest {
         assertEquals(1, parsed.problem.factors.filterIsInstance<Abs>().size)
         val operand = parsed.intVarNames.getValue("x")
 
-        val values = BacktrackSolver(parsed.problem.bake()).enumerate().map { it.intValue(operand) }.toSet()
+        val values = BacktrackSolver(parsed.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L))
+            .map { it.intValue(operand) }.toSet()
 
         assertEquals(setOf(-1L, 3L), values)
     }
@@ -252,7 +253,8 @@ class CompilerLiftTest {
         assertEquals(1, parsed.problem.factors.filterIsInstance<Abs>().size)
         val operand = parsed.intVarNames.getValue("x")
 
-        val values = BacktrackSolver(parsed.problem.bake()).enumerate().map { it.intValue(operand) }.toSet()
+        val values = BacktrackSolver(parsed.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L))
+            .map { it.intValue(operand) }.toSet()
 
         assertEquals(setOf(-2L, 0L, 2L), values)
     }
@@ -262,7 +264,8 @@ class CompilerLiftTest {
         val source = parseFlatZinc("var -3..3: x; constraint int_abs(x, 2); solve satisfy;").problem
         val relation = source.factors.filterIsInstance<Abs>().single()
 
-        val solutions = BacktrackSolver(source.bake()).enumerate().map { it.ints[relation.operand] }.toSet()
+        val solutions = BacktrackSolver(source.bake()).enumerate(BacktrackParams(randomSeed = 0L))
+            .map { it.ints[relation.operand] }.toSet()
 
         assertEquals(setOf(-2L, 2L), solutions)
     }
@@ -272,7 +275,8 @@ class CompilerLiftTest {
         val source = admitSmt("(declare-const x Int) (assert (and (<= (- 3) x 3) (= (abs x) 2)))").model
         val relation = source.factors.filterIsInstance<Abs>().single()
 
-        val solutions = BacktrackSolver(source.bake()).enumerate().map { it.ints[relation.operand] }.toSet()
+        val solutions = BacktrackSolver(source.bake()).enumerate(BacktrackParams(randomSeed = 0L))
+            .map { it.ints[relation.operand] }.toSet()
 
         assertEquals(setOf(-2L, 2L), solutions)
     }
@@ -322,7 +326,10 @@ class CompilerLiftTest {
         for ((format, problem) in listOf("schema" to schema, "FlatZinc" to fzn, "XCSP3" to xcsp)) {
             assertEquals(1, problem.factors.filterIsInstance<DivMod>().size, format)
             assertFalse(problem.factors.any { it is Product }, format)
-            val samples = BacktrackSolver(problem.bake()).enumerate(BacktrackParams(maxDecisions = 100))
+            val samples = BacktrackSolver(problem.bake()).enumerate(BacktrackParams(
+                randomSeed = 0L,
+                maxDecisions = 100,
+            ))
                 .map { it.intValue(0) to it.intValue(1) }.toSet()
 
             assertEquals(setOf(5L to 2L, 7L to 3L), samples, format)
@@ -361,7 +368,10 @@ class CompilerLiftTest {
             """.trimIndent(),
         )
         val factor = parsed.model.factors.filterIsInstance<DivMod>().single()
-        val samples = BacktrackSolver(parsed.model.bake()).enumerate(BacktrackParams(maxDecisions = 100))
+        val samples = BacktrackSolver(parsed.model.bake()).enumerate(BacktrackParams(
+            randomSeed = 0L,
+            maxDecisions = 100,
+        ))
             .map { it.intValue(parsed.intVarNames.getValue("a")) }.toSet()
 
         assertEquals(DivisionConvention.EUCLIDEAN, factor.convention)
@@ -374,7 +384,10 @@ class CompilerLiftTest {
             val parsed = parseFlatZinc(
                 "var -4..4: a; constraint int_$operation(a,3,a); solve satisfy;",
             )
-            val assignments = BacktrackSolver(parsed.problem.bake()).enumerate(BacktrackParams(maxDecisions = 100))
+            val assignments = BacktrackSolver(parsed.problem.bake()).enumerate(BacktrackParams(
+                randomSeed = 0L,
+                maxDecisions = 100,
+            ))
                 .map { it.intValue(parsed.intVarsByName.getValue("a")) }.toSet()
 
             assertEquals(expected, assignments, operation)
@@ -389,7 +402,10 @@ class CompilerLiftTest {
             var -8..8: a; constraint int_div(a,-3,2); constraint int_mod(a,-3,-1); solve satisfy;
                 """.trimIndent(),
             )
-        val samples = BacktrackSolver(parsed.problem.bake()).enumerate(BacktrackParams(maxDecisions = 100))
+        val samples = BacktrackSolver(parsed.problem.bake()).enumerate(BacktrackParams(
+            randomSeed = 0L,
+            maxDecisions = 100,
+        ))
             .map { it.intValue(parsed.intVarsByName.getValue("a")) }.toSet()
 
         assertEquals(setOf(-7L), samples)

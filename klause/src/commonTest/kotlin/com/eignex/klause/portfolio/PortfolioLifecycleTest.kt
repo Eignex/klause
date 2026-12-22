@@ -578,8 +578,8 @@ class PortfolioLifecycleTest {
         val failing = ThrowingSolver()
         val resumable = CountingResumableSolver(slicesToVerdict = 20)
         val workers = listOf(
-            PortfolioWorker.of("failing", 0, failing.session(), BacktrackParams()),
-            PortfolioWorker.of("bt", 1, resumable.session(), BacktrackParams()),
+            PortfolioWorker.of("failing", 0, failing.session(), BacktrackParams(randomSeed = 0L)),
+            PortfolioWorker.of("bt", 1, resumable.session(), BacktrackParams(randomSeed = 0L)),
         )
 
         val r = Portfolio.thompson(workers).use { it.solve() }
@@ -604,7 +604,7 @@ class PortfolioLifecycleTest {
         }
         session.push(Assumptions.None.withInt(0, 1L))
         val objective = LinearObjective(intCoefficients = longArrayOf(1L))
-        val worker = PortfolioWorker.of("pinned", 0, session, BacktrackParams(), objective)
+        val worker = PortfolioWorker.of("pinned", 0, session, BacktrackParams(randomSeed = 0L), objective)
 
         val result = Portfolio.thompson(listOf(worker)).use { it.minimize(ExecutionControl.Never) }
 
@@ -624,7 +624,8 @@ class PortfolioLifecycleTest {
                 throw SearchInitializationCancelled(SolveStats.EMPTY, 17L)
             }
         }
-        val worker = PortfolioWorker.of("opening", 0, solver.session(), BacktrackParams(), LinearObjective())
+        val worker = PortfolioWorker.of("opening", 0, solver.session(),
+            BacktrackParams(randomSeed = 0L), LinearObjective())
         val portfolio = Portfolio.thompson(listOf(worker, trackingWorker("sibling", 1, sibling)))
 
         val result = portfolio.use { it.minimize(ExecutionControl.Never) }
@@ -653,8 +654,9 @@ class PortfolioLifecycleTest {
         }
         val sibling = CountingResumableSolver(1)
         val workers = listOf(
-            PortfolioWorker.of("opening", 0, solver.session(), BacktrackParams()),
-            PortfolioWorker.of("sibling", 1, sibling.session(), BacktrackParams()).also { it.improvementOnly = true },
+            PortfolioWorker.of("opening", 0, solver.session(), BacktrackParams(randomSeed = 0L)),
+            PortfolioWorker.of("sibling", 1, sibling.session(),
+                BacktrackParams(randomSeed = 0L)).also { it.improvementOnly = true },
         )
 
         val result = Portfolio.thompson(workers).use { it.solve(ExecutionControl.Never) }

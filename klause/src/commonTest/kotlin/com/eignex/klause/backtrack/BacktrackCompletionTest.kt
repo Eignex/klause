@@ -56,7 +56,10 @@ class BacktrackCompletionTest {
     // Acceptance refuses floating points, so no leaf completes.
     private fun solve(source: Problem): SolveResult =
         BacktrackSolver(source.bake(), LpSolveContext.finite(numerical = true))
-            .solve(BacktrackParams(toleranceCheck = tolerantAcceptance(source, exactPointsOnly = true)))
+            .solve(BacktrackParams(
+                randomSeed = 0L,
+                toleranceCheck = tolerantAcceptance(source, exactPointsOnly = true),
+            ))
 
     @Test
     fun `a linear leaf infeasible beyond the slack should be refuted`() {

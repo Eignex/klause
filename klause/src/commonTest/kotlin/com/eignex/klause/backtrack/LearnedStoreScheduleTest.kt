@@ -65,7 +65,7 @@ class LearnedStoreScheduleTest {
             session.addLearnedClause(Clause(intArrayOf(Lit.make(2, true), Lit.make(3, true), Lit.make(4, true))), 9)
         }
         val maintenance = LearnedMemoryMaintenance()
-        val params = BacktrackParams(maxLearnedClauses = 100, tieredLearnedDb = true)
+        val params = BacktrackParams(randomSeed = 0L, maxLearnedClauses = 100, tieredLearnedDb = true)
         maintenance.run(session, params, null, null, 0L)
 
         maintenance.run(session, params, null, null, 1_000_000L)
@@ -84,7 +84,7 @@ class LearnedStoreScheduleTest {
         session.addLearnedClause(Clause(reason), 9)
         session.pinBool(0, true)
 
-        LearnedMemoryMaintenance().run(session, BacktrackParams(maxLearnedClauses = 2), null, null, 0L)
+        LearnedMemoryMaintenance().run(session, BacktrackParams(randomSeed = 0L, maxLearnedClauses = 2), null, null, 0L)
 
         assertEquals(2, session.activeLearnedClauseCount)
         assertTrue(session.isLearnedClause(8))
@@ -104,7 +104,7 @@ class LearnedStoreScheduleTest {
             session.addLearnedClause(Clause(intArrayOf(Lit.make(2, true), Lit.make(3, true), Lit.make(4, true))), 9)
         }
 
-        LearnedMemoryMaintenance().run(session, BacktrackParams(maxLearnedClauses = 2), null, null, 0L)
+        LearnedMemoryMaintenance().run(session, BacktrackParams(randomSeed = 0L, maxLearnedClauses = 2), null, null, 0L)
 
         assertEquals(6, session.activeLearnedClauseCount)
     }

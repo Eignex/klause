@@ -34,7 +34,7 @@ class OllTest {
     @Test
     fun `optimal sample recovery should replace an over-relaxed witness with a model costing the lower bound`() {
         val overRelaxed = Sample(bools = booleanArrayOf(false, false), ints = longArrayOf())
-        val recovered = Oll.recoverOptimalSample(mutex01, softs, overRelaxed, lb = 1L, BacktrackParams())
+        val recovered = Oll.recoverOptimalSample(mutex01, softs, overRelaxed, lb = 1L, BacktrackParams(randomSeed = 0L))
         assertEquals(1L, Oll.softCost(recovered, softs))
         assertTrue(recovered.bools[0] != recovered.bools[1])
     }
@@ -42,7 +42,7 @@ class OllTest {
     @Test
     fun `optimal sample recovery should keep a witness that already costs the lower bound`() {
         val good = Sample(bools = booleanArrayOf(true, false), ints = longArrayOf())
-        val recovered = Oll.recoverOptimalSample(mutex01, softs, good, lb = 1L, BacktrackParams())
+        val recovered = Oll.recoverOptimalSample(mutex01, softs, good, lb = 1L, BacktrackParams(randomSeed = 0L))
         assertSame(good, recovered)
     }
 }

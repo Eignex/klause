@@ -1,6 +1,7 @@
 package com.eignex.klause.factor.arithmetic
 
 import com.eignex.klause.RuntimeInitializedTest
+import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.formats.smtlib.admitSmt
 import com.eignex.klause.ir.IntDomain
@@ -40,7 +41,8 @@ class AffineAbsTest : RuntimeInitializedTest() {
         assertNotNull(source.factors.filterIsInstance<Abs>().singleOrNull { it.isAffine })
         val operand = input.intVarNames.getValue("x")
 
-        val values = BacktrackSolver(source.bake()).enumerate().map { it.intValue(operand) }.toSet()
+        val values = BacktrackSolver(source.bake()).enumerate(BacktrackParams(randomSeed = 0L))
+            .map { it.intValue(operand) }.toSet()
 
         assertEquals(setOf(-1L, 1L), values)
     }
@@ -54,7 +56,8 @@ class AffineAbsTest : RuntimeInitializedTest() {
         val source = input.model
         val context = assertNotNull(source.absSourceWitnessContext(LinearObjective(), ExecutionControl.Never))
 
-        val result = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(source).solve())
+        val result = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(source)
+            .solve(BacktrackParams(randomSeed = 0L)))
         val sample = result.assignment.toSample(source)
 
         assertEquals("9223372036854775808", result.assignment.intValue(input.intVarNames.getValue("x")))
@@ -71,7 +74,8 @@ class AffineAbsTest : RuntimeInitializedTest() {
         val expression = WideAffineInt(mapOf(0 to parseBigInt("9223372036854775808")), BIG_ZERO)
         val source = Problem(0, 1, arrayOf(IntDomain(-2, 2)), arrayOf(Abs(expression, expression)))
 
-        val values = BacktrackSolver(source.bake()).enumerate().map { it.intValue(0) }.toSet()
+        val values = BacktrackSolver(source.bake()).enumerate(BacktrackParams(randomSeed = 0L))
+            .map { it.intValue(0) }.toSet()
 
         assertEquals(setOf(0L, 1L, 2L), values)
     }
@@ -91,7 +95,8 @@ class AffineAbsTest : RuntimeInitializedTest() {
             ),
         )
 
-        val values = BacktrackSolver(source.bake()).enumerate().map { it.intValue(0) }.toList()
+        val values = BacktrackSolver(source.bake()).enumerate(BacktrackParams(randomSeed = 0L))
+            .map { it.intValue(0) }.toList()
 
         assertEquals(listOf(1L), values)
     }

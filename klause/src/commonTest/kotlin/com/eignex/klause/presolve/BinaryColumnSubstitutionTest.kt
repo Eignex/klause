@@ -270,7 +270,7 @@ class BinaryColumnSubstitutionTest {
         val second = PresolvePipeline.run(first.problem, adjusted, PresolveConfig.NONE, false)
         val chain = first.mapping.then(second.mapping)
 
-        val values = BacktrackSolver(second.problem.bake()).enumerate().map { sample ->
+        val values = BacktrackSolver(second.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L)).map { sample ->
             chain.requireObjectivePreserved(objective, adjusted, sample)
             objective.evaluateLong(chain.reconstructFrom(second.problem, sample))
         }.toSet()
@@ -299,7 +299,7 @@ class BinaryColumnSubstitutionTest {
             assertEquals(2, sub.columns)
             assertTrue(sub.problem.factors.none { it is Linear })
 
-            val actual = BacktrackSolver(sub.problem).enumerate().map { sample ->
+            val actual = BacktrackSolver(sub.problem).enumerate(BacktrackParams(randomSeed = 0L)).map { sample ->
                 val lifted = sub.reconstruct(sample)
                 Triple(lifted.bools[0], lifted.ints[0], lifted.ints[1])
             }.toSet()

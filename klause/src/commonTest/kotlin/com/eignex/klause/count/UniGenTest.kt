@@ -33,7 +33,7 @@ class UniGenTest {
         // threshold still counts them exactly, so only the draws hash.
         val p = unconstrained(6)
         val samples = BacktrackSolver(p.bake())
-            .samples(SamplingConfig(quality = SampleQuality.ACCURATE, seed = 3L), BacktrackParams())
+            .samples(SamplingConfig(quality = SampleQuality.ACCURATE, seed = 3L), BacktrackParams(randomSeed = 0L))
             .take(6).toList()
         assertTrue(samples.size == 6)
         val distinct = samples.map { projectionKey(it, 6) }.toHashSet().size
@@ -55,7 +55,7 @@ class UniGenTest {
 
             val sample = BacktrackSolver(model.bake()).samples(
                 SamplingConfig(quality = SampleQuality.ACCURATE, seed = 0L),
-                BacktrackParams(),
+                BacktrackParams(randomSeed = 0L),
             ).first()
 
             assertEquals(2, sample.numRealVars)
@@ -98,7 +98,7 @@ class UniGenTest {
 
             val sample = BacktrackSolver(model.bake()).samples(
                 SamplingConfig(quality = SampleQuality.ACCURATE, seed = 0L),
-                BacktrackParams(),
+                BacktrackParams(randomSeed = 0L),
             ).first()
 
             assertEquals(1, sample.numBoolVars)
@@ -123,7 +123,7 @@ class UniGenTest {
 
             val samples = BacktrackSolver(model.bake()).samples(
                 SamplingConfig(quality = SampleQuality.ACCURATE, seed = 0L),
-                BacktrackParams(),
+                BacktrackParams(randomSeed = 0L),
             )
 
             assertTrue(samples.none())
@@ -162,7 +162,7 @@ class UniGenTest {
             realUpper = doubleArrayOf(0.5),
         ).bake()
         val config = SamplingConfig(quality = SampleQuality.ACCURATE, seed = 0L)
-        val params = BacktrackParams(assumptions = Assumptions(bools = mapOf(1 to false)))
+        val params = BacktrackParams(randomSeed = 0L, assumptions = Assumptions(bools = mapOf(1 to false)))
         BacktrackSolver(model).session().use { session ->
             session.push(Assumptions(bools = mapOf(1 to true)).withIntHole(0, 0L))
             val captured = session.samples(config, params)
@@ -192,7 +192,7 @@ class UniGenTest {
             ),
         )
         val samples = BacktrackSolver(p.bake())
-            .samples(SamplingConfig(quality = SampleQuality.ACCURATE, seed = 0L), BacktrackParams())
+            .samples(SamplingConfig(quality = SampleQuality.ACCURATE, seed = 0L), BacktrackParams(randomSeed = 0L))
             .take(5).toList()
         assertTrue(samples.isEmpty())
     }

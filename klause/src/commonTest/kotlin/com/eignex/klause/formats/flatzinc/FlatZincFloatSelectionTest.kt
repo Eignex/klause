@@ -57,7 +57,7 @@ class FlatZincFloatSelectionTest {
         val json = ProblemJson.default
         val restored = json.decodeFromString(json.encodeToString(source))
 
-        val result = BacktrackSolver.source(restored).solve()
+        val result = BacktrackSolver.source(restored).solve(BacktrackParams(randomSeed = 0L))
 
         assertEquals("3/2", assertIs<OpenTheoryResult.Sat>(result).assignment.realValue(1))
     }
@@ -182,7 +182,7 @@ class FlatZincFloatSelectionTest {
             ).parse()
             val program = FlatZincCompiler(model).compile()
 
-            val result = BacktrackSolver.source(program.problem).solve()
+            val result = BacktrackSolver.source(program.problem).solve(BacktrackParams(randomSeed = 0L))
 
             val value = program.floatVarsByName.getValue("r")
             val assignment = assertIs<OpenTheoryResult.Sat>(result).assignment
@@ -209,7 +209,7 @@ class FlatZincFloatSelectionTest {
                 )
             val relation = program.problem.factors.filterIsInstance<ArrayMinMax>().single { it.isReal }
 
-            val result = BacktrackSolver.source(program.problem).solve()
+            val result = BacktrackSolver.source(program.problem).solve(BacktrackParams(randomSeed = 0L))
 
             assertEquals(expected, assertIs<OpenTheoryResult.Sat>(result).assignment.realValue(relation.result))
         }
@@ -230,7 +230,7 @@ class FlatZincFloatSelectionTest {
                 exactFloats = true,
             )
 
-        val result = BacktrackSolver.source(program.problem).solve()
+        val result = BacktrackSolver.source(program.problem).solve(BacktrackParams(randomSeed = 0L))
 
         val output = program.floatVarsByName.getValue("r")
         assertEquals("5/4", assertIs<OpenTheoryResult.Sat>(result).assignment.realValue(output.varId))
@@ -240,7 +240,7 @@ class FlatZincFloatSelectionTest {
     fun `an exact float array maximum should take the value of the operand its fixed result selects`() {
         val program = parseFlatZinc(arrayMaximum, exactFloats = true)
 
-        val result = BacktrackSolver.source(program.problem).solve()
+        val result = BacktrackSolver.source(program.problem).solve(BacktrackParams(randomSeed = 0L))
 
         val v = program.floatVarsByName.getValue("v")
         assertEquals("19/2", assertIs<OpenTheoryResult.Sat>(result).assignment.realValue(v.varId))

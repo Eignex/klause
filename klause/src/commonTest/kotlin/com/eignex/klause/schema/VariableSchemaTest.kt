@@ -89,7 +89,7 @@ class VariableSchemaTest {
         val schema = MembershipSchema()
         val compiled = schema.compile()
         val solver = BacktrackSolver(compiled.problem.bake())
-        val samples = solver.enumerate(BacktrackParams()).take(50).toList()
+        val samples = solver.enumerate(BacktrackParams(randomSeed = 0L)).take(50).toList()
         assertTrue(samples.isNotEmpty())
         for (sample in samples) {
             val xv = compiled.decode(schema.x, sample)

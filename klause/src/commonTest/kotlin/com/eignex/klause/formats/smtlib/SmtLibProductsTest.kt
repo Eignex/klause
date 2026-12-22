@@ -52,7 +52,10 @@ class SmtLibProductsTest {
                 "(assert (and (<= 1 x 3) (<= 1 y 3) (= (* x y) 6)))",
         )
 
-        val values = BacktrackSolver(parsed.model.bake()).enumerate(BacktrackParams(maxDecisions = 100)).map { sample ->
+        val values = BacktrackSolver(parsed.model.bake()).enumerate(BacktrackParams(
+            randomSeed = 0L,
+            maxDecisions = 100,
+        )).map { sample ->
             sample.intValue(parsed.intVarNames.getValue("x")) to sample.intValue(parsed.intVarNames.getValue("y"))
         }.toSet()
 
@@ -83,7 +86,7 @@ class SmtLibProductsTest {
             "(assert (= x (- 9223372036854775808))) (assert (<= 1 y 2)) " +
             "(assert (= (* (+ (- x) 1) y) 1))"
 
-        val result = BacktrackSolver.source(admitSmt(source).model).solve()
+        val result = BacktrackSolver.source(admitSmt(source).model).solve(BacktrackParams(randomSeed = 0L))
 
         assertIs<OpenTheoryResult.Unsat>(result)
     }
@@ -92,7 +95,7 @@ class SmtLibProductsTest {
     fun `an unrestricted square should reconstruct its signed root`() {
         val source = admitSmt("(declare-const x Int) (assert (= (* x x) 4))")
 
-        val result = BacktrackSolver.source(source.model).solve()
+        val result = BacktrackSolver.source(source.model).solve(BacktrackParams(randomSeed = 0L))
 
         val x = assertIs<OpenTheoryResult.Sat>(result).assignment.intValue(source.intVarNames.getValue("x"))
         assertTrue(x == "2" || x == "-2")

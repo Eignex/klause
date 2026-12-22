@@ -112,7 +112,7 @@ class FlatZincIntegerFloatImagesTest {
             exactFloats = true,
         )
 
-        val result = BacktrackSolver.source(program.problem).solve()
+        val result = BacktrackSolver.source(program.problem).solve(BacktrackParams(randomSeed = 0L))
 
         assertIs<OpenTheoryResult.Unsat>(result)
     }

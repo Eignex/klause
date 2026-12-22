@@ -286,6 +286,7 @@ class LpDeclineDisciplineTest {
             terminalProblem = Problem(0, 0, emptyArray(), emptyArray()).bake()
             BacktrackSolver(terminalProblem).solve(
                 BacktrackParams(
+                    randomSeed = 0L,
                     componentFactory = {
                         listOf(object : SearchComponent {
                             override fun check(context: SearchContext) = ComponentCheck.Indeterminate
@@ -436,7 +437,7 @@ class LpDeclineDisciplineTest {
         }
 
         val declined = BacktrackSolver(terminalProblem).solve(
-            BacktrackParams(componentFactory = { listOf(component) }),
+            BacktrackParams(randomSeed = 0L, componentFactory = { listOf(component) }),
         )
         val accepted = leafRealFeasibility(
             finiteMpsProblem,

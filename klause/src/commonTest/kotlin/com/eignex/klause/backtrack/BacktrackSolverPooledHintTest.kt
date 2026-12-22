@@ -39,6 +39,7 @@ class BacktrackSolverPooledHintTest {
     fun `solution-guided optimization should retain its first descent before adopting pooled guidance`() {
         val objectives = ArrayList<Double>()
         val params = BacktrackParams(
+            randomSeed = 0L,
             variableSelector = InputOrder,
             valueSelector = SolutionGuided(IndomainMin),
             pooledIncumbents = hintExchange(),
@@ -56,6 +57,7 @@ class BacktrackSolverPooledHintTest {
         var firstRead: Int? = null
         val exchange = hintExchange()
         val params = BacktrackParams(
+            randomSeed = 0L,
             variableSelector = InputOrder,
             valueSelector = SolutionGuided(IndomainMin),
             phaseSaving = true,
@@ -77,6 +79,7 @@ class BacktrackSolverPooledHintTest {
     fun `LP value guidance should not admit an infeasible pooled point`() {
         val objective = LinearObjective(boolWeights = weights)
         val params = BacktrackParams(
+            randomSeed = 0L,
             valueSelector = SolutionGuided(IndomainMin),
             phaseSaving = true,
             solutionPhasing = true,

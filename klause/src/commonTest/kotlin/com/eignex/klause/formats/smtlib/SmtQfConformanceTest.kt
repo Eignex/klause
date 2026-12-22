@@ -276,7 +276,8 @@ class SmtQfConformanceTest {
         var publications = 0
 
         val result = SourceSetup.execute(SourceExecutionRequest(invocation,
-            finiteRequest = { FiniteSolveRequest(it, SourceFiniteControls.Backtrack(BacktrackParams())) },
+            finiteRequest = { FiniteSolveRequest(it, SourceFiniteControls.Backtrack(
+                BacktrackParams(randomSeed = 0L))) },
             presolveConfig = PresolveConfig.NONE),
             SourceExecutionCallbacks(finite = FiniteSolveCallbacks({ publications++ }, { publications++ })))
 
@@ -588,7 +589,8 @@ class SmtQfConformanceTest {
             ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK))
         var sample: Sample? = null
         return when (val result = SourceSetup.execute(SourceExecutionRequest(invocation,
-            finiteRequest = { FiniteSolveRequest(it, SourceFiniteControls.Backtrack(BacktrackParams())) },
+            finiteRequest = { FiniteSolveRequest(it, SourceFiniteControls.Backtrack(
+                BacktrackParams(randomSeed = 0L))) },
             presolveConfig = PresolveConfig.NONE),
             SourceExecutionCallbacks(finite = FiniteSolveCallbacks({ sample = it }, {})))) {
             is SourceExecutionResult.Polynomial -> result.result.result

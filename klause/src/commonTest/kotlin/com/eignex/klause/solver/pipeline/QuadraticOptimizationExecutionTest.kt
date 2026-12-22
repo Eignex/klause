@@ -68,6 +68,7 @@ class QuadraticOptimizationExecutionTest {
 
             val execution = OpenTheoryPipeline.minimize(request, objective,
                 params = PolynomialTheoryParams(strategy = PolynomialStrategyParams(backtrack = BacktrackParams(
+                    randomSeed = 0L,
                     valueSelector = IndomainMin))), engine = engine)
 
             assertTrue(assertIs<QuadraticOptimizationResult.Optimal>(execution.result).gapClosed)
@@ -94,6 +95,7 @@ class QuadraticOptimizationExecutionTest {
 
             val result = OpenTheoryPipeline.minimize(source.pipelineRequest(), objective,
                 params = PolynomialTheoryParams(strategy = PolynomialStrategyParams(backtrack = BacktrackParams(
+                    randomSeed = 0L,
                     valueSelector = IndomainMin))),
                 engine = engine, sense = sense).result
 
@@ -359,7 +361,7 @@ class QuadraticOptimizationExecutionTest {
         )
         val params = PolynomialTheoryParams(
             strategy = PolynomialStrategyParams(
-                localSearch = LocalSearchParams(maxFlips = 0),
+                localSearch = LocalSearchParams(randomSeed = 0L, maxFlips = 0),
             ),
         )
 
@@ -392,6 +394,7 @@ class QuadraticOptimizationExecutionTest {
         val params = PolynomialTheoryParams(
             strategy = PolynomialStrategyParams(
                 backtrack = BacktrackParams(
+                    randomSeed = 0L,
                     cancellation = ExecutionControl { cancelled },
                     onEvent = { if (it is SearchEvent.Incumbent) cancelled = true },
                 ),
@@ -568,7 +571,7 @@ class QuadraticOptimizationExecutionTest {
 
         val params = PolynomialTheoryParams(
             strategy = PolynomialStrategyParams(
-                localSearch = LocalSearchParams(maxFlips = 0),
+                localSearch = LocalSearchParams(randomSeed = 0L, maxFlips = 0),
                 alnsIterations = 0,
             ),
         )

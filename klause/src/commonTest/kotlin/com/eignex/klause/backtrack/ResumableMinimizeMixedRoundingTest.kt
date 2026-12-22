@@ -188,6 +188,7 @@ class ResumableMinimizeMixedRoundingTest {
             ).bake()
             val objective = LinearObjective(intCoefficients = longArrayOf(sign))
             val params = BacktrackParams(
+                randomSeed = 0L,
                 maxDecisions = 0L,
                 objectiveBoundSupplier = { 5.0 },
                 lpPlan = LpPlan(bounding = true, probe = true, rootCutHarvest = false),
@@ -233,6 +234,7 @@ class ResumableMinimizeMixedRoundingTest {
         ).bake()
         val objective = LinearObjective(intCoefficients = longArrayOf(1))
         val params = BacktrackParams(
+            randomSeed = 0L,
             maxDecisions = 0L,
             objectiveBoundSupplier = { 2.0 },
             toleranceCheck = { sample ->

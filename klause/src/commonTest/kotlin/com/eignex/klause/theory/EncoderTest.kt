@@ -351,7 +351,7 @@ class EncoderTest {
         )
         val providers = privateRealCopyProviders(LinearOp.EQ, BigFraction.ONE)
 
-        val result = BacktrackSolver(source.bake(providers)).solve(BacktrackParams())
+        val result = BacktrackSolver(source.bake(providers)).solve(BacktrackParams(randomSeed = 0L))
 
         val sample = assertIs<SolveResult.Sat>(result).assignment
         assertEquals(listOf(BigFraction.ONE), sample.exactReals)

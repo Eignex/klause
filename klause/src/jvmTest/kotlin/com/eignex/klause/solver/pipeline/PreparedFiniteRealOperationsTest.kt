@@ -84,10 +84,10 @@ class PreparedFiniteRealOperationsTest(private val relation: String, private val
             }
             else -> {
                 val samples = when (operation) {
-                    ExecutionOperation.ENUMERATE -> solver.enumerate().toList()
+                    ExecutionOperation.ENUMERATE -> solver.enumerate(BacktrackParams(randomSeed = 0L)).toList()
                     ExecutionOperation.SAMPLE -> solver.samples(BacktrackParams(randomSeed = 0)).take(3).toList()
                     ExecutionOperation.UNIFORM_SAMPLE -> solver.samples(SamplingConfig(
-                        quality = SampleQuality.ACCURATE, seed = 0), BacktrackParams()).take(3).toList()
+                        quality = SampleQuality.ACCURATE, seed = 0), BacktrackParams(randomSeed = 0L)).take(3).toList()
                     else -> error(operation)
                 }
                 if (operation == ExecutionOperation.ENUMERATE) {

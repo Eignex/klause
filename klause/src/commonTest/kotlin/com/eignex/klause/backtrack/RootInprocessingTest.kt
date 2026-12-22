@@ -29,7 +29,7 @@ class RootInprocessingTest {
             val session = PropagationSession(problem.bake(), nativeSat = native)
             assertEquals(native, session.usesNativeSat)
 
-            RootSimplificationPass().run(session, BacktrackParams(), null)
+            RootSimplificationPass().run(session, BacktrackParams(randomSeed = 0L), null)
             session.forgetLearnedClauses { _, _ -> false }
             val partners = ArrayList<Int>()
             session.explanationState.forEachBinaryPartner(2) { partners.add(it) }
@@ -50,7 +50,7 @@ class RootInprocessingTest {
             val session =
                 PropagationSession(rootProblem(intArrayOf(1), intArrayOf(0, 2, 4)).bake(), nativeSat = native)
             val pass = RootSimplificationPass()
-            val params = BacktrackParams(rootSimplifyBatch = 1)
+            val params = BacktrackParams(randomSeed = 0L, rootSimplifyBatch = 1)
 
             pass.run(session, params, null)
             assertEquals(0, session.learnedClauseCount)
@@ -74,7 +74,7 @@ class RootInprocessingTest {
             val projection = PropagationProblem.preparation(source).asSequence().filterNotNull().last()
             val session = PropagationSession(projection, nativeSat = native)
 
-            RootSimplificationPass().run(session, BacktrackParams(inprocessingRootWork = 64L), null)
+            RootSimplificationPass().run(session, BacktrackParams(randomSeed = 0L, inprocessingRootWork = 64L), null)
             val partners = ArrayList<Int>()
             session.explanationState.forEachBinaryPartner(2) { partners.add(it) }
 
@@ -95,14 +95,14 @@ class RootInprocessingTest {
             val stats = SearchStatsSink()
             repeat(32) {
                 if (stats.snapshot().learning["inprocessRootNeighborhoodCandidates"] == null) {
-                    pass.run(session, BacktrackParams(inprocessingRootWork = 1L), stats)
+                    pass.run(session, BacktrackParams(randomSeed = 0L, inprocessingRootWork = 1L), stats)
                 }
             }
             assertEquals(1L, stats.snapshot().learning.getValue("inprocessRootNeighborhoodCandidates"))
             session.forgetLearnedClauses { _, _ -> false }
             assertEquals(0, session.learnedClauseCount)
 
-            pass.run(session, BacktrackParams(), null)
+            pass.run(session, BacktrackParams(randomSeed = 0L), null)
             val partners = ArrayList<Int>()
             session.explanationState.forEachBinaryPartner(2) { partners.add(it) }
 
@@ -121,12 +121,12 @@ class RootInprocessingTest {
             val session = PropagationSession(projection, nativeSat = native)
             session.addLearnedClause(Clause(intArrayOf(2, 4, 6)), 3)
             val pass = RootSimplificationPass()
-            pass.run(session, BacktrackParams(), null)
+            pass.run(session, BacktrackParams(randomSeed = 0L), null)
             session.forgetLearnedClauses { _, _ -> false }
             assertEquals(0, session.learnedClauseCount)
             val work = session.work
 
-            pass.run(session, BacktrackParams(), null)
+            pass.run(session, BacktrackParams(randomSeed = 0L), null)
 
             assertEquals(work, session.work)
         }
@@ -142,12 +142,12 @@ class RootInprocessingTest {
             val session = PropagationSession(projection, nativeSat = native)
             session.addLearnedClause(Clause(intArrayOf(2, 6)), 2)
             val pass = RootSimplificationPass()
-            pass.run(session, BacktrackParams(), null)
+            pass.run(session, BacktrackParams(randomSeed = 0L), null)
             session.forgetLearnedClauses { _, _ -> false }
             assertEquals(0, session.learnedClauseCount)
             session.addRootDerivedClause(Clause(intArrayOf(3)), 1, 0, false)
 
-            pass.run(session, BacktrackParams(), null)
+            pass.run(session, BacktrackParams(randomSeed = 0L), null)
             val partners = ArrayList<Int>()
             session.explanationState.forEachBinaryPartner(4) { partners.add(it) }
 
@@ -167,7 +167,7 @@ class RootInprocessingTest {
             val loop = Inprocessing(listOf(pass), cadence = 1, stats = stats)
             repeat(64) {
                 if ((stats.snapshot().learning["inprocessRootCandidates"] ?: 0L) < 2L) {
-                    loop.onRestart(session, BacktrackParams(inprocessingRootWork = 1L))
+                    loop.onRestart(session, BacktrackParams(randomSeed = 0L, inprocessingRootWork = 1L))
                 }
             }
             assertEquals(2L, stats.snapshot().learning.getValue("inprocessRootCandidates"))
@@ -175,7 +175,7 @@ class RootInprocessingTest {
             session.forgetLearnedClauses { index, _ -> index == 1 }
             assertEquals(1, session.learnedClauseCount)
 
-            repeat(8) { loop.onRestart(session, BacktrackParams()) }
+            repeat(8) { loop.onRestart(session, BacktrackParams(randomSeed = 0L)) }
             val partners = ArrayList<Int>()
             session.explanationState.forEachBinaryPartner(4) { partners.add(it) }
 
@@ -199,7 +199,7 @@ class RootInprocessingTest {
             } else PropagationProblem(source)
             val session = PropagationSession(projection, nativeSat = native)
             val pass = RootSimplificationPass()
-            val params = BacktrackParams(rootSimplifyBatch = 4, inprocessingRootWork = 64L)
+            val params = BacktrackParams(randomSeed = 0L, rootSimplifyBatch = 4, inprocessingRootWork = 64L)
             pass.run(session, params, null)
             session.addRootDerivedClause(Clause(intArrayOf(5)), 1, 0, false)
 
@@ -219,7 +219,7 @@ class RootInprocessingTest {
             val session = PropagationSession(projection, nativeSat = native)
             session.addLearnedClause(Clause(intArrayOf(0, 2, 6)), 3)
 
-            RootSimplificationPass().run(session, BacktrackParams(), null)
+            RootSimplificationPass().run(session, BacktrackParams(randomSeed = 0L), null)
             val partners = ArrayList<Int>()
             session.explanationState.forEachBinaryPartner(2) { partners.add(it) }
 
@@ -233,7 +233,7 @@ class RootInprocessingTest {
             val session = PropagationSession(rootProblem(intArrayOf(0, 2, 4)).bake(), nativeSat = native)
             val work = session.work
 
-            RootSimplificationPass().run(session, BacktrackParams(), null)
+            RootSimplificationPass().run(session, BacktrackParams(randomSeed = 0L), null)
 
             assertEquals(work, session.work)
             assertEquals(0, session.learnedClauseCount)
@@ -249,10 +249,10 @@ class RootInprocessingTest {
             } else PropagationProblem(source)
             val session = PropagationSession(projection, nativeSat = native)
             val pass = RootSimplificationPass()
-            pass.run(session, BacktrackParams(), null)
+            pass.run(session, BacktrackParams(randomSeed = 0L), null)
             val work = session.work
 
-            repeat(3) { pass.run(session, BacktrackParams(), null) }
+            repeat(3) { pass.run(session, BacktrackParams(randomSeed = 0L), null) }
 
             assertEquals(work, session.work)
         }
@@ -263,10 +263,10 @@ class RootInprocessingTest {
         for (native in listOf(false, true)) {
             val session = PropagationSession(rootProblem(intArrayOf(0, 2, 4)).bake(), nativeSat = native)
             val pass = RootSimplificationPass()
-            pass.run(session, BacktrackParams(), null)
+            pass.run(session, BacktrackParams(randomSeed = 0L), null)
             session.addRootDerivedClause(Clause(intArrayOf(1)), 1, 0, false)
 
-            pass.run(session, BacktrackParams(), null)
+            pass.run(session, BacktrackParams(randomSeed = 0L), null)
             session.pinBool(1, false)
 
             assertEquals(true, session.boolValue(2))
@@ -281,7 +281,7 @@ class RootInprocessingTest {
                 rootProblem(intArrayOf(0, 2, 4), intArrayOf(6)).bake(), nativeSat = native,
             )
             val pass = RootSimplificationPass()
-            val params = BacktrackParams(inprocessingRootWork = 1L)
+            val params = BacktrackParams(randomSeed = 0L, inprocessingRootWork = 1L)
             repeat(12) { pass.run(session, params, null) }
             val work = session.work
 
@@ -299,7 +299,7 @@ class RootInprocessingTest {
             session.importClause(SharedClause(intArrayOf(0, 2, 4), longArrayOf(), 3), origin = 7)
 
             val loop = Inprocessing(listOf(RootSimplificationPass()), cadence = 1)
-            repeat(8) { loop.onRestart(session, BacktrackParams()) }
+            repeat(8) { loop.onRestart(session, BacktrackParams(randomSeed = 0L)) }
             session.forgetLearnedClauses { _, _ -> true }
             session.pinBool(1, false)
             var credited = 0L
@@ -321,7 +321,7 @@ class RootInprocessingTest {
             session.addLearnedClause(Clause(intArrayOf(0, 2)), 2)
             session.addLearnedClause(Clause(intArrayOf(0, 4, 6)), 3)
             val pass = RootSimplificationPass()
-            val params = BacktrackParams(rootSimplifyBatch = 2, inprocessingRootWork = work)
+            val params = BacktrackParams(randomSeed = 0L, rootSimplifyBatch = 2, inprocessingRootWork = work)
             val stats = SearchStatsSink()
             val loop = Inprocessing(listOf(pass), cadence = 1, stats = stats)
 
@@ -344,7 +344,7 @@ class RootInprocessingTest {
                 session.addLearnedClause(Clause(intArrayOf(0, 2)), 2)
                 session.addLearnedClause(Clause(intArrayOf(0, 4, 6)), 3)
                 val loop = Inprocessing(listOf(RootSimplificationPass()), cadence = 1)
-                val params = BacktrackParams(inprocessingRootWork = grant)
+                val params = BacktrackParams(randomSeed = 0L, inprocessingRootWork = grant)
 
                 repeat(64) { loop.onRestart(session, params) }
                 val partners = ArrayList<Int>()
@@ -367,7 +367,7 @@ class RootInprocessingTest {
             val reason = assertNotNull(session.boolReasonClause(1)).toList()
 
             val loop = Inprocessing(listOf(RootSimplificationPass()), cadence = 1)
-            repeat(4) { loop.onRestart(session, BacktrackParams()) }
+            repeat(4) { loop.onRestart(session, BacktrackParams(randomSeed = 0L)) }
             session.forgetLearnedClauses { _, _ -> false }
 
             assertEquals(reason, assertNotNull(session.boolReasonClause(1)).toList())
@@ -383,7 +383,7 @@ class RootInprocessingTest {
                 Clause(intArrayOf(3, 5, 6)), Clause(intArrayOf(3, 5, 8)),
             )).bake(), nativeSat = native)
             val implications = RootProbeImplications()
-            val params = BacktrackParams()
+            val params = BacktrackParams(randomSeed = 0L)
             val stats = SearchStatsSink()
             var other = -1
 
@@ -428,9 +428,9 @@ class RootInprocessingTest {
                 Clause(intArrayOf(14, 12, 16)),
             ))
             val session = PropagationSession(source.bake(), nativeSat = native)
-            RootSimplificationPass().run(session, BacktrackParams(), null)
+            RootSimplificationPass().run(session, BacktrackParams(randomSeed = 0L), null)
 
-            RootProbingPass().run(session, BacktrackParams(rootProbeBatch = 1), null)
+            RootProbingPass().run(session, BacktrackParams(randomSeed = 0L, rootProbeBatch = 1), null)
 
             assertEquals(true, session.boolValue(7))
             assertEquals(0, session.decisionLevel)
@@ -442,7 +442,7 @@ class RootInprocessingTest {
         for (native in listOf(false, true)) {
             val session = PropagationSession(rootProblem(intArrayOf(0, 2), intArrayOf(0, 3),
                 intArrayOf(1, 4, 6)).bake(), nativeSat = native)
-            val params = BacktrackParams(rootSimplification = true, rootProbeBatch = 2)
+            val params = BacktrackParams(randomSeed = 0L, rootSimplification = true, rootProbeBatch = 2)
             val loop = assertNotNull(Inprocessing.from(params))
 
             loop.onRestart(session, params)
@@ -463,12 +463,12 @@ class RootInprocessingTest {
             scoped.addLearnedClause(Clause(intArrayOf(0)), 1, permanent = true)
             for (session in listOf(seeded, scoped)) {
                 val count = session.learnedClauseCount
-                RootProbingPass().run(session, BacktrackParams(rootProbeBatch = 8), null)
-                RootSimplificationPass().run(session, BacktrackParams(), null)
+                RootProbingPass().run(session, BacktrackParams(randomSeed = 0L, rootProbeBatch = 8), null)
+                RootSimplificationPass().run(session, BacktrackParams(randomSeed = 0L), null)
                 assertEquals(count, session.learnedClauseCount)
                 assertNull(session.boolValue(1))
             }
-            assertNull(Inprocessing.from(BacktrackParams(rootSimplification = true, rootProbeBatch = 8,
+            assertNull(Inprocessing.from(BacktrackParams(randomSeed = 0L, rootSimplification = true, rootProbeBatch = 8,
                 assumptions = Assumptions(bools = mapOf(0 to true)))))
         }
     }
@@ -479,11 +479,11 @@ class RootInprocessingTest {
             val session =
                 PropagationSession(rootProblem(intArrayOf(0, 2, 4), intArrayOf(1)).bake(), nativeSat = native)
             val pass = RootSimplificationPass()
-            pass.run(session, BacktrackParams(inprocessingRootWork = 11L), null)
+            pass.run(session, BacktrackParams(randomSeed = 0L, inprocessingRootWork = 11L), null)
             assertEquals(1, session.learnedClauseCount)
 
             if (release) pass.releaseRetainedBuffers() else pass.reset()
-            pass.run(session, BacktrackParams(), null)
+            pass.run(session, BacktrackParams(randomSeed = 0L), null)
             session.pinBool(1, false)
 
             assertEquals(1, session.learnedClauseCount)

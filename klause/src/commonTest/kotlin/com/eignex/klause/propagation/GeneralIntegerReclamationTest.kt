@@ -160,7 +160,7 @@ class GeneralIntegerReclamationTest {
         repeat(20_000) { session.addLearnedClause(floor, 2, permanent = true) }
         val generation = session.learnedRetirementGeneration
         val maintenance = LearnedMemoryMaintenance()
-        val params = BacktrackParams(learnedMemoryBytes = 0L,
+        val params = BacktrackParams(randomSeed = 0L, learnedMemoryBytes = 0L,
             learnedMemoryWork = 32_768L, learnedMemoryScratchBytes = 4096L)
 
         repeat(3) {

@@ -364,7 +364,7 @@ class LpEngineTest {
         val sink = SolveStatsSink("automatic-numerical-reuse")
         var offeredWork = 1L
         LpEngine(problem, LinearObjective(intCoefficients = LongArray(32) { 1L }),
-            BacktrackParams(lpPlan = LpPlan(bounding = true,
+            BacktrackParams(randomSeed = 0L, lpPlan = LpPlan(bounding = true,
                 probe = false, cuts = false, rootCutHarvest = false), lpConfig = null,
                 nodeBudget = NodeBudget(10_000L), cancellation = ExecutionControl.after(1.hours)).lpParams(),
             sink, LpSolveContext(factory),

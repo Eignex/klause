@@ -1,5 +1,6 @@
 package com.eignex.klause.formats.flatzinc
 
+import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.SolveResult
@@ -21,7 +22,7 @@ class FlatZincSetOpsTest {
                 """.trimIndent(),
             )
 
-            val result = BacktrackSolver(program.problem.bake()).solve()
+            val result = BacktrackSolver(program.problem.bake()).solve(BacktrackParams(randomSeed = 0L))
 
             assertIs<SolveResult.Unsat>(result, "result $output")
         }

@@ -49,7 +49,10 @@ class LocalSearchModelTest {
         val model = LocalSearchModel.of(contradiction)
 
         assertNull(model.pinsUnder(Assumptions.None))
-        assertIs<SolveResult.Unsat>(LocalSearchSolver(contradiction).solve(LocalSearchParams(maxFlips = 10)))
+        assertIs<SolveResult.Unsat>(LocalSearchSolver(contradiction).solve(LocalSearchParams(
+            randomSeed = 0L,
+            maxFlips = 10,
+        )))
     }
 
     @Test

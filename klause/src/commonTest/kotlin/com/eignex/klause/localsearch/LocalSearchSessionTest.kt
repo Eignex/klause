@@ -31,7 +31,7 @@ class LocalSearchSessionTest {
     @Test
     fun `a scheduled incumbent consumer failure should release session ownership`() {
         val session = LocalSearchSolver(Problem(0, 0, emptyArray(), emptyArray()).bake()).session()
-        val params = LocalSearchParams(maxFlips = 1L)
+        val params = LocalSearchParams(randomSeed = 0L, maxFlips = 1L)
         val handle = assertIs<InstructionSlicedSearch>(session.resumable(LinearObjective(), params))
 
         assertFailsWith<IllegalArgumentException> {
@@ -124,7 +124,10 @@ class LocalSearchSessionTest {
         val session = LocalSearchSolver(problem.bake()).session()
         session.push(Assumptions(bools = mapOf(0 to true)))
 
-        session.resumable(LinearObjective(boolWeights = longArrayOf(1)), LocalSearchParams(maxFlips = 1L))
+        session.resumable(LinearObjective(boolWeights = longArrayOf(1)), LocalSearchParams(
+            randomSeed = 0L,
+            maxFlips = 1L,
+        ))
             .use { handle ->
                 val result = assertIs<MinimizeResult.BestFound>(
                     handle.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {},
@@ -195,14 +198,14 @@ class LocalSearchSessionTest {
         val session = solver.session()
         val handle = session.resumable(
             LinearObjective(boolWeights = LongArray(6) { 1L }),
-            LocalSearchParams(maxFlips = 10L),
+            LocalSearchParams(randomSeed = 0L, maxFlips = 10L),
         )
         assertNull(handle.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 0L) {})
         session.close()
         assertNull(session.warmState.factorWeights)
         assertFailsWith<IllegalStateException> { session.reset() }
         assertFailsWith<IllegalStateException> { handle.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} }
-        solver.session().resumable(LinearObjective(), LocalSearchParams(maxFlips = 1L)).close()
+        solver.session().resumable(LinearObjective(), LocalSearchParams(randomSeed = 0L, maxFlips = 1L)).close()
     }
 
     @Test

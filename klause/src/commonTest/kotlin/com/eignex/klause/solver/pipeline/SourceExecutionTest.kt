@@ -320,7 +320,7 @@ class SourceExecutionTest {
         val second = assertIs<SourceExecutionResult.Finite>(SourceSetup.execute(SourceExecutionRequest(
             completed, finiteRequest = { shape ->
                 FiniteSolveRequest(shape, SourceFiniteControls.Backtrack(
-                    BacktrackParams(),
+                    BacktrackParams(randomSeed = 0L),
                 ))
             },
         )))

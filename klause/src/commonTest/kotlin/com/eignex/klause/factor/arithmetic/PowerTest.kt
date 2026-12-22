@@ -91,7 +91,7 @@ class PowerTest {
         )) {
             val problem = Problem(0, 1, arrayOf(IntDomain(-2, 2)), arrayOf<Factor>(Power(0, exponent, 0)))
 
-            val values = BacktrackSolver(problem.bake()).enumerate(BacktrackParams(maxDecisions = 50))
+            val values = BacktrackSolver(problem.bake()).enumerate(BacktrackParams(randomSeed = 0L, maxDecisions = 50))
                 .map { it.intValue(0) }.toSet()
 
             assertEquals(expected, values, "exponent $exponent")
@@ -126,7 +126,7 @@ class PowerTest {
             arrayOf<Factor>(Power(0, 2, 1)),
         )
 
-        val result = BacktrackSolver(problem.bake()).solve(BacktrackParams(maxDecisions = 0))
+        val result = BacktrackSolver(problem.bake()).solve(BacktrackParams(randomSeed = 0L, maxDecisions = 0))
 
         assertIs<SolveResult.Unsat>(result)
     }

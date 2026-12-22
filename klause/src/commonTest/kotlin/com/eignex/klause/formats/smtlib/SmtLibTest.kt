@@ -82,7 +82,7 @@ class SmtLibTest : RuntimeInitializedTest() {
                 assignment.ints[v].toLongExact()
             }
         }
-        val r = BacktrackSolver(parsed.bounded().bake()).solve(BacktrackParams())
+        val r = BacktrackSolver(parsed.bounded().bake()).solve(BacktrackParams(randomSeed = 0L))
         assertTrue(r is SolveResult.Sat, "expected SAT, got $r")
         return r.assignment.ints
     }
@@ -185,7 +185,8 @@ class SmtLibTest : RuntimeInitializedTest() {
         """.trimIndent()
         val parsed = admitSmt(text)
         val obj = requireNotNull(parsed.objective)
-        val r = BacktrackSolver(parsed.bounded().bake()).minimize(obj.toLinearObjective(), BacktrackParams())
+        val r = BacktrackSolver(parsed.bounded().bake()).minimize(obj.toLinearObjective(),
+            BacktrackParams(randomSeed = 0L))
         assertTrue(r is MinimizeResult.Optimal, "expected Optimal, got $r")
         assertEquals(7.0, r.objective)
     }
@@ -223,7 +224,7 @@ class SmtLibTest : RuntimeInitializedTest() {
         val parsed = admitSmt(
             "(declare-const x Real) (assert (< x 2.5)) (assert (> x 2.4)) (check-sat)",
         )
-        val r = BacktrackSolver(parsed.bounded().bake()).solve(BacktrackParams())
+        val r = BacktrackSolver(parsed.bounded().bake()).solve(BacktrackParams(randomSeed = 0L))
         assertTrue(r is SolveResult.Sat, "expected SAT, got $r")
         val x = r.assignment.reals[0]
         assertTrue(x > 2.4 && x < 2.5, "x=$x must sit strictly inside (2.4, 2.5)")
@@ -234,7 +235,7 @@ class SmtLibTest : RuntimeInitializedTest() {
         val parsed = admitSmt(
             "(declare-const x Real) (assert (< x 2.0)) (assert (>= x 2.0)) (check-sat)",
         )
-        val r = BacktrackSolver(parsed.bounded().bake()).solve(BacktrackParams())
+        val r = BacktrackSolver(parsed.bounded().bake()).solve(BacktrackParams(randomSeed = 0L))
         assertTrue(r is SolveResult.Unsat, "expected UNSAT, got $r")
     }
 
@@ -269,7 +270,7 @@ class SmtLibTest : RuntimeInitializedTest() {
         if (parsed.model.sourceRoute() == ProblemPipeline.EXACT_LIRA) {
             return liaSat(parsed.model).ints[parsed.intVarNames.values.first()]
         }
-        val r = BacktrackSolver(parsed.model.bake()).solve(BacktrackParams())
+        val r = BacktrackSolver(parsed.model.bake()).solve(BacktrackParams(randomSeed = 0L))
         assertTrue(r is SolveResult.Sat, "expected SAT, got $r")
         return bigIntOf(r.assignment.ints[parsed.intVarNames.values.first()])
     }

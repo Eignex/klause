@@ -27,7 +27,7 @@ class SearchCleanupContinuationTest(private val grant: Long) {
         @BeforeClass
         fun initializeSearch() {
             BacktrackSolver(Problem(2, 0, emptyArray(), arrayOf(Clause(intArrayOf(0, 2)))).bake())
-                .resumableSolve(BacktrackParams(nativeSat = true, pbLearning = false)).use {
+                .resumableSolve(BacktrackParams(randomSeed = 0L, nativeSat = true, pbLearning = false)).use {
                     it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L)
                 }
         }
@@ -41,7 +41,7 @@ class SearchCleanupContinuationTest(private val grant: Long) {
         val exchange = object : ClauseExchange {
             override fun onSearchStart(session: PropagationSession) {
                 repeat(4000) { session.addLearnedClause(Clause(intArrayOf(0, 2)), 9) }
-                forgetIfOverCap(session, BacktrackParams(maxLearnedClauses = 128,
+                forgetIfOverCap(session, BacktrackParams(randomSeed = 0L, maxLearnedClauses = 128,
                     learnedMemoryWork = grant, learnedMemoryScratchBytes = 64L, tieredLearnedDb = false))
                 assertTrue(session.nativeCapWindowPending)
                 polls = 0
@@ -74,7 +74,7 @@ class SearchCleanupContinuationTest(private val grant: Long) {
         val exchange = object : ClauseExchange {
             override fun onSearchStart(session: PropagationSession) {
                 repeat(4000) { session.addLearnedClause(Clause(intArrayOf(0, 2)), 9) }
-                forgetIfOverCap(session, BacktrackParams(maxLearnedClauses = 128,
+                forgetIfOverCap(session, BacktrackParams(randomSeed = 0L, maxLearnedClauses = 128,
                     learnedMemoryWork = grant, learnedMemoryScratchBytes = 64L, tieredLearnedDb = false))
                 active = session
                 stopAfter = session.nativeCapTraversalVisits + 128L

@@ -181,7 +181,8 @@ class BinaryObjectiveViewTest {
 
         val prepared = PresolvePipeline.run(source, original, config, false)
         val objective = checkNotNull(prepared.objective)
-        val representatives = BacktrackSolver(prepared.problem.bake()).enumerate().toList()
+        val representatives = BacktrackSolver(prepared.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L))
+            .toList()
 
         assertTrue(objective.boolWeights.any { it != 0L })
         assertEquals(3, representatives.map { prepared.reconstruct(it).ints.toList() }.toSet().size)
@@ -284,7 +285,7 @@ class BinaryObjectiveViewTest {
         } finally {
             workers.forEach { it.close() }
         }
-        val core = CoreGuidedSearch(problem, objective, BacktrackParams(), LpSolveContext.Production)
+        val core = CoreGuidedSearch(problem, objective, BacktrackParams(randomSeed = 0L), LpSolveContext.Production)
         val result = try {
             assertIs<MinimizeResult.Optimal>(core.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1) {})
         } finally {
@@ -328,7 +329,7 @@ class BinaryObjectiveViewTest {
         val objective = checkNotNull(transformed.objective)
 
         val result = assertIs<MinimizeResult.Optimal>(BacktrackSolver(transformed.problem).minimize(
-            objective, BacktrackParams(nativeSat = false),
+            objective, BacktrackParams(randomSeed = 0L, nativeSat = false),
         ))
         val sample = transformed.reconstruct(result.sample)
 
@@ -410,6 +411,7 @@ class BinaryObjectiveViewTest {
 
             val result = assertIs<MinimizeResult.Optimal>(BacktrackSolver(transformed.problem).minimize(
                 checkNotNull(transformed.objective),
+                BacktrackParams(randomSeed = 0L),
             ))
             val restored = transformed.reconstruct(result.sample)
 
@@ -432,7 +434,7 @@ class BinaryObjectiveViewTest {
         val objective = checkNotNull(prepared.objective)
 
         val result = assertIs<MinimizeResult.Optimal>(BacktrackSolver(prepared.problem.bake()).minimize(
-            objective, BacktrackParams(lpConfig = LpConfig.AGGRESSIVE),
+            objective, BacktrackParams(randomSeed = 0L, lpConfig = LpConfig.AGGRESSIVE),
         ))
 
         assertEquals(1L, original.evaluateLong(prepared.reconstruct(result.sample)))
@@ -449,7 +451,7 @@ class BinaryObjectiveViewTest {
 
         val transformed = checkNotNull(substituteWithObjective(source, setOf(0, 1), original))
         val objective = checkNotNull(transformed.objective)
-        val samples = BacktrackSolver(transformed.problem).enumerate().toList()
+        val samples = BacktrackSolver(transformed.problem).enumerate(BacktrackParams(randomSeed = 0L)).toList()
 
         assertEquals(2, transformed.columns)
         assertEquals(3, samples.size)

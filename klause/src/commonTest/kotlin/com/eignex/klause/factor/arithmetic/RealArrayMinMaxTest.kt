@@ -1,5 +1,6 @@
 package com.eignex.klause.factor.arithmetic
 
+import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Problem
@@ -26,7 +27,7 @@ class RealArrayMinMaxTest {
                 realUpper = doubleArrayOf(1.0, 2.0, result),
             )
 
-            val verdict = BacktrackSolver.source(source).solve()
+            val verdict = BacktrackSolver.source(source).solve(BacktrackParams(randomSeed = 0L))
 
             assertIs<OpenTheoryResult.Unsat>(verdict)
         }
@@ -46,7 +47,7 @@ class RealArrayMinMaxTest {
                 realUpper = doubleArrayOf(selected, 1.5),
             )
 
-            val verdict = BacktrackSolver.source(source).solve()
+            val verdict = BacktrackSolver.source(source).solve(BacktrackParams(randomSeed = 0L))
 
             assertEquals(selected.toInt().toString(), assertIs<OpenTheoryResult.Sat>(verdict).assignment.realValue(0))
         }

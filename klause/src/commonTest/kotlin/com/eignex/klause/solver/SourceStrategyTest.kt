@@ -102,7 +102,7 @@ class SourceStrategyTest {
             openIntLo = booleanArrayOf(true), openIntHi = booleanArrayOf(true))
         val budget = NodeBudget(1)
 
-        val result = BacktrackSolver.source(source).solve(BacktrackParams(nodeBudget = budget))
+        val result = BacktrackSolver.source(source).solve(BacktrackParams(randomSeed = 0L, nodeBudget = budget))
 
         assertIs<OpenTheoryResult.Sat>(result)
         assertEquals(1L, budget.spent)
@@ -116,7 +116,7 @@ class SourceStrategyTest {
         val objective = LinearObjective(boolWeights = longArrayOf(1, 2), constant = 7)
         val strategy = BacktrackSolver.source(source)
         val params = PolynomialTheoryParams(strategy = PolynomialStrategyParams(
-            backtrack = BacktrackParams(maxDecisions = 0L, nativeSat = false),
+            backtrack = BacktrackParams(randomSeed = 0L, maxDecisions = 0L, nativeSat = false),
         ))
 
         val stopped = assertIs<OpenTheoryExecution.Optimize>(strategy.optimizeOpen(objective, params)).result
@@ -132,7 +132,7 @@ class SourceStrategyTest {
         val objective = LinearObjective(boolWeights = longArrayOf(1), constant = 7)
         val strategy = BacktrackSolver.source(source)
         val params = PolynomialTheoryParams(strategy = PolynomialStrategyParams(
-            backtrack = BacktrackParams(assumptions = Assumptions(bools = mapOf(0 to true))),
+            backtrack = BacktrackParams(randomSeed = 0L, assumptions = Assumptions(bools = mapOf(0 to true))),
         ))
 
         val pinned = assertIs<OpenTheoryExecution.Optimize>(strategy.optimizeOpen(objective, params)).result
@@ -373,7 +373,7 @@ class SourceStrategyTest {
             realUpper = doubleArrayOf(1.0, 9007199254740994.0),
         )
 
-        val result = BacktrackSolver.source(source).solve()
+        val result = BacktrackSolver.source(source).solve(BacktrackParams(randomSeed = 0L))
 
         val witness = assertIs<OpenTheoryResult.Sat>(result).assignment
         assertEquals(integer.toString(), witness.intValue(0))
@@ -430,7 +430,7 @@ class SourceStrategyTest {
             realUpper = doubleArrayOf(1.0, 0.0, 1.0),
         )
 
-        val result = BacktrackSolver.source(source).solve()
+        val result = BacktrackSolver.source(source).solve(BacktrackParams(randomSeed = 0L))
 
         assertIs<OpenTheoryResult.Unsat>(result)
     }
@@ -565,7 +565,7 @@ class SourceStrategyTest {
         val strategies = listOf(BacktrackSolver.source(compiled), LocalSearchSolver.source(compiled))
 
         for (strategy in strategies) {
-            val witness = assertIs<OpenTheoryResult.Sat>(strategy.solve()).assignment
+            val witness = assertIs<OpenTheoryResult.Sat>(strategy.solve(BacktrackParams(randomSeed = 0L))).assignment
             val exact = assertNotNull(witness.algebraicRealValue(compiled.realVarIdByName.getValue("x")))
 
             assertEquals(0, AlgebraicArithmetic().signAt(RationalPolynomial.of(-2, 0, 1), exact))
@@ -585,7 +585,7 @@ class SourceStrategyTest {
         ).compile()
         val factor = compiled.problem.factors.filterIsInstance<Product>().single { it.isReal }
         for (strategy in listOf(BacktrackSolver.source(compiled), LocalSearchSolver.source(compiled))) {
-            val witness = assertIs<OpenTheoryResult.Sat>(strategy.solve()).assignment
+            val witness = assertIs<OpenTheoryResult.Sat>(strategy.solve(BacktrackParams(randomSeed = 0L))).assignment
             val first = assertNotNull(witness.algebraicRealValue(factor.a))
             val second = assertNotNull(witness.algebraicRealValue(factor.b))
             val result = assertNotNull(witness.algebraicRealValue(factor.result))
@@ -604,7 +604,7 @@ class SourceStrategyTest {
         }
 
         for (strategy in listOf(BacktrackSolver.source(schema), LocalSearchSolver.source(schema))) {
-            val witness = assertIs<OpenTheoryResult.Sat>(strategy.solve()).assignment
+            val witness = assertIs<OpenTheoryResult.Sat>(strategy.solve(BacktrackParams(randomSeed = 0L))).assignment
             val compiled = assertNotNull(strategy.compiledSchema)
             val id = assertNotNull(compiled.sourceRealId(schema.x))
             val exact = assertNotNull(witness.algebraicRealValue(id.index))
@@ -629,7 +629,7 @@ class SourceStrategyTest {
         )
 
         for (strategy in listOf(BacktrackSolver.source(source), LocalSearchSolver.source(source))) {
-            val witness = assertIs<OpenTheoryResult.Sat>(strategy.solve()).assignment
+            val witness = assertIs<OpenTheoryResult.Sat>(strategy.solve(BacktrackParams(randomSeed = 0L))).assignment
             val first = witness.intValue(0).toLong()
             val second = witness.intValue(1).toLong()
             val exact = assertNotNull(witness.algebraicRealValue(0))
@@ -675,7 +675,7 @@ class SourceStrategyTest {
         }
         val source = Problem(1, 0, emptyArray(), arrayOf<Factor>(unchecked))
         for (strategy in listOf(BacktrackSolver.source(source), LocalSearchSolver.source(source))) {
-            val result = strategy.solve()
+            val result = strategy.solve(BacktrackParams(randomSeed = 0L))
 
             assertEquals(TerminationReason.Unsupported, assertIs<OpenTheoryResult.Unknown>(result).reason)
         }

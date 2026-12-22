@@ -40,7 +40,7 @@ class TranscendentalAssignmentTest {
         val params = TranscendentalTheoryParams(
             maximumWork = 20000,
             maximumDepth = 0,
-            strategy = PolynomialStrategyParams(backtrack = BacktrackParams(maxInstructions = 0)),
+            strategy = PolynomialStrategyParams(backtrack = BacktrackParams(randomSeed = 0L, maxInstructions = 0)),
         )
 
         val execution = OpenTheoryPipeline.execute(source.pipelineRequest(), params, FiniteEngine.BACKTRACK)
@@ -67,7 +67,7 @@ class TranscendentalAssignmentTest {
         val params = PolynomialTheoryParams(
             maximumWork = 50000,
             strategy = PolynomialStrategyParams(
-                localSearch = LocalSearchParams(maxFlips = 16, maxInstructions = 30000),
+                localSearch = LocalSearchParams(randomSeed = 0L, maxFlips = 16, maxInstructions = 30000),
                 alnsIterations = 8,
             ),
         )

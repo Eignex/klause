@@ -33,7 +33,7 @@ class ResumableMinimizeGapTest : RuntimeInitializedTest() {
         )).bake()
         val objective = LinearObjective(intCoefficients = longArrayOf(10, 12, 14, 0))
         val gap = OptimalityGap(OptimalityTolerance(SemanticRational.of(bigIntOf(17))), integral = true)
-        val params = BacktrackParams(variableSelector = InputOrder, valueSelector = IndomainMax,
+        val params = BacktrackParams(randomSeed = 0L, variableSelector = InputOrder, valueSelector = IndomainMax,
             lpPlan = LpPlan(bounding = true, learn = true), optimalityGap = gap)
 
         for (numerical in listOf(false, true)) {

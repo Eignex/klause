@@ -1,5 +1,6 @@
 package com.eignex.klause.theory
 
+import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.compile.compile
 import com.eignex.klause.factor.arithmetic.Linear
@@ -228,7 +229,8 @@ class EncoderRoutingTest {
         }
         assertEquals(listOf(0), plan.polynomialModel!!.finiteFactorIndices)
         val standalone = Problem(0, 1, arrayOf(IntDomain(0, 2)), arrayOf(relation))
-        assertIs<SolveResult.Unknown>(BacktrackSolver(standalone.bake(providers)).solve())
+        assertIs<SolveResult.Unknown>(BacktrackSolver(standalone.bake(providers))
+            .solve(BacktrackParams(randomSeed = 0L)))
     }
 
     @Test

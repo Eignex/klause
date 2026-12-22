@@ -38,7 +38,7 @@ class LocalSearchEngineHandleTest {
         )
         for (problem in listOf(refuted, unsupported)) {
             val solver = LocalSearchSolver(problem.bake())
-            val params = LocalSearchParams(maxFlips = 1)
+            val params = LocalSearchParams(randomSeed = 0L, maxFlips = 1)
             val satisfaction = solver.resumableSolve(params)
             assertTrue(satisfaction.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1) != null)
             val optimization = solver.resumable(LinearObjective(), params)
@@ -54,7 +54,7 @@ class LocalSearchEngineHandleTest {
         for (optimizing in listOf(false, true)) {
             val solver = LocalSearchSolver(Problem(0, 0, emptyArray(), emptyArray()).bake())
             val objective = LinearObjective()
-            val params = LocalSearchParams()
+            val params = LocalSearchParams(randomSeed = 0L)
             val session = solver.session()
             val owner = if (optimizing) {
                 session.resumable(objective, params).also {
@@ -84,7 +84,7 @@ class LocalSearchEngineHandleTest {
     @Test
     fun `terminal handles should release the solver before close`() {
         val solver = LocalSearchSolver(Problem(0, 0, emptyArray(), emptyArray()).bake())
-        val params = LocalSearchParams(maxFlips = 1)
+        val params = LocalSearchParams(randomSeed = 0L, maxFlips = 1)
         val objective = LinearObjective()
         val satisfaction = solver.resumableSolve(params)
         val verdict = satisfaction.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1)
@@ -120,7 +120,7 @@ class LocalSearchEngineHandleTest {
                 Problem(0, 0, emptyArray(), emptyArray()).bake(),
                 restartPolicy = policy,
             )
-            val params = LocalSearchParams(maxFlips = 1)
+            val params = LocalSearchParams(randomSeed = 0L, maxFlips = 1)
             val objective = LinearObjective()
             if (optimizing) {
                 val owner = solver.resumable(objective, params)
@@ -141,7 +141,7 @@ class LocalSearchEngineHandleTest {
     @Test
     fun `incumbent callback failures should release optimization ownership`() {
         val solver = LocalSearchSolver(Problem(0, 0, emptyArray(), emptyArray()).bake())
-        val owner = solver.resumable(LinearObjective(), LocalSearchParams(maxFlips = 1))
+        val owner = solver.resumable(LinearObjective(), LocalSearchParams(randomSeed = 0L, maxFlips = 1))
 
         val failure = assertFailsWith<IllegalArgumentException> {
             owner.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1) {
@@ -150,6 +150,6 @@ class LocalSearchEngineHandleTest {
         }
 
         assertEquals("callback failure", failure.message)
-        assertIs<SolveResult.Sat>(solver.solve(LocalSearchParams()))
+        assertIs<SolveResult.Sat>(solver.solve(LocalSearchParams(randomSeed = 0L)))
     }
 }

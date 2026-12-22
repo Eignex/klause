@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.DivMod
 import com.eignex.klause.factor.codec.factorCodecSamples
@@ -54,7 +55,7 @@ class PreparedOpenIntegerSupportTest(private val name: String, private val facto
         val source = Problem(0, count, Array(count) { IntDomain(-1, 1) }, arrayOf(factor),
             openIntLo = BooleanArray(count) { true }, openIntHi = BooleanArray(count) { true })
 
-        val result = BacktrackSolver.source(source).solve()
+        val result = BacktrackSolver.source(source).solve(BacktrackParams(randomSeed = 0L))
 
         assertIs<OpenTheoryResult.Sat>(result, name)
     }

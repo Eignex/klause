@@ -1,5 +1,6 @@
 package com.eignex.klause.formats.smtlib
 
+import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.solver.pipeline.ExecutionOperation
 import com.eignex.klause.solver.pipeline.FiniteEngine
@@ -107,7 +108,7 @@ class SmtLibScopeTest {
             val source = admitSmt("(set-logic QF_NIA) (declare-const n Int) " +
                 "(define-fun square ((v Int)) Int $body) (assert (<= 1 n 2)) (assert (= (square n) 4))")
 
-            val result = BacktrackSolver.source(source.model).solve()
+            val result = BacktrackSolver.source(source.model).solve(BacktrackParams(randomSeed = 0L))
 
             assertEquals("2", assertIs<OpenTheoryResult.Sat>(result).assignment
                 .intValue(source.intVarNames.getValue("n")))
@@ -119,7 +120,7 @@ class SmtLibScopeTest {
         val source = admitSmt("(declare-const n Int) (define-fun identity ((v Int)) Int v) " +
             "(assert (<= 1 n 2)) (assert (= (* n n) 4))")
 
-        val result = BacktrackSolver.source(source.model).solve()
+        val result = BacktrackSolver.source(source.model).solve(BacktrackParams(randomSeed = 0L))
 
         assertEquals("2", assertIs<OpenTheoryResult.Sat>(result).assignment.intValue(source.intVarNames.getValue("n")))
     }
@@ -131,7 +132,7 @@ class SmtLibScopeTest {
         val invocation = SourceSetup.prepare(SourceSetupRequest(source.source,
             ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK))
 
-        val result = BacktrackSolver.source(source.model).solve()
+        val result = BacktrackSolver.source(source.model).solve(BacktrackParams(randomSeed = 0L))
 
         assertEquals(SourceExecutionKind.NONLINEAR_INTEGER, SourceSetup.executionKind(invocation))
         assertEquals("1", assertIs<OpenTheoryResult.Sat>(result).assignment
@@ -142,7 +143,7 @@ class SmtLibScopeTest {
     fun `declared signed integer symbols should retain their values in real contexts`() {
         val source = admitSmt("(declare-const -1 Int) (assert (= -1 2)) (assert (= (to_real -1) 2.0))")
 
-        val result = BacktrackSolver.source(source.model).solve()
+        val result = BacktrackSolver.source(source.model).solve(BacktrackParams(randomSeed = 0L))
 
         assertEquals("2", assertIs<OpenTheoryResult.Sat>(result).assignment.intValue(source.intVarNames.getValue("-1")))
     }
@@ -152,7 +153,7 @@ class SmtLibScopeTest {
         val source = admitSmt("(declare-const -1.5 Int) (define-fun accepts ((n Int)) Bool (= n 3)) " +
             "(assert (accepts -1.5))")
 
-        val result = BacktrackSolver.source(source.model).solve()
+        val result = BacktrackSolver.source(source.model).solve(BacktrackParams(randomSeed = 0L))
 
         assertEquals("3", assertIs<OpenTheoryResult.Sat>(result).assignment
             .intValue(source.intVarNames.getValue("-1.5")))
@@ -162,7 +163,7 @@ class SmtLibScopeTest {
     fun `quoted and bare signed symbol references should share their declared identity`() {
         val source = admitSmt("(declare-const |-1| Int) (assert (= -1 2)) (assert (= |-1| 2))")
 
-        val result = BacktrackSolver.source(source.model).solve()
+        val result = BacktrackSolver.source(source.model).solve(BacktrackParams(randomSeed = 0L))
 
         assertEquals(mapOf("|-1|" to 0), source.intVarNames)
         assertEquals("2", assertIs<OpenTheoryResult.Sat>(result).assignment.intValue(0))
@@ -172,7 +173,7 @@ class SmtLibScopeTest {
     fun `quoted numeral symbols should remain separate from numeral literals`() {
         val source = admitSmt("(declare-const |0| Int) (assert (= |0| 2)) (assert (= 0 0))")
 
-        val result = BacktrackSolver.source(source.model).solve()
+        val result = BacktrackSolver.source(source.model).solve(BacktrackParams(randomSeed = 0L))
 
         assertEquals(mapOf("|0|" to 0), source.intVarNames)
         assertEquals("2", assertIs<OpenTheoryResult.Sat>(result).assignment.intValue(0))

@@ -26,7 +26,7 @@ class SubsumptionTest {
         val session = PropagationSession(baked, nativeSat = nativeSat)
         assertEquals(nativeSat, session.usesNativeSat)
         for (lits in learned) session.addLearnedClause(Clause(lits), lbd = lits.size)
-        subsume(session, BacktrackParams(subsumption = true, subsumeBatch = 64), 0)
+        subsume(session, BacktrackParams(randomSeed = 0L, subsumption = true, subsumeBatch = 64), 0)
         return session
     }
 
@@ -84,7 +84,7 @@ class SubsumptionTest {
         val session = PropagationSession(baked)
         session.addLearnedClause(Clause(lits(0 to true, 1 to false)), lbd = 2)
         session.addLearnedClause(Clause(lits(0 to true, 1 to true, 2 to true)), lbd = 1)
-        subsume(session, BacktrackParams(subsumption = true, subsumeBatch = 64), 0)
+        subsume(session, BacktrackParams(randomSeed = 0L, subsumption = true, subsumeBatch = 64), 0)
         val resolvent = (0 until session.learnedClauseCount)
             .single { session.learnedClauseLiterals(it).toSet() == lits(0 to true, 2 to true).toSet() }
         assertEquals(1, session.learnedClauseLbd(resolvent))
@@ -96,7 +96,7 @@ class SubsumptionTest {
         session.addLearnedClause(Clause(lits(0 to true, 1 to false)), lbd = 2)
         session.addLearnedClause(Clause(lits(0 to true, 1 to true, 2 to true)), lbd = 3, origin = 4)
 
-        subsume(session, BacktrackParams(subsumption = true, subsumeBatch = 64), 0)
+        subsume(session, BacktrackParams(randomSeed = 0L, subsumption = true, subsumeBatch = 64), 0)
 
         val resolvent = (0 until session.learnedClauseCount)
             .single { session.learnedClauseLiterals(it).toSet() == lits(0 to true, 2 to true).toSet() }
@@ -109,11 +109,11 @@ class SubsumptionTest {
         session.addLearnedClause(Clause(intArrayOf(0, 2)), 2)
         session.addLearnedClause(Clause(intArrayOf(0, 2, 4)), 3)
         val pass = Subsumption()
-        pass.run(session, BacktrackParams(inprocessingSubsumeWork = 1L), null)
+        pass.run(session, BacktrackParams(randomSeed = 0L, inprocessingSubsumeWork = 1L), null)
         val sample = SharingMemoryObservation(1L, 1, { false }, {})
 
         val interrupted = sample.snapshot { pass.retainedMemory(sample, false) }
-        pass.run(session, BacktrackParams(), null)
+        pass.run(session, BacktrackParams(randomSeed = 0L), null)
 
         assertEquals(SharingMemoryStatus.PARTIAL, interrupted.status)
         assertEquals(1L, interrupted.work)

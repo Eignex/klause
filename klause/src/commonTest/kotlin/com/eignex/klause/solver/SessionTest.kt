@@ -38,7 +38,7 @@ class SessionTest {
             Assumptions.None.withTightenedMax(0, 1L),
             Assumptions.None.withIntHole(0, 1L),
         )
-        val params = listOf<SolverParams>(BacktrackParams(), LocalSearchParams())
+        val params = listOf<SolverParams>(BacktrackParams(randomSeed = 0L), LocalSearchParams(randomSeed = 0L))
 
         for (scope in scopes) {
             for (parameter in params) {
@@ -53,7 +53,7 @@ class SessionTest {
         BacktrackSolver(problem.bake()).session().use { session ->
             session.push(Assumptions.None.withTightenedMin(0, 1L))
 
-            val values = session.enumerate(BacktrackParams()).map { it.ints.single() }.toSet()
+            val values = session.enumerate(BacktrackParams(randomSeed = 0L)).map { it.ints.single() }.toSet()
 
             assertEquals(setOf(1L, 2L), values)
         }
@@ -151,7 +151,7 @@ class SessionTest {
     fun `accurate sampling should honor call pins and captured session scopes`() {
         val session = BacktrackSolver(exactlyOneOver(3).bake()).session()
         val config = SamplingConfig(quality = SampleQuality.ACCURATE, seed = 1L)
-        val params = BacktrackParams(assumptions = Assumptions(bools = mapOf(1 to false)))
+        val params = BacktrackParams(randomSeed = 0L, assumptions = Assumptions(bools = mapOf(1 to false)))
         session.push(Assumptions(bools = mapOf(0 to true)))
         val captured = session.samples(config, params)
         session.push(Assumptions(bools = mapOf(0 to false)))
@@ -166,7 +166,7 @@ class SessionTest {
     @Test
     fun `search operations should prefer session pins over call pins`() {
         val session = BacktrackSolver(exactlyOneOver(2).bake()).session()
-        val params = BacktrackParams(assumptions = Assumptions(bools = mapOf(0 to false)))
+        val params = BacktrackParams(randomSeed = 0L, assumptions = Assumptions(bools = mapOf(0 to false)))
         val objective = LinearObjective(boolWeights = longArrayOf(1, 2))
         session.push(Assumptions(bools = mapOf(0 to true)))
         val draws = listOf(
@@ -239,11 +239,14 @@ class SessionTest {
     @Test
     fun `failed enumeration should release its session`() {
         val session = BacktrackSolver(exactlyOneOver(2).bake()).session()
-        val stream = session.openEnumerate(BacktrackParams(componentFactory = { error("component initialization") }))
+        val stream = session.openEnumerate(BacktrackParams(
+            randomSeed = 0L,
+            componentFactory = { error("component initialization") },
+        ))
         assertFailsWith<IllegalStateException> { stream.hasNext() }
         assertTrue(stream.isDone)
         session.push(Assumptions(bools = mapOf(0 to true)))
-        assertTrue(assertIs<SolveResult.Sat>(session.solve(BacktrackParams())).assignment.bools[0])
+        assertTrue(assertIs<SolveResult.Sat>(session.solve(BacktrackParams(randomSeed = 0L))).assignment.bools[0])
     }
 
     @Test
@@ -263,11 +266,11 @@ class SessionTest {
     fun `terminal resumable verdict should stay idempotent after scope restoration`() {
         val session = BacktrackSolver(exactlyOneOver(2).bake()).session()
         session.push(Assumptions(bools = mapOf(0 to true)))
-        val handle = assertNotNull(session.resumableSolve(BacktrackParams()))
+        val handle = assertNotNull(session.resumableSolve(BacktrackParams(randomSeed = 0L)))
         assertFailsWith<IllegalStateException> { session.pop() }
         val result = assertIs<SolveResult.Sat>(handle.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L))
         session.pop()
-        val other = assertNotNull(session.resumableSolve(BacktrackParams()))
+        val other = assertNotNull(session.resumableSolve(BacktrackParams(randomSeed = 0L)))
         handle.close()
         assertFailsWith<IllegalStateException> { session.push(Assumptions.None) }
         assertSame(result, handle.runSlice(ExecutionControl.Never, 0L, 0L))
@@ -278,12 +281,12 @@ class SessionTest {
     @Test
     fun `close should release the active handle and reject further operations`() {
         val session = BacktrackSolver(exactlyOneOver(2).bake()).session()
-        val handle = assertNotNull(session.resumableSolve(BacktrackParams()))
+        val handle = assertNotNull(session.resumableSolve(BacktrackParams(randomSeed = 0L)))
         session.close()
         session.close()
         handle.close()
         assertFailsWith<IllegalStateException> { handle.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) }
-        assertFailsWith<IllegalStateException> { session.solve(BacktrackParams()) }
+        assertFailsWith<IllegalStateException> { session.solve(BacktrackParams(randomSeed = 0L)) }
         assertFailsWith<IllegalStateException> { session.exactCount() }
         assertFailsWith<IllegalStateException> { session.push(Assumptions.None) }
     }

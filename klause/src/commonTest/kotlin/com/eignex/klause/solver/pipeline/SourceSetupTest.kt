@@ -80,7 +80,7 @@ class SourceSetupTest {
         for (invocation in listOf(first, last)) {
             val route = assertIs<SourceProblemRoute.Finite>(invocation.route)
             assertSame(source.model, route.preparedPlan.originalSource)
-            val pins = BacktrackParams(assumptions = Assumptions.None.withInt(x, 2L))
+            val pins = BacktrackParams(randomSeed = 0L, assumptions = Assumptions.None.withInt(x, 2L))
             val result = SourceSetup.execute(SourceExecutionRequest(invocation,
                 finiteRequest = { FiniteSolveRequest(it, SourceFiniteControls.Backtrack(pins)) }))
             val completed = assertIs<FiniteSolveOutcome.Completed>(assertIs<SourceExecutionResult.Finite>(result)

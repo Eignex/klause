@@ -43,7 +43,7 @@ class WeightedCorePolicyTest(private val variant: String, private val automatic:
             "custom-count" -> ordinary.copy(arms = 4)
             "custom-backtrack" -> ordinary.copy(btPool = listOf { BacktrackCatalog.byLabel("satOptimized") })
             "custom-local" -> ordinary.copy(lsPool = listOf { LocalSearchCatalog.byLabel("cbls-plateau/ils-basin") })
-            "annotation" -> ordinary.copy(annotationArm = BacktrackParams())
+            "annotation" -> ordinary.copy(annotationArm = BacktrackParams(randomSeed = 0L))
             "backtrack-edit" -> ordinary.copy(btEdit = { it })
             "work-driven" -> ordinary.copy(diagnosticWorkLimit = 3_000L)
             "resolved-early" -> ordinary.copy(earlyCoreAdmission = true)

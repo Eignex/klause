@@ -139,7 +139,7 @@ class Xcsp3Test {
     }
 
     private fun sat(xml: String): IntArray {
-        val r = BacktrackSolver(Xcsp3.parse(xml).problem.bake()).solve(BacktrackParams())
+        val r = BacktrackSolver(Xcsp3.parse(xml).problem.bake()).solve(BacktrackParams(randomSeed = 0L))
         assertTrue(r is SolveResult.Sat, "expected SAT, got $r")
         return IntArray(r.assignment.ints.size) { r.assignment.ints[it].toInt() }
     }
@@ -286,7 +286,8 @@ class Xcsp3Test {
         """.trimIndent()
         val parsed = Xcsp3.parse(xml)
         val obj = requireNotNull(parsed.objective)
-        val r = BacktrackSolver(parsed.problem.bake()).minimize(obj.toLinearObjective(), BacktrackParams())
+        val r = BacktrackSolver(parsed.problem.bake()).minimize(obj.toLinearObjective(),
+            BacktrackParams(randomSeed = 0L))
         assertTrue(r is MinimizeResult.Optimal, "expected Optimal, got $r")
         assertEquals(-10.0, r.objective)
     }
@@ -321,7 +322,7 @@ class Xcsp3Test {
             )
 
             val result = BacktrackSolver(parsed.problem.bake())
-                .minimize(requireNotNull(parsed.objective).toLinearObjective())
+                .minimize(requireNotNull(parsed.objective).toLinearObjective(), BacktrackParams(randomSeed = 0L))
 
             assertEquals(optimum, assertIs<MinimizeResult.Optimal>(result).objective, type)
         }
@@ -364,7 +365,7 @@ class Xcsp3Test {
                 )
 
                 val result = BacktrackSolver(parsed.problem.bake())
-                    .minimize(requireNotNull(parsed.objective).toLinearObjective())
+                    .minimize(requireNotNull(parsed.objective).toLinearObjective(), BacktrackParams(randomSeed = 0L))
 
                 assertTrue(result is MinimizeResult.Optimal, "expected Optimal, got $result")
                 val expected = if (sense == "maximize") -maximizing else minimizing
@@ -384,7 +385,7 @@ class Xcsp3Test {
         )
 
         val result = BacktrackSolver(parsed.problem.bake())
-            .minimize(requireNotNull(parsed.objective).toLinearObjective())
+            .minimize(requireNotNull(parsed.objective).toLinearObjective(), BacktrackParams(randomSeed = 0L))
 
         assertTrue(result is MinimizeResult.Optimal, "expected Optimal, got $result")
         assertEquals(0.0, result.objective)
@@ -448,7 +449,7 @@ class Xcsp3Test {
         val decl = """<instance type="CSP"><variables><var id="x"> 1..3 5 </var></variables>"""
         fun solve(c: String): SolveResult = BacktrackSolver(
             Xcsp3.parse("$decl<constraints>$c</constraints></instance>").problem.bake(),
-        ).solve(BacktrackParams())
+        ).solve(BacktrackParams(randomSeed = 0L))
         assertTrue(solve("<intension> eq(x,4) </intension>") is SolveResult.Unsat)
         assertTrue(solve("<intension> eq(x,5) </intension>") is SolveResult.Sat)
     }

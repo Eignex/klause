@@ -255,7 +255,7 @@ class AffineEliminationTest {
     }
 
     private fun verdictSat(problem: Problem): Boolean =
-        BacktrackSolver(problem.bake()).solve(BacktrackParams()) is SolveResult.Sat
+        BacktrackSolver(problem.bake()).solve(BacktrackParams(randomSeed = 0L)) is SolveResult.Sat
 
     private fun checkRoundTrip(name: String, original: Problem, expectEliminated: Boolean, expectSat: Boolean) {
         val baked = original.bake()
@@ -266,7 +266,7 @@ class AffineEliminationTest {
         assertEquals(expectSat, verdictSat(original), "$name: original verdict unexpected")
         assertEquals(verdictSat(original), verdictSat(reduced), "$name: verdict changed by elimination")
         if (verdictSat(reduced)) {
-            val solved = BacktrackSolver(reduced.bake()).solve(BacktrackParams())
+            val solved = BacktrackSolver(reduced.bake()).solve(BacktrackParams(randomSeed = 0L))
             check(solved is SolveResult.Sat)
             val full = reconstruct(solved.assignment)
             assertTrue(isFeasible(original, full), "$name: reconstructed sample infeasible in original")
