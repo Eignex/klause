@@ -6,6 +6,30 @@ import com.eignex.klause.solver.result.LpContinuationStats
 import com.eignex.klause.solver.result.SolveStats
 import kotlin.math.round
 
+internal fun solveStatPairs(
+    stats: SolveStats,
+    solveTimeMs: Long,
+    solutions: Long,
+    allowances: List<Pair<String, String>> = emptyList(),
+    includeSearch: Boolean = stats.run.backend.isNotEmpty(),
+    keepStat: (String) -> Boolean = { true },
+    lpStatistics: (SolveStats) -> List<Pair<String, String>> = ::lpStatPairs,
+): List<Pair<String, String>> = buildList {
+    add("solveTime" to (solveTimeMs / 1000.0).toString())
+    add("solutions" to solutions.toString())
+    addAll(allowances)
+    // Presolve and LP work can precede backend selection.
+    addAll(presolveStatPairs(stats))
+    if (includeSearch) {
+        searchStatPairs(stats).filterTo(this) { (key, _) -> keepStat(key) }
+        addAll(caStatPairs(stats))
+        openTheoryStatPairs(stats, solveTimeMs).filterTo(this) { (key, _) -> keepStat(key) }
+    }
+    addAll(lpStatistics(stats))
+    addAll(lsStatPairs(stats, solveTimeMs))
+    addAll(portfolioStatPairs(stats))
+}
+
 // Modes that emit a subset filter by key at the call site, so the group order lives in one place.
 internal fun searchStatPairs(stats: SolveStats): List<Pair<String, String>> {
     val out = ArrayList<Pair<String, String>>()

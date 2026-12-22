@@ -1,13 +1,7 @@
 package com.eignex.klause.cli.output
 
 import com.eignex.klause.cli.config.OutputFormat
-import com.eignex.klause.cli.stats.caStatPairs
-import com.eignex.klause.cli.stats.lpStatPairs
-import com.eignex.klause.cli.stats.lsStatPairs
-import com.eignex.klause.cli.stats.openTheoryStatPairs
-import com.eignex.klause.cli.stats.portfolioStatPairs
-import com.eignex.klause.cli.stats.presolveStatPairs
-import com.eignex.klause.cli.stats.searchStatPairs
+import com.eignex.klause.cli.stats.solveStatPairs
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.solver.evidence.SourceClaim
 import com.eignex.klause.solver.evidence.SourceValue
@@ -117,20 +111,7 @@ internal class StructuredOutput(
     }
 
     override fun onStatistics(stats: SolveStats, solveTimeMs: Long, solutions: Long) {
-        collectedStats = buildList {
-            add("solveTime" to (solveTimeMs / 1000.0).toString())
-            add("solutions" to solutions.toString())
-            addAll(allowanceStats)
-            addAll(presolveStatPairs(stats))
-            if (stats.run.backend.isNotEmpty()) {
-                addAll(searchStatPairs(stats))
-                addAll(caStatPairs(stats))
-                addAll(openTheoryStatPairs(stats, solveTimeMs))
-            }
-            addAll(lpStatPairs(stats))
-            addAll(lsStatPairs(stats, solveTimeMs))
-            addAll(portfolioStatPairs(stats))
-        }
+        collectedStats = solveStatPairs(stats, solveTimeMs, solutions, allowanceStats)
         flushFinal()
     }
 

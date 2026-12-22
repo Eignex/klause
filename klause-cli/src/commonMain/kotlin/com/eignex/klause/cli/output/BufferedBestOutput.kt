@@ -1,13 +1,8 @@
 package com.eignex.klause.cli.output
 
-import com.eignex.klause.cli.stats.caStatPairs
 import com.eignex.klause.cli.stats.lpStatPairs
-import com.eignex.klause.cli.stats.lsStatPairs
-import com.eignex.klause.cli.stats.openTheoryStatPairs
-import com.eignex.klause.cli.stats.portfolioStatPairs
-import com.eignex.klause.cli.stats.presolveStatPairs
 import com.eignex.klause.cli.stats.printStatPairs
-import com.eignex.klause.cli.stats.searchStatPairs
+import com.eignex.klause.cli.stats.solveStatPairs
 import com.eignex.klause.solver.evidence.SourceValue
 import com.eignex.klause.solver.result.SolveStats
 import com.eignex.util.numbers.BigFraction
@@ -111,21 +106,10 @@ internal abstract class BufferedBestOutput : OutputProtocol {
     }
 
     final override fun onStatistics(stats: SolveStats, solveTimeMs: Long, solutions: Long) {
-        println("$commentPrefix solveTime=${solveTimeMs / 1000.0}")
-        println("$commentPrefix solutions=$solutions")
-        // Presolve is reported whatever backend followed, including none: on the open-model formats it is
-        // the only phase that runs before the route is chosen.
-        printStatPairs(commentPrefix, presolveStatPairs(stats))
-        // The LP block gates itself and must stay outside the backend check: a run that records no backend
-        // can still have solved relaxations.
-        if (stats.run.backend.isNotEmpty()) {
-            printStatPairs(commentPrefix, searchStatPairs(stats).filter { (k, _) -> keepStat(k) })
-            printStatPairs(commentPrefix, caStatPairs(stats))
-            printStatPairs(commentPrefix, openTheoryStatPairs(stats, solveTimeMs).filter { (k, _) -> keepStat(k) })
-        }
-        printStatPairs(commentPrefix, lpStatisticPairs(stats))
-        printStatPairs(commentPrefix, lsStatPairs(stats, solveTimeMs))
-        printStatPairs(commentPrefix, portfolioStatPairs(stats))
+        val pairs = solveStatPairs(
+            stats, solveTimeMs, solutions, keepStat = ::keepStat, lpStatistics = ::lpStatisticPairs,
+        )
+        printStatPairs(commentPrefix, pairs)
     }
 
     private companion object {
