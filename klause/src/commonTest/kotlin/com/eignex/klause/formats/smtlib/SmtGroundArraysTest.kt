@@ -169,8 +169,9 @@ class SmtGroundArraysTest {
         val models = ArrayList<SmtSourceModel>()
 
         val result = SourceSetup.execute(SourceExecutionRequest(invocation,
-            finiteRequest = { FiniteSolveRequest(it, SourceFiniteControls.Backtrack(
-                BacktrackParams(randomSeed = 0L))) }),
+            finiteRequest = {
+                FiniteSolveRequest(it, SourceFiniteControls.Backtrack(BacktrackParams(randomSeed = 0L)))
+            }),
             SourceExecutionCallbacks(
                 finite = FiniteSolveCallbacks({ models += source.reconstructModel(it) }, {})))
 

@@ -59,8 +59,9 @@ class SourceWitnessValidationTest {
             var publications = 0
 
             val result = SourceSetup.execute(SourceExecutionRequest(invocation,
-                finiteRequest = { FiniteSolveRequest(it, SourceFiniteControls.Backtrack(
-                    BacktrackParams(randomSeed = 0L))) },
+                finiteRequest = {
+                    FiniteSolveRequest(it, SourceFiniteControls.Backtrack(BacktrackParams(randomSeed = 0L)))
+                },
                 presolveConfig = PresolveConfig.NONE), SourceExecutionCallbacks(
                 finite = FiniteSolveCallbacks({ publications++ }, { publications++ }),
                 onLinearIncumbent = { publications++ }, onQuadraticIncumbent = { publications++ }))
@@ -94,8 +95,9 @@ class SourceWitnessValidationTest {
             var publications = 0
 
             val result = SourceSetup.execute(SourceExecutionRequest(invocation,
-                finiteRequest = { FiniteSolveRequest(it, SourceFiniteControls.Backtrack(
-                    BacktrackParams(randomSeed = 0L))) },
+                finiteRequest = {
+                    FiniteSolveRequest(it, SourceFiniteControls.Backtrack(BacktrackParams(randomSeed = 0L)))
+                },
                 presolveConfig = PresolveConfig.NONE), SourceExecutionCallbacks(
                 finite = FiniteSolveCallbacks({ publications++ }, { publications++ })))
 
@@ -186,8 +188,9 @@ class SourceWitnessValidationTest {
             var publications = 0
 
             val result = SourceSetup.execute(SourceExecutionRequest(invocation,
-                finiteRequest = { FiniteSolveRequest(it, SourceFiniteControls.Backtrack(
-                    BacktrackParams(randomSeed = 0L))) },
+                finiteRequest = {
+                    FiniteSolveRequest(it, SourceFiniteControls.Backtrack(BacktrackParams(randomSeed = 0L)))
+                },
                 presolveConfig = PresolveConfig.NONE), SourceExecutionCallbacks(
                 finite = FiniteSolveCallbacks({ publications++ }, { publications++ }),
                 onLinearIncumbent = { publications++ }, onQuadraticIncumbent = { publications++ }))

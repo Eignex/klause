@@ -37,10 +37,9 @@ class BacktrackParamsTest {
     @Test
     fun `negative inprocessing warmup should be rejected during construction`() {
         for (work in listOf(-1L, Long.MIN_VALUE)) {
-            assertFailsWith<IllegalArgumentException> { BacktrackParams(
-                randomSeed = 0L,
-                inprocessingWarmupWork = work,
-            ) }
+            assertFailsWith<IllegalArgumentException> {
+                BacktrackParams(randomSeed = 0L, inprocessingWarmupWork = work)
+            }
         }
     }
 }

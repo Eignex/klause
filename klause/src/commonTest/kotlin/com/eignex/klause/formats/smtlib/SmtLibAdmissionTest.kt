@@ -283,8 +283,9 @@ class SmtLibAdmissionTest {
         val invocation = SourceSetup.prepare(SourceSetupRequest(source.source, ExecutionOperation.SATISFY,
             FiniteEngine.BACKTRACK))
         val result = SourceSetup.execute(SourceExecutionRequest(invocation,
-            finiteRequest = { FiniteSolveRequest(it, SourceFiniteControls.Backtrack(
-                BacktrackParams(randomSeed = 0L))) }))
+            finiteRequest = {
+                FiniteSolveRequest(it, SourceFiniteControls.Backtrack(BacktrackParams(randomSeed = 0L)))
+            }))
 
         val route = assertIs<SourceProblemRoute.Finite>(invocation.route)
         assertSame(source.model, route.preparedPlan.originalSource)

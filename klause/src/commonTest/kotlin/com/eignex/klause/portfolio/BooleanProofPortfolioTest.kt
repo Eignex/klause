@@ -175,10 +175,8 @@ class BooleanProofPortfolioTest {
         val scoped = context.copy(scope = context.scope.copy(objective = objective))
 
         assertFailsWith<IllegalArgumentException> {
-            BooleanProofPortfolio(problem, scoped, listOf(0), List(2) { BacktrackParams(
-                randomSeed = 0L,
-                nativeSat = false,
-            ) },
+            BooleanProofPortfolio(problem, scoped, listOf(0),
+                List(2) { BacktrackParams(randomSeed = 0L, nativeSat = false) },
                 probeFirst = true)
         }
     }

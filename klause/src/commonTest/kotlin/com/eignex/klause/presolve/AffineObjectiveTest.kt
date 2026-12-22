@@ -110,9 +110,9 @@ class AffineObjectiveTest {
             )
             val assignments = BacktrackSolver(outcome.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L))
                 .map { reduced ->
-                outcome.mapping.requireObjectivePreserved(cost, assertNotNull(outcome.objective), reduced)
-                outcome.reconstruct(reduced).ints.toList()
-            }.toSet()
+                    outcome.mapping.requireObjectivePreserved(cost, assertNotNull(outcome.objective), reduced)
+                    outcome.reconstruct(reduced).ints.toList()
+                }.toSet()
 
             assertEquals(2, assertNotNull(outcome.objective).intCoefficients.count { it != 0L })
             assertEquals(
@@ -163,9 +163,9 @@ class AffineObjectiveTest {
         assertEquals(2, outcome.mapping.rebuild.steps.filterIsInstance<RebuildStep.AffineValue>().size)
         val assignments = BacktrackSolver(outcome.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L))
             .map { reduced ->
-            outcome.mapping.requireObjectivePreserved(objective, transformed, reduced)
-            outcome.reconstruct(reduced).ints.toList()
-        }.toSet()
+                outcome.mapping.requireObjectivePreserved(objective, transformed, reduced)
+                outcome.reconstruct(reduced).ints.toList()
+            }.toSet()
         assertEquals(setOf(listOf(2L, 1L, 0L), listOf(3L, 2L, 1L), listOf(4L, 3L, 2L)), assignments)
         assertEquals(listOf(2L, -2L, 3L), objective.intCoefficients.toList())
         assertEquals(5L, objective.constant)
@@ -263,9 +263,9 @@ class AffineObjectiveTest {
 
         val assignments = BacktrackSolver(outcome.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L))
             .map { reduced ->
-            outcome.mapping.requireObjectivePreserved(cost, assertNotNull(outcome.objective), reduced)
-            outcome.reconstruct(reduced).ints.toList()
-        }.toSet()
+                outcome.mapping.requireObjectivePreserved(cost, assertNotNull(outcome.objective), reduced)
+                outcome.reconstruct(reduced).ints.toList()
+            }.toSet()
 
         assertTrue(outcome.mapping.rebuild.steps.any { it is RebuildStep.AffineValue })
         assertEquals(setOf(listOf(1L, 0L), listOf(4L, 3L)), assignments)
@@ -316,9 +316,9 @@ class AffineObjectiveTest {
         val outcome = PresolvePipeline.run(model, cost, PresolveConfig.parse("affine"), false)
         val assignments = BacktrackSolver(outcome.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L))
             .map { reduced ->
-            outcome.mapping.requireObjectivePreserved(cost, outcome.objective ?: cost, reduced)
-            outcome.reconstruct(reduced).ints.toList()
-        }.toSet()
+                outcome.mapping.requireObjectivePreserved(cost, outcome.objective ?: cost, reduced)
+                outcome.reconstruct(reduced).ints.toList()
+            }.toSet()
 
         assertTrue(outcome.mapping.rebuild.steps.any { it is RebuildStep.AffineValue })
         assertEquals(setOf(listOf(1L, 0L), listOf(2L, 1L)), assignments)
@@ -337,9 +337,9 @@ class AffineObjectiveTest {
         val outcome = PresolvePipeline.run(model, cost, PresolveConfig.parse("affine"), false)
         val values = BacktrackSolver(outcome.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L))
             .map { reduced ->
-            outcome.mapping.requireObjectivePreserved(cost, assertNotNull(outcome.objective), reduced)
-            cost.evaluateLong(outcome.reconstruct(reduced))
-        }.toSet()
+                outcome.mapping.requireObjectivePreserved(cost, assertNotNull(outcome.objective), reduced)
+                cost.evaluateLong(outcome.reconstruct(reduced))
+            }.toSet()
 
         assertEquals(setOf(1L, 2L), values)
         assertTrue(outcome.mapping.rebuild.steps.any { it is RebuildStep.AffineValue })
@@ -386,9 +386,9 @@ class AffineObjectiveTest {
 
             val values = BacktrackSolver(outcome.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L))
                 .map { reduced ->
-                outcome.mapping.requireObjectivePreserved(objective, outcome.objective ?: objective, reduced)
-                objective.evaluateLong(outcome.reconstruct(reduced))
-            }.toSet()
+                    outcome.mapping.requireObjectivePreserved(objective, outcome.objective ?: objective, reduced)
+                    objective.evaluateLong(outcome.reconstruct(reduced))
+                }.toSet()
             assertEquals(setOf(7L, 10L, 13L), values)
         }
     }

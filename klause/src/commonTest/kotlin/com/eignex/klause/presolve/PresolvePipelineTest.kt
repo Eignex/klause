@@ -479,9 +479,9 @@ class PresolvePipelineTest {
 
         val actual = BacktrackSolver(outcome.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L))
             .map { reduced ->
-            outcome.mapping.requireObjectivePreserved(objective, outcome.objective ?: objective, reduced)
-            outcome.mapping.reconstructFrom(outcome.problem, reduced).ints.toList()
-        }.toSet()
+                outcome.mapping.requireObjectivePreserved(objective, outcome.objective ?: objective, reduced)
+                outcome.mapping.reconstructFrom(outcome.problem, reduced).ints.toList()
+            }.toSet()
 
         assertTrue(outcome.mapping.rebuild.steps.any { it is RebuildStep.AffineValue })
         assertEquals(expected, actual)
