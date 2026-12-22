@@ -183,10 +183,11 @@ internal class FiniteBnbAdapter(
         while (cpSyncedPath.size > lcaIdx) {
             cpSyncedPath.removeAt(cpSyncedPath.lastIndex)
             cpNodeLevels.removeAt(cpNodeLevels.lastIndex)
-            cpNodeBindingRows.removeAt(cpNodeBindingRows.size - 1)
         }
+        cpNodeBindingRows.truncateTo(cpSyncedPath.size)
         val standing = if (lcaIdx == 0) 0 else cpNodeBindingRows[lcaIdx - 1]
-        while (bindingRows.size > standing) isBinding[bindingRows.removeAt(bindingRows.size - 1)] = false
+        for (at in standing until bindingRows.size) isBinding[bindingRows[at]] = false
+        bindingRows.truncateTo(standing)
 
         for (i in lcaIdx until targetPath.size) {
             if (stop()) return BnbPropagationOutcome.Indeterminate(TerminationReason.Cancelled)
