@@ -50,15 +50,17 @@ object BacktrackPresets {
 
     /**
      * Free-search preset with last-conflict probing over VSIDS, solution-guided value ordering,
-     * phase saving and Luby restarts.
+     * phase saving, Luby restarts and a capped three-tier learned-clause database.
      *
      * [randomSeed] seeds the RNG, or uses a fresh seed when null.
      * [lubyRestartBase] sets the restart unit.
+     * [maxLearnedClauses] caps the database; conflict-scheduled reductions keep it well below the cap.
      * [cancellation] and [onEvent] supply cancellation and observation hooks.
      */
     fun conflictDriven(
         randomSeed: Long? = null,
         lubyRestartBase: Long = 256L,
+        maxLearnedClauses: Int = 20_000,
         cancellation: ExecutionControl = ExecutionControl.Never,
         onEvent: ((SearchEvent) -> Unit)? = null,
     ): BacktrackParams = BacktrackParams(
@@ -70,5 +72,7 @@ object BacktrackPresets {
         valueSelector = SolutionGuided(IndomainMin),
         phaseSaving = true,
         lubyRestartBase = lubyRestartBase,
+        maxLearnedClauses = maxLearnedClauses,
+        tieredLearnedDb = true,
     )
 }

@@ -53,6 +53,7 @@ internal class NativeSatState(
     private var capWork = 0L
     private var capVisits = 0L
     internal val capWindowPending: Boolean get() = capRanking.hasPending || defaultCapIndex?.hasPending == true
+    internal val capPasses: Long get() = capRanking.passes
     internal val capTraversalVisits: Long get() = capVisits
     internal val capContinuationCursor: Long
         get() = defaultCapIndex?.takeUnless { it.bootstrapping && capRanking.hasPending }
@@ -611,6 +612,7 @@ internal class NativeSatState(
         canDrop: (Int) -> Boolean,
         keep: (Int) -> Boolean,
         nativePolicy: NativeCapConfiguration? = null,
+        retiredPerMille: Int = 0,
     ): Int {
         capCalls++
         if (unitsPending || recheckHead < rechecks.size) capPendingReplayCalls++
@@ -692,7 +694,7 @@ internal class NativeSatState(
                     }
                     if (defaultCapIndex == null &&
                         (nativePolicy == null || capRanking.hasPending || learnedCount - retiredCount > cap)) {
-                        advanceCapRanking(cap, budget, canDrop, keep)
+                        advanceCapRanking(cap, budget, canDrop, keep, retiredPerMille)
                     }
                 }
             }
@@ -708,8 +710,10 @@ internal class NativeSatState(
         budget: ReclamationPreparation,
         canDrop: (Int) -> Boolean,
         keep: (Int) -> Boolean,
+        retiredPerMille: Int = 0,
     ): Boolean {
-        val completed = capRanking.advance(cap, permanentCount, budget, capPolicy(budget, canDrop, keep))
+        val completed =
+            capRanking.advance(cap, permanentCount, budget, capPolicy(budget, canDrop, keep), retiredPerMille)
         if (!completed) capPreparationDefers++
         return completed
     }

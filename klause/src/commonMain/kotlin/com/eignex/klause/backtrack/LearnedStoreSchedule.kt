@@ -5,14 +5,16 @@ import com.eignex.klause.propagation.LearnedSweep
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.util.pollStop
 
-// Reduces the general learned store at node boundaries on a conflict schedule. Propagation pays for every retained
+// Reduces either learned store at node boundaries on a conflict schedule. Propagation pays for every retained
 // row, so a reduction runs once an interval of recorded conflicts has passed, retires a share of the rows idle since
 // the previous one, worst first, and lengthens the interval for the next. The store then grows with about the square
 // root of the conflicts instead of filling to the cap (G. Audemard, L. Simon, "Predicting learnt clauses quality in
 // modern SAT solvers", IJCAI 2009). The cap stays a hard ceiling: once the store exceeds it and a tenth of the cap has
 // been admitted since the previous pass, a pass retires down to it. A window a restart started finishes at the next
-// boundary. Retirement is logical and its cleanup renumbers nothing, so a pass may run at any decision level. The
-// native lane keeps its restart-boundary schedule.
+// boundary. General retirement is logical, protects every row a current or saved reason names and renumbers nothing,
+// so a general pass may run at any decision level. Native retirement protects root reasons only, so a native pass
+// runs at decision level 0. No pass runs while a repair binding is open: the rows admitted under it retire together at
+// unbind.
 internal class LearnedStoreSchedule {
     private var observedPasses = -1L
     private var passAdmissions = 0L
@@ -32,13 +34,14 @@ internal class LearnedStoreSchedule {
 
     fun run(session: PropagationSession, params: BacktrackParams, protectedPublication: Boolean, conflicts: Long) {
         val cap = params.maxLearnedClauses ?: return
-        if (protectedPublication || session.usesNativeSat) return
+        if (protectedPublication || session.bindingInForce) return
+        if (session.usesNativeSat && session.decisionLevel != 0) return
         observePasses(session)
         if (nextReduction < 0L) nextReduction = conflicts + interval
         val admissions = session.learnedAdmissions
         if (admissions >= resumeAt) {
             when {
-                session.generalCapWindowPending -> reduce(session, params, cap, 0)
+                session.learnedCapWindowPending -> reduce(session, params, cap, 0)
 
                 conflicts >= nextReduction -> {
                     interval += REDUCTION_INTERVAL_INCREMENT
@@ -54,7 +57,7 @@ internal class LearnedStoreSchedule {
     }
 
     private fun observePasses(session: PropagationSession) {
-        val passes = session.generalCapPasses
+        val passes = session.learnedCapPasses
         if (passes == observedPasses) return
         if (observedPasses >= 0L) {
             sweepPending = true
@@ -72,11 +75,11 @@ internal class LearnedStoreSchedule {
         // No propagation runs between the windows below, so they share one reference snapshot.
         val references = LearnedReferenceScope()
         while (true) {
-            val passes = session.generalCapPasses
-            val position = session.generalCapPosition
+            val passes = session.learnedCapPasses
+            val position = session.learnedCapPosition
             forgetWindow(session, params, cap, session.work, cancelled, admittedBefore, references, retiredPerMille)
-            if (session.generalCapPasses != passes) break
-            if (session.generalCapPosition == position) {
+            if (session.learnedCapPasses != passes) break
+            if (session.learnedCapPosition == position) {
                 if (!params.cancellation()) resumeAt = session.learnedAdmissions + capInterval(cap)
                 return
             }

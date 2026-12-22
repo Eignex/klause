@@ -280,8 +280,8 @@ public final class com/eignex/klause/backtrack/BacktrackParams : com/eignex/klau
 
 public final class com/eignex/klause/backtrack/BacktrackPresets {
 	public static final field INSTANCE Lcom/eignex/klause/backtrack/BacktrackPresets;
-	public final fun conflictDriven (Ljava/lang/Long;JLcom/eignex/klause/util/ExecutionControl;Lkotlin/jvm/functions/Function1;)Lcom/eignex/klause/backtrack/BacktrackParams;
-	public static synthetic fun conflictDriven$default (Lcom/eignex/klause/backtrack/BacktrackPresets;Ljava/lang/Long;JLcom/eignex/klause/util/ExecutionControl;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lcom/eignex/klause/backtrack/BacktrackParams;
+	public final fun conflictDriven (Ljava/lang/Long;JILcom/eignex/klause/util/ExecutionControl;Lkotlin/jvm/functions/Function1;)Lcom/eignex/klause/backtrack/BacktrackParams;
+	public static synthetic fun conflictDriven$default (Lcom/eignex/klause/backtrack/BacktrackPresets;Ljava/lang/Long;JILcom/eignex/klause/util/ExecutionControl;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lcom/eignex/klause/backtrack/BacktrackParams;
 	public final fun satOptimized (Ljava/lang/Long;IZILcom/eignex/klause/util/ExecutionControl;Lkotlin/jvm/functions/Function1;)Lcom/eignex/klause/backtrack/BacktrackParams;
 	public static synthetic fun satOptimized$default (Lcom/eignex/klause/backtrack/BacktrackPresets;Ljava/lang/Long;IZILcom/eignex/klause/util/ExecutionControl;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lcom/eignex/klause/backtrack/BacktrackParams;
 }

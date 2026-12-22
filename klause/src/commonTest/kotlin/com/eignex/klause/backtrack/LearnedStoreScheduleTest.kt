@@ -19,6 +19,8 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
+private const val IDLE_ROWS = 8
+
 class LearnedStoreScheduleTest {
     @Test
     fun `the store should be reduced after an incumbent in a search that never restarts`() {
@@ -60,17 +62,51 @@ class LearnedStoreScheduleTest {
 
     @Test
     fun `a store below its cap should retire idle rows once a conflict interval has passed`() {
-        val session = PropagationSession(Problem(5, 0, emptyArray(), arrayOf<Factor>()), nativeSat = false)
-        repeat(8) {
-            session.addLearnedClause(Clause(intArrayOf(Lit.make(2, true), Lit.make(3, true), Lit.make(4, true))), 9)
+        for (nativeSat in listOf(false, true)) {
+            val session = idleStore(nativeSat)
+            val maintenance = LearnedMemoryMaintenance()
+            val params = BacktrackParams(randomSeed = 0L, maxLearnedClauses = 100, tieredLearnedDb = true)
+            maintenance.run(session, params, null, null, 0L)
+
+            maintenance.run(session, params, null, null, 1_000_000L)
+
+            assertTrue(session.activeLearnedClauseCount in 1 until IDLE_ROWS, "nativeSat=$nativeSat")
         }
-        val maintenance = LearnedMemoryMaintenance()
-        val params = BacktrackParams(randomSeed = 0L, maxLearnedClauses = 100, tieredLearnedDb = true)
-        maintenance.run(session, params, null, null, 0L)
+    }
 
-        maintenance.run(session, params, null, null, 1_000_000L)
+    @Test
+    fun `a due pass should wait while a repair binding is in force`() {
+        for (nativeSat in listOf(false, true)) {
+            val session = idleStore(nativeSat)
+            session.pinBool(0, true)
+            session.beginBindingScope(session.decisionLevel)
+            val maintenance = LearnedMemoryMaintenance()
+            val params = BacktrackParams(randomSeed = 0L, maxLearnedClauses = 100, tieredLearnedDb = true)
+            maintenance.run(session, params, null, null, 0L)
 
-        assertTrue(session.activeLearnedClauseCount in 1 until 8)
+            maintenance.run(session, params, null, null, 1_000_000L)
+
+            assertEquals(IDLE_ROWS, session.activeLearnedClauseCount, "nativeSat=$nativeSat")
+        }
+    }
+
+    @Test
+    fun `a native pass under a peer exchange should retire only offered rows unless exports are withheld`() {
+        val half = IDLE_ROWS / 2
+        for ((withholds, kept) in listOf(false to (half until IDLE_ROWS), true to (0 until half))) {
+            val session = idleStore(nativeSat = true, rows = 0 until half)
+            session.withholdsExports = withholds
+            session.exportGlueClauses(Int.MAX_VALUE, Int.MAX_VALUE)
+            addIdleRows(session, half until IDLE_ROWS)
+            val maintenance = LearnedMemoryMaintenance()
+            val params = BacktrackParams(randomSeed = 0L, maxLearnedClauses = 100, tieredLearnedDb = true,
+                clauseExchange = onSearchStart {})
+            maintenance.run(session, params, null, null, 0L)
+
+            maintenance.run(session, params, null, null, 1_000_000L)
+
+            assertTrue(session.activeLearnedClauseCount in kept, "withholds=$withholds")
+        }
     }
 
     @Test
@@ -137,6 +173,21 @@ class LearnedStoreScheduleTest {
 
         assertTrue(swept)
         assertTrue(result !is MinimizeResult.Optimal, "$result")
+    }
+
+    // Idle local rows over disjoint variable pairs beside one model clause, so the session is eligible for either lane.
+    private fun idleStore(nativeSat: Boolean, rows: IntRange = 0 until IDLE_ROWS): PropagationSession {
+        val session = PropagationSession(Problem(2 * IDLE_ROWS + 2, 0, emptyArray(),
+            arrayOf<Factor>(Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))))), nativeSat = nativeSat)
+        assertEquals(nativeSat, session.usesNativeSat)
+        addIdleRows(session, rows)
+        return session
+    }
+
+    private fun addIdleRows(session: PropagationSession, rows: IntRange) {
+        for (row in rows) {
+            session.addLearnedClause(Clause(intArrayOf(Lit.make(2 * row + 2, true), Lit.make(2 * row + 3, true))), 9)
+        }
     }
 
     // Each pigeon takes one of n holes or pays to stay out. With n + 1 pigeons one stays out, and proving the
