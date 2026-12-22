@@ -1,5 +1,6 @@
 package com.eignex.klause.formats.lp
 
+import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.ir.LinearSourceExtension
 import com.eignex.klause.ir.LinearSourceIndicator
 import com.eignex.klause.ir.LinearSourceProblem
@@ -15,6 +16,7 @@ import com.eignex.klause.ir.SemanticRational.Companion.ofLong
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.solver.pipeline.DeferredSourceOutcome
 import com.eignex.klause.solver.pipeline.ExecutionOperation
+import com.eignex.klause.solver.pipeline.ExecutionOptions
 import com.eignex.klause.solver.pipeline.FiniteEngine
 import com.eignex.klause.solver.pipeline.LinearSourceConclusion
 import com.eignex.klause.solver.pipeline.SourceAttachment
@@ -592,6 +594,8 @@ class LpTest {
                             FiniteEngine.FIXED,
                         ),
                     ),
+                    ExecutionOptions(),
+                    nodeBudget = NodeBudget(100),
                 ),
             ).linearSource,
         )
