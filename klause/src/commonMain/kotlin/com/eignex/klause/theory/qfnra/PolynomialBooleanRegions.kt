@@ -140,38 +140,33 @@ internal class PolynomialBooleanRegions(
             var write = 0
             val count = list.size
             while (read < count) {
-                val id = list[read++]
-                val excluded = exclusions[id]
+                val id = list[read]
+                val blocker = list[read + 1]
+                read += WATCH_STRIDE
                 arithmetic.step()
-                if (excluded.nodes[0] == node) excluded.swap(0, 1)
-                val otherNode = excluded.nodes[0]
-                val otherForbidden = excluded.values[0]
+                list[write] = id
+                list[write + 1] = blocker
+                write += WATCH_STRIDE
+                if (blocks(blocker)) continue
+                val excluded = exclusions[id]
+                val watched = if (excluded.nodes[0] == node) 0 else 1
+                val otherNode = excluded.nodes[1 - watched]
+                val otherForbidden = excluded.values[1 - watched]
+                val other = watchKey(otherNode, otherForbidden)
                 val otherValue = state.value(otherNode)
-                if (otherValue != UNASSIGNED && otherValue != otherForbidden) {
-                    list[write++] = id
+                if (blocks(other)) {
+                    list[write - 1] = other
                     continue
                 }
-                var relocated = false
-                for (j in 2 until excluded.nodes.size) {
-                    arithmetic.step()
-                    val candidateValue = state.value(excluded.nodes[j])
-                    if (candidateValue == UNASSIGNED || candidateValue != excluded.values[j]) {
-                        excluded.swap(1, j)
-                        watch(excluded.nodes[1], excluded.values[1], id)
-                        relocated = true
-                        break
-                    }
+                val replacement = replacement(excluded)
+                if (replacement >= 0) {
+                    excluded.swap(watched, replacement)
+                    watch(excluded.nodes[watched], excluded.values[watched], id, other)
+                    write -= WATCH_STRIDE
+                    continue
                 }
-                if (relocated) continue
-                list[write++] = id
-                if (otherValue == UNASSIGNED) {
-                    used(excluded)
-                    if (!state.assign(otherNode, TRUE - otherForbidden)) {
-                        compactWatchList(list, read, write)
-                        return false
-                    }
-                } else {
-                    used(excluded)
+                used(excluded)
+                if (otherValue != UNASSIGNED || !state.assign(otherNode, TRUE - otherForbidden)) {
                     compactWatchList(list, read, write)
                     return false
                 }
@@ -179,6 +174,18 @@ internal class PolynomialBooleanRegions(
             trimWatchList(list, write)
         }
         return true
+    }
+
+    /** Whether the literal under [key] has the opposite value, so no exclusion holding it can be violated. */
+    private fun blocks(key: Int): Boolean = state.value(key ushr 1) == TRUE - (key and 1)
+
+    /** The next literal outside the watches that is not at its forbidden value, or -1. */
+    private fun replacement(excluded: Exclusion): Int {
+        for (candidate in 2 until excluded.nodes.size) {
+            arithmetic.step()
+            if (state.value(excluded.nodes[candidate]) != excluded.values[candidate]) return candidate
+        }
+        return -1
     }
 
     private fun compactWatchList(list: IntArrayList, readStart: Int, writeStart: Int) {
@@ -208,8 +215,10 @@ internal class PolynomialBooleanRegions(
         exclusions.add(excluded)
         if (count >= 2) {
             placeHighestLevelsFirst(excluded)
-            watch(excluded.nodes[0], excluded.values[0], id)
-            watch(excluded.nodes[1], excluded.values[1], id)
+            val first = watchKey(excluded.nodes[0], excluded.values[0])
+            val second = watchKey(excluded.nodes[1], excluded.values[1])
+            watch(excluded.nodes[0], excluded.values[0], id, second)
+            watch(excluded.nodes[1], excluded.values[1], id, first)
             val secondLevel = state.decisionLevel(excluded.nodes[1])
             if (secondLevel < state.currentLevel || secondLevel == 0) {
                 defer(secondLevel, id)
@@ -268,10 +277,11 @@ internal class PolynomialBooleanRegions(
         }
     }
 
-    private fun watch(node: Int, forbiddenValue: Int, id: Int) {
+    private fun watch(node: Int, forbiddenValue: Int, id: Int, blocker: Int) {
         val key = watchKey(node, forbiddenValue)
         val list = watches[key] ?: IntArrayList().also { watches[key] = it }
         list.add(id)
+        list.add(blocker)
     }
 
     private fun defer(level: Int, id: Int) {
@@ -493,4 +503,9 @@ internal class PolynomialBooleanRegions(
         }
     }
     private class Proof(val region: PolynomialBooleanRegion, val literals: List<Literal>)
+
+    private companion object {
+        // Each watch entry is an exclusion id and the key of a literal that keeps it satisfied while set.
+        const val WATCH_STRIDE = 2
+    }
 }
