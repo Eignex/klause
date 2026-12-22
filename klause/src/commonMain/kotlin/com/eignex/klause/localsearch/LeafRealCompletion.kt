@@ -1,11 +1,9 @@
-package com.eignex.klause.portfolio
+package com.eignex.klause.localsearch
 
 import com.eignex.klause.backtrack.LP_WORK_PER_NODE
 import com.eignex.klause.factor.arithmetic.Abs
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.localsearch.CandidateCompletion
-import com.eignex.klause.localsearch.Completion
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.relaxation.LeafRealResult
