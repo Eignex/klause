@@ -113,24 +113,32 @@ internal class BnbNodeLpDriver(
                 is LpBoundBatchResult.Applied -> if (solver.state.conflict != null) return false
             }
         }
-        for (local in localRows) {
-            val freshId = maxOf(solver.state.rows.lastId + 1L, nextLocalRowId)
-            nextLocalRowId = freshId + 1L
-            val stamped = if (local.row.id == freshId) {
-                local.row
-            } else {
-                LpScopedRow(
-                    id = freshId,
-                    terms = local.row.terms,
-                    rhs = local.row.rhs,
-                    logical = local.row.logical,
-                    metadata = local.row.metadata,
-                    cost = local.row.cost,
-                )
-            }
-            if (!solver.append(stamped, scoped = true, token = stop)) return null
+        if (localRows.isNotEmpty() && !solver.append(emptyList(), stampRows(localRows), scoped = true, token = stop)) {
+            return null
         }
         return solver.state.conflict == null
+    }
+
+    // One batch replaces the numerical owner once however many rows the node carries.
+    private fun stampRows(localRows: List<BnbLocalRow>): List<LpScopedRow> {
+        val firstId = maxOf(solver.state.rows.lastId + 1L, nextLocalRowId)
+        nextLocalRowId = firstId + localRows.size
+        return localRows.mapIndexed { index, local ->
+            val row = local.row
+            val id = firstId + index
+            if (row.id == id) {
+                row
+            } else {
+                LpScopedRow(
+                    id = id,
+                    terms = row.terms,
+                    rhs = row.rhs,
+                    logical = row.logical,
+                    metadata = row.metadata,
+                    cost = row.cost,
+                )
+            }
+        }
     }
 
     // Solve the currently synced node LP, reusing the live LU factorization on a direct plunge from
