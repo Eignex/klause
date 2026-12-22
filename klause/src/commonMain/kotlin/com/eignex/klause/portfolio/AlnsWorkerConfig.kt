@@ -302,20 +302,18 @@ internal class AlnsWorkerConfig private constructor(
         objective: LinearObjective?,
         lsObjective: IncrementalObjective?,
         onEvent: ((String, SearchEvent) -> Unit)?,
-    ): PortfolioWorker {
-        return PortfolioWorker.of(
-            workerLabel,
-            armId,
-            alns.session(),
-            searchParams(workerLabel, seed, lsLambda, lsObjective, onEvent),
-            objective = objective,
-            withWarmStart = { p, sample -> p.copy(initialAssignment = sample) },
-            withInstructionBudget = { p, limit ->
-                p.copy(maxInstructions = minOf(p.maxInstructions ?: Long.MAX_VALUE, limit))
-            },
-        ).also {
-            it.family = ArmFamily.Lns
-        }
+    ): PortfolioWorker = PortfolioWorker.of(
+        workerLabel,
+        armId,
+        alns.session(),
+        searchParams(workerLabel, seed, lsLambda, lsObjective, onEvent),
+        objective = objective,
+        withWarmStart = { p, sample -> p.copy(initialAssignment = sample) },
+        withInstructionBudget = { p, limit ->
+            p.copy(maxInstructions = minOf(p.maxInstructions ?: Long.MAX_VALUE, limit))
+        },
+    ).also {
+        it.family = ArmFamily.Lns
     }
 
     // The start temperature makes a move saInitialWorsening worse than the first incumbent accept with ~50%
