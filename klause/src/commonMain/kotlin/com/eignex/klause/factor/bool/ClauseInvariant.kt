@@ -13,7 +13,9 @@ import com.eignex.util.collections.IntIntMap
 
 internal class ClauseInvariant private constructor(private val clause: Clause? = null) : Invariant {
 
-    private val litIndexByVar: IntIntMap? = clause?.literals?.let { literals ->
+    private val litIndexByVar: IntIntMap? = clause?.takeIf {
+        !it.tautological && it.literals.size > LINEAR_SCAN_LIMIT
+    }?.literals?.let { literals ->
         IntIntMap.build(
             keys = IntArray(literals.size) { Lit.variable(literals[it]) },
             values = IntArray(literals.size) { it },
@@ -40,6 +42,9 @@ internal class ClauseInvariant private constructor(private val clause: Clause? =
         // Small clauses need only the immutable model data and the state's packed watch slots.
         fun of(clause: Clause): ClauseInvariant =
             if (clause.literals.size <= LINEAR_SCAN_LIMIT || clause.tautological) small else ClauseInvariant(clause)
+
+        // Retains the clause directly so wrappers such as Reified never read state.problem.factors[factorId].
+        fun owned(clause: Clause): ClauseInvariant = ClauseInvariant(clause)
     }
 
     override fun initialize(state: LocalSearchState, factorId: Int) {
@@ -47,6 +52,11 @@ internal class ClauseInvariant private constructor(private val clause: Clause? =
         val literals = clause.literals
         if (clause.tautological) {
             state.intPayload[factorId] = 1
+            return
+        }
+        if (literals.isEmpty()) {
+            state.longPayload[factorId] = packWatches(-1, -1)
+            state.intPayload[factorId] = 0
             return
         }
         val w1: Int
@@ -82,6 +92,7 @@ internal class ClauseInvariant private constructor(private val clause: Clause? =
         val clause = clause(state, factorId)
         val literals = clause.literals
         if (clause.tautological) return false
+        if (literals.isEmpty()) return true
         val watches = state.longPayload[factorId]
         val w1 = watches.toInt()
         val w2 = (watches ushr 32).toInt()

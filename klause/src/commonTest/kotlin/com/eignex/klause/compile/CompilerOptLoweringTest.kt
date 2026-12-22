@@ -4,6 +4,7 @@ import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.Reified
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.factor.bool.GaussianXor
 import com.eignex.klause.factor.global.NValue
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.formats.json.JsonSchema
@@ -43,6 +44,7 @@ import com.eignex.klause.util.ExecutionControl
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
@@ -780,5 +782,48 @@ class CompilerOptLoweringTest {
             ),
         )
         assertEquals(ls.assignment.intValue(0), ls.assignment.intValue(1))
+    }
+
+    @Test
+    fun `reified small clause should score and solve in local search without casting wrapper`() {
+        val problem = Problem(
+            numBoolVars = 3,
+            numIntVars = 0,
+            intDomains = emptyArray(),
+            factors = arrayOf(
+                Reified(auxBoolVar = 0, body = Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true)))),
+            ),
+        )
+        val baked = problem.bake()
+        val lsFalse = assertIs<SolveResult.Sat>(
+            LocalSearchSolver(baked).solve(
+                LocalSearchParams(
+                    randomSeed = 0L,
+                    maxFlips = 100L,
+                    assumptions = Assumptions(bools = mapOf(0 to false)),
+                ),
+            ),
+        )
+        assertFalse(lsFalse.assignment.boolValue(1))
+        assertFalse(lsFalse.assignment.boolValue(2))
+
+        val lsTrue = assertIs<SolveResult.Sat>(
+            LocalSearchSolver(baked).solve(
+                LocalSearchParams(
+                    randomSeed = 0L,
+                    maxFlips = 100L,
+                    assumptions = Assumptions(bools = mapOf(0 to true)),
+                ),
+            ),
+        )
+        assertTrue(lsTrue.assignment.boolValue(1) || lsTrue.assignment.boolValue(2))
+    }
+
+    @Test
+    fun `reified wrapper should reject inert non enforcing body factors`() {
+        val gaussian = GaussianXor(rows = arrayOf(intArrayOf(0)), rhs = booleanArrayOf(true))
+        assertFailsWith<IllegalArgumentException> {
+            Reified(auxBoolVar = 1, body = gaussian)
+        }
     }
 }

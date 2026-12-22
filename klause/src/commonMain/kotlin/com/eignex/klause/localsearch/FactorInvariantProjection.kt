@@ -95,7 +95,11 @@ internal fun Factor.buildInvariantProjection(domains: Array<IntDomain>?): Invari
         { state, idx -> OptionalPresence.isPresentInAssignment(presents, idx, state) },
     )
 
-    is Reified -> ReifiedInvariant(auxBoolVar, body, body.buildInvariantProjection(domains))
+    is Reified -> ReifiedInvariant(
+        auxBoolVar,
+        body,
+        if (body is Clause) ClauseInvariant.owned(body) else body.buildInvariantProjection(domains),
+    )
 
     is BinPacking -> BinPackingInvariant(bins, sizes, capacity)
 
