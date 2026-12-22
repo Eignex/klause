@@ -93,7 +93,7 @@ class ProblemSerializer(
         val path = "$.factors[$index]"
         val codec = registry.forFactor(factor)
             ?: throw MissingFactorCodecException(path, "no factor codec for ${factor::class.simpleName ?: factor}")
-        return withPath(path) { codec.encode(factor) }
+        return withPath(path) { codec.encode(registry, factor, path) }
     }
 
     private fun requireKnownFactorKeys(element: JsonElement) {

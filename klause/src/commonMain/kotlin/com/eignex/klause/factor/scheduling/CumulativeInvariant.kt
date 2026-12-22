@@ -748,6 +748,7 @@ internal class CumulativeInvariant(
         if (n == 0) return DenseHorizon(0L, 0)
         var lo = Long.MAX_VALUE
         var hi = Long.MIN_VALUE
+        var totalEnergy = 0L
         for (i in 0 until n) {
             val domain = state.rootDomains[starts[i]]
             val current = state.assignment.intValue(starts[i])
@@ -757,6 +758,17 @@ internal class CumulativeInvariant(
                 durations[i]
             } else {
                 maxOf(durations[i], state.rootDomains[durationVars[i]].max, curDur(state, i))
+            }
+            val resource = if (resourceVars.isEmpty()) {
+                resources[i]
+            } else {
+                maxOf(resources[i], state.rootDomains[resourceVars[i]].max, curRes(state, i))
+            }
+            if (duration > 0L && resource > 0L) {
+                if (resource > Long.MAX_VALUE / duration) return null
+                val energy = duration * resource
+                if (energy > Long.MAX_VALUE - totalEnergy) return null
+                totalEnergy += energy
             }
             if (latest > Long.MAX_VALUE - duration) return null
             hi = max(hi, latest + duration)

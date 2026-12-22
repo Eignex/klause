@@ -1,12 +1,11 @@
 package com.eignex.klause.presolve.structural
 
+import com.eignex.klause.factor.Reified
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.global.NValue
-import com.eignex.klause.factor.global.ReifiedNValue
 import com.eignex.klause.factor.scheduling.Cumulative
-import com.eignex.klause.factor.scheduling.ReifiedCumulative
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -31,12 +30,12 @@ import com.eignex.util.numbers.saturatedAdd
 // under PresolveScan so interruption leaves the matrix and source Problem completely unchanged.
 internal object ReifiedGlobalExpansion {
 
-    enum class Outcome { EXPANDED, INTERRUPTED }
+    enum class Outcome { EXPANDED, SKIPPED, INTERRUPTED }
 
     fun expandOnMatrix(
         matrix: PresolveMatrix,
         slot: Int,
-        factor: Factor,
+        factor: Reified,
         scan: PresolveScan,
     ): Outcome {
         val wasImplied = matrix.isImplied(slot)
@@ -98,15 +97,22 @@ internal object ReifiedGlobalExpansion {
             emitted.add(Clause(allNeg))
         }
 
-        val completed = when (factor) {
-            is ReifiedNValue -> buildReifiedNValue(
-                matrix, factor, emitted, ::visit, ::freshBool, ::emitTseitinAnd,
+        val body = factor.body
+        val completed = when {
+            body is NValue -> buildReifiedNValue(
+                matrix, factor.auxBoolVar, body, emitted, ::visit, ::freshBool, ::emitTseitinAnd,
             )
-            is ReifiedCumulative -> buildReifiedCumulative(
-                matrix, factor, emitted, ::visit, ::freshBool, ::emitTseitinAnd, ::emitTseitinOr, ::emitEquivAnd,
-                ::resetToUnit,
-            )
-            else -> error("unsupported reified global: ${factor::class.simpleName}")
+            body is Cumulative && body.durationVars.isEmpty() && body.resourceVars.isEmpty() && body.capacityVar < 0 ->
+                buildReifiedCumulative(
+                    matrix, factor.auxBoolVar, body, emitted, ::visit, ::freshBool, ::emitTseitinAnd, ::emitTseitinOr,
+                    ::emitEquivAnd, ::resetToUnit,
+                )
+            matrix.columns.boolValueOrNull(factor.auxBoolVar) == true -> {
+                if (!visit()) return Outcome.INTERRUPTED
+                emitted.add(body)
+                true
+            }
+            else -> return Outcome.SKIPPED
         }
         if (!completed || scan.isCancelled()) return Outcome.INTERRUPTED
 
@@ -149,16 +155,22 @@ internal object ReifiedGlobalExpansion {
     @Suppress("CyclomaticComplexMethod", "LongMethod", "LongParameterList", "NestedBlockDepth")
     private fun buildReifiedNValue(
         matrix: PresolveMatrix,
-        factor: ReifiedNValue,
+        auxBoolVar: Int,
+        factor: NValue,
         emitted: MutableList<Factor>,
         visit: () -> Boolean,
         freshBool: () -> Int,
         emitTseitinAnd: (IntArray) -> Int,
     ): Boolean {
-        if (matrix.columns.boolValueOrNull(factor.auxBoolVar) == true) {
+        if (matrix.columns.boolValueOrNull(auxBoolVar) == true) {
             if (!visit()) return false
-            emitted.add(NValue(factor.n, factor.xs, factor.mode, factor.presents, factor.exceptSet))
+            emitted.add(factor)
             return true
+        }
+        val exceptSorted = if (factor.exceptSet.isEmpty()) {
+            LongArray(0)
+        } else {
+            factor.exceptSet.copyOf().also { it.sort() }
         }
         val k = factor.xs.size
         val hasPresents = factor.presents.isNotEmpty()
@@ -168,7 +180,7 @@ internal object ReifiedGlobalExpansion {
             val xi = factor.xs[i]
             val conjuncts = IntArrayList()
             if (hasPresents) conjuncts.add(factor.presents[i])
-            for (excluded in factor.exceptSorted) {
+            for (excluded in exceptSorted) {
                 if (!visit()) return false
                 val eqEx = freshBool()
                 emitted.add(
@@ -213,7 +225,7 @@ internal object ReifiedGlobalExpansion {
             NValue.Mode.AtLeast -> LinearOp.GE // count - n >= 0  <=>  n <= count
             NValue.Mode.AtMost -> LinearOp.LE // count - n <= 0  <=>  n >= count
         }
-        val auxLit = Lit.make(factor.auxBoolVar, true)
+        val auxLit = Lit.make(auxBoolVar, true)
         if (firstLits.isEmpty()) {
             emitted.add(Linear.reified(auxLit, longArrayOf(-1L), intArrayOf(factor.n), op, 0L))
             return true
@@ -245,7 +257,8 @@ internal object ReifiedGlobalExpansion {
     @Suppress("CyclomaticComplexMethod", "LongMethod", "LongParameterList", "NestedBlockDepth")
     private fun buildReifiedCumulative(
         matrix: PresolveMatrix,
-        factor: ReifiedCumulative,
+        auxBoolVar: Int,
+        factor: Cumulative,
         emitted: MutableList<Factor>,
         visit: () -> Boolean,
         freshBool: () -> Int,
@@ -254,11 +267,9 @@ internal object ReifiedGlobalExpansion {
         emitEquivAnd: (Int, IntArray) -> Unit,
         resetToUnit: (Int, Boolean) -> Unit,
     ): Boolean {
-        if (matrix.columns.boolValueOrNull(factor.auxBoolVar) == true && canDowngradeToCumulative(matrix, factor)) {
+        if (matrix.columns.boolValueOrNull(auxBoolVar) == true && canDowngradeToCumulative(matrix, factor)) {
             if (!visit()) return false
-            emitted.add(
-                Cumulative(factor.starts, factor.durations, factor.resources, factor.capacity, factor.presents),
-            )
+            emitted.add(factor)
             return true
         }
         val active = IntArrayList()
@@ -267,7 +278,7 @@ internal object ReifiedGlobalExpansion {
             if (factor.durations[i] > 0L && factor.resources[i] > 0L) active.add(i)
         }
         if (active.isEmpty()) {
-            resetToUnit(factor.auxBoolVar, true)
+            resetToUnit(auxBoolVar, true)
             return true
         }
         val hasPresents = factor.presents.isNotEmpty()
@@ -278,7 +289,7 @@ internal object ReifiedGlobalExpansion {
             val ri = factor.resources[i]
             if (ri > factor.capacity) {
                 if (!hasPresents) {
-                    resetToUnit(factor.auxBoolVar, false)
+                    resetToUnit(auxBoolVar, false)
                     return true
                 }
                 okLits.add(Lit.negate(factor.presents[i]))
@@ -331,7 +342,7 @@ internal object ReifiedGlobalExpansion {
             val remaining = bigIntOf(factor.capacity) - fixedLoad
             if (remaining < BIG_ZERO) {
                 if (!hasPresents) {
-                    resetToUnit(factor.auxBoolVar, false)
+                    resetToUnit(auxBoolVar, false)
                     return true
                 }
                 okLits.add(Lit.negate(factor.presents[i]))
@@ -356,16 +367,16 @@ internal object ReifiedGlobalExpansion {
             }
         }
         if (okLits.isEmpty()) {
-            resetToUnit(factor.auxBoolVar, true)
+            resetToUnit(auxBoolVar, true)
         } else {
-            emitEquivAnd(factor.auxBoolVar, okLits.toIntArray())
+            emitEquivAnd(auxBoolVar, okLits.toIntArray())
         }
         return true
     }
 
     // Only downgrade to native Cumulative when total task energy (bounding both instantaneous usage
     // and time-integrated overage) and end times stay inside signed Long.
-    private fun canDowngradeToCumulative(matrix: PresolveMatrix, factor: ReifiedCumulative): Boolean {
+    private fun canDowngradeToCumulative(matrix: PresolveMatrix, factor: Cumulative): Boolean {
         var totalEnergy = 0L
         for (i in factor.starts.indices) {
             val d = factor.durations[i]

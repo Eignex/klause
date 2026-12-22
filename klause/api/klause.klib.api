@@ -8170,30 +8170,6 @@ final class com.eignex.klause.factor.global/NValue : com.eignex.klause.factor/Op
     }
 }
 
-final class com.eignex.klause.factor.global/ReifiedNValue : com.eignex.klause.factor/OptionalFactor, com.eignex.klause.factor/ReifiedFactor { // com.eignex.klause.factor.global/ReifiedNValue|null[0]
-    constructor <init>(kotlin/Int, kotlin/Int, kotlin/IntArray, com.eignex.klause.factor.global/NValue.Mode = ..., kotlin/IntArray = ..., kotlin/LongArray = ...) // com.eignex.klause.factor.global/ReifiedNValue.<init>|<init>(kotlin.Int;kotlin.Int;kotlin.IntArray;com.eignex.klause.factor.global.NValue.Mode;kotlin.IntArray;kotlin.LongArray){}[0]
-
-    final val auxBoolVar // com.eignex.klause.factor.global/ReifiedNValue.auxBoolVar|{}auxBoolVar[0]
-        final fun <get-auxBoolVar>(): kotlin/Int // com.eignex.klause.factor.global/ReifiedNValue.auxBoolVar.<get-auxBoolVar>|<get-auxBoolVar>(){}[0]
-    final val exceptSet // com.eignex.klause.factor.global/ReifiedNValue.exceptSet|{}exceptSet[0]
-        final fun <get-exceptSet>(): kotlin/LongArray // com.eignex.klause.factor.global/ReifiedNValue.exceptSet.<get-exceptSet>|<get-exceptSet>(){}[0]
-    final val mode // com.eignex.klause.factor.global/ReifiedNValue.mode|{}mode[0]
-        final fun <get-mode>(): com.eignex.klause.factor.global/NValue.Mode // com.eignex.klause.factor.global/ReifiedNValue.mode.<get-mode>|<get-mode>(){}[0]
-    final val n // com.eignex.klause.factor.global/ReifiedNValue.n|{}n[0]
-        final fun <get-n>(): kotlin/Int // com.eignex.klause.factor.global/ReifiedNValue.n.<get-n>|<get-n>(){}[0]
-    final val presents // com.eignex.klause.factor.global/ReifiedNValue.presents|{}presents[0]
-        final fun <get-presents>(): kotlin/IntArray // com.eignex.klause.factor.global/ReifiedNValue.presents.<get-presents>|<get-presents>(){}[0]
-    final val variables // com.eignex.klause.factor.global/ReifiedNValue.variables|{}variables[0]
-        final fun <get-variables>(): com.eignex.klause.ir/VarList // com.eignex.klause.factor.global/ReifiedNValue.variables.<get-variables>|<get-variables>(){}[0]
-    final val xs // com.eignex.klause.factor.global/ReifiedNValue.xs|{}xs[0]
-        final fun <get-xs>(): kotlin/IntArray // com.eignex.klause.factor.global/ReifiedNValue.xs.<get-xs>|<get-xs>(){}[0]
-
-    final fun holdsNow(com.eignex.klause.localsearch/LocalSearchState, kotlin/Int): kotlin/Boolean // com.eignex.klause.factor.global/ReifiedNValue.holdsNow|holdsNow(com.eignex.klause.localsearch.LocalSearchState;kotlin.Int){}[0]
-    final fun remap(com.eignex.klause.ir/VarRemap): com.eignex.klause.ir/Factor // com.eignex.klause.factor.global/ReifiedNValue.remap|remap(com.eignex.klause.ir.VarRemap){}[0]
-    final fun residualNow(com.eignex.klause.localsearch/LocalSearchState, kotlin/Int, kotlin/Int): kotlin/Int // com.eignex.klause.factor.global/ReifiedNValue.residualNow|residualNow(com.eignex.klause.localsearch.LocalSearchState;kotlin.Int;kotlin.Int){}[0]
-    final fun structuralKey(): com.eignex.klause.ir/StructuralKey // com.eignex.klause.factor.global/ReifiedNValue.structuralKey|structuralKey(){}[0]
-}
-
 final class com.eignex.klause.factor.global/Sort : com.eignex.klause.ir/Factor { // com.eignex.klause.factor.global/Sort|null[0]
     constructor <init>(kotlin/IntArray, kotlin/IntArray) // com.eignex.klause.factor.global/Sort.<init>|<init>(kotlin.IntArray;kotlin.IntArray){}[0]
 
@@ -8362,31 +8338,6 @@ final class com.eignex.klause.factor.scheduling/Diffn : com.eignex.klause.ir/Fac
     final fun remapStructuralHash(com.eignex.klause.ir/VarRemap): kotlin/Int // com.eignex.klause.factor.scheduling/Diffn.remapStructuralHash|remapStructuralHash(com.eignex.klause.ir.VarRemap){}[0]
     final fun structuralKey(): com.eignex.klause.ir/StructuralKey // com.eignex.klause.factor.scheduling/Diffn.structuralKey|structuralKey(){}[0]
     final fun varToRectOf(kotlin/Int): kotlin/Int // com.eignex.klause.factor.scheduling/Diffn.varToRectOf|varToRectOf(kotlin.Int){}[0]
-}
-
-final class com.eignex.klause.factor.scheduling/ReifiedCumulative : com.eignex.klause.factor/OptionalFactor, com.eignex.klause.factor/ReifiedFactor { // com.eignex.klause.factor.scheduling/ReifiedCumulative|null[0]
-    constructor <init>(kotlin/Int, kotlin/IntArray, kotlin/LongArray, kotlin/LongArray, kotlin/Long, kotlin/IntArray = ...) // com.eignex.klause.factor.scheduling/ReifiedCumulative.<init>|<init>(kotlin.Int;kotlin.IntArray;kotlin.LongArray;kotlin.LongArray;kotlin.Long;kotlin.IntArray){}[0]
-
-    final val auxBoolVar // com.eignex.klause.factor.scheduling/ReifiedCumulative.auxBoolVar|{}auxBoolVar[0]
-        final fun <get-auxBoolVar>(): kotlin/Int // com.eignex.klause.factor.scheduling/ReifiedCumulative.auxBoolVar.<get-auxBoolVar>|<get-auxBoolVar>(){}[0]
-    final val capacity // com.eignex.klause.factor.scheduling/ReifiedCumulative.capacity|{}capacity[0]
-        final fun <get-capacity>(): kotlin/Long // com.eignex.klause.factor.scheduling/ReifiedCumulative.capacity.<get-capacity>|<get-capacity>(){}[0]
-    final val durations // com.eignex.klause.factor.scheduling/ReifiedCumulative.durations|{}durations[0]
-        final fun <get-durations>(): kotlin/LongArray // com.eignex.klause.factor.scheduling/ReifiedCumulative.durations.<get-durations>|<get-durations>(){}[0]
-    final val presents // com.eignex.klause.factor.scheduling/ReifiedCumulative.presents|{}presents[0]
-        final fun <get-presents>(): kotlin/IntArray // com.eignex.klause.factor.scheduling/ReifiedCumulative.presents.<get-presents>|<get-presents>(){}[0]
-    final val resources // com.eignex.klause.factor.scheduling/ReifiedCumulative.resources|{}resources[0]
-        final fun <get-resources>(): kotlin/LongArray // com.eignex.klause.factor.scheduling/ReifiedCumulative.resources.<get-resources>|<get-resources>(){}[0]
-    final val starts // com.eignex.klause.factor.scheduling/ReifiedCumulative.starts|{}starts[0]
-        final fun <get-starts>(): kotlin/IntArray // com.eignex.klause.factor.scheduling/ReifiedCumulative.starts.<get-starts>|<get-starts>(){}[0]
-    final val variables // com.eignex.klause.factor.scheduling/ReifiedCumulative.variables|{}variables[0]
-        final fun <get-variables>(): com.eignex.klause.ir/VarList // com.eignex.klause.factor.scheduling/ReifiedCumulative.variables.<get-variables>|<get-variables>(){}[0]
-
-    final fun holdsNow(com.eignex.klause.localsearch/LocalSearchState, kotlin/Int): kotlin/Boolean // com.eignex.klause.factor.scheduling/ReifiedCumulative.holdsNow|holdsNow(com.eignex.klause.localsearch.LocalSearchState;kotlin.Int){}[0]
-    final fun remap(com.eignex.klause.ir/VarRemap): com.eignex.klause.ir/Factor // com.eignex.klause.factor.scheduling/ReifiedCumulative.remap|remap(com.eignex.klause.ir.VarRemap){}[0]
-    final fun remapStructuralHash(com.eignex.klause.ir/VarRemap): kotlin/Int // com.eignex.klause.factor.scheduling/ReifiedCumulative.remapStructuralHash|remapStructuralHash(com.eignex.klause.ir.VarRemap){}[0]
-    final fun residualNow(com.eignex.klause.localsearch/LocalSearchState, kotlin/Int, kotlin/Int): kotlin/Int // com.eignex.klause.factor.scheduling/ReifiedCumulative.residualNow|residualNow(com.eignex.klause.localsearch.LocalSearchState;kotlin.Int;kotlin.Int){}[0]
-    final fun structuralKey(): com.eignex.klause.ir/StructuralKey // com.eignex.klause.factor.scheduling/ReifiedCumulative.structuralKey|structuralKey(){}[0]
 }
 
 final class com.eignex.klause.factor.symmetry/SymmetryHandling : com.eignex.klause.ir/Factor { // com.eignex.klause.factor.symmetry/SymmetryHandling|null[0]
@@ -8570,6 +8521,23 @@ final class com.eignex.klause.factor.table/Table : com.eignex.klause.ir/Factor {
     final fun structuralKey(): com.eignex.klause.ir/StructuralKey // com.eignex.klause.factor.table/Table.structuralKey|structuralKey(){}[0]
     final fun structuralReduce(kotlin/Array<com.eignex.klause.ir/IntDomain>): com.eignex.klause.ir/FactorReduction // com.eignex.klause.factor.table/Table.structuralReduce|structuralReduce(kotlin.Array<com.eignex.klause.ir.IntDomain>){}[0]
     final fun substituteAffine(kotlin/Int, kotlin/Int, kotlin/Int, kotlin/Int): com.eignex.klause.ir/Factor? // com.eignex.klause.factor.table/Table.substituteAffine|substituteAffine(kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int){}[0]
+}
+
+final class com.eignex.klause.factor/Reified : com.eignex.klause.factor/ReifiedFactor { // com.eignex.klause.factor/Reified|null[0]
+    constructor <init>(kotlin/Int, com.eignex.klause.ir/Factor) // com.eignex.klause.factor/Reified.<init>|<init>(kotlin.Int;com.eignex.klause.ir.Factor){}[0]
+
+    final val auxBoolVar // com.eignex.klause.factor/Reified.auxBoolVar|{}auxBoolVar[0]
+        final fun <get-auxBoolVar>(): kotlin/Int // com.eignex.klause.factor/Reified.auxBoolVar.<get-auxBoolVar>|<get-auxBoolVar>(){}[0]
+    final val body // com.eignex.klause.factor/Reified.body|{}body[0]
+        final fun <get-body>(): com.eignex.klause.ir/Factor // com.eignex.klause.factor/Reified.body.<get-body>|<get-body>(){}[0]
+    final val variables // com.eignex.klause.factor/Reified.variables|{}variables[0]
+        final fun <get-variables>(): com.eignex.klause.ir/VarList // com.eignex.klause.factor/Reified.variables.<get-variables>|<get-variables>(){}[0]
+
+    final fun holdsNow(com.eignex.klause.localsearch/LocalSearchState, kotlin/Int): kotlin/Boolean // com.eignex.klause.factor/Reified.holdsNow|holdsNow(com.eignex.klause.localsearch.LocalSearchState;kotlin.Int){}[0]
+    final fun remap(com.eignex.klause.ir/VarRemap): com.eignex.klause.ir/Factor // com.eignex.klause.factor/Reified.remap|remap(com.eignex.klause.ir.VarRemap){}[0]
+    final fun remapValues(kotlin/Function1<kotlin/Long, kotlin/Long>): com.eignex.klause.ir/Factor? // com.eignex.klause.factor/Reified.remapValues|remapValues(kotlin.Function1<kotlin.Long,kotlin.Long>){}[0]
+    final fun residualNow(com.eignex.klause.localsearch/LocalSearchState, kotlin/Int, kotlin/Int): kotlin/Int // com.eignex.klause.factor/Reified.residualNow|residualNow(com.eignex.klause.localsearch.LocalSearchState;kotlin.Int;kotlin.Int){}[0]
+    final fun structuralKey(): com.eignex.klause.ir/StructuralKey // com.eignex.klause.factor/Reified.structuralKey|structuralKey(){}[0]
 }
 
 final class com.eignex.klause.formats.dimacs/CnfDocument : com.eignex.klause.solver.pipeline/DeferredSource { // com.eignex.klause.formats.dimacs/CnfDocument|null[0]

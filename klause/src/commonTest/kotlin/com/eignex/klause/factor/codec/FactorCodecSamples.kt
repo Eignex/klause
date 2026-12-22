@@ -1,5 +1,6 @@
 package com.eignex.klause.factor.codec
 
+import com.eignex.klause.factor.Reified
 import com.eignex.klause.factor.arithmetic.Abs
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.ComparisonClause
@@ -27,13 +28,11 @@ import com.eignex.klause.factor.global.Increasing
 import com.eignex.klause.factor.global.Inverse
 import com.eignex.klause.factor.global.LexLess
 import com.eignex.klause.factor.global.NValue
-import com.eignex.klause.factor.global.ReifiedNValue
 import com.eignex.klause.factor.global.Sort
 import com.eignex.klause.factor.global.SymmetricAllDifferent
 import com.eignex.klause.factor.global.ValuePrecede
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.factor.scheduling.Diffn
-import com.eignex.klause.factor.scheduling.ReifiedCumulative
 import com.eignex.klause.factor.symmetry.SymmetryHandling
 import com.eignex.klause.factor.table.ConflictTable
 import com.eignex.klause.factor.table.Element
@@ -172,8 +171,12 @@ internal fun factorCodecSamples(): List<Pair<String, Factor>> = listOf(
         presents = intArrayOf(lit(0), lit(1)),
     ),
     "nValue" to NValue(2, intArrayOf(0, 1, 2), NValue.Mode.AtMost, exceptSet = longArrayOf(0)),
-    "reifiedNValue" to ReifiedNValue(
-        5, 2, intArrayOf(0, 1), NValue.Mode.AtLeast, presents = intArrayOf(lit(0), lit(1)), exceptSet = longArrayOf(0),
+    "reified" to Reified(
+        5,
+        NValue(
+            2, intArrayOf(0, 1), NValue.Mode.AtLeast,
+            presents = intArrayOf(lit(0), lit(1)), exceptSet = longArrayOf(0),
+        ),
     ),
     "increasing" to Increasing(intArrayOf(0, 1, 2), true),
     "sort" to Sort(intArrayOf(0, 1), intArrayOf(2, 3)),
@@ -193,9 +196,6 @@ internal fun factorCodecSamples(): List<Pair<String, Factor>> = listOf(
     "cumulative" to Cumulative(
         intArrayOf(0, 1), longArrayOf(2, 3), longArrayOf(1, 1), 2,
         durationVars = intArrayOf(2, 3), resourceVars = intArrayOf(4, 5), capacityVar = 5,
-    ),
-    "reifiedCumulative" to ReifiedCumulative(
-        5, intArrayOf(0, 1), longArrayOf(2, 3), longArrayOf(1, 2), 2, presents = intArrayOf(lit(0), lit(1)),
     ),
     "diffn" to Diffn(intArrayOf(0, 1), intArrayOf(2, 3), longArrayOf(1, 2), longArrayOf(2, 1), nonStrict = true),
     "element" to Element(0, 1, longArrayOf(Long.MIN_VALUE, 0, Long.MAX_VALUE), false, 0),
