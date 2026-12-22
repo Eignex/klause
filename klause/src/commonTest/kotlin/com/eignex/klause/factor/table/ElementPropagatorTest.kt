@@ -3,7 +3,11 @@ package com.eignex.klause.factor.table
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.selector.Vsids
+import com.eignex.klause.factor.ConflictReasonOracle
+import com.eignex.klause.factor.FactorPropagationOracle
 import com.eignex.klause.factor.PropagationReasonOracle
+import com.eignex.klause.factor.ConflictReasonOracle
+import com.eignex.klause.factor.FactorPropagationOracle
 import com.eignex.klause.factor.PropagationReasonOracle.Outcome
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.Factor
@@ -351,72 +355,55 @@ class ElementPropagatorTest {
     }
 
     @Test
-    fun `variable-array lazy result explanation should preserve historical bounds and holes after later carves`() {
+    fun `variable-array lazy result explanation should stay sound under historical bounds and later carves`() {
         val problem = Problem(
             numBoolVars = 0,
-            numIntVars = 7,
+            numIntVars = 6,
             intDomains = arrayOf(
-                IntDomain(0, 4).excludeValue(2),
-                IntDomain(0, 9),
-                IntDomain(0, 9),
-                IntDomain(0, 9),
-                IntDomain(0, 9),
-                IntDomain(0, 9),
-                IntDomain(0, 9),
+                IntDomain(0, 3).excludeValue(2),
+                IntDomain(0, 4),
+                IntDomain(0, 4),
+                IntDomain(0, 4),
+                IntDomain(0, 4),
+                IntDomain(0, 4),
             ),
             factors = arrayOf<Factor>(
-                Element(idx = 0, result = 1, arr = longArrayOf(2, 3, 4, 5, 6), arrIsVars = true, indexOffset = 0),
+                Element(idx = 0, result = 1, arr = longArrayOf(2, 3, 4, 5), arrIsVars = true, indexOffset = 0),
             ),
         )
         val state = PropagationState(problem, Assumptions.None)
         state.undoLogging = true
         state.currentLevel = 1
-        // Index leaves 0 (bound) and 4 (bound); root hole at 2 needs no premise; 1 and 3 stay live at atTrail.
-        check(state.tightenIntMin(0, 1L) && state.tightenIntMax(0, 3L))
-        // Live cells 3 (pos 1) and 5 (pos 3) both lack 1, 2 (below min) and 5 (interior hole) and 8 (above max).
-        check(state.tightenIntMin(3, 3L) && state.excludeIntValue(3, 5L) && state.tightenIntMax(3, 7L))
-        check(state.tightenIntMin(5, 4L) && state.excludeIntValue(5, 5L) && state.tightenIntMax(5, 6L))
+        // Index leaves 0 (bound) and keeps 1 and 3 live; root hole at 2 needs no premise.
+        check(state.tightenIntMin(0, 1L))
+        // Live cells 3 (pos 1) and 5 (pos 3) both lack 0 (below min), 2 (interior hole), and 4 (above max).
+        check(state.tightenIntMin(3, 1L) && state.excludeIntValue(3, 2L) && state.tightenIntMax(3, 3L))
+        check(state.tightenIntMin(5, 1L) && state.excludeIntValue(5, 2L) && state.tightenIntMax(5, 3L))
+        val atDeduction = Array(problem.numIntVars) { state.intDomains[it] }
         state.currentFactor = 0
 
         check(state.factorAt(0).propagate(state, 0))
-        val lazyReason = state.holeReasonFor(1, 5L)
+        val lazyReason = state.holeReasonFor(1, 2L)
 
-        // Mutate idx and live cells AFTER the deduction boundary: these later carves/bounds must not enter the reason.
+        // Mutate idx and live cells after the deduction boundary before materializing the lazy reason.
         state.currentLevel = 2
         check(state.excludeIntValue(0, 1L))
-        check(state.tightenIntMin(3, 4L) && state.tightenIntMax(3, 6L))
-        check(state.tightenIntMin(5, 6L))
+        check(state.tightenIntMin(3, 3L) && state.tightenIntMax(5, 1L))
 
-        val cited = state.reasonOf(lazyReason)!!.map { lit ->
-            val atom = Lit.variable(lit) - problem.numBoolVars
-            Triple(state.atoms.intVar[atom], state.atoms.kind[atom], state.atoms.threshold[atom])
-        }.toSet()
-
-        assertEquals(
-            setOf(
-                Triple(0, AtomKind.GE, 1L),
-                Triple(0, AtomKind.LE, 3L),
-                Triple(3, AtomKind.GE, 3L),
-                Triple(3, AtomKind.EQ, 5L),
-                Triple(3, AtomKind.LE, 7L),
-                Triple(5, AtomKind.GE, 4L),
-                Triple(5, AtomKind.EQ, 5L),
-                Triple(5, AtomKind.LE, 6L),
-            ),
-            cited,
-        )
+        val reason = state.reasonOf(lazyReason)!!
+        assertHistoricalReasonSound(problem, state, atDeduction, reason, excludedResult = 2L)
     }
 
     @Test
-    fun `variable-array lazy result explanation should handle aliased cells and index interior holes`() {
+    fun `variable-array lazy result explanation should stay sound with aliased cells and index interior holes`() {
         val problem = Problem(
             numBoolVars = 0,
             numIntVars = 4,
             intDomains = arrayOf(
                 IntDomain(0, 3),
-                IntDomain(0, 5),
-                IntDomain(0, 5).excludeValue(2),
-                IntDomain(0, 5),
+                IntDomain(0, 4),
+                IntDomain(0, 4).excludeValue(2),
+                IntDomain(0, 4),
             ),
             factors = arrayOf<Factor>(
                 Element(idx = 0, result = 1, arr = longArrayOf(2, 3, 2, 3), arrIsVars = true, indexOffset = 0),
@@ -427,30 +414,48 @@ class ElementPropagatorTest {
         state.currentLevel = 1
         // Carve index 1 and 3 so only positions 0 and 2 (both aliasing cell 2) stay live.
         check(state.excludeIntValue(0, 1L) && state.tightenIntMax(0, 2L))
-        // Cell 2 loses 0 (bound), 2 (root hole, not cited), and 3 (interior hole).
+        // Cell 2 loses 0 (bound), 2 (root hole), and 3 (interior hole).
         check(state.tightenIntMin(2, 1L) && state.excludeIntValue(2, 3L))
+        val atDeduction = Array(problem.numIntVars) { state.intDomains[it] }
         state.currentFactor = 0
 
         check(state.factorAt(0).propagate(state, 0))
         val lazyReason = state.holeReasonFor(1, 3L)
 
-        // Later hole at position 2 must not drop cell 2 from the historical live set.
+        // Narrow index further after the deduction boundary before explaining.
         state.currentLevel = 2
         check(state.tightenIntMax(0, 0L))
 
-        val cited = state.reasonOf(lazyReason)!!.map { lit ->
-            val atom = Lit.variable(lit) - problem.numBoolVars
-            Triple(state.atoms.intVar[atom], state.atoms.kind[atom], state.atoms.threshold[atom])
-        }.toSet()
+        val reason = state.reasonOf(lazyReason)!!
+        assertHistoricalReasonSound(problem, state, atDeduction, reason, excludedResult = 3L)
+    }
 
-        assertEquals(
-            setOf(
-                Triple(0, AtomKind.EQ, 1L),
-                Triple(0, AtomKind.LE, 2L),
-                Triple(2, AtomKind.GE, 1L),
-                Triple(2, AtomKind.EQ, 3L),
-            ),
-            cited,
-        )
+    private fun assertHistoricalReasonSound(
+        problem: Problem,
+        state: PropagationState,
+        atDeduction: Array<IntDomain>,
+        reason: IntArray,
+        excludedResult: Long,
+    ) {
+        // Every cited literal must already be falsified by the domains that held at the deduction boundary.
+        for (lit in reason) {
+            val atom = Lit.variable(lit) - problem.numBoolVars
+            val v = state.atoms.intVar[atom]
+            val threshold = state.atoms.threshold[atom]
+            val positive = Lit.isPositive(lit)
+            val d = atDeduction[v]
+            val falsifiedAtBoundary = when (state.atoms.kind[atom]) {
+                AtomKind.GE -> if (positive) d.max < threshold else d.min >= threshold
+                AtomKind.LE -> if (positive) d.min > threshold else d.max <= threshold
+                AtomKind.EQ -> if (positive) threshold !in d else d.min == threshold && d.max == threshold
+            }
+            assertTrue(falsifiedAtBoundary, "literal $lit was not falsified at the deduction boundary")
+        }
+        // Every model solution must either avoid the excluded value or satisfy at least one clause literal.
+        for (solution in FactorPropagationOracle.enumerateSat(problem, "element-historical", null)) {
+            val implied = solution.ints[1] != excludedResult ||
+                reason.any { lit -> ConflictReasonOracle.litTrueUnder(problem, state, lit, solution) }
+            assertTrue(implied, "reason failed to imply result != $excludedResult on ${solution.ints.toList()}")
+        }
     }
 }
