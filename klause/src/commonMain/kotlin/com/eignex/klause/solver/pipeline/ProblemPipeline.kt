@@ -221,6 +221,7 @@ internal fun Problem.pipelineRoute(
     onLpStats: ((LpStats) -> Unit)? = null,
     routePureRealToTheory: Boolean = true,
     allowRealSelectors: Boolean = true,
+    nominalFloatOperands: Boolean = false,
     numericalLp: Boolean = semantics.effective.feasibilityTolerance?.isExact == false,
     routeLinearToTheory: Boolean = false,
     spatialSource: QuadraticSourceProblem? = null,
@@ -230,6 +231,7 @@ internal fun Problem.pipelineRoute(
     projections.providers, projections, polynomialCancellation = polynomialCancellation,
     preparationCancellation = preparationCancellation,
     allowRealSelectors = allowRealSelectors,
+    nominalFloatOperands = nominalFloatOperands,
     numericalLp = numericalLp,
     spatialSource = spatialSource,
 )
@@ -256,6 +258,7 @@ private fun Problem.pipelineRouteObserved(
     polynomialCancellation: ExecutionControl = boundCancellation,
     preparationCancellation: ExecutionControl = boundCancellation,
     allowRealSelectors: Boolean = true,
+    nominalFloatOperands: Boolean = false,
     numericalLp: Boolean = semantics.effective.feasibilityTolerance?.isExact == false,
     spatialSource: QuadraticSourceProblem? = null,
 ): SourceProblemRoute {
@@ -292,7 +295,7 @@ private fun Problem.pipelineRouteObserved(
         OpenPresolveResult.Refuted -> return SourceProblemRoute.Refuted
         is OpenPresolveResult.Tightened -> bounded.spec.withProvedDomains(this)
     }
-    val withChoices = boundedModel.withFiniteFloatChoices(boundsStop)
+    val withChoices = boundedModel.withFiniteFloatChoices(boundsStop, nominalOperands = nominalFloatOperands)
     val base = withChoices ?: boundedModel
     val linked = if (spatialSource == null && !numericalLp && (source != null || withChoices != null)) {
         base.withAffineRealLinks(boundsStop)

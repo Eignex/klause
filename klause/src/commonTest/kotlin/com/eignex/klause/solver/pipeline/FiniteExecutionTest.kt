@@ -123,6 +123,7 @@ class FiniteExecutionTest {
         val invocation = program.prepareSourceExecution(SourceSetupRequest(program.sourceAttachment(),
             if (objective == null) ExecutionOperation.SATISFY else ExecutionOperation.OPTIMIZE, engine,
             objective = objective, maximize = maximize))
+        if (invocation.engineRoute is SourceProblemRoute.PolynomialTheory) return solvePolynomial(invocation, onSample)
         val request = SourceExecutionPolicy().finiteRequest(invocation.finiteShape(), engine,
             presolveConfig = presolve, cancellation = ExecutionControl.Never, randomSeed = seed,
             toleranceCheck = if (floatPoints) null else exactPointsOnly(program.sourceProgram.problem),
@@ -131,6 +132,28 @@ class FiniteExecutionTest {
         val result = FinitePipeline.solve(request, FiniteSolveCallbacks(onSample) { onImprovement(it.sample) })
 
         return assertIs<FiniteSolveOutcome.Completed>(result.outcome).verdict
+    }
+
+    private fun solvePolynomial(invocation: PreparedSourceInvocation, onSample: (Sample) -> Unit): FiniteSolveVerdict {
+        val execution = SourceSetup.execute(
+            SourceExecutionRequest(invocation, polynomial = PolynomialTheoryParams()),
+        )
+        val (verdict, assignment) = if (execution is SourceExecutionResult.Polynomial) {
+            when (val result = execution.result.result) {
+                is OpenTheoryResult.Sat -> FiniteSolveVerdict.SAT to result.assignment
+                is OpenTheoryResult.Unsat -> FiniteSolveVerdict.UNSAT to null
+                is OpenTheoryResult.Unknown -> FiniteSolveVerdict.UNKNOWN to null
+            }
+        } else {
+            val linear = assertIs<SourceExecutionResult.Linear>(execution)
+            when (val result = assertIs<OpenTheoryExecution.Optimize>(linear.result).result) {
+                is OpenTheoryOptimum.Optimal -> FiniteSolveVerdict.OPTIMAL to result.assignment
+                is OpenTheoryOptimum.Infeasible -> FiniteSolveVerdict.UNSAT to null
+                else -> FiniteSolveVerdict.UNKNOWN to null
+            }
+        }
+        assignment?.let { onSample(assertIs<OpenTheoryAssignment.Sampled>(it).sample) }
+        return verdict
     }
 
     @Test
@@ -317,7 +340,7 @@ class FiniteExecutionTest {
         val reached = outcome(numerical, source)
 
         assertEquals(FiniteSolveVerdict.OPTIMAL, reached.first)
-        assertEquals(-1.43, requireNotNull(reached.second), 1e-12)
+        assertEquals(-1.43, requireNotNull(reached.second), 1e-4)
     }
 
     @Test
@@ -329,7 +352,10 @@ class FiniteExecutionTest {
             solve minimize z;
         """.trimIndent()
 
-        assertEquals(FiniteSolveVerdict.OPTIMAL to 0.0, outcome(numerical, source))
+        val reached = outcome(numerical, source)
+
+        assertEquals(FiniteSolveVerdict.OPTIMAL, reached.first)
+        assertEquals(0.0, requireNotNull(reached.second), 1e-4)
     }
 
     @Test

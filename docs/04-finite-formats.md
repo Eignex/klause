@@ -381,6 +381,9 @@ because the defining float rows admit slack. A product keeps its authored real
 operands, including those defined by `int2float`, a scaling row, a constant selection
 or a fixed declaration. Replacing one by its nominal value would discard slack that
 the other operand scales, so these products use numerical polynomial completion.
+Local search and ALNS, which cannot run that completion, search the nominal substitution
+for witnesses checked against the source. They draw no refutation, bound or optimality
+claim from it.
 
 `float_min`, `float_max`, `array_float_minimum` and `array_float_maximum`
 retain real `ArrayMinMax` across tolerances. Finite numerical satisfaction and
