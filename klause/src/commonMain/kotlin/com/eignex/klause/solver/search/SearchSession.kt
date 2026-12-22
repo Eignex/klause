@@ -103,9 +103,14 @@ class SearchSession(
     override fun boolValue(variable: Int): Boolean? = trail.boolValue(variable)
 
     override fun registerAtom(positive: SearchTheoryDecision, negative: SearchTheoryDecision): SearchTheoryAtom? =
-        if (cancelled()) null else atoms?.register(positive, negative)
+        if (cancelled()) null else atoms?.register(positive, negative, ::admitDynamicAllocation)
 
-    override fun allocateBoolean(): Int? = if (cancelled()) null else atoms?.allocateBoolean()
+    override fun allocateBoolean(): Int? = if (cancelled()) null else atoms?.allocateBoolean(::admitDynamicAllocation)
+
+    private fun admitDynamicAllocation(): Boolean {
+        executionControls.cancellation.charge(DYNAMIC_ATOM_ALLOCATION_WORK)
+        return !cancelled()
+    }
 
     override fun addLemma(lemma: SearchExplanation): ComponentResult {
         checkBindingCurrent()
@@ -1142,5 +1147,6 @@ class SearchSession(
         const val UNASSIGNED = -1
         const val FALSE = 0
         const val TRUE = 1
+        const val DYNAMIC_ATOM_ALLOCATION_WORK = 16L
     }
 }

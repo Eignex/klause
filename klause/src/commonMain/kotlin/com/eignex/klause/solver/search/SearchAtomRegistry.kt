@@ -10,7 +10,7 @@ package com.eignex.klause.solver.search
 class SearchAtomRegistry(
     /** Number of pre-existing source Boolean variables. */
     val sourceBooleanCount: Int,
-    private val maxAtoms: Int = 4096,
+    private val maxAtoms: Int = Int.MAX_VALUE / 2,
 ) {
     private val names = HashMap<SearchTheoryDecision, RegisteredTheoryDecision>()
     private val assertions = ArrayList<RegisteredTheoryDecision?>()
@@ -29,7 +29,11 @@ class SearchAtomRegistry(
         attached = true
     }
 
-    internal fun register(positive: SearchTheoryDecision, negative: SearchTheoryDecision): SearchTheoryAtom? {
+    internal fun register(
+        positive: SearchTheoryDecision,
+        negative: SearchTheoryDecision,
+        admitAllocation: () -> Boolean = { true },
+    ): SearchTheoryAtom? {
         if (positive is RegisteredTheoryDecision || negative is RegisteredTheoryDecision ||
             positive == negative
         ) {
@@ -44,7 +48,7 @@ class SearchAtomRegistry(
         }
         if (negative in names || assertions.size / 2 >= maxAtoms) return null
         val variable = sourceBooleanCount.toLong() + assertions.size / 2
-        if (variable >= MAX_BOOLEAN_COUNT) return null
+        if (variable >= MAX_BOOLEAN_COUNT || !admitAllocation()) return null
         val literal = variable.toInt() shl 1
         val first = RegisteredTheoryDecision(positive, literal, this)
         val second = RegisteredTheoryDecision(negative, literal xor 1, this)
@@ -55,10 +59,10 @@ class SearchAtomRegistry(
         return SearchTheoryAtom(first, second)
     }
 
-    internal fun allocateBoolean(): Int? {
+    internal fun allocateBoolean(admitAllocation: () -> Boolean = { true }): Int? {
         if (assertions.size / 2 >= maxAtoms) return null
         val variable = sourceBooleanCount.toLong() + assertions.size / 2
-        if (variable >= MAX_BOOLEAN_COUNT) return null
+        if (variable >= MAX_BOOLEAN_COUNT || !admitAllocation()) return null
         assertions.add(null)
         assertions.add(null)
         return variable.toInt()

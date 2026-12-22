@@ -139,7 +139,9 @@ across a pause and discarding abandoned deliveries on retraction.
 Components participating in a session with a `SearchAtomRegistry` can allocate fresh
 auxiliary Boolean variables (`SearchContext.allocateBoolean`) and inject permanent,
 root-valid clause lemmas (`SearchContext.addLemma`) during initialization, propagation
-or leaf checks. Permanent lemmas survive clause-database reductions and repair-binding
+or leaf checks. Dynamic Boolean and atom registration has no fixed 4096 ceiling; new
+allocations charge the session's execution control so growth is bounded by the caller's
+resource allowance. Permanent lemmas survive clause-database reductions and repair-binding
 cleanup, attach watches immediately (rechecking on backtracking whenever a watch was
 placed above a false literal at a lower level) and force branching on any unassigned
 literal of an unsatisfied lemma before a candidate leaf is accepted. A dynamic lemma
