@@ -162,9 +162,10 @@ carry no additional source slack.
 
 `AmplNl.parse` captures ASCII and IEEE binary `b`, `z` and `h` NL models,
 including the uppercase variants, into an immutable `AmplNlModel` (`DeferredSource`)
-without folding constant power or square nodes during expression decoding. Lowering
-into a canonical `SourceAttachment` (including numerical quadratic lifting and
-constant power evaluation) runs during budgeted `SourceSetup.prepare`. The header partitions
+as a raw syntax document without expression lowering or constant power folding. Lowering
+into a canonical `SourceAttachment` (including numerical quadratic lifting and budgeted
+constant-exponent evaluation) runs during `SourceSetup.prepare` under the caller's
+`ExecutionControl`. The header partitions
 declaration-order coordinates by type. Bounds come from the variable and row
 bound records, and a row body or objective combines an expression graph with
 its sparse linear terms. Jacobian entries can carry explicit positions when

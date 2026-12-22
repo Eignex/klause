@@ -17,6 +17,7 @@ import com.eignex.klause.ir.SourceSemanticsOwner
 import com.eignex.klause.ir.TranscendentalProblem
 import com.eignex.klause.ir.numericalOptimalityTolerance
 import com.eignex.klause.ir.numericalSourceTolerance
+import com.eignex.klause.lowering.PolynomialSourceInterrupted
 import com.eignex.klause.solver.pipeline.DeferredSource
 import com.eignex.klause.solver.pipeline.DeferredSourceOutcome
 import com.eignex.klause.solver.pipeline.SourceAttachment
@@ -37,22 +38,27 @@ val amplNlSemantics: SourceSemantics = SourceSemantics(
     optimalityTolerance = numericalOptimalityTolerance,
 )
 
-/** Captured source and objective for an AMPL NL model. */
-class AmplNlModel internal constructor(
-    /** Captured model and declaration interpretation. */
+internal class NlLoweredSource(
     val source: SourceSemanticsOwner,
-    /** Count of coordinates in the NL file's variable block. */
-    val variableCount: Int,
-    /** Objective over a polynomial source. Linear sources capture their objective directly. */
     val objective: QuadraticObjectiveSpec?,
-    /** Source optimization direction, or null for a satisfaction model. */
     val sense: ObjectiveSense?,
+)
+
+/** Parsed AMPL NL syntax awaiting budgeted lowering into a solver source. */
+class AmplNlModel internal constructor(
+    private val document: NlSyntaxDocument,
 ) : DeferredSource {
     /** Effective interpretation captured for the full input. */
-    override val semantics: EffectiveSourceSemantics get() = source.semantics
+    override val semantics: EffectiveSourceSemantics get() = document.semantics
+
+    /** Count of coordinates in the NL file's variable block. */
+    val variableCount: Int get() = document.header.variables
 
     /** Source optimization direction, or null for a satisfaction model. */
-    override val embeddedObjectiveSense: ObjectiveSense? get() = sense
+    val sense: ObjectiveSense? get() = document.objectiveSense
+
+    /** Source optimization direction, or null for a satisfaction model. */
+    override val embeddedObjectiveSense: ObjectiveSense? get() = document.objectiveSense
 
     override fun prepare(
         settings: ProblemSettings,
@@ -60,7 +66,14 @@ class AmplNlModel internal constructor(
         boundCancellation: ExecutionControl,
     ): DeferredSourceOutcome {
         if (cancellation()) return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
-        return when (val captured = source) {
+        val lowered = try {
+            NlLowerer(document, cancellation).lower()
+        } catch (_: PolynomialSourceInterrupted) {
+            return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
+        } catch (declined: NlRepresentationDeclined) {
+            return DeferredSourceOutcome.Declined(TerminationReason.RepresentationDeclined, declined.message)
+        }
+        return when (val captured = lowered.source) {
             is NlNumericalPolynomialSource -> {
                 val quadratic = captured.capture(cancellation)
                     ?: return DeferredSourceOutcome.Declined(
@@ -79,8 +92,8 @@ class AmplNlModel internal constructor(
 
             is PolynomialRealProblem -> DeferredSourceOutcome.Ready(
                 attachment = SourceAttachment(captured, settings),
-                quadraticObjective = objective,
-                sense = sense,
+                quadraticObjective = lowered.objective,
+                sense = lowered.sense,
                 metadata = MipPreparedMetadata(
                     rowNames = emptyList(),
                     functionColumnNames = List(variableCount) { "x$it" },
@@ -90,8 +103,8 @@ class AmplNlModel internal constructor(
 
             is NonlinearIntegerProblem -> DeferredSourceOutcome.Ready(
                 attachment = SourceAttachment(captured, settings),
-                quadraticObjective = objective,
-                sense = sense,
+                quadraticObjective = lowered.objective,
+                sense = lowered.sense,
                 metadata = MipPreparedMetadata(
                     rowNames = emptyList(),
                     functionColumnNames = List(variableCount) { "x$it" },
@@ -155,7 +168,7 @@ object AmplNl {
 
     private fun parse(input: NlInput, overrides: SemanticOverrides): AmplNlModel {
         val semantics = semantics(overrides, binary = input.header.binary != null)
-        return NlReader(input.records, input.header, semantics).read()
+        return AmplNlModel(NlReader(input.records, input.header, semantics).read())
     }
 
     private fun semantics(overrides: SemanticOverrides, binary: Boolean): EffectiveSourceSemantics {
