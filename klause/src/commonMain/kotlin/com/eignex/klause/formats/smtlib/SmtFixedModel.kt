@@ -106,37 +106,7 @@ internal class SmtFixedModel(
         return SmtFixedModel(source, ordinary, retained, control, originalSource)
     }
 
-    override fun render(): String {
-        val response = SExprReader(model.toSmtLib()).readAll().single() as SExpr.SList
-        val parameters = source.mapNotNull { expression ->
-            val command = expression as? SExpr.SList
-            if (command?.head() == "declare-sort-parameter") command.items[1] as? SExpr.Atom else null
-        }.map { symbol(it.text) }.toSet()
-        val additions = source.mapNotNull { expression ->
-            val command = expression as? SExpr.SList ?: return@mapNotNull null
-            val definition = when (command.head()) {
-                "define-fun", "define-fun-rec", "define-funs-rec" -> command
-                "define-const" -> SExpr.SList(listOf(SExpr.Atom("define-fun"), command.items[1],
-                    SExpr.SList(emptyList()), command.items[2], command.items[3]))
-                else -> return@mapNotNull null
-            }
-            val pending = ArrayDeque<SExpr>()
-            if (definition.head() == "define-funs-rec") pending += definition.items[1]
-            else {
-                pending += definition.items[2]
-                pending += definition.items[3]
-            }
-            var polymorphic = false
-            while (pending.isNotEmpty()) {
-                when (val term = pending.removeLast()) {
-                    is SExpr.Atom -> if (symbol(term.text) in parameters) polymorphic = true
-                    is SExpr.SList -> pending.addAll(term.items)
-                }
-            }
-            definition.takeUnless { polymorphic }
-        }
-        return SExpr.SList(response.items + additions).smtText()
-    }
+    override fun render(): String = SExprReader(model.toSmtLib()).readAll().single().smtText()
 
     override fun abstractValues(): Map<String, SmtSort> = buildMap {
         val work = ArrayDeque<SmtValue>()

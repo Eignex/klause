@@ -77,6 +77,26 @@ class AlgebraicIntegersTest {
     }
 
     @Test
+    fun `fractional roots should be recovered from nonpoint isolating intervals`() {
+        val values = arithmetic.roots(RationalPolynomial.of(-1, -1, 6))
+
+        val rationals = values.map { arithmetic.exactRational(it) }
+
+        assertEquals(listOf(null, null), values.map { it.rational })
+        assertEquals(listOf(BigFraction.of(bigIntOf(-1), bigIntOf(3)), BigFraction.of(bigIntOf(1), bigIntOf(2))),
+            rationals)
+    }
+
+    @Test
+    fun `a rational root should not be reported for an irrational root of the same polynomial`() {
+        val values = arithmetic.roots(RationalPolynomial.of(2, -2, -1, 1))
+
+        val rationals = values.map { arithmetic.exactRational(it) }
+
+        assertEquals(listOf(null, BigFraction.ONE, null), rationals)
+    }
+
+    @Test
     fun `cancelled integer extraction should publish no result`() {
         val value = arithmetic.roots(RationalPolynomial.of(-2, 0, 1)).last()
         val cancelled = AlgebraicArithmetic(PolynomialArithmetic(ExecutionControl { true }))

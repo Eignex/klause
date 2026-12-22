@@ -647,6 +647,12 @@ interpretation, including new polymorphic ranks. Evaluation shares the invocatio
 control; an unavailable certificate or exhausted representation reports an explicit
 query error without replacing the retained model.
 
+A rendered model defines the declared symbols and leaves source definitions out, since the
+source already fixes them and a replay against it rejects a second definition. `get-value`
+still evaluates them. A recursive function is defined in the model only when its equations
+leave it open and the solver chose the checked interpretation, together with the helpers
+that interpretation uses.
+
 Recursive command-session definitions use necessary ground equations for
 refutation. A satisfying result requires either a total interpretation whose equations pass a counterexample
 check, or a checked integer ranking that proves all recursive calls decrease for
@@ -836,7 +842,9 @@ value. See the
 
 The CLI renders exact rational values, algebraic `(root-obj p k)` values and
 symbolic function values in original coordinates; private auxiliaries are never
-printed. Closed transcendental coordinates use `((_ klause-real exp) value)`,
+printed. An algebraic root prints as a rational when exact substitution inside its isolating
+interval certifies one, and as `root-obj` when it is irrational or the candidates are too large
+to check. Closed transcendental coordinates use `((_ klause-real exp) value)`,
 `((_ klause-real log) value)`, `((_ klause-real sin) value)`,
 `((_ klause-real cos) value)` and `((_ klause-real pi))`. These constructors have
 fixed mathematical meanings independent of input helper names, and a decimal

@@ -1,6 +1,11 @@
 package com.eignex.klause.formats.smtlib
 
+import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.polynomial.AlgebraicReal
+import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
+import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
+import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
+import com.eignex.klause.arithmetic.polynomial.exactRational
 import com.eignex.klause.arithmetic.polynomial.forEachStored
 import com.eignex.klause.arithmetic.real.ExactRealExpression
 import com.eignex.klause.arithmetic.real.ExactRealNodeIdentity
@@ -37,10 +42,18 @@ fun smtRealTerm(value: String): String {
     return if (negative) "(- $term)" else term
 }
 
-/** Render a certified algebraic real in exact SMT syntax. */
+/** Render a certified algebraic real in exact SMT syntax, as a rational term when the root is recognized as one. */
 fun smtAlgebraicTerm(value: AlgebraicReal, cancellation: ExecutionControl = ExecutionControl.Never): String =
-    value.rational?.let { smtRealTerm(it.toString()) }
+    (value.rational ?: recognizedRational(value, cancellation))?.let { smtRealTerm(it.toString()) }
         ?: smtRootTerm(value.definingCoefficients, value.rootIndex, cancellation)
+
+private fun recognizedRational(value: AlgebraicReal, cancellation: ExecutionControl): BigFraction? = try {
+    AlgebraicArithmetic(PolynomialArithmetic(cancellation)).exactRational(value)
+} catch (_: PolynomialResourceLimit) {
+    null
+} catch (_: PolynomialInterrupted) {
+    null
+}
 
 /** Render a real root of a polynomial whose coefficients are in ascending exponent order. */
 fun smtRootTerm(

@@ -65,18 +65,7 @@ internal fun solveSmtRecursiveCommands(
     }
     val names = definitions.map { it.name }.toSet()
     val used = HashSet<String>()
-    fun collectSymbols(root: SExpr) {
-        val pending = ArrayDeque<SExpr>()
-        pending += root
-        while (pending.isNotEmpty()) {
-            cancellation.polynomialSourceCheckpoint(1)
-            when (val node = pending.removeLast()) {
-                is SExpr.Atom -> used += smtSessionSymbol(node.text)
-                is SExpr.SList -> pending.addAll(node.items)
-            }
-        }
-    }
-    commands.forEach(::collectSymbols)
+    for (command in commands) forEachSymbol(command, cancellation) { used += it }
     var freshIndex = 0
     fun fresh(): SExpr.Atom {
         while (true) {
@@ -260,7 +249,10 @@ internal fun solveSmtRecursiveCommands(
                     substitute(definition.body, definition.parameters.map { it.first }.zip(arguments).toMap()))
             }
             validation += recList("assert", recList("not", SExpr.SList(listOf(SExpr.Atom("and")) + equalities)))
-            if (solve(script(validation)).status == "unsat") return witnessed(candidate)
+            if (solve(script(validation)).status == "unsat") {
+                val chosen = interpretingDefinitions(candidateCommands, names, cancellation)
+                return witnessed(candidate.copy(model = InterpretedRecursionModel(candidate.model, chosen)))
+            }
         }
         var index = positions.lastIndex
         while (index >= 0) {
@@ -272,6 +264,61 @@ internal fun solveSmtRecursiveCommands(
         if (index < 0) break
     }
     return SmtSessionResult("unknown", reasonUnknown = "recursive-interpretation-incomplete")
+}
+
+private inline fun forEachSymbol(root: SExpr, cancellation: ExecutionControl, action: (String) -> Unit) {
+    val pending = ArrayDeque<SExpr>()
+    pending += root
+    while (pending.isNotEmpty()) {
+        cancellation.polynomialSourceCheckpoint(1)
+        when (val node = pending.removeLast()) {
+            is SExpr.Atom -> action(smtSessionSymbol(node.text))
+            is SExpr.SList -> pending.addAll(node.items)
+        }
+    }
+}
+
+// The recursive equations alone can admit several functions, so the response states the interpretation that was checked.
+private class InterpretedRecursionModel(
+    private val checked: SmtSessionModel,
+    private val interpretations: List<SExpr>,
+) : SmtSessionModel by checked {
+    override fun render(): String {
+        val response = SExprReader(checked.render()).readAll().single() as SExpr.SList
+        return SExpr.SList(response.items + interpretations).smtText()
+    }
+}
+
+// A model term can only name symbols the model defines earlier, so helpers used by an interpretation precede it.
+// Model definitions are monomorphic, which leaves out ranks over sort parameters.
+private fun interpretingDefinitions(
+    commands: List<SExpr>,
+    names: Set<String>,
+    cancellation: ExecutionControl,
+): List<SExpr> {
+    val source = normalizeSmtSourceCommands(commands, SmtLibScope(cancellation), cancellation).map { it as SExpr.SList }
+    val sortParameters = source.filter { it.recHead() == "declare-sort-parameter" }
+        .map { smtSessionSymbol((it.items[1] as SExpr.Atom).text) }.toSet()
+    val needed = names.toMutableSet()
+    val definitions = ArrayDeque<SExpr>()
+    for (command in source.asReversed()) {
+        cancellation.polynomialSourceCheckpoint(1)
+        val definition = when (command.recHead()) {
+            "define-fun" -> command
+            "define-const" -> SExpr.SList(listOf(SExpr.Atom("define-fun"), command.items[1],
+                SExpr.SList(emptyList()), command.items[2], command.items[3]))
+            else -> continue
+        }
+        if (smtSessionSymbol((definition.items[1] as SExpr.Atom).text) !in needed) continue
+        var polymorphic = false
+        for (part in definition.items.subList(2, 4)) {
+            forEachSymbol(part, cancellation) { if (it in sortParameters) polymorphic = true }
+        }
+        if (polymorphic) continue
+        forEachSymbol(definition.items[4], cancellation) { needed += it }
+        definitions.addFirst(definition)
+    }
+    return definitions
 }
 
 private data class RecursiveCall(val name: String, val arguments: List<SExpr>, val guards: List<SExpr>)

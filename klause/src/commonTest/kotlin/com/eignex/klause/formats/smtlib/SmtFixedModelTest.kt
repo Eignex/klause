@@ -56,6 +56,24 @@ class SmtFixedModelTest {
     }
 
     @Test
+    fun `rendered models define only the symbols the source declares`() {
+        val parsed = admitSmt("""
+            (declare-const x Real)
+            (define-fun positive ((y Real)) Bool (> y 0.0))
+            (define-const half Real (/ 1.0 2.0))
+            (assert (! (not (positive x)) :named nonpositive))
+        """.trimIndent())
+        val sample = Sample(BooleanArray(parsed.encodingBoolVarNames.size), LongArray(parsed.encodingIntVarNames.size),
+            DoubleArray(parsed.encodingRealVarNames.size),
+            exactReals = List(parsed.encodingRealVarNames.size) { BigFraction.ZERO })
+        val model = parsed.reconstructSessionModel(sample)
+
+        val response = model.render()
+
+        assertEquals("((define-fun x () Real 0.0))", response)
+    }
+
+    @Test
     fun `quoted indexed operator symbols retain their standard bitvector identity`() {
         val parsed = admitSmt("")
         val model = parsed.reconstructSessionModel(Sample(booleanArrayOf(), longArrayOf()))
