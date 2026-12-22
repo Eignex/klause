@@ -12,43 +12,46 @@ import com.eignex.util.collections.IntHashSet
  * cannot propose conflicting shifts.
  */
 class ChannelingSink internal constructor(intVar: Int, newValue: Long) {
-    private val parts = ArrayList<Move>(INITIAL_PARTS)
-    private val pinned = IntHashSet()
+    private val driver = Move.IntSet(intVar, newValue)
+    private var parts: ArrayList<Move>? = null
+    private var extraPins: IntHashSet? = null
     private var indicatorFlips: IntHashSet? = null
 
-    init {
-        pinned.add(intVar)
-        parts += Move.IntSet(intVar, newValue)
-    }
-
     /** True iff [intVar] is already claimed, so a contributor must not change it. */
-    fun isPinned(intVar: Int): Boolean = intVar in pinned
+    fun isPinned(intVar: Int): Boolean = intVar == driver.varId || extraPins?.contains(intVar) == true
 
     /** Claim [intVar] so no later contributor shifts it again. */
     fun pin(intVar: Int) {
-        pinned.add(intVar)
+        if (intVar == driver.varId) return
+        val pins = extraPins ?: IntHashSet().also { extraPins = it }
+        pins.add(intVar)
     }
 
     /** Append [move] as a part of the synthesized compound. */
     fun add(move: Move) {
-        parts += move
+        val moves = parts ?: ArrayList<Move>(INITIAL_PARTS).also {
+            it.add(driver)
+            parts = it
+        }
+        moves.add(move)
     }
 
     internal fun addIndicatorFlip(boolVar: Int) {
         val indicators = indicatorFlips ?: IntHashSet().also { indicatorFlips = it }
-        if (indicators.add(boolVar)) parts += Move.BoolFlip(boolVar)
+        if (indicators.add(boolVar)) add(Move.BoolFlip(boolVar))
     }
 
     internal fun carryBinaryChannels(state: LocalSearchState, eligibility: MoveSink) {
-        if (parts.none { it is Move.BoolFlip }) return
+        val moves = parts ?: return
+        if (moves.none { it is Move.BoolFlip }) return
         val flipped = IntHashSet()
-        for (part in parts) {
+        for (part in moves) {
             if (part is Move.BoolFlip && !flipped.add(part.varId)) flipped.remove(part.varId)
         }
         val visited = IntHashSet()
-        val initialSize = parts.size
+        val initialSize = moves.size
         for (i in 0 until initialSize) {
-            val part = parts[i] as? Move.BoolFlip ?: continue
+            val part = moves[i] as? Move.BoolFlip ?: continue
             val boolVar = part.varId
             if (boolVar !in flipped || !visited.add(boolVar) || !eligibility.allowsBool(boolVar)) continue
             carryBinaryChannels(state, boolVar, eligibility)
@@ -64,7 +67,7 @@ class ChannelingSink internal constructor(intVar: Int, newValue: Long) {
             if (isPinned(variable) || !eligibility.allowsInt(variable)) continue
             if (value == state.assignment.intValue(variable)) continue
             pin(variable)
-            parts += Move.IntSet(variable, value)
+            add(Move.IntSet(variable, value))
         }
     }
 
@@ -78,7 +81,7 @@ class ChannelingSink internal constructor(intVar: Int, newValue: Long) {
         return if (value in domain) value else null
     }
 
-    internal fun toMove(): Move = if (parts.size == 1) parts[0] else Move.Compound(parts)
+    internal fun toMove(): Move = parts?.let { Move.Compound(it) } ?: driver
 
     private companion object {
         const val INITIAL_PARTS: Int = 4

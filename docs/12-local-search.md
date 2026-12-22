@@ -367,7 +367,8 @@ rewritten; their definition factors keep any resulting violation.
 
 Value-driven moves carry equality indicator flips through connected unit equality
 channels, so a single `IntSet` moves its indicators with it; repeated flips are read
-by their final parity.
+by their final parity. The driving move holds the first pin. Further pins
+and move parts allocate their own containers independently.
 
 Violated Table rows also offer joint tuple repairs, reconciled with affected linear
 equalities through the ordinary repair sink. Protected table coordinates preserve

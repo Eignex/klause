@@ -605,6 +605,11 @@ order alternatives by bounded hypothetical propagation. Neither estimate supplie
 deduction authority, and interrupted or unfunded ordering retains the untested
 alternatives.
 
+Bitset table sweeps borrow column buffers from the propagation state. Each
+sweep resets the active columns and uses the current domain spans. Interrupted
+sweeps discard their scratch. The state retains at most 4,096 columns and
+65,536 support words across tables. Only the live tuple state follows the trail.
+
 Sparse automata keep the forward frontier and two distinct backward layers in
 state-owned scratch storage. A fully supported position needs no survivor
 snapshot. The first edit captures its premises before changing the sequence.

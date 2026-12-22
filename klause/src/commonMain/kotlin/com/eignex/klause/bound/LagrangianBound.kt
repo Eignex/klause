@@ -161,13 +161,14 @@ internal class LagrangianBound(
 
         val blockValueIndex = Array(numBlocks) { MutableLongIntMap() }
         val blockValueList = Array(numBlocks) { LongArrayList() }
-        val optionCounts = IntArray(numBlocks)
+        var maxEdgePairs = 0
         for (j in 0 until numBlocks) {
+            var options = 0
             val index = blockValueIndex[j]
             val list = blockValueList[j]
             for (pos in blockStart[j] until blockStart[j + 1]) {
                 val span = session.intDomain(vars[pos]).spanOrNull(MAX_VALUES.toLong()) ?: return null
-                optionCounts[j] += span.size
+                options += span.size
                 span.forEach { value ->
                     if (!index.containsKey(value)) {
                         index.put(value, list.size)
@@ -185,6 +186,7 @@ internal class LagrangianBound(
                 )
             }
             if (list.size > MAX_VALUES) return null
+            maxEdgePairs = maxOf(maxEdgePairs, size + list.size + options)
         }
 
         val p = LongArray(multiplierCount) { startMultipliers.getOrElse(it) { 0L } }
@@ -194,8 +196,9 @@ internal class LagrangianBound(
         try {
             val rest = trivialRest(session)
             val steps = if (incumbent.isFinite()) iterations else 1
+            val edges = MinCostAssignment.Edges(maxEdgePairs)
             repeat(steps) {
-                val eval = evaluate(session, blockValueIndex, blockValueList, optionCounts, p)
+                val eval = evaluate(session, blockValueIndex, blockValueList, edges, p)
                 if (!eval.feasible) return LagrangianResult(true, 0L, Q, p)
                 // L = (Σ_blocks M_block − Σ_r p_r·b_r + Q·rest) / Q.
                 var num = eval.cost
@@ -217,7 +220,7 @@ internal class LagrangianBound(
         session: PropagationSession,
         blockValueIndex: Array<MutableLongIntMap>,
         blockValueList: Array<LongArrayList>,
-        optionCounts: IntArray,
+        edges: MinCostAssignment.Edges,
         p: LongArray,
     ): Eval {
         val values = LongArray(vars.size)
@@ -225,7 +228,7 @@ internal class LagrangianBound(
         for (j in 0 until numBlocks) {
             val lo = blockStart[j]
             val size = blockStart[j + 1] - lo
-            val assign = MinCostAssignment(size, blockValueList[j].size, optionCounts[j])
+            val assign = MinCostAssignment(size, blockValueList[j].size, edges)
             for (idx in 0 until size) {
                 val varId = vars[lo + idx]
                 var w = mulExact(Q, intCoef[varId])

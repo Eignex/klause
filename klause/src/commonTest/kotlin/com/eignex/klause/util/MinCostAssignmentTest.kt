@@ -9,6 +9,23 @@ import kotlin.test.assertTrue
 class MinCostAssignmentTest {
 
     @Test
+    fun `reused edges should isolate residual flows across different block sizes`() {
+        val edges = MinCostAssignment.Edges(8)
+        val first = MinCostAssignment(2, 3, edges)
+        first.addOption(0, 2, -4)
+        first.addOption(1, 0, 3)
+        val prior = first.solve()
+
+        val second = MinCostAssignment(1, 2, edges)
+        second.addOption(0, 1, 7)
+        val result = second.solve()
+
+        assertEquals(7L, result.cost)
+        assertEquals(listOf(1), result.assignedValue.toList())
+        assertEquals(listOf(2, 0), prior.assignedValue.toList())
+    }
+
+    @Test
     fun `assignment should pick the cheapest distinct values`() {
         val a = MinCostAssignment(2, 2)
         a.addOption(0, 0, 1)

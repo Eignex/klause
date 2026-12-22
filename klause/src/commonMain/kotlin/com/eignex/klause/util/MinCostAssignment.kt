@@ -13,7 +13,18 @@ import com.eignex.util.numbers.subExact
 // Solved as successive-shortest-paths min-cost flow with SPFA (Bellman–Ford queue), so the negative option costs
 // Lagrangian multipliers produce are handled directly. An overflow surfaces as `CheckedLongOverflowException`,
 // for the caller to skip the bound at this node.
-internal class MinCostAssignment(private val numVars: Int, private val numValues: Int, optionCount: Int = 0) {
+internal class MinCostAssignment(private val numVars: Int, numValues: Int, edges: Edges) {
+    constructor(numVars: Int, numValues: Int, optionCount: Int = 0) :
+        this(numVars, numValues, Edges(numVars + numValues + optionCount))
+
+    // One block owns the buffers until solve returns. The result owns its assignment.
+    class Edges(edgePairs: Int) {
+        val to = IntArrayList(2 * edgePairs)
+        val cap = IntArrayList(2 * edgePairs)
+        val cost = LongArrayList(2 * edgePairs)
+        val nextEdge = IntArrayList(2 * edgePairs)
+    }
+
     private val source = 0
     private val sink = 1
     private val nodeCount = 2 + numVars + numValues
@@ -22,14 +33,17 @@ internal class MinCostAssignment(private val numVars: Int, private val numValues
     private fun valueNode(j: Int) = 2 + numVars + j
 
     // Residual graph as parallel edge arrays; edge e and e xor 1 are forward/back partners.
-    private val edgeCapacity = 2 * (numVars + numValues + optionCount)
-    private val to = IntArrayList(edgeCapacity)
-    private val cap = IntArrayList(edgeCapacity)
-    private val cost = LongArrayList(edgeCapacity)
-    private val nextEdge = IntArrayList(edgeCapacity)
+    private val to = edges.to
+    private val cap = edges.cap
+    private val cost = edges.cost
+    private val nextEdge = edges.nextEdge
     private val head = IntArray(nodeCount) { -1 }
 
     init {
+        to.clear()
+        cap.clear()
+        cost.clear()
+        nextEdge.clear()
         for (i in 0 until numVars) addEdge(source, varNode(i), 1, 0L)
         for (j in 0 until numValues) addEdge(valueNode(j), sink, 1, 0L)
     }

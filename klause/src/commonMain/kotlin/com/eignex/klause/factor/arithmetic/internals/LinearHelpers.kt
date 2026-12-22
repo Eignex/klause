@@ -6,6 +6,8 @@ import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.propagation.LAZY_PAYLOAD
 import com.eignex.klause.propagation.LinearBoundReasonScratch
 import com.eignex.klause.propagation.PropagationState
+import com.eignex.klause.propagation.RETAINED_REASON_TERMS
+import com.eignex.klause.propagation.ReasonScratch
 import com.eignex.klause.propagation.boundAt
 import com.eignex.klause.propagation.boundEstablishment
 import com.eignex.klause.propagation.boundEstablishmentLevel
@@ -24,6 +26,9 @@ internal fun initLinearSum(state: LocalSearchState, factorId: Int, coeffs: LongA
     state.longPayload[factorId] = sum
 }
 
+// Keep a small occupancy table across alternating dense and sparse domains.
+private const val HOLE_REASON_CITATION_FLOOR = 32
+
 // For propagators that prune interior values. Cites bounds tighter than the root and `[v == value]` for every
 // excluded root value, so the reason describes the filtered domains exactly rather than only their bounds. When
 // any variable sits above the root, only those are cited. Null when nothing is tighter than the root.
@@ -33,8 +38,13 @@ internal fun collectHoleAndBoundAntecedents(
     extraLit: Int = 0,
     includeExtraLit: Boolean = false,
 ): IntArray? {
-    val seen = IntHashSet(vars.size * 2)
-    val out = IntArrayList()
+    // Atom creation may build another explanation before this one is complete.
+    val scratch = state.holeReasonScratch ?: ReasonScratch()
+    state.holeReasonScratch = null
+    val out = scratch.literals
+    // A single variable can cite many holes. Use the previous distinct count before clearing it.
+    val seen = scratch.resetSeen(maxOf(HOLE_REASON_CITATION_FLOOR, vars.size, out.size))
+    out.clear()
     if (includeExtraLit) {
         out.add(extraLit)
         seen.add(extraLit)
@@ -60,11 +70,13 @@ internal fun collectHoleAndBoundAntecedents(
             val lit = Lit.make(state.atomVarLe(v, d.max), false)
             if (seen.add(lit)) out.add(lit)
         }
+        val holes = d.holeCount
+        if (holes == 0L) continue
         val lo = maxOf(d.min, orig.min)
         val hi = minOf(d.max, orig.max)
         // Enumerate the smaller side: walking the holes of a sparse root domain is O(span). Both paths visit
         // the same values in ascending order.
-        val members = orig.spanOrNull(d.holeCount)
+        val members = orig.spanOrNull(holes)
         if (members != null) {
             members.forEach { value ->
                 if (value in lo..hi && value !in d) {
@@ -81,8 +93,9 @@ internal fun collectHoleAndBoundAntecedents(
             }
         }
     }
-    if (out.size == 0) return null
-    return out.toIntArray()
+    val reason = if (out.isEmpty()) null else out.toIntArray()
+    if (out.size <= RETAINED_REASON_TERMS) state.holeReasonScratch = scratch
+    return reason
 }
 
 // A linear deduction is driven by one sum extreme, so only the bounds on that side are cited, and only when
