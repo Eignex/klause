@@ -1,5 +1,6 @@
 package com.eignex.klause.formats.lp
 
+import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.ir.LinearSourceExtension
 import com.eignex.klause.ir.LinearSourceIndicator
 import com.eignex.klause.ir.LinearSourceProblem
@@ -15,7 +16,9 @@ import com.eignex.klause.ir.SemanticRational.Companion.ofLong
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.solver.pipeline.DeferredSourceOutcome
 import com.eignex.klause.solver.pipeline.ExecutionOperation
+import com.eignex.klause.solver.pipeline.ExecutionOptions
 import com.eignex.klause.solver.pipeline.FiniteEngine
+import com.eignex.klause.solver.pipeline.LinearSourceConclusion
 import com.eignex.klause.solver.pipeline.SourceAttachment
 import com.eignex.klause.solver.pipeline.SourceExecutionRequest
 import com.eignex.klause.solver.pipeline.SourceExecutionResult
@@ -551,5 +554,83 @@ class LpTest {
         assertTrue(0 in source.binaryColumns)
         assertEquals(ofLong(0), source.variables[0].lower)
         assertEquals(ofLong(1), source.variables[0].upper)
+    }
+
+    @Test
+    fun `repeated row terms should keep their authored activities for relative tolerance`() {
+        val tolerance = SourceTolerance(
+            SemanticRational.of(bigIntOf(1), bigIntOf(100)),
+            SemanticRational.of(bigIntOf(1), bigIntOf(100)),
+        )
+        val continuous = Lp.parse(
+            """
+            Subject To
+                cancel: x - x = 1
+            Bounds
+                x = 100
+            End
+            """.trimIndent(),
+            SemanticOverrides(feasibilityTolerance = tolerance),
+        ).preparedLinear()
+
+        assertEquals(
+            listOf(LinearSourceTerm(0, ofLong(1)), LinearSourceTerm(0, ofLong(-1))),
+            continuous.rows.single().terms,
+        )
+        assertIs<LinearSourceCheck.Accepted>(
+            checkLinearSourceWitness(continuous, listOf(BigFraction.ofLong(100)), ExecutionControl.Never),
+        )
+        assertIs<LinearSourceCheck.Rejected>(
+            checkLinearSourceWitness(continuous, listOf(BigFraction.ofLong(10)), ExecutionControl.Never),
+        )
+
+        val integer = Lp.parse(
+            """
+            Subject To
+                cancel: x - x = 1
+            Bounds
+                x = 100
+            Generals
+                x
+            End
+            """.trimIndent(),
+            SemanticOverrides(feasibilityTolerance = tolerance),
+        )
+        val outcome = assertNotNull(
+            SourceSetup.execute(
+                SourceExecutionRequest(
+                    SourceSetup.prepare(
+                        SourceSetupRequest(
+                            SourceAttachment(integer, ProblemSettings()),
+                            ExecutionOperation.SATISFY,
+                            FiniteEngine.FIXED,
+                        ),
+                    ),
+                    ExecutionOptions(),
+                    nodeBudget = NodeBudget(100),
+                ),
+            ).linearSource,
+        )
+        assertEquals(LinearSourceConclusion.SATISFIABLE, outcome.conclusion)
+    }
+
+    @Test
+    fun `repeated row terms should contribute to source row scaling`() {
+        val tolerance = SourceTolerance(
+            SemanticRational.of(bigIntOf(1), bigIntOf(1_000_000)),
+            SemanticRational.ZERO,
+        )
+        val source = Lp.parse(
+            """
+            Subject To
+                scaled: 1000000 x - 1000000 x = 1
+            End
+            """.trimIndent(),
+            SemanticOverrides(feasibilityTolerance = tolerance),
+        ).preparedLinear()
+
+        assertIs<LinearSourceCheck.Accepted>(
+            checkLinearSourceWitness(source, listOf(BigFraction.ZERO), ExecutionControl.Never),
+        )
     }
 }
