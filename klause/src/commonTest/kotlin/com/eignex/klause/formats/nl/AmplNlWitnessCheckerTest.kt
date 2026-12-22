@@ -353,6 +353,61 @@ class AmplNlWitnessCheckerTest {
         )
     }
 
+    @Test
+    fun `zero tolerance should read the decimals an ASCII source writes`() {
+        val sources = listOf(
+            twoVariableRow(body = "n0", row = "4 0.3", linear = listOf("0.1", "0")),
+            twoVariableRow(body = "o2 n0.1 v0", row = "4 0.3", linear = listOf("0", "0")),
+            twoVariableRow(body = "o64 2 n0.1 n1 n0.1 v0", row = "4 0.3", linear = listOf("0", "0")),
+            twoVariableRow(body = "o3 v0 n10", row = "4 0.3", linear = listOf("0", "0")),
+        )
+        for (source in sources) {
+            assertIs<AmplNlWitnessCheck.Accepted>(AmplNl.checkWitness(source, doubleArrayOf(3.0, 0.0), 0.0), source)
+            assertIs<AmplNlWitnessCheck.Rejected>(AmplNl.checkWitness(source, doubleArrayOf(3.5, 0.0), 0.0), source)
+        }
+    }
+
+    @Test
+    fun `zero tolerance should hold a coordinate to the decimal of its bound`() {
+        val source = singleVariable(discrete = "0 0 0 0 0", bound = "1 0.1")
+
+        assertIs<AmplNlWitnessCheck.Rejected>(AmplNl.checkWitness(source, doubleArrayOf(0.1), 0.0))
+        assertIs<AmplNlWitnessCheck.Accepted>(AmplNl.checkWitness(source, doubleArrayOf(0.1), 0.0, 1e-9))
+    }
+
+    @Test
+    fun `zero tolerance should decide a row whose decimals exceed the binary64 range`() {
+        val source = twoVariableRow(body = "o2 n1e400 v0", row = "4 1e400", linear = listOf("0", "0"))
+
+        assertIs<AmplNlWitnessCheck.Accepted>(AmplNl.checkWitness(source, doubleArrayOf(1.0, 0.0), 0.0))
+        assertIs<AmplNlWitnessCheck.Rejected>(AmplNl.checkWitness(source, doubleArrayOf(2.0, 0.0), 0.0))
+    }
+
+    @Test
+    fun `zero tolerance should read the binary64 numbers a binary source stores`() {
+        val header = """
+            b3 1 1 0
+             1 1 0 0 0
+             0 0
+             0 0
+             0 0 0
+             0 0 1 1
+             0 0 0 0 0
+             1 0
+             0 0
+             0 0 0 0 0
+        """.trimIndent().encodeToByteArray() + 10.toByte()
+        val tenth = "9a9999999999b93f"
+        val threeTenths = "333333333333d33f"
+        val body = "4300000000" + "730000"
+        val bounds = "72" + "34" + threeTenths + "62" + "33"
+        val jacobian = "6b00000000" + "4a00000000" + "01000000" + "00000000" + tenth
+        val source = header + (body + bounds + jacobian).hexToByteArray()
+
+        assertIs<AmplNlWitnessCheck.Rejected>(AmplNl.checkWitness(source, doubleArrayOf(3.0), 0.0))
+        assertIs<AmplNlWitnessCheck.Accepted>(AmplNl.checkWitness(source, doubleArrayOf(3.0)))
+    }
+
     private fun assertJudgedAlike(
         body: String,
         row: String,
