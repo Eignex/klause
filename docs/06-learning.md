@@ -34,8 +34,8 @@ weaker and easier to read: pump A must run.
 
 The walk stops at the first place where a single fact from the current decision level
 carries the whole conflict, the *first unique implication point* (Marques-Silva and
-Sakallah 1999). Stopping there is cheap and tends to give the stronger statement. Here `x
->= 1` implies `a`, but not the other way around.
+Sakallah 1999). Stopping there is cheap and tends to give the stronger statement. Here
+`x >= 1` implies `a`, but not the other way around.
 
 The ten earlier decisions never appear in the graph. The search can therefore jump back
 past all of them, to the level where the learned fact first applies, and assert it there.
@@ -86,10 +86,10 @@ proof that grows exponentially with the number of items (Haken 1985).
 
 When a model is purely Boolean and a conflict involves counting constraints, Klause
 combines the constraints as inequalities. Two rows are added so that a variable cancels,
-and because all coefficients are whole numbers the result can be divided and rounded: `3a
-+ 3b + 3c >= 4` becomes `a + b + c >= 2`. The learned row can state in one line what would
-take many clauses. If the combination does not work out, or would become too expensive,
-the ordinary clause is learned.
+and because all coefficients are whole numbers the result can be divided and rounded:
+`3a + 3b + 3c >= 4` becomes `a + b + c >= 2`. The learned row can state in one line what
+would take many clauses. If the combination does not work out, or would become too
+expensive, the ordinary clause is learned.
 
 The method is on by default for pure Boolean models. When the model has only clauses it is
 skipped, since it would derive the same clause more slowly.

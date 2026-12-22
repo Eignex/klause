@@ -121,17 +121,17 @@ exact linear programming, difference constraints and integer cuts.
 ### Algebraic numbers
 
 Polynomials do leave the rationals. The equation `x * x = 2` has two solutions and neither
-is a fraction. Klause stores such a number as a description: "the second real root of `x^2
-- 2`", together with a rational interval, such as `[1, 2]`, that contains that root and no
-other.
+is a fraction. Klause stores such a number as a description: "the second real root of
+`x^2 - 2`", together with a rational interval, such as `[1, 2]`, that contains that root
+and no other.
 
 This is enough to compute with. To compare two algebraic numbers, their intervals are
 narrowed until they separate. If the numbers are equal, that would go on forever, so
 equality is decided algebraically: two roots are the same number exactly when the greatest
 common divisor of their polynomials has a root there as well. Sums and products come out
-as roots of new polynomials. For instance, `sqrt(2) + sqrt(3)` is the largest root of `x^4
-- 10x^2 + 1`. The degree of the polynomials can grow quickly, and that growth is the main
-cost of exact nonlinear reasoning.
+as roots of new polynomials. For instance, `sqrt(2) + sqrt(3)` is the largest root of
+`x^4 - 10x^2 + 1`. The degree of the polynomials can grow quickly, and that growth is the
+main cost of exact nonlinear reasoning.
 
 ### Transcendental values
 
