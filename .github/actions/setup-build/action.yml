@@ -27,8 +27,18 @@ runs:
         mkdir -p "${GRADLE_USER_HOME:-$HOME/.gradle}/init.d"
         cp .github/scripts/maven-central-mirror.init.gradle.kts "${GRADLE_USER_HOME:-$HOME/.gradle}/init.d/"
 
+    # Caches saved by a pull request serve only that pull request and evict the ones from main.
     - name: Cache Kotlin/Native toolchain
+      if: github.event_name == 'push' && github.ref == 'refs/heads/main'
       uses: actions/cache@v6
+      with:
+        path: ~/.konan
+        key: ${{ runner.os }}-${{ runner.arch }}-konan-${{ hashFiles('**/*.gradle.kts', '**/gradle.properties', '**/gradle-wrapper.properties', '**/*.versions.toml') }}
+        restore-keys: ${{ runner.os }}-${{ runner.arch }}-konan-
+
+    - name: Restore Kotlin/Native toolchain
+      if: github.event_name != 'push' || github.ref != 'refs/heads/main'
+      uses: actions/cache/restore@v6
       with:
         path: ~/.konan
         key: ${{ runner.os }}-${{ runner.arch }}-konan-${{ hashFiles('**/*.gradle.kts', '**/gradle.properties', '**/gradle-wrapper.properties', '**/*.versions.toml') }}
