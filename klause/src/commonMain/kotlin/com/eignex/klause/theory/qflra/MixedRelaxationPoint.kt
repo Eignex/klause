@@ -32,31 +32,7 @@ internal fun recoverRelaxationPoint(
             BigFraction.of(it.numerator, it.denominator)
         } ?: BigFraction.ofDouble(primal[column]) ?: return null
     }
-    val elimination = EqualityElimination(columns, work, stop)
-    val eliminator = SparseEqualityEliminator(elimination, work, SparseEliminationBudget(stop, onStage), stop, null)
-    for (equality in tight) {
-        when (eliminator.eliminate(equality)) {
-            EliminationOutcome.PIVOT, EliminationOutcome.REDUNDANT -> Unit
-
-            // Float tolerances hide a contradiction smaller than they are. Rows that contradict each other only when
-            // forced tight have no positive combination; the last one was nearly tight and the full check decides.
-            EliminationOutcome.FALSE -> {
-                val reversed = eliminator.bound > BigFraction.ZERO
-                val contradiction = elimination.combine(equality, reversed, eliminator.steps)
-                    ?.let { refuteIntegerGuess(it, rows, columns, emptyList(), work) }
-                if (contradiction != null) {
-                    onStage?.invoke("RELAXATION_CONTRADICTION")
-                    onContradiction?.invoke(contradiction)
-                    return null
-                }
-            }
-
-            EliminationOutcome.DECLINED -> {
-                onStage?.invoke("RELAXATION_DECLINED")
-                return null
-            }
-        }
-    }
+    val elimination = eliminateTight(columns, tight, rows, work, stop, onStage, onContradiction) ?: return null
     val point = MixedEqualityRepair(elimination, stop, null, null).point(guess)
     stop.charge(rows.sumOf { it.columns.size.toLong() + 1L })
     if (point == null || stop() || !work.satisfies(point, rows)) {
@@ -67,13 +43,58 @@ internal fun recoverRelaxationPoint(
     return point
 }
 
+// Float tolerances admit more tight rows than can meet in one point. A row the pivots contradict is skipped when their
+// solution satisfies it. Otherwise it either completes a positive combination, which refutes the rows, or replaces a
+// pivot that has the wrong sign in that combination, as a dual simplex step would.
+private fun eliminateTight(
+    columns: Int,
+    tight: MutableList<PairedEquality>,
+    rows: List<ExactRationalInequality>,
+    work: MixedPointArithmetic,
+    stop: ExecutionControl,
+    onStage: ((String) -> Unit)?,
+    onContradiction: ((RefutedIntegerGuess) -> Unit)?,
+): EqualityElimination? {
+    val stated = tight.count { it.paired }
+    val budget = SparseEliminationBudget(stop, onStage)
+    while (true) {
+        val elimination = EqualityElimination(columns, work, stop)
+        val eliminator = SparseEqualityEliminator(elimination, work, budget, stop, null)
+        var exchange: Pair<PairedEquality, PairedEquality>? = null
+        for (equality in tight) {
+            val result = eliminator.eliminate(equality)
+            if (result == EliminationOutcome.DECLINED) {
+                onStage?.invoke("RELAXATION_DECLINED")
+                return null
+            }
+            if (result != EliminationOutcome.FALSE) continue
+            val reversed = eliminator.bound > BigFraction.ZERO
+            val combination = elimination.combine(equality, reversed, eliminator.steps)
+            val contradiction = combination?.let { refuteIntegerGuess(it, rows, columns, emptyList(), work) }
+            if (contradiction != null) {
+                onStage?.invoke("RELAXATION_CONTRADICTION")
+                onContradiction?.invoke(contradiction)
+                return null
+            }
+            // A stated equality has both signs, so blocking on one means its weight outgrew the admitted size.
+            exchange = elimination.blocking?.takeUnless { it.paired }?.let { it to equality } ?: continue
+            break
+        }
+        val (leaving, entering) = exchange ?: return elimination
+        onStage?.invoke("RELAXATION_EXCHANGE")
+        tight.remove(entering)
+        tight.remove(leaving)
+        tight.add(stated, entering)
+    }
+}
+
 private fun collectTightEqualities(
     columns: Int,
     primal: DoubleArray,
     rows: List<ExactRationalInequality>,
     work: MixedPointArithmetic,
     stop: ExecutionControl,
-): List<PairedEquality>? {
+): MutableList<PairedEquality>? {
     val seen = HashMap<MixedEqualityKey, TightEquality>()
     val tight = ArrayList<TightEquality>()
     for ((index, row) in rows.withIndex()) {
@@ -102,7 +123,7 @@ private fun collectTightEqualities(
     // Stated equalities are tight at every point. A tiny coordinate also looks tight against its bound, so rows whose
     // slack is only rounding noise take pivots before rows the tolerance merely admits.
     tight.sortWith(compareBy({ !it.equality.paired }, { it.doubt }, { it.equality.key.terms.size }))
-    return tight.map { it.equality }
+    return tight.mapTo(ArrayList(tight.size)) { it.equality }
 }
 
 private class TightEquality(val equality: PairedEquality) {

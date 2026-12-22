@@ -65,6 +65,10 @@ internal class EqualityElimination(
     private val order = IntArray(columns) { -1 }
     private val eliminated = ArrayList<EliminatedEquality>()
 
+    // The pivot equality whose missing direction kept the last combination from staying positive.
+    var blocking: PairedEquality? = null
+        private set
+
     fun hasPivot(column: Int): Boolean = order[column] >= 0
 
     fun equation(column: Int): ExactRationalInequality? = order[column].takeIf { it >= 0 }?.let {
@@ -84,6 +88,7 @@ internal class EqualityElimination(
 
     fun combine(equality: PairedEquality, reversed: Boolean, steps: EliminationSteps): FalseRowCombination? {
         val weights = HashMap<Int, BigFraction>()
+        blocking = null
         val sign = if (reversed) BigFraction.MINUS_ONE else BigFraction.ONE
         if (!cite(weights, equality, sign)) return null
         return replay(weights, sign, steps)
@@ -111,7 +116,10 @@ internal class EqualityElimination(
             stop.charge(1L)
             if (stop()) return null
             val weight = pending[index]?.takeUnless { it.isZero } ?: continue
-            if (!cite(weights, eliminated[index].source, weight)) return null
+            if (!cite(weights, eliminated[index].source, weight)) {
+                blocking = eliminated[index].source
+                return null
+            }
             if (!distribute(weight, eliminated[index].steps)) return null
         }
         val rows = weights.keys.sorted()
