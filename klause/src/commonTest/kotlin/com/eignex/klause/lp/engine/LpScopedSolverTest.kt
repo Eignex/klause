@@ -21,6 +21,27 @@ import kotlin.test.assertTrue
 
 class LpScopedSolverTest {
     @Test
+    fun `a bound query along an open direction should end without a point and leave the owner usable`() {
+        val zero = ExactLpNumber.of(0L)
+        val one = ExactLpNumber.of(1L)
+        val minusOne = ExactLpNumber.of(-1L)
+        val nonnegative = ExactLpColumn(ExactLpBounds(ExactLpSide(zero)))
+        val source = ExactLpModel(
+            listOf(listOf(ExactLpEntry(0, minusOne))), listOf(minusOne), listOf(nonnegative, nonnegative),
+            listOf(ExactLpRow()), ExactLpObjective(listOf(minusOne, zero)),
+        )
+
+        LpScopedSolver(LpExactState(source)).use { owner ->
+            val open = owner.solve(claim = LpClaim.BOUND, completeUnbounded = false)
+            assertTrue(owner.replaceObjective(ExactLpObjective(listOf(one, zero))))
+            val closed = assertNotNull(owner.solve(claim = LpClaim.BOUND, completeUnbounded = false))
+
+            assertNull(open)
+            assertEquals(BigFraction.ONE, closed.lowerBound)
+        }
+    }
+
+    @Test
     fun `empty scope advancement stops charging when admission is exhausted`() {
         val source = LpExactState(scopedLowerBoundModel())
         val budget = ArithmeticBudget(ExecutionControl.Never, 3L)
