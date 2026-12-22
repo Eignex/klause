@@ -17,6 +17,8 @@ import com.eignex.util.numbers.div
 import com.eignex.util.numbers.rem
 import com.eignex.util.numbers.times
 import com.eignex.util.numbers.unaryMinus
+import kotlin.math.abs
+import kotlin.math.floor
 
 internal data class ObjectiveBoundInfo(
     val direction: String,
@@ -37,6 +39,7 @@ internal class StructuredOutput(
     private val enumerate: Boolean,
     private val expectStatistics: Boolean,
     private val emit: (String) -> Unit = ::println,
+    private val numerical: Boolean = false,
 ) : ArithmeticOutput {
     private var optimize = false
     private var verdict: Verdict? = null
@@ -66,7 +69,7 @@ internal class StructuredOutput(
     }
 
     override fun onArithmeticIncumbent(rendered: String, objective: SourceValue): Boolean {
-        recordSolution(rendered, decimalObjectiveText(objective))
+        recordSolution(rendered, decimalObjectiveText(objective, numerical))
         return true
     }
 
@@ -91,7 +94,7 @@ internal class StructuredOutput(
         if (source.conclusion == LinearSourceConclusion.OPTIMAL) {
             source.gapBound?.let { gap ->
                 val direction = if (source.source.objective?.sense == ObjectiveSense.MAXIMIZE) "upper" else "lower"
-                bound = ObjectiveBoundInfo(direction, formatFraction(gap), strict = false)
+                bound = ObjectiveBoundInfo(direction, formatNumber(gap, numerical), strict = false)
             }
         }
     }
@@ -259,11 +262,23 @@ private fun ObjectiveBoundInfo.humanComparison(): String {
     return "$op $value"
 }
 
-internal fun decimalObjectiveText(objective: SourceValue): String = when (objective) {
-    is SourceValue.Rational -> formatFraction(objective.value)
-    is SourceValue.Algebraic -> objective.value.rational?.let(::formatFraction) ?: arithmeticObjectiveText(objective)
+internal fun decimalObjectiveText(objective: SourceValue, numerical: Boolean = false): String = when (objective) {
+    is SourceValue.Rational -> formatNumber(objective.value, numerical)
+    is SourceValue.Algebraic ->
+        objective.value.rational?.let { formatNumber(it, numerical) } ?: arithmeticObjectiveText(objective)
     is SourceValue.Extension -> arithmeticObjectiveText(objective)
 }
+
+// A numerical solve reports binary64 decimals; integers print in full in both modes.
+internal fun formatNumber(value: BigFraction, numerical: Boolean): String =
+    if (numerical && !value.isInteger) wholeOrDecimal(value.toDouble()) else formatFraction(value)
+
+// A whole value prints as one, so reals that resolve integrally read the same as a discrete objective.
+internal fun wholeOrDecimal(value: Double): String =
+    if (value == floor(value) && abs(value) < MAX_EXACT_WHOLE) value.toLong().toString() else value.toString()
+
+// 2^53: past it the whole-number shortcut would print a rounded neighbour as though it were exact.
+private const val MAX_EXACT_WHOLE = 9.007199254740992E15
 
 // Terminating rationals within 64 decimal places print as decimals, others as fractions.
 internal fun formatFraction(value: BigFraction): String {

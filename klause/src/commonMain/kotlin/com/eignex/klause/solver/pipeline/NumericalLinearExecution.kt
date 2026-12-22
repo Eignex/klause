@@ -31,7 +31,7 @@ internal fun executeNumericalOpenLinear(
     val layout = selection.independentLayout(stop, request.presolveBudget)
     // Auxiliary columns and widened source rows require the source owner's original coordinate checks.
     if (layout.groups.size > 1 && model === request.model && linear?.workingToleranceDeclarations == null &&
-        linear?.quadratic == null && (linear == null || (linear.claimsCoverTolerance && model.numIntVars == 0)) &&
+        linear?.quadratic == null && (linear == null || model.numIntVars == 0) &&
         invocation.request.engine != FiniteEngine.LOCAL_SEARCH && invocation.request.engine != FiniteEngine.ALNS
     ) {
         val blocks = selection.projectBlocks(layout.groups, stop)

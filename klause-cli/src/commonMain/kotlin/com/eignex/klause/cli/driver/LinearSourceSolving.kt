@@ -6,6 +6,7 @@ import com.eignex.klause.cli.output.OutputProtocol
 import com.eignex.klause.cli.output.Verdict
 import com.eignex.klause.cli.output.VerdictContext
 import com.eignex.klause.cli.output.asArithmetic
+import com.eignex.klause.cli.output.formatNumber
 import com.eignex.klause.cli.stats.printPresolveDiagnostics
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
@@ -127,14 +128,13 @@ internal fun solveLinearSource(
     )
     if (!context.statistics) return
     qualified.nativeObjectiveBound?.let { bound ->
-        val prefix = if (bound.toleranceEnvelope) "nativeAcceptedObjectiveBound" else "nativeNominalObjectiveBound"
         output.onAllowanceStatistics(listOf(
-            prefix to bound.value.toString(),
-            "${prefix}Direction" to if (bound.sense == ObjectiveSense.MINIMIZE)
+            "nativeObjectiveBound" to if (context.numerical) formatNumber(bound.value, numerical = true)
+            else bound.value.toString(),
+            "nativeObjectiveBoundDirection" to if (bound.sense == ObjectiveSense.MINIMIZE)
                 "lower" else "upper",
-            "${prefix}Strict" to bound.strict.toString(),
-            "${prefix}Scope" to if (bound.toleranceEnvelope) "absolute-tolerance-envelope" else "nominal-source",
-            "${prefix}CoversTolerance" to (bound.toleranceEnvelope || qualified.claimsCoverTolerance).toString(),
+            "nativeObjectiveBoundStrict" to bound.strict.toString(),
+            "nativeObjectiveBoundScope" to if (bound.toleranceEnvelope) "absolute-tolerance-envelope" else "source",
         ))
     }
     output.onAllowanceStatistics(

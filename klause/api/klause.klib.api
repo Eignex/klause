@@ -15587,10 +15587,6 @@ final class com.eignex.klause.solver.pipeline/LinearSourceBound { // com.eignex.
 }
 
 final class com.eignex.klause.solver.pipeline/LinearSourceOutcome { // com.eignex.klause.solver.pipeline/LinearSourceOutcome|null[0]
-    final val acceptedObjectiveBound // com.eignex.klause.solver.pipeline/LinearSourceOutcome.acceptedObjectiveBound|{}acceptedObjectiveBound[0]
-        final fun <get-acceptedObjectiveBound>(): com.eignex.util.numbers/BigFraction? // com.eignex.klause.solver.pipeline/LinearSourceOutcome.acceptedObjectiveBound.<get-acceptedObjectiveBound>|<get-acceptedObjectiveBound>(){}[0]
-    final val claimsCoverTolerance // com.eignex.klause.solver.pipeline/LinearSourceOutcome.claimsCoverTolerance|{}claimsCoverTolerance[0]
-        final fun <get-claimsCoverTolerance>(): kotlin/Boolean // com.eignex.klause.solver.pipeline/LinearSourceOutcome.claimsCoverTolerance.<get-claimsCoverTolerance>|<get-claimsCoverTolerance>(){}[0]
     final val conclusion // com.eignex.klause.solver.pipeline/LinearSourceOutcome.conclusion|{}conclusion[0]
         final fun <get-conclusion>(): com.eignex.klause.solver.pipeline/LinearSourceConclusion // com.eignex.klause.solver.pipeline/LinearSourceOutcome.conclusion.<get-conclusion>|<get-conclusion>(){}[0]
     final val gapBound // com.eignex.klause.solver.pipeline/LinearSourceOutcome.gapBound|{}gapBound[0]

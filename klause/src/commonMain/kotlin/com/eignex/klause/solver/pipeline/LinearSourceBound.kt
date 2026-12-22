@@ -8,7 +8,7 @@ import com.eignex.klause.solver.evidence.SourceEvidence
 import com.eignex.klause.solver.evidence.SourceValue
 import com.eignex.util.numbers.BigFraction
 
-/** Native global bound in original objective units, with its accepted-set coverage. */
+/** Native global bound in original objective units. */
 class LinearSourceBound internal constructor(
     /** Original-unit objective bound. */
     val value: BigFraction,
@@ -21,21 +21,6 @@ class LinearSourceBound internal constructor(
 )
 
 internal class FiniteObjectiveBound(val evidence: SourceEvidence, val value: BigFraction)
-
-internal fun strongestCoveredSourceBound(
-    acceptedRoot: LinearSourceBound?,
-    native: LinearSourceBound?,
-    nativeCoversTolerance: Boolean,
-): LinearSourceBound? {
-    if (acceptedRoot == null) return native
-    if (native == null || !(native.toleranceEnvelope || nativeCoversTolerance)) return acceptedRoot
-    val comparison = native.value.compareTo(acceptedRoot.value)
-    val stronger = when (acceptedRoot.sense) {
-        ObjectiveSense.MINIMIZE -> comparison > 0
-        ObjectiveSense.MAXIMIZE -> comparison < 0
-    }
-    return if (stronger || (comparison == 0 && native.strict && !acceptedRoot.strict)) native else acceptedRoot
-}
 
 internal fun finiteObjectiveBound(evidence: SourceEvidence?, mapping: SourceMapping?): FiniteObjectiveBound? {
     val claim = evidence?.claim as? SourceClaim.Bound ?: return null

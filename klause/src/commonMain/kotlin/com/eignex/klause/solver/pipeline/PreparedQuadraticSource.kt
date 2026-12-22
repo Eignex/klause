@@ -54,8 +54,7 @@ internal fun prepareNumericalQuadraticSource(
             extension is LinearSourceExtension.Logical &&
                 extension.hasRealComparison { !source.variableValues[it].integer }
         }
-    val prepared = PreparedLinearSource(view, objective, claimsCoverTolerance = false,
-        acceptedObjectiveBound = null, quadratic = quadratic, functionReals = functionReals,
+    val prepared = PreparedLinearSource(view, objective, quadratic = quadratic, functionReals = functionReals,
         workingToleranceDeclarations = bands.variableValues.takeIf {
             quadratic.hasSourceRoot || hasSpatialFunctions || hasConstantExponential ||
                 quadratic.functionResults.isNotEmpty() || hasRealLogic

@@ -27,7 +27,6 @@ import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertIs
 
 @RunWith(Parameterized::class)
@@ -37,7 +36,7 @@ class LinearSourceBoundPublicationTest(private val sense: ObjectiveSense) {
         @BeforeClass
         fun initializeSolver() {
             LinearSourceBoundPublicationTest(ObjectiveSense.MINIMIZE)
-                .`finite output should publish a nominal bound in original objective units`()
+                .`finite output should publish its bound in original objective units`()
         }
 
         @JvmStatic
@@ -76,14 +75,12 @@ class LinearSourceBoundPublicationTest(private val sense: ObjectiveSense) {
 
         val expected = if (sense == ObjectiveSense.MINIMIZE) BigFraction.ONE - slack
         else BigFraction.ofLong(2) + slack
-        assertEquals(expected.toString(), collected["nativeAcceptedObjectiveBound"])
-        assertEquals("absolute-tolerance-envelope", collected["nativeAcceptedObjectiveBoundScope"])
-        assertEquals("true", collected["nativeAcceptedObjectiveBoundCoversTolerance"])
-        assertFalse("nativeNominalObjectiveBound" in collected)
+        assertEquals(expected.toString(), collected["nativeObjectiveBound"])
+        assertEquals("absolute-tolerance-envelope", collected["nativeObjectiveBoundScope"])
     }
 
     @Test
-    fun `finite output should publish a nominal bound in original objective units`() {
+    fun `finite output should publish its bound in original objective units`() {
         val third = SemanticRational.of(BIG_ONE, bigIntOf(3))
         val source = LinearSourceProblem(
             listOf(LinearSourceVariable("x", true, SemanticRational.ZERO, SemanticRational.ONE),
@@ -118,11 +115,10 @@ class LinearSourceBoundPublicationTest(private val sense: ObjectiveSense) {
 
         assertIs<SourceExecutionResult.Finite>(captured)
         assertEquals(if (sense == ObjectiveSense.MINIMIZE) "4/15" else "23/30",
-            collected["nativeNominalObjectiveBound"])
+            collected["nativeObjectiveBound"])
         assertEquals(if (sense == ObjectiveSense.MINIMIZE) "lower" else "upper",
-            collected["nativeNominalObjectiveBoundDirection"])
-        assertEquals("false", collected["nativeNominalObjectiveBoundStrict"])
-        assertEquals("nominal-source", collected["nativeNominalObjectiveBoundScope"])
-        assertEquals("true", collected["nativeNominalObjectiveBoundCoversTolerance"])
+            collected["nativeObjectiveBoundDirection"])
+        assertEquals("false", collected["nativeObjectiveBoundStrict"])
+        assertEquals("source", collected["nativeObjectiveBoundScope"])
     }
 }

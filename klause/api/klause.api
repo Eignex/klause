@@ -13136,8 +13136,6 @@ public final class com/eignex/klause/solver/pipeline/LinearSourceConclusion : ja
 }
 
 public final class com/eignex/klause/solver/pipeline/LinearSourceOutcome {
-	public final fun getAcceptedObjectiveBound ()Lcom/eignex/util/numbers/BigFraction;
-	public final fun getClaimsCoverTolerance ()Z
 	public final fun getConclusion ()Lcom/eignex/klause/solver/pipeline/LinearSourceConclusion;
 	public final fun getGapBound ()Lcom/eignex/util/numbers/BigFraction;
 	public final fun getIncumbent ()Lcom/eignex/klause/solver/validation/LinearSourceWitness;

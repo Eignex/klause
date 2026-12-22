@@ -62,7 +62,6 @@ class LinearSourceCoordinatesTest(private val realFirst: Boolean, private val ex
             .check(Sample(booleanArrayOf(), values), ExecutionControl.Never))
 
         assertSame(source, plan.originalSource)
-        assertEquals(exact, assertNotNull(invocation.linearSource).claimsCoverTolerance)
         assertEquals(1, plan.sourceIntCount)
         assertEquals(1, plan.sourceRealCount)
         assertEquals(2, working.numIntVars)

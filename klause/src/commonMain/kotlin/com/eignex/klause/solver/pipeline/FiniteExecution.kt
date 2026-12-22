@@ -24,7 +24,6 @@ import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.encodingPreparationScope
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.OptimalityGap
-import com.eignex.klause.solver.result.LpPhaseStats
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.result.PresolveStats
 import com.eignex.klause.solver.result.SearchEvent
@@ -231,7 +230,6 @@ class FiniteSolveResult(
     internal val nativeSourceMinimum: MinimizeResult? get() = retainedSourceMinimum
     internal var nativeObjectiveBound: FiniteObjectiveBound? = null
     internal var componentBound: BigFraction? = null
-    internal var acceptedSourceRootBound: LinearSourceBound? = null
 
     internal constructor(
         preparation: FinitePipelinePreparation,
@@ -456,8 +454,6 @@ internal fun FinitePipeline.solve(
     val invocation = request.shape.sourceInvocation
     val linearSource = invocation?.linearSource
     val finiteOptions = request.executionOptions
-    val acceptedRootPhase: LpPhaseStats? = null
-    val acceptedSourceRootBound: LinearSourceBound? = null
     val permitsToleranceOptimum = invocation?.let {
         it.source.semantics.effective.feasibilityTolerance?.isExact == false &&
             it.linearSource?.acceptedModelExact != true
@@ -588,13 +584,12 @@ internal fun FinitePipeline.solve(
             .withPresolve(preparation.presolve?.let { stats ->
                 val components = (execution as? FiniteExecutionResult.Completed)?.stats?.presolve?.components
                 if (components == null) stats else stats.copy(components = components)
-            }, acceptedRootPhase),
+            }),
         (execution as? FiniteExecutionResult.Completed)?.nativeSourceResult,
         (execution as? FiniteExecutionResult.Completed)?.nativeSourceMinimum,
         (execution as? FiniteExecutionResult.Completed)?.completeSearchAdmitted,
         (execution as? FiniteExecutionResult.Completed)?.nativeObjectiveBound,
     ).also { result ->
-        result.acceptedSourceRootBound = acceptedSourceRootBound
         val mapping = preparation.sourceMapping
         if (!nominalOperands &&
             (mapping == null || (mapping.guarantees.objective && mapping.guarantees.reconstructability))
@@ -682,18 +677,10 @@ private fun FiniteExecutionResult.toSolveOutcome(adjustment: ObjectiveAdjustment
         ).withTerminationReason(terminationReason)
     }
 
-private fun FiniteSolveOutcome.withPresolve(
-    presolve: PresolveStats?,
-    acceptedRoot: LpPhaseStats? = null,
-): FiniteSolveOutcome = when (this) {
+private fun FiniteSolveOutcome.withPresolve(presolve: PresolveStats?): FiniteSolveOutcome = when (this) {
     is FiniteSolveOutcome.Completed -> FiniteSolveOutcome.Completed(
         verdict,
-        stats.withPresolve(presolve).let { measured ->
-            if (acceptedRoot == null) measured else {
-                val phases = measured.lp.phases + ("MPS_ACCEPTED_ROOT" to acceptedRoot)
-                measured.copy(lp = measured.lp.withPhases(phases))
-            }
-        },
+        stats.withPresolve(presolve),
         solutions,
         bestSample,
         elapsedMs,

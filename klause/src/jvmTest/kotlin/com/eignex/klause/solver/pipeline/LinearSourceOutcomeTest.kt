@@ -357,7 +357,6 @@ class LinearSourceOutcomeTest(private val exact: Boolean) {
         val outcome = assertNotNull(result.linearSource)
         assertEquals(LinearSourceConclusion.UNSATISFIABLE, outcome.conclusion)
         assertEquals(!exact, outcome.numericalClaims)
-        assertEquals(exact, outcome.claimsCoverTolerance)
     }
 
     @Test
