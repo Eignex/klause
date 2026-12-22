@@ -180,7 +180,7 @@ class RevisedSimplexArtificialBoundsTest {
             assertNotNull(solver.solve())
             assertTrue(trail.pop(0))
             assertTrue(solver.adopt(trail.state))
-            val result = assertNotNull(solver.solve())
+            val result = assertNotNull(solver.resolveBounds())
             val certified = certifyLpResult(assertNotNull(trail.state.ownerWorkingModel()), solver, result)
 
             assertEquals(1, solver.lastNumericalMetrics.artificialStarts)
@@ -200,7 +200,7 @@ class RevisedSimplexArtificialBoundsTest {
             assertTrue(trail.push())
             assertTrue(trail.assertBound(0, false, ExactLpSide(ExactLpNumber.of(3L)), 1L))
             assertTrue(solver.adopt(trail.state))
-            val result = solver.solve()
+            val result = solver.resolveBounds()
             val certified = certifyLpResult(assertNotNull(trail.state.ownerWorkingModel()), solver, result)
 
             assertNull(result)
