@@ -102,6 +102,16 @@ class DefinitionalSweep internal constructor(
         return result.toIntArray()
     }
 
+    // Extends a set of variables with every variable their definitions read. Inputs of a node are free variables or
+    // outputs of earlier nodes, so one backward pass reaches all of them.
+    internal fun addInputs(bools: IntHashSet, ints: IntHashSet) {
+        for (node in nodes.asReversed()) {
+            if (node.out !in (if (node.outIsBool) bools else ints)) continue
+            for (input in node.boolInputs) bools.add(input)
+            for (input in node.intInputs) ints.add(input)
+        }
+    }
+
     /** Factory for sweeps inferred from the factor IR. */
     companion object {
         /** Sweep from source definition [hints]; competing outputs, cyclic cones and outputs admitting

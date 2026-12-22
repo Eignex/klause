@@ -87,7 +87,7 @@ class BruteForceSolver(override val problem: BakedProblem) :
     fun minimize(objective: Objective, params: BruteForceParams): MinimizeResult = minimizeScored(objective, params)
 
     private fun minimizeScored(objective: Objective, params: BruteForceParams): MinimizeResult {
-        val scorer = ObjectiveScorer(objective)
+        val scorer = ObjectiveScorer.of(objective)
         var bestObj = Double.POSITIVE_INFINITY
         var best: Sample? = null
         var feasible = false

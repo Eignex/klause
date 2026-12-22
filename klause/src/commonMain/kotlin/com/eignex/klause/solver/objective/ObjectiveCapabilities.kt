@@ -80,8 +80,9 @@ interface BoundedObjective : Objective {
 }
 
 /**
- * Marks an [Objective] whose methods may run on several threads at once. Without it, an engine running
- * parallel workers makes one call at a time in an order set by scheduling, so a score that depends on the
- * order of its first visits is reproducible only on one lane.
+ * Marks an [Objective] whose methods may run on several threads at once. Without it, engines sharing the
+ * objective make one call at a time, in an order set by scheduling. A score that depends on the order of its
+ * first visits is then reproducible only on one lane with `reproducible = true`: an ordinary schedule ends its
+ * slices by elapsed time, on one lane as well.
  */
 interface ConcurrentObjective : Objective

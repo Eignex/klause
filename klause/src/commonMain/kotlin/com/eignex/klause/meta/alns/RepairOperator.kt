@@ -44,6 +44,8 @@ internal data class RepairContext(
     val recordInnerWork: ((nodes: Long, moves: Long) -> Unit)? = null,
     val recordRepairResult: ((MinimizeResult) -> Unit)? = null,
     val weightedObjective: WeightedClauseObjective? = null,
+    // Value of incumbent when only a caller's score knows it.
+    val incumbentScore: Double? = null,
 ) {
     fun evaluate(sample: Sample): Double = weightedObjective?.evaluate(sample) ?: objective.evaluate(sample)
 }
@@ -85,7 +87,7 @@ internal class BacktrackRepair(val label: String = "standard", val maxDecisions:
         }
         val engine = context.backtrack ?: return null
         val base = context.backtrackParams ?: return null
-        val incumbentObjective = context.evaluate(context.incumbent)
+        val incumbentObjective = context.incumbentScore ?: context.evaluate(context.incumbent)
         val pinned = base
             .withAssumptions(context.pinAssumptions)
             .copy(
