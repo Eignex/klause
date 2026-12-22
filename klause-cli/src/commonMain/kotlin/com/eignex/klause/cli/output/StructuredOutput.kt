@@ -72,13 +72,7 @@ internal class StructuredOutput(
     }
 
     override fun onArithmeticIncumbent(rendered: String, objective: SourceValue): Boolean {
-        val obj = when (objective) {
-            is SourceValue.Rational -> formatFraction(objective.value)
-            is SourceValue.Algebraic -> objective.value.rational?.let(::formatFraction)
-                ?: arithmeticObjectiveText(objective)
-            is SourceValue.Extension -> arithmeticObjectiveText(objective)
-        }
-        recordSolution(rendered, obj)
+        recordSolution(rendered, decimalObjectiveText(objective))
         return true
     }
 
@@ -284,7 +278,14 @@ private fun ObjectiveBoundInfo.humanComparison(): String {
     return "$op $value"
 }
 
-private fun formatFraction(value: BigFraction): String {
+internal fun decimalObjectiveText(objective: SourceValue): String = when (objective) {
+    is SourceValue.Rational -> formatFraction(objective.value)
+    is SourceValue.Algebraic -> objective.value.rational?.let(::formatFraction) ?: arithmeticObjectiveText(objective)
+    is SourceValue.Extension -> arithmeticObjectiveText(objective)
+}
+
+// Terminating rationals within 64 decimal places print as decimals, others as fractions.
+internal fun formatFraction(value: BigFraction): String {
     val negative = value.signum() < 0
     val magnitude = if (negative) -value.num else value.num
     val whole = magnitude / value.den
@@ -349,7 +350,7 @@ private fun jsonScalar(raw: String): String = when {
     else -> jsonString(raw)
 }
 
-private fun jsonString(value: String): String = buildString(value.length + 2) {
+internal fun jsonString(value: String): String = buildString(value.length + 2) {
     append('"')
     for (ch in value) {
         when (ch) {

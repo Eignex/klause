@@ -45,6 +45,8 @@ internal data class CliOptions(
     val sourceOptions: SourceOptions = SourceOptions(),
     val miniZinc: MiniZincOptions = MiniZincOptions(),
 ) {
+    val enumerate: Boolean get() = allSolutions || (solutionCap ?: 1L) > 1L
+
     fun resolvedEngine(): FiniteEngine = engine
         ?.let { parseEngine(it) ?: usageError("unknown engine `$it`; expected ${engineIds()}") }
         ?: if (freeSearch) FiniteEngine.BACKTRACK else defaultEngine()

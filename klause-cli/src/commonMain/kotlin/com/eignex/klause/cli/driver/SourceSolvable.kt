@@ -11,7 +11,6 @@ import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.ir.SearchHints
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.pipeline.ExecutionOperation
 import com.eignex.klause.solver.pipeline.OpenTheoryAssignment
 import com.eignex.klause.solver.pipeline.PreparedSourceInvocation
 import com.eignex.klause.solver.pipeline.SourceAttachment
@@ -24,7 +23,6 @@ import com.eignex.klause.solver.pipeline.sourceObjective
 import com.eignex.klause.solver.result.LpStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
-import kotlin.time.TimeSource
 
 internal fun sourceSolvable(
     problem: Problem,
@@ -38,41 +36,16 @@ internal fun sourceSolvable(
     definitionHints: List<DefinitionHint> = emptyList(),
     searchHints: SearchHints? = null,
 ): Solvable {
-    val operation = when {
-        minimizedObjective != null -> ExecutionOperation.OPTIMIZE
-        context.options.allSolutions || (context.options.solutionCap ?: 1L) > 1L -> ExecutionOperation.ENUMERATE
-        else -> ExecutionOperation.SATISFY
+    val (invocation, lpStats, elapsed) = context.routeSource { stop ->
+        val source = if (definedVars.isEmpty() && boolFolds.isEmpty()) {
+            SourceAttachment(problem, definitionHints, searchHints)
+        } else {
+            SourceAttachment(problem, definedVars, boolFolds, definitionHints, searchHints)
+        }
+        val objective = if (maximize) minimizedObjective?.negated() else minimizedObjective
+        context.sourceRequest(source, stop, objective, maximize)
     }
-    val start = TimeSource.Monotonic.markNow()
-    var lpStats = LpStats()
-    val invocation = context.routingPreparationCancellation().use { scope ->
-        val stop = scope.control
-        SourceSetup.prepare(
-            SourceSetupRequest(
-                if (definedVars.isEmpty() && boolFolds.isEmpty()) {
-                    SourceAttachment(problem, definitionHints, searchHints)
-                } else {
-                    SourceAttachment(problem, definedVars, boolFolds, definitionHints, searchHints)
-                },
-                operation,
-                context.resolvedEngine(),
-                objective = if (maximize) minimizedObjective?.negated() else minimizedObjective,
-                maximize = maximize,
-                cancellation = stop,
-                boundCancellation = context.routingCancellation(),
-            ),
-            onLpStats = { lpStats = it },
-        )
-    }
-    val elapsed = start.elapsedNow().inWholeMilliseconds
-    context.logRoute(invocation.route, elapsed)
-    return preparedSourceSolvable(
-        invocation,
-        render,
-        renderOpen,
-        lpStats,
-        elapsed,
-    )
+    return preparedSourceSolvable(invocation, render, renderOpen, lpStats, elapsed)
 }
 
 internal fun attachedSourceSolvable(
@@ -88,40 +61,18 @@ internal fun attachedSourceSolvable(
     preparationStop: ExecutionControl? = null,
     onPrepared: (PreparedSourceInvocation) -> Unit = {},
 ): Solvable {
-    val start = TimeSource.Monotonic.markNow()
-    var lpStats = LpStats()
-    val invocation = context.routingPreparationCancellation().use { scope ->
-        val stop = preparationStop?.let { scope.control or it } ?: scope.control
-        val request = if (quadraticObjective != null) {
+    val (invocation, lpStats, elapsed) = context.routeSource(onPrepared = onPrepared) { control ->
+        val stop = preparationStop?.let { control or it } ?: control
+        if (quadraticObjective != null) {
             SourceSetupRequest(
-                source,
-                context.resolvedEngine(),
-                quadraticObjective,
-                sense,
+                source, context.resolvedEngine(), quadraticObjective, sense,
                 cancellation = stop,
                 boundCancellation = context.routingCancellation(),
             )
         } else {
-            val operation = when {
-                objective != null || source.embeddedObjectiveSense != null -> ExecutionOperation.OPTIMIZE
-                context.options.allSolutions || (context.options.solutionCap ?: 1L) > 1L -> ExecutionOperation.ENUMERATE
-                else -> ExecutionOperation.SATISFY
-            }
-            SourceSetupRequest(
-                source,
-                operation,
-                context.resolvedEngine(),
-                objective = objective,
-                maximize = sense == ObjectiveSense.MAXIMIZE,
-                cancellation = stop,
-                boundCancellation = context.routingCancellation(),
-            )
+            context.sourceRequest(source, stop, objective, maximize = sense == ObjectiveSense.MAXIMIZE)
         }
-        SourceSetup.prepare(request) { lpStats = it }
     }
-    onPrepared(invocation)
-    val elapsed = start.elapsedNow().inWholeMilliseconds
-    context.logRoute(invocation.route, elapsed)
     if (invocation.route is SourceProblemRoute.Finite) {
         val resolvedObjective = objective ?: invocation.sourceObjective
         val realObjective = resolvedObjective?.takeIf { linear ->
@@ -156,26 +107,7 @@ internal fun linearSourceSolvable(
     admissionElapsedMs: Long = 0L,
 ): Solvable {
     require(source.originalSource is LinearSourceProblem || source.originalSource is QuadraticSourceProblem)
-    val start = TimeSource.Monotonic.markNow()
-    val operation = when {
-        source.embeddedObjectiveSense != null -> ExecutionOperation.OPTIMIZE
-        context.options.allSolutions || (context.options.solutionCap ?: 1L) > 1L -> ExecutionOperation.ENUMERATE
-        else -> ExecutionOperation.SATISFY
-    }
-    var lpStats = LpStats()
-    val invocation = context.routingPreparationCancellation().use { scope ->
-        val stop = scope.control
-        val request = SourceSetupRequest(
-            source, operation, context.resolvedEngine(),
-            maximize = source.embeddedObjectiveSense == ObjectiveSense.MAXIMIZE,
-            cancellation = stop,
-            boundCancellation = context.routingCancellation(),
-            linearToleranceEnvelope = context.options.sourceOptions.linearToleranceEnvelope,
-        )
-        SourceSetup.prepare(request, onLpStats = { lpStats = it })
-    }
-    val elapsed = start.elapsedNow().inWholeMilliseconds
-    context.logRoute(invocation.route, elapsed)
+    val (invocation, lpStats, elapsed) = context.routeLinearSource(source)
     return Solvable(
         finite = null,
         render = { error("linear source publication requires its checked original coordinates") },

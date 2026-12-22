@@ -66,7 +66,7 @@ internal object SolveCore {
         val config = options.presolve?.let { PresolveConfig.parse(it) } ?: context.config.presolveConfig()
         // Symmetry breaking collapses symmetric solutions, so it is unsound when a satisfaction run
         // enumerates (`-a`) or caps several solutions (`-n N`).
-        val solutionSetSensitive = !rawSolvable.optimize && (options.allSolutions || (options.solutionCap ?: 1L) > 1L)
+        val solutionSetSensitive = !rawSolvable.optimize && options.enumerate
         val reproducible = context.reproducible
         val cores = options.parallel ?: 1
         if (reproducible && cores != 1) usageError("reproducible mode requires one core")
@@ -137,15 +137,6 @@ internal object SolveCore {
     // Some backends leave backendTimedOut false, so the shared deadline also identifies timeouts.
     private fun budgetSpent(context: RunContext, backendTimedOut: Boolean): Boolean =
         backendTimedOut || context.deadlineAtMs?.let { nowMillis() >= it } == true
-
-    // The floor lets a short run still buy a pass worth entering; the ceiling keeps that floor from taking
-    // the whole run.
-    internal fun derivedPresolveBudgetMs(timeLimitMs: Long?, fraction: Double): Long {
-        if (timeLimitMs == null) return CliKnobs.DEFAULT_PRESOLVE_BUDGET_MS
-        val share = (timeLimitMs * fraction).toLong()
-        val ceiling = (timeLimitMs * CliKnobs.MAX_PRESOLVE_BUDGET_SHARE).toLong()
-        return minOf(share.coerceAtLeast(CliKnobs.MIN_PRESOLVE_BUDGET_MS), ceiling)
-    }
 
     // The elapsed ceiling reserves time for search when work underprices preparation.
     internal fun presolveAllowance(

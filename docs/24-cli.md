@@ -342,8 +342,10 @@ describes the complete model.
 `lsIncumbentObjective` preserves the full binary64 objective, including on quadratic
 routes whose exact algebraic objective is narrowed for publication.
 
-`frontendLoadMs` covers parsing, lowering, routing and solvable construction; the
-nested `frontendRoutingMs` must not be added to it. An omitted native work block is
+`frontendLoadMs` covers parsing, lowering, routing and solvable construction.
+The CLI driver records `frontendRoutingMs` within that interval and collects LP
+statistics while the routing work allowance is attached. It detaches the allowance
+before handing the prepared invocation to the caller. An omitted native work block is
 not a zero. `armFailure.<label>` reports a caught arm exception as one-line JSON; a
 sibling's accepted result can still be the verdict. See
 [portfolio failures](15-portfolio-scheduling.md#reseeding-and-arm-failures).

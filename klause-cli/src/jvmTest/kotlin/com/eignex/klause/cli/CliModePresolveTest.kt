@@ -152,7 +152,7 @@ class CliModePresolveTest {
             null to CliKnobs.DEFAULT_PRESOLVE_BUDGET_MS,
         )
         for ((timeLimitMs, expected) in cases) {
-            assertEquals(expected, SolveCore.derivedPresolveBudgetMs(timeLimitMs, 0.1), "timeLimitMs=$timeLimitMs")
+            assertEquals(expected, derivedPresolveBudgetMs(timeLimitMs, 0.1), "timeLimitMs=$timeLimitMs")
         }
     }
 
