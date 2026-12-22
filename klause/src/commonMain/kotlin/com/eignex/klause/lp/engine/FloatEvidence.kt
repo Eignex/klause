@@ -526,6 +526,34 @@ internal class FloatEvidenceModel(val model: LpModel, private val child: FloatCh
         }
     }
 
+    // The rounding a column's combination under `ray` can carry when summed in binary64: zero when its coefficients are
+    // doubles and no operation rounds.
+    fun combinationError(column: Int, ray: DoubleArray, arithmetic: ExactDoubleArithmetic): Double {
+        arithmetic.reset()
+        var sum = 0.0
+        var size = 0.0
+        var terms = 0
+        var represented = true
+        fun add(weight: Double, coefficient: Double) {
+            val term = arithmetic.product(weight, coefficient)
+            sum = arithmetic.sum(sum, term)
+            size += abs(term)
+            terms++
+        }
+        val exact = source
+        if (exact == null) {
+            model.forEachInColumnD(column) { row, a -> if (ray[row] != 0.0) add(ray[row], a) }
+        } else {
+            for (entry in exact.columnEntries(column)) {
+                if (ray[entry.row] == 0.0) continue
+                represented = represented && entry.number.roundTripsThroughFloat()
+                add(ray[entry.row], entry.number.approximation)
+            }
+        }
+        if (represented && !arithmetic.rounded) return 0.0
+        return (terms + 4) * UNIT_ROUNDOFF * size + terms * Double.MIN_VALUE
+    }
+
     // Reboxing needs a finite bound on the original open range. Accept zero residual on a missing side only
     // when the participating inputs and operations preserve it in binary64.
     @Suppress("ReturnCount")
@@ -906,8 +934,9 @@ internal fun floatFarkasRay(
     return if (cancellation()) null else if (refutes) folded else LongArray(0)
 }
 
-// Whether `ray` refutes `model` under the margin of `floatFarkasRay`, decided in binary64 alone. It derives no
-// combination a clause could cite.
+// Whether `ray` refutes `model` under the margin of `floatFarkasRay`, decided in binary64 alone. No later check on an
+// integral ray follows, so the rounding of each column's combination counts against the refutation: a small term lost
+// between two large ones would otherwise pass for a cancelled column.
 internal fun floatRayRefutes(
     model: LpModel,
     ray: DoubleArray,
@@ -916,7 +945,7 @@ internal fun floatRayRefutes(
     if (ray.size != model.m || !model.finiteExactInput(cancellation)) return false
     val normalized = normalizedRay(ray) ?: return false
     val view = FloatEvidenceModel(model)
-    return farkasSign(view, normalized, lazy { RowView(view) }) != null && !cancellation()
+    return farkasSign(view, normalized, lazy { RowView(view) }, ExactDoubleArithmetic()) != null && !cancellation()
 }
 
 // `ray` scaled to a largest magnitude of one; null when it is zero or not finite.
@@ -1061,9 +1090,15 @@ internal fun refutesInBox(
 }
 
 // +1 when ρ·rhs exceeds every ρ·A·z in the box by the margin, -1 when it falls below every one, else null; open sides
-// take their implied bounds from `rows`.
+// take their implied bounds from `rows`. With `rounding`, the error a combination can carry is charged at the sides it
+// reaches, and a column whose sign it hides needs both.
 @Suppress("ReturnCount", "CyclomaticComplexMethod")
-private fun farkasSign(view: FloatEvidenceModel, ray: DoubleArray, rows: Lazy<RowView>): Int? {
+private fun farkasSign(
+    view: FloatEvidenceModel,
+    ray: DoubleArray,
+    rows: Lazy<RowView>,
+    rounding: ExactDoubleArithmetic? = null,
+): Int? {
     var activity = 0.0
     var magnitude = 0.0
     for (i in 0 until view.m) {
@@ -1072,16 +1107,29 @@ private fun farkasSign(view: FloatEvidenceModel, ray: DoubleArray, rows: Lazy<Ro
     }
     var most = 0.0
     var least = 0.0
+    var mostError = 0.0
+    var leastError = 0.0
     for (j in 0 until view.numVars) {
         var r = 0.0
         if (j >= view.n) r = ray[j - view.n] else view.forEachInColumn(j) { row, a -> r += ray[row] * a }
-        if (r == 0.0) continue
+        val error = if (rounding == null || j >= view.n) 0.0 else view.combinationError(j, ray, rounding)
+        if (r == 0.0 && error == 0.0) continue
         var lower = view.lower(j)
         var upper = view.upper(j)
         if (!lower.isFinite() || !upper.isFinite()) {
             val (low, high) = rows.value.impliedBounds(j)
             lower = low
             upper = high
+        }
+        if (abs(r) <= error) {
+            val reach = error * max(abs(lower), abs(upper))
+            if (!reach.isFinite()) return null
+            mostError += reach
+            leastError += reach
+            if (r == 0.0) continue
+        } else if (error > 0.0) {
+            mostError += error * abs(if (r > 0.0) upper else lower)
+            leastError += error * abs(if (r > 0.0) lower else upper)
         }
         val high = r * (if (r > 0.0) upper else lower)
         val low = r * (if (r > 0.0) lower else upper)
@@ -1091,8 +1139,8 @@ private fun farkasSign(view: FloatEvidenceModel, ray: DoubleArray, rows: Lazy<Ro
     }
     val margin = FLOAT_EVIDENCE_TOLERANCE * magnitude
     return when {
-        most.isFinite() && activity - most > margin -> 1
-        least.isFinite() && least - activity > margin -> -1
+        most.isFinite() && activity - most > margin + mostError -> 1
+        least.isFinite() && least - activity > margin + leastError -> -1
         else -> null
     }
 }

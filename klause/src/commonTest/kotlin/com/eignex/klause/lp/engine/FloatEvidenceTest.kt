@@ -12,6 +12,7 @@ import com.eignex.util.numbers.Int128
 import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -82,6 +83,33 @@ class FloatEvidenceTest {
 
         assertNull(floatFarkasRay(model, doubleArrayOf(1.0, 1.0)))
         assertNull(floatFarkasRay(model, doubleArrayOf(1.0, -1.0)))
+    }
+
+    @Test
+    fun `a float ray should not refute through a term lost between two large ones`() {
+        // x = y = 1 is feasible, and the ray sums column x to 1e16 + 1 - 1e16.
+        val large = 10_000_000_000_000_000L
+        val model = LpBuilder().apply {
+            val x = addVar(0L, 2L)
+            val y = addVar(0L, 2L)
+            addRow(intArrayOf(x, y), longArrayOf(large, -large), Relation.EQ, 0L)
+            addRow(intArrayOf(x), longArrayOf(1L), Relation.EQ, 1L)
+            addRow(intArrayOf(x, y), longArrayOf(-large, large), Relation.EQ, 0L)
+        }.build(Sense.MINIMIZE)
+
+        assertFalse(floatRayRefutes(model, doubleArrayOf(1.0, 1.0, 1.0)))
+    }
+
+    @Test
+    fun `a float ray should refute an open column that cancels exactly`() {
+        val model = LpBuilder().apply {
+            val x = addVar(0L, 1L)
+            val z = addOpenAboveVar(0L)
+            addRow(intArrayOf(z, x), longArrayOf(3L, 1L), Relation.EQ, 9L)
+            addRow(intArrayOf(z), longArrayOf(3L), Relation.EQ, 6L)
+        }.build(Sense.MINIMIZE)
+
+        assertTrue(floatRayRefutes(model, doubleArrayOf(1.0, -1.0)))
     }
 
     @Test
