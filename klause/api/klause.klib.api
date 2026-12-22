@@ -19591,7 +19591,7 @@ final object com.eignex.klause.backtrack.selector/SmallestLowerBound : com.eigne
 }
 
 final object com.eignex.klause.backtrack/BacktrackPresets { // com.eignex.klause.backtrack/BacktrackPresets|null[0]
-    final fun conflictDriven(kotlin/Long? = ..., kotlin/Long = ..., com.eignex.klause.util/ExecutionControl = ..., kotlin/Function1<com.eignex.klause.solver.result/SearchEvent, kotlin/Unit>? = ...): com.eignex.klause.backtrack/BacktrackParams // com.eignex.klause.backtrack/BacktrackPresets.conflictDriven|conflictDriven(kotlin.Long?;kotlin.Long;com.eignex.klause.util.ExecutionControl;kotlin.Function1<com.eignex.klause.solver.result.SearchEvent,kotlin.Unit>?){}[0]
+    final fun conflictDriven(kotlin/Long? = ..., kotlin/Long = ..., kotlin/Int = ..., com.eignex.klause.util/ExecutionControl = ..., kotlin/Function1<com.eignex.klause.solver.result/SearchEvent, kotlin/Unit>? = ...): com.eignex.klause.backtrack/BacktrackParams // com.eignex.klause.backtrack/BacktrackPresets.conflictDriven|conflictDriven(kotlin.Long?;kotlin.Long;kotlin.Int;com.eignex.klause.util.ExecutionControl;kotlin.Function1<com.eignex.klause.solver.result.SearchEvent,kotlin.Unit>?){}[0]
     final fun satOptimized(kotlin/Long? = ..., kotlin/Int = ..., kotlin/Boolean = ..., kotlin/Int = ..., com.eignex.klause.util/ExecutionControl = ..., kotlin/Function1<com.eignex.klause.solver.result/SearchEvent, kotlin/Unit>? = ...): com.eignex.klause.backtrack/BacktrackParams // com.eignex.klause.backtrack/BacktrackPresets.satOptimized|satOptimized(kotlin.Long?;kotlin.Int;kotlin.Boolean;kotlin.Int;com.eignex.klause.util.ExecutionControl;kotlin.Function1<com.eignex.klause.solver.result.SearchEvent,kotlin.Unit>?){}[0]
 }
 
