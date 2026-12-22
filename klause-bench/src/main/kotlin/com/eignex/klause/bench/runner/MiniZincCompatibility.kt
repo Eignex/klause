@@ -3,6 +3,8 @@ package com.eignex.klause.bench.runner
 import com.eignex.klause.bench.catalog.ProblemRef
 import com.eignex.klause.bench.report.Reports
 import com.eignex.klause.bench.source.CorpusFetcher
+import com.eignex.klause.bench.source.sha256Digest
+import com.eignex.klause.bench.source.updateDigest
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
@@ -12,7 +14,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import java.io.File
 import java.security.MessageDigest
-import java.util.Locale
+import java.util.HexFormat
 
 internal const val MZN_COMPATIBILITY_POLICY = "minizinc-compile-compatibility-v3"
 
@@ -146,20 +148,11 @@ internal object MiniZincCompatibility {
         root.walkTopDown().filter { it.isFile }.sortedBy { it.relativeTo(root).invariantSeparatorsPath }.forEach {
             digest.update(it.relativeTo(root).invariantSeparatorsPath.toByteArray())
             digest.update(0.toByte())
-            it.inputStream().use { stream ->
-                val buffer = ByteArray(65536)
-                while (true) {
-                    val n = stream.read(buffer)
-                    if (n < 0) break
-                    digest.update(buffer, 0, n)
-                }
-            }
+            it.inputStream().use { stream -> stream.updateDigest(digest) }
             digest.update(0.toByte())
         }
-        return hex(digest.digest())
+        return HexFormat.of().formatHex(digest.digest())
     }
 
-    fun hash(file: File): String = hex(MessageDigest.getInstance("SHA-256").digest(file.readBytes()))
-
-    private fun hex(bytes: ByteArray): String = bytes.joinToString("") { "%02x".format(Locale.ROOT, it) }
+    fun hash(file: File): String = file.inputStream().use { it.sha256Digest().hex }
 }

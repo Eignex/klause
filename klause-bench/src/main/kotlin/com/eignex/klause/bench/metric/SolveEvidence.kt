@@ -4,12 +4,14 @@ import com.eignex.klause.bench.catalog.Format
 import com.eignex.klause.bench.catalog.ProblemRef
 import com.eignex.klause.bench.source.CorpusFetcher
 import com.eignex.klause.bench.source.CorpusFiles
+import com.eignex.klause.bench.source.sha256Digest
+import com.eignex.klause.bench.source.updateDigest
 import java.io.BufferedReader
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.CharBuffer
 import java.security.MessageDigest
-import java.util.Locale
+import java.util.HexFormat
 
 // The solver's own report, unchecked by the bench.
 internal const val REPORTED_RESULT_POLICY = "reported-result-v1"
@@ -21,16 +23,7 @@ internal object SolveEvidence {
     private val ASSIGNMENT = Regex("^\\s*[A-Za-z_][A-Za-z_0-9]*\\s*=")
 
     fun fileHashes(files: Map<String, File>): Map<String, String> = files.mapValues { (_, file) ->
-        val digest = MessageDigest.getInstance("SHA-256")
-        file.inputStream().use { input ->
-            val buffer = ByteArray(65536)
-            while (true) {
-                val size = input.read(buffer)
-                if (size < 0) break
-                digest.update(buffer, 0, size)
-            }
-        }
-        digest.digest().joinToString("") { "%02x".format(Locale.ROOT, it) }
+        file.inputStream().use { it.sha256Digest().hex }
     }
 
     fun flatZincContentHash(file: File): String {
@@ -54,22 +47,15 @@ internal object SolveEvidence {
             lines.forEachIndexed { index, bytes ->
                 digest.update(if (generated && index > 0) byteArrayOf(10) else bytes)
             }
-            val buffer = ByteArray(65536)
-            while (true) {
-                val size = input.read(buffer)
-                if (size < 0) break
-                digest.update(buffer, 0, size)
-            }
+            input.updateDigest(digest)
         }
-        return digest.digest().joinToString("") { "%02x".format(Locale.ROOT, it) }
+        return HexFormat.of().formatHex(digest.digest())
     }
 
     fun sourceHashes(ref: ProblemRef): Map<String, String> = buildMap {
         val sources = listOfNotNull("model" to ref.source, ref.data?.let { "data" to it })
         for ((label, source) in sources) {
-            val digest = MessageDigest.getInstance("SHA-256")
-            CorpusFiles.update(digest, CorpusFetcher.resolve(source))
-            put(label, digest.digest().joinToString("") { "%02x".format(Locale.ROOT, it) })
+            put(label, CorpusFiles.open(CorpusFetcher.resolve(source)).use { it.sha256Digest().hex })
         }
     }
 

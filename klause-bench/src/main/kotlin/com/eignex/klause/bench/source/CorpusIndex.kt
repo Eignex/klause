@@ -59,22 +59,10 @@ internal data class CorpusIndex(val collection: String, val files: List<Entry>, 
             id,
             collection.walkTopDown().onEnter { it.name != ".plain" }.filter { it.isFile }.sorted().map { file ->
                 require(!Files.isSymbolicLink(file.toPath())) { "corpus collection '$id' holds a link: $file" }
-                Entry(file.relativeTo(collection).invariantSeparatorsPath, sha256(file), file.length())
+                val digest = file.inputStream().use { it.sha256Digest() }
+                Entry(file.relativeTo(collection).invariantSeparatorsPath, digest.hex, digest.bytes)
             }.toList(),
         )
-
-        private fun sha256(file: File): String {
-            val digest = MessageDigest.getInstance("SHA-256")
-            file.inputStream().use { input ->
-                val buffer = ByteArray(1 shl 16)
-                while (true) {
-                    val count = input.read(buffer)
-                    if (count < 0) break
-                    digest.update(buffer, 0, count)
-                }
-            }
-            return HexFormat.of().formatHex(digest.digest())
-        }
     }
 }
 
@@ -105,20 +93,10 @@ internal object CommittedCorpusIndexes {
             .distinctBy { CorpusFiles.plainPath(it.relativeTo(collection).invariantSeparatorsPath) }
             .map { file ->
                 require(!Files.isSymbolicLink(file.toPath())) { "corpus collection '$id' holds a link: $file" }
-                val digest = MessageDigest.getInstance("SHA-256")
-                var bytes = 0L
-                CorpusFiles.open(file).use { input ->
-                    val buffer = ByteArray(1 shl 16)
-                    while (true) {
-                        val count = input.read(buffer)
-                        if (count < 0) break
-                        digest.update(buffer, 0, count)
-                        bytes += count
-                    }
-                }
+                val digest = CorpusFiles.open(file).use { it.sha256Digest() }
                 CorpusIndex.Entry(
                     CorpusFiles.plainPath(file.relativeTo(collection).invariantSeparatorsPath),
-                    HexFormat.of().formatHex(digest.digest()), bytes,
+                    digest.hex, digest.bytes,
                 )
             }.toList()
         return CorpusIndex(id, files)
@@ -188,16 +166,8 @@ internal object CommittedCorpusIndexes {
                 val target = File(workspace, artifact)
                 target.parentFile.mkdirs()
                 Files.copy(source, target.toPath(), REPLACE_EXISTING)
-                val digest = MessageDigest.getInstance("SHA-256")
-                target.inputStream().use { input ->
-                    val buffer = ByteArray(1 shl 16)
-                    while (true) {
-                        val count = input.read(buffer)
-                        if (count < 0) break
-                        digest.update(buffer, 0, count)
-                    }
-                }
-                require(target.length() == entry.bytes && HexFormat.of().formatHex(digest.digest()) == entry.sha256) {
+                val digest = target.inputStream().use { it.sha256Digest() }
+                require(digest.bytes == entry.bytes && digest.hex == entry.sha256) {
                     "selected source changed during capture: $id/$relative"
                 }
                 manifest.write("$id\t$problem\t${entry.sha256}\t${entry.bytes}\t$artifact\n")
