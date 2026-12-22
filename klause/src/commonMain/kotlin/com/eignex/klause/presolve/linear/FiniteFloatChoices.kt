@@ -27,7 +27,7 @@ internal fun Problem.withFiniteFloatChoices(
     control: ExecutionControl,
     choiceLimit: Int = DEFAULT_FLOAT_CHOICE_LIMIT,
 ): Problem? {
-    if (numRealVars == 0 || control()) return null
+    if (numRealVars == 0 || semantics.effective.format != SourceFormat.FLATZINC || control()) return null
     return ScanMeter(control).use { scan ->
         try {
             FiniteFloatChoices(this, scan, choiceLimit).infer()?.takeIf { scan.check() }

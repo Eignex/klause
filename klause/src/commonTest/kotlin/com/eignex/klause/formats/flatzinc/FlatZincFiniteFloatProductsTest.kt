@@ -311,28 +311,30 @@ class FlatZincFiniteFloatProductsTest {
 
     @Test
     fun `scaled mixed rows under positive tolerance should not substitute integer operands into real products`() {
-        val semantics = SourceSemantics(
-            format = SourceFormat.MPS,
-            feasibilityTolerance = SourceTolerance(
-                absolute = SemanticRational.of(bigIntOf(1L), bigIntOf(10_000_000L)),
-            ),
-        ).resolve()
-        assertTrue(semantics.relaxesFeasibility)
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 1,
-            intDomains = arrayOf(IntDomain(1, 1)),
-            factors = arrayOf(
-                Linear(intArrayOf(0), doubleArrayOf(1e-8), intArrayOf(0), doubleArrayOf(-1e-8), LinearOp.EQ, 0.0),
-                Product.real(0, 1, 2),
-            ),
-            numRealVars = 3,
-            realLower = doubleArrayOf(1.0, 9.0, 11.0),
-            realUpper = doubleArrayOf(2.0, 11.0, 11.0),
-            semantics = semantics,
-        )
+        for (format in listOf(SourceFormat.MPS, SourceFormat.FLATZINC)) {
+            val semantics = SourceSemantics(
+                format = format,
+                feasibilityTolerance = SourceTolerance(
+                    absolute = SemanticRational.of(bigIntOf(1L), bigIntOf(10_000_000L)),
+                ),
+            ).resolve()
+            assertTrue(semantics.relaxesFeasibility)
+            val problem = Problem(
+                numBoolVars = 0,
+                numIntVars = 1,
+                intDomains = arrayOf(IntDomain(1, 1)),
+                factors = arrayOf(
+                    Linear(intArrayOf(0), doubleArrayOf(1e-8), intArrayOf(0), doubleArrayOf(-1e-8), LinearOp.EQ, 0.0),
+                    Product.real(0, 1, 2),
+                ),
+                numRealVars = 3,
+                realLower = doubleArrayOf(1.0, 9.0, 11.0),
+                realUpper = doubleArrayOf(2.0, 11.0, 11.0),
+                semantics = semantics,
+            )
 
-        assertNull(problem.withFiniteFloatChoices(ExecutionControl.Never))
+            assertNull(problem.withFiniteFloatChoices(ExecutionControl.Never))
+        }
     }
 
     @Test
@@ -398,5 +400,34 @@ class FlatZincFiniteFloatProductsTest {
 
         assertNull(program.problem.withFiniteFloatChoices(control))
         assertTrue(charged >= count.toLong() * 2L)
+    }
+
+    @Test
+    fun `numerical real finite domains should not replace product operands with nominal members`() {
+        val semantics = SourceSemantics(
+            format = SourceFormat.MPS,
+            feasibilityTolerance = SourceTolerance(
+                absolute = SemanticRational.of(bigIntOf(1L), bigIntOf(10_000_000L)),
+            ),
+        ).resolve()
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = 0,
+            intDomains = emptyArray(),
+            factors = arrayOf(
+                RealFiniteDomain(0, doubleArrayOf(1.0)),
+                Product.real(0, 1, 2),
+            ),
+            numRealVars = 3,
+            realLower = doubleArrayOf(0.0, 134_217_728.0, 134_217_732.0),
+            realUpper = doubleArrayOf(2.0, 134_217_729.0, 134_217_732.0),
+            semantics = semantics,
+        )
+
+        assertNull(problem.withFiniteFloatChoices(ExecutionControl.Never))
+        val accepts = assertNotNull(capturedRealAcceptance(problem, ExecutionControl.Never))
+        val x = 1.0 + 1.0 / 33_554_432.0
+        val y = 134_217_728.0
+        assertTrue(accepts(Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(x, y, x * y))))
     }
 }
