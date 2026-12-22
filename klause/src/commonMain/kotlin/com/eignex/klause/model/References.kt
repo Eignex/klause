@@ -10,7 +10,7 @@ import com.eignex.skema.SchemaDef
 fun IntExpr.mapReferences(rename: (String) -> String): IntExpr = when (this) {
     is IntRef -> copy(name = rename(name))
 
-    is IntLit -> this
+    is IntLit, is IntColumn -> this
 
     is IntScale -> copy(child = child.mapReferences(rename))
 
@@ -51,6 +51,8 @@ fun BoolExpr.mapReferences(rename: (String) -> String): BoolExpr = when (this) {
     is BoolRef -> copy(name = rename(name))
 
     is NominalEq -> copy(name = rename(name))
+
+    is BoolLiteral -> this
 
     is Not -> copy(child = child.mapReferences(rename))
 

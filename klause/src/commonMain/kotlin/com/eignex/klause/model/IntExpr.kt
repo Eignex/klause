@@ -23,6 +23,9 @@ data class IntRef(
     val name: String,
 ) : IntExpr
 
+/** An integer column by id. Lowering resolves every [IntRef] to one, and a generated column has no source name. */
+internal data class IntColumn(val id: Int) : IntExpr
+
 /** Integer constant. */
 @Serializable
 @SerialName("intlit")

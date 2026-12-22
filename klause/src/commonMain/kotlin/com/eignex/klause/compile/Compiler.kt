@@ -28,6 +28,7 @@ import com.eignex.klause.model.And
 import com.eignex.klause.model.AtLeast
 import com.eignex.klause.model.AtMost
 import com.eignex.klause.model.BoolExpr
+import com.eignex.klause.model.BoolLiteral
 import com.eignex.klause.model.BoolRef
 import com.eignex.klause.model.BoolSpec
 import com.eignex.klause.model.CardinalityExpr
@@ -82,7 +83,6 @@ import com.eignex.klause.model.VariableCumulativeExpr
 import com.eignex.klause.model.XorExpr
 import com.eignex.klause.schema.VariableSchema
 import com.eignex.skema.SchemaDef
-import com.eignex.util.collections.MutableIntObjectMap
 
 internal class Compiler(
     config: KlauseConfig,
@@ -121,9 +121,6 @@ internal class Lowering(
     val boolVarIdByName get() = problemBuilder.boolVarIdByName
     val intVarIdByName get() = problemBuilder.intVarIdByName
 
-    // Reverse indices kept consistent by bindIntName / bindBoolName avoid linear name scans.
-    val idToIntName = MutableIntObjectMap<String>()
-    val idToBoolName = MutableIntObjectMap<String>()
     val intDomains get() = problemBuilder.intDomains
     internal val divModOperands = HashMap<IntExpr, Int>()
     internal val divModRelations = com.eignex.klause.lowering.DivModRelationIndex()
@@ -137,7 +134,6 @@ internal class Lowering(
 
     val setLabelOrder = mutableMapOf<String, List<String>>()
     val nominalSetLabelIds = LinkedHashMap<String, Int>()
-    internal var auxIntCounter = 0
 
     val numBoolVars get() = problemBuilder.numBoolVars
     val numIntVars get() = problemBuilder.numIntVars
@@ -165,19 +161,9 @@ internal class Lowering(
         hasSymmetryBreaking = hasSymmetryBreaking,
     )
 
-    // Every write to intVarIdByName goes through here so idToIntName stays consistent.
-    fun bindIntName(name: String, id: Int): Int {
-        problemBuilder.bindIntName(name, id)
-        idToIntName.put(id, name)
-        return id
-    }
+    fun bindIntName(name: String, id: Int): Int = problemBuilder.bindIntName(name, id)
 
-    // Every write to boolVarIdByName goes through here so idToBoolName stays consistent.
-    fun bindBoolName(name: String, id: Int): Int {
-        problemBuilder.bindBoolName(name, id)
-        idToBoolName.put(id, name)
-        return id
-    }
+    fun bindBoolName(name: String, id: Int): Int = problemBuilder.bindBoolName(name, id)
 
     fun lowerAllBool(children: List<BoolExpr>): IntArray {
         val lits = IntArray(children.size)
@@ -190,6 +176,8 @@ internal class Lowering(
             val id = boolVarIdByName[expr.name] ?: error("Unknown Boolean variable '${expr.name}'")
             Lit.make(id, positive = !expr.negated)
         }
+
+        is BoolLiteral -> expr.literal
 
         is NominalEq -> {
             val map = nominalIndicators[expr.name] ?: error("Unknown nominal '${expr.name}'")
@@ -334,8 +322,8 @@ internal class Lowering(
             return if (holds) trueLit() else falseLit()
         }
         if (coeffs.size == 1) {
-            val (name, c) = coeffs.entries.first()
-            return reifySingleVar(name, c, op, bound)
+            val (id, c) = coeffs.entries.first()
+            return reifySingleVar(id, c, op, bound)
         }
         val (varIds, coeffArr) = coeffsToArrays(coeffs)
         val aux = newBoolVar()
@@ -357,7 +345,7 @@ internal class Lowering(
         return Lit.make(aux, positive = true)
     }
 
-    internal fun reifySingleVar(name: String, coeff: Int, op: IntCmpOp, bound: Long): Int {
+    internal fun reifySingleVar(varId: Int, coeff: Int, op: IntCmpOp, bound: Long): Int {
         // Normalize so the var has unit coefficient when possible; else fall back to a reified Linear.
         val (effectiveOp, effectiveBound) = when (coeff) {
             1 -> op to bound
@@ -374,7 +362,6 @@ internal class Lowering(
             }
 
             else -> {
-                val varId = intVarOf(name)
                 val aux = newBoolVar()
                 val linOp = when (op) {
                     IntCmpOp.LE -> LinearOp.LE
@@ -398,7 +385,6 @@ internal class Lowering(
                 return Lit.make(aux, positive = true)
             }
         }
-        val v = intVarOf(name)
         val aux = newBoolVar()
         val linOp = when (effectiveOp) {
             IntCmpOp.LE -> LinearOp.LE
@@ -407,7 +393,7 @@ internal class Lowering(
             IntCmpOp.NE -> LinearOp.NE
             IntCmpOp.LT, IntCmpOp.GT -> error("normalized away")
         }
-        factors += Linear.reified(Lit.make(aux, true), longArrayOf(1L), intArrayOf(v), linOp, effectiveBound)
+        factors += Linear.reified(Lit.make(aux, true), longArrayOf(1L), intArrayOf(varId), linOp, effectiveBound)
         return Lit.make(aux, positive = true)
     }
 
@@ -417,6 +403,7 @@ internal class Lowering(
 
     fun negate(expr: BoolExpr): BoolExpr = when (expr) {
         is BoolRef -> expr.copy(negated = !expr.negated)
+        is BoolLiteral -> BoolLiteral(Lit.negate(expr.literal))
         is Not -> expr.child
         else -> Not(expr)
     }
@@ -428,6 +415,9 @@ internal class Lowering(
     }
 
     fun intVarOf(name: String): Int = intVarIdByName[name] ?: error("Unknown int/float variable '$name'")
+
+    fun describeInt(id: Int): String =
+        intVarIdByName.entries.firstOrNull { it.value == id }?.key ?: "auxiliary integer"
 
     internal fun nominalLabelId(label: String): Int =
         nominalSetLabelIds.getOrPut(label) { nominalSetLabelIds.size }

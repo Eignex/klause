@@ -2484,32 +2484,32 @@ sealed interface com.eignex.klause.formats.flatzinc/SolveDirective { // com.eign
     }
 
     final class Maximize : com.eignex.klause.formats.flatzinc/SolveDirective { // com.eignex.klause.formats.flatzinc/SolveDirective.Maximize|null[0]
-        constructor <init>(kotlin/String, com.eignex.klause.formats.flatzinc/SolveDirective.ObjKind) // com.eignex.klause.formats.flatzinc/SolveDirective.Maximize.<init>|<init>(kotlin.String;com.eignex.klause.formats.flatzinc.SolveDirective.ObjKind){}[0]
+        constructor <init>(kotlin/Int, com.eignex.klause.formats.flatzinc/SolveDirective.ObjKind) // com.eignex.klause.formats.flatzinc/SolveDirective.Maximize.<init>|<init>(kotlin.Int;com.eignex.klause.formats.flatzinc.SolveDirective.ObjKind){}[0]
 
         final val kind // com.eignex.klause.formats.flatzinc/SolveDirective.Maximize.kind|{}kind[0]
             final fun <get-kind>(): com.eignex.klause.formats.flatzinc/SolveDirective.ObjKind // com.eignex.klause.formats.flatzinc/SolveDirective.Maximize.kind.<get-kind>|<get-kind>(){}[0]
-        final val objVar // com.eignex.klause.formats.flatzinc/SolveDirective.Maximize.objVar|{}objVar[0]
-            final fun <get-objVar>(): kotlin/String // com.eignex.klause.formats.flatzinc/SolveDirective.Maximize.objVar.<get-objVar>|<get-objVar>(){}[0]
+        final val varId // com.eignex.klause.formats.flatzinc/SolveDirective.Maximize.varId|{}varId[0]
+            final fun <get-varId>(): kotlin/Int // com.eignex.klause.formats.flatzinc/SolveDirective.Maximize.varId.<get-varId>|<get-varId>(){}[0]
 
-        final fun component1(): kotlin/String // com.eignex.klause.formats.flatzinc/SolveDirective.Maximize.component1|component1(){}[0]
+        final fun component1(): kotlin/Int // com.eignex.klause.formats.flatzinc/SolveDirective.Maximize.component1|component1(){}[0]
         final fun component2(): com.eignex.klause.formats.flatzinc/SolveDirective.ObjKind // com.eignex.klause.formats.flatzinc/SolveDirective.Maximize.component2|component2(){}[0]
-        final fun copy(kotlin/String = ..., com.eignex.klause.formats.flatzinc/SolveDirective.ObjKind = ...): com.eignex.klause.formats.flatzinc/SolveDirective.Maximize // com.eignex.klause.formats.flatzinc/SolveDirective.Maximize.copy|copy(kotlin.String;com.eignex.klause.formats.flatzinc.SolveDirective.ObjKind){}[0]
+        final fun copy(kotlin/Int = ..., com.eignex.klause.formats.flatzinc/SolveDirective.ObjKind = ...): com.eignex.klause.formats.flatzinc/SolveDirective.Maximize // com.eignex.klause.formats.flatzinc/SolveDirective.Maximize.copy|copy(kotlin.Int;com.eignex.klause.formats.flatzinc.SolveDirective.ObjKind){}[0]
         final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.formats.flatzinc/SolveDirective.Maximize.equals|equals(kotlin.Any?){}[0]
         final fun hashCode(): kotlin/Int // com.eignex.klause.formats.flatzinc/SolveDirective.Maximize.hashCode|hashCode(){}[0]
         final fun toString(): kotlin/String // com.eignex.klause.formats.flatzinc/SolveDirective.Maximize.toString|toString(){}[0]
     }
 
     final class Minimize : com.eignex.klause.formats.flatzinc/SolveDirective { // com.eignex.klause.formats.flatzinc/SolveDirective.Minimize|null[0]
-        constructor <init>(kotlin/String, com.eignex.klause.formats.flatzinc/SolveDirective.ObjKind) // com.eignex.klause.formats.flatzinc/SolveDirective.Minimize.<init>|<init>(kotlin.String;com.eignex.klause.formats.flatzinc.SolveDirective.ObjKind){}[0]
+        constructor <init>(kotlin/Int, com.eignex.klause.formats.flatzinc/SolveDirective.ObjKind) // com.eignex.klause.formats.flatzinc/SolveDirective.Minimize.<init>|<init>(kotlin.Int;com.eignex.klause.formats.flatzinc.SolveDirective.ObjKind){}[0]
 
         final val kind // com.eignex.klause.formats.flatzinc/SolveDirective.Minimize.kind|{}kind[0]
             final fun <get-kind>(): com.eignex.klause.formats.flatzinc/SolveDirective.ObjKind // com.eignex.klause.formats.flatzinc/SolveDirective.Minimize.kind.<get-kind>|<get-kind>(){}[0]
-        final val objVar // com.eignex.klause.formats.flatzinc/SolveDirective.Minimize.objVar|{}objVar[0]
-            final fun <get-objVar>(): kotlin/String // com.eignex.klause.formats.flatzinc/SolveDirective.Minimize.objVar.<get-objVar>|<get-objVar>(){}[0]
+        final val varId // com.eignex.klause.formats.flatzinc/SolveDirective.Minimize.varId|{}varId[0]
+            final fun <get-varId>(): kotlin/Int // com.eignex.klause.formats.flatzinc/SolveDirective.Minimize.varId.<get-varId>|<get-varId>(){}[0]
 
-        final fun component1(): kotlin/String // com.eignex.klause.formats.flatzinc/SolveDirective.Minimize.component1|component1(){}[0]
+        final fun component1(): kotlin/Int // com.eignex.klause.formats.flatzinc/SolveDirective.Minimize.component1|component1(){}[0]
         final fun component2(): com.eignex.klause.formats.flatzinc/SolveDirective.ObjKind // com.eignex.klause.formats.flatzinc/SolveDirective.Minimize.component2|component2(){}[0]
-        final fun copy(kotlin/String = ..., com.eignex.klause.formats.flatzinc/SolveDirective.ObjKind = ...): com.eignex.klause.formats.flatzinc/SolveDirective.Minimize // com.eignex.klause.formats.flatzinc/SolveDirective.Minimize.copy|copy(kotlin.String;com.eignex.klause.formats.flatzinc.SolveDirective.ObjKind){}[0]
+        final fun copy(kotlin/Int = ..., com.eignex.klause.formats.flatzinc/SolveDirective.ObjKind = ...): com.eignex.klause.formats.flatzinc/SolveDirective.Minimize // com.eignex.klause.formats.flatzinc/SolveDirective.Minimize.copy|copy(kotlin.Int;com.eignex.klause.formats.flatzinc.SolveDirective.ObjKind){}[0]
         final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.formats.flatzinc/SolveDirective.Minimize.equals|equals(kotlin.Any?){}[0]
         final fun hashCode(): kotlin/Int // com.eignex.klause.formats.flatzinc/SolveDirective.Minimize.hashCode|hashCode(){}[0]
         final fun toString(): kotlin/String // com.eignex.klause.formats.flatzinc/SolveDirective.Minimize.toString|toString(){}[0]

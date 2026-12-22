@@ -5,10 +5,10 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.model.CostMddExpr
 import com.eignex.klause.model.CostRegularExpr
 import com.eignex.klause.model.IntCmpOp
+import com.eignex.klause.model.IntColumn
 import com.eignex.klause.model.IntCompare
 import com.eignex.klause.model.IntExpr
 import com.eignex.klause.model.IntLit
-import com.eignex.klause.model.IntRef
 import com.eignex.klause.model.IntScale
 import com.eignex.klause.model.IntSum
 import com.eignex.klause.model.MddExpr
@@ -31,12 +31,12 @@ internal fun Lowering.assertMddNative(
     initial: Int,
     accepting: List<Int>,
     recordStride: Int,
-    costRef: IntRef? = null,
+    costRef: IntColumn? = null,
 ): Boolean {
     val lifted = seqExpr.map { lift(it) }
-    if (lifted.all { it is IntRef }) {
-        val seqIds = IntArray(lifted.size) { intVarOf((lifted[it] as IntRef).name) }
-        val costId = if (costRef != null) intVarOf(costRef.name) else -1
+    if (lifted.all { it is IntColumn }) {
+        val seqIds = IntArray(lifted.size) { (lifted[it] as IntColumn).id }
+        val costId = costRef?.id ?: -1
         factors += Mdd(
             seq = seqIds,
             numStatesPerLayer = numStatesPerLayer.toIntArray(),
@@ -75,7 +75,7 @@ internal fun Lowering.assertMddDecomposed(expr: MddExpr) {
     val stateRefs = Array(n + 1) { i ->
         val ns = expr.numStatesPerLayer[i]
         require(ns >= 1) { "mdd: numStatesPerLayer[$i] must be ≥ 1" }
-        IntRef(newAuxIntVar(IntDomain(0L, (ns - 1).toLong())))
+        IntColumn(newIntVar(IntDomain(0L, (ns - 1).toLong())))
     }
 
     assertExpr(IntCompare(stateRefs[0], IntCmpOp.EQ, IntLit(expr.initial)))
@@ -110,7 +110,7 @@ internal fun Lowering.assertMddDecomposed(expr: MddExpr) {
 
 internal fun Lowering.assertCostMdd(expr: CostMddExpr) {
     val liftedCost = lift(expr.cost)
-    if (liftedCost is IntRef && assertMddNative(
+    if (liftedCost is IntColumn && assertMddNative(
             expr.seq,
             expr.numStatesPerLayer,
             expr.layerStarts,
@@ -131,7 +131,7 @@ internal fun Lowering.assertCostMddDecomposed(expr: CostMddExpr) {
     val n = expr.seq.size
     val stateRefs = Array(n + 1) { i ->
         val ns = expr.numStatesPerLayer[i]
-        IntRef(newAuxIntVar(IntDomain(0L, (ns - 1).toLong())))
+        IntColumn(newIntVar(IntDomain(0L, (ns - 1).toLong())))
     }
     assertExpr(IntCompare(stateRefs[0], IntCmpOp.EQ, IntLit(expr.initial)))
     if (expr.accepting.isEmpty()) {
@@ -148,7 +148,7 @@ internal fun Lowering.assertCostMddDecomposed(expr: CostMddExpr) {
     }
     val wLo = (allWeights.toIntArray().minOrNull() ?: 0)
     val wHi = (allWeights.toIntArray().maxOrNull() ?: 0)
-    val weightRefs = Array(n) { IntRef(newAuxIntVar(IntDomain(wLo.toLong(), wHi.toLong()))) }
+    val weightRefs = Array(n) { IntColumn(newIntVar(IntDomain(wLo.toLong(), wHi.toLong()))) }
 
     for (i in 0 until n) {
         val wRef = weightRefs[i]
@@ -191,7 +191,7 @@ internal fun Lowering.assertCostRegular(expr: CostRegularExpr) {
     // The native MDD path expands the uniform DFA transitions into identical per-layer tables.
     val liftedSeq = expr.seq.map { lift(it) }
     val liftedCost = lift(expr.cost)
-    if (liftedSeq.all { it is IntRef } && liftedCost is IntRef) {
+    if (liftedSeq.all { it is IntColumn } && liftedCost is IntColumn) {
         val baseRows = IntArrayList()
         for (q in 0 until numStates) {
             for (s in 0 until numSymbols) {
@@ -224,7 +224,7 @@ internal fun Lowering.assertCostRegular(expr: CostRegularExpr) {
         }
     }
 
-    val stateRefs = Array(n + 1) { IntRef(newAuxIntVar(IntDomain(0L, (numStates - 1).toLong()))) }
+    val stateRefs = Array(n + 1) { IntColumn(newIntVar(IntDomain(0L, (numStates - 1).toLong()))) }
     assertExpr(IntCompare(stateRefs[0], IntCmpOp.EQ, IntLit(expr.initial)))
     if (expr.accepting.isEmpty()) {
         assertExpr(IntCompare(IntLit(0), IntCmpOp.EQ, IntLit(1)))
@@ -243,7 +243,7 @@ internal fun Lowering.assertCostRegular(expr: CostRegularExpr) {
     }
     val wLo = tuples.minOfOrNull { it[3] } ?: 0
     val wHi = tuples.maxOfOrNull { it[3] } ?: 0
-    val weightRefs = Array(n) { IntRef(newAuxIntVar(IntDomain(wLo.toLong(), wHi.toLong()))) }
+    val weightRefs = Array(n) { IntColumn(newIntVar(IntDomain(wLo.toLong(), wHi.toLong()))) }
     for (i in 0 until n) {
         val wRef = weightRefs[i]
         if (tuples.isEmpty()) {

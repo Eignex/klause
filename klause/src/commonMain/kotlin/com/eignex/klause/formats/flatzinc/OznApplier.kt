@@ -36,10 +36,12 @@ class OznApplier(oznSource: String) {
         program.floatVarsByName[name]?.let { return OznValue.FloatV(sample.floatValue(it)) }
         program.intVarsByName[name]?.let { return intBindingFrom(sample.intValue(it)) }
         program.boolVarsByName[name]?.let { return OznValue.BoolV(sample.boolValue(it)) }
-        if (name == "_objective") {
-            objectiveVarName(program.solve)?.takeIf { it != name }?.let { return resolveBinding(program, sample, it) }
+        val objective = objectiveColumn(program.solve)?.takeIf { name == "_objective" } ?: return null
+        return when (objective.kind) {
+            SolveDirective.ObjKind.Float -> OznValue.FloatV(sample.realValue(objective.varId))
+            SolveDirective.ObjKind.Int -> intBindingFrom(sample.intValue(objective.varId))
+            SolveDirective.ObjKind.Bool -> OznValue.BoolV(sample.boolValue(objective.varId))
         }
-        return null
     }
 
     private fun intBindingFrom(value: String): OznValue.IntV = OznValue.IntV(

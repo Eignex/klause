@@ -80,17 +80,11 @@ internal sealed interface FloatRef {
     data class Const(val value: Double) : FloatRef
 }
 
-internal fun FlatZincCompiler.resolveFloatElement(
-    e: FznExpr,
-    name: String,
-): FloatCoordinate = when (val ref = resolveFloatVarOrConst(e)) {
-    is FloatRef.Var -> ref.bk
-
-    is FloatRef.Const -> {
-        allocFloat(name, ref.value, ref.value)
-        floatVars.getValue(name)
+internal fun FlatZincCompiler.resolveFloatElement(e: FznExpr): FloatCoordinate =
+    when (val ref = resolveFloatVarOrConst(e)) {
+        is FloatRef.Var -> ref.bk
+        is FloatRef.Const -> newFloat(ref.value)
     }
-}
 
 internal fun FlatZincCompiler.emitFloatBinaryCmp(c: FznConstraint, op: LinearOp, strict: Boolean, reified: Boolean) {
     expectArity(c, if (reified) 3 else 2)
@@ -225,10 +219,7 @@ internal fun FlatZincCompiler.emitFloatTimes(c: FznConstraint) {
     }
     fun coordinate(ref: FloatRef): FloatCoordinate = when (ref) {
         is FloatRef.Var -> ref.bk
-        is FloatRef.Const -> resolveFloatElement(
-            FznExpr.FloatLit(ref.value),
-            "__float_product_${floatVars.size}",
-        )
+        is FloatRef.Const -> resolveFloatElement(FznExpr.FloatLit(ref.value))
     }
     factors.add(Product.real(coordinate(aRef).varId, coordinate(bRef).varId, coordinate(cRef).varId))
 }
@@ -255,15 +246,15 @@ internal fun FlatZincCompiler.emitFloatAbs(c: FznConstraint) {
     val x = (xRef as FloatRef.Var).bk
     val y = when (yRef) {
         is FloatRef.Var -> yRef.bk
-        is FloatRef.Const -> resolveFloatElement(c.args[1], "__float_abs_${floatVars.size}")
+        is FloatRef.Const -> resolveFloatElement(c.args[1])
     }
     factors.add(Abs.real(x.varId, y.varId))
 }
 
 internal fun FlatZincCompiler.emitFloatUnaryFunction(c: FznConstraint, kind: RealFunction.Kind) {
     expectArity(c, 2)
-    val x = resolveFloatElement(c.args[0], "__float_fn_arg_${floatVars.size}")
-    val y = resolveFloatElement(c.args[1], "__float_fn_res_${floatVars.size}")
+    val x = resolveFloatElement(c.args[0])
+    val y = resolveFloatElement(c.args[1])
     factors.add(RealFunction(kind, x.varId, y.varId))
 }
 
@@ -271,7 +262,7 @@ internal fun FlatZincCompiler.emitArrayFloatElement(c: FznConstraint) = emitFloa
 
 internal fun FlatZincCompiler.evalFloatVarArray(e: FznExpr): List<FloatCoordinate> = when (e) {
     is FznExpr.ArrayLit -> {
-        e.elements.map { resolveFloatElement(it, "__float_${floatVars.size}") }
+        e.elements.map { resolveFloatElement(it) }
     }
 
     is FznExpr.Ident -> when (val arr = arrays[e.name]) {

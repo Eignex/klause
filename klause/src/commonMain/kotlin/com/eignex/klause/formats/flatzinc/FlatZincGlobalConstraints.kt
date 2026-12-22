@@ -70,7 +70,7 @@ internal fun FlatZincCompiler.emitMember(c: FznConstraint) {
         return
     }
     val eqLits = IntArray(xs.size) {
-        val aux = allocBool("__member_eq_$numBoolVars")
+        val aux = newBool()
         factors.add(Linear.reified(Lit.make(aux, true), intArrayOf(1, -1), intArrayOf(xs[it], y), LinearOp.EQ, 0))
         Lit.make(aux, true)
     }
@@ -255,8 +255,7 @@ internal fun FlatZincCompiler.emitCircuit(c: FznConstraint, sub: Boolean) {
     val srcIds = evalIntVarArray(c.args[0])
     val n = srcIds.size
     val ids = IntArray(n) { i ->
-        val auxName = "__circuit_aux_${i}_${factors.size}"
-        val auxId = allocInt(auxName, 0L, (n - 1).toLong())
+        val auxId = newInt(0L, (n - 1).toLong())
         factors.add(
             Linear(
                 coeffs = intArrayOf(1, -1),
@@ -351,7 +350,6 @@ private fun FlatZincCompiler.resolveLongConstOrVar(e: FznExpr): Pair<Long, Int> 
 // Shared body for `{exactly,at_least,at_most}_int`.
 private fun FlatZincCompiler.emitCountComparison(
     c: FznConstraint,
-    tag: String,
     bounds: (n: Long, count: Long) -> Pair<Long, Long>,
 ) {
     expectArity(c, 3)
@@ -366,19 +364,19 @@ private fun FlatZincCompiler.emitCountComparison(
         return
     }
     val lits = IntArray(xs.size) { i ->
-        val aux = allocBool("__${tag}_${xs[i]}_eq_$v")
+        val aux = newBool()
         factors.add(Linear.reified(Lit.make(aux, true), longArrayOf(1), intArrayOf(xs[i]), LinearOp.EQ, v))
         Lit.make(aux, true)
     }
     factors.add(Cardinality(lits, min = min.toInt(), max = max.toInt()))
 }
 
-internal fun FlatZincCompiler.emitExactly(c: FznConstraint) = emitCountComparison(c, "exactly") { n, _ -> n to n }
+internal fun FlatZincCompiler.emitExactly(c: FznConstraint) = emitCountComparison(c) { n, _ -> n to n }
 
 internal fun FlatZincCompiler.emitAtLeast(c: FznConstraint) =
-    emitCountComparison(c, "atleast") { n, count -> n to count }
+    emitCountComparison(c) { n, count -> n to count }
 
-internal fun FlatZincCompiler.emitAtMost(c: FznConstraint) = emitCountComparison(c, "atmost") { n, _ -> 0L to n }
+internal fun FlatZincCompiler.emitAtMost(c: FznConstraint) = emitCountComparison(c) { n, _ -> 0L to n }
 
 internal fun FlatZincCompiler.emitGcc(c: FznConstraint, variant: GccVariant) {
     expectArity(c, if (variant.lowUp) 4 else 3)
@@ -488,7 +486,7 @@ internal fun FlatZincCompiler.emitAmong(c: FznConstraint) {
         factors.add(Linear(intArrayOf(1), intArrayOf(n), LinearOp.EQ, 0))
         return
     }
-    val counts = IntArray(cover.size) { allocInt("__among_cnt_${cover[it]}_${factors.size}", 0L, xs.size.toLong()) }
+    val counts = IntArray(cover.size) { newInt(0L, xs.size.toLong()) }
     factors.add(GlobalCardinality(xs = xs, cover = cover, countVars = counts))
     val coeffs = IntArray(cover.size + 1) { if (it < cover.size) 1 else -1 }
     factors.add(Linear(coeffs = coeffs, vars = counts + n, op = LinearOp.EQ, bound = 0))

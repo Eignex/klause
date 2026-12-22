@@ -135,8 +135,8 @@ internal fun FlatZincCompiler.emitArrayBoolElement(c: FznConstraint, varArray: B
     }
 }
 
-internal fun FlatZincCompiler.channelBoolsToInts(lits: IntArray, tag: String): IntArray = IntArray(lits.size) { i ->
-    val ch = allocInt("__chan_${tag}_$i", 0L, 1L)
+internal fun FlatZincCompiler.channelBoolsToInts(lits: IntArray): IntArray = IntArray(lits.size) { i ->
+    val ch = newInt(0L, 1L)
     channelBoolTo01(factors, Lit.variable(lits[i]), ch, whenTrue = Lit.isPositive(lits[i]))
     ch
 }
@@ -145,7 +145,7 @@ internal fun FlatZincCompiler.emitMonotoneBool(c: FznConstraint, op: MonotoneOp)
     expectArity(c, 1)
     val lits = evalBoolVarArray(c.args[0])
     if (lits.size < 2) return
-    val ints = channelBoolsToInts(lits, "mono")
+    val ints = channelBoolsToInts(lits)
     emitMonotoneChain(ints, op)
 }
 
@@ -159,8 +159,8 @@ internal fun FlatZincCompiler.emitLexLessBool(c: FznConstraint, strict: Boolean)
     expectArity(c, 2)
     val xLits = evalBoolVarArray(c.args[0])
     val yLits = evalBoolVarArray(c.args[1])
-    val xs = channelBoolsToInts(xLits, "lex_x")
-    val ys = channelBoolsToInts(yLits, "lex_y")
+    val xs = channelBoolsToInts(xLits)
+    val ys = channelBoolsToInts(yLits)
     factors.add(LexLess(xs, ys, strict))
 }
 
@@ -168,7 +168,7 @@ internal fun FlatZincCompiler.emitTableBool(c: FznConstraint) {
     expectArity(c, 2)
     val xLits = evalBoolVarArray(c.args[0])
     val tuplesBool = evalBoolConstArray(c.args[1])
-    val xs = channelBoolsToInts(xLits, "tbl")
+    val xs = channelBoolsToInts(xLits)
     val tuples = LongArray(tuplesBool.size) { if (tuplesBool[it]) 1L else 0L }
     factors.add(Table(xs, tuples))
 }

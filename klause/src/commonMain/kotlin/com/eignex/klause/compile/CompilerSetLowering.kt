@@ -8,12 +8,12 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.lowering.SetLayout
 import com.eignex.klause.model.And
 import com.eignex.klause.model.BoolExpr
-import com.eignex.klause.model.BoolRef
+import com.eignex.klause.model.BoolLiteral
 import com.eignex.klause.model.Iff
 import com.eignex.klause.model.IntCmpOp
+import com.eignex.klause.model.IntColumn
 import com.eignex.klause.model.IntCompare
 import com.eignex.klause.model.IntLit
-import com.eignex.klause.model.IntRef
 import com.eignex.klause.model.Not
 import com.eignex.klause.model.Or
 import com.eignex.klause.model.SetCard
@@ -358,15 +358,13 @@ internal fun Lowering.reifySetEq(expr: SetEq): Int {
     return if (pieces.isEmpty()) trueLit() else lowerToLit(andOf(pieces))
 }
 
-internal fun Lowering.liftSetCard(expr: SetCard): IntRef {
+internal fun Lowering.liftSetCard(expr: SetCard): IntColumn {
     val layout = materializeSet(expr.set).layout
     val n = layout.size
-    val aux = newAuxIntVar(IntDomain(0, n.toLong()))
-    val auxId = intVarOf(aux)
+    val aux = newIntVar(IntDomain(0, n.toLong()))
     // A PB factor cannot equate to an int var, so each indicator is channeled to a 0/1 int first.
     val indicatorIntVars = IntArray(n) { i ->
-        val intName = newAuxIntVar(IntDomain(0, 1))
-        val id = intVarOf(intName)
+        val id = newIntVar(IntDomain(0, 1))
         val boolId = layout.indicatorBoolIds[i]
         val auxBool = newBoolVar()
         factors += Linear.reified(
@@ -383,21 +381,12 @@ internal fun Lowering.liftSetCard(expr: SetCard): IntRef {
         id
     }
     val coeffs = IntArray(n + 1) { if (it < n) 1 else -1 }
-    val vars = IntArray(n + 1) { if (it < n) indicatorIntVars[it] else auxId }
+    val vars = IntArray(n + 1) { if (it < n) indicatorIntVars[it] else aux }
     factors += Linear(coeffs, vars, LinearOp.EQ, 0)
-    return IntRef(aux)
+    return IntColumn(aux)
 }
 
-// BoolRef resolves by name, so an unnamed indicator gets a synthetic name registered on demand.
-private fun Lowering.indicatorBoolExpr(boolId: Int): BoolExpr {
-    val name = idToBoolName[boolId]
-        ?: run {
-            val synth = "__set_ind_$boolId"
-            bindBoolName(synth, boolId)
-            synth
-        }
-    return BoolRef(name)
-}
+private fun indicatorBoolExpr(boolId: Int): BoolExpr = BoolLiteral(Lit.make(boolId, positive = true))
 
 private fun andOf(pieces: List<BoolExpr>): BoolExpr = if (pieces.size == 1) pieces[0] else And(pieces)
 

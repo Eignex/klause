@@ -2795,27 +2795,27 @@ public abstract interface class com/eignex/klause/formats/flatzinc/SolveDirectiv
 }
 
 public final class com/eignex/klause/formats/flatzinc/SolveDirective$Maximize : com/eignex/klause/formats/flatzinc/SolveDirective {
-	public fun <init> (Ljava/lang/String;Lcom/eignex/klause/formats/flatzinc/SolveDirective$ObjKind;)V
-	public final fun component1 ()Ljava/lang/String;
+	public fun <init> (ILcom/eignex/klause/formats/flatzinc/SolveDirective$ObjKind;)V
+	public final fun component1 ()I
 	public final fun component2 ()Lcom/eignex/klause/formats/flatzinc/SolveDirective$ObjKind;
-	public final fun copy (Ljava/lang/String;Lcom/eignex/klause/formats/flatzinc/SolveDirective$ObjKind;)Lcom/eignex/klause/formats/flatzinc/SolveDirective$Maximize;
-	public static synthetic fun copy$default (Lcom/eignex/klause/formats/flatzinc/SolveDirective$Maximize;Ljava/lang/String;Lcom/eignex/klause/formats/flatzinc/SolveDirective$ObjKind;ILjava/lang/Object;)Lcom/eignex/klause/formats/flatzinc/SolveDirective$Maximize;
+	public final fun copy (ILcom/eignex/klause/formats/flatzinc/SolveDirective$ObjKind;)Lcom/eignex/klause/formats/flatzinc/SolveDirective$Maximize;
+	public static synthetic fun copy$default (Lcom/eignex/klause/formats/flatzinc/SolveDirective$Maximize;ILcom/eignex/klause/formats/flatzinc/SolveDirective$ObjKind;ILjava/lang/Object;)Lcom/eignex/klause/formats/flatzinc/SolveDirective$Maximize;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getKind ()Lcom/eignex/klause/formats/flatzinc/SolveDirective$ObjKind;
-	public final fun getObjVar ()Ljava/lang/String;
+	public final fun getVarId ()I
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
 
 public final class com/eignex/klause/formats/flatzinc/SolveDirective$Minimize : com/eignex/klause/formats/flatzinc/SolveDirective {
-	public fun <init> (Ljava/lang/String;Lcom/eignex/klause/formats/flatzinc/SolveDirective$ObjKind;)V
-	public final fun component1 ()Ljava/lang/String;
+	public fun <init> (ILcom/eignex/klause/formats/flatzinc/SolveDirective$ObjKind;)V
+	public final fun component1 ()I
 	public final fun component2 ()Lcom/eignex/klause/formats/flatzinc/SolveDirective$ObjKind;
-	public final fun copy (Ljava/lang/String;Lcom/eignex/klause/formats/flatzinc/SolveDirective$ObjKind;)Lcom/eignex/klause/formats/flatzinc/SolveDirective$Minimize;
-	public static synthetic fun copy$default (Lcom/eignex/klause/formats/flatzinc/SolveDirective$Minimize;Ljava/lang/String;Lcom/eignex/klause/formats/flatzinc/SolveDirective$ObjKind;ILjava/lang/Object;)Lcom/eignex/klause/formats/flatzinc/SolveDirective$Minimize;
+	public final fun copy (ILcom/eignex/klause/formats/flatzinc/SolveDirective$ObjKind;)Lcom/eignex/klause/formats/flatzinc/SolveDirective$Minimize;
+	public static synthetic fun copy$default (Lcom/eignex/klause/formats/flatzinc/SolveDirective$Minimize;ILcom/eignex/klause/formats/flatzinc/SolveDirective$ObjKind;ILjava/lang/Object;)Lcom/eignex/klause/formats/flatzinc/SolveDirective$Minimize;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getKind ()Lcom/eignex/klause/formats/flatzinc/SolveDirective$ObjKind;
-	public final fun getObjVar ()Ljava/lang/String;
+	public final fun getVarId ()I
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
