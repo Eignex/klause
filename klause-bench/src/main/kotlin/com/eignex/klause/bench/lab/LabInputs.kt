@@ -176,8 +176,17 @@ internal object LabInputs {
                     portableCorpusPath(logical.fileName.toString(), sha256)
                 }
                 val staged = stage(root, stagedRelative, content, sha256, packed)
+                if (root != source) {
+                    val cache = CorpusFetcher.cache()
+                    cache.markUsedUnder(actual.toFile())
+                    cache.markUsedUnder(staged.path.toFile())
+                    if (staged.changed) {
+                        cache.recordSizesUnder(staged.path.toFile())
+                        cache.enforce()
+                    }
+                }
                 return BenchInput(
-                    root.relativize(staged).invariantPath(),
+                    root.relativize(staged.path).invariantPath(),
                     if (root == source) BenchInputRoot.SOURCE else BenchInputRoot.CORPUS,
                     role,
                     sha256,
@@ -210,21 +219,24 @@ internal object LabInputs {
         if (it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it in "._-") it else '_'
     }.joinToString("").takeLast(160)
 
-    private fun stage(root: Path, stagedRelative: String, content: Path, sha256: String, packed: Path?): Path {
+    private data class Staged(val path: Path, val changed: Boolean)
+
+    private fun stage(root: Path, stagedRelative: String, content: Path, sha256: String, packed: Path?): Staged {
         val staged = root.resolve(stagedRelative)
         Files.createDirectories(staged.parent)
         require(staged.parent.toRealPath().startsWith(root)) { "Input staging escapes root" }
-        copyVerified(content, staged, sha256)
+        var changed = copyVerified(content, staged, sha256)
         if (packed != null) {
             val sibling = staged.resolveSibling(staged.fileName.toString() + CorpusFiles.SUFFIX)
-            copyVerified(packed, sibling, sha256, CorpusFiles.SUFFIX) { file ->
+            val siblingChanged = copyVerified(packed, sibling, sha256, CorpusFiles.SUFFIX) { file ->
                 val digest = MessageDigest.getInstance("SHA-256")
                 CorpusFiles.update(digest, file.toFile())
                 HexFormat.of().formatHex(digest.digest())
             }
+            changed = changed || siblingChanged
         }
         require(staged.toRealPath().startsWith(root)) { "Input staging escapes root" }
-        return staged
+        return Staged(staged, changed)
     }
 
     private fun copyVerified(

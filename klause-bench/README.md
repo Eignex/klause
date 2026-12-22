@@ -363,8 +363,9 @@ Include trees are scanned when each workload is planned.
 Corpus files with names outside the lab's portable path contract are declared and staged under
 `.portable/<sha256>/input-<name>` inside the corpus root, using their decoded content hash so
 committed indexes plan them offline without fetching the archive. Materialization writes the
-plain staged file, with a packed sibling when the source is compressed. Selection identities
-stay fixed. Report filenames escape nonportable characters; records retain original problem identities.
+plain staged file, with a packed sibling when the source is compressed, and accounts for `.portable`
+under the corpus cache cap and LRU eviction. Selection identities stay fixed. Report filenames
+escape nonportable characters; records retain original problem identities.
 Each case keeps its solve record once, as `details` in `result.json`, and the solver stdout once,
 as `report/cli.stdout`.
 A minimal lab request is:

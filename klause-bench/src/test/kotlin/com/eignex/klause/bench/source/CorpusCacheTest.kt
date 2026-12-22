@@ -82,6 +82,37 @@ class CorpusCacheTest {
     }
 
     @Test
+    fun `portable staging participates in cache accounting and LRU eviction`() {
+        val root = Files.createTempDirectory("corpuscache").toFile()
+        try {
+            val staged = File(root, ".portable/hash/input-model.opb").apply {
+                parentFile.mkdirs()
+                writeBytes(ByteArray(SIZE.toInt()))
+            }
+            collection(root, "recent")
+            CorpusCache(root, capBytes = null, clock = { 1L }).apply {
+                markUsedUnder(staged)
+                recordSizesUnder(staged)
+            }
+            CorpusCache(root, capBytes = null, clock = { 2L }).markUsed("recent")
+
+            val pinned = CorpusCache(root, capBytes = SIZE, inUse = mutableSetOf(".portable")).enforce()
+            assertEquals(listOf("recent"), pinned.evicted.map { it.id })
+            assertTrue(staged.isFile)
+
+            collection(root, "newer")
+            CorpusCache(root, capBytes = null, clock = { 3L }).markUsed("newer")
+            val evicted = CorpusCache(root, capBytes = SIZE).enforce()
+
+            assertEquals(listOf(".portable"), evicted.evicted.map { it.id })
+            assertFalse(File(root, ".portable").exists())
+            assertTrue(File(root, "newer").isDirectory)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
     fun `parseCapBytes should read zero and off as no cap`() {
         assertNull(CorpusCache.parseCapBytes("0"))
         assertNull(CorpusCache.parseCapBytes("off"))
