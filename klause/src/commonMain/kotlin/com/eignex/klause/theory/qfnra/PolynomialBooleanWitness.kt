@@ -9,7 +9,8 @@ import com.eignex.util.collections.IntArrayDeque
 internal class PolynomialBooleanWitness(
     private val nodes: List<FormulaNode>,
     private val values: IntArray,
-    private val parents: List<List<Int>>,
+    private val parentOffsets: IntArray,
+    private val parentTargets: IntArray,
     private val arithmetic: PolynomialArithmetic,
 ) {
     private val supported = IntArray(nodes.size) {
@@ -38,7 +39,8 @@ internal class PolynomialBooleanWitness(
             val next = support(current)
             if (previous == next) continue
             supported[current] = next
-            for (parent in parents[current]) {
+            for (pos in parentOffsets[current] until parentOffsets[current + 1]) {
+                val parent = parentTargets[pos]
                 arithmetic.step()
                 if (previous == TRUE) trueChildren[parent]--
                 if (previous == FALSE) falseChildren[parent]--

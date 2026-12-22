@@ -1,12 +1,16 @@
 package com.eignex.klause.theory.qfnra
 
+import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.polynomial.Polynomial
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
 import com.eignex.klause.ir.PolynomialRelation
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -214,5 +218,91 @@ class PolynomialFormulaTest {
         } finally {
             invocation.close()
         }
+    }
+
+    @Test
+    fun `Boolean completion propagates implied variables and satisfies formula truth`() {
+        val boolDecls = (0..16).joinToString(" ") { "(declare-const b$it Bool)" }
+        val chain = (0 until 15).joinToString(" ") { "(or (not b$it) b${it + 1})" }
+        val source = SmtLibPolynomial.parse(
+            "(declare-const x Real) $boolDecls " +
+                "(assert (and (or (not (> x 0)) b0) $chain (or (> x 0) b16)))",
+        )
+        val arithmetic = PolynomialArithmetic()
+        val algebraic = AlgebraicArithmetic()
+        val formula = PolynomialFormula.normalize(source.formula, arithmetic)
+
+        val witness = checkSample(
+            formula, mapOf(0 to algebraic.rational(BigFraction.ONE)), source.boolCount, arithmetic, algebraic,
+        )
+
+        val assigned = assertNotNull(witness)
+        for (id in 0..15) assertTrue(assigned.boolValue(id))
+        assertFalse(assigned.boolValue(16))
+    }
+
+    @Test
+    fun `Boolean completion refutes unsatisfiable residual with decided branches within bounded work`() {
+        val boolDecls = (0..25).joinToString(" ") { "(declare-const b$it Bool)" }
+        val decided = (0..23).joinToString(" ") { "(or (> x 0) b$it)" }
+        val source = SmtLibPolynomial.parse(
+            "(declare-const x Real) $boolDecls " +
+                "(assert (and $decided (or b24 b25) (or (not b24) b25) (or b24 (not b25)) (or (not b24) (not b25))))",
+        )
+        val formula = PolynomialFormula.normalize(source.formula, PolynomialArithmetic())
+        var spent = 0L
+        val meter = WorkMeter { spent += it }
+        val cancellation = object : ExecutionControl() {
+            override fun isCancelled(): Boolean = spent >= 100_000L
+            override val accounting: WorkMeter get() = meter
+        }
+        val algebraic = AlgebraicArithmetic()
+
+        val witness = checkSample(
+            formula,
+            mapOf(0 to algebraic.rational(BigFraction.ONE)),
+            source.boolCount,
+            PolynomialArithmetic(cancellation),
+            algebraic,
+        )
+
+        assertNull(witness)
+    }
+
+    @Test
+    fun `Boolean completion backtracks over residual Boolean choices without rescanning decided atoms`() {
+        val realDecls = (0 until 40).joinToString(" ") { "(declare-const x$it Real)" }
+        val atomChecks = (0 until 40).joinToString(" ") { "(> x$it 0)" }
+        val source = SmtLibPolynomial.parse(
+            "$realDecls (declare-const a Bool) (declare-const b Bool) (declare-const c Bool) " +
+                "(assert (and $atomChecks (or a b) (or a (not b)) (or (not a) c) (or (not a) (not b))))",
+        )
+        val arithmetic = PolynomialArithmetic()
+        val algebraic = AlgebraicArithmetic()
+        val formula = PolynomialFormula.normalize(source.formula, arithmetic)
+        val coordinates = (0 until 40).associateWith { algebraic.rational(BigFraction.ONE) }
+
+        val witness = checkSample(formula, coordinates, source.boolCount, arithmetic, algebraic)
+
+        val assigned = assertNotNull(witness)
+        assertTrue(assigned.boolValue(0))
+        assertFalse(assigned.boolValue(1))
+        assertTrue(assigned.boolValue(2))
+    }
+
+    @Test
+    fun `Boolean completion handles formulas with no active Boolean variables`() {
+        val source = SmtLibPolynomial.parse("(declare-const x Real) (assert (> x 0))")
+        val arithmetic = PolynomialArithmetic()
+        val algebraic = AlgebraicArithmetic()
+        val formula = PolynomialFormula.normalize(source.formula, arithmetic)
+
+        val sat = checkSample(formula, mapOf(0 to algebraic.rational(BigFraction.ONE)), 2, arithmetic, algebraic)
+        val unsat = checkSample(formula, mapOf(0 to algebraic.rational(BigFraction.ZERO)), 2, arithmetic, algebraic)
+
+        val assigned = assertNotNull(sat)
+        assertFalse(assigned.boolValue(0))
+        assertFalse(assigned.boolValue(1))
+        assertNull(unsat)
     }
 }

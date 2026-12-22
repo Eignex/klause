@@ -5,27 +5,26 @@ import com.eignex.klause.theory.qfnra.PolynomialFormula.Companion.FALSE
 import com.eignex.klause.theory.qfnra.PolynomialFormula.Companion.TRUE
 import com.eignex.klause.theory.qfnra.PolynomialFormula.Companion.UNASSIGNED
 import com.eignex.util.collections.IntArrayDeque
+import com.eignex.util.collections.IntArrayList
 
 internal class PolynomialBooleanPropagation(
     private val nodes: List<FormulaNode>,
     private val root: Int,
     private val arithmetic: PolynomialArithmetic,
     private val skipConfirmedParents: Boolean = false,
-    trackWitnesses: Boolean = false,
+    private val trackWitnesses: Boolean = false,
 ) {
     private val values = IntArray(nodes.size) { UNASSIGNED }
     private val levels = IntArray(nodes.size)
-    private val parents = List(nodes.size) {
-        arithmetic.step()
-        ArrayList<Int>()
-    }
-    private val leaves = ArrayList<Int>()
+    private val parentOffsets = IntArray(nodes.size + 1)
+    private var parentTargets = IntArray(0)
+    private val leaves = IntArrayList()
     private var nextLeaf = 0
-    private val trail = ArrayList<Int>()
+    private val trail = IntArrayList()
     private val pending = IntArrayDeque()
     private val queued = BooleanArray(nodes.size)
     private val choices = ArrayList<Choice>()
-    private val witnesses = if (trackWitnesses) PolynomialBooleanWitness(nodes, values, parents, arithmetic) else null
+    private var witnesses: PolynomialBooleanWitness? = null
 
     val trailSize: Int get() = trail.size
     val currentLevel: Int get() = choices.size
@@ -50,15 +49,9 @@ internal class PolynomialBooleanPropagation(
     }
 
     fun initialize(): Boolean {
-        for ((index, node) in nodes.withIndex()) {
-            arithmetic.step()
-            when (node) {
-                is FormulaNode.Not -> addParent(node.child, index)
-                is FormulaNode.Junction -> for (child in node.children) addParent(child, index)
-                is FormulaNode.BooleanVariable -> leaves.add(index)
-                else -> Unit
-            }
-            enqueue(index)
+        buildParents()
+        if (trackWitnesses) {
+            witnesses = PolynomialBooleanWitness(nodes, values, parentOffsets, parentTargets, arithmetic)
         }
         for ((index, node) in nodes.withIndex()) {
             arithmetic.step()
@@ -68,9 +61,38 @@ internal class PolynomialBooleanPropagation(
         return assign(root, TRUE)
     }
 
-    private fun addParent(child: Int, parent: Int) {
-        arithmetic.step()
-        parents[child].add(parent)
+    private fun buildParents() {
+        for ((index, node) in nodes.withIndex()) {
+            arithmetic.step()
+            when (node) {
+                is FormulaNode.Not -> parentOffsets[node.child + 1]++
+                is FormulaNode.Junction -> for (child in node.children) {
+                    arithmetic.step()
+                    parentOffsets[child + 1]++
+                }
+                is FormulaNode.BooleanVariable -> leaves.add(index)
+                else -> Unit
+            }
+            enqueue(index)
+        }
+        for (i in 1..nodes.size) {
+            arithmetic.step()
+            parentOffsets[i] += parentOffsets[i - 1]
+        }
+        val targets = IntArray(parentOffsets[nodes.size])
+        val cursor = parentOffsets.copyOf(nodes.size)
+        for ((index, node) in nodes.withIndex()) {
+            arithmetic.step()
+            when (node) {
+                is FormulaNode.Not -> targets[cursor[node.child]++] = index
+                is FormulaNode.Junction -> for (child in node.children) {
+                    arithmetic.step()
+                    targets[cursor[child]++] = index
+                }
+                else -> Unit
+            }
+        }
+        parentTargets = targets
     }
 
     private fun enqueue(index: Int) {
@@ -90,7 +112,8 @@ internal class PolynomialBooleanPropagation(
         if (nodes[index] is FormulaNode.Atom) numericChanges++
         trail.add(index)
         enqueue(index)
-        for (parent in parents[index]) {
+        for (pos in parentOffsets[index] until parentOffsets[index + 1]) {
+            val parent = parentTargets[pos]
             if (skipConfirmedParents) {
                 arithmetic.step()
                 val parentValue = values[parent]
@@ -174,7 +197,9 @@ internal class PolynomialBooleanPropagation(
             }
             while (trail.size > choice.mark) {
                 arithmetic.step()
-                val index = trail.removeAt(trail.lastIndex)
+                val last = trail.size - 1
+                val index = trail[last]
+                trail.truncateTo(last)
                 values[index] = UNASSIGNED
                 witnesses?.changed(index)
                 if (nodes[index] is FormulaNode.Atom) numericChanges++
