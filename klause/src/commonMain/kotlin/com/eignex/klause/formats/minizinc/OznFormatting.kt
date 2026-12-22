@@ -6,6 +6,7 @@ import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_TWO
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.div
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.rem
@@ -46,12 +47,7 @@ internal fun formatShowCall(name: String, args: List<OznValue>): String = when (
 
     "format" -> formatGeneral(args)
 
-    "format_justify_string" -> {
-        requireArity(name, args, 2)
-        val text = (args[1] as? OznValue.StringV)?.value
-            ?: throw OznParseException("$name: expected string, got ${args[1]}")
-        justifyText(text, requireInt(name, args[0]))
-    }
+    "format_justify_string" -> formatJustifyString(args)
 
     "showJSON", "show_json" -> {
         requireArity(name, args, 1)
@@ -81,14 +77,31 @@ private fun formatGeneral(args: List<OznValue>): String = when (args.size) {
         val precision = requireInt("format", args[1])
         when (val value = args[2]) {
             is OznValue.FloatV -> formatFloat(width, precision, value.value)
-            is OznValue.IntV -> formatFloat(width, precision, value.value.toDouble())
-            is OznValue.StringV -> formatTruncatedString(width, precision, value.value)
-            else -> throw OznParseException("format: 3-argument form expects numeric or string value, got $value")
+            is OznValue.IntV -> {
+                if (precision < 0L) throw OznParseException("format: negative precision $precision")
+                justifyText(value.value.toString(), width)
+            }
+            else -> formatTruncatedString(width, precision, stringifyForShow(value))
         }
     }
 
     else -> throw OznParseException("format: expected 1 to 3 arguments, got ${args.size}")
 }
+
+private fun formatJustifyString(args: List<OznValue>): String = when (args.size) {
+    2 -> justifyText(requireString("format_justify_string", args[1]), requireInt("format_justify_string", args[0]))
+
+    3 -> formatTruncatedString(
+        requireInt("format_justify_string", args[0]),
+        requireInt("format_justify_string", args[1]),
+        requireString("format_justify_string", args[2]),
+    )
+
+    else -> throw OznParseException("format_justify_string: expected 2 or 3 arguments, got ${args.size}")
+}
+
+private fun requireString(name: String, value: OznValue): String =
+    (value as? OznValue.StringV)?.value ?: throw OznParseException("$name: expected string, got $value")
 
 private fun formatTruncatedString(width: Long, precision: Long, text: String): String {
     if (precision < 0L) throw OznParseException("format: negative precision $precision")
