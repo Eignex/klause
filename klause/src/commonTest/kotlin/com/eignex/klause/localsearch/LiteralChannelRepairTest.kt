@@ -695,4 +695,76 @@ class LiteralChannelRepairTest {
         assertEquals(state.assignment.intValue(0), state.assignment.intValue(2))
         assertEquals(state.assignment.intValue(1), state.assignment.intValue(3))
     }
+
+    @Test
+    fun `conjunction fold over implied linear row with zero coefficient should skip zero term safely`() {
+        // b0 -> (0*x0 + x1 = 1), b1 -> (x1 = 1), b2 <=> (b0 /\ b1); clause demands b2.
+        val problem = Problem(
+            numBoolVars = 3,
+            numIntVars = 2,
+            intDomains = Array(2) { IntDomain(0, 2) },
+            factors = arrayOf<Factor>(
+                Linear.implied(Lit.make(0, true), longArrayOf(0, 1), intArrayOf(0, 1), LinearOp.EQ, 1L),
+                Linear.implied(Lit.make(1, true), longArrayOf(1), intArrayOf(1), LinearOp.EQ, 1L),
+                Clause(intArrayOf(Lit.make(2, true))),
+            ),
+        )
+        val sweep = assertNotNull(
+            DefinitionalSweep.infer(
+                problem,
+                boolFolds = listOf(
+                    BoolFoldDefinition(2, intArrayOf(Lit.make(0, true), Lit.make(1, true)), isAnd = true),
+                ),
+            ),
+        )
+        val state = LocalSearchState(LocalSearchModel.open(problem), Random(1))
+        state.invariants = sweep.network(2, 3)
+        state.assignment.setInt(0, 0)
+        state.assignment.setInt(1, 0)
+        sweep.sweep(state.assignment, state.rootDomains)
+        state.recompute()
+        assertEquals(1L, state.cost)
+
+        state.factors[2].proposeRepairMoves(state, 2, state.moveSink)
+        val move = state.moveSink.list.first()
+        state.apply(move)
+
+        assertEquals(0L, state.cost)
+        assertTrue(state.assignment.boolValue(2))
+        assertEquals(1L, state.assignment.intValue(1))
+    }
+
+    @Test
+    fun `deep shared DAG of unrepairable OR folds should terminate within bounded visits`() {
+        val layers = 18
+        val width = 10
+        val totalBools = layers * width + 1
+        val folds = ArrayList<BoolFoldDefinition>(layers * width)
+        for (layer in 1 until layers) {
+            val prevBase = (layer - 1) * width
+            val curBase = layer * width
+            val prevLits = IntArray(width) { Lit.make(prevBase + it, true) }
+            for (k in 0 until width) {
+                folds.add(BoolFoldDefinition(curBase + k, prevLits, isAnd = false))
+            }
+        }
+        val topBase = (layers - 1) * width
+        val rootOut = layers * width
+        folds.add(BoolFoldDefinition(rootOut, IntArray(width) { Lit.make(topBase + it, true) }, isAnd = false))
+        val problem = Problem(
+            numBoolVars = totalBools,
+            numIntVars = 0,
+            intDomains = emptyArray(),
+            factors = arrayOf<Factor>(Clause(intArrayOf(Lit.make(rootOut, true)))),
+        )
+        val sweep = assertNotNull(DefinitionalSweep.infer(problem, boolFolds = folds))
+        val state = LocalSearchState(LocalSearchModel.open(problem), Random(1))
+        state.invariants = sweep.network(0, totalBools)
+        sweep.sweep(state.assignment, state.rootDomains)
+        state.recompute()
+
+        state.factors[0].proposeRepairMoves(state, 0, state.moveSink)
+
+        assertEquals(0, state.moveSink.size)
+    }
 }

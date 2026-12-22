@@ -70,6 +70,7 @@ internal class BooleanDefinitionRepair(
         val offset = state.rng.nextInt(ins.size)
         var added = 0
         for (i in ins.indices) {
+            if (!channelRepair.hasBudget()) break
             val lit = ins[(offset + i) % ins.size]
             val v = Lit.variable(lit)
             val target = litTarget == Lit.isPositive(lit)
@@ -149,6 +150,7 @@ internal class BooleanDefinitionRepair(
         val intEdits = MutableIntLongMap()
         val boolFlips = IntHashSet()
         val parts = ArrayList<Move>()
+        var visitsLeft: Int = MAX_COMPOUND_VISITS
     }
 
     private fun resolveBoolEdit(
@@ -158,7 +160,8 @@ internal class BooleanDefinitionRepair(
         depth: Int,
         ctx: CompoundContext,
     ): Boolean {
-        if (depth >= MAX_DEPTH || state.assumptions.isFrozenBool(v)) return false
+        if (depth >= MAX_DEPTH || ctx.visitsLeft <= 0 || state.assumptions.isFrozenBool(v)) return false
+        ctx.visitsLeft--
         val current = state.assignment.boolValue(v) != ctx.boolFlips.contains(v)
         if (current == target) return true
         if (sink.allowsBool(v)) {
@@ -257,6 +260,7 @@ internal class BooleanDefinitionRepair(
                 if (state.assignment.boolValue(v) == vTarget) return true
             }
             for (lit in ins) {
+                if (ctx.visitsLeft <= 0) return false
                 val v = Lit.variable(lit)
                 val vTarget = litTarget == Lit.isPositive(lit)
                 if (resolveBoolEdit(v, vTarget, branchChoice, depth + 1, ctx)) return true
@@ -491,6 +495,7 @@ internal class BooleanDefinitionRepair(
         effOp: LinearOp,
         rhsDeltaPairRhs: Long,
     ): Long? {
+        if (c == 0L) return null
         val domain = state.rootDomains[v]
         if (domain.isFixed) return null
         val rem = try {
@@ -562,6 +567,7 @@ internal class BooleanDefinitionRepair(
     private companion object {
         const val MAX_DEPTH = 16
         const val MAX_FOLD_COMPOUND_PARTS = 64
+        const val MAX_COMPOUND_VISITS = 128
         const val MAX_MEMBERSHIP_SCAN = 32L
         const val MAX_IMPLIED_SCAN = 64
         const val MAX_IMPLIED_ROWS = 4
