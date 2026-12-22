@@ -1,7 +1,9 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
+import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -45,6 +47,19 @@ class BindingScopeTest {
 
             assertNull(session.boolValue(1), "nativeSat=$native")
         }
+    }
+
+    @Test
+    fun `a deduction under a binding should be stamped no lower than its top`() {
+        val session = PropagationSession(Problem(1, 1, arrayOf(IntDomain(0, 10)), emptyArray()), nativeSat = false)
+        session.holdObjectiveCutoff(longArrayOf(0), longArrayOf(1))
+        session.pinBool(0, true)
+        session.beginBindingScope(session.decisionLevel)
+
+        session.tightenObjectiveCutoff(bigIntOf(4))
+
+        assertEquals(4L, session.intDomain(0).max)
+        assertEquals(session.decisionLevel, session.explanationState.intMaxLevel[0])
     }
 
     @Test
