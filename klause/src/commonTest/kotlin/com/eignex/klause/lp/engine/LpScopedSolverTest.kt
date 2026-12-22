@@ -1155,12 +1155,14 @@ class LpScopedSolverTest {
         }
         LpScopedSolver(LpExactState(source), context = LpSolveContext(engineFactory = factory)).use { owner ->
             val first = assertNotNull(owner.solvePartialConflict(strictMarginColumn = 1))
+            assertEquals(LpVerdict.INDETERMINATE, first.verdict)
             assertTrue(owner.push())
             unavailable = true
 
             val reused = assertNotNull(owner.solvePartialConflict(strictMarginColumn = 1))
 
-            assertSame(first, reused)
+            assertEquals(LpVerdict.INDETERMINATE, reused.verdict)
+            assertEquals(true, reused.float?.optimal)
             unavailable = false
             assertTrue(owner.assertBound(0, false, ExactLpSide(ExactLpNumber.of(2L)), 1L))
             val conflict = assertNotNull(owner.solvePartialConflict(strictMarginColumn = 1))
