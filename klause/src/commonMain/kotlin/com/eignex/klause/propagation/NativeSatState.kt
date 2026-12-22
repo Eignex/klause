@@ -791,6 +791,8 @@ internal class NativeSatState(
         }
     }
 
+    // A unit is a root fact, a permanent row is promised to outlive every pass, and a row that is the reason of a trail
+    // fact may still be walked by conflict analysis, so none of them retires whatever its rank.
     private fun capProtected(index: Int, length: Int): Boolean =
         length <= 1 || metadata[index, NativeLearnedMetadata.STAGES] and 2 != 0 ||
             metadata[index, NativeLearnedMetadata.BOOL_REASONS] > 0
