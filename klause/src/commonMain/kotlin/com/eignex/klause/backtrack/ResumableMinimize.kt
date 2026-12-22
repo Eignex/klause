@@ -1156,6 +1156,9 @@ internal class ResumableMinimize(
         bindingNativeTop = -1
         session.endBindingScope()
         searchSession.endBindingScope()
+        // An LP nogood still pending was found under the ended binding, and draining it later would scope it to the next
+        // binding or admit it outside any. Dropping it loses only that clause.
+        lpEngine.lpNogoods?.drain()
         session.withholdsExports = cutoffRow
     }
 
