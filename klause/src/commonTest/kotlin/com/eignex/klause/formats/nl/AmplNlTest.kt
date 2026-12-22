@@ -1183,4 +1183,62 @@ class AmplNlTest {
 
         assertTrue("binary NL input requires a byte source" in error.message.orEmpty())
     }
+
+    @Test
+    fun `numerical solving should ignore common expressions referenced only by free rows`() {
+        val source = """
+            g3 1 1 0
+             1 1 0 0 0
+             1 0
+             0 0
+             1 0 0
+             0 0 0 1
+             0 0 0 0 0
+             0 0
+             0 0
+             0 0 0 1 0
+            V1 0 1
+            o43
+            v0
+            C0
+            v1
+            r
+            3
+            b
+            4 -1
+        """.trimIndent()
+
+        assertIs<AmplNlWitnessCheck.Accepted>(AmplNl.checkWitness(source, doubleArrayOf(-1.0)))
+        assertEquals(LinearSourceConclusion.SATISFIABLE, solveNumericalSource(source))
+    }
+
+    @Test
+    fun `numerical solving should retain common expressions required by the objective`() {
+        val source = """
+            g3 1 1 0
+             1 1 1 0 0
+             1 1
+             0 0
+             1 1 1
+             0 0 0 1
+             0 0 0 0 0
+             0 0
+             0 0
+             1 0 0 0 0
+            V1 0 0
+            o43
+            v0
+            C0
+            v1
+            O0 0
+            v1
+            r
+            3
+            b
+            4 -1
+        """.trimIndent()
+
+        assertIs<AmplNlWitnessCheck.Rejected>(AmplNl.checkWitness(source, doubleArrayOf(-1.0)))
+        assertEquals(LinearSourceConclusion.UNSATISFIABLE, solveNumericalSource(source))
+    }
 }
