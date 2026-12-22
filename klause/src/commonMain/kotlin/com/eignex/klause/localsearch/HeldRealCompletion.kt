@@ -1,9 +1,12 @@
 package com.eignex.klause.localsearch
 
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.arithmetic.Power
+import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.Term
 import com.eignex.klause.solver.PreparedFactorProjections
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.incumbent.Verification
@@ -16,6 +19,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.counting
 import com.eignex.util.arrays.emptyDoubleArray
 import com.eignex.util.arrays.emptyIntArray
+import com.eignex.util.collections.IntHashSet
 import com.eignex.util.numbers.BigFraction
 
 // Completes candidates whose real coordinates the walk graded. The coordinates in `held` keep the candidate's values
@@ -26,19 +30,34 @@ import com.eignex.util.numbers.BigFraction
 // residuals accept, and a model without one is decided exactly.
 internal class HeldRealCompletion(
     private val problem: Problem,
-    private val held: IntArray,
+    // Read for each candidate, since the coordinates the held ones fix can differ between discrete assignments.
+    private val held: () -> IntArray,
     private val encoders: PreparedFactorProjections = problem.selectedFactorProjections(),
 ) : CandidateCompletion {
+    constructor(problem: Problem, held: IntArray) : this(problem, { held })
+
     override fun complete(candidate: Sample, cancellation: ExecutionControl): Completion {
-        val kept = if (held.size == problem.numRealVars) checkPoint(candidate, cancellation)
-        else completeAround(candidate, cancellation)
-        if (kept is Completion.Witness) return kept
-        if (cancellation()) return Completion.Undecided(kept.work)
-        return nearest(candidate, cancellation).after(kept.work)
+        val held = held()
+        // The candidate's own coordinates often complete it, and checking them solves nothing.
+        val checked = checkPoint(candidate, cancellation)
+        if (checked is Completion.Witness) return checked
+        if (cancellation()) return Completion.Undecided(checked.work)
+        var work = checked.work
+        if (held.size < problem.numRealVars) {
+            val kept = completeAround(candidate, held, cancellation).after(work)
+            if (kept is Completion.Witness) return kept
+            work = kept.work
+            if (cancellation()) return Completion.Undecided(work)
+        }
+        return nearestTo(candidate, held, cancellation).after(work)
     }
 
-    // The completion of the candidate's discrete part with the least total distance from its held coordinates.
-    fun nearest(candidate: Sample, cancellation: ExecutionControl): Completion {
+    fun nearest(candidate: Sample, cancellation: ExecutionControl): Completion =
+        nearestTo(candidate, held(), cancellation)
+
+    // The completion of the candidate's discrete part with the least total distance from its held coordinates. An LP
+    // cannot read a product or power of open columns, so one operand of each keeps its value here.
+    private fun nearestTo(candidate: Sample, held: IntArray, cancellation: ExecutionControl): Completion {
         val targets = held.filter { candidate.approximateRealValue(it).isFinite() }
         val count = problem.numRealVars
         val rows = ArrayList<Factor>(2 * targets.size)
@@ -48,28 +67,32 @@ internal class HeldRealCompletion(
             rows += Linear(emptyIntArray(), emptyDoubleArray(), terms, doubleArrayOf(1.0, -1.0), LinearOp.LE, value)
             rows += Linear(emptyIntArray(), emptyDoubleArray(), terms, doubleArrayOf(1.0, 1.0), LinearOp.GE, value)
         }
-        val view = if (rows.isEmpty()) problem else {
-            problem.withAdditionalOpenReals(targets.size).withFactors(problem.factors + rows)
+        val pinned = curvedOperands(candidate)
+        val source = problem.pinning(candidate, pinned)
+        val view = if (rows.isEmpty()) source else {
+            source.withAdditionalOpenReals(targets.size).withFactors(source.factors + rows)
         }
         val costs = DoubleArray(count + targets.size) { if (it < count) 0.0 else 1.0 }
         val acceptance = capturedRealAcceptance(problem, cancellation)
-        fun source(reals: DoubleArray) = candidate.copy(reals = reals.copyOf(count))
+        fun sourcePoint(reals: DoubleArray) = candidate.copy(reals = reals.copyOf(count))
         val accepts = acceptance?.let { check ->
-            FiniteSourceAcceptance({ check(source(it.reals)) }, permitsToleranceOptimum = true)
+            FiniteSourceAcceptance({ check(sourcePoint(it.reals)) }, permitsToleranceOptimum = true)
         }
         val completed = leaf(view, LinearObjective(realCoefficients = costs), accepts).complete(candidate, cancellation)
         return when (completed) {
             is Completion.Witness -> {
                 val exact = completed.sample.exactReals?.subList(0, count)
-                val point = source(completed.sample.reals)
+                val point = sourcePoint(completed.sample.reals)
                 when {
                     acceptance != null -> accept(point, acceptance, completed.work)
-                    exact != null -> Completion.Witness(point.copy(exactReals = exact), completed.work)
+                    exact != null -> verified(point.copy(exactReals = exact), pinned, completed.work)
                     else -> Completion.Undecided(completed.work)
                 }
             }
 
-            is Completion.Refuted -> Completion.Refuted(
+            // With an operand pinned the LP refutes only that value of it.
+            is Completion.Refuted -> if (pinned.isNotEmpty()) Completion.Undecided(completed.work)
+            else Completion.Refuted(
                 completed.factors.filter { it < problem.numFactors }.toIntArray(), completed.work,
             )
 
@@ -77,7 +100,7 @@ internal class HeldRealCompletion(
         }
     }
 
-    // Every coordinate is held, so the relations alone decide the point.
+    // The relations alone decide the candidate's own coordinates.
     private fun checkPoint(candidate: Sample, cancellation: ExecutionControl): Completion {
         var charged = 0L
         val counted = cancellation.counting { charged += it }
@@ -96,17 +119,15 @@ internal class HeldRealCompletion(
     }
 
     // The completion of the coordinates that are not held, with the held ones fixed.
-    private fun completeAround(candidate: Sample, cancellation: ExecutionControl): Completion {
-        val lower = problem.realLower.copyOf()
-        val upper = problem.realUpper.copyOf()
+    private fun completeAround(candidate: Sample, held: IntArray, cancellation: ExecutionControl): Completion {
         for (real in held) {
             val value = candidate.approximateRealValue(real)
-            if (!value.isFinite() || value < lower[real] || value > upper[real]) return Completion.Refuted(work = 1L)
-            lower[real] = value
-            upper[real] = value
+            if (!(value >= problem.realLower[real] && value <= problem.realUpper[real])) {
+                return Completion.Refuted(work = 1L)
+            }
         }
         val acceptance = capturedRealAcceptance(problem, cancellation)
-        val completed = leaf(problem.withRealBounds(lower, upper), null, acceptance).complete(candidate, cancellation)
+        val completed = leaf(problem.pinning(candidate, held), null, acceptance).complete(candidate, cancellation)
         if (completed !is Completion.Witness) return completed
         val sample = completed.sample
         if (acceptance != null) {
@@ -117,7 +138,27 @@ internal class HeldRealCompletion(
         }
         val exact = sample.exactReals
         val unmoved = held.all { exact?.get(it) == BigFraction.ofDouble(candidate.approximateRealValue(it)) }
-        return if (exact != null && unmoved) completed else Completion.Undecided(completed.work)
+        return if (exact != null && unmoved) verified(sample, held, completed.work)
+        else Completion.Undecided(completed.work)
+    }
+
+    // An exact point of a view that pins coordinates, checked against the relations the view restated.
+    private fun verified(point: Sample, pinned: IntArray, work: Long): Completion {
+        val decided = pinned.isEmpty() || verifyRealCoordinates(problem, point) is Verification.Accepted
+        return if (decided) Completion.Witness(point, work) else Completion.Undecided(work)
+    }
+
+    // One operand of each product and power over real columns, where the candidate has it within its bounds.
+    private fun curvedOperands(candidate: Sample): IntArray {
+        val operands = IntHashSet()
+        for (factor in problem.factors) {
+            val curve = curveOf(factor) ?: continue
+            if (curve.operand in operands || curve.other in operands) continue
+            val value = candidate.approximateRealValue(curve.operand)
+            val inBounds = value >= problem.realLower[curve.operand] && value <= problem.realUpper[curve.operand]
+            if (value.isFinite() && inBounds) operands.add(curve.operand)
+        }
+        return operands.toIntArray()
     }
 
     private fun accept(point: Sample, acceptance: FiniteSourceAcceptance, work: Long): Completion =
@@ -125,6 +166,60 @@ internal class HeldRealCompletion(
 
     private fun leaf(view: Problem, objective: LinearObjective?, acceptance: FiniteSourceAcceptance?) =
         LeafRealCompletion(view, objective, acceptance, encoders = encoders.forEngineView(view))
+}
+
+// The model with the pinned columns fixed at the candidate's values, and each product and power that reads one stated
+// as the linear row those values leave.
+private fun Problem.pinning(candidate: Sample, pinned: IntArray): Problem {
+    if (pinned.isEmpty()) return this
+    val lower = realLower.copyOf()
+    val upper = realUpper.copyOf()
+    val fixed = BooleanArray(numRealVars)
+    for (real in pinned) {
+        lower[real] = candidate.approximateRealValue(real)
+        upper[real] = lower[real]
+        fixed[real] = true
+    }
+    val restated = Array(numFactors) { factors[it] }
+    var changed = false
+    for (id in restated.indices) {
+        val row = curveOf(restated[id])?.rowAt(fixed, candidate) ?: continue
+        restated[id] = row
+        changed = true
+    }
+    val bounded = withRealBounds(lower, upper)
+    return if (changed) bounded.withFactors(restated) else bounded
+}
+
+// `result = operand * other`, or `result = operand^exponent` with other the same column.
+private class Curve(val operand: Int, val other: Int, val exponent: Int, val result: Int) {
+    // The row left when an operand is fixed, or null when neither is.
+    fun rowAt(fixed: BooleanArray, candidate: Sample): Factor? {
+        val known = if (fixed[operand]) operand else if (fixed[other]) other else return null
+        val open = if (known == operand) other else operand
+        if (open == result) return null
+        val value = BigFraction.ofDouble(candidate.approximateRealValue(known)) ?: return null
+        val terms = intArrayOf(Term.ofRealVar(result), Term.ofRealVar(open))
+        if (open != known) {
+            return Linear.exact(terms, listOf(BigFraction.ONE, value.negated()), LinearOp.EQ, BigFraction.ZERO)
+        }
+        var power = BigFraction.ONE
+        repeat(exponent) { power *= value }
+        return Linear.exact(terms.copyOf(1), listOf(BigFraction.ONE), LinearOp.EQ, power)
+    }
+}
+
+// The product or power over real columns that a factor states. A product with finite choices has an LP form already.
+private fun curveOf(factor: Factor): Curve? = when (factor) {
+    is Product -> if (!factor.isReal || factor.finiteChoices != null) null
+    else Curve(factor.a, factor.b, 2, factor.result)
+    is Power -> {
+        val base = factor.base as? Power.Coordinate.Real
+        val result = factor.result as? Power.Coordinate.Real
+        if (base == null || result == null) null
+        else Curve(base.id.index, base.id.index, factor.exponent, result.id.index)
+    }
+    else -> null
 }
 
 // The point read as exact coordinates, or null when one is not finite. An exact zero has no sign.

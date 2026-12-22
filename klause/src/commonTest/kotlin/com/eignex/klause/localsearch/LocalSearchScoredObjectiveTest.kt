@@ -274,6 +274,141 @@ class LocalSearchScoredObjectiveTest {
     }
 
     @Test
+    fun `every kind of score should descend its real columns to a minimum inside their bounds`() {
+        fun curve(x: Double, y: Double) = (x - 3.7) * (x - 3.7) + (y - 6.1) * (y - 6.1)
+        fun of(s: Sample) = curve(s.approximateRealValue(0), s.approximateRealValue(1))
+        val scalar = Objective(::of)
+        val batch = object : BatchObjective {
+            override val batchLimit: Int = 16
+            override fun evaluate(sample: Sample): Double = of(sample)
+            override fun evaluateBatch(samples: List<Sample>, scores: DoubleArray) {
+                for (i in samples.indices) scores[i] = of(samples[i])
+            }
+        }
+        val incremental = object : IncrementalObjective {
+            override fun evaluate(sample: Sample): Double = of(sample)
+            override fun deltaIfApplied(assignment: Assignment, move: Move): Double {
+                val at = DoubleArray(2) { assignment.realValue(it) }
+                val before = curve(at[0], at[1])
+                val parts = if (move is Move.Compound) move.parts else listOf(move)
+                for (part in parts) if (part is Move.RealSet) at[part.varId] = part.newValue
+                return curve(at[0], at[1]) - before
+            }
+        }
+
+        val found = listOf(scalar, batch, incremental).map { objective ->
+            assertIs<MinimizeResult.BestFound>(
+                LocalSearchSolver(realBox(2)).minimize(objective, realStart(80, 0.0, 0.0)),
+            ).objective
+        }
+
+        for (value in found) assertTrue(value < 1e-8, "reached $found")
+    }
+
+    @Test
+    fun `annealing should descend a real column`() {
+        val objective = Objective { s -> abs(s.approximateRealValue(0) - 3.7) }
+        val solver = LocalSearchSolver(realLine(), SimulatedAnnealing.optimizer(Geometric(1.0, 0.9, 1e-6)))
+
+        val result = solver.minimize(objective, realStart(400, 0.0))
+
+        assertTrue(assertIs<MinimizeResult.BestFound>(result).objective < 1e-2)
+    }
+
+    @Test
+    fun `descent should follow a tight row to the best point on it`() {
+        val problem = realBox(2, realRow(LinearOp.LE, 1.0, 1.0, 1.0))
+        val objective = Objective { s ->
+            val x = s.approximateRealValue(0) - 0.8
+            val y = s.approximateRealValue(1) - 0.7
+            x * x + y * y
+        }
+
+        val result = LocalSearchSolver(problem).minimize(objective, realStart(80, 1.0, 0.0))
+
+        assertTrue(assertIs<MinimizeResult.BestFound>(result).objective < 0.125 + 1e-8)
+    }
+
+    @Test
+    fun `descent should pass a corner where two tight rows stop every pair of columns`() {
+        val problem = realBox(3, realRow(LinearOp.LE, 1.0, 1.0, 1.0, 0.0), realRow(LinearOp.LE, 1.0, 1.0, 0.0, 1.0))
+        val objective = Objective { s ->
+            -3.0 * s.approximateRealValue(0) - s.approximateRealValue(1) - s.approximateRealValue(2)
+        }
+
+        val result = LocalSearchSolver(problem).minimize(objective, realStart(20, 0.0, 1.0, 1.0))
+
+        assertEquals(-3.0, assertIs<MinimizeResult.BestFound>(result).objective, 1e-9)
+    }
+
+    @Test
+    fun `mixture shares should descend together along their equation`() {
+        val problem = realBox(3, realRow(LinearOp.EQ, 1.0, 1.0, 1.0, 1.0))
+        val shares = doubleArrayOf(0.2, 0.3, 0.5)
+        val objective = Objective { s ->
+            shares.indices.sumOf { (s.approximateRealValue(it) - shares[it]).let { gap -> gap * gap } }
+        }
+
+        val incumbents = LocalSearchSolver(problem).improvements(objective, realStart(80, 1.0, 0.0, 0.0))
+            .filterIsInstance<MinimizeResult.WithSample>().toList()
+
+        assertTrue(incumbents.last().objectiveValue < 1e-8)
+        for (r in incumbents) assertIs<Verification.Accepted<*, *>>(verifyRealCoordinates(problem, r.sample))
+    }
+
+    @Test
+    fun `a score of a defined real should descend through the columns that define it`() {
+        val open = Double.POSITIVE_INFINITY
+        val problem = Problem(
+            0, 0, emptyArray(), arrayOf(realRow(LinearOp.EQ, 0.0, 2.0, -1.0)), numRealVars = 2,
+            realLower = doubleArrayOf(0.0, -open), realUpper = doubleArrayOf(10.0, open),
+        ).bake()
+
+        val result = LocalSearchSolver(problem).minimize(scoreOf(1, 7.3), realStart(60, 0.0, 0.0))
+
+        assertTrue(assertIs<MinimizeResult.BestFound>(result).objective < 1e-6)
+    }
+
+    @Test
+    fun `columns the score does not read should make way for one it does`() {
+        val problem = realBox(3, realRow(LinearOp.LE, 0.0, 1.0, -1.0, 0.0), realRow(LinearOp.LE, 0.0, 0.0, 1.0, -2.0))
+
+        val result = LocalSearchSolver(problem).minimize(scoreOf(0, 7.3), realStart(60, 0.0, 0.0, 0.0))
+
+        assertTrue(assertIs<MinimizeResult.BestFound>(result).objective < 1e-6)
+    }
+
+    @Test
+    fun `an unbounded real column should be followed far from its start`() {
+        val open = Double.POSITIVE_INFINITY
+        val problem = Problem(
+            0, 0, emptyArray(), emptyArray(), numRealVars = 1,
+            realLower = doubleArrayOf(-open), realUpper = doubleArrayOf(open),
+        ).bake()
+
+        val result = LocalSearchSolver(problem).minimize(scoreOf(0, 123_456.7), realStart(60, 0.0))
+
+        assertTrue(assertIs<MinimizeResult.BestFound>(result).objective < 1e-2)
+    }
+
+    @Test
+    fun `a product and its operands should descend together`() {
+        val problem = Problem(
+            0, 0, emptyArray(), arrayOf<Factor>(Product.real(0, 1, 2)), numRealVars = 3,
+            realLower = DoubleArray(3), realUpper = doubleArrayOf(10.0, 10.0, 100.0),
+        ).bake()
+        val objective = Objective { s ->
+            abs(s.approximateRealValue(2) - 6.0) + abs(s.approximateRealValue(0) - 2.0)
+        }
+
+        val incumbents = LocalSearchSolver(problem).improvements(objective, realStart(80, 1.0, 1.0, 1.0))
+            .filterIsInstance<MinimizeResult.WithSample>().toList()
+
+        assertTrue(incumbents.last().objectiveValue < 1e-5)
+        for (r in incumbents) assertIs<Verification.Accepted<*, *>>(verifyRealCoordinates(problem, r.sample))
+    }
+
+    @Test
     fun `an infeasible start should be completed nearest to itself`() {
         val params = fromZero(maxFlips = 10)
             .copy(initialAssignment = Sample(BooleanArray(0), longArrayOf(1), doubleArrayOf(2.0, 5.0)))
@@ -353,10 +488,25 @@ class LocalSearchScoredObjectiveTest {
         numRealVars = 2, realLower = doubleArrayOf(0.0, 0.0), realUpper = doubleArrayOf(10.0, 20.0),
     ).bake()
 
-    private fun realLine() = Problem(
-        0, 0, emptyArray(), emptyArray(),
-        numRealVars = 1, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(10.0),
+    private fun realLine() = realBox(1)
+
+    private fun realBox(count: Int, vararg factors: Factor) = Problem(
+        0, 0, emptyArray(), arrayOf(*factors),
+        numRealVars = count, realLower = DoubleArray(count), realUpper = DoubleArray(count) { 10.0 },
     ).bake()
+
+    private fun realRow(op: LinearOp, bound: Double, vararg weights: Double): Factor = Linear.real(
+        intArrayOf(), doubleArrayOf(), IntArray(weights.size) { it }, weights, op, bound,
+    )
+
+    private fun realStart(maxFlips: Long, vararg reals: Double) = LocalSearchParams(
+        maxFlips = maxFlips, randomSeed = 1, initialAssignment = Sample(BooleanArray(0), LongArray(0), reals),
+    )
+
+    private fun scoreOf(real: Int, target: Double) = object : ScopedObjective {
+        override val support: ObjectiveSupport = ObjectiveSupport(reals = intArrayOf(real))
+        override fun evaluate(sample: Sample): Double = abs(sample.approximateRealValue(real) - target)
+    }
 
     // Walks from 0, where every move goes to 1 and its completion lands on 3.
     private fun lured(restarts: RestartPolicy, objective: Objective) {

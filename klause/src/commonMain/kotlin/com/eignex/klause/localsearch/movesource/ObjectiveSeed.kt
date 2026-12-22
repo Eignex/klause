@@ -18,7 +18,8 @@ import com.eignex.klause.solver.objective.LinearObjective
  *    (±1, ±2, ±4, … up to ±4096, plus the domain endpoints). Its gradient lives in `deltaIfApplied`,
  *    so a spread of jump sizes is seeded and the scoring keeps the best.
  *  - weighted clauses: flips on the source variables that occur in a priced clause.
- *  - an objective known only by its score: flips and geometric steps on the searched variables it may read.
+ *  - an objective known only by its score: flips and geometric steps on the searched variables it may read, real
+ *    columns included, which also slide along the rows that hold them.
  *  - other objective shapes: nothing (no per-var direction without inspecting the shape).
  *
  * [Phase.Feasible]: the objective gradient only matters at `cost == 0`.
@@ -85,14 +86,21 @@ class ObjectiveSeed : MoveSource {
     private fun generateScoredBatch(state: LocalSearchState, sink: MoveSink, guide: ScoredObjectiveGuide) {
         val bools = guide.boolVars
         val ints = guide.intVars
-        val size = bools.size + ints.size
+        val reals = guide.realVars
+        val size = bools.size + ints.size + reals.size
+        if (reals.isNotEmpty()) guide.realMoves.beginPick()
         repeat(minOf(size, LOCAL_SEARCH_OPERATION_BATCH)) {
             state.checkScoringWork()
             val index = state.shaping.proposalLeafCursor % size
             state.shaping.proposalLeafCursor = (index + 1) % size
-            if (index < bools.size) sink.addChannelingBoolFlip(state, bools[index])
-            else addScoredSteps(state, sink, ints[index - bools.size])
+            val integer = index - bools.size
+            when {
+                integer < 0 -> sink.addChannelingBoolFlip(state, bools[index])
+                integer < ints.size -> addScoredSteps(state, sink, ints[integer])
+                else -> guide.realMoves.propose(sink, reals[integer - ints.size])
+            }
         }
+        if (reals.isNotEmpty()) guide.realMoves.proposeTogether(sink)
     }
 
     private fun addScoredSteps(state: LocalSearchState, sink: MoveSink, v: Int) {

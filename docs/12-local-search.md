@@ -73,7 +73,25 @@ These scores never leave the walk. Strict descent confirms a batch improvement w
 scalar score, and an incumbent carries the scalar score of its completed sample. A point the
 objective refuses to admit, or scores as non-finite, is not published. The walk may stand on
 it, restart from the best refused point below the incumbent, and step from it to the best
-admitted neighbour. Scored objectives propose no real-variable moves.
+admitted neighbour.
+
+Continuous columns the score can depend on take a share of the same proposal window. A picked
+column moves along a line whose ends are its bounds and one breakpoint per linear row, at both
+ends and at geometrically shrinking steps between them; an open side is stepped relative to the
+column's magnitude. Equations carry along the columns they determine. They are the linear
+rows that fix their sum at the current discrete assignment and the products, powers, absolute
+values, extrema and selections that compute a real. Sparse elimination solves each connected
+group of them, preferring to determine columns the score does not read, and repeats only when an
+activator or a slope changes. A step along a curved equation is corrected back onto it.
+
+When a limit stops the line at once, there are two ways past it. If a column the score does not
+read shares the limit, one LP per side and assignment finds how far the picked column goes with the
+other scored columns fixed, and the steps follow the segment to that optimum. Otherwise other
+columns are turned against the limit, and against each further limit met, so the move slides along
+the rows. One line per pick mixes the visited columns with random weights. Every step is a
+candidate: a relation the line does not follow can still reject it, and the held completion decides
+the point. The LP is a float LP under a feasibility tolerance and exact otherwise; one that
+decides nothing proposes nothing on that side. Its work spends the walk's moves.
 
 A scored run completes its own candidates when the model has continuous columns and the caller
 configured no completion; every other run then declines the model. Its restarts draw those columns
@@ -109,7 +127,7 @@ objects for primitives. Each declares a **phase** and a **pool**:
 |---|---|
 | `violated` | Repair suggestions from sampled violated factors' invariants |
 | `structured`, `elected` | Moves that keep a satisfied factor satisfied (for example a sum-preserving pair shift); `elected` samples the elected structural globals |
-| `objective` | Steps on objective decision variables in their improving direction, or in both directions for a scored objective; feasible phase only |
+| `objective` | Steps on objective decision variables in their improving direction, or in both directions for a scored objective, whose continuous columns it moves too; feasible phase only |
 | `frontier` | Adjacent-value steps and flips on variables of factors neighbouring a violated factor |
 | `argmin` | Jumps of hot-spot Boolean, integer and continuous variables to their weighted-violation argmin, using exact linear breakpoints on wide, open and real coordinates |
 | `pair-swap` | Random Boolean or integer pair exchanges for feasible objective descent; score-only |
