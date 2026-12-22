@@ -2,6 +2,7 @@ package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.arithmetic.LinearPropagator
 import com.eignex.klause.ir.LinearOp
+import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -17,10 +18,7 @@ class LearnedIntegerRowsTest {
         val cache = LearnedIntegerRows()
         var maximumWork = 0L
 
-        for (propagator in rows) {
-            maximumWork = maxOf(maximumWork, cache.admissionWork)
-            cache.admit(propagator)
-        }
+        for (propagator in rows) maximumWork = maxOf(maximumWork, cache.admissionWork + cache.admit(propagator))
 
         assertTrue(maximumWork <= 32_768L)
         assertEquals(rows.size, cache.size)
@@ -44,9 +42,9 @@ class LearnedIntegerRowsTest {
         budget.visit(0L)
         cache.trim()
 
-        assertEquals(7L, budget.work)
+        assertEquals(10L, budget.work)
         assertEquals(1, cache.capacity)
-        assertEquals(3L, cache.referenceCapacity)
+        assertEquals(133L, cache.referenceCapacity)
         assertSame(rows[0], cache[0])
         assertEquals(0, rows[0].retentionSlot)
     }
@@ -89,5 +87,28 @@ class LearnedIntegerRowsTest {
         assertSame(appended, cache[64])
         assertEquals(64, appended.retentionSlot)
         assertEquals(-1, rows[64].retentionSlot)
+    }
+
+    @Test
+    fun `a direction lookup should visit exactly the live rows of that direction`() {
+        val rows = (0 until 600).map { index ->
+            val direction = index % 200
+            LearnedIntegerPropagator(assertNotNull(IntegerConflictRow.source(intArrayOf(0, 1),
+                arrayOf(bigIntOf(1), bigIntOf(direction + 1L)), bigIntOf(index.toLong()), useLo = true)))
+        }
+        val cache = LearnedIntegerRows()
+        for (row in rows) cache.admit(row)
+        val removed = rows.filterIndexed { index, _ -> index % 3 == 1 || index < 150 }
+
+        for (row in removed) cache.unlink(row)
+
+        val live = rows - removed.toSet()
+        for (direction in live.map { it.row.directionHash }.distinct()) {
+            val visited = mutableListOf<LearnedIntegerPropagator>()
+            cache.anySameDirection(direction) { visited.add(it); false }
+            assertEquals(live.filter { it.row.directionHash == direction }.toSet(), visited.toSet())
+            assertEquals(visited.size, visited.toSet().size)
+        }
+        for (row in removed) assertTrue(!cache.anySameDirection(row.row.directionHash) { it === row })
     }
 }

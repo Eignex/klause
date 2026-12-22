@@ -435,7 +435,11 @@ Endpoint discovery considers historical arithmetic sources and their guard
 truth, raw bounds and domain membership. The analysis spends per-analysis work
 and allocation allowances within the containing propagation scope. Exhaustion
 retains a completed clause fallback. Every transformed row must remain
-conflicting on the live box.
+conflicting on the live box. A resolvent that a retained row of the same direction
+subsumes is not stored, and resolution continues past it. The retained-row cache
+indexes rows by direction hash under linear hashing, so that test visits only rows of
+the resolvent's direction, and admitting or retiring a row splits or merges a bounded
+number of buckets.
 
 A retained row must propagate against the session's historical domains at its
 first-UIP clause's native backjump and at the
