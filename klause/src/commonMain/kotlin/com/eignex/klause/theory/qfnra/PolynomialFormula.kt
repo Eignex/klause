@@ -185,6 +185,174 @@ internal class PolynomialFormula private constructor(
         return result
     }
 
+    fun completeBooleans(
+        boolCount: Int,
+        atomValues: IntArray,
+        arithmetic: PolynomialArithmetic,
+    ): BooleanArray? {
+        if (booleanVariables.isEmpty()) {
+            return if (truth(EMPTY_INT_ARRAY, atomValues, arithmetic) == TRUE) {
+                BooleanArray(boolCount) {
+                    arithmetic.step()
+                    false
+                }
+            } else null
+        }
+        val initial = evaluateFixedAtoms(atomValues, arithmetic)
+        return when (initial[root]) {
+            TRUE -> BooleanArray(boolCount) {
+                arithmetic.step()
+                false
+            }
+            FALSE -> null
+            else -> solveResidualBooleans(extractResidual(initial, arithmetic), boolCount, arithmetic)
+        }
+    }
+
+    private fun evaluateFixedAtoms(atomValues: IntArray, arithmetic: PolynomialArithmetic): IntArray {
+        val values = IntArray(nodes.size)
+        for ((index, node) in nodes.withIndex()) {
+            arithmetic.step()
+            values[index] = when (node) {
+                is FormulaNode.Constant -> if (node.value) TRUE else FALSE
+                is FormulaNode.BooleanVariable -> UNASSIGNED
+                is FormulaNode.Atom -> atomValues[node.atom]
+                is FormulaNode.Not -> when (values[node.child]) {
+                    FALSE -> TRUE
+                    TRUE -> FALSE
+                    else -> UNASSIGNED
+                }
+                is FormulaNode.Junction -> evaluateJunction(node, values, arithmetic)
+            }
+        }
+        return values
+    }
+
+    private fun evaluateJunction(
+        node: FormulaNode.Junction,
+        values: IntArray,
+        arithmetic: PolynomialArithmetic,
+    ): Int {
+        val decisive = if (node.conjunction) FALSE else TRUE
+        var result = TRUE - decisive
+        for (child in node.children) {
+            arithmetic.step()
+            val value = values[child]
+            if (value == decisive) return decisive
+            if (value == UNASSIGNED) result = UNASSIGNED
+        }
+        return result
+    }
+
+    private fun markUnassigned(initial: IntArray, arithmetic: PolynomialArithmetic): BooleanArray {
+        val needed = BooleanArray(nodes.size)
+        val pending = IntArrayDeque()
+        needed[root] = true
+        pending.addLast(root)
+        while (pending.isNotEmpty()) {
+            arithmetic.step()
+            when (val node = nodes[pending.removeLast()]) {
+                is FormulaNode.Not -> if (!needed[node.child]) {
+                    needed[node.child] = true
+                    pending.addLast(node.child)
+                }
+                is FormulaNode.Junction -> for (child in node.children) {
+                    arithmetic.step()
+                    if (initial[child] == UNASSIGNED && !needed[child]) {
+                        needed[child] = true
+                        pending.addLast(child)
+                    }
+                }
+                else -> Unit
+            }
+        }
+        return needed
+    }
+
+    private fun extractResidual(initial: IntArray, arithmetic: PolynomialArithmetic): ResidualFormula {
+        val needed = markUnassigned(initial, arithmetic)
+        val remap = IntArray(nodes.size)
+        val residualNodes = ArrayList<FormulaNode>()
+        for ((index, node) in nodes.withIndex()) {
+            arithmetic.step()
+            if (!needed[index]) continue
+            remap[index] = when (node) {
+                is FormulaNode.BooleanVariable -> {
+                    residualNodes.add(node)
+                    residualNodes.lastIndex
+                }
+                is FormulaNode.Not -> {
+                    residualNodes.add(FormulaNode.Not(remap[node.child]))
+                    residualNodes.lastIndex
+                }
+                is FormulaNode.Junction -> compactJunction(node, initial, remap, residualNodes, arithmetic)
+                is FormulaNode.Constant, is FormulaNode.Atom -> error("decided node cannot remain unassigned")
+            }
+        }
+        return ResidualFormula(residualNodes, remap[root])
+    }
+
+    private fun compactJunction(
+        node: FormulaNode.Junction,
+        initial: IntArray,
+        remap: IntArray,
+        residualNodes: MutableList<FormulaNode>,
+        arithmetic: PolynomialArithmetic,
+    ): Int {
+        var count = 0
+        var single = -1
+        for (child in node.children) {
+            arithmetic.step()
+            if (initial[child] == UNASSIGNED) {
+                count++
+                single = child
+            }
+        }
+        if (count == 1) return remap[single]
+        val children = IntArray(count)
+        var write = 0
+        for (child in node.children) {
+            arithmetic.step()
+            if (initial[child] == UNASSIGNED) children[write++] = remap[child]
+        }
+        residualNodes.add(FormulaNode.Junction(children, node.conjunction))
+        return residualNodes.lastIndex
+    }
+
+    private fun solveResidualBooleans(
+        residual: ResidualFormula,
+        boolCount: Int,
+        arithmetic: PolynomialArithmetic,
+    ): BooleanArray? {
+        val state = PolynomialBooleanPropagation(
+            residual.nodes, residual.root, arithmetic, skipConfirmedParents = true, trackWitnesses = true,
+        )
+        if (!state.initialize()) return null
+        while (true) {
+            arithmetic.step()
+            if (!state.propagate()) {
+                if (!state.backtrack()) return null
+                continue
+            }
+            if (state.witnessed(residual.root)) {
+                val result = BooleanArray(boolCount) {
+                    arithmetic.step()
+                    false
+                }
+                for ((index, node) in residual.nodes.withIndex()) {
+                    arithmetic.step()
+                    if (node is FormulaNode.BooleanVariable && state.value(index) == TRUE) {
+                        result[node.variable] = true
+                    }
+                }
+                return result
+            }
+            check(state.decide())
+        }
+    }
+
+    private class ResidualFormula(val nodes: List<FormulaNode>, val root: Int)
+
     fun truth(bools: IntArray, atomValues: IntArray, arithmetic: PolynomialArithmetic): Int {
         val values = IntArray(nodes.size)
         for ((index, node) in nodes.withIndex()) {
@@ -221,6 +389,7 @@ internal class PolynomialFormula private constructor(
         const val UNASSIGNED: Int = -1
         const val FALSE: Int = 0
         const val TRUE: Int = 1
+        private val EMPTY_INT_ARRAY = IntArray(0)
 
         fun conjunction(atoms: List<PolynomialAtom>, arithmetic: PolynomialArithmetic): PolynomialFormula {
             val nodes = ArrayList<FormulaNode>()

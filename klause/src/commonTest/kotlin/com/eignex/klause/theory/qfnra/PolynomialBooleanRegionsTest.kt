@@ -722,4 +722,70 @@ class PolynomialBooleanRegionsTest {
 
         assertEquals(QfNraReason.WorkLimit, assertIs<QfNraResult.Unknown>(stopped).reason)
     }
+
+    @Test
+    fun `backtracking past a sign prefix restores retracted domains and keeps branch regions`() {
+        val xDecls = (0..3).joinToString(" ") { "(declare-const x$it Real)" }
+        val yDecls = (0..1).joinToString(" ") { "(declare-const y$it Real)" }
+        val chain = "(> x0 0) " + (0..2).joinToString(" ") { "(= x${it + 1} (* x$it x$it))" }
+        val branches = (0..1).joinToString(" ") { "(or g$it (and (> y$it 0) (< (* x3 y$it) 0)))" }
+        val source = SmtLibPolynomial.parse(
+            "$xDecls $yDecls (declare-const p Bool) (declare-const g0 Bool) (declare-const g1 Bool) " +
+                "(assert (and (or p (and $chain)) $branches))",
+        )
+        val arithmetic = PolynomialArithmetic()
+        val formula = PolynomialFormula.normalize(source.formula, arithmetic)
+
+        val regions = formula.booleanRegions(arithmetic).asSequence().filterNotNull().toList()
+
+        assertEquals(5, regions.size)
+        val prefixRegions = regions.filter { it.bools[0] != true }
+        assertEquals(1, prefixRegions.size)
+        assertEquals(mapOf(1 to true, 2 to true), prefixRegions.single().bools)
+        val retractedRegions = regions.filter { it.bools[0] == true }
+        assertEquals(4, retractedRegions.size)
+        val algebraic = AlgebraicArithmetic()
+        val negativePoint = mapOf(
+            0 to algebraic.rational(BigFraction.MINUS_ONE),
+            1 to algebraic.rational(BigFraction.ONE),
+            2 to algebraic.rational(BigFraction.ONE),
+            3 to algebraic.rational(BigFraction.MINUS_ONE),
+            4 to algebraic.rational(BigFraction.ONE),
+            5 to algebraic.rational(BigFraction.ONE),
+        )
+        assertTrue(retractedRegions.any { region ->
+            region.bools[1] != true && region.bools[2] != true && region.atoms.all { (index, required) ->
+                val atom = formula.atoms[index]
+                atom.holds(algebraic.signAt(atom.polynomial, negativePoint)) == required
+            }
+        })
+    }
+
+    @Test
+    fun `retained sign propagation bounds work across repeated branch conflicts under one prefix`() {
+        val chainLength = 60
+        val branchCount = 30
+        val xDecls = (0 until chainLength).joinToString(" ") { "(declare-const x$it Real)" }
+        val yDecls = (0 until branchCount).joinToString(" ") { "(declare-const y$it Real)" }
+        val gDecls = (0 until branchCount).joinToString(" ") { "(declare-const g$it Bool)" }
+        val chain = "(> x0 0) " + (0 until chainLength - 1).joinToString(" ") { "(= x${it + 1} (* x$it x$it))" }
+        val last = chainLength - 1
+        val branches = (0 until branchCount).joinToString(" ") { "(or g$it (and (> y$it 0) (< (* x$last y$it) 0)))" }
+        val source = SmtLibPolynomial.parse(
+            "$xDecls $yDecls (declare-const p Bool) $gDecls (assert (and (or p (and $chain)) $branches))",
+        )
+        val formula = PolynomialFormula.normalize(source.formula, PolynomialArithmetic())
+        var spent = 0L
+        val meter = WorkMeter { spent += it }
+        val cancellation = object : ExecutionControl() {
+            override fun isCancelled(): Boolean = spent >= 80_000L
+            override val accounting: WorkMeter get() = meter
+        }
+
+        val first = formula.booleanRegions(PolynomialArithmetic(cancellation))
+            .asSequence().filterNotNull().first()
+
+        assertEquals((1..branchCount).associateWith { true }, first.bools)
+        assertEquals(chainLength, first.atoms.size)
+    }
 }
