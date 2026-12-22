@@ -134,7 +134,9 @@ internal object IntegerRowReplayCheck {
         val attributes = (case["problem"] as? JsonObject)?.obj("benchCase")?.obj("attributes")
         val caseStatus = when {
             case.string("status") != "DONE" || record == null -> "ERROR"
-            record.flag("proven") && record.flag("feasible") -> "OPTIMAL"
+            // A completed satisfaction search is proven and feasible too; only an optimization case reaches an optimum.
+            record.flag("proven") && record.flag("feasible") ->
+                if (record.string("kind") == "optimize") "OPTIMAL" else "FEASIBLE"
             record.flag("proven") -> "INFEASIBLE"
             record.flag("feasible") -> "FEASIBLE"
             else -> "UNKNOWN"
