@@ -1,17 +1,26 @@
 package com.eignex.klause.formats.nl
 
 import com.eignex.klause.formats.FormatException
+import com.eignex.klause.formats.MipPreparedMetadata
 import com.eignex.klause.ir.EffectiveSourceSemantics
+import com.eignex.klause.ir.LinearSourceProblem
+import com.eignex.klause.ir.NonlinearIntegerProblem
 import com.eignex.klause.ir.NumericAuthority
 import com.eignex.klause.ir.ObjectiveSense
+import com.eignex.klause.ir.PolynomialRealProblem
+import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.QuadraticObjectiveSpec
-import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.ir.SourceSemanticsOwner
+import com.eignex.klause.ir.TranscendentalProblem
 import com.eignex.klause.ir.numericalOptimalityTolerance
 import com.eignex.klause.ir.numericalSourceTolerance
+import com.eignex.klause.solver.pipeline.DeferredSource
+import com.eignex.klause.solver.pipeline.DeferredSourceOutcome
+import com.eignex.klause.solver.pipeline.SourceAttachment
+import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.io.ByteSource
 import com.eignex.util.io.CharSource
@@ -38,13 +47,70 @@ class AmplNlModel internal constructor(
     val objective: QuadraticObjectiveSpec?,
     /** Source optimization direction, or null for a satisfaction model. */
     val sense: ObjectiveSense?,
-) {
-    /** Whether the source is a polynomial model under a positive feasibility tolerance. */
-    val isNumericalPolynomial: Boolean get() = source is NlNumericalPolynomialSource
+) : DeferredSource {
+    /** Effective interpretation captured for the full input. */
+    override val semantics: EffectiveSourceSemantics get() = source.semantics
 
-    /** Capture the lifted numerical source, returning null if absent or [cancellation] stops lowering. */
-    fun toNumericalPolynomialSource(cancellation: ExecutionControl = ExecutionControl.Never): QuadraticSourceProblem? =
-        (source as? NlNumericalPolynomialSource)?.capture(cancellation)
+    /** Source optimization direction, or null for a satisfaction model. */
+    override val embeddedObjectiveSense: ObjectiveSense? get() = sense
+
+    override fun prepare(
+        settings: ProblemSettings,
+        cancellation: ExecutionControl,
+        boundCancellation: ExecutionControl,
+    ): DeferredSourceOutcome {
+        if (cancellation()) return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
+        return when (val captured = source) {
+            is NlNumericalPolynomialSource -> {
+                val quadratic = captured.capture(cancellation)
+                    ?: return DeferredSourceOutcome.Declined(
+                        if (cancellation()) TerminationReason.Cancelled else TerminationReason.Unsupported,
+                    )
+                DeferredSourceOutcome.Ready(
+                    attachment = SourceAttachment(quadratic, settings),
+                    metadata = MipPreparedMetadata(emptyList()),
+                )
+            }
+
+            is LinearSourceProblem -> DeferredSourceOutcome.Ready(
+                attachment = SourceAttachment(captured, settings),
+                metadata = MipPreparedMetadata(emptyList()),
+            )
+
+            is PolynomialRealProblem -> DeferredSourceOutcome.Ready(
+                attachment = SourceAttachment(captured, settings),
+                quadraticObjective = objective,
+                sense = sense,
+                metadata = MipPreparedMetadata(
+                    rowNames = emptyList(),
+                    functionColumnNames = List(variableCount) { "x$it" },
+                    analytic = true,
+                ),
+            )
+
+            is NonlinearIntegerProblem -> DeferredSourceOutcome.Ready(
+                attachment = SourceAttachment(captured, settings),
+                quadraticObjective = objective,
+                sense = sense,
+                metadata = MipPreparedMetadata(
+                    rowNames = emptyList(),
+                    functionColumnNames = List(variableCount) { "x$it" },
+                    analytic = true,
+                ),
+            )
+
+            is TranscendentalProblem -> DeferredSourceOutcome.Ready(
+                attachment = SourceAttachment(captured, settings),
+                metadata = MipPreparedMetadata(
+                    rowNames = emptyList(),
+                    functionColumnNames = List(variableCount) { "x$it" },
+                    analytic = true,
+                ),
+            )
+
+            else -> error("unknown NL source type")
+        }
+    }
 }
 
 /** Reads affine and polynomial models in ASCII and IEEE binary AMPL NL representations. */

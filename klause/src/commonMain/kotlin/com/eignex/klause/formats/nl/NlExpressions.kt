@@ -20,7 +20,6 @@ import com.eignex.klause.lowering.PolynomialRealLowering.Companion.equivalent
 import com.eignex.klause.lowering.PolynomialRealLowering.Companion.negate
 import com.eignex.klause.lowering.PolynomialRealLowering.Companion.not
 import com.eignex.klause.lowering.PolynomialRealLowering.Companion.or
-import com.eignex.klause.lowering.PolynomialRealLowering.Companion.power
 import com.eignex.klause.lowering.PolynomialRealLowering.Companion.product
 import com.eignex.klause.lowering.PolynomialRealLowering.Companion.rational
 import com.eignex.klause.lowering.PolynomialRealLowering.Companion.relation
@@ -74,7 +73,6 @@ internal class NlExpressions(
             isProvablyNonnegative(expression.base, variables)
         is PolynomialExpression.Sum -> expression.operands.all { isProvablyNonnegative(it, variables) }
         is PolynomialExpression.Product -> expression.operands.all { isProvablyNonnegative(it, variables) }
-        else -> false
     }
 
     fun numericalDefinition(domain: PolynomialRealFormula): NlNumericalDefinition? = numericalDefinitions[domain]
@@ -209,7 +207,7 @@ internal class NlExpressions(
             1 -> sum(listOf(number(0), negate(number(1))))
             2 -> product(listOf(number(0), number(1)))
             16 -> negate(number(0))
-            82 -> power(number(0), 2)
+            82 -> PolynomialExpression.Power(number(0), 2)
 
             else -> frame.line.error("unsupported numeric NL operation ${frame.opcode}")
         }
@@ -231,7 +229,7 @@ internal class NlExpressions(
         if (fixedExponent.isZero || fixedBase == BigFraction.ONE) return NlExpressionValue.Number(ONE, domain)
         if (fixedBase?.isZero == true) return NlExpressionValue.Number(ZERO, if (negative) FALSE else domain)
         if (fixedExponent.isInteger) {
-            val raised = sourcePower(base, numerator, foldConstant = true)
+            val raised = sourcePower(base, numerator)
             val defined = and(listOf(domain, raised.domain))
             return if (negative) divide(ONE, raised.expression, defined)
             else NlExpressionValue.Number(raised.expression, defined)
@@ -240,7 +238,7 @@ internal class NlExpressions(
         if (!exact) {
             if (fixedExponent.denominatorLongOrNull() == 2L) {
                 val root = squareRoot(NlExpressionValue.Number(base, domain))
-                val raised = sourcePower(root.expression, numerator, foldConstant = true)
+                val raised = sourcePower(root.expression, numerator)
                 val defined = and(listOf(root.domain, raised.domain))
                 return if (negative) divide(ONE, raised.expression, defined)
                 else NlExpressionValue.Number(raised.expression, defined)
@@ -303,7 +301,6 @@ internal class NlExpressions(
     private fun sourcePower(
         base: PolynomialExpression,
         exponent: BigInt,
-        foldConstant: Boolean = false,
     ): NlExpressionValue.Number {
         fun node(value: PolynomialExpression, degree: Int): PolynomialExpression = when (degree) {
             0 -> ONE
@@ -312,11 +309,19 @@ internal class NlExpressions(
         }
         val digits = exponent.toString()
         digits.toIntOrNull()?.let { degree ->
-            return NlExpressionValue.Number(if (foldConstant) power(base, degree) else node(base, degree))
+            return NlExpressionValue.Number(node(base, degree))
         }
         if (!exact) {
             var value: PolynomialExpression = ONE
-            for (digit in digits) value = product(listOf(node(value, 10), node(base, digit.digitToInt())))
+            for (digit in digits) {
+                val tenPower = node(value, 10)
+                val factor = node(base, digit.digitToInt())
+                value = when {
+                    tenPower === ONE -> factor
+                    factor === ONE -> tenPower
+                    else -> PolynomialExpression.Product(listOf(tenPower, factor))
+                }
+            }
             return NlExpressionValue.Number(value)
         }
         val links = ArrayList<PolynomialRealFormula>()
@@ -327,7 +332,14 @@ internal class NlExpressions(
         else linked(base)
         var accumulated: PolynomialExpression = ONE
         for (digit in digits) {
-            accumulated = linked(product(listOf(node(accumulated, 10), node(operand, digit.digitToInt()))))
+            val tenPower = node(accumulated, 10)
+            val factor = node(operand, digit.digitToInt())
+            val combined = when {
+                tenPower === ONE -> factor
+                factor === ONE -> tenPower
+                else -> PolynomialExpression.Product(listOf(tenPower, factor))
+            }
+            accumulated = linked(combined)
         }
         return NlExpressionValue.Number(accumulated, and(links))
     }
@@ -392,7 +404,7 @@ internal class NlExpressions(
         if (exact && constantSign != null && constantSign < 0) return NlExpressionValue.Number(ZERO, FALSE)
         val root = functions.auxiliaryReal()
         val sign = relation(root, PolynomialRelation.GE, ZERO)
-        val link = relation(power(root, 2), PolynomialRelation.EQ, argument)
+        val link = relation(PolynomialExpression.Power(root, 2), PolynomialRelation.EQ, argument)
         if (!exact) {
             val rootDomain = and(listOf(sign, link))
             numericalDefinitions[rootDomain] = NlNumericalDefinition.PrincipalRoot(root.id.index, argument)
@@ -546,7 +558,7 @@ internal class NlExpressions(
         val acosh = frame.opcode == 52
         if (!exact) return if (acosh) numericalInverseHyperbolicCosine(operand)
         else numericalInverseHyperbolicSine(operand)
-        val radicand = sum(listOf(power(argument, 2), if (acosh) negate(ONE) else ONE))
+        val radicand = sum(listOf(PolynomialExpression.Power(argument, 2), if (acosh) negate(ONE) else ONE))
         val domain = if (acosh) and(listOf(operand.domain, relation(argument, PolynomialRelation.GE, ONE)))
         else operand.domain
         val root = squareRoot(NlExpressionValue.Number(radicand, domain))

@@ -78,7 +78,7 @@ visited, including when its size exactly equals the assignment budget.
 
 Source setup is the one dispatcher every frontend and the CLI use. Attach a
 canonical `Problem` with `SourceAttachment(problem, definitionHints, searchHints)`
-or a syntax-only `DeferredSource` (`CnfDocument`, `WcnfDocument`, `OpbDocument`, `LpModel`, `MpsModel`)
+or a syntax-only `DeferredSource` (`CnfDocument`, `WcnfDocument`, `OpbDocument`, `LpModel`, `MpsModel`, `AmplNlModel`)
 with `SourceAttachment(source, settings)` and call
 `SourceSetup.prepare(SourceSetupRequest(...))`; the objective uses original
 direction and units. A `DeferredSource` runs its lowering inside `SourceSetup.prepare`

@@ -122,9 +122,8 @@ class SpatialCarriedCasesTest {
         operation: ExecutionOperation,
         nodeLimit: Long = 10_000L,
     ): SourceExecutionResult {
-        val source = requireNotNull(AmplNl.parse(nlText).toNumericalPolynomialSource())
         val inv = SourceSetup.prepare(
-            SourceSetupRequest(SourceAttachment(source, ProblemSettings()), operation, FiniteEngine.FIXED),
+            SourceSetupRequest(SourceAttachment(AmplNl.parse(nlText), ProblemSettings()), operation, FiniteEngine.FIXED),
         )
         return SourceSetup.execute(
             SourceExecutionRequest(

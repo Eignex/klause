@@ -161,7 +161,10 @@ carry no additional source slack.
 ## Reading AMPL NL files
 
 `AmplNl.parse` captures ASCII and IEEE binary `b`, `z` and `h` NL models,
-including the uppercase variants. The header partitions
+including the uppercase variants, into an immutable `AmplNlModel` (`DeferredSource`)
+without folding constant power or square nodes during expression decoding. Lowering
+into a canonical `SourceAttachment` (including numerical quadratic lifting and
+constant power evaluation) runs during budgeted `SourceSetup.prepare`. The header partitions
 declaration-order coordinates by type. Bounds come from the variable and row
 bound records, and a row body or objective combines an expression graph with
 its sparse linear terms. Jacobian entries can carry explicit positions when

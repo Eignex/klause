@@ -4,8 +4,6 @@ import com.eignex.klause.cli.config.OutputFormat
 import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.cli.driver.Solvable
 import com.eignex.klause.cli.driver.SourceRendering
-import com.eignex.klause.cli.driver.interruptedSolvable
-import com.eignex.klause.cli.driver.linearSourceSolvable
 import com.eignex.klause.cli.driver.preparedSourceSolvable
 import com.eignex.klause.cli.output.BufferedArithmeticOutput
 import com.eignex.klause.cli.output.OutputProtocol
@@ -20,7 +18,9 @@ import com.eignex.klause.formats.MipPreparedMetadata
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.NonlinearIntegerProblem
 import com.eignex.klause.ir.ObjectiveSense
+import com.eignex.klause.ir.PolynomialRealProblem
 import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.Term
@@ -32,6 +32,7 @@ import com.eignex.klause.solver.pipeline.FiniteSolveOutcome
 import com.eignex.klause.solver.pipeline.LinearSourceConclusion
 import com.eignex.klause.solver.pipeline.LinearSourceOutcome
 import com.eignex.klause.solver.pipeline.OpenTheoryAssignment
+import com.eignex.klause.solver.pipeline.PreparedSourceInvocation
 import com.eignex.klause.solver.pipeline.SourceAttachment
 import com.eignex.klause.solver.pipeline.SourceExecutionResult
 import com.eignex.klause.solver.pipeline.SourceSetup
@@ -39,9 +40,7 @@ import com.eignex.klause.solver.pipeline.SourceSetupRequest
 import com.eignex.klause.solver.result.LpStats
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.solver.result.SolveStats
-import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.validation.LinearSourceWitness
-import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
@@ -66,14 +65,6 @@ internal abstract class LinearSourceSession(private val format: SourceFormat) : 
             println("c sourceObjectiveSense=${sense?.name ?: "SATISFY"}")
         }
     }
-
-    protected fun solveSource(
-        source: LinearSourceProblem,
-        rowNames: List<String>,
-        context: RunContext,
-        elapsedMs: Long,
-    ): Solvable = solveCapturedSource(SourceAttachment(source, context.config.problemSettings()),
-        rowNames, context, elapsedMs)
 
     protected fun solveDeferredMip(
         model: DeferredSource,
@@ -114,7 +105,7 @@ internal abstract class LinearSourceSession(private val format: SourceFormat) : 
     }
 
     private fun deferredMipSolvable(
-        invocation: com.eignex.klause.solver.pipeline.PreparedSourceInvocation,
+        invocation: PreparedSourceInvocation,
         metadata: MipPreparedMetadata?,
         lpStats: LpStats,
         elapsedMs: Long,
@@ -136,8 +127,14 @@ internal abstract class LinearSourceSession(private val format: SourceFormat) : 
             )
         }
         val functionColumns = metadata?.functionColumnNames
-        if (original is TranscendentalProblem && functionColumns != null) {
-            val render = exactFunctionRenderer(original, functionColumns)
+        val namedMaps = when (original) {
+            is TranscendentalProblem -> original.intVarNames to original.realVarNames
+            is NonlinearIntegerProblem -> original.intVarNames to original.realVarNames
+            is PolynomialRealProblem -> emptyMap<String, Int>() to original.realVarNames
+            else -> null
+        }
+        if (namedMaps != null && functionColumns != null) {
+            val render = exactNamedRenderer(namedMaps.first, namedMaps.second, functionColumns)
             return preparedSourceSolvable(
                 invocation,
                 render = { error("source requires its exact coordinate renderer") },
@@ -163,43 +160,6 @@ internal abstract class LinearSourceSession(private val format: SourceFormat) : 
             renderOpen = { error("declined deferred MIP source has no coordinate renderer") },
             routingLpStats = lpStats,
             routingElapsedMs = elapsedMs,
-        )
-    }
-
-    protected fun solveNumericalQuadraticSource(
-        semantics: EffectiveSourceSemantics,
-        rowNames: List<String>,
-        context: RunContext,
-        start: TimeMark,
-        capture: (ExecutionControl) -> QuadraticSourceProblem?,
-    ): Solvable = context.routingPreparationCancellation().use { scope ->
-        val source = capture(scope.control)
-        val elapsedMs = start.elapsedNow().inWholeMilliseconds
-        if (source == null) {
-            describeSource(semantics, rowNames, context, analytic = true)
-            return@use interruptedSolvable(
-                if (scope.control()) TerminationReason.Timeout else TerminationReason.Unsupported, elapsedMs,
-            )
-        }
-        solveCapturedSource(SourceAttachment(source, context.config.problemSettings()), rowNames, context, elapsedMs)
-    }
-
-    private fun solveCapturedSource(
-        source: SourceAttachment,
-        rowNames: List<String>,
-        context: RunContext,
-        elapsedMs: Long,
-    ): Solvable {
-        describeSource(source.semantics, rowNames, context)
-        val output = state
-        return linearSourceSolvable(
-            source,
-            context,
-            { witness ->
-                output.witness = witness
-                renderLinearSourceWitness(witness)
-            },
-            elapsedMs,
         )
     }
 
@@ -252,20 +212,17 @@ private fun warnDroppedCoefficients(
     )
 }
 
-private fun exactFunctionRenderer(
-    problem: TranscendentalProblem,
+private fun exactNamedRenderer(
+    integers: Map<String, Int>,
+    reals: Map<String, Int>,
     columnNames: List<String>,
-): (OpenTheoryAssignment) -> String {
-    val integers = problem.intVarNames
-    val reals = problem.realVarNames
-    return { point ->
-        buildString {
-            append("v")
-            for (name in columnNames) {
-                val integer = integers[name]
-                val value = if (integer != null) point.intValue(integer) else point.realValue(reals.getValue(name))
-                append(" $name=$value")
-            }
+): (OpenTheoryAssignment) -> String = { point ->
+    buildString {
+        append("v")
+        for (name in columnNames) {
+            val integer = integers[name]
+            val value = if (integer != null) point.intValue(integer) else point.realValue(reals.getValue(name))
+            append(" $name=$value")
         }
     }
 }
