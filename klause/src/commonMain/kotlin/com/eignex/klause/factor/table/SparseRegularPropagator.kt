@@ -151,13 +151,14 @@ internal class SparseRegularPropagator(
             if (fwdOffsets[i + 2] == end) return false
         }
 
-        val bwdStamp = IntArray(numStates + 1)
+        var curBwd = IntArray(numStates + 1)
+        var nextBwd = IntArray(numStates + 1)
         var curBwdMark = 1
         var acceptingReachable = 0
         for (idx in fwdOffsets[n] until fwdOffsets[n + 1]) {
             val q = fwdStates[idx]
             if (csr.isAccepting[q]) {
-                bwdStamp[q] = curBwdMark
+                curBwd[q] = curBwdMark
                 acceptingReachable++
             }
         }
@@ -183,9 +184,9 @@ internal class SparseRegularPropagator(
                     state.checkFiniteWork()
                     val sym = csr.outSym[e]
                     if (sym > hi) break
-                    if (bwdStamp[csr.outDst[e]] == prevMark && sym in dom) {
-                        if (bwdStamp[q] != nextMark) {
-                            bwdStamp[q] = nextMark
+                    if (curBwd[csr.outDst[e]] == prevMark && sym in dom) {
+                        if (nextBwd[q] != nextMark) {
+                            nextBwd[q] = nextMark
                             nextAlive++
                         }
                         supported.add(sym)
@@ -197,6 +198,9 @@ internal class SparseRegularPropagator(
             val survivors = supported.toLongArray()
             survivors.sort()
             if (!state.restrictIntToSurvivors(v, survivors, ant)) return false
+            val tmp = curBwd
+            curBwd = nextBwd
+            nextBwd = tmp
         }
         return true
     }

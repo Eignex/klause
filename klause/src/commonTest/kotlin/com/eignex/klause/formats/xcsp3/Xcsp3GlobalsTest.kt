@@ -1164,4 +1164,21 @@ class Xcsp3GlobalsTest {
         assertEquals(1L, sat.intValue(x))
         assertEquals(2L, sat.intValue(y))
     }
+
+    @Test
+    fun `sparse regular should keep every self loop label on an accepting state`() {
+        val parsed = parse(
+            "<regular><list>x</list><transitions>(a,-1,a)(a,0,a)</transitions>" +
+                "<start>a</start><final>a</final></regular>",
+            """<var id="x">-1..0</var>""",
+        )
+        val x = parsed.intVarNames.getValue("x")
+        val baked = parsed.problem.bake()
+        assertIs<SolveResult.Sat>(
+            BacktrackSolver(baked).solve(BacktrackParams(assumptions = Assumptions(ints = mapOf(x to -1L)))),
+        )
+        assertIs<SolveResult.Sat>(
+            BacktrackSolver(baked).solve(BacktrackParams(assumptions = Assumptions(ints = mapOf(x to 0L)))),
+        )
+    }
 }
