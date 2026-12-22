@@ -1,0 +1,211 @@
+# 11. Nonlinear arithmetic
+
+A linear constraint has a flat boundary, and a single linear program can reason about any
+number of them at once. Products, powers and functions such as `exp` bend the boundary,
+and no single method handles all of them well. How hard the problem is depends on what the
+variables range over.
+
+| Problem | What theory says | What Klause does |
+|---|---|---|
+| Polynomials over the reals | Decidable, at a cost that explodes with the number of variables | A complete procedure, with cheaper methods tried first |
+| Polynomials over the integers | Undecidable in general (Matiyasevich, 1970) | A sound search that may not finish |
+| `exp`, `sin` and similar | Undecidable with `sin`, an open question for `exp` | Certified enclosures, refined until they decide or a work limit is reached |
+| Any of these with a tolerance | A question about approximate solutions | Branch-and-bound over boxes in floating point |
+
+It may look odd that the reals are easier than the integers. A polynomial has finitely
+many real roots, so the real line falls into finitely many intervals in which nothing
+changes. The integers offer no such structure.
+
+The last row is [numerical mode](08-numbers.md#two-modes). The others are exact mode. Most
+of them share one idea: enclose the curve in something linear, use the
+[LP](09-linear-programming.md) on that, and refine where the enclosure is too loose. The
+complete procedure for polynomials works differently and has its own section below.
+
+## Enclosing a curve and splitting the box
+
+Take `w = u * v` with `u` and `v` between 0 and 10. The product is not linear, but four
+linear inequalities enclose it (McCormick, 1976):
+
+```text
+w >= 0        w >= 10u + 10v - 100        w <= 10u        w <= 10v
+```
+
+At `u = v = 5` they allow `w` anywhere between 0 and 50, while the true value is 25. The
+enclosure is that loose because the box is large. Split the range of `u` at 5 and write
+new inequalities for each half. In both halves they now give exactly `w = 5v` at `u = 5`.
+The smaller the box, the tighter the enclosure.
+
+*Spatial branch-and-bound* turns this into a complete search over boxes.
+
+```mermaid
+flowchart TD
+    B["A box: a range<br/>for each variable"] --> N["Narrow the ranges<br/>through each operation"]
+    N --> E["Write linear envelopes<br/>for this box"]
+    E --> L["Solve the LP"]
+    L -->|infeasible, or no better<br/>than the best known| C["Close the box"]
+    L -->|the point satisfies<br/>the source model| A["Accept the solution"]
+    L -->|the point violates<br/>a curve| S{"Box still<br/>splittable?"}
+    S -->|yes| P["Split into two boxes<br/>that cover it"] --> B
+    S -->|no| U["Leave it unresolved"]
+```
+
+Each nonlinear expression becomes a network of elementary operations. Every operation
+offers the same three services: the range of its result given its inputs, the ranges its
+inputs may have given the result, and linear envelopes over the current box. Adding a new
+function mostly means adding those three.
+
+The tree is shared with the other decisions. A split on a real range, a Boolean choice and
+an integer split are all branches in one tree, taken in whatever order looks most useful.
+The search does not have to fix all integers before it looks at the reals, and a split of
+a real range can rule out a whole family of integer choices. Real variables that occur
+only linearly are never split, because the LP already handles them.
+
+In numerical mode, range computations round outward, so that rounding widens a box and
+never cuts a solution from it. Envelopes and LPs are in floating point, and a solution
+counts when the source model accepts it within its tolerance. There are two situations
+where the search gets stuck. A box can become so small that splitting it means nothing at
+the given precision, or a variable can have no finite bound and nothing can be found to
+supply one. Such a box is marked unresolved. The solver can still report the best solution
+it has, but it will not claim that the solution is optimal or that none exists.
+
+Exact mode uses the same machinery with rational enclosures and certified LPs. For
+polynomials it is mainly a fast filter in front of the complete method below. For
+functions such as `exp` it is the main search. Its smallest box is set by the resolution
+of a double and not by a tolerance.
+
+## Nonlinear integers
+
+Products of bounded integers are handled by [propagation](05-search.md), like any other
+finite constraint. When some integers are unbounded, Klause relaxes integrality and works
+on the resulting real problem, just as in the linear case. If the polynomial constraints
+have no real solution, they have no integer solution either. If the real solution found is
+integral, it solves the problem. Otherwise an integer with a fractional value is split
+into the values below and the values above.
+
+For example, `x*x + y*y = 3` has real solutions but no integer ones. The constraint itself
+limits both variables to -1, 0 and 1. A few splits exhaust those values, and every case
+fails. That is a complete proof.
+
+When nothing limits the variables, the same process may go on forever, and no method can
+remove that risk in general. Klause does not hide the problem behind an artificial range.
+It searches until a limit is reached and then answers `UNKNOWN`. By default there is a
+limit on the number of attempts besides the deadline. Constraints often bound a variable
+indirectly, so the solver looks for such bounds before it starts to split.
+
+Satisfiable instances are often easier to guess than to derive. Alongside the systematic
+search, rounding a real solution or trying integers near a promising point can find a
+solution early. A rounded solution is simply checked. A guess from local search fixes the
+integers and asks the polynomial procedure to complete the reals. A failed guess rules out
+that guess and nothing more.
+
+In numerical FlatZinc, integer models that finite search cannot take use the box search of
+the previous section, where the final check still computes the integer part exactly. That
+route finds solutions and does not optimize.
+
+## Polynomial reals
+
+Polynomial constraints over the reals can be decided completely, by a method called
+*cylindrical algebraic decomposition* (Collins, 1975), or CAD.
+
+Start with one variable and the polynomials `x^2 - 2` and `x - 1`. Their signs change only
+at their roots: `-sqrt(2)`, 1 and `sqrt(2)`. Those three points and the four intervals
+between and around them are seven cells. Within a cell every polynomial keeps its sign, so
+every constraint is either true throughout the cell or false throughout. Testing one
+sample from each cell answers the question for all infinitely many real numbers.
+
+With two variables the cells are regions of the plane. Take the circle `x^2 + y^2 = 4` and
+the curve `x*y = 1`. Move along the `x` axis and look at where the vertical line crosses
+the curves. The pattern of crossings changes only at certain places: where the circle
+begins and ends (`x = -2` and `x = 2`), where the second curve runs off to infinity (`x =
+0`), and where the two curves cross. All of these are roots of polynomials in `x` alone,
+which can be computed. The crossings, for instance, are roots of `x^4 - 4x^2 + 1`. This
+step, called *projection*, removes one variable at a time until one is left. Then
+*lifting* goes back up: pick a sample for `x`, substitute it, find the roots in `y`, and
+take samples there.
+
+The samples are often irrational, which is why the solver needs [algebraic
+numbers](08-numbers.md#algebraic-numbers) with exact comparison. A solution such as `x =
+sqrt(2)` is reported as that root and not as a decimal.
+
+The weakness is size. The number of cells can grow doubly exponentially with the number of
+variables. Klause therefore treats CAD as the last resort in a sequence. It simplifies the
+formula and substitutes variables that an equation defines. It tries simple candidate
+solutions and looks for sign contradictions. It uses the linear envelopes to refute what
+they can. The Boolean structure is searched one region at a time, so CAD sees only a
+conjunction. During lifting, a cell that already violates a constraint is abandoned.
+
+In principle the procedure always answers. In practice it has limits on time and on the
+size of its polynomials, and when one is reached the answer is `UNKNOWN`. A refutation is
+claimed only when every region has been covered.
+
+## Transcendental functions
+
+Functions such as `exp`, `log` and `sin` are not polynomials, and for them no general
+decision procedure is known. Klause encloses them instead. The approach is known as
+*incremental linearization* (Cimatti et al., 2018).
+
+At first the solver knows little about `y = exp(x)`: that `y` is positive and that `y >= x
++ 1`, the tangent at 0. The LP returns a point, perhaps `x = 1`, `y = 2`. That is wrong,
+since `exp(1)` is about 2.72, so the solver adds a line that separates the point from the
+curve. The exponential is convex, and its tangent at any point stays below it everywhere,
+so a tangent will do. From above, a line between two points on the curve bounds it on that
+interval. For functions that are neither convex nor concave, the range is split first.
+Every line has rational coefficients and is [proved to lie on the correct
+side](08-numbers.md#transcendental-values).
+
+This works well for refutation. Once the enclosing lines contradict the other constraints,
+the original constraints are contradictory too. Finding solutions is harder. A relaxed
+point almost never lies exactly on the curve, however many lines are added, and exact mode
+accepts nothing less. So candidates are repaired symbolically. For `exp(x) = 3` the solver
+sets `x` to the exact value `log(3)`, and then checks every constraint with that
+expression in place. Inequalities with some room are easier, because the interval around
+the value decides them.
+
+A gap remains. Two symbolic expressions may be equal in a way the solver does not
+recognize, and then neither equality nor inequality can be shown. Being close never counts
+as being equal. The refinement also has a work limit of its own by default, so a hard case
+can end in `UNKNOWN` before the deadline.
+
+## Quadratic objectives
+
+Quadratic objectives appear in least squares, portfolio selection and energy models. In
+numerical mode they go through the box search, which stops at the declared optimality gap.
+Exact mode has two routes.
+
+**A certificate.** If the constraints are linear and the objective is convex, a solution
+can be verified by exact linear algebra. Floating point suggests which constraints are
+tight, a rational system gives the point, and exact checks confirm that the objective is
+convex and that no direction improves it.
+
+**Climbing the objective.** Otherwise the objective value becomes a variable `t` of its
+own, placed first in the decomposition. CAD then divides the `t` axis into cells, and the
+solver visits them from the best value onward. When the first feasible cell is a single
+value, that value is the optimum. When it is an open interval with a finite end, the
+objective has a limit that no solution reaches. When it stretches to infinity, the
+objective is unbounded.
+
+The middle case does occur. Minimize `y` subject to `x*y = 1` and `y > 0`: every positive
+value is possible and 0 is not. Klause reports an unattained limit of 0 and does not
+present some tiny positive number as optimal.
+
+Integers are handled by branching, with the real optimum as a bound. Unboundedness needs
+care here. With the constraint `x*x = 2*y*y`, `x` can grow forever over the reals, but the
+only integer solution is `x = y = 0`. An unbounded relaxation therefore proves nothing
+about the integer problem by itself.
+
+## What each method may claim
+
+| Method | A solution is | "No solution" requires | "Optimal" requires |
+|---|---|---|---|
+| Box search, numerical | Checked against the source within tolerance | Every box closed | The gap closed over all boxes |
+| Nonlinear integers | Exact | Every split refuted, which may never happen | The same, for quadratic objectives |
+| Polynomial reals | Exact | Every region covered; possible in principle for every problem | All better cells refuted |
+| Transcendental | Exact, with symbolic values | Enclosures that contradict each other in every case | A refutation of anything better |
+
+The transcendental optimizer works by improvement. It finds a solution, asks for a
+strictly better one, and is done when that request is refuted. It can prove attained
+optima this way but does not derive unattained limits.
+
+---
+
+Previous: [10. Theories and linear arithmetic](10-linear-theories.md) · [Contents](README.md) · Next: [12. Budgets and sessions](12-budgets-and-sessions.md)

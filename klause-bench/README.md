@@ -732,8 +732,8 @@ files; it adds no corpus, solver-result or MiniZinc identity-query cache.
 `set=weighted-search-qualification-v1` fixes an easy WCNF control, the scheduling
 WBO and haplotyping MaxSAT tails, and the weighted `mprime` incumbent control.
 
-The scoped automatic weighted-core source policy is described in
-[portfolios](../docs/15-portfolio-scheduling.md#boolean-objective-core-search). Compare the
+Core-guided search is described in
+[the portfolio chapter](../docs/13-portfolio.md#raising-the-floor-with-cores). Compare the
 default run against `param.core-early=false` and `param.core-refinement=none` at
 the same source revision, seeds, resources and containing allowance. That control
 retains delayed, unrefined core search. Keep actual admission/refinement consumption,

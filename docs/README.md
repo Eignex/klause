@@ -1,50 +1,42 @@
-# Klause internals
+# How Klause works
 
-This book covers the architecture, cross-component contracts and usage of the
-Klause Kotlin code, together with future plans. Implementation details and local
-invariants live with the code that owns them. Each chapter relies only on the ones
-before it, so read it front to back the first time and use the links between
-chapters afterwards. User documentation lives at
-[eignex.com/docs/klause](https://eignex.com/docs/klause/).
+This book explains the architecture of Klause and the choices behind it. It is written to
+be read without the code open. Implementation details live next to the code, and the user
+guide is at [eignex.com/docs/klause](https://eignex.com/docs/klause/).
 
-## Part I — Overview
+Read it front to back the first time. Each chapter builds on the ones before it, and the
+two-pump example from the introduction returns in many of them.
 
-1. [Introduction](01-introduction.md): result guarantees, execution stages and package boundaries.
+**Foundations**
 
-## Part II — Models and sources
+1. [Introduction](01-introduction.md): the path of a solve, what answers mean and the
+   principles behind the design.
+2. [Models and meaning](02-models.md): how one model serves many solving methods, and what
+   exact and approximate mean.
+3. [Input formats](03-formats.md): what each source language brings along and how it is
+   preserved.
+4. [Presolve](04-presolve.md): making the problem smaller without changing the question.
 
-2. [Model representation and ownership](02-model.md): declarations, source relations and engine projections.
-3. [Input semantics and the schema DSL](03-input-semantics.md): what every frontend preserves, route selection and the Kotlin DSL.
-4. [Finite formats and FlatZinc](04-finite-formats.md): DIMACS, WCNF, OPB/WBO, XCSP3 and FlatZinc.
-5. [LP, MPS and SMT-LIB](05-arithmetic-formats.md): decimal sources, tolerances and SMT-LIB logics.
+**Searching**
 
-## Part III — Solving
+5. [Search and propagation](05-search.md): deciding, deducing and backtracking.
+6. [Learning](06-learning.md): turning dead ends into new constraints.
+7. [Local search](07-local-search.md): repairing and improving complete assignments.
 
-6. [Sessions and resources](06-sessions.md): caller scopes, assumptions and work allowances.
-7. [Presolve preparation](07-presolve.md): preservation guarantees, reconstruction and private worker ownership.
-8. [Presolve reductions and validation](08-presolve-reductions.md): selected reductions, source routing and witness checks.
-9. [Search and propagation](09-search.md): traversal, branching and finite propagation.
-10. [Learning](10-learning.md): explanations, conflict analysis and learned-clause retention.
-11. [Search policies and completion](11-search-policies.md): restarts, inprocessing, theory checks and primal heuristics.
-12. [Local search](12-local-search.md): strategies, moves, preparation and definitions.
-13. [Neighborhoods and restarts](13-neighborhoods.md): scoring, global neighborhoods, completion and restarts.
-14. [Portfolios](14-portfolio.md): invocations, admission, witnesses and shared channels.
-15. [Portfolio scheduling and workers](15-portfolio-scheduling.md): slice allocation, preparation revisits, numerical companions and worker recipes.
-16. [Original-source derivations](16-evidence.md): typed claims checked against the original source.
+**Arithmetic**
 
-## Part IV — Theories
+8. [Exact and numerical arithmetic](08-numbers.md): two ways to compute, and why a solve
+   never mixes them.
+9. [Linear programming](09-linear-programming.md): relaxations, bounds and certificates.
+10. [Theories and linear arithmetic](10-linear-theories.md): open integers and reals
+   inside the search.
+11. [Nonlinear arithmetic](11-nonlinear-arithmetic.md): products, polynomials and
+   transcendental functions.
 
-17. [Theory services and difference logic](17-theories.md): component roles and difference logic.
-18. [Linear arithmetic](18-linear-arithmetic.md): real, integer and mixed linear theories.
-19. [Nonlinear arithmetic](19-nonlinear-arithmetic.md): nonlinear integer, polynomial real and transcendental theories.
+**Putting it together**
 
-## Part V — Numerical mechanisms
-
-20. [Linear programming](20-linear-programming.md): source rows, consumers, relaxation assembly and retained bounds.
-21. [Simplex and LP certification](21-lp-engine.md): floating bases, exact certificates and numerical authority.
-22. [Exact arithmetic](22-exact-arithmetic.md): exact kernels and numerical dependencies.
-
-## Part VI — Library and command line
-
-23. [Library API](23-api.md)
-24. [Command line](24-cli.md)
+12. [Budgets and sessions](12-budgets-and-sessions.md): limiting effort and asking one
+   model many questions.
+13. [The portfolio](13-portfolio.md): different strategies cooperating on one problem.
+14. [Results and evidence](14-results.md): what stands behind a claim.
+15. [Library and command line](15-library-and-cli.md): using Klause.

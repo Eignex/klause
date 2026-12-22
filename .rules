@@ -156,7 +156,7 @@ Read `klause-bench/README.md` before benchmarking. In short:
 
 ## Eignex dependencies
 
-- koblas, kumulant, skema, kpermute, util and kbuild are eignex repositories, checked out beside this one.
+- kumulant, skema, kpermute, util and kbuild are eignex repositories, checked out beside this one.
   When one of them is slow, wrong or missing something klause needs, fix it in that repository and then
   bump its pin in `build.gradle.kts` to the published snapshot.
 - Never work around an eignex dependency in klause. That includes hand-rolled copies of its kernels,
@@ -168,17 +168,21 @@ Read `klause-bench/README.md` before benchmarking. In short:
 
 ## Documentation
 
-- `docs/` is a book about the Kotlin code: `docs/README.md` is the table of contents and chapters are
-  numbered files (`NN-topic.md`), ordered so every concept is introduced before it is used. A new
+- `docs/` is a book about Klause's architecture and the choices behind it, readable and interesting without
+  the code open. Explain what a mechanism is for, how it works and why it was chosen, with small examples
+  and a Mermaid diagram where a picture carries more than text. Leave out class and option names,
+  exhaustive cases and invariants that matter only while editing the code.
+- `docs/README.md` is the table of contents and chapters are numbered files (`NN-topic.md`), ordered so
+  every concept is introduced before it is used. A new
   chapter goes after its prerequisites; renumber the files after it and update the contents and
   navigation. User documentation lives at `https://eignex.com/docs/klause/`.
-- Read the owning chapter before changing a subsystem, and update it in the same change when
-  architecture, cross-file or cross-package invariants, ownership, dependencies, result semantics,
-  resource contracts or workflows change. Keep usage notes and future plans in the book.
-  Clearly identify future plans. Exclude history and comparisons with other solvers.
+- Read the owning chapter before changing a subsystem, and update it in the same change when the
+  architecture, a design choice or what a result means changes. Rewrite the affected passage instead of
+  appending to it; most changes need no documentation edit. Clearly identify future plans. Exclude history
+  and comparisons with other solvers.
 - Keep chapters tight and peers balanced: each theory, format, kernel or worker kind gets about as
-  much text as its peers. Local implementation rationale belongs in comments beside its code.
-  API detail belongs in KDoc.
+  much text as its peers. Local implementation rationale and cross-file invariants belong in comments
+  beside their code. API detail belongs in KDoc.
 - `docs/` excludes benchmarking, measurement, scripts, fixture provenance, wrapper setup and process.
   Benchmark usage lives in `klause-bench/README.md`, limited to running the bench and a pointer to
   eignex-lab. Keep experiment results and design-evidence summaries out of repository documentation.
