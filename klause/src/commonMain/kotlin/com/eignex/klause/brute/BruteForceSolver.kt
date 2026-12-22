@@ -8,6 +8,7 @@ import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.Solver
 import com.eignex.klause.solver.SolverParams
+import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.objective.ObjectiveScore
 import com.eignex.klause.solver.objective.ObjectiveScorer
@@ -78,6 +79,8 @@ class BruteForceSolver(override val problem: BakedProblem) :
      * rejected returns [MinimizeResult.Unknown] with [TerminationReason.SolutionsRejected].
      */
     override fun minimize(objective: Objective, params: BruteForceParams): MinimizeResult {
+        // Linear values order by their coefficients, since sums past 2^53 can tie once rounded.
+        val linear = objective as? LinearObjective
         val scorer = ObjectiveScorer.of(objective, problem.semantics)
         var bestScore = ObjectiveScore.NONE
         var best: Sample? = null
@@ -85,17 +88,19 @@ class BruteForceSolver(override val problem: BakedProblem) :
         val budget = StepBudget(params.effectiveStepCap)
         for (s in walkWithBudget(params, budget)) {
             feasible = true
-            val score = scorer.incumbentScore(s) ?: continue
+            val score = if (linear != null) ObjectiveScore.exact(linear.evaluateExact(s))
+            else scorer.incumbentScore(s) ?: continue
             if (score < bestScore) {
                 bestScore = score
                 best = s
             }
         }
         val exhausted = !budget.capped
+        val reportedExact = bestScore.exact.takeIf { linear == null }
         return when {
-            best != null && exhausted -> MinimizeResult.Optimal(best, bestScore.value, exactObjective = bestScore.exact)
+            best != null && exhausted -> MinimizeResult.Optimal(best, bestScore.value, exactObjective = reportedExact)
             best != null -> MinimizeResult.BestFound(best, bestScore.value, TerminationReason.BudgetExhausted,
-                exactObjective = bestScore.exact)
+                exactObjective = reportedExact)
             // Feasible points exist, so the model is not refuted; none of them may be reported.
             exhausted && feasible -> MinimizeResult.Unknown(TerminationReason.SolutionsRejected)
             exhausted -> MinimizeResult.Infeasible()
