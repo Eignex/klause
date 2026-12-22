@@ -98,6 +98,7 @@ internal fun Factor.buildPropagatorProjection(preparation: FactorProjectionPrepa
         recordStride,
         cost,
         preparation?.mddIndex(this),
+        symbolHi,
     )
 
     is NValue -> nValuePropagator()

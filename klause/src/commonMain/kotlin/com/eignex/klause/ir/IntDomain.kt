@@ -198,6 +198,13 @@ internal fun IntDomain.floorOrNull(value: Long): Long? = when {
     else -> lower(value)
 }
 
+internal fun IntDomain.overlapsRange(lo: Long, hi: Long): Boolean {
+    if (lo > hi || hi < min || lo > max) return false
+    if (holeCount == 0L || lo <= min || hi >= max) return true
+    val first = ceilingOrNull(lo) ?: return false
+    return first <= hi
+}
+
 /**
  * A uniformly random value of the domain, never a hole.
  *

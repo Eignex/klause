@@ -18,15 +18,23 @@ internal class MddTransitionIndex(
     val bwdHead: Array<IntArray>,
     val bwdSrc: Array<IntArray>,
     val bwdSym: Array<LongArray>,
+    val bwdSymHi: Array<LongArray>?,
     val minSym: Long,
     val maxSym: Long,
 ) {
+    val hasIntervals: Boolean get() = bwdSymHi != null
+    val hasDenseAlphabet: Boolean
+        get() = minSym <= maxSym && (maxSym - minSym).toULong() < MAX_DENSE_SPAN.toULong()
+    val denseSpan: Int
+        get() = if (hasDenseAlphabet) (maxSym - minSym + 1L).toInt() else 0
+
     private class PreparedSymbols(val columns: Array<ExtensionalSupportIndex.Column>?)
 
     @Volatile
     private var preparedSymbols: PreparedSymbols? = null
 
     fun symbolSupports(transitions: LongArray, poll: () -> Unit): Array<ExtensionalSupportIndex.Column>? {
+        if (hasIntervals) return null
         preparedSymbols?.let { return it.columns }
         val columns = ArrayList<ExtensionalSupportIndex.Column>(fwdPtr.size)
         var remaining = ExtensionalSupportIndex.MAX_BYTES
@@ -49,12 +57,18 @@ internal class MddTransitionIndex(
     // Set by the first factor whose positions admit the whole alphabet. Written at most once with an immutable
     // value; a race under parallel search recomputes the same snapshot.
     var rootSnapshot: MddRootSnapshot? = null
+
     companion object {
+        // Dense survivor bitsets are bounded so wide interval labels or wide domains use sorted intervals instead.
+        const val MAX_DENSE_SPAN: Int = 1 shl 18
+
+        @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth")
         fun build(
             transitions: LongArray,
             layerStarts: IntArray,
             numStatesPerLayer: IntArray,
             recordStride: Int,
+            symbolHi: LongArray? = null,
         ): MddTransitionIndex {
             val n = numStatesPerLayer.size - 1
             val fwdHead = Array(n) { IntArray(0) }
@@ -62,6 +76,7 @@ internal class MddTransitionIndex(
             val bwdHead = Array(n) { IntArray(0) }
             val bwdSrc = Array(n) { IntArray(0) }
             val bwdSym = Array(n) { LongArray(0) }
+            val bwdSymHi = if (symbolHi != null) Array(n) { LongArray(0) } else null
             var minSym = Long.MAX_VALUE
             var maxSym = Long.MIN_VALUE
             for (i in 0 until n) {
@@ -84,20 +99,23 @@ internal class MddTransitionIndex(
                 val fPtr = IntArray(fHead[numI])
                 val bSrc = IntArray(bHead[numN])
                 val bSym = LongArray(bHead[numN])
+                val bHi = if (symbolHi != null) LongArray(bHead[numN]) else null
                 val fCur = fHead.copyOf()
                 val bCur = bHead.copyOf()
                 p = start
                 while (p < end) {
                     val src = transitions[p].toInt()
-                    val sym = transitions[p + 1]
+                    val symLo = transitions[p + 1]
+                    val symHi = symbolHi?.get(p / recordStride) ?: symLo
                     val dst = transitions[p + 2].toInt()
-                    if (sym < minSym) minSym = sym
-                    if (sym > maxSym) maxSym = sym
+                    if (symLo < minSym) minSym = symLo
+                    if (symHi > maxSym) maxSym = symHi
                     if (src in 0 until numI) fPtr[fCur[src]++] = p
                     if (dst in 0 until numN) {
                         val slot = bCur[dst]++
                         bSrc[slot] = src
-                        bSym[slot] = sym
+                        bSym[slot] = symLo
+                        if (bHi != null) bHi[slot] = symHi
                     }
                     p += recordStride
                 }
@@ -106,12 +124,13 @@ internal class MddTransitionIndex(
                 bwdHead[i] = bHead
                 bwdSrc[i] = bSrc
                 bwdSym[i] = bSym
+                if (bwdSymHi != null && bHi != null) bwdSymHi[i] = bHi
             }
             if (minSym > maxSym) {
                 minSym = 0L
                 maxSym = -1L
             }
-            return MddTransitionIndex(fwdHead, fwdPtr, bwdHead, bwdSrc, bwdSym, minSym, maxSym)
+            return MddTransitionIndex(fwdHead, fwdPtr, bwdHead, bwdSrc, bwdSym, bwdSymHi, minSym, maxSym)
         }
     }
 }

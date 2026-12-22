@@ -3,13 +3,24 @@ package com.eignex.klause.factor.table
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.selector.Vsids
+import com.eignex.klause.formats.flatzinc.parseFlatZinc
+import com.eignex.klause.formats.json.ProblemJson
 import com.eignex.klause.ir.FactorReduction
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.StreamingKeySink
+import com.eignex.klause.localsearch.LocalSearchParams
+import com.eignex.klause.localsearch.LocalSearchSolver
+import com.eignex.klause.propagation.Assumptions
+import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.propagation.reasonOf
+import com.eignex.klause.propagation.restrictIntToSurvivors
+import com.eignex.klause.solver.SolveResult
+import com.eignex.klause.solver.solveSample
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class MddTest {
@@ -68,5 +79,177 @@ class MddTest {
         val reduced = r.replacement.single() as Mdd
         assertTrue(reduced.numStatesPerLayer.sum() < mdd().numStatesPerLayer.sum())
         assertEquals(setOf(listOf(1, 2)), enumerate(reduced, d0, d1))
+    }
+
+    @Test
+    fun `interval labeled diagram should accept wide ranges and prune outside intervals`() {
+        val diagram = Mdd(
+            seq = intArrayOf(0, 1),
+            numStatesPerLayer = intArrayOf(1, 2, 1),
+            layerStarts = intArrayOf(0, 6, 12),
+            transitions = longArrayOf(
+                0, -2147483648L, 0,
+                0, 100L, 1,
+                0, 10L, 0,
+                1, 20L, 0,
+            ),
+            initial = 0,
+            accepting = intArrayOf(0),
+            recordStride = 3,
+            symbolHi = longArrayOf(2147483647L, 200L, 10L, 20L),
+        )
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = 2,
+            intDomains = arrayOf(IntDomain(0, 0), IntDomain(0, 30)),
+            factors = arrayOf(diagram),
+        )
+        val result = assertIs<SolveResult.Sat>(BacktrackSolver.source(problem).solveSample())
+        assertEquals(0L, result.assignment.intValue(0))
+        assertEquals(10L, result.assignment.intValue(1))
+
+        val decoded = ProblemJson.default.decodeFromString(ProblemJson.default.encodeToString(problem))
+        val roundTripped = assertIs<SolveResult.Sat>(BacktrackSolver.source(decoded).solveSample())
+        assertEquals(0L, roundTripped.assignment.intValue(0))
+        assertEquals(10L, roundTripped.assignment.intValue(1))
+
+        val streamed = mutableListOf<Long>()
+        val materialized = mutableListOf<Long>()
+        diagram.writeStructuralKey(StreamingKeySink { streamed.add(it) })
+        diagram.structuralKey().writeTo { materialized.add(it) }
+        assertEquals(materialized, streamed)
+    }
+
+    @Test
+    fun `interval labeled diagram should prune gaps and refute conflicting wide domains under CDCL and local search`() {
+        val diagram = Mdd(
+            seq = intArrayOf(0, 1),
+            numStatesPerLayer = intArrayOf(1, 1, 1),
+            layerStarts = intArrayOf(0, 6, 9),
+            transitions = longArrayOf(
+                0, -2147483648L, 0,
+                0, 1L, 0,
+                0, 5L, 0,
+            ),
+            initial = 0,
+            accepting = intArrayOf(0),
+            recordStride = 3,
+            symbolHi = longArrayOf(-1L, 2147483647L, 5L),
+        )
+        val unsat = Problem(
+            numBoolVars = 0,
+            numIntVars = 2,
+            intDomains = arrayOf(IntDomain(0, 0), IntDomain(5, 5)),
+            factors = arrayOf(diagram),
+        )
+        assertIs<SolveResult.Unsat>(BacktrackSolver.source(unsat).solveSample())
+
+        val sat = Problem(
+            numBoolVars = 0,
+            numIntVars = 2,
+            intDomains = arrayOf(IntDomain(-2147483648L, 2147483647L), IntDomain(5, 5)),
+            factors = arrayOf(diagram),
+        )
+        val ls = assertIs<SolveResult.Sat>(
+            LocalSearchSolver(sat.bake()).solve(LocalSearchParams(maxFlips = 200L, randomSeed = 1L)),
+        )
+        assertTrue(ls.assignment.intValue(0) != 0L)
+        assertEquals(5L, ls.assignment.intValue(1))
+    }
+
+    @Test
+    fun `flatzinc mdd with full 32 bit range label should accept zero without expanding`() {
+        val inlineModel = """
+            var 0..0: x;
+            constraint fzn_mdd([x], 1, [1], 1, [1], [-2147483648..2147483647], [0]);
+            solve satisfy;
+        """.trimIndent()
+        val paramModel = """
+            array [1..1] of set of int: labels = [-2147483648..2147483647];
+            var 0..0: x;
+            constraint fzn_mdd([x], 1, [1], 1, [1], labels, [0]);
+            solve satisfy;
+        """.trimIndent()
+        for (source in listOf(inlineModel, paramModel)) {
+            val program = parseFlatZinc(source)
+            val mdd = program.problem.factors.filterIsInstance<Mdd>().single()
+            assertEquals(1, mdd.transitions.size / mdd.recordStride)
+            val sat = assertIs<SolveResult.Sat>(BacktrackSolver.source(program.problem).solveSample())
+            assertEquals(0L, sat.assignment.intValue(program.intVarsByName.getValue("x")))
+        }
+    }
+
+    @Test
+    fun `interval labeled diagram enumeration and cost bounds should match exact solutions under learning`() {
+        // Accepts (x, y) where (x in 1..3 && y in 4..5, cost 3) or (x in 5..6 && y in 1..2, cost 7).
+        val costMdd = Mdd(
+            seq = intArrayOf(0, 1),
+            numStatesPerLayer = intArrayOf(1, 2, 1),
+            layerStarts = intArrayOf(0, 8, 16),
+            transitions = longArrayOf(
+                0, 1L, 0, 1L,
+                0, 5L, 1, 3L,
+                0, 4L, 0, 2L,
+                1, 1L, 0, 4L,
+            ),
+            initial = 0,
+            accepting = intArrayOf(0),
+            recordStride = 4,
+            cost = 2,
+            symbolHi = longArrayOf(3L, 6L, 5L, 2L),
+        )
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = 3,
+            intDomains = arrayOf(IntDomain(0, 7), IntDomain(0, 6), IntDomain(0, 10)),
+            factors = arrayOf(costMdd),
+        )
+        val params = BacktrackParams(randomSeed = 1L, variableSelector = Vsids(), maxLearnedClauses = 1_000)
+        val solutions = BacktrackSolver(problem.bake()).enumerate(params)
+            .map { Triple(it.intValue(0), it.intValue(1), it.intValue(2)) }
+            .toSet()
+        val expected = buildSet {
+            for (x in 1L..3L) for (y in 4L..5L) add(Triple(x, y, 3L))
+            for (x in 5L..6L) for (y in 1L..2L) add(Triple(x, y, 7L))
+        }
+        assertEquals(expected, solutions)
+    }
+
+    @Test
+    fun `interval mdd explanation should cite excluded values from an unexplained survivor restriction`() {
+        // Accepts (x in 1..2, y = 1) or (x in {0, 3}, y = 0).
+        val diagram = Mdd(
+            seq = intArrayOf(0, 1),
+            numStatesPerLayer = intArrayOf(1, 2, 1),
+            layerStarts = intArrayOf(0, 9, 15),
+            transitions = longArrayOf(
+                0, 1L, 0,
+                0, 0L, 1,
+                0, 3L, 1,
+                0, 1L, 0,
+                1, 0L, 0,
+            ),
+            initial = 0,
+            accepting = intArrayOf(0),
+            recordStride = 3,
+            symbolHi = longArrayOf(2L, 0L, 3L, 1L, 0L),
+        )
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = 2,
+            intDomains = arrayOf(IntDomain(0, 3), IntDomain(0, 1)),
+            factors = arrayOf(diagram),
+        )
+        val state = PropagationState(problem, Assumptions.None)
+        assertTrue(state.runToFixpoint(allFactors = true) == null)
+        assertEquals(1L, state.intDomains[1].max)
+        state.undoLogging = true
+        state.levelToDecisionVar.add(0)
+        state.currentLevel = 1
+        assertTrue(state.restrictIntToSurvivors(0, longArrayOf(0L, 3L), antecedents = null))
+        assertTrue(state.runToFixpoint(allFactors = false) == null)
+        assertEquals(0L, state.intDomains[1].max)
+        val reason = state.reasonOf(state.intMaxAntecedents[1])
+        assertEquals(2, reason?.size)
     }
 }

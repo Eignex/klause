@@ -12,9 +12,9 @@ internal fun FlatZincCompiler.evaluateParam(e: FznExpr, declaredType: FznType): 
 
     is FznExpr.FloatLit -> ParamValue.Float(e.value)
 
-    is FznExpr.IntSetLit -> ParamValue.IntSet(e.values)
+    is FznExpr.IntSetLit -> ParamValue.IntSet(FlatZincIntSet.ofValues(e.values))
 
-    is FznExpr.IntRangeLit -> ParamValue.IntSet((e.lo..e.hi).toList().toLongArray())
+    is FznExpr.IntRangeLit -> ParamValue.IntSet(FlatZincIntSet.range(e.lo, e.hi))
 
     is FznExpr.ArrayLit -> {
         val elem = (declaredType as? FznType.Array)?.element ?: FznType.IntAny
@@ -57,7 +57,7 @@ internal fun FlatZincCompiler.compileParamArray(name: String, elem: FznType, lit
 
         is FznType.SetOfInt -> FlatZincArray.IntSetParam(
             name,
-            lit.elements.map { resolveSetLiteral(it) },
+            lit.elements.map { resolveCompactSet(it) },
         )
 
         is FznType.Array -> unsupportedHere("nested arrays not supported")

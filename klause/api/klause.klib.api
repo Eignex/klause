@@ -2330,18 +2330,18 @@ sealed interface com.eignex.klause.formats.flatzinc/FlatZincArray { // com.eigne
     }
 
     final class IntSetParam : com.eignex.klause.formats.flatzinc/FlatZincArray { // com.eignex.klause.formats.flatzinc/FlatZincArray.IntSetParam|null[0]
-        constructor <init>(kotlin/String, kotlin.collections/List<kotlin/IntArray>) // com.eignex.klause.formats.flatzinc/FlatZincArray.IntSetParam.<init>|<init>(kotlin.String;kotlin.collections.List<kotlin.IntArray>){}[0]
+        constructor <init>(kotlin/String, kotlin.collections/List<com.eignex.klause.formats.flatzinc/FlatZincIntSet>) // com.eignex.klause.formats.flatzinc/FlatZincArray.IntSetParam.<init>|<init>(kotlin.String;kotlin.collections.List<com.eignex.klause.formats.flatzinc.FlatZincIntSet>){}[0]
 
         final val length // com.eignex.klause.formats.flatzinc/FlatZincArray.IntSetParam.length|{}length[0]
             final fun <get-length>(): kotlin/Int // com.eignex.klause.formats.flatzinc/FlatZincArray.IntSetParam.length.<get-length>|<get-length>(){}[0]
         final val name // com.eignex.klause.formats.flatzinc/FlatZincArray.IntSetParam.name|{}name[0]
             final fun <get-name>(): kotlin/String // com.eignex.klause.formats.flatzinc/FlatZincArray.IntSetParam.name.<get-name>|<get-name>(){}[0]
         final val values // com.eignex.klause.formats.flatzinc/FlatZincArray.IntSetParam.values|{}values[0]
-            final fun <get-values>(): kotlin.collections/List<kotlin/IntArray> // com.eignex.klause.formats.flatzinc/FlatZincArray.IntSetParam.values.<get-values>|<get-values>(){}[0]
+            final fun <get-values>(): kotlin.collections/List<com.eignex.klause.formats.flatzinc/FlatZincIntSet> // com.eignex.klause.formats.flatzinc/FlatZincArray.IntSetParam.values.<get-values>|<get-values>(){}[0]
 
         final fun component1(): kotlin/String // com.eignex.klause.formats.flatzinc/FlatZincArray.IntSetParam.component1|component1(){}[0]
-        final fun component2(): kotlin.collections/List<kotlin/IntArray> // com.eignex.klause.formats.flatzinc/FlatZincArray.IntSetParam.component2|component2(){}[0]
-        final fun copy(kotlin/String = ..., kotlin.collections/List<kotlin/IntArray> = ...): com.eignex.klause.formats.flatzinc/FlatZincArray.IntSetParam // com.eignex.klause.formats.flatzinc/FlatZincArray.IntSetParam.copy|copy(kotlin.String;kotlin.collections.List<kotlin.IntArray>){}[0]
+        final fun component2(): kotlin.collections/List<com.eignex.klause.formats.flatzinc/FlatZincIntSet> // com.eignex.klause.formats.flatzinc/FlatZincArray.IntSetParam.component2|component2(){}[0]
+        final fun copy(kotlin/String = ..., kotlin.collections/List<com.eignex.klause.formats.flatzinc/FlatZincIntSet> = ...): com.eignex.klause.formats.flatzinc/FlatZincArray.IntSetParam // com.eignex.klause.formats.flatzinc/FlatZincArray.IntSetParam.copy|copy(kotlin.String;kotlin.collections.List<com.eignex.klause.formats.flatzinc.FlatZincIntSet>){}[0]
         final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.formats.flatzinc/FlatZincArray.IntSetParam.equals|equals(kotlin.Any?){}[0]
         final fun hashCode(): kotlin/Int // com.eignex.klause.formats.flatzinc/FlatZincArray.IntSetParam.hashCode|hashCode(){}[0]
         final fun toString(): kotlin/String // com.eignex.klause.formats.flatzinc/FlatZincArray.IntSetParam.toString|toString(){}[0]
@@ -8372,7 +8372,7 @@ final class com.eignex.klause.factor.table/Element : com.eignex.klause.ir/Factor
 }
 
 final class com.eignex.klause.factor.table/Mdd : com.eignex.klause.ir/Factor { // com.eignex.klause.factor.table/Mdd|null[0]
-    constructor <init>(kotlin/IntArray, kotlin/IntArray, kotlin/IntArray, kotlin/LongArray, kotlin/Int, kotlin/IntArray, kotlin/Int, kotlin/Int = ...) // com.eignex.klause.factor.table/Mdd.<init>|<init>(kotlin.IntArray;kotlin.IntArray;kotlin.IntArray;kotlin.LongArray;kotlin.Int;kotlin.IntArray;kotlin.Int;kotlin.Int){}[0]
+    constructor <init>(kotlin/IntArray, kotlin/IntArray, kotlin/IntArray, kotlin/LongArray, kotlin/Int, kotlin/IntArray, kotlin/Int, kotlin/Int = ..., kotlin/LongArray? = ...) // com.eignex.klause.factor.table/Mdd.<init>|<init>(kotlin.IntArray;kotlin.IntArray;kotlin.IntArray;kotlin.LongArray;kotlin.Int;kotlin.IntArray;kotlin.Int;kotlin.Int;kotlin.LongArray?){}[0]
 
     final val accepting // com.eignex.klause.factor.table/Mdd.accepting|{}accepting[0]
         final fun <get-accepting>(): kotlin/IntArray // com.eignex.klause.factor.table/Mdd.accepting.<get-accepting>|<get-accepting>(){}[0]
@@ -8390,6 +8390,8 @@ final class com.eignex.klause.factor.table/Mdd : com.eignex.klause.ir/Factor { /
         final fun <get-seq>(): kotlin/IntArray // com.eignex.klause.factor.table/Mdd.seq.<get-seq>|<get-seq>(){}[0]
     final val structuralKeyWeight // com.eignex.klause.factor.table/Mdd.structuralKeyWeight|{}structuralKeyWeight[0]
         final fun <get-structuralKeyWeight>(): kotlin/Int // com.eignex.klause.factor.table/Mdd.structuralKeyWeight.<get-structuralKeyWeight>|<get-structuralKeyWeight>(){}[0]
+    final val symbolHi // com.eignex.klause.factor.table/Mdd.symbolHi|{}symbolHi[0]
+        final fun <get-symbolHi>(): kotlin/LongArray? // com.eignex.klause.factor.table/Mdd.symbolHi.<get-symbolHi>|<get-symbolHi>(){}[0]
     final val transitions // com.eignex.klause.factor.table/Mdd.transitions|{}transitions[0]
         final fun <get-transitions>(): kotlin/LongArray // com.eignex.klause.factor.table/Mdd.transitions.<get-transitions>|<get-transitions>(){}[0]
     final val variables // com.eignex.klause.factor.table/Mdd.variables|{}variables[0]
@@ -8397,7 +8399,7 @@ final class com.eignex.klause.factor.table/Mdd : com.eignex.klause.ir/Factor { /
 
     final fun remap(com.eignex.klause.ir/VarRemap): com.eignex.klause.ir/Factor // com.eignex.klause.factor.table/Mdd.remap|remap(com.eignex.klause.ir.VarRemap){}[0]
     final fun remapStructuralHash(com.eignex.klause.ir/VarRemap): kotlin/Int // com.eignex.klause.factor.table/Mdd.remapStructuralHash|remapStructuralHash(com.eignex.klause.ir.VarRemap){}[0]
-    final fun remapValues(kotlin/Function1<kotlin/Long, kotlin/Long>): com.eignex.klause.ir/Factor // com.eignex.klause.factor.table/Mdd.remapValues|remapValues(kotlin.Function1<kotlin.Long,kotlin.Long>){}[0]
+    final fun remapValues(kotlin/Function1<kotlin/Long, kotlin/Long>): com.eignex.klause.ir/Factor? // com.eignex.klause.factor.table/Mdd.remapValues|remapValues(kotlin.Function1<kotlin.Long,kotlin.Long>){}[0]
     final fun structuralKey(): com.eignex.klause.ir/StructuralKey // com.eignex.klause.factor.table/Mdd.structuralKey|structuralKey(){}[0]
     final fun structuralReduce(kotlin/Array<com.eignex.klause.ir/IntDomain>): com.eignex.klause.ir/FactorReduction // com.eignex.klause.factor.table/Mdd.structuralReduce|structuralReduce(kotlin.Array<com.eignex.klause.ir.IntDomain>){}[0]
 }
@@ -8526,6 +8528,30 @@ final class com.eignex.klause.formats.dimacs/WeightedCnfClause { // com.eignex.k
     final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.formats.dimacs/WeightedCnfClause.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // com.eignex.klause.formats.dimacs/WeightedCnfClause.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // com.eignex.klause.formats.dimacs/WeightedCnfClause.toString|toString(){}[0]
+}
+
+final class com.eignex.klause.formats.flatzinc/FlatZincIntSet { // com.eignex.klause.formats.flatzinc/FlatZincIntSet|null[0]
+    final val ends // com.eignex.klause.formats.flatzinc/FlatZincIntSet.ends|{}ends[0]
+        final fun <get-ends>(): kotlin/LongArray // com.eignex.klause.formats.flatzinc/FlatZincIntSet.ends.<get-ends>|<get-ends>(){}[0]
+    final val intervalCount // com.eignex.klause.formats.flatzinc/FlatZincIntSet.intervalCount|{}intervalCount[0]
+        final fun <get-intervalCount>(): kotlin/Int // com.eignex.klause.formats.flatzinc/FlatZincIntSet.intervalCount.<get-intervalCount>|<get-intervalCount>(){}[0]
+    final val isEmpty // com.eignex.klause.formats.flatzinc/FlatZincIntSet.isEmpty|{}isEmpty[0]
+        final fun <get-isEmpty>(): kotlin/Boolean // com.eignex.klause.formats.flatzinc/FlatZincIntSet.isEmpty.<get-isEmpty>|<get-isEmpty>(){}[0]
+    final val starts // com.eignex.klause.formats.flatzinc/FlatZincIntSet.starts|{}starts[0]
+        final fun <get-starts>(): kotlin/LongArray // com.eignex.klause.formats.flatzinc/FlatZincIntSet.starts.<get-starts>|<get-starts>(){}[0]
+
+    final fun contains(kotlin/Long): kotlin/Boolean // com.eignex.klause.formats.flatzinc/FlatZincIntSet.contains|contains(kotlin.Long){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.formats.flatzinc/FlatZincIntSet.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.eignex.klause.formats.flatzinc/FlatZincIntSet.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.eignex.klause.formats.flatzinc/FlatZincIntSet.toString|toString(){}[0]
+
+    final object Companion { // com.eignex.klause.formats.flatzinc/FlatZincIntSet.Companion|null[0]
+        final val EMPTY // com.eignex.klause.formats.flatzinc/FlatZincIntSet.Companion.EMPTY|{}EMPTY[0]
+            final fun <get-EMPTY>(): com.eignex.klause.formats.flatzinc/FlatZincIntSet // com.eignex.klause.formats.flatzinc/FlatZincIntSet.Companion.EMPTY.<get-EMPTY>|<get-EMPTY>(){}[0]
+
+        final fun ofValues(kotlin/LongArray): com.eignex.klause.formats.flatzinc/FlatZincIntSet // com.eignex.klause.formats.flatzinc/FlatZincIntSet.Companion.ofValues|ofValues(kotlin.LongArray){}[0]
+        final fun range(kotlin/Long, kotlin/Long): com.eignex.klause.formats.flatzinc/FlatZincIntSet // com.eignex.klause.formats.flatzinc/FlatZincIntSet.Companion.range|range(kotlin.Long;kotlin.Long){}[0]
+    }
 }
 
 final class com.eignex.klause.formats.flatzinc/FlatZincProgram { // com.eignex.klause.formats.flatzinc/FlatZincProgram|null[0]

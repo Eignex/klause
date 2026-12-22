@@ -6,6 +6,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.lowering.FloatCoordinate
 import com.eignex.klause.lowering.FloatRepresentation
 import com.eignex.klause.lowering.SetLayout
+import com.eignex.util.collections.LongArrayList
 
 /** Compiled FlatZinc model plus metadata used by solution writing and search configuration. */
 @Suppress("LongParameterList", "TooManyFunctions")
@@ -138,8 +139,8 @@ sealed interface FlatZincArray {
     /** Parameter array of set-of-int constants. */
     data class IntSetParam(
         override val name: String,
-        /** Constant set values, each sorted. */
-        val values: List<IntArray>,
+        /** Constant set values, stored as sorted disjoint intervals. */
+        val values: List<FlatZincIntSet>,
     ) : FlatZincArray {
         override val length: Int get() = values.size
     }
@@ -176,6 +177,119 @@ sealed interface FlatZincArray {
         val layouts: List<SetVarLayout>,
     ) : FlatZincArray {
         override val length: Int get() = layouts.size
+    }
+}
+
+/**
+ * Compact sorted, disjoint inclusive integer intervals for a FlatZinc `set of int` constant.
+ */
+class FlatZincIntSet internal constructor(
+    /** Inclusive interval lower bounds, strictly increasing. */
+    val starts: LongArray,
+    /** Inclusive interval upper bounds, aligned with [starts]. */
+    val ends: LongArray,
+) {
+    /** Number of disjoint intervals. */
+    val intervalCount: Int get() = starts.size
+
+    /** True when the set contains no integers. */
+    val isEmpty: Boolean get() = starts.isEmpty()
+
+    /** True iff [value] belongs to one of the intervals. */
+    operator fun contains(value: Long): Boolean {
+        var lo = 0
+        var hi = starts.size - 1
+        while (lo <= hi) {
+            val mid = (lo + hi) ushr 1
+            when {
+                value < starts[mid] -> hi = mid - 1
+                value > ends[mid] -> lo = mid + 1
+                else -> return true
+            }
+        }
+        return false
+    }
+
+    internal fun sizeOrNull(limit: Long = Int.MAX_VALUE.toLong()): Long? {
+        var total = 0L
+        for (i in starts.indices) {
+            val widthU = (ends[i] - starts[i]).toULong()
+            if (widthU >= limit.toULong()) return null
+            val count = widthU.toLong() + 1L
+            if (count > limit - total) return null
+            total += count
+        }
+        return total
+    }
+
+    internal fun toLongArrayOrNull(limit: Long = Int.MAX_VALUE.toLong()): LongArray? {
+        val total = sizeOrNull(limit)?.toInt() ?: return null
+        val out = LongArray(total)
+        var pos = 0
+        for (i in starts.indices) {
+            var v = starts[i]
+            val end = ends[i]
+            while (true) {
+                out[pos++] = v
+                if (v == end) break
+                v++
+            }
+        }
+        return out
+    }
+
+    internal fun render(): String {
+        if (isEmpty) return "{}"
+        if (starts.size == 1 && starts[0] < ends[0]) return "${starts[0]}..${ends[0]}"
+        val small = toLongArrayOrNull(RENDER_ENUMERATION_LIMIT)
+        if (small != null) return small.joinToString(", ", "{", "}")
+        return starts.indices.joinToString(" union ") { i ->
+            if (starts[i] == ends[i]) "{${starts[i]}}" else "${starts[i]}..${ends[i]}"
+        }
+    }
+
+    override fun equals(other: Any?): Boolean =
+        other is FlatZincIntSet && starts.contentEquals(other.starts) && ends.contentEquals(other.ends)
+
+    override fun hashCode(): Int = 31 * starts.contentHashCode() + ends.contentHashCode()
+
+    override fun toString(): String = render()
+
+    /** Constructors for compact FlatZinc integer sets. */
+    companion object {
+        private const val RENDER_ENUMERATION_LIMIT: Long = 1024L
+
+        /** The empty set. */
+        val EMPTY: FlatZincIntSet = FlatZincIntSet(LongArray(0), LongArray(0))
+
+        /** Construct the contiguous range `[lo, hi]`, or [EMPTY] when `lo > hi`. */
+        fun range(lo: Long, hi: Long): FlatZincIntSet =
+            if (lo > hi) EMPTY else FlatZincIntSet(longArrayOf(lo), longArrayOf(hi))
+
+        /** Construct a compact interval set from explicit [values]. */
+        fun ofValues(values: LongArray): FlatZincIntSet {
+            if (values.isEmpty()) return EMPTY
+            val sorted = values.copyOf().also { it.sort() }
+            val starts = LongArrayList()
+            val ends = LongArrayList()
+            var lo = sorted[0]
+            var hi = lo
+            for (i in 1 until sorted.size) {
+                val v = sorted[i]
+                if (v == hi) continue
+                if (hi != Long.MAX_VALUE && v == hi + 1L) {
+                    hi = v
+                } else {
+                    starts.add(lo)
+                    ends.add(hi)
+                    lo = v
+                    hi = v
+                }
+            }
+            starts.add(lo)
+            ends.add(hi)
+            return FlatZincIntSet(starts.toLongArray(), ends.toLongArray())
+        }
     }
 }
 

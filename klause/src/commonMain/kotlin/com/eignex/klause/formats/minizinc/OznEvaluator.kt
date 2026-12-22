@@ -13,14 +13,16 @@ internal class OznEvaluator(items: List<OznItem>) {
 
     private val output: OznItem.Output? = items.filterIsInstance<OznItem.Output>().singleOrNull()
 
-    fun render(bindings: Map<String, OznValue>): String = try {
-        renderValues(bindings)
+    fun render(bindings: Map<String, OznValue>): String = render(bindings::get)
+
+    fun render(resolveBinding: (String) -> OznValue?): String = try {
+        renderValues(resolveBinding)
     } catch (e: CheckedLongOverflowException) {
         throw OznParseException("integer overflow in .ozn output: ${e.message}", e)
     }
 
-    private fun renderValues(bindings: Map<String, OznValue>): String {
-        val ctx = Context(bindings, HashMap())
+    private fun renderValues(resolveBinding: (String) -> OznValue?): String {
+        val ctx = Context(resolveBinding, HashMap())
         val sb = StringBuilder()
         if (output == null) {
             for ((name, decl) in decls) {
@@ -37,11 +39,11 @@ internal class OznEvaluator(items: List<OznItem>) {
         return sb.toString()
     }
 
-    private class Context(val bindings: Map<String, OznValue>, val locals: HashMap<String, OznValue>)
+    private class Context(val bindings: (String) -> OznValue?, val locals: HashMap<String, OznValue>)
 
     private fun resolveDecl(decl: OznItem.VarDecl, ctx: Context): OznValue? {
         decl.initializer?.let { return eval(it, ctx) }
-        return ctx.bindings[decl.name]
+        return ctx.bindings(decl.name)
     }
 
     private fun resolveIdent(name: String, ctx: Context): OznValue {
@@ -52,7 +54,7 @@ internal class OznEvaluator(items: List<OznItem>) {
                 ctx,
             ) ?: error("decl `$name` has no value (no initializer, not in bindings)")
         }
-        ctx.bindings[name]?.let { return it }
+        ctx.bindings(name)?.let { return it }
         throw OznParseException("unresolved identifier `$name`")
     }
 

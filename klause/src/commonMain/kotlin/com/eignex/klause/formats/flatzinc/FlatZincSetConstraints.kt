@@ -44,16 +44,15 @@ private fun FlatZincCompiler.materialisePinnedSetLayout(name: String, members: I
     return layout
 }
 
-internal fun FlatZincCompiler.resolveSetLiteral(e: FznExpr): IntArray = when (e) {
-    is FznExpr.IntSetLit -> universeElements(FznType.IntSet(e.values), "<literal>")
+internal fun FlatZincCompiler.resolveCompactSet(e: FznExpr): FlatZincIntSet = when (e) {
+    is FznExpr.IntSetLit -> FlatZincIntSet.ofValues(e.values)
 
-    is FznExpr.IntRangeLit -> if (e.lo > e.hi) IntArray(0) else
-        universeElements(FznType.IntRange(e.lo, e.hi), "<literal>")
+    is FznExpr.IntRangeLit -> FlatZincIntSet.range(e.lo, e.hi)
 
     is FznExpr.Ident -> {
         val pv = params[e.name] ?: failHere("undefined set parameter `${e.name}`")
         when (pv) {
-            is FlatZincCompiler.ParamValue.IntSet -> universeElements(FznType.IntSet(pv.values), e.name)
+            is FlatZincCompiler.ParamValue.IntSet -> pv.set
             else -> failHere("`${e.name}` is not a set parameter")
         }
     }
@@ -65,6 +64,25 @@ internal fun FlatZincCompiler.resolveSetLiteral(e: FznExpr): IntArray = when (e)
     }
 
     else -> failHere("expected a set literal, got ${e::class.simpleName}")
+}
+
+internal fun FlatZincCompiler.materializeSetElements(set: FlatZincIntSet, ownerName: String): IntArray {
+    if (set.isEmpty) return IntArray(0)
+    for (i in 0 until set.intervalCount) {
+        if (set.starts[i] !in Int.MIN_VALUE.toLong()..Int.MAX_VALUE.toLong() ||
+            set.ends[i] !in Int.MIN_VALUE.toLong()..Int.MAX_VALUE.toLong()
+        ) {
+            failHere("set `$ownerName` universe must fit in 32-bit integers")
+        }
+    }
+    val values = set.toLongArrayOrNull()
+        ?: failHere("set `$ownerName` universe is too large")
+    return IntArray(values.size) { values[it].toInt() }
+}
+
+internal fun FlatZincCompiler.resolveSetLiteral(e: FznExpr): IntArray {
+    val owner = if (e is FznExpr.Ident) e.name else "<literal>"
+    return materializeSetElements(resolveCompactSet(e), owner)
 }
 
 internal fun FlatZincCompiler.emitSetIn(c: FznConstraint, reified: Boolean) {

@@ -71,7 +71,7 @@ class FactorProjectionPreparationTest {
             intArrayOf(0),
             3,
         )
-        val renamed = original.remapValues { it + 1 }.remap(VarRemap(intArrayOf(), intArrayOf(1)))
+        val renamed = requireNotNull(original.remapValues { it + 1 }).remap(VarRemap(intArrayOf(), intArrayOf(1)))
         val problem = Problem(0, 2, Array(2) { IntDomain(0, 1) }, arrayOf<Factor>(original, renamed))
 
         val session = PropagationSession(problem)

@@ -252,9 +252,7 @@ private fun renderArray(program: FlatZincProgram, sample: FlatZincValues, name: 
 
         is FlatZincArray.FloatParam -> arr.values.joinTo(sb, ", ") { it.toString() }
 
-        is FlatZincArray.IntSetParam -> arr.values.joinTo(sb, ", ") { row ->
-            row.joinToString(", ", "{", "}") { it.toString() }
-        }
+        is FlatZincArray.IntSetParam -> arr.values.joinTo(sb, ", ") { it.render() }
 
         is FlatZincArray.SetVars -> {
             for ((i, layout) in arr.layouts.withIndex()) {

@@ -1,6 +1,7 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.overlapsRange
 import com.eignex.klause.util.SharingMemoryObservation
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
@@ -154,6 +155,33 @@ internal class BoundHistory private constructor(
         if (rootHoleHist[v]?.contains(k) == true) return 0
         val slot = holeHistIndex[v]?.getOrDefault(k, -1) ?: -1
         return if (slot >= 0) requireNotNull(holeHistPos[v])[slot] else survivorRestrictionFor(v, k)?.position ?: -1
+    }
+
+    fun hasHoleCarvedAfter(v: Int, lo: Long, hi: Long, atTrail: Int): Boolean {
+        val vals = holeHistVal[v]
+        val poss = holeHistPos[v]
+        if (vals != null && poss != null) {
+            for (i in 0 until vals.size) {
+                if (poss[i] > atTrail && vals[i] in lo..hi) return true
+            }
+        }
+        var history = latestSurvivorRestriction(v)
+        while (history != null) {
+            if (history.position > atTrail && history.before.overlapsRange(lo, hi)) return true
+            history = history.previous
+        }
+        return false
+    }
+
+    inline fun forEachHoleCarvedAtMost(v: Int, lo: Long, hi: Long, atTrail: Int, action: (Long) -> Unit) {
+        val vals = holeHistVal[v] ?: return
+        val poss = holeHistPos[v] ?: return
+        for (i in 0 until vals.size) {
+            if (poss[i] <= atTrail) {
+                val value = vals[i]
+                if (value in lo..hi) action(value)
+            }
+        }
     }
 
     // 0 when no search-time carve is on record: the hole predates the search and is a root fact.
