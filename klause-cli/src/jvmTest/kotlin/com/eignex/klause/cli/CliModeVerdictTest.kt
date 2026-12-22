@@ -283,15 +283,16 @@ class CliModeVerdictTest {
     }
 
     @Test
-    fun `incomplete engines should not refute a product that needs its operand slack`() {
-        val source = "var 1..1: i; var float: x; var 100.0..100.0: y; var 100.000004..200.0: z; " +
-            "constraint int2float(i,x); constraint float_times(x,y,z); solve satisfy;"
+    fun `incomplete engines should withhold a refutation drawn from nominal product operands`() {
+        val source = "var 1..1: a; var 1..1: b; var 1..1: i; var float: x; var 100.0..100.0: y; " +
+            "var 0.0..400.0: z; constraint int_ne(a,b); constraint int2float(i,x); " +
+            "constraint float_times(x,y,z); solve satisfy;"
 
         val outputs = listOf("localsearch", "alns").associateWith {
             solveFlatZinc(source, "-e", it, "--param", "node-limit=64")
         }
 
-        assertTrue(outputs.values.none { "=====UNSATISFIABLE=====" in it.lines() }, "$outputs")
+        assertTrue(outputs.values.all { "=====UNKNOWN=====" in it.lines() }, "$outputs")
     }
 
     @Test
