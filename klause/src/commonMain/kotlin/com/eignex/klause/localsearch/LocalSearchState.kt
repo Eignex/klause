@@ -134,6 +134,9 @@ class LocalSearchState private constructor(
     internal val realDefinitions: RealLinearDefinitions? =
         RealLinearDefinitions.detect(problem, projection, factors)
 
+    // The factor whose maintained definition computes real column `r`, or -1 when the walk moves it.
+    internal fun realDefiningFactor(r: Int): Int = realDefinitions?.definingFactor(r) ?: -1
+
     internal var phaseTimer: LocalSearchPhaseTimer? = null
     internal var inspectionWork: WorkMeter? = null
     internal var chargeFactorRefreshes: Boolean = false
@@ -251,7 +254,7 @@ class LocalSearchState private constructor(
             if (assignment.boolValue(id) != value) assignment.flipBool(id)
         }
         assumptions.forEachInt { id, value -> assignment.setInt(id, value) }
-        for (r in 0 until problem.numRealVars) assignment.setReal(r, startingReal(r))
+        for (r in 0 until problem.numRealVars) assignment.setReal(r, restartingReal(r))
         resetStepCounters()
     }
 
@@ -296,7 +299,7 @@ class LocalSearchState private constructor(
         }
         val carriedReals = carried && checkNotNull(sample).numRealVars == problem.numRealVars
         for (r in 0 until problem.numRealVars) {
-            assignment.setReal(r, if (carriedReals) checkNotNull(sample).approximateRealValue(r) else startingReal(r))
+            assignment.setReal(r, if (carriedReals) checkNotNull(sample).approximateRealValue(r) else restartingReal(r))
             if ((r + 1) % INITIALIZATION_BATCH == 0) yield(Unit)
         }
         // A fresh state has an empty activity epoch and configuration flags already set.
@@ -309,7 +312,28 @@ class LocalSearchState private constructor(
         }
     }
 
-    private fun startingReal(r: Int): Double = 0.0.coerceIn(problem.realLower[r], problem.realUpper[r])
+    internal fun startingReal(r: Int): Double = 0.0.coerceIn(problem.realLower[r], problem.realUpper[r])
+
+    // Only a walk that grades real coordinates itself needs varied ones, and any other walk keeps its random sequence.
+    private fun restartingReal(r: Int): Double =
+        if (scoredGuide == null || realDefiningFactor(r) >= 0) startingReal(r) else randomRealValue(r)
+
+    // Redraws real column `r` unless a definition computes it.
+    internal fun kickReal(r: Int) {
+        if (realDefiningFactor(r) < 0) assignment.setReal(r, randomRealValue(r))
+    }
+
+    // Uniform between finite bounds, and at a log-uniform distance into an open range, as open integer columns are.
+    private fun randomRealValue(r: Int): Double {
+        val lower = problem.realLower[r]
+        val upper = problem.realUpper[r]
+        val width = upper - lower
+        if (width.isFinite()) return (lower + rng.nextDouble() * width).coerceIn(lower, upper)
+        val near = startingReal(r)
+        val distance = rng.nextDouble() * (1L shl rng.nextInt(ANCHOR_BITS + 1))
+        val above = near == lower || (near != upper && rng.nextBoolean())
+        return (if (above) near + distance else near - distance).coerceIn(lower, upper)
+    }
 
     private fun realFactorIds(): IntArray {
         val ids = IntArrayList()

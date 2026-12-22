@@ -505,6 +505,11 @@ internal class LocalSearchEngine(
         if (objective is LinearObjective || objective is PreparedWeightedClauseObjective) null
         else ObjectiveScorer(objective)
 
+    // Whether this engine completes the candidates of a run itself. Only a caller's score grades continuous columns
+    // directly; any other run is declined unless its caller supplies a completion.
+    internal fun completesByDefault(scorer: ObjectiveScorer?): Boolean =
+        completion == null && scorer != null && problem.numRealVars > 0
+
     // The ratchet is a linear row, so a strategy that optimizes only through it would sit still at feasibility.
     private fun requireScoreDescent(objective: Objective) {
         if (scorerOf(objective) == null) return
@@ -548,7 +553,8 @@ internal class LocalSearchEngine(
         timing: LocalSearchPhaseTimer? = phaseTimer(params, sink),
     ): Sequence<MinimizeResult?> = sequence {
         sink.start()
-        if (!localSearchSupports(model, completion != null)) {
+        val scorer = scorerOf(objective)
+        if (!localSearchSupports(model, completion != null || completesByDefault(scorer))) {
             // Same soundness boundary as `solve`: an incumbent could violate factors local search cannot score.
             sink.stop()
             onFinished()
@@ -572,7 +578,6 @@ internal class LocalSearchEngine(
         // The gradient view reads defined variables off their definitions, so it agrees with the linear objective
         // only while per-move invariants hold them there, and presolve may have eliminated a definition it reads.
         // It only guides moves; every incumbent is valued by the linear objective.
-        val scorer = scorerOf(objective)
         val gradient = params.lsObjective?.takeIf {
             scorer == null && params.objectiveGuidance == ObjectiveGuidance.Functional && perMoveInvariants &&
                 definitionalSweep != null

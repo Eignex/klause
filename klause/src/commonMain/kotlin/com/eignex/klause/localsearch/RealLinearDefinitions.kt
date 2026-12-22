@@ -8,6 +8,7 @@ import com.eignex.util.collections.IntArrayList
 // mixed-objective auxiliaries) track their defining row automatically across probes and committed moves.
 internal class RealLinearDefinitions private constructor(
     private val definedRealForFactor: IntArray,
+    private val factorForReal: IntArray,
     private val readsBoolArr: BooleanArray,
     private val readsIntArr: BooleanArray,
     private val readsRealArr: BooleanArray,
@@ -16,6 +17,9 @@ internal class RealLinearDefinitions private constructor(
     fun readsInt(v: Int): Boolean = readsIntArr[v]
     fun readsReal(r: Int): Boolean = readsRealArr[r]
     fun isDefiningFactor(fid: Int): Boolean = definedRealForFactor[fid] >= 0
+
+    // The factor whose row fixes `r`, or -1.
+    fun definingFactor(r: Int): Int = factorForReal[r]
 
     fun forEachAffected(
         state: LocalSearchState,
@@ -65,6 +69,7 @@ internal class RealLinearDefinitions private constructor(
         ): RealLinearDefinitions? {
             if (problem.numRealVars == 0) return null
             val definedRealForFactor = IntArray(problem.numFactors) { -1 }
+            val factorForReal = IntArray(problem.numRealVars) { -1 }
             var found = 0
             for (r in 0 until problem.numRealVars) {
                 if (problem.realLower[r].isFinite() || problem.realUpper[r].isFinite()) continue
@@ -75,6 +80,7 @@ internal class RealLinearDefinitions private constructor(
                 val inv = factors[fid] as? FloatLinearInvariant ?: continue
                 if (!inv.canDefineReal(r)) continue
                 definedRealForFactor[fid] = r
+                factorForReal[r] = fid
                 found++
             }
             if (found == 0) return null
@@ -89,7 +95,7 @@ internal class RealLinearDefinitions private constructor(
                 for (v in factor.intVars) readsInt[v] = true
                 for (rv in factor.variables.reals) if (rv != defined) readsReal[rv] = true
             }
-            return RealLinearDefinitions(definedRealForFactor, readsBool, readsInt, readsReal)
+            return RealLinearDefinitions(definedRealForFactor, factorForReal, readsBool, readsInt, readsReal)
         }
     }
 }

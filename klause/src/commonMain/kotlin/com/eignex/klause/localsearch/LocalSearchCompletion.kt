@@ -32,14 +32,16 @@ internal fun LocalSearchEngine.fixedDiscreteContinuous(state: LocalSearchState):
 }
 
 // Unscored constraints and continuous columns need candidate checks before publication.
+@Suppress("LongParameterList")
 internal fun LocalSearchEngine.decide(
     state: LocalSearchState,
     candidate: Sample,
     cancellation: ExecutionControl,
     stats: LocalSearchStatsSink?,
+    completer: CandidateCompletion? = completion,
     charge: (Long) -> Unit,
 ): Completion {
-    if (unscoredCandidateCheck == null && completion == null && discreteFloatFactorIds.isEmpty()) {
+    if (unscoredCandidateCheck == null && completer == null && discreteFloatFactorIds.isEmpty()) {
         return Completion.Witness(candidate)
     }
     val checkBefore = unscoredCandidateCheck?.requiresReals == false
@@ -47,7 +49,7 @@ internal fun LocalSearchEngine.decide(
         checkNotNull(unscoredCandidateCheck).check(candidate, state.assumptions, cancellation)
     } else Completion.Witness(candidate)
     val real = if (preliminary is Completion.Witness) {
-        completeCandidate(candidate, preliminary, cancellation)
+        completeCandidate(candidate, preliminary, completer, cancellation)
     } else preliminary
     val compatible = if (real is Completion.Witness &&
         (real.sample.numBoolVars != candidate.numBoolVars || real.sample.numIntVars != candidate.numIntVars ||
@@ -85,9 +87,10 @@ internal fun LocalSearchEngine.decide(
 private fun LocalSearchEngine.completeCandidate(
     candidate: Sample,
     preliminary: Completion.Witness,
+    completer: CandidateCompletion?,
     cancellation: ExecutionControl,
 ): Completion {
-    val completed = completion?.complete(candidate, cancellation) ?: preliminary
+    val completed = completer?.complete(candidate, cancellation) ?: preliminary
     if (completed !is Completion.Witness || discreteFloatFactorIds.isEmpty()) return completed
     val certified = checkDiscreteFloatFactors(problem, discreteFloatFactorIds, completed.sample, cancellation)
     return when (certified) {
@@ -141,12 +144,25 @@ private fun checkDiscreteFloatFactors(
     }
 }
 
-// Continue from the completion's exact point rather than the search's floating-point guess.
-internal fun LocalSearchEngine.adoptReals(state: LocalSearchState, solution: Sample) {
+// Continue from the completion's exact point rather than the search's floating-point guess. Returns whether the walk
+// moved.
+internal fun LocalSearchEngine.adoptReals(state: LocalSearchState, solution: Sample): Boolean {
+    val moved = setReals(state, solution)
+    // Setting an input recomputes the definitions that read it, and a scored walk stands on the point it valued.
+    if (moved && state.scoredGuide != null && state.realDefinitions != null) setReals(state, solution)
+    return moved
+}
+
+private fun LocalSearchEngine.setReals(state: LocalSearchState, solution: Sample): Boolean {
+    var moved = false
     for (r in 0 until problem.numRealVars) {
         val value = solution.approximateRealValue(r)
-        if (value.toRawBits() != state.assignment.realValue(r).toRawBits()) state.apply(Move.RealSet(r, value))
+        if (value.toRawBits() != state.assignment.realValue(r).toRawBits()) {
+            state.apply(Move.RealSet(r, value))
+            moved = true
+        }
     }
+    return moved
 }
 
 // Every invariant scores any domain exactly: linear rows keep their sum in the narrowest exact form and the rest use

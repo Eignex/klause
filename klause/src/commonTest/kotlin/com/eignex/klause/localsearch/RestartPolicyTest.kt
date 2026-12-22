@@ -16,6 +16,8 @@ import com.eignex.klause.localsearch.strategy.SourceDrivenStrategy
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.Sample
+import com.eignex.klause.solver.objective.Objective
+import com.eignex.klause.solver.objective.ObjectiveScorer
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -45,6 +47,68 @@ class RestartPolicyTest {
             assertEquals(0L, state.cost)
         }
     }
+
+    @Test
+    fun `an anchored restart of a scored walk should carry real coordinates`() {
+        val state = mixed(reals = 2)
+        state.scoredGuide = ScoredObjectiveGuide(state, ObjectiveScorer(Objective { 0.0 }))
+        val anchor = Sample(BooleanArray(0), LongArray(3), doubleArrayOf(0.25, 0.75))
+
+        AdaptivePerturbationRestart(perturbationStrength = 0).restart(state, anchor)
+
+        assertEquals(listOf(0.25, 0.75), state.assignment.snapshot().reals.toList())
+    }
+
+    @Test
+    fun `a crossover in a scored walk should inherit real coordinates`() {
+        for (linkage in listOf(false, true)) {
+            val state = mixed(reals = 2)
+            state.scoredGuide = ScoredObjectiveGuide(state, ObjectiveScorer(Objective { 0.0 }))
+            val policy = IteratedLocalSearchRestart(populationSize = 2, crossoverRate = 1.0, linkageAware = linkage)
+            val parent = Sample(BooleanArray(0), LongArray(3), doubleArrayOf(0.25, 0.75))
+            policy.onLocalOptimum(state, parent, 1.0)
+            policy.onLocalOptimum(state, parent, 0.0)
+
+            policy.restart(state, null)
+
+            assertEquals(listOf(0.25, 0.75), state.assignment.snapshot().reals.toList())
+        }
+    }
+
+    @Test
+    fun `restarts of an unscored walk should draw nothing for real columns`() {
+        val policies = listOf(
+            { AdaptivePerturbationRestart(perturbationStrength = 3) },
+            { IteratedLocalSearchRestart(perturbationKind = PerturbationKind.BasinHopping) },
+            { IteratedLocalSearchRestart(populationSize = 2, crossoverRate = 1.0) },
+            { IteratedLocalSearchRestart(populationSize = 2, crossoverRate = 1.0, linkageAware = true) },
+        )
+        for (open in policies) {
+            val (discrete, withReals) = listOf(0, 2).map { reals ->
+                val state = mixed(reals)
+                val policy = open()
+                policy.restart(state, null)
+                for (score in listOf(1.0, 0.0)) {
+                    policy.onLocalOptimum(state, state.assignment.snapshot(), score)
+                    policy.restart(state, state.assignment.snapshot())
+                }
+                state.assignment.snapshot().ints.toList() to state.rng.nextLong()
+            }
+
+            assertEquals(discrete, withReals)
+        }
+    }
+
+    private fun mixed(reals: Int) = LocalSearchState(
+        LocalSearchModel.open(
+            Problem(
+                0, 3, Array(3) { IntDomain(0, 50) },
+                arrayOf<Factor>(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 13)),
+                numRealVars = reals, realLower = DoubleArray(reals), realUpper = DoubleArray(reals) { 1.0 },
+            ),
+        ),
+        Random(7),
+    )
 
     @Test
     fun `an anchored restart should not replace caller pins with anchor values`() {

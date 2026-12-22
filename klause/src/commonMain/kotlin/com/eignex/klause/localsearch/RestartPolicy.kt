@@ -56,8 +56,9 @@ internal fun anchorAndPerturb(
     val problem = state.problem
     for (b in 0 until problem.numBoolVars) state.assignment.setBool(b, anchor.boolValue(b))
     for (i in 0 until problem.numIntVars) state.assignment.setInt(i, anchor.intValue(i))
-    val totalVars = problem.numBoolVars + problem.numIntVars
-    if (totalVars > 0) {
+    val scored = state.scoredGuide != null
+    if (scored) state.seedReals(anchor)
+    if (perturbedVars(state) > 0) {
         when (kind) {
             PerturbationKind.Uniform -> repeat(perturbationStrength) {
                 kickRandomVar(state)
@@ -73,6 +74,7 @@ internal fun anchorAndPerturb(
                         val f = state.problem.factors[fid]
                         for (b in f.boolVars) state.assignment.flipBool(b)
                         for (i in f.intVars) state.assignment.setInt(i, state.randomIntValue(i))
+                        if (scored) for (r in f.variables.reals) state.kickReal(r)
                     }
                 }
             }
@@ -84,15 +86,20 @@ internal fun anchorAndPerturb(
     state.recompute()
 }
 
+// Continuous columns belong to the completion unless the walk grades them itself.
+private fun perturbedVars(state: LocalSearchState): Int {
+    val discrete = state.problem.numBoolVars + state.problem.numIntVars
+    return if (state.scoredGuide == null) discrete else discrete + state.problem.numRealVars
+}
+
 private fun kickRandomVar(state: LocalSearchState) {
     val problem = state.problem
-    val totalVars = problem.numBoolVars + problem.numIntVars
-    val pick = state.rng.nextInt(totalVars)
-    if (pick < problem.numBoolVars) {
-        state.assignment.flipBool(pick)
-    } else {
-        val v = pick - problem.numBoolVars
-        state.assignment.setInt(v, state.randomIntValue(v))
+    val pick = state.rng.nextInt(perturbedVars(state))
+    val v = pick - problem.numBoolVars
+    when {
+        v < 0 -> state.assignment.flipBool(pick)
+        v < problem.numIntVars -> state.assignment.setInt(v, state.randomIntValue(v))
+        else -> state.kickReal(v - problem.numIntVars)
     }
 }
 

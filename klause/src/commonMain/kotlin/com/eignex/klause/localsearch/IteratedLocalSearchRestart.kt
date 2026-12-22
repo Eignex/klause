@@ -177,7 +177,21 @@ class IteratedLocalSearchRestart(
         if (linkageAware) return linkageAwareCrossover(state, a, b, probA, rng)
         val bools = BooleanArray(state.problem.numBoolVars) { pickBool(a, b, it, probA, rng) }
         val ints = LongArray(state.problem.numIntVars) { pickLong(a, b, it, probA, rng) }
-        return Sample(bools, ints)
+        val reals = DoubleArray(inheritedReals(state)) { pickReal(state, a, b, it, probA) }
+        return Sample(bools, ints, reals)
+    }
+
+    // A walk that leaves continuous columns to its completion inherits none and draws nothing for them.
+    private fun inheritedReals(state: LocalSearchState): Int =
+        if (state.scoredGuide == null) 0 else state.problem.numRealVars
+
+    private fun pickReal(state: LocalSearchState, a: Sample, b: Sample, i: Int, probA: Double): Double {
+        val (first, second) = if (state.rng.nextDouble() < probA) a to b else b to a
+        return when {
+            i < first.numRealVars -> first.approximateRealValue(i)
+            i < second.numRealVars -> second.approximateRealValue(i)
+            else -> state.startingReal(i)
+        }
     }
 
     // Incumbents captured at different arities can differ in length, so a short parent falls back to the other.
@@ -215,6 +229,8 @@ class IteratedLocalSearchRestart(
         val ints = LongArray(state.problem.numIntVars)
         val boolSet = BooleanArray(bools.size)
         val intSet = BooleanArray(ints.size)
+        val reals = DoubleArray(inheritedReals(state))
+        val realSet = BooleanArray(reals.size)
         for ((fid, _) in state.factors.withIndex()) {
             val pickA = rng.nextDouble() < probA
             val source = if (pickA) a else b
@@ -231,6 +247,12 @@ class IteratedLocalSearchRestart(
                     intSet[v] = true
                 }
             }
+            for (r in scope.variables.reals) {
+                if (r in reals.indices && r < source.numRealVars) {
+                    reals[r] = source.approximateRealValue(r)
+                    realSet[r] = true
+                }
+            }
         }
         for (i in bools.indices) {
             if (!boolSet[i]) {
@@ -242,13 +264,17 @@ class IteratedLocalSearchRestart(
                 ints[i] = pickLong(a, b, i, probA, rng)
             }
         }
-        return Sample(bools, ints)
+        for (i in reals.indices) {
+            if (!realSet[i]) reals[i] = pickReal(state, a, b, i, probA)
+        }
+        return Sample(bools, ints, reals)
     }
 
     private fun applyChild(state: LocalSearchState, child: Sample) {
         val problem = state.problem
         for (b in 0 until problem.numBoolVars) state.assignment.setBool(b, child.boolValue(b))
         for (i in 0 until problem.numIntVars) state.assignment.setInt(i, child.intValue(i))
+        if (state.scoredGuide != null) state.seedReals(child)
         state.resetStepCounters()
         state.recompute()
     }

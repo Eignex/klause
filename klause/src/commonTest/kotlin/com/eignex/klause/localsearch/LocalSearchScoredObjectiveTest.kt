@@ -8,14 +8,24 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.localsearch.acceptance.AcceptanceRule
+import com.eignex.klause.localsearch.movesource.ConfiguredSource
+import com.eignex.klause.localsearch.movesource.MoveSource
+import com.eignex.klause.localsearch.movesource.MoveSourceId
+import com.eignex.klause.localsearch.movesource.Phase
+import com.eignex.klause.localsearch.movesource.Pool
 import com.eignex.klause.localsearch.schedule.Geometric
 import com.eignex.klause.localsearch.strategy.Cbls
+import com.eignex.klause.localsearch.strategy.FeasibleDescent
 import com.eignex.klause.localsearch.strategy.ProbSat
 import com.eignex.klause.localsearch.strategy.SimulatedAnnealing
+import com.eignex.klause.localsearch.strategy.SourceDrivenStrategy
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.Assignment
 import com.eignex.klause.solver.Sample
+import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.incumbent.IncumbentExchange
+import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.BatchObjective
 import com.eignex.klause.solver.objective.IncrementalObjective
 import com.eignex.klause.solver.objective.LinearObjective
@@ -24,6 +34,8 @@ import com.eignex.klause.solver.objective.ObjectiveSupport
 import com.eignex.klause.solver.objective.ScopedObjective
 import com.eignex.klause.solver.objective.SelectiveObjective
 import com.eignex.klause.solver.result.MinimizeResult
+import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.solver.validation.verifyRealCoordinates
 import com.eignex.klause.util.ExecutionControl
 import kotlin.math.abs
 import kotlin.test.Test
@@ -225,6 +237,167 @@ class LocalSearchScoredObjectiveTest {
         }
         val mixed = LocalSearchSolver(line(10), ProbSat(), optimizeStrategy = Cbls()).minimize(objective, params)
         assertEquals(0.0, assertIs<MinimizeResult.BestFound>(mixed).objective)
+    }
+
+    @Test
+    fun `only a caller score should be completed without a configured completion`() {
+        val solver = LocalSearchSolver(coupled())
+        val params = LocalSearchParams(maxFlips = 200, randomSeed = 1)
+        val linear = LinearObjective(realCoefficients = doubleArrayOf(1.0))
+
+        val solved = solver.solve(params)
+        val descended = solver.minimize(linear, params)
+        val scored = solver.minimize(Objective { it.approximateRealValue(0) }, params)
+
+        assertEquals(TerminationReason.Unsupported, assertIs<SolveResult.Unknown>(solved).reason)
+        assertEquals(TerminationReason.Unsupported, assertIs<MinimizeResult.Unknown>(descended).reason)
+        assertIs<MinimizeResult.BestFound>(scored)
+    }
+
+    @Test
+    fun `each incumbent over real columns should be a solution valued by its own score`() {
+        val problem = coupled()
+        val objective = Objective { s ->
+            val gap = s.approximateRealValue(1) - 7.3
+            gap * gap + s.intValue(0)
+        }
+
+        val incumbents = LocalSearchSolver(problem)
+            .improvements(objective, LocalSearchParams(maxFlips = 500, randomSeed = 1))
+            .filterIsInstance<MinimizeResult.WithSample>().toList()
+
+        assertTrue(incumbents.isNotEmpty())
+        for (r in incumbents) {
+            assertEquals(objective.evaluate(r.sample), r.objectiveValue)
+            assertIs<Verification.Accepted<*, *>>(verifyRealCoordinates(problem, r.sample))
+        }
+    }
+
+    @Test
+    fun `an infeasible start should be completed nearest to itself`() {
+        val params = fromZero(maxFlips = 10)
+            .copy(initialAssignment = Sample(BooleanArray(0), longArrayOf(1), doubleArrayOf(2.0, 5.0)))
+
+        val first = LocalSearchSolver(coupled()).improvements(Objective { 0.0 }, params)
+            .filterIsInstance<MinimizeResult.WithSample>().first().sample
+
+        assertEquals(1L, first.intValue(0))
+        assertEquals(2.0, abs(first.approximateRealValue(0) - 2.0) + abs(first.approximateRealValue(1) - 5.0))
+    }
+
+    @Test
+    fun `restarts should redraw the real columns of a scored walk`() {
+        val objective = Objective { s -> abs(s.approximateRealValue(0) - 7.0) }
+        val start = Sample(BooleanArray(0), LongArray(0), doubleArrayOf(0.0))
+
+        val result = LocalSearchSolver(realLine())
+            .minimize(objective, LocalSearchParams(maxFlips = 1_000, randomSeed = 1, initialAssignment = start))
+
+        assertTrue(assertIs<MinimizeResult.BestFound>(result).objective < 1.0)
+    }
+
+    @Test
+    fun `completions that undo each move should spend the resample allowance`() {
+        val restarts = LuredRestart()
+
+        lured(restarts, Objective { abs(it.approximateRealValue(0) - 1.0) })
+
+        assertTrue(restarts.anchors.isNotEmpty())
+    }
+
+    @Test
+    fun `a completed point should be refused at its own score`() {
+        val restarts = LuredRestart()
+        val objective = Objective { abs(it.approximateRealValue(0) - 1.0) }
+
+        lured(restarts, objective)
+
+        for ((sample, score) in restarts.optima) assertEquals(objective.evaluate(sample), score)
+        assertEquals(setOf(0.0), restarts.anchors.map { assertNotNull(it).approximateRealValue(0) }.toSet())
+    }
+
+    @Test
+    fun `a linear walk should start each restart as it does without real columns`() {
+        val objective = LinearObjective(intCoefficients = longArrayOf(3, 1, 2))
+        val starts = listOf(0, 2).map { reals ->
+            val problem = Problem(
+                0, 3, Array(3) { IntDomain(0, 50) },
+                arrayOf<Factor>(Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.GE, 13)),
+                numRealVars = reals, realLower = DoubleArray(reals), realUpper = DoubleArray(reals) { 1.0 },
+            ).bake()
+            val restarts = object : RestartPolicy {
+                val starts = ArrayList<List<Long>>()
+                override fun shouldRestart(stepsSinceLastRestart: Int): Boolean = false
+                override fun restart(state: LocalSearchState, bestSoFar: Sample?) {
+                    state.restart()
+                    starts.add(state.assignment.snapshot().ints.toList())
+                }
+            }
+            LocalSearchSolver(
+                problem, restartPolicy = restarts,
+                completion = if (reals == 0) null else LeafRealCompletion(problem, objective),
+            ).minimize(objective, LocalSearchParams(maxFlips = 600, randomSeed = 3))
+            restarts.starts.take(4)
+        }
+
+        assertEquals(4, starts[0].size)
+        assertEquals(starts[0], starts[1])
+    }
+
+    // `y = x + k` over an integer `k` and reals `x` and `y`.
+    private fun coupled() = Problem(
+        0, 1, arrayOf(IntDomain(0, 9)),
+        arrayOf<Factor>(
+            Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0, 1), doubleArrayOf(1.0, -1.0), LinearOp.EQ, 0.0),
+        ),
+        numRealVars = 2, realLower = doubleArrayOf(0.0, 0.0), realUpper = doubleArrayOf(10.0, 20.0),
+    ).bake()
+
+    private fun realLine() = Problem(
+        0, 0, emptyArray(), emptyArray(),
+        numRealVars = 1, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(10.0),
+    ).bake()
+
+    // Walks from 0, where every move goes to 1 and its completion lands on 3.
+    private fun lured(restarts: RestartPolicy, objective: Objective) {
+        val source = object : MoveSource {
+            override val id = MoveSourceId("lure")
+            override val phase = Phase.Feasible
+            override val pool = Pool.NoiseEligible
+            override fun generate(state: LocalSearchState, sink: MoveSink) = sink.addRealSet(0, 1.0)
+        }
+        LocalSearchSolver(
+            realLine(),
+            SourceDrivenStrategy(
+                listOf(ConfiguredSource(source)), acceptance = AcceptanceRule.GreedyDescent,
+                feasibleDescent = FeasibleDescent.SelfOwned, feasibleResampleCap = 3,
+            ),
+            restartPolicy = restarts,
+            completion = { candidate, _ ->
+                val kept = candidate.approximateRealValue(0) == 0.0
+                Completion.Witness(if (kept) candidate else candidate.copy(reals = doubleArrayOf(3.0)))
+            },
+        ).minimize(
+            objective,
+            LocalSearchParams(
+                maxFlips = 40, randomSeed = 1,
+                initialAssignment = Sample(BooleanArray(0), LongArray(0), doubleArrayOf(0.0)),
+            ),
+        )
+    }
+
+    private class LuredRestart : RestartPolicy {
+        val anchors = ArrayList<Sample?>()
+        val optima = ArrayList<Pair<Sample, Double>>()
+        override fun shouldRestart(stepsSinceLastRestart: Int): Boolean = false
+        override fun onLocalOptimum(state: LocalSearchState, sample: Sample, objective: Double) {
+            optima.add(sample to objective)
+        }
+        override fun restart(state: LocalSearchState, bestSoFar: Sample?) {
+            anchors.add(bestSoFar)
+            state.assignment.setReal(0, 0.0)
+            state.recompute()
+        }
     }
 
     private fun line(max: Long) = Problem(0, 1, arrayOf(IntDomain(0, max)), emptyArray()).bake()

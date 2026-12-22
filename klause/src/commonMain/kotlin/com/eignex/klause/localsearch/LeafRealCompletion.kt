@@ -8,6 +8,7 @@ import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.relaxation.LeafRealResult
 import com.eignex.klause.lp.relaxation.leafRealFeasibility
+import com.eignex.klause.solver.PreparedFactorProjections
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
@@ -40,15 +41,15 @@ internal class LeafRealCompletion(
     numericalLp: Boolean = false,
     private val context: LpSolveContext = LpSolveContext.finite(numericalLp || problem.semantics.relaxesFeasibility)
         .copy(sparsePointRecovery = !toleranceCheck.permitsToleranceOptimum()),
+    private val encoders: PreparedFactorProjections = problem.selectedFactorProjections(),
 ) : CandidateCompletion, AutoCloseable {
     constructor(problem: Problem, objective: LinearObjective?) : this(problem, objective, null)
 
-    private val encoders = problem.selectedFactorProjections()
     private val encoding = LinearCompletionEncoding(encoders)
     private val exactChoices = !context.numericalDeductions && !toleranceCheck.permitsToleranceOptimum()
     private val absCompletion = if (exactChoices &&
         problem.factors.any { (it is Abs && it.isReal) || (it is ArrayMinMax && it.isReal && it.leafEnforced) }
-    ) AbsRealCompletion(problem) else null
+    ) AbsRealCompletion(problem, encoders) else null
     private val realFactors = problem.factors.indices.filter { problem.factors[it].variables.reals.isNotEmpty() }
         .toIntArray()
 
@@ -57,7 +58,7 @@ internal class LeafRealCompletion(
     private val realCosts = objective?.let { exactRealCosts(it.realCoefficientValues, problem.numRealVars) }
         ?.takeIf { costs -> costs.any { !it.isZero } }
     private val choiceSearch = if (exactChoices && realCosts != null && problem.statesRealChoices()) {
-        absCompletion ?: AbsRealCompletion(problem)
+        absCompletion ?: AbsRealCompletion(problem, encoders)
     } else null
     var observeLp: ((LpVerdict, LpStats) -> Unit)? = null
     var observeFloat: ((Sample) -> Unit)? = null
@@ -163,7 +164,7 @@ internal class LeafRealCompletion(
 
     override fun close() = Unit
 
-    private companion object {
+    companion object {
         // LP work in local-search moves, at the rates a portfolio weighs a node by: LP work per node, and moves per
         // node. Rounded up, so a completion is never free.
         fun movesFor(lpWork: Double): Long =
