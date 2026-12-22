@@ -3,6 +3,7 @@ package com.eignex.klause.localsearch.strategy
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.Move
 import com.eignex.klause.localsearch.MoveSink
+import com.eignex.klause.localsearch.ScoredObjectiveGuide
 import com.eignex.klause.localsearch.TabuFilter
 import com.eignex.klause.localsearch.acceptance.AcceptanceRule
 import com.eignex.klause.localsearch.confChangedAt
@@ -281,6 +282,7 @@ class SourceDrivenStrategy(
             )
         extraScore.clear()
         if (altAdmitted.size > 0) {
+            gradeTogether(state, useFeasibleObjective, noisePool, scoreAdmitted, null)
             var bestPrimary = Double.POSITIVE_INFINITY
             for (i in 0 until noisePool.size) {
                 val s = state.scoreCandidate(noiseSink, noisePool[i], scoring, useFeasibleObjective)
@@ -291,6 +293,7 @@ class SourceDrivenStrategy(
                 if (s < bestPrimary) bestPrimary = s
             }
             if (bestPrimary >= 0.0) {
+                gradeTogether(state, useFeasibleObjective, null, null, altAdmitted)
                 for (i in 0 until altAdmitted.size) {
                     val idx = altAdmitted[i]
                     if (state.scoreCandidate(alternativeSink, idx, scoring, useFeasibleObjective) < bestPrimary) {
@@ -389,6 +392,7 @@ class SourceDrivenStrategy(
             probSatScores = DoubleArray(n)
             probSatWeights = DoubleArray(n)
         }
+        gradeTogether(state, useFeasibleObjective, noisePool, null, null)
         var minScore = Double.POSITIVE_INFINITY
         for (i in 0 until n) {
             val s = state.scoreCandidate(noiseSink, noisePool[i], scoring, useFeasibleObjective)
@@ -432,8 +436,47 @@ class SourceDrivenStrategy(
         return noiseSink.moveAt(noisePool[rng.nextInt(n)])
     }
 
+    // Lets an objective with batch scoring grade the candidates a scan holds in one go; every other objective is
+    // graded move by move inside the scan.
+    private fun gradeTogether(
+        state: LocalSearchState,
+        useFeasibleObjective: Boolean,
+        noisePool: IntArrayList?,
+        scorePool: IntArrayList?,
+        altPool: IntArrayList?,
+    ): ScoredObjectiveGuide? {
+        val guide = state.scoredGuide ?: return null
+        val shaped = state.shaping.shapingLambda != 0.0 && (state.cost == 0L || scoring == MoveScoring.Break)
+        if (!useFeasibleObjective && !shaped) return guide
+        guide.prefetch(feasibleOnly = useFeasibleObjective) { offer ->
+            if (noisePool != null) for (i in 0 until noisePool.size) offer(noiseSink.moveAt(noisePool[i]))
+            if (scorePool != null) for (i in 0 until scorePool.size) offer(scoreSink.moveAt(scorePool[i]))
+            if (altPool != null) for (i in 0 until altPool.size) offer(alternativeSink.moveAt(altPool[i]))
+        }
+        return guide
+    }
+
     @Suppress("LongParameterList")
     private fun bestFromSinks(
+        state: LocalSearchState,
+        noisePool: IntArrayList?,
+        scorePool: IntArrayList,
+        altPool: IntArrayList,
+        useFeasibleObjective: Boolean,
+        strictDescent: Boolean,
+    ): Move? {
+        val guide = gradeTogether(state, useFeasibleObjective, noisePool, scorePool, altPool)
+        while (true) {
+            val move = scanSinks(state, noisePool, scorePool, altPool, useFeasibleObjective, strictDescent)
+            if (guide == null || !strictDescent || !useFeasibleObjective) return move
+            if (move == null) return guide.admittedNeighbour()
+            // A refuted improvement keeps its scalar grade, so the next scan passes over it.
+            if (guide.confirms(move)) return move
+        }
+    }
+
+    @Suppress("LongParameterList")
+    private fun scanSinks(
         state: LocalSearchState,
         noisePool: IntArrayList?,
         scorePool: IntArrayList,

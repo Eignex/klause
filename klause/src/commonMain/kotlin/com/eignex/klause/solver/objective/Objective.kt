@@ -49,19 +49,53 @@ interface SelectiveObjective : Objective {
     fun admits(sample: Sample): Boolean
 }
 
-// The one path by which an engine values a candidate incumbent, so engines agree on every reported score.
+// The one place that dispatches on an objective's capabilities, so engines agree on every reported score. Guide scores
+// only rank search states; incumbentScore alone values a point that is reported, shared or used as a cutoff.
 internal class ObjectiveScorer(private val objective: Objective) {
+    /** Exact per-move changes, preferred over scoring neighbours. */
+    val incremental: IncrementalObjective? = objective as? IncrementalObjective
+
+    /** Variables the score reads, or null when it may read all of them. */
+    val support: ObjectiveSupport? get() = (objective as? ScopedObjective)?.support
+
+    /** Whether some feasible points may be refused as incumbents. */
+    val selects: Boolean get() = objective is SelectiveObjective
+
+    /** Most samples [guideScores] takes, or 0 when neighbours are scored one at a time. */
+    val batchLimit: Int
+        get() {
+            if (incremental != null || objective !is BatchObjective) return 0
+            return objective.batchLimit.also { require(it >= 1) { "batchLimit must be positive, got $it" } }
+        }
+
     /** Canonical score of feasible [sample], or null when it cannot become an incumbent. */
     fun incumbentScore(sample: Sample): Double? {
         if (objective is SelectiveObjective && !objective.admits(sample)) return null
         return objective.evaluate(sample).takeIf(Double::isFinite)
     }
+
+    /** Search guidance for [sample]: positive infinity stands for every non-finite score. */
+    fun guideScore(sample: Sample): Double = finiteOrWorst(objective.evaluate(sample))
+
+    /** Search guidance for the live [assignment]. */
+    fun guideScore(assignment: Assignment): Double = finiteOrWorst(objective.evaluate(assignment))
+
+    /** Search guidance for up to [batchLimit] samples in one batch call. */
+    fun guideScores(samples: List<Sample>): DoubleArray {
+        val scores = DoubleArray(samples.size)
+        (objective as BatchObjective).evaluateBatch(samples, scores)
+        for (i in scores.indices) scores[i] = finiteOrWorst(scores[i])
+        return scores
+    }
+
+    private fun finiteOrWorst(score: Double): Double = if (score.isFinite()) score else Double.POSITIVE_INFINITY
 }
 
 /**
- * A per-move view of the linear objective for local search, supplied via `LocalSearchParams.lsObjective`.
- * Implementations, such as [FunctionalObjective], must agree with the linear objective at every feasible
- * assignment so incumbents stay comparable across engines.
+ * An [Objective] that scores local-search moves without evaluating the neighbour. A caller's own objective may
+ * implement it. Supplied through `LocalSearchParams.lsObjective`, as [FunctionalObjective] is, it is a per-move
+ * view of a linear objective and must agree with it at every feasible assignment so incumbents stay comparable
+ * across engines.
  */
 interface IncrementalObjective : Objective {
     /** Exact change in objective if [move] were applied to [assignment], without applying it. */

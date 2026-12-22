@@ -509,6 +509,7 @@ class LocalSearchState private constructor(
     internal var booleanDeltaOf: FunctionalObjective? = null
     internal var booleanDelta: BooleanObjectiveDelta? = null
     internal var weightedScoring: WeightedClauseScoring? = null
+    internal var scoredGuide: ScoredObjectiveGuide? = null
 
     internal fun prepareObjectiveDelta(objective: Objective): Sequence<Unit> = sequence {
         val functional = objective as? FunctionalObjective ?: return@sequence
@@ -563,7 +564,8 @@ class LocalSearchState private constructor(
     private var termViewNetwork: InvariantNetwork? = null
     private var termView: LinearObjective? = null
 
-    // Counts assignment changes through this state and recomputes after external writes.
+    // Identifies the committed assignment: counts its changes and recomputes after external writes. A probe restores
+    // the value it found.
     internal var assignmentRevision = 0L
 
     /**

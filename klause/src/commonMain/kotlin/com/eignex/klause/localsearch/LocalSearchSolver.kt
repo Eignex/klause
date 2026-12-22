@@ -24,6 +24,7 @@ import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.Solver
 import com.eignex.klause.solver.SourceStrategy
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.pipeline.FiniteEngine
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.result.SampleResult
@@ -110,6 +111,12 @@ class LocalSearchSolver(
     override fun resumable(objective: LinearObjective, params: LocalSearchParams): ResumableSearch =
         engine.resumable(objective, params)
 
+    /**
+     * [resumable] for an [objective] known only by its score, with the descent and limits of the scored [minimize].
+     */
+    fun resumable(objective: Objective, params: LocalSearchParams): ResumableSearch =
+        engine.resumable(objective, params)
+
     override fun samples(params: LocalSearchParams): Sequence<Sample> = engine.samples(params, warm = null)
 
     override fun enumerate(params: LocalSearchParams): Sequence<Sample> = engine.samples(params, warm = null)
@@ -140,6 +147,10 @@ class LocalSearchSolver(
     ): SearchStream<MinimizeResult> =
         engine.openImprovements(objective, params, warm = null)
 
+    /** The [improvements] of the scored [minimize] as a stream the caller closes. */
+    fun openImprovements(objective: Objective, params: LocalSearchParams): SearchStream<MinimizeResult> =
+        engine.openImprovements(objective, params, warm = null)
+
     /** A [LocalSearchSession] that keeps learned factor weights across calls. */
     override fun session(): LocalSearchSession = LocalSearchSession(this)
 
@@ -152,6 +163,22 @@ class LocalSearchSolver(
         engine.improvements(objective, params, warm = null).last()
 
     override fun improvements(objective: LinearObjective, params: LocalSearchParams): Sequence<MinimizeResult> =
+        engine.improvements(objective, params, warm = null)
+
+    /**
+     * Best-effort minimization of any [objective] through its score, with the verdicts of the linear overload. Moves
+     * at feasibility are graded by the score of the point they reach, using the capabilities [objective] implements;
+     * a reported value is always [Objective.evaluate] of the returned sample. A point the objective does not admit,
+     * or scores as non-finite, guides the walk without being reported.
+     *
+     * The descending strategy, [optimizeStrategy] or else [strategy], must be [FeasibleDescent.SelfOwned]; an
+     * objective other than [LinearObjective] is otherwise rejected with [IllegalArgumentException].
+     */
+    fun minimize(objective: Objective, params: LocalSearchParams): MinimizeResult =
+        engine.improvements(objective, params, warm = null).last()
+
+    /** Each strict improvement of the scored [minimize], then its final verdict. */
+    fun improvements(objective: Objective, params: LocalSearchParams): Sequence<MinimizeResult> =
         engine.improvements(objective, params, warm = null)
 
     /** Solve once and return a [SolveResult]. */

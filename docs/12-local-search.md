@@ -57,8 +57,23 @@ Optimization uses two phases. While the hard cost is positive, the walk fights f
 feasibility. At zero cost it descends on the objective, either through the
 strategy's own feasibility-preserving moves or, for violation-native strategies, by
 treating an `objective ≤ incumbent` ratchet as one more constraint. Every strategy
-therefore optimizes on an optimization model; a satisfaction model ends at its first
-feasible point.
+therefore optimizes a linear objective; a satisfaction model ends at its first
+feasible point. The ratchet is a linear row, so a violation-native descent rejects an
+objective known only by its score.
+
+### Scored objectives
+
+An `Objective` known only by its score guides the feasible phase through the score of the
+point each candidate reaches. An `IncrementalObjective` supplies that change exactly; a
+`BatchObjective` scores the candidates one scan holds in chunks of at most its limit;
+any other objective scores them one at a time as the acceptance rule asks. Candidates that
+break a constraint are not scored, and each candidate of an assignment is scored once.
+
+These scores never leave the walk. Strict descent confirms a batch improvement with the
+scalar score, and an incumbent carries the scalar score of its completed sample. A point the
+objective refuses to admit, or scores as non-finite, is not published. The walk may stand on
+it, restart from the best refused point below the incumbent, and step from it to the best
+admitted neighbour. Scored objectives propose no real-variable moves.
 
 ## Strategies and moves
 
@@ -86,7 +101,7 @@ objects for primitives. Each declares a **phase** and a **pool**:
 |---|---|
 | `violated` | Repair suggestions from sampled violated factors' invariants |
 | `structured`, `elected` | Moves that keep a satisfied factor satisfied (for example a sum-preserving pair shift); `elected` samples the elected structural globals |
-| `objective` | Steps on objective decision variables in their improving direction; feasible phase only |
+| `objective` | Steps on objective decision variables in their improving direction, or in both directions for a scored objective; feasible phase only |
 | `frontier` | Adjacent-value steps and flips on variables of factors neighbouring a violated factor |
 | `argmin` | Jumps of hot-spot Boolean, integer and continuous variables to their weighted-violation argmin, using exact linear breakpoints on wide, open and real coordinates |
 | `pair-swap` | Random Boolean or integer pair exchanges for feasible objective descent; score-only |

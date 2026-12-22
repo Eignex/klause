@@ -120,6 +120,11 @@ internal class LocalSearchProbe(
         if (scoringCancellation()) throw LocalSearchScoringInterrupted
     }
 
+    // One objective call can outlast the stride between ordinary scoring polls.
+    fun pollScoring() {
+        if (scoringCancellation !== ExecutionControl.Never && scoringCancellation()) throw LocalSearchScoringInterrupted
+    }
+
     // Pre-probe value of a functional objective the network does not maintain, valid while the assignment is
     // unchanged since `committedObjectiveRevision`; every candidate of one pick shares it.
     private var committedObjectiveOf: FunctionalObjective? = null
@@ -261,6 +266,7 @@ internal class LocalSearchProbe(
         phase = Phase.PREPARING
         try {
             val oldCost = cost
+            val revision = assignmentRevision
             val weightedClauseDelta = (objective as? WeightedClauseScoring)
                 ?.delta(assignment, move, ::checkObjectiveProbeWork)
             val oldExactObjective = if (indexed == null) {
@@ -270,7 +276,12 @@ internal class LocalSearchProbe(
                 objective != null && objective !is LinearObjective && objective !is FunctionalObjective &&
                 weightedClauseDelta == null
             ) {
-                objective.evaluate(assignment)
+                if (objective is ScoredObjectiveGuide) {
+                    objective.beginProbe()
+                    0.0
+                } else {
+                    objective.evaluate(assignment)
+                }
             } else {
                 0.0
             }
@@ -319,6 +330,7 @@ internal class LocalSearchProbe(
                             state.phaseTimer?.recordObjectiveScoring("generic")
                         }
                     objective == null -> 0.0
+                    objective is ScoredObjectiveGuide -> objective.probedDelta(move)
                     else -> objective.evaluate(assignment) - oldObjective
                 }
                 val breaks = if (move is Move.Compound) newlyViolated else breakCount
@@ -328,8 +340,8 @@ internal class LocalSearchProbe(
             } finally {
                 phase = Phase.RESTORING
                 restoreProbeCoordinates()
-                // Restoration returns every probed coordinate to its committed value, so the cached value stands.
-                if (oldExactObjective != null) committedObjectiveRevision = assignmentRevision
+                // Every probed coordinate holds its committed value again, so scores cached for the revision stand.
+                state.assignmentRevision = revision
                 for (i in 0 until touchedFactors.size) touched[touchedFactors[i]] = false
             }
         } finally {

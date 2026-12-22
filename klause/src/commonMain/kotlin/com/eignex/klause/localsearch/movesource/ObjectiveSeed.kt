@@ -3,6 +3,7 @@ package com.eignex.klause.localsearch.movesource
 import com.eignex.klause.localsearch.LOCAL_SEARCH_OPERATION_BATCH
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
+import com.eignex.klause.localsearch.ScoredObjectiveGuide
 import com.eignex.klause.localsearch.WeightedClauseScoring
 import com.eignex.klause.solver.objective.FunctionalObjective
 import com.eignex.klause.solver.objective.LinearObjective
@@ -17,6 +18,7 @@ import com.eignex.klause.solver.objective.LinearObjective
  *    (±1, ±2, ±4, … up to ±4096, plus the domain endpoints). Its gradient lives in `deltaIfApplied`,
  *    so a spread of jump sizes is seeded and the scoring keeps the best.
  *  - weighted clauses: flips on the source variables that occur in a priced clause.
+ *  - an objective known only by its score: flips and geometric steps on the searched variables it may read.
  *  - other objective shapes: nothing (no per-var direction without inspecting the shape).
  *
  * [Phase.Feasible]: the objective gradient only matters at `cost == 0`.
@@ -49,30 +51,58 @@ class ObjectiveSeed : MoveSource {
 
             is FunctionalObjective -> {
                 for (v in obj.boolLeafVars) sink.addBoolFlip(v)
-                // Pure ±1 steps descend a wide-domain coordinate objective far too slowly.
-                for (v in obj.leafVars) {
-                    // The sink would drop a frozen, defined or foreign-owned target only after synthesis.
-                    if (!sink.allowsInt(v)) continue
-                    val cur = state.assignment.intValue(v)
-                    val d = state.rootDomains[v]
-                    var step = 1
-                    while (step <= OBJ_SEED_MAX_STEP) {
-                        val up = cur + step
-                        val down = cur - step
-                        if (up in d) sink.addChannelingIntSet(state, v, up)
-                        if (down in d) sink.addChannelingIntSet(state, v, down)
-                        if (up > d.max && down < d.min) break
-                        step = step shl 1
-                    }
-                    if (cur != d.min) sink.addChannelingIntSet(state, v, d.min)
-                    if (cur != d.max) sink.addChannelingIntSet(state, v, d.max)
-                }
+                for (v in obj.leafVars) addSteps(state, sink, v)
             }
 
             is WeightedClauseScoring -> generateWeightedBatch(state, sink, obj.variables)
 
+            is ScoredObjectiveGuide -> generateScoredBatch(state, sink, obj)
+
             else -> { /* no per-var direction without inspecting the objective shape */ }
         }
+    }
+
+    // Pure ±1 steps descend a wide-domain coordinate objective far too slowly.
+    private fun addSteps(state: LocalSearchState, sink: MoveSink, v: Int) {
+        // The sink would drop a frozen, defined or foreign-owned target only after synthesis.
+        if (!sink.allowsInt(v)) return
+        val cur = state.assignment.intValue(v)
+        val d = state.rootDomains[v]
+        var step = 1
+        while (step <= OBJ_SEED_MAX_STEP) {
+            val up = cur + step
+            val down = cur - step
+            if (up in d) sink.addChannelingIntSet(state, v, up)
+            if (down in d) sink.addChannelingIntSet(state, v, down)
+            if (up > d.max && down < d.min) break
+            step = step shl 1
+        }
+        if (cur != d.min) sink.addChannelingIntSet(state, v, d.min)
+        if (cur != d.max) sink.addChannelingIntSet(state, v, d.max)
+    }
+
+    // Every proposal costs an objective call, so a wide model proposes a rotating window of its variables per pick.
+    private fun generateScoredBatch(state: LocalSearchState, sink: MoveSink, guide: ScoredObjectiveGuide) {
+        val bools = guide.boolVars
+        val ints = guide.intVars
+        val size = bools.size + ints.size
+        repeat(minOf(size, LOCAL_SEARCH_OPERATION_BATCH)) {
+            state.checkScoringWork()
+            val index = state.shaping.proposalLeafCursor % size
+            state.shaping.proposalLeafCursor = (index + 1) % size
+            if (index < bools.size) sink.addChannelingBoolFlip(state, bools[index])
+            else addScoredSteps(state, sink, ints[index - bools.size])
+        }
+    }
+
+    private fun addScoredSteps(state: LocalSearchState, sink: MoveSink, v: Int) {
+        addSteps(state, sink, v)
+        if (!sink.allowsInt(v)) return
+        // The geometric ladder can step over every neighbour of a value in a domain with holes.
+        val cur = state.assignment.intValue(v)
+        val d = state.rootDomains[v]
+        if (cur < d.max && cur + 1 !in d) sink.addChannelingIntSet(state, v, d.higher(cur))
+        if (cur > d.min && cur - 1 !in d) sink.addChannelingIntSet(state, v, d.lower(cur))
     }
 
     private fun generateWeightedBatch(state: LocalSearchState, sink: MoveSink, variables: IntArray) {

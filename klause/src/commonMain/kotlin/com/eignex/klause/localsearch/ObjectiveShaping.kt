@@ -32,7 +32,8 @@ class ObjectiveShaping {
 
     /**
      * Int decision variables the [objective] depends on: nonzero-coefficient vars of a [LinearObjective], leaf vars
-     * of a [FunctionalObjective], else empty. Objective descent concentrates structural moves on them.
+     * of a [FunctionalObjective], searched vars that can change an objective known only by its score, else empty.
+     * Objective descent concentrates structural moves on them.
      */
     val objectiveIntVars: IntArray
         get() {
@@ -53,6 +54,8 @@ class ObjectiveShaping {
         }
 
         is FunctionalObjective -> obj.leafVars.copyOf()
+
+        is ScoredObjectiveGuide -> obj.intVars
 
         else -> emptyIntArray()
     }
