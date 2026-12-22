@@ -47,6 +47,24 @@ class MonotoneClausePrimalTest {
     }
 
     @Test
+    fun `closing should keep the work its walk already charged`() {
+        val pairs = 600
+        val problem = Problem(2 * pairs, 0, emptyArray(), Array(pairs) {
+            Clause(intArrayOf(Lit.make(2 * it, true), Lit.make(2 * it + 1, true)))
+        }).bake()
+        val objective = LinearObjective(boolWeights = LongArray(2 * pairs) { if (it < 4) 1L else 0L })
+        val primal = assertNotNull(MonotoneClausePrimal.create(
+            BacktrackSolver(problem), objective, BacktrackParams(randomSeed = 1L), ExecutionControl.Never,
+        ))
+        assertNotNull(primal.advance())
+        val charged = primal.work
+
+        primal.close()
+
+        assertTrue(primal.work >= charged, "${primal.work} after $charged")
+    }
+
+    @Test
     fun `greedy feasible assumptions should preserve hard clauses and improve cost`() {
         val problem = Problem(
             3,
