@@ -310,7 +310,9 @@ internal class NlLowerer(
     private val common = LinkedHashMap<Int, NlExpressionValue.Number>(document.commonRecords.size)
     private val conditionals = ArrayList<PolynomialConditional>()
     private val lowering = PolynomialRealLowering(commonLimit + header.objectives) { conditionals += it }
-    private val functions = FunctionSourceLowering(lowering, commonLimit + header.objectives, originalBoolCount = 0)
+    private val functions = FunctionSourceLowering(
+        lowering, commonLimit + header.objectives, originalBoolCount = 0, cancellation = cancellation,
+    )
     private val expressions = NlExpressions(
         exact, header.variables, lowering, functions, common::get, cancellation,
     )

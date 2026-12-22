@@ -215,6 +215,73 @@ internal class NlExpressions(
         return evaluated[expression]
     }
 
+    // Determines the sign of constant expressions without expanding large powers unless a sum cancels.
+    private fun constantSignum(expression: PolynomialExpression): Int? {
+        if (expression is PolynomialExpression.Constant) return expression.numerator.signum()
+        val pending = ArrayDeque<Pair<PolynomialExpression, Boolean>>()
+        val signs = HashMap<PolynomialExpression, Int>()
+        pending.addLast(expression to false)
+        while (pending.isNotEmpty()) {
+            cancellation.polynomialSourceCheckpoint(1L)
+            val (node, combine) = pending.removeLast()
+            if (node in signs) continue
+            when (node) {
+                is PolynomialExpression.Variable -> return null
+                is PolynomialExpression.Constant -> signs[node] = node.numerator.signum()
+
+                is PolynomialExpression.Power -> {
+                    if (!combine) {
+                        pending.addLast(node to true)
+                        pending.addLast(node.base to false)
+                    } else {
+                        val baseSign = signs.getValue(node.base)
+                        signs[node] = when {
+                            node.exponent == 0 -> 1
+                            baseSign == 0 -> 0
+                            baseSign > 0 || (node.exponent and 1) == 0 -> 1
+                            else -> -1
+                        }
+                    }
+                }
+
+                is PolynomialExpression.Product -> {
+                    if (!combine) {
+                        pending.addLast(node to true)
+                        for (operand in node.operands.asReversed()) pending.addLast(operand to false)
+                    } else {
+                        var sign = 1
+                        for (operand in node.operands) {
+                            sign *= signs.getValue(operand)
+                            if (sign == 0) break
+                        }
+                        signs[node] = sign
+                    }
+                }
+
+                is PolynomialExpression.Sum -> {
+                    if (!combine) {
+                        pending.addLast(node to true)
+                        for (operand in node.operands.asReversed()) pending.addLast(operand to false)
+                    } else {
+                        var combined = 0
+                        var mixed = false
+                        for (operand in node.operands) {
+                            val next = signs.getValue(operand)
+                            if (next == 0) continue
+                            if (combined == 0) combined = next
+                            else if (combined != next) {
+                                mixed = true
+                                break
+                            }
+                        }
+                        signs[node] = if (!mixed) combined else (constantRational(node)?.signum() ?: return null)
+                    }
+                }
+            }
+        }
+        return signs[expression]
+    }
+
     private fun evaluate(frame: Frame): NlExpressionValue {
         val value = evaluateExpression(frame)
         if (value !is NlExpressionValue.Number || frame.opcode == 48) return value
@@ -247,12 +314,14 @@ internal class NlExpressions(
         fun operand(index: Int) = frame.values[index].numberValue()
         return when (frame.opcode) {
             0 -> nlAllSigns(listOf(operand(0).negativeZero, operand(1).negativeZero))
-            1, 6 -> nlAllSigns(listOf(operand(0).negativeZero, operand(1).negatedZero()))
-            2 -> nlSignedZero(nlIsZero(result), operand(0), operand(1))
-            3 -> nlSignedZero(nlIsZero(operand(0).expression), operand(0), operand(1))
+            1, 6 -> nlAllSigns(listOf(operand(0).negativeZero, operand(1).negatedZero(::constantSignum)))
+            2 -> nlSignedZero(nlIsZero(result, ::constantSignum), operand(0), operand(1), ::constantSignum)
+            3 -> nlSignedZero(
+                nlIsZero(operand(0).expression, ::constantSignum), operand(0), operand(1), ::constantSignum,
+            )
             5 -> powerNegativeZero(operand(0), operand(1).expression)
             11, 12 -> extremumNegativeZero(frame.values, result)
-            16 -> operand(0).negatedZero()
+            16 -> operand(0).negatedZero(::constantSignum)
             35 -> nlSelectZeroSign(frame.values[0].condition(), operand(1).negativeZero, operand(2).negativeZero)
             15, 37, 38, 39, 40, 41, 49, 51 -> operand(0).negativeZero
             64 -> null
@@ -512,13 +581,13 @@ internal class NlExpressions(
     private fun twoArgumentArctangent(frame: Frame): NlExpressionValue.Number {
         val y = frame.values[0].numberValue()
         val x = frame.values[1].numberValue()
-        val xZero = nlIsZero(x.expression)
-        val yZero = nlIsZero(y.expression)
-        val xNegative = if (yZero == FALSE) nlIsNegative(x.expression) else {
-            x.signBit() ?: frame.line.error("cannot determine the zero sign of the atan2 abscissa")
+        val xZero = nlIsZero(x.expression, ::constantSignum)
+        val yZero = nlIsZero(y.expression, ::constantSignum)
+        val xNegative = if (yZero == FALSE) nlIsNegative(x.expression, ::constantSignum) else {
+            x.signBit(::constantSignum) ?: frame.line.error("cannot determine the zero sign of the atan2 abscissa")
         }
-        val yNegative = if (xNegative == FALSE) nlIsNegative(y.expression) else {
-            y.signBit() ?: frame.line.error("cannot determine the zero sign of the atan2 ordinate")
+        val yNegative = if (xNegative == FALSE) nlIsNegative(y.expression, ::constantSignum) else {
+            y.signBit(::constantSignum) ?: frame.line.error("cannot determine the zero sign of the atan2 ordinate")
         }
         val domain = frame.eagerDomain()
         val negativeZero = nlAllSigns(listOf(y.negativeZero, not(xNegative)))

@@ -787,6 +787,78 @@ class AmplNlTest {
     }
 
     @Test
+    fun `atan2 with piecewise ordinate and deferred positive constant abscissa should prepare cleanly`() {
+        val text = """
+            g3 1 1 0
+             1 1 0 0 0
+             1 0
+             0 0
+             1 0 0
+             0 0 0 1
+             0 0 0 0 0
+             0 0
+             0 0
+             0 0 0 0 0
+            C0
+            o48
+            o64
+            2
+            n1
+            n0
+            n2
+            v0
+            o82
+            n2
+            r
+            4 0
+            b
+            0 -1 1
+        """.trimIndent()
+        val exact = AmplNl.parse(text, SemanticOverrides(feasibilityTolerance = SourceTolerance()))
+        val numerical = AmplNl.parse(text)
+
+        assertIs<DeferredSourceOutcome.Ready>(exact.prepare(ProblemSettings()))
+        assertIs<DeferredSourceOutcome.Ready>(numerical.prepare(ProblemSettings()))
+    }
+
+    @Test
+    fun `exact transcendental NL lowering should observe preparation cancellation`() {
+        val text = """
+            g3 1 1 0
+             1 1 0 0 0
+             1 0
+             0 0
+             1 0 0
+             0 0 0 1
+             0 0 0 0 0
+             0 0
+             0 0
+             0 0 0 0 0
+            C0
+            o41
+            o0
+            v0
+            o46
+            v0
+            r
+            4 0
+            b
+            0 -1 1
+        """.trimIndent()
+        val model = AmplNl.parse(text, SemanticOverrides(feasibilityTolerance = SourceTolerance()))
+        var fullWork = 0L
+        assertIs<DeferredSourceOutcome.Ready>(
+            model.prepare(ProblemSettings(), ExecutionControl(Cancellation.Never, WorkMeter { fullWork += it })),
+        )
+        assertTrue(fullWork > 1L)
+        var spent = 0L
+        val limit = fullWork - 1L
+        val stop = ExecutionControl(Cancellation { spent >= limit }, WorkMeter { spent += it })
+        val declined = assertIs<DeferredSourceOutcome.Declined>(model.prepare(ProblemSettings(), stop))
+        assertEquals(TerminationReason.Cancelled, declined.reason)
+    }
+
+    @Test
     fun `parsing deeply nested constant squares should preserve power nodes without blowing up`() {
         val squares = "o82\n".repeat(40)
         val text = """
