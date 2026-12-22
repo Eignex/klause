@@ -3,6 +3,7 @@ package com.eignex.klause.factor
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.ReifiedCardinality
 import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
+import com.eignex.klause.factor.circuit.Circuit
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -11,9 +12,11 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.lp.relaxation.RootDomains
 import com.eignex.klause.model.PbOp
+import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.solver.Sample
 import kotlin.math.abs
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class ReifiedFactorTest {
@@ -98,6 +101,21 @@ class ReifiedFactorTest {
                 }
             }
         }
+    }
+
+    @Test
+    fun `reified circuits should be refuted by a closed cycle that omits a required node`() {
+        fun refute(sub: Boolean, narrow: (PropagationState) -> Boolean): PropagationReasonOracle.Outcome {
+            val factor = Reified(0, Circuit(intArrayOf(0, 1, 2, 3), subcircuit = sub))
+            val problem = Problem(1, 4, Array(4) { IntDomain(0, 3) }, arrayOf<Factor>(factor))
+            return PropagationReasonOracle.assertReasonsImply(problem, "reified-circuit sub=$sub") { state ->
+                state.setInt(0, 1L) && state.setInt(1, 0L) && narrow(state)
+            }
+        }
+
+        assertEquals(PropagationReasonOracle.Outcome.DEDUCTION, refute(sub = false) { true })
+        assertEquals(PropagationReasonOracle.Outcome.UNCHANGED, refute(sub = true) { true })
+        assertEquals(PropagationReasonOracle.Outcome.DEDUCTION, refute(sub = true) { it.excludeIntValue(2, 2L) })
     }
 
     private fun cases(): Map<String, List<Pair<Problem, (Sample) -> Int>>> = linkedMapOf(

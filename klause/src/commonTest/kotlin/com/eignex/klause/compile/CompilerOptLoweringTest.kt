@@ -21,6 +21,7 @@ import com.eignex.klause.model.AllDifferent
 import com.eignex.klause.model.AllDifferentOpt
 import com.eignex.klause.model.BoolRef
 import com.eignex.klause.model.BoolSpec
+import com.eignex.klause.model.CircuitExpr
 import com.eignex.klause.model.CumulativeExpr
 import com.eignex.klause.model.CumulativeExprOpt
 import com.eignex.klause.model.Iff
@@ -29,6 +30,7 @@ import com.eignex.klause.model.IntSpec
 import com.eignex.klause.model.NValueExprOpt
 import com.eignex.klause.model.NamedConstraint
 import com.eignex.klause.model.Not
+import com.eignex.klause.model.SubcircuitExpr
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.PresolvePipeline
@@ -258,6 +260,95 @@ class CompilerOptLoweringTest {
                 !satisfiable(compiled, baked, duplicate, emptyList(), flag = true),
                 "duplicate terms accepted as true at n=$n",
             )
+        }
+    }
+
+    private class ReifiedCircuit(n: Int, offset: Int, sub: Boolean) : VariableSchema() {
+        init {
+            for (i in 0 until n) add("x$i", IntSpec(0, n))
+            add("b", BoolSpec)
+            val succ = (0 until n).map { IntRef("x$it") }
+            val circuit = if (sub) SubcircuitExpr(succ, offset) else CircuitExpr(succ, offset)
+            add("c", NamedConstraint(Iff(BoolRef("b"), circuit)))
+        }
+    }
+
+    private fun assertReifiedCircuitTruth(sub: Boolean, offset: Int, cases: Map<List<Long>, Boolean>) {
+        for ((n, sized) in cases.entries.groupBy { it.key.size }) {
+            val compiled = ReifiedCircuit(n, offset, sub).compile()
+            val baked = compiled.problem.bake()
+            for ((succ, holds) in sized) {
+                for (flag in listOf(false, true)) {
+                    assertEquals(
+                        flag == holds,
+                        satisfiable(compiled, baked, succ, emptyList(), flag),
+                        "sub=$sub offset=$offset successors=$succ flag=$flag",
+                    )
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `reified circuit should hold exactly when the successors form one full cycle`() {
+        assertReifiedCircuitTruth(
+            sub = false,
+            offset = 0,
+            cases = mapOf(
+                listOf(1L, 2L, 0L) to true,
+                listOf(1L, 0L, 2L) to false,
+                listOf(1L, 2L, 1L) to false,
+                listOf(1L, 2L, 3L) to false,
+                listOf(1L, 0L, 3L, 2L) to false,
+            ),
+        )
+    }
+
+    @Test
+    fun `reified subcircuit should hold exactly when the included nodes form one cycle`() {
+        assertReifiedCircuitTruth(
+            sub = true,
+            offset = 0,
+            cases = mapOf(
+                listOf(0L, 2L, 1L) to true,
+                listOf(0L, 1L, 2L) to true,
+                listOf(1L, 1L, 2L) to false,
+                listOf(0L, 1L, 3L) to false,
+                listOf(1L, 0L, 3L, 2L) to false,
+            ),
+        )
+    }
+
+    @Test
+    fun `reified circuits should read successors relative to the value offset`() {
+        assertReifiedCircuitTruth(
+            sub = false,
+            offset = 1,
+            cases = mapOf(listOf(2L, 3L, 1L) to true, listOf(1L, 2L, 0L) to false),
+        )
+        assertReifiedCircuitTruth(
+            sub = true,
+            offset = 1,
+            cases = mapOf(listOf(1L, 3L, 2L) to true, listOf(0L, 2L, 3L) to false),
+        )
+    }
+
+    @Test
+    fun `reified circuits should be false when a successor variable is repeated`() {
+        for (sub in listOf(false, true)) {
+            val x = IntRef("x")
+            val succ = listOf(x, x)
+            val schema = object : VariableSchema() {
+                init {
+                    add("x", IntSpec(0, 1))
+                    add("b", BoolSpec)
+                    val circuit = if (sub) SubcircuitExpr(succ) else CircuitExpr(succ)
+                    add("c", NamedConstraint(Iff(BoolRef("b"), circuit)))
+                }
+            }
+            val compiled = schema.compile()
+            val sat = assertIs<SolveResult.Sat>(BacktrackSolver(compiled.problem.bake()).solve())
+            assertFalse(sat.assignment.boolValue(compiled.boolVarIdByName.getValue("b")), "sub=$sub")
         }
     }
 

@@ -1,6 +1,7 @@
 package com.eignex.klause.factor
 
 import com.eignex.klause.factor.arithmetic.internals.collectHoleAndBoundAntecedents
+import com.eignex.klause.factor.circuit.Circuit
 import com.eignex.klause.factor.global.NValue
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.ir.Factor
@@ -56,6 +57,7 @@ internal class ReifiedPropagator(
         val holds: Boolean = when (body) {
             is NValue -> evaluateNValue(state, body) ?: return true
             is Cumulative -> evaluateCumulative(state, body, factorId) ?: return true
+            is Circuit -> evaluateCircuit(state, body) ?: return true
             else -> evaluateGenericLeaf(state, factorId) ?: return true
         }
         return enforceAux(state, holds)
@@ -177,6 +179,44 @@ internal class ReifiedPropagator(
             }
         }
         return true
+    }
+
+    // Fixed successors that share a target, or close a cycle leaving out a node the cycle must visit, already
+    // falsify the relation. A complete assignment without either is one (sub)circuit.
+    private fun evaluateCircuit(state: PropagationState, circuit: Circuit): Boolean? {
+        val n = circuit.n
+        val next = IntArray(n) { -1 }
+        val claimed = BooleanArray(n)
+        var allFixed = true
+        var required = 0
+        for (i in 0 until n) {
+            state.checkFiniteWork()
+            val domain = state.intDomains[circuit.succ[i]]
+            if (domain.max < 0L || domain.min >= n) return false
+            if (!circuit.subcircuit || i.toLong() !in domain) required++
+            if (!domain.isFixed) {
+                allFixed = false
+                continue
+            }
+            val target = domain.min.toInt()
+            if (claimed[target]) return false
+            claimed[target] = true
+            next[i] = target
+        }
+        val visited = BooleanArray(n)
+        for (start in 0 until n) {
+            var node = start
+            var length = 0
+            while (node >= 0 && !visited[node]) {
+                state.checkFiniteWork()
+                visited[node] = true
+                node = next[node]
+                length++
+            }
+            val excluded = circuit.subcircuit && next[start] == start
+            if (length > 0 && node == start && !excluded && length < required) return false
+        }
+        return if (allFixed) true else null
     }
 
     private fun evaluateGenericLeaf(state: PropagationState, factorId: Int): Boolean? {
