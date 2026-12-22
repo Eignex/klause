@@ -65,4 +65,17 @@ class OpbModeTest {
         val byFormat = captureStdout { main(arrayOf("--format", "opb", path)) }
         assertTrue("s SATISFIABLE" in byExt && "s SATISFIABLE" in byFormat, "$byExt\n---\n$byFormat")
     }
+
+    @Test
+    fun `a hard-only wbo instance with zero top should print s UNSATISFIABLE`() {
+        val out = captureStdout { main(arrayOf("-e", "bt", opb("soft: 0 ;\n+1 x1 >= 1 ;\n"))) }
+        assertTrue("s UNSATISFIABLE" in out, out)
+    }
+
+    @Test
+    fun `a hard-only wbo instance with positive top should prove optimum zero`() {
+        val out = captureStdout { main(arrayOf("-e", "bt", opb("soft: 1 ;\n+1 x1 >= 1 ;\n"))) }
+        assertTrue("s OPTIMUM FOUND" in out, out)
+        assertTrue("o 0" in out.lines().map { it.trim() }, "expected optimum cost 0: $out")
+    }
 }

@@ -67,9 +67,9 @@ internal object OpbDecoder {
     private class Lowering(
         numDeclaredVars: Int,
         settings: ProblemSettings,
-        semantics: EffectiveSourceSemantics,
+        private val semantics: EffectiveSourceSemantics,
         expectedSoftTop: Long?,
-        nonnegativeCosts: Boolean,
+        private val nonnegativeCosts: Boolean,
         private val cancellation: ExecutionControl,
     ) {
         private val builder = ProblemBuilder(settings, semantics).apply { reserveBoolVars(numDeclaredVars) }
@@ -94,6 +94,7 @@ internal object OpbDecoder {
 
                 is OpbStatement.SoftHeader -> {
                     cancellation.charge(1L)
+                    hasObjective = true
                     softTop = statement.top
                     !cancellation()
                 }
@@ -136,14 +137,24 @@ internal object OpbDecoder {
         fun finish(): DeferredSourceOutcome {
             if (cancellation()) return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
             val top = softTop
-            if (top != null && softViolations.size > 0) {
-                if (top == Long.MIN_VALUE) {
-                    return DeferredSourceOutcome.Declined(
-                        TerminationReason.RepresentationDeclined,
-                        "OPB soft top is too small: $top",
+            if (top != null) {
+                if (top <= 0L && (softViolations.size == 0 || nonnegativeCosts)) {
+                    return DeferredSourceOutcome.Refuted(semantics)
+                }
+                if (softViolations.size > 0) {
+                    if (top == Long.MIN_VALUE) {
+                        return DeferredSourceOutcome.Declined(
+                            TerminationReason.RepresentationDeclined,
+                            "OPB soft top is too small: $top",
+                        )
+                    }
+                    builder.factors += PseudoBoolean(
+                        softCosts.toLongArray(),
+                        softViolations.toIntArray(),
+                        PbOp.LE,
+                        top - 1,
                     )
                 }
-                builder.factors += PseudoBoolean(softCosts.toLongArray(), softViolations.toIntArray(), PbOp.LE, top - 1)
             }
             val objective = if (hasObjective) {
                 when (val built = buildObjective()) {
