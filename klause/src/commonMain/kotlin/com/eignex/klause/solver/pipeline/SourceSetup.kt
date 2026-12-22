@@ -120,6 +120,11 @@ class SourceSetupRequest private constructor(
         ) { "maximization requires a source objective" }
     }
 
+    internal fun withCertifiedProblem(problem: Problem): SourceSetupRequest = SourceSetupRequest(
+        source.withFactorProblem(problem), operation, engine, objective, maximize, providers,
+        cancellation, boundCancellation, quadraticObjective, requiresQuadraticCompletion, linearToleranceEnvelope,
+    )
+
     internal fun finiteObjective(workingObjective: LinearObjective? = objective): LinearObjective? {
         val selected = workingObjective ?: return null
         if (!maximize) return selected
@@ -199,46 +204,56 @@ object SourceSetup {
             val route = prepareNativeSource(request, formula, stop)
             return SourceRouteSelection(request, route, stop)
         }
-        val problem = request.source.problem
+        val rawProblem = request.source.problem
+        val problem = when (val certified = certifyExactRealEqualities(rawProblem, stop)) {
+            is ExactRealCertificationOutcome.Certified -> certified.problem
+            ExactRealCertificationOutcome.InvalidDomain ->
+                return SourceRouteSelection(request, SourceProblemRoute.Refuted, stop)
+            is ExactRealCertificationOutcome.Declined ->
+                return SourceRouteSelection(
+                    request, SourceProblemRoute.NativeFormula(null, certified.reason, certified.detail), stop,
+                )
+        }
+        val activeRequest = if (problem === rawProblem) request else request.withCertifiedProblem(problem)
         if (problem.factors.any {
                 it is com.eignex.klause.factor.arithmetic.ExactRealEquality && it.value.algebraic == null
-            }) return SourceRouteSelection(request, prepareExactRealSource(request, stop), stop)
+            }) return SourceRouteSelection(activeRequest, prepareExactRealSource(activeRequest, stop), stop)
         val projections = (problem as? BakedProblem)?.factorProjections
-            ?.takeIf { it.providers === request.providers } ?: request.providers.prepare(problem)
+            ?.takeIf { it.providers === activeRequest.providers } ?: activeRequest.providers.prepare(problem)
         val polynomialStop = polynomialCancellation.withPreparationStop(stop)
-        val exactNormalization = request.maximize && request.objective?.let { objective ->
+        val exactNormalization = activeRequest.maximize && activeRequest.objective?.let { objective ->
             objective.constant == Long.MIN_VALUE || objective.intCoefficientValues.any { it == Long.MIN_VALUE } ||
                 objective.boolWeightValues.any { it == Long.MIN_VALUE }
         } == true
-        if (request.quadraticObjective != null || exactNormalization) {
+        if (activeRequest.quadraticObjective != null || exactNormalization) {
             return SourceRouteSelection(
-                request,
-                prepareFactorQuadratic(request, projections, polynomialStop, stop, onLpStats),
+                activeRequest,
+                prepareFactorQuadratic(activeRequest, projections, polynomialStop, stop, onLpStats),
                 stop,
             )
         }
-        val weighted = request.source.weightedClauses
+        val weighted = activeRequest.source.weightedClauses
         val units = weighted?.prepareUnitCosts(stop)
         if (weighted != null && units?.definitions != null) {
-            units.selectGuardedRoute(request, weighted, projections, stop)?.let { return it }
+            units.selectGuardedRoute(activeRequest, weighted, projections, stop)?.let { return it }
         }
         val linearUnits = units?.takeIf { it.problem === problem }?.objective
         val route = problem.pipelineRoute(
             projections = projections,
-            objective = request.objective ?: linearUnits,
-            maximize = request.maximize,
-            boundCancellation = request.boundCancellation,
+            objective = activeRequest.objective ?: linearUnits,
+            maximize = activeRequest.maximize,
+            boundCancellation = activeRequest.boundCancellation,
             preparationCancellation = stop,
             polynomialCancellation = polynomialStop,
             onLpStats = onLpStats,
             routePureRealToTheory = problem.semantics.effective.feasibilityTolerance?.isExact != false ||
-                request.operation == ExecutionOperation.ENUMERATE || problem.statesOpenRealComparison(),
-            allowRealSelectors = request.operation in sourceOperations,
+                activeRequest.operation == ExecutionOperation.ENUMERATE || problem.statesOpenRealComparison(),
+            allowRealSelectors = activeRequest.operation in sourceOperations,
         )
         val selected = if (weighted != null && linearUnits == null && route is SourceProblemRoute.Finite) {
             route.copy(preparedPlan = route.preparedPlan.withWeightedClauses(weighted))
         } else route
-        return SourceRouteSelection(request, selected, stop)
+        return SourceRouteSelection(activeRequest, selected, stop)
     }
 
     private fun resolveDeferredRequest(

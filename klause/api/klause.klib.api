@@ -2238,6 +2238,15 @@ sealed interface com.eignex.klause.arithmetic.real/ExactRealExpression { // com.
             final fun <get-operands>(): kotlin.collections/List<com.eignex.klause.arithmetic.real/ExactRealExpression> // com.eignex.klause.arithmetic.real/ExactRealExpression.Product.operands.<get-operands>|<get-operands>(){}[0]
     }
 
+    final class Root : com.eignex.klause.arithmetic.real/ExactRealExpression { // com.eignex.klause.arithmetic.real/ExactRealExpression.Root|null[0]
+        final val definingCoefficients // com.eignex.klause.arithmetic.real/ExactRealExpression.Root.definingCoefficients|{}definingCoefficients[0]
+            final fun <get-definingCoefficients>(): kotlin.collections/List<com.eignex.util.numbers/BigFraction> // com.eignex.klause.arithmetic.real/ExactRealExpression.Root.definingCoefficients.<get-definingCoefficients>|<get-definingCoefficients>(){}[0]
+        final val rootIndex // com.eignex.klause.arithmetic.real/ExactRealExpression.Root.rootIndex|{}rootIndex[0]
+            final fun <get-rootIndex>(): kotlin/Int // com.eignex.klause.arithmetic.real/ExactRealExpression.Root.rootIndex.<get-rootIndex>|<get-rootIndex>(){}[0]
+
+        final fun toExactString(): kotlin/String // com.eignex.klause.arithmetic.real/ExactRealExpression.Root.toExactString|toExactString(){}[0]
+    }
+
     final class Sum : com.eignex.klause.arithmetic.real/ExactRealExpression { // com.eignex.klause.arithmetic.real/ExactRealExpression.Sum|null[0]
         final val operands // com.eignex.klause.arithmetic.real/ExactRealExpression.Sum.operands|{}operands[0]
             final fun <get-operands>(): kotlin.collections/List<com.eignex.klause.arithmetic.real/ExactRealExpression> // com.eignex.klause.arithmetic.real/ExactRealExpression.Sum.operands.<get-operands>|<get-operands>(){}[0]

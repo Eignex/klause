@@ -1,6 +1,7 @@
 package com.eignex.klause.factor.arithmetic
 
 import com.eignex.klause.arithmetic.polynomial.DENSE_COEFFICIENT_SLOTS
+import com.eignex.klause.arithmetic.polynomial.RationalPolynomial
 import com.eignex.klause.arithmetic.real.ExactRealExpression
 import com.eignex.klause.arithmetic.real.ExactRealValue
 import com.eignex.klause.ir.Factor
@@ -28,58 +29,70 @@ class ExactRealEquality(
     }
 }
 
-private fun StructuralKeyBuilder.expression(node: ExactRealExpression) {
+private fun StructuralKeyBuilder.expression(root: ExactRealExpression) {
     fun text(value: String) = ints(value.map { it.code }.toIntArray())
-    when (node) {
-        is ExactRealExpression.Algebraic -> {
-            int(0)
-            val rational = node.value.rational
-            bool(rational != null)
-            if (rational != null) {
-                text(rational.toString())
-            } else {
-                int(node.value.rootIndex)
-                val polynomial = node.value.definingPolynomial
-                if (polynomial.degree < DENSE_COEFFICIENT_SLOTS) {
-                    int(polynomial.degree + 1)
-                    for (degree in 0..polynomial.degree) text(polynomial[degree].toString())
-                } else {
-                    int(-1)
-                    polynomial.forEachCoefficient { exponent, coefficient ->
-                        if (!coefficient.isZero) {
-                            int(exponent)
-                            text(coefficient.toString())
-                        }
-                    }
-                    int(-1)
+    fun rootPolynomial(polynomial: RationalPolynomial, rootIndex: Int) {
+        int(0)
+        bool(false)
+        int(rootIndex)
+        if (polynomial.degree < DENSE_COEFFICIENT_SLOTS) {
+            int(polynomial.degree + 1)
+            for (degree in 0..polynomial.degree) text(polynomial[degree].toString())
+        } else {
+            int(-1)
+            polynomial.forEachCoefficient { exponent, coefficient ->
+                if (!coefficient.isZero) {
+                    int(exponent)
+                    text(coefficient.toString())
                 }
             }
+            int(-1)
         }
+    }
+    val pending = ArrayDeque<ExactRealExpression>()
+    pending.addLast(root)
+    while (pending.isNotEmpty()) {
+        when (val node = pending.removeLast()) {
+            is ExactRealExpression.Algebraic -> {
+                val rational = node.value.rational
+                if (rational != null) {
+                    int(0)
+                    bool(true)
+                    text(rational.toString())
+                } else {
+                    rootPolynomial(node.value.definingPolynomial, node.value.rootIndex)
+                }
+            }
 
-        ExactRealExpression.Pi -> int(1)
+            is ExactRealExpression.Root -> rootPolynomial(node.definingPolynomial, node.rootIndex)
 
-        is ExactRealExpression.Function -> {
-            int(2)
-            enum(node.function)
-            expression(node.argument)
-        }
+            ExactRealExpression.Pi -> int(1)
 
-        is ExactRealExpression.Sum -> {
-            int(3)
-            int(node.operands.size)
-            node.operands.forEach(::expression)
-        }
+            is ExactRealExpression.Function -> {
+                int(2)
+                enum(node.function)
+                pending.addLast(node.argument)
+            }
 
-        is ExactRealExpression.Product -> {
-            int(4)
-            int(node.operands.size)
-            node.operands.forEach(::expression)
-        }
+            is ExactRealExpression.Sum -> {
+                int(3)
+                val operands = node.operands
+                int(operands.size)
+                for (index in operands.lastIndex downTo 0) pending.addLast(operands[index])
+            }
 
-        is ExactRealExpression.Power -> {
-            int(5)
-            int(node.exponent)
-            expression(node.base)
+            is ExactRealExpression.Product -> {
+                int(4)
+                val operands = node.operands
+                int(operands.size)
+                for (index in operands.lastIndex downTo 0) pending.addLast(operands[index])
+            }
+
+            is ExactRealExpression.Power -> {
+                int(5)
+                int(node.exponent)
+                pending.addLast(node.base)
+            }
         }
     }
 }

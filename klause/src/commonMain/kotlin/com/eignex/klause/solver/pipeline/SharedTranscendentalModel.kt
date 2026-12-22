@@ -1,5 +1,11 @@
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
+import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
+import com.eignex.klause.arithmetic.real.RealCertificationUnavailable
+import com.eignex.klause.arithmetic.real.RealDomainInvalid
+import com.eignex.klause.arithmetic.transcendental.TranscendentalInterrupted
+import com.eignex.klause.arithmetic.transcendental.TranscendentalResourceLimit
 import com.eignex.klause.factor.arithmetic.ExactRealEquality
 import com.eignex.klause.factor.arithmetic.RealFunction
 import com.eignex.klause.ir.PolynomialExpression
@@ -106,9 +112,40 @@ internal fun TranscendentalProblem.prepareFactorCompletion(
                 stop.polynomialSourceCheckpoint(1)
                 val factor = source.factors[index]
                 if (factor is ExactRealEquality) {
+                    val certifiedValue = try {
+                        certifyExactRealValue(factor.value, stop)
+                    } catch (_: RealDomainInvalid) {
+                        functionFormulas += TranscendentalFormula.Constant(false)
+                        continue
+                    } catch (_: RealCertificationUnavailable) {
+                        decline = source.functionEncodingDecline(
+                            projections, EncoderDecline.UNSUPPORTED, index, finiteInteger,
+                        )
+                        break
+                    } catch (_: PolynomialInterrupted) {
+                        decline = source.functionEncodingDecline(
+                            projections, EncoderDecline.RESOURCE, index, finiteInteger,
+                        )
+                        break
+                    } catch (_: TranscendentalInterrupted) {
+                        decline = source.functionEncodingDecline(
+                            projections, EncoderDecline.RESOURCE, index, finiteInteger,
+                        )
+                        break
+                    } catch (_: PolynomialResourceLimit) {
+                        decline = source.functionEncodingDecline(
+                            projections, EncoderDecline.UNSUPPORTED, index, finiteInteger,
+                        )
+                        break
+                    } catch (_: TranscendentalResourceLimit) {
+                        decline = source.functionEncodingDecline(
+                            projections, EncoderDecline.UNSUPPORTED, index, finiteInteger,
+                        )
+                        break
+                    }
                     functionFormulas += TranscendentalFormula.Atom(
                         TranscendentalExpression.Variable(SourceRealId(realCoordinates[factor.id.index])),
-                        PolynomialRelation.EQ, TranscendentalExpression.ExactValue(factor.value))
+                        PolynomialRelation.EQ, TranscendentalExpression.ExactValue(certifiedValue))
                     continue
                 }
                 if (factor is RealFunction) {

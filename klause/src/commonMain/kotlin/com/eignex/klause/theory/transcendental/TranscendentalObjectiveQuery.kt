@@ -141,6 +141,7 @@ private fun ExactRealExpression.closedExpression(step: () -> Unit): Transcendent
             is ExactRealExpression.Algebraic -> node.value.rational?.let {
                 TranscendentalExpression.Constant(PolynomialExpression.Constant.of(it.num, it.den))
             } ?: TranscendentalExpression.ExactValue(ExactRealValue(node))
+            is ExactRealExpression.Root -> TranscendentalExpression.ExactValue(ExactRealValue(node, certified = false))
             ExactRealExpression.Pi -> TranscendentalExpression.Pi
             is ExactRealExpression.Function -> TranscendentalExpression.Function(
                 node.function.sourceFunction(), converted(node.argument),

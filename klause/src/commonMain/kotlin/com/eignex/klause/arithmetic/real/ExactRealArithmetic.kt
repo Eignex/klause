@@ -26,6 +26,42 @@ internal class ExactRealArithmetic(
     fun scalar(value: AlgebraicReal): ExactRealValue = ExactRealValue(ExactRealExpression.Algebraic(value))
     fun pi(): ExactRealValue = ExactRealValue(ExactRealExpression.Pi)
 
+    fun certify(value: ExactRealValue): ExactRealValue {
+        if (value.certified) return value
+        val computed = HashMap<ExactRealNodeIdentity, ExactRealValue>()
+        val work = ArrayDeque<Pair<ExactRealExpression, Boolean>>()
+        work.addLast(value.expression to false)
+        while (work.isNotEmpty()) {
+            transcendental.step()
+            val (node, combine) = work.removeLast()
+            val key = ExactRealNodeIdentity(node)
+            if (key in computed) continue
+            val children = children(node)
+            if (!combine && children.isNotEmpty()) {
+                work.addLast(node to true)
+                children.asReversed().forEach { work.addLast(it to false) }
+                continue
+            }
+            computed[key] = when (node) {
+                is ExactRealExpression.Algebraic -> scalar(node.value)
+                is ExactRealExpression.Root -> {
+                    val roots = algebraic.roots(node.definingPolynomial)
+                    if (node.rootIndex > roots.size) throw RealDomainInvalid()
+                    scalar(roots[node.rootIndex - 1])
+                }
+                ExactRealExpression.Pi -> pi()
+                is ExactRealExpression.Function ->
+                    function(node.function, computed.getValue(ExactRealNodeIdentity(node.argument)))
+                is ExactRealExpression.Sum -> add(children.map { computed.getValue(ExactRealNodeIdentity(it)) })
+                is ExactRealExpression.Product ->
+                    multiply(children.map { computed.getValue(ExactRealNodeIdentity(it)) })
+                is ExactRealExpression.Power ->
+                    power(computed.getValue(ExactRealNodeIdentity(node.base)), node.exponent)
+            }
+        }
+        return computed.getValue(ExactRealNodeIdentity(value.expression))
+    }
+
     fun function(function: ExactRealFunction, argument: ExactRealValue): ExactRealValue {
         transcendental.step()
         val node = argument.expression
@@ -194,35 +230,98 @@ internal class ExactRealArithmetic(
         return function(ExactRealFunction.LOG, rational(odds))
     }
 
+    @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "ReturnCount")
     fun compare(left: ExactRealValue, right: ExactRealValue, maximumTerms: Int = maximumComparisonTerms): Int? {
         transcendental.step()
-        if (same(left.expression, right.expression)) return 0
-        if (left.algebraic != null && right.algebraic != null) {
-            return algebraic.compare(requireNotNull(left.algebraic), requireNotNull(right.algebraic))
-        }
-        val first = left.expression as? ExactRealExpression.Function
-        val second = right.expression as? ExactRealExpression.Function
-        if (first != null && second != null && first.function == second.function) {
-            when (first.function) {
-                ExactRealFunction.EXP, ExactRealFunction.LOG, ExactRealFunction.ATAN, ExactRealFunction.ASIN,
-                ExactRealFunction.LOGISTIC,
-                -> return compare(ExactRealValue(first.argument), ExactRealValue(second.argument), maximumTerms)
-                ExactRealFunction.ACOS ->
-                    return compare(ExactRealValue(second.argument), ExactRealValue(first.argument), maximumTerms)
-                ExactRealFunction.SIN, ExactRealFunction.COS -> Unit
+        var currentLeft = if (left.certified) left else certify(left)
+        var currentRight = if (right.certified) right else certify(right)
+        while (true) {
+            if (same(currentLeft.expression, currentRight.expression)) return 0
+            val first = currentLeft.expression as? ExactRealExpression.Function
+            val second = currentRight.expression as? ExactRealExpression.Function
+            if (first != null && second != null && first.function == second.function) {
+                when (first.function) {
+                    ExactRealFunction.EXP, ExactRealFunction.LOG, ExactRealFunction.ATAN, ExactRealFunction.ASIN,
+                    ExactRealFunction.LOGISTIC,
+                    -> {
+                        transcendental.step()
+                        currentLeft = ExactRealValue(first.argument)
+                        currentRight = ExactRealValue(second.argument)
+                        continue
+                    }
+                    ExactRealFunction.ACOS -> {
+                        transcendental.step()
+                        currentLeft = ExactRealValue(second.argument)
+                        currentRight = ExactRealValue(first.argument)
+                        continue
+                    }
+                    ExactRealFunction.SIN, ExactRealFunction.COS -> Unit
+                }
             }
+            val rightRational = currentRight.rational
+            if (first != null && rightRational != null) {
+                if (rightRational.isZero) {
+                    val zeroArg = first.function.inverseCircularZeroArgument
+                    if (zeroArg != null) {
+                        transcendental.step()
+                        if (first.function == ExactRealFunction.ACOS) {
+                            currentLeft = rational(zeroArg)
+                            currentRight = ExactRealValue(first.argument)
+                        } else {
+                            currentLeft = ExactRealValue(first.argument)
+                            currentRight = rational(zeroArg)
+                        }
+                        continue
+                    }
+                }
+                if (first.function == ExactRealFunction.LOGISTIC) {
+                    if (rightRational.signum() <= 0) return 1
+                    if (rightRational >= BigFraction.ONE) return -1
+                    transcendental.step()
+                    currentLeft = ExactRealValue(first.argument)
+                    currentRight = requireNotNull(logisticArgument(rightRational))
+                    continue
+                }
+            }
+            val leftRational = currentLeft.rational
+            if (second != null && leftRational != null) {
+                if (leftRational.isZero) {
+                    val zeroArg = second.function.inverseCircularZeroArgument
+                    if (zeroArg != null) {
+                        transcendental.step()
+                        if (second.function == ExactRealFunction.ACOS) {
+                            currentLeft = ExactRealValue(second.argument)
+                            currentRight = rational(zeroArg)
+                        } else {
+                            currentLeft = rational(zeroArg)
+                            currentRight = ExactRealValue(second.argument)
+                        }
+                        continue
+                    }
+                }
+                if (second.function == ExactRealFunction.LOGISTIC) {
+                    if (leftRational.signum() <= 0) return -1
+                    if (leftRational >= BigFraction.ONE) return 1
+                    transcendental.step()
+                    currentLeft = requireNotNull(logisticArgument(leftRational))
+                    currentRight = ExactRealValue(second.argument)
+                    continue
+                }
+            }
+            break
         }
-        if (right.rational?.isZero == true) first?.compareWithZero(maximumTerms)?.let { return it }
-        if (left.rational?.isZero == true) second?.compareWithZero(maximumTerms)?.let { return -it }
-        if (first?.function == ExactRealFunction.EXP && right.rational?.signum()?.let { it <= 0 } == true) return 1
-        if (second?.function == ExactRealFunction.EXP && left.rational?.signum()?.let { it <= 0 } == true) return -1
-        if (first?.function == ExactRealFunction.LOGISTIC && right.rational != null) {
-            return compareLogistic(first.argument, requireNotNull(right.rational), maximumTerms)
+        if (currentLeft.algebraic != null && currentRight.algebraic != null) {
+            return algebraic.compare(requireNotNull(currentLeft.algebraic), requireNotNull(currentRight.algebraic))
         }
-        if (second?.function == ExactRealFunction.LOGISTIC && left.rational != null) {
-            return compareLogistic(second.argument, requireNotNull(left.rational), maximumTerms)?.let { -it }
+        val first = currentLeft.expression as? ExactRealExpression.Function
+        val second = currentRight.expression as? ExactRealExpression.Function
+        if (first?.function == ExactRealFunction.EXP && currentRight.rational?.signum()?.let { it <= 0 } == true) {
+            return 1
         }
-        val difference = add(listOf(left, negate(right)))
+        if (second?.function == ExactRealFunction.EXP && currentLeft.rational?.signum()?.let { it <= 0 } == true) {
+            return -1
+        }
+        val difference = add(listOf(currentLeft, negate(currentRight)))
         difference.algebraic?.let { return algebraic.sign(it) }
         var terms = 4
         while (terms <= maximumTerms) {
@@ -242,42 +341,38 @@ internal class ExactRealArithmetic(
         return null
     }
 
-    private fun ExactRealExpression.Function.compareWithZero(maximumTerms: Int): Int? {
-        val zeroArgument = function.inverseCircularZeroArgument?.let(::rational) ?: return null
-        val actual = ExactRealValue(argument)
-        return if (function == ExactRealFunction.ACOS) compare(zeroArgument, actual, maximumTerms)
-        else compare(actual, zeroArgument, maximumTerms)
-    }
-
-    private fun compareLogistic(argument: ExactRealExpression, other: BigFraction, maximumTerms: Int): Int? {
-        if (other.signum() <= 0) return 1
-        if (other >= BigFraction.ONE) return -1
-        return compare(ExactRealValue(argument), requireNotNull(logisticArgument(other)), maximumTerms)
-    }
-
     fun enclose(value: ExactRealValue, terms: Int): RationalEnclosure {
-        val computed = HashMap<ExactRealExpression, RationalEnclosure>()
+        val certifiedValue = if (value.certified) value else certify(value)
+        val computed = HashMap<ExactRealNodeIdentity, RationalEnclosure>()
         val work = ArrayDeque<Pair<ExactRealExpression, Boolean>>()
-        work.addLast(value.expression to false)
+        work.addLast(certifiedValue.expression to false)
         while (work.isNotEmpty()) {
             transcendental.step()
             val (node, combine) = work.removeLast()
-            if (node in computed) continue
+            val key = ExactRealNodeIdentity(node)
+            if (key in computed) continue
             val children = children(node)
             if (!combine && children.isNotEmpty()) {
                 work.addLast(node to true)
                 children.asReversed().forEach { work.addLast(it to false) }
                 continue
             }
-            computed[node] = when (node) {
+            computed[key] = when (node) {
                 is ExactRealExpression.Algebraic -> {
                     var refined = node.value
                     repeat(terms) { if (refined.rational == null) refined = algebraic.refine(refined) }
                     RationalEnclosure(refined.lowerBound, refined.upperBound)
                 }
+                is ExactRealExpression.Root -> {
+                    val roots = algebraic.roots(node.definingPolynomial)
+                    if (node.rootIndex > roots.size) throw RealDomainInvalid()
+                    var refined = roots[node.rootIndex - 1]
+                    repeat(terms) { if (refined.rational == null) refined = algebraic.refine(refined) }
+                    RationalEnclosure(refined.lowerBound, refined.upperBound)
+                }
                 ExactRealExpression.Pi -> transcendental.pi(terms)
                 is ExactRealExpression.Function -> {
-                    val captured = computed.getValue(node.argument)
+                    val captured = computed.getValue(ExactRealNodeIdentity(node.argument))
                     val argument = if (node.argument is ExactRealExpression.Algebraic) captured
                     else captured.compactArgument(terms)
                     when (node.function) {
@@ -299,17 +394,18 @@ internal class ExactRealArithmetic(
                     }
                 }
                 is ExactRealExpression.Sum -> children.fold(RationalEnclosure.point(BigFraction.ZERO)) { sum, child ->
-                    transcendental.add(sum, computed.getValue(child))
+                    transcendental.add(sum, computed.getValue(ExactRealNodeIdentity(child)))
                 }
                 is ExactRealExpression.Product -> children.fold(
                     RationalEnclosure.point(BigFraction.ONE),
                 ) { product, child ->
-                    transcendental.multiply(product, computed.getValue(child))
+                    transcendental.multiply(product, computed.getValue(ExactRealNodeIdentity(child)))
                 }
-                is ExactRealExpression.Power -> transcendental.power(computed.getValue(node.base), node.exponent)
+                is ExactRealExpression.Power ->
+                    transcendental.power(computed.getValue(ExactRealNodeIdentity(node.base)), node.exponent)
             }
         }
-        return computed.getValue(value.expression)
+        return computed.getValue(ExactRealNodeIdentity(certifiedValue.expression))
     }
 
     // Outward dyadics keep a composed series from raising an earlier series' large denominators to new powers.
@@ -357,6 +453,13 @@ internal class ExactRealArithmetic(
             when (first) {
                 is ExactRealExpression.Algebraic -> {
                     if (second !is ExactRealExpression.Algebraic || algebraic.compare(first.value, second.value) != 0) {
+                        return false
+                    }
+                }
+                is ExactRealExpression.Root -> {
+                    if (second !is ExactRealExpression.Root || first.rootIndex != second.rootIndex ||
+                        first.definingPolynomial != second.definingPolynomial
+                    ) {
                         return false
                     }
                 }

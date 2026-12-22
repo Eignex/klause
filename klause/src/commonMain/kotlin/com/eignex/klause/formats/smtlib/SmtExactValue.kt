@@ -3,6 +3,7 @@ package com.eignex.klause.formats.smtlib
 import com.eignex.klause.arithmetic.polynomial.AlgebraicReal
 import com.eignex.klause.arithmetic.polynomial.forEachStored
 import com.eignex.klause.arithmetic.real.ExactRealExpression
+import com.eignex.klause.arithmetic.real.ExactRealNodeIdentity
 import com.eignex.klause.arithmetic.real.ExactRealValue
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.pipeline.OpenTheoryAssignment
@@ -74,13 +75,14 @@ fun smtRootTerm(
 
 /** Render an exact expression without replacing symbolic authority with a decimal approximation. */
 fun smtSymbolicTerm(value: ExactRealValue, cancellation: ExecutionControl = ExecutionControl.Never): String {
-    val expressions = HashMap<ExactRealExpression, String>()
+    val expressions = HashMap<ExactRealNodeIdentity, String>()
     val pending = ArrayDeque<Pair<ExactRealExpression, Boolean>>()
     pending.addLast(value.expression to false)
     while (pending.isNotEmpty()) {
         cancellation.smtValueCheckpoint()
         val (node, combine) = pending.removeLast()
-        if (node in expressions) continue
+        val key = ExactRealNodeIdentity(node)
+        if (key in expressions) continue
         val children = when (node) {
             is ExactRealExpression.Function -> listOf(node.argument)
             is ExactRealExpression.Sum -> node.operands
@@ -93,17 +95,23 @@ fun smtSymbolicTerm(value: ExactRealValue, cancellation: ExecutionControl = Exec
             for (child in children.asReversed()) pending.addLast(child to false)
             continue
         }
-        expressions[node] = when (node) {
+        expressions[key] = when (node) {
             is ExactRealExpression.Algebraic -> smtAlgebraicTerm(node.value, cancellation)
+            is ExactRealExpression.Root -> smtRootTerm(node.definingCoefficients, node.rootIndex, cancellation)
             ExactRealExpression.Pi -> "((_ klause-real pi))"
-            is ExactRealExpression.Function ->
-                "((_ klause-real ${node.function.name.lowercase()}) ${expressions.getValue(node.argument)})"
-            is ExactRealExpression.Sum -> "(+ ${children.joinToString(" ") { expressions.getValue(it) }})"
-            is ExactRealExpression.Product -> "(* ${children.joinToString(" ") { expressions.getValue(it) }})"
-            is ExactRealExpression.Power -> "(^ ${expressions.getValue(node.base)} ${node.exponent})"
+            is ExactRealExpression.Function -> {
+                val arg = expressions.getValue(ExactRealNodeIdentity(node.argument))
+                "((_ klause-real ${node.function.name.lowercase()}) $arg)"
+            }
+            is ExactRealExpression.Sum ->
+                "(+ ${children.joinToString(" ") { expressions.getValue(ExactRealNodeIdentity(it)) }})"
+            is ExactRealExpression.Product ->
+                "(* ${children.joinToString(" ") { expressions.getValue(ExactRealNodeIdentity(it)) }})"
+            is ExactRealExpression.Power ->
+                "(^ ${expressions.getValue(ExactRealNodeIdentity(node.base))} ${node.exponent})"
         }
     }
-    return expressions.getValue(value.expression)
+    return expressions.getValue(ExactRealNodeIdentity(value.expression))
 }
 
 /** Render one certified source real from any supported sample representation. */
