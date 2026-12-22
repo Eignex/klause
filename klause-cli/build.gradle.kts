@@ -141,7 +141,7 @@ kotlin {
         commonMain {
             kotlin.srcDir(generateEmbeddedMznLib)
             dependencies {
-                implementation("com.eignex:util:0.0.1-ci.50897840674.1-20261221.210053-1")
+                implementation("com.eignex:util:0.0.1-ci.51061822401.1-20261222.125446-1")
                 implementation(project(":klause"))
                 implementation("co.touchlab:kermit:2.1.0")
                 implementation("com.github.ajalt.clikt:clikt:5.2.1")

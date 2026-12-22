@@ -37,6 +37,7 @@ import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.times
 import com.eignex.util.numbers.unaryMinus
+import com.eignex.util.process.flushStandardOutput
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.TimeSource
 
@@ -76,7 +77,10 @@ internal object SmtLibMode : CliMode {
                         )
                         captured.result().copy(observations = observations)
                     },
-                    respond = ::println,
+                    respond = { line ->
+                        println(line)
+                        flushStandardOutput()
+                    },
                     cancellation = stop,
                     diagnostic = context.diagnostic,
                     openAppend = ::openSmtSessionAppend,
