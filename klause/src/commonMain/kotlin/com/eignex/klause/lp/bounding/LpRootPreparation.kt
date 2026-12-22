@@ -10,16 +10,9 @@ internal fun LpEngine.harvestRootRelaxation(token: ExecutionControl): CpToLpRela
     val gomory = params.lpPlan.gomoryEnabled
     val mir = params.lpPlan.mirEnabled
     if (params.lpPlan.rootCutHarvest && (lpSeparators.isNotEmpty() || gomory || mir)) {
-        cutPool.addAll(
-            harvestRootCuts(
-                relaxer,
-                PropagationSession(problem, token),
-                lpSeparators,
-                gomory,
-                mir,
-                token,
-            ),
-        )
+        val session = PropagationSession(problem, token)
+        cutPool.addAll(harvestRootCuts(relaxer, session, lpSeparators, gomory, mir, token))
+        primalPropagationWork += session.work
         sink.lp.observeCuts(lpGlobalCuts.size)
     }
     return relaxer

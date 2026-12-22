@@ -134,7 +134,7 @@ Even a warm LP costs much more than propagation at the same node. LP work is the
 metered. A worker that spends too much on LPs per node it explores is moved to a smaller
 allowance, and successful pruning renews its credit. This meter counts arithmetic work
 rather than seconds, so its decisions are the same on a fast and a slow machine. LP work
-at the root has a time limit as well.
+at the root has a limit of its own, counted the same way.
 
 ## The simplex engine
 

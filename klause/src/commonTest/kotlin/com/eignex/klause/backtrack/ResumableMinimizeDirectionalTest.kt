@@ -41,7 +41,7 @@ class ResumableMinimizeDirectionalTest : RuntimeInitializedTest() {
             valueSelector = IndomainMin,
             randomSeed = 3L,
             maxDecisions = 1000L,
-            lpPlan = LpPlan(bounding = true, rootBudgetMillis = 0L, rootCutHarvest = false,
+            lpPlan = LpPlan(bounding = true, rootMaxWork = 1L, rootCutHarvest = false,
                 boundMaxOpsPerNode = 0L),
             lpDirectionalGains = true,
             componentFactory = {
@@ -76,7 +76,7 @@ class ResumableMinimizeDirectionalTest : RuntimeInitializedTest() {
             Cardinality(intArrayOf(Lit.make(0, true), Lit.make(1, true)), min = 1, max = 2),
         )).bake()
         val params = BacktrackParams(randomSeed = 3L, lpDirectionalGains = true,
-            lpPlan = LpPlan(bounding = true, rootBudgetMillis = 0L, rootCutHarvest = false))
+            lpPlan = LpPlan(bounding = true, rootMaxWork = 1L, rootCutHarvest = false))
         val objective = LinearObjective(boolWeights = longArrayOf(1L, 1L))
         ResumableMinimize(BacktrackSolver(problem), objective, params, rebindable = true).use { search ->
             assertNotNull(search.runSlice(ExecutionControl.Never, 1000L, 1000L) {})

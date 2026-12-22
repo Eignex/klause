@@ -571,7 +571,7 @@ class LpBoundingTest : RuntimeInitializedTest() {
         val config = KlauseConfig.DEFAULT.copy(lpMaxTableauCells = Long.MAX_VALUE)
         val plan = LpAutoConfig.resolve(problem.withSettings(config.problemSettings()), LpConfig.AGGRESSIVE)
         assertTrue(plan.bounding)
-        val starved = BacktrackParams(lpPlan = plan.copy(rootBudgetMillis = 0L), randomSeed = 7L)
+        val starved = BacktrackParams(lpPlan = plan.copy(rootMaxWork = 1L), randomSeed = 7L)
 
         val result = BacktrackSolver(problem.bake()).minimize(obj, starved)
 

@@ -71,6 +71,19 @@ class SliceBudgetTest {
     }
 
     @Test
+    fun `work that no later slice repeats should end on counted work instead of the clock`() {
+        var work = 0L
+        val slice = SliceBudget({ 0L }, { work })
+        slice.begin(sliceMillis = 0L, sliceNodes = 1L)
+
+        slice.untilWorkExpires {
+            assertFalse(slice.expired())
+            work = LP_WORK_PER_NODE
+            assertTrue(slice.expired())
+        }
+    }
+
+    @Test
     fun `remaining native LP allowance should account for fractional work and decisions`() {
         var nodes = 0L
         var work = 0L

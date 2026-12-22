@@ -27,8 +27,6 @@ import com.eignex.klause.theory.requiresRealCompletionSearch
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.cancelledWhen
 import com.eignex.klause.util.workScheduled
-import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.TimeSource
 
 internal interface LpSearchResource : AutoCloseable {
     fun releasePersistentSolvers()
@@ -134,19 +132,9 @@ internal class LpFeasibilityComponent(
 
     fun prepareRoot(): Boolean {
         val plan = engine.params.lpPlan
-        val remaining = params.cancellation.deadline()?.let {
-            (it - TimeSource.Monotonic.markNow()).inWholeMilliseconds
-        } ?: params.solveBudgetMillis
-        val millis = remaining?.let { minOf((it * plan.rootBudgetFraction).toLong(), plan.rootBudgetMillis) }
-            ?: plan.rootBudgetMillis
         val before = engine.totalSolveWork()
         val token = params.cancellation or ExecutionControl {
-            (plan.rootMaxWork > 0L && engine.totalSolveWork() - before >= plan.rootMaxWork) ||
-                engine.lpWorkAllowanceSpent()
-        } or if (plan.rootBudgetFraction > 0.0 && !params.cancellation.workScheduled()) {
-            ExecutionControl.after(millis.coerceAtLeast(0L).milliseconds)
-        } else {
-            ExecutionControl.Never
+            engine.rootWorkSpentSince(before) || engine.lpWorkAllowanceSpent()
         }
         preparationToken = token
         try {

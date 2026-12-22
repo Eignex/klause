@@ -217,10 +217,6 @@ internal class ResumableMinimize(
     private var globalToken: ExecutionControl = params0.cancellation
     private var slicePause: Cancellation? = null
 
-    // Wall-clock anchor for sizing LP sub-budgets against solveBudgetMillis on the one-shot path, where no slice
-    // deadline is armed.
-    private val startMark = TimeSource.Monotonic.markNow()
-
     private var clausePrimal: MonotoneClausePrimal? = null
     private var clausePrimalStarted = false
     private var clausePrimalCandidate: Sample? = null
@@ -1248,7 +1244,7 @@ internal class ResumableMinimize(
                 if (rootIsExhausted) return terminal(terminalExhausted(rootExhausted))
                 if (rootLayoutPending) return StepEvent.Paused
             } else if (rootRoundingPending && !rootRoundingAttempted) {
-                rootPrimalWork(rootLpBudget())?.let {
+                slice.untilWorkExpires { rootPrimalWork(rootLpBudget()) }?.let {
                     return StepEvent.Incumbent(it.withSourceSemantics(problem.semantics))
                 }
             }
@@ -1580,11 +1576,11 @@ internal class ResumableMinimize(
     }
 
     // Pre-search root work: cut pool harvest, root relaxation bound, shaving, bound exchange and primal probes. Runs
-    // on the first engine step so the live cancellation gates the LP solves; the root LP work is time-boxed by
-    // rootLpBudget. Interrupted rounding retains its basis for later slices.
+    // on the first engine step so the live cancellation gates the LP solves; rootLpBudget bounds the root LP by counted
+    // work. Interrupted rounding retains its basis for later slices.
     private fun firstRunWork(): MinimizeResult.WithSample? {
         if (!hasPreparation && !rootLayoutPending) sink.start()
-        return firstRunWorkBody()
+        return slice.untilWorkExpires { firstRunWorkBody() }
     }
 
     private fun revalidateInitialCandidate(): MinimizeResult.WithSample? {
@@ -1861,13 +1857,11 @@ internal class ResumableMinimize(
     }
 
     private fun canResumeRootRounding(): Boolean {
-        val plan = lpEngine.params.lpPlan
         val outcome = when {
             !pausable -> "NOT_PAUSABLE"
             !lpEngine.rootRoundingInterrupted -> "NOT_INTERRUPTED"
             solveCancelled() -> "RUN_CANCELLED"
-            !(plan.rootBudgetFraction <= 0.0 ||
-                !lpEngine.workSpentExceeds(plan.rootMaxWork, sink.lp.standaloneWork)) -> "ROOT_WORK_SPENT"
+            lpEngine.rootWorkSpent() -> "ROOT_WORK_SPENT"
             lpEngine.lpWorkAllowanceSpent(sink.lp.standaloneWork) -> "LP_WORK_SPENT"
             else -> "PENDING"
         }
@@ -1884,8 +1878,7 @@ internal class ResumableMinimize(
             rootBoundHandoffBaseline = listOfNotNull(domain, shared).maxOrNull() ?: Double.NaN
         }
         val relaxer = lpEngine.harvestRootRelaxation(token) ?: return false
-        val rootBound = lpEngine.rootLpRelaxationBound(relaxer, lpEngine.lpGlobalCuts, token,
-            preparationCancellation = rootLpPreparationBudget())
+        val rootBound = lpEngine.rootLpRelaxationBound(relaxer, lpEngine.lpGlobalCuts, token)
         captureRootHandoffFloor(rootBound)
         sink.lp.observeRootBound(0, rootBound)
         // A sound global lower bound a peer can pair with its own incumbent; NaN means no LP structure.
@@ -1909,38 +1902,10 @@ internal class ResumableMinimize(
         LpClaim.BOUND.consumed(sink.lp.certificationObserver(LpRoute.ROOT))
     }
 
-    // Root LP budget: the run's cancellation OR-ed with rootBudgetFraction of the time remaining, capped at
-    // rootBudgetMillis, so root work cannot consume a short solve. Only the absolute cap applies when no remaining
-    // time is known. It also stops at rootMaxWork or the shared LP work allowance. A non-positive fraction
-    // disables the cap.
-    private fun rootLpBudget(): ExecutionControl {
-        val fraction = params.lpPlan.rootBudgetFraction
-        if (fraction <= 0.0) return params.cancellation
-        val cap = params.lpPlan.rootBudgetMillis
-        val remaining = remainingBudgetMillis()
-        val budgetMillis = if (remaining != null) minOf((remaining * fraction).toLong(), cap) else cap
-        // Work first, clock second: a time-bounded harvest keeps a different set of cuts on every run, while a
-        // work bound makes it a property of the model. The deadline is the backstop for cost the meter cannot see.
-        return rootLpPreparationBudget() or
-            if (params.cancellation.workScheduled())
-                ExecutionControl.Never else
-                ExecutionControl.after(budgetMillis.coerceAtLeast(0).milliseconds)
-    }
-
-    private fun rootLpPreparationBudget(): ExecutionControl {
-        if (params.lpPlan.rootBudgetFraction <= 0.0) return params.cancellation
-        val opsBudget = lpEngine.params.lpPlan.rootMaxWork
-        return params.cancellation or
-            ExecutionControl {
-                lpEngine.workSpentExceeds(opsBudget, sink.lp.standaloneWork) ||
-                    lpEngine.lpWorkAllowanceSpent(sink.lp.standaloneWork)
-            }
-    }
-
-    // The armed slice end on the pausable path, else solveBudgetMillis minus the time since startMark.
-    private fun remainingBudgetMillis(): Long? {
-        slice.deadline?.let { return (it - TimeSource.Monotonic.markNow()).inWholeMilliseconds }
-        return params.solveBudgetMillis?.let { it - startMark.elapsedNow().inWholeMilliseconds }
+    // The run's cancellation, the root's own work limit and the shared LP work allowance. A clock here would keep a
+    // different set of cuts on every run; a work limit makes the harvest a property of the model.
+    private fun rootLpBudget(): ExecutionControl = params.cancellation or ExecutionControl {
+        lpEngine.rootWorkSpent() || lpEngine.lpWorkAllowanceSpent(sink.lp.standaloneWork)
     }
 
     private fun drainLpNogoods(): Boolean {

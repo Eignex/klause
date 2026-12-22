@@ -42,9 +42,9 @@ data class LpPlan(
     val boundMaxOpsPerNode: Long = 20_000L,
     /**
      * [com.eignex.klause.lp.engine.LpWork] operations the one-shot pre-search root LP may spend on cut
-     * harvesting, the root bound and primal probes, or `0` to bound it by the clock alone. Work rather than
-     * time, because the root harvest decides which cuts every later node inherits.
-     * [rootBudgetFraction] remains the wall-clock backstop.
+     * harvesting, the root bound and primal probes, or `0` for no limit of its own. Work rather than
+     * time, because the root harvest decides which cuts every later node inherits. A long solve raises
+     * it through [rootWorkFraction].
      */
     val rootMaxWork: Long = 200_000_000L,
     /**
@@ -126,14 +126,10 @@ data class LpPlan(
     /** Whether the adaptive LP auto-off may re-probe a disabled per-node LP on exponential backoff. */
     val autoOffReprobe: Boolean = true,
     /**
-     * Wall-clock share of the time remaining at search start for the pre-search root LP work (cut harvest,
-     * root bound, [probe]), capped at [rootBudgetMillis]. Each root step stops cooperatively at the deadline
-     * and degrades soundly. `0.0` disables the cap.
+     * Share of the [lpWorkBudgetFraction] allowance the pre-search root LP may spend when that is more than
+     * [rootMaxWork]. `0.0` keeps [rootMaxWork] as the limit.
      */
-    val rootBudgetFraction: Double = 0.5,
-    /** Absolute ceiling in milliseconds on the [rootBudgetFraction] budget; the sole cap when the time
-     *  remaining is unknown. */
-    val rootBudgetMillis: Long = 30_000,
+    val rootWorkFraction: Double = 0.5,
     /**
      * Share of the total solve budget that optional root and node LP work may spend, converted at a fixed
      * rate to a cumulative [com.eignex.klause.lp.engine.LpWork] allowance ([LpEffortGovernor]) so it never
