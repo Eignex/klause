@@ -73,6 +73,7 @@ import com.eignex.klause.solver.search.SourceBoundAtom
 import com.eignex.klause.solver.search.SourceBoundPredicate
 import com.eignex.klause.solver.search.SourceBoundTerm
 import com.eignex.klause.solver.search.SourceCoordinateAgreement
+import com.eignex.klause.solver.search.allowanceSharesDeadline
 import com.eignex.klause.solver.search.explainAtoms
 import com.eignex.klause.solver.selectedFactorProjections
 import com.eignex.klause.solver.snapshotValues
@@ -2358,8 +2359,9 @@ class ExactLiraSearchComponent internal constructor(
             return ComponentResult.Consistent
         }
         partialNumericalCheckDeferred = false
-        val hasOpenBranch = unassignedBooleans == 0 && hasOpenTheoryBranch(context)
-        val complete = completeTraversalObserved && unassignedBooleans == 0 && !hasOpenBranch
+        val allBooleansAssigned = completeTraversalObserved && unassignedBooleans == 0
+        val hasOpenBranch = allBooleansAssigned && hasOpenTheoryBranch(context)
+        val complete = allBooleansAssigned && !hasOpenBranch
         val lpPartialConflictOnly = partialConflictOnly || isOpenBranchPartialConflict(context, hasOpenBranch)
         val sourcePolarity = useSourcePolarityAtOpening && firstNumericalQuery && !complete &&
             context.decisionLevel == 0 && solveContext.certificationPolicy === ProductionLpCertificationPolicy
