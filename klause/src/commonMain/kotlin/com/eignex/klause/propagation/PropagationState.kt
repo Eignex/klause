@@ -276,9 +276,11 @@ class PropagationState private constructor(
         if (upper) out.add(Lit.make(atomVarLe(v, d.max), false))
     }
 
+    // Under a binding every deduction is stamped at least at its top, so no fact that holds only under the binding
+    // reads as a root fact; analysis treats either stamp as a binding fact. Outside a binding the top is 0.
     internal var currentLevel: Int = 0
         set(value) {
-            field = value
+            field = if (value < bindingTop) bindingTop else value
             deferredLevelClause = null
         }
 
