@@ -5,7 +5,8 @@ package com.eignex.klause.propagation
 // (Litwin, VLDB 1980) keeps at most one row per bucket on average and at most two buckets per row: an insertion splits
 // at most one bucket and a removal merges at most two, so no operation rehashes the table, and a split moves whole
 // groups. Buckets live in fixed pages behind a doubling directory, as the row slots of [LearnedIntegerRows] do, and
-// keep their tails so a merge splices.
+// keep their tails so a merge splices. Merges release pages; the directory, two references per 64 buckets at the peak,
+// stays until the index empties, so trimming the store copies nothing here.
 internal class LearnedRowDirections {
     private var heads: Array<Array<LearnedIntegerPropagator?>?> = emptyArray()
     private var tails: Array<Array<LearnedIntegerPropagator?>?> = emptyArray()
@@ -15,15 +16,8 @@ internal class LearnedRowDirections {
     var size = 0
         private set
     private val buckets: Int get() = (1 shl level) + split
-    private val neededPages: Int get() = if (size == 0) 0 else ((buckets - 1) ushr PAGE_SHIFT) + 1
 
     val referenceCapacity: Long get() = 2L * heads.size + 2L * pages * PAGE_SIZE
-
-    // Merges release pages, and [trim] releases the directory once it is more than twice what the live pages need, so
-    // trimming a store that keeps most of its rows copies nothing here.
-    private val trimsDirectory: Boolean get() = heads.size > 2 * neededPages
-    val trimmingSlots: Long get() = if (trimsDirectory) neededPages * 2L else 0L
-    val trimmingWork: Long get() = if (trimsDirectory) trimmingSlots + 1L else 0L
 
     // Visits the rows whose direction hash is [hash] until [visit] holds; returns whether it did.
     fun forEachSameHash(hash: Int, visit: (LearnedIntegerPropagator) -> Boolean): Boolean {
@@ -93,12 +87,6 @@ internal class LearnedRowDirections {
         level = 0
         split = 0
         size = 0
-    }
-
-    fun trim() {
-        if (!trimsDirectory) return
-        heads = heads.copyOf(neededPages)
-        tails = tails.copyOf(neededPages)
     }
 
     private fun representative(bucket: Int, hash: Int): LearnedIntegerPropagator? {

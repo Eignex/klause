@@ -42,9 +42,9 @@ class LearnedIntegerRowsTest {
         budget.visit(0L)
         cache.trim()
 
-        assertEquals(10L, budget.work)
+        assertEquals(7L, budget.work)
         assertEquals(1, cache.capacity)
-        assertEquals(133L, cache.referenceCapacity)
+        assertEquals(1155L, cache.referenceCapacity)
         assertSame(rows[0], cache[0])
         assertEquals(0, rows[0].retentionSlot)
     }
@@ -105,7 +105,10 @@ class LearnedIntegerRowsTest {
         val live = rows - removed.toSet()
         for (direction in live.map { it.row.directionHash }.distinct()) {
             val visited = mutableListOf<LearnedIntegerPropagator>()
-            cache.anySameDirection(direction) { visited.add(it); false }
+            cache.anySameDirection(direction) {
+                visited.add(it)
+                false
+            }
             assertEquals(live.filter { it.row.directionHash == direction }.toSet(), visited.toSet())
             assertEquals(visited.size, visited.toSet().size)
         }
