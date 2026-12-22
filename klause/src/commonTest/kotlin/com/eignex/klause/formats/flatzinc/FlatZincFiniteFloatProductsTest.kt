@@ -4,21 +4,22 @@ import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.arithmetic.RealFiniteDomain
-import com.eignex.klause.ir.Lit
-import com.eignex.klause.propagation.PropagationResult
-import com.eignex.klause.propagation.bake
-import com.eignex.klause.propagation.baked
+import com.eignex.klause.presolve.linear.withFiniteFloatChoices
 import com.eignex.klause.solver.SolveResult
+import com.eignex.klause.solver.solveSample
+import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class FlatZincFiniteFloatProductsTest {
     @Test
-    fun `finite products should retain source operand order and declared choices`() {
+    fun `finite products should retain source relations during parse and infer choices in preparation`() {
         for (operands in listOf("x, y", "y, x")) {
             val program =
                 parseFlatZinc(
@@ -34,14 +35,19 @@ class FlatZincFiniteFloatProductsTest {
                     exactFloats = true,
                 )
 
-            val product = program.problem.factors.filterIsInstance<Product>().single { it.isReal }
+            val rawProduct = program.problem.factors.filterIsInstance<Product>().single { it.isReal }
+            assertNull(rawProduct.finiteChoices)
+            assertEquals(0, program.problem.factors.filterIsInstance<RealFiniteDomain>().size)
+
+            val prepared = assertNotNull(program.problem.withFiniteFloatChoices(ExecutionControl.Never))
+            val product = prepared.factors.filterIsInstance<Product>().single { it.isReal }
 
             val names = operands.split(", ")
             assertEquals(program.floatVarsByName.getValue(names[0]).varId, product.a)
             assertEquals(program.floatVarsByName.getValue(names[1]).varId, product.b)
             assertEquals(2, product.finiteChoices?.size)
             assertFalse(requireNotNull(product.finiteChoices).hasGuards)
-            assertEquals(1, program.problem.factors.filterIsInstance<RealFiniteDomain>().size)
+            assertEquals(1, prepared.factors.filterIsInstance<RealFiniteDomain>().size)
         }
     }
 
@@ -66,7 +72,7 @@ class FlatZincFiniteFloatProductsTest {
                 exactFloats = true,
             )
 
-            val result = BacktrackSolver(program.problem.bake()).solve(BacktrackParams(randomSeed = 0L))
+            val result = BacktrackSolver.source(program.problem).solveSample(BacktrackParams(randomSeed = 0L))
 
             if (valid) assertIs<SolveResult.Sat>(result) else assertIs<SolveResult.Unsat>(result)
         }
@@ -86,7 +92,7 @@ class FlatZincFiniteFloatProductsTest {
             exactFloats = true,
         )
 
-        val result = BacktrackSolver(program.problem.bake()).solve(BacktrackParams(randomSeed = 0L))
+        val result = BacktrackSolver.source(program.problem).solveSample(BacktrackParams(randomSeed = 0L))
 
         assertIs<SolveResult.Unsat>(result)
     }
@@ -114,7 +120,7 @@ class FlatZincFiniteFloatProductsTest {
             exactFloats = true,
         )
 
-        val result = BacktrackSolver(program.problem.bake()).solve(BacktrackParams(randomSeed = 0L))
+        val result = BacktrackSolver.source(program.problem).solveSample(BacktrackParams(randomSeed = 0L))
 
         val assignment = assertIs<SolveResult.Sat>(result).assignment
         assertTrue("z = 0.1875;" in writeFlatZincSolution(program, assignment))
@@ -136,11 +142,13 @@ class FlatZincFiniteFloatProductsTest {
             """.trimIndent(),
         )
 
-        assertIs<PropagationResult.Unsat>(program.problem.baked)
+        assertIs<SolveResult.Unsat>(
+            BacktrackSolver.source(program.problem).solveSample(BacktrackParams(randomSeed = 0L)),
+        )
     }
 
     @Test
-    fun `selecting a finite float value should exclude the other choices during propagation`() {
+    fun `selecting a finite float value should pin the chosen coordinate`() {
         for (count in listOf(3, 6)) {
             val entries = (1..count).joinToString(", ") { "$it.0" }
             val sources = listOf(
@@ -148,15 +156,11 @@ class FlatZincFiniteFloatProductsTest {
                 "var 1..$count: n; var float: x; constraint int2float(n, x); constraint int_eq(n, 1); solve satisfy;",
             )
             for (source in sources) {
-                val model = FlatZincParser(FlatZincLexer(source)).parse()
-                val compiler = FlatZincCompiler(model)
-                val program = compiler.compile()
-
-                val deductions = assertIs<PropagationResult.Implied>(program.problem.baked)
-                for ((key, literal) in compiler.floatValueLiterals) {
-                    val pinned = deductions.boolValueOrNull(Lit.variable(literal))
-                    assertEquals(key.second == 1.0, pinned?.let { Lit.evaluate(literal, it) })
-                }
+                val program = parseFlatZinc(source, exactFloats = true)
+                val result = assertIs<SolveResult.Sat>(
+                    BacktrackSolver.source(program.problem).solveSample(BacktrackParams(randomSeed = 0L)),
+                )
+                assertEquals(1.0, result.assignment.approximateRealValue(program.floatVarsByName.getValue("x").varId))
             }
         }
     }
@@ -172,7 +176,7 @@ class FlatZincFiniteFloatProductsTest {
             """.trimIndent(),
         )
 
-        val result = BacktrackSolver(program.problem.bake()).solve(BacktrackParams(randomSeed = 0L))
+        val result = BacktrackSolver.source(program.problem).solveSample(BacktrackParams(randomSeed = 0L))
 
         assertIs<SolveResult.Sat>(result)
     }
@@ -189,7 +193,9 @@ class FlatZincFiniteFloatProductsTest {
             """.trimIndent(),
         )
 
-        assertIs<PropagationResult.Unsat>(program.problem.baked)
+        assertIs<SolveResult.Unsat>(
+            BacktrackSolver.source(program.problem).solveSample(BacktrackParams(randomSeed = 0L)),
+        )
     }
 
     @Test
@@ -210,7 +216,7 @@ class FlatZincFiniteFloatProductsTest {
                 exactFloats = true,
             )
 
-            val result = BacktrackSolver(program.problem.bake()).solve(BacktrackParams(randomSeed = 0L))
+            val result = BacktrackSolver.source(program.problem).solveSample(BacktrackParams(randomSeed = 0L))
 
             val assignment = assertIs<SolveResult.Sat>(result).assignment
             assertTrue("z = 0.1875;" in writeFlatZincSolution(program, assignment))
@@ -237,7 +243,7 @@ class FlatZincFiniteFloatProductsTest {
             exactFloats = true,
         )
 
-        val result = BacktrackSolver(program.problem.bake()).solve(BacktrackParams(randomSeed = 0L))
+        val result = BacktrackSolver.source(program.problem).solveSample(BacktrackParams(randomSeed = 0L))
 
         val assignment = assertIs<SolveResult.Sat>(result).assignment
         assertTrue("z = 0.0234375;" in writeFlatZincSolution(program, assignment))
@@ -256,10 +262,38 @@ class FlatZincFiniteFloatProductsTest {
                 exactFloats = exact,
             )
 
-            val result = BacktrackSolver(program.problem.bake()).solve(BacktrackParams(randomSeed = 0L))
+            val result = BacktrackSolver.source(program.problem).solveSample(BacktrackParams(randomSeed = 0L))
 
             val assignment = assertIs<SolveResult.Sat>(result).assignment
             assertTrue("y = 3.0;" in writeFlatZincSolution(program, assignment))
         }
+    }
+
+    @Test
+    fun `large element arrays should intersect in near linear time and stop cleanly when cancelled`() {
+        val size = 2000
+        val left = (1..size).joinToString(", ") { "$it.0" }
+        val right = (size downTo 1).joinToString(", ") { "${it + size - 1}.0" }
+        val program = parseFlatZinc(
+            """
+            var 1..$size: i;
+            var 1..$size: j;
+            var float: x;
+            constraint array_float_element(i, [$left], x);
+            constraint array_float_element(j, [$right], x);
+            solve satisfy;
+            """.trimIndent(),
+            exactFloats = true,
+        )
+        assertEquals(0, program.problem.factors.filterIsInstance<RealFiniteDomain>().size)
+
+        var polls = 0
+        val cancelled = program.problem.withFiniteFloatChoices(ExecutionControl { ++polls > 2 })
+        assertNull(cancelled)
+
+        val prepared = assertNotNull(program.problem.withFiniteFloatChoices(ExecutionControl.Never))
+        val domain = prepared.factors.filterIsInstance<RealFiniteDomain>().single()
+        assertEquals(1, domain.size)
+        assertEquals(size.toDouble(), domain.valueAt(0))
     }
 }

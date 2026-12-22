@@ -34,7 +34,6 @@ internal class FlatZincCompiler(
     unboundedIntHi: Long? = null,
     internal val exactFloats: Boolean = false,
     private val settings: ProblemSettings = KlauseConfig.current.problemSettings(),
-    internal val floatChoiceLimit: Int = 4096,
     private val semanticOverrides: SemanticOverrides = SemanticOverrides(),
 ) : CnfLowering {
     internal val sourceSemantics = FlatZincSemantics(
@@ -52,10 +51,6 @@ internal class FlatZincCompiler(
     private val elementBooleanViews = MutableIntIntMap()
     private val implied = ImpliedFactors()
     private var compilingImpliedConstraint = false
-
-    init {
-        require(floatChoiceLimit > 0) { "floatChoiceLimit must be positive" }
-    }
 
     internal val params = HashMap<String, ParamValue>()
     internal val boolVars get() = builder.boolVarIdByName
@@ -77,10 +72,6 @@ internal class FlatZincCompiler(
         }
 
     internal val numRealVars get() = builder.numRealVars
-    internal val integerFloatSources = HashMap<Int, Int>()
-    internal val finiteFloatChoices = HashMap<Int, DoubleArray>()
-    internal val finiteFloatElements = HashMap<Int, FiniteFloatDomain>()
-    internal val floatValueLiterals = HashMap<Pair<Int, Double>, Int>()
 
     internal val enumLabelsByVar = HashMap<String, List<String>>()
 
@@ -89,12 +80,6 @@ internal class FlatZincCompiler(
     internal fun compile(): FlatZincProgram {
         processDeclarations()
         floatRepresentations = floatVars.mapValues { FloatRepresentation(it.value.varId) }
-        if (floatVars.isNotEmpty()) {
-            for (domain in collectFiniteFloatDomains()) {
-                recordFiniteFloatChoices(domain)
-            }
-            emitFiniteFloatDomains()
-        }
         return compileConstraints()
     }
 

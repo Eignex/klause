@@ -116,7 +116,7 @@ class FlatZincFloatSelectionTest {
                 """.trimIndent(),
             ),
         ).parse()
-        val program = FlatZincCompiler(model, floatChoiceLimit = 1).compile()
+        val program = FlatZincCompiler(model).compile()
         val value = program.floatVarsByName.getValue("x")
         val index = program.intVarsByName.getValue("i")
         val solver = BacktrackSolver(program.problem.bake())
@@ -147,7 +147,7 @@ class FlatZincFloatSelectionTest {
                 """.trimIndent(),
             ),
         ).parse()
-        val program = FlatZincCompiler(model, floatChoiceLimit = 1).compile()
+        val program = FlatZincCompiler(model).compile()
         val index = program.intVarsByName.getValue("i")
         val solver = BacktrackSolver(program.problem.bake())
 
@@ -180,7 +180,7 @@ class FlatZincFloatSelectionTest {
                     """.trimIndent(),
                 ),
             ).parse()
-            val program = FlatZincCompiler(model, floatChoiceLimit = 1).compile()
+            val program = FlatZincCompiler(model).compile()
 
             val result = BacktrackSolver.source(program.problem).solve()
 
