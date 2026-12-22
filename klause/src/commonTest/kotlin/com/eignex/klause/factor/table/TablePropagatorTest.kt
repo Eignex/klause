@@ -50,7 +50,6 @@ class TablePropagatorTest {
         assertFalse(1L in state.intDomains[1])
     }
 
-
     @Test
     fun `indexed table deductions should be implied by their historical reasons`() {
         val tuples = LongArray(9 * 16 * 3) { cell ->

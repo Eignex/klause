@@ -25,7 +25,6 @@ class MinCostAssignmentTest {
         assertEquals(listOf(2, 0), prior.assignedValue.toList())
     }
 
-
     @Test
     fun `assignment should pick the cheapest distinct values`() {
         val a = MinCostAssignment(2, 2)
