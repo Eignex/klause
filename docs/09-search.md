@@ -309,12 +309,12 @@ additional original-source proof authority.
 
 ### Caller-scored objectives
 
-A `BacktrackSolver` minimizes any `Objective` through the satisfaction traversal, which
-decides every column. `ScoredModelRules` scores each completed model with the shared
-canonical scorer after assembly, and a strictly lower admitted score becomes the
-incumbent. The linear cutoff row, LP objective bounds and leaf-completed columns take
-no part; an LP plan refutes infeasible nodes only. A `LinearObjective` keeps its own
-search.
+`BacktrackSolver.minimize` selects the search by the kind of objective it is given. A
+`LinearObjective` takes the bounded search of the sections above. Any other `Objective`
+takes the satisfaction traversal, which decides every column. `ScoredModelRules` scores
+each completed model with the shared canonical scorer after assembly, and a strictly
+lower admitted score becomes the incumbent. The linear cutoff row, LP objective bounds and leaf-completed columns take
+no part; an LP plan refutes infeasible nodes only.
 
 Every scored model is excluded at the root. A `ScopedObjective` that reads no real
 excludes the model's values on its support instead, since every assignment agreeing

@@ -324,9 +324,9 @@ checked improvements and supplies no source-level exhaustion claim.
 
 ### Caller-scored ALNS
 
-`ScoredAlns` equips ALNS for an objective known only by its score. Both engines and
-the driver share one `ObjectiveScorer`, which passes the objective one call at a time
-unless it is a `ConcurrentObjective`. The best point, the acceptance rule and the
+`ScoredAlns` equips ALNS for one objective known only by its score, and the ALNS rejects
+any other. The driver hands both engines the `ObjectiveScorer` it reads itself, which
+passes the objective one call at a time unless it is a `ConcurrentObjective`. The best point, the acceptance rule and the
 shared exchange use the canonical score. A point the objective refuses never becomes
 an incumbent, and a failure inside the objective reaches the caller.
 

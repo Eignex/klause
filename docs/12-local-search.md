@@ -59,12 +59,14 @@ strategy's own feasibility-preserving moves or, for violation-native strategies,
 treating an `objective ≤ incumbent` ratchet as one more constraint. Every strategy
 therefore optimizes a linear objective; a satisfaction model ends at its first
 feasible point. The ratchet is a linear row, so a violation-native descent rejects an
-objective known only by its score.
+objective known only by its score with an `IllegalArgumentException`.
 
 ### Scored objectives
 
-An `Objective` known only by its score guides the feasible phase through the score of the
-point each candidate reaches. An `IncrementalObjective` supplies that change exactly; a
+`LocalSearchSolver` and `LocalSearchSession` take any `Objective` through the calls that take a
+linear one, and a session keeps its learned weights and scope across both. An `Objective`
+known only by its score guides the feasible phase through the score of the point each
+candidate reaches. An `IncrementalObjective` supplies that change exactly; a
 `BatchObjective` scores the candidates one scan holds in chunks of at most its limit;
 any other objective scores them one at a time as the acceptance rule asks. Candidates that
 break a constraint are not scored, and a candidate's score is kept until the assignment changes.

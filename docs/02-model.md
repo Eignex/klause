@@ -75,6 +75,10 @@ witness check. `Sample.symbolicReals` retains exact analytic expressions for
 transcendental coordinates (see
 [exact analytic real coordinates](22-exact-arithmetic.md#exact-analytic-real-coordinates)).
 
+Every optimizer minimizes an `Objective`, whose `evaluate` scores a complete assignment.
+A `LinearObjective` also states that score as a row over the model's variables, which
+engines bound, propagate and cut; any other objective is searched by its score.
+
 Linear objectives own their coefficient buffers. Incumbent extensions supply
 immutable assignment and objective payloads, or capture producer state in their
 verifier before acceptance.

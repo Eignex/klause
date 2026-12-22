@@ -68,9 +68,16 @@ function sources. The open result uses minimized units for rational scores and
 source units for exact nonrational scores and incumbent publications. The baked
 `BacktrackSolver` and `LocalSearchSolver` keep their finite
 sessions, streams, enumeration and resumable APIs, which source strategies do not
-offer for continuous or open models. `BacktrackSolver` also minimizes any `Objective`
-[by its score](09-search.md#caller-scored-objectives), and `PortfolioBuilder.build` and
-`buildExplicit` compose a pool over one.
+offer for continuous or open models.
+
+`Optimizer`, `ResumableOptimizer`, `Session`, `PortfolioBuilder.build` and `buildExplicit`
+take one `objective: Objective`. An engine reads a `LinearObjective` as a row and searches
+any other objective [by its score](09-search.md#caller-scored-objectives). An engine whose
+configuration needs the row rejects another objective with an `IllegalArgumentException`:
+core-guided search, local search under a strategy that ratchets the objective as a
+constraint, and a `PortfolioBuilder` call that passes a linear guide beside the score. A
+pool that names an arm needing the row is a `PipelineConfigException`. A model the engine
+cannot optimize ends in `Unknown` with `TerminationReason.Unsupported`.
 Engines that share an objective call it one at a time unless it is a
 `ConcurrentObjective`; an order-dependent score is reproducible only on one lane
 with `reproducible=true`.
