@@ -79,11 +79,25 @@ object Xcsp3 {
     ): Xcsp3Problem = try {
         Compiler.Builder(settings, xcsp3Semantics.resolve(semanticOverrides)).run {
             val reader = XmlReader(source)
-            reader.openRoot()
+            var format: String? = null
+            var type: String? = null
+            val rootTag = reader.openRoot { name, value ->
+                when (name) {
+                    "format" -> format = value
+                    "type" -> type = value
+                }
+            }
+            if (rootTag != "instance") throw UnsupportedXcsp3Exception("unsupported XCSP3 root element '<$rootTag>'")
+            if (format != null && format != "XCSP3") {
+                throw UnsupportedXcsp3Exception("unsupported XCSP3 format '$format'")
+            }
+            if (type != null && type != "CSP" && type != "COP") {
+                throw UnsupportedXcsp3Exception("unsupported XCSP3 instance type '$type'")
+            }
             // Single forward pass over `<instance>`'s children keeps the container order and tolerates
             // absent sections without rewinding the streaming reader.
             while (true) {
-                when (reader.nextChildTag() ?: break) {
+                when (val section = reader.nextChildTag() ?: break) {
                     "variables" -> if (reader.enterPeeked()) {
                         while (reader.nextChildTag() != null) declareVar(reader.materializeChild())
                     }
@@ -97,7 +111,9 @@ object Xcsp3 {
                         }
                     }
 
-                    else -> reader.materializeChild()
+                    "annotations" -> reader.materializeChild()
+
+                    else -> throw UnsupportedXcsp3Exception("unsupported XCSP3 section '<$section>'")
                 }
             }
             build()

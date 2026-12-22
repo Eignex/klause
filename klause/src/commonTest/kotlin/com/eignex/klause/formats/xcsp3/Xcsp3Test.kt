@@ -55,6 +55,72 @@ class Xcsp3Test {
     }
 
     @Test
+    fun `unsupported instance types and root elements should be rejected`() {
+        val docs = listOf(
+            """<instance format="XCSP3" type="QCSP"><variables><var id="x">0..1</var></variables></instance>""",
+            """<instance format="XCSP3" type="QCSP+"><variables><var id="x">0..1</var></variables></instance>""",
+            """<instance format="XCSP3" type="QCOP"><variables><var id="x">0..1</var></variables></instance>""",
+            """<instance format="XCSP3" type="WCSP"><variables><var id="x">0..1</var></variables></instance>""",
+            """<instance format="XCSP3" type="FCSP"><variables><var id="x">0..1</var></variables></instance>""",
+            """<instance format="XCSP3" type="SCSP"><variables><var id="x">0..1</var></variables></instance>""",
+            """<instance format="XCSP2" type="CSP"><variables><var id="x">0..1</var></variables></instance>""",
+            """<problem format="XCSP3" type="CSP"><variables><var id="x">0..1</var></variables></problem>""",
+        )
+        for (xml in docs) {
+            assertFailsWith<UnsupportedXcsp3Exception>(xml) { Xcsp3.parse(xml) }
+        }
+    }
+
+    @Test
+    fun `unimplemented top-level semantic sections should be rejected`() {
+        val docs = listOf(
+            """
+            <instance format="XCSP3">
+              <variables><var id="x">0..1</var><var id="y">0..1</var></variables>
+              <quantification><exists>x</exists><forall>y</forall></quantification>
+              <constraints><intension>eq(x,y)</intension></constraints>
+            </instance>
+            """.trimIndent(),
+            """
+            <instance format="XCSP3" type="CSP">
+              <variables><var id="x">0..1</var></variables>
+              <probabilities><probability var="x">0.5</probability></probabilities>
+            </instance>
+            """.trimIndent(),
+            """
+            <instance format="XCSP3" type="CSP">
+              <variables><var id="x">0..1</var></variables>
+              <stages><stage>x</stage></stages>
+            </instance>
+            """.trimIndent(),
+            """
+            <instance format="XCSP3" type="CSP">
+              <variables><var id="x">0..1</var></variables>
+              <agents><agent id="a">x</agent></agents>
+            </instance>
+            """.trimIndent(),
+        )
+        for (xml in docs) {
+            assertFailsWith<UnsupportedXcsp3Exception>(xml) { Xcsp3.parse(xml) }
+        }
+    }
+
+    @Test
+    fun `non-semantic annotations section should be accepted`() {
+        val xml = """
+            <instance format="XCSP3" type="CSP">
+              <variables><var id="x">0..1</var></variables>
+              <constraints><intension>eq(x,1)</intension></constraints>
+              <annotations><decision>x</decision></annotations>
+            </instance>
+        """.trimIndent()
+
+        val ints = sat(xml)
+
+        assertEquals(listOf(1), ints.toList())
+    }
+
+    @Test
     fun `XCSP3 declaration builders should capture the same ambient resources as parsing`() {
         val saved = KlauseConfig.current
         try {

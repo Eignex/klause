@@ -151,11 +151,13 @@ internal class XmlReader(private val reader: CharReader) {
         }
     }
 
-    // Leaves the cursor inside the root; its tag and attributes are discarded.
-    fun openRoot() {
+    // Leaves the cursor inside the root, returning its tag name and reporting each attribute.
+    fun openRoot(onAttribute: ((String, String) -> Unit)? = null): String {
         skipMisc()
         require(!reader.eof() && reader.peek() == '<'.code) { "expected root element" }
-        require(enterPeeked()) { "root element must not be empty" }
+        val tag = peekTagName()
+        require(enterPeeked(onAttribute)) { "root element must not be empty" }
+        return tag
     }
 
     // The next child's tag name with the cursor left at its `<`, or null after consuming the open element's
