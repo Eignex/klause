@@ -31,7 +31,11 @@ internal fun PropagationState.maintainGeneralCapWindow(
         budget.visit(0L, 64L)
         // Permanent rows (model blockers, channeling clauses, the objective cutoff) never retire and sit outside the
         // cap; counting them would retire every reducible row once they outgrow it.
-        learned.capRanking.advance(cap, 0, budget, generalCapPolicy(budget, canDrop, keep, references), retiredPerMille)
+        // A shared snapshot is scanned once for all windows of its reduction, so it is funded whole: a trail longer
+        // than one window would otherwise cost a reason scan per row.
+        val scan = if (references == null) budget else wholeScan(maxScratchBytes, cancelled)
+        val policy = generalCapPolicy(budget, scan, canDrop, keep, references)
+        learned.capRanking.advance(cap, 0, budget, policy, retiredPerMille)
     } catch (_: ReclamationPreparation.Deferred) {
         // Completed row transactions retain their handles; each resumed row rechecks its current owners.
         false
@@ -40,8 +44,15 @@ internal fun PropagationState.maintainGeneralCapWindow(
     return learned.retiredCount - retiredBefore
 }
 
+private fun PropagationState.wholeScan(maxScratchBytes: Long, cancelled: () -> Boolean) =
+    ReclamationPreparation(Long.MAX_VALUE, maxScratchBytes, cancelled) {
+        work += it
+        learned.capWork += it
+    }
+
 private fun PropagationState.generalCapPolicy(
     budget: ReclamationPreparation,
+    scan: ReclamationPreparation,
     mayDrop: (Int) -> Boolean,
     retain: (Int) -> Boolean,
     scope: LearnedReferenceScope?,
@@ -59,18 +70,18 @@ private fun PropagationState.generalCapPolicy(
         val shared = scope?.references?.takeIf { it.storeSize == learned.size }
         val scanWork = booleanReasons.scanWork + intMinReason.size + intMaxReason.size + undo.size * 3L +
             learned.pendingAttach.size
-        if (unfunded || (shared == null && references == null && !budget.supports(scanWork, 0L))) {
+        if (unfunded || (shared == null && references == null && !scan.supports(scanWork, 0L))) {
             return hasLearnedReason(baseFactorCount + index, budget)
         }
         val snapshot = shared ?: references ?: run {
             // Sized by the trail and reason arrays rather than the store, so a store larger than one window's work
             // still gets a snapshot instead of a full reason scan per row. A window without the work left for the
             // whole scan defers before starting it.
-            if (scanWork > budget.remainingWork) budget.visit(scanWork)
+            if (scanWork > scan.remainingWork) scan.visit(scanWork)
             val rows = IntHashSet()
             var funded = true
-            forEachLearnedReference(learned.size, { budget.visit() }) {
-                if (funded && rows.add(it) && !budget.tryVisit(0L, REFERENCE_SCRATCH_BYTES)) funded = false
+            forEachLearnedReference(learned.size, { scan.visit() }) {
+                if (funded && rows.add(it) && !scan.tryVisit(0L, REFERENCE_SCRATCH_BYTES)) funded = false
             }
             // Scratch too small for the snapshot leaves this window on per-row checks, which need none.
             if (!funded) {
