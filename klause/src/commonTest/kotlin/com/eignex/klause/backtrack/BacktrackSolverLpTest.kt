@@ -1,6 +1,7 @@
 package com.eignex.klause.backtrack
 
 import com.eignex.klause.RuntimeInitializedTest
+import com.eignex.klause.backtrack.selector.InputOrder
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
@@ -113,8 +114,8 @@ class BacktrackSolverLpTest : RuntimeInitializedTest() {
     }
 
     @Test
-    fun `satisfaction node LP should learn Farkas clauses and backjump over guarded difference cycles`() {
-        val dummies = 6
+    fun `satisfaction node LP should learn Farkas clauses and backjump over guarded linear contradictions`() {
+        val dummies = 10
         val g0 = dummies
         val g1 = dummies + 1
         val factors = buildList<Factor> {
@@ -122,10 +123,11 @@ class BacktrackSolverLpTest : RuntimeInitializedTest() {
                 add(Clause(intArrayOf(Lit.make(i, true), Lit.make(i + 1, true))))
             }
             add(Clause(intArrayOf(Lit.make(g0, true), Lit.make(g1, false))))
-            add(Linear(longArrayOf(1L, -1L), intArrayOf(0, 1), LinearOp.LE, 0L))
-            add(Linear(longArrayOf(1L, -1L), intArrayOf(1, 2), LinearOp.LE, 0L))
-            add(Linear.reified(Lit.make(g0, true), longArrayOf(1L, -1L), intArrayOf(2, 0), LinearOp.LE, -1L))
-            add(Linear.reified(Lit.make(g1, true), longArrayOf(1L, -1L), intArrayOf(2, 0), LinearOp.GE, 0L))
+            add(Linear(longArrayOf(1L, 1L), intArrayOf(0, 1), LinearOp.LE, 100L))
+            add(Linear(longArrayOf(1L, 1L), intArrayOf(1, 2), LinearOp.LE, 100L))
+            add(Linear(longArrayOf(1L, 1L), intArrayOf(2, 0), LinearOp.LE, 100L))
+            add(Linear.reified(Lit.make(g0, true), longArrayOf(1L, 1L, 1L), intArrayOf(0, 1, 2), LinearOp.GE, 151L))
+            add(Linear.reified(Lit.make(g1, true), longArrayOf(1L, 1L, 1L), intArrayOf(0, 1, 2), LinearOp.LE, 150L))
         }
         val problem = Problem(
             numBoolVars = dummies + 2,
@@ -137,7 +139,9 @@ class BacktrackSolverLpTest : RuntimeInitializedTest() {
         val result = BacktrackSolver(problem.bake()).solve(
             BacktrackParams(
                 randomSeed = 0L,
-                lpPlan = LpPlan(bounding = true), lpConfig = LpConfig.AGGRESSIVE, maxDecisions = 200L,
+                variableSelector = InputOrder,
+                lpConfig = LpConfig.AUTO,
+                maxDecisions = 30L,
             ),
         )
 
@@ -145,17 +149,18 @@ class BacktrackSolverLpTest : RuntimeInitializedTest() {
     }
 
     @Test
-    fun `satisfaction node LP should refute arithmetic cycles alongside decoupled Boolean constraints`() {
-        val dummies = 6
+    fun `satisfaction node LP should refute linear contradictions alongside decoupled Boolean constraints`() {
+        val dummies = 10
         val g0 = dummies
         val g1 = dummies + 1
         val factors = buildList<Factor> {
             add(Cardinality(IntArray(dummies) { Lit.make(it, true) }, min = 1, max = dummies))
             add(Clause(intArrayOf(Lit.make(g0, true), Lit.make(g1, true))))
-            add(Linear(longArrayOf(1L, -1L), intArrayOf(0, 1), LinearOp.LE, 0L))
-            add(Linear(longArrayOf(1L, -1L), intArrayOf(1, 2), LinearOp.LE, 0L))
-            add(Linear.reified(Lit.make(g0, true), longArrayOf(1L, -1L), intArrayOf(2, 0), LinearOp.LE, -1L))
-            add(Linear.reified(Lit.make(g1, true), longArrayOf(1L, -1L), intArrayOf(2, 0), LinearOp.LE, -2L))
+            add(Linear(longArrayOf(1L, 1L), intArrayOf(0, 1), LinearOp.LE, 100L))
+            add(Linear(longArrayOf(1L, 1L), intArrayOf(1, 2), LinearOp.LE, 100L))
+            add(Linear(longArrayOf(1L, 1L), intArrayOf(2, 0), LinearOp.LE, 100L))
+            add(Linear.reified(Lit.make(g0, true), longArrayOf(1L, 1L, 1L), intArrayOf(0, 1, 2), LinearOp.GE, 151L))
+            add(Linear.reified(Lit.make(g1, true), longArrayOf(1L, 1L, 1L), intArrayOf(0, 1, 2), LinearOp.GE, 152L))
         }
         val problem = Problem(
             numBoolVars = dummies + 2,
@@ -167,7 +172,9 @@ class BacktrackSolverLpTest : RuntimeInitializedTest() {
         val result = BacktrackSolver(problem.bake()).solve(
             BacktrackParams(
                 randomSeed = 0L,
-                lpPlan = LpPlan(bounding = true), lpConfig = LpConfig.AGGRESSIVE, maxDecisions = 200L,
+                variableSelector = InputOrder,
+                lpConfig = LpConfig.AUTO,
+                maxDecisions = 30L,
             ),
         )
 
