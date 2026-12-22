@@ -127,19 +127,14 @@ internal object Suites {
                 ExternalCollections.smtlibQfLira,
                 "non-incremental/QF_LIRA",
             ),
-            DynamicSuite(
+            flatSuite(
                 "miplib2017",
                 "MIPLIB 2017 collection (fetched per-instance, ~1065 .mps; 1/family by default)",
+                ExternalCollections.miplib2017,
+                Format.MPS,
+                miplibLayout(),
                 defaultPerFamily = 1,
-            ) { sel ->
-                CorpusSelection.select(
-                    ExternalCollections.miplib2017,
-                    CorpusSelection.Layout.Flat("", "mps", familyOf = ::miplibStem),
-                    sel,
-                    Category.OPTIMIZATION,
-                    format = Format.MPS,
-                )
-            },
+            ),
             DynamicSuite(
                 "miplib2017-csp",
                 "Objective-free MIPLIB 2017 feasibility models with source constraints and bounds retained",
@@ -147,7 +142,7 @@ internal object Suites {
             ) { sel ->
                 CorpusSelection.select(
                     ExternalCollections.miplib2017,
-                    CorpusSelection.Layout.Flat("", "mps", familyOf = ::miplibStem),
+                    miplibLayout(),
                     sel,
                     Category.CSP,
                     format = Format.MPS,
@@ -168,41 +163,28 @@ internal object Suites {
                     )
                 }
             },
-            DynamicSuite(
+            flatSuite(
                 "miplib2010",
                 "MIPLIB 2010 collection (fetched, ~361 .mps; 1/family by default)",
+                ExternalCollections.miplib2010,
+                Format.MPS,
+                miplibLayout("miplib2010-1.1.3/instances/miplib2010"),
                 defaultPerFamily = 1,
-            ) { sel ->
-                CorpusSelection.select(
-                    ExternalCollections.miplib2010,
-                    CorpusSelection.Layout.Flat(
-                        "miplib2010-1.1.3/instances/miplib2010",
-                        "mps",
-                        familyOf = ::miplibStem,
-                    ),
-                    sel,
-                    Category.OPTIMIZATION,
-                    format = Format.MPS,
-                )
-            },
-            DynamicSuite("miplib2003", "MIPLIB 2003 (fetched, 60 .mps)") { sel ->
-                CorpusSelection.select(
-                    ExternalCollections.miplib2003,
-                    CorpusSelection.Layout.Flat("", "mps", familyOf = ::miplibStem),
-                    sel,
-                    Category.OPTIMIZATION,
-                    format = Format.MPS,
-                )
-            },
-            DynamicSuite("miplib3", "MIPLIB 3 (fetched, 65 .mps)") { sel ->
-                CorpusSelection.select(
-                    ExternalCollections.miplib3,
-                    CorpusSelection.Layout.Flat("miplib3", "mps", familyOf = ::miplibStem),
-                    sel,
-                    Category.OPTIMIZATION,
-                    format = Format.MPS,
-                )
-            },
+            ),
+            flatSuite(
+                "miplib2003",
+                "MIPLIB 2003 (fetched, 60 .mps)",
+                ExternalCollections.miplib2003,
+                Format.MPS,
+                miplibLayout(),
+            ),
+            flatSuite(
+                "miplib3",
+                "MIPLIB 3 (fetched, 65 .mps)",
+                ExternalCollections.miplib3,
+                Format.MPS,
+                miplibLayout("miplib3"),
+            ),
             DynamicSuite(
                 "orlib",
                 "OR-Library MIP classes, converted to MPS: set covering, airline set partitioning, " +
@@ -264,139 +246,85 @@ internal object Suites {
                     format = Format.DIMACS,
                 ).map { it.copy(expected = Expected.Sat) }
             },
-            DynamicSuite(
+            flatSuite(
                 "pb-comp",
                 "Pseudo-Boolean Competition 2024 selected OPB set (fetched; 1/family by default)",
+                ExternalCollections.pbComp2024,
+                Format.OPB,
+                pbLayout("PB24"),
                 defaultPerFamily = 1,
-            ) { sel ->
-                // `pb-comp-wbo` takes the archive's `.wbo` instances.
-                CorpusSelection.select(
-                    ExternalCollections.pbComp2024,
-                    CorpusSelection.Layout.Flat("PB24", "opb", familyOf = { it.substringBeforeLast('/', it) }),
-                    sel,
-                    Category.OPTIMIZATION,
-                    format = Format.OPB,
-                )
-            },
-            DynamicSuite(
+            ),
+            flatSuite(
                 "pb-comp-wbo",
                 "Pseudo-Boolean Competition 2024 WBO soft-constraint set (fetched; 1/family)",
+                ExternalCollections.pbComp2024,
+                Format.OPB,
+                pbLayout("PB24", "wbo"),
                 defaultPerFamily = 1,
-            ) { sel ->
-                CorpusSelection.select(
-                    ExternalCollections.pbComp2024,
-                    CorpusSelection.Layout.Flat("PB24", "wbo", familyOf = { it.substringBeforeLast('/', it) }),
-                    sel,
-                    Category.OPTIMIZATION,
-                    format = Format.OPB,
-                )
-            },
+            ),
             // The `PB25` subdir assumes the PB24 tar layout (`PB<year>/...`); an archive with another
             // shape discovers zero instances.
-            DynamicSuite(
+            flatSuite(
                 "pb-comp-2025",
                 "Pseudo-Boolean Competition 2025 selected OPB set (fetched; 1/family by default)",
+                ExternalCollections.pbComp2025,
+                Format.OPB,
+                pbLayout("PB25"),
                 defaultPerFamily = 1,
-            ) { sel ->
-                CorpusSelection.select(
-                    ExternalCollections.pbComp2025,
-                    CorpusSelection.Layout.Flat("PB25", "opb", familyOf = { it.substringBeforeLast('/', it) }),
-                    sel,
-                    Category.OPTIMIZATION,
-                    format = Format.OPB,
-                )
-            },
-            DynamicSuite(
+            ),
+            flatSuite(
                 "pb07-opb",
                 "PB'07 native pseudo-Boolean OPB benchmarks (fetched, 487 crafted instances; " +
                     "optimization/decision, linear + non-linear)",
-            ) { sel ->
-                CorpusSelection.select(
-                    ExternalCollections.pb07Other,
-                    CorpusSelection.Layout.Flat(
-                        "normalized-PB07",
-                        "opb",
-                        familyOf = { it.substringBeforeLast('/', it) },
-                    ),
-                    sel,
-                    Category.OPTIMIZATION,
-                    format = Format.OPB,
-                )
-            },
-            DynamicSuite(
+                ExternalCollections.pb07Other,
+                Format.OPB,
+                pbLayout("normalized-PB07"),
+            ),
+            flatSuite(
                 "xcsp3-cop",
                 "XCSP3 competition COP aggregate 2022-25 (fetched, 1000; cap with max=)",
-            ) { sel ->
-                CorpusSelection.select(
-                    ExternalCollections.xcsp3Cop,
-                    CorpusSelection.Layout.Flat("COP22to25", "xml", familyOf = ::xcspSeries),
-                    sel,
-                    Category.OPTIMIZATION,
-                    format = Format.XCSP3,
-                )
-            },
-            DynamicSuite(
+                ExternalCollections.xcsp3Cop,
+                Format.XCSP3,
+                CorpusSelection.Layout.Flat("COP22to25", "xml", familyOf = ::seriesFamily),
+            ),
+            flatSuite(
                 "xcsp3-csp",
                 "XCSP3 competition CSP aggregate 2022-25 (fetched, 800; cap with max=)",
-            ) { sel ->
-                CorpusSelection.select(
-                    ExternalCollections.xcsp3Csp,
-                    CorpusSelection.Layout.Flat("CSP22to25", "xml", familyOf = ::xcspSeries),
-                    sel,
-                    Category.CSP,
-                    format = Format.XCSP3,
-                )
-            },
-            DynamicSuite(
+                ExternalCollections.xcsp3Csp,
+                Format.XCSP3,
+                CorpusSelection.Layout.Flat("CSP22to25", "xml", familyOf = ::seriesFamily),
+                category = Category.CSP,
+            ),
+            flatSuite(
                 "maxsat-unweighted",
                 "MaxSAT Evaluation 2024 exact unweighted track (fetched; 1/family)",
+                ExternalCollections.maxsatExactUnweighted,
+                Format.WCNF,
+                CorpusSelection.Layout.Flat("", "wcnf", familyOf = ::seriesFamily),
                 defaultPerFamily = 1,
-            ) { sel ->
-                CorpusSelection.select(
-                    ExternalCollections.maxsatExactUnweighted,
-                    CorpusSelection.Layout.Flat("", "wcnf", familyOf = ::maxsatFamily),
-                    sel,
-                    Category.OPTIMIZATION,
-                    format = Format.WCNF,
-                )
-            },
-            DynamicSuite(
+            ),
+            flatSuite(
                 "maxsat-weighted",
                 "MaxSAT Evaluation 2024 exact weighted track (fetched; 1/family)",
+                ExternalCollections.maxsatExactWeighted,
+                Format.WCNF,
+                CorpusSelection.Layout.Flat("", "wcnf", familyOf = ::seriesFamily),
                 defaultPerFamily = 1,
-            ) { sel ->
-                CorpusSelection.select(
-                    ExternalCollections.maxsatExactWeighted,
-                    CorpusSelection.Layout.Flat("", "wcnf", familyOf = ::maxsatFamily),
-                    sel,
-                    Category.OPTIMIZATION,
-                    format = Format.WCNF,
-                )
-            },
-            DynamicSuite(
+            ),
+            flatSuite(
                 "maxsat-maxcut",
                 "MaxSAT LIB weighted MaxCut instances (fetched; compact family archive)",
-            ) { sel ->
-                CorpusSelection.select(
-                    ExternalCollections.maxsatLibMaxcut,
-                    CorpusSelection.Layout.Flat("maxsat_instances/master_set/weighted/maxcut", "wcnf"),
-                    sel,
-                    Category.OPTIMIZATION,
-                    format = Format.WCNF,
-                )
-            },
-            DynamicSuite(
+                ExternalCollections.maxsatLibMaxcut,
+                Format.WCNF,
+                CorpusSelection.Layout.Flat("maxsat_instances/master_set/weighted/maxcut", "wcnf"),
+            ),
+            flatSuite(
                 "maxsat-haplotyping",
                 "Pinned MSE 2024 weighted haplotyping instance (fetched through ZIP ranges)",
-            ) { sel ->
-                CorpusSelection.select(
-                    ExternalCollections.maxsatHaplotyping,
-                    CorpusSelection.Layout.Flat("", "wcnf", familyOf = ::maxsatFamily),
-                    sel,
-                    Category.OPTIMIZATION,
-                    format = Format.WCNF,
-                )
-            },
+                ExternalCollections.maxsatHaplotyping,
+                Format.WCNF,
+                CorpusSelection.Layout.Flat("", "wcnf", familyOf = ::seriesFamily),
+            ),
         ) + ExternalCollections.smtlibGround.map { (logic, collection) ->
             archiveSuite(
                 "smtlib-${logic.lowercase().replace("_", "")}",
@@ -765,9 +693,13 @@ internal object Suites {
     }
 
     // Groups the parameterizations of a series (`AircraftAssemblyLine-1-178-00-0_c23`) into one family.
-    private fun xcspSeries(name: String): String = name.substringBefore('-')
+    private fun seriesFamily(name: String): String = name.substringBefore('-')
 
-    private fun maxsatFamily(name: String): String = name.substringBefore('-')
+    private fun pbLayout(directory: String, extension: String = "opb") =
+        CorpusSelection.Layout.Flat(directory, extension, familyOf = { it.substringBeforeLast('/', it) })
+
+    private fun miplibLayout(directory: String = "") =
+        CorpusSelection.Layout.Flat(directory, "mps", familyOf = ::miplibStem)
 
     // The extraction is flat, so without stripping the parameterization suffix (`neos-1122047` → `neos`) every
     // instance would be its own family and a per-family cap would be inert.
@@ -895,6 +827,18 @@ internal object Suites {
         workspace("sudoku", "$base/klause-test-sudoku.mzn", Category.CSP, Expected.Sat)
         workspace("zero_one_knapsack", "$base/klause-test-zero_one_knapsack.mzn", Category.PACKING, Expected.Unknown)
     }
+}
+
+private fun flatSuite(
+    id: String,
+    description: String,
+    collection: ExternalCollection,
+    format: Format,
+    layout: CorpusSelection.Layout.Flat,
+    category: Category = Category.OPTIMIZATION,
+    defaultPerFamily: Int? = null,
+): DynamicSuite = DynamicSuite(id, description, defaultPerFamily) { selection ->
+    CorpusSelection.select(collection, layout, selection, category, format)
 }
 
 private fun archiveSuite(
