@@ -490,11 +490,12 @@ internal class FlatZincCompiler(
     private fun setElementPredicate(elementType: FznType, ownerName: String): ((Int) -> Boolean)? = when (elementType) {
         FznType.IntAny -> null
 
-        is FznType.IntRange -> { v -> v.toLong() in elementType.lo..elementType.hi }
+        is FznType.IntRange -> { v: Int -> v.toLong() in elementType.lo..elementType.hi }
 
         is FznType.IntSet -> {
             val allowed = elementType.values.distinct().sorted().toLongArray()
-            { v -> allowed.binarySearchLong(v.toLong()) >= 0 }
+            val predicate: (Int) -> Boolean = { v -> allowed.binarySearchLong(v.toLong()) >= 0 }
+            predicate
         }
 
         else -> failHere(
