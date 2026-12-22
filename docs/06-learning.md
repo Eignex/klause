@@ -119,7 +119,9 @@ divides one of the rows first and accepts a slightly weaker result. A learned in
 is stored together with the clause from the same conflict, as each may prune where the
 other does not.
 
-Every retained row must be propagated, and the derivation costs work at each conflict.
+Every retained row must be propagated, and the derivation costs work at each conflict. A
+row over many variables tightens some bound almost all the time, so that alone does not
+keep it: a row that no conflict analysis has read for a while is discarded.
 Integer rows are therefore used selectively. By default only some workers learn them, and
 only when the user selects complete search alone (`-e backtrack`) on one core for a purely
 integer linear optimization model. The default mixed portfolio does not use them.

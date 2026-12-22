@@ -357,8 +357,12 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
             return null
         }
         if (rounding == 2L) state.integerRowDividedReasons++
-        if (state.isClauseReason(factorId)) state.integerRowClauseReasons++
-        else if (factorId >= state.baseFactorCount) state.integerRowRetainedEndpointUses++
+        if (state.isClauseReason(factorId)) {
+            state.integerRowClauseReasons++
+        } else if (factorId >= state.baseFactorCount) {
+            state.integerRowRetainedEndpointUses++
+            state.noteLearnedRowRead(factorId)
+        }
         state.arithmeticLearningTrace?.record("integer.eliminate", variable.toLong(), factorId.toLong(),
             marker[2].toLong(), rounding)
         return BoundEvent(sourceRow, marker[2], combination)
