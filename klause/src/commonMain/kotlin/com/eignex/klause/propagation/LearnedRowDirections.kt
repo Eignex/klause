@@ -19,10 +19,16 @@ internal class LearnedRowDirections {
 
     val referenceCapacity: Long get() = 2L * heads.size + 2L * pages * PAGE_SIZE
 
-    // Visits the rows whose direction hash is [hash] until [visit] holds; returns whether it did.
-    fun forEachSameHash(hash: Int, visit: (LearnedIntegerPropagator) -> Boolean): Boolean {
+    // Visits the rows whose direction hash is [hash] until [visit] holds; returns whether it did. [step] runs for each
+    // other representative passed in the bucket, so the caller charges the whole walk.
+    fun forEachSameHash(hash: Int, step: () -> Unit, visit: (LearnedIntegerPropagator) -> Boolean): Boolean {
         if (size == 0) return false
-        var row = representative(bucketOf(hash), hash) ?: return false
+        var row = head(bucketOf(hash))
+        while (row != null && row.row.directionHash != hash) {
+            step()
+            row = row.directionNext
+        }
+        if (row == null) return false
         while (true) {
             if (visit(row)) return true
             row = row.sameNext ?: return false
@@ -87,12 +93,6 @@ internal class LearnedRowDirections {
         level = 0
         split = 0
         size = 0
-    }
-
-    private fun representative(bucket: Int, hash: Int): LearnedIntegerPropagator? {
-        var group = head(bucket)
-        while (group != null && group.row.directionHash != hash) group = group.directionNext
-        return group
     }
 
     private fun bucketOf(hash: Int): Int {

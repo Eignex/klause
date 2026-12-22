@@ -83,8 +83,9 @@ internal class LearnedIntegerRows : AbstractList<LearnedIntegerPropagator>() {
     }
 
     // Whether [predicate] holds for a row of hash [directionHash], the only rows that can share that direction.
-    fun anySameDirection(directionHash: Int, predicate: (LearnedIntegerPropagator) -> Boolean): Boolean =
-        directions.forEachSameHash(directionHash, predicate)
+    fun anySameDirection(directionHash: Int, step: () -> Unit,
+        predicate: (LearnedIntegerPropagator) -> Boolean): Boolean =
+        directions.forEachSameHash(directionHash, step, predicate)
 
     fun unlink(row: LearnedIntegerPropagator) {
         val slot = row.retentionSlot
