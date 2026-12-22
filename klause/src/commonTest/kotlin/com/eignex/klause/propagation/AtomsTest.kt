@@ -492,6 +492,18 @@ class AtomsTest {
         assertNull(state.boolValues[0])
     }
 
+    @Test
+    fun `raising a bound without crossing an existing looser atom should materialize no frontier atom`() {
+        val state = freshState(numVars = 1, hi = 10)
+        state.atomVarLe(0, 8)
+        val before = state.atoms.intVar.size
+        state.beginLevel(0, fid = -1)
+
+        assertTrue(state.tightenIntMin(0, 3))
+
+        assertEquals(before, state.atoms.intVar.size)
+    }
+
     private fun PropagationState.queuesWake(factor: Int): Boolean =
         (0 until atoms.dirtyFactors.size).any { atoms.dirtyFactors[it] == factor }
 }

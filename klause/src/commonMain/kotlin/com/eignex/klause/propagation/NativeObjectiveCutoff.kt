@@ -3,6 +3,7 @@ package com.eignex.klause.propagation
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.SharingMemoryObservation
+import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.numbers.BIG_ONE
@@ -141,8 +142,16 @@ internal class NativeObjectiveCutoff(
     }
 
     private fun conflict(excess: Long): Boolean {
+        val currentLevel = state.levelToDecisionVar.size
+        // Under a repair binding, cutoff conflicts step back chronologically without learning, so skip premises.
+        if (state.bindingLearnedFloor >= 0) {
+            state.nativeConflictReason = null
+            state.nativeCutoffConflict = true
+            state.conflictLevels = if (currentLevel > 0) intArrayOf(currentLevel) else emptyIntArray()
+            return false
+        }
         val literals = IntArrayList()
-        terms.premises(state, -1, state.levelToDecisionVar.size, -1, excess, literals)
+        terms.premises(state, -1, currentLevel, -1, excess, literals)
         val reason = literals.toIntArray()
         val levels = IntHashSet()
         for (literal in reason) {
@@ -150,6 +159,7 @@ internal class NativeObjectiveCutoff(
             if (level > 0) levels.add(level)
         }
         state.nativeConflictReason = reason
+        state.nativeCutoffConflict = true
         state.conflictLevels = levels.toIntArray()
         return false
     }

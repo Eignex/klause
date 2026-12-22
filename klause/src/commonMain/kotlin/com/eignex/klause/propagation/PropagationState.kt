@@ -824,6 +824,13 @@ class PropagationState private constructor(
     // Seed reason stashed on a native conflict, so 1UIP needs no factor lookup.
     internal var nativeConflictReason: IntArray? = null
 
+    // Whether the pending native conflict came from the objective cutoff.
+    internal var nativeCutoffConflict = false
+
+    // Set during conflict analysis under a repair binding so cutoff reasons are never expanded.
+    internal var declineCutoffReasons = false
+    internal var cutoffReasonDeclined = false
+
     // Per-session GaussianXor components attached during root inprocessing.
     internal var attachedParities: ArrayList<AttachedParity>? = null
         private set
@@ -1511,7 +1518,8 @@ class PropagationState private constructor(
     // A pure-bool clause fires only on a literal falsified at the current level, so it takes that level without a
     // scan on the BCP hot path. Atom-literal clauses defer their literal scan to `settleClauseLevel`.
     private fun effectiveLevelFor(f: Propagator, fid: Int): Int = when {
-        f is ClausePropagator || f === IndexedPresolveClausePropagator -> levelToDecisionVar.size
+        f is ClausePropagator || f === IndexedPresolveClausePropagator || f is ObjectiveCutoffPropagator ->
+            levelToDecisionVar.size
 
         // A learned non-clause constraint lives in the learned store; read its footprint off the propagator.
         fid >= baseFactorCount && !incremental && f is LearnedPropagator -> maxLevelForVars(f.boolVars, f.intVars)
@@ -1625,7 +1633,9 @@ class PropagationState private constructor(
 
     // The seed fixpoint wakes base subscribers only, but every bound move must reach a summed activity.
     private fun adviseLearnedRows(v: Int, kind: Int) {
-        val posting = intEvents.overflow?.get(IntEvent.pack(v, kind)) ?: return
+        val overflow = intEvents.overflow ?: return
+        if (overflow.subscribedKinds and (1 shl kind) == 0) return
+        val posting = overflow[IntEvent.pack(v, kind)] ?: return
         for (i in 0 until posting.size) {
             work++
             val row = posting.advisor(i) ?: continue

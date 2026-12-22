@@ -304,12 +304,33 @@ internal fun PropagationState.propagateAtomsForVar(
     val d = intDomains[v]
     val newMin = d.min
     val newMax = d.max
-    // Materialize the frontier bound atoms before the crossing loop, so a crossed looser atom can cite the
-    // frontier as its monotonicity anchor without a mid-iteration insert into this var's atom index.
-    if (newMin > oldMin) atomVarGe(v, newMin)
-    if (newMax < oldMax) atomVarLe(v, newMax)
-    if (newMin > oldMin) wakeRaisedMin(v, idx, oldMin, newMin, reqMin, antNear, antFar)
-    if (newMax < oldMax) wakeLoweredMax(v, idx, newMax, oldMax, reqMax, antNear, antFar)
+    val skipCutoffFrontier = bindingLearnedFloor >= 0 && isObjectiveCutoffLazyReason(antNear)
+    // Materialize a frontier bound atom only when the move actually crosses an existing looser atom that will cite
+    // it as its monotonicity anchor, and skip doing so for binding-scoped cutoff propagations (never explained).
+    if (newMin > oldMin) {
+        if (idx.hasCrossedMin(oldMin, newMin)) {
+            if (!skipCutoffFrontier) atomVarGe(v, newMin)
+            wakeRaisedMin(v, idx, oldMin, newMin, reqMin, antNear, antFar)
+        } else {
+            val frontier = idx.find(AtomKind.GE, newMin)
+            if (frontier >= 0) {
+                atoms.pendingMoveAnt = antFar
+                wakeAtom(frontier, true)
+            }
+        }
+    }
+    if (newMax < oldMax) {
+        if (idx.hasCrossedMax(newMax, oldMax)) {
+            if (!skipCutoffFrontier) atomVarLe(v, newMax)
+            wakeLoweredMax(v, idx, newMax, oldMax, reqMax, antNear, antFar)
+        } else {
+            val frontier = idx.find(AtomKind.LE, newMax)
+            if (frontier >= 0) {
+                atoms.pendingMoveAnt = antFar
+                wakeAtom(frontier, true)
+            }
+        }
+    }
     if (carved != NO_CARVE && carved in (newMin + 1) until newMax) {
         atoms.pendingMoveAnt = antFar
         idx.eq.visitRange(carved, carved) { id -> wakeAtom(id, false) }
@@ -602,17 +623,19 @@ internal fun PropagationState.boundEstablishment(v: Int, k: Long, lower: Boolean
     if (next == 0) return BoundEstablishment(0, null)
     val i = history.movePosition(v, next)
     val postLevel: Int
-    val postReason: IntArray?
+    val rawReason: IntArray?
     val postBound: Long
     if (i >= 0) {
         postLevel = if (lower) undo.minLvl[i] else undo.maxLvl[i]
-        postReason = reasonOf(if (lower) undo.minAnt[i] else undo.maxAnt[i])
+        rawReason = if (lower) undo.minAnt[i] else undo.maxAnt[i]
         postBound = history.priorBound(v, lower, next)
     } else {
         postLevel = if (lower) intMinLevel[v] else intMaxLevel[v]
-        postReason = reasonOf(if (lower) intMinAntecedents[v] else intMaxAntecedents[v])
+        rawReason = if (lower) intMinAntecedents[v] else intMaxAntecedents[v]
         postBound = if (lower) intDomains[v].min else intDomains[v].max
     }
+    val postReason = reasonOf(rawReason)
+    if (rawReason != null && postReason == null) return BoundEstablishment(postLevel.coerceAtLeast(0), null)
     return established(v, k, lower, postLevel.coerceAtLeast(0), postReason, postBound)
 }
 

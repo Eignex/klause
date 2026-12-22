@@ -119,6 +119,7 @@ internal fun PropagationState.undoTo(mark: PropagationState.LevelMark) {
     // rewound state.
     learned.unitsPending = learned.units.size > 0
     nativeConflictReason = null
+    nativeCutoffConflict = false
     nativeEngine?.let {
         it.onRetraction()
         it.bcpHead = boolPinOrder.size

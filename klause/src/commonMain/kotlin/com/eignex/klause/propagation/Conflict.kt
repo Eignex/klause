@@ -11,7 +11,10 @@ private fun PropagationState.factorBoolVars(fid: Int): IntArray = when {
     fid < baseFactorCount -> problem.factors[fid].boolVars
     incremental -> midlife.factors[fid - baseFactorCount].boolVars
     nativeEngine != null -> nativeEngine.literalsOf(fid - baseFactorCount).litVars()
-    else -> learned.store[fid - baseFactorCount].boolVars
+    else -> {
+        val prop = learned.store[fid - baseFactorCount]
+        if (prop is ObjectiveCutoffPropagator) prop.activeBoolVars else prop.boolVars
+    }
 }
 
 internal fun PropagationState.factorIntVars(fid: Int): IntArray = when {
@@ -20,11 +23,18 @@ internal fun PropagationState.factorIntVars(fid: Int): IntArray = when {
     fid < baseFactorCount -> problem.factors[fid].intVars
     incremental -> midlife.factors[fid - baseFactorCount].intVars
     nativeEngine != null -> emptyIntArray()
-    else -> learned.store[fid - baseFactorCount].intVars
+    else -> {
+        val prop = learned.store[fid - baseFactorCount]
+        if (prop is ObjectiveCutoffPropagator) prop.activeIntVars else prop.intVars
+    }
 }
 
-internal fun PropagationState.factorVarsConflictLevels(fid: Int): IntArray =
-    collectLevelsForVars(factorBoolVars(fid), factorIntVars(fid))
+internal fun PropagationState.factorVarsConflictLevels(fid: Int): IntArray {
+    if (bindingLearnedFloor >= 0 && objectiveCutoffIndex >= 0 && fid == baseFactorCount + objectiveCutoffIndex) {
+        return if (currentLevel > 0) intArrayOf(currentLevel) else emptyIntArray()
+    }
+    return collectLevelsForVars(factorBoolVars(fid), factorIntVars(fid))
+}
 
 internal fun PropagationState.maxLevelForVars(boolVars: IntArray, intVars: IntArray): Int {
     // No live level can exceed the number of decisions pushed so far; a stored level
@@ -133,6 +143,9 @@ internal fun PropagationState.extractConflictFactors(): IntArray {
         // Conflicts can name a learned clause as their failing factor; tail ids route like `factorBoolVars`.
         val fid = frontier.get(head++)
         val native = nativeEngine
+        if (fid >= baseFactorCount && !incremental && native == null &&
+            learned.store[fid - baseFactorCount] is ObjectiveCutoffPropagator
+        ) continue
         if (fid < baseFactorCount && !incremental && native == null) {
             (baseFactors[fid] as? CrossFactorPropagator)?.premiseFactors?.let { rows ->
                 for (row in rows) scratch.add(row)

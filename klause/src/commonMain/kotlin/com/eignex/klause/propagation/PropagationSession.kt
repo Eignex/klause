@@ -2100,7 +2100,13 @@ class PropagationSession private constructor(
         val learned: ConflictAnalyzer.AnalysisResult? = run {
             val nativeReason = state.nativeConflictReason
             val failingFid = state.currentFactor
+            val cutoffDirect = state.nativeCutoffConflict ||
+                (failingFid >= 0 && nativeReason == null &&
+                    state.objectiveCutoffIndex >= 0 &&
+                    failingFid == state.baseFactorCount + state.objectiveCutoffIndex)
             when {
+                state.bindingLearnedFloor >= 0 && cutoffDirect -> null
+
                 // Native lane: the conflicting clause's literals are stashed directly (its factor id
                 // does not index the general learned store), so seed 1UIP from them.
                 nativeReason != null -> state.conflictAnalyzer.analyzeConflictClause(nativeReason)

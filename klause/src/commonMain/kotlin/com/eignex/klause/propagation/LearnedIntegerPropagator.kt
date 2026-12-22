@@ -18,7 +18,7 @@ import com.eignex.util.numbers.toLongExact
 internal class LearnedIntegerPropagator(
     val row: IntegerConflictRow,
     admissionState: PropagationState? = null,
-) : LearnedPropagator {
+) : LearnedPropagator, IntEventAdvisor {
     // Admission owns this propagator, so its cache owner can unlink it without scanning other rows.
     internal var retentionSlot = -1
     internal var directionRepresentative = false
@@ -110,7 +110,7 @@ internal class LearnedIntegerPropagator(
     // nothing. Every tightening target depends on the activity and the minimizing bounds alone, so an event that
     // moves neither leaves the row where its last fire or a pending one puts it. Once synced the activity is exact,
     // and slack covering every term width leaves no bound to tighten.
-    internal fun advise(state: PropagationState, term: Int): Boolean {
+    override fun advise(state: PropagationState, term: Int): Boolean {
         val summed = activity ?: return !outsidePublicationSubtree
         if (!summed.synced) return !outsidePublicationSubtree
         state.work++

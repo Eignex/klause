@@ -209,7 +209,9 @@ internal fun PropagationState.addObjectiveCutoff(propagator: ObjectiveCutoffProp
 // Deferred to the first bound, so a session that never finds an incumbent never wakes the row.
 internal fun PropagationState.subscribeObjectiveCutoff(propagator: ObjectiveCutoffPropagator, factor: Int) {
     intEvents.switchOn()
-    for (packed in propagator.initialIntEventWatches) work += intEvents.subscribeMidlife(packed, factor)
+    propagator.initActivity(this)
+    val watches = propagator.initialIntEventWatches
+    for (term in watches.indices) work += intEvents.subscribeAdvised(watches[term], factor, propagator, term)
     for (literal in propagator.initialBoolWatchers) installLitWatch(literal, factor, NO_BLOCKER)
 }
 

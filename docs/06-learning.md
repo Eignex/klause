@@ -163,7 +163,10 @@ solutions".
 **True in one neighborhood.** [Large neighborhood search](07-local-search.md) fixes most
 variables and searches over the rest, again and again. Here Klause leaves the fixed
 variables out of the learned clauses. The clauses stay short, but they hold only for that
-neighborhood, so they are discarded when it ends and never exported.
+neighborhood, so they are discarded when it ends and never exported. Conflicts that depend
+on the objective cutoff step back chronologically without learning, so a short repair keeps
+cutoff propagation without explaining the cutoff row or filling the store with cutoff
+clauses.
 
 Of these learned facts, only clauses travel between workers. Pseudo-Boolean and integer
 rows stay in the session that derived them. [Chapter 13](13-portfolio.md) describes the

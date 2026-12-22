@@ -150,7 +150,21 @@ class ObjectiveCutoffPropagatorTest {
     }
 
     @Test
-    fun `a clause learned through a binding residual should admit every point the binding admits`() {
+    fun `a direct cutoff conflict under a binding should step back without learning`() {
+        val session = PropagationSession(Problem(0, 3, Array(3) { IntDomain(0, 10) }, emptyList()), nativeSat = false)
+        session.holdObjectiveCutoff(longArrayOf(), longArrayOf(1, 1, 1))
+        session.pinInt(0, 6)
+        session.beginBindingScope(session.decisionLevel)
+        session.tightenObjectiveCutoff(bigIntOf(9))
+        session.pinIntAtLeast(1, 2)
+
+        val conflict = assertIs<PropagationResult.Unsat>(session.pinIntAtLeast(2, 2))
+
+        assertNull(conflict.learnedClause)
+    }
+
+    @Test
+    fun `an indirect conflict through a binding residual should step back without learning`() {
         for (decided in listOf(1, 3)) {
             val linked = listOf(
                 Linear(intArrayOf(1, -1), intArrayOf(4 - decided, 4), LinearOp.GE, 0),
@@ -162,15 +176,55 @@ class ObjectiveCutoffPropagatorTest {
             session.pinInt(0, 6)
             session.beginBindingScope(session.decisionLevel)
             session.tightenObjectiveCutoff(bigIntOf(9))
-            val top = session.decisionLevel
             session.pinIntAtLeast(decided, 1)
-            val conflict = assertIs<PropagationResult.Unsat>(session.pinIntAtLeast(4, 1))
-            val learned = assertIs<ConflictAnalyzer.AnalysisResult.Learned>(conflict.learnedClause)
-            session.popToLevel(top)
-            session.addLearnedClause(Clause(learned.literals), 2)
 
-            assertIs<PropagationResult.Implied>(session.pinIntAtLeast(4, 1), "decided=$decided")
+            val conflict = assertIs<PropagationResult.Unsat>(session.pinIntAtLeast(4, 1))
+
+            assertIs<ConflictAnalyzer.AnalysisResult.NotApplicable>(conflict.learnedClause, "decided=$decided")
         }
+    }
+
+    @Test
+    fun `a model conflict under a binding without the cutoff should still learn`() {
+        val factors = listOf(
+            Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.LE, 3),
+            Linear(intArrayOf(1, -1), intArrayOf(1, 3), LinearOp.GE, 0),
+            Linear(intArrayOf(1, -1), intArrayOf(2, 3), LinearOp.GE, 0),
+        )
+        val session = PropagationSession(Problem(0, 4, Array(4) { IntDomain(0, 10) }, factors), nativeSat = false)
+        session.holdObjectiveCutoff(longArrayOf(), longArrayOf(1, 1, 0, 0))
+        session.pinInt(0, 1)
+        session.beginBindingScope(session.decisionLevel)
+        session.tightenObjectiveCutoff(bigIntOf(100))
+
+        val conflict = assertIs<PropagationResult.Unsat>(session.pinIntAtLeast(3, 2))
+
+        assertIs<ConflictAnalyzer.AnalysisResult.Learned>(conflict.learnedClause)
+    }
+
+    @Test
+    fun `incremental cutoff activity should restore across backtracks and tighten negative coefficients`() {
+        val session = PropagationSession(
+            Problem(0, 3, arrayOf(IntDomain(0, 10), IntDomain(0, 10), IntDomain(0, 4)), emptyList()),
+            nativeSat = false,
+        )
+        session.holdObjectiveCutoff(longArrayOf(), longArrayOf(-2, -1, -1))
+        session.tightenObjectiveCutoff(bigIntOf(-29))
+        assertEquals(8L, session.intDomain(0).min)
+        assertEquals(5L, session.intDomain(1).min)
+        assertEquals(0L, session.intDomain(2).min)
+
+        assertIs<PropagationResult.Implied>(session.pinIntAtMost(0, 9))
+        assertEquals(7L, session.intDomain(1).min)
+        assertEquals(1L, session.intDomain(2).min)
+        assertIs<PropagationResult.Unsat>(session.pinIntAtMost(1, 6))
+
+        session.popToLevel(0)
+        assertEquals(8L, session.intDomain(0).min)
+        assertEquals(5L, session.intDomain(1).min)
+        assertIs<PropagationResult.Implied>(session.pinIntAtMost(1, 7))
+        assertEquals(9L, session.intDomain(0).min)
+        assertEquals(2L, session.intDomain(2).min)
     }
 
     @Test
