@@ -363,4 +363,26 @@ class PolynomialFormulaReductionTest {
             assertEquals(BigFraction.ONE, point.getValue(i).rational!! - point.getValue(i + 1).rational!!)
         }
     }
+
+    @Test
+    fun `a long equation chain selects pivots without rescoring untouched equations`() {
+        val length = 120
+        val declarations = (0..length).joinToString(" ") { "(declare-const x$it Real)" }
+        val equations = (0 until length).joinToString(" ") { "(= x$it (+ x${it + 1} 1))" }
+        val source = SmtLibPolynomial.parse("$declarations (assert (and $equations))")
+        val formula = PolynomialFormula.normalize(source.formula, PolynomialArithmetic())
+        var spent = 0L
+        val meter = WorkMeter { spent += it }
+        val cancellation = object : ExecutionControl() {
+            override fun isCancelled(): Boolean = spent >= 40_000L
+            override val accounting: WorkMeter get() = meter
+        }
+
+        val reduction = PolynomialFormulaReduction.prepare(
+            formula, source.realCount, PolynomialArithmetic(cancellation),
+        ).asSequence().filterNotNull().single()
+
+        assertEquals(length, reduction.eliminatedCount)
+        assertFalse(reduction.inconsistent)
+    }
 }

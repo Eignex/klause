@@ -230,14 +230,12 @@ private class IndexedFormulaElimination(
         atoms[it].polynomial
     }
     private val atomByVar = Array(realCount) { IntArrayList() }
-    private val atomOccurrences = IntArray(realCount)
     private val eqPolys = Array<Polynomial?>(initialEquations.size) {
         arithmetic.step()
         initialEquations[it]
     }
     private val eqByVar = Array(realCount) { IntArrayList() }
-    private val linearEqs = IntArrayList()
-    private val isLinearEq = BooleanArray(initialEquations.size)
+    private val pivots = PolynomialPivotIndex(initialEquations.size, realCount, arithmetic)
     private val seenAtom = IntArray(atoms.size)
     private val seenEq = IntArray(initialEquations.size)
     private var stamp = 0
@@ -246,7 +244,7 @@ private class IndexedFormulaElimination(
         for (slot in atomPolys.indices) {
             for (variable in atomPolys[slot].variables) {
                 arithmetic.step()
-                atomOccurrences[variable]++
+                pivots.changeOccurrences(variable, 1)
                 atomByVar[variable].add(slot)
             }
         }
@@ -256,27 +254,11 @@ private class IndexedFormulaElimination(
                 arithmetic.step()
                 eqByVar[variable].add(slot)
             }
-            if (hasLinearPivot(polynomial, arithmetic)) {
-                isLinearEq[slot] = true
-                linearEqs.add(slot)
-            }
+            pivots.put(slot, polynomial)
         }
     }
 
-    fun nextSection(): PolynomialEquationalProjection? {
-        val candidates = ArrayList<Polynomial>(linearEqs.size)
-        var write = 0
-        for (read in 0 until linearEqs.size) {
-            arithmetic.step()
-            val slot = linearEqs[read]
-            if (!isLinearEq[slot]) continue
-            val polynomial = eqPolys[slot] ?: continue
-            linearEqs[write++] = slot
-            candidates.add(polynomial)
-        }
-        linearEqs.truncateTo(write)
-        return equationalSection(candidates, { atomOccurrences[it] }, arithmetic)
-    }
+    fun nextSection(): PolynomialEquationalProjection? = pivots.nextSection()
 
     fun beginStamp(): Int = ++stamp
 
@@ -332,12 +314,12 @@ private class IndexedFormulaElimination(
             val newPoly = atomNext[i]
             for (oldVar in oldPoly.variables) {
                 arithmetic.step()
-                atomOccurrences[oldVar]--
+                pivots.changeOccurrences(oldVar, -1)
             }
             atomPolys[slot] = newPoly
             for (newVar in newPoly.variables) {
                 arithmetic.step()
-                atomOccurrences[newVar]++
+                pivots.changeOccurrences(newVar, 1)
                 if (newVar !in oldPoly.variables) atomByVar[newVar].add(slot)
             }
         }
@@ -348,7 +330,7 @@ private class IndexedFormulaElimination(
             val newPoly = eqNext[i]
             if (newPoly.isZero) {
                 eqPolys[slot] = null
-                isLinearEq[slot] = false
+                pivots.remove(slot)
                 continue
             }
             eqPolys[slot] = newPoly
@@ -356,13 +338,7 @@ private class IndexedFormulaElimination(
                 arithmetic.step()
                 if (newVar !in oldPoly.variables) eqByVar[newVar].add(slot)
             }
-            val pivotable = hasLinearPivot(newPoly, arithmetic)
-            if (pivotable && !isLinearEq[slot]) {
-                isLinearEq[slot] = true
-                linearEqs.add(slot)
-            } else if (!pivotable) {
-                isLinearEq[slot] = false
-            }
+            pivots.put(slot, newPoly)
         }
         eqByVar[variable].truncateTo(0)
     }
