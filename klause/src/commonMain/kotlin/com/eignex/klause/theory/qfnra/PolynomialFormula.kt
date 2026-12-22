@@ -38,6 +38,8 @@ internal class PolynomialFormula private constructor(
     val atoms: List<PolynomialAtom>,
     val booleanVariables: List<Int>,
 ) {
+    val isConstantFalse: Boolean get() = (nodes[root] as? FormulaNode.Constant)?.value == false
+
     fun booleanRegions(
         arithmetic: PolynomialArithmetic,
         progress: PolynomialQueryProgress? = null,

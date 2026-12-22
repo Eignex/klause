@@ -370,6 +370,7 @@ internal class QfNraQuery(
                 val activeFormula = if (reduction.changed) {
                     PolynomialFormula.conjunction(reduction.atoms, arithmetic)
                 } else reducedFormula
+                if (activeFormula.isConstantFalse) continue
                 val activeRegion = if (reduction.changed) {
                     PolynomialBooleanRegion(activeFormula.atoms.indices.associateWith {
                         arithmetic.step()

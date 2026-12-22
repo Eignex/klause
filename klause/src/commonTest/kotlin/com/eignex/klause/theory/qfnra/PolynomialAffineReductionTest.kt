@@ -168,4 +168,23 @@ class PolynomialAffineReductionTest {
         assertEquals(equationCount, reduction.eliminatedCount)
         assertEquals(unrelatedCount, reduction.atoms.size)
     }
+
+    @Test
+    fun `affine elimination refutes complementary pairwise bounds`() {
+        val arithmetic = PolynomialArithmetic()
+        val x0 = Polynomial.variable(0)
+        val productA = arithmetic.multiply(Polynomial.variable(1), Polynomial.variable(2))
+        val productB = arithmetic.multiply(Polynomial.variable(3), Polynomial.variable(4))
+        val formula = PolynomialFormula.conjunction(listOf(
+            PolynomialAtom(arithmetic.subtract(x0, productA), PolynomialRelation.GE),
+            PolynomialAtom(arithmetic.subtract(x0, productB), PolynomialRelation.LT),
+            PolynomialAtom(arithmetic.subtract(productA, productB), PolynomialRelation.GE),
+        ), arithmetic)
+        val region = PolynomialBooleanRegion(formula.atoms.indices.associateWith { true }, emptyMap())
+
+        val reduction = PolynomialAffineReduction.prepare(formula, region, 5, arithmetic)
+            .asSequence().filterNotNull().single()
+
+        assertTrue(reduction.inconsistent)
+    }
 }

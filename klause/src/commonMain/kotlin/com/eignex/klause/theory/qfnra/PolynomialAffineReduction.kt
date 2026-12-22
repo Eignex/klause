@@ -78,12 +78,7 @@ internal class PolynomialAffineReduction private constructor(
             var indexed: IndexedAffineAtoms? = null
             while (true) {
                 if (normalizeConjunction) {
-                    val preparation = preparePolynomialConjunction(current, arithmetic)
-                    var conjunction: PolynomialConjunction? = null
-                    while (conjunction == null) {
-                        conjunction = preparation.next()
-                        if (conjunction == null) yield(null)
-                    }
+                    val conjunction = awaitReduction(preparePolynomialConjunction(current, arithmetic))
                     inconsistent = conjunction.inconsistent
                     val changed = conjunction.changed
                     predicatesChanged = predicatesChanged || changed
@@ -126,12 +121,7 @@ internal class PolynomialAffineReduction private constructor(
                     if (consequences == null) yield(null)
                 }
                 if (consequences.isNotEmpty()) {
-                    val preparation = preparePolynomialConjunction(consequences + current, arithmetic)
-                    var conjunction: PolynomialConjunction? = null
-                    while (conjunction == null) {
-                        conjunction = preparation.next()
-                        if (conjunction == null) yield(null)
-                    }
+                    val conjunction = awaitReduction(preparePolynomialConjunction(consequences + current, arithmetic))
                     current = conjunction.atoms
                     inconsistent = conjunction.inconsistent
                     predicatesChanged = true
@@ -187,7 +177,9 @@ internal class PolynomialAffineReduction private constructor(
                 }
                 arithmetic.step()
                 fibres.add(AffineFibre(variable, null, lower.toList(), upper.toList()))
-                current = next
+                val conjunction = awaitReduction(preparePolynomialConjunction(next, arithmetic))
+                current = conjunction.atoms
+                inconsistent = conjunction.inconsistent
                 yield(null)
             }
             arithmetic.step()
@@ -327,6 +319,15 @@ private class IndexedAffineAtoms(
 }
 
 private enum class SlotSubstitution { SKIPPED, UPDATED, INCONSISTENT }
+
+private suspend fun SequenceScope<PolynomialAffineReduction?>.awaitReduction(
+    cursor: Iterator<PolynomialConjunction?>,
+): PolynomialConjunction {
+    while (true) {
+        cursor.next()?.let { return it }
+        yield(null)
+    }
+}
 
 private suspend fun SequenceScope<PolynomialAffineReduction?>.substituteIndexed(
     table: IndexedAffineAtoms,

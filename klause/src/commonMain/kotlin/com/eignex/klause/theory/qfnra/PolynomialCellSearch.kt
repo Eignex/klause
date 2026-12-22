@@ -35,7 +35,8 @@ internal fun prepareCellSearch(
 ): Iterator<PolynomialCellSearchResult?> = sequence {
     val coordinates = HashMap<Int, AlgebraicReal>()
     if (projection.variableCount == 0) {
-        yield(PolynomialCellSearchResult(coordinates))
+        val rejected = rejectedRegionAtom(formula, region, coordinates, arithmetic, algebraic)
+        yield(PolynomialCellSearchResult(if (rejected == null) coordinates else null))
         return@sequence
     }
     val independent = if (family == null) emptySet()

@@ -456,4 +456,29 @@ class QfNraReductionTest {
         assertEquals(0, algebraic.sign(witness.realValue(0)))
         assertEquals(33, witness.realCount)
     }
+
+    @Test
+    fun `affine elimination refutes complementary derived bounds`() {
+        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
+        val source = SmtLibPolynomial.parse(
+            "$declarations (assert (and (>= x0 (* x1 x2)) (< x0 (* x3 x4)) (>= (* x1 x2) (* x3 x4))))",
+        )
+
+        val result = solveQfNra(source.formula, source.boolCount, source.realCount)
+
+        assertIs<QfNraResult.Unsatisfiable>(result)
+    }
+
+    @Test
+    fun `equality remainder refutes complementary reduced predicates`() {
+        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
+        val source = SmtLibPolynomial.parse(
+            "$declarations (assert (and (= (* x2 x2 x2) (+ (* x0 x1) (* x0 x0) 1)) " +
+                "(> (* x2 x2 x2) 2) (<= (+ (* x0 x1) (* x0 x0) 1) 2)))",
+        )
+
+        val result = solveQfNra(source.formula, source.boolCount, source.realCount)
+
+        assertIs<QfNraResult.Unsatisfiable>(result)
+    }
 }
