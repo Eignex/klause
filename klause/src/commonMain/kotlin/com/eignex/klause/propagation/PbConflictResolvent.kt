@@ -8,7 +8,9 @@ import com.eignex.klause.factor.bool.IndexedPseudoBooleanPropagator
 import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.factor.bool.PseudoBooleanPropagator
 import com.eignex.klause.factor.bool.loadPseudoBooleanReason
+import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.Problem
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.numbers.BIG_ONE
@@ -325,5 +327,22 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
             level = levels[order[position]]
         }
         return 0 to false
+    }
+
+    internal companion object {
+        // The row branches of `loadFactor`: a factor it loads with coefficients rather than as a clause. Only such
+        // a factor lets cutting-planes resolution derive something a clause resolvent cannot.
+        fun loadsAsRow(problem: Problem, source: Factor, propagator: Propagator): Boolean {
+            val literals = when (propagator) {
+                is ReifiedPseudoBooleanPropagator -> propagator.literals
+                is ExactPseudoBooleanPropagator -> propagator.literals
+                is LearnedExactPbPropagator -> propagator.literals
+                IndexedPseudoBooleanPropagator -> (source as PseudoBoolean).literals
+                is PseudoBooleanPropagator -> propagator.literals
+                is CardinalityPropagator -> propagator.literals
+                else -> return false
+            }
+            return literals.all { Lit.variable(it) < problem.numBoolVars }
+        }
     }
 }

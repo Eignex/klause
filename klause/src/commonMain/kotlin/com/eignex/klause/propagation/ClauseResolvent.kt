@@ -188,8 +188,28 @@ internal class ClauseResolvent(private val state: PropagationState, private val 
         }
     }
 
-    override fun finalizeResult(currentLevel: Int): ConflictAnalyzer.AnalysisResult {
-        val minimized = minimizer.reduce(learned, currentLevel)
+    override fun finalizeResult(currentLevel: Int): ConflictAnalyzer.AnalysisResult =
+        minimizedLearned(learned, currentLevel)
+
+    // A clause another resolvent derived, finished as this one finishes its own. The minimizer needs only that the
+    // clause is implied and every literal is false on the frozen path, with a level and antecedents from the shared
+    // graph; it keeps its own marks and protects the conflict-level literals. Null leaves the clause as derived: a
+    // literal that is not false, or that materialized past the analysis universe, has no place in that graph.
+    // Literals at or below the binding top are dropped as this resolvent never admits them; they hold for the
+    // binding's lifetime, which bounds a clause learned inside it.
+    fun finishDerived(literals: IntArray, currentLevel: Int): ConflictAnalyzer.AnalysisResult.Learned? {
+        val universeSize = graph.universeSize()
+        val clause = IntArrayList(literals.size)
+        for (lit in literals) {
+            val v = Lit.variable(lit)
+            if (v >= universeSize || !state.litFalse(lit)) return null
+            if (graph.levelOf(v) > state.bindingTop) clause.add(lit)
+        }
+        return minimizedLearned(clause, currentLevel)
+    }
+
+    private fun minimizedLearned(clause: IntArrayList, currentLevel: Int): ConflictAnalyzer.AnalysisResult.Learned {
+        val minimized = minimizer.reduce(clause, currentLevel)
         val levels = distinctLevelsOf(minimized)
         // A proper 1UIP clause carries exactly one literal at the conflict level; that lone literal becomes the
         // unit-asserting literal after the backjump. A clause whose literals all sit below the conflict level

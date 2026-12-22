@@ -122,6 +122,7 @@ internal fun PropagationState.addLearnedPb(
     val newFid = totalFactorCount
     addGeneralLearnedRow(prop, 0, lbd, permanent, OWN_ORIGIN)
     learned.nonClauseCount++
+    admittedPbRows++
     work++
     work += learned.trackCapObject(learned.size - 1, permanent, LearnedKind.Pb)
 
@@ -158,6 +159,7 @@ internal fun PropagationState.addLearnedPb(
     val factor = totalFactorCount
     addGeneralLearnedRow(prop, 0, lbd, permanent, OWN_ORIGIN)
     learned.nonClauseCount++
+    admittedPbRows++
     work++
     work += learned.trackCapObject(learned.size - 1, permanent, LearnedKind.Pb)
     learned.lifecycle.note(LearnedKind.Pb, LearnedStage.Admitted)
