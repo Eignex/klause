@@ -921,7 +921,10 @@ internal object SpatialPropagator {
         return ExactBox(lo, hi)
     }
 
+    // A bound that leaves zero counts at any size: an operand kept off zero bounds what it divides, and a large operand
+    // can turn the smallest one into a conflict. Each side leaves zero once, so this adds no slow convergence.
     private fun isMeaningfulTightening(old: RealBox, next: RealBox): Boolean {
+        if ((old.lower <= 0.0 && next.lower > 0.0) || (old.upper >= 0.0 && next.upper < 0.0)) return true
         if (next.isEmpty || (!old.isPoint && next.isPoint)) return true
         val loImproved = (!old.lower.isFinite() && next.lower.isFinite()) ||
             (next.lower > old.lower && (next.lower - old.lower) > MIN_REL_IMPROVEMENT * maxOf(1.0, abs(old.lower)))
