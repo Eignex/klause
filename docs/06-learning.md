@@ -68,7 +68,9 @@ is a clause over start times that no user would have written.
 Good explanations are as weak as they can be. If a deduction needed `y >= 7` and the bound
 happened to be 9, citing 7 rules out more in one go. Linear rows loosen bounds that were
 set below the conflict's own level in this way, and scheduling explanations cite only as
-much of each bound as they need.
+much of each bound as they need. The same holds for the bound the latest decision set: the
+clause keeps the strongest bound the explanations asked for, not the value that was tried.
+A clause about the tried value would rule out one value of a wide domain per conflict.
 
 ## Three kinds of learned fact
 
