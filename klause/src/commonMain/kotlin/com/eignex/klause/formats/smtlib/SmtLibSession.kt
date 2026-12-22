@@ -162,13 +162,12 @@ class SmtLibSession private constructor(
                 }
                 "get-info" -> getInfo(command)
                 "declare-sort", "declare-sort-parameter", "define-sort", "declare-const", "define-const", "declare-fun",
-                "define-fun", "define-fun-rec", "define-funs-rec" -> {
+                "define-fun", "define-fun-rec", "define-funs-rec", "declare-datatype", "declare-datatypes" -> {
                     addCommand(command)
                     started = true
                     invalidate()
                     success()
                 }
-                "declare-datatype", "declare-datatypes" -> fail("unsupported command '$head'")
                 "assert", "minimize", "maximize" -> {
                     command.size(2)
                     addCommand(command)

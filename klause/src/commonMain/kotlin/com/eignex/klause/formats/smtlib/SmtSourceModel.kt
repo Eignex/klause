@@ -111,6 +111,14 @@ sealed interface SmtValue {
         val default: SmtValue,
     ) : SmtValue
 
+    /** A constructor application for a composite source value. */
+    data class Application(
+        /** Source constructor symbol. */
+        val constructor: String,
+        /** Constructor field values. */
+        val arguments: List<SmtValue>,
+    ) : SmtValue
+
     /** A total extensional array represented by a default and finite updates. */
     data class Array(
         /** Index and element sorts. */
@@ -272,7 +280,9 @@ internal fun <T> withSmtModelValues(
     val active = HashSet<String>()
     val sourceCancellation = cancellation
     val nativeReal = exactReal
-    val values = object : SmtModelValues {
+    val values = object : SmtModelValues, SmtSortCardinalities {
+        override fun cardinality(sort: SmtSort, cap: Int): Int? =
+            problem.originalSource?.typed?.datatypes?.cardinality(sort, cap, sourceCancellation)
         override val cancellation: ExecutionControl = sourceCancellation
         override fun checkpoint(units: Long) {
             require(units >= 0)
@@ -421,6 +431,14 @@ fun SmtValue.toSmtLib(): String {
                 is SmtValue.Real -> append(item.term)
                 is SmtValue.BitVector -> append("#b${item.bits}")
                 is SmtValue.Uninterpreted -> append("(as ${item.identity} ${item.sort.toSmtLib()})")
+                is SmtValue.Application -> if (item.arguments.isEmpty()) append(item.constructor) else {
+                    append('(').append(item.constructor)
+                    work.addLast(")")
+                    for (argument in item.arguments.asReversed()) {
+                        work.addLast(argument)
+                        work.addLast(" ")
+                    }
+                }
                 is SmtValue.Array -> {
                     repeat(item.entries.size) { append("(store ") }
                     append("((as const ${item.sort.toSmtLib()}) ")

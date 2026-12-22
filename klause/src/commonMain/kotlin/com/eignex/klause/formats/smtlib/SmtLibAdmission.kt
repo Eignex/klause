@@ -45,11 +45,12 @@ internal fun prepareSmtDocument(
     return try {
         val captured = captureSmtSource(commands, cancellation)
         val polymorphic = reduceSmtPolymorphism(captured, cancellation)
-        val exposed = if (needsSmtGroundExposure(polymorphic, cancellation)) {
-            exposeSmtGroundFunctions(polymorphic, cancellation)
-        } else polymorphic
+        val datatypes = exposeSmtGroundDatatypes(polymorphic, cancellation)
+        val exposed = if (needsSmtGroundExposure(datatypes, cancellation)) {
+            exposeSmtGroundFunctions(datatypes, cancellation)
+        } else datatypes
         val arrays = reduceSmtGroundArrays(exposed, cancellation)
-        val ground = reduceSmtGroundFunctions(arrays, cancellation)
+        val ground = reduceSmtGroundFunctions(finishSmtGroundDatatypes(arrays, cancellation), cancellation)
         val reduction = lowerSmtBitVectors(ground, cancellation)
         val problem = lowerSmtReduction(
             reduction, unboundedIntLo, unboundedIntHi, settings, cancellation, semantics, boundCancellation,

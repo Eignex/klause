@@ -186,4 +186,40 @@ class SmtLibIncrementalSessionTest {
         assertEquals("((eq_ab true))", replies[1])
         assertTrue(replies[2].contains("true"))
     }
+
+    @Test
+    fun `incremental session should fall back for scoped datatypes and resume after pop`() {
+        var fallbackCalls = 0
+        val replies = ArrayList<String>()
+        val session = SmtLibSession.forIncremental(
+            fallbackSolve = {
+                fallbackCalls++
+                SmtSessionResult("sat")
+            },
+            respond = replies::add,
+        )
+        session.use {
+            it.execute(
+                SExprReader(
+                    """
+                    (declare-const x Int)
+                    (assert (>= x 5))
+                    (push 1)
+                    (declare-datatype Color ((red) (green)))
+                    (declare-const c Color)
+                    (assert (match c ((red false) (green true))))
+                    (check-sat)
+                    (pop 1)
+                    (push 1)
+                    (assert (<= x 3))
+                    (check-sat)
+                    (pop 1)
+                    (check-sat)
+                    """.trimIndent(),
+                ),
+            )
+        }
+        assertEquals(1, fallbackCalls)
+        assertEquals(listOf("sat", "unsat", "sat"), replies)
+    }
 }

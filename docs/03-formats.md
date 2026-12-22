@@ -223,9 +223,9 @@ written zero is kept, since the two-argument arctangent depends on it.
 
 SMT-LIB comes from program verification, where a formula is a claim about code and
 rounding would defeat the purpose. Numerals are exact rationals, integers are unbounded,
-and there is no tolerance to configure. Klause supports quantifier-free formulas over
-Booleans, integers, reals, fixed-width bitvectors, arrays and uninterpreted functions,
-with common extensions for one objective and for `exp`, `log`, `sin` and `cos`.
+and there is no tolerance to configure. Klause supports quantifier-free formulas over Booleans, integers, reals, fixed-width
+bitvectors, arrays, algebraic datatypes and uninterpreted functions, with common
+extensions for one objective and for `exp`, `log`, `sin` and `cos`.
 
 **Bitvectors become circuits.** A 32-bit word is lowered to 32 Booleans, and addition to
 the same carry chain a hardware adder uses. The search then sees ordinary Boolean
@@ -240,14 +240,21 @@ finitely many applications appear in a formula, so it is enough to give each one
 variable and to enforce that rule between them. Arrays follow the same idea with rules for
 reading after writing.
 
+**Algebraic datatypes lower to constructors, selectors and finite trees.** A datatype
+declaration introduces mutually distinct constructors, testers, selectors and pattern
+matching over well-founded, possibly polymorphic or mutually recursive types. Ground
+datatype terms are reduced to constructor tags, field values and acyclicity constraints so
+no value can contain itself, while finite datatypes enforce their exact cardinalities and
+wrong-constructor selectors behave as total uninterpreted functions.
+
 **Partial functions are total.** SMT-LIB says that `x / 0` has *some* value, unspecified
 but always the same for the same `x`. A formula claiming that `n` divided by zero is 7 is
 therefore satisfiable. Klause gives such results their own variables, requires
 consistency, and includes the chosen interpretation when it reports the model.
 
-A solution of the reduced problem is not yet a solution of the formula. Words, arrays and
-functions are rebuilt from the private variables, and the original operations are
-evaluated on them before `sat` is reported.
+A solution of the reduced problem is not yet a solution of the formula. Words, arrays,
+datatypes and functions are rebuilt from the private variables, and the original
+operations are evaluated on them before `sat` is reported.
 
 **A script is a conversation.** Files contain commands: assert this, check, push a scope,
 add something, check again, pop. For quantifier-free scripts over uninterpreted functions,
@@ -256,10 +263,10 @@ alive across checks instead of rebuilding from scratch. Scoped assertions and na
 assertions are guarded by activation Booleans, popping permanently disables a scope's
 guard while leaving learned clauses and theory lemmas intact, and `get-unsat-core` and
 `get-unsat-assumptions` extract minimal subsets directly from the search's assumption
-refutation. Scripts that enter unsupported territory (such as bitvectors, nonlinear or
-transcendental arithmetic, objectives, recursive definitions or quantifiers) fall back
-transparently to solving an independent snapshot of the active assertions, with QuickXplain
-(Junker, 2004) for unsat cores.
+refutation. Scripts that enter unsupported territory (such as bitvectors, algebraic datatypes,
+nonlinear or transcendental arithmetic, objectives, recursive definitions or quantifiers)
+fall back transparently to solving an independent snapshot of the active assertions, with
+QuickXplain (Junker, 2004) for unsat cores.
 
 ---
 

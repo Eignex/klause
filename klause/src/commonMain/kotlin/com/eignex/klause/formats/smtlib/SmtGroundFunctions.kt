@@ -26,6 +26,7 @@ internal fun exposeSmtGroundFunctions(input: SmtReduction, cancellation: Executi
     SmtGroundFunctionReducer(input, cancellation, encodeUninterpreted = false).reduce()
 
 internal fun needsSmtGroundExposure(input: SmtReduction, cancellation: ExecutionControl): Boolean {
+    if (input.datatypes != null) return true
     val sorts = ArrayDeque<SmtSort>()
     for (declaration in input.declarations) {
         cancellation.polynomialSourceCheckpoint(1)
@@ -34,7 +35,7 @@ internal fun needsSmtGroundExposure(input: SmtReduction, cancellation: Execution
     }
     for (term in input.original?.terms.orEmpty()) {
         cancellation.polynomialSourceCheckpoint(1)
-        if (term.operator == "log") return true
+        if (term.datatype == null && term.operator == "log") return true
         sorts.addLast(term.sort)
     }
     while (sorts.isNotEmpty()) {
