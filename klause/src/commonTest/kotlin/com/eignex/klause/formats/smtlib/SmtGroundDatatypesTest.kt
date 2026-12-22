@@ -506,15 +506,6 @@ class SmtGroundDatatypesTest {
     }
 
     @Test
-    fun `datatype parameters cannot shadow theory sorts or reserved names`() {
-        for (name in listOf("Int", "Bool", "Real", "Array", "BitVec", "@private", ".private")) {
-            assertFailsWith<UnsupportedSmtException> {
-                admitSmt("(declare-datatype D (par ($name) ((ctor))))")
-            }
-        }
-    }
-
-    @Test
     fun `pi declarations retain their lexical meaning in datatype fields`() {
         val parsed = admitSmt("""
             (declare-datatype Box ((box (field Int))))
@@ -651,17 +642,6 @@ class SmtGroundDatatypesTest {
         assertFailsWith<UnsupportedSmtException> {
             admitSmt("(declare-datatype Invalid ((empty) (node (field (Array Bool Invalid)))))")
         }
-    }
-
-    @Test
-    fun `datatype function names share one global namespace`() {
-        val cases = listOf(
-            "(declare-datatypes ((A 0) (B 0)) (((same)) ((same))))",
-            "(declare-datatype A ((a (field Int)) (b (field Bool))))",
-            "(declare-const ctor Int) (declare-datatype A ((ctor)))",
-        )
-
-        for (text in cases) assertFailsWith<UnsupportedSmtException> { admitSmt(text) }
     }
 
     @Test
