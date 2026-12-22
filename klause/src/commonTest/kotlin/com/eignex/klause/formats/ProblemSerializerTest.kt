@@ -178,9 +178,9 @@ class ProblemSerializerTest {
     }
 
     @Test
-    fun `binary documents should reject exact real expressions outside the supported depth`() {
+    fun `binary and JSON documents should round-trip exact real expressions deeper than 128 levels`() {
         var expression: ExactRealExpression = ExactRealExpression.Pi
-        repeat(129) { expression = ExactRealExpression.Function(ExactRealFunction.EXP, expression) }
+        repeat(256) { expression = ExactRealExpression.Function(ExactRealFunction.EXP, expression) }
         val source = Problem(
             numBoolVars = 0,
             intBounds = IntBounds.fromModelBounds(LongArray(0), LongArray(0), null, null),
@@ -189,11 +189,18 @@ class ProblemSerializerTest {
             realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
         )
-        val bytes = Cbor.encodeToByteArray(serializer, source)
-
-        val failure = assertFailsWith<SerializationException> { Cbor.decodeFromByteArray(serializer, bytes) }
-
-        assertTrue("exact real expression is too deep" in failure.message.orEmpty(), failure.message)
+        val jsonRoundTripped = json.decodeFromJsonElement(json.encodeToJsonElement(source))
+        assertEquals(
+            (source.factors.single() as ExactRealEquality).structuralKey(),
+            (jsonRoundTripped.factors.single() as ExactRealEquality).structuralKey(),
+        )
+        for (format in binaryFormats) {
+            val decoded = roundTrip(format, source)
+            assertEquals(
+                (source.factors.single() as ExactRealEquality).structuralKey(),
+                (decoded.factors.single() as ExactRealEquality).structuralKey(),
+            )
+        }
     }
 
     private fun roundTrip(format: BinaryFormat, source: Problem): Problem =

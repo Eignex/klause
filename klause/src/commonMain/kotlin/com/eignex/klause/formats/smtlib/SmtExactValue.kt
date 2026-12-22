@@ -95,6 +95,7 @@ fun smtSymbolicTerm(value: ExactRealValue, cancellation: ExecutionControl = Exec
         }
         expressions[node] = when (node) {
             is ExactRealExpression.Algebraic -> smtAlgebraicTerm(node.value, cancellation)
+            is ExactRealExpression.Root -> smtRootTerm(node.definingCoefficients, node.rootIndex, cancellation)
             ExactRealExpression.Pi -> "((_ klause-real pi))"
             is ExactRealExpression.Function ->
                 "((_ klause-real ${node.function.name.lowercase()}) ${expressions.getValue(node.argument)})"

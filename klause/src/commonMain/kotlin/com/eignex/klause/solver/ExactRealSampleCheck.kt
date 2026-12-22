@@ -5,11 +5,15 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
 import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
 import com.eignex.klause.arithmetic.real.ExactRealArithmetic
+import com.eignex.klause.arithmetic.real.RealCertificationUnavailable
+import com.eignex.klause.arithmetic.real.RealDomainInvalid
 import com.eignex.klause.arithmetic.real.toExactRealValue
 import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
 import com.eignex.klause.arithmetic.transcendental.TranscendentalInterrupted
 import com.eignex.klause.arithmetic.transcendental.TranscendentalResourceLimit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.solver.pipeline.ExactRealCertificationOutcome
+import com.eignex.klause.solver.pipeline.certifyExactRealEqualities
 import com.eignex.klause.solver.pipeline.exactRealSource
 import com.eignex.klause.theory.transcendental.SourceTruth
 import com.eignex.klause.theory.transcendental.TranscendentalSourceCheck
@@ -29,9 +33,14 @@ fun Problem.checkExactRealSample(sample: Sample, cancellation: ExecutionControl 
         return null
     }
     return try {
-        val source = exactRealSource(FactorProjectionProviders.Default, cancellation) ?: return null
+        val certified = when (val result = certifyExactRealEqualities(this, cancellation)) {
+            is ExactRealCertificationOutcome.Certified -> result.problem
+            ExactRealCertificationOutcome.InvalidDomain -> return false
+            is ExactRealCertificationOutcome.Declined -> return null
+        }
+        val source = certified.exactRealSource(FactorProjectionProviders.Default, cancellation) ?: return null
         val arithmetic = ExactRealArithmetic(
-            TranscendentalArithmetic(cancellation, maximumWork = 100000),
+            TranscendentalArithmetic(cancellation),
             AlgebraicArithmetic(PolynomialArithmetic(cancellation)),
         )
         val values = List(numIntVars) { BigFraction.of(sample.exactIntValue(it), BIG_ONE).toExactRealValue() } +
@@ -41,6 +50,10 @@ fun Problem.checkExactRealSample(sample: Sample, cancellation: ExecutionControl 
             SourceTruth.FALSE, SourceTruth.DOMAIN_INVALID -> false
             SourceTruth.UNKNOWN, SourceTruth.DOMAIN_UNKNOWN -> null
         }
+    } catch (_: RealDomainInvalid) {
+        false
+    } catch (_: RealCertificationUnavailable) {
+        null
     } catch (_: PolynomialInterrupted) {
         null
     } catch (_: PolynomialResourceLimit) {

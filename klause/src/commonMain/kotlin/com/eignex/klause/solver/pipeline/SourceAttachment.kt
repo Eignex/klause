@@ -115,6 +115,11 @@ class SourceAttachment private constructor(
         factorSource, formula, definitions, search, settings, definitionReferences, witnessValidators + validator,
         weightedClauses, deferredSource,
     )
+
+    internal fun withFactorProblem(certified: Problem): SourceAttachment = SourceAttachment(
+        certified, formula, definitions, search, settings, definitionReferences, witnessValidators,
+        weightedClauses, deferredSource,
+    )
 }
 
 private fun SearchHints.captured(): SearchHints = copy(

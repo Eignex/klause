@@ -63,6 +63,12 @@ public final class com/eignex/klause/arithmetic/real/ExactRealExpression$Product
 	public final fun getOperands ()Ljava/util/List;
 }
 
+public final class com/eignex/klause/arithmetic/real/ExactRealExpression$Root : com/eignex/klause/arithmetic/real/ExactRealExpression {
+	public final fun getDefiningCoefficients ()Ljava/util/List;
+	public final fun getRootIndex ()I
+	public final fun toExactString ()Ljava/lang/String;
+}
+
 public final class com/eignex/klause/arithmetic/real/ExactRealExpression$Sum : com/eignex/klause/arithmetic/real/ExactRealExpression {
 	public final fun getOperands ()Ljava/util/List;
 }

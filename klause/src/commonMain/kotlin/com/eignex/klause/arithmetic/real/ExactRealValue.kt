@@ -1,6 +1,8 @@
 package com.eignex.klause.arithmetic.real
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicReal
+import com.eignex.klause.arithmetic.polynomial.DENSE_COEFFICIENT_SLOTS
+import com.eignex.klause.arithmetic.polynomial.RationalPolynomial
 import com.eignex.util.numbers.BigFraction
 
 /** Real analytic functions with exact real arguments; log requires a positive argument. */
@@ -44,6 +46,40 @@ sealed interface ExactRealExpression {
         /** Owned root metadata. */
         val value: AlgebraicReal,
     ) : ExactRealExpression
+
+    /** Unisolated real root selection by one-based index over a nonconstant rational polynomial. */
+    class Root internal constructor(
+        internal val definingPolynomial: RationalPolynomial,
+        /** One-based index among the defining polynomial's distinct real roots in increasing order. */
+        val rootIndex: Int,
+    ) : ExactRealExpression {
+        init {
+            require(definingPolynomial.degree > 0) { "root requires a nonconstant polynomial" }
+            require(rootIndex > 0) { "root index must be positive" }
+        }
+
+        /** Captured exact rational coefficients in ascending exponent order. */
+        val definingCoefficients: List<BigFraction> get() = definingPolynomial.coefficients
+
+        /** Render this root selection with its defining coefficients and one-based index. */
+        fun toExactString(): String {
+            if (definingPolynomial.degree < DENSE_COEFFICIENT_SLOTS) {
+                return "root($rootIndex;[${definingCoefficients.joinToString(",")}])"
+            }
+            return buildString {
+                append("root(").append(rootIndex).append(";{")
+                var first = true
+                definingPolynomial.forEachCoefficient { exponent, coefficient ->
+                    if (!coefficient.isZero) {
+                        if (!first) append(',')
+                        first = false
+                        append(exponent).append(':').append(coefficient)
+                    }
+                }
+                append("})")
+            }
+        }
+    }
 
     /** The positive circle constant. */
     data object Pi : ExactRealExpression
@@ -90,6 +126,7 @@ sealed interface ExactRealExpression {
 class ExactRealValue internal constructor(
     /** Immutable defining expression, including exact algebraic leaves. */
     val expression: ExactRealExpression,
+    internal val certified: Boolean = true,
 ) {
     /** The algebraic value when the whole expression is a single algebraic leaf. */
     val algebraic: AlgebraicReal? get() = (expression as? ExactRealExpression.Algebraic)?.value

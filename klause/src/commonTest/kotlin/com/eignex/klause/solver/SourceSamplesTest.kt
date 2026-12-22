@@ -2,8 +2,8 @@ package com.eignex.klause.solver
 
 import com.eignex.klause.RuntimeInitializedTest
 import com.eignex.klause.arithmetic.json.ExactRealJson
-import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.real.compareExactly
+import com.eignex.klause.arithmetic.real.toExactRealValue
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.formats.json.ProblemJson
 import com.eignex.klause.ir.ObjectiveSense
@@ -81,10 +81,9 @@ class SourceSamplesTest : RuntimeInitializedTest() {
         )
 
         val optimum = assertIs<QuadraticOptimizationResult.Optimal>(execution.result)
-        val expected = requireNotNull(ExactRealJson.decodeFromString(root).algebraic)
-        val arithmetic = AlgebraicArithmetic()
-        assertEquals(0, arithmetic.compare(expected, optimum.incumbent.value))
-        assertEquals(0, arithmetic.compare(expected, optimum.bound.value))
+        val expected = ExactRealJson.decodeFromString(root)
+        assertEquals(0, expected.compareExactly(optimum.incumbent.value.toExactRealValue()))
+        assertEquals(0, expected.compareExactly(optimum.bound.value.toExactRealValue()))
         assertEquals(true, problem.checkExactRealSample(optimum.incumbent.sample))
     }
 

@@ -51,6 +51,7 @@ internal fun ExactRealExpression.exactRealText(): String {
         }
         text[node] = when (node) {
             is ExactRealExpression.Algebraic -> node.value.toExactString()
+            is ExactRealExpression.Root -> node.toExactString()
             ExactRealExpression.Pi -> "pi"
             is ExactRealExpression.Function -> "${node.function.name.lowercase()}(${text.getValue(node.argument)})"
             is ExactRealExpression.Sum -> "sum(${children.joinToString(",") { text.getValue(it) }})"

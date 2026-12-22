@@ -39,6 +39,8 @@ fun ExactRealValue.approximate(): Double {
         Double.NaN
     } catch (_: RealCertificationUnavailable) {
         Double.NaN
+    } catch (_: RealDomainInvalid) {
+        Double.NaN
     }
 }
 
@@ -60,6 +62,8 @@ fun ExactRealValue.compareExactly(other: ExactRealValue): Int? {
     } catch (_: TranscendentalResourceLimit) {
         null
     } catch (_: RealCertificationUnavailable) {
+        null
+    } catch (_: RealDomainInvalid) {
         null
     }
 }

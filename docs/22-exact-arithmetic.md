@@ -207,7 +207,12 @@ Matching strictly monotone applications compare their arguments in the function'
 leaves are fraction strings; `root` selects a one-based distinct real root using
 rational polynomial coefficients in ascending order. Structured `pi`, `exp`, `log`,
 `sin`, `cos`, `atan`, `asin`, `acos`, `logistic`, `add`, `multiply` and `power` nodes retain exact expression authority.
-Decoding checks root selection and function domains. Display approximations and
+Decoding preserves the exact expression structurally without isolating roots,
+checking analytic domains or imposing an expression depth limit. Root isolation
+and analytic domain certification run under the caller's preparation control in
+`SourceSetup.prepare` (and on demand during sample checking or exact comparison),
+so resource exhaustion declines cleanly as undecided rather than failing
+deserialization. Display approximations and
 isolating intervals are not part of the interchange identity. The same package owns
 the integer, rational and exact-real serializers that factor codecs and problem
 documents share, and depends on neither. In binary problem documents, exact-real values
