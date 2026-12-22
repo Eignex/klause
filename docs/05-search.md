@@ -223,9 +223,10 @@ LP gives 23 with every choice whole. One split settles the problem.
 
 A restart here returns the current subtree to the pool of open nodes, so the global bound
 is never lost. The price of the design is memory for the open nodes and no learning from
-conflicts. The engine serves optimization models made of unconditional linear constraints,
-continuous variables included. Disequalities and conditional rows are excluded. Variants
-of it handle open integers and numerical [nonlinear problems](11-nonlinear-arithmetic.md).
+conflicts. The engine serves optimization models made of linear constraints, continuous
+variables included. A conditional row joins the LP once its Boolean is fixed, and an integer
+disequality is split into its two sides. Variants of the engine handle open integers and
+numerical [nonlinear problems](11-nonlinear-arithmetic.md).
 A model with scheduling or other combinatorial constraints stays with the conflict-driven
 search, which can still use LP bounds at its nodes.
 

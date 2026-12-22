@@ -1,6 +1,9 @@
 package com.eignex.klause.bnb
 
 import com.eignex.klause.backtrack.BacktrackParams
+import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.lp.bounding.LpAutoConfig
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpPlan
@@ -86,6 +89,7 @@ internal class FiniteBnbAdapter(
     private var relaxation: LpRelaxation,
     val driver: BnbNodeLpDriver,
     private val leafRealSolver: LeafRealSolver?,
+    private val conditionalRows: BnbConditionalRows,
     private val boundSupplier: () -> Double,
     private val onLocalIncumbent: (Sample, Double) -> Unit,
     private val onDualBound: (Double) -> Unit,
@@ -93,6 +97,11 @@ internal class FiniteBnbAdapter(
 
     private val cpSyncedPath = ArrayList<BnbNode>()
     private val cpNodeLevels = ArrayList<Int>()
+
+    // Conditional rows the LP carries for the synced path, with how many of them each path node leaves standing.
+    private val bindingRows = IntArrayList()
+    private val isBinding = BooleanArray(conditionalRows.rows.size)
+    private val cpNodeBindingRows = IntArrayList()
     private val cutPool = CutPool(maxCuts = MAX_ROOT_CUTS)
     private val structuralSeparators: List<CutSeparator> = buildSeparators()
     private var nextCutRowId: Long = driver.solver.state.rows.lastId + 1L
@@ -174,7 +183,10 @@ internal class FiniteBnbAdapter(
         while (cpSyncedPath.size > lcaIdx) {
             cpSyncedPath.removeAt(cpSyncedPath.lastIndex)
             cpNodeLevels.removeAt(cpNodeLevels.lastIndex)
+            cpNodeBindingRows.removeAt(cpNodeBindingRows.size - 1)
         }
+        val standing = if (lcaIdx == 0) 0 else cpNodeBindingRows[lcaIdx - 1]
+        while (bindingRows.size > standing) isBinding[bindingRows.removeAt(bindingRows.size - 1)] = false
 
         for (i in lcaIdx until targetPath.size) {
             if (stop()) return BnbPropagationOutcome.Indeterminate(TerminationReason.Cancelled)
@@ -188,6 +200,7 @@ internal class FiniteBnbAdapter(
             }
             cpSyncedPath.add(step)
             cpNodeLevels.add(session.decisionLevel)
+            cpNodeBindingRows.add(bindingRows.size)
         }
 
         // 2. Sync LP solver via LCA first so its bounds reflect `node`, not the previous sibling.
@@ -199,9 +212,16 @@ internal class FiniteBnbAdapter(
 
         // 3. Collect tightened finite-domain bounds from PropagationSession relative to `node`'s LP model.
         val extraBounds = collectTightenedCpBounds()
-        if (extraBounds.isNotEmpty()) {
-            when (driver.applyNodeEdits(extraBounds, emptyList(), stop)) {
-                true -> Unit
+        val newRows = newlyBindingRows()
+        if (extraBounds.isNotEmpty() || newRows.isNotEmpty()) {
+            when (driver.applyNodeEdits(extraBounds, newRows.map { conditionalRows.rows[it].scoped() }, stop)) {
+                true -> if (newRows.isNotEmpty()) {
+                    for (index in newRows) {
+                        isBinding[index] = true
+                        bindingRows.add(index)
+                    }
+                    cpNodeBindingRows[cpNodeBindingRows.size - 1] = bindingRows.size
+                }
                 false -> return BnbPropagationOutcome.Infeasible()
                 null -> return BnbPropagationOutcome.Indeterminate(
                     if (stop()) TerminationReason.Cancelled else TerminationReason.BudgetExhausted,
@@ -295,6 +315,15 @@ internal class FiniteBnbAdapter(
         }
         return res !is PropagationResult.Unsat
     }
+
+    private fun newlyBindingRows(): List<Int> = conditionalRows.rows.indices.filter { index ->
+        val row = conditionalRows.rows[index]
+        !isBinding[index] && !row.statedByRelaxation && row.op != LinearOp.NE && guardValue(row) == true
+    }
+
+    private fun guardValue(row: BnbConditionalRows.Row): Boolean? =
+        if (row.guard == Lit.NONE) true
+        else session.boolValue(Lit.variable(row.guard))?.let { Lit.evaluate(row.guard, it) }
 
     private fun collectTightenedCpBounds(): List<BnbBoundChange> {
         val stateModel = driver.solver.state.model
@@ -770,8 +799,10 @@ internal class FiniteBnbAdapter(
                 is LeafOutcome.Indeterminate -> return BnbIncumbentCheck.Indeterminate(outcome.reason)
                 LeafOutcome.Infeasible -> {
                     // LP discrete columns are integral, but either a CP variable outside LP is unfixed
-                    // or a hole/factor rejected the rounded point -> branch on an unfixed CP variable.
-                    findUnfixedCpBranch()?.let { return BnbIncumbentCheck.NeedsBranching(it) }
+                    // or a hole/factor rejected the rounded point -> branch on the row it violates, else on an
+                    // unfixed CP variable.
+                    (violatedRowBranch(result.primal) ?: findUnfixedCpBranch())
+                        ?.let { return BnbIncumbentCheck.NeedsBranching(it) }
                     return BnbIncumbentCheck.Infeasible
                 }
             }
@@ -791,7 +822,35 @@ internal class FiniteBnbAdapter(
         node: BnbNode,
         result: BnbNodeLpResult.Optimal,
         stop: ExecutionControl,
-    ): BnbBranch? = findUnfixedCpBranch()
+    ): BnbBranch? =
+        (if (result.isFallback) null else violatedRowBranch(result.primal)) ?: findUnfixedCpBranch()
+
+    // The row of an open guard may be what bounds the objective, so settle a guard before giving up on the node.
+    override fun onUnboundedRelaxation(
+        node: BnbNode,
+        result: BnbNodeLpResult.Unbounded,
+        stop: ExecutionControl,
+    ): BnbBranch? = conditionalRows.rows.firstOrNull { !it.statedByRelaxation && guardValue(it) == null }
+        ?.let { boolBranch(Lit.variable(it.guard), preferred = Lit.isPositive(it.guard)) }
+
+    private fun violatedRowBranch(primal: DoubleArray): BnbBranch? {
+        for (row in conditionalRows.rows) {
+            val guard = guardValue(row)
+            if (guard == false || !row.violatedAt(primal)) continue
+            if (guard == null) {
+                val id = Lit.variable(row.guard)
+                val column = relaxation.boolColOf[id]
+                val taken = column < 0 || Lit.evaluate(row.guard, primal[column] >= 0.5)
+                if (taken) return boolBranch(id, preferred = Lit.isPositive(row.guard))
+            } else if (row.splits) {
+                return BnbBranch(listOf(
+                    BnbBranchChild(localRows = listOf(row.below()), preferred = true),
+                    BnbBranchChild(localRows = listOf(row.above())),
+                ), BnbBranchSource.ADAPTER)
+            }
+        }
+        return null
+    }
 
     private sealed interface LeafOutcome {
         data class Feasible(
@@ -1009,24 +1068,22 @@ internal class FiniteBnbAdapter(
         return true
     }
 
+    private fun boolBranch(id: Int, preferred: Boolean): BnbBranch {
+        val col = relaxation.boolColOf[id]
+        val children = listOf(false, true).map { value ->
+            BnbBranchChild(
+                boundChanges = if (col < 0) emptyList()
+                else listOf(BnbBoundChange(col, upper = !value, ExactLpNumber.of(if (value) 1L else 0L))),
+                adapterState = CpBranchAction.BoolPin(id, value),
+                preferred = value == preferred,
+            )
+        }
+        return BnbBranch(children, BnbBranchSource.ADAPTER, col)
+    }
+
     private fun findUnfixedCpBranch(): BnbBranch? {
         for (b in 0 until problem.numBoolVars) {
-            if (session.boolValue(b) == null) {
-                val col = relaxation.boolColOf[b]
-                val c0 = BnbBranchChild(
-                    boundChanges = if (col >=
-                        0) listOf(BnbBoundChange(col, upper = true, ExactLpNumber.of(0L))) else emptyList(),
-                    adapterState = CpBranchAction.BoolPin(b, false),
-                    preferred = true,
-                )
-                val c1 = BnbBranchChild(
-                    boundChanges = if (col >=
-                        0) listOf(BnbBoundChange(col, upper = false, ExactLpNumber.of(1L))) else emptyList(),
-                    adapterState = CpBranchAction.BoolPin(b, true),
-                    preferred = false,
-                )
-                return BnbBranch(listOf(c0, c1), BnbBranchSource.ADAPTER, col)
-            }
+            if (session.boolValue(b) == null) return boolBranch(b, preferred = false)
         }
         for (i in 0 until problem.numIntVars) {
             val dom = session.intDomain(i)
@@ -1224,6 +1281,9 @@ internal class FiniteBnbAdapter(
                 linMaxTightFace = plan.linMaxTightFace,
                 productMcCormick = plan.productMcCormick,
                 booleanRlt = plan.booleanRlt,
+                coveredFactors = problem.factors.indices.filter { id ->
+                    (problem.factors[id] as? Linear)?.let(BnbConditionalRows::isConditional) == true
+                }.toIntArray(),
             )
             val relaxation = try {
                 relaxer.build(session, cancellation = stop)
@@ -1236,6 +1296,10 @@ internal class FiniteBnbAdapter(
                 return OpenOutcome.Unsupported
             }
             val exactModel = relaxation.model.authoritativeModel() ?: run {
+                session.releaseRetainedState()
+                return OpenOutcome.Unsupported
+            }
+            val conditionalRows = BnbConditionalRows.of(problem, relaxation, stop) ?: run {
                 session.releaseRetainedState()
                 return OpenOutcome.Unsupported
             }
@@ -1263,6 +1327,7 @@ internal class FiniteBnbAdapter(
                 relaxation = relaxation,
                 driver = driver,
                 leafRealSolver = leafSolver,
+                conditionalRows = conditionalRows,
                 boundSupplier = boundSupplier,
                 onLocalIncumbent = onLocalIncumbent,
                 onDualBound = onDualBound,
