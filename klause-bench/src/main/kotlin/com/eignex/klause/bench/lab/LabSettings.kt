@@ -1,5 +1,6 @@
 package com.eignex.klause.bench.lab
 
+import com.eignex.klause.bench.runner.Budget
 import com.eignex.klause.bench.runner.MZN_RANDOM_SEED
 import com.eignex.klause.bench.source.SourceStaging
 import com.eignex.klause.lp.bounding.LpConfig
@@ -33,7 +34,7 @@ internal data class LabSettings(val parameters: Map<String, String>) {
     val comparisonSeries = parameters["comparison-series"] ?: "sdk-v1"
     val sourceStaging = SourceStaging.parse(parameters["source-staging"] ?: "cache")
     val harnessJfr = parameters["harness-jfr"]?.toBooleanStrict() ?: false
-    val wallTimeout = (timeout * 2 + 20_999) / 1000 + 2 * compileTimeout + 120
+    val wallTimeout = (Budget(timeout).hardTimeoutMs + 999) / 1000 + 2 * compileTimeout + 120
 
     init {
         require(selections.isNotEmpty())

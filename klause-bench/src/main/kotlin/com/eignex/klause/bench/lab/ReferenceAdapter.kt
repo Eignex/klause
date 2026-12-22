@@ -3,12 +3,7 @@ package com.eignex.klause.bench.lab
 import com.eignex.lab.bench.*
 
 /** Portable source planning for lab-owned reference solvers; no installed CLI or compiler is executed. */
-fun main(args: Array<String>) {
-    val protocolOutput = System.out
-    System.setOut(System.err)
-    configureLabPaths()
-    BenchCli.execute(ReferenceLabSuite, args, stdout = protocolOutput)
-}
+fun main(args: Array<String>) = runLabSuite(args, ReferenceLabSuite)
 
 internal object ReferenceLabSuite : BenchSuite {
     override fun describe() = KlauseLabSuite.describe()

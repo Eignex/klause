@@ -3,7 +3,6 @@ package com.eignex.klause.bench.lab
 import com.eignex.klause.bench.metric.sha256
 import com.eignex.klause.bench.source.CorpusFetcher
 import com.eignex.lab.bench.BenchCase
-import com.eignex.lab.bench.BenchCli
 import com.eignex.lab.bench.BenchContext
 import com.eignex.lab.bench.BenchDescriptor
 import com.eignex.lab.bench.BenchMetric
@@ -26,12 +25,7 @@ import java.util.concurrent.TimeUnit
 import kotlin.random.Random
 
 /** Paired fixed-node source-authority cut measurements on Boolean packing and cardinality. */
-fun main(args: Array<String>) {
-    val output = System.out
-    System.setOut(System.err)
-    configureLabPaths()
-    BenchCli.execute(IntegerAuthorityCutsSuite, args, stdout = output)
-}
+fun main(args: Array<String>) = runLabSuite(args, IntegerAuthorityCutsSuite)
 
 internal object IntegerAuthorityCutsSuite : BenchSuite {
     override fun describe() = BenchDescriptor("integer-authority-cuts", "Checked source cuts on exact OPB models")

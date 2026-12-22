@@ -8,7 +8,6 @@ import com.eignex.klause.bench.report.Reports
 import com.eignex.klause.bench.source.CorpusFiles
 import com.eignex.klause.portfolio.BacktrackCatalog
 import com.eignex.lab.bench.BenchCase
-import com.eignex.lab.bench.BenchCli
 import com.eignex.lab.bench.BenchContext
 import com.eignex.lab.bench.BenchDescriptor
 import com.eignex.lab.bench.BenchInput
@@ -36,12 +35,7 @@ import java.nio.file.Path
 import java.util.concurrent.TimeUnit
 
 /** Fixed-work native SAT trajectory measurements for hash-pinned DIMACS sources. */
-fun main(args: Array<String>) {
-    val protocolOutput = System.out
-    System.setOut(System.err)
-    configureLabPaths()
-    BenchCli.execute(FixedWorkSatSuite, args, stdout = protocolOutput)
-}
+fun main(args: Array<String>) = runLabSuite(args, FixedWorkSatSuite)
 
 internal object FixedWorkSatSuite : BenchSuite {
     override fun describe() = BenchDescriptor("fixed-work-sat", "Fixed-work native SAT trajectory measurements")

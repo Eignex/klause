@@ -37,7 +37,9 @@ internal class ResolvedProblem(
 }
 
 /** Wall-clock solve budget. */
-data class Budget(internal val timeoutMillis: Long = 10_000L)
+data class Budget(internal val timeoutMillis: Long = 10_000L) {
+    internal val hardTimeoutMs: Long get() = timeoutMillis * 2 + 20_000
+}
 
 internal interface Runner {
     val id: String

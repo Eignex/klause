@@ -8,7 +8,6 @@ import com.eignex.klause.bench.source.CorpusFeatureEntry
 import com.eignex.klause.bench.source.CorpusFeatureTable
 import com.eignex.klause.bench.source.CorpusFiles
 import com.eignex.lab.bench.BenchCase
-import com.eignex.lab.bench.BenchCli
 import com.eignex.lab.bench.BenchContext
 import com.eignex.lab.bench.BenchDescriptor
 import com.eignex.lab.bench.BenchInput
@@ -24,12 +23,7 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 
 /** Offline feature-table generation over hash-verified lab corpus inputs without solver execution. */
-fun main(args: Array<String>) {
-    val protocolOutput = System.out
-    System.setOut(System.err)
-    configureLabPaths()
-    BenchCli.execute(CorpusFeaturesSuite, args, stdout = protocolOutput)
-}
+fun main(args: Array<String>) = runLabSuite(args, CorpusFeaturesSuite)
 
 internal object CorpusFeaturesSuite : BenchSuite {
     override fun describe() = BenchDescriptor(

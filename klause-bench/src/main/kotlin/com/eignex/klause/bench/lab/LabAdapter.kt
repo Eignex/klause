@@ -32,9 +32,7 @@ import com.eignex.klause.bench.target.BenchCli as KlauseCli
 
 /** Repository-owned lab planning and installed-CLI execution entry point. */
 fun main(args: Array<String>) {
-    val protocolOutput = System.out
-    System.setOut(System.err)
-    configureLabPaths()
+    val protocolOutput = prepareLabOutput()
     if (args.firstOrNull() == "solve-record") {
         require(args.size == 3)
         val case = BenchProtocol.json.decodeFromString<BenchCase>(Files.readString(Path.of(args[1])))
@@ -54,6 +52,39 @@ fun main(args: Array<String>) {
     } else {
         BenchCli.execute(KlauseLabSuite, args, stdout = protocolOutput)
     }
+}
+
+internal fun runLabSuite(args: Array<String>, suite: BenchSuite) {
+    BenchCli.execute(suite, args, stdout = prepareLabOutput())
+}
+
+private fun prepareLabOutput(): java.io.PrintStream {
+    val protocolOutput = System.out
+    System.setOut(System.err)
+    configureLabPaths()
+    return protocolOutput
+}
+
+internal fun BenchCase.cliSettings(
+    context: BenchContext,
+    observeSourceHarness: Boolean = false,
+): SolverInvocation.Settings {
+    val p = parameters
+    return SolverInvocation.Settings(
+        engine = p.getValue("engine").takeUnless { it == "default" },
+        processors = resources.cpus,
+        seed = p.getValue("seed").toLong(),
+        params = p.filterKeys { it.startsWith("param.") }.map { (k, v) -> "${k.removePrefix("param.")}=$v" },
+        lp = p["lp"],
+        presolve = p["presolve"],
+        exact = p["exact"]?.toBooleanStrict() ?: false,
+        captureDirectory = context.outputDirectory.resolve("report").toFile(),
+        completeAssignment = p["complete-assignment"]?.toBooleanStrict() ?: false,
+        measureResources = p.getValue("measurement") != "none",
+        sourceStaging = SourceStaging.parse(p["source-staging"] ?: "cache"),
+        observeSourceHarness = observeSourceHarness,
+        verbose = p["verbose"]?.toBooleanStrict(),
+    )
 }
 
 internal fun configureLabPaths() {
@@ -208,21 +239,7 @@ internal object KlauseLabSuite : BenchSuite {
         )
         val p = case.parameters
         System.setProperty("klause.bench.mzn.timeoutSec", p.getValue("compile-timeout-sec"))
-        val settings = SolverInvocation.Settings(
-            engine = p.getValue("engine").takeUnless { it == "default" },
-            processors = case.resources.cpus,
-            seed = p.getValue("seed").toLong(),
-            params = p.filterKeys { it.startsWith("param.") }.map { (k, v) -> "${k.removePrefix("param.")}=$v" },
-            lp = p["lp"],
-            presolve = p["presolve"],
-            exact = p["exact"]?.toBooleanStrict() ?: false,
-            captureDirectory = context.outputDirectory.resolve("report").toFile(),
-            completeAssignment = p["complete-assignment"]?.toBooleanStrict() ?: false,
-            measureResources = p.getValue("measurement") != "none",
-            sourceStaging = SourceStaging.parse(p["source-staging"] ?: "cache"),
-            observeSourceHarness = p.getValue("debug").toBooleanStrict(),
-            verbose = p["verbose"]?.toBooleanStrict(),
-        )
+        val settings = case.cliSettings(context, observeSourceHarness = p.getValue("debug").toBooleanStrict())
         val budget = Budget(p.getValue("timeout-ms").toLong())
         timings.finish("harnessInputSetupMs", inputStarted)
         val record = if (ref.format == Format.JSON_SCHEMA) {
