@@ -236,6 +236,28 @@ class IntegerConflictLearnerTest : RuntimeInitializedTest() {
     }
 
     @Test
+    fun `a retained row should count as used after its first consequence only when conflict analysis reads it`() {
+        val native = PropagationSession(Problem(0, 3,
+            arrayOf(IntDomain(0, 6), IntDomain(0, 12), IntDomain(0, 24)), arrayOf(
+                Linear(intArrayOf(2, 1, -1), intArrayOf(0, 1, 2), LinearOp.LE, 0),
+            )), pbLearning = false).apply { enableIntegerRowLearning() }
+        val row = assertNotNull(IntegerConflictRow.source(LinearPropagator(intArrayOf(), intArrayOf(0, 1),
+            longArrayOf(2, -1), intArrayOf(0, 1), LinearOp.LE, 0), useLo = true))
+        assertIs<PropagationResult.Implied>(native.addLearnedIntegerRow(row, 3))
+        assertIs<PropagationResult.Implied>(native.pinIntAtMost(2, 10))
+        assertIs<PropagationResult.Implied>(native.pinIntAtLeast(0, 1))
+        assertTrue(native.learnedClauseUsedSinceReduction(0))
+        native.clearLearnedClauseUsed(0)
+
+        assertIs<PropagationResult.Implied>(native.pinIntAtLeast(0, 2))
+        assertEquals(4L, native.intDomain(1).min)
+        assertFalse(native.learnedClauseUsedSinceReduction(0))
+
+        assertIs<PropagationResult.Unsat>(native.pinIntAtLeast(0, 3))
+        assertTrue(native.learnedClauseUsedSinceReduction(0))
+    }
+
+    @Test
     fun `a conflict should resolve more than sixteen arithmetic reasons before assertion`() {
         val width = 24
         val factors = Array<com.eignex.klause.ir.Factor>(width + 1) { index ->
