@@ -434,3 +434,58 @@ klause-generated-3843-cohort-v1/gap-m5n15-1
 # Protocol freeze SHA-256: 317a7d940f20e4b8e3f5159b7a5f014d53186e7ad1fb6ab23e4396a1b09ca670
 klause-generated-3828-v2/power-ladders
 klause-generated-3828-v2/monotone-patches
+
+# #3843 protocol v3 step 12 first use covers the six klause-generated-3843-v3 integer confirmation lineages, every
+# rung and replicate, and miplib2017/neos-3068746-nene, with their related encodings. The mdmkp OPB twins
+# <name>.opb stay reserved as the PB fallback.
+# Local custody claim SHA-256: 1f4c13e64be0ada1c4bb9bb1ce686b429f869d0e420aaec367197c63d33ce627
+# Protocol SHA-256: 047965ec8bba5d5509e2a6beb5d688c640722d56887096e2fc062e8b344490b2
+klause-generated-3843-v3/binpack-t4b5-1
+klause-generated-3843-v3/binpack-t5b9-1
+klause-generated-3843-v3/binpack-t6b5-1
+klause-generated-3843-v3/binpack-t7b7-1
+klause-generated-3843-v3/binpack-t8b5-1
+klause-generated-3843-v3/binpack-t10b12-1
+klause-generated-3843-v3/binpack-t12b13-1
+klause-generated-3843-v3/binpack-t14b15-1
+klause-generated-3843-v3/binpack-t4b3-2
+klause-generated-3843-v3/binpack-t5b7-2
+klause-generated-3843-v3/binpack-t6b8-2
+klause-generated-3843-v3/binpack-t7b7-2
+klause-generated-3843-v3/binpack-t8b9-2
+klause-generated-3843-v3/binpack-t10b8-2
+klause-generated-3843-v3/binpack-t12b14-2
+klause-generated-3843-v3/binpack-t14b14-2
+klause-generated-3843-v3/mdmkp-n16-1
+klause-generated-3843-v3/mdmkp-n20-1
+klause-generated-3843-v3/mdmkp-n24-1
+klause-generated-3843-v3/mdmkp-n28-1
+klause-generated-3843-v3/mdmkp-n32-1
+klause-generated-3843-v3/mdmkp-n40-1
+klause-generated-3843-v3/mdmkp-n48-1
+klause-generated-3843-v3/mdmkp-n60-1
+klause-generated-3843-v3/mdmkp-n16-2
+klause-generated-3843-v3/mdmkp-n20-2
+klause-generated-3843-v3/mdmkp-n24-2
+klause-generated-3843-v3/mdmkp-n28-2
+klause-generated-3843-v3/mdmkp-n32-2
+klause-generated-3843-v3/mdmkp-n40-2
+klause-generated-3843-v3/mdmkp-n48-2
+klause-generated-3843-v3/mdmkp-n60-2
+klause-generated-3843-v3/lotsize-i2p4-1
+klause-generated-3843-v3/lotsize-i2p6-1
+klause-generated-3843-v3/lotsize-i3p5-1
+klause-generated-3843-v3/lotsize-i3p6-1
+klause-generated-3843-v3/lotsize-i4p6-1
+klause-generated-3843-v3/lotsize-i4p8-1
+klause-generated-3843-v3/lotsize-i5p8-1
+klause-generated-3843-v3/lotsize-i6p10-1
+klause-generated-3843-v3/lotsize-i2p4-2
+klause-generated-3843-v3/lotsize-i2p6-2
+klause-generated-3843-v3/lotsize-i3p5-2
+klause-generated-3843-v3/lotsize-i3p6-2
+klause-generated-3843-v3/lotsize-i4p6-2
+klause-generated-3843-v3/lotsize-i4p8-2
+klause-generated-3843-v3/lotsize-i5p8-2
+klause-generated-3843-v3/lotsize-i6p10-2
+miplib2017/neos-3068746-nene
