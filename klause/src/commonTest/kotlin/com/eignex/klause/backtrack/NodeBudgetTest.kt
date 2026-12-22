@@ -17,9 +17,7 @@ import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
-import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class NodeBudgetTest {
@@ -163,64 +161,6 @@ class NodeBudgetTest {
     }
 
     @Test
-    fun `worker quotas should divide only the remaining solve allowance`() {
-        val budget = NodeBudget(10L)
-        budget.spend()
-
-        val quotas = budget.quotas(2)
-        repeat(5) { quotas[0].spend() }
-        repeat(4) { quotas[1].spend() }
-
-        assertEquals(listOf(5L, 4L), quotas.map { it.limit })
-        assertEquals(10L, budget.spent)
-        assertTrue(quotas.all { it.exhausted() })
-    }
-
-    @Test
-    fun `reopening workers should retain their exhausted quotas`() {
-        val budget = NodeBudget(10L)
-        val first = budget.quotas(2)
-        repeat(5) { first[0].spend() }
-
-        val reopened = budget.quotas(2)
-
-        assertTrue(reopened[0].exhausted())
-        assertEquals(5L, reopened[1].limit)
-        assertEquals(0L, reopened[1].spent)
-        assertEquals(5L, budget.spent)
-    }
-
-    @Test
-    fun `atomic overspend should be charged without donating another worker's quota`() {
-        val budget = NodeBudget(10L)
-        val quotas = budget.quotas(2)
-
-        quotas[0].spendMoves(8L)
-
-        assertEquals(10L, budget.spent)
-        assertTrue(quotas[0].exhausted())
-        assertEquals(0L, quotas[1].movesLeft())
-        assertEquals(0L, quotas[1].decisionsLeft())
-        assertTrue(quotas[1].exhausted())
-        assertEquals(5L, quotas[1].limit)
-        assertEquals(0L, quotas[1].spent)
-    }
-
-    @Test
-    fun `worker move capacity should include the containing allowance`() {
-        val budget = NodeBudget(9L)
-        val quotas = budget.quotas(9)
-        repeat(7) { quotas[it].spendMoves(1L) }
-
-        val remaining = quotas[7].movesLeft()
-
-        assertEquals(0L, remaining)
-        assertEquals(1L, quotas[7].decisionsLeft())
-        assertEquals(0L, quotas[7].spent)
-        assertEquals(8L, budget.spent)
-    }
-
-    @Test
     fun `a zero solve allowance should permit no backtrack decisions`() {
         val budget = NodeBudget(0L)
 
@@ -232,30 +172,7 @@ class NodeBudgetTest {
     }
 
     @Test
-    fun `parallel portfolio workers should spend separate persistent quotas`() {
-        val budget = NodeBudget(6L)
-        val scenario = PortfolioScenario(
-            cores = 2,
-            arms = 2,
-            kind = Kind.CSP,
-            engine = EngineMix.BACKTRACK,
-            nodeBudget = budget,
-            btPool = listOf({ BacktrackRecipe("bounded") { _, _ -> params(budget) } }),
-        )
-        val workers = PortfolioBuilder.build(php(5, 4).bake(), scenario)
-
-        val results = try {
-            workers.map { it.solve(ExecutionControl.Never) }
-        } finally {
-            workers.forEach { it.close() }
-        }
-
-        assertEquals(listOf(3.0, 3.0), results.map { it.stats.search.nodes.sum })
-        assertEquals(6L, budget.spent)
-    }
-
-    @Test
-    fun `a cancelled worker should leave its quota unused by another worker`() {
+    fun `a parallel worker should spend what a cancelled worker leaves`() {
         val budget = NodeBudget(6L)
         val scenario = PortfolioScenario(
             cores = 2,
@@ -274,30 +191,7 @@ class NodeBudgetTest {
             workers.forEach { it.close() }
         }
 
-        assertEquals(3.0, result.stats.search.nodes.sum)
-        assertEquals(3L, budget.spent)
-    }
-
-    @Test
-    fun `resource quotas and compatibility facades should share fractional accounting`() {
-        val budget = NodeBudget(10)
-        val facades = budget.quotas(2)
-        val resources = budget.allowance.quotas(2)
-
-        facades[0].spendMoves(1)
-        resources[0].spendMoves(3)
-        resources[1].spend()
-
-        assertSame(resources[0], facades[0].allowance)
-        assertEquals(5L, facades[0].spent)
+        assertEquals(6.0, result.stats.search.nodes.sum)
         assertEquals(6L, budget.spent)
-    }
-
-    @Test
-    fun `facade and resource views should not repartition an existing allowance`() {
-        val budget = NodeBudget(10)
-        budget.quotas(2)
-
-        assertFailsWith<IllegalArgumentException> { budget.allowance.quotas(3) }
     }
 }

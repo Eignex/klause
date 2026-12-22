@@ -8,7 +8,6 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertFalse
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
@@ -32,34 +31,18 @@ class PortfolioInvocationResourcesTest {
     }
 
     @Test
-    fun `parallel slot quotas should keep aggregate work without taking a sibling allowance`() {
-        val containing = NodeBudget(5)
-        val resources = PortfolioInvocationResources(3, 2, 17, ExecutionControl.Never, containing)
-        val first = requireNotNull(resources.slots[0].nodeBudget)
-        val second = requireNotNull(resources.slots[1].nodeBudget)
+    fun `workers should share one containing decision and move ledger on any core count`() {
+        for (parallelism in listOf(1, 2)) {
+            val containing = NodeBudget(5)
+            val resources = PortfolioInvocationResources(2, parallelism, 17, ExecutionControl.Never, containing)
 
-        first.spend()
-        first.spend()
-        second.spend()
+            resources.slots[0].nodeBudget?.spendMoves(2)
+            repeat(3) { resources.slots[1].nodeBudget?.spend() }
 
-        assertTrue(first.exhausted())
-        assertFalse(second.exhausted())
-        assertEquals(3L, containing.spent)
-        assertEquals(0L, resources.slots[0].nodeBudget?.decisionsLeft())
-        assertEquals(listOf(17L, 18L, 19L), resources.slots.map { it.seed })
-    }
-
-    @Test
-    fun `sequential workers should share one containing decision and move ledger`() {
-        val containing = NodeBudget(5)
-        val resources = PortfolioInvocationResources(2, 1, 1, ExecutionControl.Never, containing)
-
-        resources.slots[0].nodeBudget?.spendMoves(2)
-        resources.slots[1].nodeBudget?.spend()
-
-        assertSame(containing, resources.slots[0].nodeBudget)
-        assertSame(containing, resources.slots[1].nodeBudget)
-        assertEquals(3L, containing.spent)
+            assertEquals(5L, containing.spent)
+            assertTrue(resources.slots.all { it.nodeBudget?.exhausted() == true })
+            assertEquals(listOf(17L, 18L), resources.slots.map { it.seed })
+        }
     }
 
     @Test

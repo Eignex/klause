@@ -9,16 +9,15 @@ import com.eignex.klause.solver.resources.NodeAllowance
  * fractional charges carry across segments. Native engine statistics retain their own units.
  * Zero is an exhausted allowance; a missing budget leaves this currency unlimited.
  *
- * Built-in parallel portfolios partition the remaining allowance into persistent worker quotas.
- * Unused quota is not transferred to another worker. Completed atomic work can overshoot a quota;
- * that work remains charged and cancellation stops later operations at their polling boundaries.
+ * Every worker of a portfolio draws from this one allowance, on any core count. Completed atomic work can
+ * overshoot it; that work remains charged and cancellation stops later operations at their polling boundaries.
  * Charges use exact atomic counters; concurrent scheduling is not reproducible.
  */
 class NodeBudget private constructor(internal val allowance: NodeAllowance) {
     /** Create a solve allowance, including an already exhausted zero allowance. */
     constructor(limit: Long) : this(NodeAllowance(limit))
 
-    /** Decision-node equivalents available to this solve or worker quota. */
+    /** Decision-node equivalents available to this solve. */
     val limit: Long get() = allowance.limit
 
     /** Completed decision-node equivalents, including cooperative overspend. */
@@ -33,12 +32,6 @@ class NodeBudget private constructor(internal val allowance: NodeAllowance) {
     internal fun movesLeft(): Long = allowance.movesLeft()
 
     internal fun trackedChild(limit: Long = Long.MAX_VALUE): NodeBudget = NodeBudget(allowance.trackedChild(limit))
-
-    private var children: List<NodeBudget>? = null
-
-    internal fun quotas(count: Int): List<NodeBudget> = allowance.mapQuotas(count) { quotas ->
-        children ?: quotas.map { NodeBudget(it) }.also { children = it }
-    }
 }
 
 internal const val LS_INSTRUCTIONS_PER_WORK: Double =

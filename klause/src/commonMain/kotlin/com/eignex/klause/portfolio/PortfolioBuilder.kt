@@ -71,13 +71,8 @@ object PortfolioBuilder {
             numericalCompletion = false, scorer = scorer,
         )
         val count = maxOf(factories.size, scenario.cores)
-        val quotas = if (scenario.cores > 1) scenario.nodeBudget?.quotas(count) else null
         return materializeBound(count, binding) { index ->
-            factories[index % factories.size].materialize(
-                index,
-                scenario.seed,
-                quotas?.get(index) ?: scenario.nodeBudget,
-            )
+            factories[index % factories.size].materialize(index, scenario.seed, scenario.nodeBudget)
         }
     }
 

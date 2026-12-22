@@ -6,13 +6,13 @@ import kotlin.test.assertFailsWith
 
 class BacktrackParamsTest {
     @Test
-    fun `LP admission captures the remaining worker node horizon`() {
-        val quota = NodeBudget(12_000L).quotas(3)[1]
-        quota.spend()
-        quota.spend()
+    fun `LP admission captures the remaining node horizon`() {
+        val budget = NodeBudget(4_000L)
+        budget.spend()
+        budget.spend()
 
-        val params = BacktrackParams(randomSeed = 0L, nodeBudget = quota).lpParams()
-        quota.spend()
+        val params = BacktrackParams(randomSeed = 0L, nodeBudget = budget).lpParams()
+        budget.spend()
 
         assertEquals(79_960_000L, params.componentReuseWorkHorizon)
         assertEquals(params.componentReuseWorkHorizon, params.copy().componentReuseWorkHorizon)

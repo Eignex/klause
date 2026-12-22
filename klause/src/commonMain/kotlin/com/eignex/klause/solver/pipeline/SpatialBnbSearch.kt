@@ -1008,17 +1008,24 @@ internal fun runNumericalSpatialBnb(
         if (nodeBudget == null) {
             engine.run(stop)
         } else {
-            val remaining = (nodeBudget.limit - nodeBudget.spent).coerceAtLeast(0L)
+            val remaining = nodeBudget.decisionsLeft()
             if (remaining <= 0L) {
                 BnbTerminal.Stopped(
                     TerminationReason.BudgetExhausted,
                     null, null, null, Double.NEGATIVE_INFINITY, null,
                 )
             } else {
-                val nodesBefore = engine.stats.nodesProcessed
-                val terminal = engine.runSlice(stop, Long.MAX_VALUE, remaining)
-                val delta = (engine.stats.nodesProcessed - nodesBefore).coerceAtLeast(0L)
-                repeat(delta.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()) { nodeBudget.spend() }
+                var charged = engine.stats.nodesProcessed
+                fun charge() {
+                    nodeBudget.allowance.spendWork(engine.stats.nodesProcessed - charged)
+                    charged = engine.stats.nodesProcessed
+                }
+                // Charged at every node, since other workers draw from the same budget.
+                val terminal = engine.runSlice(stop, Long.MAX_VALUE, remaining) {
+                    charge()
+                    nodeBudget.exhausted()
+                }
+                charge()
                 terminal ?: BnbTerminal.Stopped(
                     TerminationReason.BudgetExhausted,
                     engine.incumbentObjective.takeIf { v -> v.isFinite() },
