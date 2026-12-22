@@ -668,6 +668,7 @@ class PropagationState private constructor(
         // The stored 0 is a cache miss, not proof of being unassigned: an entailed atom materialized after its
         // bound crossed also reads 0, and re-stamping it here would mis-date it and corrupt 1UIP's levels. Stamp
         // only when the domain does not decide the literal; otherwise the reconcile is a no-op or conflicts.
+        var moveAnt = antecedents
         if (cur == 0 && atomTruthOf(intVar, kind, k) == null) {
             // Recorded before the reconcile, so the narrowing's `wakeAtom` finds the truth set and keeps this
             // clause as the reason.
@@ -676,27 +677,34 @@ class PropagationState private constructor(
             atoms.truth[atomId] = target
             atoms.lvl[atomId] = currentLevel
             atoms.ant[atomId] = antecedents
+            if (antecedents == null && currentLevel > 0) {
+                val d = intDomains[intVar]
+                // Cite the stamped atom on the bound move so the level keeps one unexplained literal for 1UIP.
+                if (kind != AtomKind.EQ || newT || k == d.min || k == d.max) {
+                    moveAnt = intArrayOf(Lit.make(problem.numBoolVars + atomId, !newT))
+                }
+            }
             // No wake here: the reconcile's own `wakeAtom` fires the watchers. Waking twice would let channeling
             // clauses re-pin adjacent same-var atoms out of order, a coupling 1UIP resolves into an unsound nogood.
         }
         return when (kind) {
             AtomKind.GE -> if (newT) {
-                tightenIntMinImpl(intVar, k, antecedents) // [v ≥ k] true → v.min ≥ k
+                tightenIntMinImpl(intVar, k, moveAnt) // [v ≥ k] true → v.min ≥ k
             } else {
-                tightenIntMaxImpl(intVar, k - 1, antecedents) // [v ≥ k] false → v ≤ k-1
+                tightenIntMaxImpl(intVar, k - 1, moveAnt) // [v ≥ k] false → v ≤ k-1
             }
 
             AtomKind.LE -> if (newT) {
-                tightenIntMaxImpl(intVar, k, antecedents) // [v ≤ k] true → v.max ≤ k
+                tightenIntMaxImpl(intVar, k, moveAnt) // [v ≤ k] true → v.max ≤ k
             } else {
-                tightenIntMinImpl(intVar, k + 1, antecedents) // [v ≤ k] false → v ≥ k+1
+                tightenIntMinImpl(intVar, k + 1, moveAnt) // [v ≤ k] false → v ≥ k+1
             }
 
             AtomKind.EQ -> if (newT) {
-                tightenIntMinImpl(intVar, k, antecedents) && // [v = k] true → v = k
-                    tightenIntMaxImpl(intVar, k, antecedents)
+                tightenIntMinImpl(intVar, k, moveAnt) && // [v = k] true → v = k
+                    tightenIntMaxImpl(intVar, k, moveAnt)
             } else {
-                excludeIntValueImpl(intVar, k, antecedents) // [v = k] false → v ≠ k
+                excludeIntValueImpl(intVar, k, moveAnt) // [v = k] false → v ≠ k
             }
         }
     }

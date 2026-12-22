@@ -468,4 +468,94 @@ class PropagationStateTest {
         s.popToLevel(0)
         assertEquals(weights.filter { it < 0L }.sum(), s.objectiveBoolLowerBound(), "back at root")
     }
+
+    private class AtomPinCase(
+        val label: String,
+        val atom: (PropagationState) -> Int,
+        val positive: Boolean,
+        val target: (PropagationState, Int) -> List<Int>,
+    )
+
+    @Test
+    fun `pinning an integer atom without antecedents should cite it on the moved bounds`() {
+        val cases = listOf(
+            AtomPinCase("eq true", { it.atomVarEq(0, 3) }, true, { s, _ ->
+                listOf(s.atomVarGe(0, 3), s.atomVarLe(0, 3))
+            }),
+            AtomPinCase("eq false at min", { it.atomVarEq(0, 0) }, false, { s, _ -> listOf(s.atomVarGe(0, 1)) }),
+            AtomPinCase("eq false at max", { it.atomVarEq(0, 5) }, false, { s, _ -> listOf(s.atomVarLe(0, 4)) }),
+            AtomPinCase("ge false", { it.atomVarGe(0, 3) }, false, { s, _ -> listOf(s.atomVarLe(0, 2)) }),
+            AtomPinCase("le false", { it.atomVarLe(0, 2) }, false, { s, _ -> listOf(s.atomVarGe(0, 3)) }),
+            AtomPinCase("ge true", { it.atomVarGe(0, 3) }, true, { s, _ -> listOf(s.atomVarLe(0, 2)) }),
+            AtomPinCase("le true", { it.atomVarLe(0, 2) }, true, { s, _ -> listOf(s.atomVarGe(0, 3)) }),
+        )
+        for (case in cases) {
+            val s = state(arrayOf(IntDomain(0, 5)))
+            s.undoLogging = true
+            s.levelToDecisionVar.add(0)
+            s.currentLevel = 1
+            val atom = case.atom(s)
+            val moved = case.target(s, atom)
+            assertTrue(s.pinLit(Lit.make(atom, case.positive), antecedents = null), case.label)
+
+            assertNull(s.atomAntecedentsDerived(s.atomIdOf(atom)), case.label)
+            for (bound in moved) {
+                assertContentEquals(
+                    intArrayOf(Lit.make(atom, !case.positive)),
+                    s.atomAntecedentsDerived(s.atomIdOf(bound)),
+                    case.label,
+                )
+            }
+        }
+    }
+
+    @Test
+    fun `a conflict across an atom pinned without antecedents should learn an asserting clause`() {
+        val cases = listOf(
+            AtomPinCase("eq true", { it.atomVarEq(0, 3) }, true, { s, _ ->
+                listOf(Lit.make(s.atomVarGe(0, 3), false), Lit.make(s.atomVarLe(0, 3), false))
+            }),
+            AtomPinCase("eq false at min", { it.atomVarEq(0, 0) }, false, { s, atom ->
+                listOf(Lit.make(atom, true), Lit.make(s.atomVarGe(0, 1), false))
+            }),
+            AtomPinCase("eq false at max", { it.atomVarEq(0, 5) }, false, { s, atom ->
+                listOf(Lit.make(atom, true), Lit.make(s.atomVarLe(0, 4), false))
+            }),
+            AtomPinCase("ge false", { it.atomVarGe(0, 3) }, false, { s, atom ->
+                listOf(Lit.make(atom, true), Lit.make(s.atomVarLe(0, 2), false))
+            }),
+            AtomPinCase("le false", { it.atomVarLe(0, 2) }, false, { s, atom ->
+                listOf(Lit.make(atom, true), Lit.make(s.atomVarGe(0, 3), false))
+            }),
+        )
+        for (case in cases) {
+            val s = state(arrayOf(IntDomain(0, 5)))
+            s.undoLogging = true
+            s.levelToDecisionVar.add(0)
+            s.currentLevel = 1
+            val atom = case.atom(s)
+            assertTrue(s.pinLit(Lit.make(atom, case.positive), antecedents = null), case.label)
+
+            val result = s.conflictAnalyzer.analyzeConflictClause(case.target(s, atom).toIntArray())
+
+            val learned = result as ConflictAnalyzer.AnalysisResult.Learned
+            assertTrue(learned.asserting, case.label)
+            assertEquals(0, learned.backjumpLevel, case.label)
+            assertContentEquals(intArrayOf(Lit.make(atom, !case.positive)), learned.literals, case.label)
+        }
+    }
+
+    @Test
+    fun `excluding an interior integer atom without antecedents should leave the hole unexplained`() {
+        val s = state(arrayOf(IntDomain(0, 5)))
+        s.undoLogging = true
+        s.levelToDecisionVar.add(0)
+        s.currentLevel = 1
+        val atom = s.atomVarEq(0, 3)
+
+        assertTrue(s.pinLit(Lit.make(atom, false), antecedents = null))
+
+        assertNull(s.atomAntecedentsDerived(s.atomIdOf(atom)))
+        assertNull(s.holeReasonFor(0, 3))
+    }
 }
