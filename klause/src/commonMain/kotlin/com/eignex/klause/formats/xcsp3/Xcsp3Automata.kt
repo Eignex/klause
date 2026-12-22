@@ -175,7 +175,13 @@ private fun buildAutomaton(trs: InternedTransitions, numStates: Int, q0: Int, ac
     val table = LongArray(numStates * alphabet.size) // 0 = dead state
     for (k in trs.symbols.indices) {
         val column = alphabet.binarySearchLong(trs.symbols[k])
-        table[(trs.srcIds[k] - 1) * alphabet.size + column] = trs.dstIds[k].toLong()
+        val cell = (trs.srcIds[k] - 1) * alphabet.size + column
+        val dst = trs.dstIds[k].toLong()
+        val existing = table[cell]
+        if (existing != 0L && existing != dst) {
+            throw UnsupportedXcsp3Exception("regular/mdd: nondeterministic transitions are unsupported")
+        }
+        table[cell] = dst
     }
     return RegularAutomaton(numStates, alphabet, table, q0, accepting)
 }

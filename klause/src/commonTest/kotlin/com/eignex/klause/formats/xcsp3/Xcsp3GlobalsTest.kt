@@ -176,6 +176,40 @@ class Xcsp3GlobalsTest {
     }
 
     @Test
+    fun `regular should reject nondeterministic transitions regardless of order`() {
+        for (transitions in listOf("(a,0,b)(a,0,c)", "(a,0,c)(a,0,b)")) {
+            assertFailsWith<UnsupportedXcsp3Exception>(transitions) {
+                parse(
+                    "<regular><list>x</list><transitions>$transitions</transitions>" +
+                        "<start>a</start><final>b</final></regular>",
+                    """<var id="x">0..1</var>""",
+                )
+            }
+        }
+    }
+
+    @Test
+    fun `regular should accept duplicate identical transitions`() {
+        val parsed = parse(
+            "<regular><list>x</list><transitions>(a,0,b)(a,0,b)</transitions>" +
+                "<start>a</start><final>b</final></regular>",
+            """<var id="x">0..1</var>""",
+        )
+
+        assertEquals(setOf(listOf(0L)), solutions(parsed, 1))
+    }
+
+    @Test
+    fun `a non-layered mdd fallback should reject nondeterministic transitions`() {
+        assertFailsWith<UnsupportedXcsp3Exception> {
+            parse(
+                "<mdd><list>x y</list><transitions>(a,0,b)(a,0,c)(b,1,t)(c,1,t)(a,1,t)</transitions></mdd>",
+                """<var id="x">0..1</var><var id="y">0..1</var>""",
+            )
+        }
+    }
+
+    @Test
     fun `strict sum conditions should retain thresholds beyond 32-bit limits`() {
         for (condition in listOf("(lt,-2147483648)", "(gt,2147483647)")) {
             val parsed = parse(

@@ -115,8 +115,8 @@ Constraints keep their global structure where Klause has a matching factor:
 | `group`, `slide`, `block` | Instantiated per argument row |
 
 Some forms are rejected because the retained factor cannot express them, such as
-`zeroIgnored="false"` no-overlap, a `circuit` with a nonzero start index and
-`binPacking` conditions other than an upper capacity.
+`zeroIgnored="false"` no-overlap, nondeterministic `regular` automata, a `circuit` with
+a nonzero start index and `binPacking` conditions other than an upper capacity.
 
 An ignored zero length exempts the whole box from separation. Automata keep
 signed-word transition labels. Layered diagrams use them directly. A `Regular`
