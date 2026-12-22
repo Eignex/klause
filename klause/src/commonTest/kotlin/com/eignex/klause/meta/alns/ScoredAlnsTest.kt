@@ -129,6 +129,24 @@ class ScoredAlnsTest : RuntimeInitializedTest() {
     }
 
     @Test
+    fun `a later run should value its starting point afresh`() {
+        var penalty = 0.0
+        val objective = Objective { productScore(it) + penalty }
+        val engines = ScoredAlns(objective, LocalSearchSolver(grid))
+        val alns = Alns(engines.inner, engines.destroyOperators, maxIterations = 0, scored = engines)
+
+        val first = alns.minimize(objective, origin)
+        penalty = 5.0
+        val second = alns.minimize(objective, origin)
+        penalty = 9.0
+        val sliced = alns.resumable(objective, origin).use {
+            it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 1_000L) {}
+        }
+
+        assertEquals(listOf<Double?>(36.0, 41.0, 45.0), listOf(first, second, sliced).map { it?.objectiveValue })
+    }
+
+    @Test
     fun `slices should publish falling scores down to the optimum`() {
         val objective = Objective(::productScore)
         val published = ArrayList<MinimizeResult.WithSample>()
