@@ -1369,6 +1369,20 @@ class PropagationSession private constructor(
         return impliedSince(base)
     }
 
+    internal fun propagatePendingUnits(): PropagationResult {
+        bakedUnsat?.let { return it }
+        val pending = state.nativeEngine?.hasPendingUnits ?: state.learned.unitsPending
+        if (!pending) return PropagationResult.Implied.EMPTY
+        val base = state.undoTop
+        state.currentFactor = -1
+        state.currentLevel = decisionLevel
+        val conflict = state.runToFixpoint(allFactors = false, cancellation = cancellation)
+        if (conflict != null) return revertAndUnsat(conflict)
+        if (state.runCancelled) return PropagationResult.Implied.EMPTY
+        levelStates[levelTop - 1] = state.mark()
+        return impliedSince(base)
+    }
+
     /** Request a bounded learned-store compaction, preserving permanent, live and historical reasons.
      * Cancelled or unfunded preparation leaves the generation intact. */
     fun forgetLearnedClauses(keep: (learnedIndex: Int, lbd: Int) -> Boolean) {

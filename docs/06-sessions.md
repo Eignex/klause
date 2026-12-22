@@ -19,9 +19,11 @@ explicitly, as do custom sessions for scoped operations they cannot implement.
 
 `Assumptions` captures exact pins and derived restrictions for engine invocations.
 
-`satisfyUnderAssumptions` includes parameter pins in the operation's scope and in any
-returned assumption core. Bound and hole restrictions also qualify infeasibility;
-an empty exact-pin set does not make that refutation global.
+`satisfyUnderAssumptions` is available on both `Solver` and `Session`. Explicit
+assumptions override pushed scopes and parameter pins and appear in any returned
+assumption core; deletion-based core minimization runs its trials inside one session
+so retained search state survives across probes. Bound and hole restrictions also
+qualify infeasibility; an empty exact-pin set does not make that refutation global.
 Finite traversal seeds each domain restriction at a retractable decision level.
 Reseeding a scope containing restrictions rebuilds its seed from the original root.
 
@@ -37,8 +39,8 @@ completion, failure or explicit close; use `use` when stopping early. Legacy
 `Sequence` APIs capture the same scope but require sequential consumption.
 
 An open stream or resumable handle owns its session: other operations, push/pop and
-local-search reset throw while it is active. Closing the session closes its active
-owner, clears scopes and retained local-search weights, and rejects later operations.
+session reset throw while it is active. Closing the session closes its active
+owner, clears scopes and retained session state, and rejects later operations.
 Terminal resumable verdicts stay readable after close; a closed pending handle
 rejects further slices.
 
@@ -50,15 +52,25 @@ trial signals. These signals affect scheduling without renewing work or lifetime
 
 ## Retained state and repair
 
-Fresh calls build fresh traversals. Resumable slices keep their trail or assignment,
-RNG and restart progress. Local-search sessions keep learned weights between fresh
-calls, capturing them at each published sample or incumbent. Open local-search
-streams also exclude searches through other sessions of the same solver, because
-strategy and restart state belong to the solver.
+Resumable slices keep their trail or assignment, RNG and restart progress.
+`BacktrackSolver.session()` returns a `BacktrackSession` that retains one rebindable
+traversal across `push`, `pop`, `solve` and `satisfyUnderAssumptions` for finite CP/LP
+models without custom `componentFactory` extensions. Rebinding retracts only the
+divergent assumption suffix above the unconditioned root, preserving root-valid learned
+clauses, branching activities, saved phases and persistent LP basis state while leaving
+`Problem` immutable. Queries with integer hole or survivor-set restrictions scope their
+newly learned derivations to that binding and retire them on rebind so retracted
+assumptions never prune valid models. Changing structural search parameters rebuilds
+the retained traversal; `BacktrackSession.reset()` and `close()` release it and its LP
+owners. Local-search sessions keep learned weights between fresh calls, capturing them
+at each published sample or incumbent. Open local-search streams also exclude searches
+through other sessions of the same solver, because strategy and restart state belong to
+the solver.
 
 Repair handles are a separate internal contract. Their cutoff must be monotone
-non-increasing because retained objective-bound clauses survive fragment reseeding;
-session push/pop always starts a fresh search. `RepairSearch.beginExact` accepts a
+non-increasing because retained objective-bound clauses survive fragment reseeding,
+whereas `BacktrackSession` retains only objective-free, root-valid feasibility state
+across `push`/`pop`. `RepairSearch.beginExact` accepts a
 strict rational cutoff in minimized working-objective units. Cutoff monotonicity,
 incumbent admission and discrete objective dominance compare exact values, including
 values with identical floating displays. A looser condition requires a fresh handle.

@@ -71,6 +71,7 @@ internal class NativeSatState(
     private val metadata = NativeLearnedMetadata()
     private val learnedUnits = IntArrayList()
     private var unitsPending = false
+    internal val hasPendingUnits: Boolean get() = unitsPending
     private val rechecks = IntArrayList()
     private var recheckHead = 0
 

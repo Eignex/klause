@@ -234,7 +234,7 @@ internal class LpEngine(
     val problem: Problem,
     internal val objective: LinearObjective,
     params0: LpParams,
-    internal val sink: SolveStatsSink,
+    internal var sink: SolveStatsSink,
     internal val solveContext: LpSolveContext = LpSolveContext.Production,
     private val deferred: Boolean = false,
     internal val projections: PreparedFactorProjections? = (problem as? BakedProblem)?.factorProjections,
@@ -2360,9 +2360,10 @@ internal class LpEngine(
             }
             val cutsAllowed = lpLadder.cutsEnabled
             val depth = session.decisionLevel
-            // Tightening a child's bounds keeps the parent's optimal basis dual-feasible.
-            val warm = if (params.lpPlan.warmStart && depth - 1 in lpBasisByDepth.indices) {
-                lpBasisByDepth[depth - 1]
+            // Tightening a child's bounds keeps the parent's optimal basis dual-feasible; a sibling or root
+            // query with no shallower basis reuses the retained basis at its own depth.
+            val warm = if (params.lpPlan.warmStart) {
+                lpBasisByDepth.getOrNull(depth - 1) ?: lpBasisByDepth.getOrNull(depth)
             } else {
                 null
             }

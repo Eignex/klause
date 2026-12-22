@@ -13,10 +13,14 @@ import com.eignex.klause.count.scopedApproximateCount
 import com.eignex.klause.count.scopedExactCount
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.Assumptions
+import com.eignex.klause.propagation.PropagationResult
+import com.eignex.klause.propagation.baked
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.result.SampleResult
+import com.eignex.klause.solver.result.SatisfyResult
 import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.solver.result.satisfyUnderAssumptionsInSession
 
 /**
  * Single-threaded per-instance scope and retained state for a [Solver]. Each operation captures
@@ -30,8 +34,9 @@ import com.eignex.klause.solver.result.TerminationReason
  * clears scopes and rejects subsequent operations. Repeated close is harmless.
  *
  * Sequences capture scopes at invocation and must be consumed sequentially. Use the open
- * streaming methods with `use` when stopping early. Local-search sessions also retain learned weights;
- * the default [StatelessSession] retains only scopes and ownership.
+ * streaming methods with `use` when stopping early. Local-search sessions retain learned weights,
+ * backtracking sessions retain root-valid learned clauses, branching activities, and LP basis
+ * state; the default [StatelessSession] retains only scopes and ownership.
  */
 interface Session<P : SolverParams> : AutoCloseable {
     /** The backing solver. */
@@ -51,6 +56,16 @@ interface Session<P : SolverParams> : AutoCloseable {
 
     /** Solve once under the captured scope. */
     fun solve(params: P): SolveResult
+
+    /**
+     * Solve once under the captured scope merged with [assumptions] and return a [SatisfyResult].
+     * Explicit [assumptions] override pushed scopes and parameter pins.
+     */
+    fun satisfyUnderAssumptions(
+        assumptions: Assumptions,
+        params: P,
+        minimizeCore: Boolean = false,
+    ): SatisfyResult = satisfyUnderAssumptionsInSession(this, assumptions, params, minimizeCore)
 
     /** Open a satisfaction handle under the captured scope, or null when unsupported. */
     fun resumableSolve(params: P): ResumableSolve? = null
@@ -206,8 +221,26 @@ open class StatelessSession<P : SolverParams>(override val solver: Solver<P>) : 
         return owned
     }
 
+    internal open val isRootUnsat: Boolean get() = solver.problem.baked is PropagationResult.Unsat
+
     override fun solve(params: P): SolveResult =
         solveScoped(applyStack(params)).withSourceSemantics(solver.problem.semantics)
+
+    override fun satisfyUnderAssumptions(
+        assumptions: Assumptions,
+        params: P,
+        minimizeCore: Boolean,
+    ): SatisfyResult {
+        ensureAvailable()
+        return satisfyUnderAssumptionsInSession(
+            this,
+            assumptions,
+            params,
+            minimizeCore,
+            pushedScope = mergedStack(),
+            isRootUnsat = { isRootUnsat },
+        )
+    }
 
     override fun resumableSolve(params: P): ResumableSolve? {
         val source = resumableSolveScoped(applyStack(params)) ?: return null

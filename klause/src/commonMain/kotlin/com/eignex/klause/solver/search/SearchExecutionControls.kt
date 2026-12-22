@@ -125,6 +125,10 @@ class SearchExecutionControlAdapter(
     override fun beginOperation() {
         if (cause == SearchStopCause.OperationAllowance || cause == SearchStopCause.RepresentationDecline) cause = null
     }
+
+    internal fun clearQueryStop() {
+        cause = null
+    }
 }
 
 // The default allowance only shortens its parent's deadline. Other implementations may stop on anything.

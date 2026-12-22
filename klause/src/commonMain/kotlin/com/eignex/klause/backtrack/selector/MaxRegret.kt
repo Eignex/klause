@@ -13,9 +13,12 @@ import kotlin.random.Random
 // Regret is the spread of a variable's objective contribution: `|w|` for a bool, `|c|·(hi − lo)` for an
 // int. When every remaining regret is 0, `base` decides.
 internal class MaxRegret(private val objective: LinearObjective, private val base: VariableSelector = SmallestDomain) :
-    VariableSelector {
+    VariableSelector,
+    SelectorConfigKeyed {
 
     override fun fresh() = MaxRegret(objective, base.fresh())
+
+    override fun configKey(): Any = listOf("MaxRegret", objective, base.configKey())
 
     override fun pick(session: PropagationSession, rng: Random): VarRef? {
         val problem = session.problem

@@ -13,9 +13,13 @@ import kotlin.random.Random
 // Domain-over-weighted-degree (Boussemart, Hemery, Lecoutre and Sais, "Boosting Systematic Search by
 // Weighting Constraints", ECAI 2004, pp. 146–150): `wdeg(v) / dom(v)`, where each factor in a conflict's
 // propagation-graph attribution gains weight 1. Weights persist across restarts.
-internal class DomWdeg : VariableSelector {
+internal class DomWdeg :
+    VariableSelector,
+    SelectorConfigKeyed {
 
     override fun fresh() = DomWdeg()
+
+    override fun configKey(): Any = "DomWdeg"
 
     // Keyed on `wdeg(v)`; the dom(v) divider applies at pick time.
     private var heap: IndexedMaxHeap? = null

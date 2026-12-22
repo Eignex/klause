@@ -1,13 +1,9 @@
 package com.eignex.klause.solver.result
 
-import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.propagation.Assumptions
-import com.eignex.klause.propagation.PropagationResult
-import com.eignex.klause.propagation.PropagationSession
-import com.eignex.klause.propagation.baked
 import com.eignex.klause.solver.Sample
+import com.eignex.klause.solver.Session
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.Solver
 import com.eignex.klause.solver.SolverParams
@@ -56,130 +52,98 @@ sealed interface SatisfyResult {
  *
  * Parameter assumptions merge with [assumptions], with explicit pins taking precedence. On `Unsat`,
  * the merged assumption subset returned in [SatisfyResult.UnsatUnderAssumptions.core]
- * is sound (jointly infeasible with the hard constraints) but not guaranteed minimal.
- * The [BacktrackSolver] override drives the seed phase manually so seed-time conflicts
- * yield the applied prefix as a core; deeper conflicts use the engine's assumption core, falling
- * back to the full input assumption set (minimized when [minimizeCore] is set) when it has none.
+ * is sound (jointly infeasible with the hard constraints) but not guaranteed minimal unless
+ * [minimizeCore] is set. Minimization runs inside a single [Session] so retained learned clauses,
+ * branching activities, and LP basis state survive across deletion trials.
  */
 fun <P : SolverParams> Solver<P>.satisfyUnderAssumptions(
     assumptions: Assumptions,
     params: P,
     minimizeCore: Boolean = false,
+): SatisfyResult = session().use { it.satisfyUnderAssumptions(assumptions, params, minimizeCore) }
+
+internal fun <P : SolverParams> satisfyUnderAssumptionsInSession(
+    session: Session<P>,
+    assumptions: Assumptions,
+    params: P,
+    minimizeCore: Boolean,
+    pushedScope: Assumptions = Assumptions.None,
+    isRootUnsat: () -> Boolean = { false },
 ): SatisfyResult {
-    val effectiveAssumptions = params.assumptions.mergedWith(assumptions)
-    if (this is BacktrackSolver && params is BacktrackParams) {
-        return satisfyUnderAssumptionsBacktrack(
-            this,
-            effectiveAssumptions,
-            params.copy(assumptions = Assumptions.None),
-            minimizeCore,
-        )
-            .withSourceSemantics(problem.semantics)
-    }
-    val merged = params.withAssumptions(assumptions)
-    @Suppress("UNCHECKED_CAST")
-    return when (val r = solve(merged as P)) {
-        is SolveResult.Sat -> SatisfyResult.Sat(r.assignment)
+    val frozen = params.assumptions.mergedWith(pushedScope)
+    val effective = frozen.mergedWith(assumptions)
+    val result = solveWithTemporaryAssumptions(session, assumptions, params)
+    return when (result) {
+        is SolveResult.Sat -> SatisfyResult.Sat(result.assignment)
 
         is SolveResult.Unsat ->
-            if (effectiveAssumptions.isEmpty && effectiveAssumptions.deductions.isEmpty) {
-                SatisfyResult.GloballyUnsat(r.core)
+            if ((effective.isEmpty && effective.deductions.isEmpty) || isRootUnsat()) {
+                SatisfyResult.GloballyUnsat(result.core)
             } else {
-                val core = if (minimizeCore && params.assumptions.deductions.isEmpty) {
-                    deletionMinimize(this, effectiveAssumptions, params)
-                } else {
-                    effectiveAssumptions
+                val engineCore = result.assumptionCore?.takeIf { !it.isEmpty && effective.deductions.isEmpty }
+                val core = when {
+                    !effective.deductions.isEmpty -> effective
+                    minimizeCore && frozen.deductions.isEmpty -> {
+                        val start = if (frozen.isEmpty) (engineCore ?: effective) else effective
+                        val minimized = deletionMinimize(session, start, frozen, params)
+                        if (engineCore != null && coreSize(engineCore) < coreSize(minimized)) engineCore else minimized
+                    }
+                    engineCore != null -> engineCore
+                    else -> effective
                 }
                 SatisfyResult.UnsatUnderAssumptions(core)
             }
 
-        is SolveResult.Unknown -> SatisfyResult.Unknown(r.reason)
-    }.withSourceSemantics(problem.semantics)
+        is SolveResult.Unknown -> SatisfyResult.Unknown(result.reason)
+    }.withSourceSemantics(session.problem.semantics)
 }
 
-// Runs the seed phase by hand so a seed-time conflict yields the applied prefix of `assumptions`,
-// including the transitive premises of propagated deductions.
-private fun satisfyUnderAssumptionsBacktrack(
-    solver: BacktrackSolver,
+private fun <P : SolverParams> solveWithTemporaryAssumptions(
+    session: Session<P>,
     assumptions: Assumptions,
-    params: BacktrackParams,
-    minimizeCore: Boolean,
-): SatisfyResult {
-    if (assumptions.isEmpty && assumptions.deductions.isEmpty) {
-        return when (val r = solver.solve(params)) {
-            is SolveResult.Sat -> SatisfyResult.Sat(r.assignment)
-            is SolveResult.Unsat -> SatisfyResult.GloballyUnsat(r.core)
-            is SolveResult.Unknown -> SatisfyResult.Unknown(r.reason)
-        }
-    }
-    val problem = solver.problem
-    val baked = problem.baked
-    if (baked is PropagationResult.Unsat) {
-        val core = if (baked.conflictFactors.isEmpty()) {
-            null
-        } else {
-            UnsatCore.of(baked.conflictFactors)
-        }
-        return SatisfyResult.GloballyUnsat(core)
-    }
-    val session = PropagationSession(problem)
-    val seedResult = session.seed(assumptions)
-    if (seedResult is PropagationResult.Unsat) {
-        return SatisfyResult.UnsatUnderAssumptions(
-            projectSeedConflictToAssumptions(assumptions, seedResult.conflictLevels),
-        )
-    }
-    // Engine cores retain a refuted seed prefix or the full input after tree exhaustion.
-    val merged = params.withAssumptions(assumptions)
-    return when (val r = solver.solve(merged)) {
-        is SolveResult.Sat -> SatisfyResult.Sat(r.assignment)
-
-        is SolveResult.Unsat -> {
-            val engineCore = r.assumptionCore
-            val core = when {
-                !assumptions.deductions.isEmpty -> assumptions
-                engineCore != null && !engineCore.isEmpty -> engineCore
-                minimizeCore -> deletionMinimize(solver, assumptions, params)
-                else -> assumptions
-            }
-            SatisfyResult.UnsatUnderAssumptions(core)
-        }
-
-        is SolveResult.Unknown -> SatisfyResult.Unknown(r.reason)
+    params: P,
+): SolveResult {
+    if (assumptions.isEmpty && assumptions.deductions.isEmpty) return session.solve(params)
+    session.push(assumptions)
+    return try {
+        session.solve(params)
+    } finally {
+        session.pop()
     }
 }
+
+private fun coreSize(assumptions: Assumptions): Int = assumptions.numBools + assumptions.numInts
 
 // Deletion-based MUS minimization at one solve per pin: a pin whose removal keeps the problem unsat is
-// dropped. Frozen parameter pins stay. Callers skip it under inherited deductions, since deleting a pin
-// can restore a shadowed restriction.
-private fun <P : SolverParams> deletionMinimize(solver: Solver<P>, assumptions: Assumptions, params: P): Assumptions {
+// dropped. Frozen parameter and outer-session pins stay. Callers skip it under inherited deductions,
+// since deleting a pin can restore a shadowed restriction.
+private fun <P : SolverParams> deletionMinimize(
+    session: Session<P>,
+    assumptions: Assumptions,
+    frozen: Assumptions,
+    params: P,
+): Assumptions {
     var current = assumptions
     val candidateBools = assumptions.boolKeys.copyOf()
     val candidateInts = assumptions.intKeys.copyOf()
 
     for (id in candidateBools) {
-        if (params.assumptions.isFrozenBool(id)) continue
+        if (frozen.isFrozenBool(id)) continue
         if (current.boolValueOrNull(id) == null) continue // already dropped
         val trial = current.dropBool(id)
         if (trial.isEmpty) continue
-        val merged = params.withAssumptions(trial)
-
-        @Suppress("UNCHECKED_CAST")
-        val r = solver.solve(merged as P)
-        if (r is SolveResult.Unsat) {
+        if (solveWithTemporaryAssumptions(session, trial, params) is SolveResult.Unsat) {
             current = trial
         }
     }
     for (id in candidateInts) {
-        if (params.assumptions.isFrozenInt(id)) continue
+        if (frozen.isFrozenInt(id)) continue
         if (current.intValueOrNull(id) == null) continue
         val trial = current.dropInt(id)
         if (trial.isEmpty) continue
-        val merged = params.withAssumptions(trial)
-
-        @Suppress("UNCHECKED_CAST")
-        val r = solver.solve(merged as P)
-        if (r is SolveResult.Unsat) current = trial
+        if (solveWithTemporaryAssumptions(session, trial, params) is SolveResult.Unsat) {
+            current = trial
+        }
     }
     return current
 }

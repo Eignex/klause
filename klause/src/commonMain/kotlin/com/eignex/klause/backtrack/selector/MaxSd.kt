@@ -13,9 +13,12 @@ internal class MaxSd(
     private val fallback: ValueSelector? = null,
     private val maxSupportVisits: Int = 65_536,
     private val probeWorkLimit: Long? = null,
-) : ValueSelector {
+) : ValueSelector,
+    SelectorConfigKeyed {
 
     override fun fresh() = MaxSd(maxProbes, fallback?.fresh(), maxSupportVisits, probeWorkLimit)
+
+    override fun configKey(): Any = listOf("MaxSd", maxProbes, fallback?.configKey(), maxSupportVisits, probeWorkLimit)
     override fun values(session: PropagationSession, varRef: VarRef, rng: Random): Sequence<Long> {
         if (varRef is VarRef.IntVar) {
             val domain = session.intDomain(varRef.varId).spanOrNull(maxProbes.toLong())

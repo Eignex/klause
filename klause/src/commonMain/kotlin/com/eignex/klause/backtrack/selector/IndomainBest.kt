@@ -8,9 +8,13 @@ import kotlin.random.Random
 
 // Objective-aware value selection (`indomain_best`): the value minimising the variable's objective term
 // first. With a zero coefficient this is ascending order.
-internal class IndomainBest(private val objective: LinearObjective) : ValueSelector {
+internal class IndomainBest(private val objective: LinearObjective) :
+    ValueSelector,
+    SelectorConfigKeyed {
 
     override fun fresh() = this
+
+    override fun configKey(): Any = listOf("IndomainBest", objective)
     override fun values(session: PropagationSession, varRef: VarRef, rng: Random): Sequence<Long> = when (varRef) {
         is VarRef.Bool -> {
             val w = if (varRef.varId < objective.boolWeightValues.size) objective.boolWeightValues[varRef.varId] else 0L

@@ -43,6 +43,10 @@ internal sealed interface BacktrackCompletion {
 
     fun sample(model: com.eignex.klause.solver.search.AssembledSearchModel, cp: CpSearchComponent): Sample
 
+    fun resetQuery() = Unit
+
+    fun updateSink(sink: SolveStatsSink?) = Unit
+
     data object Discrete : BacktrackCompletion {
         override fun addTo(components: MutableList<SearchComponent>) = Unit
 
@@ -63,6 +67,10 @@ internal sealed interface BacktrackCompletion {
             model: com.eignex.klause.solver.search.AssembledSearchModel,
             cp: CpSearchComponent,
         ): Sample = component.sample()
+
+        override fun resetQuery() = component.retract(0)
+
+        override fun updateSink(sink: SolveStatsSink?) = component.updateSink(sink)
     }
 
     companion object {
@@ -155,6 +163,10 @@ internal class LpFeasibilityComponent(
             preparationToken = null
             engine.cpAdapter.reset()
         }
+    }
+
+    fun updateSink(sink: SolveStatsSink?) {
+        if (sink != null) engine.sink = sink
     }
 
     override fun releasePersistentSolvers() = engine.releasePersistentSolvers()
@@ -295,6 +307,10 @@ private class ResidualRealComponent(
     }
 
     fun sample(): Sample = requireNotNull(completed)
+
+    fun updateSink(sink: SolveStatsSink?) {
+        if (sink != null) engine.sink = sink
+    }
 
     override fun releasePersistentSolvers() = release(engine::releasePersistentSolvers)
 
