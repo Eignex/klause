@@ -68,14 +68,17 @@ class QfLiraSolverBranchingTest {
         val controls = SearchExecutionControlAdapter(allowance = { parent ->
             ExecutionControl { parent() || spent }
         })
+        val context = object : SearchContext by SearchSession(emptyList()) {
+            override val executionControls = controls
+        }
 
         ExactLiraSearchComponent(model).use { component ->
-            val session = SearchSession(listOf(component), executionControls = controls)
-            assertIs<ComponentResult.Consistent>(session.initialize())
+            assertIs<ComponentResult.Consistent>(component.initialize(context))
             spent = true
 
-            assertIs<ComponentResult.Indeterminate>(session.push(SearchDecision.Bool(Lit.make(0, true))))
+            val asserted = component.assert(SearchDecision.Bool(Lit.make(0, true)), context)
 
+            assertIs<ComponentResult.Indeterminate>(asserted)
             assertEquals(SearchStopCause.OperationAllowance, controls.stopCause)
         }
     }
