@@ -31,7 +31,7 @@ class SmtLibQuadraticObjectiveTest {
     @Test
     fun `an affine macro objective should retain definition scope under caller shadowing`() {
         val input = (
-            SmtLib.parse(
+            admitSmt(
                 "(declare-const x Real) (define-fun f ((y Real)) Real (* x y)) " +
                     "(minimize (let ((x 99)) (f 3)))",
             ))
@@ -51,7 +51,7 @@ class SmtLibQuadraticObjectiveTest {
     @Test
     fun `quadratic rational coefficients should retain integers beyond binary64 precision`() {
         val input = (
-            SmtLib.parse(
+            admitSmt(
                 "(declare-const x Real) (minimize (* (/ 9007199254740993 7) x x))",
             ))
         val sample = Sample(
@@ -69,7 +69,7 @@ class SmtLibQuadraticObjectiveTest {
     @Test
     fun `a quadratic objective should separate interleaved integer real and Boolean source identities`() {
         val input = (
-            SmtLib.parse(
+            admitSmt(
                 "(declare-const x Real) (declare-const i Int) (declare-const b Bool) " +
                     "(minimize (+ (* (to_real i) x) (* (ite b 1 0) i)))",
             ))
@@ -89,7 +89,7 @@ class SmtLibQuadraticObjectiveTest {
     @Test
     fun `numeric Boolean selection should preserve a quadratic real objective`() {
         val input = (
-            SmtLib.parse(
+            admitSmt(
                 "(declare-const x Real) (declare-const b Bool) " +
                     "(minimize (+ (* (ite b x 0) 2) (* x x)))",
             ))
@@ -108,7 +108,7 @@ class SmtLibQuadraticObjectiveTest {
     @Test
     fun `nested numeric Boolean selectors should expand into original source products`() {
         val input = (
-            SmtLib.parse(
+            admitSmt(
                 "(declare-const b Bool) (declare-const c Bool) (minimize (^ (ite b (ite c 2 0) 0) 1))",
             ))
 
@@ -123,7 +123,7 @@ class SmtLibQuadraticObjectiveTest {
     @Test
     fun `a captured Boolean mixed quadratic objective should reach a checked global source optimum`() {
         val input = (
-            SmtLib.parse(
+            admitSmt(
                 "(declare-const x Real) (declare-const i Int) (declare-const b Bool) " +
                     "(minimize (+ (* i i) (^ (- x (ite b 1 0)) 2)))",
             ))
@@ -142,7 +142,7 @@ class SmtLibQuadraticObjectiveTest {
     @Test
     fun `quadratic maximization should retain its original source direction and constant`() {
         val input = (
-            SmtLib.parse(
+            admitSmt(
                 "(declare-const x Real) (maximize (- 5 (* x x)))",
             ))
 
@@ -163,27 +163,27 @@ class SmtLibQuadraticObjectiveTest {
     @Test
     fun `a cubic source objective should be refused rather than truncated`() {
         assertFailsWith<UnsupportedSmtException> {
-            SmtLib.parse("(declare-const x Real) (minimize (* x x x))")
+            admitSmt("(declare-const x Real) (minimize (* x x x))")
         }
     }
 
     @Test
     fun `multiple quadratic objectives should be refused rather than selecting one`() {
         assertFailsWith<UnsupportedSmtException> {
-            SmtLib.parse("(declare-const x Real) (minimize (* x x)) (maximize (* x x))")
+            admitSmt("(declare-const x Real) (minimize (* x x)) (maximize (* x x))")
         }
     }
 
     @Test
     fun `a quadratic objective should not capture a later declaration`() {
         assertFailsWith<UnsupportedSmtException> {
-            SmtLib.parse("(minimize (* x x)) (declare-const x Real)")
+            admitSmt("(minimize (* x x)) (declare-const x Real)")
         }
     }
 
     @Test
     fun `an ordinary bounded integer linear objective should retain linear admission`() {
-        val input = SmtLib.parse(
+        val input = admitSmt(
             "(declare-const i Int) (assert (and (>= i 0) (<= i 2))) (minimize i)",
         )
 

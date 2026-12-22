@@ -209,7 +209,7 @@ class SmtQfValueConformanceTest {
     }
 
     private fun assertValues(cases: List<Pair<String, String>>) {
-        val model = SmtLib.parse("").reconstructSessionModel(Sample(booleanArrayOf(), longArrayOf()))
+        val model = admitSmt("").reconstructSessionModel(Sample(booleanArrayOf(), longArrayOf()))
         for ((source, expected) in cases) {
             val term = SExprReader(source).readAll().single()
 

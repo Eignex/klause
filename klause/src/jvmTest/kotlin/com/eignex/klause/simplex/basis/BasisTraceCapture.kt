@@ -5,7 +5,7 @@ import com.eignex.klause.formats.flatzinc.SolveDirective
 import com.eignex.klause.formats.flatzinc.parseFlatZinc
 import com.eignex.klause.formats.mps.Mps
 import com.eignex.klause.formats.mps.toProblem
-import com.eignex.klause.formats.smtlib.SmtLib
+import com.eignex.klause.formats.smtlib.admitSmt
 import com.eignex.klause.ir.FloatSemantics
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SemanticRational
@@ -192,7 +192,7 @@ internal object BasisTraceCapture {
     }.joinToString(";")
 
     private fun prepareSmt(text: String): PreparedCapture {
-        val parsed = SmtLib.parse(text)
+        val parsed = admitSmt(text)
         require(parsed.objective == null && parsed.quadraticObjective == null &&
             parsed.source.embeddedObjectiveSense == null) { "SMT source-derived optimization capture is unsupported" }
         val source = requireNotNull(parsed.source.originalSource as? Problem) {

@@ -53,7 +53,7 @@ class SmtRecursiveSessionTest {
     }
 
     private fun solve(source: String): SmtSessionResult {
-        val parsed = SmtLib.parse(source)
+        val parsed = admitSmt(source)
         return when (val result = BacktrackSolver.source(parsed.model).solve()) {
             is OpenTheoryResult.Sat -> SmtSessionResult("sat", parsed.reconstructSessionModel(result.assignment))
             is OpenTheoryResult.Unsat -> SmtSessionResult("unsat")

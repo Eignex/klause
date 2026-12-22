@@ -2,8 +2,8 @@ package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.NodeBudget
-import com.eignex.klause.formats.smtlib.SmtLib
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
+import com.eignex.klause.formats.smtlib.admitSmt
 import com.eignex.klause.formats.smtlib.integerSource
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.solver.Sample
@@ -133,7 +133,7 @@ class NonlinearIntegerTheoryRequestTest {
     @Test
     fun `finite mixed products should complete through finite source ownership`() {
         val source = (
-            SmtLib.parse(
+            admitSmt(
                 "(declare-const n Int) (declare-const x Real) " +
                     "(assert (and (<= 1 n 3) (<= 1.0 x 2.0) (= (* (to_real n) x) 6.0)))",
             ))

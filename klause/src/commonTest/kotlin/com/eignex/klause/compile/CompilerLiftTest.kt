@@ -9,7 +9,7 @@ import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.compressViolation
 import com.eignex.klause.formats.flatzinc.parseFlatZinc
-import com.eignex.klause.formats.smtlib.SmtLib
+import com.eignex.klause.formats.smtlib.admitSmt
 import com.eignex.klause.formats.xcsp3.Xcsp3
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
@@ -269,7 +269,7 @@ class CompilerLiftTest {
 
     @Test
     fun `bounded SMT absolute value terms should solve their retained source relation`() {
-        val source = SmtLib.parse("(declare-const x Int) (assert (and (<= (- 3) x 3) (= (abs x) 2)))").model
+        val source = admitSmt("(declare-const x Int) (assert (and (<= (- 3) x 3) (= (abs x) 2)))").model
         val relation = source.factors.filterIsInstance<Abs>().single()
 
         val solutions = BacktrackSolver(source.bake()).enumerate().map { it.ints[relation.operand] }.toSet()
@@ -354,7 +354,7 @@ class CompilerLiftTest {
 
     @Test
     fun `SMT division should retain a shared Euclidean relation with a negative divisor`() {
-        val parsed = SmtLib.parse(
+        val parsed = admitSmt(
             """
             (declare-const a Int) (assert (<= (- 8) a 8))
             (assert (= (div a (- 3)) 3)) (assert (= (mod a (- 3)) 2))
@@ -408,7 +408,7 @@ class CompilerLiftTest {
             "FlatZinc" to parseFlatZinc(
                 "var 1..3: x; constraint int_times(x, x, 4); solve satisfy;",
             ).problem,
-            "SMT product" to SmtLib.parse(
+            "SMT product" to admitSmt(
                 "(declare-const x Int) (assert (and (<= 1 x 3) (= (* x x) 4)))",
             ).model,
             "XCSP3" to Xcsp3.parse(
@@ -435,7 +435,7 @@ class CompilerLiftTest {
     @Test
     fun `native powers should preserve source grading with pinned outputs`() {
         for ((exponent, expected) in listOf(2 to 4L, 3 to 8L)) {
-            val parsed = SmtLib.parse(
+            val parsed = admitSmt(
                 "(declare-const x Int) (assert (and (<= 1 x 3) (= (^ x $exponent) $expected)))",
             )
             val problem = parsed.model
@@ -489,7 +489,7 @@ class CompilerLiftTest {
                         "product" to NamedConstraint((handle(left) * handle(right)) eq handle(result)),
                     ),
                 ).compile().problem,
-                SmtLib.parse(
+                admitSmt(
                     "(declare-const x Int) (declare-const y Int) " +
                         "(assert (and (<= 0 x 4) (<= 0 y 4) (= (* $left $right) $result)))",
                 ).model,

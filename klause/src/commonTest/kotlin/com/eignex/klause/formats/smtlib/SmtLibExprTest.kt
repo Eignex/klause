@@ -11,7 +11,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class SmtLibExprTest {
-    private fun parse(text: String): BakedProblem = SmtLib.parse("$text\n(check-sat)").model.bake()
+    private fun parse(text: String): BakedProblem = admitSmt("$text\n(check-sat)").model.bake()
 
     @Test
     fun `an asserted or should post a single clause over its disjuncts`() {

@@ -1,6 +1,6 @@
 package com.eignex.klause.solver.pipeline
 
-import com.eignex.klause.formats.smtlib.SmtLib
+import com.eignex.klause.formats.smtlib.admitSmt
 import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.theory.BuiltInEncoderProvider
 import com.eignex.klause.theory.Encoder
@@ -28,7 +28,7 @@ class ProblemPipelineFiniteTest(private val engine: FiniteEngine, private val te
 
     @Test
     fun `a native finite source should not install unused arithmetic relations`() {
-        val source = SmtLib.parse(text)
+        val source = admitSmt(text)
         var installations = 0
         val providers = FactorProjectionProviders(encoder = EncoderProvider { factor, target ->
             val selected = BuiltInEncoderProvider.select(factor, target)

@@ -15,7 +15,7 @@ class SmtSessionValidationTest {
         val replies = ArrayList<String>()
         val sources = ArrayList<SmtLibProblem>()
         val session = SmtLibSession.forSnapshots({
-            sources += it.parse()
+            sources += it.parse().admit()
             SmtSessionResult("unknown")
         }, replies::add)
 

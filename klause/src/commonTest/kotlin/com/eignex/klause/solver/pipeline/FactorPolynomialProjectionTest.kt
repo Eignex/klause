@@ -8,7 +8,7 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.global.NValue
-import com.eignex.klause.formats.smtlib.SmtLib
+import com.eignex.klause.formats.smtlib.admitSmt
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -340,7 +340,7 @@ class FactorPolynomialProjectionTest {
 
     @Test
     fun `factor backed quadratic publication should retain an original wide integer`() {
-        val source = SmtLib.parse("(declare-const n Int) (declare-const x Real) " +
+        val source = admitSmt("(declare-const n Int) (declare-const x Real) " +
             "(assert (= n 9223372036854775808)) (assert (= (* x x) 2))")
         val objective = QuadraticObjectiveSpec(listOf(QuadraticObjectiveTerm(
             QuadraticCoefficient.ONE, QuadraticVariable.Int(SourceIntId(0)))))
@@ -358,7 +358,7 @@ class FactorPolynomialProjectionTest {
 
     @Test
     fun `mixed integer optimization should retain its original affine objective binding`() {
-        val source = SmtLib.parse("(declare-const n Int) (declare-const x Real) " +
+        val source = admitSmt("(declare-const n Int) (declare-const x Real) " +
             "(assert (= n 9223372036854775808)) (assert (= (* x x) 2)) (minimize n)")
         val objective = assertNotNull(source.objective).toLinearObjective()
         val invocation = SourceSetup.prepare(SourceSetupRequest(source.source, ExecutionOperation.OPTIMIZE,
@@ -374,7 +374,7 @@ class FactorPolynomialProjectionTest {
 
     @Test
     fun `one heuristic move should publish a source fixed wide integer`() {
-        val source = SmtLib.parse("(declare-const n Int) (assert (= n 100000000000000000000)) " +
+        val source = admitSmt("(declare-const n Int) (assert (= n 100000000000000000000)) " +
             "(minimize (* n n))")
         val invocation = SourceSetup.prepare(SourceSetupRequest(source.source, FiniteEngine.LOCAL_SEARCH,
             assertNotNull(source.quadraticObjective), source.sense))

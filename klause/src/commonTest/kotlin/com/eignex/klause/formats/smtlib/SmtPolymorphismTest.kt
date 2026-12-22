@@ -12,7 +12,7 @@ import kotlin.test.assertTrue
 class SmtPolymorphismTest {
     @Test
     fun `unused definitions preserve universal parameters absent from their ranks`() {
-        val parsed = SmtLib.parse("""
+        val parsed = admitSmt("""
             (declare-sort-parameter A)
             (declare-const a A)
             (declare-const b A)
@@ -28,7 +28,7 @@ class SmtPolymorphismTest {
 
     @Test
     fun `unused universal definitions admit coherent shared Boolean results`() {
-        val parsed = SmtLib.parse("""
+        val parsed = admitSmt("""
             (declare-sort-parameter A)
             (declare-const a A)
             (declare-const b A)
@@ -44,7 +44,7 @@ class SmtPolymorphismTest {
 
     @Test
     fun `concrete macro calls do not retain vacuous universal type obligations`() {
-        val parsed = SmtLib.parse("""
+        val parsed = admitSmt("""
             (declare-sort-parameter A)
             (define-fun id ((x A)) A x)
             (assert (= (id 1) 1))
@@ -57,7 +57,7 @@ class SmtPolymorphismTest {
 
     @Test
     fun `polymorphic rank inference promotes scalar numeric arguments together`() {
-        val parsed = SmtLib.parse("""
+        val parsed = admitSmt("""
             (declare-sort-parameter A)
             (declare-fun f (A A) A)
             (assert (distinct (f 1 2.0) ((as f Real) 1.0 2)))
@@ -81,7 +81,7 @@ class SmtPolymorphismTest {
 
     @Test
     fun `fixed polymorphic families instantiate unobserved wide bitvector ranks`() {
-        val parsed = SmtLib.parse("""
+        val parsed = admitSmt("""
             (declare-sort-parameter A)
             (declare-const a A)
             (declare-fun f (A) A)
@@ -106,7 +106,7 @@ class SmtPolymorphismTest {
 
     @Test
     fun `universal models share interpretations when instantiated ranks coincide`() {
-        val parsed = SmtLib.parse("""
+        val parsed = admitSmt("""
             (declare-sort-parameter A)
             (declare-sort-parameter B)
             (declare-const a A)
@@ -121,7 +121,7 @@ class SmtPolymorphismTest {
 
     @Test
     fun `coincident ranks cannot receive conflicting polymorphic interpretations`() {
-        val parsed = SmtLib.parse("""
+        val parsed = admitSmt("""
             (declare-sort-parameter A)
             (declare-sort-parameter B)
             (declare-const a A)
@@ -136,7 +136,7 @@ class SmtPolymorphismTest {
 
     @Test
     fun `constructive schema checks expand macro bodies with their formal bindings`() {
-        val parsed = SmtLib.parse("""
+        val parsed = admitSmt("""
             (declare-sort-parameter A)
             (declare-const a A)
             (define-fun id ((x A)) A x)
@@ -154,7 +154,7 @@ class SmtPolymorphismTest {
     fun `constructive universal models transport a Boolean equality pattern`() {
         val cases = listOf("(= a b)", "(distinct a b)", "(= (f a) a)", "(p a)")
         for (body in cases) {
-            val parsed = SmtLib.parse("""
+            val parsed = admitSmt("""
                 (declare-sort-parameter A)
                 (declare-const a A)
                 (declare-const b A)
@@ -174,7 +174,7 @@ class SmtPolymorphismTest {
 
     @Test
     fun `sort parameters require the Boolean instance of universal assertions`() {
-        val parsed = SmtLib.parse("""
+        val parsed = admitSmt("""
             (declare-sort-parameter A)
             (declare-const a A)
             (declare-const b A)
@@ -189,7 +189,7 @@ class SmtPolymorphismTest {
 
     @Test
     fun `universal reflexive schemas have source certificates`() {
-        val parsed = SmtLib.parse("""
+        val parsed = admitSmt("""
             (declare-sort-parameter A)
             (declare-const a A)
             (declare-fun f (A) A)
@@ -203,7 +203,7 @@ class SmtPolymorphismTest {
 
     @Test
     fun `universal Boolean schema tautologies have source certificates`() {
-        val parsed = SmtLib.parse("""
+        val parsed = admitSmt("""
             (declare-sort-parameter A)
             (declare-const a A)
             (declare-fun size (A) Int)
@@ -239,7 +239,7 @@ class SmtPolymorphismTest {
 
     @Test
     fun `qualified polymorphic constants retain distinct monomorphic model identities`() {
-        val parsed = SmtLib.parse("""
+        val parsed = admitSmt("""
             (declare-sort-parameter A)
             (declare-const a A)
             (assert (as a Bool))
@@ -258,7 +258,7 @@ class SmtPolymorphismTest {
 
     @Test
     fun `function ranks are inferred from nested concrete arguments`() {
-        val parsed = SmtLib.parse("""
+        val parsed = admitSmt("""
             (declare-sort-parameter A)
             (declare-fun f (A) A)
             (assert (distinct (f (f 1)) (f (f 1))))
@@ -271,7 +271,7 @@ class SmtPolymorphismTest {
 
     @Test
     fun `polymorphic macro calls instantiate their own formal sorts`() {
-        val parsed = SmtLib.parse("""
+        val parsed = admitSmt("""
             (declare-sort-parameter A)
             (define-fun id ((x A)) A x)
             (assert (distinct (id 1) 1))
@@ -285,13 +285,13 @@ class SmtPolymorphismTest {
     @Test
     fun `sort aliases cannot capture global sort parameters`() {
         assertFailsWith<UnsupportedSmtException> {
-            SmtLib.parse("(declare-sort-parameter A) (define-sort Bad () A)")
+            admitSmt("(declare-sort-parameter A) (define-sort Bad () A)")
         }
     }
 
     @Test
     fun `local alias parameters can shadow global sort parameters`() {
-        val parsed = SmtLib.parse("""
+        val parsed = admitSmt("""
             (declare-sort-parameter A)
             (define-sort Id (A) A)
             (declare-const n (Id Int))

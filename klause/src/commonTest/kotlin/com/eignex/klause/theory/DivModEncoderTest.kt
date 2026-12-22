@@ -5,7 +5,7 @@ import com.eignex.klause.factor.arithmetic.DivMod
 import com.eignex.klause.factor.arithmetic.DivisionConvention
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
-import com.eignex.klause.formats.smtlib.SmtLib
+import com.eignex.klause.formats.smtlib.admitSmt
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -41,7 +41,7 @@ import kotlin.test.assertTrue
 class DivModEncoderTest {
     @Test
     fun `SMT minimum word division should retain its exact over-word quotient`() {
-        val parsed = SmtLib.parse(
+        val parsed = admitSmt(
             """
             (declare-const a Int) (assert (= a (- 9223372036854775808)))
             (assert (= (div a (- 1)) 9223372036854775808))
@@ -91,7 +91,7 @@ class DivModEncoderTest {
 
     @Test
     fun `correlated theory outputs should conflict with a joint dividend equality`() {
-        val parsed = SmtLib.parse(
+        val parsed = admitSmt(
             """
             (declare-const a Int) (assert (= (div a 3) 2))
             (assert (= (mod a 3) 2)) (assert (= a 7))
@@ -112,7 +112,7 @@ class DivModEncoderTest {
 
     @Test
     fun `theory operand windows should retract before checking a sibling`() {
-        val parsed = SmtLib.parse("(declare-const a Int) (assert (= (div a 3) 2))")
+        val parsed = admitSmt("(declare-const a Int) (assert (= (div a 3) 2))")
         val source = parsed.model
         val index = parsed.intVarNames.getValue("a")
         val factor = source.factors.filterIsInstance<DivMod>().single()
@@ -141,7 +141,7 @@ class DivModEncoderTest {
 
     @Test
     fun `wide Euclidean source terms should retain their original exact correlation`() {
-        val parsed = SmtLib.parse(
+        val parsed = admitSmt(
             """
             (declare-const a Int) (assert (<= 0 a 2))
             (assert (= (mod (+ 1000000000000000000000000000000 a) 1000000000000000000000000000000) 2))

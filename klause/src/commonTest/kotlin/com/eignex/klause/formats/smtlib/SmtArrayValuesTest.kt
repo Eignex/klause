@@ -12,7 +12,7 @@ class SmtArrayValuesTest {
     @Test
     fun `Boolean array equality should match every finite truth table`() {
         var comparisons = 0
-        val source = SmtLib.parse("(declare-const b Bool)").copy(sourceChecks = listOf(SmtSourceCheck { values ->
+        val source = admitSmt("(declare-const b Bool)").copy(sourceChecks = listOf(SmtSourceCheck { values ->
             val sort = SmtSort.Array(SmtSort.Bool, SmtSort.Bool)
             for (left in 0..3) {
                 for (right in 0..3) {
@@ -36,7 +36,7 @@ class SmtArrayValuesTest {
 
     @Test
     fun `infinite index domains should retain differences outside finite updates`() {
-        val source = SmtLib.parse("(declare-const b Bool)").copy(sourceChecks = listOf(SmtSourceCheck { values ->
+        val source = admitSmt("(declare-const b Bool)").copy(sourceChecks = listOf(SmtSourceCheck { values ->
             val sort = SmtSort.Array(SmtSort.Int, SmtSort.Bool)
             val a = SmtValue.Array(sort, SmtValue.Boolean(false), emptyList())
             val b = SmtValue.Array(sort, SmtValue.Boolean(true),
@@ -51,7 +51,7 @@ class SmtArrayValuesTest {
 
     @Test
     fun `unknown free sort cardinality should withhold differing default equality`() {
-        val source = SmtLib.parse("(declare-const b Bool)").copy(sourceChecks = listOf(SmtSourceCheck { values ->
+        val source = admitSmt("(declare-const b Bool)").copy(sourceChecks = listOf(SmtSourceCheck { values ->
             val indexSort = SmtSort.Uninterpreted("U")
             val sort = SmtSort.Array(indexSort, SmtSort.Bool)
             val a = SmtValue.Array(sort, SmtValue.Boolean(false), emptyList())
@@ -67,7 +67,7 @@ class SmtArrayValuesTest {
 
     @Test
     fun `real indexes should overwrite equal exact values with different spellings`() {
-        val source = SmtLib.parse("(declare-const x Real) (declare-const y Real)").copy(
+        val source = admitSmt("(declare-const x Real) (declare-const y Real)").copy(
             sourceChecks = listOf(SmtSourceCheck { values ->
                 val sort = SmtSort.Array(SmtSort.Real, SmtSort.Bool)
                 val array = SmtValue.Array(sort, SmtValue.Boolean(false), listOf(
@@ -87,7 +87,7 @@ class SmtArrayValuesTest {
         val second = arithmetic.roots(RationalPolynomial.of(-4, 0, 0, 0, 1)).last()
         val sample = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(1.0, 2.0),
             algebraicReals = listOf(first, second))
-        val source = SmtLib.parse("(declare-const x Real) (declare-const y Real)").copy(
+        val source = admitSmt("(declare-const x Real) (declare-const y Real)").copy(
             sourceChecks = listOf(SmtSourceCheck { values ->
                 val sort = SmtSort.Array(SmtSort.Real, SmtSort.Bool)
                 val array = SmtValue.Array(sort, SmtValue.Boolean(false),
@@ -102,7 +102,7 @@ class SmtArrayValuesTest {
 
     @Test
     fun `array indexes should compare extensionally despite redundant updates`() {
-        val source = SmtLib.parse("(declare-const b Bool)").copy(sourceChecks = listOf(SmtSourceCheck { values ->
+        val source = admitSmt("(declare-const b Bool)").copy(sourceChecks = listOf(SmtSourceCheck { values ->
             val indexSort = SmtSort.Array(SmtSort.Bool, SmtSort.Bool)
             val a = SmtValue.Array(indexSort, SmtValue.Boolean(false), emptyList())
             val b = SmtValue.Array(indexSort, SmtValue.Boolean(false), listOf(
@@ -119,7 +119,7 @@ class SmtArrayValuesTest {
 
     @Test
     fun `unobserved array ranks should instantiate typed total polymorphic models`() {
-        val source = SmtLib.parse("(declare-sort-parameter A) (declare-const a A) " +
+        val source = admitSmt("(declare-sort-parameter A) (declare-const a A) " +
             "(declare-fun f (A) A) (assert (= (f a) a))")
         val family = source.originalSource!!.polymorphicModel!!
         val sort = SmtSort.Array(SmtSort.Bool, SmtSort.Bool)

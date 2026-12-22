@@ -2,6 +2,7 @@ package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.lowering.BitVectorCircuit
 import com.eignex.klause.lowering.BitVectorGates
+import com.eignex.klause.lowering.PolynomialSourceRepresentationDeclined
 import com.eignex.klause.lowering.polynomialSourceCheckpoint
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
@@ -85,8 +86,6 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, private val c
     private val bitNames = LinkedHashMap<String, List<String>>()
     private val reserved = HashSet<String>()
     private var nextName = 0
-    private var gateCount = 0
-    private var workCount = 0L
     private val checks = ArrayList<SmtBitVectorCheck>()
     private val gateCache = HashMap<SExpr, SExpr>()
     private val negated = HashMap<SExpr, SExpr>()
@@ -210,9 +209,15 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, private val c
         val type = type(sortNode)
         values[key] = when (type) {
             is Type.Bits -> {
-                val names = List(type.width) { fresh("Bool").text }
+                val names = ArrayList<String>()
+                val bits = ArrayList<SExpr>()
+                repeat(type.width) {
+                    val bit = fresh("Bool")
+                    names.add(bit.text)
+                    bits.add(bit)
+                }
                 bitNames[name] = names
-                Value.Bits(names.map(::atom))
+                Value.Bits(bits)
             }
             is Type.Scalar -> {
                 output.add(command)
@@ -529,7 +534,8 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, private val c
             requireType(arguments[0], intType)
             checkWidth(indices[0].toLong())
             val argument = observeScalar(arguments[0])
-            val bits = List(indices[0]) { fresh("Bool") }
+            val bits = ArrayList<SExpr>()
+            repeat(indices[0]) { bits.add(fresh("Bool")) }
             val modulus = atom((BIG_ONE shl indices[0]).toString())
             val quotient = fresh("Int")
             output.add(form("assert", form("=", scalar(argument),
@@ -619,11 +625,14 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, private val c
         var value = parseBigInt(digits)
         if (value.magnitudeBitLength() > width) smtUnsupported("bitvector numeral exceeds its declared width")
         val two = bigIntOf(2)
-        return Value.Bits(List(width) {
+        val bits = ArrayList<SExpr>()
+        repeat(width) {
+            cancellation.polynomialSourceCheckpoint(1)
             val bit = if (value % two == BIG_ZERO) zero else one
             value /= two
-            bit
-        })
+            bits.add(bit)
+        }
+        return Value.Bits(bits)
     }
 
     private fun type(expression: SExpr): Type = when (expression) {
@@ -676,7 +685,6 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, private val c
         cancellation.polynomialSourceCheckpoint(1)
         val expression = form(operator, *arguments)
         return gateCache.getOrPut(expression) {
-            if (++gateCount > MAX_GATES) smtUnsupported("bitvector circuit exceeds the encoding budget")
             val result = fresh("Bool")
             output.add(form("assert", form("=", result, expression)))
             result
@@ -690,8 +698,6 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, private val c
 
     private fun chargeEncodingWork(units: Long) {
         cancellation.polynomialSourceCheckpoint(units)
-        if (units > MAX_WORK - workCount) smtUnsupported("bitvector circuit exceeds the work budget")
-        workCount += units
     }
 
     private fun retainDomains(value: Value, arguments: List<Value>, includeScalars: Boolean): Value {
@@ -755,7 +761,9 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, private val c
 
     private fun freshName(): String {
         cancellation.polynomialSourceCheckpoint(1)
-        if (nextName >= MAX_GATES) smtUnsupported("bitvector coordinates exceed the encoding budget")
+        if (nextName == Int.MAX_VALUE) {
+            throw PolynomialSourceRepresentationDeclined("bitvector coordinates exceed representable count")
+        }
         var name: String
         do {
             name = "@klause.bv.${nextName++}"
@@ -784,11 +792,16 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, private val c
     private fun index(expression: SExpr): Int {
         val text = symbol(expression)
         if (text.isEmpty() || text.any { it !in '0'..'9' }) smtUnsupported("invalid bitvector index")
-        return text.toIntOrNull() ?: smtUnsupported("bitvector index exceeds the encoding budget")
+        return text.toIntOrNull()
+            ?: throw PolynomialSourceRepresentationDeclined("bitvector index exceeds representable size")
     }
 
     private fun checkWidth(width: Long) {
-        if (width !in 1..MAX_WIDTH.toLong()) smtUnsupported("bitvector width exceeds the encoding budget")
+        if (width <= 0L) smtUnsupported("bitvector width must be positive")
+        if (width > Int.MAX_VALUE.toLong()) {
+            throw PolynomialSourceRepresentationDeclined("bitvector width exceeds representable size")
+        }
+        chargeEncodingWork(width)
     }
 
     private fun take(values: MutableList<Value>, count: Int): List<Value> {
@@ -812,9 +825,6 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, private val c
         SExpr.SList(listOf(atom(operator)) + arguments)
 
     private companion object {
-        const val MAX_WIDTH = 1_000_000
-        const val MAX_GATES = 1_000_000
-        const val MAX_WORK = 10_000_000
         val COMMUTATIVE_BINARY_OPS = setOf(
             "=", "distinct",
             "bvand", "bvor", "bvxor", "bvnand", "bvnor", "bvxnor",

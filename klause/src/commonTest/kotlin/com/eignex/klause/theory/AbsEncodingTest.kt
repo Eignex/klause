@@ -8,7 +8,7 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.arithmetic.WideAffineInt
 import com.eignex.klause.formats.flatzinc.parseFlatZinc
-import com.eignex.klause.formats.smtlib.SmtLib
+import com.eignex.klause.formats.smtlib.admitSmt
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearForm
@@ -44,7 +44,7 @@ import kotlin.test.assertTrue
 class AbsEncodingTest {
     @Test
     fun `scalar absolute value source checks should preserve a wide exact output magnitude`() {
-        val source = SmtLib.parse(
+        val source = admitSmt(
             "(declare-const x Int) (assert (= x (- 9223372036854775808))) " +
                 "(assert (= (abs x) 9223372036854775808))",
         ).model
@@ -99,7 +99,7 @@ class AbsEncodingTest {
 
     @Test
     fun `absolute value should install a complete linear relation beyond its relaxation`() {
-        val source = SmtLib.parse(
+        val source = admitSmt(
             "(declare-const x Int) (assert (= (abs x) 2)) " +
                 "(assert (distinct x (- 2))) (assert (distinct x 2))",
         ).model
@@ -114,7 +114,7 @@ class AbsEncodingTest {
 
     @Test
     fun `refuted absolute value conditions should not contaminate their feasible sibling`() {
-        val input = SmtLib.parse(
+        val input = admitSmt(
             "(declare-const b Bool) (declare-const x Int) " +
                 "(assert (= (abs x) 2)) (assert (or b (= x 0)))",
         )
@@ -135,7 +135,7 @@ class AbsEncodingTest {
 
     @Test
     fun `sign conditions should retract across exact absolute value queries`() {
-        val input = SmtLib.parse(
+        val input = admitSmt(
             "(declare-const b Bool) (declare-const x Int) " +
                 "(assert (= (abs x) 2)) (assert (= b (>= x 0)))",
         )
@@ -251,7 +251,7 @@ class AbsEncodingTest {
 
     @Test
     fun `wide absolute value should reject a joint conflict admitted by its implied inequalities`() {
-        val source = SmtLib.parse(
+        val source = admitSmt(
             "(declare-const x Int) " +
                 "(assert (= (abs (* 9223372036854775808 x)) 9223372036854775808)) " +
                 "(assert (distinct x (- 1))) (assert (distinct x 1))",
@@ -266,7 +266,7 @@ class AbsEncodingTest {
 
     @Test
     fun `wide absolute value conditions should retract across refutation cancellation and feasible siblings`() {
-        val input = SmtLib.parse(
+        val input = admitSmt(
             "(declare-const b Bool) (declare-const x Int) " +
                 "(assert (= (abs (* 9223372036854775808 x)) 9223372036854775808)) " +
                 "(assert (or b (= x 0)))",

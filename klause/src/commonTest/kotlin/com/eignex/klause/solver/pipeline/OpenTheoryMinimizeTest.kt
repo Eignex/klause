@@ -1,6 +1,6 @@
 package com.eignex.klause.solver.pipeline
 
-import com.eignex.klause.formats.smtlib.SmtLib
+import com.eignex.klause.formats.smtlib.admitSmt
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceFormat
@@ -78,7 +78,7 @@ class OpenTheoryMinimizeTest {
         )
     }
 
-    private fun modelOf(body: String) = SmtLib.parse(
+    private fun modelOf(body: String) = admitSmt(
         """
             (set-logic QF_LIA)
             $body
@@ -308,7 +308,7 @@ class OpenTheoryMinimizeTest {
 
     @Test
     fun `an objective weighting no column should be optimal at its constant`() {
-        val parsed = SmtLib.parse(
+        val parsed = admitSmt(
             """
                 (set-logic QF_LIA)
                 (declare-const x Int)
@@ -325,7 +325,7 @@ class OpenTheoryMinimizeTest {
 
     @Test
     fun `a route with no integer column should be optimal at a constant objective`() {
-        val parsed = SmtLib.parse(
+        val parsed = admitSmt(
             """
                 (set-logic QF_LRA)
                 (declare-const y Real)

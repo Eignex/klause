@@ -168,7 +168,7 @@ class SmtBitVectorReductionTest {
             SExprReader(source).readAll(),
             ExecutionControl(Cancellation { work >= 8_000 }, meter),
         )
-        val parsed = SmtLib.parse(source)
+        val parsed = admitSmt(source)
 
         val assignment = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(parsed.model).solve()).assignment
 
@@ -193,7 +193,7 @@ class SmtBitVectorReductionTest {
             SExprReader(source).readAll(),
             ExecutionControl(Cancellation { work >= 10_000 }, meter),
         )
-        val parsed = SmtLib.parse(source)
+        val parsed = admitSmt(source)
 
         val assignment = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(parsed.model).solve()).assignment
 
@@ -211,6 +211,6 @@ class SmtBitVectorReductionTest {
 
     private fun lower(source: String): Pair<SmtBitVectorReduction, SmtLibProblem> {
         val reduced = reduceSmtBitVectors(SExprReader(source).readAll(), ExecutionControl.Never)
-        return reduced to SmtLib.parse(source)
+        return reduced to admitSmt(source)
     }
 }

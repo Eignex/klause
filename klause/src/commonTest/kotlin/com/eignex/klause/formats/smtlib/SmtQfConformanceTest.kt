@@ -40,7 +40,7 @@ import kotlin.test.assertTrue
 class SmtQfConformanceTest {
     @Test
     fun `function bitvector results address reconstructed arrays`() {
-        val parsed = SmtLib.parse("""
+        val parsed = admitSmt("""
             (declare-sort U 0)
             (declare-const u U)
             (declare-fun address (U) (_ BitVec 2))
@@ -63,7 +63,7 @@ class SmtQfConformanceTest {
 
     @Test
     fun `array stores use interpreted bitvector equality for function indexes`() {
-        val parsed = SmtLib.parse("""
+        val parsed = admitSmt("""
             (declare-sort U 0)
             (declare-const u U)
             (declare-fun address (U) (_ BitVec 2))
@@ -79,7 +79,7 @@ class SmtQfConformanceTest {
 
     @Test
     fun `nested array models contain integer values at bitvector indexes`() {
-        val parsed = SmtLib.parse("""
+        val parsed = admitSmt("""
             (declare-const a (Array (_ BitVec 1) (Array Bool Int)))
             (assert (= (select (select a #b1) true) 7))
         """.trimIndent())
@@ -96,7 +96,7 @@ class SmtQfConformanceTest {
 
     @Test
     fun `variable euclidean quotient converts into an array bitvector index`() {
-        val parsed = SmtLib.parse("""
+        val parsed = admitSmt("""
             (declare-fun numerator (Bool) Int)
             (declare-const divisor Int)
             (declare-const index (_ BitVec 2))
@@ -116,7 +116,7 @@ class SmtQfConformanceTest {
 
     @Test
     fun `exact rational array indexes agree through uninterpreted functions`() {
-        val parsed = SmtLib.parse("""
+        val parsed = admitSmt("""
             (declare-fun address (Real) Real)
             (declare-const a (Array Real Bool))
             (assert (select a (address (/ 1.0 3.0))))
@@ -130,7 +130,7 @@ class SmtQfConformanceTest {
 
     @Test
     fun `polymorphic distinct constants respect the boolean instance`() {
-        val parsed = SmtLib.parse("""
+        val parsed = admitSmt("""
             (declare-sort-parameter A)
             (declare-const a A)
             (declare-const b A)
@@ -145,7 +145,7 @@ class SmtQfConformanceTest {
 
     @Test
     fun `quoted source names survive composite model reconstruction`() {
-        val parsed = SmtLib.parse("""
+        val parsed = admitSmt("""
             (declare-sort |Source sort| 0)
             (declare-const |source value| |Source sort|)
             (declare-fun |source function| (|Source sort|) (_ BitVec 1))
@@ -164,7 +164,7 @@ class SmtQfConformanceTest {
 
     @Test
     fun `indexed divisibility composes with bitvector array values`() {
-        val parsed = SmtLib.parse("""
+        val parsed = admitSmt("""
             (declare-const a (Array Bool (_ BitVec 1)))
             (assert (= (select a true) #b1))
             (assert ((_ divisible 18446744073709551618) 36893488147419103236))
@@ -179,7 +179,7 @@ class SmtQfConformanceTest {
 
     @Test
     fun `mixed numeric conditionals retain real array index sorts`() {
-        val parsed = SmtLib.parse("""
+        val parsed = admitSmt("""
             (declare-const a (Array Real Bool))
             (declare-const c Bool)
             (declare-const bit (_ BitVec 1))
@@ -195,7 +195,7 @@ class SmtQfConformanceTest {
 
     @Test
     fun `retained polymorphic models instantiate new array and wide word ranks coherently`() {
-        val parsed = SmtLib.parse("""
+        val parsed = admitSmt("""
             (declare-sort-parameter A)
             (declare-const a A)
             (declare-fun f (A) A)
@@ -222,7 +222,7 @@ class SmtQfConformanceTest {
         val roots = AlgebraicArithmetic()
         val first = roots.roots(RationalPolynomial.of(-2, 0, 1)).last()
         val second = roots.roots(RationalPolynomial.of(-4, 0, 0, 0, 1)).last()
-        val parsed = SmtLib.parse("(declare-const a Real) (declare-const b Real)").copy(
+        val parsed = admitSmt("(declare-const a Real) (declare-const b Real)").copy(
             sourceChecks = listOf(SmtSourceCheck { values ->
                 val sort = SmtSort.Array(SmtSort.Real, SmtSort.Bool)
                 val left = SmtValue.Array(sort, SmtValue.Boolean(false),
@@ -242,7 +242,7 @@ class SmtQfConformanceTest {
 
     @Test
     fun `retained division queries preserve chosen total interpretations`() {
-        val parsed = SmtLib.parse("""
+        val parsed = admitSmt("""
             (assert (= (div 3 0) 7))
             (assert (= (mod 3 0) (- 2)))
         """.trimIndent())
@@ -260,7 +260,7 @@ class SmtQfConformanceTest {
 
     @Test
     fun `rejected composite source checks withhold finite publications`() {
-        val original = SmtLib.parse("""
+        val original = admitSmt("""
             (declare-const a (Array Bool (_ BitVec 1)))
             (assert (= (select a true) #b1))
         """.trimIndent())
@@ -309,7 +309,7 @@ class SmtQfConformanceTest {
 
     @Test
     fun `retained queries accept their previously returned abstract domain values`() {
-        val parsed = SmtLib.parse("(declare-sort U 0) (declare-const a U)")
+        val parsed = admitSmt("(declare-sort U 0) (declare-const a U)")
         val assignment = assertIs<OpenTheoryResult.Sat>(solve(parsed)).assignment
         val model = parsed.reconstructSessionModel(assignment)
         val value = model.evaluate(SExpr.Atom("a"))
@@ -323,7 +323,7 @@ class SmtQfConformanceTest {
     @Test
     fun `qualified numeric aliases retain real array index values`() {
         for (context in listOf("", "(declare-sort-parameter A)")) {
-            val parsed = SmtLib.parse("""
+            val parsed = admitSmt("""
                 $context
                 (define-sort R () Real)
                 (declare-const a (Array R Bool))
@@ -345,7 +345,7 @@ class SmtQfConformanceTest {
         val indexes = listOf("result", "(as result R)", "(identity 3)")
         for (context in listOf("", "(declare-sort-parameter A)")) {
             for (index in indexes) {
-                val parsed = SmtLib.parse("""
+                val parsed = admitSmt("""
                     $context
                     (define-sort R () Real)
                     (define-fun result () R 3)
@@ -367,7 +367,7 @@ class SmtQfConformanceTest {
 
     @Test
     fun `retained defined real ranks select their fixed polymorphic interpretation`() {
-        val parsed = SmtLib.parse("""
+        val parsed = admitSmt("""
             (declare-sort-parameter A)
             (define-sort R () Real)
             (declare-fun p (A) Bool)
@@ -395,7 +395,7 @@ class SmtQfConformanceTest {
 
     @Test
     fun `qualified unobserved function families retain their selected result rank`() {
-        val parsed = SmtLib.parse("""
+        val parsed = admitSmt("""
             (declare-sort-parameter A)
             (declare-fun choose (Bool) A)
             (assert true)
@@ -418,7 +418,7 @@ class SmtQfConformanceTest {
 
     @Test
     fun `specialized helpers retain the observed ranks of captured polymorphic globals`() {
-        val parsed = SmtLib.parse("""
+        val parsed = admitSmt("""
             (declare-sort-parameter A)
             (define-sort R () Real)
             (declare-const a A)
@@ -439,7 +439,7 @@ class SmtQfConformanceTest {
 
     @Test
     fun `retained polymorphic families construct deep array ranks without recursion`() {
-        val parsed = SmtLib.parse("""
+        val parsed = admitSmt("""
             (declare-sort-parameter A)
             (declare-const a A)
             (assert (= a a))
@@ -467,7 +467,7 @@ class SmtQfConformanceTest {
 
     @Test
     fun `retained deep rank construction observes its current witness allowance`() {
-        val parsed = SmtLib.parse("""
+        val parsed = admitSmt("""
             (declare-sort-parameter A)
             (declare-const a A)
             (assert (= a a))
@@ -541,7 +541,7 @@ class SmtQfConformanceTest {
 
     @Test
     fun `retained symbolic coordinates preserve native inverse identities`() {
-        val parsed = SmtLib.parse("(declare-const x Real)")
+        val parsed = admitSmt("(declare-const x Real)")
         val exponential = smtExactArithmetic(ExecutionControl.Never)
             .function(ExactRealFunction.EXP, BigFraction.ONE.toExactRealValue())
         val sample = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(0.0), symbolicReals = listOf(exponential))
@@ -575,7 +575,7 @@ class SmtQfConformanceTest {
     }
 
     private fun solveSession(text: String): SmtSessionResult {
-        val parsed = SmtLib.parse(text)
+        val parsed = admitSmt(text)
         return when (val result = solve(parsed)) {
             is OpenTheoryResult.Sat -> SmtSessionResult("sat", parsed.reconstructSessionModel(result.assignment))
             is OpenTheoryResult.Unsat -> SmtSessionResult("unsat")

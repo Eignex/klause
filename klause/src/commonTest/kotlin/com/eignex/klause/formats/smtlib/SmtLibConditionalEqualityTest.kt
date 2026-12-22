@@ -126,7 +126,7 @@ class SmtLibConditionalEqualityTest {
 
     @Test
     fun `an independent numeric consumer should retain a late conditional value`() {
-        val parsed = SmtLib.parse(
+        val parsed = admitSmt(
             """
             (declare-const b Bool) (declare-const s Int) (declare-const x Int) (declare-const r Bool)
             (assert (<= 0 s 1)) (assert (= x 3))
@@ -210,7 +210,7 @@ class SmtLibConditionalEqualityTest {
 
     @Test
     fun `restricting one conditional use should preserve an independent consumer of its inner definition`() {
-        val parsed = SmtLib.parse(
+        val parsed = admitSmt(
             """
             (declare-const b Bool) (declare-const x Int)
             (assert (not b)) (assert (= x 5))
@@ -234,7 +234,7 @@ class SmtLibConditionalEqualityTest {
 
     @Test
     fun `unused difference equality gates should release their arithmetic reads`() {
-        val parsed = SmtLib.parse(
+        val parsed = admitSmt(
             """
                 (declare-const x Int) (declare-const y Int)
                 (assert (let ((s (ite (= (- x y) 3) 1 2))) (= (ite true 1 s) 1)))
@@ -376,7 +376,7 @@ class SmtLibConditionalEqualityTest {
             "(ite (<= x 0) (= x 0) (< x 0))",
         )
         for (guard in guards) {
-            val parsed = SmtLib.parse(
+            val parsed = admitSmt(
                 "(declare-const x Int) (assert (= (ite $guard 1 1) 1))",
             )
             val session = SearchSession(
@@ -394,7 +394,7 @@ class SmtLibConditionalEqualityTest {
 
     @Test
     fun `a Boolean gate should retain its meaning when distinct consumes it`() {
-        val parsed = SmtLib.parse(
+        val parsed = admitSmt(
             """
             (declare-const b Bool) (declare-const c Bool)
             (assert (not b)) (assert (not c))
@@ -410,7 +410,7 @@ class SmtLibConditionalEqualityTest {
     @Test
     fun `a source Boolean should retain a later arithmetic comparison after unused predicates are omitted`() {
         for (value in listOf(3, 4)) {
-            val parsed = SmtLib.parse(
+            val parsed = admitSmt(
                 """
                 (declare-const b Bool) (declare-const x Int) (declare-const result Bool)
                 (assert b)
@@ -438,7 +438,7 @@ class SmtLibConditionalEqualityTest {
     @Test
     fun `a conditional should not take a conflicting selector value without arithmetic checks`() {
         for (comparison in listOf("(= (ite (= s 0) s 2) 1)", "(= (ite (= s 0) 2 s) 0)")) {
-            val parsed = SmtLib.parse(
+            val parsed = admitSmt(
                 """
                 (declare-const s Int)
                 (assert (>= s 0)) (assert (<= s 2))
@@ -456,7 +456,7 @@ class SmtLibConditionalEqualityTest {
 
     @Test
     fun `a conditional should retain its guard meaning after another selector shares the literal`() {
-        val parsed = SmtLib.parse(
+        val parsed = admitSmt(
             """
             (declare-const b Bool)
             (assert (let ((first (ite b 0 1)))
@@ -476,7 +476,7 @@ class SmtLibConditionalEqualityTest {
     @Test
     fun `a conditional default should remain available at a different selector value`() {
         for (value in 0..2) {
-            val parsed = SmtLib.parse(
+            val parsed = admitSmt(
                 """
                 (declare-const s Int) (declare-const result Bool)
                 (assert (>= s 0)) (assert (<= s 2)) (assert (= s $value))
@@ -500,7 +500,7 @@ class SmtLibConditionalEqualityTest {
 
     @Test
     fun `a conditional should compare a branch from a different selector`() {
-        val parsed = SmtLib.parse(
+        val parsed = admitSmt(
             """
             (declare-const s Int) (declare-const t Int)
             (assert (= s 0)) (assert (= t 1))
@@ -523,7 +523,7 @@ class SmtLibConditionalEqualityTest {
 
     @Test
     fun `an equality key beyond a signed word should not exclude a feasible conditional branch`() {
-        val parsed = SmtLib.parse(
+        val parsed = admitSmt(
             """
             (declare-const x Int)
             (assert (= x (- 9223372036854775808)))
@@ -546,7 +546,7 @@ class SmtLibConditionalEqualityTest {
 
     @Test
     fun `a mixed real constraint should retain its conditional value after unused definitions are omitted`() {
-        val parsed = SmtLib.parse(
+        val parsed = admitSmt(
             """
             (declare-const b Bool) (declare-const x Int) (declare-const r Real)
             (assert b) (assert (= x 9))
@@ -581,7 +581,7 @@ class SmtLibConditionalEqualityTest {
             val declarations = (0..3).joinToString(" ") { "(declare-const b$it Bool)" }
             val assertions = (0..3).joinToString(" ") { "(assert ${if (branch) "b$it" else "(not b$it)"})" }
             val chain = (0..15).toList().foldRight("99") { key, rest -> "(ite (= selector $key) ${key * 10} $rest)" }
-            val parsed = SmtLib.parse(
+            val parsed = admitSmt(
                 """
                 $declarations $assertions
                 (assert (let ((selector ${images.single()}))
@@ -605,7 +605,7 @@ class SmtLibConditionalEqualityTest {
     @Test
     fun `a conditional compared with a constant should retain its independent arithmetic use`() {
         for (branch in listOf(1, 2)) {
-            val parsed = SmtLib.parse(
+            val parsed = admitSmt(
                 """
                 (declare-const b Bool) (declare-const x Int)
                 (assert (let ((t (ite b 1 2))) (and (= t $branch) (= (+ t x) 4))))
@@ -628,7 +628,7 @@ class SmtLibConditionalEqualityTest {
 
     @Test
     fun `nested numeric conditional reads should retain the definitions they depend on`() {
-        val parsed = SmtLib.parse(
+        val parsed = admitSmt(
             """
             (declare-const b Bool) (declare-const c Bool) (declare-const x Int)
             (assert b) (assert (not c))
@@ -652,7 +652,7 @@ class SmtLibConditionalEqualityTest {
     @Test
     fun `a conditional objective should retain its branch value after unused definitions are omitted`() {
         for (branch in listOf(true, false)) {
-            val parsed = SmtLib.parse(
+            val parsed = admitSmt(
                 """
                 (declare-const b Bool)
                 (assert ${if (branch) "b" else "(not b)"})
@@ -671,7 +671,7 @@ class SmtLibConditionalEqualityTest {
 
     @Test
     fun `a conditional branch comparison should retain exact arithmetic beyond a signed word`() {
-        val parsed = SmtLib.parse(
+        val parsed = admitSmt(
             """
             (declare-const b Bool) (declare-const x Int)
             (assert (or (= (ite b (+ x 9223372036854775807) 0) (- 9223372036854775808)) false))
@@ -690,7 +690,7 @@ class SmtLibConditionalEqualityTest {
             val branch = if (index == 0) "1" else "t${index - 1}"
             "(let ((t$index (ite b $branch 2)))"
         }
-        val parsed = SmtLib.parse(
+        val parsed = admitSmt(
             "(declare-const b Bool) (assert $prefix (or (= t127 1) false)${")".repeat(128)} )",
         )
         val session = SearchSession(
@@ -705,7 +705,7 @@ class SmtLibConditionalEqualityTest {
 
     @Test
     fun `a nested conditional comparison should propagate its source guard without arithmetic checks`() {
-        val parsed = SmtLib.parse(
+        val parsed = admitSmt(
             """
             (declare-const b Bool)
             (assert (not (= (ite b 5 (ite b 3 41)) 5)))
@@ -726,7 +726,7 @@ class SmtLibConditionalEqualityTest {
 
     @Test
     fun `a conditional constant outside every branch image should refute through Boolean clauses`() {
-        val parsed = SmtLib.parse(
+        val parsed = admitSmt(
             """
             (declare-const b Bool) (declare-const c Bool)
             (assert (or (= (ite b 1 (ite c 3 5)) 2) false))
@@ -744,7 +744,7 @@ class SmtLibConditionalEqualityTest {
     fun `an open default should retain its comparison when the constant arm is inactive`() {
         for (expected in listOf(true, false)) {
             val assertion = if (expected) "(= t 7)" else "(not (= t 7))"
-            val parsed = SmtLib.parse(
+            val parsed = admitSmt(
                 """
                 (declare-const b Bool) (declare-const x Int) (declare-const result Bool)
                 (assert (let ((t (ite b 7 x))) (and (not b) $assertion (= result (= x 7)))))
@@ -763,7 +763,7 @@ class SmtLibConditionalEqualityTest {
 
     @Test
     fun `shadowed bindings should keep conditional equality definitions attached to their own quantities`() {
-        val parsed = SmtLib.parse(
+        val parsed = admitSmt(
             """
             (declare-const b Bool) (declare-const c Bool)
             (assert (let ((t (ite b 1 2)))

@@ -3167,12 +3167,18 @@ public final class com/eignex/klause/formats/smtlib/SmtExactValueKt {
 
 public final class com/eignex/klause/formats/smtlib/SmtLib {
 	public static final field INSTANCE Lcom/eignex/klause/formats/smtlib/SmtLib;
-	public final fun parse (Lcom/eignex/util/io/CharSource;JJLcom/eignex/klause/ir/ProblemSettings;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/ir/SemanticOverrides;)Lcom/eignex/klause/formats/smtlib/SmtLibProblem;
-	public final fun parse (Ljava/lang/String;JJLcom/eignex/klause/ir/ProblemSettings;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/ir/SemanticOverrides;)Lcom/eignex/klause/formats/smtlib/SmtLibProblem;
-	public final fun parse (Lkotlin/jvm/functions/Function0;JJLcom/eignex/klause/ir/ProblemSettings;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/ir/SemanticOverrides;)Lcom/eignex/klause/formats/smtlib/SmtLibProblem;
-	public static synthetic fun parse$default (Lcom/eignex/klause/formats/smtlib/SmtLib;Lcom/eignex/util/io/CharSource;JJLcom/eignex/klause/ir/ProblemSettings;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/ir/SemanticOverrides;ILjava/lang/Object;)Lcom/eignex/klause/formats/smtlib/SmtLibProblem;
-	public static synthetic fun parse$default (Lcom/eignex/klause/formats/smtlib/SmtLib;Ljava/lang/String;JJLcom/eignex/klause/ir/ProblemSettings;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/ir/SemanticOverrides;ILjava/lang/Object;)Lcom/eignex/klause/formats/smtlib/SmtLibProblem;
-	public static synthetic fun parse$default (Lcom/eignex/klause/formats/smtlib/SmtLib;Lkotlin/jvm/functions/Function0;JJLcom/eignex/klause/ir/ProblemSettings;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/ir/SemanticOverrides;ILjava/lang/Object;)Lcom/eignex/klause/formats/smtlib/SmtLibProblem;
+	public final fun parse (Lcom/eignex/util/io/CharSource;JJLcom/eignex/klause/ir/SemanticOverrides;)Lcom/eignex/klause/formats/smtlib/SmtLibDocument;
+	public final fun parse (Ljava/lang/String;JJLcom/eignex/klause/ir/SemanticOverrides;)Lcom/eignex/klause/formats/smtlib/SmtLibDocument;
+	public final fun parse (Lkotlin/jvm/functions/Function0;JJLcom/eignex/klause/ir/SemanticOverrides;)Lcom/eignex/klause/formats/smtlib/SmtLibDocument;
+	public static synthetic fun parse$default (Lcom/eignex/klause/formats/smtlib/SmtLib;Lcom/eignex/util/io/CharSource;JJLcom/eignex/klause/ir/SemanticOverrides;ILjava/lang/Object;)Lcom/eignex/klause/formats/smtlib/SmtLibDocument;
+	public static synthetic fun parse$default (Lcom/eignex/klause/formats/smtlib/SmtLib;Ljava/lang/String;JJLcom/eignex/klause/ir/SemanticOverrides;ILjava/lang/Object;)Lcom/eignex/klause/formats/smtlib/SmtLibDocument;
+	public static synthetic fun parse$default (Lcom/eignex/klause/formats/smtlib/SmtLib;Lkotlin/jvm/functions/Function0;JJLcom/eignex/klause/ir/SemanticOverrides;ILjava/lang/Object;)Lcom/eignex/klause/formats/smtlib/SmtLibDocument;
+}
+
+public final class com/eignex/klause/formats/smtlib/SmtLibDocument : com/eignex/klause/solver/pipeline/DeferredSource {
+	public fun getEmbeddedObjectiveSense ()Lcom/eignex/klause/ir/ObjectiveSense;
+	public fun getSemantics ()Lcom/eignex/klause/ir/EffectiveSourceSemantics;
+	public fun prepare (Lcom/eignex/klause/ir/ProblemSettings;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/solver/pipeline/DeferredSourceOutcome;
 }
 
 public final class com/eignex/klause/formats/smtlib/SmtLibProblem : com/eignex/klause/ir/SourceSemanticsOwner {
@@ -3344,8 +3350,8 @@ public abstract interface class com/eignex/klause/formats/smtlib/SmtSessionSink 
 }
 
 public final class com/eignex/klause/formats/smtlib/SmtSessionSnapshot {
-	public final fun parse (Lcom/eignex/klause/ir/ProblemSettings;Lcom/eignex/klause/ir/SemanticOverrides;)Lcom/eignex/klause/formats/smtlib/SmtLibProblem;
-	public static synthetic fun parse$default (Lcom/eignex/klause/formats/smtlib/SmtSessionSnapshot;Lcom/eignex/klause/ir/ProblemSettings;Lcom/eignex/klause/ir/SemanticOverrides;ILjava/lang/Object;)Lcom/eignex/klause/formats/smtlib/SmtLibProblem;
+	public final fun parse (Lcom/eignex/klause/ir/SemanticOverrides;)Lcom/eignex/klause/formats/smtlib/SmtLibDocument;
+	public static synthetic fun parse$default (Lcom/eignex/klause/formats/smtlib/SmtSessionSnapshot;Lcom/eignex/klause/ir/SemanticOverrides;ILjava/lang/Object;)Lcom/eignex/klause/formats/smtlib/SmtLibDocument;
 }
 
 public abstract interface class com/eignex/klause/formats/smtlib/SmtSort {

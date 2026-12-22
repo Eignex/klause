@@ -1,6 +1,6 @@
 package com.eignex.klause.factor.arithmetic
 
-import com.eignex.klause.formats.smtlib.SmtLib
+import com.eignex.klause.formats.smtlib.admitSmt
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
@@ -85,7 +85,7 @@ class DivModInvariantTest {
 
     @Test
     fun `wide digit outputs should follow source moves without open scalar coordinates`() {
-        val parsed = SmtLib.parse(
+        val parsed = admitSmt(
             """
             (declare-const a Int) (assert (<= 0 a 2))
             (assert (>= (mod (+ 1000000000000000000000000000000 a) 1000000000000000000000000000000) 0))

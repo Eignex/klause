@@ -38,7 +38,7 @@ class SmtLibBoundsTest {
 
     @Test
     fun `source integer endpoint overrides should remain premises during inference`() {
-        val source = SmtLib.parse("(declare-const x Int) (assert (= x 3))", unboundedIntLo = 0, unboundedIntHi = 2)
+        val source = admitSmt("(declare-const x Int) (assert (= x 3))", unboundedIntLo = 0, unboundedIntHi = 2)
 
         val result = BacktrackSolver.source(source.model).solve()
 
@@ -47,7 +47,7 @@ class SmtLibBoundsTest {
 
     @Test
     fun `preparation should close products and powers through affine operands`() {
-        val source = SmtLib.parse(
+        val source = admitSmt(
             "(declare-const x Int) (declare-const y Int) " +
                 "(assert (<= 1 x 3)) (assert (= y (+ x 1))) (assert (>= (^ (+ (* y x) 1) 2) 1))",
         )
@@ -70,7 +70,7 @@ class SmtLibBoundsTest {
                 "(declare-const x Int) (assert (or (= (let ((x 1)) 0.0) 0.0) (= x 3))) (assert (= x 2))",
         )
         for ((label, smt) in cases) {
-            val source = SmtLib.parse(smt)
+            val source = admitSmt(smt)
 
             val assignment = assertIs<OpenTheoryResult.Sat>(
                 BacktrackSolver.source(source.model).solve(),
@@ -101,7 +101,7 @@ class SmtLibBoundsTest {
             ),
         )
         for ((label, smt, expected) in cases) {
-            val source = SmtLib.parse(smt)
+            val source = admitSmt(smt)
 
             val assignment = assertIs<OpenTheoryResult.Sat>(
                 BacktrackSolver.source(source.model).solve(),

@@ -1,9 +1,9 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.formats.smtlib.SmtLib
 import com.eignex.klause.formats.smtlib.SmtSourceCheck
 import com.eignex.klause.formats.smtlib.SmtValue
+import com.eignex.klause.formats.smtlib.admitSmt
 import com.eignex.klause.formats.smtlib.withSourceWitnessValidation
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.solver.evidence.SourceEvidenceCheck
@@ -27,7 +27,7 @@ class SourceWitnessValidationTest {
             var charged = 0L
             var checked = 0L
             val control = ExecutionControl(accounting = WorkMeter { charged += it })
-            val source = SmtLib.parse(text).source.withWitnessValidator { _, cancellation ->
+            val source = admitSmt(text).source.withWitnessValidator { _, cancellation ->
                 val before = charged
                 cancellation.charge(7L)
                 checked = charged - before
@@ -52,7 +52,7 @@ class SourceWitnessValidationTest {
         for (text in listOf("(declare-const b Bool) (assert b)",
             "(declare-const x Real) (assert (= x 1.0))",
             "(declare-const x Real) (assert (= (^ x 3) 1.0))")) {
-            val parsed = SmtLib.parse(text).copy(sourceChecks = listOf(SmtSourceCheck { false }))
+            val parsed = admitSmt(text).copy(sourceChecks = listOf(SmtSourceCheck { false }))
                 .withSourceWitnessValidation()
             val invocation = SourceSetup.prepare(SourceSetupRequest(parsed.source,
                 ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK))
@@ -85,7 +85,7 @@ class SourceWitnessValidationTest {
         for (text in listOf("(declare-const b Bool) (assert b)",
             "(declare-const x Real) (assert (= x 1.0))",
             "(declare-const x Real) (assert (= (^ x 3) 1.0))")) {
-            val parsed = SmtLib.parse(text).copy(sourceChecks = listOf(SmtSourceCheck {
+            val parsed = admitSmt(text).copy(sourceChecks = listOf(SmtSourceCheck {
                 throw CancellationException("check interrupted")
             })).withSourceWitnessValidation()
             val invocation = SourceSetup.prepare(SourceSetupRequest(parsed.source,
@@ -114,7 +114,7 @@ class SourceWitnessValidationTest {
 
     @Test
     fun `finite shape execution should enforce attachment checks without the source facade`() {
-        val parsed = SmtLib.parse("(declare-const b Bool) (assert b)")
+        val parsed = admitSmt("(declare-const b Bool) (assert b)")
         val attachment = parsed.source.withWitnessValidator { _, _ -> SourceEvidenceCheck.Rejected("invalid source") }
         val invocation = SourceSetup.prepare(SourceSetupRequest(attachment,
             ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK))
@@ -130,7 +130,7 @@ class SourceWitnessValidationTest {
 
     @Test
     fun `rejected attachment checks should not contaminate another attachment over the same source`() {
-        val parsed = SmtLib.parse("(declare-const b Bool) (assert b)")
+        val parsed = admitSmt("(declare-const b Bool) (assert b)")
         val rejected = parsed.source.withWitnessValidator { _, _ -> SourceEvidenceCheck.Rejected("invalid source") }
         val accepted = parsed.source.withWitnessValidator { _, _ -> SourceEvidenceCheck.Checked }
         val first = SourceSetup.prepare(SourceSetupRequest(rejected,
@@ -149,7 +149,7 @@ class SourceWitnessValidationTest {
 
     @Test
     fun `source checking should poll the solve allowance instead of the admission allowance`() {
-        val parsed = SmtLib.parse("(declare-const b Bool) (assert b)")
+        val parsed = admitSmt("(declare-const b Bool) (assert b)")
         var stopped = false
         val checked = parsed.copy(sourceChecks = listOf(SmtSourceCheck { values ->
             stopped = true
@@ -172,7 +172,7 @@ class SourceWitnessValidationTest {
         for (text in listOf("(declare-const b Bool) (assert b)",
             "(declare-const x Real) (assert (>= x 0.0))",
             "(declare-const x Real) (assert (= (^ x 3) 1.0))")) {
-            val parsed = SmtLib.parse(text).copy(sourceChecks = listOf(SmtSourceCheck { false }))
+            val parsed = admitSmt(text).copy(sourceChecks = listOf(SmtSourceCheck { false }))
                 .withSourceWitnessValidation()
             val objective = LinearObjective(boolWeights = LongArray(parsed.boolVarNames.size) { 1L },
                 realCoefficients = DoubleArray(parsed.realVarNames.size) { 1.0 })
@@ -214,7 +214,7 @@ class SourceWitnessValidationTest {
         )
         for ((assertions, prefix) in cases) {
             val observed = mutableListOf<String>()
-            val parsed = SmtLib.parse("(declare-const x Real) $assertions")
+            val parsed = admitSmt("(declare-const x Real) $assertions")
                 .copy(sourceChecks = listOf(SmtSourceCheck { values ->
                     val term = values.real("x")
                     observed += term
@@ -241,7 +241,7 @@ class SourceWitnessValidationTest {
     @Test
     fun `quadratic incumbent checks should retain algebraic sample coordinates`() {
         val observed = mutableListOf<String>()
-        val parsed = SmtLib.parse("(declare-const x Real) (assert (> x 0.0)) " +
+        val parsed = admitSmt("(declare-const x Real) (assert (> x 0.0)) " +
             "(assert (= (* x x) 2.0)) (minimize (* x x))")
             .copy(sourceChecks = listOf(SmtSourceCheck { values ->
                 val term = values.real("x")

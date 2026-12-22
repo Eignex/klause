@@ -32,7 +32,7 @@ class SmtLibLinearTest {
     private fun names(k: Int): String = (0 until k).joinToString(" ") { "x$it" }
 
     private fun accepted(text: String): Set<List<Long>> {
-        val parsed = SmtLib.parse(text).model.bake()
+        val parsed = admitSmt(text).model.bake()
         val out = HashSet<List<Long>>()
         for (code in 0 until SIZE * SIZE * SIZE) {
             val tuple = List(VARS) { ((code / pow(SIZE, it)) % SIZE).toLong() }
@@ -100,7 +100,7 @@ class SmtLibLinearTest {
             $assertion
             (check-sat)
         """.trimIndent()
-        val r = BacktrackSolver(SmtLib.parse(text).bounded().bake()).solve(BacktrackParams())
+        val r = BacktrackSolver(admitSmt(text).bounded().bake()).solve(BacktrackParams())
         assertTrue(r is SolveResult.Sat, "expected SAT, got $r")
         val n = r.assignment.ints[0]
         val x = r.assignment.reals[0]
@@ -109,7 +109,7 @@ class SmtLibLinearTest {
 
     @Test
     fun `an open order chain should retain its increasing declaration`() {
-        val parsed = SmtLib.parse(
+        val parsed = admitSmt(
             """
             (declare-const x Int)
             (declare-const y Int)

@@ -1,6 +1,6 @@
 package com.eignex.klause.solver.pipeline
 
-import com.eignex.klause.formats.smtlib.SmtLib
+import com.eignex.klause.formats.smtlib.admitSmt
 import com.eignex.klause.ir.BoundOverride
 import com.eignex.klause.ir.BoundsOverride
 import com.eignex.klause.ir.ObjectiveSense
@@ -117,7 +117,7 @@ class ExecutionSemanticsTest {
 
     @Test
     fun `a cancelled direct minimizer should retain its effective declaration defaults`() {
-        val source = SmtLib.parse(
+        val source = admitSmt(
             "(declare-const x Int) (declare-const y Int) (assert (> x y))",
             semanticOverrides = SemanticOverrides(undeclaredIntegers = BoundsOverride(
                 lower = BoundOverride.Value(2L),
@@ -133,7 +133,7 @@ class ExecutionSemanticsTest {
 
     @Test
     fun `linear source execution should retain policy without inventing a checked claim`() {
-        val source = SmtLib.parse(
+        val source = admitSmt(
             "(declare-const x Int) (declare-const y Int) (assert (> x y))",
             semanticOverrides = SemanticOverrides(undeclaredIntegers = BoundsOverride(
                 lower = BoundOverride.Value(2L),

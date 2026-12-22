@@ -1,41 +1,49 @@
 package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.ir.EffectiveSourceSemantics
+import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.ProblemSettings
-import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.lowering.PolynomialSourceInterrupted
-import com.eignex.klause.lowering.polynomialSourceCheckpoint
+import com.eignex.klause.lowering.PolynomialSourceRepresentationDeclined
+import com.eignex.klause.solver.objective.toLinearObjective
+import com.eignex.klause.solver.pipeline.DeferredSourceOutcome
 import com.eignex.klause.solver.pipeline.SourceAttachment
+import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.io.CharSource
 import kotlin.coroutines.cancellation.CancellationException
 
-internal fun readSmtCommands(source: CharSource, cancellation: ExecutionControl): List<SExpr> {
-    val input = AdmissionSource(source, cancellation)
-    try {
-        val reader = SExprReader(input)
-        val commands = ArrayList<SExpr>()
-        while (true) {
-            cancellation.polynomialSourceCheckpoint(1)
-            commands.add(reader.readCommandOrNull() ?: return commands)
-        }
-    } finally {
-        input.close()
-    }
+internal fun readSmtCommands(source: CharSource): List<SExpr> = try {
+    SExprReader(source).readAll()
+} finally {
+    source.close()
 }
 
-internal fun admitSmtSource(
+internal fun embeddedSmtObjectiveSense(commands: List<SExpr>): ObjectiveSense? {
+    for (expression in commands) {
+        val list = expression as? SExpr.SList ?: continue
+        val head = (list.items.firstOrNull() as? SExpr.Atom)?.text ?: continue
+        when (head) {
+            "exit" -> return null
+            "minimize" -> return ObjectiveSense.MINIMIZE
+            "maximize" -> return ObjectiveSense.MAXIMIZE
+        }
+    }
+    return null
+}
+
+internal fun prepareSmtDocument(
+    commands: List<SExpr>,
     unboundedIntLo: Long,
     unboundedIntHi: Long,
     settings: ProblemSettings,
     cancellation: ExecutionControl,
-    semanticOverrides: SemanticOverrides,
-    commands: () -> List<SExpr>,
-): SmtLibProblem {
-    val semantics = resolveSmtLibSemantics(unboundedIntLo, unboundedIntHi, semanticOverrides)
+    boundCancellation: ExecutionControl,
+    semantics: EffectiveSourceSemantics,
+): DeferredSourceOutcome {
+    if (cancellation()) return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
     return try {
-        if (cancellation()) throw PolynomialSourceInterrupted()
-        val captured = captureSmtSource(commands(), cancellation)
+        val captured = captureSmtSource(commands, cancellation)
         val polymorphic = reduceSmtPolymorphism(captured, cancellation)
         val exposed = if (needsSmtGroundExposure(polymorphic, cancellation)) {
             exposeSmtGroundFunctions(polymorphic, cancellation)
@@ -43,9 +51,24 @@ internal fun admitSmtSource(
         val arrays = reduceSmtGroundArrays(exposed, cancellation)
         val ground = reduceSmtGroundFunctions(arrays, cancellation)
         val reduction = lowerSmtBitVectors(ground, cancellation)
-        lowerSmtReduction(reduction, unboundedIntLo, unboundedIntHi, settings, cancellation, semantics)
+        val problem = lowerSmtReduction(
+            reduction, unboundedIntLo, unboundedIntHi, settings, cancellation, semantics, boundCancellation,
+        )
+        val linearObjective = problem.objective?.toLinearObjective()
+        val hasObjective = linearObjective != null || problem.quadraticObjective != null
+        DeferredSourceOutcome.Ready(
+            attachment = problem.source,
+            objective = linearObjective,
+            quadraticObjective = problem.quadraticObjective,
+            sense = if (hasObjective) problem.sense else null,
+            metadata = problem,
+        )
     } catch (_: PolynomialSourceInterrupted) {
-        throw CancellationException("SMT source admission interrupted")
+        DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
+    } catch (_: CancellationException) {
+        DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
+    } catch (declined: PolynomialSourceRepresentationDeclined) {
+        DeferredSourceOutcome.Declined(TerminationReason.RepresentationDeclined, declined.message)
     }
 }
 
@@ -56,6 +79,7 @@ internal fun lowerSmtReduction(
     settings: ProblemSettings,
     cancellation: ExecutionControl,
     semantics: EffectiveSourceSemantics,
+    boundCancellation: ExecutionControl = cancellation,
     arithmeticReduced: Boolean = false,
 ): SmtLibProblem {
     val capture = SmtScalarCapture(reduction, cancellation)
@@ -63,8 +87,8 @@ internal fun lowerSmtReduction(
         if (reduction.original?.terms?.any { it.operator in setOf("exp", "log", "sin", "cos", "pi") } == true) {
             smtUnsupported("real functions require their original source domains")
         }
-        captureFactors(capture.commands, unboundedIntLo, unboundedIntHi, settings, cancellation, semantics,
-            capture.semanticDeclarations)
+        captureFactors(capture.commands, unboundedIntLo, unboundedIntHi, settings, cancellation, boundCancellation,
+            semantics, capture.semanticDeclarations)
     } catch (factorFailure: UnsupportedSmtException) {
         if (cancellation()) throw PolynomialSourceInterrupted()
         try {
@@ -74,7 +98,7 @@ internal fun lowerSmtReduction(
             if (arithmeticReduced) throw factorFailure
             val arithmetic = reduceSmtArithmetic(reduction, cancellation)
             return lowerSmtReduction(arithmetic, unboundedIntLo, unboundedIntHi, settings,
-                cancellation, semantics, arithmeticReduced = true)
+                cancellation, semantics, boundCancellation, arithmeticReduced = true)
         }
     }
     return capture.bind(result)
@@ -98,33 +122,19 @@ private fun SmtLibPolynomialProblem.sourceProblem(
         emptyMap(), source.boolVarNames, source.realVarNames, objectiveSense, objective)
 }
 
-private class AdmissionSource(private val source: CharSource, private val cancellation: ExecutionControl) : CharSource {
-    private var closed = false
-
-    override fun close() {
-        if (closed) return
-        closed = true
-        source.close()
-    }
-
-    override fun next(): String? {
-        if (closed) return null
-        if (cancellation()) throw PolynomialSourceInterrupted()
-        return source.next()
-    }
-}
-
 private fun captureFactors(
     commands: List<SmtScalarCommand>,
     unboundedIntLo: Long,
     unboundedIntHi: Long,
     settings: ProblemSettings,
     cancellation: ExecutionControl,
+    boundCancellation: ExecutionControl,
     semantics: EffectiveSourceSemantics,
     semanticDeclarations: Set<String>,
 ): SmtLibProblem {
     val builder = Compiler.Builder(unboundedIntLo, unboundedIntHi, settings = settings,
-        sourceCancellation = cancellation, semantics = semantics, semanticDeclarations = semanticDeclarations)
+        sourceCancellation = cancellation, boundCancellation = boundCancellation,
+        semantics = semantics, semanticDeclarations = semanticDeclarations)
     for (command in commands) builder.accept(command)
     if (builder.objectiveSpec == null) return builder.build()
     val objective = try {

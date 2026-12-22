@@ -20,7 +20,7 @@ import kotlin.test.assertNull
 class SmtLibSourceObjectiveTest {
     @Test
     fun `an affine helper objective beside a retained product should keep original declaration coefficients`() {
-        val source = SmtLib.parse("(declare-const x Real) (define-fun cost ((v Real)) Real (+ v 7)) " +
+        val source = admitSmt("(declare-const x Real) (define-fun cost ((v Real)) Real (+ v 7)) " +
             "(assert (= x 2)) (assert (= (* x x) 4)) (minimize (cost x))")
         val objective = assertNotNull(source.objective).toLinearObjective()
         val invocation = SourceSetup.prepare(SourceSetupRequest(source.source,
@@ -38,7 +38,7 @@ class SmtLibSourceObjectiveTest {
 
     @Test
     fun `quadratic objective capture should not add product auxiliaries to a linear source`() {
-        val source = SmtLib.parse("(declare-const x Real) (assert (>= x 0)) (minimize (* x x))")
+        val source = admitSmt("(declare-const x Real) (assert (>= x 0)) (minimize (* x x))")
 
         assertNotNull(source.quadraticObjective)
         assertNull(source.objective)
@@ -48,7 +48,7 @@ class SmtLibSourceObjectiveTest {
 
     @Test
     fun `unused integer helpers should not prevent original affine objective capture`() {
-        val source = SmtLib.parse("(declare-const x Int) (define-fun residue ((v Int)) Int (mod v 3)) " +
+        val source = admitSmt("(declare-const x Int) (define-fun residue ((v Int)) Int (mod v 3)) " +
             "(assert (<= 0 x 2)) (minimize x)")
 
         assertEquals(1L, assertNotNull(source.objective).intCoefficients[source.intVarNames.getValue("x")])
@@ -57,7 +57,7 @@ class SmtLibSourceObjectiveTest {
 
     @Test
     fun `quoted numeric declarations should retain their objective identity`() {
-        val source = SmtLib.parse("(declare-const |0| Real) (minimize (* |0| |0|))")
+        val source = admitSmt("(declare-const |0| Real) (minimize (* |0| |0|))")
 
         assertNotNull(source.quadraticObjective)
         assertEquals(mapOf("|0|" to 0), source.realVarNames)

@@ -1,14 +1,22 @@
 package com.eignex.klause.formats.smtlib
 
+import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.presolve.PresolveBudget
+import com.eignex.klause.solver.pipeline.DeferredSourceOutcome
+import com.eignex.klause.solver.pipeline.ExecutionOperation
 import com.eignex.klause.solver.pipeline.FiniteEngine
+import com.eignex.klause.solver.pipeline.OpenTheoryResult
+import com.eignex.klause.solver.pipeline.SourceAttachment
 import com.eignex.klause.solver.pipeline.SourceExecutionRequest
 import com.eignex.klause.solver.pipeline.SourceExecutionResult
+import com.eignex.klause.solver.pipeline.SourceProblemRoute
 import com.eignex.klause.solver.pipeline.SourceSetup
 import com.eignex.klause.solver.pipeline.SourceSetupRequest
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.klause.util.withBoundedPolling
@@ -26,48 +34,31 @@ import kotlin.test.assertTrue
 
 class SmtLibAdmissionLifecycleTest {
     @Test
-    fun `bounded polling should stop admission at its exact work allowance`() {
+    fun `bounded polling should stop preparation at its exact work allowance and preserve document reuse`() {
+        val document = SmtLib.parse("(declare-const x Real) (assert (= x 1)) (check-sat)")
         val budget = PresolveBudget(1)
 
-        assertFailsWith<CancellationException> {
-            SmtLib.parse(
-                "(declare-const x Real) (assert (= x 1)) (check-sat)",
-                cancellation = budget.slice(1).withBoundedPolling(),
-            )
-        }
+        val declined = assertIs<DeferredSourceOutcome.Declined>(
+            document.prepare(ProblemSettings(), budget.slice(1).withBoundedPolling()),
+        )
 
+        assertEquals(TerminationReason.Cancelled, declined.reason)
         assertEquals(1L, budget.spent())
+        val ready = assertIs<DeferredSourceOutcome.Ready>(document.prepare(ProblemSettings()))
+        val problem = assertIs<SmtLibProblem>(ready.metadata)
+        assertEquals(mapOf("x" to 0), problem.realVarNames)
     }
 
     @Test
-    fun `a provided closeable source should close when admission is already interrupted`() {
-        var reads = 0
-        var closes = 0
-        val source = object : CharSource {
-            override fun next(): String? {
-                reads++
-                return null
-            }
-
-            override fun close() {
-                closes++
-            }
-        }
-
-        assertFailsWith<CancellationException> { SmtLib.parse(source, cancellation = ExecutionControl { true }) }
-
-        assertEquals(0, reads)
-        assertEquals(1, closes)
-    }
-
-    @Test
-    fun `a source cancellation should preserve its cause without draining the stream`() {
+    fun `a source cancellation should preserve its cause and close the stream without draining`() {
         val cancellation = CancellationException("source stopped")
         var reads = 0
+        var closes = 0
         val source = object : CharSource {
             private var closed = false
             override fun close() {
                 closed = true
+                closes++
             }
             override fun next(): String? {
                 if (closed) return null
@@ -80,11 +71,12 @@ class SmtLibAdmissionLifecycleTest {
 
         assertSame(cancellation, failure)
         assertEquals(2, reads)
+        assertEquals(1, closes)
     }
 
     @Test
     fun `quadratic objective setup should honor a containing stop after bound probing`() {
-        val source = SmtLib.parse(
+        val source = admitSmt(
             "(declare-const x Int) (declare-const y Int) " +
                 "(assert (<= 1 x 3)) (assert (= y (+ x 1))) (maximize (* y y))",
         )
@@ -103,12 +95,12 @@ class SmtLibAdmissionLifecycleTest {
     fun `linear sources should retain one streaming parse`() {
         var opens = 0
 
-        val input = SmtLib.parse({
+        val document = SmtLib.parse({
             opens++
             StringCharSource("(declare-const x Real) (assert (< x 1)) (check-sat)")
         })
 
-        assertIs<Problem>((input).source.originalSource)
+        assertIs<Problem>(document.admit().source.originalSource)
         assertEquals(1, opens)
     }
 
@@ -121,41 +113,14 @@ class SmtLibAdmissionLifecycleTest {
         )) {
             var opens = 0
 
-            val input = SmtLib.parse({
+            val document = SmtLib.parse({
                 opens++
                 StringCharSource("$definition (declare-const x Real) (assert (= (* (+ 1 1) x) 6)) (check-sat)")
             })
 
-            val source = (input)
-            assertEquals(mapOf("x" to 0), source.realVarNames)
+            assertEquals(mapOf("x" to 0), document.admit().realVarNames)
             assertEquals(1, opens)
         }
-    }
-
-    @Test
-    fun `cancellation after source exhaustion should withhold unused helper admission`() {
-        var exhausted = false
-        var opens = 0
-        val cancellation = ExecutionControl { exhausted }
-
-        val input = runCatching {
-            SmtLib.parse(
-                {
-                    opens++
-                    val source = StringCharSource(
-                        "(define-fun f ((y Real)) Real (+ y 1)) " +
-                            "(declare-const x Real) (assert (= x 2)) (check-sat)",
-                    )
-                    object : CharSource by source {
-                        override fun next(): String? = source.next().also { if (it == null) exhausted = true }
-                    }
-                },
-                cancellation = cancellation,
-            )
-        }
-
-        assertIs<CancellationException>(input.exceptionOrNull())
-        assertEquals(1, opens)
     }
 
     @Test
@@ -164,7 +129,7 @@ class SmtLibAdmissionLifecycleTest {
         var opens = 0
         var closes = 0
 
-        val input = SmtLib.parse({
+        val document = SmtLib.parse({
             opens++
             check(opens == 1)
             val source = StringCharSource(text)
@@ -176,7 +141,7 @@ class SmtLibAdmissionLifecycleTest {
             }
         })
 
-        assertEquals(mapOf("x" to 0), input.realVarNames)
+        assertEquals(mapOf("x" to 0), document.admit().realVarNames)
         assertEquals(1, opens)
         assertEquals(1, closes)
     }
@@ -186,7 +151,7 @@ class SmtLibAdmissionLifecycleTest {
         var opens = 0
         var exhausted = false
 
-        val input = SmtLib.parse({
+        val document = SmtLib.parse({
             opens++
             check(opens == 1)
             val chunks = ArrayDeque(
@@ -200,119 +165,24 @@ class SmtLibAdmissionLifecycleTest {
             }
         })
 
-        assertEquals(mapOf("x" to 0), input.realVarNames)
+        assertEquals(mapOf("x" to 0), document.admit().realVarNames)
         assertEquals(1, opens)
         assertTrue(exhausted)
-    }
-
-    @Test
-    fun `interrupted admission should close its source without retrying`() {
-        var stopped = false
-        var closed = false
-        var opens = 0
-
-        val input = runCatching {
-            SmtLib.parse(
-                {
-                    opens++
-                    object : CharSource {
-                        override fun next(): String? {
-                            stopped = true
-                            return "(declare-const x Real)"
-                        }
-                        override fun close() {
-                            closed = true
-                        }
-                    }
-                },
-                cancellation = ExecutionControl { stopped },
-            )
-        }
-
-        assertIs<CancellationException>(input.exceptionOrNull())
-        assertEquals(1, opens)
-        assertTrue(closed)
-    }
-
-    @Test
-    fun `interrupted admission should not drain an in memory tail`() {
-        var reads = 0
-        var stopped = false
-        var opens = 0
-
-        val input = runCatching {
-            SmtLib.parse(
-                {
-                    opens++
-                    object : CharSource {
-                        private var closed = false
-                        override fun close() {
-                            closed = true
-                        }
-                        override fun next(): String? {
-                            if (closed) return null
-                            reads++
-                            stopped = true
-                            return "(declare-const x Real)"
-                        }
-                    }
-                },
-                cancellation = ExecutionControl { stopped },
-            )
-        }
-
-        assertIs<CancellationException>(input.exceptionOrNull())
-        assertEquals(1, opens)
-        assertEquals(1, reads)
-    }
-
-    @Test
-    fun `work exhaustion during source capture should close once without publishing metadata`() {
-        var opens = 0
-        var closes = 0
-        var charged = 0L
-        val cancellation = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = charged >= 1
-            override val accounting: WorkMeter get() = WorkMeter { charged += it }
-        }
-
-        val input = runCatching {
-            SmtLib.parse(
-                {
-                    opens++
-                    val source = StringCharSource(
-                        "(declare-const x Real) (define-fun f ((y Real)) Real (* x y)) " +
-                            "(assert (let ((x 7)) (= (f (+ 1 1)) 14))) (check-sat)",
-                    )
-                    object : CharSource {
-                        override fun next(): String? = source.next()
-                        override fun close() {
-                            closes++
-                        }
-                    }
-                },
-                cancellation = cancellation,
-            )
-        }
-
-        assertIs<CancellationException>(input.exceptionOrNull())
-        assertEquals(1, opens)
-        assertEquals(1, closes)
-        assertEquals(1L, charged)
     }
 
     @Test
     fun `polynomial admission should retain the original commands when a factory cannot replay them`() {
         var opens = 0
 
-        val input = SmtLib.parse({
+        val document = SmtLib.parse({
             opens++
             StringCharSource(if (opens == 1) {
                 "(declare-const x Real) (assert (= (* x x) 2)) (check-sat)"
             } else "(assert false) (check-sat)")
         })
 
-        assertEquals(mapOf("x" to 0), input.realVarNames)
+        assertEquals(mapOf("x" to 0), document.admit().realVarNames)
+        assertEquals(mapOf("x" to 0), document.admit().realVarNames)
         assertEquals(1, opens)
     }
 
@@ -339,71 +209,105 @@ class SmtLibAdmissionLifecycleTest {
     }
 
     @Test
-    fun `an observed transient cancellation should not drain an in memory source`() {
+    fun `work exhaustion during deferred preparation should decline without reopening the stream`() {
         var opens = 0
-        var reads = 0
-        var observed = false
-        val cancellation = ExecutionControl {
-            (reads == 1 && !observed).also { if (it) observed = true }
-        }
-
-        val input = runCatching {
-            SmtLib.parse(
-                {
-                    opens++
-                    object : CharSource {
-                        private var closed = false
-                        override fun close() {
-                            closed = true
-                        }
-                        override fun next(): String? {
-                            if (closed) return null
-                            reads++
-                            check(reads == 1)
-                            return "(declare-const x Real)"
-                        }
-                    }
-                },
-                cancellation = cancellation,
-            )
-        }
-
-        assertIs<CancellationException>(input.exceptionOrNull())
+        var closes = 0
+        val document = SmtLib.parse({
+            opens++
+            val source = StringCharSource("(declare-const x Real) (assert (= (exp x) 1)) (check-sat)")
+            object : CharSource {
+                override fun next(): String? = source.next()
+                override fun close() {
+                    closes++
+                }
+            }
+        })
         assertEquals(1, opens)
-        assertEquals(1, reads)
+        assertEquals(1, closes)
+
+        var work = 0L
+        val control = ExecutionControl(Cancellation { work > 0L }, WorkMeter { work += it })
+        val declined = assertIs<DeferredSourceOutcome.Declined>(document.prepare(ProblemSettings(), control))
+
+        assertEquals(TerminationReason.Cancelled, declined.reason)
+        assertEquals(1, opens)
+        assertTrue(work > 0L)
+        assertIs<DeferredSourceOutcome.Ready>(document.prepare(ProblemSettings()))
     }
 
     @Test
-    fun `work exhaustion after source capture should withhold metadata without reopening`() {
-        var opens = 0
-        var closes = 0
-        var loweringWork = 0L
-        val cancellation = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = loweringWork > 0
-            override val accounting: WorkMeter get() = WorkMeter { if (closes != 0) loweringWork += it }
-        }
+    fun `wide bitvectors should parse without lowering and decline cleanly under preparation control`() {
+        val million = SmtLib.parse("(declare-const x (_ BitVec 1000000)) (assert (= x x)) (check-sat)")
+        var work = 0L
+        val stop = ExecutionControl(Cancellation { work >= 1000L }, WorkMeter { work += it })
+        val cancelled = assertIs<DeferredSourceOutcome.Declined>(million.prepare(ProblemSettings(), stop))
+        assertEquals(TerminationReason.Cancelled, cancelled.reason)
 
-        val input = runCatching {
-            SmtLib.parse(
-                {
-                    opens++
-                    val source = StringCharSource(
-                        "(declare-const x Real) (assert (= (exp x) 1)) (check-sat)",
-                    )
-                    object : CharSource {
-                        override fun next(): String? = source.next()
-                        override fun close() {
-                            closes++
-                        }
-                    }
-                },
-                cancellation = cancellation,
-            )
-        }
+        val unrepresentable = SmtLib.parse("(declare-const x (_ BitVec 10000000000)) (assert (= x x)) (check-sat)")
+        val declined = assertIs<DeferredSourceOutcome.Declined>(unrepresentable.prepare(ProblemSettings()))
+        assertEquals(TerminationReason.RepresentationDeclined, declined.reason)
+    }
 
-        assertIs<CancellationException>(input.exceptionOrNull())
-        assertEquals(1, opens)
-        assertEquals(1, closes)
-        assertTrue(loweringWork > 0)
+    @Test
+    fun `interrupted bitvector circuit lowering should leave the parsed document reusable`() {
+        val document = SmtLib.parse(
+            "(declare-const x (_ BitVec 16)) (declare-const y (_ BitVec 16)) " +
+                "(assert (= (bvmul x y) (_ bv6 16))) (check-sat)",
+        )
+        var work = 0L
+        val stop = ExecutionControl(Cancellation { work >= 50L }, WorkMeter { work += it })
+
+        val declined = assertIs<DeferredSourceOutcome.Declined>(document.prepare(ProblemSettings(), stop))
+        assertEquals(TerminationReason.Cancelled, declined.reason)
+
+        val ready = assertIs<DeferredSourceOutcome.Ready>(document.prepare(ProblemSettings()))
+        val problem = assertIs<SmtLibProblem>(ready.metadata)
+        assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(problem.model).solve())
+    }
+
+    @Test
+    fun `bound cancellation during factor lowering should stop bound inference without failing preparation`() {
+        val document = SmtLib.parse(
+            "(declare-const x Int) (assert (>= x 0)) (assert (<= x 10)) (assert (= x 5)) (check-sat)",
+        )
+
+        val ready = assertIs<DeferredSourceOutcome.Ready>(
+            document.prepare(
+                ProblemSettings(),
+                cancellation = ExecutionControl.Never,
+                boundCancellation = ExecutionControl { true },
+            ),
+        )
+        val problem = assertIs<SmtLibProblem>(ready.metadata)
+        assertTrue(problem.model.intBounds.isOpenLower(problem.intVarNames.getValue("x")))
+        assertTrue(problem.model.intBounds.isOpenUpper(problem.intVarNames.getValue("x")))
+
+        val invocation = SourceSetup.prepare(
+            SourceSetupRequest(SourceAttachment(document, ProblemSettings()), ExecutionOperation.SATISFY,
+                FiniteEngine.BACKTRACK),
+        )
+        assertIs<SourceProblemRoute.Finite>(invocation.route)
+        val sat = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(problem.model).solve())
+        assertEquals("5", sat.assignment.intValue(problem.intVarNames.getValue("x")))
+    }
+
+    @Test
+    fun `interrupted arithmetic reduction should decline cleanly and preserve document reuse`() {
+        val document = SmtLib.parse(
+            "(declare-const x Int) (declare-const y Int) " +
+                "(assert (= (* x y) 6)) (assert (= (div x y) 1)) (check-sat)",
+        )
+        var fullWork = 0L
+        assertIs<DeferredSourceOutcome.Ready>(
+            document.prepare(ProblemSettings(), ExecutionControl(Cancellation.Never, WorkMeter { fullWork += it })),
+        )
+        assertTrue(fullWork > 10L)
+
+        var spent = 0L
+        val limit = fullWork - 1L
+        val stop = ExecutionControl(Cancellation { spent >= limit }, WorkMeter { spent += it })
+        val declined = assertIs<DeferredSourceOutcome.Declined>(document.prepare(ProblemSettings(), stop))
+        assertEquals(TerminationReason.Cancelled, declined.reason)
+        assertIs<DeferredSourceOutcome.Ready>(document.prepare(ProblemSettings()))
     }
 }

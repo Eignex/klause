@@ -20,7 +20,7 @@ class SmtLibScopeTest {
     fun `a bounded integer source rejects a second objective`() {
         val source = "(declare-const x Int) (assert (<= 0 x 2)) (minimize x) (maximize x) (check-sat)"
 
-        val error = assertFailsWith<UnsupportedSmtException> { SmtLib.parse(source) }
+        val error = assertFailsWith<UnsupportedSmtException> { admitSmt(source) }
 
         assertContains(error.message.orEmpty(), "multiple active objectives are unsupported")
     }
@@ -32,7 +32,7 @@ class SmtLibScopeTest {
             "declare-datatypes" to "((D 0)) (((a)))",
         )) {
             val error = assertFailsWith<UnsupportedSmtException> {
-                SmtLib.parse("($command $arguments)")
+                admitSmt("($command $arguments)")
             }
 
             assertContains(error.message.orEmpty(), "unsupported command '$command'")
@@ -42,7 +42,7 @@ class SmtLibScopeTest {
     @Test
     fun `source declarations cannot use reserved solver names`() {
         for (name in listOf("@value", ".private", "|@quoted|", "|.quoted|")) {
-            assertFailsWith<UnsupportedSmtException> { SmtLib.parse("(declare-const $name Int)") }
+            assertFailsWith<UnsupportedSmtException> { admitSmt("(declare-const $name Int)") }
         }
     }
 
@@ -56,13 +56,13 @@ class SmtLibScopeTest {
             "(assert (let ((+ 1)) (= + 1)))",
         )
 
-        for (text in cases) assertFailsWith<UnsupportedSmtException> { SmtLib.parse(text) }
+        for (text in cases) assertFailsWith<UnsupportedSmtException> { admitSmt(text) }
     }
 
     @Test
     fun `single let bindings require a symbol and exactly one value`() {
         for (binding in listOf("x", "(x)", "(x true false)", "((x) true)", "(0 true)")) {
-            assertFailsWith<UnsupportedSmtException> { SmtLib.parse("(assert (let ($binding) true))") }
+            assertFailsWith<UnsupportedSmtException> { admitSmt("(assert (let ($binding) true))") }
         }
     }
 
@@ -89,7 +89,7 @@ class SmtLibScopeTest {
         for (logic in listOf("", "(set-logic QF_LIA)", "(set-logic QF_NRA)", "(set-logic ALL)")) {
             val source = "$logic (define-fun invalid ((n Int)) Bool (+ n 1)) (assert true)"
 
-            assertFailsWith<UnsupportedSmtException> { SmtLib.parse(source) }
+            assertFailsWith<UnsupportedSmtException> { admitSmt(source) }
         }
     }
 
@@ -98,13 +98,13 @@ class SmtLibScopeTest {
         val source = "(define-fun accepts ((n Int)) Bool true) " +
             "(define-fun invalid () Bool (accepts false)) (assert true)"
 
-        assertFailsWith<UnsupportedSmtException> { SmtLib.parse(source) }
+        assertFailsWith<UnsupportedSmtException> { admitSmt(source) }
     }
 
     @Test
     fun `nonlinear helper applications should preserve original finite source values`() {
         for (body in listOf("(* v v)", "(^ v 2)")) {
-            val source = SmtLib.parse("(set-logic QF_NIA) (declare-const n Int) " +
+            val source = admitSmt("(set-logic QF_NIA) (declare-const n Int) " +
                 "(define-fun square ((v Int)) Int $body) (assert (<= 1 n 2)) (assert (= (square n) 4))")
 
             val result = BacktrackSolver.source(source.model).solve()
@@ -116,7 +116,7 @@ class SmtLibScopeTest {
 
     @Test
     fun `unused helper declarations should retain unrelated native products`() {
-        val source = SmtLib.parse("(declare-const n Int) (define-fun identity ((v Int)) Int v) " +
+        val source = admitSmt("(declare-const n Int) (define-fun identity ((v Int)) Int v) " +
             "(assert (<= 1 n 2)) (assert (= (* n n) 4))")
 
         val result = BacktrackSolver.source(source.model).solve()
@@ -126,7 +126,7 @@ class SmtLibScopeTest {
 
     @Test
     fun `unrestricted integer declarations beside retained real products should reach shared setup`() {
-        val source = SmtLib.parse("(declare-const unused Int) (declare-const x Real) " +
+        val source = admitSmt("(declare-const unused Int) (declare-const x Real) " +
             "(assert (= x 1)) (assert (= (* x x) 1))")
         val invocation = SourceSetup.prepare(SourceSetupRequest(source.source,
             ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK))
@@ -140,7 +140,7 @@ class SmtLibScopeTest {
 
     @Test
     fun `declared signed integer symbols should retain their values in real contexts`() {
-        val source = SmtLib.parse("(declare-const -1 Int) (assert (= -1 2)) (assert (= (to_real -1) 2.0))")
+        val source = admitSmt("(declare-const -1 Int) (assert (= -1 2)) (assert (= (to_real -1) 2.0))")
 
         val result = BacktrackSolver.source(source.model).solve()
 
@@ -149,7 +149,7 @@ class SmtLibScopeTest {
 
     @Test
     fun `declared signed decimal symbols should retain their integer sorts in helper arguments`() {
-        val source = SmtLib.parse("(declare-const -1.5 Int) (define-fun accepts ((n Int)) Bool (= n 3)) " +
+        val source = admitSmt("(declare-const -1.5 Int) (define-fun accepts ((n Int)) Bool (= n 3)) " +
             "(assert (accepts -1.5))")
 
         val result = BacktrackSolver.source(source.model).solve()
@@ -160,7 +160,7 @@ class SmtLibScopeTest {
 
     @Test
     fun `quoted and bare signed symbol references should share their declared identity`() {
-        val source = SmtLib.parse("(declare-const |-1| Int) (assert (= -1 2)) (assert (= |-1| 2))")
+        val source = admitSmt("(declare-const |-1| Int) (assert (= -1 2)) (assert (= |-1| 2))")
 
         val result = BacktrackSolver.source(source.model).solve()
 
@@ -170,7 +170,7 @@ class SmtLibScopeTest {
 
     @Test
     fun `quoted numeral symbols should remain separate from numeral literals`() {
-        val source = SmtLib.parse("(declare-const |0| Int) (assert (= |0| 2)) (assert (= 0 0))")
+        val source = admitSmt("(declare-const |0| Int) (assert (= |0| 2)) (assert (= 0 0))")
 
         val result = BacktrackSolver.source(source.model).solve()
 
@@ -183,7 +183,7 @@ class SmtLibScopeTest {
         for (suffix in listOf("(assert false)", "(check-sat)", "(declare-const later Int)")) {
             val source = "(declare-const x Int) (assert (= x 1)) (check-sat) $suffix"
 
-            assertFailsWith<UnsupportedSmtException> { SmtLib.parse(source) }
+            assertFailsWith<UnsupportedSmtException> { admitSmt(source) }
         }
     }
 

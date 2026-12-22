@@ -4,8 +4,8 @@ import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.polynomial.RationalPolynomial
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.global.AllDifferent
-import com.eignex.klause.formats.smtlib.SmtLib
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
+import com.eignex.klause.formats.smtlib.admitSmt
 import com.eignex.klause.formats.smtlib.realSource
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
@@ -105,7 +105,7 @@ class PreparedSourcePlanAdmissionTest(private val engine: FiniteEngine) {
 
     @Test
     fun `admitted strategy should solve a nonlinear integer source`() {
-        val captured = SmtLib.parse("(declare-const n Int) (assert (= (* n n) 4))")
+        val captured = admitSmt("(declare-const n Int) (assert (= (* n n) 4))")
         val route = assertIs<SourceProblemRoute.NativeFormula>(captured.model.pipelineRoute())
         val request = assertIs<NativeSourceExecution.IntegerPolynomial>(route.execution).request
 

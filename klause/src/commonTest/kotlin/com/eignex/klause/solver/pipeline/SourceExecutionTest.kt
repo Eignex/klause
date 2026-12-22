@@ -12,7 +12,7 @@ import com.eignex.klause.formats.flatzinc.prepareSourceExecution
 import com.eignex.klause.formats.flatzinc.sourceAttachment
 import com.eignex.klause.formats.mps.Mps
 import com.eignex.klause.formats.mps.toLinearSourceProblem
-import com.eignex.klause.formats.smtlib.SmtLib
+import com.eignex.klause.formats.smtlib.admitSmt
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
@@ -235,7 +235,7 @@ class SourceExecutionTest {
         )
         for (engine in engines) {
             val invocation = SourceSetup.prepare(SourceSetupRequest(
-                SmtLib.parse(text).source, ExecutionOperation.SATISFY, engine,
+                admitSmt(text).source, ExecutionOperation.SATISFY, engine,
             ))
 
             val result = assertIs<SourceExecutionResult.Linear>(SourceSetup.execute(SourceExecutionRequest(
@@ -251,7 +251,7 @@ class SourceExecutionTest {
     @Test
     fun `open source execution should retain an exhausted preparation allowance`() {
         val invocation = SourceSetup.prepare(SourceSetupRequest(
-            SmtLib.parse("(declare-const x Real) (assert (> x 0))").source,
+            admitSmt("(declare-const x Real) (assert (> x 0))").source,
             ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK,
         ))
         val budget = PresolveBudget(3).apply { charge(3) }
@@ -277,7 +277,7 @@ class SourceExecutionTest {
             SourceExecutionKind.POLYNOMIAL to "(declare-const x Real) (assert (= (* x x) 2))",
             SourceExecutionKind.NONLINEAR_INTEGER to "(declare-const x Int) (assert (= (* x x) 2))",
             SourceExecutionKind.FUNCTIONS to "(declare-const x Real) (assert (= (sin x) 0))",
-        ).map { (kind, text) -> kind to SmtLib.parse(text).source } +
+        ).map { (kind, text) -> kind to admitSmt(text).source } +
             (SourceExecutionKind.LINEAR to SourceAttachment(
                 LinearSourceProblem(listOf(LinearSourceVariable("x", true)), emptyList()), ProblemSettings(),
             ))

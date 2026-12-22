@@ -31,7 +31,7 @@ class SmtLibBooleanDefinitionsTest {
     @Test
     fun `one comparison should not allocate a singleton Boolean wrapper`() {
         for (sort in listOf("Int", "Real")) {
-            val source = SmtLib.parse("(declare-const x $sort) (assert (not (<= x 0)))")
+            val source = admitSmt("(declare-const x $sort) (assert (not (<= x 0)))")
 
             assertEquals(1, source.model.numBoolVars)
         }
@@ -41,7 +41,7 @@ class SmtLibBooleanDefinitionsTest {
     fun `neutral and repeated operands should retain the source literal truth`() {
         for (expression in listOf("(and p true p)", "(or p false p)")) {
             for (truth in listOf(false, true)) {
-                val source = SmtLib.parse(
+                val source = admitSmt(
                     """
                         (declare-const p Bool)
                         (declare-const q Bool)
@@ -71,7 +71,7 @@ class SmtLibBooleanDefinitionsTest {
                 "(= false p)" to !truth,
             )
             for ((expression, expected) in expressions) {
-                val source = SmtLib.parse(
+                val source = admitSmt(
                     """
                         (declare-const p Bool)
                         (declare-const q Bool)

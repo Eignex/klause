@@ -13,7 +13,7 @@ class SmtLibEvalTest {
             "(define-fun value () Int value) (assert (= value 1))",
             "(define-fun value ((n Int)) Int (value n)) (assert (= (value 1) 1))",
         )) {
-            assertFailsWith<UnsupportedSmtException> { SmtLib.parse(source) }
+            assertFailsWith<UnsupportedSmtException> { admitSmt(source) }
         }
     }
 
@@ -22,13 +22,13 @@ class SmtLibEvalTest {
         for ((sort, argument) in listOf("Real" to "false", "Int" to "1.5", "Bool" to "1")) {
             val source = "(define-fun accepts ((p $sort)) Bool true) (assert (accepts $argument))"
 
-            assertFailsWith<UnsupportedSmtException> { SmtLib.parse(source) }
+            assertFailsWith<UnsupportedSmtException> { admitSmt(source) }
         }
     }
 
     @Test
     fun `real helper parameters should promote integer arguments before evaluating the body`() {
-        val source = SmtLib.parse(
+        val source = admitSmt(
             "(declare-const x Real) (define-fun half ((p Real)) Real (/ p 2.0)) " +
                 "(assert (= x (half 3))) (assert (= x 1.5))",
         )
@@ -40,7 +40,7 @@ class SmtLibEvalTest {
 
     @Test
     fun `helper arguments should use the caller while free names use declarations`() {
-        val source = SmtLib.parse(
+        val source = admitSmt(
             """
                 (declare-const x Int)
                 (define-fun f ((p Int)) Int (+ x p))
@@ -56,7 +56,7 @@ class SmtLibEvalTest {
 
     @Test
     fun `zero arity real helpers should exclude caller bindings`() {
-        val source = SmtLib.parse(
+        val source = admitSmt(
             """
                 (declare-const x Real)
                 (define-fun value () Real x)
@@ -76,7 +76,7 @@ class SmtLibEvalTest {
             "(define-fun value () Int 3) (assert (let ((value false)) (= value false)))",
             "(define-fun value () Bool true) (assert (let ((value 1.5)) (= value 1.5)))",
         )) {
-            val source = SmtLib.parse(text)
+            val source = admitSmt(text)
 
             val result = BacktrackSolver.source(source.model).solve()
 

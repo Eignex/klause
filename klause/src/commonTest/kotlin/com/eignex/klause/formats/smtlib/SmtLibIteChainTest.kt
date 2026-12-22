@@ -40,7 +40,7 @@ class SmtLibIteChainTest {
         """.trimIndent()
 
     private fun resultPerSelector(text: String): List<Long> {
-        val parsed = SmtLib.parse(text)
+        val parsed = admitSmt(text)
         val problem = parsed.model.bake()
         val s = parsed.intVarNames.getValue("s")
         val r = parsed.intVarNames.getValue("r")
@@ -54,7 +54,7 @@ class SmtLibIteChainTest {
         }
     }
 
-    private fun elementCount(text: String): Int = SmtLib.parse(text).model.factors.count { it is Element }
+    private fun elementCount(text: String): Int = admitSmt(text).model.factors.count { it is Element }
 
     @Test
     fun `fixed entry variables should be reused for zero and signed endpoint constants`() {
@@ -88,7 +88,7 @@ class SmtLibIteChainTest {
             (check-sat)
         """.trimIndent()
 
-        val parsed = SmtLib.parse(text)
+        val parsed = admitSmt(text)
         val selector = parsed.intVarNames.getValue("s")
         val selections = parsed.model.factors.filterIsInstance<Element>()
 

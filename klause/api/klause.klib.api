@@ -8964,6 +8964,15 @@ final class com.eignex.klause.formats.smtlib/SExprReader { // com.eignex.klause.
     final fun readCommandOrNull(): com.eignex.klause.formats.smtlib/SExpr? // com.eignex.klause.formats.smtlib/SExprReader.readCommandOrNull|readCommandOrNull(){}[0]
 }
 
+final class com.eignex.klause.formats.smtlib/SmtLibDocument : com.eignex.klause.solver.pipeline/DeferredSource { // com.eignex.klause.formats.smtlib/SmtLibDocument|null[0]
+    final val embeddedObjectiveSense // com.eignex.klause.formats.smtlib/SmtLibDocument.embeddedObjectiveSense|{}embeddedObjectiveSense[0]
+        final fun <get-embeddedObjectiveSense>(): com.eignex.klause.ir/ObjectiveSense? // com.eignex.klause.formats.smtlib/SmtLibDocument.embeddedObjectiveSense.<get-embeddedObjectiveSense>|<get-embeddedObjectiveSense>(){}[0]
+    final val semantics // com.eignex.klause.formats.smtlib/SmtLibDocument.semantics|{}semantics[0]
+        final fun <get-semantics>(): com.eignex.klause.ir/EffectiveSourceSemantics // com.eignex.klause.formats.smtlib/SmtLibDocument.semantics.<get-semantics>|<get-semantics>(){}[0]
+
+    final fun prepare(com.eignex.klause.ir/ProblemSettings, com.eignex.klause.util/ExecutionControl, com.eignex.klause.util/ExecutionControl): com.eignex.klause.solver.pipeline/DeferredSourceOutcome // com.eignex.klause.formats.smtlib/SmtLibDocument.prepare|prepare(com.eignex.klause.ir.ProblemSettings;com.eignex.klause.util.ExecutionControl;com.eignex.klause.util.ExecutionControl){}[0]
+}
+
 final class com.eignex.klause.formats.smtlib/SmtLibProblem : com.eignex.klause.ir/SourceSemanticsOwner { // com.eignex.klause.formats.smtlib/SmtLibProblem|null[0]
     constructor <init>(com.eignex.klause.solver.pipeline/SourceAttachment, com.eignex.klause.ir/LinearObjectiveSpec?, kotlin.collections/Map<kotlin/String, kotlin/Int> = ..., kotlin.collections/Map<kotlin/String, kotlin/Int> = ..., kotlin.collections/Map<kotlin/String, kotlin/Int> = ..., com.eignex.klause.ir/ObjectiveSense = ..., com.eignex.klause.ir/QuadraticObjectiveSpec? = ..., kotlin.collections/List<com.eignex.klause.formats.smtlib/SmtSourceBinding> = ..., com.eignex.klause.formats.smtlib/SmtSourceSnapshot? = ..., kotlin.collections/Map<kotlin/String, com.eignex.klause.formats.smtlib/SmtReconstruction> = ..., kotlin.collections/List<com.eignex.klause.formats.smtlib/SmtSourceCheck> = ..., kotlin.collections/Map<kotlin/String, kotlin/Int> = ..., kotlin.collections/Map<kotlin/String, kotlin/Int> = ..., kotlin.collections/Map<kotlin/String, kotlin/Int> = ...) // com.eignex.klause.formats.smtlib/SmtLibProblem.<init>|<init>(com.eignex.klause.solver.pipeline.SourceAttachment;com.eignex.klause.ir.LinearObjectiveSpec?;kotlin.collections.Map<kotlin.String,kotlin.Int>;kotlin.collections.Map<kotlin.String,kotlin.Int>;kotlin.collections.Map<kotlin.String,kotlin.Int>;com.eignex.klause.ir.ObjectiveSense;com.eignex.klause.ir.QuadraticObjectiveSpec?;kotlin.collections.List<com.eignex.klause.formats.smtlib.SmtSourceBinding>;com.eignex.klause.formats.smtlib.SmtSourceSnapshot?;kotlin.collections.Map<kotlin.String,com.eignex.klause.formats.smtlib.SmtReconstruction>;kotlin.collections.List<com.eignex.klause.formats.smtlib.SmtSourceCheck>;kotlin.collections.Map<kotlin.String,kotlin.Int>;kotlin.collections.Map<kotlin.String,kotlin.Int>;kotlin.collections.Map<kotlin.String,kotlin.Int>){}[0]
 
@@ -9060,7 +9069,7 @@ final class com.eignex.klause.formats.smtlib/SmtSessionResult { // com.eignex.kl
 }
 
 final class com.eignex.klause.formats.smtlib/SmtSessionSnapshot { // com.eignex.klause.formats.smtlib/SmtSessionSnapshot|null[0]
-    final fun parse(com.eignex.klause.ir/ProblemSettings = ..., com.eignex.klause.ir/SemanticOverrides = ...): com.eignex.klause.formats.smtlib/SmtLibProblem // com.eignex.klause.formats.smtlib/SmtSessionSnapshot.parse|parse(com.eignex.klause.ir.ProblemSettings;com.eignex.klause.ir.SemanticOverrides){}[0]
+    final fun parse(com.eignex.klause.ir/SemanticOverrides = ...): com.eignex.klause.formats.smtlib/SmtLibDocument // com.eignex.klause.formats.smtlib/SmtSessionSnapshot.parse|parse(com.eignex.klause.ir.SemanticOverrides){}[0]
 }
 
 final class com.eignex.klause.formats.smtlib/SmtSourceBinding { // com.eignex.klause.formats.smtlib/SmtSourceBinding|null[0]
@@ -19359,9 +19368,9 @@ final object com.eignex.klause.formats.opb/Opb { // com.eignex.klause.formats.op
 }
 
 final object com.eignex.klause.formats.smtlib/SmtLib { // com.eignex.klause.formats.smtlib/SmtLib|null[0]
-    final fun parse(com.eignex.util.io/CharSource, kotlin/Long = ..., kotlin/Long = ..., com.eignex.klause.ir/ProblemSettings = ..., com.eignex.klause.util/ExecutionControl = ..., com.eignex.klause.ir/SemanticOverrides = ...): com.eignex.klause.formats.smtlib/SmtLibProblem // com.eignex.klause.formats.smtlib/SmtLib.parse|parse(com.eignex.util.io.CharSource;kotlin.Long;kotlin.Long;com.eignex.klause.ir.ProblemSettings;com.eignex.klause.util.ExecutionControl;com.eignex.klause.ir.SemanticOverrides){}[0]
-    final fun parse(kotlin/Function0<com.eignex.util.io/CharSource>, kotlin/Long = ..., kotlin/Long = ..., com.eignex.klause.ir/ProblemSettings = ..., com.eignex.klause.util/ExecutionControl = ..., com.eignex.klause.ir/SemanticOverrides = ...): com.eignex.klause.formats.smtlib/SmtLibProblem // com.eignex.klause.formats.smtlib/SmtLib.parse|parse(kotlin.Function0<com.eignex.util.io.CharSource>;kotlin.Long;kotlin.Long;com.eignex.klause.ir.ProblemSettings;com.eignex.klause.util.ExecutionControl;com.eignex.klause.ir.SemanticOverrides){}[0]
-    final fun parse(kotlin/String, kotlin/Long = ..., kotlin/Long = ..., com.eignex.klause.ir/ProblemSettings = ..., com.eignex.klause.util/ExecutionControl = ..., com.eignex.klause.ir/SemanticOverrides = ...): com.eignex.klause.formats.smtlib/SmtLibProblem // com.eignex.klause.formats.smtlib/SmtLib.parse|parse(kotlin.String;kotlin.Long;kotlin.Long;com.eignex.klause.ir.ProblemSettings;com.eignex.klause.util.ExecutionControl;com.eignex.klause.ir.SemanticOverrides){}[0]
+    final fun parse(com.eignex.util.io/CharSource, kotlin/Long = ..., kotlin/Long = ..., com.eignex.klause.ir/SemanticOverrides = ...): com.eignex.klause.formats.smtlib/SmtLibDocument // com.eignex.klause.formats.smtlib/SmtLib.parse|parse(com.eignex.util.io.CharSource;kotlin.Long;kotlin.Long;com.eignex.klause.ir.SemanticOverrides){}[0]
+    final fun parse(kotlin/Function0<com.eignex.util.io/CharSource>, kotlin/Long = ..., kotlin/Long = ..., com.eignex.klause.ir/SemanticOverrides = ...): com.eignex.klause.formats.smtlib/SmtLibDocument // com.eignex.klause.formats.smtlib/SmtLib.parse|parse(kotlin.Function0<com.eignex.util.io.CharSource>;kotlin.Long;kotlin.Long;com.eignex.klause.ir.SemanticOverrides){}[0]
+    final fun parse(kotlin/String, kotlin/Long = ..., kotlin/Long = ..., com.eignex.klause.ir/SemanticOverrides = ...): com.eignex.klause.formats.smtlib/SmtLibDocument // com.eignex.klause.formats.smtlib/SmtLib.parse|parse(kotlin.String;kotlin.Long;kotlin.Long;com.eignex.klause.ir.SemanticOverrides){}[0]
 }
 
 final object com.eignex.klause.formats.xcsp3/Xcsp3 { // com.eignex.klause.formats.xcsp3/Xcsp3|null[0]

@@ -1,7 +1,7 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.factor.global.AllDifferent
-import com.eignex.klause.formats.smtlib.SmtLib
+import com.eignex.klause.formats.smtlib.admitSmt
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.TranscendentalProblem
@@ -29,7 +29,7 @@ class TranscendentalOptimizationTest {
             SourceSetup.execute(SourceExecutionRequest(finiteInvocation(), params))
         }
 
-        private fun objectiveSource(declarations: String = "") = assertIs<TranscendentalProblem>(SmtLib.parse(
+        private fun objectiveSource(declarations: String = "") = assertIs<TranscendentalProblem>(admitSmt(
             "$declarations (declare-const x Real) (assert (>= (exp x) 2)) (minimize x) (check-sat)",
         ).source.originalSource)
 
@@ -126,7 +126,7 @@ class TranscendentalOptimizationTest {
 
     @Test
     fun `a refuted strict improvement proves an attained optimum in source units`() {
-        val source = assertIs<TranscendentalProblem>(SmtLib.parse("(declare-const x Real) " +
+        val source = assertIs<TranscendentalProblem>(admitSmt("(declare-const x Real) " +
             "(assert (= (exp x) (exp 1))) (maximize (+ (* 2 x) 3)) (check-sat)").source.originalSource)
 
         val execution = OpenTheoryPipeline.optimize(source.pipelineRequest())
@@ -152,7 +152,7 @@ class TranscendentalOptimizationTest {
             (maximize a)
             (check-sat)
         """.trimIndent()
-        val source = assertIs<TranscendentalProblem>(SmtLib.parse(input).source.originalSource)
+        val source = assertIs<TranscendentalProblem>(admitSmt(input).source.originalSource)
 
         val execution = OpenTheoryPipeline.optimize(source.pipelineRequest()).result
 
@@ -164,7 +164,7 @@ class TranscendentalOptimizationTest {
 
     @Test
     fun `a failed source validation withholds the candidate and keeps the accepted point`() {
-        val parsed = SmtLib.parse("(declare-const x Real) (assert (>= (exp x) 2)) (minimize x) (check-sat)")
+        val parsed = admitSmt("(declare-const x Real) (assert (>= (exp x) 2)) (minimize x) (check-sat)")
         var checked = 0
         val attachment = parsed.source.withWitnessValidator { _, _ ->
             if (++checked == 1) SourceEvidenceCheck.Checked else SourceEvidenceCheck.Unavailable("test decline")
