@@ -1,0 +1,35 @@
+name: Set up Klause build
+description: Prepare the JDK, Gradle, Maven Central mirror and Kotlin/Native cache for build jobs.
+inputs:
+  cache-encryption-key:
+    description: Gradle configuration cache encryption key
+    required: false
+runs:
+  using: composite
+  steps:
+    - name: Set up JDK
+      uses: actions/setup-java@v6
+      with:
+        distribution: temurin
+        java-version: 25
+
+    # Build jobs persist dependency and encrypted configuration caches on main only.
+    - name: Set up Gradle
+      uses: gradle/actions/setup-gradle@v6
+      with:
+        cache-read-only: ${{ github.event_name != 'push' || github.ref != 'refs/heads/main' }}
+        gradle-home-cache-strict-match: true
+        cache-encryption-key: ${{ inputs.cache-encryption-key }}
+
+    - name: Configure Maven Central mirror
+      shell: bash
+      run: |
+        mkdir -p "${GRADLE_USER_HOME:-$HOME/.gradle}/init.d"
+        cp .github/scripts/maven-central-mirror.init.gradle.kts "${GRADLE_USER_HOME:-$HOME/.gradle}/init.d/"
+
+    - name: Cache Kotlin/Native toolchain
+      uses: actions/cache@v6
+      with:
+        path: ~/.konan
+        key: ${{ runner.os }}-${{ runner.arch }}-konan-${{ hashFiles('**/*.gradle.kts', '**/gradle.properties', '**/gradle-wrapper.properties', '**/*.versions.toml') }}
+        restore-keys: ${{ runner.os }}-${{ runner.arch }}-konan-

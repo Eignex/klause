@@ -137,21 +137,6 @@ val generateEmbeddedMznLib = tasks.register("generateEmbeddedMznLib") {
 }
 
 kotlin {
-    jvm()
-    // Windows uses the JVM distribution, since MinGW would need its own filesystem actuals.
-    // Linux x64 plus the current host native target are always enabled; full matrix is opt-in via -Ptargets.full.
-    val fullTargets = providers.gradleProperty("targets.full").isPresent
-    val hostTarget = org.jetbrains.kotlin.konan.target.HostManager.hostOrNull
-    if (fullTargets || hostTarget != null) {
-        linuxX64()
-    }
-    if (fullTargets || hostTarget == org.jetbrains.kotlin.konan.target.KonanTarget.LINUX_ARM64) {
-        linuxArm64()
-    }
-    if (fullTargets || hostTarget == org.jetbrains.kotlin.konan.target.KonanTarget.MACOS_ARM64) {
-        macosArm64()
-    }
-
     sourceSets {
         commonMain {
             kotlin.srcDir(generateEmbeddedMznLib)

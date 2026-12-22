@@ -1,8 +1,27 @@
+import org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension
+import org.jetbrains.kotlin.konan.target.HostManager
+import org.jetbrains.kotlin.konan.target.KonanTarget
+
 plugins {
     // Loaded once in the root classloader: the Kotlin/Native bundle build service cannot span per-project
     // classloaders. kbuild supplies the Kotlin and serialization plugin versions.
     id("com.eignex.kmp") apply false
     kotlin("plugin.serialization") apply false
+}
+
+// The library and CLI ship the same targets. Local builds include Linux x64 and the supported host,
+// while releases opt into every compute target with -Ptargets.full.
+configure(listOf(project(":klause"), project(":klause-cli"))) {
+    pluginManager.withPlugin("org.jetbrains.kotlin.multiplatform") {
+        val full = providers.gradleProperty("targets.full").isPresent
+        val host = HostManager.hostOrNull
+        extensions.configure<KotlinMultiplatformExtension> {
+            jvm()
+            if (full || host != null) linuxX64()
+            if (full || host == KonanTarget.LINUX_ARM64) linuxArm64()
+            if (full || host == KonanTarget.MACOS_ARM64) macosArm64()
+        }
+    }
 }
 
 val skemaPins = listOf("skema", "skema-jvm", "skema-linuxx64", "skema-linuxarm64", "skema-macosarm64")
