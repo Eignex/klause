@@ -26,6 +26,9 @@ internal fun initLinearSum(state: LocalSearchState, factorId: Int, coeffs: LongA
     state.longPayload[factorId] = sum
 }
 
+// Keep a small occupancy table across alternating dense and sparse domains.
+private const val HOLE_REASON_CITATION_FLOOR = 32
+
 // For propagators that prune interior values. Cites bounds tighter than the root and `[v == value]` for every
 // excluded root value, so the reason describes the filtered domains exactly rather than only their bounds. When
 // any variable sits above the root, only those are cited. Null when nothing is tighter than the root.
@@ -38,8 +41,9 @@ internal fun collectHoleAndBoundAntecedents(
     // Atom creation may build another explanation before this one is complete.
     val scratch = state.holeReasonScratch ?: ReasonScratch()
     state.holeReasonScratch = null
-    val seen = scratch.resetSeen(vars.size)
     val out = scratch.literals
+    // A single variable can cite many holes. Use the previous distinct count before clearing it.
+    val seen = scratch.resetSeen(maxOf(HOLE_REASON_CITATION_FLOOR, vars.size, out.size))
     out.clear()
     if (includeExtraLit) {
         out.add(extraLit)
