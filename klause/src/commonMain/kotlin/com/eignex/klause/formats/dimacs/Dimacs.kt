@@ -76,7 +76,9 @@ object Dimacs {
                     }
                     numVars = dimacsInt(parts[2], "`p cnf` variable count")
                     declaredClauses = dimacsInt(parts[3], "`p cnf` clause count")
-                    dimacsRequire(numVars >= 0) { "DIMACS `p cnf` variable count must be non-negative" }
+                    dimacsRequire(numVars in 0..Lit.MAX_BOOL_VARS) {
+                        "DIMACS `p cnf` variable count must be in [0, ${Lit.MAX_BOOL_VARS}]: $numVars"
+                    }
                     dimacsRequire(declaredClauses >= 0) { "DIMACS `p cnf` clause count must be non-negative" }
                     section = Section.BODY
                     continue
@@ -106,6 +108,9 @@ object Dimacs {
                     parsedClauses++
                     current = null
                 } else {
+                    dimacsRequire(lit != Int.MIN_VALUE) {
+                        "DIMACS literal index exceeds the supported 32-bit range: '$token'"
+                    }
                     val v = abs(lit) - 1
                     dimacsRequire(v in 0 until numVars) {
                         "Literal $lit out of range [1, $numVars]"
@@ -178,7 +183,9 @@ object Dimacs {
                         }
                         numVars = dimacsInt(parts[2], "`p wcnf` variable count")
                         declaredClauses = dimacsInt(parts[3], "`p wcnf` clause count")
-                        dimacsRequire(numVars >= 0) { "DIMACS `p wcnf` variable count must be non-negative" }
+                        dimacsRequire(numVars in 0..Lit.MAX_BOOL_VARS) {
+                            "DIMACS `p wcnf` variable count must be in [0, ${Lit.MAX_BOOL_VARS}]: $numVars"
+                        }
                         dimacsRequire(declaredClauses >= 0) { "DIMACS `p wcnf` clause count must be non-negative" }
                         if (parts.size >= 5) {
                             top = parts[4].toLongOrNull() ?: dimacsError(
@@ -238,8 +245,11 @@ object Dimacs {
                 // Headerless files grow the variable count to fit; a header bounds it, as in CNF.
                 if (hasOldHeader) {
                     dimacsRequire(v in 0 until numVars) { "Literal $lit out of range [1, $numVars]" }
-                } else if (v + 1 > numVars) {
-                    numVars = v + 1
+                } else {
+                    dimacsRequire(v <= Lit.MAX_VARIABLE) {
+                        "wcnf literal index exceeds the supported literal range: '$tok'"
+                    }
+                    if (v + 1 > numVars) numVars = v + 1
                 }
                 lits.add(Lit.make(v, positive = lit > 0))
             }

@@ -3,7 +3,7 @@ package com.eignex.klause.presolve
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Term
-import com.eignex.util.arrays.argsortByIntKey
+import com.eignex.util.arrays.argsortBy
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
@@ -316,12 +316,6 @@ internal sealed class MatrixRow(
             Term.isBool(ref) -> Lit.variable(Term.lit(ref)).toLong()
             Term.isInt(ref) -> (1L shl 32) or Term.intVar(ref).toLong()
             else -> (2L shl 32) or Term.realVar(ref).toLong()
-        }
-
-        private fun orderRankInt(ref: Int): Int = when {
-            Term.isBool(ref) -> Lit.variable(Term.lit(ref))
-            Term.isInt(ref) -> (1 shl 29) or Term.intVar(ref)
-            else -> (2 shl 29) or Term.realVar(ref)
         }
 
         fun ofLong(
@@ -670,7 +664,9 @@ internal sealed class MatrixRow(
                     break
                 }
             }
-            return if (sorted) null else argsortByIntKey(refs.size) { orderRankInt(refs[it]) }
+            return if (sorted) null else argsortBy(refs.size) { a, b ->
+                canonicalOrderKey(refs[a]).compareTo(canonicalOrderKey(refs[b]))
+            }
         }
     }
 }

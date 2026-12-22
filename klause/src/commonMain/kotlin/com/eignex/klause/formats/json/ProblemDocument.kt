@@ -19,8 +19,8 @@ import com.eignex.skema.serialization.JsonNodeCatalog
 import com.eignex.skema.serialization.jsonNode
 import kotlinx.serialization.Serializable
 
-// Variables are their column ids; a Boolean literal is the Lit code `2·variable + negated` and a mixed
-// coordinate is the Term code. Every optional field defaults to the IR default it stands for.
+// Variables are their column ids and a Boolean literal is the Lit code `2·variable + negated`.
+// Every optional field defaults to the IR default it stands for.
 @Serializable
 internal class ProblemDocument<F>(
     val bools: Int = 0,

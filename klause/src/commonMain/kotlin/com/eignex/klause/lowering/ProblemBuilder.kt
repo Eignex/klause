@@ -4,6 +4,7 @@ import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.defaultIrSemantics
@@ -35,13 +36,16 @@ internal class ProblemBuilder(
     override fun newBool(): Int = newBool(name = null)
 
     fun newBool(name: String?): Int {
+        check(nextBool <= Lit.MAX_VARIABLE) { "Boolean variable count exceeds supported literal range" }
         val id = nextBool++
         if (name != null) bindBoolName(name, id)
         return id
     }
 
     fun reserveBoolVars(count: Int) {
-        require(count >= nextBool) { "cannot reserve $count Boolean variables after allocating $nextBool" }
+        require(count in nextBool..Lit.MAX_BOOL_VARS) {
+            "cannot reserve $count Boolean variables after allocating $nextBool"
+        }
         nextBool = count
     }
 

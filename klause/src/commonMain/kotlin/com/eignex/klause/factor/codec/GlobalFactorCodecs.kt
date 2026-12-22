@@ -14,19 +14,25 @@ import com.eignex.klause.factor.global.Sort
 import com.eignex.klause.factor.global.SymmetricAllDifferent
 import com.eignex.klause.factor.global.ValuePrecede
 import com.eignex.klause.ir.LinearRow
+import com.eignex.klause.ir.Term
+import com.eignex.util.arrays.emptyIntArray
+import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BigFraction
 import kotlinx.serialization.Serializable
 
 // `presents` are the optional-presence literals of an optional global, aligned with its operands.
 
-// Exact affine operand over `Term` codes.
+// Exact affine operand over typed column/literal lists (with legacy `terms` decoding).
 @Serializable
 internal class AllDifferentOperandPayload(
-    val terms: IntArray,
+    val boolLits: IntArray? = null,
+    val vars: IntArray? = null,
+    val realVars: IntArray? = null,
+    val terms: IntArray? = null,
     val coefficients: List<
         @Serializable(with = BigFractionSerializer::class)
         BigFraction,
-        >,
+        > = emptyList(),
     @Serializable(with = BigFractionSerializer::class) val constant: BigFraction = BigFraction.ZERO,
 )
 
@@ -120,12 +126,83 @@ private fun IntArray.orNullIfEmpty(): IntArray? = takeIf { it.isNotEmpty() }
 
 private fun LongArray.orNullIfEmpty(): LongArray? = takeIf { it.isNotEmpty() }
 
+private fun AllDifferent.Operand.toPayload(): AllDifferentOperandPayload {
+    val references = this.references
+    val weights = this.coefficients
+    val boolLits = IntArrayList()
+    val intVars = IntArrayList()
+    val realVars = IntArrayList()
+    val boolCoeffs = ArrayList<BigFraction>()
+    val intCoeffs = ArrayList<BigFraction>()
+    val realCoeffs = ArrayList<BigFraction>()
+    for (index in references.indices) {
+        val reference = references[index]
+        val coefficient = weights[index]
+        when {
+            Term.isBool(reference) -> {
+                boolLits.add(Term.lit(reference))
+                boolCoeffs += coefficient
+            }
+
+            Term.isInt(reference) -> {
+                intVars.add(Term.intVar(reference))
+                intCoeffs += coefficient
+            }
+
+            else -> {
+                realVars.add(Term.realVar(reference))
+                realCoeffs += coefficient
+            }
+        }
+    }
+    return AllDifferentOperandPayload(
+        boolLits = boolLits.toIntArray().orNullIfEmpty(),
+        vars = intVars.toIntArray().orNullIfEmpty(),
+        realVars = realVars.toIntArray().orNullIfEmpty(),
+        coefficients = boolCoeffs + intCoeffs + realCoeffs,
+        constant = constant,
+    )
+}
+
+private fun AllDifferentOperandPayload.toOperand(): AllDifferent.Operand {
+    val legacy = terms
+    if (legacy != null) {
+        require(boolLits == null && vars == null && realVars == null) {
+            "operand cannot combine legacy terms with typed coordinates"
+        }
+        require(legacy.size == coefficients.size) { "terms and coefficients must align" }
+        val decoded = IntArray(legacy.size) { index ->
+            val code = legacy[index]
+            val tag = code and 3
+            require(code >= 0 && tag != 3) { "invalid legacy term code $code" }
+            val payload = code ushr 2
+            when (tag) {
+                0 -> Term.ofIntVar(payload)
+                1 -> Term.ofLit(payload)
+                else -> Term.ofRealVar(payload)
+            }
+        }
+        return AllDifferent.Operand(decoded, coefficients, constant)
+    }
+    val bLits = boolLits ?: emptyIntArray()
+    val iVars = vars ?: emptyIntArray()
+    val rVars = realVars ?: emptyIntArray()
+    val total = bLits.size + iVars.size + rVars.size
+    require(total == coefficients.size) { "terms and coefficients must align" }
+    val references = IntArray(total) { index ->
+        when {
+            index < bLits.size -> Term.ofLit(bLits[index])
+            index < bLits.size + iVars.size -> Term.ofIntVar(iVars[index - bLits.size])
+            else -> Term.ofRealVar(rVars[index - bLits.size - iVars.size])
+        }
+    }
+    return AllDifferent.Operand(references, coefficients, constant)
+}
+
 private fun AllDifferent.payload(): AllDifferentPayload = if (isAffine) {
     AllDifferentPayload(
         affine = true,
-        operands = operands.map {
-            AllDifferentOperandPayload(it.references, it.coefficients, it.constant)
-        }.ifEmpty { null },
+        operands = operands.map { it.toPayload() }.ifEmpty { null },
         activator = activator.takeUnless { it == LinearRow.ALWAYS },
     )
 } else {
@@ -135,10 +212,7 @@ private fun AllDifferent.payload(): AllDifferentPayload = if (isAffine) {
 private fun AllDifferentPayload.toAllDifferent(): AllDifferent = if (affine) {
     require(vars == null && presents == null && except == null && !boundsConsistent)
     AllDifferent(
-        (operands ?: emptyList()).map { operand ->
-            require(operand.terms.size == operand.coefficients.size) { "terms and coefficients must align" }
-            AllDifferent.Operand(operand.terms, operand.coefficients, operand.constant)
-        },
+        (operands ?: emptyList()).map { it.toOperand() },
         activator ?: LinearRow.ALWAYS,
     )
 } else {

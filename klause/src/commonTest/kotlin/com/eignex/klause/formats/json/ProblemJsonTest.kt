@@ -8,6 +8,7 @@ import com.eignex.klause.factor.codec.MissingFactorCodecException
 import com.eignex.klause.factor.codec.factorCodec
 import com.eignex.klause.factor.codec.factorCodecSamples
 import com.eignex.klause.factor.codec.sampleWide
+import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.ir.BoundOverride
 import com.eignex.klause.ir.BoundsOverride
 import com.eignex.klause.ir.DomainStorageSettings
@@ -30,6 +31,7 @@ import com.eignex.klause.ir.SourceMagnitudes
 import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.ir.StructuralKey
+import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.UndeclaredIntegerBounds
 import com.eignex.klause.ir.UndeclaredRealBounds
 import com.eignex.klause.ir.VarList
@@ -38,6 +40,7 @@ import com.eignex.klause.ir.intdomain.intDomainFromRuns
 import com.eignex.util.collections.Bits
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.numbers.BIG_ONE
+import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
@@ -343,14 +346,17 @@ class ProblemJsonTest {
             factorDocument(
                 """{"linear": {"vars": [0], "coefficients": [1], "op": "LE", "bound": 2, "activatorLit": -1}}""",
             ) to "$.factors[0].linear:",
+            """{"bools": 2147483647}""" to "$.bools:",
             """{"reals": [{}], "factors": [{"linear": {"vars": [], "realVars": [1073741824], """ +
                 """"coefficients": [1], "op": "LE", "bound": 1}}]}""" to "$.factors[0].linear:",
-            """{"reals": [{}], "factors": [{"linear": {"vars": [], "realVars": [536870912], """ +
+            """{"reals": [{}], "factors": [{"linear": {"vars": [], "realVars": [1073741824], """ +
                 """"coefficients": [1], "lower": "0"}}]}""" to "$.factors[0].linear:",
             """{"ints": [{}], "reals": [{}], "factors": [{"linear": {"vars": [1073741824], """ +
                 """"realVars": [0], "coefficients": [1, 1], "op": "LE", "bound": 1}}]}""" to "$.factors[0].linear:",
-            """{"bools": 1, "factors": [{"linear": {"vars": [], "boolLits": [1073741824], """ +
+            """{"bools": 1, "factors": [{"linear": {"vars": [], "boolLits": [-1], """ +
                 """"coefficients": [1], "op": "LE", "bound": 1}}]}""" to "$.factors[0].linear:",
+            """{"bools": 1, "factors": [{"linear": {"vars": [], "boolLits": [1073741824], """ +
+                """"coefficients": [1], "op": "LE", "bound": 1}}]}""" to "$:",
             """{"factors": [{"table": {"vars": [], "tuples": []}}]}""" to "$.factors[0].table:",
             """{"factors": [{"table": {"vars": [], "tuples": [[]]}}]}""" to "$.factors[0].table:",
             factorDocument("""{"divMod": {"dividend": 0, "quotient": 0, "remainder": 0, "constantDivisor": "x"}}""") to
@@ -370,6 +376,34 @@ class ProblemJsonTest {
         val keys = FactorCodecs.builtin.codecs.map { it.key } + "parity"
         assertEquals(emptyList(), keys.filterNot { "\"$it\"" in schema })
         assertTrue("\$defs" in Json.parseToJsonElement(schema).jsonObject)
+    }
+
+    @Test
+    fun `decoding legacy affine AllDifferent terms should preserve Boolean variable identity`() {
+        val legacyDocument =
+            """{"bools": 3, "factors": [{"allDifferent": {"affine": true, """ +
+                """"operands": [{"terms": [9], "coefficients": ["1"]}, {"terms": [], "coefficients": []}]}}]}"""
+
+        val decoded = json.decodeFromString(legacyDocument)
+
+        val factor = decoded.factors.single() as AllDifferent
+        val ref = factor.operands.first().references.single()
+        assertEquals(Lit.make(1, true), Term.lit(ref))
+    }
+
+    @Test
+    fun `affine AllDifferent should round trip high Boolean variable ids`() {
+        val factor = AllDifferent(listOf(
+            AllDifferent.Operand(intArrayOf(Term.ofLit(Lit.make(536_870_912, true))), listOf(BigFraction.ONE)),
+            AllDifferent.Operand(intArrayOf(), emptyList(), BigFraction.ZERO),
+        ))
+        val problem = Problem.of(numBoolVars = 536_870_913, numIntVars = 0, intDomains = emptyArray(),
+            factors = arrayOf(factor))
+
+        val decoded = roundTrip(problem)
+
+        val roundTripped = decoded.factors.single() as AllDifferent
+        assertEquals(Lit.make(536_870_912, true), Term.lit(roundTripped.operands.first().references.single()))
     }
 }
 

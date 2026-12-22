@@ -472,13 +472,17 @@ internal object LinearSubSumAggregation {
             val coeff: Long
             val isFillIn: Boolean
             when {
-                j >= equality.size || (i < target.size && target.refs[i] < equality.refs[j]) -> {
+                j >= equality.size || (
+                    i < target.size &&
+                        MatrixRow.canonicalOrderKey(target.refs[i]) < MatrixRow.canonicalOrderKey(equality.refs[j])
+                    ) -> {
                     ref = target.refs[i]
                     coeff = mulExact(scale, target.coeffs[i])
                     isFillIn = false
                     i++
                 }
-                i >= target.size || equality.refs[j] < target.refs[i] -> {
+                i >= target.size ||
+                    MatrixRow.canonicalOrderKey(equality.refs[j]) < MatrixRow.canonicalOrderKey(target.refs[i]) -> {
                     ref = equality.refs[j]
                     coeff = subExact(0L, mulExact(multiplier, equality.coeffs[j]))
                     isFillIn = true

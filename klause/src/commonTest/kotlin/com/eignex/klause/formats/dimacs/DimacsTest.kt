@@ -1,7 +1,10 @@
 package com.eignex.klause.formats.dimacs
 
 import com.eignex.klause.config.KlauseConfig
+import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.WeightedClauseSource
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.PropagationResult
@@ -333,5 +336,34 @@ class DimacsTest {
         fun shape(source: CharSource) = Dimacs.parse(source)
             .let { Triple(it.numBoolVars, it.clauses.size, it.triviallyUnsat) }
         assertEquals(shape(StringCharSource(text)), shape(perCharSource(text)))
+    }
+
+    @Test
+    fun `high Boolean variable ids should survive Clause linear row projection`() {
+        val problem = prepareCnf("p cnf 536870913 1\n536870913 0\n")
+        val clause = assertIs<Clause>(problem.factors.single())
+
+        val ref = clause.ref(0)
+        assertTrue(Term.isBool(ref))
+        assertEquals(Lit.make(536_870_912, true), Term.lit(ref))
+    }
+
+    @Test
+    fun `cnf and wcnf should reject variable counts above the literal range`() {
+        val overflow = (Int.MAX_VALUE ushr 1) + 2
+        assertFailsWith<DimacsFormatException> { Dimacs.parse("p cnf $overflow 0\n") }
+        assertFailsWith<DimacsFormatException> { Dimacs.parse("p cnf ${Int.MAX_VALUE} 1\n0\n") }
+        assertFailsWith<DimacsFormatException> { Dimacs.parseWcnf("p wcnf $overflow 0 10\n") }
+        assertFailsWith<DimacsFormatException> { Dimacs.parseWcnf("1 $overflow 0\n") }
+    }
+
+    @Test
+    fun `an empty clause at the maximum variable count should refute without overflow`() {
+        val maxVars = (Int.MAX_VALUE ushr 1) + 1
+        val doc = Dimacs.parse("p cnf $maxVars 1\n0\n")
+
+        val outcome = doc.prepare(KlauseConfig.current.problemSettings())
+
+        assertIs<DeferredSourceOutcome.Refuted>(outcome)
     }
 }

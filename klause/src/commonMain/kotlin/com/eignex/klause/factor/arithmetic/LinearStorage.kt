@@ -23,7 +23,7 @@ import com.eignex.klause.ir.constsOf
 import com.eignex.klause.ir.singleBound
 import com.eignex.klause.ir.singleRelation
 import com.eignex.klause.ir.singleStrict
-import com.eignex.util.arrays.argsortByIntKey
+import com.eignex.util.arrays.argsortBy
 import com.eignex.util.arrays.emptyDoubleArray
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.numbers.BIG_ONE
@@ -696,10 +696,10 @@ private class NormalizedTerms(
     val denominator: BigInt,
 )
 
-private fun termCanonicalRank(ref: Int): Int = when {
-    Term.isBool(ref) -> Lit.variable(Term.lit(ref))
-    Term.isInt(ref) -> (1 shl 29) or Term.intVar(ref)
-    else -> (2 shl 29) or Term.realVar(ref)
+private fun termCanonicalRank(ref: Int): Long = when {
+    Term.isBool(ref) -> Lit.variable(Term.lit(ref)).toLong()
+    Term.isInt(ref) -> (1L shl 32) or Term.intVar(ref).toLong()
+    else -> (2L shl 32) or Term.realVar(ref).toLong()
 }
 
 private fun normalizeExactTerms(refs: IntArray, coefficients: List<BigFraction>): NormalizedTerms {
@@ -709,7 +709,6 @@ private fun normalizeExactTerms(refs: IntArray, coefficients: List<BigFraction>)
     val rawCoeffs = ArrayList<BigFraction>(n)
     for (k in 0 until n) {
         val ref = refs[k]
-        require(ref >= 0 && (Term.isBool(ref) || Term.isInt(ref) || Term.isReal(ref))) { "invalid term ref" }
         val c = coefficients[k]
         if (Term.isBool(ref) && !Lit.isPositive(Term.lit(ref))) {
             canonical[k] = Term.ofLit(Lit.make(Lit.variable(Term.lit(ref)), true))
@@ -725,7 +724,9 @@ private fun normalizeExactTerms(refs: IntArray, coefficients: List<BigFraction>)
         termCanonicalRank(canonical[firstInversion - 1]) <= termCanonicalRank(canonical[firstInversion])) {
         firstInversion++
     }
-    val order = if (firstInversion < n) argsortByIntKey(n) { termCanonicalRank(canonical[it]) } else null
+    val order = if (firstInversion < n) {
+        argsortBy(n) { a, b -> termCanonicalRank(canonical[a]).compareTo(termCanonicalRank(canonical[b])) }
+    } else null
     val boolOut = IntArray(n)
     val intOut = IntArray(n)
     val realOut = IntArray(n)
