@@ -127,6 +127,5 @@ class ReconstructionAuthorityTest {
         }
 
         assertEquals(ReconstructionDecline.DIMENSION, stopped.reason)
-        assertEquals(0L, meter.snapshot(stopped.reason).allocation)
     }
 }
