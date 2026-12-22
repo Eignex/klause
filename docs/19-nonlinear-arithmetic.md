@@ -560,8 +560,10 @@ The decision procedure has four stages:
    projection preserves delineability, repeated roots and vanishing leading
    coefficients. A proved equality can restrict a level to its roots.
 4. **Lifting.** Specialized roots form sections and intervening rational samples
-   form sectors. Exact sign checks prune impossible cells. Every complete sample
-   reconstructs the omitted coordinates and checks the formula.
+   form sectors. Exact sign checks prune impossible cells. A level checks only the
+   predicates that mention its coordinate: descent requires every predicate to accept
+   the cell, so the others keep the verdict of the shorter prefix. Every complete
+   sample reconstructs the omitted coordinates and checks the formula.
 
 Projection and lifting may begin with smaller families. Every sample checks all
 regional predicates and partial-family rejection does not establish exhaustion.

@@ -154,6 +154,35 @@ class RationalPolynomialTest {
     }
 
     @Test
+    fun `a modular inverse should multiply back to one`() {
+        val modulus = RationalPolynomial(listOf(BigFraction.of(-5, 3), BigFraction.ofLong(2), BigFraction.ZERO,
+            BigFraction.of(1, 7), BigFraction.ofLong(-4)))
+        val value = RationalPolynomial(listOf(BigFraction.of(3, 2), BigFraction.of(-2, 5), BigFraction.ofLong(6)))
+
+        val inverse = checkNotNull(invert(value, modulus).inverse)
+
+        assertEquals(RationalPolynomial.ONE, arithmetic.multiplyModulo(value, inverse, modulus))
+        assertEquals(RationalPolynomial.ONE, arithmetic.divide(arithmetic.multiply(value, inverse), modulus).second)
+    }
+
+    @Test
+    fun `a zero divisor should expose its factor of the modulus`() {
+        val factor = RationalPolynomial.of(-2, 0, 1)
+        val modulus = arithmetic.multiply(factor, RationalPolynomial.of(3, 1))
+        val value = arithmetic.scale(factor, BigFraction.of(-3, 4))
+
+        val attempt = invert(value, modulus)
+
+        assertNull(attempt.inverse)
+        assertEquals(factor, attempt.sharedFactor)
+    }
+
+    private fun invert(value: RationalPolynomial, modulus: RationalPolynomial): ModularInverse {
+        val pending = arithmetic.prepareModularInverse(value, modulus)
+        while (true) pending.next()?.let { return it }
+    }
+
+    @Test
     fun `square free decomposition should retain each root multiplicity`() {
         val a = RationalPolynomial.of(-1, 1)
         val b = RationalPolynomial.of(2, 1)

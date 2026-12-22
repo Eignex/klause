@@ -1048,6 +1048,21 @@ class AlgebraicArithmeticTest {
     }
 
     @Test
+    fun `mixed root signs should be exact for coordinates of different degrees`() {
+        val x = arithmetic.roots(RationalPolynomial.of(-1, -1, 0, 1)).single()
+        val y = arithmetic.roots(RationalPolynomial.of(1, 0, -5, 0, 2)).last()
+        val product = arithmetic.multiply(x, y)
+        val difference = polynomial.subtract(polynomial.multiply(Polynomial.variable(0), Polynomial.variable(1)),
+            Polynomial.variable(2))
+        val nudged = polynomial.add(difference, Polynomial.constant(BigFraction.of(1, 1_000_000_000_000)))
+        val point = mapOf(0 to x, 1 to y, 2 to product)
+
+        assertEquals(0, arithmetic.signAt(difference, point))
+        assertEquals(1, arithmetic.signAt(nudged, point))
+        assertEquals(-1, arithmetic.signAt(polynomial.negate(nudged), point))
+    }
+
+    @Test
     fun `enclosure root selection should retain exact root index across multiple real roots`() {
         val x = arithmetic.roots(RationalPolynomial.of(-2, 0, 1)).last()
         val y = arithmetic.roots(RationalPolynomial.of(-3, 0, 1)).last()

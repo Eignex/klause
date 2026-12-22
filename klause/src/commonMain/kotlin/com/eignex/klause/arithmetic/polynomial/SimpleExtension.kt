@@ -254,7 +254,8 @@ private fun adjoinPrimitive(
             ),
         )
         val substituted = arithmetic.substitute(algebraic.liftPolynomial(alpha.definingPolynomial, 0), 0, replacement)
-        val resultant = arithmetic.resultant(substituted, algebraic.liftPolynomial(beta.definingPolynomial, 0), 0)
+        val betaPolynomial = algebraic.liftPolynomial(beta.definingPolynomial, 0)
+        val resultant = arithmetic.resultant(substituted, betaPolynomial, 0)
         val annihilator = algebraic.extractPolynomial(resultant, 1)
         if (annihilator.sparse) return null
         arithmetic.denseSize(annihilator.degree)
@@ -262,7 +263,7 @@ private fun adjoinPrimitive(
 
         val gamma = selectLinearCombination(annihilator, alpha, beta, t, algebraic)
         if (gamma.rational != null) continue
-        return extractAdjoinedExpressions(gamma, substituted, beta, t, algebraic) ?: continue
+        return extractAdjoinedExpressions(gamma, substituted, betaPolynomial, t, algebraic)
     }
 }
 
@@ -285,38 +286,25 @@ private fun selectLinearCombination(
     }
 }
 
+// The square-free annihilator gives every pair of conjugates its own root, where the shifted polynomial of alpha
+// and the polynomial of beta share that one conjugate of beta. Their first subresultant is therefore linear with
+// an invertible leading coefficient modulo the annihilator, so its root needs a single field inverse.
 private fun extractAdjoinedExpressions(
     gamma: AlgebraicReal,
     substitutedAlpha: Polynomial,
-    beta: AlgebraicReal,
+    betaPolynomial: Polynomial,
     scaleFactor: Long,
     algebraic: AlgebraicArithmetic,
-): AdjoinResult? {
+): AdjoinResult {
     val arithmetic = algebraic.arithmetic
     val univariate = RationalPolynomialArithmetic(arithmetic)
     val field = AlgebraicRootField(algebraic, gamma, gamma.definingPolynomial)
-    val yCoefficients = arithmetic.coefficients(substitutedAlpha, 0)
-    val yPolyAlpha = yCoefficients.map { coefficient ->
-        arithmetic.step()
-        field.reduce(algebraic.extractPolynomial(coefficient, 1))
-    }
-    val yPolyBeta = beta.definingPolynomial.coefficients.map { coefficient ->
-        arithmetic.step()
-        RationalPolynomial(listOf(coefficient))
-    }
-    val common = field.gcd(yPolyAlpha, yPolyBeta)
-    if (common.size != 2) return null
-    val betaExpr = field.linearRoot(common[0], common[1])
-    val modulus = field.currentModulus
-    val narrowedGamma = if (modulus.degree < gamma.definingPolynomial.degree) {
-        algebraic.narrowDefiningPolynomial(gamma, modulus)
-    } else gamma
-    val reducedBeta = univariate.divide(betaExpr, narrowedGamma.definingPolynomial).second
-    val alphaExpr = univariate.divide(
-        univariate.add(RationalPolynomial.X, univariate.scale(reducedBeta, BigFraction.ofLong(-scaleFactor))),
-        narrowedGamma.definingPolynomial,
-    ).second
-    return AdjoinResult(narrowedGamma, alphaExpr, reducedBeta)
+    val (constant, leading) = arithmetic.firstSubresultant(substitutedAlpha, betaPolynomial, 0)
+    val betaExpr = field.linearRoot(algebraic.extractPolynomial(constant, 1), algebraic.extractPolynomial(leading, 1))
+    val alphaExpr = field.reduce(
+        univariate.add(RationalPolynomial.X, univariate.scale(betaExpr, BigFraction.ofLong(-scaleFactor))),
+    )
+    return AdjoinResult(gamma, alphaExpr, betaExpr)
 }
 
 private val NEGATIVE_X = RationalPolynomial(listOf(BigFraction.ZERO, BigFraction.MINUS_ONE))

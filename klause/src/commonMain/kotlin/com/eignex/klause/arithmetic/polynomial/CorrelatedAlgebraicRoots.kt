@@ -124,7 +124,7 @@ internal class AlgebraicRootField(
 
     val currentModulus: RationalPolynomial get() = modulus
 
-    fun reduce(value: RationalPolynomial): RationalPolynomial = rational.divide(value, modulus).second
+    fun reduce(value: RationalPolynomial): RationalPolynomial = rational.remainder(value, modulus)
 
     fun sign(value: RationalPolynomial): Int {
         arithmetic.step()
@@ -145,33 +145,22 @@ internal class AlgebraicRootField(
         rational.scale(value, BigFraction.MINUS_ONE)
 
     private fun multiply(left: RationalPolynomial, right: RationalPolynomial): RationalPolynomial =
-        reduce(rational.multiply(reduce(left), reduce(right)))
+        rational.multiplyModulo(reduce(left), reduce(right), modulus)
 
     private fun prepareInverse(value: RationalPolynomial): Iterator<RationalPolynomial?> =
         arithmetic.execution.iterator(sequence {
-            require(sign(value) != 0)
             while (true) {
                 arithmetic.step()
-                var a = modulus
-                var b = reduce(value)
-                var first = RationalPolynomial.ZERO
-                var second = RationalPolynomial.ONE
-                while (!b.isZero) {
-                    arithmetic.step()
-                    val (quotient, remainder) = resumeArithmetic(rational.prepareDivision(a, b))
-                    val next = rational.add(first, negate(rational.multiply(quotient, second)))
-                    a = b
-                    b = remainder
-                    first = second
-                    second = next
-                    yield(null)
-                }
-                if (a.degree == 0) {
-                    yield(reduce(rational.scale(first, a[0].reciprocal())))
+                val reduced = reduce(value)
+                require(!reduced.isZero)
+                val attempt = resumeArithmetic(rational.prepareModularInverse(reduced, modulus))
+                attempt.inverse?.let {
+                    yield(it)
                     return@sequence
                 }
-                // value is nonzero at base, so the common factor cannot contain the selected root.
-                modulus = rational.divideExact(modulus, a)
+                // An invertible value is nonzero at base. Otherwise only its sign there excludes the common factor.
+                require(sign(value) != 0)
+                modulus = rational.divideExact(modulus, checkNotNull(attempt.sharedFactor))
                 yield(null)
             }
         }.iterator())

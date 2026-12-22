@@ -73,6 +73,9 @@ internal data class RationalInterval(val lower: BigFraction, val upper: BigFract
 
 internal data class SquareFreeFactor(val polynomial: RationalPolynomial, val multiplicity: Int)
 
+// Exactly one is set: the inverse, or the monic factor the value shares with the modulus.
+internal class ModularInverse(val inverse: RationalPolynomial?, val sharedFactor: RationalPolynomial?)
+
 internal class RationalPolynomialArithmetic(val arithmetic: PolynomialArithmetic = PolynomialArithmetic()) {
     fun add(left: RationalPolynomial, right: RationalPolynomial): RationalPolynomial = arithmetic.execution.operation {
         val degree = maxOf(left.degree, right.degree)
@@ -124,14 +127,15 @@ internal class RationalPolynomialArithmetic(val arithmetic: PolynomialArithmetic
     ): RationalPolynomial = arithmetic.execution.operation {
         fun reduce(polynomial: RationalPolynomial) =
             if (modulus == null) polynomial else divide(polynomial, modulus).second
-        fun multiplyReduced(left: RationalPolynomial, right: RationalPolynomial) = reduce(multiply(left, right))
+        fun multiplyReduced(left: RationalPolynomial, right: RationalPolynomial) =
+            if (modulus == null) multiply(left, right) else multiplyModulo(left, right, modulus)
 
         val coefficients = value.coefficients
         if (coefficients !is SparseCoefficients<*>) {
             var result = RationalPolynomial.ZERO
             for (coefficient in coefficients.asReversed()) {
                 arithmetic.step()
-                result = reduce(add(multiply(result, replacement), RationalPolynomial(listOf(coefficient))))
+                result = reduce(add(multiplyReduced(result, replacement), RationalPolynomial(listOf(coefficient))))
             }
             return@operation result
         }
@@ -239,6 +243,165 @@ internal class RationalPolynomialArithmetic(val arithmetic: PolynomialArithmetic
             while (!division.finished) division.reduce()
             return@operation division.result()
         }
+
+    // Products and remainders below run on integer coefficients and normalize once per result: normalizing every
+    // intermediate rational spends most of its time in greatest common divisors.
+    fun remainder(value: RationalPolynomial, modulus: RationalPolynomial): RationalPolynomial =
+        arithmetic.execution.operation {
+            require(!modulus.isZero)
+            arithmetic.step()
+            if (value.degree < modulus.degree) return@operation value
+            if (value.sparse || modulus.sparse) return@operation divide(value, modulus).second
+            arithmetic.denseSize(value.degree - modulus.degree)
+            val terms = primitiveIntegers(value)
+            return@operation reduceIntegers(terms, primitiveIntegers(modulus), integerScale(value, terms))
+        }
+
+    fun multiplyModulo(
+        left: RationalPolynomial,
+        right: RationalPolynomial,
+        modulus: RationalPolynomial,
+    ): RationalPolynomial = arithmetic.execution.operation {
+        require(!modulus.isZero)
+        arithmetic.step()
+        if (left.isZero || right.isZero) return@operation RationalPolynomial.ZERO
+        if (left.sparse || right.sparse || modulus.sparse ||
+            left.degree.toLong() + right.degree >= DENSE_COEFFICIENT_SLOTS
+        ) {
+            return@operation remainder(multiply(left, right), modulus)
+        }
+        val a = primitiveIntegers(left)
+        val b = primitiveIntegers(right)
+        val product = Array(arithmetic.denseSize(left.degree + right.degree)) { BIG_ZERO }
+        for (i in a.indices) {
+            if (a[i].isZero()) continue
+            for (j in b.indices) {
+                stepInteger(a[i])
+                if (!b[j].isZero()) product[i + j] = product[i + j] + a[i] * b[j]
+            }
+        }
+        val scale = integerScale(left, a) * integerScale(right, b)
+        return@operation reduceIntegers(product, primitiveIntegers(modulus), scale)
+    }
+
+    // The factor carrying `value` to its primitive integer multiple `integers`.
+    private fun integerScale(value: RationalPolynomial, integers: Array<BigInt>): BigFraction =
+        if (integers.isEmpty()) BigFraction.ONE
+        else BigFraction.of(integers.last(), BIG_ONE) * value[value.degree].reciprocal()
+
+    // Consumes `terms`, which hold `scale` times the value being reduced.
+    private fun reduceIntegers(
+        terms: Array<BigInt>,
+        modulus: Array<BigInt>,
+        scale: BigFraction,
+    ): RationalPolynomial {
+        val lead = modulus.last()
+        var multiplier = BIG_ONE
+        for (degree in terms.lastIndex downTo modulus.lastIndex) {
+            if (terms[degree].isZero()) continue
+            val step = LeadingElimination(terms[degree], lead)
+            step.apply(terms, degree - 1, modulus, modulus.lastIndex - 1, degree - modulus.lastIndex)
+            terms[degree] = BIG_ZERO
+            multiplier *= step.kept
+        }
+        val inverse = (BigFraction.of(multiplier, BIG_ONE) * scale).reciprocal()
+        return RationalPolynomial(List(minOf(terms.size, modulus.lastIndex)) {
+            stepInteger(terms[it])
+            BigFraction.of(terms[it], BIG_ONE) * inverse
+        })
+    }
+
+    // target := kept * target - removed * x^shift * divisor cancels a leading term without leaving the integers.
+    private inner class LeadingElimination(term: BigInt, lead: BigInt) {
+        val kept: BigInt
+        private val removed: BigInt
+
+        init {
+            stepInteger(term)
+            val common = term.abs().gcd(lead.abs())
+            kept = lead / common
+            removed = term / common
+        }
+
+        fun apply(target: Array<BigInt>, highest: Int, divisor: Array<BigInt>, divisorHighest: Int, shift: Int) {
+            for (index in 0..highest) {
+                stepInteger(target[index])
+                val scaled = if (kept == BIG_ONE || target[index].isZero()) target[index] else target[index] * kept
+                val source = index - shift
+                target[index] = if (source < 0 || source > divisorHighest || divisor[source].isZero()) scaled
+                else scaled - removed * divisor[source]
+            }
+        }
+    }
+
+    private fun stepInteger(value: BigInt) {
+        arithmetic.step()
+        if (arithmetic.execution.batching && value.magnitudeBitLength() > 4096) arithmetic.checkpoint()
+    }
+
+    // Extended Euclid on primitive integer pairs (r, s) with s * value = r modulo the modulus. Dividing out only the
+    // content shared by r and s keeps the relation exact and bounds both by the subresultant minors
+    // (W. S. Brown and J. F. Traub, "On Euclid's algorithm and the theory of subresultants", J. ACM 18(4), 1971,
+    // https://doi.org/10.1145/321662.321665).
+    fun prepareModularInverse(
+        value: RationalPolynomial,
+        modulus: RationalPolynomial,
+    ): Iterator<ModularInverse?> = arithmetic.execution.iterator(sequence {
+        require(!value.isZero && value.degree < modulus.degree)
+        val slots = arithmetic.denseSize(modulus.degree)
+        var current = primitiveIntegers(value)
+        val valueScale = integerScale(value, current)
+        var previous = primitiveIntegers(modulus)
+        var previousCofactor = Array(slots) { BIG_ZERO }
+        var cofactor = Array(slots) { if (it == 0) BIG_ONE else BIG_ZERO }
+        while (current.size > 1) {
+            for (degree in previous.lastIndex downTo current.lastIndex) {
+                if (previous[degree].isZero()) continue
+                val step = LeadingElimination(previous[degree], current.last())
+                val shift = degree - current.lastIndex
+                step.apply(previous, degree - 1, current, current.lastIndex - 1, shift)
+                previous[degree] = BIG_ZERO
+                step.apply(previousCofactor, previousCofactor.lastIndex, cofactor, cofactor.lastIndex - shift, shift)
+            }
+            val remainder = removeSharedContent(previous, previousCofactor)
+            if (remainder.isEmpty()) {
+                yield(ModularInverse(null, monic(fromIntegers(current))))
+                return@sequence
+            }
+            previous = current
+            current = remainder
+            val swapped = previousCofactor
+            previousCofactor = cofactor
+            cofactor = swapped
+            yield(null)
+        }
+        val scale = valueScale * BigFraction.of(current[0], BIG_ONE).reciprocal()
+        yield(ModularInverse(RationalPolynomial(cofactor.map {
+            stepInteger(it)
+            BigFraction.of(it, BIG_ONE) * scale
+        }), null))
+    }.iterator())
+
+    // Divides both arrays in place by their joint content and returns the first without its leading zeros.
+    private fun removeSharedContent(remainder: Array<BigInt>, cofactor: Array<BigInt>): Array<BigInt> {
+        val degree = remainder.indexOfLast { !it.isZero() }
+        if (degree < 0) return emptyArray()
+        var content = BIG_ZERO
+        for (values in arrayOf(remainder, cofactor)) {
+            for (value in values) {
+                if (value.isZero() || content == BIG_ONE) continue
+                stepInteger(value)
+                content = if (content.isZero()) value.abs() else content.gcd(value.abs())
+            }
+        }
+        if (content != BIG_ONE) for (values in arrayOf(remainder, cofactor)) {
+            for (index in values.indices) {
+                arithmetic.step()
+                if (!values[index].isZero()) values[index] = values[index] / content
+            }
+        }
+        return Array(degree + 1) { remainder[it] }
+    }
 
     fun prepareDivision(
         left: RationalPolynomial,
