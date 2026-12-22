@@ -78,8 +78,7 @@ object PresolvePipeline {
     ): PreparedSource {
         // An already-baked model reached this boundary through a finite preparation that ran the phase,
         // so running it again would re-derive the same fixpoint at full cost.
-        val rewriteObjective = finiteLane && transformObjective && !solutionSetSensitive &&
-            !problem.semantics.relaxesRows(problem.numRealVars)
+        val rewriteObjective = finiteLane && transformObjective && !solutionSetSensitive
         if (problem is BakedProblem) return PreparedSource.unchanged(problem, presolveBudget, rewriteObjective)
         val mark = TimeSource.Monotonic.markNow()
         val context = PresolveContext.of(

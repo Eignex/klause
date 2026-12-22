@@ -1524,42 +1524,41 @@ internal class MatrixParallelRows {
         val entries = bucket.entries
         val relTolZero = columns.relTolerance == 0.0
 
-        // Step 1: Check refutation across all live entries when relative tolerance is zero.
-        // Account for source row equilibration (2^-p(i) up to 2 * absScale) and denominator clearing
-        // so rows overlapping within their equilibrated tolerance bands are never falsely refuted.
-        if (relTolZero) {
-            var maxFeasLo = Double.NEGATIVE_INFINITY
-            var maxFeasLoStrict = false
-            var minFeasHi = Double.POSITIVE_INFINITY
-            var minFeasHiStrict = false
-            for (e in entries) {
-                val eqSlack = columns.absTolerance * maxOf(1.0, 2.0 * e.absScale)
-                if (e.hasLower) {
-                    val slack = if (e.lowerStrict) 0.0 else maxOf(e.lowerSlack, eqSlack)
-                    val eff = divDown(e.lower - slack, e.absScale)
-                    if (eff > maxFeasLo || (eff == maxFeasLo && e.lowerStrict && !maxFeasLoStrict)) {
-                        maxFeasLo = eff
-                        maxFeasLoStrict = e.lowerStrict
-                    }
-                }
-                if (e.hasUpper) {
-                    val slack = if (e.upperStrict) 0.0 else maxOf(e.upperSlack, eqSlack)
-                    val eff = divUp(e.upper + slack, e.absScale)
-                    if (eff < minFeasHi || (eff == minFeasHi && e.upperStrict && !minFeasHiStrict)) {
-                        minFeasHi = eff
-                        minFeasHiStrict = e.upperStrict
-                    }
+        // Step 1: Refute rows whose sides cross by more than their slack. Each side is a rounded binary64 quotient, so
+        // a smaller crossing can come from scaling rows that agree in the source.
+        var maxFeasLo = Double.NEGATIVE_INFINITY
+        var maxFeasLoStrict = false
+        var minFeasHi = Double.POSITIVE_INFINITY
+        var minFeasHiStrict = false
+        for (e in entries) {
+            val eqSlack = columns.absTolerance * maxOf(1.0, 2.0 * e.absScale)
+            if (e.hasLower) {
+                val slack = if (e.lowerStrict) 0.0 else maxOf(e.lowerSlack, eqSlack)
+                val eff = divDown(e.lower - slack, e.absScale)
+                if (eff > maxFeasLo || (eff == maxFeasLo && e.lowerStrict && !maxFeasLoStrict)) {
+                    maxFeasLo = eff
+                    maxFeasLoStrict = e.lowerStrict
                 }
             }
-            if (maxFeasLo.isFinite() && minFeasHi.isFinite()) {
-                if (maxFeasLo > minFeasHi || (maxFeasLo == minFeasHi && (maxFeasLoStrict || minFeasHiStrict))) {
-                    matrix.markInfeasible()
-                    return true
+            if (e.hasUpper) {
+                val slack = if (e.upperStrict) 0.0 else maxOf(e.upperSlack, eqSlack)
+                val eff = divUp(e.upper + slack, e.absScale)
+                if (eff < minFeasHi || (eff == minFeasHi && e.upperStrict && !minFeasHiStrict)) {
+                    minFeasHi = eff
+                    minFeasHiStrict = e.upperStrict
                 }
             }
         }
+        if (maxFeasLo.isFinite() && minFeasHi.isFinite()) {
+            if (maxFeasLo > minFeasHi || (maxFeasLo == minFeasHi && (maxFeasLoStrict || minFeasHiStrict))) {
+                matrix.markInfeasible()
+                return true
+            }
+        }
 
-        // Step 2: Same-direction dominance (drops looser rows across any scale without rescaling survivors).
+        // Step 2: Same-direction dominance across scales. A row reads its slack on its own scale, so the survivor must
+        // be tighter with its slack too, or it would admit points the source check of the dropped row refuses. A
+        // relative slack grows with the activity, which leaves no fixed band to compare across scales.
         val dropFlags = BooleanArray(entries.size)
         for (i in entries.indices) {
             val cand = entries[i]
@@ -1593,7 +1592,8 @@ internal class MatrixParallelRows {
         }
         if (entries.size < 2) return !scan.stopped
 
-        // Step 3: Fuse surviving droppable rows that share the exact same absScale (preserving exact tolerance scale).
+        // Step 3: Fuse surviving droppable rows that share the exact same absScale. Rescaling a side into another row
+        // would change the slack it is read with.
         val scaleGroups = HashMap<Long, MutableList<DoubleEntry>>()
         for (e in entries) {
             if (!e.droppable) continue
@@ -1629,7 +1629,7 @@ internal class MatrixParallelRows {
                     }
                 }
             }
-            // Do not merge crossing bounds that only overlap within tolerance slack.
+            // Sides crossing by less than Step 1 refutes form no interval; the rows stay apart for the LP to settle.
             if (hasLo && hasHi && (bestLo > bestHi || (bestLo == bestHi && (bestLoStrict || bestHiStrict)))) {
                 continue
             }

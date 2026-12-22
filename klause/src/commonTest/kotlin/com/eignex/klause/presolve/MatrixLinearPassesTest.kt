@@ -177,8 +177,7 @@ class MatrixLinearPassesTest {
     }
 
     @Test
-    fun `positive feasibility tolerance relaxing integer rows declines exact affine and aggregation passes`() {
-        val semantics = mpsSemantics.resolve()
+    fun `positive feasibility tolerance should substitute through integer equalities`() {
         val problem = Problem(
             numBoolVars = 0,
             numIntVars = 4,
@@ -187,18 +186,16 @@ class MatrixLinearPassesTest {
                 Linear(intArrayOf(1, -1, -1), intArrayOf(0, 1, 2), LinearOp.EQ, 0),
                 Linear(intArrayOf(1, 1, 1), intArrayOf(1, 2, 3), LinearOp.LE, 5),
             ),
-            semantics = semantics,
+            semantics = mpsSemantics.resolve(),
         )
         val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
 
-        assertFalse(
-            AffineSingletons.eliminateOnMatrix(
-                matrix, matrix.newCursor(), AffineMatrixOptions(isFinite = false),
-            ).changed,
+        val result = AffineSingletons.eliminateOnMatrix(
+            matrix, matrix.newCursor(), AffineMatrixOptions(isFinite = true),
         )
-        assertFalse(LinearSubSumAggregation.aggregateOnMatrix(matrix, matrix.newCursor()).changed)
-        assertFalse(LinearSubSumAggregation.sparsifyOnMatrix(matrix, matrix.newCursor()).changed)
-        assertFalse(DependentEqualities.dropImpliedOnMatrix(matrix, matrix.newCursor()).changed)
+
+        assertTrue(result.changed)
+        assertFalse(result.infeasible)
     }
 
     @Test

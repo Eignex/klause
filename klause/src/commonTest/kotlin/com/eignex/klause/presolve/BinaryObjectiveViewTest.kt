@@ -39,6 +39,7 @@ import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -301,22 +302,31 @@ class BinaryObjectiveViewTest {
     }
 
     @Test
-    fun `approximate and solution sensitive invocations should retain integer costs`() {
+    fun `solution sensitive invocations should retain integer costs`() {
         val original = LinearObjective(intCoefficients = longArrayOf(3, 5))
         val source = Problem(0, 2, Array(2) { IntDomain(0, 1) }, emptyList())
-        val approximate = source.withSourceSemantics(SourceSemantics(
-            SourceFormat.IR,
-            feasibilityTolerance = SourceTolerance(absolute = SemanticRational.ofLong(1)),
-        ).resolve())
-        val config = PresolveConfig(overrides = PresolvePass.entries.associateWith {
-            it == PresolvePass.SUBSTITUTE_BINARY_COLUMNS
-        })
-        for ((problem, sensitive) in listOf(approximate to false, source to true)) {
-            val outcome = PresolvePipeline.run(problem, original, config, sensitive)
-            assertEquals(original, outcome.objective ?: original)
-            assertEquals(0, outcome.problem.numBoolVars)
-        }
+
+        val outcome = PresolvePipeline.run(source, original, substitution, true)
+
+        assertEquals(original, outcome.objective ?: original)
+        assertEquals(0, outcome.problem.numBoolVars)
     }
+
+    @Test
+    fun `a positive source tolerance should move binary costs onto Booleans`() {
+        val original = LinearObjective(intCoefficients = longArrayOf(3, 5))
+        val source = Problem(0, 2, Array(2) { IntDomain(0, 1) }, emptyList(), semantics = SourceSemantics(
+            SourceFormat.IR, feasibilityTolerance = SourceTolerance(absolute = SemanticRational.ofLong(1)),
+        ).resolve())
+
+        val outcome = PresolvePipeline.run(source, original, substitution, false)
+
+        assertEquals(listOf(3L, 5L), assertNotNull(outcome.objective).boolWeights.toList())
+    }
+
+    private val substitution = PresolveConfig(overrides = PresolvePass.entries.associateWith {
+        it == PresolvePass.SUBSTITUTE_BINARY_COLUMNS
+    })
 
     @Test
     fun `substituted Boolean objectives should preserve mixed integer feasibility and signed costs`() {

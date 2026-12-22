@@ -45,7 +45,7 @@ internal object SymmetryBreaking {
         modelBreaksSymmetry: Boolean,
     ): Boolean =
         objective != null && !solutionSetSensitive && !modelBreaksSymmetry &&
-            matrix.numRealVars == 0 && !matrix.columns.semantics.relaxesRows(0) &&
+            matrix.numRealVars == 0 &&
             objective.realCoefficientValues.all { it == 0.0 }
 
     // Runs symmetry breaking (ordinary or objective-preserving) directly over PresolveMatrix, reading

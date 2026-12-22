@@ -360,7 +360,7 @@ class AffineObjectiveTest {
     }
 
     @Test
-    fun `approximate source semantics should retain objective column protection`() {
+    fun `a positive source tolerance should translate the objective through substituted columns`() {
         val semantics = SourceSemantics(
             SourceFormat.IR,
             feasibilityTolerance = SourceTolerance(absolute = SemanticRational.ofLong(1)),
@@ -368,8 +368,14 @@ class AffineObjectiveTest {
         val model = source.withSourceSemantics(semantics)
 
         val outcome = PresolvePipeline.run(model, objective, PresolveConfig.parse("affine"), false)
+        val values = BacktrackSolver(outcome.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L))
+            .map { reduced ->
+                outcome.mapping.requireObjectivePreserved(objective, assertNotNull(outcome.objective), reduced)
+                objective.evaluateLong(outcome.reconstruct(reduced))
+            }.toSet()
 
-        assertTrue(outcome.mapping.rebuild.isEmpty)
+        assertTrue(outcome.mapping.rebuild.steps.any { it is RebuildStep.AffineValue })
+        assertEquals(setOf(7L, 10L, 13L), values)
     }
 
     @Test
