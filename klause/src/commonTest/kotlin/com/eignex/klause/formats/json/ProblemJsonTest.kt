@@ -3,12 +3,12 @@ package com.eignex.klause.formats.json
 import com.eignex.klause.compile.compile
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.codec.FactorCodecs
 import com.eignex.klause.factor.codec.MissingFactorCodecException
 import com.eignex.klause.factor.codec.factorCodec
 import com.eignex.klause.factor.codec.factorCodecSamples
 import com.eignex.klause.factor.codec.sampleWide
+import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.ir.BoundOverride
 import com.eignex.klause.ir.BoundsOverride
 import com.eignex.klause.ir.DomainStorageSettings
