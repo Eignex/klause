@@ -221,7 +221,7 @@ class PortfolioScoredObjectiveTest {
     @Test
     fun `a linear objective should compose the same pool through either overload`() {
         val linear = LinearObjective(intCoefficients = longArrayOf(-1, -2))
-        val scenario = PortfolioScenario.sequential(Kind.COP, arms = 8)
+        val scenario = PortfolioScenario.sequential(Kind.COP, arms = 16)
 
         val direct = PortfolioBuilder.build(grid, scenario, linear)
         val scored = PortfolioBuilder.build(grid, scenario, linear as Objective)
