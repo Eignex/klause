@@ -86,6 +86,100 @@ class FlatZincCompilerTest {
     }
 
     @Test
+    fun `initialized integer arrays should enforce element domains on aliases and constants`() {
+        val cases = listOf(
+            "var 0..2: x; array [1..1] of var 0..1: a = [x]; constraint int_eq(x, 2); solve satisfy;",
+            "var 0..3: x; array [1..1] of var {0, 2}: a = [x]; constraint int_eq(x, 1); solve satisfy;",
+            "var {0, 5}: x; array [1..1] of var 2..3: a = [x]; solve satisfy;",
+            "var 2..3: x; array [1..1] of var 0..1: a = [x]; solve satisfy;",
+            "array [1..1] of var 0..1: a = [2]; solve satisfy;",
+            "int: k = 2; array [1..1] of var 0..1: a = [k]; solve satisfy;",
+            "array [1..1] of var {0, 2}: a = [1]; solve satisfy;",
+            "var {0, 5}: x; var 2..3: y = x; solve satisfy;",
+        )
+        for (source in cases) {
+            val program = parseFlatZinc(source)
+
+            val result = BacktrackSolver(program.problem.bake()).solve(BacktrackParams(randomSeed = 0L))
+
+            assertIs<SolveResult.Unsat>(result, source)
+        }
+    }
+
+    @Test
+    fun `initialized integer arrays should allow values inside the declared element domain`() {
+        val program = parseFlatZinc(
+            "var 0..2: x; int: k = 1; array [1..2] of var 0..1: a = [x, k]; constraint int_eq(x, 1); solve satisfy;",
+        )
+
+        val sat = assertIs<SolveResult.Sat>(
+            BacktrackSolver(program.problem.bake()).solve(BacktrackParams(randomSeed = 0L)),
+        )
+
+        assertEquals(1L, sat.assignment.intValue(program.intVarsByName.getValue("x")))
+    }
+
+    @Test
+    fun `initialized set arrays should enforce declared element universes on aliases and constants`() {
+        val cases = listOf(
+            "var set of 1..3: s; array [1..1] of var set of 1..2: a = [s]; constraint set_in(3, s); solve satisfy;",
+            "var set of 1..3: s = {3}; array [1..1] of var set of 1..2: a = [s]; solve satisfy;",
+            "var set of 1..3: s; array [1..1] of var set of {1, 3}: a = [s]; constraint set_in(2, s); solve satisfy;",
+            "array [1..1] of var set of 1..2: a = [{3}]; solve satisfy;",
+            "set of int: p = {3}; array [1..1] of var set of 1..2: a = [p]; solve satisfy;",
+            "array [1..1] of var set of 1..2: a = [1..3]; solve satisfy;",
+            "var set of 1..3: s; var set of 1..2: t = s; constraint set_in(3, s); solve satisfy;",
+        )
+        for (source in cases) {
+            val program = parseFlatZinc(source)
+
+            val result = BacktrackSolver(program.problem.bake()).solve(BacktrackParams(randomSeed = 0L))
+
+            assertIs<SolveResult.Unsat>(result, source)
+        }
+    }
+
+    @Test
+    fun `initialized set arrays should allow members within the declared element universe`() {
+        val program = parseFlatZinc(
+            "var set of 1..3: s; set of int: p = {1}; array [1..2] of var set of 1..2: a = [s, p]; " +
+                "constraint set_in(2, s); solve satisfy;",
+        )
+
+        val sat = assertIs<SolveResult.Sat>(
+            BacktrackSolver(program.problem.bake()).solve(BacktrackParams(randomSeed = 0L)),
+        )
+        val layout = program.setVarsByName.getValue("s")
+
+        assertTrue(sat.assignment.boolValue(layout.indicatorBoolIds[1]))
+        assertFalse(sat.assignment.boolValue(layout.indicatorBoolIds[2]))
+    }
+
+    @Test
+    fun `unconstrained var set of int aliases and arrays should preserve the source universe`() {
+        val sources = listOf(
+            "var set of 1..3: s; array [1..1] of var set of int: a = [s]; constraint set_in(3, s); solve satisfy;",
+            "var set of 1..3: s; var set of int: t = s; constraint set_in(3, s); solve satisfy;",
+            "array [1..1] of var set of int: a = [{3}]; solve satisfy;",
+            "array [1..1] of var set of 0..2147483647: a = [{1}]; solve satisfy;",
+            "var set of 1..3: s; array [1..1] of var set of 0..2147483647: a = [s]; " +
+                "constraint set_in(3, s); solve satisfy;",
+        )
+        for (source in sources) {
+            val program = parseFlatZinc(source)
+
+            val sat = assertIs<SolveResult.Sat>(
+                BacktrackSolver(program.problem.bake()).solve(BacktrackParams(randomSeed = 0L)),
+                source,
+            )
+
+            program.setVarsByName["s"]?.let { layout ->
+                assertTrue(sat.assignment.boolValue(layout.indicatorBoolIds[2]), source)
+            }
+        }
+    }
+
+    @Test
     fun `explicit integer sets should preserve their distinct values across wide gaps`() {
         val cases = listOf(
             "32461759, 8, 0, 8" to listOf(0L, 8L, 32461759L),

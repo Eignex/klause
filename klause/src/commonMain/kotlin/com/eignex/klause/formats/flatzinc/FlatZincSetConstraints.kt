@@ -59,7 +59,7 @@ internal fun FlatZincCompiler.resolveCompactSet(e: FznExpr): FlatZincIntSet = wh
 
     is FznExpr.ArrayAccess -> {
         val arr = arrays[e.name] as? FlatZincArray.IntSetParam
-            ?: failHere("`${e.name}` is not a set-of-int parameter array")
+            ?: failHere("`${e.name}` is not a set parameter array")
         arr.values[arrayOffset(arr.values.size, e.index, e.name)]
     }
 

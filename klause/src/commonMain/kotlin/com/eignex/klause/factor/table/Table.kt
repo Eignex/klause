@@ -44,11 +44,12 @@ class Table private constructor(
     val arity: Int = xs.size
 
     /** Number of tuples. */
-    val numTuples: Int = tuples.size / arity
+    val numTuples: Int
 
     init {
         require(xs.isNotEmpty()) { "table: empty xs" }
         require(tuples.size % arity == 0) { "table: tuples length must be a multiple of xs.size" }
+        numTuples = tuples.size / arity
         require(numTuples > 0) { "table: at least one tuple required" }
         require(hi == null || hi.size == tuples.size) { "table: hi bounds must align with tuples" }
     }

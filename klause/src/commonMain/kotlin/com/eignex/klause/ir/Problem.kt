@@ -98,6 +98,7 @@ open class Problem internal constructor(
     private var builtToleranceRowScale: ToleranceRowScale? = null
 
     init {
+        require(numBoolVars >= 0) { "numBoolVars $numBoolVars must be non-negative" }
         require(declaredIntDomains.size == numIntVars) {
             "integer column count ${declaredIntDomains.size} != numIntVars $numIntVars"
         }
