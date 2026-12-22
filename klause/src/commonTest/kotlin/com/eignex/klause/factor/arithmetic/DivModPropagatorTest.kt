@@ -200,6 +200,22 @@ class DivModPropagatorTest {
     }
 
     @Test
+    fun `wide dividends should skip values the remainder excludes`() {
+        for (convention in DivisionConvention.entries) {
+            val source = Problem(0, 3, arrayOf(
+                IntDomain(0, 100_000), IntDomain(0, 100), IntDomain(1, 1),
+            ), arrayOf(DivMod(0, bigIntOf(1440), 1, 2, convention)))
+            val session = PropagationSession(source)
+
+            assertIs<PropagationResult.Implied>(session.pinIntAtLeast(0, 70_562))
+            assertIs<PropagationResult.Implied>(session.pinIntAtMost(0, 90_000))
+
+            assertEquals(IntDomain(72_001, 89_281), session.intDomain(0))
+            assertEquals(IntDomain(50, 62), session.intDomain(1))
+        }
+    }
+
+    @Test
     fun `coupled filtering explanations should retain bound and hole premises`() {
         for (convention in DivisionConvention.entries) {
             for ((variable, value) in listOf(0 to -2L, 1 to 1L, 2 to 0L, 3 to 0L)) {

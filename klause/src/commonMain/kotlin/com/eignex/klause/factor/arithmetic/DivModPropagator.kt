@@ -51,8 +51,22 @@ internal class DivModPropagator(private val relation: DivMod) : Propagator {
             listOf(checkNotNull(relation.outputs(bigIntOf(a.min), value)).first,
                 checkNotNull(relation.outputs(bigIntOf(a.max), value)).first)
         }
-        val lowerQ = quotients.reduce { first, second -> minOf(first, second) }
-        val upperQ = quotients.reduce { first, second -> maxOf(first, second) }
+        // The rounded extrema ignore the remainder's bounds and so keep dividends no quotient completes. Search would
+        // refute such a gap one value per conflict.
+        val rest = state.intDomains[relation.remainder]
+        val lowProduct = bigIntOf(a.min) - bigIntOf(rest.max)
+        val highProduct = bigIntOf(a.max) - bigIntOf(rest.min)
+        val exactQuotients = divisors.flatMap { value -> listOf(lowProduct to value, highProduct to value) }
+        val lowerQ = maxOf(
+            quotients.reduce { first, second -> minOf(first, second) },
+            exactQuotients.map { (product, value) -> divideBound(product, value, roundUp = true) }
+                .reduce { first, second -> minOf(first, second) },
+        )
+        val upperQ = minOf(
+            quotients.reduce { first, second -> maxOf(first, second) },
+            exactQuotients.map { (product, value) -> divideBound(product, value, roundUp = false) }
+                .reduce { first, second -> maxOf(first, second) },
+        )
         if (!tighten(state, relation.quotient, lowerQ, upperQ, reason)) return false
         val q = state.intDomains[relation.quotient]
         val r = state.intDomains[relation.remainder]
