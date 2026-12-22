@@ -14,6 +14,7 @@ import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.evidence.SourceValue
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.objective.toQuadraticObjectiveSpec
 import com.eignex.klause.solver.pipeline.ExecutionOperation
 import com.eignex.klause.solver.pipeline.ExecutionOptions
@@ -215,6 +216,65 @@ class SourceStrategy internal constructor(
             is SourceExecutionResult.Declined -> unsupportedQuadratic(sense, execution.reason)
             else -> unsupportedQuadratic(sense)
         }.withSourceSemantics(source.semantics).withNearestReals()
+    }
+
+    /**
+     * Minimize a caller's score of source samples with [engine] and common execution controls. Presolve keeps only the
+     * reductions that leave every source solution reachable, and [objective] sees completed samples in original
+     * coordinates, never a reduced one. It may be asked about a search state that breaks a constraint, but never with
+     * an integer outside its declared domain.
+     *
+     * Only the finite route can search by a score: a source with open integers, nonlinear reals or another theory
+     * component answers `Unknown` with [TerminationReason.Unsupported]. An incumbent found before a stop is kept. A
+     * [LinearObjective] has its own overload, which reads its coefficients. An
+     * [com.eignex.klause.solver.objective.ExactObjective] decides by its exact scores when the source's semantics are
+     * exact.
+     */
+    fun optimize(
+        objective: Objective,
+        engine: FiniteEngine = this.engine,
+        executionOptions: ExecutionOptions = ExecutionOptions(),
+        cores: Int = 1,
+        timeout: ExecutionControl = ExecutionControl.Never,
+        cancellation: ExecutionControl = ExecutionControl.Never,
+        nodeBudget: NodeBudget? = null,
+    ): MinimizeResult {
+        val stop = timeout.withAccounting(cancellation) or cancellation
+        val invocation = SourceSetup.prepare(SourceSetupRequest(
+            sourceAttachment(), engine, objective, projectionProviders, stop, stop,
+            scoreFrame = compiledSchema?.sourceBinding?.originalProblem,
+        ))
+        val execution = SourceSetup.execute(SourceExecutionRequest(
+            invocation, executionOptions, cores = cores, timeout = timeout, cancellation = cancellation,
+            nodeBudget = nodeBudget,
+        ))
+        return when (execution) {
+            is SourceExecutionResult.Finite -> scoredMinimum(execution.result)
+            is SourceExecutionResult.Refuted -> MinimizeResult.Infeasible()
+            is SourceExecutionResult.Declined -> MinimizeResult.Unknown(execution.reason)
+            else -> MinimizeResult.Unknown(TerminationReason.Unsupported)
+        }.withSourceSemantics(source.semantics)
+    }
+
+    private fun scoredMinimum(result: FiniteSolveResult): MinimizeResult {
+        val outcome = result.outcome as? FiniteSolveOutcome.Completed
+            ?: return MinimizeResult.Unknown(TerminationReason.Unsupported)
+        val stats = outcome.stats
+        if (outcome.verdict == FiniteSolveVerdict.UNSAT) return MinimizeResult.Infeasible(stats = stats)
+        val reason = outcome.terminationReason ?: TerminationReason.BudgetExhausted
+        val found = outcome.bestSample ?: return MinimizeResult.Unknown(reason, stats)
+        // The search already stopped, so its token cannot cut the check of the point it kept.
+        val sample = if (compiledSchema == null) found else {
+            compiledSchema.sourceBinding.bindOriginalSample(found, ExecutionControl.Never)
+                ?: return MinimizeResult.Unknown(TerminationReason.RepresentationDeclined, stats)
+        }
+        val score = requireNotNull(result.bestScore) { "a scored incumbent carries its score" }
+        return if (outcome.verdict == FiniteSolveVerdict.OPTIMAL) {
+            MinimizeResult.Optimal(sample, score.value, stats, gapBound = outcome.gapBound?.toDouble(),
+                exactObjective = score.exact)
+        } else {
+            MinimizeResult.BestFound(sample, score.value, reason, stats, exactObjective = score.exact)
+        }
     }
 
     /**

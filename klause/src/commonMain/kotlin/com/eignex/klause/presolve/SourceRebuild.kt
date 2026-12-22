@@ -21,6 +21,10 @@ import com.eignex.util.numbers.toLongExact
 
 private class WideIntegerReconstruction : ArithmeticException("reconstructed integer exceeds Long")
 
+// Only an assignment that breaks the eliminated equality divides unevenly.
+internal class NonIntegralReconstruction :
+    IllegalArgumentException("affine reconstruction requires an integral source value")
+
 private fun BigInt.toRebuiltLong(): Long {
     if (!fitsLong()) throw WideIntegerReconstruction()
     return toLongExact()
@@ -73,6 +77,39 @@ internal sealed interface RebuildStep {
         val roundDown: Boolean,
         val clamp: Long?,
     ) : RebuildStep
+}
+
+// The Boolean column this step writes, or -1.
+internal val RebuildStep.writtenBool: Int get() = when (this) {
+    is RebuildStep.CopyLiteral -> variable
+    is RebuildStep.ComparisonValue -> variable
+    is RebuildStep.SatisfyClauses -> variable
+    is RebuildStep.RepairClause -> Lit.variable(literal)
+    is RebuildStep.IntegerFromLiteral, is RebuildStep.AffineValue, is RebuildStep.QuotientValue -> -1
+}
+
+// The integer column this step writes, or -1.
+internal val RebuildStep.writtenInt: Int get() = when (this) {
+    is RebuildStep.IntegerFromLiteral -> variable
+    is RebuildStep.AffineValue -> variable
+    is RebuildStep.QuotientValue -> variable
+    is RebuildStep.CopyLiteral, is RebuildStep.ComparisonValue, is RebuildStep.SatisfyClauses,
+    is RebuildStep.RepairClause -> -1
+}
+
+// Every other column this step reads.
+internal inline fun RebuildStep.forEachRead(bool: (Int) -> Unit, int: (Int) -> Unit) {
+    when (this) {
+        is RebuildStep.CopyLiteral -> bool(Lit.variable(source))
+        is RebuildStep.IntegerFromLiteral -> bool(Lit.variable(literal))
+        is RebuildStep.ComparisonValue -> int(intVar)
+        is RebuildStep.SatisfyClauses ->
+            for (clause in clauses) for (l in clause) if (Lit.variable(l) != variable) bool(Lit.variable(l))
+        is RebuildStep.RepairClause ->
+            for (l in clause) if (Lit.variable(l) != Lit.variable(literal)) bool(Lit.variable(l))
+        is RebuildStep.AffineValue -> for (v in termVars) int(v)
+        is RebuildStep.QuotientValue -> for (v in termVars) int(v)
+    }
 }
 
 // Immutable and lane-neutral, in recovery order. The witness adapter truncates appended coordinates
@@ -205,7 +242,7 @@ internal class SourceRebuilds(
         for (k in step.termVars.indices) numerator += value(step.termVars[k]) * bigIntOf(step.termCoeffs[k])
         val divisor = bigIntOf(step.divisor)
         val result = numerator / divisor
-        require(result * divisor == numerator) { "affine reconstruction requires an integral source value" }
+        if (result * divisor != numerator) throw NonIntegralReconstruction()
         return result
     }
 

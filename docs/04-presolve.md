@@ -126,6 +126,13 @@ Objectives get similar care. A variable in the objective is protected unless the
 can be rewritten exactly along with the constraints. Any scaling or constant shift is
 recorded so that bounds and costs can be reported in the original units.
 
+An objective known only as a [scoring function](05-search.md#optimizing) offers nothing to
+protect, because any solution may turn out to be the best. Presolve then keeps to
+reductions that can restore every solution: the first two rows of the table. An explicit
+request does not override this either. Substitution stays available because each value the
+search could give the unused `y` would restore the same solution, so `y` is held at a
+single value and every solution is scored once.
+
 ## Undoing it
 
 The user asked about the original variables, so every reduction that removes something

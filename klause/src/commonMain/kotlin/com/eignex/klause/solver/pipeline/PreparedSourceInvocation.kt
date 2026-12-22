@@ -134,6 +134,7 @@ class PreparedSourceInvocation internal constructor(
             objectiveIntVar = objective?.singleIntObjective()?.varId,
             definitionalSweep = null,
             searchHints = selection.finiteSearchHints,
+            callerObjective = request.callerObjective,
             componentPlan = selected.componentPlan,
             preparedPlan = selected.preparedPlan,
         )

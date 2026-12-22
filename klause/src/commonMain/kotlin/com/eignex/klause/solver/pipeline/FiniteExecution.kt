@@ -23,6 +23,7 @@ import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.encodingPreparationScope
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.objective.ObjectiveScore
 import com.eignex.klause.solver.objective.OptimalityGap
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.result.PresolveStats
@@ -230,6 +231,9 @@ class FiniteSolveResult(
     internal val nativeSourceMinimum: MinimizeResult? get() = retainedSourceMinimum
     internal var nativeObjectiveBound: FiniteObjectiveBound? = null
     internal var componentBound: BigFraction? = null
+
+    // The caller's own value of the outcome's best sample.
+    internal var bestScore: ObjectiveScore? = null
 
     internal constructor(
         preparation: FinitePipelinePreparation,
@@ -497,6 +501,11 @@ internal fun FinitePipeline.solve(
             },
         )
     }
+    val scorer = request.shape.callerObjective?.let { score ->
+        val mapping = preparation.sourceMapping
+        check(mapping == null || mapping.guarantees.coversSource) { "presolve lost source points a score may prefer" }
+        sourceScorer(score, request.shape.problem.semantics, mapping, invocation?.request?.scoreFrame)
+    }
     val execution = executeIndependent(
         // A custom LP policy can depend on the order of whole-model incumbent callbacks.
         preparation.layout.takeIf { request.toleranceCheck == null && lpSolveContext == request.lpSolveContext },
@@ -506,6 +515,7 @@ internal fun FinitePipeline.solve(
             engine = request.engine,
             optimize = request.shape.optimize,
             objective = preparation.objective,
+            scorer = scorer,
             localSearchObjective = request.shape.localSearchObjective,
             definitionalSweep = request.shape.definitionalSweep,
             searchHints = searchHints,
@@ -590,6 +600,7 @@ internal fun FinitePipeline.solve(
         (execution as? FiniteExecutionResult.Completed)?.completeSearchAdmitted,
         (execution as? FiniteExecutionResult.Completed)?.nativeObjectiveBound,
     ).also { result ->
+        result.bestScore = (execution as? FiniteExecutionResult.Completed)?.bestScore
         val mapping = preparation.sourceMapping
         if (!nominalOperands &&
             (mapping == null || (mapping.guarantees.objective && mapping.guarantees.reconstructability))
@@ -626,6 +637,8 @@ private fun sourceOptimalityGap(
     preparation: FinitePipelinePreparation,
 ): OptimalityGap? {
     val tolerance = invocation.source.semantics.effective.optimalityTolerance?.takeUnless { it.isExact } ?: return null
+    // Engines already read a caller's score in source units.
+    if (invocation.request.callerObjective != null) return OptimalityGap(tolerance)
     val objective = preparation.objective ?: return null
     if (preparation.problem.numIntVars == 0 && preparation.problem.numBoolVars == 0) return null
     val mapping = preparation.sourceMapping
@@ -658,6 +671,7 @@ private fun FiniteSolveRequest.preparationRequest(
         presolveBudget = presolveBudget, zeroObjectivePricing = zeroObjectivePricing, randomSeed = randomSeed,
         sourcePreparation = sourcePreparation,
         numericalLp = lpSolveContext.numericalDeductions,
+        solutionCoverage = shape.callerObjective != null,
     )
 }
 

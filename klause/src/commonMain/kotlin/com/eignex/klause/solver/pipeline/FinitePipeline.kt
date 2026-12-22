@@ -7,6 +7,7 @@ import com.eignex.klause.portfolio.EngineMix
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.PresolvePipeline
+import com.eignex.klause.presolve.RebuildStep
 import com.eignex.klause.presolve.SourceMapping
 import com.eignex.klause.presolve.TransformationGuarantees
 import com.eignex.klause.presolve.effortStats
@@ -14,6 +15,8 @@ import com.eignex.klause.presolve.observePreparation
 import com.eignex.klause.presolve.preparationInterrupted
 import com.eignex.klause.presolve.preparationRefuted
 import com.eignex.klause.presolve.presolvedModelSignature
+import com.eignex.klause.presolve.writtenBool
+import com.eignex.klause.presolve.writtenInt
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.bake
@@ -28,6 +31,7 @@ import com.eignex.klause.solver.result.PresolveLane
 import com.eignex.klause.solver.result.PresolvePreparationStage
 import com.eignex.klause.solver.result.PresolveStats
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.collections.Bits
 import kotlin.time.Duration
 import kotlin.time.TimeSource
 
@@ -78,6 +82,11 @@ class FinitePipelineRequest(
     val sourcePreparation: LpSourcePreparation = LpSourcePreparation.ADMITTED,
     /** Whether presolve LP deductions accept float results within tolerances instead of exact certificates. */
     val numericalLp: Boolean = false,
+    /**
+     * Whether reconstruction must reach every source solution, as a caller's score over the source requires. Presolve
+     * then keeps only the reductions that hold for any score.
+     */
+    val solutionCoverage: Boolean = false,
 ) {
     /** Finite projection data selected by [preparedPlan]. */
     val componentPlan: ComponentPlan = requireNotNull(preparedPlan.execution.finiteLinear) {
@@ -155,6 +164,7 @@ object FinitePipeline {
             request.presolveBudget,
             finiteLane = true,
             transformObjective = request.transformObjective,
+            solutionCoverage = request.solutionCoverage,
         )
         // A source rewrite moves factor ownership with the factors, so the routing plan does not index the
         // model the engine is built from; an untouched model keeps the plan routing already built.
@@ -172,6 +182,7 @@ object FinitePipeline {
                     cancellation = token,
                 ).retainingLinearSource(request.preparedPlan)
                     .retainingWeightedClauses(request.preparedPlan)
+                    .retainingCallerScore(request.preparedPlan)
                     .withWorkingLinearObjective(
                         (prepared.objective ?: request.objective)?.let {
                             if (request.preparedPlan.maximize) it.negated() else it
@@ -221,7 +232,7 @@ object FinitePipeline {
         )
         val sourceToPresolved = sourceMapping?.then(outcome.mapping) ?: outcome.mapping
         var unsupportedModelPlan: PreparedSourcePlan? = null
-        val bakedModel = if (outcome.stats.infeasible) {
+        val searchModel = if (outcome.stats.infeasible) {
             outcome.problem
         } else {
             val model = if (outcome.changed) outcome.problem else request.problem
@@ -244,6 +255,7 @@ object FinitePipeline {
                         cancellation = token,
                     ).retainingLinearSource(request.preparedPlan)
                         .retainingWeightedClauses(request.preparedPlan)
+                        .retainingCallerScore(request.preparedPlan)
                     return@observePreparation null
                 }
                 val reuse = model is BakedProblem && model.reusesBake(projections.providers, projections)
@@ -264,7 +276,7 @@ object FinitePipeline {
                 baked
             }
         }
-        if (bakedModel == null) {
+        if (searchModel == null) {
             val preparedObjective = outcome.objective ?: objective
             return FinitePipelinePreparation(
                 outcome.problem,
@@ -281,6 +293,13 @@ object FinitePipeline {
                 if (unsupportedModelPlan != null) it.executionPlan = unsupportedModelPlan
             }
         }
+        // Reconstruction overwrites an eliminated column, so its value in the engine's model never reaches the score.
+        val bakedModel = if (request.solutionCoverage && searchModel is BakedProblem) {
+            searchModel.withRebuiltColumnsPinned(outcome.mapping)
+        } else {
+            searchModel
+        }
+        val pinned = bakedModel !== searchModel
         val layout = if (optionalEngineBake || outcome.stats.infeasible) null else {
             val selection = (bakedModel as? BakedProblem)?.factorProjections
                 ?: plan.factorProjections.forEngineView(bakedModel)
@@ -288,7 +307,7 @@ object FinitePipeline {
         }
         val finiteModel = bakedModel
         // A no-op presolve retains the unbaked model. A source rewrite still needs to lift the engine's witness.
-        val rebindMapping = sourceMapping != null && sourceToPresolved.target !== finiteModel
+        val rebindMapping = (sourceMapping != null || pinned) && sourceToPresolved.target !== finiteModel
         val mapping = if (rebindMapping) {
             sourceToPresolved.then(
                 SourceMapping(sourceToPresolved.target, finiteModel, TransformationGuarantees.IDENTITY),
@@ -320,6 +339,7 @@ object FinitePipeline {
                     cancellation = token,
                 ).retainingLinearSource(request.preparedPlan)
                     .retainingWeightedClauses(request.preparedPlan)
+                    .retainingCallerScore(request.preparedPlan)
                     .withWorkingLinearObjective(
                         (outcome.objective ?: objective)?.let {
                             if (request.preparedPlan.maximize) it.negated() else it
@@ -347,6 +367,26 @@ object FinitePipeline {
             it.layout = layout
         }
     }
+}
+
+private fun BakedProblem.withRebuiltColumnsPinned(mapping: SourceMapping): BakedProblem {
+    if (mapping.stages.any { it.opaqueReconstruction }) return this
+    val bools = Bits(numBoolVars)
+    val ints = Bits(numIntVars)
+    for (step in mapping.rebuild.steps) {
+        // A repair keeps the value search chose when its clause holds.
+        if (step is RebuildStep.RepairClause) return this
+        if (step.writtenBool >= 0) bools.set(step.writtenBool)
+        if (step.writtenInt >= 0) ints.set(step.writtenInt)
+    }
+    for (factor in factors) {
+        for (variable in factor.boolVars) bools.clear(variable)
+        for (variable in factor.intVars) ints.clear(variable)
+    }
+    val freeBools = bools.toIntArray()
+    val freeInts = ints.toIntArray()
+    if (freeBools.isEmpty() && freeInts.isEmpty()) return this
+    return BakedProblem.withPinnedColumns(this, freeBools, freeInts)
 }
 
 private fun PreparedSourcePlan.retainingWeightedClauses(sourcePlan: PreparedSourcePlan): PreparedSourcePlan =

@@ -75,17 +75,21 @@ object PresolvePipeline {
         presolveBudget: PresolveBudget? = null,
         finiteLane: Boolean = false,
         transformObjective: Boolean = true,
+        solutionCoverage: Boolean = false,
     ): PreparedSource {
         // An already-baked model reached this boundary through a finite preparation that ran the phase,
         // so running it again would re-derive the same fixpoint at full cost.
         val rewriteObjective = finiteLane && transformObjective && !solutionSetSensitive
-        if (problem is BakedProblem) return PreparedSource.unchanged(problem, presolveBudget, rewriteObjective)
+        if (problem is BakedProblem) {
+            return PreparedSource.unchanged(problem, presolveBudget, rewriteObjective, solutionCoverage)
+        }
         val mark = TimeSource.Monotonic.markNow()
         val context = PresolveContext.of(
             linearObjective,
             solutionSetSensitive,
             problem.hasSymmetryBreaking,
             transformObjective = rewriteObjective,
+            solutionCoverage = solutionCoverage,
         )
             .withPresolveBudget(presolveBudget)
             .withKeepBinaryComparisons(config.keepsBinaryComparisons(finiteLane))
@@ -117,6 +121,7 @@ object PresolvePipeline {
             config = config,
             elapsed = mark.elapsedNow(),
             transformObjective = rewriteObjective,
+            solutionCoverage = solutionCoverage,
         )
     }
 
@@ -174,6 +179,7 @@ object PresolvePipeline {
             solutionSetSensitive,
             sourceProblem.hasSymmetryBreaking,
             transformObjective = prepared.transformObjective,
+            solutionCoverage = prepared.solutionCoverage,
         )
             .withBakeConfig(bakeConfig)
             .withPresolveBudget(presolveBudget)
