@@ -319,7 +319,8 @@ implicit-owner filters, and the complete move is graded before acceptance.
 | Absolute value | Magnitude or either operand sign |
 | Integer power | Every admissible exact signed root |
 | Min/max | Affine input repairs and bounds on non-witness operands |
-| Unit Boolean fold | Signed source through nested folds |
+| Boolean fold | Signed source through unit folds; witness input or bounded joint compound over multi-input folds |
+| Comparison / membership | Linear comparison and set-membership predicates into searched integer inputs |
 | DivMod | Correlated quotient/remainder, reconstructed dividend or exact divisor repair |
 | Element | Selected cell or matching index, with bounded alternatives |
 | Affine | One/two-input inverse with unit output coefficient; single repairs before bounded joint moves |

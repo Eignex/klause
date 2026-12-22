@@ -374,4 +374,36 @@ class SourceDrivenStrategyTest {
             "the driver must step the schedule temperature each Metropolis pick (was $t0)",
         )
     }
+
+    @Test
+    fun `empty primary infeasible pool should try stall-gated sources before returning null`() {
+        val emptyPrimary = object : MoveSource {
+            override val id = MoveSourceId("test:empty-primary")
+            override val phase = Phase.Infeasible
+            override val pool = Pool.NoiseEligible
+            override fun generate(state: LocalSearchState, sink: MoveSink) = Unit
+        }
+        val escapeSource = object : MoveSource {
+            override val id = MoveSourceId("test:escape")
+            override val phase = Phase.Infeasible
+            override val pool = Pool.NoiseEligible
+            override fun generate(state: LocalSearchState, sink: MoveSink) {
+                sink.addIntSet(0, 3)
+            }
+        }
+        val strategy = SourceDrivenStrategy(
+            sources = listOf(
+                ConfiguredSource(emptyPrimary, stallGated = false),
+                ConfiguredSource(escapeSource, stallGated = true),
+            ),
+            schedule = ScheduleBundle(noise = StallSchedule(40, 0.05, 0.4)),
+            feasibleDescent = FeasibleDescent.SelfOwned,
+        )
+        val state = LocalSearchState(infeasibleRing().bake(), Random(7))
+        state.recompute()
+
+        val move = strategy.pickMove(state)
+
+        assertEquals(Move.IntSet(0, 3), move)
+    }
 }

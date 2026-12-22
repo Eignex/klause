@@ -4,15 +4,27 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.randomValue
+import com.eignex.util.collections.IntHashSet
 
 internal class LiteralChannelRepair(
     private val state: LocalSearchState,
     private val sink: MoveSink,
     private val limit: Int = MAX_ALTERNATIVES,
 ) {
+    private var visitsLeft: Int = MAX_TRAVERSAL_VISITS
+    private var failedPredicates: IntHashSet? = null
+
     fun propose(output: Int, target: Long): Int = propose(output, target, 0, limit)
 
     fun proposePredicate(indicator: Int, desired: Boolean): Int = proposePredicate(indicator, desired, 0, limit)
+
+    internal fun hasBudget(): Boolean = visitsLeft > 0
+
+    internal fun proposeNestedPredicate(indicator: Int, desired: Boolean, depth: Int, remaining: Int): Int =
+        proposePredicate(indicator, desired, depth, remaining)
+
+    internal fun proposeIntInput(variable: Int, target: Long, depth: Int, remaining: Int): Int =
+        input(variable, target, depth, remaining)
 
     private fun propose(variable: Int, target: Long, depth: Int, remaining: Int): Int {
         if (depth >= MAX_DEPTH || remaining <= 0 || target !in 0L..1L ||
@@ -34,9 +46,20 @@ internal class LiteralChannelRepair(
     }
 
     private fun proposePredicate(b: Int, desired: Boolean, depth: Int, remaining: Int): Int {
-        if (depth >= MAX_DEPTH || remaining <= 0 || state.assumptions.isFrozenBool(b) ||
+        if (depth >= MAX_DEPTH || remaining <= 0 || visitsLeft <= 0 || state.assumptions.isFrozenBool(b) ||
             !sink.allowsDefinedBool(b) || state.assignment.boolValue(b) == desired
         ) return 0
+        val key = (b shl 1) or if (desired) 1 else 0
+        if (failedPredicates?.contains(key) == true) return 0
+        visitsLeft--
+        val added = proposePredicateBody(b, desired, depth, remaining)
+        if (added == 0 && visitsLeft > 0) {
+            (failedPredicates ?: IntHashSet().also { failedPredicates = it }).add(key)
+        }
+        return added
+    }
+
+    private fun proposePredicateBody(b: Int, desired: Boolean, depth: Int, remaining: Int): Int {
         val network = state.invariants ?: return 0
         val literal = network.booleanLiteral(b)
         if (literal != null) {
@@ -48,7 +71,13 @@ internal class LiteralChannelRepair(
             sink.addBoolFlip(source)
             return sink.size - before
         }
-        val predicate = network.unaryPredicate(b) ?: return 0
+        val predicate = network.unaryPredicate(b)
+        if (predicate == null) {
+            val writerIdx = network.boolWriter(b)
+            if (writerIdx < 0) return 0
+            return BooleanDefinitionRepair(state, sink, this)
+                .propose(network.node(writerIdx), desired, depth, remaining)
+        }
         val domain = state.rootDomains[predicate.input]
         val equality = (predicate.op == LinearOp.EQ && desired) || (predicate.op == LinearOp.NE && !desired)
         if (equality) {
@@ -147,5 +176,6 @@ internal class LiteralChannelRepair(
         const val MAX_ALTERNATIVES = 4
         const val MAX_CHOICE_VALUES = 32L
         const val MAX_DEPTH = 16
+        const val MAX_TRAVERSAL_VISITS = 64
     }
 }

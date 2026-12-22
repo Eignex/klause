@@ -205,9 +205,30 @@ class SourceDrivenStrategy(
             scoreSink.alternativeRepairs = alternativeSink
         }
         val phaseCost = state.cost
+        collectSources(state, cancellation, phaseCost, includeStallGated = stalled)
+        // If active infeasible sources produced zero admissible candidates after sink filtering, try any
+        // stall-gated escape sources immediately instead of returning null and triggering a full restart.
+        if (phaseCost > 0L && !stalled &&
+            noiseSink.size == 0 && scoreSink.size == 0 && alternativeSink.size == 0
+        ) {
+            collectSources(state, cancellation, phaseCost, includeStallGated = true, onlyStallGated = true)
+        }
+    }
+
+    private fun collectSources(
+        state: LocalSearchState,
+        cancellation: ExecutionControl,
+        phaseCost: Long,
+        includeStallGated: Boolean,
+        onlyStallGated: Boolean = false,
+    ) {
         for (cs in sources) {
             if (!cs.enabled) continue
-            if (cs.stallGated && !stalled) continue
+            if (onlyStallGated) {
+                if (!cs.stallGated) continue
+            } else if (cs.stallGated && !includeStallGated) {
+                continue
+            }
             if (!cs.effectivePhase.appliesAt(phaseCost)) continue
             val sink = if (cs.source.pool == Pool.NoiseEligible) noiseSink else scoreSink
             val closure = state.booleanRepairs

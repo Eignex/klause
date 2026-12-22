@@ -677,10 +677,10 @@ class DefinitionalSweep internal constructor(
         class CmpReif(
             /** The defined output var id. */
             override val out: Int,
-            private val coeffs: LongArray,
-            private val vars: IntArray,
-            private val rhs: Long,
-            private val op: LinearOp,
+            internal val coeffs: LongArray,
+            internal val vars: IntArray,
+            internal val rhs: Long,
+            internal val op: LinearOp,
         ) : SweepNode {
             override val outIsBool: Boolean get() = true
             override val intInputs: IntArray get() = vars
@@ -702,8 +702,8 @@ class DefinitionalSweep internal constructor(
         class SetInReif(
             /** The defined output var id. */
             override val out: Int,
-            private val x: Int,
-            private val values: LongArray,
+            internal val x: Int,
+            internal val values: LongArray,
         ) : SweepNode {
             override val outIsBool: Boolean get() = true
             override val intInputs: IntArray = intArrayOf(x)

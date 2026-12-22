@@ -82,7 +82,7 @@ internal fun DefinitionHint.Operand.nativeOperand(): FunctionalObjective.Operand
 internal fun DefinitionHint.Operand.variableOrNull(): Int? =
     (this as? DefinitionHint.Operand.Variable)?.id
 
-internal class CapturedBooleanDefinition(private val hint: DefinitionHint.Boolean) : SweepNode {
+internal class CapturedBooleanDefinition(internal val hint: DefinitionHint.Boolean) : SweepNode {
     override val out: Int get() = hint.output
     override val outIsBool: Boolean get() = true
     override val boolInputs: IntArray get() = emptyIntArray()

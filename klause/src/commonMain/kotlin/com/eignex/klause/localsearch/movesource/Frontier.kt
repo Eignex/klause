@@ -72,7 +72,7 @@ class Frontier(
         }
         for (u in nfac.boolVars) {
             if (b <= 0) return b
-            sink.addBoolFlip(u)
+            sink.addChannelingBoolFlip(state, u)
             b--
         }
         return b
