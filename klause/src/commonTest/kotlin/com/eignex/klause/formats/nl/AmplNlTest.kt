@@ -1317,37 +1317,79 @@ class AmplNlTest {
 
     @Test
     fun `numerical solving should evaluate zero raised to a positive variable exponent`() {
-        assertEquals(LinearSourceConclusion.SATISFIABLE, solveNumericalSource(zeroPowerModel("0", "2")))
+        val source = """
+            g3 1 1 0
+             1 1 0 0 0
+             1 0
+             0 0
+             1 0 0
+             0 0 0 1
+             0 0 0 0 0
+             0 0
+             0 0
+             0 0 0 0 0
+            C0
+            o5
+            n0
+            v0
+            r
+            4 0
+            b
+            4 2
+        """.trimIndent()
+
+        assertEquals(LinearSourceConclusion.SATISFIABLE, solveNumericalSource(source))
     }
 
     @Test
     fun `numerical solving should evaluate zero raised to a zero variable exponent`() {
-        assertEquals(LinearSourceConclusion.SATISFIABLE, solveNumericalSource(zeroPowerModel("1", "0")))
+        val source = """
+            g3 1 1 0
+             1 1 0 0 0
+             1 0
+             0 0
+             1 0 0
+             0 0 0 1
+             0 0 0 0 0
+             0 0
+             0 0
+             0 0 0 0 0
+            C0
+            o5
+            n0
+            v0
+            r
+            4 1
+            b
+            4 0
+        """.trimIndent()
+
+        assertEquals(LinearSourceConclusion.SATISFIABLE, solveNumericalSource(source))
     }
 
     @Test
     fun `numerical solving should reject zero raised to a negative variable exponent`() {
-        assertEquals(LinearSourceConclusion.UNSATISFIABLE, solveNumericalSource(zeroPowerModel("0", "-1")))
-    }
+        val source = """
+            g3 1 1 0
+             1 1 0 0 0
+             1 0
+             0 0
+             1 0 0
+             0 0 0 1
+             0 0 0 0 0
+             0 0
+             0 0
+             0 0 0 0 0
+            C0
+            o5
+            n0
+            v0
+            r
+            4 0
+            b
+            4 -1
+        """.trimIndent()
 
-    private fun zeroPowerModel(rhs: String, xBound: String): String = """
-        g3 1 1 0
-         1 1 0 0 0
-         1 0
-         0 0
-         1 0 0
-         0 0 0 1
-         0 0 0 0 0
-         0 0
-         0 0
-         0 0 0 0 0
-        C0
-        o5
-        n0
-        v0
-        r
-        4 $rhs
-        b
-        4 $xBound
-    """.trimIndent()
+        assertEquals(LinearSourceConclusion.UNSATISFIABLE, solveNumericalSource(source))
+    }
 }
