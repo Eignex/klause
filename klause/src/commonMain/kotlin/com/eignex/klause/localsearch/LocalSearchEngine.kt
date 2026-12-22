@@ -9,6 +9,7 @@ import com.eignex.klause.localsearch.movesource.GreedyInit
 import com.eignex.klause.localsearch.schedule.AdaptivePolicy
 import com.eignex.klause.localsearch.schedule.RoundAccumulator
 import com.eignex.klause.localsearch.strategy.Cbls
+import com.eignex.klause.localsearch.strategy.FeasibleDescent
 import com.eignex.klause.localsearch.strategy.SourceDrivenStrategy
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.solver.ResumableSearch
@@ -22,6 +23,7 @@ import com.eignex.klause.solver.asSearchStream
 import com.eignex.klause.solver.objective.FunctionalObjective
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
+import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.result.SolveStatsSink
 import com.eignex.klause.solver.result.TerminationReason
@@ -490,16 +492,35 @@ internal class LocalSearchEngine(
         objective: Objective,
         params: LocalSearchParams,
         warm: WarmState? = null,
-    ): Sequence<MinimizeResult> = guarded(
-        minimizeStream(objective, params, warm, SolveStatsSink(backend = "ls")).filterNotNull()
-            .map { it.withSourceSemantics(problem.semantics) },
-    )
+    ): Sequence<MinimizeResult> {
+        requireScoreDescent(objective)
+        return guarded(
+            minimizeStream(objective, params, warm, SolveStatsSink(backend = "ls")).filterNotNull()
+                .map { it.withSourceSemantics(problem.semantics) },
+        )
+    }
+
+    // Exact linear and weighted-clause objectives have their own move scoring; any other objective is a score.
+    private fun scorerOf(objective: Objective): ObjectiveScorer? =
+        if (objective is LinearObjective || objective is PreparedWeightedClauseObjective) null
+        else ObjectiveScorer(objective)
+
+    // The ratchet is a linear row, so a strategy that optimizes only through it would sit still at feasibility.
+    private fun requireScoreDescent(objective: Objective) {
+        if (scorerOf(objective) == null) return
+        val role = if (optimizeStrategy != null) "optimizeStrategy" else "strategy"
+        require((optimizeStrategy ?: strategy).feasibleDescent == FeasibleDescent.SelfOwned) {
+            "$role declares FeasibleDescent.RatchetAsConstraint, which descends only a LinearObjective; minimizing " +
+                "another Objective needs FeasibleDescent.SelfOwned, such as optimizeStrategy = Cbls()"
+        }
+    }
 
     fun openImprovements(
-        objective: LinearObjective,
+        objective: Objective,
         params: LocalSearchParams,
         warm: WarmState?,
     ): SearchStream<MinimizeResult> {
+        requireScoreDescent(objective)
         val ownership = acquireSearch()
         val sink = SolveStatsSink(backend = "ls")
         var finished = false
@@ -551,16 +572,19 @@ internal class LocalSearchEngine(
         // The gradient view reads defined variables off their definitions, so it agrees with the linear objective
         // only while per-move invariants hold them there, and presolve may have eliminated a definition it reads.
         // It only guides moves; every incumbent is valued by the linear objective.
+        val scorer = scorerOf(objective)
         val gradient = params.lsObjective?.takeIf {
-            params.objectiveGuidance == ObjectiveGuidance.Functional && perMoveInvariants && definitionalSweep != null
+            scorer == null && params.objectiveGuidance == ObjectiveGuidance.Functional && perMoveInvariants &&
+                definitionalSweep != null
         }
         runMinimizeStream(
             this@LocalSearchEngine, gradient ?: objective, objective, params, eff, warm, sink,
-            checkpoint, onFinished, timing,
+            checkpoint, onFinished, timing, scorer,
         )
     }.withActiveLocalSearchTime(timing)
 
     fun resumable(objective: Objective, params: LocalSearchParams, warm: WarmState? = null): ResumableSearch {
+        requireScoreDescent(objective)
         val ownership = acquireSearch()
         return runCatching { openResumable(objective, params, warm, ownership) }.getOrElse {
             ownership.release()
@@ -594,6 +618,7 @@ internal class LocalSearchEngine(
         params.nodeBudget?.allowance?.movesLeft() ?: Long.MAX_VALUE,
     )
 
+    @Suppress("LongParameterList")
     internal suspend fun <T> SequenceScope<T?>.newMinimizeState(
         objective: Objective,
         params: LocalSearchParams,
@@ -601,6 +626,7 @@ internal class LocalSearchEngine(
         warm: WarmState?,
         checkpoint: LocalSearchCheckpoint?,
         timing: LocalSearchPhaseTimer? = null,
+        scorer: ObjectiveScorer? = null,
     ): LocalSearchState = timing.inPhase("seeding") {
         val seed = params.randomSeed ?: Random.Default.nextLong()
         val state = timing.inPhase("preparation") {
@@ -619,11 +645,12 @@ internal class LocalSearchEngine(
             )
             state.inspectionWork = checkpoint ?: params.cancellation.accounting
         }
-        state.shaping.objective = state.weightedScoring ?: objective
+        state.scoredGuide = scorer?.let { ScoredObjectiveGuide(state, it) }
+        state.shaping.objective = state.weightedScoring ?: state.scoredGuide ?: objective
         state.shaping.shapingLambda = (params.costShaping as? CostShaping.Linear)?.lambda ?: 0.0
         state.shaping.feasibilityGated = params.costShaping.feasibilityGated
         timing.inPhase("preparation") {
-            prepareSteps(state.prepareObjectiveDelta(objective), params, checkpoint)
+            prepareSteps(state.prepareObjectiveDelta(state.scoredGuide ?: objective), params, checkpoint)
         }
         val seeded = seedInitial(state, params, checkpoint, reconcile = true)
         if (!seeded) initialRestart(state, params, checkpoint)

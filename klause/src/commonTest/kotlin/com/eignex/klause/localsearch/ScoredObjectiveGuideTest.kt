@@ -1,0 +1,77 @@
+package com.eignex.klause.localsearch
+
+import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.ir.Factor
+import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.Problem
+import com.eignex.klause.localsearch.movesource.ObjectiveSeed
+import com.eignex.klause.localsearch.strategy.Cbls
+import com.eignex.klause.solver.Sample
+import com.eignex.klause.solver.objective.BatchObjective
+import com.eignex.klause.solver.objective.Objective
+import com.eignex.klause.solver.objective.ObjectiveScorer
+import com.eignex.klause.solver.objective.ObjectiveSupport
+import com.eignex.klause.solver.objective.ScopedObjective
+import kotlin.random.Random
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+
+class ScoredObjectiveGuideTest {
+    @Test
+    fun `strict descent should ignore an improvement only the batch score reports`() {
+        val plateau = object : BatchObjective {
+            override val batchLimit: Int = 8
+            override fun evaluate(sample: Sample): Double = 1.0
+            override fun evaluateBatch(samples: List<Sample>, scores: DoubleArray) = scores.fill(1.0 - 1e-14)
+        }
+        val state = guided(Problem(3, 0, emptyArray(), emptyArray()), plateau)
+
+        assertNull(Cbls().pickMove(state))
+    }
+
+    @Test
+    fun `candidates that break a constraint should not be scored`() {
+        val scored = ArrayList<Sample>()
+        val objective = Objective { sample ->
+            scored.add(sample)
+            0.0
+        }
+        val state = guided(
+            Problem(2, 0, emptyArray(), arrayOf<Factor>(Clause(intArrayOf(Lit.make(0, true))))), objective, 0,
+        )
+
+        Cbls().pickMove(state)
+
+        assertEquals(setOf(false, true), scored.map { it.boolValue(1) }.toSet())
+        assertEquals(setOf(true), scored.map { it.boolValue(0) }.toSet())
+    }
+
+    @Test
+    fun `a scoped score should propose moves on its support alone`() {
+        val objective = object : ScopedObjective {
+            override val support: ObjectiveSupport = ObjectiveSupport(bools = intArrayOf(1), ints = intArrayOf(0))
+            override fun evaluate(sample: Sample): Double = 0.0
+        }
+        val state = guided(Problem(2, 2, Array(2) { IntDomain(0, 3) }, emptyArray()), objective)
+        val sink = MoveSink()
+
+        ObjectiveSeed().generate(state, sink)
+
+        assertEquals(
+            setOf(Move.BoolFlip(1), Move.IntSet(0, 1), Move.IntSet(0, 2), Move.IntSet(0, 3)),
+            sink.list.toSet(),
+        )
+    }
+
+    private fun guided(problem: Problem, objective: Objective, vararg trueBools: Int): LocalSearchState {
+        val state = LocalSearchState(LocalSearchModel.open(problem), Random(1))
+        for (b in trueBools) state.assignment.setBool(b, true)
+        state.recompute()
+        state.scoredGuide = ScoredObjectiveGuide(state, ObjectiveScorer(objective))
+        state.shaping.objective = state.scoredGuide
+        state.shaping.feasibilityGated = true
+        return state
+    }
+}

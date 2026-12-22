@@ -42,7 +42,8 @@ data class LocalSearchParams(
     /**
      * Per-move view of the objective that minimization scores moves against, such as a functionally defined
      * objective whose linear form has no gradient on decision moves. Incumbents are still valued by the
-     * [LinearObjective]; only a solver whose per-move invariants hold defined variables in place uses it.
+     * [LinearObjective]; only a solver whose per-move invariants hold defined variables in place uses it. Any other
+     * objective scores its own moves and ignores this view.
      */
     val lsObjective: IncrementalObjective? = null,
     /** Starting assignment in place of the first random restart; a size-mismatched sample is ignored. */

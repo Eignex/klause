@@ -9,6 +9,7 @@ import com.eignex.klause.solver.RootLpPoint
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
+import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.result.SearchEvent
 import com.eignex.klause.solver.result.SolveStatsSink
@@ -17,7 +18,8 @@ import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
 
 // Per restart attempt the strategy fights to feasibility, then descends per its FeasibleDescent mode; the best
-// feasible objective persists across restarts. `guide` scores moves; `objective` values every reported incumbent.
+// feasible objective persists across restarts. `guide` scores moves; `objective` values every reported incumbent,
+// through `scorer` when the walk knows the objective only by its score.
 @Suppress("LongParameterList")
 internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
     engine: LocalSearchEngine,
@@ -30,8 +32,10 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
     checkpoint: LocalSearchCheckpoint? = null,
     onFinished: () -> Unit = {},
     timing: LocalSearchPhaseTimer? = null,
+    scorer: ObjectiveScorer? = null,
 ) = with(engine) {
-    val state = newMinimizeState(guide, params, effectiveAssumptions, warm, checkpoint, timing)
+    val state = newMinimizeState(guide, params, effectiveAssumptions, warm, checkpoint, timing, scorer)
+    val scored = state.scoredGuide
     val weighted = state.weightedScoring
     traceStart(state, params.initialAssignment, params.randomSeed, "initial-descent")
     val progress = LocalSearchProgress(state, params, warm, sink, checkpoint)
@@ -57,7 +61,9 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
     val pooled = PooledIncumbents(
         exchange = params.pooledIncumbents.takeIf { weighted == null },
         importEnabled = effectiveAssumptions.isEmpty,
-        evaluate = { objective.evaluate(it) },
+        evaluate = {
+            if (scorer == null) objective.evaluate(it) else scorer.incumbentScore(it) ?: Double.POSITIVE_INFINITY
+        },
         timing = timing,
     )
 
@@ -66,8 +72,10 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
         pooled.poll(bestObj)?.let { (sample, obj) ->
             bestObj = obj
             bestSample = sample
+            scored?.incumbentScore = obj
         }
-        return bestSample
+        // A refused point that scores below the incumbent still marks the region worth searching.
+        return scored?.refusedAnchor() ?: bestSample
     }
 
     // An optimize strategy, when set, drives both phases.
@@ -228,6 +236,8 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
                 }
                 if (cancelled) break
                 weighted.evaluate(state.assignment)
+            } else if (scored != null) {
+                if (startWitness != null) scored.evaluate(startWitness.sample) else scored.currentScore()
             } else if (startWitness != null) {
                 objective.evaluate(startWitness.sample)
             } else if (liveSnapshot != null) {
@@ -244,7 +254,7 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
                 !hasSameCoordinates(liveSnapshot, currentBest) &&
                 objective.evaluateExact(liveSnapshot) < objective.evaluateExact(currentBest)
             if ((startWitness != null || obj < bestObj || weightedExactImprovement || wideLinearImprovement) &&
-                state.intValuesInDomain()
+                scored?.isRefused() != true && state.intValuesInDomain()
             ) {
                 val decided = startWitness ?: decide(
                     state,
@@ -272,7 +282,9 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
                 }
                 val solution = decided.sample
                 if (completion != null) adoptReals(state, solution)
-                val solved = if (completion != null || wideObjective) objective.evaluate(solution) else obj
+                val solved = if (scorer != null) scorer.incumbentScore(solution) ?: Double.POSITIVE_INFINITY
+                else if (completion != null || wideObjective) objective.evaluate(solution)
+                else obj
                 val previous = bestSample
                 val improves = if (weightedExactImprovement) true else if ((completion != null || wideObjective) &&
                     objective is LinearObjective && previous != null &&
@@ -283,6 +295,7 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
                     bestObj = solved
                     bestSample = solution
                     bestWeightedCost = weighted?.exactCost()
+                    scored?.incumbentScore = solved
                     bestFoundAtMs = sink.elapsedMs()
                     params.onEvent?.invoke(SearchEvent.Incumbent(solved))
                     pooled.publish(solution, solved)
@@ -292,6 +305,7 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
                     cancelCountdown = 0
                     continue
                 }
+                scored?.refuse(solution, obj)
             }
             if (totalFlips >= maxFlips || unboundedEmpty) break
             if (state.cost != 0L) continue
