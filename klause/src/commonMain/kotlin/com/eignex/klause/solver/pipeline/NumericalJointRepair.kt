@@ -15,6 +15,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.fitsLong
+import kotlin.math.abs
 import kotlin.math.round
 
 internal class NumericalRepairValidation(
@@ -31,6 +32,14 @@ internal class NumericalJointRepair(
     private val leafToleranceModel: ((ExecutionControl) -> LeafToleranceModel?)? = null,
     private val external: () -> Sample?,
 ) {
+    private enum class FirstWitnessDive(val rens: Boolean, val direction: NumericalDiveDirection) {
+        RENS_NEAREST(rens = true, direction = NumericalDiveDirection.NEAREST),
+        UNPINNED_UP(rens = false, direction = NumericalDiveDirection.UP),
+        UNPINNED_NEAREST(rens = false, direction = NumericalDiveDirection.NEAREST),
+        UNPINNED_DOWN(rens = false, direction = NumericalDiveDirection.DOWN),
+        RENS_UP(rens = true, direction = NumericalDiveDirection.UP),
+    }
+
     private class BandAttempt(val pose: Sample) {
         var pins: Sample? = null
         var condition: SourceCondition? = null
@@ -54,7 +63,16 @@ internal class NumericalJointRepair(
     private var search: NumericalLinearSearch? = null
     private var root: SourceCondition? = null
     private var rootCenter: List<BigFraction>? = null
+    private var rootRelaxation: DoubleArray? = null
+    private var rootHasFractional = false
+    private var nextDiveIndex = 0
+    private var activeDive: FirstWitnessDive? = null
     private var proposal: ExactNeighborhoodCondition? = null
+    private var proposalDirection = NumericalDiveDirection.NEAREST
+    private var isDiveProposal = false
+    private var proposalNodes = 0
+    private var proposalBacktracks = 0
+    private val diveNodeLimit = minOf(maxOf(MIN_DIVE_NODES, model.numIntVars + DIVE_NODE_SLACK), MAX_DIVE_NODES)
     private var band: BandAttempt? = null
     private var bandLeaf: LeafToleranceModel? = null
     private var bandModel: BandModel? = null
@@ -66,6 +84,21 @@ internal class NumericalJointRepair(
     private var sourceChecks = 0L
     private var accepted = 0L
     private var toleranceAttempts = 0L
+    private var lpInfeasible = 0L
+    private var lpStopped = 0L
+    private var prepareDeclined = 0L
+    private var branches = 0L
+    private var integralProposals = 0L
+    private var sampleDeclined = 0L
+    private var cutoffDominated = 0L
+    private var diveProposals = 0L
+    private var diveAborted = 0L
+    private var toleranceCaptureFailed = 0L
+    private var tolerancePinFailed = 0L
+    private var toleranceLpInfeasible = 0L
+    private var toleranceLpStopped = 0L
+    private var toleranceRestoreFailed = 0L
+    private var toleranceSourceRejected = 0L
     val exhausted: Boolean get() = maximumQueryWork == 0L || declined || funding.exhausted || budget.operationDenied ||
         params.sourceLpOperations == 0
     private val work: Long get() = funding.spent / LP_WORK_PER_NODE + (selection?.visitedEntries ?: 0L)
@@ -100,6 +133,10 @@ internal class NumericalJointRepair(
         proposal = ExactNeighborhoodProposal { centers, bools, count, round, radius, cutoff ->
             val shared = external()?.let { it to objective.evaluateExact(it) }
                 ?.takeIf { (_, value) -> cutoff == null || value < cutoff }
+            if (cutoff == null && shared == null && round > 0L && rootHasFractional) {
+                nextFirstWitnessDive(bools)?.let { return@ExactNeighborhoodProposal it }
+            }
+            activeDive = null
             requireNotNull(selection).propose(
                 shared?.first?.let(::integers) ?: centers, bools, count,
                 if (shared != null && round == 0L) 1L else round, radius, shared?.second ?: cutoff,
@@ -126,12 +163,16 @@ internal class NumericalJointRepair(
         if (slice() || rootWork == 0L) return false
         val owner = requireNotNull(search)
         val result = funding.withinWorkAllowance(rootWork) {
-            owner.repair(requireNotNull(root), lifetime, slice, rootWork, rootWork < maximumQueryWork,
-                pointOnly = true, cutoff = null)
+            owner.repairPoint(requireNotNull(root), lifetime, slice, rootWork, rootWork < maximumQueryWork)
         }
         if (result == NumericalRepairStep.Paused) return false
         if (lifetime()) return false
         val point = (result as? NumericalRepairStep.RelaxedPoint)?.point
+        rootRelaxation = point
+        rootHasFractional = point != null && (0 until model.numIntVars).any { id ->
+            val value = point[model.numRealVars + id]
+            value.isFinite() && abs(value - round(value)) > REPAIR_INTEGRALITY_TOL
+        }
         val guidance = buildMap {
             for (id in 0 until model.numIntVars) {
                 point?.get(model.numRealVars + id)?.takeIf(Double::isFinite)?.let {
@@ -170,40 +211,130 @@ internal class NumericalJointRepair(
         allowance: () -> Long): ExactNeighborhoodResult {
         val quantum = quantum(allowance())
         if (slice() || quantum == 0L) return ExactNeighborhoodResult.Paused
-        if (proposal !== condition) {
-            val lower = condition.lower.mapKeys { (id, _) -> SourceCoordinate(SourceCoordinate.Kind.Integer, id) }
-            val upper = condition.upper.mapKeys { (id, _) -> SourceCoordinate(SourceCoordinate.Kind.Integer, id) }
-            frontier.clear()
-            frontier.addLast(SourceCondition(condition.bools, lower, upper))
-            proposals++
-            proposal = condition
-        }
+        if (proposal !== condition) startProposal(condition)
         val frame = frontier.last()
         val step = funding.withinWorkAllowance(quantum) {
-            if (band != null) completeBand(slice, condition.cutoff) else {
-                val nominal = requireNotNull(search).repair(frame, lifetime, slice, quantum,
-                    quantum < maximumQueryWork, pointOnly = false, cutoff = condition.cutoff)
-                if (nominal is NumericalRepairStep.FixedPose && leafToleranceModel != null && !bandsUnavailable) {
-                    band = BandAttempt(nominal.sample)
-                    completeBand(slice, condition.cutoff)
-                } else nominal
-            }
+            if (band != null) completeBand(slice, condition.cutoff)
+            else advanceNominal(frame, slice, quantum, condition)
         }
         if (step == NumericalRepairStep.Paused) return ExactNeighborhoodResult.Paused
+        return settleFrontierStep(frame, step)
+    }
+
+    private fun startProposal(condition: ExactNeighborhoodCondition) {
+        val lower = condition.lower.mapKeys { (id, _) -> SourceCoordinate(SourceCoordinate.Kind.Integer, id) }
+        val upper = condition.upper.mapKeys { (id, _) -> SourceCoordinate(SourceCoordinate.Kind.Integer, id) }
+        frontier.clear()
+        frontier.addLast(SourceCondition(condition.bools, lower, upper))
+        val dive = activeDive
+        isDiveProposal = dive != null
+        proposalDirection = dive?.direction ?: NumericalDiveDirection.NEAREST
+        proposalNodes = 0
+        proposalBacktracks = 0
+        if (isDiveProposal) diveProposals++
+        proposals++
+        proposal = condition
+    }
+
+    private fun advanceNominal(
+        frame: SourceCondition,
+        slice: ExecutionControl,
+        quantum: Long,
+        condition: ExactNeighborhoodCondition,
+    ): NumericalRepairStep {
+        val nominal = requireNotNull(search).repair(
+            frame, lifetime, slice, quantum, quantum < maximumQueryWork,
+            cutoff = condition.cutoff, diveDirection = proposalDirection,
+        )
+        recordNominalExit(nominal)
+        return if (nominal is NumericalRepairStep.FixedPose && leafToleranceModel != null && !bandsUnavailable) {
+            band = BandAttempt(nominal.sample)
+            completeBand(slice, condition.cutoff)
+        } else nominal
+    }
+
+    private fun settleFrontierStep(frame: SourceCondition, step: NumericalRepairStep): ExactNeighborhoodResult {
         frontier.removeLast()
+        proposalNodes++
         if (step is NumericalRepairStep.Witness) {
             accepted++
             frontier.clear()
             return ExactNeighborhoodResult.Witness(step.sample)
         }
         if (step is NumericalRepairStep.Branch) {
-            val lowerChild = frame.bound(step.coordinate, step.threshold + BigFraction.ONE, upper = false)
-            val upperChild = frame.bound(step.coordinate, step.threshold, upper = true)
-            frontier.addLast(if (step.upperFirst) lowerChild else upperChild)
-            frontier.addLast(if (step.upperFirst) upperChild else lowerChild)
+            if (!isDiveProposal || (proposalNodes < diveNodeLimit && proposalBacktracks < MAX_DIVE_BACKTRACKS)) {
+                val lowerChild = frame.bound(step.coordinate, step.threshold + BigFraction.ONE, upper = false)
+                val upperChild = frame.bound(step.coordinate, step.threshold, upper = true)
+                frontier.addLast(if (step.upperFirst) lowerChild else upperChild)
+                frontier.addLast(if (step.upperFirst) upperChild else lowerChild)
+            } else {
+                diveAborted++
+                frontier.clear()
+            }
+        } else {
+            proposalBacktracks++
+            if (isDiveProposal && (proposalBacktracks >= MAX_DIVE_BACKTRACKS || proposalNodes >= diveNodeLimit)) {
+                diveAborted++
+                frontier.clear()
+            }
         }
         // Local numerical closures only advance the private neighborhood.
         return if (frontier.isEmpty()) ExactNeighborhoodResult.Undecided else ExactNeighborhoodResult.Paused
+    }
+
+    private fun nextFirstWitnessDive(bools: BooleanArray): ExactNeighborhoodCondition? {
+        val point = rootRelaxation ?: return null
+        val boolMap = bools.indices.associateWith { bools[it] }
+        while (nextDiveIndex < FirstWitnessDive.entries.size) {
+            val dive = FirstWitnessDive.entries[nextDiveIndex++]
+            if (dive.rens) {
+                val pins = rensPins(point)
+                if (pins.isEmpty() || pins.size == model.numIntVars) continue
+                activeDive = dive
+                return ExactNeighborhoodCondition(boolMap, pins, pins, null)
+            }
+            activeDive = dive
+            return ExactNeighborhoodCondition(boolMap, emptyMap(), emptyMap(), null)
+        }
+        return null
+    }
+
+    private fun rensPins(point: DoubleArray): Map<Int, BigFraction> {
+        val bounds = model.intBounds
+        return buildMap {
+            for (id in 0 until model.numIntVars) {
+                val value = point[model.numRealVars + id]
+                if (!value.isFinite()) continue
+                val rounded = round(value)
+                if (abs(value - rounded) > REPAIR_INTEGRALITY_TOL) continue
+                var clamped = rounded.toLong()
+                if (bounds.hasLower(id) && clamped < bounds.lower(id)) clamped = bounds.lower(id)
+                if (bounds.hasUpper(id) && clamped > bounds.upper(id)) clamped = bounds.upper(id)
+                put(id, BigFraction.ofLong(clamped))
+            }
+        }
+    }
+
+    private fun recordNominalExit(step: NumericalRepairStep) {
+        when (step) {
+            NumericalRepairStep.Paused, is NumericalRepairStep.RelaxedPoint -> Unit
+            is NumericalRepairStep.Branch -> branches++
+            is NumericalRepairStep.Witness -> integralProposals++
+            is NumericalRepairStep.FixedPose -> {
+                if (step.fromInfeasible) lpInfeasible++ else integralProposals++
+            }
+            is NumericalRepairStep.Finished -> when (step.exit) {
+                NumericalRepairExit.PREPARE_DECLINED -> prepareDeclined++
+                NumericalRepairExit.LP_INFEASIBLE -> lpInfeasible++
+                NumericalRepairExit.LP_STOPPED -> lpStopped++
+                NumericalRepairExit.CUTOFF_DOMINATED -> cutoffDominated++
+                NumericalRepairExit.SPLIT_STOPPED,
+                NumericalRepairExit.SAMPLE_DECLINED,
+                NumericalRepairExit.BUDGET_PAUSED,
+                NumericalRepairExit.BAND_FAILED,
+                -> sampleDeclined++
+            }
+        }
     }
 
     private fun completeBand(slice: ExecutionControl, cutoff: BigFraction?): NumericalRepairStep {
@@ -216,29 +347,58 @@ internal class NumericalJointRepair(
             val leafReady = !leafWasReady && bandLeaf != null
             if (retryBand(slice, freshCaptureOfferPossible || leafReady)) return NumericalRepairStep.Paused
             bandsUnavailable = true
+            toleranceCaptureFailed++
             return finishBand()
         }
         val freshPinOfferPossible = funding.availableWork < maximumQueryWork
-        val condition = attempt.condition ?: pinBand(attempt, bands.leaf, checking)
-            ?: return if (retryBand(slice, freshPinOfferPossible)) NumericalRepairStep.Paused else finishBand()
+        val condition = attempt.condition ?: pinBand(attempt, bands.leaf, checking) ?: run {
+            if (retryBand(slice, freshPinOfferPossible)) return NumericalRepairStep.Paused
+            tolerancePinFailed++
+            return finishBand()
+        }
         val remaining = funding.availableWork
         if (remaining == 0L) return NumericalRepairStep.Paused
-        val result = bands.search.repair(condition, lifetime, slice, remaining, remaining < maximumQueryWork,
-            pointOnly = true, cutoff = null)
+        val result = bands.search.repairPoint(condition, lifetime, slice, remaining, remaining < maximumQueryWork)
         if (result == NumericalRepairStep.Paused || slice()) return NumericalRepairStep.Paused
-        val point = (result as? NumericalRepairStep.RelaxedPoint)?.point ?: return finishBand()
+        val point = (result as? NumericalRepairStep.RelaxedPoint)?.point ?: run {
+            if ((result as? NumericalRepairStep.Finished)?.exit == NumericalRepairExit.LP_INFEASIBLE) {
+                toleranceLpInfeasible++
+            } else {
+                toleranceLpStopped++
+            }
+            return finishBand()
+        }
+        return validateBandPoint(attempt, bands.leaf, point, cutoff, slice, checking)
+    }
+
+    private fun validateBandPoint(
+        attempt: BandAttempt,
+        leaf: LeafToleranceModel,
+        point: DoubleArray,
+        cutoff: BigFraction?,
+        slice: ExecutionControl,
+        checking: ExecutionControl,
+    ): NumericalRepairStep {
         val freshValidationOfferPossible = funding.availableWork < maximumQueryWork
-        val reals = bands.leaf.restoreReals(requireNotNull(attempt.pins),
-            point.copyOf(bands.leaf.problem.numRealVars), checking)
+        val reals = leaf.restoreReals(requireNotNull(attempt.pins), point.copyOf(leaf.problem.numRealVars), checking)
         val sample = reals?.takeIf { it.size == model.numRealVars }?.let {
             attempt.pose.copy(reals = it, exactReals = null)
         }
-        val accepted = sample != null && (cutoff == null || objective.evaluateExact(sample) < cutoff) &&
-            !checking() && checkSource(sample, checking)
-        return if (accepted && !checking()) {
-            band = null
-            NumericalRepairStep.Witness(requireNotNull(sample))
-        } else if (retryBand(slice, freshValidationOfferPossible)) NumericalRepairStep.Paused else finishBand()
+        val withinCutoff = sample != null && (cutoff == null || objective.evaluateExact(sample) < cutoff)
+        val sourceAccepted = sample != null && withinCutoff && !checking() && checkSource(sample, checking)
+        return when {
+            sourceAccepted && !checking() -> {
+                band = null
+                NumericalRepairStep.Witness(requireNotNull(sample))
+            }
+            retryBand(slice, freshValidationOfferPossible) -> NumericalRepairStep.Paused
+            else -> {
+                if (sample == null) toleranceRestoreFailed++
+                else if (withinCutoff) toleranceSourceRejected++
+                else cutoffDominated++
+                finishBand()
+            }
+        }
     }
 
     private fun retryBand(slice: ExecutionControl, freshOfferPossible: Boolean): Boolean =
@@ -269,7 +429,7 @@ internal class NumericalJointRepair(
 
     private fun finishBand(): NumericalRepairStep {
         band = null
-        return NumericalRepairStep.Finished
+        return NumericalRepairStep.Finished(NumericalRepairExit.BAND_FAILED)
     }
 
     private fun newSearch(numerical: NumericalLinearModel) =
@@ -296,6 +456,21 @@ internal class NumericalJointRepair(
             "numericalJointRepairSourceChecks" to sourceChecks,
             "numericalJointRepairAccepted" to accepted,
             "numericalJointRepairToleranceAttempts" to toleranceAttempts,
+            "numericalJointRepairLpInfeasible" to lpInfeasible,
+            "numericalJointRepairLpStopped" to lpStopped,
+            "numericalJointRepairPrepareDeclined" to prepareDeclined,
+            "numericalJointRepairBranches" to branches,
+            "numericalJointRepairIntegralProposals" to integralProposals,
+            "numericalJointRepairSampleDeclined" to sampleDeclined,
+            "numericalJointRepairCutoffDominated" to cutoffDominated,
+            "numericalJointRepairDiveProposals" to diveProposals,
+            "numericalJointRepairDiveAborted" to diveAborted,
+            "numericalJointRepairToleranceCaptureFailed" to toleranceCaptureFailed,
+            "numericalJointRepairTolerancePinFailed" to tolerancePinFailed,
+            "numericalJointRepairToleranceLpInfeasible" to toleranceLpInfeasible,
+            "numericalJointRepairToleranceLpStopped" to toleranceLpStopped,
+            "numericalJointRepairToleranceRestoreFailed" to toleranceRestoreFailed,
+            "numericalJointRepairToleranceSourceRejected" to toleranceSourceRejected,
             "numericalJointRepairLpPreparations" to ((search?.preparations ?: 0L) + (bands?.preparations ?: 0L)),
             "numericalJointRepairLpReuses" to ((search?.reuses ?: 0L) + (bands?.reuses ?: 0L)),
             "numericalJointRepairFundedWork" to funding.spent,
@@ -306,3 +481,8 @@ internal class NumericalJointRepair(
 
     private fun quantum(work: Long): Long = minOf(work, maximumQueryWork / LP_WORK_PER_NODE) * LP_WORK_PER_NODE
 }
+
+private const val MIN_DIVE_NODES = 256
+private const val MAX_DIVE_NODES = 1024
+private const val DIVE_NODE_SLACK = 64
+private const val MAX_DIVE_BACKTRACKS = 16

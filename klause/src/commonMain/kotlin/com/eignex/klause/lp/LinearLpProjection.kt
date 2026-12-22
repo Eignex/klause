@@ -177,6 +177,7 @@ private fun LinearRow.splitColumns(builder: RelaxationBuilder): WideSplit? {
     val minusUpper = LongArray(variables.size)
     for (i in variables.indices) {
         val v = variables[i]
+        if (!builder.statesLowerBound(v) && !builder.statesUpperBound(v)) return null
         val dom = builder.rootDomain(v)
         nonNegative[i] = builder.statesLowerBound(v) && dom.min >= 0L
         if (nonNegative[i] || (builder.statesUpperBound(v) && dom.max <= 0L)) continue
