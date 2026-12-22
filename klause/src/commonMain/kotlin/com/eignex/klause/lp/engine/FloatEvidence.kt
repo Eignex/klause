@@ -416,7 +416,7 @@ internal class RowView(private val exact: FloatEvidenceModel, keepMembers: Boole
 
     // One side of the interval row i implies for column j, (b(i) − the others' activity) / a(i, j), widened by
     // γ·(Σ|terms| + |b|)/|a| with γ covering the row's summation, the doubles standing in for its rationals, and
-    // the division.
+    // the division. The smallest double per operation covers terms that underflow, which a tiny a magnifies.
     private fun implied(i: Int, j: Int, a: Double, lowSide: Boolean): Double {
         // The low side of j comes from the others' greatest activity when a > 0, their least when a < 0.
         val fromMost = lowSide == a > 0
@@ -433,7 +433,8 @@ internal class RowView(private val exact: FloatEvidenceModel, keepMembers: Boole
         }
         val rhs = exact.rhs(i)
         val bound = (rhs - others) / a
-        val widening = (terms[i] + 8) * UNIT_ROUNDOFF * (magnitude + abs(rhs)) / abs(a)
+        val operations = terms[i] + 8
+        val widening = (operations * UNIT_ROUNDOFF * (magnitude + abs(rhs)) + operations * Double.MIN_VALUE) / abs(a)
         return if (lowSide) bound - widening else bound + widening
     }
 
@@ -1122,6 +1123,11 @@ private fun farkasSign(
             val (low, high) = rows.value.impliedBounds(j)
             lower = low
             upper = high
+        }
+        if (rounding != null) {
+            // A side below the smallest double reads as zero.
+            mostError += abs(r) * Double.MIN_VALUE
+            leastError += abs(r) * Double.MIN_VALUE
         }
         if (abs(r) <= error) {
             val reach = error * max(abs(lower), abs(upper))
