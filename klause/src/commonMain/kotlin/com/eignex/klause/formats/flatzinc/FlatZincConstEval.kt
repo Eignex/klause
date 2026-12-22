@@ -297,17 +297,22 @@ internal fun FlatZincCompiler.resolveBoolLit(e: FznExpr): Int = when (e) {
 }
 
 internal fun FlatZincCompiler.resolveIntVar(e: FznExpr): Int = when (e) {
-    is FznExpr.Ident -> intVars[e.name] ?: failHere("undefined int var `${e.name}`")
+    is FznExpr.Ident -> intVars[e.name] ?: (params[e.name] as? ParamValue.Int)?.let { p ->
+        allocInt("__const_int_${p.value}_${intVars.size}", p.value, p.value)
+    } ?: failHere("undefined int var `${e.name}`")
 
     is FznExpr.IntLit -> {
         val name = "__const_int_${e.value}_${intVars.size}"
         allocInt(name, e.value, e.value)
     }
 
-    is FznExpr.ArrayAccess -> {
-        val arr = arrays[e.name] as? FlatZincArray.Vars
-            ?: failHere("`${e.name}` is not a var array")
-        arr.varIds[arrayOffset(arr.varIds.size, e.index, e.name)]
+    is FznExpr.ArrayAccess -> when (val arr = arrays[e.name]) {
+        is FlatZincArray.Vars -> arr.varIds[arrayOffset(arr.varIds.size, e.index, e.name)]
+        is FlatZincArray.IntParam -> {
+            val v = arr.values[arrayOffset(arr.values.size, e.index, e.name)]
+            allocInt("__const_int_${v}_${intVars.size}", v, v)
+        }
+        else -> failHere("`${e.name}` is not an int array")
     }
 
     else -> failHere("expected int var, got ${e::class.simpleName}")
@@ -319,7 +324,9 @@ internal fun FlatZincCompiler.resolveVarRef(e: FznExpr, declaredElement: FznType
         Lit.variable(lit)
     }
 
-    is FznType.IntRange, is FznType.IntSet, FznType.IntAny -> resolveIntVar(e)
+    is FznType.IntRange, is FznType.IntSet -> resolveIntVar(e).also { restrictIntDomain(it, declaredElement) }
+
+    FznType.IntAny -> resolveIntVar(e)
 
     is FznType.FloatRange, FznType.FloatAny -> resolveFloatElement(e, "__float_${floatVars.size}").varId
 

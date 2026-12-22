@@ -58,6 +58,12 @@ internal fun FlatZincCompiler.resolveSetLiteral(e: FznExpr): IntArray = when (e)
         }
     }
 
+    is FznExpr.ArrayAccess -> {
+        val arr = arrays[e.name] as? FlatZincArray.IntSetParam
+            ?: failHere("`${e.name}` is not a set parameter array")
+        arr.values[arrayOffset(arr.values.size, e.index, e.name)]
+    }
+
     else -> failHere("expected a set literal, got ${e::class.simpleName}")
 }
 
