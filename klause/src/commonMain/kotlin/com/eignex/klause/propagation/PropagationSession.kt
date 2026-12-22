@@ -1307,6 +1307,8 @@ class PropagationSession private constructor(
             return null
         }
         levelStates[levelTop - 1] = state.mark()
+        // After the row's run at a binding's conditioned root, so the terms that run fixed fold too.
+        if (bindingInForce) row?.bindResidual(state)
         return impliedSince(base)
     }
 
@@ -1898,7 +1900,10 @@ class PropagationSession private constructor(
     internal fun beginBindingScope(top: Int) = state.beginBindingScope(top)
 
     // Retires everything learned under the binding, once every level a scoped row could explain is retracted.
-    internal fun endBindingScope() = state.endBindingScope()
+    internal fun endBindingScope() {
+        objectiveCutoff?.restoreFullRow()
+        state.endBindingScope()
+    }
 
     // `literals` conditioned on the binding in force, or null when the binding satisfies them.
     internal fun bindingScopedClause(literals: IntArray): IntArray? = state.bindingScopedClause(literals)
