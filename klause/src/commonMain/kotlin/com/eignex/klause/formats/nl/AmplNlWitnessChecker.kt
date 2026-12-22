@@ -5,6 +5,9 @@ import com.eignex.klause.arithmetic.nonlinear.NonlinearOperator
 import com.eignex.klause.arithmetic.nonlinear.RealBox
 import com.eignex.klause.arithmetic.nonlinear.outwardAddLower
 import com.eignex.klause.arithmetic.nonlinear.outwardAddUpper
+import com.eignex.klause.ir.ToleranceRowScale
+import com.eignex.klause.ir.absoluteRowSlack
+import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.io.ByteSource
 import com.eignex.util.io.CharSource
 import com.eignex.util.io.StringCharSource
@@ -184,29 +187,36 @@ internal object AmplNlWitnessChecker {
         }
 
         // 1. Check variable integrality and declared variable bounds.
+        val tolerance = DirectTolerance(absTol, relTol)
         var maxViol = 0.0
         val vBounds = varBounds
         for (j in 0 until header.variables) {
             val v = values[j]
             if (header.isInteger(j)) {
                 val nearest = if (j in header.binaryColumns) round(v).coerceIn(0.0, 1.0) else round(v)
-                val dist = abs(v - nearest)
-                if (dist > absTol) {
-                    return AmplNlWitnessCheck.Rejected("integer variable x$j = $v violates integrality", dist)
+                if (v != nearest) {
+                    return AmplNlWitnessCheck.Rejected(
+                        "integer variable x$j = $v violates integrality",
+                        abs(v - nearest),
+                    )
                 }
-                maxViol = maxOf(maxViol, dist)
             }
             val b = vBounds?.getOrNull(j) as? DirectBound.Range ?: continue
-            val loSlack = absTol + relTol * maxOf(abs(v), if (b.lower.isFinite()) abs(b.lower) else 0.0)
-            val hiSlack = absTol + relTol * maxOf(abs(v), if (b.upper.isFinite()) abs(b.upper) else 0.0)
-            if (b.lower.isFinite() && v < b.lower - loSlack) {
-                return AmplNlWitnessCheck.Rejected("x$j = $v < lower bound ${b.lower}", b.lower - v)
+            val exact = checkNotNull(BigFraction.ofDouble(v))
+            BigFraction.ofDouble(b.lower)?.let { lower ->
+                val miss = lower - exact
+                if (miss > tolerance.slack(lower)) {
+                    return AmplNlWitnessCheck.Rejected("x$j = $v < lower bound ${b.lower}", miss.toDouble())
+                }
+                maxViol = maxOf(maxViol, miss.toDouble())
             }
-            if (b.upper.isFinite() && v > b.upper + hiSlack) {
-                return AmplNlWitnessCheck.Rejected("x$j = $v > upper bound ${b.upper}", v - b.upper)
+            BigFraction.ofDouble(b.upper)?.let { upper ->
+                val miss = exact - upper
+                if (miss > tolerance.slack(upper)) {
+                    return AmplNlWitnessCheck.Rejected("x$j = $v > upper bound ${b.upper}", miss.toDouble())
+                }
+                maxViol = maxOf(maxViol, miss.toDouble())
             }
-            if (b.lower.isFinite() && v < b.lower) maxViol = maxOf(maxViol, b.lower - v)
-            if (b.upper.isFinite() && v > b.upper) maxViol = maxOf(maxViol, v - b.upper)
         }
 
         // A free row imposes no domain restrictions, including through its common expressions.
@@ -276,8 +286,18 @@ internal object AmplNlWitnessChecker {
         }
 
         // 3. Check algebraic rows C_i + J_i against r_i.
-        val absTolFrac = BigFraction.ofDouble(absTol) ?: BigFraction.ZERO
-        val relTolFrac = BigFraction.ofDouble(relTol) ?: BigFraction.ZERO
+        fun evaluate(expr: DirectExpr): DirectVal? =
+            (evalExpr(expr, coordBoxes, coordExact, coordNegZero, absTol) as? EvalResult.Value)?.value
+        fun columnValue(column: Int, forms: DirectRowForms): DirectVal? =
+            if (column < commonLimit) DirectVal(coordBoxes[column], coordExact[column])
+            else evaluate(forms.atom(column))
+        val forms = DirectRowForms(commonLimit, ::evaluate)
+        for (i in 0 until header.rows) {
+            // A complementarity row carries no scaled slack, and a free row's body is never evaluated.
+            if (rBounds[i] is DirectBound.Complementarity) forms.add(null, emptyList())
+            else forms.add(bodies[i].takeUnless { rBounds[i].isFree }, jacobian[i].orEmpty())
+        }
+        val rowScale = if (tolerance.absolute.isZero) null else forms.scale()
         for (i in 0 until header.rows) {
             val rb = rBounds[i]
             if (rb.isFree) continue
@@ -312,10 +332,11 @@ internal object AmplNlWitnessChecker {
                         activity,
                         exactAct,
                         rb,
-                        absTol,
-                        relTol,
-                        absTolFrac,
-                        relTolFrac,
+                        tolerance,
+                        absoluteRowSlack(tolerance.absolute, rowScale?.exponent(i) ?: 0),
+                        forms.offset(i),
+                        if (tolerance.relative.isZero) BigFraction.ZERO
+                        else forms.magnitude(i) { columnValue(it, forms) },
                     )
                     if (rangeRes.failure != null) return rangeRes.failure
                     maxViol = maxOf(maxViol, rangeRes.violation)
@@ -323,8 +344,8 @@ internal object AmplNlWitnessChecker {
                 is DirectBound.Complementarity -> {
                     val v = values[rb.column]
                     val vb = vBounds?.getOrNull(rb.column) as? DirectBound.Range
-                    val atLower = rb.lower && vb != null && vb.lower.isFinite() && abs(v - vb.lower) <= absTol
-                    val atUpper = rb.upper && vb != null && vb.upper.isFinite() && abs(v - vb.upper) <= absTol
+                    val atLower = rb.lower && vb != null && tolerance.atBound(v, vb.lower)
+                    val atUpper = rb.upper && vb != null && tolerance.atBound(v, vb.upper)
                     val zeroVal = DirectVal(RealBox.ZERO, BigFraction.ZERO)
                     val actVal = DirectVal(activity, exactAct)
                     val actNonneg = compareLe(zeroVal, actVal, absTol)
@@ -421,98 +442,198 @@ internal object AmplNlWitnessChecker {
 
     private data class RangeCheckResult(val failure: AmplNlWitnessCheck?, val violation: Double)
 
-    @Suppress("CyclomaticComplexMethod", "LongMethod", "LongParameterList", "ReturnCount")
+    // Zero tolerance is exact. Otherwise bounds admit `max(absolute, relative * abs(bound))`; a row reads the absolute
+    // part at its equilibrated scale and the relative part against its activity as well.
+    private class DirectTolerance(absolute: Double, relative: Double) {
+        val absolute: BigFraction = BigFraction.ofDouble(absolute) ?: BigFraction.ZERO
+        val relative: BigFraction = BigFraction.ofDouble(relative) ?: BigFraction.ZERO
+
+        fun slack(
+            bound: BigFraction,
+            magnitude: BigFraction = BigFraction.ZERO,
+            floor: BigFraction = absolute,
+        ): BigFraction {
+            val scaled = relative * larger(bound.magnitude(), magnitude)
+            return larger(floor, scaled)
+        }
+
+        fun atBound(value: Double, bound: Double): Boolean {
+            val side = BigFraction.ofDouble(bound) ?: return false
+            val point = BigFraction.ofDouble(value) ?: return false
+            return (point - side).magnitude() <= slack(side)
+        }
+    }
+
+    // Constrained rows as written: a constant, coefficients of declared and common columns, and one column per
+    // distinct nonlinear term. The constant shifts the bounds, so it never widens the relative slack.
+    private class DirectRowForms(
+        private val firstAtom: Int,
+        private val evaluate: (DirectExpr) -> DirectVal?,
+    ) {
+        private class Form {
+            var offset: BigFraction = BigFraction.ZERO
+            val coefficients = LinkedHashMap<Int, BigFraction>()
+
+            fun add(column: Int, coefficient: BigFraction) {
+                val combined = (coefficients[column] ?: BigFraction.ZERO) + coefficient
+                if (combined.isZero) coefficients.remove(column) else coefficients[column] = combined
+            }
+        }
+
+        private val rows = ArrayList<Form>()
+        private val atoms = ArrayList<DirectExpr>()
+        private val columns = HashMap<DirectExpr, Int>()
+
+        fun atom(column: Int): DirectExpr = atoms[column - firstAtom]
+
+        fun offset(row: Int): BigFraction = rows[row].offset
+
+        fun add(body: DirectExpr?, linear: List<Pair<Int, Double>>) {
+            val form = Form()
+            for ((column, coefficient) in linear) form.add(column, fraction(coefficient))
+            if (body != null) collect(body, BigFraction.ONE, form)
+            rows += form
+        }
+
+        fun scale(): ToleranceRowScale = checkNotNull(
+            ToleranceRowScale.of(firstAtom + atoms.size, rows.size, { 1 }, ExecutionControl.Never) { row, _, entry ->
+                for ((column, coefficient) in rows[row].coefficients) entry(column, coefficient.toDouble())
+            },
+        )
+
+        // Rounded toward zero where a term has only an enclosure, so the relative slack is never overstated.
+        fun magnitude(row: Int, value: (Int) -> DirectVal?): BigFraction {
+            var total = BigFraction.ZERO
+            for ((column, coefficient) in rows[row].coefficients) {
+                val term = value(column) ?: continue
+                val least = term.exact?.magnitude()
+                    ?: BigFraction.ofDouble(maxOf(term.box.lower, -term.box.upper, 0.0))
+                    ?: continue
+                total += coefficient.magnitude() * least
+            }
+            return total
+        }
+
+        private fun collect(expr: DirectExpr, scale: BigFraction, form: Form) {
+            when (expr) {
+                is DirectExpr.Const -> form.offset += scale * fraction(expr.value)
+                is DirectExpr.Var -> form.add(expr.index, scale)
+                is DirectExpr.Piecewise -> collectPiecewise(expr, scale, form)
+                is DirectExpr.Op -> collectOperation(expr, scale, form)
+            }
+        }
+
+        private fun collectPiecewise(expr: DirectExpr.Piecewise, scale: BigFraction, form: Form) {
+            collect(expr.operand, scale * fraction(expr.slopes[0]), form)
+            for (i in expr.breaks.indices) {
+                val change = scale * (fraction(expr.slopes[i + 1]) - fraction(expr.slopes[i]))
+                val breakpoint = expr.breaks[i]
+                val shift = DirectExpr.Const(breakpoint, negZero = false)
+                val hinge = DirectExpr.Op(POSITIVE_DIFFERENCE, listOf(expr.operand, shift))
+                form.add(column(hinge), change)
+                form.offset += change * fraction(minOf(breakpoint, 0.0))
+            }
+        }
+
+        private fun collectOperation(expr: DirectExpr.Op, scale: BigFraction, form: Form) {
+            val args = expr.args
+            when (expr.opcode) {
+                0, 54 -> for (arg in args) collect(arg, scale, form)
+                1 -> {
+                    collect(args[0], scale, form)
+                    collect(args[1], scale.negated(), form)
+                }
+                16 -> collect(args[0], scale.negated(), form)
+                2 -> {
+                    val left = constant(args[0])
+                    val right = if (left == null) constant(args[1]) else null
+                    when {
+                        left != null -> collect(args[1], scale * left, form)
+                        right != null -> collect(args[0], scale * right, form)
+                        else -> form.add(column(expr), scale)
+                    }
+                }
+                3 -> {
+                    val divisor = constant(args[1])
+                    if (divisor == null || divisor.isZero) form.add(column(expr), scale)
+                    else collect(args[0], scale * divisor.reciprocal(), form)
+                }
+                else -> collectTerm(expr, scale, form)
+            }
+        }
+
+        private fun collectTerm(expr: DirectExpr.Op, scale: BigFraction, form: Form) {
+            val base = expr.args.firstOrNull()
+            val value = constant(expr)
+            val exponent = if (expr.opcode == POWER) constant(expr.args[1]) else null
+            when {
+                value != null -> form.offset += scale * value
+                base != null && exponent == BigFraction.ONE -> collect(base, scale, form)
+                base != null && (expr.opcode == SQUARE || exponent == TWO) ->
+                    form.add(column(DirectExpr.Op(PRODUCT, listOf(base, base))), scale)
+                else -> form.add(column(expr), scale)
+            }
+        }
+
+        private fun column(expr: DirectExpr.Op): Int = columns[expr]
+            ?: (if (expr.opcode == PRODUCT) columns[DirectExpr.Op(PRODUCT, expr.args.reversed())] else null)
+            ?: (firstAtom + atoms.size).also {
+                atoms += expr
+                columns[expr] = it
+            }
+
+        private fun constant(expr: DirectExpr): BigFraction? =
+            if (expr.isConstant()) evaluate(expr)?.exact else null
+
+        private fun DirectExpr.isConstant(): Boolean = when (this) {
+            is DirectExpr.Const -> true
+            is DirectExpr.Var -> false
+            is DirectExpr.Op -> args.all { it.isConstant() }
+            is DirectExpr.Piecewise -> operand.isConstant()
+        }
+
+        private fun fraction(value: Double): BigFraction = checkNotNull(BigFraction.ofDouble(value))
+    }
+
+    @Suppress("LongParameterList", "ReturnCount")
     private fun checkAlgebraicRange(
         rowIndex: Int,
         activity: RealBox,
         exactAct: BigFraction?,
         rb: DirectBound.Range,
-        absTol: Double,
-        relTol: Double,
-        absTolFrac: BigFraction,
-        relTolFrac: BigFraction,
+        tolerance: DirectTolerance,
+        floor: BigFraction,
+        offset: BigFraction,
+        magnitude: BigFraction,
     ): RangeCheckResult {
+        val least = exactAct ?: checkNotNull(BigFraction.ofDouble(activity.lower))
+        val greatest = exactAct ?: checkNotNull(BigFraction.ofDouble(activity.upper))
         var viol = 0.0
-        val mag = maxOf(abs(activity.lower), abs(activity.upper))
-        if (rb.lower.isFinite()) {
-            val loFrac = BigFraction.ofDouble(rb.lower)
-            if (exactAct != null && loFrac != null) {
-                val actMag = if (exactAct.signum() < 0) exactAct.negated() else exactAct
-                val loMag = if (loFrac.signum() < 0) loFrac.negated() else loFrac
-                val scale = if (actMag >= loMag) actMag else loMag
-                val slackFrac = absTolFrac + relTolFrac * scale
-                if (exactAct < loFrac - slackFrac) {
-                    val diff = (loFrac - exactAct).toDouble()
-                    return RangeCheckResult(
-                        AmplNlWitnessCheck.Rejected("row $rowIndex activity $exactAct < lower ${rb.lower}", diff),
-                        diff,
-                    )
-                }
-                if (exactAct < loFrac) viol = maxOf(viol, (loFrac - exactAct).toDouble())
-            } else {
-                val slack = absTol + relTol * maxOf(mag, abs(rb.lower))
-                val limit = outwardAddLower(rb.lower, -slack)
-                if (activity.upper < limit) {
-                    val diff = rb.lower - activity.upper
-                    return RangeCheckResult(
-                        AmplNlWitnessCheck.Rejected(
-                            "row $rowIndex activity [${activity.lower}, ${activity.upper}] < lower ${rb.lower}",
-                            diff,
-                        ),
-                        diff,
-                    )
-                }
-                if (activity.lower < limit) {
-                    return RangeCheckResult(
-                        AmplNlWitnessCheck.Unsupported(
-                            "row $rowIndex lower bound is indeterminate under outward enclosures",
-                        ),
-                        0.0,
-                    )
-                }
-                if (activity.lower < rb.lower) viol = maxOf(viol, rb.lower - activity.lower)
+        fun side(
+            name: String,
+            bound: BigFraction,
+            leastMiss: BigFraction,
+            greatestMiss: BigFraction,
+        ): AmplNlWitnessCheck? {
+            val slack = tolerance.slack(bound - offset, magnitude, floor)
+            if (leastMiss > slack) {
+                val shown = exactAct?.toString() ?: "[${activity.lower}, ${activity.upper}]"
+                return AmplNlWitnessCheck.Rejected(
+                    "row $rowIndex activity $shown violates its $name bound ${bound.toDouble()}",
+                    leastMiss.toDouble(),
+                )
             }
-        }
-        if (rb.upper.isFinite()) {
-            val hiFrac = BigFraction.ofDouble(rb.upper)
-            if (exactAct != null && hiFrac != null) {
-                val actMag = if (exactAct.signum() < 0) exactAct.negated() else exactAct
-                val hiMag = if (hiFrac.signum() < 0) hiFrac.negated() else hiFrac
-                val scale = if (actMag >= hiMag) actMag else hiMag
-                val slackFrac = absTolFrac + relTolFrac * scale
-                if (exactAct > hiFrac + slackFrac) {
-                    val diff = (exactAct - hiFrac).toDouble()
-                    return RangeCheckResult(
-                        AmplNlWitnessCheck.Rejected("row $rowIndex activity $exactAct > upper ${rb.upper}", diff),
-                        diff,
-                    )
-                }
-                if (exactAct > hiFrac) viol = maxOf(viol, (exactAct - hiFrac).toDouble())
-            } else {
-                val slack = absTol + relTol * maxOf(mag, abs(rb.upper))
-                val limit = outwardAddUpper(rb.upper, slack)
-                if (activity.lower > limit) {
-                    val diff = activity.lower - rb.upper
-                    return RangeCheckResult(
-                        AmplNlWitnessCheck.Rejected(
-                            "row $rowIndex activity [${activity.lower}, ${activity.upper}] > upper ${rb.upper}",
-                            diff,
-                        ),
-                        diff,
-                    )
-                }
-                if (activity.upper > limit) {
-                    return RangeCheckResult(
-                        AmplNlWitnessCheck.Unsupported(
-                            "row $rowIndex upper bound is indeterminate under outward enclosures",
-                        ),
-                        0.0,
-                    )
-                }
-                if (activity.upper > rb.upper) viol = maxOf(viol, activity.upper - rb.upper)
+            if (greatestMiss > slack) {
+                return AmplNlWitnessCheck.Unsupported(
+                    "row $rowIndex $name bound is indeterminate under outward enclosures",
+                )
             }
+            viol = maxOf(viol, greatestMiss.toDouble())
+            return null
         }
-        return RangeCheckResult(null, viol)
+        val failure = BigFraction.ofDouble(rb.lower)?.let { side("lower", it, it - greatest, it - least) }
+            ?: BigFraction.ofDouble(rb.upper)?.let { side("upper", it, least - it, greatest - it) }
+        return RangeCheckResult(failure, viol)
     }
 
     private sealed interface DirectBound {
@@ -1113,7 +1234,7 @@ internal object AmplNlWitnessChecker {
             return if (a.exact <= b.exact + tf) CondTruth.TRUE else CondTruth.FALSE
         }
         return when {
-            a.box.upper <= outwardAddUpper(b.box.lower, tol) -> CondTruth.TRUE
+            a.box.upper <= outwardAddLower(b.box.lower, tol) -> CondTruth.TRUE
             a.box.lower > outwardAddUpper(b.box.upper, tol) -> CondTruth.FALSE
             else -> CondTruth.INDETERMINATE
         }
@@ -1276,4 +1397,14 @@ internal object AmplNlWitnessChecker {
         }
         return compare(a, b)
     }
+
+    private const val PRODUCT = 2
+    private const val POWER = 5
+    private const val POSITIVE_DIFFERENCE = 6
+    private const val SQUARE = 82
+    private val TWO = BigFraction.ofLong(2L)
 }
+
+private fun BigFraction.magnitude(): BigFraction = if (signum() < 0) negated() else this
+
+private fun larger(left: BigFraction, right: BigFraction): BigFraction = if (left >= right) left else right

@@ -148,6 +148,9 @@ object AmplNl {
     /**
      * Independently check candidate coordinate values directly against the original AMPL NL [text],
      * without passing through any lowered solver representation.
+     *
+     * The larger of the two tolerances applies. A row reads the absolute one at its equilibrated scale and the
+     * relative one against its bound and term activities, a declared bound only against itself. Integrality is exact.
      */
     fun checkWitness(
         text: String,
@@ -159,6 +162,9 @@ object AmplNl {
     /**
      * Independently check candidate coordinate values directly against the original ASCII or binary
      * AMPL NL [bytes], without passing through any lowered solver representation.
+     *
+     * The larger of the two tolerances applies. A row reads the absolute one at its equilibrated scale and the
+     * relative one against its bound and term activities, a declared bound only against itself. Integrality is exact.
      */
     fun checkWitness(
         bytes: ByteArray,
