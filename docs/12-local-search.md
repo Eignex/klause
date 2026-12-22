@@ -67,7 +67,7 @@ An `Objective` known only by its score guides the feasible phase through the sco
 point each candidate reaches. An `IncrementalObjective` supplies that change exactly; a
 `BatchObjective` scores the candidates one scan holds in chunks of at most its limit;
 any other objective scores them one at a time as the acceptance rule asks. Candidates that
-break a constraint are not scored, and each candidate of an assignment is scored once.
+break a constraint are not scored, and a candidate's score is kept until the assignment changes.
 
 These scores never leave the walk. Strict descent confirms a batch improvement with the
 scalar score, and an incumbent carries the scalar score of its completed sample. A point the
