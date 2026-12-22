@@ -190,7 +190,7 @@ internal class CpSatisfactionTraversal(
         try {
             if (scored != null) {
                 cp.session.withholdsExports = true
-                cp.modelNogood = { scored.nogood(cp.session, it) }
+                cp.modelNogood = { model, sample -> scored.nogood(model, cp.session, sample) }
             }
             if (rebindable) {
                 require(problem.numIntVars == 0 && problem.numRealVars == 0 &&
@@ -578,7 +578,7 @@ private class CpSatisfactionTraversalPolicy(
     override val modelPolicy: SearchModelPolicy = scored?.let { rules ->
         object : SearchModelPolicy {
             override fun onModel(model: AssembledSearchModel, context: SearchContext): SearchModelDisposition =
-                if (rules.improves(sampleOf(model))) SearchModelDisposition.Surface
+                if (rules.improves(model, sampleOf(model))) SearchModelDisposition.Surface
                 else SearchModelDisposition.Continue
         }
     } ?: SearchModelPolicy.SurfaceAll
