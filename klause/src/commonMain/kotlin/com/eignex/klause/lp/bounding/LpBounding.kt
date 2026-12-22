@@ -219,6 +219,7 @@ internal class LpNodeOutcome(
     val queryDeferred: Boolean = false,
     val kind: LpPruneKind? = null,
     val restsOnCutoff: Boolean = false,
+    val preparationMiss: Boolean = false,
 )
 
 // What refuted a pruned node, for the counters that split pruned nodes by whether they carry a reason.
@@ -273,7 +274,7 @@ internal fun LpEngine.lpBoundAndFix(
 } catch (_: CheckedLongOverflowException) {
     sparseCertifiedPrune(relaxer, session, bound, sink, cancellation)
 } catch (_: LpAssemblyCancelled) {
-    LpNodeOutcome(false, null)
+    LpNodeOutcome(false, null, preparationMiss = true)
 } finally {
     sink.lp.clockStop()
     sink.lp.cutLifecycle.families = emptySet()
@@ -430,11 +431,11 @@ internal fun LpEngine.sparseSafePrune(
             }
         }
     }
-    val relaxation = nodeRelaxation(relaxer, session) ?: return LpNodeOutcome(false, null)
+    val relaxation = nodeRelaxation(relaxer, session) ?: return LpNodeOutcome(false, null, preparationMiss = true)
     activateCutAttribution(relaxation)
-    if (cancellation.pollStop()) return LpNodeOutcome(false, null)
+    if (cancellation.pollStop()) return LpNodeOutcome(false, null, preparationMiss = true)
     if (relaxation.model.m == 0 && cutPool.size == 0 && (relaxation.model.n == 0 || satisfactionOnly)) {
-        return LpNodeOutcome(false, null, queryDeferred = satisfactionOnly)
+        return LpNodeOutcome(false, null, queryDeferred = satisfactionOnly, preparationMiss = true)
     }
     val model = relaxation.model
     if (session.decisionLevel == 0 &&

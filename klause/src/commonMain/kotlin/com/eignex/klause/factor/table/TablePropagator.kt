@@ -270,9 +270,9 @@ internal class TablePropagator(
         }
         if (lo == hiC) {
             if (lo in d) return Cell.LIVE
-            val pos = snapshot.carvedAt(c, lo)
-            if (pos > snapshot.atTrail) return Cell.LIVE
-            if (pos >= 0 && into != null) into.add(snapshot.holeLiteral(c, lo))
+            val hole = snapshot.hole(c, lo, into != null)
+            if (hole == CARVED_LATER) return Cell.LIVE
+            if (hole >= 0) into?.add(hole)
             return Cell.KILLED
         }
         val a = maxOf(lo, d.min)
@@ -286,12 +286,9 @@ internal class TablePropagator(
         var carvedLater = false
         d.forEachHoleInRange(a, b) { k ->
             state.checkFiniteWork()
-            val pos = snapshot.carvedAt(c, k)
-            if (pos > snapshot.atTrail) {
-                carvedLater = true
-            } else if (pos >= 0 && into != null) {
-                into.add(snapshot.holeLiteral(c, k))
-            }
+            val hole = snapshot.hole(c, k, into != null)
+            if (hole == CARVED_LATER) carvedLater = true
+            if (hole >= 0) into?.add(hole)
         }
         if (carvedLater) return Cell.LIVE
         if (into != null) {
@@ -310,8 +307,8 @@ internal class TablePropagator(
         if (d.max < root.max) out.add(snapshot.upperLiteral(col))
         val cite: (Long) -> Unit = { k ->
             state.checkFiniteWork()
-            val pos = snapshot.carvedAt(col, k)
-            if (pos in 0..snapshot.atTrail) out.add(snapshot.holeLiteral(col, k))
+            val hole = snapshot.hole(col, k, cite = true)
+            if (hole >= 0) out.add(hole)
         }
         // Root holes need no literal; sparse root members can be much fewer than the span's holes.
         val members = root.spanOrNull(d.holeCount)
@@ -327,13 +324,14 @@ internal class TablePropagator(
     private class ExplanationSnapshot(
         private val state: PropagationState,
         private val xs: IntArray,
-        val atTrail: Int,
+        private val atTrail: Int,
     ) {
         val domains = Array(xs.size) {
             state.checkFiniteWork()
             state.domainAt(xs[it], atTrail)
         }
-        private val carves = arrayOfNulls<MutableLongIntMap>(xs.size)
+        private val firstKey = LongArray(xs.size)
+        private val firstHole = IntArray(xs.size) { UNKNOWN }
         private val holes = arrayOfNulls<MutableLongIntMap>(xs.size)
         private val lower = IntArray(xs.size) { -1 }
         private val upper = IntArray(xs.size) { -1 }
@@ -348,38 +346,57 @@ internal class TablePropagator(
             return upper[col]
         }
 
-        fun holeLiteral(col: Int, value: Long): Int {
-            val cache = holes[col] ?: MutableLongIntMap().also { holes[col] = it }
-            val cached = cache.getOrDefault(value, -1)
-            if (cached >= 0) return cached
-            val lit = Lit.make(state.atomVarEq(xs[col], value), true)
-            cache.put(value, lit)
-            return lit
-        }
-
-        fun carvedAt(col: Int, value: Long): Int {
-            val cache = carves[col] ?: MutableLongIntMap().also { carves[col] = it }
-            val cached = cache.getOrDefault(value, -2)
-            if (cached != -2) return cached
-            val pos = state.carvedAt(xs[col], value)
-            cache.put(value, pos)
-            return pos
+        // Keep one hole inline per column. A lookup without a citation must not intern an atom.
+        // Nonnegative entries are literals, negative entries describe the historical membership.
+        fun hole(col: Int, value: Long, cite: Boolean): Int {
+            val first = firstHole[col] == UNKNOWN || firstKey[col] == value
+            var entry = if (first) firstHole[col] else holes[col]?.getOrDefault(value, UNKNOWN) ?: UNKNOWN
+            if (entry == UNKNOWN) {
+                val pos = state.carvedAt(xs[col], value)
+                entry = when {
+                    pos < 0 -> UNRECORDED
+                    pos > atTrail -> CARVED_LATER
+                    else -> UNCITED
+                }
+            } else if (entry != UNCITED || !cite) {
+                return entry
+            }
+            if (entry == UNCITED && cite) entry = Lit.make(state.atomVarEq(xs[col], value), true)
+            if (first) {
+                firstKey[col] = value
+                firstHole[col] = entry
+            } else {
+                val cache = holes[col] ?: MutableLongIntMap().also { holes[col] = it }
+                cache.put(value, entry)
+            }
+            return entry
         }
     }
 
     private class LitSet {
-        private val seen = IntHashSet()
-        private val lits = IntArrayList()
+        private var first = Lit.NONE
+        private var seen: IntHashSet? = null
+        private var lits: IntArrayList? = null
 
-        val size: Int get() = lits.size
-
-        fun has(lit: Int) = seen.contains(lit)
+        fun has(lit: Int) = first == lit || seen?.contains(lit) == true
 
         fun add(lit: Int) {
-            if (seen.add(lit)) lits.add(lit)
+            if (first == lit) return
+            if (first == Lit.NONE) {
+                first = lit
+                return
+            }
+            val rest = seen ?: IntHashSet().also { seen = it }
+            if (rest.add(lit)) {
+                val out = lits ?: IntArrayList().also {
+                    it.add(first)
+                    lits = it
+                }
+                out.add(lit)
+            }
         }
 
-        fun toArray(): IntArray = lits.toIntArray()
+        fun toArray(): IntArray = lits?.toIntArray() ?: if (first == Lit.NONE) intArrayOf() else intArrayOf(first)
     }
 
     // STR2 (Lecoutre, "STR2: optimized simple tabular reduction for table constraints", Constraints 16(4), 2011,
@@ -749,6 +766,10 @@ internal class TablePropagator(
     }
 
     private companion object {
+        const val UNKNOWN = -4
+        const val UNRECORDED = -3
+        const val CARVED_LATER = -2
+        const val UNCITED = -1
         const val LOWER = 0
         const val UPPER = 1
         const val VALUE = 2

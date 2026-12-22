@@ -2341,12 +2341,18 @@ internal class LpEngine(
             if (fundsComponentOffers(session) && componentOffers.observeCheck(session, session.work)) {
                 sink.lp.observeComponentQueryFundingRestored()
             }
+            // Preserve root offers, resumable preparation and retained solves. Only cold optional
+            // assemblies compete for a retry.
+            val cold = usesNodeCredit && !scopedSearch && !rootCredit && session.decisionLevel > 0 &&
+                !params.lpPlan.componentOwnership && propagator.componentOwnerIdentity == null &&
+                !propagator.floatPaused && lpBasisByDepth.isEmpty()
             if (!params.lpPlan.realResidual && (
                     session.decisionLevel > params.lpPlan.boundMaxDepth ||
                         ++lpCheckCounter % params.lpPlan.boundEvery != 0 ||
                         (usesNodeCredit && !nodeQueryFunding.available &&
                             !(rootCredit && componentStartupCreditAvailable())) ||
                         !shouldRunComponentNode(session, effectiveBound) ||
+                        (cold && !nodeQueryFunding.admitPreparation()) ||
                         !lpLadder.shouldRun()
                     )
             ) {
@@ -2385,6 +2391,9 @@ internal class LpEngine(
                     if (chargeLateStartup) chargeLateStartupWork(workSinceNodeQueryStart())
                 }
                 chargeLateStartup = false
+            }
+            if (cold || !outcome.preparationMiss) {
+                nodeQueryFunding.recordPreparation(outcome.preparationMiss, workSinceNodeQueryStart())
             }
             if (outcome.queryDeferred) {
                 pendingSolveOps = 0L

@@ -20,6 +20,20 @@ import kotlin.test.assertTrue
 
 class DivModPropagatorTest {
     @Test
+    fun `small products should reject zero and signed quotient overflow together`() {
+        val source = Problem(0, 4, arrayOf(
+            IntDomain(Long.MIN_VALUE, Long.MIN_VALUE), IntDomain(-1, 1),
+            IntDomain(Long.MIN_VALUE, Long.MAX_VALUE), IntDomain(-1, 1),
+        ), arrayOf<Factor>(DivMod(0, 1, 2, 3, DivisionConvention.TRUNCATING)))
+
+        val session = PropagationSession(source)
+
+        assertEquals(IntDomain(1, 1), session.intDomain(1))
+        assertEquals(IntDomain(Long.MIN_VALUE, Long.MIN_VALUE), session.intDomain(2))
+        assertEquals(IntDomain(0, 0), session.intDomain(3))
+    }
+
+    @Test
     fun `restored output holes should recover their signed supports`() {
         for (convention in DivisionConvention.entries) {
             val source = Problem(0, 4, arrayOf(

@@ -39,4 +39,29 @@ internal class LpNodeQueryFunding(private val opsPerNode: Long, warmup: Int) {
         if (opsPerNode <= 0L || work <= 0L) return
         credit = if (credit < Long.MIN_VALUE + work) Long.MIN_VALUE else credit - work
     }
+
+    private var delay = 0
+    private var remaining = 0
+
+    // Count funded opportunities only. The first costly miss gets an immediate retry, then
+    // double the delay up to one warmup window of opportunities per warmup node.
+    fun admitPreparation(): Boolean {
+        if (remaining == 0) return true
+        remaining--
+        return false
+    }
+
+    fun recordPreparation(missed: Boolean, work: Long) {
+        if (!missed || opsPerNode <= 0L || work < opsPerNode) {
+            delay = 0
+            remaining = 0
+            return
+        }
+        remaining = delay
+        delay = if (delay == 0) LpEffortLadder.DEFAULT_WARMUP else minOf(delay * 2, MAX_DELAY)
+    }
+
+    private companion object {
+        const val MAX_DELAY = LpEffortLadder.DEFAULT_WARMUP * LpEffortLadder.DEFAULT_WARMUP
+    }
 }

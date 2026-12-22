@@ -10,12 +10,35 @@ import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.AtomKind
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.factorAt
+import com.eignex.klause.propagation.mark
 import com.eignex.klause.propagation.reasonOf
+import com.eignex.klause.propagation.undoTo
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class RegularPropagatorTest {
+
+    @Test
+    fun `regular cuts should preserve opposite sibling premises after undo`() {
+        val regular = Regular(intArrayOf(0, 1), 4, 2, longArrayOf(2, 3, 4, 0, 0, 4, 0, 0), 1, intArrayOf(4))
+        val problem = Problem(0, 2, Array(2) { IntDomain(1, 2) }, listOf(regular))
+        val state = PropagationState(problem, Assumptions.None)
+        state.undoLogging = true
+        val root = state.mark()
+        state.currentLevel = 1
+        check(state.tightenIntMax(0, 1))
+        val factor = state.factorAt(0)
+        val left = checkNotNull(factor.explain(state, 0, intArrayOf(1), state.undo.size, 1))
+
+        state.undoTo(root)
+        state.currentLevel = 1
+        check(state.tightenIntMin(1, 2))
+        val right = checkNotNull(factor.explain(state, 0, intArrayOf(0), state.undo.size, 1))
+
+        assertEquals(listOf(0), left.map { state.atoms.intVar[Lit.variable(it)] })
+        assertEquals(listOf(1), right.map { state.atoms.intVar[Lit.variable(it)] })
+    }
 
     @Test
     fun `regular restricts wide sequence domains to its alphabet`() {
