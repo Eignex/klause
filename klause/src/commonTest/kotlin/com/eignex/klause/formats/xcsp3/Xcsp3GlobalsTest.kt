@@ -210,6 +210,71 @@ class Xcsp3GlobalsTest {
     }
 
     @Test
+    fun `cumulative with strict variable capacity should reject simultaneous load equal to capacity`() {
+        val strict = parse(
+            """
+            <cumulative>
+              <origins>s0 s1</origins>
+              <lengths>1 1</lengths>
+              <heights>1 1</heights>
+              <condition>(lt,c)</condition>
+            </cumulative>
+            """.trimIndent(),
+            """<var id="s0">0</var><var id="s1">0</var><var id="c">2</var>""",
+        )
+        val nonStrict = parse(
+            """
+            <cumulative>
+              <origins>s0 s1</origins>
+              <lengths>1 1</lengths>
+              <heights>1 1</heights>
+              <condition>(le,c)</condition>
+            </cumulative>
+            """.trimIndent(),
+            """<var id="s0">0</var><var id="s1">0</var><var id="c">2</var>""",
+        )
+
+        assertEquals(emptySet(), solutions(strict, 3))
+        assertEquals(setOf(listOf(0L, 0L, 2L)), solutions(nonStrict, 3))
+    }
+
+    @Test
+    fun `cumulative with strict variable capacity should preserve shifted feasible schedules`() {
+        val cases = listOf(
+            Triple(
+                """<var id="s0">0..1</var><var id="s1">0..1</var><var id="c">2</var>""",
+                setOf(listOf(0L, 1L, 2L), listOf(1L, 0L, 2L)),
+                "non-overlapping under c=2",
+            ),
+            Triple(
+                """<var id="s0">0</var><var id="s1">0</var><var id="c">0..3</var>""",
+                setOf(listOf(0L, 0L, 3L)),
+                "simultaneous requires c=3",
+            ),
+            Triple(
+                """<var id="s0">0</var><var id="s1">0</var><var id="c">-1..0</var>""",
+                emptySet(),
+                "non-positive capacity is infeasible",
+            ),
+        )
+        for ((vars, expected, label) in cases) {
+            val parsed = parse(
+                """
+                <cumulative>
+                  <origins>s0 s1</origins>
+                  <lengths>1 1</lengths>
+                  <heights>1 1</heights>
+                  <condition>(lt,c)</condition>
+                </cumulative>
+                """.trimIndent(),
+                vars,
+            )
+
+            assertEquals(expected, solutions(parsed, 3), label)
+        }
+    }
+
+    @Test
     fun `strict sum conditions should retain thresholds beyond 32-bit limits`() {
         for (condition in listOf("(lt,-2147483648)", "(gt,2147483647)")) {
             val parsed = parse(

@@ -230,19 +230,39 @@ internal fun Compiler.Builder.cumulative(e: XmlElement) {
         ?: throw UnsupportedXcsp3Exception("cumulative: unsupported form (no single <condition>)")
     val (op, cap, capVar) = sumCondition(condEl.textContent.trim())
     if (op != LinearOp.LE) {
-        throw UnsupportedXcsp3Exception("cumulative: only (le, capacity) conditions supported")
+        throw UnsupportedXcsp3Exception("cumulative: only (le, capacity) and (lt, capacity) conditions supported")
     }
-    factors.add(
-        Cumulative(
-            starts = starts,
-            durations = durations,
-            resources = resources,
-            capacity = if (capVar == null) cap else domains[capVar].max,
-            durationVars = durationVars,
-            resourceVars = resourceVars,
-            capacityVar = capVar ?: -1,
-        ),
-    )
+    if (capVar != null && cap != 0L && domains[capVar].max <= 0L) {
+        // Strict `(lt, c)` requires `0 < c`, so a non-positive capacity domain is infeasible.
+        factors.add(Linear(longArrayOf(1L), intArrayOf(capVar), LinearOp.GE, 1L))
+    } else {
+        val (effectiveCap, effectiveCapVar) = when {
+            capVar == null -> cap to -1
+            cap == 0L -> domains[capVar].max to capVar
+            else -> {
+                val dom = domains[capVar]
+                val lo = if (dom.min > 0L) dom.min + cap else 0L
+                val hi = dom.max + cap
+                val adjusted = newAuxVar(lo, hi)
+                val coeffs = longArrayOf(1L, -1L)
+                val vars = intArrayOf(adjusted, capVar)
+                factors.add(Linear(coeffs, vars, LinearOp.EQ, cap))
+                defineLinear(adjusted, coeffs, vars, cap)
+                hi to adjusted
+            }
+        }
+        factors.add(
+            Cumulative(
+                starts = starts,
+                durations = durations,
+                resources = resources,
+                capacity = effectiveCap,
+                durationVars = durationVars,
+                resourceVars = resourceVars,
+                capacityVar = effectiveCapVar,
+            ),
+        )
+    }
     e.child("ends")?.let { endsEl ->
         val ends = refList(endsEl.textContent)
         require(ends.size == starts.size) { "cumulative: <ends>/<origins> length mismatch" }
