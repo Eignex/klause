@@ -36,7 +36,8 @@ internal class ScoredAlns(
     private val scorer = ObjectiveScorer.of(objective)
 
     // A score can be costly, so points the engines valued and points the run holds are not scored again. Held by
-    // identity; an entry that has aged out is valued again.
+    // identity; an entry that has aged out is valued again. An objective is stable only within one solve, so each run
+    // starts empty.
     private val held = arrayOfNulls<Valued>(HELD_POINTS)
     private var nextHeld = 0
 
@@ -74,7 +75,10 @@ internal class ScoredAlns(
         else listOf(DestroyOperator.Random, SupportDraw(cone), DestroyOperator.AdjacencyRelated, SupportCluster(cone))
     }
 
-    /** Canonical score of [sample], or positive infinity when it cannot become an incumbent. */
+    // Called as a search starts; the slices of one search share what it holds.
+    fun beginRun() = held.fill(null)
+
+    // The canonical score, infinite when the objective refuses the sample so that a refused point never leads.
     fun score(sample: Sample): Double {
         for (entry in held) if (entry != null && entry.sample === sample) return entry.score
         return (scorer.incumbentScore(sample) ?: Double.POSITIVE_INFINITY).also { hold(sample, it) }

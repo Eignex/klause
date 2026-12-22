@@ -113,6 +113,9 @@ internal class Alns(
             (backtrack == null || backtrack === scored.backtrack))) {
             "a caller-scored ALNS searches only through the engines that know the score"
         }
+        require(scored == null || destroyOperators.all { it in scored.destroyOperators }) {
+            "a caller-scored ALNS destroys only through operators that read no linear objective"
+        }
     }
 
     override val problem: BakedProblem get() = inner.problem
@@ -212,6 +215,7 @@ internal class Alns(
     private fun minimizeRun(objective: LinearObjective, params: LocalSearchParams): MinimizeResult {
         check(!activeSearch) { "an ALNS handle is active" }
         _iterationLog.clear()
+        scored?.beginRun()
         val telemetry = AlnsStatsSink()
         val seeds = IncumbentSeeds(objective, params)
         val initialSample = seeds.acquire(null, params.cancellation) ?: run {
@@ -242,6 +246,7 @@ internal class Alns(
     override fun resumable(objective: LinearObjective, params: LocalSearchParams): ResumableSearch {
         check(!activeSearch) { "an ALNS handle is active" }
         _iterationLog.clear()
+        scored?.beginRun()
         activeSearch = true
         return RetainedSearch(objective, params)
     }

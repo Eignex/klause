@@ -60,7 +60,7 @@ interface SelectiveObjective : Objective {
 internal class ObjectiveScorer(private val objective: Objective) : Objective {
     private val gate = Mutex(concurrent = objective !is ConcurrentObjective)
 
-    /** Exact per-move changes, preferred over scoring neighbours; null when [objective] offers none. */
+    /** Exact per-move changes, preferred over scoring neighbours. */
     val incremental: IncrementalObjective? = (objective as? IncrementalObjective)?.let(::Changes)
 
     /** Variables the score reads, or null when it may read all of them. */
@@ -70,7 +70,6 @@ internal class ObjectiveScorer(private val objective: Objective) : Objective {
     /** Whether some feasible points may be refused as incumbents. */
     val selects: Boolean get() = objective is SelectiveObjective
 
-    /** Whether [lowerBound] can say anything about a box. */
     val bounds: Boolean get() = objective is BoundedObjective
 
     /** Most samples [guideScores] takes, or 0 when neighbours are scored one at a time. */
@@ -85,11 +84,9 @@ internal class ObjectiveScorer(private val objective: Objective) : Objective {
 
     override fun evaluate(assignment: Assignment): Double = gate.guarded { objective.evaluate(assignment) }
 
-    /** Whether feasible [sample] may become an incumbent. */
     fun admits(sample: Sample): Boolean =
         objective !is SelectiveObjective || gate.guarded { objective.admits(sample) }
 
-    /** The objective's own bound over [box], or negative infinity when it knows none. */
     fun lowerBound(box: ObjectiveBox): Double =
         if (objective is BoundedObjective) gate.guarded { objective.lowerBound(box) } else Double.NEGATIVE_INFINITY
 
@@ -123,7 +120,6 @@ internal class ObjectiveScorer(private val objective: Objective) : Objective {
     }
 
     companion object {
-        /** The scorer [objective] already is, or a new one around it. */
         fun of(objective: Objective): ObjectiveScorer = objective as? ObjectiveScorer ?: ObjectiveScorer(objective)
     }
 }
