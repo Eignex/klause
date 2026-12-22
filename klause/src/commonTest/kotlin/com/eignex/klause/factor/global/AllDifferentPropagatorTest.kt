@@ -322,4 +322,76 @@ class AllDifferentPropagatorTest {
             assertEquals(if (iter % 2 == 0) Outcome.DEDUCTION else Outcome.CONFLICT, outcome)
         }
     }
+
+    @Test
+    fun `broken matched edge repaired to a free value should merge newly cyclic components`() {
+        val factor = AllDifferent(intArrayOf(0, 1, 2), boundsConsistent = false)
+        val state = stateWithAD(
+            factor,
+            arrayOf(IntDomain(1, 4).excludeValue(3), IntDomain(2, 3), IntDomain(3, 4)),
+        )
+        val propagator = state.factorAt(0)
+        state.currentFactor = 0
+        check(propagator.propagate(state, 0))
+
+        state.undoLogging = true
+        val mark = state.mark()
+        state.currentLevel = 1
+        // Removing 1 breaks x0's match and augments through free value 3, merging {x0,x1,x2,2,3,4} into one cycle.
+        check(state.excludeIntValue(0, 1))
+        assertTrue(propagator.propagate(state, 0))
+        assertEquals(setOf(2L, 4L), setOf(2L, 4L).filter { it in state.intDomains[0] }.toSet())
+        assertEquals(setOf(2L, 3L), setOf(2L, 3L).filter { it in state.intDomains[1] }.toSet())
+        assertEquals(setOf(3L, 4L), setOf(3L, 4L).filter { it in state.intDomains[2] }.toSet())
+
+        // A second narrowing inside the merged cycle must split it and force every remaining variable.
+        check(state.tightenIntMax(0, 2))
+        assertTrue(propagator.propagate(state, 0))
+        assertEquals(3L, state.intDomains[1].min)
+        assertEquals(3L, state.intDomains[1].max)
+        assertEquals(4L, state.intDomains[2].min)
+        assertEquals(4L, state.intDomains[2].max)
+
+        // Backtracking restores the pre-repair matching and labels cleanly.
+        state.undoTo(mark)
+        state.currentLevel = 1
+        state.currentFactor = 0
+        check(state.tightenIntMax(1, 2))
+        assertTrue(propagator.propagate(state, 0))
+        assertEquals(1L, state.intDomains[0].min)
+        assertEquals(4L, state.intDomains[0].max)
+        assertFalse(2L in state.intDomains[0])
+    }
+
+    @Test
+    fun `incremental matching repair should preserve GAC and Hall reasons across multiple broken edges`() {
+        val factor = AllDifferent(IntArray(5) { it }, boundsConsistent = false)
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = 5,
+            intDomains = Array(5) { IntDomain(0, 4) },
+            factors = arrayOf<Factor>(factor),
+        )
+        val outcome = PropagationReasonOracle.assertReasonsImply(problem, "alldiff-repair-multi") { state ->
+            check(state.factorAt(0).propagate(state, 0))
+            state.tightenIntMin(0, 3) && state.tightenIntMin(1, 3) && state.excludeIntValue(2, 2)
+        }
+        assertEquals(Outcome.DEDUCTION, outcome)
+    }
+
+    @Test
+    fun `incremental matching repair should report a sound Hall conflict when broken matches cannot be augmented`() {
+        val factor = AllDifferent(IntArray(5) { it }, boundsConsistent = false)
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = 5,
+            intDomains = Array(5) { IntDomain(0, 4) },
+            factors = arrayOf<Factor>(factor),
+        )
+        val conflict = PropagationReasonOracle.assertReasonsImply(problem, "alldiff-repair-conflict") { state ->
+            check(state.factorAt(0).propagate(state, 0))
+            state.tightenIntMin(0, 3) && state.tightenIntMin(1, 3) && state.tightenIntMin(2, 3)
+        }
+        assertEquals(Outcome.CONFLICT, conflict)
+    }
 }
