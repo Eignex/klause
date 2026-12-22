@@ -18,6 +18,7 @@ import com.eignex.klause.ir.linearRows
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpSolveCursor
 import com.eignex.klause.lp.engine.LpSolveStep
+import com.eignex.klause.solver.PreparedFactorProjections
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchAtomRegistry
@@ -41,9 +42,10 @@ import com.eignex.util.numbers.BigFraction
 
 // Completes the real coordinates of a fixed discrete point by an exact search over the linear encodings of the
 // source's real relations: a witness holds every relation exactly, and a refutation shows that no such point exists.
-internal class AbsRealCompletion(private val source: Problem) {
-    private val encoders = source.selectedFactorProjections()
-
+internal class AbsRealCompletion(
+    private val source: Problem,
+    private val encoders: PreparedFactorProjections = source.selectedFactorProjections(),
+) {
     // The number of real coordinates of the source, which every point of the search assigns.
     val realCount: Int get() = source.numRealVars
 

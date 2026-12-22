@@ -1,8 +1,10 @@
 package com.eignex.klause.localsearch
 
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.movesource.ObjectiveSeed
@@ -19,6 +21,7 @@ import com.eignex.klause.util.ExecutionControl
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
 class ScoredObjectiveGuideTest {
@@ -84,6 +87,28 @@ class ScoredObjectiveGuideTest {
             setOf(Move.BoolFlip(1), Move.IntSet(0, 1), Move.IntSet(0, 2), Move.IntSet(0, 3)),
             sink.list.toSet(),
         )
+    }
+
+    @Test
+    fun `a defined real in the support should stand for the inputs of its row`() {
+        val open = Double.POSITIVE_INFINITY
+        val problem = Problem(
+            0, 1, arrayOf(IntDomain(0, 3)),
+            arrayOf<Factor>(
+                Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0, 1), doubleArrayOf(1.0, -1.0),
+                    LinearOp.EQ, 0.0),
+            ),
+            numRealVars = 3, realLower = doubleArrayOf(0.0, -open, 0.0), realUpper = doubleArrayOf(1.0, open, 1.0),
+        )
+        val objective = object : ScopedObjective {
+            override val support: ObjectiveSupport = ObjectiveSupport(reals = intArrayOf(1))
+            override fun evaluate(sample: Sample): Double = 0.0
+        }
+
+        val guide = assertNotNull(guided(problem, objective).scoredGuide)
+
+        assertEquals(listOf(0), guide.intVars.toList())
+        assertEquals(listOf(0), guide.realVars.toList())
     }
 
     private fun guided(problem: Problem, objective: Objective, vararg trueBools: Int): LocalSearchState {

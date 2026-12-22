@@ -130,7 +130,8 @@ restart state belong to the retained run.
 ### Continuous candidate completion
 
 Finite moves change discrete coordinates; continuous coordinates are completed for
-each finite candidate rather than searched. A finite projection uses
+each finite candidate rather than searched. A run that descends a caller's score draws
+them at restarts and keeps the values it graded, as described below. A finite projection uses
 `CandidateCompletion` when the source requires arithmetic coordinates, even if its
 assignment has no continuous buffer. The completion service checks the pinned
 finite candidate against those constraints; a rejected or indeterminate candidate
@@ -168,6 +169,17 @@ Exact completion uses bounded point
 recovery and sparse row repair, theory-backed linear completion keeps a worker-private
 conditioned query, and polynomial completion must accept the unchanged finite point.
 A completed witness is heuristic incumbent evidence, never an optimum proof.
+
+A run that descends a [caller's score](12-local-search.md#scored-objectives) grades
+continuous coordinates, so its default completion holds the ones the score can read. A
+real that a maintained row definition computes is not held; its inputs are. When every
+coordinate is held, checking the relations decides the point without an LP. Otherwise
+the held columns are fixed and the residual LP completes the rest. Only a held point
+that is refuted or left undecided starts a second LP, which minimizes the total distance
+from the held values; so does an infeasible start, whose coordinates were never graded.
+Cancellation leaves the candidate undecided and starts no further LP. The model's
+semantics select one arithmetic for all of these steps: exact, or the float LP judged by
+the source residuals.
 
 [Theory contracts](17-theories.md) define the supported graph, linear and polynomial
 checks. A propagation-only custom factor receives a private

@@ -14,6 +14,7 @@ import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.result.SearchEvent
 import com.eignex.klause.solver.result.SolveStatsSink
 import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.solver.selectedFactorProjections
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
 
@@ -37,6 +38,12 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
     val state = newMinimizeState(guide, params, effectiveAssumptions, warm, checkpoint, timing, scorer)
     val scored = state.scoredGuide
     val weighted = state.weightedScoring
+    val holding = if (scored != null && completesByDefault(scorer)) {
+        HeldRealCompletion(problem, scored.realVars, model.selection ?: problem.selectedFactorProjections())
+    } else null
+    val completer: CandidateCompletion? = holding ?: completion
+    // An infeasible start was never graded, so nothing is lost by moving its coordinates.
+    val startCompleter = holding?.let { CandidateCompletion(it::nearest) } ?: completion
     traceStart(state, params.initialAssignment, params.randomSeed, "initial-descent")
     val progress = LocalSearchProgress(state, params, warm, sink, checkpoint)
     // An objective whose sum can pass the 64-bit range is scored from snapshots, which sum it exactly; the live
@@ -88,6 +95,9 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
     val feasibleMode = feasibleStrategy.feasibleDescent
     val feasibleResampleCap = feasibleStrategy.feasibleResampleCap
     var feasibleMisses = 0
+    // Completed points in a row that moved off the walk's point without beating the incumbent. The walk can pick the
+    // same move again from each, so they spend the resample allowance too.
+    var completionMisses = 0
     val satisfyStrategy: SourceDrivenStrategy = if (unified) descentStrategy else strategy
     // Feed round stats to the unwrapped restart policy so an adaptive one is detected even when a
     // definitional-sweep wrapper stands in for shouldRestart/restart.
@@ -97,7 +107,7 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
     var nextMoveCompletion = 0L
     val unboundedEmpty = problem.numBoolVars == 0 && problem.numIntVars == 0 && problem.numRealVars == 0 &&
         maxFlips == Long.MAX_VALUE && checkpoint == null
-    val completesStarts = completion != null && problem.numRealVars > 0
+    val completesStarts = completer != null && problem.numRealVars > 0
     var checkInitialCompletion = completesStarts
     // Before an incumbent, the model, assumptions and objective bound stay fixed within this run.
     var lastInitialCompletion: Sample? = null
@@ -173,7 +183,7 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
                 if (repeated) continue
                 if (params.nodeBudget?.allowance?.movesLeft() == 0L) continue
                 val before = totalFlips
-                val decided = decide(state, candidate, params.cancellation, sink.ls) { work ->
+                val decided = decide(state, candidate, params.cancellation, sink.ls, startCompleter) { work ->
                     totalFlips += work
                     progress.charge(totalFlips)
                 }
@@ -210,7 +220,7 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
             if (cancelled) break
             // Score the live assignment without copying it; the snapshot is taken only on a strict
             // improvement, so the steady state allocates nothing per iteration.
-            if (completion != null && liveCompletion == null) {
+            if (completer != null && liveCompletion == null) {
                 state.refreshRealRows()
                 if (state.cost != 0L) {
                     totalFlips++
@@ -219,10 +229,11 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
             }
             val startWitness = liveCompletion
             liveCompletion = null
-            val liveSnapshot = if (weighted == null && startWitness == null && (completion != null || wideObjective)) {
+            val valuesSnapshot = scored == null && (completer != null || wideObjective)
+            val liveSnapshot = if (weighted == null && startWitness == null && valuesSnapshot) {
                 state.assignment.snapshot()
             } else null
-            val obj = if (weighted != null) {
+            var obj = if (weighted != null) {
                 for (completed in weighted.prepareCost()) {
                     weighted.charge(completed)
                     while (checkpoint != null && (params.cancellation() || checkpoint.shouldPause(totalFlips))) {
@@ -261,6 +272,7 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
                     liveSnapshot ?: state.assignment.snapshot(),
                     params.cancellation,
                     sink.ls,
+                    completer,
                 ) { work -> totalFlips += work }
                 if (decided !is Completion.Witness) {
                     if (checkpoint != null && decided is Completion.Undecided && params.cancellation()) {
@@ -281,17 +293,18 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
                     continue
                 }
                 val solution = decided.sample
-                if (completion != null) adoptReals(state, solution)
+                val moved = completer != null && adoptReals(state, solution)
                 val solved = if (scorer != null) scorer.incumbentScore(solution) ?: Double.POSITIVE_INFINITY
-                else if (completion != null || wideObjective) objective.evaluate(solution)
+                else if (completer != null || wideObjective) objective.evaluate(solution)
                 else obj
                 val previous = bestSample
-                val improves = if (weightedExactImprovement) true else if ((completion != null || wideObjective) &&
+                val improves = if (weightedExactImprovement) true else if ((completer != null || wideObjective) &&
                     objective is LinearObjective && previous != null &&
                     solution.symbolicReals == null && solution.algebraicReals == null &&
                     previous.symbolicReals == null && previous.algebraicReals == null
                 ) objective.evaluateExact(solution) < objective.evaluateExact(previous) else solved < bestObj
                 if (improves) {
+                    completionMisses = 0
                     bestObj = solved
                     bestSample = solution
                     bestWeightedCost = weighted?.exactCost()
@@ -305,10 +318,16 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
                     cancelCountdown = 0
                     continue
                 }
-                scored?.refuse(solution, obj)
+                if (scored != null) {
+                    // The walk stands on the completed point, which can score differently from the point graded.
+                    obj = scored.currentScore()
+                    scored.refuse(solution, obj)
+                    if (moved) completionMisses++
+                }
             }
             if (totalFlips >= maxFlips || unboundedEmpty) break
-            if (state.cost != 0L) continue
+            val completionsSpent = completionMisses > feasibleResampleCap
+            if (state.cost != 0L && !completionsSpent) continue
             when (feasibleMode) {
                 // The objective is an appended `objective ≤ incumbent` factor; cost 0 means it holds, so tighten
                 // the bound below this incumbent, reconcile only that factor and return to the feasibility fight.
@@ -338,7 +357,7 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
                 // wandering never loses the incumbent; a feasibility-breaking pick is reverted and retried, and
                 // misses spend the resample allowance.
                 FeasibleDescent.SelfOwned -> {
-                    val m = timing.inPhase("selection") {
+                    val m = if (completionsSpent) null else timing.inPhase("selection") {
                         feasibleStrategy.pickMove(state, params.cancellation)
                     }
                     if (m != null) {
@@ -366,13 +385,14 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
                         cancelCountdown = 0
                         continue
                     }
-                    if (feasibleMisses < feasibleResampleCap) {
+                    if (!completionsSpent && feasibleMisses < feasibleResampleCap) {
                         feasibleMisses++
                         flipsSinceRestart++
                         totalFlips++
                         continue
                     }
                     feasibleMisses = 0
+                    completionMisses = 0
                     restarts.onLocalOptimum(state, state.assignment.snapshot(), obj)
                     traceEnd(RepairEndpoint.PolicyLocalOptimum, state)
                     val anchor = restartAnchor()

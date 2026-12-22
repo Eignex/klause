@@ -55,8 +55,9 @@ class LocalSearchSolver(
     /** Seeds elected structural globals ([ImplicitSeeding.electedImplicit]) feasible after each restart, so their
      *  structure-preserving moves are productive from the first step. */
     val seedImplicitOnRestart: Boolean = false,
-    /** Decides candidates of a model with LP-only continuous columns, which are scored only in floating point;
-     *  such a model is declined without one. */
+    /** Decides candidates of a model with LP-only continuous columns, which are scored only in floating point.
+     *  Without one, such a model is declined except by minimization of an [Objective] known only by its score, which
+     *  completes its own candidates at the continuous values it scored, or at the nearest feasible ones. */
     val completion: CandidateCompletion? = null,
 ) : ResumableSolver<LocalSearchParams>,
     ResumableOptimizer<LocalSearchParams> {
@@ -169,7 +170,8 @@ class LocalSearchSolver(
      * Best-effort minimization of any [objective] through its score, with the verdicts of the linear overload. Moves
      * at feasibility are graded by the score of the point they reach, using the capabilities [objective] implements;
      * a reported value is always [Objective.evaluate] of the returned sample. A point the objective does not admit,
-     * or scores as non-finite, guides the walk without being reported.
+     * or scores as non-finite, guides the walk without being reported. Continuous columns are held where they were
+     * scored when a solution allows it and are otherwise moved as little as possible, and the point is valued again.
      *
      * The descending strategy, [optimizeStrategy] or else [strategy], must be [FeasibleDescent.SelfOwned]; an
      * objective other than [LinearObjective] is otherwise rejected with [IllegalArgumentException].

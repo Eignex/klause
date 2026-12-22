@@ -27,13 +27,18 @@ internal class ScoredObjectiveGuide(
     // Searched integer variables whose steps can change the score.
     val intVars: IntArray
 
+    // Real variables whose values the score can depend on, leaving out those a definition computes from others.
+    val realVars: IntArray
+
     init {
         val bools = IntArrayList()
         val ints = IntArrayList()
+        val reals = IntArrayList()
         val support = scorer.support
-        if (support == null) collectSearched(bools, ints) else collectSupport(support, bools, ints)
+        if (support == null) collectSearched(bools, ints, reals) else collectSupport(support, bools, ints, reals)
         boolVars = bools.toIntArray()
         intVars = ints.toIntArray()
+        realVars = reals.toIntArray()
     }
 
     private var score = Double.POSITIVE_INFINITY
@@ -186,17 +191,24 @@ internal class ScoredObjectiveGuide(
     private fun difference(neighbour: Double): Double =
         if (neighbour == score) 0.0 else neighbour - score
 
-    private fun collectSearched(bools: IntArrayList, ints: IntArrayList) {
+    private fun collectSearched(bools: IntArrayList, ints: IntArrayList, reals: IntArrayList) {
         val net = state.invariants
         for (b in 0 until state.problem.numBoolVars) if (net?.isDefinedBool(b) != true) bools.add(b)
         for (v in state.rootDomains.indices) if (net?.isDefinedInt(v) != true) ints.add(v)
+        for (r in 0 until state.problem.numRealVars) if (state.realDefiningFactor(r) < 0) reals.add(r)
     }
 
     // A maintained output moves only through its inputs, so the search variables of its definition stand in for it.
-    private fun collectSupport(support: ObjectiveSupport, bools: IntArrayList, ints: IntArrayList) {
+    private fun collectSupport(
+        support: ObjectiveSupport,
+        bools: IntArrayList,
+        ints: IntArrayList,
+        reals: IntArrayList,
+    ) {
         val net = state.invariants
         val seenBools = IntHashSet()
         val seenInts = IntHashSet()
+        val seenReals = IntHashSet()
         val pending = ArrayDeque<DefinitionalSweep.SweepNode>()
         fun visitBool(b: Int) {
             require(b in 0 until state.problem.numBoolVars) { "objective support names unknown Boolean variable $b" }
@@ -208,8 +220,22 @@ internal class ScoredObjectiveGuide(
             if (!seenInts.add(v)) return
             if (net?.isDefinedInt(v) == true) pending.addLast(net.node(net.intWriter(v))) else ints.add(v)
         }
+        // A row that defines a real reads no other defined real, so this never nests.
+        fun visitReal(r: Int) {
+            require(r in 0 until state.problem.numRealVars) { "objective support names unknown real variable $r" }
+            val factorId = state.realDefiningFactor(r)
+            if (factorId < 0) {
+                if (seenReals.add(r)) reals.add(r)
+                return
+            }
+            val row = state.problem.factors[factorId]
+            row.boolVars.forEach(::visitBool)
+            row.intVars.forEach(::visitInt)
+            for (input in row.variables.reals) if (input != r) visitReal(input)
+        }
         support.boolIds.forEach(::visitBool)
         support.intIds.forEach(::visitInt)
+        support.realIds.forEach(::visitReal)
         while (pending.isNotEmpty()) {
             val node = pending.removeFirst()
             node.boolInputs.forEach(::visitBool)

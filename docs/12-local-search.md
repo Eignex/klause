@@ -75,6 +75,14 @@ objective refuses to admit, or scores as non-finite, is not published. The walk 
 it, restart from the best refused point below the incumbent, and step from it to the best
 admitted neighbour. Scored objectives propose no real-variable moves.
 
+A scored run completes its own candidates when the model has continuous columns and the caller
+configured no completion; every other run then declines the model. Its restarts draw those columns
+inside their bounds, and its anchors, crossovers and perturbations carry them. A point the
+completion moved is valued again before it is compared, refused or retained as an anchor. Moved
+points that do not beat the incumbent spend the resample allowance, so the walk restarts instead of
+repeating the move its completion undoes. See
+[continuous candidate completion](13-neighborhoods.md#continuous-candidate-completion).
+
 ## Strategies and moves
 
 `SourceDrivenStrategy` collects, scores and filters candidates, then delegates the
