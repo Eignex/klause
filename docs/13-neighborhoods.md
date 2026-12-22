@@ -318,6 +318,23 @@ source search with a monotone exact cutoff. The reserved grant and any preparati
 or overspend consume the containing allowance. The scoped search can contribute
 checked improvements and supplies no source-level exhaustion claim.
 
+### Caller-scored ALNS
+
+`ScoredAlns` equips ALNS for an objective known only by its score. Both engines and
+the driver share one `ObjectiveScorer`, which passes the objective one call at a time
+unless it is a `ConcurrentObjective`. The best point, the acceptance rule and the
+shared exchange use the canonical score. A point the objective refuses never becomes
+an incumbent, and a failure inside the objective reaches the caller.
+
+Destruction reads no coefficients. Beside random and co-occurrence neighbourhoods, a
+`ScopedObjective` with discrete support adds a uniform draw of the variables it reads
+and a cluster grown from one of them; the inputs that define those variables count
+as read. Each complete repair opens a fresh
+[scored search](09-search.md#caller-scored-objectives) that must beat the score of
+the point it started from; the retained repair search needs a linear cutoff row.
+Batch scores rank moves inside local search only, since a complete repair takes each
+score as its next cutoff. Real columns take the completion the repair engine finds.
+
 ### Handles and exclusive ownership
 
 Local-search handles retain assignment, RNG, factor payloads, restart progress and

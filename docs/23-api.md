@@ -70,6 +70,9 @@ source units for exact nonrational scores and incumbent publications. The baked
 sessions, streams, enumeration and resumable APIs, which source strategies do not
 offer for continuous or open models. `BacktrackSolver` also minimizes any `Objective`
 [by its score](09-search.md#caller-scored-objectives).
+Engines that share an objective call it one at a time unless it is a
+`ConcurrentObjective`; an order-dependent score is reproducible only on one lane
+with `reproducible=true`.
 
 `BruteForceSolver` walks finite assignments under `maxSteps` and `maxInstructions`.
 A capped walk without a witness returns `Unknown`; infeasibility requires exhausting

@@ -26,6 +26,7 @@ import com.eignex.klause.solver.incumbent.IncumbentExchange
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.lifetimeCancellation
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.objective.ceilingDouble
 import com.eignex.klause.solver.resources.LS_INSTRUCTIONS_PER_WORK
 import com.eignex.klause.solver.result.AlnsStats
@@ -92,6 +93,7 @@ internal class Alns(
     private val literalSweep: DefinitionalSweep? = null,
     private val connectedRepairLp: LpConfig? = null,
     private val weighted: WeightedAlns? = null,
+    private val scored: ScoredAlns? = null,
 ) : ResumableOptimizer<LocalSearchParams>, ResumableSolver<LocalSearchParams> {
 
     init {
@@ -106,6 +108,10 @@ internal class Alns(
         require(minDestroyFraction in 0.0..1.0) { "minDestroyFraction must be in [0, 1], got $minDestroyFraction" }
         require(maxDestroyFraction in minDestroyFraction..1.0) {
             "maxDestroyFraction ($maxDestroyFraction) must be in [minDestroyFraction, 1]"
+        }
+        require(scored == null || (weighted == null && session == null && inner === scored.inner &&
+            (backtrack == null || backtrack === scored.backtrack))) {
+            "a caller-scored ALNS searches only through the engines that know the score"
         }
     }
 
@@ -186,6 +192,9 @@ internal class Alns(
                 val value = cost.evaluateExact(sample, cancellation) ?: return false
                 return current == null || cost.evaluateExact(current, cancellation)?.let { value < it } == true
             }
+            if (scored != null) {
+                return scored.score(sample) < (current?.let(scored::score) ?: Double.POSITIVE_INFINITY)
+            }
             return objective.evaluate(sample).isFinite() &&
                 (current == null || objective.evaluateExact(sample) < objective.evaluateExact(current))
         }
@@ -237,6 +246,21 @@ internal class Alns(
         return RetainedSearch(objective, params)
     }
 
+    // Minimizes the score this ALNS was built for, valuing every point it holds, returns or shares by it. A linear
+    // objective takes the linear search.
+    fun minimize(objective: Objective, params: LocalSearchParams): MinimizeResult =
+        minimize(linearOrUnread(objective), params)
+
+    // As the linear overload, for the score this ALNS was built for.
+    fun resumable(objective: Objective, params: LocalSearchParams): ResumableSearch =
+        resumable(linearOrUnread(objective), params)
+
+    private fun linearOrUnread(objective: Objective): LinearObjective {
+        if (objective is LinearObjective) return objective
+        require(scored?.objective === objective) { "this ALNS was not built for the given objective" }
+        return ScoredAlns.UNREAD
+    }
+
     private inner class NeighborhoodSearch(
         private val objective: LinearObjective,
         params: LocalSearchParams,
@@ -247,7 +271,7 @@ internal class Alns(
     ) : AutoCloseable {
         var bestSample = initialSample
             private set
-        var bestObj = initialCost?.toDouble() ?: objective.evaluate(initialSample)
+        var bestObj = initialCost?.toDouble() ?: valueOf(initialSample)
             private set
         private var bestExact = initialCost
         private var incumbent = bestSample
@@ -284,15 +308,18 @@ internal class Alns(
             if (!improves(sample, exact)) return false
             bestSample = sample
             bestExact = exact
-            bestObj = exact?.toDouble() ?: objective.evaluate(sample)
+            bestObj = exact?.toDouble() ?: valueOf(sample)
             incumbent = sample
             incumbentObj = bestObj
             if (publish) pooled.publish(sample, bestObj)
             return true
         }
 
+        private fun valueOf(sample: Sample): Double = scored?.score(sample) ?: objective.evaluate(sample)
+
         private fun improves(sample: Sample, exact: BigFraction?): Boolean =
             if (exact != null) exact < checkNotNull(bestExact)
+            else if (scored != null) scored.score(sample) < bestObj
             else objective.evaluateExact(sample) < objective.evaluateExact(bestSample)
 
         fun finished(params: LocalSearchParams): Boolean =
@@ -395,7 +422,8 @@ internal class Alns(
                 tracedRepair = attempt
                 if (attempt != null) {
                     attempt.scopeComplete = freed != null
-                    val exact = bestExact ?: if (problem.numRealVars == 0) objective.evaluateExact(bestSample) else null
+                    val exact = bestExact
+                        ?: if (scored == null && problem.numRealVars == 0) objective.evaluateExact(bestSample) else null
                     repairTrace?.recordBest(attempt, bestObj, bestSample, exact)
                 }
                 if (freed == null || params.cancellation()) {
@@ -429,6 +457,7 @@ internal class Alns(
                         { result -> repairTrace?.recordResult(entry, result) }
                     },
                     weightedObjective = weighted?.objective,
+                    incumbentScore = scored?.let { incumbentObj },
                 )
                 val repairStarted = TimeSource.Monotonic.markNow()
                 val repaired = repairOperators[repairIdx].repair(context)
@@ -443,7 +472,7 @@ internal class Alns(
                 val repairedExact = weighted?.let {
                     it.objective.evaluateExact(repaired, params.cancellation) ?: break
                 }
-                val repairedObj = repairedExact?.toDouble() ?: objective.evaluate(repaired)
+                val repairedObj = repairedExact?.toDouble() ?: valueOf(repaired)
                 repairTrace?.record(attempt, "repaired", repaired)
                 repairTrace?.finish(attempt, RepairEndpoint.Repaired)
 
@@ -724,7 +753,14 @@ internal class Alns(
                     .copy(maxDecisions = BOOTSTRAP_DECISIONS).withCancellation(cpToken)
                 if (!cpAttempted) {
                     cpAttempted = true
-                    cpBootstrap = (engine as? ResumableOptimizer<BacktrackParams>)?.resumable(objective, bp)
+                    cpBootstrap = try {
+                        (engine as? ResumableOptimizer<BacktrackParams>)?.resumable(objective, bp)
+                    } catch (interrupted: SearchInitializationCancelled) {
+                        if (scored == null) throw interrupted
+                        // A scored search sets its root up in one step, so a slice that ended there is retried.
+                        cpAttempted = false
+                        return 0L
+                    }
                 }
                 val handle = cpBootstrap
                 val result = if (handle == null) {

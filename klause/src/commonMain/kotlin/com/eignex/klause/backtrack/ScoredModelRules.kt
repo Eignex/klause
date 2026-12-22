@@ -4,12 +4,9 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.objective.BoundedObjective
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.objective.ObjectiveBox
 import com.eignex.klause.solver.objective.ObjectiveScorer
-import com.eignex.klause.solver.objective.ScopedObjective
-import com.eignex.klause.solver.objective.SelectiveObjective
 import com.eignex.klause.solver.search.AssembledSearchModel
 
 // How a CpSatisfactionTraversal treats its models and nodes while it minimizes a caller-scored objective: it values
@@ -20,10 +17,8 @@ internal class ScoredModelRules(
     objective: Objective,
     private val params: BacktrackParams,
 ) {
-    private val scorer = ObjectiveScorer(objective)
-    private val selective = objective as? SelectiveObjective
-    private val bounded = objective as? BoundedObjective
-    private val support = (objective as? ScopedObjective)?.support?.also { named ->
+    private val scorer = ObjectiveScorer.of(objective)
+    private val support = scorer.support?.also { named ->
         require(named.boolIds.all { it in 0 until problem.numBoolVars } &&
             named.intIds.all { it in 0 until problem.numIntVars } &&
             named.realIds.all { it in 0 until problem.numRealVars }) { "objective support names an unknown variable" }
@@ -65,7 +60,7 @@ internal class ScoredModelRules(
         sawModel = true
         val score = scorer.incumbentScore(sample)
         // Admission may read any column, so only the score's own refusals extend to the model's equals.
-        val rejected = score == null && selective?.admits(sample) == false
+        val rejected = score == null && !scorer.admits(sample)
         interchangeable = model.takeUnless { rejected }
         if (scoreReadsReals || (rejected && problem.numRealVars > 0)) hasOpenLeaf = true
         if (score == null || !(score < cutoff())) return false
@@ -92,10 +87,10 @@ internal class ScoredModelRules(
 
     // Whether no point the session's domains leave can strictly improve, or improve past the optimality gap.
     fun prunes(session: PropagationSession): Boolean {
-        val bounded = bounded ?: return false
+        if (!scorer.bounds) return false
         val best = cutoff()
         if (best.isNaN() || best == Double.POSITIVE_INFINITY) return false
-        val bound = bounded.lowerBound(SessionBox(session))
+        val bound = scorer.lowerBound(SessionBox(session))
         if (bound.isNaN()) return false
         val gap = params.optimalityGap
         val proved = gap?.proved(bound) ?: bound

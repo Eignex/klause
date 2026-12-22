@@ -342,7 +342,7 @@ private object AdjacencyDestroy : DestroyOperator {
 }
 
 @Suppress("LongParameterList")
-private fun expandCluster(
+internal fun expandCluster(
     rng: Random,
     problem: BakedProblem,
     projection: LocalSearchOccurrences?,
@@ -422,7 +422,7 @@ private fun expandCluster(
     return if (cancellation()) empty else FreedVars(bools, ints)
 }
 
-private fun visitDestroyEntry(cancellation: ExecutionControl): Boolean {
+internal fun visitDestroyEntry(cancellation: ExecutionControl): Boolean {
     if (cancellation.pollStop()) return false
     cancellation.charge(1L)
     return true
