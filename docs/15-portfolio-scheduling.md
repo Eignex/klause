@@ -421,8 +421,8 @@ twice seats its two best arms; a role no eligible arm covers seats none.
   aggressive emphasis beside the default. The qualification preserves
   a captured binary integer objective through the Boolean and linear projection for
   roster and LP admission. See [ordinary tableau admission](20-linear-programming.md).
-- A finite-CP model over 0/1 integers, or one without a relaxation, needs selector
-  diversity.
+- A finite-CP optimization model, or a finite-CP satisfaction model over 0/1
+  integers or without a relaxation, needs selector diversity.
 
 A mixed roster interleaves local and complete search ranks, with hybrid ALNS
 available to sequential optimization pools. Needed roles seat their best eligible

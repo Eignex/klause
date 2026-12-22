@@ -30,8 +30,8 @@ internal enum class ArmRole(
         //
         // An optimization seats its complete arm first: a sequential pool warms arms in order, and local search
         // cannot close a trivial optimum. A satisfaction model seats local search first, whose first solution
-        // ends the run. Pure integer rows pay for a second LP emphasis. A finite model over 0/1 integers, or one
-        // without a relaxation, gets its diversity from the branching order.
+        // ends the run. Pure integer rows pay for a second LP emphasis. Finite optimization models, and finite
+        // satisfaction models over 0/1 integers or without a relaxation, get diversity from the branching order.
         fun needed(kind: Kind, facts: ProblemFacts, annotated: Boolean, relaxation: Boolean): List<ArmRole> =
             buildList {
                 if (kind == Kind.COP) {
@@ -52,7 +52,9 @@ internal enum class ArmRole(
                 ) {
                     add(LpBounding)
                 }
-                if (facts.profile.problemClass == ProblemClass.FiniteCp && (facts.binaryIntegers || !relaxation)) {
+                if (facts.profile.problemClass == ProblemClass.FiniteCp &&
+                    (kind == Kind.COP || facts.binaryIntegers || !relaxation)
+                ) {
                     add(SelectorDiversity)
                 }
             }
