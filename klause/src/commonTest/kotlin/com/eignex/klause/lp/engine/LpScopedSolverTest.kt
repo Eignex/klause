@@ -1203,6 +1203,19 @@ class LpScopedSolverTest {
     }
 
     @Test
+    fun `a requested bound should strengthen a weaker one certified for the same rows`() {
+        val box = ExactLpBounds(ExactLpSide(ExactLpNumber.of(-10L)), ExactLpSide(ExactLpNumber.of(10L)))
+        LpScopedSolver(LpExactState(zeroMarginSource(box))).use { owner ->
+            val rounded = assertNotNull(owner.solve(claim = LpClaim.BOUND)?.bound)
+            assertTrue(rounded.value < BigFraction.ZERO)
+
+            val requested = owner.solve(claim = LpClaim.BOUND, boundTarget = BigFraction.ZERO)
+
+            assertEquals(BigFraction.ZERO, assertNotNull(requested?.bound).value)
+        }
+    }
+
+    @Test
     fun `partial strict margin checks should defer repeated dimension declines while preserving conflicts`() {
         val source = zeroMarginSource()
         val limits = ReconstructionLimits(maxCoordinates = 1, maxAllocation = 0L)
@@ -1235,7 +1248,7 @@ class LpScopedSolverTest {
         }
     }
 
-    private fun zeroMarginSource(): ExactLpModel {
+    private fun zeroMarginSource(slope: ExactLpBounds = ExactLpBounds()): ExactLpModel {
         val zero = ExactLpNumber.of(0L)
         val one = ExactLpNumber.of(1L)
         val minusOne = ExactLpNumber.of(-1L)
@@ -1253,7 +1266,7 @@ class LpScopedSolverTest {
             ),
             listOf(three, minusOne, fifteen),
             listOf(
-                ExactLpColumn(ExactLpBounds(), integral = false),
+                ExactLpColumn(slope, integral = false),
                 ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(one)), integral = false),
                 ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(ten)), integral = false),
                 ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(ten)), integral = false),
