@@ -13,7 +13,9 @@ import com.eignex.klause.solver.ProblemClass
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.IncrementalObjective
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.solver.objective.OptimalityGap
+import com.eignex.klause.solver.pipeline.pipelineConfigError
 import com.eignex.klause.solver.result.SearchEvent
 
 /** Whether the problem is a constraint optimization or a pure satisfaction problem. */
@@ -206,7 +208,25 @@ internal sealed interface WorkerConfig {
         onEvent: ((worker: String, event: SearchEvent) -> Unit)?,
         pools: SharedPools?,
     ): PortfolioWorker
+
+    // As materialize, minimizing a caller's score. An arm that needs a linear objective is rejected, since the
+    // curated ranks never seat one and running it without its objective would silently change what the caller chose.
+    fun materializeScored(
+        problem: BakedProblem,
+        scorer: ObjectiveScorer,
+        index: Int,
+        armId: Int,
+        seed: Long,
+        lsLambda: Double,
+        definitionalSweep: DefinitionalSweep?,
+        onEvent: ((worker: String, event: SearchEvent) -> Unit)?,
+        pools: SharedPools?,
+    ): PortfolioWorker
 }
+
+internal fun WorkerConfig.rejectScore(): Nothing = pipelineConfigError(
+    "$label minimizes only a LinearObjective and cannot join a portfolio over another Objective",
+)
 
 internal class PortfolioArmPlan(
     val arms: List<WorkerConfig>,
@@ -272,7 +292,7 @@ internal object PortfolioComposition {
         nodeBudget: NodeBudget?,
         facts: ProblemFacts,
     ): List<SeatedArm> = if (pool == null) {
-        val order = LocalSearchCatalog.rankedArms(kind, facts.profile.problemClass)
+        val order = LocalSearchCatalog.rankedArms(kind, facts.profile.problemClass).filter { facts.offersAll(it.needs) }
         List(count) {
             val arm = order[it % order.size]
             SeatedArm(LocalSearchWorkerConfig(LocalSearchCatalog.recipe(arm), nodeBudget), arm.role)
@@ -397,7 +417,8 @@ internal object PortfolioComposition {
                 }
             }, pinned = true)
         }
-        return RosterRank(LocalSearchCatalog.rankedArms(scenario.kind, facts.profile).map { arm ->
+        val arms = LocalSearchCatalog.rankedArms(scenario.kind, facts.profile).filter { facts.offersAll(it.needs) }
+        return RosterRank(arms.map { arm ->
             RosterCandidate(arm.role) { LocalSearchWorkerConfig(LocalSearchCatalog.recipe(arm), budget) }
         })
     }

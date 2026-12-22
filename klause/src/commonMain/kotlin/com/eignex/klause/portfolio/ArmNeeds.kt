@@ -27,6 +27,9 @@ internal sealed interface ArmNeed {
     // The arm steers by the objective, so on a satisfaction model it is a copy of its base arm.
     data object Objective : ArmNeed
 
+    // A linear row to bound, ratchet or steer by, which a caller's score does not have.
+    data object LinearObjective : ArmNeed
+
     data object BooleanObjective : ArmNeed
 
     data object ExtensionalSupports : ArmNeed
@@ -45,6 +48,7 @@ internal class ProblemFacts(
     val booleanObjective: Boolean = false,
     val binaryEqualityObjective: Boolean = false,
     val extensionalSupports: Boolean = false,
+    val linearObjective: Boolean = true,
     val construction: WorkerConstructionCost = WorkerConstructionCost(0, 0),
     private val observer: ((String, WorkerEligibility) -> Unit)? = null,
     private val relaxation: (LpEmphasis) -> Boolean,
@@ -54,6 +58,7 @@ internal class ProblemFacts(
     fun offers(need: ArmNeed): Boolean = when (need) {
         ArmNeed.Clausal -> profile.problemClass == ProblemClass.Sat
         ArmNeed.Objective -> profile.optimizing
+        ArmNeed.LinearObjective -> linearObjective
         ArmNeed.BooleanObjective -> booleanObjective
         ArmNeed.ExtensionalSupports -> extensionalSupports && !profile.optimizing &&
             profile.problemClass == ProblemClass.FiniteCp
@@ -79,6 +84,14 @@ internal class ProblemFacts(
             observer: ((String, WorkerEligibility) -> Unit)? = null,
         ): ProblemFacts = capture(problem, profile, lpCeiling, objective, false, observer)
 
+        // A model minimized by a caller's score, whose relaxation can only refute.
+        fun ofScored(
+            problem: BakedProblem,
+            profile: ProblemProfile,
+            lpCeiling: LpConfig,
+            observer: ((String, WorkerEligibility) -> Unit)? = null,
+        ): ProblemFacts = capture(problem, profile, lpCeiling, null, false, observer, linearObjective = false)
+
         fun ofWeightedClauses(
             problem: BakedProblem,
             profile: ProblemProfile,
@@ -94,6 +107,7 @@ internal class ProblemFacts(
             objective: LinearObjective?,
             weightedClauses: Boolean,
             observer: ((String, WorkerEligibility) -> Unit)?,
+            linearObjective: Boolean = true,
         ): ProblemFacts {
             val binary = problem.binaryIntegers
             val binarySource = objective?.binaryIntegerSource
@@ -103,6 +117,7 @@ internal class ProblemFacts(
                 construction = WorkerConstructionCost(problem.numBoolVars.toLong() + problem.numIntVars +
                     problem.numRealVars, problem.factors.size),
                 observer = observer,
+                linearObjective = linearObjective,
                 binaryIntegers = binary,
                 binaryEqualityObjective = (binary && problem.hasBinaryEqualityObjective(objective)) ||
                     binarySource?.let {
@@ -140,8 +155,14 @@ internal class ProblemFacts(
         }
 
         // Facts for composing without a model; every relaxation is offered.
-        fun assumed(kind: Kind, problemClass: ProblemClass = ProblemClass.FiniteCp): ProblemFacts =
-            ProblemFacts(ProblemProfile(problemClass, kind == Kind.COP, wide = false, scheduling = false)) { true }
+        fun assumed(
+            kind: Kind,
+            problemClass: ProblemClass = ProblemClass.FiniteCp,
+            linearObjective: Boolean = true,
+        ): ProblemFacts = ProblemFacts(
+            ProblemProfile(problemClass, kind == Kind.COP, wide = false, scheduling = false),
+            linearObjective = linearObjective,
+        ) { true }
     }
 }
 

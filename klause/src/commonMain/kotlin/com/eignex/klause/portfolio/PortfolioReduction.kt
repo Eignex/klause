@@ -16,6 +16,11 @@ internal object PortfolioReduction {
         else -> reasons.firstOrNull() ?: TerminationReason.Cancelled
     }
 
+    // A pooled incumbent is an admitted point, so an arm that found none covered its space without settling the run.
+    fun standingReason(stopped: TerminationReason, hasIncumbent: Boolean): TerminationReason =
+        if (hasIncumbent && stopped == TerminationReason.SolutionsRejected) TerminationReason.SearchExhausted
+        else stopped
+
     // The pool's total cost, not the winner's.
     fun <T> foldStats(results: List<T>, stats: (T) -> SolveStats): SolveStats =
         results.fold(SolveStats.EMPTY) { acc, r -> acc.mergedWith(stats(r)) }

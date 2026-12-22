@@ -24,6 +24,8 @@ import com.eignex.klause.solver.incumbent.IncumbentSource
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.objective.IncrementalObjective
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.objective.Objective
+import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.solver.pipeline.ExecutionStrategy
 import com.eignex.klause.solver.pipeline.PreparedSourceHints
 import com.eignex.klause.solver.pipeline.pipelineConfigError
@@ -59,6 +61,43 @@ object PortfolioBuilder {
     ): List<PortfolioWorker> {
         val binding = runtimeBinding(problem, objective)
         val factories = factories(problem, scenario, objective, lsObjective, definitionalSweep, onEvent, profile)
+        return materialize(factories, scenario, binding)
+    }
+
+    /**
+     * Composes a [scenario] of [Kind.COP] whose workers minimize [objective] by its score. The workers share one
+     * guard, so they call it one at a time unless it is a [com.eignex.klause.solver.objective.ConcurrentObjective].
+     *
+     * The curated pool leaves out the arms that bound, ratchet or steer by a linear row, and an explicit pool that
+     * names one is rejected with a [com.eignex.klause.solver.pipeline.PipelineConfigException]. A [LinearObjective],
+     * or null for satisfaction, takes the [LinearObjective] overload.
+     */
+    fun build(
+        problem: BakedProblem,
+        scenario: PortfolioScenario,
+        objective: Objective?,
+        definitionalSweep: DefinitionalSweep? = null,
+        onEvent: ((worker: String, event: SearchEvent) -> Unit)? = null,
+        profile: ProblemProfile = ProblemProfile.of(problem, scenario.kind == Kind.COP),
+    ): List<PortfolioWorker> {
+        val linear = objective as? LinearObjective
+        if (objective == null || linear != null) {
+            return build(problem, scenario, linear, null, definitionalSweep, onEvent, profile)
+        }
+        require(scenario.kind == Kind.COP) { "a scenario of Kind.CSP has no objective to minimize" }
+        val scorer = ObjectiveScorer.of(objective)
+        val binding = runtimeBinding(problem, scorer.objective)
+        val factories = factories(
+            problem, scenario, null, null, definitionalSweep, onEvent, profile, false, scorer = scorer,
+        )
+        return materialize(factories, scenario, binding)
+    }
+
+    private fun materialize(
+        factories: List<FinitePortfolioFactory>,
+        scenario: PortfolioScenario,
+        binding: EngineInvocation,
+    ): List<PortfolioWorker> {
         val count = maxOf(factories.size, scenario.cores)
         val quotas = if (scenario.cores > 1) scenario.nodeBudget?.quotas(count) else null
         return materializeBound(count, binding) { index ->
@@ -107,15 +146,16 @@ object PortfolioBuilder {
         automaticIntegerRows: Boolean = false,
         weightedSource: WeightedClauseSource? = null,
         weightedCancellation: ExecutionControl = ExecutionControl.Never,
+        scorer: ObjectiveScorer? = null,
     ): List<FinitePortfolioFactory> {
         val observe: (String, WorkerEligibility) -> Unit = { recipe, eligibility ->
             onEvent?.invoke("portfolio", SearchEvent.WorkerAdmission(recipe, eligibility.admitted,
                 eligibility.requirements.toString(), eligibility.declines))
         }
-        val facts = if (weightedSource == null) {
-            ProblemFacts.of(problem, profile, scenario.lpCeiling, objective, observe)
-        } else {
-            ProblemFacts.ofWeightedClauses(
+        val facts = when {
+            scorer != null -> ProblemFacts.ofScored(problem, profile, scenario.lpCeiling, observe)
+            weightedSource == null -> ProblemFacts.of(problem, profile, scenario.lpCeiling, objective, observe)
+            else -> ProblemFacts.ofWeightedClauses(
                 problem, profile, scenario.lpCeiling, weightedSource.numSoftClauses > 0, observe,
             )
         }
@@ -164,7 +204,9 @@ object PortfolioBuilder {
             objective,
             clausePeers = clausePeers,
             acceptedIncumbents = acceptedIncumbents,
+            scorer = scorer,
         ) else null
+        val identity = weighted?.identity ?: ModelIdentity.of(problem, scorer?.objective ?: objective)
         return configs.mapIndexed { armId, config ->
             val family = when (config) {
                 is BacktrackWorkerConfig, is CoreGuidedWorkerConfig -> ArmFamily.Backtrack
@@ -208,11 +250,15 @@ object PortfolioBuilder {
                     rooted.withSessionObserver(onSession) else rooted
                 val worker = if (weighted != null) {
                     weighted.materialize(bounded, index, armId, seed, scenario.lsLambda, onEvent)
+                } else if (scorer != null) {
+                    bounded.materializeScored(
+                        problem, scorer, index, armId, seed, scenario.lsLambda, selectedSweep, onEvent, pools,
+                    )
                 } else bounded.materialize(
                     problem, index, armId, seed, scenario.lsLambda, objective, selectedObjective,
                     selectedSweep, onEvent, pools,
                 )
-                worker.bindEvidence(weighted?.identity ?: ModelIdentity.of(problem, objective)).also {
+                worker.bindEvidence(identity).also {
                     if (weighted != null) it.family = family
                     it.role = plan.seats[armId]
                     it.earlyCoreTrial = config is CoreGuidedWorkerConfig && deferCore && scenario.earlyCoreAdmission
@@ -259,27 +305,60 @@ object PortfolioBuilder {
         definitionalSweep: DefinitionalSweep? = null,
         onEvent: ((worker: String, event: SearchEvent) -> Unit)? = null,
     ): List<PortfolioWorker> {
-        require(backtrackWorkers >= 0) { "backtrackWorkers must be ≥ 0" }
-        val binding = runtimeBinding(problem, objective)
-        val lsConfigs = if (lsLabels == listOf("all")) {
-            LocalSearchWorkerConfig.ranked(kind)
-        } else {
-            lsLabels.map { LocalSearchWorkerConfig.byLabel(it) }
+        val arms = explicitArms(lsLabels, backtrackWorkers, kind, ProblemFacts.assumed(kind))
+        return materializeExplicit(problem, arms, objective) { arm, index ->
+            arm.materialize(
+                problem, index, index, seed, lsLambda, objective, lsObjective, definitionalSweep, onEvent, null,
+            )
         }
-        val arms = buildList<WorkerConfig> {
-            addAll(lsConfigs)
-            if (backtrackWorkers > 0) addAll(BacktrackWorkerConfig.diverse(kind, backtrackWorkers))
-        }
-        // Sharing would confound per-worker attribution. Distinct arms use their position as armId.
-        return materialize(
-            problem, arms, List(arms.size) { it }, seed, lsLambda, objective, lsObjective, definitionalSweep,
-            onEvent, pools = null,
-            binding = binding,
-        )
     }
 
-    private fun runtimeBinding(problem: BakedProblem, objective: LinearObjective?): EngineInvocation = EngineInvocation(
-        problem.prepareExecutionPlan(objective, preferFinite = true),
+    /**
+     * As the [LinearObjective] overload, minimizing [objective] by its score. `["all"]` and the backtrack arms leave
+     * out the recipes that need a linear objective, and naming one is rejected as in [build].
+     */
+    fun buildExplicit(
+        problem: BakedProblem,
+        lsLabels: List<String>,
+        backtrackWorkers: Int,
+        kind: Kind,
+        objective: Objective?,
+        seed: Long = 0L,
+        lsLambda: Double = 1.0,
+        definitionalSweep: DefinitionalSweep? = null,
+        onEvent: ((worker: String, event: SearchEvent) -> Unit)? = null,
+    ): List<PortfolioWorker> {
+        val linear = objective as? LinearObjective
+        if (objective == null || linear != null) {
+            return buildExplicit(
+                problem, lsLabels, backtrackWorkers, kind, seed, lsLambda, linear,
+                definitionalSweep = definitionalSweep, onEvent = onEvent,
+            )
+        }
+        require(kind == Kind.COP) { "a pool of Kind.CSP has no objective to minimize" }
+        val scorer = ObjectiveScorer.of(objective)
+        val arms = explicitArms(lsLabels, backtrackWorkers, kind, ProblemFacts.assumed(kind, linearObjective = false))
+        return materializeExplicit(problem, arms, scorer.objective) { arm, index ->
+            arm.materializeScored(problem, scorer, index, index, seed, lsLambda, definitionalSweep, onEvent, null)
+        }
+    }
+
+    private fun explicitArms(
+        lsLabels: List<String>,
+        backtrackWorkers: Int,
+        kind: Kind,
+        facts: ProblemFacts,
+    ): List<WorkerConfig> {
+        require(backtrackWorkers >= 0) { "backtrackWorkers must be ≥ 0" }
+        val labels = if (lsLabels == listOf("all")) LocalSearchCatalog.labels(kind, facts) else lsLabels
+        return buildList {
+            labels.mapTo(this) { LocalSearchWorkerConfig.byLabel(it) }
+            if (backtrackWorkers > 0) addAll(BacktrackWorkerConfig.diverse(kind, backtrackWorkers, facts = facts))
+        }
+    }
+
+    private fun runtimeBinding(problem: BakedProblem, objective: Objective?): EngineInvocation = EngineInvocation(
+        problem.prepareExecutionPlan(objective as? LinearObjective, preferFinite = true),
         ModelIdentity.of(problem, objective),
         objective,
     )
@@ -297,24 +376,16 @@ object PortfolioBuilder {
         ),
     )
 
-    // armIds are attribution metadata only; the arm index offsets the seed.
-    private fun materialize(
+    // Sharing would confound per-worker attribution. An arm's position is its armId and offsets its seed.
+    private fun materializeExplicit(
         problem: BakedProblem,
         arms: List<WorkerConfig>,
-        armIds: List<Int>,
-        seed: Long,
-        lsLambda: Double,
-        objective: LinearObjective?,
-        lsObjective: IncrementalObjective?,
-        definitionalSweep: DefinitionalSweep?,
-        onEvent: ((worker: String, event: SearchEvent) -> Unit)?,
-        pools: SharedPools?,
-        binding: EngineInvocation,
+        objective: Objective?,
+        create: (WorkerConfig, Int) -> PortfolioWorker,
     ): List<PortfolioWorker> {
+        val binding = runtimeBinding(problem, objective)
         val workers = materializeBound(arms.size, binding) { i ->
-            arms[i].materialize(
-                problem, i, armIds[i], seed, lsLambda, objective, lsObjective, definitionalSweep, onEvent, pools,
-            ).bindEvidence(ModelIdentity.of(problem, objective))
+            create(arms[i], i).bindEvidence(ModelIdentity.of(problem, objective))
         }
         check(workers.isNotEmpty()) { "portfolio produced no workers" }
         return workers
@@ -351,19 +422,22 @@ object PortfolioBuilder {
         objective: LinearObjective?,
         clausePeers: Boolean,
         acceptedIncumbents: IncumbentSource<Sample, Double>? = null,
+        scorer: ObjectiveScorer? = null,
     ): SharedPools? {
         if (scenario.engine == EngineMix.LOCAL_SEARCH) return null
-        val identity = ModelIdentity.of(problem, objective)
+        val identity = ModelIdentity.of(problem, scorer?.objective ?: objective)
         val concurrent = scenario.cores != 1
-        val cuts = if (scenario.shareCuts) SharedCutPool(Mutex(concurrent)) else null
+        // A caller's score has no row to bound or cut, and what its searches learn rests on their own incumbents.
+        val linear = scorer == null
+        val cuts = if (linear && scenario.shareCuts) SharedCutPool(Mutex(concurrent)) else null
         val nativeProjection = PropagationProblem.forNativeWorkers(problem)
         val builtInPropagation = problem.factorProjections?.nativePropagation != false
         val propagationIndexes = if (nativeProjection == null && builtInPropagation) {
             SharedPropagationIndexes(problem, Mutex(concurrent))
         } else null
-        // The bound managers are always present; on a CSP no arm publishes to them.
+        // The bound managers are present for every linear objective and on a CSP, where no arm publishes to them.
         return SharedPools(
-            if (clausePeers) {
+            if (linear && clausePeers) {
                 SharedClausePool(
                     Mutex(concurrent),
                     shareMaxLbd = scenario.clauseShareMaxLbd,
@@ -375,8 +449,8 @@ object PortfolioBuilder {
                 null
             },
             cuts,
-            SharedObjectiveBound(Mutex(concurrent), identity),
-            SharedVarBounds(problem.numIntVars, Mutex(concurrent), identity.forObjective(null)),
+            if (linear) SharedObjectiveBound(Mutex(concurrent), identity) else null,
+            if (linear) SharedVarBounds(problem.numIntVars, Mutex(concurrent), identity.forObjective(null)) else null,
             IncumbentExchange.minimizing(),
             ContributionTally(Mutex(concurrent)),
             nativeProjection = nativeProjection,
@@ -394,7 +468,7 @@ object PortfolioBuilder {
             identity = identity,
             acceptedIncumbents = acceptedIncumbents,
             propagationIndexes = propagationIndexes,
-            rootLpPoint = SharedRootLpPoint(),
+            rootLpPoint = if (linear) SharedRootLpPoint() else null,
         )
     }
 }

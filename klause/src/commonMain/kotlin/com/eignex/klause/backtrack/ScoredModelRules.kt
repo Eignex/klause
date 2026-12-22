@@ -50,7 +50,15 @@ internal class ScoredModelRules(
     var gapFloor = Double.POSITIVE_INFINITY
         private set
 
-    fun externalCutoff(): Double = params.objectiveBoundSupplier?.invoke() ?: Double.POSITIVE_INFINITY
+    // Whether a cutoff from outside may have hidden models the objective admits.
+    var readCutoff = false
+        private set
+
+    fun externalCutoff(): Double {
+        val cutoff = params.objectiveBoundSupplier?.invoke() ?: return Double.POSITIVE_INFINITY
+        if (cutoff != Double.POSITIVE_INFINITY) readCutoff = true
+        return cutoff
+    }
 
     // NaN when the external cutoff is, which then neither admits a model nor prunes a node.
     private fun cutoff(): Double = minOf(incumbentScore, externalCutoff())

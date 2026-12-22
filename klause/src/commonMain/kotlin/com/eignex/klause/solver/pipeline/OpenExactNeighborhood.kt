@@ -135,7 +135,7 @@ internal class OpenExactNeighborhood(
                 "neighborhood witness invocation has a different source objective"
             }
             EvidenceCertificate.published(CompletedEnginePublication.Witness(binding, sample,
-                binding.executionObjective?.evaluateExact(sample)?.toDouble()))
+                binding.linearObjective?.evaluateExact(sample)?.toDouble()))
         }
         return result
     }

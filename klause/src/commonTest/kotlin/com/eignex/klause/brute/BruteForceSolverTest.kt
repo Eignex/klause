@@ -97,7 +97,7 @@ class BruteForceSolverTest {
 
         val result = solver.minimize(objective, BruteForceParams())
 
-        assertEquals(TerminationReason.SearchExhausted, assertIs<MinimizeResult.Unknown>(result).reason)
+        assertEquals(TerminationReason.SolutionsRejected, assertIs<MinimizeResult.Unknown>(result).reason)
     }
 }
 

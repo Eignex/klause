@@ -21,6 +21,7 @@ import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.objective.FunctionalObjective
 import com.eignex.klause.solver.objective.IncrementalObjective
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.solver.objective.WeightedClauseObjective
 import com.eignex.klause.solver.result.SearchEvent
 
@@ -202,11 +203,60 @@ internal class LocalSearchWorkerConfig private constructor(
         ).alsoClose(completion).bindEvidence(evidenceModel)
     }
 
+    // No completion is supplied for real columns: the engine then builds the one that keeps the values the score
+    // graded, where a leaf completion would replace them. The model's own tolerances accept its points, so a wider
+    // tolerance check has no part.
+    override fun materializeScored(
+        problem: BakedProblem,
+        scorer: ObjectiveScorer,
+        index: Int,
+        armId: Int,
+        seed: Long,
+        lsLambda: Double,
+        definitionalSweep: DefinitionalSweep?,
+        onEvent: ((worker: String, event: SearchEvent) -> Unit)?,
+        pools: SharedPools?,
+    ): PortfolioWorker {
+        if (recipe.feasibleDescent == FeasibleDescent.RatchetAsConstraint) rejectScore()
+        val solver = LocalSearchSolver(
+            problem,
+            strategy = recipe.strategy,
+            optimizeStrategy = recipe.optimizeStrategy,
+            definitionalSweep = definitionalSweep,
+            perMoveInvariants = definitionalSweep != null && recipe.perMoveInvariants,
+            seedImplicitOnRestart = recipe.seedImplicitOnRestart,
+        )
+        pools?.localSearchProjection?.let { solver.engine.projection = it }
+        pools?.localSearchInvariants?.let { solver.engine.invariantNetwork = it }
+        val session = solver.session()
+        val workerLabel = "ls/$label"
+        val params = LocalSearchParams(
+            randomSeed = seed + index,
+            costShaping = CostShaping.Linear(lambda = lsLambda),
+            onEvent = onEvent?.let { sink -> { e -> sink(workerLabel, e) } },
+            normalizeWeightsByClass = true,
+            reportResiduals = reportResiduals,
+            reportPhaseTimes = reportPhaseTimes,
+            pooledIncumbents = pools?.solutions,
+            nodeBudget = nodeBudget,
+        )
+        return PortfolioWorker.ofScored(
+            workerLabel,
+            armId,
+            session,
+            params,
+            scorer,
+            resumable = { solver.engine.resumable(scorer, it, session.warmState) },
+            improvements = { solver.engine.improvements(scorer, it, session.warmState) },
+            withWarmStart = { p, sample -> p.copy(initialAssignment = sample) },
+            withInstructionBudget = { p, limit ->
+                p.copy(maxInstructions = minOf(p.maxInstructions ?: Long.MAX_VALUE, limit))
+            },
+        ).bindEvidence(ModelIdentity.of(problem, scorer.objective))
+    }
+
     companion object {
         fun byLabel(label: String): LocalSearchWorkerConfig = LocalSearchWorkerConfig(LocalSearchCatalog.byLabel(label))
-
-        fun ranked(kind: Kind): List<LocalSearchWorkerConfig> =
-            LocalSearchCatalog.ranked(kind).map { LocalSearchWorkerConfig(it) }
 
         fun diverse(
             kind: Kind,

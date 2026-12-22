@@ -33,6 +33,7 @@ import com.eignex.klause.solver.incumbent.EvidenceCertificate
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.objective.IncrementalObjective
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.solver.objective.OptimalityGap
 import com.eignex.klause.solver.result.SearchEvent
 import com.eignex.klause.solver.result.SharingChannel
@@ -41,6 +42,7 @@ import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.theory.requiresRealCompletionSearch
 import com.eignex.klause.theory.statesRealChoices
+import com.eignex.klause.util.ExecutionControl
 
 // The recipe owns the search config; this adapter owns only the run-time wiring (shared pools, bound
 // pruning, event sink).
@@ -241,19 +243,8 @@ internal class BacktrackWorkerConfig(
             }
             matchedPools?.solutions?.let {
                 params = params.copy(
-                    improvedSolutionSink = { sample, value ->
-                        meter.exported(SharingChannel.Incumbents, 1)
-                        meter.timed(SharingChannel.Incumbents) {
-                            val producer = worker.evidenceInvocation
-                            val consumer = worker.sharingInvocation
-                            val certificate = if (producer != null && consumer != null) {
-                                EvidenceCertificate.published(
-                                    CompletedEnginePublication.Witness(producer, sample, value))
-                            } else null
-                            matchedPools.offerSolution(
-                                evidenceModel, sample, value, certificate, consumer, params.cancellation,
-                            )
-                        }
+                    improvedSolutionSink = incumbentSink(matchedPools, evidenceModel, meter, params.cancellation) {
+                        worker
                     },
                 )
             }
@@ -368,6 +359,84 @@ internal class BacktrackWorkerConfig(
             it.optimalityGap = params.optimalityGap
         }
         return worker.also { it.backtrackArm = recipe.arm }
+    }
+
+    // Peers exchange incumbents alone: every clause, floor and bound a scored search derives rests on its incumbent,
+    // and the relaxation has no objective row to cut or bound.
+    override fun materializeScored(
+        problem: BakedProblem,
+        scorer: ObjectiveScorer,
+        index: Int,
+        armId: Int,
+        seed: Long,
+        lsLambda: Double,
+        definitionalSweep: DefinitionalSweep?,
+        onEvent: ((worker: String, event: SearchEvent) -> Unit)?,
+        pools: SharedPools?,
+    ): PortfolioWorker {
+        val workerLabel = "bt/${recipe.label}"
+        val built = recipe.build(
+            seed + 1000L + index, onEvent?.let { sink -> { e: SearchEvent -> sink(workerLabel, e) } },
+        )
+        if (recipe.arm == BacktrackArm.CoreGuided || built.objectiveGuidedValues || built.lpPlan.lbTreeSearch) {
+            rejectScore()
+        }
+        val identity = ModelIdentity.of(problem, scorer.objective)
+        val meter = SharingMeter()
+        lateinit var worker: PortfolioWorker
+        var params = built.copy(zeroObjectivePricing = zeroObjectivePricing, toleranceCheck = toleranceCheck,
+            optimalityGap = optimalityGap)
+        pools?.solutions?.let { exchange ->
+            params = params.copy(
+                improvedSolutionSink = incumbentSink(pools, identity, meter, params.cancellation) { worker },
+                pooledIncumbents = exchange.metered(meter),
+                solutionPhasing = true,
+            )
+        }
+        val solver = BacktrackSolver(problem, LpSolveContext.finite(numericalLp), pools?.nativeProjection)
+        solver.sharedPropagationIndexes = pools?.propagationIndexes
+        worker = PortfolioWorker.ofScored(
+            workerLabel,
+            armId,
+            StatelessSession(solver),
+            params,
+            scorer,
+            resumable = { solver.resumable(scorer, it) },
+            improvements = { solver.improvements(scorer, it) },
+            withSharedIncumbents = { p, shared -> p.copy(sharedIncumbents = shared) },
+            withBound = { p, supplier -> p.copy(objectiveBoundSupplier = supplier) },
+        ).bindEvidence(identity).also {
+            it.controlsObjectiveCutoff = true
+            // Opening throws once its token fires, so an expired slice must not retire the arm.
+            it.atomicOptimizationOpening = true
+            // Never reported as a restarting search, whatever its restarts: the points it has covered live only in this
+            // handle, and rebuilding it when it goes stale would drop the proof.
+            it.sharedPools = pools
+            it.nativeProjection = pools?.nativeProjection
+            it.sharedPropagationIndexes = pools?.propagationIndexes
+            it.sharingMeter = meter
+            it.optimalityGap = params.optimalityGap
+            it.backtrackArm = recipe.arm
+        }
+        return worker
+    }
+
+    private fun incumbentSink(
+        pools: SharedPools,
+        model: ModelIdentity,
+        meter: SharingMeter,
+        cancellation: ExecutionControl,
+        worker: () -> PortfolioWorker,
+    ): (Sample, Double) -> Unit = { sample, value ->
+        meter.exported(SharingChannel.Incumbents, 1)
+        meter.timed(SharingChannel.Incumbents) {
+            val producer = worker().evidenceInvocation
+            val consumer = worker().sharingInvocation
+            val certificate = if (producer != null && consumer != null) {
+                EvidenceCertificate.published(CompletedEnginePublication.Witness(producer, sample, value))
+            } else null
+            pools.offerSolution(model, sample, value, certificate, consumer, cancellation)
+        }
     }
 
     companion object {

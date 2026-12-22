@@ -52,7 +52,7 @@ class ObjectiveScorerOverlapTest {
 }
 
 // Every method stays in flight for a bounded number of yields, or until it meets another call.
-private open class OverlapDetector(private val yields: Int) :
+internal open class OverlapDetector(private val yields: Int) :
     SelectiveObjective, BatchObjective, BoundedObjective, IncrementalObjective {
     val overlapped = AtomicBoolean(false)
     private val inFlight = AtomicInteger(0)

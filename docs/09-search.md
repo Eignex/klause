@@ -316,8 +316,9 @@ Real columns take one feasible completion per discrete assignment. That leaf sta
 when the score may read a real, or when admission rejected the completion: another
 completion could still improve or be admitted. An open leaf is excluded like any other
 and withholds the optimality claim. Exhaustion without one proves the incumbent
-optimal, or refutes the model when no feasible model was seen. Rejected models alone,
-or a shared cutoff, end the search as exhausted without an absolute verdict.
+optimal, or refutes the model when no feasible model was seen. Rejected models alone
+end the search `Unknown` with `SolutionsRejected`, and a shared cutoff ends it as
+exhausted below that cutoff; neither is an absolute verdict.
 
 ### Lazy branch selection
 

@@ -178,8 +178,10 @@ internal class ResumableScoredMinimize(
         val best = rules.incumbent
         val external = rules.externalCutoff()
         if (!external.isNaN()) exhaustionBound = minOf(rules.gapFloor, external, rules.incumbentScore)
-        // A cutoff from outside may have hidden models, and models the objective refused are feasible all the same.
-        if (externalShared || (best == null && rules.sawModel)) return unproved(TerminationReason.SearchExhausted)
+        // Every model was seen and refused, so the model is feasible all the same.
+        if (best == null && rules.sawModel && !rules.readCutoff) return unproved(TerminationReason.SolutionsRejected)
+        // A cutoff from outside may have hidden models.
+        if (externalShared) return unproved(TerminationReason.SearchExhausted)
         sink.stop()
         val stats = sink.snapshot()
         if (best == null) return MinimizeResult.Infeasible(outcome.core, stats)

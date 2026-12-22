@@ -269,6 +269,15 @@ ALNS repair pools are worker-private, skip search-conditioned permanent clauses 
 decline direct global nogoods. The finite adapter observes its shared-search learned
 store through a read-only callback that its lifecycle owner clears on close.
 
+A portfolio over a [caller's score](09-search.md#caller-scored-objectives) shares
+incumbents alone. The score has no row to bound or cut, and each clause a scored search
+learns rests on its own incumbent, so there are no clause, cut, objective-bound or
+variable-bound channels. Every arm holds the same scorer, which alone supplies the
+values offered to the exchange. No coefficients can re-derive such a value, so the
+scheduler asks the scorer for the claimed point's score again and quarantines an arm
+whose claim differs or whose point is not admitted. A bound certificate binds the
+identity of the objective that was minimized.
+
 ### Exhaustion and metadata
 
 Optimization exhaustion without an incumbent is an original-source refutation only
@@ -284,6 +293,11 @@ completion authority from exhaustion. Improvement-only and auxiliary proof arms 
 refute the source or establish attainment by exhaustion alone, but their exhaustion
 under a retained finite cutoff is a checked conditional bound, and that bound closes
 the run with the pooled incumbent as the optimum.
+
+A complete arm that covered a caller-scored space, read no finite cutoff and saw only
+points the objective refused retires with `SolutionsRejected`. With an empty pool the
+run ends `Unknown` with that reason, since no peer has a point left to find. It refutes
+nothing, and beside a pooled incumbent it proves nothing.
 
 Under an [optimality gap](09-search.md#optimality-gap), backtrack arms on the pooled
 model prune against the gap cutoff of the lower of the shared and their own

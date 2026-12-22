@@ -10,6 +10,7 @@ import com.eignex.klause.solver.evidence.SourceScope
 import com.eignex.klause.solver.evidence.checkWitness
 import com.eignex.klause.solver.evidence.sourceCondition
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.pipeline.PreparedSourcePlan
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
@@ -20,7 +21,8 @@ import com.eignex.util.numbers.toLongExact
 internal class EngineInvocation(
     val preparedPlan: PreparedSourcePlan,
     val model: ModelIdentity,
-    val executionObjective: LinearObjective? = preparedPlan.objective,
+    // A linear objective, or a caller's score, which this binds by identity: nothing re-derives its values.
+    val executionObjective: Objective? = preparedPlan.objective,
     sourceAssumptions: Assumptions = Assumptions.None,
     executionAssumptions: Assumptions = sourceAssumptions,
     val scope: SourceScope? = null,
@@ -32,6 +34,8 @@ internal class EngineInvocation(
     private val sourceWitnessCondition: SourceCondition = executionCondition(sourcePins)
     val executionCondition: SourceCondition = executionCondition(executionPins)
     val sourceObjective: LinearObjective? get() = preparedPlan.objective
+    val linearObjective: LinearObjective? get() = executionObjective as? LinearObjective
+    val minimizesCallerScore: Boolean get() = executionObjective != null && linearObjective == null
     val hasSourceObjective: Boolean get() = sourceObjective != null || preparedPlan.sourceLinearObjective != null
     val sense: ObjectiveSense get() = if (preparedPlan.maximize) ObjectiveSense.MAXIMIZE else ObjectiveSense.MINIMIZE
     val sourceModel: ModelIdentity = ModelIdentity.of(preparedPlan.originalSource, sourceObjective)
@@ -52,6 +56,9 @@ internal class EngineInvocation(
                 }
             }) { "source condition references an undeclared coordinate" }
         require(model.matches(model.forObjective(executionObjective))) { "execution objective differs from its model" }
+        require(!minimizesCallerScore || (!hasSourceObjective && scope == null)) {
+            "a caller's score has no source objective to claim against"
+        }
         require(scope == null || scope.condition == sourceCondition) { "capture has a different source condition" }
         require(scope == null || (scope.objective != null) == hasSourceObjective) {
             "capture has a different source objective"

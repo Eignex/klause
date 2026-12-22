@@ -512,7 +512,7 @@ class BacktrackSolver internal constructor(
      *
      * Real variables take one feasible completion per discrete assignment, so a score that may read them ends
      * [MinimizeResult.BestFound]. A space whose feasible points are all rejected ends [MinimizeResult.Unknown]
-     * with [TerminationReason.SearchExhausted]. A [LinearObjective] takes the linear search.
+     * with [TerminationReason.SolutionsRejected]. A [LinearObjective] takes the linear search.
      */
     fun minimize(objective: Objective, params: BacktrackParams): MinimizeResult =
         improvements(objective, params).last()

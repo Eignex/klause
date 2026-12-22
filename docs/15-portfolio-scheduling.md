@@ -233,12 +233,13 @@ waits while bounded preparation or interrupted root rounding owns pending work.
 
 Complete-search arms without restarts retain their traversal because closing a
 proof gap need not produce a better incumbent. Reseeding keeps a worker's accumulated
-charges and results.
+charges and results. Caller-scored complete arms are never reseeded, whatever their
+restarts: the exclusions that record what they covered live in the handle.
 
 Ordinary arm exceptions retire their producer and leave siblings running.
 Unrecoverable lane failures stop the schedule and propagate after cleanup.
-Output callback exceptions also propagate, and source-refuted claims remain
-quarantine faults.
+Output callback exceptions also propagate, as does an exception from a caller's
+objective in any arm, and source-refuted claims remain quarantine faults.
 
 ### Incumbent guidance
 
@@ -423,6 +424,12 @@ twice seats its two best arms; a role no eligible arm covers seats none.
   roster and LP admission. See [ordinary tableau admission](20-linear-programming.md).
 - A finite-CP optimization model, or a finite-CP satisfaction model over 0/1
   integers or without a relaxation, needs selector diversity.
+
+Under a caller's score no role seats an arm that needs a linear objective: the
+core-guided, best-bound tree and objective-guided recipes, and the local-search recipes
+that descend through a ratcheted objective row. An explicit pool naming one is
+rejected. The other LP recipes keep their seat to refute infeasible nodes, through the
+backtrack search rather than branch and bound, and LP bounding is seated once.
 
 A mixed roster interleaves local and complete search ranks, with hybrid ALNS
 available to sequential optimization pools. Needed roles seat their best eligible

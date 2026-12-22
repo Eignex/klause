@@ -26,6 +26,7 @@ import com.eignex.klause.solver.incumbent.Publication
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.incumbent.VerifiedIncumbent
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.solver.objective.OptimalityGap
 import com.eignex.klause.solver.resources.LS_INSTRUCTIONS_PER_WORK
 import com.eignex.klause.solver.result.BooleanProofStats
@@ -173,8 +174,11 @@ class Portfolio(
             field = value
         }
 
+    // The caller's score every arm minimizes, or null for a linear objective.
+    private val scorer = workers.firstNotNullOfOrNull { it.scorer }
+
     internal var evidenceVerification: PortfolioEvidence? = workers.firstNotNullOfOrNull { it.evidenceModel }?.let {
-        val verifier = PortfolioEvidence(it, CandidateVerifier.trusting())
+        val verifier = PortfolioEvidence(it, scorer?.let(::scoreVerifier) ?: CandidateVerifier.trusting())
         val binding = workers.firstNotNullOfOrNull { worker -> worker.sharingInvocation }
         if (binding != null && workers.all { worker -> worker.sharingInvocation?.matches(binding) == true }) {
             verifier.bindInvocation(binding)
@@ -189,6 +193,7 @@ class Portfolio(
 
     init {
         require(workers.isNotEmpty()) { "Portfolio must have at least one worker" }
+        require(workers.all { it.scorer === scorer }) { "portfolio workers minimize different objectives" }
         require(lanes >= 1) { "lanes must be ≥ 1" }
         require(diagnostics == null || lanes == 1) { "diagnostic scheduling requires one lane" }
         require(baseSliceMillis > 0 && maxSliceMillis >= baseSliceMillis) { "invalid slice bounds" }
@@ -509,7 +514,9 @@ class Portfolio(
      * against its arm's own objective representation, sees the shared bound (backtrack prunes on it) and the
      * incumbent assignment (local search warm-starts from it). Complete traversal or a verified shared bound can
      * establish [MinimizeResult.Optimal]; a source refutation yields [MinimizeResult.Infeasible]. Unfinished work
-     * retains any incumbent as [MinimizeResult.BestFound]. `onImprovement` fires for strict global improvements,
+     * retains any incumbent as [MinimizeResult.BestFound]. A caller's objective that admits none of the feasible points
+     * ends the run [MinimizeResult.Unknown] with [TerminationReason.SolutionsRejected], and an exception it throws
+     * propagates. `onImprovement` fires for strict global improvements,
      * tagged with the producing arm in incumbent installation order.
      */
     override fun minimize(
@@ -550,6 +557,7 @@ class Portfolio(
         onAccepted: ((AcceptedPortfolioIncumbent<V>) -> Unit)? = null,
     ): PortfolioMinimizeHandle {
         val run = Schedule(cancellation, arrayOfNulls<ResumableSearch>(workers.size))
+        scorer?.takeFailure() // one an earlier run already threw
         val incumbent = incumbents.exchange
         if (incumbent.current() != null) run.locked {
             run.scheduler.endFeasibilityCoverage()
@@ -565,6 +573,7 @@ class Portfolio(
         var callbackFailure: Throwable? = null
         var unbounded: MinimizeResult.Unbounded? = null
         var exhausted = false
+        var solutionsRejected = false
         var exhaustionBound = Double.NEGATIVE_INFINITY
         var gapFloor = Double.POSITIVE_INFINITY
         val stopReasons = ArrayList<TerminationReason>()
@@ -773,6 +782,10 @@ class Portfolio(
                 work = countedWork(claim, terminal?.stats)
             }
             run.exits?.minimized(arm, terminal, failure)
+            scorer?.takeFailure()?.let { thrown ->
+                callbackFailure = thrown
+                run.finish()
+            }
             callbackFailure?.let { throw it }
             val failed = failure != null && failure !is SearchInitializationCancelled
             if (failure is UnsoundnessException) claim.fault = failure.message
@@ -806,6 +819,9 @@ class Portfolio(
                     else -> completed
                 }
             }
+            // The arm saw every feasible point and the objective refused each, so no peer has one to find.
+            val rejectsAll = unrestrictedExhaustion &&
+                (terminal as? MinimizeResult.Unknown)?.reason == TerminationReason.SolutionsRejected
             if (terminal is MinimizeResult.Infeasible && incumbent.current() != null) {
                 claim.fault = "claimed infeasibility while the pool holds a verified solution"
             }
@@ -921,6 +937,10 @@ class Portfolio(
                     }
                     run.finish()
                 }
+                if (rejectsAll && incumbent.current() == null) {
+                    solutionsRejected = true
+                    run.finish()
+                }
                 // A bound some arm proved within the gap of the pool's incumbent ends the run like an exhaustion.
                 val gap = optimalityGap
                 val shared = minOf(sharedObjectiveBound?.current() ?: Double.NEGATIVE_INFINITY, gapFloor)
@@ -991,14 +1011,16 @@ class Portfolio(
                 val folded = stats
                 unbounded?.let { return qualify(it.copy(stats = folded)).also { res -> terminal = res } }
                 // ExecutionControl or retirement stopped a still-open search: keep the incumbent or report Unknown.
-                val reason = when {
+                val standing = incumbents.projected()
+                val stopped = when {
+                    solutionsRejected -> TerminationReason.SolutionsRejected
                     run.allRetired -> PortfolioReduction.unsettledReason(stopReasons)
                     cancellation.deadline()?.hasPassedNow() == true ||
                         run.token.deadline()?.hasPassedNow() == true -> TerminationReason.Timeout
                     run.workLimitReached || nodeBudget?.exhausted() == true -> TerminationReason.BudgetExhausted
                     else -> TerminationReason.Cancelled
                 }
-                val standing = incumbents.projected()
+                val reason = PortfolioReduction.standingReason(stopped, standing != null)
                 val shared = sharedObjectiveBound?.current() ?: Double.NEGATIVE_INFINITY
                 val proved = minOf(maxOf(exhaustionBound, shared), gapFloor)
                 val gapBound = standing?.let {
@@ -1662,6 +1684,17 @@ private fun PortfolioWorker.schedulingArm() = SchedulingArm(
 )
 
 private const val MIN_TURN_WORK = 512L
+
+// A linear objective's value can be derived again from its coefficients. A caller's score can only be asked for again.
+private fun scoreVerifier(scorer: ObjectiveScorer): CandidateVerifier<Sample, Double?> = CandidateVerifier {
+    // A point claimed without a value answers satisfaction, which no score refuses.
+    val claimed = it.objective ?: return@CandidateVerifier Verification.Accepted(it)
+    when (val score = scorer.incumbentScore(it.assignment)) {
+        null -> Verification.Rejected("the objective does not admit the reported point")
+        claimed -> Verification.Accepted(it)
+        else -> Verification.Rejected("objective is $score, not the claimed $claimed")
+    }
+}
 
 internal interface PortfolioMinimizeHandle : SlicePausableSearch {
     fun finish(): MinimizeResult
