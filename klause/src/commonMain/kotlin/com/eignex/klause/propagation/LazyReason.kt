@@ -250,6 +250,7 @@ private fun PropagationState.buildLazyReason(marker: IntArray): IntArray {
             marker[LAZY_PAYLOAD], readCutoffExcess(marker, LAZY_PAYLOAD + 1), marker[2], marker[3],
         )
     } else {
+        noteLearnedRowRead(fid)
         // A lazily recorded deduction is never a decision, so a reason with no literals (every premise a root
         // fact) is an empty clause body, not the null that marks a decision.
         factorAt(fid).explain(this, fid, marker.copyOfRange(HEADER, marker.size), marker[2], marker[3]) ?: IntArray(0)

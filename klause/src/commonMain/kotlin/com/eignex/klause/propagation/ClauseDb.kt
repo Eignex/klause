@@ -262,7 +262,10 @@ internal fun PropagationState.clearLearnedClauseUsed(learnedIndex: Int) {
     learned.clearUsed(learnedIndex)
 }
 
-// Drives three-tier promotion.
+// Drives three-tier promotion. An integer row is dense and tightens some bound in nearly every window, which says
+// little about its worth, while each live row costs upkeep on every move of its variables. Its first
+// consequence carries it past one reduction like a fresh clause. From then on only conflict analysis reading the row
+// counts, by [noteLearnedRowRead].
 internal fun PropagationState.noteLearnedUse(fid: Int) {
     nativeEngine?.let {
         it.markUsed(fid)
@@ -270,9 +273,17 @@ internal fun PropagationState.noteLearnedUse(fid: Int) {
     }
     val idx = fid - problem.numFactors
     if (idx !in 0 until learned.size || learned.retiredOf(idx) || idx == objectiveCutoffIndex) return
+    val consumed = learned.store[idx, GeneralLearnedRows.STAGES] and 2 != 0
     noteLearnedStage(idx, LearnedStage.Consumed, 2)
+    if (consumed && learned.store[idx] is LearnedIntegerPropagator) return
     if (!learned.usedOf(idx)) learned.importUses.note(learned.store[idx, GeneralLearnedRows.ORIGIN])
     learned.markUsed(idx)
+}
+
+internal fun PropagationState.noteLearnedRowRead(fid: Int) {
+    val idx = fid - baseFactorCount
+    if (nativeEngine != null || idx !in 0 until learned.size || learned.retiredOf(idx)) return
+    if (learned.store[idx] is LearnedIntegerPropagator) learned.markUsed(idx)
 }
 
 // Survivors renumber contiguously from `problem.numFactors`, and every watcher list, queue and reason field is
