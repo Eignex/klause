@@ -1,5 +1,6 @@
 package com.eignex.klause.brute
 
+import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.intdomain.intDomainFromSurvivors
 import com.eignex.klause.propagation.bake
@@ -60,6 +61,17 @@ class BruteForceSolverTest {
         val expected = values.flatMap { x -> values.map { y -> listOf(x, y) } }.toSet()
         assertEquals(9, actual.size)
         assertEquals(expected, actual.toSet())
+    }
+
+    @Test
+    fun `minimize should prove the strict optimum of linear values that tie in binary64`() {
+        val solver = BruteForceSolver(Problem(0, 2, arrayOf(IntDomain(1, 1), IntDomain(0, 7)), emptyArray()).bake())
+        val objective = LinearObjective(intCoefficients = longArrayOf(1L shl 60, 1L))
+
+        val result = solver.minimize(objective, BruteForceParams(randomSeed = 0L))
+
+        val optimal = assertIs<MinimizeResult.Optimal>(result)
+        assertEquals(listOf(1L, 0L), optimal.sample.ints.toList())
     }
 
     @Test
