@@ -214,12 +214,16 @@ class GuardedIntegerSourceTest {
             val row = assertNotNull(assertNotNull(GuardedIntegerSource(state)
                 .source(state.totalFactorCount - 1, forBoundReason = true)).row(useLo = true))
 
-            for (x in 0L..1L) for (y in 3L..4L) for (z in -1L..0L) {
-                val values = longArrayOf(x, y, z)
-                val activity = row.variables.indices.sumOf {
-                    row.coefficients[it].toLongExact() * values[row.variables[it]]
+            for (x in 0L..1L) {
+                for (y in 3L..4L) {
+                    for (z in -1L..0L) {
+                        val values = longArrayOf(x, y, z)
+                        val activity = row.variables.indices.sumOf {
+                            row.coefficients[it].toLongExact() * values[row.variables[it]]
+                        }
+                        assertEquals(holds(x, y, z), activity <= row.bound.toLongExact(), "x=$x y=$y z=$z")
+                    }
                 }
-                assertEquals(holds(x, y, z), activity <= row.bound.toLongExact(), "x=$x y=$y z=$z")
             }
         }
     }
