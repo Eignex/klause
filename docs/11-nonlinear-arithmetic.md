@@ -144,13 +144,13 @@ Functions such as `exp`, `log` and `sin` are not polynomials, and for them no ge
 decision procedure is known. Klause encloses them instead. The approach is known as
 *incremental linearization* (Cimatti et al., 2018).
 
-At first the solver knows little about `y = exp(x)`: that `y` is positive and that `y >= x
-+ 1`, the tangent at 0. The LP returns a point, perhaps `x = 1`, `y = 2`. That is wrong,
-since `exp(1)` is about 2.72, so the solver adds a line that separates the point from the
-curve. The exponential is convex, and its tangent at any point stays below it everywhere,
-so a tangent will do. From above, a line between two points on the curve bounds it on that
-interval. For functions that are neither convex nor concave, the range is split first.
-Every line has rational coefficients and is [proved to lie on the correct
+At first the solver knows little about `y = exp(x)`: that `y` is positive and that
+`y >= x + 1`, the tangent at 0. The LP returns a point, perhaps `x = 1`, `y = 2`. That is
+wrong, since `exp(1)` is about 2.72, so the solver adds a line that separates the point
+from the curve. The exponential is convex, and its tangent at any point stays below it
+everywhere, so a tangent will do. From above, a line between two points on the curve
+bounds it on that interval. For functions that are neither convex nor concave, the range
+is split first. Every line has rational coefficients and is [proved to lie on the correct
 side](08-numbers.md#transcendental-values).
 
 This works well for refutation. Once the enclosing lines contradict the other constraints,

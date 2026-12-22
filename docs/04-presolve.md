@@ -6,9 +6,9 @@ just another name for something else. Presolve removes what it can before the se
 begins. Every simplification made here is one that the search would otherwise pay for at
 each node.
 
-The plant from [chapter 1](01-introduction.md) shows how far this can go. The demand is `x
-+ y >= 12` and `y` is at most 10, so `x` must be at least 2. Then `x <= 10a` forces `a` to
-be true, and pump A runs. The same argument applies to pump B. Both yes-or-no decisions
+The plant from [chapter 1](01-introduction.md) shows how far this can go. The demand is
+`x + y >= 12` and `y` is at most 10, so `x` must be at least 2. Then `x <= 10a` forces `a`
+to be true, and pump A runs. The same argument applies to pump B. Both yes-or-no decisions
 are settled without a search, and what remains is a small linear program.
 
 ## Rounds over one matrix
@@ -53,12 +53,12 @@ exhaustive probing and Boolean variable elimination.
 ## What the reductions do
 
 **Tighten.** Bounds are pushed through rows, as in the pump example. Integer rows allow
-more: `4x + 6y <= 13` can be divided by 2 and rounded down to `2x + 3y <= 6`, and `4x + 6y
-= 13` has no solution at all, since the left side is always even. In `5x + 3y = 7`, `x`
-must leave remainder 2 when divided by 3, which removes two thirds of its values when its
-range is small enough to list. Coefficients can be tightened too. For Booleans, `5a + 3b
->= 3` says no more than `a + b >= 1`, and the second form gives a stronger linear
-relaxation (Savelsbergh, 1994).
+more: `4x + 6y <= 13` can be divided by 2 and rounded down to `2x + 3y <= 6`, and
+`4x + 6y = 13` has no solution at all, since the left side is always even. In
+`5x + 3y = 7`, `x` must leave remainder 2 when divided by 3, which removes two thirds of
+its values when its range is small enough to list. Coefficients can be tightened too. For
+Booleans, `5a + 3b >= 3` says no more than `a + b >= 1`, and the second form gives a
+stronger linear relaxation (Savelsbergh, 1994).
 
 **Remove what is implied.** Duplicate rows go, and parallel rows are merged into one with
 the tighter limits. If `x + y <= 12` meets `x + y >= 12`, the result is an equation, which
