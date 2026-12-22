@@ -333,6 +333,39 @@ class IndexedPlanningTest {
     }
 
     @Test
+    fun `external LP AMPL NL and Mittelmann MPS selections plan offline with features`() = withCache { cache ->
+        withProperties(cache, declared = true) {
+            val requests = listOf(
+                mapOf("set" to "mittelmann-qubo", "max" to "2") to "LP",
+                mapOf("set" to "mittelmann-minlp", "max" to "2") to "AMPL_NL",
+                mapOf("set" to "mittelmann-qpbench", "max" to "2") to "MPS",
+                mapOf("set" to "mittelmann-lpopt", "max" to "2") to "MPS",
+                mapOf("set" to "mittelmann-network-lp", "max" to "2") to "MPS",
+                mapOf("set" to "mittelmann-milp-path", "max" to "2") to "MPS",
+                mapOf("suite" to "miplib2017", "name" to "square47") to "MPS",
+                mapOf("set" to "sweep-v4", "suite" to "qplib") to "LP",
+                mapOf("set" to "sweep-v4", "suite" to "minlplib") to "AMPL_NL",
+                mapOf("set" to "sweep-v4", "suite" to "mittelmann-lp") to "MPS",
+            )
+            for ((params, expectedFormat) in requests) {
+                val cases = KlauseLabSuite.plan(BenchRequest(parameters = params))
+                assertTrue(cases.isNotEmpty(), "empty plan for $params")
+                for (case in cases) {
+                    assertEquals(expectedFormat, case.attributes["format"], case.id)
+                    assertEquals(BenchInputRoot.CORPUS, case.inputs.single().root, case.id)
+                    assertNotNull(case.inputs.single().sha256, case.id)
+                    assertNotNull(case.attributes["structure"], "missing committed structure for ${case.id}")
+                    assertNotNull(case.attributes["logic"], "missing committed logic for ${case.id}")
+                    assertNotNull(case.attributes["themes"], "missing committed themes for ${case.id}")
+                }
+            }
+            for (id in listOf("qplib", "minlplib", "maros-meszaros", "mittelmann-lp", "mittelmann-network-lp")) {
+                assertFalse(File(cache, id).exists(), "offline planning must not materialize '$id'")
+            }
+        }
+    }
+
+    @Test
     fun `a committed index plans offline exactly as the materialized collection`() = withCache { cache ->
         val materialized = File(cache, "materialized").also { File(it, collection.id).let(::write) }
         val workspace = File(cache, "workspace")

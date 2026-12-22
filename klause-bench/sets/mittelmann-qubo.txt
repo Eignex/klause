@@ -1,0 +1,25 @@
+# Mittelmann Non-Convex QUBO-QPLIB benchmark (https://plato.asu.edu/ftp/qubo.html)
+# All 23 unconstrained binary quadratic QPLIB instances.
+qplib/QPLIB_3506
+qplib/QPLIB_3565
+qplib/QPLIB_3642
+qplib/QPLIB_3650
+qplib/QPLIB_3693
+qplib/QPLIB_3705
+qplib/QPLIB_3706
+qplib/QPLIB_3738
+qplib/QPLIB_3745
+qplib/QPLIB_3822
+qplib/QPLIB_3832
+qplib/QPLIB_3838
+qplib/QPLIB_3850
+qplib/QPLIB_3852
+qplib/QPLIB_3877
+qplib/QPLIB_5721
+qplib/QPLIB_5725
+qplib/QPLIB_5755
+qplib/QPLIB_5875
+qplib/QPLIB_5881
+qplib/QPLIB_5882
+qplib/QPLIB_5909
+qplib/QPLIB_5922

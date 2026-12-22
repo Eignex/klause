@@ -33,6 +33,7 @@ class ProblemSetsTest {
             }
 
             val sets = workspace.resolve("klause-bench/sets")
+            assertTrue(expected.getValue("sweep-v4").isNotEmpty())
             assertTrue(expected.getValue("sweep-v3").isNotEmpty())
             assertTrue(expected.getValue("sweep-v2").isNotEmpty())
             assertEquals(expected.keys.toList(), ProblemSets.names(sets))
@@ -82,7 +83,7 @@ class ProblemSetsTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = ["sweep-v2", "sweep-v3"])
+    @ValueSource(strings = ["sweep-v2", "sweep-v3", "sweep-v4"])
     fun `sweep balances SMT with CSP and COP while retaining every ground logic`(name: String) {
         val sweep = ProblemSets.load(listOf(name), File("sets"))
         val ground = ProblemSets.load(listOf("smt-ground-v2"), File("sets"))
@@ -105,5 +106,23 @@ class ProblemSetsTest {
 
         assertEquals(groundBefore - groundAfter, before - after)
         assertEquals(groundAfter - groundBefore, after - before)
+    }
+
+    @Test
+    fun `sweep v4 retains sweep v3 and adds compact Mittelmann optimization cases`() {
+        val root = File("sets")
+        val v3 = ProblemSets.load(listOf("sweep-v3"), root).toSet()
+        val v4 = ProblemSets.load(listOf("sweep-v4"), root).toSet()
+        val added = v4 - v3
+
+        assertTrue(v4.containsAll(v3))
+        assertEquals(30, added.size)
+        assertEquals(
+            setOf(
+                "mittelmann-lp", "mittelmann-network-lp", "mittelmann-milp-path",
+                "maros-meszaros", "qplib", "minlplib",
+            ),
+            added.map { it.suite }.toSet(),
+        )
     }
 }

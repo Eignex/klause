@@ -1,0 +1,3 @@
+# Mittelmann LPfeas benchmark (https://plato.asu.edu/ftp/lpfeas.html)
+# Shares the 49 public instances of LPopt (16 additional instances are undisclosed).
+@mittelmann-lpopt

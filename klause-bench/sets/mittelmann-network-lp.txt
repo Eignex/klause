@@ -1,0 +1,12 @@
+# Mittelmann Large Network-LP benchmark (https://plato.asu.edu/ftp/network.html)
+# 10 downloadable instances from plato.asu.edu/ftp/lptestset/network/; the 15 GOTO instances are generated externally.
+mittelmann-network-lp/16_n14
+mittelmann-network-lp/i_n13
+mittelmann-network-lp/lo10
+mittelmann-network-lp/long15
+mittelmann-network-lp/netlarge1
+mittelmann-network-lp/netlarge2
+mittelmann-network-lp/netlarge3
+mittelmann-network-lp/netlarge6
+mittelmann-network-lp/square15
+mittelmann-network-lp/wide15

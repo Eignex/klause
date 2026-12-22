@@ -83,8 +83,10 @@ collection's declared theories. The `reference`, `reference-cvc5` and `klause-re
 recipes select the v2 logics. The bounded `klause-reference*` recipes cap SMT suites at
 eight cases each.
 
-`sweep`, `sweep-v2`, `smt-ground-v1`, `smt-ground-sweep-v1` and `smt-ground-sweep-v2`
-retain historical selections and their catalog identities. The historical vendored controls
+`sweep`, `sweep-v2`, `sweep-v3`, `smt-ground-v1`, `smt-ground-sweep-v1` and `smt-ground-sweep-v2`
+retain historical selections and their catalog identities. `set=sweep-v4` extends
+`sweep-v3` with 30 compact Mittelmann LP, pathological MILP, QP, QPLIB, MINLP, and
+continuous NLP cases (213 cases total). The historical vendored controls
 are available with [their original cohort](https://github.com/Eignex/klause/blob/06ec98c9fd5cc790525f50051678e3ae9fec22c9/klause-bench/sets/smt-qf-witness-v1.txt).
 All sweep cohorts enumerate their cases so redrawing the thematic sets leaves
 their membership fixed.
@@ -220,6 +222,16 @@ their objective direction. Planning uses catalog objective metadata. AMPL NL
 includes both ASCII and IEEE binary inputs. Records retain declaration-order
 coordinates and the CLI's reported symbolic objective text when applicable.
 Select the producer fixtures with `suite=lp-producer-v1,ampl-nl-producer-v1`.
+
+External Mittelmann suites cover LP (`mittelmann-lp`, `mittelmann-network-lp`),
+MILP (`miplib2017` including the nine >16 MiB benchmark/infeasibility members,
+`mittelmann-milp-path`), quadratic (`qplib` in LP format, `maros-meszaros`,
+`mittelmann-cconv-qp`), and nonlinear (`minlplib` in AMPL NL format), with
+frozen `set=mittelmann-*` and `set=minlplib-nlp` selections and committed
+`corpus-index/` and `corpus-features/` tables for offline declared-input planning.
+The 16 undisclosed LPopt/LPfeas problems, 15 externally generated GOTO Network-LP
+instances, two upstream-removed MINLPLib entries (`cardqp_inlp`, `netmod_kar2`),
+and `.mod.gz`-only AMPL-NLP sources are excluded.
 
 MiniZinc subprocess resolution compiles to FlatZinc and scans its solve directive.
 Model construction, objective lowering and search-annotation conversion belong to
@@ -1162,11 +1174,11 @@ across seeds before counting them as independent samples.
 
 ## Comparable sweep controls
 
-The status-sweep recipe selects `sweep-v3` with [lab/bench.json](lab/bench.json) and pins
+The status-sweep recipe selects `sweep-v4` with [lab/bench.json](lab/bench.json) and pins
 solver/compiler seed 1, one processor, a 10s CLI
 budget, 60s compiler ceiling, 3072 MiB case memory, 2560 MiB heap, default GC,
 debug statistics, uninstrumented measurement and default tolerance. The
-`sdk-v3` comparison series retains complete assignments for supported independent
+`sdk-v4` comparison series retains complete assignments for supported independent
 witness checks. A revision regression is attributed only by a fresh paired comparison
 with identical source and matched seed/repeat blocks, never by an earlier job's
 timings. A changed seed is not recovered performance.

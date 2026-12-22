@@ -1,0 +1,33 @@
+# Mittelmann Convex Discrete QPLIB benchmark (https://plato.asu.edu/ftp/convex.html)
+# All 31 discrete convex QPLIB instances.
+qplib/QPLIB_10001
+qplib/QPLIB_10002
+qplib/QPLIB_10003
+qplib/QPLIB_10004
+qplib/QPLIB_10005
+qplib/QPLIB_10006
+qplib/QPLIB_10007
+qplib/QPLIB_10008
+qplib/QPLIB_10009
+qplib/QPLIB_10010
+qplib/QPLIB_10011
+qplib/QPLIB_10012
+qplib/QPLIB_10050
+qplib/QPLIB_10056
+qplib/QPLIB_10069
+qplib/QPLIB_3547
+qplib/QPLIB_3678
+qplib/QPLIB_3694
+qplib/QPLIB_3698
+qplib/QPLIB_3708
+qplib/QPLIB_3792
+qplib/QPLIB_3861
+qplib/QPLIB_3871
+qplib/QPLIB_3913
+qplib/QPLIB_3980
+qplib/QPLIB_4270
+qplib/QPLIB_5527
+qplib/QPLIB_5543
+qplib/QPLIB_5577
+qplib/QPLIB_5924
+qplib/QPLIB_7579

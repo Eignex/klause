@@ -4,6 +4,7 @@ import com.eignex.klause.bench.catalog.Category
 import com.eignex.klause.bench.catalog.ExternalCollection
 import com.eignex.klause.bench.catalog.FetchMethod
 import com.eignex.klause.bench.catalog.Format
+import com.eignex.klause.bench.catalog.RemoteFile
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
 import org.tukaani.xz.LZMA2Options
@@ -112,5 +113,26 @@ class CorpusFetcherTest {
         } finally {
             root.deleteRecursively()
         }
+    }
+
+    @Test
+    fun `HttpFiles exposes selective paths without touching the network`() {
+        val collection = ExternalCollection(
+            "http-fixture",
+            "https://example.invalid/files",
+            "test",
+            "test",
+            FetchMethod.HttpFiles(listOf(RemoteFile("a.mps.bz2", "a.mps"), RemoteFile("b.bz2", "b.mps", emps = true))),
+        )
+
+        val selected = CorpusSelection.select(
+            collection,
+            CorpusSelection.Layout.Flat("", "mps"),
+            CorpusSelection.Selection(),
+            Category.OPTIMIZATION,
+            Format.MPS,
+        )
+
+        assertEquals(listOf("a", "b"), selected.map { it.name })
     }
 }

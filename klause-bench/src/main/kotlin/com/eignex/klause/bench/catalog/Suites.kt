@@ -325,6 +325,57 @@ internal object Suites {
                 Format.WCNF,
                 CorpusSelection.Layout.Flat("", "wcnf", familyOf = ::seriesFamily),
             ),
+            flatSuite(
+                "mittelmann-lp",
+                "Mittelmann LPopt/LPfeas public LP instances outside MIPLIB 2010 (fetched, 46 .mps)",
+                ExternalCollections.mittelmannLp,
+                Format.MPS,
+                miplibLayout(),
+            ),
+            flatSuite(
+                "mittelmann-network-lp",
+                "Mittelmann Large Network-LP downloadable instances (fetched, 10 .mps)",
+                ExternalCollections.mittelmannNetworkLp,
+                Format.MPS,
+                miplibLayout(),
+            ),
+            flatSuite(
+                "mittelmann-milp-path",
+                "Mittelmann pathological MILP benchmark instances (fetched, 45 .mps)",
+                ExternalCollections.mittelmannMilpPath,
+                Format.MPS,
+                miplibLayout(),
+            ),
+            flatSuite(
+                "mittelmann-cconv-qp",
+                "Mittelmann continuous convex QP supplement to QPLIB cconvex (fetched, 10 .mps)",
+                ExternalCollections.mittelmannCconvQp,
+                Format.MPS,
+                miplibLayout(),
+            ),
+            flatSuite(
+                "maros-meszaros",
+                "Maros-Meszaros convex continuous QP repository in QPS/MPS format (fetched, 138 .mps)",
+                ExternalCollections.marosMeszaros,
+                Format.MPS,
+                miplibLayout(),
+            ),
+            flatSuite(
+                "qplib",
+                "QPLIB quadratic programming library in LP format (fetched per-instance, 453 .lp)",
+                ExternalCollections.qplib,
+                Format.LP,
+                CorpusSelection.Layout.Flat("qplib/html/lp", "lp"),
+            ),
+            flatSuite(
+                "minlplib",
+                "MINLPLib mixed-integer and continuous nonlinear library in AMPL NL format " +
+                    "(fetched per-instance, ~1609 .nl; 1/family by default)",
+                ExternalCollections.minlplib,
+                Format.AMPL_NL,
+                CorpusSelection.Layout.Flat("minlplib/nl", "nl", familyOf = ::miplibStem),
+                defaultPerFamily = 1,
+            ),
         ) + ExternalCollections.smtlibGround.map { (logic, collection) ->
             archiveSuite(
                 "smtlib-${logic.lowercase().replace("_", "")}",
@@ -837,7 +888,13 @@ private fun flatSuite(
     layout: CorpusSelection.Layout.Flat,
     category: Category = Category.OPTIMIZATION,
     defaultPerFamily: Int? = null,
-): DynamicSuite = DynamicSuite(id, description, defaultPerFamily) { selection ->
+): DynamicSuite = DynamicSuite(
+    id,
+    description,
+    defaultPerFamily,
+    sourceLayout = ArchiveSourceLayout(collection, layout),
+    namedProvider = { names -> CorpusSelection.named(collection, layout, names, category, format) },
+) { selection ->
     CorpusSelection.select(collection, layout, selection, category, format)
 }
 

@@ -3,13 +3,18 @@ package com.eignex.klause.bench.source
 import com.eignex.klause.bench.catalog.ExternalCollection
 import com.eignex.klause.bench.catalog.FetchMethod
 import com.eignex.klause.bench.catalog.ProblemSource
+import com.eignex.klause.bench.catalog.RemoteFile
+import org.apache.commons.compress.compressors.bzip2.BZip2CompressorInputStream
 import org.tukaani.xz.LZMAInputStream
+import org.tukaani.xz.XZInputStream
 import java.io.File
+import java.io.InputStream
 import java.lang.Boolean.getBoolean
 import java.net.URI
 import java.nio.file.Files
 import java.util.zip.CRC32
 import java.util.zip.CheckedInputStream
+import java.util.zip.GZIPInputStream
 import java.util.zip.ZipFile
 
 // A resolved file may be stored zstd-compressed as `<name>.<ext>.zst`; read it through CorpusFiles, never directly.
@@ -82,12 +87,14 @@ internal object CorpusFetcher {
 
     fun listing(collection: ExternalCollection): File = indexed(collection)?.root ?: ensure(collection)
 
-    fun selectivePaths(collection: ExternalCollection): List<String>? =
-        if (collection.fetch is FetchMethod.SelectiveZip && indexed(collection) == null) {
-            selectiveZip(collection)?.paths
-        } else {
-            null
+    fun selectivePaths(collection: ExternalCollection): List<String>? {
+        if (indexed(collection) != null || present(collection.id)) return null
+        return when (val method = collection.fetch) {
+            is FetchMethod.SelectiveZip -> selectiveZip(collection)?.paths
+            is FetchMethod.HttpFiles -> method.files.map { it.localRelPath + CorpusFiles.SUFFIX }
+            else -> null
         }
+    }
 
     private fun selectiveZip(collection: ExternalCollection): CorpusZipCollection? {
         val method = collection.fetch as? FetchMethod.SelectiveZip ?: return null
@@ -96,8 +103,10 @@ internal object CorpusFetcher {
             CorpusZipCollection(
                 URI(collection.url),
                 method.extension,
-                requireNotNull(collection.maxFileMb).toLong() * 1024 * 1024,
+                collection.maxFileMb?.let { it.toLong() * 1024 * 1024 },
                 downloads,
+                subDir = method.subDir,
+                alwaysInclude = method.alwaysInclude,
             )
         }
     }
@@ -119,6 +128,9 @@ internal object CorpusFetcher {
         is ProblemSource.External -> (
             if (root == null && selectiveZip(source.collection) != null) {
                 member(source.collection, source.relPath)
+            } else if (root == null && source.collection.fetch is FetchMethod.HttpFiles &&
+                !present(source.collection.id)) {
+                httpMember(source.collection, source.collection.fetch, source.relPath)
             } else {
                 stored(File((root ?: ::ensure)(source.collection), source.relPath))
             }
@@ -203,6 +215,10 @@ internal object CorpusFetcher {
                 FetchMethod.Zip -> zip(collection, dir)
 
                 is FetchMethod.SelectiveZip -> zip(collection, dir)
+
+                is FetchMethod.ZipArchives -> zipArchives(collection, method, dir)
+
+                is FetchMethod.HttpFiles -> httpFiles(collection, method, dir)
 
                 is FetchMethod.ZipMember -> {
                     CorpusZipSelection(downloads).fetch(URI(collection.url), method, dir)
@@ -355,6 +371,97 @@ internal object CorpusFetcher {
         dropOversized(c, dir)
         decompressInPlace(dir)
         compress(dir)
+    }
+
+    private fun zipArchives(c: ExternalCollection, m: FetchMethod.ZipArchives, dir: File) {
+        dir.mkdirs()
+        runCatching {
+            for (entry in m.urls) {
+                val url = resolveUrl(c.url, entry)
+                downloaded(url, dir, ".zip") { zip -> extractZip(zip, dir) }
+            }
+            dropOversized(c, dir)
+            decompressInPlace(dir)
+            m.renameExtension?.let { (fromExt, toExt) -> renameExtension(dir, fromExt, toExt) }
+            compress(dir)
+        }.onFailure { dir.deleteRecursively() }.getOrThrow()
+    }
+
+    private fun httpMember(collection: ExternalCollection, method: FetchMethod.HttpFiles, relative: String): File {
+        val plainPath = CorpusFiles.plainPath(relative)
+        val entry = requireNotNull(method.files.firstOrNull { it.localRelPath == plainPath }) {
+            "instance '$relative' absent from HTTP collection '${collection.id}'"
+        }
+        val storedRel = plainPath + CorpusFiles.SUFFIX
+        val cache = cache()
+        cache.markUsed(collection.id)
+        var fetched = false
+        val file = CorpusStore(storageRoot, cacheRoot).member(collection.id, storedRel) { directory ->
+            cache.enforce()
+            fetchHttpFile(collection, entry, directory).also { fetched = true }
+        }
+        if (fetched) {
+            cache.recordSize(collection.id)
+            cache.enforce()
+        }
+        return file
+    }
+
+    // One file at a time so multi-GB LP collections never hold more than one unpacked instance on disk.
+    private fun httpFiles(c: ExternalCollection, m: FetchMethod.HttpFiles, dir: File) {
+        dir.mkdirs()
+        runCatching {
+            for (entry in m.files) fetchHttpFile(c, entry, dir)
+            log("fetched ${m.files.size} instance(s) into '${dir.name}'")
+        }.onFailure { dir.deleteRecursively() }.getOrThrow()
+    }
+
+    private fun fetchHttpFile(c: ExternalCollection, entry: RemoteFile, dir: File): File {
+        val root = dir.toPath().toAbsolutePath().normalize()
+        val plain = root.resolve(entry.localRelPath).normalize()
+        require(plain.startsWith(root)) { "HTTP file path escapes collection: ${entry.localRelPath}" }
+        val plainFile = plain.toFile()
+        plainFile.parentFile.mkdirs()
+        val url = resolveUrl(c.url, entry.remotePath)
+        try {
+            downloaded(url, dir, ".part") { packed ->
+                openCompressed(packed, entry.remotePath).use { decoded ->
+                    if (entry.emps) {
+                        decoded.bufferedReader().use { reader ->
+                            plainFile.bufferedWriter().use { writer -> NetlibEmps.expand(reader, writer) }
+                        }
+                    } else {
+                        plainFile.outputStream().use { out -> decoded.copyTo(out) }
+                    }
+                }
+            }
+            return CorpusFiles.compress(plainFile)
+        } finally {
+            plainFile.delete()
+        }
+    }
+
+    private fun resolveUrl(base: String, ref: String): String =
+        if (ref.startsWith("http://") || ref.startsWith("https://")) ref else "${base.trimEnd('/')}/$ref"
+
+    private fun openCompressed(file: File, remotePath: String): InputStream {
+        val raw = file.inputStream().buffered()
+        val lower = remotePath.substringBefore('?').lowercase()
+        return when {
+            lower.endsWith(".gz") -> GZIPInputStream(raw)
+            lower.endsWith(".bz2") -> BZip2CompressorInputStream(raw)
+            lower.endsWith(".xz") -> XZInputStream(raw)
+            lower.endsWith(".lzma") -> LZMAInputStream(raw)
+            else -> raw
+        }
+    }
+
+    private fun renameExtension(dir: File, fromExt: String, toExt: String) {
+        val targetExt = fromExt.lowercase()
+        dir.walkTopDown().filter { it.isFile && it.extension.lowercase() == targetExt }.forEach { file ->
+            val renamed = File(file.parentFile, "${file.nameWithoutExtension}.$toExt")
+            check(file.renameTo(renamed)) { "cannot rename $file to $renamed" }
+        }
     }
 
     private fun <T> downloaded(url: String, directory: File, suffix: String, use: (File) -> T): T {

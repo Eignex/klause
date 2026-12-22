@@ -1,0 +1,34 @@
+# Mittelmann MILP infeasibility benchmark (https://plato.asu.edu/ftp/infeas.html)
+# All 32 MIPLIB 2017 easy infeasible instances.
+miplib2017/control30-5-10-4
+miplib2017/dell
+miplib2017/enlight11
+miplib2017/enlight4
+miplib2017/enlight9
+miplib2017/fhnw-binpack4-18
+miplib2017/flugplinf
+miplib2017/g503inf
+miplib2017/maritime-jg3d9
+miplib2017/misc04inf
+miplib2017/misc05inf
+miplib2017/mod008inf
+miplib2017/neos-2075418-temuka
+miplib2017/neos-2626858-aoos
+miplib2017/neos-2656603-coxs
+miplib2017/neos-3135526-osun
+miplib2017/neos-3218348-suir
+miplib2017/neos-3988577-wolgan
+miplib2017/neos-4382714-ruvuma
+miplib2017/neos-5157194-moruya
+miplib2017/neos-859770
+miplib2017/neos859080
+miplib2017/no-ip-64999
+miplib2017/no-ip-65059
+miplib2017/oocsp-racks030f7cci
+miplib2017/p2m2p1m1p0n100
+miplib2017/ponderthis0517-inf
+miplib2017/stein15inf
+miplib2017/stein45inf
+miplib2017/stein9inf
+miplib2017/supportcase29
+miplib2017/uc720-7-4-4-8
