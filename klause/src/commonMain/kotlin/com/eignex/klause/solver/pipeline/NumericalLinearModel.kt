@@ -9,6 +9,7 @@ import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.ToleranceRowScale
 import com.eignex.klause.ir.complemented
 import com.eignex.klause.lp.SourceLpFunding
 import com.eignex.klause.lp.engine.ExactLpBounds
@@ -28,6 +29,7 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.validation.ExactRealPoint
 import com.eignex.klause.solver.validation.statesStrictMargin
 import com.eignex.klause.solver.validation.strictMargin
+import com.eignex.klause.solver.validation.strictRowMargin
 import com.eignex.klause.solver.validation.withMargin
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
@@ -195,13 +197,22 @@ internal class NumericalLinearModel private constructor(
             var booleans = problem.numBoolVars
             val usedBooleans = BooleanArray(booleans)
             val margin = problem.semantics.effective.feasibilityTolerance.strictMargin()
+            var rowScaleLoaded = false
+            var rowScale: ToleranceRowScale? = null
+            fun strictScale(): ToleranceRowScale? {
+                if (!rowScaleLoaded) {
+                    rowScale = problem.toleranceRowScale(stop)
+                    rowScaleLoaded = true
+                }
+                return rowScale
+            }
             fun selector(choices: Int): Selector? {
                 if (choices < 2) return null
                 val bits = Int.SIZE_BITS - (choices - 1).countLeadingZeroBits()
                 if (booleans > Int.MAX_VALUE - bits) return null
                 return Selector(booleans, bits).also { booleans += bits }
             }
-            for (factor in problem.factors) {
+            for ((factorIndex, factor) in problem.factors.withIndex()) {
                 if (stop() || funding.paused) return null
                 val variables = factor.variables
                 for (id in variables.boolVars) usedBooleans[id] = true
@@ -222,7 +233,9 @@ internal class NumericalLinearModel private constructor(
                 } else null
                 if (form is LinearForm.Disjunction && form.rows.size > 1 && alternatives == null) return null
                 val rows = ArrayList<SelectedRow>()
-                val strictMargin = if (factor.statesStrictMargin(margin)) margin else BigFraction.ZERO
+                val strictMargin = if (factor.statesStrictMargin(margin)) {
+                    strictRowMargin(margin, strictScale() ?: return null, factorIndex)
+                } else BigFraction.ZERO
                 for (row in form.rows) {
                     if (stop() || funding.paused) return null
                     funding.charge(1L + row.size)

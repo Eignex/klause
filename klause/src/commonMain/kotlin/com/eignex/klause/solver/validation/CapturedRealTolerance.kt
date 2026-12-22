@@ -49,13 +49,23 @@ import com.eignex.util.numbers.toLongExact
 internal fun Factor.hasCapturedLinearTolerance(): Boolean = this is Linear
 
 private val STRICT_REAL_MARGIN = BigFraction.of(1L, 1_000_000L)
+private val STRICT_MARGIN_SLACK_FRACTION = BigFraction.of(1L, 10L)
 
 // A positive tolerance uses MiniZinc's float_lt_EPS margin independently of its feasibility slack.
 internal fun SourceTolerance?.strictMargin(): BigFraction =
     if (this == null || isExact) BigFraction.ZERO else STRICT_REAL_MARGIN
 
-// Whether this relation is an unconditional strict row over real coordinates that a positive `margin` states as the
-// closed row `a·x <= b - margin`. That row reads no slack, so a point on the boundary `a·x = b` stays refused.
+// The strict margin in source units on row `factorId` of `rowScale`: `margin * 2^-p`, matching the
+// LP engine's equilibration so scaled coefficients keep a `1e-6` separation on the equilibrated row.
+internal fun strictRowMargin(
+    margin: BigFraction,
+    rowScale: ToleranceRowScale?,
+    factorId: Int,
+): BigFraction = if (margin.isZero) BigFraction.ZERO else absoluteRowSlack(margin, rowScale?.exponent(factorId) ?: 0)
+
+// Whether this relation is an unconditional strict row over real coordinates that a positive `margin` states as a
+// closed margin row `a·x <= b - margin * 2^-p`. Acceptance caps its slack at a tenth of that margin so the boundary
+// `a·x = b` stays refused.
 internal fun Factor.statesStrictMargin(margin: BigFraction): Boolean =
     margin > BigFraction.ZERO && this is Linear && isUnconditional && isSingleComparison &&
         realConstants?.strict == true
@@ -71,7 +81,8 @@ internal fun Linear.marginRow(margin: BigFraction): Linear {
     val constants = checkNotNull(realConstants) { "only a real row keeps a margin" }
     val coefficients = List(size) { index -> checkNotNull(constants.exactCoeff(index)) }
     val bound = checkNotNull(BigFraction.ofDouble(constants.bound))
-    return Linear.exact(IntArray(size, ::ref), coefficients, LinearOp.LE, bound - margin)
+    val shifted = if (op == LinearOp.LE) bound - margin else bound + margin
+    return Linear.exact(IntArray(size, ::ref), coefficients, op, shifted)
 }
 
 // `max(absolute * 2^-rowExponent, relative * max(abs(bound), magnitude))`: a row of equilibrated exponent
@@ -152,8 +163,9 @@ internal fun capturedRealAcceptance(source: Problem, cancellation: ExecutionCont
 //
 // Rows read the slack as MPS rows do: an active non-strict row holds within `max(absolute * 2^-p, relative *
 // max(abs(bound), sum(abs(a(i) * x(i)))))`, where `p` is the row's exponent in `Problem.toleranceRowScale`. An
-// unconditional strict row `a·x < b` over real coordinates holds as the
-// closed row `a·x <= b - 1e-6`, exactly and in every component. A strict row under an activator, a disequality and
+// unconditional strict row `a·x < b` over real coordinates holds in every component as the closed row
+// `a·x <= b - 1e-6 * 2^-p`, reading its feasibility slack capped at a tenth of that margin so binary64 rounding on
+// the margin boundary is admitted while `a·x = b` stays refused. A strict row under an activator, a disequality and
 // a row whose activator is false hold exactly. A finite membership admits a value within the slack of a member,
 // measured as a declaration bound.
 // Absolute value, minimum and maximum, selection over variables, an integer times a real, a real product and a
@@ -360,13 +372,17 @@ private class ToleranceWitness(
         return if (holds) null else Verification.Rejected("real factor $id refutes the assignment within tolerance")
     }
 
-    // An unconditional strict row read as its closed margin row, exactly.
+    // An unconditional strict row read as its equilibrated closed margin row with slack capped below the margin.
     fun margin(id: Int, row: Linear, margin: BigFraction): Verification<Nothing, Nothing>? {
         val linearRow = checkNotNull(row.linearForm).rows.single()
-        cancellation.charge(linearRow.authoredSize.toLong() + 1L)
+        cancellation.charge(1L)
         if (cancellation()) return Verification.Indeterminate("tolerance margin check cancelled")
-        val holds = linearRow.exactComparison(reals.size, true, exactPoint::truth)
-            .withMargin(margin).holdsAt(exactPoint)
+        val rowExponent = exponent(id, 0)
+        val rowMargin = absoluteRowSlack(margin, rowExponent)
+        val holds = slackedRow(linearRow, point, policy, cancellation, rowExponent, strictMargin = rowMargin)
+            ?: if (cancellation()) return Verification.Indeterminate("tolerance margin check cancelled")
+            else linearRow.exactComparison(reals.size, true, exactPoint::truth)
+                .withMargin(rowMargin).holdsAt(exactPoint)
         return if (holds) null else Verification.Rejected("real factor $id refutes its strict margin")
     }
 
@@ -631,11 +647,18 @@ private fun slackedRow(
     policy: SourceTolerance,
     cancellation: ExecutionControl,
     exponent: Int,
+    strictMargin: BigFraction = BigFraction.ZERO,
 ): Boolean? {
     val constants = row.constants
-    val bound = when (constants) {
+    val rawBound = when (constants) {
         is IntegralConstants -> BigFraction.of(constants.exactBound, BIG_ONE)
         is RealConstants -> BigFraction.ofDouble(constants.bound) ?: return null
+    }
+    val bound = when {
+        strictMargin.isZero -> rawBound
+        row.relation == LinearOp.LE -> rawBound - strictMargin
+        row.relation == LinearOp.GE -> rawBound + strictMargin
+        else -> return null
     }
     var activity = BigFraction.ZERO
     var magnitude = BigFraction.ZERO
@@ -674,7 +697,11 @@ private fun slackedRow(
             }
         }
     }
-    val slack = capturedSourceSlack(policy, bound, magnitude, exponent)
+    val rawSlack = capturedSourceSlack(policy, bound, magnitude, exponent)
+    val slack = if (strictMargin.isZero) rawSlack else {
+        val cap = strictMargin * STRICT_MARGIN_SLACK_FRACTION
+        if (rawSlack < cap) rawSlack else cap
+    }
     if (cancellation()) return null
     return when (row.relation) {
         LinearOp.LE -> activity <= bound + slack

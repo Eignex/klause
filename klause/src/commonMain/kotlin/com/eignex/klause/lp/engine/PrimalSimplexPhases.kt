@@ -22,7 +22,7 @@ internal class PrimalSimplexPhases(
     private val progressTrace: SimplexProgressTrace? get() = monitor.trace
     private var phaseOneRatio: PrimalPhaseOneRatio? = null
     private val tolerance = 1e-7
-    private val feasibilityTolerance = 1e-6
+    private val feasibilityTolerance = 1e-7
 
     // The improving ray of the last UNBOUNDED stop over all columns, scaled. A basic rate the ratio test read as no
     // movement, under its tolerance toward a finite bound, is zero, as that test treated it.

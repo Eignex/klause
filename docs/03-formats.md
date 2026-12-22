@@ -165,10 +165,11 @@ real-valued cases show the choices involved.
 
 **Strict inequalities.** The default slack is one ten-millionth. Applied to `x < y`, it
 would accept `x = y`, and the word "strictly" would mean nothing. Numerical mode therefore
-reads an unconditional strict inequality as `x <= y - 0.000001`, following MiniZinc's own
-convention, and gives that row no slack. The margin is larger than the default slack, so
-`x < y` together with `y <= x` remains infeasible. In exact mode a strict inequality is
-simply strict.
+reads an unconditional strict inequality as `x <= y - 0.000001` on the row's equilibrated
+scale, following MiniZinc's own convention, and caps that row's slack at a tenth of its
+margin. Binary64 rounding on the closed boundary is admitted while `x = y` stays refused
+even under larger tolerances, and `x < y` together with `y <= x` remains infeasible. In
+exact mode a strict inequality is simply strict.
 
 **Products.** Take `z = x * y` where another constraint sets `y` to 0.5. It is tempting to
 replace the product by `z = 0.5x`. But `y` is only 0.5 to within the slack, and if `x` is

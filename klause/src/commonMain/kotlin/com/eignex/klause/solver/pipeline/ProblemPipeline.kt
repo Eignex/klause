@@ -333,7 +333,7 @@ private fun Problem.pipelineRouteObserved(
         routed.nativeFiniteSource(projections, preparationStop)
     val numericalView by lazy {
         val lowerChoices = finiteIntegerRanges && allowRealSelectors
-        val view = routed.withNumericalRealSemantics(preparationStop, lowerChoices)
+        val view = routed.withNumericalRealSemantics(preparationStop, lowerChoices, sourceForRowScale = this)
         val products = if (lowerChoices && routed.semantics.relaxesFeasibility) {
             (view?.problem ?: routed).withIntegerRealImages(boundsStop)
         } else null

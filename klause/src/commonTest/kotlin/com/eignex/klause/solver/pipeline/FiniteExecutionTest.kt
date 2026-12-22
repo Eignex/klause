@@ -32,6 +32,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -564,6 +565,32 @@ class FiniteExecutionTest {
         val verdicts = sources.mapValues { (_, source) -> solveFlatZinc(SemanticOverrides(), source = source) }
 
         assertEquals(sources.mapValues { FiniteSolveVerdict.UNSAT }, verdicts)
+    }
+
+    @Test
+    fun `satisfiable strict real inequalities should be decided in numerical mode`() {
+        val cases = mapOf(
+            "satisfy pinned" to ("var 0.0..10.0: x; var 0.0..10.0: y; constraint float_lt(x, y); " +
+                "constraint float_eq(x, 1.0); solve satisfy;" to FiniteSolveVerdict.SAT),
+            "minimize pinned" to ("var 0.0..10.0: x; var 0.0..10.0: y; constraint float_lt(x, y); " +
+                "constraint float_eq(x, 1.0); solve minimize y;" to FiniteSolveVerdict.OPTIMAL),
+            "minimize unpinned" to ("var 0.0..10.0: x; var 0.0..10.0: y; constraint float_lt(x, y); " +
+                "solve minimize y;" to FiniteSolveVerdict.OPTIMAL),
+            "satisfy unpinned" to ("var 0.0..10.0: x; var 0.0..10.0: y; constraint float_lt(x, y); " +
+                "solve satisfy;" to FiniteSolveVerdict.SAT),
+            "lin lt minimize" to ("var 0.0..10.0: x; var 0.0..10.0: y; " +
+                "constraint float_lin_lt([1.0, -1.0], [x, y], 0.0); solve minimize y;" to FiniteSolveVerdict.OPTIMAL),
+            "scaled lin lt minimize" to ("var 0.0..10.0: x; var 0.0..10.0: y; " +
+                "constraint float_lin_lt([10.0, -10.0], [x, y], 0.0); solve minimize y;" to FiniteSolveVerdict.OPTIMAL),
+        )
+
+        for ((name, entry) in cases) {
+            var witness: Sample? = null
+            val verdict = solveFlatZinc(SemanticOverrides(), source = entry.first, onSample = { witness = it })
+            assertEquals(entry.second, verdict, name)
+            val sample = assertNotNull(witness, name)
+            assertTrue(sample.approximateRealValue(0) < sample.approximateRealValue(1), "$name: $sample")
+        }
     }
 
     @Test
