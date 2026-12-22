@@ -6,9 +6,7 @@ import com.eignex.klause.cli.driver.SourceRendering
 import com.eignex.klause.cli.mode.MiniZincMode
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
-import java.io.ByteArrayOutputStream
 import java.io.File
-import java.io.PrintStream
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -48,22 +46,14 @@ class MiniZincModeCompletionTest(private val engine: String, private val exact: 
             ),
         )
         val session = MiniZincMode.newSession()
-        val bytes = ByteArrayOutputStream()
-        val previous = System.out
-        val stream = PrintStream(bytes)
-
-        try {
+        val text = try {
             val solvable = session.load(source.absolutePath, context)
             assertEquals(SourceRendering.FiniteCp, solvable.rendering)
-            System.setOut(stream)
-            SolveCore.solve(solvable, context, session.output(context))
+            captureStdout { SolveCore.solve(solvable, context, session.output(context)) }
         } finally {
-            System.setOut(previous)
-            stream.close()
             source.delete()
         }
 
-        val text = bytes.toString(Charsets.UTF_8.name())
         assertTrue("----------" in text.lines(), text)
         assertFalse("=====UNKNOWN=====" in text.lines(), text)
         assertTrue("y = 4.0;" in text.lines() || "y = 4;" in text.lines(), text)

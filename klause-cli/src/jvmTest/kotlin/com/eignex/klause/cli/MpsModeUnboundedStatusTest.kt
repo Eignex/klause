@@ -2,9 +2,7 @@ package com.eignex.klause.cli
 
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
-import java.io.ByteArrayOutputStream
 import java.io.File
-import java.io.PrintStream
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -36,22 +34,14 @@ class MpsModeUnboundedStatusTest(
         val source = File.createTempFile("mps-unbounded-status", ".mps").apply {
             writeText("ROWS\n N COST\n${coefficients}ENDATA\n")
         }
-        val bytes = ByteArrayOutputStream()
-        val previous = System.out
-        val stream = PrintStream(bytes)
         val flags = if (exact) arrayOf("--exact") else emptyArray()
-
-        try {
-            System.setOut(stream)
-            val arguments = arrayOf("-e", "cp", "-p", "1", "--param", "node-limit=1000", *flags, source.absolutePath)
-            assertEquals(0, runCli(arguments))
+        val arguments = arrayOf("-e", "cp", "-p", "1", "--param", "node-limit=1000", *flags, source.absolutePath)
+        val text = try {
+            captureStdout { assertEquals(0, runCli(arguments)) }
         } finally {
-            System.setOut(previous)
-            stream.close()
             source.delete()
         }
 
-        val text = bytes.toString(Charsets.UTF_8.name())
         assertTrue("s UNBOUNDED" in text.lines(), text)
     }
 }

@@ -2,7 +2,6 @@ package com.eignex.klause.cli
 
 import com.eignex.klause.cli.command.parseSolveOptions
 import com.eignex.klause.cli.config.CliOptions
-import com.eignex.klause.cli.config.MiniZincOptions
 import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.cli.driver.SolveCore
 import com.eignex.klause.cli.driver.preparedSourceSolvable
@@ -24,9 +23,7 @@ import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.util.numbers.BigFraction
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
-import java.io.ByteArrayOutputStream
 import java.io.File
-import java.io.PrintStream
 import kotlin.math.sqrt
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -47,38 +44,15 @@ class MiniZincModeTest(private val direction: String) {
 
     @Test
     fun `complete assignment capture should retain reconstructed hidden coordinates without changing model output`() {
-        val source = File.createTempFile("complete-assignment", ".fzn").apply {
-            writeText("""
+        val text = solveFlatZinc(
+            """
                 var 7..7: x :: output_var;
                 var 0..28: hidden;
                 constraint int_lin_eq([2,-1], [x,hidden], 0);
                 solve $direction hidden;
-            """.trimIndent())
-        }
-        val context = RunContext(
-            CliOptions(
-                engine = "cp",
-                parallel = 1,
-                randomSeed = 17,
-                miniZinc = MiniZincOptions(completeAssignment = true),
-            ),
+            """.trimIndent(),
+            "--output-complete-assignment",
         )
-        val session = MiniZincMode.newSession()
-        val bytes = ByteArrayOutputStream()
-        val previous = System.out
-        val stream = PrintStream(bytes)
-
-        try {
-            val solvable = session.load(source.absolutePath, context)
-            System.setOut(stream)
-            SolveCore.solve(solvable, context, session.output(context))
-        } finally {
-            System.setOut(previous)
-            stream.close()
-            source.delete()
-        }
-
-        val text = bytes.toString(Charsets.UTF_8.name())
         assertTrue("x = 7;" in text.lines(), text)
         assertFalse("hidden = 14;" in text.lines(), text)
         assertTrue("% klause-assignment: hidden = 14;" in text.lines(), text)
@@ -88,56 +62,31 @@ class MiniZincModeTest(private val direction: String) {
 
     @Test
     fun `complete assignment capture should decline float coordinates without publishing a partial point`() {
-        val source = File.createTempFile("complete-float-assignment", ".fzn").apply {
-            writeText("var 0.0..1.0: x :: output_var; constraint float_eq(x,0.25); solve $direction x;")
-        }
-        val context = RunContext(
-            CliOptions(
-                engine = "cp",
-                parallel = 1,
-                randomSeed = 17,
-                miniZinc = MiniZincOptions(completeAssignment = true),
-            ),
+        val text = solveFlatZinc(
+            "var 0.0..1.0: x :: output_var; constraint float_eq(x,0.25); solve $direction x;",
+            "--output-complete-assignment",
         )
-        val session = MiniZincMode.newSession()
-        val bytes = ByteArrayOutputStream()
-        val previous = System.out
-        val stream = PrintStream(bytes)
-
-        try {
-            val solvable = session.load(source.absolutePath, context)
-            System.setOut(stream)
-            SolveCore.solve(solvable, context, session.output(context))
-        } finally {
-            System.setOut(previous)
-            stream.close()
-            source.delete()
-        }
-
-        val text = bytes.toString(Charsets.UTF_8.name())
         assertTrue("% klause-assignment-unavailable: integer and Boolean coordinates required" in text.lines(), text)
         assertFalse("% klause-assignment-begin:" in text, text)
     }
 
     @Test
     fun `output reconstruction should retain independent scaled costs and original objective units`() {
-        val source = File.createTempFile("scaled-costs", ".fzn").apply {
-            writeText("""
-                var 12811..12811: length_a;
-                var 12811..12811: length_b;
-                var 0..100: scaled_a;
-                var 0..100: scaled_b;
-                var 910..910: cost_a;
-                var 1050..1050: cost_b;
-                var 3000000000..3000014000: total;
-                constraint int_lin_le([1,-1000], [length_a,scaled_a], 0);
-                constraint int_lin_eq([1,-70], [cost_a,scaled_a], 0);
-                constraint int_lin_le([1,-1000], [length_b,scaled_b], 0);
-                constraint int_lin_eq([1,-70], [cost_b,scaled_b], 0);
-                constraint int_lin_eq([1,1,-1], [cost_a,cost_b,total], -3000000000);
-                solve $direction total;
-            """.trimIndent())
-        }
+        val model = """
+            var 12811..12811: length_a;
+            var 12811..12811: length_b;
+            var 0..100: scaled_a;
+            var 0..100: scaled_b;
+            var 910..910: cost_a;
+            var 1050..1050: cost_b;
+            var 3000000000..3000014000: total;
+            constraint int_lin_le([1,-1000], [length_a,scaled_a], 0);
+            constraint int_lin_eq([1,-70], [cost_a,scaled_a], 0);
+            constraint int_lin_le([1,-1000], [length_b,scaled_b], 0);
+            constraint int_lin_eq([1,-70], [cost_b,scaled_b], 0);
+            constraint int_lin_eq([1,1,-1], [cost_a,cost_b,total], -3000000000);
+            solve $direction total;
+        """.trimIndent()
         val outputModel = File.createTempFile("scaled-costs", ".ozn").apply {
             writeText("""
                 int: cost_a;
@@ -147,31 +96,11 @@ class MiniZincModeTest(private val direction: String) {
                         "_objective = ", show(total), ";\n"];
             """.trimIndent())
         }
-        val context = RunContext(
-            CliOptions(
-                engine = "cp",
-                parallel = 1,
-                randomSeed = 17,
-                miniZinc = MiniZincOptions(oznPath = outputModel.absolutePath),
-            ),
-        )
-        val session = MiniZincMode.newSession()
-        val bytes = ByteArrayOutputStream()
-        val previous = System.out
-        val stream = PrintStream(bytes)
-
-        try {
-            val solvable = session.load(source.absolutePath, context)
-            System.setOut(stream)
-            SolveCore.solve(solvable, context, session.output(context))
+        val text = try {
+            solveFlatZinc(model, "--ozn", outputModel.absolutePath)
         } finally {
-            System.setOut(previous)
-            stream.close()
-            source.delete()
             outputModel.delete()
         }
-
-        val text = bytes.toString(Charsets.UTF_8.name())
         assertTrue("910, 1050" in text, text)
         assertTrue("_objective = 3000001960;" in text.lines(), text)
         assertTrue("==========" in text.lines(), text)
@@ -182,7 +111,6 @@ class MiniZincModeTest(private val direction: String) {
         val source = File.createTempFile("original-off-grid", ".fzn").apply {
             writeText("var 0.0..1.0: x :: output_var; constraint float_eq(x,0.25); solve $direction x;")
         }
-        val previous = System.out
         try {
             for (engine in listOf("cp", "mixed")) {
                 val context = RunContext(CliOptions(engine = engine, parallel = 1))
@@ -190,22 +118,12 @@ class MiniZincModeTest(private val direction: String) {
                 val solvable = session.load(source.absolutePath, context)
                 val invocation = assertNotNull(solvable.sourceInvocation)
                 assertTrue(ExecutionStrategy.COMPLETE in assertNotNull(invocation.admission).arms)
-                val bytes = ByteArrayOutputStream()
-                val stream = PrintStream(bytes)
-                try {
-                    System.setOut(stream)
-                    SolveCore.solve(solvable, context, session.output(context))
-                } finally {
-                    System.setOut(previous)
-                    stream.close()
-                }
-                val output = bytes.toString(Charsets.UTF_8.name())
+                val output = captureStdout { SolveCore.solve(solvable, context, session.output(context)) }
                 assertTrue("x = 0.25;" in output, output)
                 assertTrue("==========" in output.lines(), output)
                 assertFalse("private-grid" in output, output)
             }
         } finally {
-            System.setOut(previous)
             source.delete()
         }
     }
@@ -224,23 +142,15 @@ class MiniZincModeTest(private val direction: String) {
             ),
         )
         val session = MiniZincMode.newSession()
-        val bytes = ByteArrayOutputStream()
-        val previous = System.out
-        val stream = PrintStream(bytes)
-
-        try {
+        val text = try {
             val solvable = session.load(source.absolutePath, context)
             val invocation = assertNotNull(solvable.sourceInvocation)
             assertEquals(FloatSemantics.Continuous, invocation.source.semantics.effective.floats)
-            System.setOut(stream)
-            SolveCore.solve(solvable, context, session.output(context))
+            captureStdout { SolveCore.solve(solvable, context, session.output(context)) }
         } finally {
-            System.setOut(previous)
-            stream.close()
             source.delete()
         }
 
-        val text = bytes.toString(Charsets.UTF_8.name())
         assertTrue("y = 0.0625;" in text.lines(), text)
         assertTrue("==========" in text.lines(), text)
         assertFalse("klause-grid-verdict" in text, text)
@@ -249,33 +159,11 @@ class MiniZincModeTest(private val direction: String) {
 
     @Test
     fun `exact nonlinear float optimization should print an irrational optimum as its nearest binary64 value`() {
-        val source = File.createTempFile("exact-irrational-flatzinc", ".fzn").apply {
-            writeText("var 0.0..2.0: x :: output_var; var 0.0..4.0: y; " +
-                "constraint float_times(x,x,y); constraint float_eq(y,2.0); solve $direction x;")
-        }
-        val context = RunContext(
-            parseSolveOptions(arrayOf("--exact")).copy(
-                engine = "cp",
-                parallel = 1,
-                randomSeed = 17,
-            ),
+        val text = solveFlatZinc(
+            "var 0.0..2.0: x :: output_var; var 0.0..4.0: y; " +
+                "constraint float_times(x,x,y); constraint float_eq(y,2.0); solve $direction x;",
+            "--exact",
         )
-        val session = MiniZincMode.newSession()
-        val bytes = ByteArrayOutputStream()
-        val previous = System.out
-        val stream = PrintStream(bytes)
-
-        try {
-            val solvable = session.load(source.absolutePath, context)
-            System.setOut(stream)
-            SolveCore.solve(solvable, context, session.output(context))
-        } finally {
-            System.setOut(previous)
-            stream.close()
-            source.delete()
-        }
-
-        val text = bytes.toString(Charsets.UTF_8.name())
         assertTrue("x = ${sqrt(2.0)};" in text.lines(), text)
     }
 
@@ -368,17 +256,10 @@ class MiniZincModeTest(private val direction: String) {
                 super.onQuadraticResult(rendered, result)
             }
         }
-        val bytes = ByteArrayOutputStream()
-        val previous = System.out
-        val stream = PrintStream(bytes)
-
-        try {
+        val text = try {
             val solvable = session.load(source.absolutePath, context)
-            System.setOut(stream)
-            SolveCore.solve(solvable, context, output)
+            captureStdout { SolveCore.solve(solvable, context, output) }
         } finally {
-            System.setOut(previous)
-            stream.close()
             source.delete()
         }
 
@@ -386,7 +267,6 @@ class MiniZincModeTest(private val direction: String) {
         val point = assertNotNull(limit.incumbent.value.rational)
         val expected = if (direction == "minimize") BigFraction.ZERO else BigFraction.ONE
         val status = if (direction == "minimize") "unattained-infimum" else "unattained-supremum"
-        val text = bytes.toString(Charsets.UTF_8.name())
         assertEquals(expected, limit.bound.value.rational)
         assertEquals(1, text.lines().count { it == "----------" }, text)
         assertTrue("% objective=$point" in text.lines(), text)

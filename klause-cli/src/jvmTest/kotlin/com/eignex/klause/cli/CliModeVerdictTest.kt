@@ -54,7 +54,7 @@ class CliModeVerdictTest {
         @JvmStatic
         @BeforeClass
         fun initializeFloatMinimization() {
-            CliModeVerdictTest().solveFlatZinc(BOUND_ONLY_OBJECTIVE, "-s", "--presolve", "off")
+            solveFlatZinc(BOUND_ONLY_OBJECTIVE, "-s", "--presolve", "off")
         }
     }
 
@@ -201,24 +201,6 @@ class CliModeVerdictTest {
 
     // The CLI output of a FlatZinc `model` solved single-threaded under `args`, by the backtrack engine unless `-e`
     // names another.
-    private fun solveFlatZinc(model: String, vararg args: String): String {
-        val source = File.createTempFile("float-relation", ".fzn").apply { writeText(model) }
-        try {
-            val parsed = parseSolveOptions(arrayOf(*args))
-            val options = parsed.copy(
-                engine = parsed.engine ?: "cp",
-                parallel = parsed.parallel ?: 1,
-                randomSeed = parsed.randomSeed ?: 17,
-            )
-            val context = RunContext(options)
-            val session = MiniZincMode.newSession()
-            val solvable = session.load(source.absolutePath, context)
-            return captureStdout { SolveCore.solve(solvable, context, session.output(context)) }
-        } finally {
-            source.delete()
-        }
-    }
-
     private val strictGapRows = "var 0.0..1.0: x :: output_var; var 0.0..1.0: y :: output_var; var 0.0..1.0: p; " +
         "constraint float_lt(x,y); constraint float_lin_lt([1.0,-1.0],[y,x],0.0000015);"
 
@@ -524,5 +506,23 @@ class CliModeVerdictTest {
             }
         }
         assertEquals("==========", out.trim())
+    }
+}
+
+internal fun solveFlatZinc(model: String, vararg args: String): String {
+    val source = File.createTempFile("klause-flatzinc", ".fzn").apply { writeText(model) }
+    try {
+        val parsed = parseSolveOptions(arrayOf(*args))
+        val options = parsed.copy(
+            engine = parsed.engine ?: "cp",
+            parallel = parsed.parallel ?: 1,
+            randomSeed = parsed.randomSeed ?: 17,
+        )
+        val context = RunContext(options)
+        val session = MiniZincMode.newSession()
+        val solvable = session.load(source.absolutePath, context)
+        return captureStdout { SolveCore.solve(solvable, context, session.output(context)) }
+    } finally {
+        source.delete()
     }
 }

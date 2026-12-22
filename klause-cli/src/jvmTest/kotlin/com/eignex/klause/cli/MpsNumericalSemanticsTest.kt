@@ -7,9 +7,7 @@ import com.eignex.klause.cli.output.linearOptimalityTolerance
 import com.eignex.klause.formats.mps.mpsSemantics
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SourceTolerance
-import java.io.ByteArrayOutputStream
 import java.io.File
-import java.io.PrintStream
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
@@ -20,21 +18,16 @@ class MpsNumericalSemanticsTest {
         val source = File.createTempFile("mps-policy", ".mps").apply {
             writeText("NAME T\nROWS\n N COST\nCOLUMNS\n X COST 1\nENDATA\n")
         }
-        val bytes = ByteArrayOutputStream()
-        val previous = System.out
         val context = RunContext(CliOptions(exact = true))
         try {
-            System.setOut(PrintStream(bytes))
-
-            MpsMode.newSession().load(source.absolutePath, context)
+            val text = captureStdout { MpsMode.newSession().load(source.absolutePath, context) }
 
             assertEquals(
                 "c numericalSemantics=${linearNumericalSemantics(checkNotNull(context.sourceSemantics))}\n" +
                     "c optimalityTolerance=${linearOptimalityTolerance(checkNotNull(context.sourceSemantics))}\n",
-                bytes.toString().replace("\r\n", "\n"),
+                text.replace("\r\n", "\n"),
             )
         } finally {
-            System.setOut(previous)
             source.delete()
         }
     }

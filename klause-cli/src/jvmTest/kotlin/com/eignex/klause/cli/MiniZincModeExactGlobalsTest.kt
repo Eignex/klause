@@ -7,9 +7,7 @@ import com.eignex.klause.ir.FloatSemantics
 import com.eignex.klause.ir.Problem
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
-import java.io.ByteArrayOutputStream
 import java.io.File
-import java.io.PrintStream
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -99,23 +97,16 @@ class MiniZincModeExactGlobalsTest(
             ),
         )
         val session = MiniZincMode.newSession()
-        val previous = System.out
-        val bytes = ByteArrayOutputStream()
-        val stream = PrintStream(bytes)
-        try {
+        val output = try {
             val solvable = session.load(source.absolutePath, context)
             val invocation = assertNotNull(solvable.sourceInvocation)
             assertEquals(FloatSemantics.Continuous, invocation.source.semantics.effective.floats)
             val original = invocation.source.originalSource as Problem
             global.third?.let { type -> assertTrue(original.factors.any { it::class.simpleName == type }, type) }
-            System.setOut(stream)
-            SolveCore.solve(solvable, context, session.output(context))
+            captureStdout { SolveCore.solve(solvable, context, session.output(context)) }
         } finally {
-            System.setOut(previous)
-            stream.close()
             source.delete()
         }
-        val output = bytes.toString(Charsets.UTF_8.name())
         assertFalse("klause-grid" in output, output)
         assertFalse("=====UNKNOWN=====" in output, output)
         if (verdict.endsWith("refutation")) {
