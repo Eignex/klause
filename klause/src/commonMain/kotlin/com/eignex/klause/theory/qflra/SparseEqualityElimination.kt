@@ -131,7 +131,8 @@ internal class EqualityElimination(
         val row = if (weight > BigFraction.ZERO) equality.forward else equality.backward
         if (row < 0) return false
         val magnitude = if (weight > BigFraction.ZERO) weight.negated() else weight
-        weights[row] = work.subtractProduct(weights[row] ?: BigFraction.ZERO, magnitude, BigFraction.ONE) ?: return false
+        weights[row] = work.subtractProduct(weights[row] ?: BigFraction.ZERO, magnitude, BigFraction.ONE)
+            ?: return false
         return true
     }
 }

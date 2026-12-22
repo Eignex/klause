@@ -965,7 +965,8 @@ class QfLiraSolverLpTest {
         realUpper = DoubleArray(4) { 8.0 },
         factors = arrayOf(
             Linear(
-                intArrayOf(0), doubleArrayOf(-1.0), intArrayOf(0, 1, 2), doubleArrayOf(1.0, 1.0, -1.0), LinearOp.EQ, 0.0,
+                intArrayOf(0), doubleArrayOf(-1.0), intArrayOf(0, 1, 2), doubleArrayOf(1.0, 1.0, -1.0),
+                LinearOp.EQ, 0.0,
             ),
             Linear.reified(
                 Lit.make(0, true), intArrayOf(), doubleArrayOf(), intArrayOf(0, 1, 2), doubleArrayOf(1.0, 1.0, -1.0),
