@@ -15,14 +15,13 @@ import com.eignex.klause.bench.source.CorpusIndex
 import com.eignex.klause.bench.source.CorpusIndexes
 import com.eignex.klause.bench.source.CorpusSelection
 import com.eignex.klause.bench.source.ProblemKind
-import com.eignex.klause.bench.target.KlauseCli
+import com.eignex.klause.bench.target.BenchCli
 import com.eignex.lab.bench.BenchInput
 import com.eignex.lab.bench.BenchInputRoot
 import com.eignex.lab.bench.BenchRequest
 import com.github.luben.zstd.ZstdOutputStreamNoFinalizer
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.params.ParameterizedTest
-import org.junit.jupiter.params.provider.EnumSource
 import org.junit.jupiter.params.provider.ValueSource
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -336,15 +335,16 @@ class IndexedPlanningTest {
     }
 
     @ParameterizedTest
-    @EnumSource(ProblemKind::class)
-    fun `classification reads the indexed kind without fetching the collection`(kind: ProblemKind) =
+    @ValueSource(booleans = [false, true])
+    fun `classification reads the indexed kind without fetching the collection`(cop: Boolean) =
         withCache { cache ->
+            val kind = if (cop) ProblemKind.COP else ProblemKind.CSP
             val entry = CorpusIndex.Entry("model.opb", sha256("model"), 5, kind)
             CorpusIndexes(cache).save(CorpusIndex(collection.id, listOf(entry)))
 
-            val cop = withProperties(cache, declared = true) { ProblemKind.isCop(opb("model.opb.zst")) }
+            val classified = withProperties(cache, declared = true) { ProblemKind.isCop(opb("model.opb.zst")) }
 
-            assertEquals(kind == ProblemKind.COP, cop)
+            assertEquals(cop, classified)
             assertFalse(File(cache, collection.id).exists())
         }
 
@@ -373,7 +373,7 @@ class IndexedPlanningTest {
     @Test
     fun `committed kinds split the pseudo-Boolean set without corpus bytes`() = withCache { cache ->
         withProperties(cache, declared = true) {
-            fun names(kind: String) = KlauseCli.selectProblems(mapOf("set" to "pb", "kind" to kind)).map { it.ref.name }
+            fun names(kind: String) = BenchCli.selectProblems(mapOf("set" to "pb", "kind" to kind)).map { it.ref.name }
 
             val (decision, optimization) = names("csp") to names("cop")
 
