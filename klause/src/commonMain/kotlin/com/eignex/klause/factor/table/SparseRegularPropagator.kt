@@ -111,11 +111,41 @@ internal class SparseRegularPropagator(
     override fun conflictReason(state: PropagationState, factorId: Int): IntArray? =
         collectHoleAndBoundAntecedents(state, seq)
 
-    override fun propagate(state: PropagationState, factorId: Int): Boolean {
-        val n = seq.size
+    internal class Scratch(length: Int, states: Int) {
         val fwdStates = IntArrayList()
-        val fwdOffsets = IntArray(n + 2)
-        val seen = IntArray(numStates + 1)
+        val fwdOffsets = IntArray(length + 2)
+        val seen = IntArray(states + 1)
+        val first = IntArray(states + 1)
+        val second = IntArray(states + 1)
+        val supported = LongHashSet()
+
+        fun clear() {
+            fwdStates.clear()
+            seen.fill(0)
+            first.fill(0)
+            second.fill(0)
+        }
+    }
+
+    override fun propagate(state: PropagationState, factorId: Int): Boolean {
+        val scratch = state.sparseRegularScratch?.takeIf {
+            it.fwdOffsets.size >= seq.size + 2 && it.seen.size > numStates
+        }?.also {
+            state.sparseRegularScratch = null
+            it.clear()
+        } ?: Scratch(seq.size, numStates)
+        val result = filter(state, scratch)
+        if (scratch.fwdOffsets.size <= MAX_RETAINED && scratch.seen.size <= MAX_RETAINED &&
+            scratch.fwdStates.size <= MAX_RETAINED && csr.outSym.size <= MAX_RETAINED
+        ) state.sparseRegularScratch = scratch
+        return result
+    }
+
+    private fun filter(state: PropagationState, scratch: Scratch): Boolean {
+        val n = seq.size
+        val fwdStates = scratch.fwdStates
+        val fwdOffsets = scratch.fwdOffsets
+        val seen = scratch.seen
         var stamp = 1
 
         fwdStates.add(q0)
@@ -151,8 +181,8 @@ internal class SparseRegularPropagator(
             if (fwdOffsets[i + 2] == end) return false
         }
 
-        var curBwd = IntArray(numStates + 1)
-        var nextBwd = IntArray(numStates + 1)
+        var curBwd = scratch.first
+        var nextBwd = scratch.second
         var curBwdMark = 1
         var acceptingReachable = 0
         for (idx in fwdOffsets[n] until fwdOffsets[n + 1]) {
@@ -164,8 +194,9 @@ internal class SparseRegularPropagator(
         }
         if (acceptingReachable == 0) return false
 
-        val ant by lazy(LazyThreadSafetyMode.NONE) { collectHoleAndBoundAntecedents(state, seq) }
-        val supported = LongHashSet()
+        var ant: IntArray? = null
+        var prepared = false
+        val supported = scratch.supported
         for (i in n - 1 downTo 0) {
             val v = seq[i]
             val dom = state.intDomains[v]
@@ -195,13 +226,25 @@ internal class SparseRegularPropagator(
                 }
             }
             if (nextAlive == 0 || supported.isEmpty()) return false
-            val survivors = supported.toLongArray()
-            survivors.sort()
-            if (!state.restrictIntToSurvivors(v, survivors, ant)) return false
+            // Every support was checked against this live domain. Full coverage needs neither
+            // a survivor snapshot nor a reason. Capture premises before the first actual edit.
+            if (supported.size != dom.spanOrNull()?.size) {
+                if (!prepared) {
+                    ant = collectHoleAndBoundAntecedents(state, seq)
+                    prepared = true
+                }
+                val survivors = supported.toLongArray()
+                survivors.sort()
+                if (!state.restrictIntToSurvivors(v, survivors, ant)) return false
+            }
             val tmp = curBwd
             curBwd = nextBwd
             nextBwd = tmp
         }
         return true
+    }
+
+    private companion object {
+        const val MAX_RETAINED = 1 shl 16
     }
 }

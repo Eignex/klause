@@ -6,6 +6,30 @@ import kotlin.test.assertTrue
 
 class LpNodeQueryFundingTest {
     @Test
+    fun `costly preparation misses should space retries without suppressing later solves`() {
+        val funding = LpNodeQueryFunding(10L, 2)
+        funding.recordPreparation(missed = true, work = 160L)
+        assertTrue(funding.admitPreparation())
+        funding.recordPreparation(missed = true, work = 200L)
+
+        assertFalse(funding.admitPreparation())
+        assertTrue((1..100).any { funding.admitPreparation() })
+        funding.recordPreparation(missed = false, work = 20L)
+
+        assertTrue(funding.admitPreparation())
+        funding.recordPreparation(missed = true, work = 200L)
+        assertTrue(funding.admitPreparation())
+    }
+
+    @Test
+    fun `cheap preparation misses should leave the next query eligible`() {
+        val funding = LpNodeQueryFunding(10L, 2)
+        repeat(3) { funding.recordPreparation(missed = true, work = 159L) }
+
+        assertTrue(funding.admitPreparation())
+    }
+
+    @Test
     fun `initial setup should stay outside optional node funding`() {
         val funding = LpNodeQueryFunding(10L, 2)
 

@@ -452,6 +452,23 @@ class TablePropagatorTest {
     }
 
     @Test
+    fun `one ground deduction should cite two distinct holes in the same column`() {
+        val table = Table(intArrayOf(0, 1), longArrayOf(0, 0, 1, 1, 1, 2, 2, 3))
+        val problem = Problem(0, 2, arrayOf(IntDomain(0, 2), IntDomain(0, 3)), listOf(table))
+        val state = PropagationState(problem, Assumptions.None)
+        assertNull(state.runToFixpoint(allFactors = true))
+        state.undoLogging = true
+        state.levelToDecisionVar.add(problem.numBoolVars + 1)
+        state.currentLevel = 1
+        check(state.excludeIntValue(1, 1) && state.excludeIntValue(1, 2))
+
+        assertNull(state.runToFixpoint(allFactors = false))
+        val reason = assertNotNull(state.reasonOf(assertNotNull(state.holeReasonFor(0, 1))))
+
+        assertEquals(listOf(1L, 2L), reason.map { state.atoms.threshold[Lit.variable(it)] }.sorted())
+    }
+
+    @Test
     fun `historical ground support should ignore later removals in repeated cells`() {
         for (shortSupport in listOf(false, true)) {
             val tuples = longArrayOf(0, 0, 0, 1, 1, 1, 2, 1, 2, 3, 2, 3)

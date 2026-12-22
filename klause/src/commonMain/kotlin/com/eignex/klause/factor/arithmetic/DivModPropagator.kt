@@ -23,6 +23,9 @@ internal class DivModPropagator(private val relation: DivMod) : Propagator {
         collectHoleAndBoundAntecedents(state, relation.intVars)
 
     override fun propagate(state: PropagationState, factorId: Int): Boolean {
+        // Complete tuple support already implies the endpoint bounds. Wide operands can still
+        // become enumerable after the bounds pass.
+        if (enumerable(state)) return filterTuples(state, factorId, null)
         val reason = collectHoleAndBoundAntecedents(state, relation.intVars)
         val divisor = relation.divisor
         if (divisor != null && !state.excludeIntValue(divisor, 0L, reason)) return false
@@ -62,7 +65,7 @@ internal class DivModPropagator(private val relation: DivMod) : Propagator {
         if (!tighten(state, relation.remainder, bigIntOf(currentA.min) - upperProduct,
                 bigIntOf(currentA.max) - lowerProduct, reason)) return false
         if (divisor != null && !filterDivisor(state, divisor, reason)) return false
-        return filterTuples(state, factorId, reason)
+        return !enumerable(state) || filterTuples(state, factorId, reason)
     }
 
     private fun filterDivisor(state: PropagationState, divisor: Int, reason: IntArray?): Boolean {
@@ -90,10 +93,13 @@ internal class DivModPropagator(private val relation: DivMod) : Propagator {
         return true
     }
 
+    private fun enumerable(state: PropagationState): Boolean {
+        val dividends = state.intDomains[relation.dividend].spanOrNull(MAX_PAIRS.toLong()) ?: return false
+        val divisors = relation.divisor?.let { state.intDomains[it].spanOrNull(MAX_PAIRS.toLong()) ?: return false }
+        return dividends.size.toLong() * (divisors?.size ?: 1) <= MAX_PAIRS
+    }
+
     private fun filterTuples(state: PropagationState, factorId: Int, reason: IntArray?): Boolean {
-        val dividends = state.intDomains[relation.dividend].spanOrNull(MAX_PAIRS.toLong()) ?: return true
-        val divisors = relation.divisor?.let { state.intDomains[it].spanOrNull(MAX_PAIRS.toLong()) ?: return true }
-        if (dividends.size.toLong() * (divisors?.size ?: 1) > MAX_PAIRS) return true
         val cached = state.refPayload[factorId] as? DivModSupports
         val supports = if (cached != null && cached.covers(state)) cached else {
             val available = MAX_CACHED_CELLS - state.divModSupportCells + (cached?.storageCells ?: 0)

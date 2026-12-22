@@ -1,5 +1,6 @@
 package com.eignex.klause.factor.arithmetic
 
+import com.eignex.klause.factor.arithmetic.internals.collectHoleAndBoundAntecedents
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.util.collections.LongArrayList
@@ -76,7 +77,7 @@ internal class DivModSupports(relation: DivMod, state: PropagationState, availab
         return true
     }
 
-    fun filter(state: PropagationState, reason: IntArray?, limit: Int): Boolean {
+    fun filter(state: PropagationState, priorReason: IntArray?, limit: Int): Boolean {
         for (values in supports) values.clear()
         minima.fill(Long.MAX_VALUE)
         maxima.fill(Long.MIN_VALUE)
@@ -91,13 +92,22 @@ internal class DivModSupports(relation: DivMod, state: PropagationState, availab
                 collectSupports(state, dividendOffsets[index], dividendOffsets[index + 1], firstRole = 1)
             }
         }
+        var reason = priorReason
+        var prepared = priorReason != null
         for (column in variables.indices) {
             val values = supports[column]
             if (values.isEmpty()) return false
             val variable = variables[column]
+            // Supports are a subset of the live domain, so equal counts prove there is no edit.
+            if (state.intDomains[variable].spanOrNull(limit.toLong())?.size == values.size) continue
+            if (!prepared) {
+                reason = collectHoleAndBoundAntecedents(state, roles)
+                prepared = true
+            }
             if (!state.tightenIntMin(variable, minima[column], reason) ||
                 !state.tightenIntMax(variable, maxima[column], reason)) return false
             val domain = state.intDomains[variable].spanOrNull(limit.toLong()) ?: continue
+            if (domain.size == values.size) continue
             for (i in 0 until domain.size) {
                 val value = domain.valueAt(i)
                 if (value !in values && !state.excludeIntValue(variable, value, reason)) return false

@@ -6,6 +6,8 @@ internal class LpNodeQueryFunding(private val opsPerNode: Long, warmup: Int) {
         if (opsPerNode > Long.MAX_VALUE / count) Long.MAX_VALUE else opsPerNode * count
     }
     private var credit = capacity
+    private var delay = 0
+    private var remaining = 0
 
     // The first observation establishes the baseline after setup. Later deltas include
     // intervening guidance and maintenance; an overshoot remains debt until node credit repays it.
@@ -38,5 +40,30 @@ internal class LpNodeQueryFunding(private val opsPerNode: Long, warmup: Int) {
     fun recordWork(work: Long) {
         if (opsPerNode <= 0L || work <= 0L) return
         credit = if (credit < Long.MIN_VALUE + work) Long.MIN_VALUE else credit - work
+    }
+
+    // Count funded opportunities only. The first costly miss gets an immediate retry, then
+    // double the delay up to one warmup window of opportunities per warmup node.
+    fun admitPreparation(): Boolean {
+        if (remaining == 0) return true
+        remaining--
+        return false
+    }
+
+    // Small assemblies are cheap enough to keep the ordinary cadence. Compare by division
+    // because a configured per-node allowance can be close to Long.MAX_VALUE.
+    fun recordPreparation(missed: Boolean, work: Long) {
+        if (!missed || opsPerNode <= 0L || work / opsPerNode < MIN_PREPARATION_NODES) {
+            delay = 0
+            remaining = 0
+            return
+        }
+        remaining = delay
+        delay = if (delay == 0) LpEffortLadder.DEFAULT_WARMUP else minOf(delay * 2, MAX_DELAY)
+    }
+
+    private companion object {
+        const val MIN_PREPARATION_NODES = LpEffortLadder.DEFAULT_WARMUP / 4
+        const val MAX_DELAY = LpEffortLadder.DEFAULT_WARMUP * LpEffortLadder.DEFAULT_WARMUP
     }
 }

@@ -49,7 +49,9 @@ cause; committed moves reconcile cost and violated membership from the exact
 post-move degrees. The immutable invariant projection is shared; mutable payloads,
 the assignment, weights and random state belong to each `LocalSearchState`. Its
 `LocalSearchProbe` owns reversible scoring and restoration through the same
-primitive mutation paths as committed moves.
+primitive mutation paths as committed moves. Sparse automata reuse two distance
+layers and their active state lists within one search state. Every evaluation
+starts from the initial automaton state, including after interrupted scoring.
 
 Optimization uses two phases. While the hard cost is positive, the walk fights for
 feasibility. At zero cost it descends on the objective, either through the

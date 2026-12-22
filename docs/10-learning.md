@@ -46,7 +46,11 @@ exclusions. Immutable posting indexes can be shared across projection
 siblings. Live prefixes, reachability and explanation scratch remain
 state-owned. Reasons use domains at the original deduction boundary and
 exclude premises established later. Interrupted construction or reconstruction
-publishes no reusable partial index or reason.
+publishes no reusable partial index or reason. Table snapshots cache one historical
+hole per column inline and allocate a map only for additional holes. A regular
+constraint reconstructs just the prefix and suffix around a deduction. Its cut
+buffers are reusable within one state for up to 65,536 layer-state cells and
+65,536 literals. Each completed reason owns its literal array.
 
 A batched interior exclusion retains each removal's own history for equality
 atoms. Undo restores the prior domain and removes the batch's witnesses

@@ -240,7 +240,11 @@ construction cost and partition shape. Compatible small blocks may share a
 numerical owner without changing their independent source structure. A decline
 keeps ordinary monolithic solving available. Optional consultations share the
 ordinary work ledger. Bounded startup funding, cadence, and pruning observations
-control repeated queries. Component results support bounds, fixings and cuts.
+control repeated queries. When two cold optional node assemblies in succession
+each spend at least 16 nodes' credit without reaching a solve, retries skip
+64 funded opportunities. Continued misses double the delay up to 4,096.
+A completed preparation clears the delay. Root offers, retained bases,
+resumable preparation and required residual checks bypass it. Component results support bounds, fixings and cuts.
 Guidance requires compatible source coordinates and the worker's guidance policy.
 
 The integer feasibility pump can retain root numerical components across distance
