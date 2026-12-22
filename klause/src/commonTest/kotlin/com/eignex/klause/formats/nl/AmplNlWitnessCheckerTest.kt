@@ -299,7 +299,12 @@ class AmplNlWitnessCheckerTest {
 
     @Test
     fun `expressions folded to constants should not scale their row`() {
-        for ((body, bound) in listOf("o2 n1000000 o5 v0 n0" to "1000000", "o2 n1000000 o39 n0" to "0")) {
+        val folded = listOf(
+            "o2 n1000000 o5 v0 n0" to "1000000",
+            "o2 n1000000 o5 n-1 n1026" to "1000000",
+            "o2 n1000000 o39 n0" to "0",
+        )
+        for ((body, bound) in folded) {
             assertJudgedAlike(
                 body, row = "1 $bound", linear = listOf("0", "1"),
                 verdicts = listOf(doubleArrayOf(1.0, 0.01) to false),
@@ -336,6 +341,14 @@ class AmplNlWitnessCheckerTest {
     fun `a quotient with a zero numerator should still scale its row`() {
         assertJudgedAlike(
             body = "o2 n1000000 o3 n0 v0", row = "1 0", linear = listOf("0", "1"),
+            verdicts = listOf(doubleArrayOf(1.0, 0.01) to true, doubleArrayOf(1.0, 0.25) to false),
+        )
+    }
+
+    @Test
+    fun `products of differently written sums should each scale their row`() {
+        assertJudgedAlike(
+            body = "o2 n1000000 o1 o2 o0 v0 n1 v0 o2 o0 n1 v0 v0", row = "1 0", linear = listOf("0", "1"),
             verdicts = listOf(doubleArrayOf(1.0, 0.01) to true, doubleArrayOf(1.0, 0.25) to false),
         )
     }
