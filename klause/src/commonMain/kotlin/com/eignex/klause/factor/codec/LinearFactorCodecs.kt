@@ -167,36 +167,58 @@ private fun Linear.payload(): LinearPayload {
 
 private fun LinearPayload.toLinear(): Linear {
     val act = activatorLit ?: Lit.NONE
-    val isFloat = intCoefficients != null || realCoefficients != null ||
-        realBound != null || realLower != null || realUpper != null || boolCoefficients != null
-    if (isFloat) {
-        require(coefficients == null && bound == null && wideCoefficients == null && wideBound == null &&
-            lower == null && upper == null) {
-            "a real row states float coefficients and bounds only"
-        }
-        val bLits = boolLits ?: emptyIntArray()
-        val bCoeffs = boolCoefficients ?: emptyDoubleArray()
-        val iCoeffs = intCoefficients ?: emptyDoubleArray()
-        val rVars = realVars ?: emptyIntArray()
-        val rCoeffs = realCoefficients ?: emptyDoubleArray()
-        return if (op != null) {
-            Linear.real(
-                vars, iCoeffs, rVars, rCoeffs, op,
-                requireNotNull(realBound) { "a real row needs 'realBound'" },
-                strict, reification, act, bLits, bCoeffs,
-            )
-        } else {
-            Linear.realInterval(
-                vars, iCoeffs, rVars, rCoeffs, realLower, realUpper,
-                lowerStrict, upperStrict, reification, act, bLits, bCoeffs,
-            )
-        }
+    require(activatorLit == null || (reification != Linear.Reification.NONE && activatorLit >= 0)) {
+        "activatorLit requires an activated reification and a non-negative Boolean literal"
     }
     val bLits = boolLits ?: emptyIntArray()
     val rVars = realVars ?: emptyIntArray()
-    val isPlain = vars.isNotEmpty() && bLits.isEmpty() && rVars.isEmpty() && lowerDivisor == BIG_ONE &&
-        upperDivisor == BIG_ONE && !lowerStrict && !upperStrict && !strict
+    require(bLits.all { it >= 0 }) { "Boolean literals must be non-negative" }
+    require(vars.all { it >= 0 }) { "integer variable ids must be non-negative" }
+    require(rVars.all { it >= 0 }) { "real variable ids must be non-negative" }
+    val isFloat = intCoefficients != null || realCoefficients != null ||
+        realBound != null || realLower != null || realUpper != null || boolCoefficients != null
+    return if (isFloat) toFloatLinear(bLits, rVars, act) else toExactLinear(bLits, rVars, act)
+}
+
+private fun LinearPayload.toFloatLinear(bLits: IntArray, rVars: IntArray, act: Int): Linear {
+    require(
+        coefficients == null && bound == null && wideCoefficients == null && wideBound == null &&
+            lower == null && upper == null && lowerDivisor == BIG_ONE && upperDivisor == BIG_ONE,
+    ) {
+        "a real row states float coefficients and bounds only"
+    }
+    val bCoeffs = boolCoefficients ?: emptyDoubleArray()
+    val iCoeffs = intCoefficients ?: emptyDoubleArray()
+    val rCoeffs = realCoefficients ?: emptyDoubleArray()
+    return if (op != null) {
+        require(realLower == null && realUpper == null && !lowerStrict && !upperStrict) {
+            "a single-comparison real row cannot state interval bounds or interval strictness"
+        }
+        Linear.real(
+            vars, iCoeffs, rVars, rCoeffs, op,
+            requireNotNull(realBound) { "a real row needs 'realBound'" },
+            strict, reification, act, bLits, bCoeffs,
+        )
+    } else {
+        require(realBound == null && !strict) {
+            "a real linear interval cannot state 'realBound' or 'strict'"
+        }
+        Linear.realInterval(
+            vars, iCoeffs, rVars, rCoeffs, realLower, realUpper,
+            lowerStrict, upperStrict, reification, act, bLits, bCoeffs,
+        )
+    }
+}
+
+private fun LinearPayload.toExactLinear(bLits: IntArray, rVars: IntArray, act: Int): Linear {
     if (op != null) {
+        require(
+            lower == null && upper == null && !lowerStrict && !upperStrict &&
+                lowerDivisor == BIG_ONE && upperDivisor == BIG_ONE,
+        ) {
+            "a single-comparison row cannot state interval bounds, strictness, or side divisors"
+        }
+        val isPlain = vars.isNotEmpty() && bLits.isEmpty() && rVars.isEmpty() && !strict
         if (isPlain && reification == Linear.Reification.NONE) {
             return integralRow(
                 coefficients, bound, wideCoefficients, wideBound,
@@ -214,6 +236,9 @@ private fun LinearPayload.toLinear(): Linear {
         val refs = buildTaggedRefs(bLits, vars, rVars)
         val (coeffs, rhs) = exactSinglePayload(coefficients, bound, wideCoefficients, wideBound)
         return Linear.exact(refs, coeffs, op, rhs, strict, reification, act)
+    }
+    require(bound == null && wideBound == null && !strict) {
+        "a linear interval cannot state 'bound', 'wideBound', or 'strict'"
     }
     val refs = buildTaggedRefs(bLits, vars, rVars)
     val coeffs = exactIntervalCoeffs(coefficients, wideCoefficients, refs.size)
@@ -233,9 +258,32 @@ private fun LinearPayload.toLinear(): Linear {
 private fun buildTaggedRefs(boolLits: IntArray, vars: IntArray, realVars: IntArray): IntArray =
     IntArray(boolLits.size + vars.size + realVars.size) { k ->
         when {
-            k < boolLits.size -> Term.ofLit(boolLits[k])
-            k < boolLits.size + vars.size -> Term.ofIntVar(vars[k - boolLits.size])
-            else -> Term.ofRealVar(realVars[k - boolLits.size - vars.size])
+            k < boolLits.size -> {
+                val lit = boolLits[k]
+                val ref = Term.ofLit(lit)
+                require(lit >= 0 && ref >= 0 && Term.lit(ref) == lit) {
+                    "Boolean literal $lit exceeds packed term range"
+                }
+                ref
+            }
+
+            k < boolLits.size + vars.size -> {
+                val variable = vars[k - boolLits.size]
+                val ref = Term.ofIntVar(variable)
+                require(variable >= 0 && ref >= 0 && Term.intVar(ref) == variable) {
+                    "integer variable $variable exceeds packed term range"
+                }
+                ref
+            }
+
+            else -> {
+                val variable = realVars[k - boolLits.size - vars.size]
+                val ref = Term.ofRealVar(variable)
+                require(variable >= 0 && ref >= 0 && Term.realVar(ref) == variable) {
+                    "real variable $variable exceeds packed term range"
+                }
+                ref
+            }
         }
     }
 

@@ -101,6 +101,9 @@ class ProblemSerializer(
     }
 
     private fun toProblem(document: ProblemDocument<Any>, registry: FactorCodecs): Problem {
+        withPath("$.bools") {
+            require(document.bools >= 0) { "Boolean variable count ${document.bools} must be non-negative" }
+        }
         val factors = Array(document.factors.size) { index ->
             val payload = document.factors[index]
             withPath("$.factors[$index].${registry.codecFor(payload).key}") { registry.factor(payload) }
