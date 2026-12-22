@@ -437,7 +437,9 @@ Refinement adds valid cuts or splits proved boxes into covering children. Envelo
 pruning and CAD share cumulative work, and a local representation or allowance
 decline leaves the exact decision procedure responsible for the remaining scope.
 The caller's matrix and work allowances cover envelope construction, refinement
-and spatial windows, including calls from the transcendental theory.
+and spatial windows, including calls from the transcendental theory. Envelope LPs and
+their exact certification observe a containing stop at bounded checkpoints, while
+polynomial arithmetic enforces the work allowance as it charges it.
 
 #### Quadratic strategy execution
 

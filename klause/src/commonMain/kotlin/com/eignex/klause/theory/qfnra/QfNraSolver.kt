@@ -15,6 +15,7 @@ import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.requireVariableCounts
 import com.eignex.klause.util.ArithmeticBudget
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.StopPolling
 import com.eignex.util.numbers.BigFraction
 
 internal data class QfNraParams(
@@ -579,6 +580,13 @@ internal class QfNraQuery(
 
 @Suppress("TooGenericExceptionCaught") // cleanup must retain the primary arithmetic or observer failure
 internal class QfNraWork(params: QfNraParams) : ArithmeticBudget(params.cancellation, params.maximumWork) {
+    private val containing = params.cancellation
+    private val ownPolling = StopPolling()
+
+    // Certification beneath a relaxation observes the containing stop chain at bounded checkpoints. Quotas move only
+    // when polynomial arithmetic charges them, and that arithmetic checks them directly.
+    override val stopPolling: StopPolling get() = containing.stopPolling ?: ownPolling
+
     var envelopeQueries: Long = 0
     var envelopeRefutations: Long = 0
     var envelopeRefinements: Long = 0
