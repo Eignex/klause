@@ -178,7 +178,9 @@ internal fun Lowering.assertSetNominalIn(expr: SetNominalIn) {
     val idx = if (labelId != null) set.layout.indexOf(labelId) else -1
     if (idx < 0) {
         val target = expr.set
-        if (target is SetRef) throw IllegalArgumentException("label '${expr.label}' not in nominal-set '${target.name}'")
+        if (target is SetRef) {
+            throw IllegalArgumentException("label '${expr.label}' not in nominal-set '${target.name}'")
+        }
         factors += Clause(intArrayOf())
         return
     }
@@ -279,7 +281,9 @@ internal fun Lowering.reifySetNominalIn(expr: SetNominalIn): Int {
     val idx = if (labelId != null) set.layout.indexOf(labelId) else -1
     if (idx < 0) {
         val target = expr.set
-        if (target is SetRef) throw IllegalArgumentException("label '${expr.label}' not in nominal-set '${target.name}'")
+        if (target is SetRef) {
+            throw IllegalArgumentException("label '${expr.label}' not in nominal-set '${target.name}'")
+        }
         return falseLit()
     }
     return Lit.make(set.layout.indicatorBoolIds[idx], positive = true)
