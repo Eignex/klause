@@ -51,11 +51,11 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ inputs.ref || github.sha }}
-      - &setup-build
-        name: Set up build
+      - name: Set up build
         uses: ./.github/actions/setup-build
         with:
           cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
+          native-toolchain: none
 
       # Default target set is host-only (jvm + linuxX64); the cross-compiled native targets
       # (linuxArm64, macosArm64) are opt-in via -Ptargets.full and build on release.
@@ -104,7 +104,11 @@ jobs:
 
     steps:
       - *checkout
-      - *setup-build
+      - name: Set up build
+        uses: ./.github/actions/setup-build
+        with:
+          cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
+          native-toolchain: save
 
       - name: Run Linux native tests
         timeout-minutes: 35
@@ -172,7 +176,11 @@ jobs:
 
     steps:
       - *checkout
-      - *setup-build
+      - name: Set up build
+        uses: ./.github/actions/setup-build
+        with:
+          cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
+          native-toolchain: restore
 
       - name: Run linter
         run: ./gradlew lintDocs checkKdoc checkNativeSafeTestNames :klause:checkKotlinAbi

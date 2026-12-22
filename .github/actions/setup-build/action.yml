@@ -4,6 +4,9 @@ inputs:
   cache-encryption-key:
     description: Gradle configuration cache encryption key
     required: false
+  native-toolchain:
+    description: Kotlin/Native toolchain cache use, one of none, restore or save (saves on main only)
+    default: restore
 runs:
   using: composite
   steps:
@@ -27,9 +30,10 @@ runs:
         mkdir -p "${GRADLE_USER_HOME:-$HOME/.gradle}/init.d"
         cp .github/scripts/maven-central-mirror.init.gradle.kts "${GRADLE_USER_HOME:-$HOME/.gradle}/init.d/"
 
-    # Caches saved by a pull request serve only that pull request and evict the ones from main.
+    # A saved entry is immutable, so only a job that links, and so holds the whole toolchain, may save it. Caches
+    # saved by a pull request serve only that pull request and evict the ones from main.
     - name: Cache Kotlin/Native toolchain
-      if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+      if: inputs.native-toolchain == 'save' && github.event_name == 'push' && github.ref == 'refs/heads/main'
       uses: actions/cache@v6
       with:
         path: ~/.konan
@@ -37,7 +41,9 @@ runs:
         restore-keys: ${{ runner.os }}-${{ runner.arch }}-konan-
 
     - name: Restore Kotlin/Native toolchain
-      if: github.event_name != 'push' || github.ref != 'refs/heads/main'
+      if: >-
+        inputs.native-toolchain == 'restore' ||
+        (inputs.native-toolchain == 'save' && (github.event_name != 'push' || github.ref != 'refs/heads/main'))
       uses: actions/cache/restore@v6
       with:
         path: ~/.konan

@@ -45,6 +45,9 @@ jobs:
     name: Link Linux native ${{ matrix.executable }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    env:
+      # The default key hashes the calling workflow's name, so pull requests would never find the entry main saves.
+      GRADLE_BUILD_ACTION_CACHE_KEY_JOB_INSTANCE: ${{ matrix.executable }}
     strategy:
       fail-fast: false
       matrix:
