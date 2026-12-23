@@ -3,8 +3,6 @@ package com.eignex.klause.solver
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.NodeBudget
-import com.eignex.klause.brute.BruteForceParams
-import com.eignex.klause.brute.BruteForceSolver
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.IntDomain
@@ -49,18 +47,14 @@ class SourceStrategyScoreTest {
 
     @Test
     fun `every complete engine should prove the source optimum of a caller score`() {
-        val reference = assertIs<MinimizeResult.Optimal>(
-            BruteForceSolver(source.bake()).minimize(target, BruteForceParams()),
-        )
-
         for (engine in listOf(FiniteEngine.FIXED, FiniteEngine.BACKTRACK, FiniteEngine.MIXED)) {
             val optimal = assertIs<MinimizeResult.Optimal>(
                 BacktrackSolver.source(source).optimize(target, engine), "$engine",
             )
 
-            assertEquals(reference.objective, optimal.objective, "$engine")
-            assertEquals(reference.sample.ints.toList(), optimal.sample.ints.toList(), "$engine")
-            assertEquals(reference.sample.bools.toList(), optimal.sample.bools.toList(), "$engine")
+            assertEquals(0.0, optimal.objective, "$engine")
+            assertEquals(listOf(2L, 1L, 1L), optimal.sample.ints.toList(), "$engine")
+            assertEquals(listOf(false, true), optimal.sample.bools.toList(), "$engine")
         }
     }
 
