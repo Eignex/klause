@@ -1,5 +1,6 @@
 package com.eignex.klause.factor.table
 
+import com.eignex.klause.factor.startAt
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
@@ -144,9 +145,7 @@ class MddInvariantTest {
             factors = arrayOf(mddFactor()),
         )
         val state = LocalSearchState(problem.bake(), Random(7))
-        state.assignment.setInt(0, 1)
-        state.assignment.setInt(1, 1)
-        state.recompute()
+        state.startAt(1, 1)
         val rng = Random(99)
         repeat(4) { step ->
             val v = rng.nextInt(2)
@@ -181,9 +180,7 @@ class MddInvariantTest {
         )
         val problem = Problem(0, 2, arrayOf(IntDomain(1, 2), IntDomain(0, 5)), arrayOf(factor))
         val state = LocalSearchState(problem.bake(), Random(0))
-        state.assignment.setInt(0, 1)
-        state.assignment.setInt(1, 4)
-        state.recompute()
+        state.startAt(1, 4)
         val invariant = state.factors[0]
 
         val offBefore = invariant.isViolated(state, 0)

@@ -1,5 +1,6 @@
 package com.eignex.klause.factor.global
 
+import com.eignex.klause.factor.startAt
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
@@ -37,10 +38,7 @@ class AllDifferentInvariantTest {
         val problem = Problem(0, 3, Array(3) { IntDomain(0, 3000000000) },
             arrayOf(AllDifferent(intArrayOf(0, 1, 2), exceptSet = longArrayOf(0))))
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
-        state.assignment.setInt(0, 3000000000)
-        state.assignment.setInt(1, 3000000000)
-        state.assignment.setInt(2, 0)
-        state.recompute()
+        state.startAt(3000000000, 3000000000, 0)
 
         assertEquals(-1L, state.netDelta(IntSet(1, 0)))
         state.apply(IntSet(1, 0))
@@ -54,10 +52,7 @@ class AllDifferentInvariantTest {
         val problem = Problem(0, 3, Array(3) { IntDomain(0, 1000000000) },
             arrayOf(AllDifferent(intArrayOf(0, 1, 2))))
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
-        state.assignment.setInt(0, 5)
-        state.assignment.setInt(1, 5)
-        state.assignment.setInt(2, 0)
-        state.recompute()
+        state.startAt(5, 5, 0)
         val sink = MoveSink()
 
         state.factors[0].proposeRepairMoves(state, 0, sink)
@@ -117,11 +112,7 @@ class AllDifferentInvariantTest {
             factors = arrayOf<Factor>(factor),
         )
         val state = LocalSearchState(problem.bake(), Random(0))
-        state.assignment.setInt(0, 0)
-        state.assignment.setInt(1, 1)
-        state.assignment.setInt(2, 2)
-        state.assignment.setInt(3, 0)
-        state.recompute()
+        state.startAt(0, 1, 2, 0)
         val sink = MoveSink()
         state.factors[0].proposeRepairMoves(state, factorId = 0, sink = sink)
         val compounds = sink.list.filterIsInstance<Compound>()

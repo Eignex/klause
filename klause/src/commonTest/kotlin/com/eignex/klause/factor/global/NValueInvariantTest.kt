@@ -1,5 +1,6 @@
 package com.eignex.klause.factor.global
 
+import com.eignex.klause.factor.startAt
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
@@ -36,9 +37,7 @@ class NValueInvariantTest {
             )
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
             state.assignment.setBool(0, false)
-            state.assignment.setInt(0, 1)
-            state.assignment.setInt(1, 0)
-            state.recompute()
+            state.startAt(1, 0)
             val factor = state.factors[0]
             for (move in listOf(Move.IntSet(1, 1), Move.IntSet(1, 2), Move.BoolFlip(0), Move.IntSet(0, 0))) {
                 val before = factor.violationDegree(state, 0)
@@ -75,9 +74,7 @@ class NValueInvariantTest {
             val problem = Problem(0, 2, arrayOf(IntDomain(target, target), IntDomain(0, 1)),
                 arrayOf(NValue(0, intArrayOf(1), exceptSet = longArrayOf(0))))
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
-            state.assignment.setInt(0, target)
-            state.assignment.setInt(1, initial)
-            state.recompute()
+            state.startAt(target, initial)
             state.factors[0].proposeRepairMoves(state, 0, state.moveSink)
 
             assertTrue(state.moveSink.list.any { it == Move.IntSet(1, repaired) })

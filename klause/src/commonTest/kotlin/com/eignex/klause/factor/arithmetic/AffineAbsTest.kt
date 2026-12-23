@@ -3,6 +3,7 @@ package com.eignex.klause.factor.arithmetic
 import com.eignex.klause.RuntimeInitializedTest
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.factor.assertGrades
 import com.eignex.klause.formats.smtlib.admitSmt
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
@@ -137,14 +138,7 @@ class AffineAbsTest : RuntimeInitializedTest() {
                 for (target in -1L..1L) {
                     state.assignment.setInt(variable, old)
                     state.recompute()
-                    val before = state.cost
-                    val delta = state.netDelta(Move.IntSet(variable, target))
-                    state.apply(Move.IntSet(variable, target))
-                    val committed = state.cost
-                    state.recompute()
-
-                    assertEquals(state.cost - before, delta)
-                    assertEquals(state.cost, committed)
+                    state.assertGrades(Move.IntSet(variable, target))
                 }
             }
         }

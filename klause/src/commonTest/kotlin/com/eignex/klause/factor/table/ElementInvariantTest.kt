@@ -3,6 +3,8 @@ package com.eignex.klause.factor.table
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
+import com.eignex.klause.factor.assertClears
+import com.eignex.klause.factor.startAt
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -26,10 +28,7 @@ class ElementInvariantTest {
         val element = Element(0, 1, longArrayOf(2, 0), true, 0)
         val problem = Problem(0, 3, Array(3) { IntDomain(0, 1) }, arrayOf<Factor>(element))
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
-        state.assignment.setInt(0, 0)
-        state.assignment.setInt(1, 1)
-        state.assignment.setInt(2, 0)
-        state.recompute()
+        state.startAt(0, 1, 0)
 
         val delta = state.factors[0].deltaIfIntSet(state, 0, 0, 1L)
 
@@ -51,10 +50,7 @@ class ElementInvariantTest {
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
         state.invariants = assertNotNull(DefinitionalSweep.infer(problem.factors, 3, intArrayOf(1))).network(3, 0)
-        state.assignment.setInt(0, 0)
-        state.assignment.setInt(1, 0)
-        state.assignment.setInt(2, 1)
-        state.recompute()
+        state.startAt(0, 0, 1)
         val cost = state.cost
 
         state.factors[1].proposeRepairMoves(state, 1, state.moveSink)
@@ -85,22 +81,17 @@ class ElementInvariantTest {
                 ),
             )
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
-            state.assignment.setInt(0, start)
-            state.assignment.setInt(1, 1)
-            state.recompute()
+            state.startAt(start, 1)
             val before = state.cost
 
             state.factors[0].proposeRepairMoves(state, 0, state.moveSink)
             val moves = state.moveSink.list.filterIsInstance<Move.IntSet>()
             val move = moves.single { it.newValue == start + 3 }
-            val predicted = state.netDelta(move)
-            state.apply(move)
+            state.assertClears(move, before)
 
             assertEquals(start + 1, moves.first().newValue)
             assertTrue(moves.none { it.newValue == start + 2 })
             assertEquals(start + 3, state.assignment.intValue(0))
-            assertEquals(-before, predicted)
-            assertEquals(0L, state.cost)
         }
     }
 
@@ -116,9 +107,7 @@ class ElementInvariantTest {
         val first = LocalSearchState(LocalSearchModel.open(problem), Random(3))
         val second = LocalSearchState(first.model, Random(3), projection = first.projection)
         for (state in listOf(first, second)) {
-            state.assignment.setInt(0, 0)
-            state.assignment.setInt(1, 1)
-            state.recompute()
+            state.startAt(0, 1)
         }
 
         first.factors[0].proposeRepairMoves(first, 0, first.moveSink)
@@ -169,14 +158,11 @@ class ElementInvariantTest {
 
             state.factors[1].proposeRepairMoves(state, 1, state.moveSink)
             val move = state.moveSink.list.filterIsInstance<Move.IntSet>().single { it.varId == 1 && it.newValue == 2L }
-            val predicted = state.netDelta(move)
-            state.apply(move)
+            state.assertClears(move, before)
 
             assertEquals(0L, state.assignment.intValue(0))
             assertEquals(2L, state.assignment.intValue(1))
             assertEquals(2L, state.assignment.intValue(2))
-            assertEquals(-before, predicted)
-            assertEquals(0L, state.cost)
         }
     }
 
@@ -219,14 +205,11 @@ class ElementInvariantTest {
 
             state.factors[1].proposeRepairMoves(state, 1, state.moveSink)
             val move = state.moveSink.list.single()
-            val predicted = state.netDelta(move)
-            state.apply(move)
+            state.assertClears(move, before)
 
             assertEquals(3L, state.assignment.intValue(2))
             assertEquals(bound.toLong(), state.assignment.intValue(4))
             assertEquals(3L * bound, state.assignment.intValue(5))
-            assertEquals(-before, predicted)
-            assertEquals(0L, state.cost)
         }
     }
 
@@ -390,9 +373,7 @@ class ElementInvariantTest {
                 arrayOf<Factor>(Element(0, 1, longArrayOf(10, 20), false, offset)),
             )
             val state = LocalSearchState(problem.bake(), Random(0))
-            state.assignment.setInt(0, start)
-            state.assignment.setInt(1, 20)
-            state.recompute()
+            state.startAt(start, 20)
             state.factors[0].proposeRepairMoves(state, 0, state.moveSink)
             assertTrue(state.moveSink.list.any { it is Move.IntSet && it.varId == 0 && it.newValue == start + 1 })
         }
@@ -410,9 +391,7 @@ class ElementInvariantTest {
                     arrayOf<Factor>(Element(0, 1, longArrayOf(10, 20), false, offset)),
                 )
                 val state = LocalSearchState(problem.bake(), Random(0))
-                state.assignment.setInt(0, index)
-                state.assignment.setInt(1, 30)
-                state.recompute()
+                state.startAt(index, 30)
                 state.factors[0].proposeRepairMoves(state, 0, state.moveSink)
                 val repair = state.moveSink.list.single() as Move.IntSet
                 assertEquals(if (index < start) start else start + 1, repair.newValue)
@@ -436,9 +415,7 @@ class ElementInvariantTest {
                 arrayOf<Factor>(Element(0, 1, longArrayOf(10, 20, 10), false, Int.MAX_VALUE)),
             )
             val state = LocalSearchState(problem.bake(), Random(0), pins)
-            state.assignment.setInt(0, start)
-            state.assignment.setInt(1, 20)
-            state.recompute()
+            state.startAt(start, 20)
             state.factors[0].proposeRepairMoves(state, 0, state.moveSink)
             assertTrue(state.moveSink.list.none { it is Move.IntSet && it.varId == 0 })
         }
@@ -468,14 +445,11 @@ class ElementInvariantTest {
 
         state.factors[2].proposeRepairMoves(state, 2, state.moveSink)
         val move = state.moveSink.list.single()
-        val predicted = state.netDelta(move)
-        state.apply(move)
+        state.assertClears(move, before)
 
         assertEquals(1L, state.assignment.intValue(0))
         assertEquals(1L, state.assignment.intValue(2))
         assertEquals(2L, state.assignment.intValue(3))
-        assertEquals(-before, predicted)
-        assertEquals(0L, state.cost)
     }
 
     @Test

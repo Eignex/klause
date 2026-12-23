@@ -1,5 +1,6 @@
 package com.eignex.klause.factor.global
 
+import com.eignex.klause.factor.startAt
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
@@ -40,10 +41,7 @@ class ValuePrecedeInvariantTest {
     @Test
     fun `committed cost should use the exact degree after a stateless apply`() {
         val state = LocalSearchState(problem().bake(), Random(0))
-        state.assignment.setInt(0, 2)
-        state.assignment.setInt(1, 2)
-        state.assignment.setInt(2, 1)
-        state.recompute()
+        state.startAt(2, 2, 1)
         val before = state.cost
         val predicted = state.netDelta(Move.IntSet(0, 1))
 

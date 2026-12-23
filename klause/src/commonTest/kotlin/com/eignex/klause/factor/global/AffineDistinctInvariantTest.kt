@@ -1,5 +1,6 @@
 package com.eignex.klause.factor.global
 
+import com.eignex.klause.factor.startAt
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
@@ -100,10 +101,7 @@ class AffineDistinctInvariantTest {
         })
         val source = Problem(0, 3, Array(3) { IntDomain(0, 2) }, arrayOf(factor))
         val state = LocalSearchState(LocalSearchModel.open(source), Random(3))
-        state.assignment.setInt(0, 1)
-        state.assignment.setInt(1, 2)
-        state.assignment.setInt(2, 0)
-        state.recompute()
+        state.startAt(1, 2, 0)
         val move = Move.IntSet(0, 0)
 
         assertEquals(1L, state.cost)
@@ -124,10 +122,7 @@ class AffineDistinctInvariantTest {
             })
             val source = Problem(0, 3, Array(3) { IntDomain(-2, 2) }, arrayOf(factor))
             val state = LocalSearchState(LocalSearchModel.open(source), Random(3))
-            state.assignment.setInt(0, 0)
-            state.assignment.setInt(1, 1)
-            state.assignment.setInt(2, 0)
-            state.recompute()
+            state.startAt(0, 1, 0)
             for (variable in 0..2) {
                 for (value in -2L..2L) {
                     val move = Move.IntSet(variable, value)
