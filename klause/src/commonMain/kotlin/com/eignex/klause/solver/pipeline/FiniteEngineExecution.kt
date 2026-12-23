@@ -30,6 +30,7 @@ import com.eignex.klause.portfolio.LocalSearchCatalog
 import com.eignex.klause.portfolio.PortfolioScenario
 import com.eignex.klause.portfolio.capLp
 import com.eignex.klause.portfolio.editing
+import com.eignex.klause.portfolio.problemProfileOf
 import com.eignex.klause.presolve.SourceMapping
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationSession
@@ -42,7 +43,6 @@ import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.solver.objective.OptimalityGap
 import com.eignex.klause.solver.objective.WeightedClauseObjective
-import com.eignex.klause.solver.problemProfileOf
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.result.SearchEvent
 import com.eignex.klause.solver.result.TerminationReason

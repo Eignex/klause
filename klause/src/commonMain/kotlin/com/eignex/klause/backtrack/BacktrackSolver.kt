@@ -4,6 +4,7 @@ import com.eignex.klause.compile.CompiledSchema
 import com.eignex.klause.compile.compile
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.bounding.LpAutoConfig
+import com.eignex.klause.lp.bounding.SharedRootLpPoint
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationProblem
@@ -21,7 +22,6 @@ import com.eignex.klause.solver.ResumableSearch
 import com.eignex.klause.solver.ResumableSolve
 import com.eignex.klause.solver.ResumableSolver
 import com.eignex.klause.solver.SearchStream
-import com.eignex.klause.solver.SharedRootLpPoint
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.Solver
 import com.eignex.klause.solver.SourceStrategy

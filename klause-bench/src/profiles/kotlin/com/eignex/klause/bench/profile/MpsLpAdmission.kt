@@ -18,6 +18,7 @@ import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.portfolio.EngineMix
 import com.eignex.klause.portfolio.Kind
 import com.eignex.klause.portfolio.PortfolioScenario
+import com.eignex.klause.portfolio.problemProfileOf
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.objective.LinearObjective
@@ -29,7 +30,6 @@ import com.eignex.klause.solver.pipeline.PreparedSourcePlan
 import com.eignex.klause.solver.pipeline.SourceAttachment
 import com.eignex.klause.solver.pipeline.SourceSetup
 import com.eignex.klause.solver.pipeline.SourceSetupRequest
-import com.eignex.klause.solver.problemProfileOf
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntDisjointSet
 import kotlinx.serialization.json.Json
