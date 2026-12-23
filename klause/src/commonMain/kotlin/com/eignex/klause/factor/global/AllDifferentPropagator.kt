@@ -7,9 +7,9 @@ import com.eignex.klause.factor.global.internals.hallReason
 import com.eignex.klause.factor.global.internals.reginFilter
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.IntEvent
+import com.eignex.klause.propagation.OptionalPresence
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
-import com.eignex.klause.propagation.boolPinnedAt
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongHashSet
@@ -39,13 +39,9 @@ internal class AllDifferentPropagator(
         hallReason(state, (state.refPayload[factorId] as? ReginCache)?.conflictVars ?: vars, presencePremises(state))
 
     override fun explain(state: PropagationState, factorId: Int, payload: IntArray, atTrail: Int, atLevel: Int) =
-        explainBoundsHall(state, vars, { presentAt(state, it, atTrail) }, payload, atTrail, atLevel)
-
-    private fun presentAt(state: PropagationState, i: Int, atTrail: Int): Boolean {
-        if (presents.isEmpty()) return true
-        val v = Lit.variable(presents[i])
-        return state.boolPinnedAt(v, atTrail) && state.boolValues[v] == Lit.isPositive(presents[i])
-    }
+        explainBoundsHall(
+            state, vars, { OptionalPresence.wasPresent(presents, it, state, atTrail) }, payload, atTrail, atLevel,
+        )
 
     // Filtering reasons only over definitely-present positions, so every prune and Hall conflict is
     // conditional on their presence literals.

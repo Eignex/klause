@@ -12,6 +12,14 @@ internal object OptionalPresence {
         return if (Lit.isPositive(lit)) raw else !raw
     }
 
+    // Whether element `idx` was present as of `atTrail`.
+    fun wasPresent(presents: IntArray, idx: Int, state: PropagationState, atTrail: Int): Boolean {
+        if (presents.isEmpty()) return true
+        val lit = presents[idx]
+        val v = Lit.variable(lit)
+        return state.boolPinnedAt(v, atTrail) && state.boolValues[v] == Lit.isPositive(lit)
+    }
+
     // Every used or skipped task contributes its presence premise, so the reason remains sound
     // when learned clauses outlive the current optional schedule.
     fun withPresencePremises(
