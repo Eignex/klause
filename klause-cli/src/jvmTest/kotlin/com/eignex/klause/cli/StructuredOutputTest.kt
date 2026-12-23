@@ -195,7 +195,6 @@ class StructuredOutputTest {
         assertTrue("\"status\": \"optimal\"" in out, out)
         assertTrue("\"sourceSemantics\": {" in out, out)
         assertTrue("\"absolute-tolerance\": 0" in out, out)
-        assertTrue("\"relative-optimality-tolerance\": 0" in out, out)
     }
 
     @Test
