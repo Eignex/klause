@@ -884,8 +884,9 @@ private fun reducedCost(
 // Numerical counterpart of `certifyLpFarkas`: in binary64, ρ·rhs > Σⱼ max(ρ·Aⱼ·zⱼ) by `FLOAT_EVIDENCE_TOLERANCE`
 // times the terms' size. An open side the ray meets is priced at the bound another row implies, and that row is
 // folded in so the column cancels, first in binary64, then exactly on the integral ray. The integral ray is rechecked
-// against the box alone at the sides an infeasibility clause cites; when that fails, the empty ray refutes without a
-// citable combination.
+// against the box alone at the sides an infeasibility clause cites. When that fails, the empty ray refutes without a
+// citable combination, provided `ray` itself still refutes once the rounding of its column sums is charged. That charge
+// waits until then because an open column the exact fold cancels can miss zero by the rounding of the multipliers.
 @Suppress("ReturnCount")
 internal fun floatFarkasRay(
     model: LpModel,
@@ -915,12 +916,15 @@ internal fun floatFarkasRay(
     foldOpenColumns(view, oriented, rows, open)
     if (cancellation()) return null
     onScanWork?.invoke(2L * rowWork)
-    val rounded = roundDuals(model, oriented)?.mult ?: return LongArray(0)
-    val folded = foldExactly(model, view, rows, rounded, open, cancellation, onScanWork)
+    val folded = roundDuals(model, oriented)?.mult
+        ?.let { foldExactly(model, view, rows, it, open, cancellation, onScanWork) }
     if (cancellation()) return null
-    if (folded == null) return LongArray(0)
-    val refutes = refutesInBox(model, view, folded, onScanWork)
-    return if (cancellation()) null else if (refutes) folded else LongArray(0)
+    val citable = folded != null && refutesInBox(model, view, folded, onScanWork)
+    if (cancellation()) return null
+    if (citable) return folded
+    repeat(CHARGED_CHECK_SCANS) { model.reportFarkasScan(onScanWork) }
+    val refutes = refutesUnderRounding(view, normalized, rows)
+    return if (refutes && !cancellation()) LongArray(0) else null
 }
 
 // Whether `ray` refutes `model` under the margin of `floatFarkasRay`, decided in binary64 alone. No later check on an
@@ -935,10 +939,13 @@ internal fun floatRayRefutes(
     val normalized = normalizedRay(ray) ?: return false
     val view = FloatEvidenceModel(model)
     val rows = lazy { RowView(view) }
+    return refutesUnderRounding(view, normalized, rows) && !cancellation()
+}
+
+private fun refutesUnderRounding(view: FloatEvidenceModel, normalized: DoubleArray, rows: Lazy<RowView>): Boolean {
     val rounding = ExactDoubleArithmetic()
-    val refutes = farkasSign(view, normalized, rows, rounding) != null ||
+    return farkasSign(view, normalized, rows, rounding) != null ||
         farkasSign(view, wholeMultiples(normalized), rows, rounding) != null
-    return refutes && !cancellation()
 }
 
 // `ray` over its smallest multiplier, with the ones that come out next to a whole number rounded to it. A multiplier
@@ -971,9 +978,13 @@ private fun normalizedRay(ray: DoubleArray): DoubleArray? {
 private fun LpModel.farkasScanWork(): Long =
     (doubleView?.colPtr ?: csc.colPtr)[n].toLong() + numVars + m
 
-// Row initialization, pricing, open-column collection and floating folding, and the final box check.
+// `refutesUnderRounding` prices up to two rays, and each reads every column for its sum and again for its error.
+private const val CHARGED_CHECK_SCANS: Int = 4
+
+// Row initialization, pricing, open-column collection and floating folding, the final box check and the charged check.
 // Each exact fold can scan the model and rescale the row weights once.
-internal fun LpModel.farkasWorkBound(): Long = (5L + MAX_EXACT_FARKAS_FOLDS) * (farkasScanWork() + m)
+internal fun LpModel.farkasWorkBound(): Long =
+    (5L + CHARGED_CHECK_SCANS + MAX_EXACT_FARKAS_FOLDS) * (farkasScanWork() + m)
 
 private fun LpModel.reportFarkasScan(onScanWork: ((Long) -> Unit)?) {
     onScanWork?.invoke(farkasScanWork())
@@ -1048,7 +1059,8 @@ private fun foldExactly(
 }
 
 // Whether the integral `ray` refutes the box with the Farkas margin, each column taken at the side the exact sign of
-// its combination meets; a nonzero combination meeting an open side refutes nothing.
+// its combination meets; a nonzero combination meeting an open side refutes nothing. A combination read in binary64
+// is charged the rounding of its sum, since the ray it admits backs a learned clause.
 @Suppress("ReturnCount")
 internal fun refutesInBox(
     model: LpModel,
@@ -1064,6 +1076,7 @@ internal fun refutesInBox(
         magnitude += abs(ray[i] * view.rhs(i))
     }
     var most = 0.0
+    var mostError = 0.0
     val accumulator = Int128()
     for (j in 0 until view.numVars) {
         var r = 0.0
@@ -1086,7 +1099,8 @@ internal fun refutesInBox(
         }
         if (!supported) continue
         // Binary64 decides a sign beyond its rounding; inside it the exact combination decides.
-        val exact = if (abs(r) > (terms + 4) * UNIT_ROUNDOFF * size) null
+        val error = (terms + 4) * UNIT_ROUNDOFF * size
+        val exact = if (abs(r) > error) null
         else model.integerRayColumnCombination(j, ray, accumulator)
         val sign = exact?.signum() ?: if (r > 0.0) 1 else -1
         if (sign == 0) continue
@@ -1094,9 +1108,10 @@ internal fun refutesInBox(
         val side = if (sign > 0) view.upper(j) else view.lower(j)
         if (!side.isFinite()) return false
         most += r * side
+        if (exact == null) mostError += error * abs(side)
         magnitude += abs(r * side)
     }
-    return activity - most > FLOAT_EVIDENCE_TOLERANCE * magnitude
+    return activity - most > FLOAT_EVIDENCE_TOLERANCE * magnitude + mostError
 }
 
 // +1 when ρ·rhs exceeds every ρ·A·z in the box by the margin, -1 when it falls below every one, else null; open sides
