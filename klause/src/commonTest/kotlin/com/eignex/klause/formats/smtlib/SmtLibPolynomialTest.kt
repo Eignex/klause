@@ -8,6 +8,7 @@ import com.eignex.klause.ir.PolynomialSelection
 import com.eignex.klause.ir.SourceBoolId
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.lowering.PolynomialSourceInterrupted
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.io.CharSource
@@ -38,10 +39,7 @@ class SmtLibPolynomialTest {
     @Test
     fun `coefficient work exhaustion should interrupt without publishing a formula`() {
         var charged = 0L
-        val cancellation = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = charged >= 2
-            override val accounting: WorkMeter get() = WorkMeter { charged += it }
-        }
+        val cancellation = ExecutionControl(Cancellation { charged >= 2 }, WorkMeter { charged += it })
 
         assertFailsWith<PolynomialSourceInterrupted> {
             SmtLibPolynomial.parse("(assert (= (+ 1 2 3 4) 10))", cancellation)
@@ -52,10 +50,7 @@ class SmtLibPolynomialTest {
     @Test
     fun `constant powers should honor the caller coefficient work allowance`() {
         var charged = 0L
-        val cancellation = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = charged >= 3
-            override val accounting: WorkMeter get() = WorkMeter { charged += it }
-        }
+        val cancellation = ExecutionControl(Cancellation { charged >= 3 }, WorkMeter { charged += it })
 
         assertFailsWith<PolynomialSourceInterrupted> {
             SmtLibPolynomial.parse("(assert (= (^ 2 128) 1))", cancellation)
@@ -289,10 +284,7 @@ class SmtLibPolynomialTest {
     fun `retained helper expansion should honor cancellation during lowering`() {
         var charged = 0L
         var limited = false
-        val cancellation = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = limited && charged >= 1
-            override val accounting: WorkMeter get() = WorkMeter { charged += it }
-        }
+        val cancellation = ExecutionControl(Cancellation { limited && charged >= 1 }, WorkMeter { charged += it })
         val compiler = SmtLibPolynomialCompiler(cancellation)
         val reader = SExprReader(
             StringCharSource(

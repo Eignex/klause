@@ -1,6 +1,7 @@
 package com.eignex.klause.lp
 
 import com.eignex.klause.simplex.exact.ExactRationalInequality
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction
@@ -94,10 +95,7 @@ class SourceLpPointTest {
     @Test
     fun `exhausted recovery should retain charged work and withhold its point`() {
         var spent = 0L
-        val stop = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = spent > 0L
-            override val accounting: WorkMeter get() = WorkMeter { spent += it }
-        }
+        val stop = ExecutionControl(Cancellation { spent > 0L }, WorkMeter { spent += it })
         val rows = listOf(exactColumnLower(0, BigFraction.ONE))
         val budget = SourceLpBudget()
 

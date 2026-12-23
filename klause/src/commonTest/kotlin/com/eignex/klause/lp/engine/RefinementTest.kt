@@ -1,6 +1,7 @@
 package com.eignex.klause.lp.engine
 
 import com.eignex.klause.lp.engine.authoritativeModel
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BIG_ONE
@@ -19,10 +20,7 @@ class RefinementTest {
     @Test
     fun `accounting should retain bounded refinement cancellation polling`() {
         var cancelled = false
-        val token = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = cancelled
-            override val accounting: WorkMeter get() = WorkMeter { }
-        }
+        val token = ExecutionControl(Cancellation { cancelled }, WorkMeter { })
         val meter = RefinementMeter(LpRefinementLimits(), LpRefinementCache(), token)
         meter.charge()
         cancelled = true
