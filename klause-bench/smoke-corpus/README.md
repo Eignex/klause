@@ -10,7 +10,7 @@ declaration. See [corpus management](../README.md#corpus-and-build-identity).
 | `dimacs` | SATLIB-style small random 3-SAT samples; self-authored pigeonhole, implication-chain, bipartite-colouring and weighted MaxSAT cases |
 | `opb` | Self-authored set-cover/cardinality; academic PB/MaxSAT competition samples `sporttournament06.opb` and `queens4-soft.wbo` |
 | `schema` | Self-authored campaign and roster schemas; regenerate campaign with `:klause-bench:dumpSchema` |
-| `smtlib` | Self-authored linear arithmetic and combined QF satisfaction, optimization, infeasibility, exact-rational, wide-word, datatype, floating-point and total-division cases |
+| `smtlib` | Self-authored linear arithmetic and combined QF satisfaction, optimization, infeasibility, exact-rational, wide-word, datatype and total-division cases |
 | `xcsp3` | Self-authored magic-series, sum optimization, pair-cover cost, magic-square and graph-colouring cases |
 | `extensional-overlap` | Self-authored Apache-2.0 table/MDD shared-tuple contradiction and reconvergence controls |
 | `mps` | Self-authored integer and continuous optimization, equality feasibility, infeasibility, unboundedness and open decimal witness controls |

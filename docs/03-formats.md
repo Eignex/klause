@@ -225,20 +225,15 @@ written zero is kept, since the two-argument arctangent depends on it.
 SMT-LIB comes from program verification, where a formula is a claim about code and
 rounding would defeat the purpose. Numerals are exact rationals, integers are unbounded,
 and there is no tolerance to configure. Klause supports quantifier-free formulas over Booleans, integers, reals, fixed-width
-bitvectors, IEEE 754 floating-point numbers, arrays, algebraic datatypes and
-uninterpreted functions, with common extensions for one objective and for `exp`, `log`,
-`sin` and `cos`.
+bitvectors, arrays, algebraic datatypes and uninterpreted functions, with common
+extensions for one objective and for `exp`, `log`, `sin` and `cos`.
 
-**Bitvectors and floating-point numbers become circuits.** A 32-bit word is lowered to 32 Booleans, and addition to
+**Bitvectors become circuits.** A 32-bit word is lowered to 32 Booleans, and addition to
 the same carry chain a hardware adder uses. The search then sees ordinary Boolean
 structure and can learn about single bits, at the price of large encodings for
 multiplication and division. Conversions between words and integers stay exact. Turning an
 unbounded integer into an 8-bit word introduces a quotient `k` with `x = word + 256k`, and
-neither `x` nor `k` receives an invented bound. IEEE 754 floating-point values lower to
-canonical bit-level circuits over the same gates (with a single canonical NaN representation
-so structural equality matches bit equality across arrays, datatypes and uninterpreted
-functions), while conversions with mathematical reals stay exact through linear binary
-exponentiation and neighbor-interval inequalities.
+neither `x` nor `k` receives an invented bound.
 
 **Arrays and functions are reduced to the terms that occur.** A function symbol without a
 definition may be any function, as long as equal arguments give equal results. Only

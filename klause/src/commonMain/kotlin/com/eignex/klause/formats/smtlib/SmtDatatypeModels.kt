@@ -7,7 +7,6 @@ import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.div
-import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.parseBigInt
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.rem
@@ -213,17 +212,6 @@ internal class SmtDatatypeCardinalities(private val registry: SmtDatatypes, limi
                     SmtSort.Int, SmtSort.Real -> cache[current] = null
                     is SmtSort.BitVector -> cache[current] = power(parseBigInt("2"),
                         parseBigInt(current.width.toString()))
-                    is SmtSort.FloatingPoint -> {
-                        val two = parseBigInt("2")
-                        val twoEb = power(two, parseBigInt(current.exponentBits.toString()))
-                        cache[current] = if (limit != null && twoEb >= limit) {
-                            limit
-                        } else {
-                            val twoSb = power(two, parseBigInt(current.significandBits.toString()))
-                            cap(multiply(twoEb - BIG_ONE, twoSb) + parseBigInt("3"))
-                        }
-                    }
-                    SmtSort.RoundingMode -> cache[current] = cap(parseBigInt("5"))
                     is SmtSort.Array -> {
                         pending.addLast(current to true)
                         pending.addLast(current.index to false)
@@ -462,38 +450,6 @@ private class SmtDatatypeTermGenerator(private val registry: SmtDatatypes, priva
                         }
                         cache[key] = result
                     }
-                    is SmtSort.FloatingPoint -> {
-                        val result = ArrayList<SmtValue>()
-                        val totalWidth = current.exponentBits + current.significandBits
-                        var bits = "0".repeat(totalWidth)
-                        val expAllOne = "1".repeat(current.exponentBits)
-                        val sigZero = "0".repeat(current.significandBits - 1)
-                        var nanAdded = false
-                        while (result.size < limit) {
-                            values.checkpoint()
-                            val sign = bits[0] == '1'
-                            val exp = bits.substring(1, 1 + current.exponentBits)
-                            val sig = bits.substring(1 + current.exponentBits)
-                            if (exp == expAllOne && sig != sigZero) {
-                                if (!nanAdded) {
-                                    nanAdded = true
-                                    result += SmtValue.FloatingPoint(
-                                        false,
-                                        expAllOne,
-                                        "1" + "0".repeat(current.significandBits - 2),
-                                    )
-                                }
-                            } else {
-                                result += SmtValue.FloatingPoint(sign, exp, sig)
-                            }
-                            val lastZero = bits.lastIndexOf('0')
-                            if (lastZero < 0) break
-                            bits = bits.take(lastZero) + '1' + "0".repeat(bits.length - lastZero - 1)
-                        }
-                        cache[key] = result
-                    }
-                    SmtSort.RoundingMode -> cache[key] = listOf("RNE", "RNA", "RTP", "RTN", "RTZ")
-                        .take(limit).map { SmtValue.RoundingMode(it) }
                     is SmtSort.Array -> {
                         pending.addLast(key to true)
                         pending.addLast((current.index to level) to false)

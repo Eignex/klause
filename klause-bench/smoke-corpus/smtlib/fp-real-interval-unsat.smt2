@@ -1,5 +1,0 @@
-(set-logic QF_FPLRA)
-(declare-const r Real)
-(assert (> r 1.625))
-(assert (= ((_ to_fp 2 3) RNE r) ((_ to_fp 2 3) RNE 1.5)))
-(check-sat)

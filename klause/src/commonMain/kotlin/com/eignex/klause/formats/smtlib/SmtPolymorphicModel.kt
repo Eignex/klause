@@ -171,12 +171,6 @@ internal fun smtPolymorphicPoint(sort: SmtSort, second: Boolean, values: SmtMode
             SmtSort.Int -> SmtValue.Integer(if (second) "1" else "0")
             SmtSort.Real -> SmtValue.Real(if (second) "1.0" else "0.0")
             is SmtSort.BitVector -> SmtValue.BitVector("0".repeat(leaf.width - 1) + if (second) "1" else "0")
-            is SmtSort.FloatingPoint -> SmtValue.FloatingPoint(
-                second,
-                "0".repeat(leaf.exponentBits),
-                "0".repeat(leaf.significandBits - 1),
-            )
-            SmtSort.RoundingMode -> SmtValue.RoundingMode(if (second) "RNA" else "RNE")
             is SmtSort.Uninterpreted -> {
                 val identity = buildString {
                     append("@klause.poly.point.")

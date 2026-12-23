@@ -1187,40 +1187,6 @@ abstract fun interface com.eignex.klause.formats.smtlib/SmtReconstruction { // c
         final fun toString(): kotlin/String // com.eignex.klause.formats.smtlib/SmtReconstruction.Bits.toString|toString(){}[0]
     }
 
-    final class FloatingPoint : com.eignex.klause.formats.smtlib/SmtReconstruction { // com.eignex.klause.formats.smtlib/SmtReconstruction.FloatingPoint|null[0]
-        constructor <init>(kotlin/Int, kotlin/Int, kotlin.collections/List<kotlin/String>) // com.eignex.klause.formats.smtlib/SmtReconstruction.FloatingPoint.<init>|<init>(kotlin.Int;kotlin.Int;kotlin.collections.List<kotlin.String>){}[0]
-
-        final val exponentBits // com.eignex.klause.formats.smtlib/SmtReconstruction.FloatingPoint.exponentBits|{}exponentBits[0]
-            final fun <get-exponentBits>(): kotlin/Int // com.eignex.klause.formats.smtlib/SmtReconstruction.FloatingPoint.exponentBits.<get-exponentBits>|<get-exponentBits>(){}[0]
-        final val names // com.eignex.klause.formats.smtlib/SmtReconstruction.FloatingPoint.names|{}names[0]
-            final fun <get-names>(): kotlin.collections/List<kotlin/String> // com.eignex.klause.formats.smtlib/SmtReconstruction.FloatingPoint.names.<get-names>|<get-names>(){}[0]
-        final val significandBits // com.eignex.klause.formats.smtlib/SmtReconstruction.FloatingPoint.significandBits|{}significandBits[0]
-            final fun <get-significandBits>(): kotlin/Int // com.eignex.klause.formats.smtlib/SmtReconstruction.FloatingPoint.significandBits.<get-significandBits>|<get-significandBits>(){}[0]
-
-        final fun component1(): kotlin/Int // com.eignex.klause.formats.smtlib/SmtReconstruction.FloatingPoint.component1|component1(){}[0]
-        final fun component2(): kotlin/Int // com.eignex.klause.formats.smtlib/SmtReconstruction.FloatingPoint.component2|component2(){}[0]
-        final fun component3(): kotlin.collections/List<kotlin/String> // com.eignex.klause.formats.smtlib/SmtReconstruction.FloatingPoint.component3|component3(){}[0]
-        final fun copy(kotlin/Int = ..., kotlin/Int = ..., kotlin.collections/List<kotlin/String> = ...): com.eignex.klause.formats.smtlib/SmtReconstruction.FloatingPoint // com.eignex.klause.formats.smtlib/SmtReconstruction.FloatingPoint.copy|copy(kotlin.Int;kotlin.Int;kotlin.collections.List<kotlin.String>){}[0]
-        final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.formats.smtlib/SmtReconstruction.FloatingPoint.equals|equals(kotlin.Any?){}[0]
-        final fun hashCode(): kotlin/Int // com.eignex.klause.formats.smtlib/SmtReconstruction.FloatingPoint.hashCode|hashCode(){}[0]
-        final fun reconstruct(com.eignex.klause.formats.smtlib/SmtModelValues): com.eignex.klause.formats.smtlib/SmtValue // com.eignex.klause.formats.smtlib/SmtReconstruction.FloatingPoint.reconstruct|reconstruct(com.eignex.klause.formats.smtlib.SmtModelValues){}[0]
-        final fun toString(): kotlin/String // com.eignex.klause.formats.smtlib/SmtReconstruction.FloatingPoint.toString|toString(){}[0]
-    }
-
-    final class RoundingMode : com.eignex.klause.formats.smtlib/SmtReconstruction { // com.eignex.klause.formats.smtlib/SmtReconstruction.RoundingMode|null[0]
-        constructor <init>(kotlin.collections/List<kotlin/String>) // com.eignex.klause.formats.smtlib/SmtReconstruction.RoundingMode.<init>|<init>(kotlin.collections.List<kotlin.String>){}[0]
-
-        final val names // com.eignex.klause.formats.smtlib/SmtReconstruction.RoundingMode.names|{}names[0]
-            final fun <get-names>(): kotlin.collections/List<kotlin/String> // com.eignex.klause.formats.smtlib/SmtReconstruction.RoundingMode.names.<get-names>|<get-names>(){}[0]
-
-        final fun component1(): kotlin.collections/List<kotlin/String> // com.eignex.klause.formats.smtlib/SmtReconstruction.RoundingMode.component1|component1(){}[0]
-        final fun copy(kotlin.collections/List<kotlin/String> = ...): com.eignex.klause.formats.smtlib/SmtReconstruction.RoundingMode // com.eignex.klause.formats.smtlib/SmtReconstruction.RoundingMode.copy|copy(kotlin.collections.List<kotlin.String>){}[0]
-        final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.formats.smtlib/SmtReconstruction.RoundingMode.equals|equals(kotlin.Any?){}[0]
-        final fun hashCode(): kotlin/Int // com.eignex.klause.formats.smtlib/SmtReconstruction.RoundingMode.hashCode|hashCode(){}[0]
-        final fun reconstruct(com.eignex.klause.formats.smtlib/SmtModelValues): com.eignex.klause.formats.smtlib/SmtValue // com.eignex.klause.formats.smtlib/SmtReconstruction.RoundingMode.reconstruct|reconstruct(com.eignex.klause.formats.smtlib.SmtModelValues){}[0]
-        final fun toString(): kotlin/String // com.eignex.klause.formats.smtlib/SmtReconstruction.RoundingMode.toString|toString(){}[0]
-    }
-
     final class Scalar : com.eignex.klause.formats.smtlib/SmtReconstruction { // com.eignex.klause.formats.smtlib/SmtReconstruction.Scalar|null[0]
         constructor <init>(kotlin/String, com.eignex.klause.formats.smtlib/SmtSort) // com.eignex.klause.formats.smtlib/SmtReconstruction.Scalar.<init>|<init>(kotlin.String;com.eignex.klause.formats.smtlib.SmtSort){}[0]
 
@@ -2999,22 +2965,6 @@ sealed interface com.eignex.klause.formats.smtlib/SmtSort { // com.eignex.klause
         final fun toString(): kotlin/String // com.eignex.klause.formats.smtlib/SmtSort.BitVector.toString|toString(){}[0]
     }
 
-    final class FloatingPoint : com.eignex.klause.formats.smtlib/SmtSort { // com.eignex.klause.formats.smtlib/SmtSort.FloatingPoint|null[0]
-        constructor <init>(kotlin/Int, kotlin/Int) // com.eignex.klause.formats.smtlib/SmtSort.FloatingPoint.<init>|<init>(kotlin.Int;kotlin.Int){}[0]
-
-        final val exponentBits // com.eignex.klause.formats.smtlib/SmtSort.FloatingPoint.exponentBits|{}exponentBits[0]
-            final fun <get-exponentBits>(): kotlin/Int // com.eignex.klause.formats.smtlib/SmtSort.FloatingPoint.exponentBits.<get-exponentBits>|<get-exponentBits>(){}[0]
-        final val significandBits // com.eignex.klause.formats.smtlib/SmtSort.FloatingPoint.significandBits|{}significandBits[0]
-            final fun <get-significandBits>(): kotlin/Int // com.eignex.klause.formats.smtlib/SmtSort.FloatingPoint.significandBits.<get-significandBits>|<get-significandBits>(){}[0]
-
-        final fun component1(): kotlin/Int // com.eignex.klause.formats.smtlib/SmtSort.FloatingPoint.component1|component1(){}[0]
-        final fun component2(): kotlin/Int // com.eignex.klause.formats.smtlib/SmtSort.FloatingPoint.component2|component2(){}[0]
-        final fun copy(kotlin/Int = ..., kotlin/Int = ...): com.eignex.klause.formats.smtlib/SmtSort.FloatingPoint // com.eignex.klause.formats.smtlib/SmtSort.FloatingPoint.copy|copy(kotlin.Int;kotlin.Int){}[0]
-        final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.formats.smtlib/SmtSort.FloatingPoint.equals|equals(kotlin.Any?){}[0]
-        final fun hashCode(): kotlin/Int // com.eignex.klause.formats.smtlib/SmtSort.FloatingPoint.hashCode|hashCode(){}[0]
-        final fun toString(): kotlin/String // com.eignex.klause.formats.smtlib/SmtSort.FloatingPoint.toString|toString(){}[0]
-    }
-
     final class Uninterpreted : com.eignex.klause.formats.smtlib/SmtSort { // com.eignex.klause.formats.smtlib/SmtSort.Uninterpreted|null[0]
         constructor <init>(kotlin/String, kotlin.collections/List<com.eignex.klause.formats.smtlib/SmtSort> = ...) // com.eignex.klause.formats.smtlib/SmtSort.Uninterpreted.<init>|<init>(kotlin.String;kotlin.collections.List<com.eignex.klause.formats.smtlib.SmtSort>){}[0]
 
@@ -3047,12 +2997,6 @@ sealed interface com.eignex.klause.formats.smtlib/SmtSort { // com.eignex.klause
         final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.formats.smtlib/SmtSort.Real.equals|equals(kotlin.Any?){}[0]
         final fun hashCode(): kotlin/Int // com.eignex.klause.formats.smtlib/SmtSort.Real.hashCode|hashCode(){}[0]
         final fun toString(): kotlin/String // com.eignex.klause.formats.smtlib/SmtSort.Real.toString|toString(){}[0]
-    }
-
-    final object RoundingMode : com.eignex.klause.formats.smtlib/SmtSort { // com.eignex.klause.formats.smtlib/SmtSort.RoundingMode|null[0]
-        final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.formats.smtlib/SmtSort.RoundingMode.equals|equals(kotlin.Any?){}[0]
-        final fun hashCode(): kotlin/Int // com.eignex.klause.formats.smtlib/SmtSort.RoundingMode.hashCode|hashCode(){}[0]
-        final fun toString(): kotlin/String // com.eignex.klause.formats.smtlib/SmtSort.RoundingMode.toString|toString(){}[0]
     }
 }
 
@@ -3121,25 +3065,6 @@ sealed interface com.eignex.klause.formats.smtlib/SmtValue { // com.eignex.klaus
         final fun toString(): kotlin/String // com.eignex.klause.formats.smtlib/SmtValue.Boolean.toString|toString(){}[0]
     }
 
-    final class FloatingPoint : com.eignex.klause.formats.smtlib/SmtValue { // com.eignex.klause.formats.smtlib/SmtValue.FloatingPoint|null[0]
-        constructor <init>(kotlin/Boolean, kotlin/String, kotlin/String) // com.eignex.klause.formats.smtlib/SmtValue.FloatingPoint.<init>|<init>(kotlin.Boolean;kotlin.String;kotlin.String){}[0]
-
-        final val exponentBits // com.eignex.klause.formats.smtlib/SmtValue.FloatingPoint.exponentBits|{}exponentBits[0]
-            final fun <get-exponentBits>(): kotlin/String // com.eignex.klause.formats.smtlib/SmtValue.FloatingPoint.exponentBits.<get-exponentBits>|<get-exponentBits>(){}[0]
-        final val sign // com.eignex.klause.formats.smtlib/SmtValue.FloatingPoint.sign|{}sign[0]
-            final fun <get-sign>(): kotlin/Boolean // com.eignex.klause.formats.smtlib/SmtValue.FloatingPoint.sign.<get-sign>|<get-sign>(){}[0]
-        final val significandBits // com.eignex.klause.formats.smtlib/SmtValue.FloatingPoint.significandBits|{}significandBits[0]
-            final fun <get-significandBits>(): kotlin/String // com.eignex.klause.formats.smtlib/SmtValue.FloatingPoint.significandBits.<get-significandBits>|<get-significandBits>(){}[0]
-
-        final fun component1(): kotlin/Boolean // com.eignex.klause.formats.smtlib/SmtValue.FloatingPoint.component1|component1(){}[0]
-        final fun component2(): kotlin/String // com.eignex.klause.formats.smtlib/SmtValue.FloatingPoint.component2|component2(){}[0]
-        final fun component3(): kotlin/String // com.eignex.klause.formats.smtlib/SmtValue.FloatingPoint.component3|component3(){}[0]
-        final fun copy(kotlin/Boolean = ..., kotlin/String = ..., kotlin/String = ...): com.eignex.klause.formats.smtlib/SmtValue.FloatingPoint // com.eignex.klause.formats.smtlib/SmtValue.FloatingPoint.copy|copy(kotlin.Boolean;kotlin.String;kotlin.String){}[0]
-        final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.formats.smtlib/SmtValue.FloatingPoint.equals|equals(kotlin.Any?){}[0]
-        final fun hashCode(): kotlin/Int // com.eignex.klause.formats.smtlib/SmtValue.FloatingPoint.hashCode|hashCode(){}[0]
-        final fun toString(): kotlin/String // com.eignex.klause.formats.smtlib/SmtValue.FloatingPoint.toString|toString(){}[0]
-    }
-
     final class Function : com.eignex.klause.formats.smtlib/SmtValue { // com.eignex.klause.formats.smtlib/SmtValue.Function|null[0]
         constructor <init>(kotlin.collections/List<com.eignex.klause.formats.smtlib/SmtSort>, kotlin.collections/List<kotlin/Pair<kotlin.collections/List<com.eignex.klause.formats.smtlib/SmtValue>, com.eignex.klause.formats.smtlib/SmtValue>>, com.eignex.klause.formats.smtlib/SmtValue) // com.eignex.klause.formats.smtlib/SmtValue.Function.<init>|<init>(kotlin.collections.List<com.eignex.klause.formats.smtlib.SmtSort>;kotlin.collections.List<kotlin.Pair<kotlin.collections.List<com.eignex.klause.formats.smtlib.SmtValue>,com.eignex.klause.formats.smtlib.SmtValue>>;com.eignex.klause.formats.smtlib.SmtValue){}[0]
 
@@ -3183,19 +3108,6 @@ sealed interface com.eignex.klause.formats.smtlib/SmtValue { // com.eignex.klaus
         final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.formats.smtlib/SmtValue.Real.equals|equals(kotlin.Any?){}[0]
         final fun hashCode(): kotlin/Int // com.eignex.klause.formats.smtlib/SmtValue.Real.hashCode|hashCode(){}[0]
         final fun toString(): kotlin/String // com.eignex.klause.formats.smtlib/SmtValue.Real.toString|toString(){}[0]
-    }
-
-    final class RoundingMode : com.eignex.klause.formats.smtlib/SmtValue { // com.eignex.klause.formats.smtlib/SmtValue.RoundingMode|null[0]
-        constructor <init>(kotlin/String) // com.eignex.klause.formats.smtlib/SmtValue.RoundingMode.<init>|<init>(kotlin.String){}[0]
-
-        final val mode // com.eignex.klause.formats.smtlib/SmtValue.RoundingMode.mode|{}mode[0]
-            final fun <get-mode>(): kotlin/String // com.eignex.klause.formats.smtlib/SmtValue.RoundingMode.mode.<get-mode>|<get-mode>(){}[0]
-
-        final fun component1(): kotlin/String // com.eignex.klause.formats.smtlib/SmtValue.RoundingMode.component1|component1(){}[0]
-        final fun copy(kotlin/String = ...): com.eignex.klause.formats.smtlib/SmtValue.RoundingMode // com.eignex.klause.formats.smtlib/SmtValue.RoundingMode.copy|copy(kotlin.String){}[0]
-        final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.formats.smtlib/SmtValue.RoundingMode.equals|equals(kotlin.Any?){}[0]
-        final fun hashCode(): kotlin/Int // com.eignex.klause.formats.smtlib/SmtValue.RoundingMode.hashCode|hashCode(){}[0]
-        final fun toString(): kotlin/String // com.eignex.klause.formats.smtlib/SmtValue.RoundingMode.toString|toString(){}[0]
     }
 
     final class Uninterpreted : com.eignex.klause.formats.smtlib/SmtValue { // com.eignex.klause.formats.smtlib/SmtValue.Uninterpreted|null[0]

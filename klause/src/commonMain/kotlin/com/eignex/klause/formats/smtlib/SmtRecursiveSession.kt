@@ -125,13 +125,6 @@ internal fun solveSmtRecursiveCommands(
                 SmtSort.Int -> SExpr.Atom("0")
                 SmtSort.Real -> SExpr.Atom("0.0")
                 is SmtSort.BitVector -> recList("_", SExpr.Atom("bv0"), SExpr.Atom(type.width.toString()))
-                is SmtSort.FloatingPoint -> recList(
-                    "_",
-                    SExpr.Atom("+zero"),
-                    SExpr.Atom(type.exponentBits.toString()),
-                    SExpr.Atom(type.significandBits.toString()),
-                )
-                SmtSort.RoundingMode -> SExpr.Atom("RNE")
                 else -> sourceScope.datatypes.instance(type)?.constructors?.firstOrNull { it.fields.isEmpty() }
                     ?.let { recList("as", SExpr.Atom(it.name), sort) }
                     ?.takeIf { sourceScope.termSort(it) == type }
