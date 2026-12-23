@@ -23,7 +23,6 @@ internal class InverseInvariant(
     private val selfInverse: Boolean = fOffset == gOffset && f.contentEquals(g)
 
     private fun fValueToGIndex(j: Long): Long = j - gOffset
-    private fun gValueToFIndex(i: Long): Long = i - fOffset
 
     override fun initialize(state: LocalSearchState, factorId: Int) {
         state.refPayload[factorId] = InverseState(countBrokenPairs(state))
@@ -238,54 +237,28 @@ internal class InverseInvariant(
         return true
     }
 
-    private fun countBrokenPairs(state: LocalSearchState): Int {
-        var bad = 0
-        for (i in f.indices) {
-            val j = state.assignment.intValue(f[i])
-            val gIdx = fValueToGIndex(j)
-            if (gIdx !in g.indices) {
-                bad++
-                continue
-            }
-            val gVal = state.assignment.intValue(g[gIdx.toInt()])
-            if (gVal != i.toLong() + fOffset) bad++
-        }
-        for (i in g.indices) {
-            val j = state.assignment.intValue(g[i])
-            val fIdx = gValueToFIndex(j)
-            if (fIdx !in f.indices) {
-                bad++
-                continue
-            }
-            val fVal = state.assignment.intValue(f[fIdx.toInt()])
-            if (fVal != i.toLong() + gOffset) bad++
-        }
-        return bad
-    }
+    private fun countBrokenPairs(state: LocalSearchState): Int = simulateViolations(state, intVar = -1, newValue = 0L)
 
-    private fun simulateViolations(state: LocalSearchState, intVar: Int, newValue: Long): Int {
+    private fun simulateViolations(state: LocalSearchState, intVar: Int, newValue: Long): Int =
+        brokenPairs(state, f, g, fOffset, gOffset, intVar, newValue) +
+            brokenPairs(state, g, f, gOffset, fOffset, intVar, newValue)
+
+    // The entries of `from` that `to` does not map back, with `intVar` read as `newValue`.
+    private fun brokenPairs(
+        state: LocalSearchState, from: IntArray, to: IntArray, fromOffset: Int, toOffset: Int,
+        intVar: Int, newValue: Long,
+    ): Int {
         var bad = 0
-        for (i in f.indices) {
-            val j = if (f[i] == intVar) newValue else state.assignment.intValue(f[i])
-            val gIdx = fValueToGIndex(j)
-            if (gIdx !in g.indices) {
+        for (i in from.indices) {
+            val j = if (from[i] == intVar) newValue else state.assignment.intValue(from[i])
+            val target = j - toOffset
+            if (target !in to.indices) {
                 bad++
                 continue
             }
-            val gv = g[gIdx.toInt()]
-            val gVal = if (gv == intVar) newValue else state.assignment.intValue(gv)
-            if (gVal != i.toLong() + fOffset) bad++
-        }
-        for (i in g.indices) {
-            val j = if (g[i] == intVar) newValue else state.assignment.intValue(g[i])
-            val fIdx = gValueToFIndex(j)
-            if (fIdx !in f.indices) {
-                bad++
-                continue
-            }
-            val fv = f[fIdx.toInt()]
-            val fVal = if (fv == intVar) newValue else state.assignment.intValue(fv)
-            if (fVal != i.toLong() + gOffset) bad++
+            val back = to[target.toInt()]
+            val backValue = if (back == intVar) newValue else state.assignment.intValue(back)
+            if (backValue != i.toLong() + fromOffset) bad++
         }
         return bad
     }
