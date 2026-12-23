@@ -22,7 +22,7 @@ data class LpPhaseStats(
         work + other.work,
         pivots + other.pivots,
         steps + other.steps,
-        (outcomes.keys + other.outcomes.keys).associateWith { (outcomes[it] ?: 0L) + (other.outcomes[it] ?: 0L) },
+        mergeCounts(outcomes, other.outcomes),
     )
 }
 

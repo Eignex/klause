@@ -15,8 +15,8 @@ data class SchedulingStats(
 ) {
     /** Combine two workers' scheduling prune counts (additive). */
     fun mergedWith(o: SchedulingStats): SchedulingStats = SchedulingStats(
-        lagrangianPruned = SumResult(lagrangianPruned.sum + o.lagrangianPruned.sum),
-        energeticPruned = SumResult(energeticPruned.sum + o.energeticPruned.sum),
+        lagrangianPruned = lagrangianPruned + o.lagrangianPruned,
+        energeticPruned = energeticPruned + o.energeticPruned,
     )
 }
 
