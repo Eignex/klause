@@ -547,57 +547,34 @@ internal class TablePropagator(
             state.checkFiniteWork()
             scratch.resetColumn(col, state.intDomains[xs[col]])
         }
-        var numValid = s.numValid
-        var i = 0
-        while (i < numValid) {
-            state.checkFiniteWork()
-            val row = s.validTuples[i]
-            val feasible = if (delta) {
-                requireNotNull(s.live)[row ushr 6] and (1L shl (row and 63)) != 0L
-            } else {
-                rowFeasible(state, row)
-            }
-            if (!feasible) {
-                if (!delta) s.rejectRow(row)
-                val last = numValid - 1
-                if (i != last) {
-                    s.validTuples[i] = s.validTuples[last]
-                    s.validTuples[last] = row
+        val anyValid = sweepRows(state, s, delta) { row ->
+            for (col in 0 until arity) {
+                state.checkFiniteWork()
+                if (fullySupported[col]) continue
+                val lo = cellLo(row, col)
+                val hiC = cellHi(row, col)
+                if (lo <= domLo[col] && hiC >= domHi[col]) {
+                    fullySupported[col] = true
+                    continue
                 }
-                numValid = last
-            } else {
-                for (col in 0 until arity) {
-                    state.checkFiniteWork()
-                    if (fullySupported[col]) continue
-                    val lo = cellLo(row, col)
-                    val hiC = cellHi(row, col)
-                    if (lo <= domLo[col] && hiC >= domHi[col]) {
-                        fullySupported[col] = true
-                        continue
+                // Bits over non-domain offsets are harmless: the prune consults only in-domain positions.
+                val bits = requireNotNull(supportBits[col])
+                val first = (maxOf(lo, domLo[col]) - domLo[col]).toInt()
+                val last = (minOf(hiC, domHi[col]) - domLo[col]).toInt()
+                if (first == last) {
+                    val word = first ushr 6
+                    val mask = 1L shl (first and 63)
+                    if (bits[word] and mask == 0L) {
+                        bits[word] = bits[word] or mask
+                        // Ground cells contribute only live values; the count includes sparse domains.
+                        if (hi == null && --remainingSupports[col] == 0) fullySupported[col] = true
                     }
-                    // Bits over non-domain offsets are harmless: the prune consults only in-domain positions.
-                    val bits = requireNotNull(supportBits[col])
-                    val first = (maxOf(lo, domLo[col]) - domLo[col]).toInt()
-                    val last = (minOf(hiC, domHi[col]) - domLo[col]).toInt()
-                    if (first == last) {
-                        val word = first ushr 6
-                        val mask = 1L shl (first and 63)
-                        if (bits[word] and mask == 0L) {
-                            bits[word] = bits[word] or mask
-                            // Ground cells contribute only live values; the count includes sparse domains.
-                            if (hi == null && --remainingSupports[col] == 0) fullySupported[col] = true
-                        }
-                    } else {
-                        setSupportRange(state, bits, first, last)
-                    }
+                } else {
+                    setSupportRange(state, bits, first, last)
                 }
-                i++
             }
         }
-        // The sparse-set permutation restores every removed row when the prefix size is undone.
-        s.numValid = numValid
-        if (!delta) s.rebuildLive()
-        if (numValid == 0) return false
+        if (!anyValid) return false
         if ((0 until arity).all { fullySupported[it] }) return true
         val coarse by lazy(LazyThreadSafetyMode.NONE) { collectHoleAndBoundAntecedents(state, xs) }
         for (col in 0 until arity) {
@@ -624,16 +601,7 @@ internal class TablePropagator(
             }
             val minSup = domLo[col] + firstSet
             val maxSup = domLo[col] + lastSet
-            if (minSup > state.intDomains[xs[col]].min &&
-                !state.tightenIntMin(xs[col], minSup, deductionReason(state, col, LOWER, minSup, ant) { coarse })
-            ) {
-                return false
-            }
-            if (maxSup < state.intDomains[xs[col]].max &&
-                !state.tightenIntMax(xs[col], maxSup, deductionReason(state, col, UPPER, maxSup, ant) { coarse })
-            ) {
-                return false
-            }
+            if (!tightenToSupport(state, col, minSup, maxSup, ant) { coarse }) return false
             val d = state.intDomains[xs[col]]
             val colLo = domLo[col]
             val colHi = domHi[col]
@@ -654,13 +622,13 @@ internal class TablePropagator(
         return true
     }
 
-    // Value-keyed supports for columns outside Int range or too wide for a bitset.
-    private fun propagateWide(state: PropagationState, s: TableStr2State): Boolean {
-        val delta = s.beginSweep()
-        val supported = Array(arity) { LongHashSet(numTuples) }
-        val minSup = LongArray(arity) { Long.MAX_VALUE }
-        val maxSup = LongArray(arity) { Long.MIN_VALUE }
-        val fullySupported = BooleanArray(arity)
+    // Visits every live row and swaps the others out of the valid prefix. False when no row is left.
+    private inline fun sweepRows(
+        state: PropagationState,
+        s: TableStr2State,
+        delta: Boolean,
+        visit: (row: Int) -> Unit,
+    ): Boolean {
         var numValid = s.numValid
         var i = 0
         while (i < numValid) {
@@ -671,66 +639,80 @@ internal class TablePropagator(
             } else {
                 rowFeasible(state, row)
             }
-            if (!feasible) {
-                if (!delta) s.rejectRow(row)
-                val last = numValid - 1
-                if (i != last) {
-                    s.validTuples[i] = s.validTuples[last]
-                    s.validTuples[last] = row
-                }
-                numValid = last
-            } else {
-                for (col in 0 until arity) {
-                    state.checkFiniteWork()
-                    val d = state.intDomains[xs[col]]
-                    val lo = cellLo(row, col)
-                    val hiC = cellHi(row, col)
-                    if (lo <= d.min && hiC >= d.max) {
-                        fullySupported[col] = true
-                        continue
-                    }
-                    var v = maxOf(lo, d.min)
-                    val vEnd = minOf(hiC, d.max)
-                    while (v <= vEnd) {
-                        state.checkFiniteWork()
-                        supported[col].add(v)
-                        if (v < minSup[col]) minSup[col] = v
-                        if (v > maxSup[col]) maxSup[col] = v
-                        if (v == vEnd) break
-                        v++
-                    }
-                }
+            if (feasible) {
+                visit(row)
                 i++
+                continue
             }
+            if (!delta) s.rejectRow(row)
+            val last = numValid - 1
+            if (i != last) {
+                s.validTuples[i] = s.validTuples[last]
+                s.validTuples[last] = row
+            }
+            numValid = last
         }
         // The sparse-set permutation restores every removed row when the prefix size is undone.
         s.numValid = numValid
         if (!delta) s.rebuildLive()
-        if (numValid == 0) return false
+        return numValid > 0
+    }
+
+    private inline fun tightenToSupport(
+        state: PropagationState,
+        col: Int,
+        minSup: Long,
+        maxSup: Long,
+        intervalReason: IntArray?,
+        coarse: () -> IntArray?,
+    ): Boolean {
+        val v = xs[col]
+        if (minSup > state.intDomains[v].min &&
+            !state.tightenIntMin(v, minSup, deductionReason(state, col, LOWER, minSup, intervalReason, coarse))
+        ) {
+            return false
+        }
+        return maxSup >= state.intDomains[v].max ||
+            state.tightenIntMax(v, maxSup, deductionReason(state, col, UPPER, maxSup, intervalReason, coarse))
+    }
+
+    // Value-keyed supports for columns outside Int range or too wide for a bitset.
+    private fun propagateWide(state: PropagationState, s: TableStr2State): Boolean {
+        val delta = s.beginSweep()
+        val supported = Array(arity) { LongHashSet(numTuples) }
+        val minSup = LongArray(arity) { Long.MAX_VALUE }
+        val maxSup = LongArray(arity) { Long.MIN_VALUE }
+        val fullySupported = BooleanArray(arity)
+        val anyValid = sweepRows(state, s, delta) { row ->
+            for (col in 0 until arity) {
+                state.checkFiniteWork()
+                val d = state.intDomains[xs[col]]
+                val lo = cellLo(row, col)
+                val hiC = cellHi(row, col)
+                if (lo <= d.min && hiC >= d.max) {
+                    fullySupported[col] = true
+                    continue
+                }
+                var v = maxOf(lo, d.min)
+                val vEnd = minOf(hiC, d.max)
+                while (v <= vEnd) {
+                    state.checkFiniteWork()
+                    supported[col].add(v)
+                    if (v < minSup[col]) minSup[col] = v
+                    if (v > maxSup[col]) maxSup[col] = v
+                    if (v == vEnd) break
+                    v++
+                }
+            }
+        }
+        if (!anyValid) return false
         val coarse by lazy(LazyThreadSafetyMode.NONE) { collectHoleAndBoundAntecedents(state, xs) }
         for (col in 0 until arity) {
             state.checkFiniteWork()
             if (fullySupported[col]) continue
             val ant = if (hi == null) null else columnReason(state, col) { coarse }
-            // numValid > 0 leaves every column at least one supported value.
-            if (minSup[col] > state.intDomains[xs[col]].min &&
-                !state.tightenIntMin(
-                    xs[col],
-                    minSup[col],
-                    deductionReason(state, col, LOWER, minSup[col], ant) { coarse },
-                )
-            ) {
-                return false
-            }
-            if (maxSup[col] < state.intDomains[xs[col]].max &&
-                !state.tightenIntMax(
-                    xs[col],
-                    maxSup[col],
-                    deductionReason(state, col, UPPER, maxSup[col], ant) { coarse },
-                )
-            ) {
-                return false
-            }
+            // A valid row leaves every column at least one supported value.
+            if (!tightenToSupport(state, col, minSup[col], maxSup[col], ant) { coarse }) return false
             val sup = supported[col]
             // Skipping a column too large to walk is sound: removal runs once it narrows, and leaves are singletons.
             if (state.intDomains[xs[col]].spanOrNull(DEFAULT_DOMAIN_WALK_CAP) != null) {

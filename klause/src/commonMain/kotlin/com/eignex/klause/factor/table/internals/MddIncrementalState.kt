@@ -163,7 +163,15 @@ internal class MddIncrementalState(
     }
 
     // bwd(i) = { src ∈ fwd(i) : (src,[lo,hi],dst) ∈ layer i, dst ∈ bwd(i+1), [lo,hi] ∩ domain(seq(i)) ≠ ∅ }
-    private fun recomputeBackward(state: PropagationState, i: Int, scratch: LongArray): Boolean {
+    // Records into `survives`, when given, the symbols that keep position `i` alive, which are exactly the edges
+    // this scan keeps, so the diagram needs no third scan for pruning. `survives` is indexed by `sym - minSym`, so
+    // it can seed the shared root snapshot, and must be pre-zeroed.
+    private fun recomputeBackward(
+        state: PropagationState,
+        i: Int,
+        scratch: LongArray,
+        survives: LongArray? = null,
+    ): Boolean {
         scratch.fill(0L)
         val d = state.intDomains[seq[i]]
         val numI = numStatesPerLayer[i]
@@ -181,46 +189,12 @@ internal class MddIncrementalState(
                 val hi = symsHi?.get(k) ?: lo
                 if (src in 0 until numI && testBit(fwd, i, src) && edgeMatches(d, lo, hi)) {
                     scratch[src ushr 6] = scratch[src ushr 6] or (1L shl (src and 63))
+                    if (survives != null) setBitRange(survives, (lo - minSym).toInt(), (hi - minSym).toInt())
                 }
                 k++
             }
         }
         return writeLayer(bwd, i, scratch)
-    }
-
-    // Also records into `survives` the symbols that keep position `i` alive, which are exactly the edges this scan
-    // keeps, so the diagram needs no third scan for pruning. `survives` is indexed by `sym - minSym`, so it can
-    // seed the shared root snapshot, and must be pre-zeroed.
-    private fun recomputeBackwardCollecting(state: PropagationState, i: Int, scratch: LongArray, survives: LongArray) {
-        scratch.fill(0L)
-        val d = state.intDomains[seq[i]]
-        val numI = numStatesPerLayer[i]
-        val head = bwdHead[i]
-        val srcs = bwdSrc[i]
-        val syms = bwdSym[i]
-        val symsHi = bwdSymHi?.get(i)
-        forEachState(bwd, i + 1, numStatesPerLayer[i + 1]) { dst ->
-            var k = head[dst]
-            val e = head[dst + 1]
-            while (k < e) {
-                owner.checkFiniteWork()
-                val src = srcs[k]
-                val lo = syms[k]
-                val hi = symsHi?.get(k) ?: lo
-                if (src in 0 until numI && testBit(fwd, i, src) && edgeMatches(d, lo, hi)) {
-                    scratch[src ushr 6] = scratch[src ushr 6] or (1L shl (src and 63))
-                    val first = (lo - minSym).toInt()
-                    val last = (hi - minSym).toInt()
-                    if (first == last) {
-                        survives[first ushr 6] = survives[first ushr 6] or (1L shl (first and 63))
-                    } else {
-                        setBitRange(survives, first, last)
-                    }
-                }
-                k++
-            }
-        }
-        writeLayer(bwd, i, scratch)
     }
 
     // Full alphabets make reachability purely structural, so it can be shared through the root snapshot.
@@ -677,7 +651,7 @@ internal class MddIncrementalState(
         if (denseAlphabet) {
             // Apply exclusions after the fused backward sweep so every layer reads the pre-prune domains.
             val survivors = Array(n) { LongArray(symWords.coerceAtLeast(1)) }
-            for (i in n - 1 downTo 0) recomputeBackwardCollecting(state, i, scratch, survivors[i])
+            for (i in n - 1 downTo 0) recomputeBackward(state, i, scratch, survivors[i])
             valid.set(1)
             snapshotOnly.set(0)
             if (snapshot) {

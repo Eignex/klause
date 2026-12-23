@@ -32,7 +32,7 @@ internal fun Lowering.assertMddNative(
     accepting: List<Int>,
     recordStride: Int,
     costRef: IntColumn? = null,
-): Boolean {
+) {
     val lifted = seqExpr.map { lift(it) }
     if (lifted.all { it is IntColumn }) {
         val seqIds = IntArray(lifted.size) { (lifted[it] as IntColumn).id }
@@ -47,70 +47,82 @@ internal fun Lowering.assertMddNative(
             recordStride = recordStride,
             cost = costId,
         )
-        return true
     }
-    return false
 }
 
 internal fun Lowering.assertMdd(expr: MddExpr) {
-    if (assertMddNative(
-            expr.seq,
-            expr.numStatesPerLayer,
-            expr.layerStarts,
-            expr.transitions.toIntArray(),
-            expr.initial,
-            expr.accepting,
-            recordStride = 3,
-        )
-    ) {
-        assertMddDecomposed(expr)
-        return
-    }
+    assertMddNative(
+        expr.seq,
+        expr.numStatesPerLayer,
+        expr.layerStarts,
+        expr.transitions.toIntArray(),
+        expr.initial,
+        expr.accepting,
+        recordStride = 3,
+    )
     assertMddDecomposed(expr)
 }
 
 internal fun Lowering.assertMddDecomposed(expr: MddExpr) {
     val n = expr.seq.size
-    // state(0) = initial, state(n) ∈ accepting.
-    val stateRefs = Array(n + 1) { i ->
-        val ns = expr.numStatesPerLayer[i]
-        require(ns >= 1) { "mdd: numStatesPerLayer[$i] must be ≥ 1" }
-        IntColumn(newIntVar(IntDomain(0L, (ns - 1).toLong())))
-    }
-
-    assertExpr(IntCompare(stateRefs[0], IntCmpOp.EQ, IntLit(expr.initial)))
-    if (expr.accepting.isEmpty()) {
-        assertExpr(IntCompare(IntLit(0), IntCmpOp.EQ, IntLit(1)))
-    } else {
-        assertExpr(Or(expr.accepting.map { a -> IntCompare(stateRefs[n], IntCmpOp.EQ, IntLit(a)) }))
-    }
+    for (i in 0..n) require(expr.numStatesPerLayer[i] >= 1) { "mdd: numStatesPerLayer[$i] must be ≥ 1" }
+    val stateRefs = layerStates(n, expr.initial, expr.accepting) { expr.numStatesPerLayer[it] }
 
     // Per-layer transitions as table((state(i), seq(i), state(i+1)), allowed).
     for (i in 0 until n) {
-        val start = expr.layerStarts[i]
-        val end = expr.layerStarts[i + 1]
-        val tuples = mutableListOf<List<Int>>()
-        var k = start
-        while (k < end) {
-            tuples += listOf(expr.transitions[k], expr.transitions[k + 1], expr.transitions[k + 2])
-            k += 3
-        }
+        val tuples = (expr.layerStarts[i] until expr.layerStarts[i + 1] step 3)
+            .map { expr.transitions.slice(it until it + 3) }
         if (tuples.isEmpty()) {
-            assertExpr(IntCompare(IntLit(0), IntCmpOp.EQ, IntLit(1)))
+            assertFalse()
         } else {
-            assertExpr(
-                TableConstraint(
-                    terms = listOf(stateRefs[i], expr.seq[i], stateRefs[i + 1]),
-                    tuples = tuples,
-                ),
-            )
+            assertExpr(TableConstraint(terms = listOf(stateRefs[i], expr.seq[i], stateRefs[i + 1]), tuples = tuples))
         }
     }
 }
 
+// State variables from the initial state to an accepting one, one between each pair of layers.
+private fun Lowering.layerStates(
+    n: Int,
+    initial: Int,
+    accepting: List<Int>,
+    statesAt: (Int) -> Int,
+): Array<IntColumn> {
+    val stateRefs = Array(n + 1) { IntColumn(newIntVar(IntDomain(0L, (statesAt(it) - 1).toLong()))) }
+    assertExpr(IntCompare(stateRefs[0], IntCmpOp.EQ, IntLit(initial)))
+    if (accepting.isEmpty()) {
+        assertFalse()
+    } else {
+        assertExpr(Or(accepting.map { a -> IntCompare(stateRefs[n], IntCmpOp.EQ, IntLit(a)) }))
+    }
+    return stateRefs
+}
+
+private fun Lowering.assertFalse() = assertExpr(IntCompare(IntLit(0), IntCmpOp.EQ, IntLit(1)))
+
+// Each layer allows its (source, symbol, target, weight) tuples, and the weights sum to [cost].
+private fun Lowering.assertWeightedLayers(
+    seq: List<IntExpr>,
+    cost: IntExpr,
+    stateRefs: Array<IntColumn>,
+    weights: List<Int>,
+    tuplesAt: (Int) -> List<List<Int>>,
+) {
+    val domain = IntDomain((weights.minOrNull() ?: 0).toLong(), (weights.maxOrNull() ?: 0).toLong())
+    val weightRefs = List(seq.size) { IntColumn(newIntVar(domain)) }
+    for (i in seq.indices) {
+        val tuples = tuplesAt(i)
+        if (tuples.isEmpty()) return assertFalse()
+        assertExpr(
+            TableConstraint(terms = listOf(stateRefs[i], seq[i], stateRefs[i + 1], weightRefs[i]), tuples = tuples),
+        )
+    }
+    assertExpr(IntCompare(IntSum(weightRefs + IntScale(-1, cost)), IntCmpOp.EQ, IntLit(0)))
+}
+
 internal fun Lowering.assertCostMdd(expr: CostMddExpr) {
     val liftedCost = lift(expr.cost)
-    if (liftedCost is IntColumn && assertMddNative(
+    if (liftedCost is IntColumn) {
+        assertMddNative(
             expr.seq,
             expr.numStatesPerLayer,
             expr.layerStarts,
@@ -120,66 +132,17 @@ internal fun Lowering.assertCostMdd(expr: CostMddExpr) {
             recordStride = 4,
             costRef = liftedCost,
         )
-    ) {
-        assertCostMddDecomposed(expr)
-        return
     }
     assertCostMddDecomposed(expr)
 }
 
 internal fun Lowering.assertCostMddDecomposed(expr: CostMddExpr) {
-    val n = expr.seq.size
-    val stateRefs = Array(n + 1) { i ->
-        val ns = expr.numStatesPerLayer[i]
-        IntColumn(newIntVar(IntDomain(0L, (ns - 1).toLong())))
+    val stateRefs = layerStates(expr.seq.size, expr.initial, expr.accepting) { expr.numStatesPerLayer[it] }
+    if (expr.accepting.isEmpty()) return
+    val weights = (3 until expr.transitions.size step 4).map { expr.transitions[it] }
+    assertWeightedLayers(expr.seq, expr.cost, stateRefs, weights) { i ->
+        (expr.layerStarts[i] until expr.layerStarts[i + 1] step 4).map { expr.transitions.slice(it until it + 4) }
     }
-    assertExpr(IntCompare(stateRefs[0], IntCmpOp.EQ, IntLit(expr.initial)))
-    if (expr.accepting.isEmpty()) {
-        assertExpr(IntCompare(IntLit(0), IntCmpOp.EQ, IntLit(1)))
-        return
-    }
-    assertExpr(Or(expr.accepting.map { a -> IntCompare(stateRefs[n], IntCmpOp.EQ, IntLit(a)) }))
-
-    val allWeights = IntArrayList()
-    var idx = 0
-    while (idx < expr.transitions.size) {
-        allWeights.add(expr.transitions[idx + 3])
-        idx += 4
-    }
-    val wLo = (allWeights.toIntArray().minOrNull() ?: 0)
-    val wHi = (allWeights.toIntArray().maxOrNull() ?: 0)
-    val weightRefs = Array(n) { IntColumn(newIntVar(IntDomain(wLo.toLong(), wHi.toLong()))) }
-
-    for (i in 0 until n) {
-        val wRef = weightRefs[i]
-        val start = expr.layerStarts[i]
-        val end = expr.layerStarts[i + 1]
-        val tuples = mutableListOf<List<Int>>()
-        var k = start
-        while (k < end) {
-            tuples += listOf(
-                expr.transitions[k],
-                expr.transitions[k + 1],
-                expr.transitions[k + 2],
-                expr.transitions[k + 3],
-            )
-            k += 4
-        }
-        if (tuples.isEmpty()) {
-            assertExpr(IntCompare(IntLit(0), IntCmpOp.EQ, IntLit(1)))
-            return
-        }
-        assertExpr(
-            TableConstraint(
-                terms = listOf(stateRefs[i], expr.seq[i], stateRefs[i + 1], wRef),
-                tuples = tuples,
-            ),
-        )
-    }
-    val sumTerms = mutableListOf<IntExpr>()
-    for (i in 0 until n) sumTerms += weightRefs[i]
-    sumTerms += IntScale(-1, expr.cost)
-    assertExpr(IntCompare(IntSum(sumTerms), IntCmpOp.EQ, IntLit(0)))
 }
 
 internal fun Lowering.assertCostRegular(expr: CostRegularExpr) {
@@ -224,13 +187,8 @@ internal fun Lowering.assertCostRegular(expr: CostRegularExpr) {
         }
     }
 
-    val stateRefs = Array(n + 1) { IntColumn(newIntVar(IntDomain(0L, (numStates - 1).toLong()))) }
-    assertExpr(IntCompare(stateRefs[0], IntCmpOp.EQ, IntLit(expr.initial)))
-    if (expr.accepting.isEmpty()) {
-        assertExpr(IntCompare(IntLit(0), IntCmpOp.EQ, IntLit(1)))
-        return
-    }
-    assertExpr(Or(expr.accepting.map { a -> IntCompare(stateRefs[n], IntCmpOp.EQ, IntLit(a)) }))
+    val stateRefs = layerStates(n, expr.initial, expr.accepting) { numStates }
+    if (expr.accepting.isEmpty()) return
 
     // Tuples (src, sym, dst, weight), the same for every layer.
     val tuples = mutableListOf<List<Int>>()
@@ -241,24 +199,5 @@ internal fun Lowering.assertCostRegular(expr: CostRegularExpr) {
             tuples += listOf(q, s + off, dst - 1, expr.weights[q * numSymbols + s])
         }
     }
-    val wLo = tuples.minOfOrNull { it[3] } ?: 0
-    val wHi = tuples.maxOfOrNull { it[3] } ?: 0
-    val weightRefs = Array(n) { IntColumn(newIntVar(IntDomain(wLo.toLong(), wHi.toLong()))) }
-    for (i in 0 until n) {
-        val wRef = weightRefs[i]
-        if (tuples.isEmpty()) {
-            assertExpr(IntCompare(IntLit(0), IntCmpOp.EQ, IntLit(1)))
-            return
-        }
-        assertExpr(
-            TableConstraint(
-                terms = listOf(stateRefs[i], expr.seq[i], stateRefs[i + 1], wRef),
-                tuples = tuples,
-            ),
-        )
-    }
-    val sumTerms = mutableListOf<IntExpr>()
-    for (i in 0 until n) sumTerms += weightRefs[i]
-    sumTerms += IntScale(-1, expr.cost)
-    assertExpr(IntCompare(IntSum(sumTerms), IntCmpOp.EQ, IntLit(0)))
+    assertWeightedLayers(expr.seq, expr.cost, stateRefs, tuples.map { it[3] }) { tuples }
 }
