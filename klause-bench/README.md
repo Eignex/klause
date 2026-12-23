@@ -77,15 +77,15 @@ Regenerate committed feature tables with
 `CommittedCorpusFeatures CORPUS_CACHE WORKSPACE [COLLECTION...]`, `scripts/capture-corpus-features.sh`,
 or `lab/corpus-features.json` (`collection=<id>` and optional `paths=<rel,...>`).
 
-The SMT catalog uses the [2025 non-incremental SMT-LIB release](https://zenodo.org/records/15493090).
+The SMT catalog uses the [2025 non-incremental SMT-LIB release](https://zenodo.org/records/15493090),
+covering all 89 non-incremental logics (41 quantifier-free and 48 quantified).
 Select a logic with `suite=smtlib-qfbv`. `set=smt-ground-v2` selects 51 cases across
 17 ground logics without datatypes. `set=smt-ground-sweep-v3` selects 36 sub-second
 reference cases across those 17 logics. With the arithmetic themes, `set=sweep-v3`
 contains 68 SMT and 68 MiniZinc/XCSP3 cases, each proved in under one second by
 every recorded reference solver. Plans derive logic and theme labels from the pinned
-collection's declared theories. The `reference`, `reference-cvc5` and `klause-reference*`
-recipes select all 23 ground logics (including the six datatype logics). The bounded
-`klause-reference*` recipes cap SMT suites at eight cases each.
+collection's declared theories. The `reference` and `reference-cvc5` recipes cover all
+89 SMT-LIB logics; the bounded `klause-reference*` recipes cap SMT suites at eight cases each.
 
 `sweep`, `sweep-v2`, `sweep-v3`, `sweep-v4`, `sweep-v5`, `smt-ground-v1`, `smt-ground-sweep-v1` and `smt-ground-sweep-v2`
 retain historical selections and their catalog identities. `set=sweep-v4` extends

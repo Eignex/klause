@@ -376,7 +376,7 @@ internal object Suites {
                 CorpusSelection.Layout.Flat("minlplib/nl", "nl", familyOf = ::miplibStem),
                 defaultPerFamily = 1,
             ),
-        ) + ExternalCollections.smtlibGround.map { (logic, collection) ->
+        ) + (ExternalCollections.smtlibGround + ExternalCollections.smtlibQuantified).map { (logic, collection) ->
             archiveSuite(
                 "smtlib-${logic.lowercase().replace("_", "")}",
                 "SMT-LIB $logic non-incremental set (fetched; 1/family by default)",

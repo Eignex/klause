@@ -237,6 +237,18 @@ class InstanceClassifierTest {
             setOf("arrays", "bitvectors"),
             InstanceClassifier.classifyDeclared(Format.SMTLIB, "smtlib-qf_abv")?.themes,
         )
+        assertEquals(
+            setOf("floating-point", "linear-real"),
+            InstanceClassifier.classifyDeclared(Format.SMTLIB, "smtlib-qf_fplra")?.themes,
+        )
+        assertEquals(
+            setOf("strings", "open-int"),
+            InstanceClassifier.classifyDeclared(Format.SMTLIB, "smtlib-qf_slia")?.themes,
+        )
+        assertEquals(
+            setOf("arrays", "free-functions", "open-int", "quantifiers"),
+            InstanceClassifier.classifyDeclared(Format.SMTLIB, "smtlib-auflia")?.themes,
+        )
     }
 
     @Test
