@@ -92,8 +92,7 @@ class PresolvePassTest {
         )
         val budget = PresolveBudget(Long.MAX_VALUE)
 
-        val prepared = Presolver.runSource(problem, PresolveConfig.parse("off,+probe-open"),
-            PresolveContext(presolveBudget = budget), budget.orSpent(ExecutionControl.Never))
+        val prepared = budget.presolveSource(problem, "off,+probe-open")
 
         assertEquals(listOf(PresolvePass.PROBE_OPEN_RANGES), prepared.passesFired)
         assertEquals(7L, prepared.problem.intBounds.upper(0))

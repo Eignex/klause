@@ -8,13 +8,11 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.solver.search.ComponentResult
-import com.eignex.klause.solver.search.SearchAtomRegistry
 import com.eignex.klause.solver.search.SearchComponent
 import com.eignex.klause.solver.search.SearchConflictResolution
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchLearnedConflictResult
-import com.eignex.klause.solver.search.SearchSession
 import com.eignex.util.numbers.toLongExact
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -39,9 +37,7 @@ class SelectedElementIntegerSourceTest {
                 context.publish(SearchDecision.IntAtMost(5, 0))
         }
         val cp = CpSearchComponent(native)
-        val shared = SearchSession(listOf(peer, cp), atoms = SearchAtomRegistry(0))
-        assertIs<ComponentResult.Consistent>(shared.initialize())
-        assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.IntAtMost(4, 7)))
+        val shared = startedSession(0, peer, cp, decisions = listOf(SearchDecision.IntAtMost(4, 7)))
         assertIs<ComponentResult.Conflict>(shared.push(SearchDecision.IntAtLeast(0, 2)))
         assertIs<ConflictAnalyzer.AnalysisResult.LearnedIntegerRow>(cp.lastConflict?.learnedClause)
 
@@ -61,10 +57,10 @@ class SelectedElementIntegerSourceTest {
             )), pbLearning = false).apply { enableIntegerRowLearning() }
             native.addLearnedClause(Clause(intArrayOf(Lit.make(0, true), Lit.make(0, false))), lbd = 3)
             val cp = CpSearchComponent(native, intArrayOf(4, 7, 9, 11, 13, 15))
-            val shared = SearchSession(listOf(cp), atoms = SearchAtomRegistry(1))
-            assertIs<ComponentResult.Consistent>(shared.initialize())
-            assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.IntAtMost(15, offset.toLong())))
-            assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.IntAtMost(13, 7)))
+            val shared = startedSession(
+                1, cp,
+                decisions = listOf(SearchDecision.IntAtMost(15, offset.toLong()), SearchDecision.IntAtMost(13, 7)),
+            )
             assertIs<ComponentResult.Conflict>(shared.push(SearchDecision.IntAtLeast(4, 2)))
             val learned = assertIs<ConflictAnalyzer.AnalysisResult.LearnedIntegerRow>(cp.lastConflict?.learnedClause)
             val state = native.explanationState

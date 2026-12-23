@@ -16,6 +16,13 @@ class NativeObjectiveCutoffTest {
             Problem(numBoolVars, 0, emptyArray(), clauses.toList()), nativeSat = true, pbLearning = pbLearning,
         ).also { assertTrue(it.usesNativeSat) }
 
+    private fun PropagationSession.backjumpAndLearn(learned: ConflictAnalyzer.AnalysisResult.LearnedPb) {
+        popToLevel(learned.backjumpLevel)
+        assertIs<PropagationResult.Implied>(
+            addLearnedPb(learned.weights, learned.literals, learned.degree, learned.lbd),
+        )
+    }
+
     @Test
     fun `a conflict through the cutoff learns the negated decision that caused it`() {
         for (pbLearning in listOf(false, true)) {
@@ -118,10 +125,7 @@ class NativeObjectiveCutoffTest {
         val learned = assertIs<ConflictAnalyzer.AnalysisResult.LearnedPb>(conflict.learnedClause)
         assertEquals(1, learned.backjumpLevel)
         assertTrue(learned.asserting)
-        session.popToLevel(learned.backjumpLevel)
-        assertIs<PropagationResult.Implied>(
-            session.addLearnedPb(learned.weights, learned.literals, learned.degree, learned.lbd),
-        )
+        session.backjumpAndLearn(learned)
         assertEquals(false, session.boolValue(0))
         // Backtracking to root and setting a different objective term (x4=true) still forces d=false via the PB row.
         session.popToLevel(0)
@@ -147,10 +151,7 @@ class NativeObjectiveCutoffTest {
         val conflict = assertIs<PropagationResult.Unsat>(session.pinBool(0, true))
 
         val learned = assertIs<ConflictAnalyzer.AnalysisResult.LearnedPb>(conflict.learnedClause)
-        session.popToLevel(learned.backjumpLevel)
-        assertIs<PropagationResult.Implied>(
-            session.addLearnedPb(learned.weights, learned.literals, learned.degree, learned.lbd),
-        )
+        session.backjumpAndLearn(learned)
         assertEquals(false, session.boolValue(0))
         session.popToLevel(0)
         assertIs<PropagationResult.Implied>(session.pinBool(5, true))
@@ -178,10 +179,7 @@ class NativeObjectiveCutoffTest {
 
         val learned = assertIs<ConflictAnalyzer.AnalysisResult.LearnedPb>(conflict.learnedClause)
         assertEquals(1, learned.backjumpLevel)
-        session.popToLevel(learned.backjumpLevel)
-        assertIs<PropagationResult.Implied>(
-            session.addLearnedPb(learned.weights, learned.literals, learned.degree, learned.lbd),
-        )
+        session.backjumpAndLearn(learned)
         assertEquals(false, session.boolValue(0))
     }
 
