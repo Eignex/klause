@@ -271,11 +271,7 @@ internal object KlauseLabSuite : BenchSuite {
         val reported = record.copy(
             comparisonControls = comparisonControls(case) + buildMap {
                 put("sourceHarnessObservation", if (settings.observeSourceHarness) "jvm-mxbeans" else "off")
-                provenance?.let { build ->
-                    put("runtimeFingerprint", ComparisonProvenance.runtimeFingerprint(build))
-                    put("harnessFingerprint", ComparisonProvenance.current.harnessFingerprint)
-                    put("libraryFingerprint", ComparisonProvenance.current.libraryFingerprint)
-                }
+                provenance?.let { putAll(ComparisonProvenance.current.controls(it)) }
                 record.compilerIdentity?.let { compiler ->
                     put(
                         "compilerFingerprint",

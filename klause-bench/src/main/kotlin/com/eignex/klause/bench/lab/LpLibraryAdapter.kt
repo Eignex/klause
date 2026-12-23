@@ -114,9 +114,7 @@ internal object LpLibrarySuite : BenchSuite {
             "libraryPreset" to "satOptimized", "maxInstructions" to "1000",
             "sourceLowering" to "toProblem-exact-tolerance",
             "deadlinePolicy" to "public-library-inclusive-v1",
-            "runtimeFingerprint" to ComparisonProvenance.runtimeFingerprint(runtimeBuild),
-            "harnessFingerprint" to identities.harnessFingerprint,
-            "libraryFingerprint" to identities.libraryFingerprint,
+        ) + identities.controls(runtimeBuild) + mapOf(
             "heap-mib" to if (runtime == "native") "not-applicable-native" else p.getValue("heap-mib"),
             "gc" to if (runtime == "native") "compiled-default" else p.getValue("gc"),
         ))

@@ -84,12 +84,8 @@ internal object RootMultiplierAdapter : BenchSuite {
             "com.eignex.klause.bench.profile.RootMultiplierProfile",
         )
         val invocation = invoke(input, budget, case, report.toFile(), environment, baseCommand, settings)
-        val controls = KlauseLabSuite.comparisonControls(case) + mapOf(
-            "series" to "root-multipliers-v1",
-            "runtimeFingerprint" to ComparisonProvenance.runtimeFingerprint(provenance),
-            "harnessFingerprint" to identities.harnessFingerprint,
-            "libraryFingerprint" to identities.libraryFingerprint,
-        ) + settings.filterKeys { it != "producer" }
+        val controls = KlauseLabSuite.comparisonControls(case) + ("series" to "root-multipliers-v1") +
+            identities.controls(provenance) + settings.filterKeys { it != "producer" }
         val reportedHash = invocation.stats["sourceSha256"]
         val resources = LabRuntime.resourceMetrics(report)
         val measured = resources.associate { it.name to it.value.toString() }

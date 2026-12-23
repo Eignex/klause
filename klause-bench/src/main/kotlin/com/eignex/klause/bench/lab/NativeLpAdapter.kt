@@ -67,12 +67,7 @@ internal object NativeLpSuite : BenchSuite {
                 put("heap-mib", "not-applicable-native")
                 put("gc", "kotlin-native-compiled-default")
                 put("harnessHeapMiB", "512")
-                provenance?.let { build ->
-                    put("runtimeFingerprint",
-                        ComparisonProvenance.runtimeFingerprint(build.copy(distribution = emptyMap())))
-                    put("harnessFingerprint", identities.harnessFingerprint)
-                    put("libraryFingerprint", identities.libraryFingerprint)
-                }
+                provenance?.let { putAll(identities.controls(it.copy(distribution = emptyMap()))) }
             })
         Files.writeString(context.outputDirectory.resolve("runtime.json"), buildJsonObject {
             put("scope", "whole-cli-native")
