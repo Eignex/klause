@@ -9,8 +9,6 @@ import com.eignex.klause.solver.pipeline.FiniteSolveCallbacks
 import com.eignex.klause.solver.pipeline.FiniteSolveOutcome
 import com.eignex.klause.solver.pipeline.FiniteSolveRequest
 import com.eignex.klause.solver.pipeline.FiniteSolveVerdict
-import com.eignex.klause.solver.pipeline.OpenTheoryAssignment
-import com.eignex.klause.solver.pipeline.OpenTheoryExecution
 import com.eignex.klause.solver.pipeline.OpenTheoryResult
 import com.eignex.klause.solver.pipeline.SourceExecutionCallbacks
 import com.eignex.klause.solver.pipeline.SourceExecutionRequest
@@ -19,7 +17,6 @@ import com.eignex.klause.solver.pipeline.SourceFiniteControls
 import com.eignex.klause.solver.pipeline.SourceSetup
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.pipeline.prepareSource
-import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExactRealFunction
 import com.eignex.klause.util.ExactRealValue
@@ -61,7 +58,7 @@ class SmtQfConformanceTest {
 
     @Test
     fun `array stores use interpreted bitvector equality for function indexes`() {
-        val parsed = admitSmt("""
+        assertSolves<OpenTheoryResult.Unsat>("""
             (declare-sort U 0)
             (declare-const u U)
             (declare-fun address (U) (_ BitVec 2))
@@ -69,10 +66,6 @@ class SmtQfConformanceTest {
             (assert (= (address u) (bvadd #b01 #b01)))
             (assert (not (select (store a #b10 true) (address u))))
         """.trimIndent())
-
-        val result = solve(parsed)
-
-        assertIs<OpenTheoryResult.Unsat>(result)
     }
 
     @Test
@@ -101,17 +94,13 @@ class SmtQfConformanceTest {
 
     @Test
     fun `datatype array indexes preserve function congruence`() {
-        val parsed = admitSmt("""
+        assertSolves<OpenTheoryResult.Unsat>("""
             (declare-datatype Key ((first) (second)))
             (declare-fun key (Bool) Key)
             (declare-const a (Array Key (_ BitVec 2)))
             (assert (= (key true) second))
             (assert (distinct (select (store a second #b11) (key true)) #b11))
         """.trimIndent())
-
-        val result = solve(parsed)
-
-        assertIs<OpenTheoryResult.Unsat>(result)
     }
 
     @Test
@@ -134,17 +123,13 @@ class SmtQfConformanceTest {
 
     @Test
     fun `finite datatype cardinality includes bitvector fields`() {
-        val parsed = admitSmt("""
+        assertSolves<OpenTheoryResult.Unsat>("""
             (declare-datatype Box ((box (bit (_ BitVec 1)))))
             (declare-const a Box)
             (declare-const b Box)
             (declare-const c Box)
             (assert (distinct a b c))
         """.trimIndent())
-
-        val result = solve(parsed)
-
-        assertIs<OpenTheoryResult.Unsat>(result)
     }
 
     @Test
@@ -169,31 +154,23 @@ class SmtQfConformanceTest {
 
     @Test
     fun `exact rational array indexes agree through uninterpreted functions`() {
-        val parsed = admitSmt("""
+        assertSolves<OpenTheoryResult.Unsat>("""
             (declare-fun address (Real) Real)
             (declare-const a (Array Real Bool))
             (assert (select a (address (/ 1.0 3.0))))
             (assert (not (select a (address (/ 2.0 6.0)))))
         """.trimIndent())
-
-        val result = solve(parsed)
-
-        assertIs<OpenTheoryResult.Unsat>(result)
     }
 
     @Test
     fun `polymorphic distinct constants respect the boolean instance`() {
-        val parsed = admitSmt("""
+        assertSolves<OpenTheoryResult.Unsat>("""
             (declare-sort-parameter A)
             (declare-const a A)
             (declare-const b A)
             (declare-const c A)
             (assert (distinct a b c))
         """.trimIndent())
-
-        val result = solve(parsed)
-
-        assertIs<OpenTheoryResult.Unsat>(result)
     }
 
     @Test
@@ -235,7 +212,7 @@ class SmtQfConformanceTest {
 
     @Test
     fun `mixed numeric conditionals retain real array index sorts`() {
-        val parsed = admitSmt("""
+        assertSolves<OpenTheoryResult.Sat>("""
             (declare-datatype Unit ((unit)))
             (declare-const a (Array Real Bool))
             (declare-const c Bool)
@@ -244,24 +221,16 @@ class SmtQfConformanceTest {
             (assert (= bit #b1))
             (assert (select (store a 0.5 true) (ite c 0 0.5)))
         """.trimIndent())
-
-        val result = solve(parsed)
-
-        assertIs<OpenTheoryResult.Sat>(result)
     }
 
     @Test
     fun `qualified indexed operators retain their declared result sorts`() {
-        val parsed = admitSmt("""
+        assertSolves<OpenTheoryResult.Sat>("""
             (declare-datatype Tag ((tag (bit (_ BitVec 1)))))
             (assert ((as (_ is tag) Bool) (tag #b1)))
             (assert (= ((as (_ extract 0 0) (_ BitVec 1)) #b11) #b1))
             (assert ((as (_ divisible 2) Bool) 4))
         """.trimIndent())
-
-        val result = solve(parsed)
-
-        assertIs<OpenTheoryResult.Sat>(result)
     }
 
     @Test
@@ -282,15 +251,11 @@ class SmtQfConformanceTest {
 
     @Test
     fun `quoted grammar word helpers retain lexical function meaning`() {
-        val parsed = admitSmt("""
+        assertSolves<OpenTheoryResult.Sat>("""
             (define-fun |let| ((x (_ BitVec 1))) (_ BitVec 1) (bvnot x))
             (declare-const a (Array Bool (_ BitVec 1)))
             (assert (= (select (store a true (|let| #b1)) true) #b0))
         """.trimIndent())
-
-        val result = solve(parsed)
-
-        assertIs<OpenTheoryResult.Sat>(result)
     }
 
     @Test
@@ -731,29 +696,7 @@ class SmtQfConformanceTest {
         }
     }
 
-    private fun solve(parsed: SmtLibProblem): OpenTheoryResult {
-        val invocation = prepareSource(parsed.source)
-        var sample: Sample? = null
-        return when (val result = SourceSetup.execute(SourceExecutionRequest(invocation,
-            finiteRequest = {
-                FiniteSolveRequest(it, SourceFiniteControls.Backtrack(BacktrackParams(randomSeed = 0L)))
-            },
-            presolveConfig = PresolveConfig.NONE),
-            SourceExecutionCallbacks(finite = FiniteSolveCallbacks({ sample = it }, {})))) {
-            is SourceExecutionResult.Polynomial -> result.result.result
-            is SourceExecutionResult.Transcendental -> result.result.result
-            is SourceExecutionResult.Linear -> assertIs<OpenTheoryExecution.Satisfy>(result.result).result
-            is SourceExecutionResult.Finite -> {
-                val completed = assertIs<FiniteSolveOutcome.Completed>(result.result.outcome)
-                when (completed.verdict) {
-                    FiniteSolveVerdict.SAT -> OpenTheoryResult.Sat(
-                        OpenTheoryAssignment.Sampled(requireNotNull(completed.bestSample ?: sample)), completed.stats)
-                    FiniteSolveVerdict.UNSAT -> OpenTheoryResult.Unsat(completed.stats)
-                    else -> error("inconclusive conformance solve: ${completed.verdict}")
-                }
-            }
-            is SourceExecutionResult.Refuted -> OpenTheoryResult.Unsat(SolveStats.EMPTY)
-            else -> error("unexpected conformance execution: $result")
-        }
+    private fun solve(parsed: SmtLibProblem): OpenTheoryResult = parsed.solveThroughSetup().also {
+        if (it is OpenTheoryResult.Unknown) error("inconclusive conformance solve: ${it.reason}")
     }
 }

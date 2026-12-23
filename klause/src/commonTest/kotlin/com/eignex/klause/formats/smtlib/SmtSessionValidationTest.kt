@@ -9,6 +9,11 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class SmtSessionValidationTest {
+    private val trueModel = object : SmtSessionModel {
+        override fun render(): String = "()"
+        override fun evaluate(term: SExpr): String = "true"
+    }
+
     @Test
     fun `failed assertions should preserve the scoped product in the next snapshot`() {
         val replies = ArrayList<String>()
@@ -127,11 +132,7 @@ class SmtSessionValidationTest {
     @Test
     fun `named definitions survive global assertion scopes`() {
         val replies = ArrayList<String>()
-        val model = object : SmtSessionModel {
-            override fun render(): String = "()"
-            override fun evaluate(term: SExpr): String = "true"
-        }
-        val session = SmtLibSession({ SmtSessionResult("sat", model) }, replies::add)
+        val session = SmtLibSession({ SmtSessionResult("sat", trueModel) }, replies::add)
 
         session.execute(SExprReader("""
             (set-option :global-declarations true)
@@ -150,13 +151,9 @@ class SmtSessionValidationTest {
     fun `named value query definitions survive global scope pops`() {
         val replies = ArrayList<String>()
         val snapshots = ArrayList<String>()
-        val model = object : SmtSessionModel {
-            override fun render(): String = "()"
-            override fun evaluate(term: SExpr): String = "true"
-        }
         val session = SmtLibSession({
             snapshots += it
-            SmtSessionResult("sat", model)
+            SmtSessionResult("sat", trueModel)
         }, replies::add)
 
         session.execute(SExprReader("""
@@ -178,11 +175,7 @@ class SmtSessionValidationTest {
     @Test
     fun `named Boolean and arithmetic terms keep their distinct assignment roles`() {
         val replies = ArrayList<String>()
-        val model = object : SmtSessionModel {
-            override fun render(): String = "()"
-            override fun evaluate(term: SExpr): String = "true"
-        }
-        val session = SmtLibSession({ SmtSessionResult("sat", model) }, replies::add)
+        val session = SmtLibSession({ SmtSessionResult("sat", trueModel) }, replies::add)
 
         session.execute(SExprReader("""
             (set-option :produce-assignments true)
@@ -197,11 +190,7 @@ class SmtSessionValidationTest {
     @Test
     fun `malformed model queries preserve the checked interpretation`() {
         val replies = ArrayList<String>()
-        val model = object : SmtSessionModel {
-            override fun render(): String = "()"
-            override fun evaluate(term: SExpr): String = "true"
-        }
-        val session = SmtLibSession({ SmtSessionResult("sat", model) }, replies::add)
+        val session = SmtLibSession({ SmtSessionResult("sat", trueModel) }, replies::add)
 
         session.execute(SExprReader("""
             (set-option :produce-models true)

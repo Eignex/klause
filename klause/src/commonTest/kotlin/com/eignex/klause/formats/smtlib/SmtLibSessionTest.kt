@@ -573,11 +573,7 @@ class SmtLibSessionTest {
     @Test
     fun `unsat core ignores nested names and popped assertions`() {
         val replies = ArrayList<String>()
-        val session = SmtLibSession({ snapshot ->
-            val lines = snapshot.lines()
-            val unsat = "(assert p)" in lines && "(assert (not p))" in lines
-            SmtSessionResult(if (unsat) "unsat" else "sat")
-        }, replies::add)
+        val session = SmtLibSession({ refuteOpposites(it) }, replies::add)
 
         session.execute(SExprReader("""
             (set-option :global-declarations true)
@@ -600,11 +596,7 @@ class SmtLibSessionTest {
     @Test
     fun `unsat assumptions minimize conflicting query assumptions`() {
         val replies = ArrayList<String>()
-        val session = SmtLibSession({ snapshot ->
-            val lines = snapshot.lines()
-            val unsat = "(assert p)" in lines && "(assert (not p))" in lines
-            SmtSessionResult(if (unsat) "unsat" else "sat")
-        }, replies::add)
+        val session = SmtLibSession({ refuteOpposites(it) }, replies::add)
 
         session.execute(SExprReader("""
             (set-option :produce-unsat-assumptions true)
@@ -621,11 +613,7 @@ class SmtLibSessionTest {
     @Test
     fun `unsat assumptions return empty when stack assertions are already unsatisfiable`() {
         val replies = ArrayList<String>()
-        val session = SmtLibSession({ snapshot ->
-            val lines = snapshot.lines()
-            val unsat = "(assert p)" in lines && "(assert (not p))" in lines
-            SmtSessionResult(if (unsat) "unsat" else "sat")
-        }, replies::add)
+        val session = SmtLibSession({ refuteOpposites(it) }, replies::add)
 
         session.execute(SExprReader("""
             (set-option :produce-unsat-assumptions true)
@@ -713,5 +701,11 @@ class SmtLibSessionTest {
             assertTrue(pair == setOf("(a)", "((not p))") || pair == setOf("(b)", "((not q))"),
                 "expected matching core and assumption pair, got $replies for $queries")
         }
+    }
+
+    private fun refuteOpposites(snapshot: String): SmtSessionResult {
+        val lines = snapshot.lines()
+        val unsat = "(assert p)" in lines && "(assert (not p))" in lines
+        return SmtSessionResult(if (unsat) "unsat" else "sat")
     }
 }
