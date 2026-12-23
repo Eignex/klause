@@ -585,11 +585,6 @@ class ExactLiraSearchComponent internal constructor(
         system.observeAssertionCost = true
     }
 
-    internal fun useIndividualSourceBounds() {
-        check(context == null || context?.decisionLevel == 0)
-        system.batchSourceBounds = false
-    }
-
     private inline fun <T> measurePartialLinearPhase(record: (Long) -> Unit, action: () -> T): T {
         if (!partialLinearCost) return action()
         val started = TimeSource.Monotonic.markNow()

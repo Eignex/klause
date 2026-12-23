@@ -230,7 +230,6 @@ internal class LiveQfLraSystem(
     private val definitions = HashMap<ExactOrderedTerms, Int>(terms.size * 2 + 1).apply {
         for (index in terms.indices) put(terms[index], pointColumns + index)
     }
-    var batchSourceBounds = true
     var observeAssertionCost = false
     val assertionCost = SmtSourceAssertionCost()
     private var checkedPoint: List<BigFraction>? = null
@@ -419,11 +418,6 @@ internal class LiveQfLraSystem(
             if (stop.pollStop()) return false
             if (lp.state?.conflict != null) return true
             require(input.comparison.op != LinearOp.NE)
-            if (!batchSourceBounds) {
-                if (!assertComparison(input.comparison, null, input.premise)) return false
-                committed(index)
-                continue
-            }
             // Direct source bounds can expose root fixings to the next comparison's normalization.
             if (lp.state?.depth == 0 && batch.hasBoundsBelow(pointColumns) && !batch.flush()) return batch.conflict
             val comparison = input.comparison
