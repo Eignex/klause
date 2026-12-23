@@ -415,12 +415,7 @@ internal fun reginTryAugment(
 
 internal class ReginTarjanScratch(capacity: Int) {
     val sccId = IntArray(capacity)
-    val index = IntArray(capacity)
-    val lowlink = IntArray(capacity)
-    val onStack = BooleanArray(capacity)
-    val tarjanStack = IntArray(capacity)
-    val callStack = IntArray(capacity)
-    val iterStack = IntArray(capacity)
+    val components = StrongComponentScratch(capacity)
 }
 
 private fun PropagationState.tarjanScratch(total: Int): ReginTarjanScratch {
@@ -432,69 +427,8 @@ private fun PropagationState.tarjanScratch(total: Int): ReginTarjanScratch {
 }
 
 // The first total labels belong to the caller until the next traversal on this state.
-// Iterative to avoid recursion-depth blowup on large graphs.
-// Tarjan, "Depth-first search and linear graph algorithms", SIAM J. Comput. 1(2), 1972,
-// https://doi.org/10.1137/0201010
 internal fun PropagationState.reginTarjanScc(adj: Array<IntArrayList>, total: Int): IntArray {
     val scratch = tarjanScratch(total)
-    val sccId = scratch.sccId
-    val index = scratch.index
-    index.fill(-1, 0, total)
-    val lowlink = scratch.lowlink
-    val onStack = scratch.onStack
-    onStack.fill(false, 0, total)
-    val tarjanStack = scratch.tarjanStack
-    var stackTop = 0
-    var nextIndex = 0
-    var nextScc = 0
-    val callStack = scratch.callStack
-    val iterStack = scratch.iterStack
-    for (start in 0 until total) {
-        if (index[start] != -1) continue
-        var depth = 0
-        callStack[depth] = start
-        iterStack[depth] = 0
-        index[start] = nextIndex
-        lowlink[start] = nextIndex
-        nextIndex++
-        tarjanStack[stackTop++] = start
-        onStack[start] = true
-        while (depth >= 0) {
-            val v = callStack[depth]
-            val it = iterStack[depth]
-            val neigh = adj[v]
-            if (it < neigh.size) {
-                iterStack[depth] = it + 1
-                val w = neigh[it]
-                if (index[w] == -1) {
-                    depth++
-                    callStack[depth] = w
-                    iterStack[depth] = 0
-                    index[w] = nextIndex
-                    lowlink[w] = nextIndex
-                    nextIndex++
-                    tarjanStack[stackTop++] = w
-                    onStack[w] = true
-                } else if (onStack[w]) {
-                    if (index[w] < lowlink[v]) lowlink[v] = index[w]
-                }
-            } else {
-                if (lowlink[v] == index[v]) {
-                    while (true) {
-                        val w = tarjanStack[--stackTop]
-                        onStack[w] = false
-                        sccId[w] = nextScc
-                        if (w == v) break
-                    }
-                    nextScc++
-                }
-                depth--
-                if (depth >= 0) {
-                    val parent = callStack[depth]
-                    if (lowlink[v] < lowlink[parent]) lowlink[parent] = lowlink[v]
-                }
-            }
-        }
-    }
-    return sccId
+    labelStrongComponents(adj, total, scratch.components, scratch.sccId) { it }
+    return scratch.sccId
 }
