@@ -913,34 +913,12 @@ internal object MatrixRowSweep {
     ): ActivityOutcome {
         val columns = matrix.columns
         val n = row.size
-        val coeffs = DoubleArray(n)
-        var lo: Double
-        var hi: Double
-        val lowerDivScale: Double
-        val upperDivScale: Double
-        when (row) {
-            is MatrixRow.DoubleRow -> {
-                for (k in 0 until n) coeffs[k] = row.coeffs[k]
-                lo = row.lower
-                hi = row.upper
-                lowerDivScale = 1.0
-                upperDivScale = 1.0
-            }
-            is MatrixRow.LongRow -> {
-                for (k in 0 until n) coeffs[k] = row.coeffs[k].toDouble()
-                lo = if (row.hasLower || row.excluded) row.lower.toDouble() else Double.NEGATIVE_INFINITY
-                hi = if (row.hasUpper) row.upper.toDouble() else Double.POSITIVE_INFINITY
-                lowerDivScale = row.lowerDivisor.toDouble()
-                upperDivScale = row.upperDivisor.toDouble()
-            }
-            is MatrixRow.WideRow -> {
-                for (k in 0 until n) coeffs[k] = row.coeffs[k].toDouble()
-                lo = row.lower?.toDouble() ?: Double.NEGATIVE_INFINITY
-                hi = row.upper?.toDouble() ?: Double.POSITIVE_INFINITY
-                lowerDivScale = row.lowerDivisor.toDouble()
-                upperDivScale = row.upperDivisor.toDouble()
-            }
-        }
+        val source = row.inDoubles()
+        val coeffs = source.coeffs
+        val lo = source.lower
+        val hi = source.upper
+        val lowerDivScale = source.lowerDivisor
+        val upperDivScale = source.upperDivisor
         if (!lowerDivScale.isFinite() || lowerDivScale <= 0.0 || !upperDivScale.isFinite() || upperDivScale <= 0.0) {
             return ActivityOutcome.Keep(row)
         }

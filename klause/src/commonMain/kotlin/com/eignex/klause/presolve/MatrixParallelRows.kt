@@ -1118,34 +1118,12 @@ internal class MatrixParallelRows {
         scan: PresolveScan,
     ): Pair<DoubleKey, DoubleEntry>? {
         val n = row.size
-        val rawCoeffs = DoubleArray(n)
-        var rawLo: Double
-        var rawHi: Double
-        val lowerDiv: Double
-        val upperDiv: Double
-        when (row) {
-            is MatrixRow.DoubleRow -> {
-                for (k in 0 until n) rawCoeffs[k] = row.coeffs[k]
-                rawLo = row.lower
-                rawHi = row.upper
-                lowerDiv = 1.0
-                upperDiv = 1.0
-            }
-            is MatrixRow.LongRow -> {
-                for (k in 0 until n) rawCoeffs[k] = row.coeffs[k].toDouble()
-                rawLo = if (row.hasLower) row.lower.toDouble() else Double.NEGATIVE_INFINITY
-                rawHi = if (row.hasUpper) row.upper.toDouble() else Double.POSITIVE_INFINITY
-                lowerDiv = row.lowerDivisor.toDouble()
-                upperDiv = row.upperDivisor.toDouble()
-            }
-            is MatrixRow.WideRow -> {
-                for (k in 0 until n) rawCoeffs[k] = row.coeffs[k].toDouble()
-                rawLo = row.lower?.toDouble() ?: Double.NEGATIVE_INFINITY
-                rawHi = row.upper?.toDouble() ?: Double.POSITIVE_INFINITY
-                lowerDiv = row.lowerDivisor.toDouble()
-                upperDiv = row.upperDivisor.toDouble()
-            }
-        }
+        val source = row.inDoubles()
+        val rawCoeffs = source.coeffs
+        val rawLo = source.lower
+        val rawHi = source.upper
+        val lowerDiv = source.lowerDivisor
+        val upperDiv = source.upperDivisor
         if (!lowerDiv.isFinite() || lowerDiv <= 0.0 || !upperDiv.isFinite() || upperDiv <= 0.0) return null
         var maxAbs = 0.0
         for (k in 0 until n) {
