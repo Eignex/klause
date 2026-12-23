@@ -1,30 +1,24 @@
 package com.eignex.klause.localsearch
 
-import com.eignex.klause.localsearch.schedule.Geometric
-import com.eignex.klause.localsearch.schedule.Schedule
 import com.eignex.klause.solution.Move
-import kotlin.math.exp
 
 /**
  * Drops candidates whose variable moved within the last [tenure] accepted moves (F. Glover, "Tabu Search—Part I",
  * ORSA Journal on Computing 1, 1989, https://doi.org/10.1287/ijoc.1.3.190). [aspiration] can still admit a tabu
- * move, and [dynamicTenure] maps `state.step` to the effective tenure. When every candidate is tabu and none
- * aspires, the filter passes all of them so the strategy never starves.
+ * move. When every candidate is tabu and none aspires, the filter passes all of them so the strategy never starves.
  */
 data class TabuFilter(
     val tenure: Int = 10,
     val aspiration: AspirationCriterion = AspirationCriterion.AllowAllWhenAllTabu,
-    val dynamicTenure: ((step: Long) -> Int)? = null,
 ) {
     /** Filter [raw], dropping tabu moves (subject to aspiration). */
     fun filter(state: LocalSearchState, raw: List<Move>): List<Move> {
-        val effective = effectiveTenure(state)
-        if (effective <= 0 || raw.isEmpty()) return raw
+        if (tenure <= 0 || raw.isEmpty()) return raw
 
         // Skips the allocation when nothing is tabu.
         var anyTabu = false
         for (m in raw) {
-            if (state.tabu.isTaboo(m, effective)) {
+            if (state.tabu.isTaboo(m, tenure)) {
                 anyTabu = true
                 break
             }
@@ -33,13 +27,11 @@ data class TabuFilter(
 
         val admitted = ArrayList<Move>(raw.size)
         for (m in raw) {
-            val tabu = state.tabu.isTaboo(m, effective)
+            val tabu = state.tabu.isTaboo(m, tenure)
             if (!tabu || aspiration.admitsTabu(state, m)) admitted.add(m)
         }
         return admitted.ifEmpty { raw }
     }
-
-    internal fun effectiveTenure(state: LocalSearchState): Int = dynamicTenure?.invoke(state.step) ?: tenure
 
     /** Shared [TabuFilter] helpers. */
     companion object {
@@ -67,51 +59,5 @@ sealed interface AspirationCriterion {
             val objective = state.shaping.objective ?: return false
             return (state.objectiveDelta(objective, move) ?: 0.0) < 0.0
         }
-    }
-
-    /** Admits a tabu move whose resulting cost beats [LocalSearchState.bestCostSeen], the minimum across the whole
-     *  search including earlier restarts. */
-    data object OrImprovesBestEver : AspirationCriterion {
-        override fun admitsTabu(state: LocalSearchState, move: Move): Boolean {
-            // bestCostSeen starts at Long.MAX_VALUE, so any move is admitted until the watermark
-            // has been seeded by at least one apply.
-            val predicted = state.cost + state.netDelta(move)
-            return predicted < state.bestCostSeen
-        }
-    }
-
-    /** Admits a tabu move with probability [rate] in `[0, 1]`. */
-    data class Probabilistic(val rate: Double = 0.1) : AspirationCriterion {
-        init {
-            require(rate in 0.0..1.0) { "rate must be in [0, 1], got $rate" }
-        }
-        override fun admitsTabu(state: LocalSearchState, move: Move): Boolean = state.rng.nextDouble() < rate
-    }
-
-    /**
-     * Admits a tabu move with probability `exp(-1 / T)`, where [schedule] cools T one step per call, so admission
-     * goes from liberal to rare. Holds mutable temperature state, so each solver needs its own instance.
-     */
-    class Cooling(private val schedule: Schedule) : AspirationCriterion {
-        /** Fixed geometric cooling — the default schedule. */
-        constructor(
-            initialTemperature: Double = 1.0,
-            coolingRate: Double = 0.999,
-            minTemperature: Double = 1e-3,
-        ) : this(Geometric(initialTemperature, coolingRate, minTemperature))
-
-        /** Current temperature (cools on each [admitsTabu] call). */
-        val temperature: Double get() = schedule.temperature
-
-        override fun admitsTabu(state: LocalSearchState, move: Move): Boolean = admitsTabuPrimitive(state)
-
-        internal fun admitsTabuPrimitive(state: LocalSearchState): Boolean {
-            val admit = state.rng.nextDouble() < exp(-1.0 / schedule.temperature)
-            schedule.step()
-            return admit
-        }
-
-        /** Restore the schedule to its initial temperature. */
-        fun reset() = schedule.reset()
     }
 }
