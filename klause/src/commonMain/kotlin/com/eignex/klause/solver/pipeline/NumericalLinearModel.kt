@@ -98,18 +98,14 @@ internal class NumericalLinearModel private constructor(
         }
         if (columnModel != null) {
             rows += columnModel.rows
-            for (index in bindingRows(condition)) rows += columnModel.guardedRows[index].row
+            for (guarded in columnModel.guardedRows) if (guarded.slack >= 0) rows += guarded.row
         }
         return rows
     }
 
-    // The guarded rows this node states; the rest of the region does not depend on its integer bounds.
-    fun bindingRows(condition: SourceCondition): List<Int> {
-        val guarded = columnModel?.guardedRows ?: return emptyList()
-        return guarded.indices.filter { index ->
-            guarded[index].isBinding({ integerLower(it, condition) }, { integerUpper(it, condition) })
-        }
-    }
+    // The slack columns of the guarded rows that bind within these integer bounds.
+    fun closedSlacks(lower: Array<BigFraction?>, upper: Array<BigFraction?>): List<Int> =
+        columnModel?.guardedRows?.filter { it.slack >= 0 && it.isBinding(lower, upper) }?.map { it.slack }.orEmpty()
 
     fun openGuard(point: DoubleArray, lower: Array<BigFraction?>, upper: Array<BigFraction?>) =
         columnModel?.openGuard(point, lower, upper)

@@ -101,7 +101,6 @@ internal class NumericalLinearSearch(
 
     private class Region(
         val booleans: Map<Int, Boolean>,
-        val bindingRows: List<Int>,
         val rows: List<ExactRationalInequality>,
     )
 
@@ -497,11 +496,9 @@ internal class NumericalLinearSearch(
     private fun rows(
         condition: SourceCondition,
         stop: ExecutionControl,
-    ): List<ExactRationalInequality>? {
-        val binding = source.bindingRows(condition)
-        return region?.takeIf { it.booleans == condition.bools && it.bindingRows == binding }?.rows
-            ?: source.rows(condition, stop)?.also { region = Region(condition.bools, binding, it) }
-    }
+    ): List<ExactRationalInequality>? =
+        region?.takeIf { it.booleans == condition.bools }?.rows
+            ?: source.rows(condition, stop)?.also { region = Region(condition.bools, it) }
 
     fun repairPoint(
         condition: SourceCondition,
@@ -543,7 +540,7 @@ internal class NumericalLinearSearch(
         if (checking()) return NumericalRepairStep.Paused
         repairSplit(point, frame.box, diveDirection)?.let { return it }
         source.openGuard(point, frame.box.lower, frame.box.upper)?.let {
-            return NumericalRepairStep.Branch(source.coordinate(it.integer), BigFraction.ZERO, upperFirst = !it.value)
+            return NumericalRepairStep.Branch(source.coordinate(it.integer), BigFraction.ZERO, upperFirst = it.value)
         }
         val sample = sample(point, condition, frame.box)
             ?: return NumericalRepairStep.Finished(NumericalRepairExit.SAMPLE_DECLINED)
@@ -852,6 +849,9 @@ internal class NumericalLinearSearch(
             if (hi != null && hi != declared.upper?.number?.value) {
                 sides += LpBoundAssertion(column, true, ExactLpSide(ExactLpNumber.of(hi)), 2L * id + 1L, 1)
             }
+        }
+        for (column in source.closedSlacks(lower, upper)) {
+            sides += LpBoundAssertion(column, true, ExactLpSide(ExactLpNumber.of(0L)), 2L * lower.size + column, 1)
         }
         return BranchBox(lower, upper, sides)
     }

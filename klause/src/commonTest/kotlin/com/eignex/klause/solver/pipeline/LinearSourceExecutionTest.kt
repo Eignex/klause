@@ -1156,6 +1156,35 @@ class LinearSourceExecutionTest {
     }
 
     @Test
+    fun `tolerance bands should be unavailable where an indicator channel outgrows the pose`() {
+        val tolerance = SourceTolerance(absolute = SemanticRational.of(BIG_ONE, bigIntOf(10_000_000)))
+        val source = LinearSourceProblem(
+            listOf(
+                LinearSourceVariable("guard", true, SemanticRational.ONE, SemanticRational.ofLong(3)),
+                LinearSourceVariable("x", false, SemanticRational.ZERO, SemanticRational.ofLong(2)),
+            ),
+            listOf(
+                LinearSourceRow(
+                    listOf(LinearSourceTerm(1, SemanticRational.ONE)),
+                    lower = SemanticRational.ONE,
+                    indicator = LinearSourceIndicator(0, true),
+                )
+            ),
+            semantics = SourceSemantics(SourceFormat.MPS, feasibilityTolerance = tolerance).resolve(),
+        )
+        val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, ProblemSettings()),
+            ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK))
+        val shape = invocation.finiteShape()
+        val preparation = FinitePipeline.prepare(FinitePipelineRequest(
+            shape.problem, FiniteEngine.BACKTRACK, preparedPlan = shape.preparedPlan, numericalLp = true,
+        ))
+
+        val bands = assertNotNull(assertNotNull(invocation.linearSource).leafToleranceModel(preparation, false))
+
+        assertNull(bands(ExecutionControl.Never))
+    }
+
+    @Test
     fun `a finite execution stop should cover original source publication checks`() {
         val source = LinearSourceProblem(
             listOf(LinearSourceVariable("n", true, SemanticRational.ofLong(2), SemanticRational.ofLong(2))),

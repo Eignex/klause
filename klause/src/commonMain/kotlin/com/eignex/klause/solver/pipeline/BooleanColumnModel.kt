@@ -8,6 +8,7 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.ToleranceRowScale
 import com.eignex.klause.ir.linearRows
 import com.eignex.klause.lp.ExactComparison
 import com.eignex.klause.lp.SourceLpFunding
@@ -17,7 +18,6 @@ import com.eignex.klause.lp.exactRow
 import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.validation.statesStrictMargin
 import com.eignex.klause.solver.validation.strictMargin
 import com.eignex.klause.solver.validation.strictRowMargin
 import com.eignex.klause.util.ExecutionControl
@@ -29,8 +29,8 @@ import kotlin.math.round
 
 // States every Boolean as a 0/1 integer column behind the source integers, so one neighborhood pins, dives on and
 // branches over truth values and integers alike. A disequality or a disjunction takes further 0/1 columns that choose
-// its side. A guarded row whose activity is bounded carries its guards as big-M terms; any other guarded row binds
-// once the node fixes its guards.
+// its side. A guarded row whose activity is bounded carries its guards as big-M terms. Any other guarded row has a
+// real slack column behind the source reals, whose upper bound closes at zero once the node fixes the guards.
 internal class BooleanColumnModel private constructor(
     private val source: Problem,
     val problem: Problem,
@@ -40,9 +40,10 @@ internal class BooleanColumnModel private constructor(
 ) {
     class Guard(val integer: Int, val value: Boolean)
 
-    class GuardedRow(val guards: List<Guard>, val row: ExactRationalInequality) {
-        fun isBinding(lower: (Int) -> BigFraction?, upper: (Int) -> BigFraction?): Boolean = guards.all {
-            if (it.value) lower(it.integer) == BigFraction.ONE else upper(it.integer)?.isZero == true
+    // `slack` is -1 where big-M terms in `rows` state the guards.
+    class GuardedRow(val guards: List<Guard>, val row: ExactRationalInequality, val slack: Int) {
+        fun isBinding(lower: Array<BigFraction?>, upper: Array<BigFraction?>): Boolean = guards.all {
+            if (it.value) lower[it.integer] == BigFraction.ONE else upper[it.integer]?.isZero == true
         }
     }
 
@@ -51,39 +52,51 @@ internal class BooleanColumnModel private constructor(
         BooleanArray(source.numBoolVars) { !sample.exactIntValue(source.numIntVars + it).isZero() },
         if (sample.exactInts == null) LongArray(source.numIntVars, sample::intValue) else LongArray(0),
         DoubleArray(source.numRealVars, sample::approximateRealValue),
-        sample.exactReals,
+        sample.exactReals?.take(source.numRealVars),
         sample.exactInts?.take(source.numIntVars),
     )
 
-    // A guard the node leaves open although the point takes its value and violates the row behind it.
+    // A guard the node leaves open although the point takes its value and violates the row behind it. A big-M row
+    // counts too: a guard within the integrality tolerance of its value still relaxes the row.
     fun openGuard(point: DoubleArray, lower: Array<BigFraction?>, upper: Array<BigFraction?>): Guard? {
         for (guarded in guardedRows) {
             val taken = guarded.guards.all { (round(point[problem.numRealVars + it.integer]) != 0.0) == it.value }
-            if (!taken || !guarded.row.violatedAt(point)) continue
+            if (!taken || !guarded.violatedAt(point)) continue
             guarded.guards.firstOrNull { lower[it.integer] != upper[it.integer] }?.let { return it }
         }
         return null
     }
 
-    private fun ExactRationalInequality.violatedAt(point: DoubleArray): Boolean {
+    private fun GuardedRow.violatedAt(point: DoubleArray): Boolean {
+        val bound = row.rhs.toDouble()
         var activity = 0.0
-        var scale = 1.0 + abs(rhs.toDouble())
-        for (index in columns.indices) {
-            val term = coefficients[index].toDouble() * point[columns[index]]
+        var scale = 1.0 + abs(bound)
+        for (index in row.columns.indices) {
+            if (row.columns[index] == slack) continue
+            val term = row.coefficients[index].toDouble() * point[row.columns[index]]
             activity += term
             scale += abs(term)
         }
-        return activity > rhs.toDouble() + GUARDED_ROW_TOL * scale
+        return activity > bound + GUARDED_ROW_TOL * scale
     }
 
-    private class Builder(
+    // Keeps the factors stated so far, so a build longer than one slice resumes at the next factor.
+    class Builder(
         private val source: Problem,
+        private val sourceObjective: LinearObjective,
         private val funding: SourceLpFunding,
-        private val stop: ExecutionControl,
     ) {
         private val rows = ArrayList<ExactRationalInequality>()
+
+        // Rows over the source columns until `advance` places the slacks between the reals and the integers.
         private val guardedRows = ArrayList<GuardedRow>()
+        private val margin = source.semantics.effective.feasibilityTolerance.strictMargin()
+        private var rowScale: ToleranceRowScale? = null
         private var choices = 0
+        private var slacks = 0
+
+        var statedFactors = 0
+            private set
 
         private fun booleanInteger(id: Int): Int = source.numIntVars + id
 
@@ -91,34 +104,42 @@ internal class BooleanColumnModel private constructor(
 
         private fun choice(): Int = source.numIntVars + source.numBoolVars + choices++
 
-        fun build(objective: LinearObjective): BooleanColumnModel? {
-            val margin = source.semantics.effective.feasibilityTolerance.strictMargin()
-            for ((id, factor) in source.factors.withIndex()) {
-                val activator = if (factor is Linear && factor.isImplied) factor.activatorLit else Lit.NONE
-                val form = (if (activator == Lit.NONE) factor.linearForm else (factor as Linear).guardedForm)
-                    ?: return null
-                if (form is LinearForm.Relaxation || form.rows.isEmpty()) return null
-                val guards = if (activator == Lit.NONE) emptyList() else
-                    listOf(Guard(booleanInteger(Lit.variable(activator)), Lit.isPositive(activator)))
-                val rowMargin = if (factor.statesStrictMargin(margin)) {
-                    strictRowMargin(margin, source.toleranceRowScale(stop) ?: return null, id)
-                } else BigFraction.ZERO
-                val alternatives = if (form is LinearForm.Disjunction && form.rows.size > 1) {
-                    form.rows.map { choice() }.also { chosen ->
-                        rows += exactRow(chosen.associate { column(it) to BigFraction.MINUS_ONE },
-                            BigFraction.MINUS_ONE)
-                    }
-                } else null
-                for ((index, row) in form.rows.withIndex()) {
-                    if (stop() || funding.paused) return null
-                    funding.charge(1L + row.size)
-                    if (!funding.reserveAllocation(192L + 160L * row.size)) return null
-                    state(row, if (alternatives == null) guards else guards + Guard(alternatives[index], true),
-                        rowMargin)
-                }
+        // Null while paused, and for good on a factor without linear rows.
+        fun advance(stop: ExecutionControl): BooleanColumnModel? {
+            if (!margin.isZero && rowScale == null) rowScale = source.toleranceRowScale(stop) ?: return null
+            while (statedFactors < source.factors.size) {
+                if (stop() || funding.paused) return null
+                if (!stateFactor(statedFactors)) return null
+                statedFactors++
             }
-            if (!funding.reserveAllocation(64L * (source.numIntVars + source.numBoolVars + choices))) return null
-            return BooleanColumnModel(source, columnProblem(), columnObjective(objective), rows, guardedRows)
+            if (!funding.reserveAllocation(64L * (source.numIntVars + source.numBoolVars + choices + slacks))) {
+                return null
+            }
+            return BooleanColumnModel(source, columnProblem(), columnObjective(), rows.map(::shifted),
+                guardedRows.map { GuardedRow(it.guards, shifted(it.row, it.slack), it.slack) })
+        }
+
+        private fun stateFactor(id: Int): Boolean {
+            val factor = source.factors[id]
+            val activator = if (factor is Linear && factor.isImplied) factor.activatorLit else Lit.NONE
+            val form = (if (activator == Lit.NONE) factor.linearForm else (factor as Linear).guardedForm)
+                ?: return false
+            if (form is LinearForm.Relaxation || form.rows.isEmpty()) return false
+            val terms = form.rows.sumOf { it.size.toLong() }
+            if (!funding.reserveAllocation(192L * form.rows.size + 160L * terms)) return false
+            funding.charge(form.rows.size + terms)
+            val guards = if (activator == Lit.NONE) emptyList() else
+                listOf(Guard(booleanInteger(Lit.variable(activator)), Lit.isPositive(activator)))
+            val alternatives = if (form is LinearForm.Disjunction && form.rows.size > 1) {
+                form.rows.map { choice() }.also { chosen ->
+                    rows += exactRow(chosen.associate { column(it) to BigFraction.MINUS_ONE }, BigFraction.MINUS_ONE)
+                }
+            } else null
+            val rowMargin = strictRowMargin(margin, rowScale, id)
+            for ((index, row) in form.rows.withIndex()) {
+                state(row, if (alternatives == null) guards else guards + Guard(alternatives[index], true), rowMargin)
+            }
+            return true
         }
 
         private fun state(row: LinearRow, guards: List<Guard>, margin: BigFraction) {
@@ -145,19 +166,29 @@ internal class BooleanColumnModel private constructor(
 
         private fun emit(comparison: ExactComparison, guards: List<Guard>, margin: BigFraction, side: LinearOp?) {
             val stated = ArrayList<ExactRationalInequality>(2)
-            comparison.statedWith(margin).rowsInto(stated, side, retainConstant = true)
+            comparison.statedWith(BigFraction.ZERO).rowsInto(stated, side, retainConstant = true)
+            for (row in stated) emit(row.closedBy(margin), guards)
+        }
+
+        private fun emit(row: ExactRationalInequality, guards: List<Guard>) {
             if (guards.isEmpty()) {
-                rows += stated
+                rows += row
                 return
             }
-            for (row in stated) {
-                val excess = row.maximumActivity()?.let { it - row.rhs }
-                when {
-                    excess == null || excess > MAX_GUARD_COEFFICIENT -> guardedRows += GuardedRow(guards, row)
-                    excess > BigFraction.ZERO -> rows += row.relaxedBy(guards, excess)
+            val excess = row.maximumActivity()?.let { it - row.rhs }
+            when {
+                excess == null || excess > MAX_GUARD_COEFFICIENT || row.strict ->
+                    guardedRows += GuardedRow(guards, row, source.numRealVars + slacks++)
+                excess > BigFraction.ZERO -> {
+                    rows += row.relaxedBy(guards, excess)
+                    guardedRows += GuardedRow(guards, row, slack = -1)
                 }
             }
         }
+
+        // The LP reads a strict row as closed, so its optimum would rest on the boundary the source refuses.
+        private fun ExactRationalInequality.closedBy(margin: BigFraction): ExactRationalInequality =
+            if (!strict || margin.isZero) this else ExactRationalInequality(columns, coefficients, rhs - margin)
 
         private fun ExactRationalInequality.relaxedBy(
             guards: List<Guard>,
@@ -170,7 +201,7 @@ internal class BooleanColumnModel private constructor(
                 if (guard.value) bound += excess
                 terms.add(column(guard.integer), if (guard.value) excess else excess.negated())
             }
-            return exactRow(terms, bound, strict)
+            return exactRow(terms, bound)
         }
 
         private fun ExactRationalInequality.maximumActivity(): BigFraction? {
@@ -195,6 +226,20 @@ internal class BooleanColumnModel private constructor(
             }
         }
 
+        private fun shifted(row: ExactRationalInequality, slack: Int = -1): ExactRationalInequality {
+            if (slacks == 0) return row
+            if (slack < 0) {
+                return ExactRationalInequality(IntArray(row.columns.size) { shifted(row.columns[it]) },
+                    row.coefficients, row.rhs, row.strict)
+            }
+            val terms = LinkedHashMap<Int, BigFraction>()
+            for (index in row.columns.indices) terms[shifted(row.columns[index])] = row.coefficients[index]
+            terms[slack] = BigFraction.MINUS_ONE
+            return exactRow(terms, row.rhs, row.strict)
+        }
+
+        private fun shifted(column: Int): Int = if (column < source.numRealVars) column else column + slacks
+
         private fun columnProblem(): Problem {
             val integers = source.numIntVars
             val total = integers + source.numBoolVars + choices
@@ -210,20 +255,22 @@ internal class BooleanColumnModel private constructor(
             val truth = IntDomain(0, 1)
             return Problem(
                 0, total, Array(total) { if (it < integers) source.finiteIntDomain(it) else truth }, emptyArray(),
-                numRealVars = source.numRealVars, realLower = source.realLower, realUpper = source.realUpper,
+                numRealVars = source.numRealVars + slacks,
+                realLower = source.realLower + DoubleArray(slacks),
+                realUpper = source.realUpper + DoubleArray(slacks) { Double.POSITIVE_INFINITY },
                 modelBounds = IntBounds.fromModelBounds(lower, upper, openLower, openUpper),
                 settings = source.settings, semantics = source.semantics,
             )
         }
 
-        private fun columnObjective(objective: LinearObjective): LinearObjective {
+        private fun columnObjective(): LinearObjective {
             val integers = source.numIntVars
             return LinearObjective(
                 intCoefficients = LongArray(integers + source.numBoolVars) {
-                    if (it < integers) objective.intCoefficientValues.getOrElse(it) { 0L }
-                    else objective.boolWeightValues.getOrElse(it - integers) { 0L }
+                    if (it < integers) sourceObjective.intCoefficientValues.getOrElse(it) { 0L }
+                    else sourceObjective.boolWeightValues.getOrElse(it - integers) { 0L }
                 },
-                constant = objective.constant, realCoefficients = objective.realCoefficientValues,
+                constant = sourceObjective.constant, realCoefficients = sourceObjective.realCoefficientValues,
             )
         }
     }
@@ -233,13 +280,10 @@ internal class BooleanColumnModel private constructor(
         fun isNeeded(problem: Problem): Boolean = problem.numBoolVars > 0 || problem.factors.any { factor ->
             factor.linearForm is LinearForm.Disjunction || factor.linearRows.any { it.relation == LinearOp.NE }
         }
-
-        fun prepare(problem: Problem, objective: LinearObjective, funding: SourceLpFunding,
-            stop: ExecutionControl): BooleanColumnModel? = Builder(problem, funding, stop).build(objective)
     }
 }
 
-// A guard within the integrality tolerance of its value still relaxes its row by the coefficient times that
-// tolerance, so a wider row waits for its guards instead.
+// A guard within the integrality tolerance of its value relaxes its row by the coefficient times that tolerance, so a
+// wider row takes a slack instead.
 private val MAX_GUARD_COEFFICIENT = BigFraction.ofLong(10_000L)
 private const val GUARDED_ROW_TOL = 1e-7

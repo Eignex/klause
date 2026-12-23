@@ -357,6 +357,7 @@ internal class JointRepairNeighborhood private constructor(
             }
             for (guarded in model.guardedRows) {
                 if (cancellation()) return null
+                if (guarded.slack < 0) continue
                 add(guarded.row.columns, guarded.guards)
             }
             return if (cancellation()) null else topology.build(integers, null)

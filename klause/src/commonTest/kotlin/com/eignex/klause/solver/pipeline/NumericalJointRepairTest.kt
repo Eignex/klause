@@ -6,6 +6,10 @@ import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.ir.SourceFormat
+import com.eignex.klause.ir.SourceSemantics
+import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.ir.Term
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.LinearObjective
@@ -13,7 +17,9 @@ import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.validation.LeafToleranceModel
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -85,6 +91,25 @@ class NumericalJointRepairTest {
 
         assertEquals(true, sample.boolValue(0))
         assertEquals(5.0, sample.approximateRealValue(0))
+    }
+
+    @Test
+    fun `repair keeps a guarded strict row off its boundary`() {
+        val tolerance = SourceTolerance(absolute = SemanticRational.of(BIG_ONE, bigIntOf(10_000_000)))
+        val row = Linear.exact(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ONE), LinearOp.LE,
+            BigFraction.ofLong(5), strict = true, reification = Linear.Reification.IMPLIED,
+            activatorLit = Lit.make(0, true))
+        val model = Problem(1, intBounds = IntBounds.fromModelBounds(longArrayOf(), longArrayOf(), null, null),
+            factors = arrayOf(row), numRealVars = 1, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(5.0),
+            semantics = SourceSemantics(SourceFormat.MPS, feasibilityTolerance = tolerance).resolve())
+
+        val sample = bestFound(NumericalJointRepair(model,
+            LinearObjective(boolWeights = longArrayOf(-10), realCoefficients = doubleArrayOf(-1.0)),
+            TheoryParams(maxFlips = 6), accept = { sample, _ ->
+                !sample.boolValue(0) || sample.approximateRealValue(0) < 5.0
+            }, external = { null }))
+
+        assertEquals(true, sample.boolValue(0))
     }
 
     @Test
