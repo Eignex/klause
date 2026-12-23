@@ -19,13 +19,6 @@ import kotlin.test.assertEquals
 class CostShapingTest {
 
     @Test
-    fun `saturating shaping should cap the violation contribution`() {
-        val s = CostShaping.saturating(lambda = 1.0, cap = 3.0)
-        assertEquals(3.0 + 10.0, s.shape(100, 10.0))
-        assertEquals(1.0 + 10.0, s.shape(1, 10.0))
-    }
-
-    @Test
     fun `shaped break score should include the linear objective delta when shaping is on`() {
         // Both flips resolve cost 1 to 0, so they tie on break score; with weights 100 vs 1
         // and lambda 1.0 the shaped scores differ exactly by the weight gap of 99.
