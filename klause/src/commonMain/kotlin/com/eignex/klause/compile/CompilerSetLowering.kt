@@ -195,116 +195,55 @@ internal fun Lowering.assertSetNominalIn(expr: SetNominalIn) {
     factors += Clause(listOfNotNull(nominalMembership(expr)).toIntArray())
 }
 
-internal fun Lowering.assertSetSubsetOf(expr: SetSubsetOf) {
+// ∀ e ∈ universe(L): if e ∈ universe(R) then L(e) → R(e), else L(e) = false.
+private fun Lowering.subsetPieces(expr: SetSubsetOf): List<BoolExpr> {
     val (l, r) = layoutsOfOneSort(expr.left, expr.right)
-    // ∀ e ∈ universe(L): if e ∈ universe(R) then L(e) → R(e), else L(e) = false.
-    for (i in l.universe.indices) {
-        val v = l.universe[i]
-        val ll = Lit.make(l.indicatorBoolIds[i], positive = true)
-        val ri = r.indexOf(v)
-        if (ri >= 0) {
-            val rl = Lit.make(r.indicatorBoolIds[ri], positive = true)
-            factors += Clause(intArrayOf(Lit.negate(ll), rl))
-        } else {
-            factors += Clause(intArrayOf(Lit.negate(ll)))
-        }
+    return l.universe.indices.map { i ->
+        val absent = Not(indicatorBoolExpr(l.indicatorBoolIds[i]))
+        val ri = r.indexOf(l.universe[i])
+        if (ri >= 0) Or(listOf(absent, indicatorBoolExpr(r.indicatorBoolIds[ri]))) else absent
     }
 }
 
-internal fun Lowering.assertSetDisjoint(expr: SetDisjoint) {
+// ∀ e ∈ universe(L) ∩ universe(R): ¬(L(e) ∧ R(e)).
+private fun Lowering.disjointPieces(expr: SetDisjoint): List<BoolExpr> {
     val (l, r) = layoutsOfOneSort(expr.left, expr.right)
-    // ∀ e ∈ universe(L) ∩ universe(R): ¬(L(e) ∧ R(e)).
-    for (i in l.universe.indices) {
-        val v = l.universe[i]
-        val ri = r.indexOf(v)
-        if (ri < 0) continue
-        val ll = Lit.make(l.indicatorBoolIds[i], positive = true)
-        val rl = Lit.make(r.indicatorBoolIds[ri], positive = true)
-        factors += Clause(intArrayOf(Lit.negate(ll), Lit.negate(rl)))
+    return l.universe.indices.mapNotNull { i ->
+        val ri = r.indexOf(l.universe[i])
+        if (ri < 0) return@mapNotNull null
+        Or(listOf(Not(indicatorBoolExpr(l.indicatorBoolIds[i])), Not(indicatorBoolExpr(r.indicatorBoolIds[ri]))))
     }
 }
 
-internal fun Lowering.assertSetEq(expr: SetEq) {
+// ∀ e ∈ universe(L) ∪ universe(R): L(e) ↔ R(e), where a side without e is false.
+private fun Lowering.equalityPieces(expr: SetEq): List<BoolExpr> {
     val (l, r) = layoutsOfOneSort(expr.left, expr.right)
-    val union = unionUniverse(l.universe, r.universe)
-    for (v in union) {
+    return unionUniverse(l.universe, r.universe).map { v ->
         val li = l.indexOf(v)
         val ri = r.indexOf(v)
         when {
-            li >= 0 && ri >= 0 -> {
-                val ll = Lit.make(l.indicatorBoolIds[li], positive = true)
-                val rl = Lit.make(r.indicatorBoolIds[ri], positive = true)
-                factors += Clause(intArrayOf(Lit.negate(ll), rl))
-                factors += Clause(intArrayOf(Lit.negate(rl), ll))
-            }
-
-            li >= 0 -> {
-                factors += Clause(intArrayOf(Lit.negate(Lit.make(l.indicatorBoolIds[li], positive = true))))
-            }
-
-            ri >= 0 -> {
-                factors += Clause(intArrayOf(Lit.negate(Lit.make(r.indicatorBoolIds[ri], positive = true))))
-            }
+            ri < 0 -> Not(indicatorBoolExpr(l.indicatorBoolIds[li]))
+            li < 0 -> Not(indicatorBoolExpr(r.indicatorBoolIds[ri]))
+            else -> Iff(indicatorBoolExpr(l.indicatorBoolIds[li]), indicatorBoolExpr(r.indicatorBoolIds[ri]))
         }
     }
 }
+
+internal fun Lowering.assertSetSubsetOf(expr: SetSubsetOf) = subsetPieces(expr).forEach { assertExpr(it) }
+
+internal fun Lowering.assertSetDisjoint(expr: SetDisjoint) = disjointPieces(expr).forEach { assertExpr(it) }
+
+internal fun Lowering.assertSetEq(expr: SetEq) = equalityPieces(expr).forEach { assertExpr(it) }
 
 internal fun Lowering.reifySetIn(expr: SetIn): Int = membership(expr)?.let { lowerToLit(it) } ?: falseLit()
 
 internal fun Lowering.reifySetNominalIn(expr: SetNominalIn): Int = nominalMembership(expr) ?: falseLit()
 
-internal fun Lowering.reifySetSubsetOf(expr: SetSubsetOf): Int {
-    val (l, r) = layoutsOfOneSort(expr.left, expr.right)
-    val pieces = mutableListOf<BoolExpr>()
-    for (i in l.universe.indices) {
-        val v = l.universe[i]
-        val ll = indicatorBoolExpr(l.indicatorBoolIds[i])
-        val ri = r.indexOf(v)
-        pieces += if (ri >= 0) {
-            Or(listOf(Not(ll), indicatorBoolExpr(r.indicatorBoolIds[ri])))
-        } else {
-            Not(ll)
-        }
-    }
-    return reifyAll(pieces)
-}
+internal fun Lowering.reifySetSubsetOf(expr: SetSubsetOf): Int = reifyAll(subsetPieces(expr))
 
-internal fun Lowering.reifySetDisjoint(expr: SetDisjoint): Int {
-    val (l, r) = layoutsOfOneSort(expr.left, expr.right)
-    val pieces = mutableListOf<BoolExpr>()
-    for (i in l.universe.indices) {
-        val v = l.universe[i]
-        val ri = r.indexOf(v)
-        if (ri < 0) continue
-        val ll = indicatorBoolExpr(l.indicatorBoolIds[i])
-        val rl = indicatorBoolExpr(r.indicatorBoolIds[ri])
-        pieces += Or(listOf(Not(ll), Not(rl)))
-    }
-    return reifyAll(pieces)
-}
+internal fun Lowering.reifySetDisjoint(expr: SetDisjoint): Int = reifyAll(disjointPieces(expr))
 
-internal fun Lowering.reifySetEq(expr: SetEq): Int {
-    val (l, r) = layoutsOfOneSort(expr.left, expr.right)
-    val union = unionUniverse(l.universe, r.universe)
-    val pieces = mutableListOf<BoolExpr>()
-    for (v in union) {
-        val li = l.indexOf(v)
-        val ri = r.indexOf(v)
-        pieces += when {
-            li >= 0 && ri >= 0 -> Iff(
-                indicatorBoolExpr(l.indicatorBoolIds[li]),
-                indicatorBoolExpr(r.indicatorBoolIds[ri]),
-            )
-
-            li >= 0 -> Not(indicatorBoolExpr(l.indicatorBoolIds[li]))
-
-            ri >= 0 -> Not(indicatorBoolExpr(r.indicatorBoolIds[ri]))
-
-            else -> error("impossible")
-        }
-    }
-    return reifyAll(pieces)
-}
+internal fun Lowering.reifySetEq(expr: SetEq): Int = reifyAll(equalityPieces(expr))
 
 internal fun Lowering.liftSetCard(expr: SetCard): IntColumn {
     val layout = materializeSet(expr.set).layout
