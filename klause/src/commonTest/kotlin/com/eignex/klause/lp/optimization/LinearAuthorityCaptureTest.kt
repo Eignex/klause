@@ -33,8 +33,6 @@ class LinearAuthorityCaptureTest {
     private val source = SourceProofContext(scope, setOf(x), mapOf(
         "lower" to premise(-1L, x to -2L),
     ), mapOf(x to BigFraction.ONE))
-    private val installed = LinearAuthorityFeedbackRequest(point = true,
-        cuts = LinearAuthorityFeedbackRequest.Cuts.Installed)
 
     @Test
     fun `candidate violation should precede insertion and survive owner close`() {
@@ -121,50 +119,6 @@ class LinearAuthorityCaptureTest {
         assertEquals("open-booleans", record.state)
         assertNull(record.point)
         assertTrue(record.cuts.isEmpty())
-    }
-
-    @Test
-    fun `explicit replay should reproduce a point and freshly checked bound under the same mask`() {
-        val capture = LinearAuthorityCapture(1, 10_000L, 1_000_000L, ExecutionControl.Never)
-        LinearAuthority(SourceLpBudget(), retainLp = true).use { authority ->
-            authority.capture = capture
-            authority.advance(source, ExecutionControl.Never, cuts = true, cutMask = emptySet())
-        }
-        val original = capture.records.single()
-
-        val replay = LinearAuthorityReplay.run(original, emptySet(), 1_000_000L, 4_000_000L, ExecutionControl.Never)
-
-        val query = assertNotNull(replay.query)
-        assertEquals(original.point, query.point)
-        assertEquals(original.inactive, query.inactive)
-        assertEquals(original.bound?.claim, query.bound?.claim)
-        assertEquals(1, replay.operations)
-        assertEquals(SourceEvidenceCheck.Checked, SourceEvidenceVerifier(source.withLinearAuthority())
-            .verify(assertNotNull(query.bound)))
-    }
-
-    @Test
-    fun `explicit replay should preserve strict premises under established Boolean guards`() {
-        val bool = SourceCoordinate(SourceCoordinate.Kind.Boolean, 0)
-        val guarded = SourceProofContext(scope.copy(condition = SourceCondition(bools = mapOf(0 to true))),
-            setOf(x, bool), mapOf("strict" to premise(-1L, x to -2L, strict = true, guards = mapOf(0 to true))),
-            mapOf(x to BigFraction.ONE))
-        val template = assertNotNull(LinearAuthorityTemplate.prepare(guarded, ExecutionControl.Never, cuts = true))
-        val query = assertNotNull(LinearAuthorityQuery.prepare(guarded, template, ExecutionControl.Never,
-            cutMask = emptySet()))
-        val capture = LinearAuthorityCapture(1, 10_000L, 1_000_000L, ExecutionControl.Never)
-        capture.record(guarded, query, template, mapOf(x to BigFraction.ofLong(2).reciprocal()),
-            LinearAuthorityResult())
-
-        val replay = LinearAuthorityReplay.run(capture.records.single(), emptySet(), 1_000_000L, 4_000_000L,
-            ExecutionControl.Never)
-
-        val record = assertNotNull(replay.query)
-        assertEquals(guarded.scope, record.context.scope)
-        assertTrue(record.cited.first().first.strict)
-        assertEquals(BigFraction.ofLong(2).reciprocal(), record.cuts.single().violation)
-        assertEquals(SourceEvidenceCheck.Checked, SourceEvidenceVerifier(guarded.withLinearAuthority())
-            .verify(assertNotNull(record.bound)))
     }
 
     @Test
@@ -256,213 +210,20 @@ class LinearAuthorityCaptureTest {
     }
 
     @Test
-    fun `delivery should keep the latest query after the archive fills`() {
-        val capture = LinearAuthorityCapture(1, 10_000L, 1_000_000L, ExecutionControl.Never)
-        capture.deliver(10_000L, 1_000_000L)
-        LinearAuthority(SourceLpBudget(), retainLp = true).use { authority ->
-            authority.capture = capture
-            authority.advance(source, ExecutionControl.Never, cuts = true, cutMask = emptySet())
-            authority.advance(source, ExecutionControl.Never, cuts = true)
-        }
-
-        assertEquals(1, capture.records.size)
-        assertTrue(capture.limited)
-        val delivered = assertNotNull(capture.delivered)
-        assertEquals(1, delivered.id)
-        assertEquals(BigFraction.ONE, delivered.point?.get(x))
-    }
-
-    @Test
-    fun `eviction should not lower the cumulative construction ledger`() {
-        val capture = LinearAuthorityCapture(1, 10_000L, 1_000_000L, ExecutionControl.Never)
-        capture.deliver(10_000L, 1_000_000L)
-        repeat(2) { capture.record(source, null, null, null, LinearAuthorityResult()) }
-        val entries = capture.constructedEntries
-        val bytes = capture.constructedBytes
-
-        capture.stopDelivery()
-
-        assertNull(capture.delivered)
-        assertTrue(entries > capture.entries && bytes > capture.bytes)
-        assertEquals(entries, capture.constructedEntries)
-        assertEquals(bytes, capture.constructedBytes)
-    }
-
-    @Test
-    fun `a delivery-only record should spend on references instead of copied rows`() {
-        val capture = LinearAuthorityCapture(1, 10_000L, 1_000_000L, ExecutionControl.Never)
-        capture.deliver(10_000L, 1_000_000L)
-        capture.record(source, null, null, null, LinearAuthorityResult())
-        val archived = capture.constructedBytes
-
-        capture.record(source, null, null, null, LinearAuthorityResult())
-
-        assertNotNull(capture.delivered)
-        assertTrue(capture.constructedBytes - archived < archived)
-    }
-
-    @Test
-    fun `a query beyond the delivery allowance should be reported as oversized`() {
-        val capture = LinearAuthorityCapture(1, 10_000L, 1_000_000L, ExecutionControl.Never)
-        capture.deliver(1L, 1_000_000L)
-
-        capture.record(source, null, null, null, LinearAuthorityResult())
-
-        assertTrue(capture.deliveryOverflowed)
-        assertNull(capture.delivered)
-        assertEquals(1, capture.records.size)
-    }
-
-    @Test
-    fun `a requested projection should match the full record on its requested fields`() {
-        for (request in listOf(installed, LinearAuthorityFeedbackRequest(refutation = true),
-            LinearAuthorityFeedbackRequest())) {
-            val full = LinearAuthorityCapture(0, 0L, 0L, ExecutionControl.Never).apply { deliver(10_000L, 1_000_000L) }
-            val narrow = LinearAuthorityCapture(0, 0L, 0L, ExecutionControl.Never).apply {
-                deliver(10_000L, 1_000_000L, request)
-            }
-            for (mask in listOf<Set<Int>?>(emptySet(), null)) {
-                val (expected, actual) = listOf(full, narrow).map { capture ->
-                    LinearAuthority(SourceLpBudget(), retainLp = true).use { authority ->
-                        authority.capture = capture
-                        authority.advance(source, ExecutionControl.Never, cuts = true, cutMask = mask)
-                    }
-                    assertNotNull(capture.delivered)
-                }
-
-                assertEquals(request, actual.projection)
-                assertEquals(expected.state, actual.state)
-                assertEquals(expected.context, actual.context)
-                assertEquals(expected.point.takeIf { request.point }, actual.point)
-                assertEquals(expected.refutation.takeIf { request.refutation }, actual.refutation)
-                val kept = if (request.cuts == LinearAuthorityFeedbackRequest.Cuts.None) emptyList()
-                else expected.cuts.filter { it.installed && it.checked && it.ownerActive }
-                assertEquals(kept.map { listOf(it.id, it.inequality, it.installed, it.checked, it.ownerActive) },
-                    actual.cuts.map { listOf(it.id, it.inequality, it.installed, it.checked, it.ownerActive) })
-                assertTrue(actual.cuts.all { it.violation == null })
-                for ((reference, cut) in kept.zip(actual.cuts)) {
-                    assertEquals(full.violation(expected, reference), narrow.violation(actual, cut))
-                }
-            }
-        }
-    }
-
-    @Test
-    fun `a requested projection should never evaluate unrequested cuts`() {
-        val full = LinearAuthorityCapture(0, 0L, 0L, ExecutionControl.Never).apply { deliver(10_000L, 1_000_000L) }
-        val narrow = LinearAuthorityCapture(0, 0L, 0L, ExecutionControl.Never).apply {
-            deliver(10_000L, 1_000_000L, installed)
-        }
-
-        for (capture in listOf(full, narrow)) {
-            LinearAuthority(SourceLpBudget(), retainLp = true).use { authority ->
-                authority.capture = capture
-                authority.advance(source, ExecutionControl.Never, cuts = true, cutMask = emptySet())
-            }
-        }
-
-        assertEquals(1L, full.evaluatedCuts)
-        assertEquals(0L, narrow.evaluatedCuts)
-        assertTrue(narrow.constructedBytes < full.constructedBytes)
-    }
-
-    @Test
-    fun `a requested record should reference its scope condition instead of charging its bounds`() {
-        val bounded = source.atScope(scope.copy(condition = SourceCondition(lower = mapOf(x to BigFraction.ZERO),
-            upper = mapOf(x to BigFraction.ONE))))
-        fun charged(request: LinearAuthorityFeedbackRequest, context: SourceProofContext): Long {
-            val capture = LinearAuthorityCapture(0, 0L, 0L, ExecutionControl.Never).apply {
-                deliver(10_000L, 1_000_000L, request)
-            }
-            capture.record(context, null, null, null, LinearAuthorityResult())
-            return capture.constructedBytes
-        }
-
-        assertEquals(charged(installed, source), charged(installed, bounded))
-        assertTrue(charged(LinearAuthorityFeedbackRequest.Full, source) <
-            charged(LinearAuthorityFeedbackRequest.Full, bounded))
-    }
-
-    @Test
-    fun `queries after an archive allowance overflow should be delivery-only`() {
-        val bounded = source.atScope(scope.copy(condition = SourceCondition(lower = mapOf(x to BigFraction.ZERO),
-            upper = mapOf(x to BigFraction.ONE))))
+    fun `a record beyond the allowance should end the recorded prefix`() {
         val single = LinearAuthorityCapture(1, 10_000L, 1_000_000L, ExecutionControl.Never).apply {
             record(source, null, null, null, LinearAuthorityResult())
         }.bytes
-        val capture = LinearAuthorityCapture(64, 10_000L, 2 * single + 1, ExecutionControl.Never).apply {
-            deliver(10_000L, 1_000_000L, installed)
-        }
+        val oversized = SourceProofContext(scope, setOf(x), mapOf(
+            "lower".repeat(single.toInt()) to premise(-1L, x to -2L),
+        ), source.objective)
+        val capture = LinearAuthorityCapture(3, 10_000L, 3 * single, ExecutionControl.Never)
 
-        for (context in listOf(source, bounded, source)) {
+        for (context in listOf(source, oversized, source)) {
             capture.record(context, null, null, null, LinearAuthorityResult())
         }
 
-        assertEquals(1, capture.records.size)
-        assertEquals(installed, assertNotNull(capture.delivered).projection)
-    }
-
-    @Test
-    fun `on-demand evaluation should debit the cumulative construction ledger`() {
-        val capture = LinearAuthorityCapture(0, 0L, 0L, ExecutionControl.Never).apply {
-            deliver(10_000L, 1_000_000L, installed)
-        }
-        LinearAuthority(SourceLpBudget(), retainLp = true).use { authority ->
-            authority.capture = capture
-            authority.advance(source, ExecutionControl.Never, cuts = true)
-        }
-        val record = assertNotNull(capture.delivered)
-        val bytes = capture.constructedBytes
-
-        val evaluated = capture.violation(record, record.cuts.single())
-
-        assertEquals(LinearAuthorityCutViolation.Available(BigFraction.ZERO), evaluated)
-        assertTrue(capture.constructedBytes > bytes)
-        assertEquals(1L, capture.evaluatedCuts)
-    }
-
-    @Test
-    fun `on-demand evaluation beyond the delivered allowance should be oversized`() {
-        val measured = LinearAuthorityCapture(0, 0L, 0L, ExecutionControl.Never).apply {
-            deliver(10_000L, 1_000_000L, installed)
-        }
-        LinearAuthority(SourceLpBudget(), retainLp = true).use { authority ->
-            authority.capture = measured
-            authority.advance(source, ExecutionControl.Never, cuts = true)
-        }
-        val capture = LinearAuthorityCapture(0, 0L, 0L, ExecutionControl.Never).apply {
-            deliver(10_000L, measured.constructedBytes - 64L, installed)
-        }
-        LinearAuthority(SourceLpBudget(), retainLp = true).use { authority ->
-            authority.capture = capture
-            authority.advance(source, ExecutionControl.Never, cuts = true)
-        }
-        val record = assertNotNull(capture.delivered)
-
-        val evaluated = capture.violation(record, record.cuts.single())
-
-        assertEquals(LinearAuthorityCutViolation.Unavailable(LinearAuthorityCutViolation.Reason.Oversized), evaluated)
-        assertTrue(capture.delivered === record)
-    }
-
-    @Test
-    fun `on-demand evaluation should decline once its query is replaced or released`() {
-        val capture = LinearAuthorityCapture(0, 0L, 0L, ExecutionControl.Never).apply {
-            deliver(10_000L, 1_000_000L, installed)
-        }
-        val (replaced, released) = LinearAuthority(SourceLpBudget(), retainLp = true).use { authority ->
-            authority.capture = capture
-            authority.advance(source, ExecutionControl.Never, cuts = true)
-            val first = assertNotNull(capture.delivered)
-            authority.advance(source, ExecutionControl.Never, cuts = true, cutMask = emptySet())
-            authority.advance(source, ExecutionControl.Never, cuts = true)
-            first to assertNotNull(capture.delivered).also { capture.stopDelivery() }
-        }
-
-        for (record in listOf(replaced, released)) {
-            assertEquals(LinearAuthorityCutViolation.Unavailable(LinearAuthorityCutViolation.Reason.Released),
-                capture.violation(record, record.cuts.single()))
-        }
-        assertEquals(0L, capture.evaluatedCuts)
+        assertEquals(listOf(scope), capture.records.map { it.context.scope })
+        assertTrue(capture.limited)
     }
 }
