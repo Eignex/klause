@@ -4,12 +4,15 @@ import com.eignex.klause.lowering.polynomialSourceCheckpoint
 import com.eignex.klause.util.ExecutionControl
 
 internal fun substituteSmtSort(root: SmtSort, substitution: Map<String, SmtSort>,
-    cancellation: ExecutionControl): SmtSort {
+    cancellation: ExecutionControl): SmtSort =
+    substituteSmtSort(root, substitution) { cancellation.polynomialSourceCheckpoint(1) }
+
+internal inline fun substituteSmtSort(root: SmtSort, substitution: Map<String, SmtSort>, step: () -> Unit): SmtSort {
     val work = ArrayDeque<Pair<SmtSort, Boolean>>()
     val values = ArrayDeque<SmtSort>()
     work.addLast(root to false)
     while (work.isNotEmpty()) {
-        cancellation.polynomialSourceCheckpoint(1)
+        step()
         val (sort, combine) = work.removeLast()
         when (sort) {
             is SmtSort.Array -> if (combine) {

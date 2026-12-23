@@ -464,7 +464,8 @@ internal class SmtLibScope(
                         val alias = sortAliases[head]
                         values.addLast(when {
                             head == "Array" -> SmtSort.Array(args[0], args[1])
-                            alias != null -> substituteSort(alias.body, alias.parameters.zip(args).toMap())
+                            alias != null ->
+                                substituteSmtSort(alias.body, alias.parameters.zip(args).toMap(), cancellation)
                             else -> SmtSort.Uninterpreted(freeSortNames.getValue(polynomialSymbol(head)), args)
                         })
                     } else {
@@ -489,37 +490,6 @@ internal class SmtLibScope(
             name = ".klause.alias.parameter.${sortParameterIdentity++}"
         } while (name in freeSorts || name in sortAliases || name in globalSortParameters)
         return SmtSort.Uninterpreted(name)
-    }
-
-    private fun substituteSort(root: SmtSort, substitutions: Map<String, SmtSort>): SmtSort {
-        val work = ArrayDeque<Pair<SmtSort, Boolean>>()
-        val values = ArrayDeque<SmtSort>()
-        work.addLast(root to false)
-        while (work.isNotEmpty()) {
-            cancellation.polynomialSourceCheckpoint(1)
-            val (sort, combine) = work.removeLast()
-            when (sort) {
-                is SmtSort.Array -> if (combine) {
-                    val element = values.removeLast()
-                    values.addLast(SmtSort.Array(values.removeLast(), element))
-                } else {
-                    work.addLast(sort to true)
-                    work.addLast(sort.element to false)
-                    work.addLast(sort.index to false)
-                }
-                is SmtSort.Uninterpreted -> if (sort.arguments.isEmpty()) {
-                    values.addLast(substitutions[polynomialSymbol(sort.name)] ?: sort)
-                } else if (combine) {
-                    val args = List(sort.arguments.size) { values.removeLast() }.reversed()
-                    values.addLast(SmtSort.Uninterpreted(sort.name, args))
-                } else {
-                    work.addLast(sort to true)
-                    for (argument in sort.arguments.asReversed()) work.addLast(argument to false)
-                }
-                else -> values.addLast(sort)
-            }
-        }
-        return values.single()
     }
 
     private fun theorySort(name: String): Boolean = name in setOf("Bool", "Int", "Real", "Array", "BitVec")

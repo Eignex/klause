@@ -2585,39 +2585,9 @@ class ExactLiraSearchComponent internal constructor(
         // With the checked point unchanged, only rows reading changed Boolean inputs need
         // a new comparison check. Disequality and disjunction choices can change independently.
         val selected = if (sourceCheckedPoint === point && prior != null && starts != null) {
-            val rows = sourceRowBoolRows
-            val seen = BooleanArray(preparedRows.size)
-            val changed = IntArrayList()
-            operationAccounting?.charge(bools.size.toLong() + 1L)
-            for (variable in bools.indices) {
-                if (prior[variable] == bools[variable]) continue
-                val from = starts[variable]
-                val to = starts[variable + 1]
-                operationAccounting?.charge((to - from).toLong() + 1L)
-                if (lpStop.poll()) return false
-                for (pos in from until to) {
-                    val row = rows[pos]
-                    if (!seen[row]) {
-                        seen[row] = true
-                        changed.add(row)
-                    }
-                }
-            }
+            val changed = changedSourceRows(prior, starts) ?: return false
             operationAccounting?.charge(recurringSourceRows.size.toLong() + pendingDisequalityRows.size + 1L)
             if (lpStop.poll()) return false
-            for (row in recurringSourceRows) {
-                if (!seen[row]) {
-                    seen[row] = true
-                    changed.add(row)
-                }
-            }
-            for (i in 0 until pendingDisequalityRows.size) {
-                val row = pendingDisequalityRows[i]
-                if (!seen[row]) {
-                    seen[row] = true
-                    changed.add(row)
-                }
-            }
             changed
         } else null
         var visited = 0L
@@ -2649,6 +2619,31 @@ class ExactLiraSearchComponent internal constructor(
         observeCompleteStage("LP_SOURCE_POINT_ROWS", visited)
         observeCompleteStage("LP_SOURCE_POINT_ASSERTED_REUSE", asserted)
         return true
+    }
+
+    // Rows whose comparison can differ from the one checked under [prior]. Null when stopped.
+    private fun changedSourceRows(prior: IntArray, starts: IntArray): IntArrayList? {
+        val rows = sourceRowBoolRows
+        val seen = BooleanArray(preparedRows.size)
+        val changed = IntArrayList()
+        fun add(row: Int) {
+            if (!seen[row]) {
+                seen[row] = true
+                changed.add(row)
+            }
+        }
+        operationAccounting?.charge(bools.size.toLong() + 1L)
+        for (variable in bools.indices) {
+            if (prior[variable] == bools[variable]) continue
+            val from = starts[variable]
+            val to = starts[variable + 1]
+            operationAccounting?.charge((to - from).toLong() + 1L)
+            if (lpStop.poll()) return null
+            for (pos in from until to) add(rows[pos])
+        }
+        for (row in recurringSourceRows) add(row)
+        for (i in 0 until pendingDisequalityRows.size) add(pendingDisequalityRows[i])
+        return changed
     }
 
     private fun retainPartialFloatPoint(floatRes: FloatLpResult?): DoubleArray? {
@@ -2697,38 +2692,7 @@ class ExactLiraSearchComponent internal constructor(
         val prior = floatSourceCheckedBooleans
         val starts = sourceRowBoolStarts
         val selected = if (floatSourceCheckedPoint === point && prior != null && starts != null) {
-            val rows = sourceRowBoolRows
-            val seen = BooleanArray(preparedRows.size)
-            val changed = IntArrayList()
-            operationAccounting?.charge(bools.size.toLong() + 1L)
-            for (variable in bools.indices) {
-                if (prior[variable] == bools[variable]) continue
-                val from = starts[variable]
-                val to = starts[variable + 1]
-                operationAccounting?.charge((to - from).toLong() + 1L)
-                if (lpStop.poll()) return false
-                for (pos in from until to) {
-                    val row = rows[pos]
-                    if (!seen[row]) {
-                        seen[row] = true
-                        changed.add(row)
-                    }
-                }
-            }
-            for (row in recurringSourceRows) {
-                if (!seen[row]) {
-                    seen[row] = true
-                    changed.add(row)
-                }
-            }
-            for (i in 0 until pendingDisequalityRows.size) {
-                val row = pendingDisequalityRows[i]
-                if (!seen[row]) {
-                    seen[row] = true
-                    changed.add(row)
-                }
-            }
-            changed
+            changedSourceRows(prior, starts) ?: return false
         } else null
         var visited = 0L
         val count = selected?.size ?: preparedRows.size

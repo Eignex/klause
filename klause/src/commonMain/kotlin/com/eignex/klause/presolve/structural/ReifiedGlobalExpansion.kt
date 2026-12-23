@@ -12,10 +12,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Term
 import com.eignex.klause.model.PbOp
 import com.eignex.klause.presolve.PresolveMatrix
-import com.eignex.klause.presolve.PresolveMatrixCodec
 import com.eignex.klause.presolve.PresolveScan
-import com.eignex.klause.presolve.SourceRebuilds
-import com.eignex.klause.presolve.fitsPresolveWork
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
@@ -24,69 +21,25 @@ import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.plus
-import com.eignex.util.numbers.saturatedAdd
 
 // Budgeted full-width decomposition of compact reified globals on PresolveMatrix. Construction runs off-matrix
 // under PresolveScan so interruption leaves the matrix and source Problem completely unchanged.
 internal object ReifiedGlobalExpansion {
-
-    enum class Outcome { EXPANDED, SKIPPED, INTERRUPTED }
 
     fun expandOnMatrix(
         matrix: PresolveMatrix,
         slot: Int,
         factor: Reified,
         scan: PresolveScan,
-    ): Outcome {
-        val wasImplied = matrix.isImplied(slot)
-        val sourceBoolVars = matrix.numBoolVars
-        var nextBool = sourceBoolVars
-        val emitted = ArrayList<Factor>()
+    ): ExpansionOutcome {
+        val expansion = FactorExpansion(matrix, slot, scan, REIFIED_EXPANSION_WORK_WEIGHT)
+        val emitted = expansion.emitted
 
-        fun visit(): Boolean {
-            if (scan.poll()) return false
-            scan.charge(REIFIED_EXPANSION_WORK_WEIGHT)
-            return !scan.poll()
-        }
+        fun resetToUnit(auxBoolVar: Int, positive: Boolean) =
+            expansion.resetTo(Clause(intArrayOf(Lit.make(auxBoolVar, positive))))
 
-        fun freshBool(): Int = nextBool++
-
-        fun resetToUnit(auxBoolVar: Int, positive: Boolean) {
-            emitted.clear()
-            nextBool = sourceBoolVars
-            emitted.add(Clause(intArrayOf(Lit.make(auxBoolVar, positive))))
-        }
-
-        fun emitTseitinAnd(lits: IntArray): Int {
-            if (lits.size == 1) return lits[0]
-            val out = Lit.make(freshBool(), true)
-            val negOut = Lit.negate(out)
-            val allNeg = IntArray(lits.size + 1)
-            allNeg[0] = out
-            for (i in lits.indices) {
-                emitted.add(Clause(intArrayOf(negOut, lits[i])))
-                allNeg[i + 1] = Lit.negate(lits[i])
-            }
-            emitted.add(Clause(allNeg))
-            return out
-        }
-
-        fun emitTseitinOr(lits: IntArray): Int {
-            if (lits.size == 1) return lits[0]
-            val out = Lit.make(freshBool(), true)
-            val negOut = Lit.negate(out)
-            val allPos = IntArray(lits.size + 1)
-            allPos[0] = negOut
-            for (i in lits.indices) {
-                emitted.add(Clause(intArrayOf(out, Lit.negate(lits[i]))))
-                allPos[i + 1] = lits[i]
-            }
-            emitted.add(Clause(allPos))
-            return out
-        }
-
-        fun emitEquivAnd(auxBoolVar: Int, conjuncts: IntArray) {
-            val aux = Lit.make(auxBoolVar, true)
+        // Clauses for `aux ↔ ∧ conjuncts`.
+        fun defineAnd(aux: Int, conjuncts: IntArray) {
             val negAux = Lit.negate(aux)
             val allNeg = IntArray(conjuncts.size + 1)
             allNeg[0] = aux
@@ -97,57 +50,43 @@ internal object ReifiedGlobalExpansion {
             emitted.add(Clause(allNeg))
         }
 
+        fun emitTseitinAnd(lits: IntArray): Int {
+            if (lits.size == 1) return lits[0]
+            return Lit.make(expansion.freshBool(), true).also { defineAnd(it, lits) }
+        }
+
+        fun emitTseitinOr(lits: IntArray): Int {
+            if (lits.size == 1) return lits[0]
+            val out = Lit.make(expansion.freshBool(), true)
+            defineAnd(Lit.negate(out), IntArray(lits.size) { Lit.negate(lits[it]) })
+            return out
+        }
+
+        fun emitEquivAnd(auxBoolVar: Int, conjuncts: IntArray) = defineAnd(Lit.make(auxBoolVar, true), conjuncts)
+
         val body = factor.body
         val completed = when {
             body is NValue -> buildReifiedNValue(
-                matrix, factor.auxBoolVar, body, emitted, ::visit, ::freshBool, ::emitTseitinAnd,
+                matrix, factor.auxBoolVar, body, emitted, expansion::visit, expansion::freshBool, ::emitTseitinAnd,
             )
             body is Cumulative && body.durationVars.isEmpty() && body.resourceVars.isEmpty() && body.capacityVar < 0 ->
                 buildReifiedCumulative(
-                    matrix, factor.auxBoolVar, body, emitted, ::visit, ::freshBool, ::emitTseitinAnd, ::emitTseitinOr,
-                    ::emitEquivAnd, ::resetToUnit,
+                    matrix, factor.auxBoolVar, body, emitted, expansion::visit, expansion::freshBool, ::emitTseitinAnd,
+                    ::emitTseitinOr, ::emitEquivAnd, ::resetToUnit,
                 )
             matrix.columns.boolValueOrNull(factor.auxBoolVar) == true -> {
-                if (!visit()) return Outcome.INTERRUPTED
+                if (!expansion.visit()) return ExpansionOutcome.INTERRUPTED
                 emitted.add(body)
                 true
             }
-            else -> return Outcome.SKIPPED
+            else -> return ExpansionOutcome.SKIPPED
         }
-        if (!completed || scan.isCancelled()) return Outcome.INTERRUPTED
+        if (!completed || scan.isCancelled()) return ExpansionOutcome.INTERRUPTED
 
-        val addedBools = nextBool - sourceBoolVars
-        val commitWork = estimateCommitWork(factor, addedBools, emitted)
-        if (!scan.fitsPresolveWork(commitWork) || scan.isCancelled()) return Outcome.INTERRUPTED
-
-        if (addedBools > 0) matrix.appendBoolColumns(addedBools, scan)
-        matrix.tombstone(slot, scan)
-        for (rep in emitted) {
-            val slotId = PresolveMatrixCodec.ingestFactor(
-                matrix = matrix,
-                factor = rep,
-                isImplied = wasImplied,
-                scan = scan,
-                foldSingleVar = false,
-                markAsModified = true,
-            )
-            check(slotId != PresolveMatrixCodec.INGEST_STOPPED) {
-                "reserved reified global expansion commit work unexpectedly exhausted during ingestion"
-            }
-        }
-        if (addedBools > 0) matrix.pushRebuild(SourceRebuilds(emptyList(), sourceBoolVars = sourceBoolVars))
-        return Outcome.EXPANDED
-    }
-
-    private fun estimateCommitWork(original: Factor, addedBools: Int, emitted: List<Factor>): Long {
-        var work = addedBools.toLong()
-        work = saturatedAdd(work, 2L + original.boolVars.size + original.intVars.size)
-        for (rep in emitted) {
+        return expansion.commit(factor) { rep ->
             val extraClause = if (rep is Clause) rep.literals.size.toLong() else 0L
-            val perFactor = 4L + 2L * (rep.boolVars.size + rep.intVars.size) + extraClause
-            work = saturatedAdd(work, perFactor)
+            4L + 2L * (rep.boolVars.size + rep.intVars.size) + extraClause
         }
-        return work
     }
 
     // Pairwise first-occurrence encoding: `first_i ↔ p_i ∧ (x_i ∉ except) ∧ ∀ j < i: (¬p_j ∨ x_j ≠ x_i)`.

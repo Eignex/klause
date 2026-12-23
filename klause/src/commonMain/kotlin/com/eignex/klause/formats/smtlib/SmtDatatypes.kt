@@ -198,7 +198,7 @@ internal class SmtDatatypes(private val cancellation: ExecutionControl,
         return SmtDatatypeInstance(named, definition.constructors.map { constructor ->
             step()
             constructor.copy(fields = constructor.fields.map { field ->
-                field.copy(sort = substitute(field.sort, substitutions))
+                field.copy(sort = substituteSmtSort(field.sort, substitutions, ::step))
             })
         })
     }
@@ -277,7 +277,7 @@ internal class SmtDatatypes(private val cancellation: ExecutionControl,
                             unify(parameterTemplates[it], arguments[it], definition.parameters.toSet(), substitutions)
                         }) continue
                     if (definition.parameters.any { it !in substitutions }) continue
-                    val sort = substitute(resultTemplate, substitutions)
+                    val sort = substituteSmtSort(resultTemplate, substitutions, ::step)
                     val instance = instance(sort) ?: continue
                     val operator = SmtDatatypeOperator(instance, constructorIndex, selector, tester)
                     if (qualification == null || operator.result == qualification) candidates += operator
@@ -285,37 +285,6 @@ internal class SmtDatatypes(private val cancellation: ExecutionControl,
             }
         }
         return candidates.distinct().singleOrNull()
-    }
-
-    fun substitute(root: SmtSort, substitutions: Map<String, SmtSort>): SmtSort {
-        val work = ArrayDeque<Pair<SmtSort, Boolean>>()
-        val values = ArrayDeque<SmtSort>()
-        work.addLast(root to false)
-        while (work.isNotEmpty()) {
-            step()
-            val (sort, combine) = work.removeLast()
-            when (sort) {
-                is SmtSort.Array -> if (combine) {
-                    val element = values.removeLast()
-                    values.addLast(SmtSort.Array(values.removeLast(), element))
-                } else {
-                    work.addLast(sort to true)
-                    work.addLast(sort.element to false)
-                    work.addLast(sort.index to false)
-                }
-                is SmtSort.Uninterpreted -> if (sort.arguments.isEmpty()) {
-                    values.addLast(substitutions[polynomialSymbol(sort.name)] ?: sort)
-                } else if (combine) {
-                    val arguments = List(sort.arguments.size) { values.removeLast() }.reversed()
-                    values.addLast(sort.copy(arguments = arguments))
-                } else {
-                    work.addLast(sort to true)
-                    for (argument in sort.arguments.asReversed()) work.addLast(argument to false)
-                }
-                else -> values.addLast(sort)
-            }
-        }
-        return values.single()
     }
 
     private fun unify(template: SmtSort, actual: SmtSort, parameters: Set<String>,

@@ -42,6 +42,20 @@ internal class ProbeResult(
 
 internal object Probing {
 
+    // The result when there is nothing to probe or no budget to do it with, null when probing should run.
+    private fun withoutProbing(
+        matrix: PresolveMatrix,
+        cursor: MatrixChangeCursor,
+        control: ExecutionControl,
+    ): ProbeResult? {
+        if (matrix.infeasible) return ProbeResult(changed = false, infeasible = true, interrupted = false)
+        val log = matrix.changeLog
+        val unchanged = cursor.hasVisitedSlots && !log.hasPendingSlots(cursor) && !log.hasPendingBoolCols(cursor) &&
+            !log.hasPendingIntCols(cursor) && !log.hasPendingRealCols(cursor)
+        if (unchanged) return ProbeResult(changed = false, infeasible = false, interrupted = false)
+        return if (control()) ProbeResult(changed = false, infeasible = false, interrupted = true) else null
+    }
+
     // Interval/open-range probing directly on PresolveMatrix across Bool, Int, and Real columns.
     // Reads live MatrixRows, Clauses, and non-linear impliedLinearRows, tightening matrix.columns in place.
     fun probeIntervalOnMatrix(
@@ -50,16 +64,7 @@ internal object Probing {
         maxCandidates: Int,
         control: ExecutionControl = ExecutionControl.Never,
     ): ProbeResult {
-        if (matrix.infeasible) return ProbeResult(changed = false, infeasible = true, interrupted = false)
-        if (cursor.hasVisitedSlots &&
-            !matrix.changeLog.hasPendingSlots(cursor) &&
-            !matrix.changeLog.hasPendingBoolCols(cursor) &&
-            !matrix.changeLog.hasPendingIntCols(cursor) &&
-            !matrix.changeLog.hasPendingRealCols(cursor)
-        ) {
-            return ProbeResult(changed = false, infeasible = false, interrupted = false)
-        }
-        if (control()) return ProbeResult(changed = false, infeasible = false, interrupted = true)
+        withoutProbing(matrix, cursor, control)?.let { return it }
         val probe = MatrixIntervalProbe(matrix, control)
         if (!probe.hasRows) {
             if (!probe.stopped) matrix.syncCursor(cursor)
@@ -89,16 +94,7 @@ internal object Probing {
         maxCandidates: Int,
         control: ExecutionControl = ExecutionControl.Never,
     ): ProbeResult {
-        if (matrix.infeasible) return ProbeResult(changed = false, infeasible = true, interrupted = false)
-        if (cursor.hasVisitedSlots &&
-            !matrix.changeLog.hasPendingSlots(cursor) &&
-            !matrix.changeLog.hasPendingBoolCols(cursor) &&
-            !matrix.changeLog.hasPendingIntCols(cursor) &&
-            !matrix.changeLog.hasPendingRealCols(cursor)
-        ) {
-            return ProbeResult(changed = false, infeasible = false, interrupted = false)
-        }
-        if (control()) return ProbeResult(changed = false, infeasible = false, interrupted = true)
+        withoutProbing(matrix, cursor, control)?.let { return it }
 
         if (matrix.modified && !hasNonLinearCpFactor(matrix) && !hasIntDomainHoles(matrix)) {
             return probeIntervalOnMatrix(matrix, cursor, maxCandidates, control)
