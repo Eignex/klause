@@ -46,10 +46,11 @@ internal open class MinimumRowActivity(
             val domain = state.intDomains[variable]
             minimizingBound(coefficient, domain.min, domain.max)
         } else {
-            when (state.boolValues[rowBoolVar(variable)]) {
-                true -> 1L
-                false -> 0L
-                null -> if (coefficient > 0L) 0L else 1L
+            val b = rowBoolVar(variable)
+            if (state.boolAssignedAt(b)) {
+                if (state.boolValueAt(b)) 1L else 0L
+            } else {
+                if (coefficient > 0L) 0L else 1L
             }
         }
         return move(term, bound)
