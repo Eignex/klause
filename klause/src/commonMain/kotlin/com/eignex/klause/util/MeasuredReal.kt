@@ -1,0 +1,218 @@
+package com.eignex.klause.util
+
+import com.eignex.util.numbers.BigFraction
+import kotlin.math.abs
+import kotlin.math.nextUp
+import kotlin.math.sqrt
+
+// A real measured in binary64: the unevaluated pair `hi + lo` lies within `error` of the value it stands for. The pair
+// carries about 106 bits through Knuth's TwoSum (The Art of Computer Programming, Vol. 2, §4.2.2) and Dekker's
+// TwoProduct (T. J. Dekker, A floating-point technique for extending the available precision, Numer. Math. 18, 1971,
+// https://doi.org/10.1007/BF01397083), and `error` stays zero while every operation is exact. A value outside the
+// binary64 range has a NaN error, which decides no comparison.
+internal class MeasuredReal private constructor(val hi: Double, val lo: Double, val error: Double) :
+    Comparable<MeasuredReal> {
+    val isDecided: Boolean get() = !error.isNaN()
+
+    // The nearest binary64 number to the measured value.
+    val value: Double get() = hi
+
+    // An upper bound in binary64 on the value.
+    val upper: Double get() = if (lo == 0.0 && error == 0.0) hi else (hi + (lo + error)).nextUp()
+
+    // A lower bound in binary64 on the value.
+    val lower: Double get() = -unaryMinus().upper
+
+    fun isZero(): Boolean = hi == 0.0 && error == 0.0
+
+    fun isOne(): Boolean = hi == 1.0 && lo == 0.0 && error == 0.0
+
+    fun fraction(): BigFraction? {
+        val leading = BigFraction.ofDouble(hi) ?: return null
+        return if (lo == 0.0) leading else BigFraction.ofDouble(lo)?.let { leading + it }
+    }
+
+    // The sign of the value, or null when `error` leaves it open.
+    fun sign(): Int? = when {
+        !isDecided -> null
+        error == 0.0 -> measuredSign()
+        abs(hi + lo) > error -> measuredSign()
+        else -> null
+    }
+
+    // The sign of `hi + lo`, which a normalized pair reads from its leading part.
+    fun measuredSign(): Int = if (hi > 0.0) 1 else if (hi < 0.0) -1 else 0
+
+    // Whether the value is certainly at most zero.
+    fun isAtMostZero(): Boolean = isDecided && hi + (lo + error) <= 0.0
+
+    operator fun unaryMinus(): MeasuredReal = MeasuredReal(-hi, -lo, error)
+
+    fun magnitude(): MeasuredReal = if (hi < 0.0) -this else this
+
+    operator fun plus(other: MeasuredReal): MeasuredReal = Sum().add(this).add(other).total()
+
+    operator fun minus(other: MeasuredReal): MeasuredReal = plus(-other)
+
+    operator fun times(other: MeasuredReal): MeasuredReal = Sum().addProduct(this, other).total()
+
+    // `value * 2^exponent`.
+    fun scaled(exponent: Int): MeasuredReal {
+        var result = this
+        var remaining = exponent
+        while (remaining != 0) {
+            val step = remaining.coerceIn(-SCALE_STEP, SCALE_STEP)
+            result *= exact(powerOfTwo(step))
+            remaining -= step
+        }
+        return result
+    }
+
+    // One Newton correction of the binary64 quotient; undecided when the value may be zero.
+    fun reciprocal(): MeasuredReal {
+        if (!isDecided || error > abs(hi) / 2.0 || hi == 0.0) return UNDECIDED
+        val quotient = 1.0 / hi
+        if (!quotient.isFinite()) return UNDECIDED
+        val remainder = ONE - exact(quotient) * this
+        return corrected(quotient, remainder.hi / hi, (abs(remainder.lo) + remainder.error) / abs(hi))
+    }
+
+    // One Newton correction of the binary64 root; undecided when the value may be negative.
+    fun squareRoot(): MeasuredReal {
+        if (hi == 0.0 && error == 0.0) return ZERO
+        if (!isDecided || hi - error <= 0.0) return UNDECIDED
+        val root = sqrt(hi)
+        val remainder = this - exact(root) * exact(root)
+        val correction = remainder.hi / (2.0 * root)
+        return corrected(root, correction, (abs(remainder.lo) + remainder.error + correction * correction) / root)
+    }
+
+    // The measured order, which reads values closer than their error as they come out in binary64.
+    override fun compareTo(other: MeasuredReal): Int = (this - other).measuredSign()
+
+    // Accumulates measured terms without an object per term.
+    class Sum {
+        private var hi = 0.0
+        private var lo = 0.0
+        private var error = 0.0
+
+        fun add(term: MeasuredReal): Sum = add(term.hi, term.lo, term.error)
+
+        fun addProduct(left: MeasuredReal, right: MeasuredReal): Sum = product(left, right, false)
+
+        fun addProductMagnitude(left: MeasuredReal, right: MeasuredReal): Sum = product(left, right, true)
+
+        fun total(): MeasuredReal =
+            if (hi.isFinite() && error.isFinite()) MeasuredReal(hi, lo, error) else UNDECIDED
+
+        private fun product(left: MeasuredReal, right: MeasuredReal, magnitude: Boolean): Sum {
+            var inherited = 0.0
+            if (left.error != 0.0 || right.error != 0.0) {
+                inherited = widened(abs(left.hi) * right.error + abs(right.hi) * left.error +
+                    left.error * right.error + Double.MIN_VALUE)
+            }
+            if (left.hi == 0.0 || right.hi == 0.0) return add(0.0, 0.0, inherited)
+            val sign = if (magnitude && (left.hi < 0.0) != (right.hi < 0.0)) -1.0 else 1.0
+            val leading = left.hi * right.hi
+            var tail = productTail(left.hi, right.hi, leading)
+            if (tail.isNaN()) {
+                tail = 0.0
+                inherited += abs(leading) * UNIT + Double.MIN_VALUE
+            }
+            if (left.lo == 0.0 && right.lo == 0.0) return add(sign * leading, sign * tail, inherited)
+            val first = left.hi * right.lo
+            val second = left.lo * right.hi
+            val third = left.lo * right.lo
+            inherited += widened((abs(first) + abs(second) + abs(third)) * UNIT + 3 * Double.MIN_VALUE)
+            add(sign * leading, sign * tail, inherited)
+            return add(sign * first, sign * second, 0.0).add(sign * third, 0.0, 0.0)
+        }
+
+        private fun add(high: Double, low: Double, inherited: Double): Sum {
+            val leading = hi + high
+            val leadingTail = sumTail(hi, high, leading)
+            val trailing = lo + low
+            val trailingTail = sumTail(lo, low, trailing)
+            val carry = leadingTail + trailing
+            val carryTail = sumTail(leadingTail, trailing, carry)
+            val upper = leading + carry
+            val upperTail = sumTail(leading, carry, upper)
+            val rest = carryTail + trailingTail
+            val restTail = sumTail(carryTail, trailingTail, rest)
+            val lower = upperTail + rest
+            val lowerTail = sumTail(upperTail, rest, lower)
+            hi = upper + lower
+            lo = sumTail(upper, lower, hi)
+            val lost = abs(restTail) + abs(lowerTail) + inherited
+            if (lost != 0.0) error = widened(error + lost)
+            return this
+        }
+    }
+
+    companion object {
+        val ZERO = MeasuredReal(0.0, 0.0, 0.0)
+        val ONE = MeasuredReal(1.0, 0.0, 0.0)
+
+        // A value binary64 cannot hold or an operation outside its domain.
+        val UNDECIDED = MeasuredReal(Double.NaN, 0.0, Double.NaN)
+
+        fun exact(value: Double): MeasuredReal = if (value.isFinite()) MeasuredReal(value, 0.0, 0.0) else UNDECIDED
+
+        // A value somewhere in `lower..upper`.
+        fun within(lower: Double, upper: Double): MeasuredReal {
+            if (!lower.isFinite() || !upper.isFinite() || lower > upper) return UNDECIDED
+            if (lower == upper) return exact(lower)
+            val middle = lower / 2.0 + upper / 2.0
+            return MeasuredReal(middle, 0.0, maxOf(upper - middle, middle - lower).nextUp())
+        }
+
+        // Reads a source number, whose value is rational, into its nearest pair.
+        fun of(value: BigFraction): MeasuredReal {
+            val high = value.toDouble()
+            val leading = BigFraction.ofDouble(high) ?: return UNDECIDED
+            if (leading == value) return exact(high)
+            val rest = value - leading
+            val low = rest.toDouble()
+            val error = if (BigFraction.ofDouble(low) == rest) 0.0 else abs(low) * UNIT + Double.MIN_VALUE
+            return MeasuredReal(high, low, error)
+        }
+
+        private fun corrected(leading: Double, correction: Double, neglected: Double): MeasuredReal {
+            if (correction == 0.0 && neglected == 0.0) return exact(leading)
+            val error = widened(abs(correction) * CORRECTION_ROUNDING + 2.0 * neglected + Double.MIN_VALUE)
+            return Sum().add(MeasuredReal(leading, 0.0, 0.0)).add(MeasuredReal(correction, 0.0, error)).total()
+        }
+
+        private fun sumTail(a: Double, b: Double, sum: Double): Double {
+            val virtual = sum - a
+            return (a - (sum - virtual)) + (b - virtual)
+        }
+
+        // The exact rounding error of `product = a * b`, or NaN where the split overflows or the error underflows.
+        private fun productTail(a: Double, b: Double, product: Double): Double {
+            if (abs(product) < TINY_PRODUCT) return Double.NaN
+            val aScaled = VELTKAMP * a
+            val bScaled = VELTKAMP * b
+            val aHigh = aScaled - (aScaled - a)
+            val bHigh = bScaled - (bScaled - b)
+            val aLow = a - aHigh
+            val bLow = b - bHigh
+            return ((aHigh * bHigh - product) + aHigh * bLow + aLow * bHigh) + aLow * bLow
+        }
+
+        // Covers the few roundings made while adding the nonnegative parts of an error.
+        private fun widened(error: Double): Double = error * (1.0 + ERROR_ROUNDING)
+
+        private fun powerOfTwo(exponent: Int): Double =
+            Double.fromBits((exponent + EXPONENT_BIAS).toLong() shl FRACTION_BITS)
+
+        private const val UNIT = 1.1102230246251565E-16 // 2^-53
+        private const val ERROR_ROUNDING = 1.7763568394002505E-15 // 2^-49
+        private const val CORRECTION_ROUNDING = 8.0 * UNIT
+        private const val VELTKAMP = 134_217_729.0 // 2^27 + 1
+        private const val TINY_PRODUCT = 1e-250
+        private const val EXPONENT_BIAS = 1023
+        private const val FRACTION_BITS = 52
+        private const val SCALE_STEP = 1000
+    }
+}

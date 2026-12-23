@@ -21,6 +21,7 @@ import com.eignex.klause.solver.validation.capturedSourceSlack
 import com.eignex.klause.solver.validation.checkLinearSourceRecession
 import com.eignex.klause.solver.validation.checkLinearSourceWitness
 import com.eignex.klause.solver.validation.checkNonlinearSourceWitness
+import com.eignex.klause.solver.validation.checkNumericalSourceWitness
 import com.eignex.klause.solver.validation.compareSourceWitnessObjectives
 import com.eignex.klause.solver.validation.predicateValue
 import com.eignex.klause.solver.validation.withinOptimalityGap
@@ -182,6 +183,7 @@ private fun PreparedLinearSource.checkCoordinates(
             if (view.source.variableValues[index].integer) continue
             values[index] = BigFraction.ofDouble(values[index].toDouble()) ?: return LinearSourceCheck.Declined
         }
+        return checkNumericalSourceWitness(view.source, values, stop, quadratic)
     }
     if (quadratic != null && (quadratic.hasSourceRoot || quadratic.hasSourceAnalyticFunction)) {
         return checkNonlinearSourceWitness(quadratic, values, stop)
