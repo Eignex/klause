@@ -62,11 +62,7 @@ class CutPoolTest {
     fun `projected rows should follow layout changes and release their storage on retirement`() {
         val model = Any()
         val x = CutSource(CutSourceKind.INTEGER, 0)
-        val expression = CutExpression(mapOf(x to BigFraction.ONE))
-        val facts = listOf(CutProofFact(CutPremise.Bound(expression, false, BigFraction.ZERO), true),
-            CutProofFact(CutPremise.Bound(expression, true, BigFraction.ONE), true))
-        val source = SourceCut(expression, Relation.LE, BigFraction.ONE, CutProvenance(model, 0, facts,
-            conclusion = CutPremise.Row(expression, Relation.LE, BigFraction.ONE)))
+        val source = zeroOneBoundCut(x, model)
         val first = CutSourceMap(model, 0, listOf(null, CutColumnSource(x)))
         val events = ArrayList<Pair<String, String>>()
         val pool = CutPool(maxConsecutiveInactive = 1, prepareSources = true,
@@ -88,11 +84,7 @@ class CutPoolTest {
     fun `cancelled projection capture should leave the input reusable without publishing a cut`() {
         val model = Any()
         val x = CutSource(CutSourceKind.INTEGER, 0)
-        val expression = CutExpression(mapOf(x to BigFraction.ONE))
-        val facts = listOf(CutProofFact(CutPremise.Bound(expression, false, BigFraction.ZERO), true),
-            CutProofFact(CutPremise.Bound(expression, true, BigFraction.ONE), true))
-        val source = SourceCut(expression, Relation.LE, BigFraction.ONE, CutProvenance(model, 0, facts,
-            conclusion = CutPremise.Row(expression, Relation.LE, BigFraction.ONE)))
+        val source = zeroOneBoundCut(x, model)
         val map = CutSourceMap(model, 0, listOf(CutColumnSource(x)))
         var cancelled = false
         var cancelProjection = false
@@ -127,9 +119,8 @@ class CutPoolTest {
         val model = Any()
         val x = CutSource(CutSourceKind.INTEGER, 0)
         val expression = CutExpression(mapOf(x to BigFraction.ONE))
-        val source = SourceCut(expression, Relation.LE, BigFraction.ONE, CutProvenance(model, 0,
-            listOf(CutProofFact(CutPremise.Bound(expression, true, BigFraction.ONE), true)),
-            conclusion = CutPremise.Row(expression, Relation.LE, BigFraction.ONE)))
+        val upper = CutProofFact(CutPremise.Bound(expression, true, BigFraction.ONE), true)
+        val source = atMostOneCut(x, model, listOf(upper))
         val map = CutSourceMap(model, 0, listOf(CutColumnSource(x)))
         var cancelled = false
         var cancelOnCharge = true

@@ -1,6 +1,8 @@
 package com.eignex.klause.lp.engine
 
 import com.eignex.klause.util.ExecutionControl
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 
 internal enum class FloatLpStatus { OPTIMAL, INDETERMINATE }
 
@@ -31,6 +33,18 @@ internal fun coverModel(): LpModel {
     b.addRow(intArrayOf(x1, x4), longArrayOf(1L, 1L), Relation.GE, 2L)
     return b.build(Sense.MINIMIZE)
 }
+
+internal fun separateCovers(count: Int, coefficient: Long = 1L, cost: Long = 1L): LpModel = LpBuilder().apply {
+    repeat(count) {
+        val column = addVar(0L, 5L, cost = cost)
+        addRow(intArrayOf(column), longArrayOf(coefficient), Relation.GE, 1L)
+    }
+}.build(Sense.MINIMIZE)
+
+internal fun LpModel.authorityState(): LpExactState = LpExactState(assertNotNull(authoritativeModel()))
+
+internal fun LpExactState.componentOwner(): ComponentLpSolver =
+    assertIs<ComponentLpSolver>(newRetainedLpSolver(assertNotNull(ownerWorkingModel())))
 
 // The arguments one consumer passed when it asked for a persistent solver.
 internal class PersistentSolverRequest(
