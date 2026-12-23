@@ -19,6 +19,19 @@ internal fun solveLp(model: LpModel): LpSolution {
     return LpSolution(FloatLpStatus.OPTIMAL, r.objective, r.primal)
 }
 
+internal fun coverModel(): LpModel {
+    val b = LpBuilder()
+    val x1 = b.addVar(0L, 10L, cost = 1L)
+    val x2 = b.addVar(0L, 10L, cost = 1L)
+    val x3 = b.addVar(0L, 10L, cost = 1L)
+    val x4 = b.addVar(0L, 10L, cost = 1L)
+    b.addRow(intArrayOf(x1, x2), longArrayOf(1L, 1L), Relation.GE, 3L)
+    b.addRow(intArrayOf(x2, x3), longArrayOf(1L, 1L), Relation.GE, 4L)
+    b.addRow(intArrayOf(x3, x4), longArrayOf(1L, 1L), Relation.GE, 5L)
+    b.addRow(intArrayOf(x1, x4), longArrayOf(1L, 1L), Relation.GE, 2L)
+    return b.build(Sense.MINIMIZE)
+}
+
 // The arguments one consumer passed when it asked for a persistent solver.
 internal class PersistentSolverRequest(
     val model: LpModel,

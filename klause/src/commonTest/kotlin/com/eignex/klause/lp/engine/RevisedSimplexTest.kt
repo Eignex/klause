@@ -639,19 +639,6 @@ class RevisedSimplexTest {
         return b.build(Sense.MINIMIZE)
     }
 
-    private fun coverModel(): LpModel {
-        val b = LpBuilder()
-        val x1 = b.addVar(0L, 10L, cost = 1L)
-        val x2 = b.addVar(0L, 10L, cost = 1L)
-        val x3 = b.addVar(0L, 10L, cost = 1L)
-        val x4 = b.addVar(0L, 10L, cost = 1L)
-        b.addRow(intArrayOf(x1, x2), longArrayOf(1L, 1L), Relation.GE, 3L)
-        b.addRow(intArrayOf(x2, x3), longArrayOf(1L, 1L), Relation.GE, 4L)
-        b.addRow(intArrayOf(x3, x4), longArrayOf(1L, 1L), Relation.GE, 5L)
-        b.addRow(intArrayOf(x1, x4), longArrayOf(1L, 1L), Relation.GE, 2L)
-        return b.build(Sense.MINIMIZE)
-    }
-
     private fun zeroCostModel(
         uppers: LongArray,
         rowCoeffs: Array<LongArray>,

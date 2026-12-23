@@ -16,11 +16,6 @@ import kotlin.test.assertTrue
 class CpToLpRelaxationArithmeticTest {
     private val eps = 1e-7
 
-    private fun intCol(r: LpRelaxation, v: Int): Int {
-        for (c in r.colVarId.indices) if (!r.colIsBool[c] && r.colVarId[c] == v) return c
-        return -1
-    }
-
     private fun envelopeProblem(max: Boolean) = Problem(
         numBoolVars = 0,
         numIntVars = 4,
@@ -36,7 +31,7 @@ class CpToLpRelaxationArithmeticTest {
         val sol = solveLp(r.model)
 
         assertEquals(FloatLpStatus.OPTIMAL, sol.status)
-        assertEquals(3.0, sol.primal(intCol(r, 3)), eps)
+        assertEquals(3.0, sol.primal(r.intColOf[3]), eps)
     }
 
     @Test
@@ -47,7 +42,7 @@ class CpToLpRelaxationArithmeticTest {
         val sol = solveLp(r.model)
 
         assertEquals(FloatLpStatus.OPTIMAL, sol.status)
-        assertEquals(2.0, sol.primal(intCol(r, 3)), eps)
+        assertEquals(2.0, sol.primal(r.intColOf[3]), eps)
     }
 
     private fun maxProblem(openHi: BooleanArray? = null): Problem = Problem(

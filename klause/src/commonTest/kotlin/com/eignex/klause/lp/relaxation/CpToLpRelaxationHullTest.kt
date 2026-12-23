@@ -29,11 +29,6 @@ class CpToLpRelaxationHullTest {
         val relax: (Problem, LinearObjective, Boolean) -> CpToLpRelaxation,
     )
 
-    private fun intCol(r: LpRelaxation, v: Int): Int {
-        for (c in r.colVarId.indices) if (!r.colIsBool[c] && r.colVarId[c] == v) return c
-        return -1
-    }
-
     private fun tableProblem(d1: IntDomain = IntDomain(0, 5), openIntHi: BooleanArray? = null) = Problem(
         numBoolVars = 0,
         numIntVars = 2,
@@ -173,7 +168,7 @@ class CpToLpRelaxationHullTest {
         assertEquals(FloatLpStatus.OPTIMAL, sol.status)
         assertEquals(4.0, sol.objectiveValue, eps)
         // The optimum is a tie on the (2,2)-(4,0) face, so assert the face rather than a vertex.
-        assertEquals(4.0, sol.primal(intCol(r, 0)) + sol.primal(intCol(r, 1)), eps)
+        assertEquals(4.0, sol.primal(r.intColOf[0]) + sol.primal(r.intColOf[1]), eps)
     }
 
     @Test
@@ -184,8 +179,8 @@ class CpToLpRelaxationHullTest {
         val sol = solveLp(r.model)
 
         assertEquals(FloatLpStatus.OPTIMAL, sol.status)
-        assertEquals(4.0, sol.primal(intCol(r, 0)), eps)
-        assertEquals(0.0, sol.primal(intCol(r, 1)), eps)
+        assertEquals(4.0, sol.primal(r.intColOf[0]), eps)
+        assertEquals(0.0, sol.primal(r.intColOf[1]), eps)
     }
 
     private fun solveElement(p: Problem, obj: LinearObjective): Pair<LpSolution, LpRelaxation> {
@@ -199,7 +194,7 @@ class CpToLpRelaxationHullTest {
 
         assertEquals(FloatLpStatus.OPTIMAL, sol.status)
         assertEquals(3.0, sol.objectiveValue, eps)
-        assertEquals(3.0, sol.primal(intCol(r, 1)), eps)
+        assertEquals(3.0, sol.primal(r.intColOf[1]), eps)
     }
 
     @Test
@@ -208,7 +203,7 @@ class CpToLpRelaxationHullTest {
         val (sol, r) = solveElement(p, LinearObjective(intCoefficients = longArrayOf(0L, 1L)))
 
         assertEquals(3.0, sol.objectiveValue, eps)
-        assertEquals(2.0, sol.primal(intCol(r, 0)), eps)
+        assertEquals(2.0, sol.primal(r.intColOf[0]), eps)
     }
 
     private val minimizeResult = LinearObjective(intCoefficients = longArrayOf(0L, 1L, 0L, 0L))

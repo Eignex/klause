@@ -8,7 +8,6 @@ import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.Relation
 import com.eignex.klause.lp.engine.RevisedSimplex
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
-import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.objective.LinearObjective
 import kotlin.test.Test
@@ -32,11 +31,6 @@ class CircuitCutTest {
     }
 
     private fun relaxer(p: Problem, obj: LinearObjective) = CpToLpRelaxation(p, obj, circuitArcs = true)
-
-    private fun intCol(r: LpRelaxation, v: Int): Int {
-        for (c in r.colVarId.indices) if (!r.colIsBool[c] && r.colVarId[c] == v) return c
-        return -1
-    }
 
     @Test
     fun `repeated separation should keep cuts independent across changing support`() {
@@ -76,10 +70,10 @@ class CircuitCutTest {
         val sol = requireNotNull(RevisedSimplex(r.model).solve())
 
         assertEquals(10.0, sol.objective, eps)
-        assertEquals(1.0, sol.primalAt(intCol(r, 0)), eps)
-        assertEquals(0.0, sol.primalAt(intCol(r, 1)), eps)
-        assertEquals(3.0, sol.primalAt(intCol(r, 2)), eps)
-        assertEquals(2.0, sol.primalAt(intCol(r, 3)), eps)
+        assertEquals(1.0, sol.primalAt(r.intColOf[0]), eps)
+        assertEquals(0.0, sol.primalAt(r.intColOf[1]), eps)
+        assertEquals(3.0, sol.primalAt(r.intColOf[2]), eps)
+        assertEquals(2.0, sol.primalAt(r.intColOf[3]), eps)
 
         val cuts = CircuitSeparator().separate(CutContext(p, r, sol.primal, session))
         assertTrue(cuts.isNotEmpty())

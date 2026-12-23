@@ -355,18 +355,21 @@ class LeafRealSolverTest {
             realLower = doubleArrayOf(0.0, 0.0),
             realUpper = doubleArrayOf(5.0, 8.0),
         )
-        LeafRealSolver(problem, null).use { owner ->
-            for (value in listOf(1L, 3L, 2L, 1L)) {
-                val sample = Sample(booleanArrayOf(), longArrayOf(value))
-                val actual = owner.solve(sample)
-                val fresh = leafRealFeasibility(problem, null, sample)
+        for (values in listOf(listOf(1L, 3L, 2L, 1L), listOf(1L, 2L, 1L))) {
+            LeafRealSolver(problem, null).use { owner ->
+                for (value in values) {
+                    val sample = Sample(booleanArrayOf(), longArrayOf(value))
+                    val actual = owner.solve(sample)
+                    val fresh = leafRealFeasibility(problem, null, sample)
 
-                assertEquals(fresh.verdict, actual.verdict)
-                assertEquals(if (value == 1L) LpVerdict.INFEASIBLE else LpVerdict.ATTAINED_OPTIMUM, actual.verdict)
-                if (value != 1L) {
-                    assertEquals(fresh.exactReals, actual.exactReals)
-                } else {
-                    assertEquals(fresh.refutingFactors.toSet(), actual.refutingFactors.toSet())
+                    assertEquals(fresh.verdict, actual.verdict)
+                    assertEquals(if (value == 1L) LpVerdict.INFEASIBLE else LpVerdict.ATTAINED_OPTIMUM, actual.verdict)
+                    if (value != 1L) {
+                        assertEquals(fresh.exactReals, actual.exactReals)
+                        assertEquals(listOf(BigFraction.ofLong(6L / value), BigFraction.ofLong(6L)), actual.exactReals)
+                    } else {
+                        assertEquals(fresh.refutingFactors.toSet(), actual.refutingFactors.toSet())
+                    }
                 }
             }
         }
@@ -558,33 +561,6 @@ class LeafRealSolverTest {
         )
 
         assertEquals(LpVerdict.INDETERMINATE, result.verdict)
-    }
-
-    @Test
-    fun `weakening integer pins should preserve verdicts and witnesses across retained leaves`() {
-        val problem = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(1, 3)),
-            arrayOf(
-                Product.mixed(0, 0, 1),
-                Linear(longArrayOf(), intArrayOf(), doubleArrayOf(1.0), intArrayOf(1), LinearOp.EQ, 6L),
-            ),
-            numRealVars = 2,
-            realLower = doubleArrayOf(0.0, 0.0),
-            realUpper = doubleArrayOf(5.0, 8.0),
-        )
-
-        LeafRealSolver(problem, null).use { owner ->
-            val first = owner.solve(Sample(booleanArrayOf(), longArrayOf(1L)))
-            val second = owner.solve(Sample(booleanArrayOf(), longArrayOf(2L)))
-            val third = owner.solve(Sample(booleanArrayOf(), longArrayOf(1L)))
-
-            assertEquals(LpVerdict.INFEASIBLE, first.verdict)
-            assertEquals(LpVerdict.ATTAINED_OPTIMUM, second.verdict)
-            assertEquals(listOf(BigFraction.ofLong(3L), BigFraction.ofLong(6L)), second.exactReals)
-            assertEquals(LpVerdict.INFEASIBLE, third.verdict)
-        }
     }
 
     @Test
