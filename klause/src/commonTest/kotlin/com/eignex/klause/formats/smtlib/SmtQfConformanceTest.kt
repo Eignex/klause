@@ -5,8 +5,6 @@ import com.eignex.klause.arithmetic.real.toExactRealValue
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.pipeline.ExecutionOperation
-import com.eignex.klause.solver.pipeline.FiniteEngine
 import com.eignex.klause.solver.pipeline.FiniteSolveCallbacks
 import com.eignex.klause.solver.pipeline.FiniteSolveOutcome
 import com.eignex.klause.solver.pipeline.FiniteSolveRequest
@@ -19,8 +17,8 @@ import com.eignex.klause.solver.pipeline.SourceExecutionRequest
 import com.eignex.klause.solver.pipeline.SourceExecutionResult
 import com.eignex.klause.solver.pipeline.SourceFiniteControls
 import com.eignex.klause.solver.pipeline.SourceSetup
-import com.eignex.klause.solver.pipeline.SourceSetupRequest
 import com.eignex.klause.solver.pipeline.execute
+import com.eignex.klause.solver.pipeline.prepareSource
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExactRealFunction
@@ -416,8 +414,7 @@ class SmtQfConformanceTest {
             checkedComposite = selected == SmtValue.BitVector("1")
             selected == SmtValue.BitVector("0")
         }).withSourceWitnessValidation()
-        val invocation = SourceSetup.prepare(SourceSetupRequest(parsed.source,
-            ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK))
+        val invocation = prepareSource(parsed.source)
         var publications = 0
 
         val result = SourceSetup.execute(SourceExecutionRequest(invocation,
@@ -735,8 +732,7 @@ class SmtQfConformanceTest {
     }
 
     private fun solve(parsed: SmtLibProblem): OpenTheoryResult {
-        val invocation = SourceSetup.prepare(SourceSetupRequest(parsed.source,
-            ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK))
+        val invocation = prepareSource(parsed.source)
         var sample: Sample? = null
         return when (val result = SourceSetup.execute(SourceExecutionRequest(invocation,
             finiteRequest = {

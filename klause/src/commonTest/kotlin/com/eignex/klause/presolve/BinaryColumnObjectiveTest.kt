@@ -31,8 +31,8 @@ import com.eignex.klause.solver.pipeline.SourceExecutionPolicy
 import com.eignex.klause.solver.pipeline.SourceExecutionRequest
 import com.eignex.klause.solver.pipeline.SourceExecutionResult
 import com.eignex.klause.solver.pipeline.SourceSetup
-import com.eignex.klause.solver.pipeline.SourceSetupRequest
 import com.eignex.klause.solver.pipeline.execute
+import com.eignex.klause.solver.pipeline.prepareSource
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
@@ -380,9 +380,9 @@ class BinaryColumnObjectiveTest {
             it == PresolvePass.SUBSTITUTE_BINARY_COLUMNS
         })
         for (maximize in listOf(false, true)) {
-            val invocation = SourceSetup.prepare(SourceSetupRequest(
-                SourceAttachment(source), ExecutionOperation.OPTIMIZE, FiniteEngine.BACKTRACK, objective, maximize,
-            ))
+            val invocation = prepareSource(
+                SourceAttachment(source), ExecutionOperation.OPTIMIZE, objective = objective, maximize = maximize,
+            )
             val policy = SourceExecutionPolicy(portfolioArms = 1, explicitPresolve = true)
 
             val result = assertIs<SourceExecutionResult.Finite>(SourceSetup.execute(SourceExecutionRequest(

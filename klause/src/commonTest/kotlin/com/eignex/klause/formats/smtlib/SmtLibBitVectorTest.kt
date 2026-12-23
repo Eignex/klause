@@ -6,7 +6,6 @@ import com.eignex.klause.ir.NonlinearIntegerProblem
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.TranscendentalProblem
 import com.eignex.klause.solver.pipeline.DeferredSourceOutcome
-import com.eignex.klause.solver.pipeline.ExecutionOperation
 import com.eignex.klause.solver.pipeline.FiniteEngine
 import com.eignex.klause.solver.pipeline.FinitePipeline
 import com.eignex.klause.solver.pipeline.FiniteSolveCallbacks
@@ -16,10 +15,9 @@ import com.eignex.klause.solver.pipeline.FiniteSolveVerdict
 import com.eignex.klause.solver.pipeline.OpenTheoryPipeline
 import com.eignex.klause.solver.pipeline.OpenTheoryResult
 import com.eignex.klause.solver.pipeline.SourceFiniteControls
-import com.eignex.klause.solver.pipeline.SourceSetup
-import com.eignex.klause.solver.pipeline.SourceSetupRequest
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.pipeline.pipelineRequest
+import com.eignex.klause.solver.pipeline.prepareSource
 import com.eignex.klause.solver.pipeline.solve
 import com.eignex.klause.solver.pipeline.sourceRoute
 import com.eignex.klause.solver.result.TerminationReason
@@ -40,8 +38,7 @@ class SmtLibBitVectorTest {
         val parsed = admitSmt("(declare-const |word| (_ BitVec 129)) " +
             "(assert (= word #b${"1".repeat(129)})) " +
             "(assert (= (bvadd word (_ bv1 129)) (_ bv0 129)))")
-        val invocation = SourceSetup.prepare(SourceSetupRequest(parsed.source,
-            ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK))
+        val invocation = prepareSource(parsed.source)
 
         val result = FinitePipeline.solve(FiniteSolveRequest(invocation.finiteShape(),
             SourceFiniteControls.Backtrack(BacktrackParams(randomSeed = 0L))), FiniteSolveCallbacks({}, {}))
@@ -58,8 +55,7 @@ class SmtLibBitVectorTest {
     @Test
     fun `source solving should refute impossible unsigned comparisons`() {
         val parsed = admitSmt("(declare-const word (_ BitVec 3)) (assert (bvult word #b000))")
-        val invocation = SourceSetup.prepare(SourceSetupRequest(parsed.source,
-            ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK))
+        val invocation = prepareSource(parsed.source)
 
         val result = FinitePipeline.solve(FiniteSolveRequest(invocation.finiteShape(),
             SourceFiniteControls.Backtrack(BacktrackParams(randomSeed = 0L))), FiniteSolveCallbacks({}, {}))

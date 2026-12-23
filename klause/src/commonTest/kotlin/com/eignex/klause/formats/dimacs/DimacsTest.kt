@@ -12,13 +12,12 @@ import com.eignex.klause.propagation.propagate
 import com.eignex.klause.solver.objective.evaluateCost
 import com.eignex.klause.solver.pipeline.DeferredSourceOutcome
 import com.eignex.klause.solver.pipeline.ExecutionOperation
-import com.eignex.klause.solver.pipeline.FiniteEngine
 import com.eignex.klause.solver.pipeline.SourceAttachment
 import com.eignex.klause.solver.pipeline.SourceExecutionRequest
 import com.eignex.klause.solver.pipeline.SourceExecutionResult
 import com.eignex.klause.solver.pipeline.SourceSetup
-import com.eignex.klause.solver.pipeline.SourceSetupRequest
 import com.eignex.klause.solver.pipeline.execute
+import com.eignex.klause.solver.pipeline.prepareSource
 import com.eignex.klause.util.perCharSource
 import com.eignex.util.io.CharSource
 import com.eignex.util.io.StringCharSource
@@ -302,9 +301,7 @@ class DimacsTest {
         assertTrue(doc.triviallyUnsat)
         assertEquals(1, doc.numOriginalBoolVars)
 
-        val invocation = SourceSetup.prepare(
-            SourceSetupRequest(SourceAttachment(doc), ExecutionOperation.OPTIMIZE, FiniteEngine.BACKTRACK),
-        )
+        val invocation = prepareSource(SourceAttachment(doc), ExecutionOperation.OPTIMIZE)
         val result = SourceSetup.execute(SourceExecutionRequest(invocation))
 
         assertIs<SourceExecutionResult.Refuted>(result)
@@ -322,9 +319,7 @@ class DimacsTest {
         assertTrue(doc.triviallyUnsat)
         assertEquals(2, doc.numBoolVars)
 
-        val invocation = SourceSetup.prepare(
-            SourceSetupRequest(SourceAttachment(doc), ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK),
-        )
+        val invocation = prepareSource(SourceAttachment(doc))
         val result = SourceSetup.execute(SourceExecutionRequest(invocation))
 
         assertIs<SourceExecutionResult.Refuted>(result)

@@ -6,7 +6,6 @@ import com.eignex.klause.ir.LinearSourceRow
 import com.eignex.klause.ir.LinearSourceTerm
 import com.eignex.klause.ir.LinearSourceVariable
 import com.eignex.klause.ir.ObjectiveSense
-import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceSemantics
@@ -41,8 +40,7 @@ class IndependentLinearSourceTest {
                     sense = ObjectiveSense.MINIMIZE),
                 SourceSemantics(SourceFormat.MPS, feasibilityTolerance = tolerance).resolve(),
             )
-            val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, ProblemSettings()),
-                ExecutionOperation.OPTIMIZE, FiniteEngine.BACKTRACK))
+            val invocation = prepareSource(source, ExecutionOperation.OPTIMIZE)
             val published = ArrayList<BigFraction?>()
 
             val result = SourceSetup.execute(SourceExecutionRequest(invocation, ExecutionOptions(),
@@ -79,8 +77,9 @@ class IndependentLinearSourceTest {
                     LinearSourceTerm(1, SemanticRational.ONE)), sense = sense),
                 SourceSemantics(SourceFormat.MPS, feasibilityTolerance = SourceTolerance()).resolve(),
             )
-            val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, ProblemSettings()),
-                ExecutionOperation.OPTIMIZE, FiniteEngine.MIXED, maximize = sense == ObjectiveSense.MAXIMIZE))
+            val invocation = prepareSource(
+                source, ExecutionOperation.OPTIMIZE, FiniteEngine.MIXED, maximize = sense == ObjectiveSense.MAXIMIZE,
+            )
 
             val result = SourceSetup.execute(SourceExecutionRequest(invocation,
                 finiteRequest = { error("an unprojectable source cannot construct a finite consumer") }))
@@ -101,8 +100,7 @@ class IndependentLinearSourceTest {
                 lower = SemanticRational.of(bigIntOf(-1), bigIntOf(10)))),
             semantics = SourceSemantics(SourceFormat.MPS, feasibilityTolerance = SourceTolerance()).resolve(),
         )
-        val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, ProblemSettings()),
-            ExecutionOperation.SATISFY, FiniteEngine.MIXED))
+        val invocation = prepareSource(source, engine = FiniteEngine.MIXED)
 
         val result = SourceSetup.execute(SourceExecutionRequest(invocation))
 
@@ -124,8 +122,7 @@ class IndependentLinearSourceTest {
             ),
             semantics = SourceSemantics(SourceFormat.MPS, feasibilityTolerance = SourceTolerance()).resolve(),
         )
-        val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, ProblemSettings()),
-            ExecutionOperation.SATISFY, FiniteEngine.MIXED))
+        val invocation = prepareSource(source, engine = FiniteEngine.MIXED)
 
         val result = SourceSetup.execute(SourceExecutionRequest(invocation))
 
@@ -150,8 +147,7 @@ class IndependentLinearSourceTest {
         )
         assertIs<LinearSourceCheck.Accepted>(checkLinearSourceWitness(source,
             listOf(BigFraction.ZERO, BigFraction.ONE), ExecutionControl.Never))
-        val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, ProblemSettings()),
-            ExecutionOperation.SATISFY, FiniteEngine.MIXED))
+        val invocation = prepareSource(source, engine = FiniteEngine.MIXED)
 
         val result = SourceSetup.execute(SourceExecutionRequest(invocation))
 
@@ -172,8 +168,7 @@ class IndependentLinearSourceTest {
             ),
             semantics = SourceSemantics(SourceFormat.MPS, feasibilityTolerance = SourceTolerance()).resolve(),
         )
-        val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, ProblemSettings()),
-            ExecutionOperation.SATISFY, FiniteEngine.MIXED))
+        val invocation = prepareSource(source, engine = FiniteEngine.MIXED)
 
         val result = SourceSetup.execute(SourceExecutionRequest(invocation,
             theory = TheoryParams(cancellation = ExecutionControl { true })))

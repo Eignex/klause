@@ -46,8 +46,8 @@ import com.eignex.klause.solver.pipeline.SourceAttachment
 import com.eignex.klause.solver.pipeline.SourceExecutionRequest
 import com.eignex.klause.solver.pipeline.SourceExecutionResult
 import com.eignex.klause.solver.pipeline.SourceSetup
-import com.eignex.klause.solver.pipeline.SourceSetupRequest
 import com.eignex.klause.solver.pipeline.execute
+import com.eignex.klause.solver.pipeline.prepareSource
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.validation.FiniteSourceAcceptance
 import com.eignex.klause.stats.LpRoute
@@ -463,12 +463,8 @@ class BnbEngineTest {
             ENDATA
         """.trimIndent()
         val parsed = requireNotNull(Mps.parse(mpsText).toLinearSourceProblem())
-        val invocation = SourceSetup.prepare(
-            SourceSetupRequest(
-                SourceAttachment(parsed, ProblemSettings()),
-                ExecutionOperation.OPTIMIZE,
-                FiniteEngine.FIXED,
-            ),
+        val invocation = prepareSource(
+            SourceAttachment(parsed, ProblemSettings()), ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED,
         )
         val result = assertIs<SourceExecutionResult.Linear>(
             SourceSetup.execute(SourceExecutionRequest(invocation)),

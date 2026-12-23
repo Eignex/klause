@@ -74,9 +74,7 @@ class FactorPolynomialProjectionTest {
             realLower = doubleArrayOf(Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY),
         )
-        val invocation = SourceSetup.prepare(SourceSetupRequest(
-            SourceAttachment(source), ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK,
-        ))
+        val invocation = prepareSource(SourceAttachment(source))
 
         val execution =
             assertIs<SourceExecutionResult.Polynomial>(SourceSetup.execute(SourceExecutionRequest(invocation)))
@@ -96,9 +94,7 @@ class FactorPolynomialProjectionTest {
 
     @Test
     fun `guarded arithmetic should condition the same finite choices as the native count`() {
-        val invocation = SourceSetup.prepare(SourceSetupRequest(
-            SourceAttachment(guardedSquare()), ExecutionOperation.SATISFY, FiniteEngine.MIXED,
-        ))
+        val invocation = prepareSource(SourceAttachment(guardedSquare()), engine = FiniteEngine.MIXED)
 
         for ((guard, value) in listOf(true to "1", false to "2")) {
             val assumptions = Assumptions.None.withBool(0, guard)
@@ -117,9 +113,7 @@ class FactorPolynomialProjectionTest {
 
     @Test
     fun `a conflicting guard should preserve the other finite branch`() {
-        val invocation = SourceSetup.prepare(SourceSetupRequest(
-            SourceAttachment(guardedSquare()), ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK,
-        ))
+        val invocation = prepareSource(SourceAttachment(guardedSquare()))
         val params = NonlinearIntegerTheoryParams(polynomial = PolynomialTheoryParams(
             strategy = PolynomialStrategyParams(
                 backtrack = BacktrackParams(randomSeed = 0L, valueSelector = IndomainMax),
@@ -153,9 +147,7 @@ class FactorPolynomialProjectionTest {
 
     @Test
     fun `finite exhaustion should preserve an undecided open integer completion`() {
-        val invocation = SourceSetup.prepare(SourceSetupRequest(
-            SourceAttachment(coupledCube()), ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK,
-        ))
+        val invocation = prepareSource(SourceAttachment(coupledCube()))
         val assumptions = Assumptions.None.withInt(1, 2L)
         val params = NonlinearIntegerTheoryParams(
             maximumCandidates = 2,
@@ -172,9 +164,7 @@ class FactorPolynomialProjectionTest {
 
     @Test
     fun `a later finite leaf should still accept an integral relaxation witness`() {
-        val invocation = SourceSetup.prepare(SourceSetupRequest(
-            SourceAttachment(coupledCube()), ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK,
-        ))
+        val invocation = prepareSource(SourceAttachment(coupledCube()))
         val params = NonlinearIntegerTheoryParams(
             polynomial = PolynomialTheoryParams(strategy = PolynomialStrategyParams(
                 backtrack = BacktrackParams(randomSeed = 0L, valueSelector = IndomainMax),
@@ -193,9 +183,7 @@ class FactorPolynomialProjectionTest {
 
     @Test
     fun `finite decisions and open tuples should share the caller node allowance`() {
-        val invocation = SourceSetup.prepare(SourceSetupRequest(
-            SourceAttachment(coupledCube()), ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK,
-        ))
+        val invocation = prepareSource(SourceAttachment(coupledCube()))
         val budget = NodeBudget(2L)
         val params = NonlinearIntegerTheoryParams(nodeBudget = budget, polynomial = PolynomialTheoryParams(
             strategy = PolynomialStrategyParams(backtrack = BacktrackParams(
@@ -214,9 +202,7 @@ class FactorPolynomialProjectionTest {
 
     @Test
     fun `finite composition should charge the containing arithmetic allowance once`() {
-        val invocation = SourceSetup.prepare(SourceSetupRequest(
-            SourceAttachment(coupledCube()), ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK,
-        ))
+        val invocation = prepareSource(SourceAttachment(coupledCube()))
         var charged = 0L
         val params = NonlinearIntegerTheoryParams(polynomial = PolynomialTheoryParams(
             maximumWork = 64L,
@@ -244,9 +230,7 @@ class FactorPolynomialProjectionTest {
                 native.create(local, null)
             }
         })
-        val invocation = SourceSetup.prepare(SourceSetupRequest(
-            SourceAttachment(coupledCube()), ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK, providers = providers,
-        ))
+        val invocation = prepareSource(SourceAttachment(coupledCube()), providers = providers)
         val before = opened
         val params = NonlinearIntegerTheoryParams(polynomial = PolynomialTheoryParams(
             strategy = PolynomialStrategyParams(backtrack = BacktrackParams(
@@ -303,8 +287,7 @@ class FactorPolynomialProjectionTest {
             numRealVars = 2, realLower = doubleArrayOf(1.0, 1.0), realUpper = doubleArrayOf(1.0, 1.0))
 
         for (engine in FiniteEngine.entries) {
-            val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source),
-                ExecutionOperation.SATISFY, engine))
+            val invocation = prepareSource(SourceAttachment(source), engine = engine)
             val plan = assertNotNull(invocation.preparedPlan)
             val execution = assertIs<PreparedExecution.NonlinearInteger>(plan.execution)
             val projection = assertNotNull(execution.projection)
@@ -328,8 +311,7 @@ class FactorPolynomialProjectionTest {
             arrayOf(Product.real(0, 0, 1), Product.mixed(0, 0, 2)),
             openIntLo = booleanArrayOf(false, true), openIntHi = booleanArrayOf(false, true),
             numRealVars = 3, realLower = doubleArrayOf(1.0, 1.0, 2.0), realUpper = doubleArrayOf(1.0, 1.0, 2.0))
-        val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source),
-            ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK))
+        val invocation = prepareSource(SourceAttachment(source))
 
         val execution = assertIs<SourceExecutionResult.Polynomial>(
             SourceSetup.execute(SourceExecutionRequest(invocation)))
@@ -368,8 +350,9 @@ class FactorPolynomialProjectionTest {
         val source = admitSmt("(declare-const n Int) (declare-const x Real) " +
             "(assert (= n 9223372036854775808)) (assert (= (* x x) 2)) (minimize n)")
         val objective = assertNotNull(source.objective).toLinearObjective()
-        val invocation = SourceSetup.prepare(SourceSetupRequest(source.source, ExecutionOperation.OPTIMIZE,
-            FiniteEngine.MIXED, objective = objective))
+        val invocation = prepareSource(
+            source.source, ExecutionOperation.OPTIMIZE, FiniteEngine.MIXED, objective = objective,
+        )
 
         val execution = assertIs<SourceExecutionResult.Quadratic>(
             SourceSetup.execute(SourceExecutionRequest(invocation)))
@@ -518,8 +501,7 @@ class FactorPolynomialProjectionTest {
         val source = Problem(0, 0, emptyArray(), arrayOf(Product.real(0, 0, 1)),
             numRealVars = 2, realLower = doubleArrayOf(2.0, 0.0), realUpper = doubleArrayOf(2.0, 4.0))
         val objective = LinearObjective(constant = 7, realCoefficients = doubleArrayOf(0.0, 1.0))
-        val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source),
-            ExecutionOperation.OPTIMIZE, FiniteEngine.BACKTRACK, objective))
+        val invocation = prepareSource(SourceAttachment(source), ExecutionOperation.OPTIMIZE, objective = objective)
 
         val execution = assertIs<SourceExecutionResult.Quadratic>(
             SourceSetup.execute(SourceExecutionRequest(invocation)))
@@ -534,8 +516,9 @@ class FactorPolynomialProjectionTest {
     fun `maximized minimum word coefficients should normalize through exact execution`() {
         val source = Problem(0, 1, arrayOf(IntDomain(0, 0)), emptyArray())
         val objective = LinearObjective(intCoefficients = longArrayOf(Long.MIN_VALUE), constant = Long.MIN_VALUE)
-        val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source),
-            ExecutionOperation.OPTIMIZE, FiniteEngine.BACKTRACK, objective, maximize = true))
+        val invocation = prepareSource(
+            SourceAttachment(source), ExecutionOperation.OPTIMIZE, objective = objective, maximize = true,
+        )
 
         val execution = assertIs<SourceExecutionResult.Quadratic>(
             SourceSetup.execute(SourceExecutionRequest(invocation)))

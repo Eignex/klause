@@ -6,12 +6,7 @@ import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.LinearSourceRow
 import com.eignex.klause.ir.LinearSourceTerm
 import com.eignex.klause.ir.LinearSourceVariable
-import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.SemanticRational
-import com.eignex.klause.lp.bounding.LpConfig
-import com.eignex.klause.lp.engine.LpZeroObjectivePricing
-import com.eignex.klause.presolve.PresolveConfig
-import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
@@ -37,19 +32,10 @@ class LinearSourceExecutionModeTest(private val engine: FiniteEngine) {
                 lower = SemanticRational.ONE)),
             LinearSourceObjective(listOf(LinearSourceTerm(0, SemanticRational.ONE))),
         )
-        val invocation = SourceSetup.prepare(SourceSetupRequest(
-            SourceAttachment(source, ProblemSettings()), ExecutionOperation.OPTIMIZE, engine,
-        ))
+        val invocation = prepareSource(source, ExecutionOperation.OPTIMIZE, engine)
 
         val result = SourceSetup.execute(SourceExecutionRequest(invocation, finiteRequest = { shape ->
-            FiniteSolveRequest(
-                shape, engine, PresolveConfig.NONE, false, false, ExecutionControl.Never,
-                presolveBudget = null, cores = 1, executionOptions = ExecutionOptions(),
-                randomSeed = 17, defaultArms = 1, lpConfig = LpConfig.AUTO,
-                zeroObjectivePricing = LpZeroObjectivePricing.MIN_BOUND_SUPPORT, nodeBudget = NodeBudget(100),
-                solveBudgetMillis = null, allSolutions = false, solutionCap = null,
-                deadlineExceeded = { false }, onEvent = null, onPortfolioEvent = null,
-            )
+            finiteRequest(shape, engine, nodeBudget = NodeBudget(100))
         }))
 
         val outcome = assertNotNull(result.linearSource)
@@ -70,20 +56,11 @@ class LinearSourceExecutionModeTest(private val engine: FiniteEngine) {
             listOf(LinearSourceVariable("x", false, SemanticRational.ONE, SemanticRational.ONE)),
             emptyList(), LinearSourceObjective(listOf(LinearSourceTerm(0, SemanticRational.ONE))),
         )
-        val invocation = SourceSetup.prepare(SourceSetupRequest(
-            SourceAttachment(source, ProblemSettings()), ExecutionOperation.OPTIMIZE, engine,
-        ))
+        val invocation = prepareSource(source, ExecutionOperation.OPTIMIZE, engine)
         val budget = NodeBudget(32)
 
         val result = SourceSetup.execute(SourceExecutionRequest(invocation, finiteRequest = { shape ->
-            FiniteSolveRequest(
-                shape, engine, PresolveConfig.NONE, false, false, ExecutionControl.Never,
-                presolveBudget = null, cores = 1, executionOptions = ExecutionOptions(),
-                randomSeed = 17, defaultArms = 1, lpConfig = LpConfig.AUTO,
-                zeroObjectivePricing = LpZeroObjectivePricing.MIN_BOUND_SUPPORT, nodeBudget = budget,
-                solveBudgetMillis = null, allSolutions = false, solutionCap = null,
-                deadlineExceeded = { false }, onEvent = null, onPortfolioEvent = null,
-            )
+            finiteRequest(shape, engine, nodeBudget = budget)
         }))
 
         val finite = assertIs<SourceExecutionResult.Finite>(result)

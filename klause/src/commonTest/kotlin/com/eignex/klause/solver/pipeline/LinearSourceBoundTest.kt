@@ -7,7 +7,6 @@ import com.eignex.klause.ir.LinearSourceTerm
 import com.eignex.klause.ir.LinearSourceVariable
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.presolve.ObjectiveAdjustment
 import com.eignex.klause.presolve.PresolveConfig
@@ -46,8 +45,9 @@ class LinearSourceBoundTest {
                 LinearSourceObjective(listOf(LinearSourceTerm(0, third), LinearSourceTerm(1, third)),
                     SemanticRational.of(BIG_ONE, bigIntOf(10)), sense),
             )
-            val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, ProblemSettings()),
-                ExecutionOperation.OPTIMIZE, FiniteEngine.MIXED, maximize = sense == ObjectiveSense.MAXIMIZE))
+            val invocation = prepareSource(
+                source, ExecutionOperation.OPTIMIZE, FiniteEngine.MIXED, maximize = sense == ObjectiveSense.MAXIMIZE,
+            )
 
             val result = assertIs<SourceExecutionResult.Finite>(SourceSetup.execute(SourceExecutionRequest(
                 invocation, ExecutionOptions(), presolveConfig = PresolveConfig.NONE)))
@@ -98,8 +98,7 @@ class LinearSourceBoundTest {
             listOf(LinearSourceVariable("r", false, SemanticRational.ZERO, SemanticRational.ONE)),
             emptyList(), LinearSourceObjective(listOf(LinearSourceTerm(0, SemanticRational.ONE))),
         )
-        val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, ProblemSettings()),
-            ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED))
+        val invocation = prepareSource(source, ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED)
         val prepared = assertNotNull(invocation.linearSource)
         val scope = SourceScope(SourceRevision("working", "exact"),
             objective = SourceObjective("cost", ObjectiveSense.MINIMIZE))

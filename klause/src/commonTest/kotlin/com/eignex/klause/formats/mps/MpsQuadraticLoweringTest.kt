@@ -17,9 +17,9 @@ import com.eignex.klause.solver.pipeline.SourceExecutionRequest
 import com.eignex.klause.solver.pipeline.SourceExecutionResult
 import com.eignex.klause.solver.pipeline.SourceIncumbentPublication
 import com.eignex.klause.solver.pipeline.SourceSetup
-import com.eignex.klause.solver.pipeline.SourceSetupRequest
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.pipeline.executeLinearSource
+import com.eignex.klause.solver.pipeline.prepareSource
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
@@ -132,13 +132,11 @@ class MpsQuadraticLoweringTest {
         }
         val model = Mps.parse(text)
         var polls = 0
-        val cancelled = SourceSetup.prepare(
-            SourceSetupRequest(
-                SourceAttachment(model, ProblemSettings()),
-                ExecutionOperation.OPTIMIZE,
-                FiniteEngine.FIXED,
-                cancellation = ExecutionControl { ++polls >= 20 },
-            ),
+        val cancelled = prepareSource(
+            SourceAttachment(model, ProblemSettings()),
+            ExecutionOperation.OPTIMIZE,
+            FiniteEngine.FIXED,
+            cancellation = ExecutionControl { ++polls >= 20 },
         )
         val declined = assertIs<SourceExecutionResult.Declined>(SourceSetup.execute(SourceExecutionRequest(cancelled)))
         assertEquals(TerminationReason.Cancelled, declined.reason)
@@ -164,12 +162,8 @@ class MpsQuadraticLoweringTest {
             ENDATA
             """.trimIndent(),
         )
-        val invocation = SourceSetup.prepare(
-            SourceSetupRequest(
-                SourceAttachment(model, ProblemSettings()),
-                ExecutionOperation.OPTIMIZE,
-                FiniteEngine.FIXED,
-            ),
+        val invocation = prepareSource(
+            SourceAttachment(model, ProblemSettings()), ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED,
         )
         val source = assertIs<QuadraticSourceProblem>(invocation.source.originalSource)
 

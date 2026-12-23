@@ -14,16 +14,12 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.ProblemSettings
-import com.eignex.klause.lp.bounding.LpConfig
-import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.pipeline.ExecutionOperation
-import com.eignex.klause.solver.pipeline.ExecutionOptions
 import com.eignex.klause.solver.pipeline.FiniteEngine
-import com.eignex.klause.solver.pipeline.FiniteSolveRequest
 import com.eignex.klause.solver.pipeline.OpenTheoryExecution
 import com.eignex.klause.solver.pipeline.OpenTheoryOptimum
 import com.eignex.klause.solver.pipeline.OpenTheoryResult
@@ -34,10 +30,11 @@ import com.eignex.klause.solver.pipeline.SourceExecutionCallbacks
 import com.eignex.klause.solver.pipeline.SourceExecutionRequest
 import com.eignex.klause.solver.pipeline.SourceExecutionResult
 import com.eignex.klause.solver.pipeline.SourceSetup
-import com.eignex.klause.solver.pipeline.SourceSetupRequest
 import com.eignex.klause.solver.pipeline.SpatialBnbGraphBuilder
 import com.eignex.klause.solver.pipeline.SpatialBnbGraphResult
 import com.eignex.klause.solver.pipeline.execute
+import com.eignex.klause.solver.pipeline.finiteRequest
+import com.eignex.klause.solver.pipeline.prepareSource
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.io.StringCharSource
 import kotlin.math.asinh
@@ -59,21 +56,18 @@ class SpatialCarriedCasesTest {
         objective: LinearObjective? = null,
         maximize: Boolean = false,
     ): SourceExecutionResult {
-        val inv = SourceSetup.prepare(
-            SourceSetupRequest(source, operation, FiniteEngine.FIXED, objective = objective, maximize = maximize),
-        )
+        val inv = prepareSource(source, operation, FiniteEngine.FIXED, objective = objective, maximize = maximize)
         return SourceSetup.execute(
             SourceExecutionRequest(
                 inv,
                 finiteRequest = { shape ->
-                    FiniteSolveRequest(
-                        shape, FiniteEngine.FIXED, PresolveConfig.parse("off"), true, false, ExecutionControl.Never,
-                        presolveBudget = PresolveBudget(8_000_000L), cores = 1, executionOptions = ExecutionOptions(),
-                        randomSeed = 1L, defaultArms = 1, lpConfig = LpConfig.AUTO,
-                        zeroObjectivePricing = LpZeroObjectivePricing.MIN_BOUND_SUPPORT,
-                        nodeBudget = NodeBudget(nodeLimit), solveBudgetMillis = null,
-                        allSolutions = false, solutionCap = null, deadlineExceeded = { false },
-                        onEvent = null, onPortfolioEvent = null,
+                    finiteRequest(
+                        shape,
+                        presolveConfig = PresolveConfig.parse("off"),
+                        explicitPresolveConfig = true,
+                        presolveBudget = PresolveBudget(8_000_000L),
+                        randomSeed = 1L,
+                        nodeBudget = NodeBudget(nodeLimit),
                     )
                 },
                 polynomial = PolynomialTheoryParams(
@@ -1106,12 +1100,8 @@ class SpatialCarriedCasesTest {
         val exactOverrides = com.eignex.klause.ir.SemanticOverrides(
             feasibilityTolerance = com.eignex.klause.ir.SourceTolerance(),
         )
-        val exactInv = SourceSetup.prepare(
-            SourceSetupRequest(
-                SourceAttachment(Lp.parse(lp, overrides = exactOverrides), ProblemSettings()),
-                ExecutionOperation.OPTIMIZE,
-                FiniteEngine.BACKTRACK,
-            ),
+        val exactInv = prepareSource(
+            SourceAttachment(Lp.parse(lp, overrides = exactOverrides), ProblemSettings()), ExecutionOperation.OPTIMIZE,
         )
         val exactRes = assertIs<SourceExecutionResult.TranscendentalOptimization>(
             SourceSetup.execute(SourceExecutionRequest(exactInv)),

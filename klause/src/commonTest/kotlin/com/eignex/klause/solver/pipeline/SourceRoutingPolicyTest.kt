@@ -41,10 +41,9 @@ class SourceRoutingPolicyTest {
                 }
             })
 
-            val invocation = SourceSetup.prepare(SourceSetupRequest(
-                SourceAttachment(source), ExecutionOperation.SATISFY, engine,
-                providers = providers, cancellation = stop,
-            ))
+            val invocation = prepareSource(
+                SourceAttachment(source), engine = engine, providers = providers, cancellation = stop,
+            )
 
             val route = assertIs<SourceProblemRoute.Finite>(invocation.route)
             assertSame(source, route.preparedPlan.originalSource)
@@ -92,10 +91,13 @@ class SourceRoutingPolicyTest {
             }
         })
 
-        val invocation = SourceSetup.prepare(SourceSetupRequest(
-            SourceAttachment(source), ExecutionOperation.OPTIMIZE, FiniteEngine.BACKTRACK,
-            objective, maximize = true, providers = providers,
-        ))
+        val invocation = prepareSource(
+            SourceAttachment(source),
+            ExecutionOperation.OPTIMIZE,
+            objective = objective,
+            maximize = true,
+            providers = providers,
+        )
 
         val route = assertIs<SourceProblemRoute.OpenTheory>(invocation.route)
         assertEquals(ProblemPipeline.EXACT_LIRA, route.request.route)
@@ -113,10 +115,7 @@ class SourceRoutingPolicyTest {
             override val accounting: WorkMeter get() = WorkMeter { charged += it }
         }
 
-        val invocation = SourceSetup.prepare(SourceSetupRequest(
-            SourceAttachment(source), ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK,
-            cancellation = stop,
-        ))
+        val invocation = prepareSource(SourceAttachment(source), cancellation = stop)
 
         val route = assertIs<SourceProblemRoute.UnsupportedOpen>(invocation.route)
         assertTrue(charged > 0)
@@ -137,13 +136,7 @@ class SourceRoutingPolicyTest {
         )
 
         for (engine in FiniteEngine.entries) {
-            val invocation = SourceSetup.prepare(
-                SourceSetupRequest(
-                    SourceAttachment(source),
-                    ExecutionOperation.SATISFY,
-                    engine,
-                )
-            )
+            val invocation = prepareSource(SourceAttachment(source), engine = engine)
 
             val route = assertIs<SourceProblemRoute.OpenTheory>(invocation.route)
             assertEquals(ProblemPipeline.EXACT_LRA, route.request.route)
@@ -163,14 +156,8 @@ class SourceRoutingPolicyTest {
         val objective = LinearObjective(intCoefficients = longArrayOf((1L shl 53) + 1, 0), constant = 7)
 
         for (maximize in listOf(false, true)) {
-            val invocation = SourceSetup.prepare(
-                SourceSetupRequest(
-                    SourceAttachment(source),
-                    ExecutionOperation.OPTIMIZE,
-                    FiniteEngine.BACKTRACK,
-                    objective,
-                    maximize,
-                )
+            val invocation = prepareSource(
+                SourceAttachment(source), ExecutionOperation.OPTIMIZE, objective = objective, maximize = maximize,
             )
 
             val route = assertIs<SourceProblemRoute.OpenTheory>(invocation.route)
@@ -191,14 +178,7 @@ class SourceRoutingPolicyTest {
         )
         val objective = LinearObjective(intCoefficients = longArrayOf(1L shl 53, 0))
 
-        val invocation = SourceSetup.prepare(
-            SourceSetupRequest(
-                SourceAttachment(source),
-                ExecutionOperation.OPTIMIZE,
-                FiniteEngine.BACKTRACK,
-                objective,
-            )
-        )
+        val invocation = prepareSource(SourceAttachment(source), ExecutionOperation.OPTIMIZE, objective = objective)
 
         assertIs<SourceProblemRoute.Finite>(invocation.route)
         assertSame(invocation.preparedPlan, invocation.finiteShape().preparedPlan)
@@ -215,13 +195,8 @@ class SourceRoutingPolicyTest {
         )
         val objective = LinearObjective(intCoefficients = longArrayOf(-1, 0), constant = Long.MAX_VALUE)
 
-        val invocation = SourceSetup.prepare(
-            SourceSetupRequest(
-                SourceAttachment(source),
-                ExecutionOperation.OPTIMIZE,
-                FiniteEngine.LOCAL_SEARCH,
-                objective,
-            )
+        val invocation = prepareSource(
+            SourceAttachment(source), ExecutionOperation.OPTIMIZE, FiniteEngine.LOCAL_SEARCH, objective = objective,
         )
 
         val route = assertIs<SourceProblemRoute.OpenTheory>(invocation.route)
@@ -244,14 +219,8 @@ class SourceRoutingPolicyTest {
             override val accounting: WorkMeter get() = WorkMeter { charged += it }
         }
 
-        val invocation = SourceSetup.prepare(
-            SourceSetupRequest(
-                SourceAttachment(source),
-                ExecutionOperation.OPTIMIZE,
-                FiniteEngine.BACKTRACK,
-                objective,
-                cancellation = stop,
-            )
+        val invocation = prepareSource(
+            SourceAttachment(source), ExecutionOperation.OPTIMIZE, objective = objective, cancellation = stop,
         )
 
         val route = assertIs<SourceProblemRoute.UnsupportedOpen>(invocation.route)

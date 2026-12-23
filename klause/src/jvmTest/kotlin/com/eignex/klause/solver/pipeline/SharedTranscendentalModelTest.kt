@@ -76,8 +76,7 @@ class SharedTranscendentalModelTest {
         val attachment = SourceAttachment(source, source.factorModel!!.settings).withWitnessValidator { _, _ ->
             SourceEvidenceCheck.Rejected("additional source relation")
         }
-        val invocation = SourceSetup.prepare(SourceSetupRequest(attachment,
-            ExecutionOperation.SATISFY, FiniteEngine.FIXED))
+        val invocation = prepareSource(attachment, engine = FiniteEngine.FIXED)
 
         val execution = assertIs<SourceExecutionResult.Transcendental>(
             SourceSetup.execute(SourceExecutionRequest(invocation)))
@@ -92,8 +91,7 @@ class SharedTranscendentalModelTest {
             ExactRealEquality(SourceRealId(0), ExactRealValue(ExactRealExpression.Pi))),
             numRealVars = 1, realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY))
-        val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(factors),
-            ExecutionOperation.SATISFY, FiniteEngine.FIXED))
+        val invocation = prepareSource(SourceAttachment(factors), engine = FiniteEngine.FIXED)
 
         val execution = assertIs<SourceExecutionResult.Transcendental>(
             SourceSetup.execute(SourceExecutionRequest(invocation)))
@@ -116,8 +114,7 @@ class SharedTranscendentalModelTest {
             if (factor === global) Encoder(EncoderSupport.CONDITIONED, requiredIntegers = listOf(SourceIntId(0)))
             else BuiltInEncoderProvider.select(factor, target)
         })
-        val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(factors),
-            ExecutionOperation.SATISFY, FiniteEngine.FIXED, providers = providers))
+        val invocation = prepareSource(SourceAttachment(factors), engine = FiniteEngine.FIXED, providers = providers)
 
         val execution = assertIs<SourceExecutionResult.Transcendental>(
             SourceSetup.execute(SourceExecutionRequest(invocation)))

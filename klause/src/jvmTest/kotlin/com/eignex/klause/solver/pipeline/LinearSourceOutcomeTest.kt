@@ -61,8 +61,7 @@ class LinearSourceOutcomeTest(private val exact: Boolean) {
                 SemanticRational.of(tenth.num, tenth.den)))),
             SourceSemantics(SourceFormat.MPS, feasibilityTolerance = tolerance, optimalityTolerance = gap).resolve(),
         )
-        val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, ProblemSettings()),
-            ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED))
+        val invocation = prepareSource(source, ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED)
         val cost = if (exact) tenth else assertNotNull(BigFraction.ofDouble(0.1))
         val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(1.0, 0.1),
             exactReals = listOf(BigFraction.ONE, cost))
@@ -86,8 +85,7 @@ class LinearSourceOutcomeTest(private val exact: Boolean) {
             emptyList(), LinearSourceObjective(listOf(LinearSourceTerm(0, SemanticRational.ONE))),
             SourceSemantics(SourceFormat.MPS, feasibilityTolerance = tolerance, optimalityTolerance = gap).resolve(),
         )
-        val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, ProblemSettings()),
-            ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED))
+        val invocation = prepareSource(source, ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED)
         val rejected = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(0.0, 0.0),
             exactReals = listOf(BigFraction.ZERO, BigFraction.ZERO))
         val native = OpenTheoryExecution.Optimize(OpenTheoryOptimum.Optimal(
@@ -114,8 +112,7 @@ class LinearSourceOutcomeTest(private val exact: Boolean) {
             emptyList(), LinearSourceObjective(listOf(LinearSourceTerm(0, SemanticRational.ONE))),
             SourceSemantics(SourceFormat.MPS, feasibilityTolerance = tolerance, optimalityTolerance = gap).resolve(),
         )
-        val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, ProblemSettings()),
-            ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED))
+        val invocation = prepareSource(source, ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED)
         val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(1.0, 0.0),
             exactReals = listOf(BigFraction.ONE, BigFraction.ZERO))
         val native = OpenTheoryExecution.Optimize(OpenTheoryOptimum.Optimal(
@@ -218,8 +215,7 @@ class LinearSourceOutcomeTest(private val exact: Boolean) {
             listOf(LinearSourceVariable("x", true, SemanticRational.ONE, SemanticRational.ofLong(9))),
             emptyList(), objective, semantics(),
         )
-        val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, ProblemSettings()),
-            ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED))
+        val invocation = prepareSource(source, ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED)
         val scale = assertNotNull(invocation.linearSource).view.objectiveScale
         val native = OpenTheoryExecution.Optimize(OpenTheoryOptimum.Optimal(
             OpenTheoryAssignment.Sampled(Sample(booleanArrayOf(), longArrayOf(1L), doubleArrayOf())), tenth * scale,
@@ -252,8 +248,7 @@ class LinearSourceOutcomeTest(private val exact: Boolean) {
                 SemanticRational.of(tenth.num.negate(), tenth.den)))),
             semantics(),
         )
-        val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, ProblemSettings()),
-            ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED))
+        val invocation = prepareSource(source, ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED)
         val base = realSample(listOf(BigFraction.ZERO))
         val scope = SourceScope(SourceRevision("ray-source", "klause-ir-exact-v1"))
         val ray = SourceClaim.Ray(base, mapOf(SourceCoordinate(SourceCoordinate.Kind.Real, 0) to BigFraction.ONE))
@@ -299,8 +294,12 @@ class LinearSourceOutcomeTest(private val exact: Boolean) {
         published: Sample? = null,
     ): LinearSourceConclusion {
         val maximize = source.objective?.sense == ObjectiveSense.MAXIMIZE
-        val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, ProblemSettings()),
-            ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED, maximize = maximize))
+        val invocation = prepareSource(
+            SourceAttachment(source, ProblemSettings()),
+            ExecutionOperation.OPTIMIZE,
+            FiniteEngine.FIXED,
+            maximize = maximize,
+        )
         val native = OpenTheoryExecution.Optimize(OpenTheoryOptimum.Optimal(
             OpenTheoryAssignment.Sampled(point), optimum, SolveStats.EMPTY))
         val result = executeLinearSource(
@@ -320,8 +319,7 @@ class LinearSourceOutcomeTest(private val exact: Boolean) {
             emptyList(), LinearSourceObjective(listOf(LinearSourceTerm(0, SemanticRational.ONE))),
             SourceSemantics(SourceFormat.MPS, feasibilityTolerance = tolerance, optimalityTolerance = gap).resolve(),
         )
-        val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, ProblemSettings()),
-            ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED))
+        val invocation = prepareSource(source, ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED)
         val value = BigFraction.ONE + BigFraction.ofLong(100_000_000).reciprocal()
         val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(value.toDouble(), 1.0),
             exactReals = listOf(value, BigFraction.ONE))
@@ -349,8 +347,7 @@ class LinearSourceOutcomeTest(private val exact: Boolean) {
             listOf(LinearSourceVariable("x", false, SemanticRational.ZERO, SemanticRational.ONE)), emptyList(),
             semantics = SourceSemantics(SourceFormat.MPS, feasibilityTolerance = tolerance).resolve(),
         )
-        val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, ProblemSettings()),
-            ExecutionOperation.SATISFY, FiniteEngine.FIXED))
+        val invocation = prepareSource(source, engine = FiniteEngine.FIXED)
 
         val result = executeLinearSource(SourceExecutionRequest(invocation), SourceExecutionCallbacks()) { _, _, bind ->
             assertNotNull(bind).invoke(ExecutionControl.Never, false)
@@ -369,8 +366,7 @@ class LinearSourceOutcomeTest(private val exact: Boolean) {
             listOf(LinearSourceRow(emptyList(), lower = SemanticRational.of(BIG_ONE, bigIntOf(100_000_000)))),
             semantics = SourceSemantics(SourceFormat.MPS, feasibilityTolerance = tolerance).resolve(),
         )
-        val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, ProblemSettings()),
-            ExecutionOperation.SATISFY, FiniteEngine.FIXED))
+        val invocation = prepareSource(source, engine = FiniteEngine.FIXED)
 
         val result = executeLinearSource(SourceExecutionRequest(invocation), SourceExecutionCallbacks()) { _, _, _ ->
             SourceExecutionResult.Refuted(invocation)
@@ -414,8 +410,7 @@ class LinearSourceOutcomeTest(private val exact: Boolean) {
         val sense = if (maximize) ObjectiveSense.MAXIMIZE else ObjectiveSense.MINIMIZE
         val source = LinearSourceProblem(listOf(real("x", BigFraction.ONE, BigFraction.ofLong(2))), emptyList(),
             LinearSourceObjective(listOf(LinearSourceTerm(0, SemanticRational.ONE)), sense = sense), semantics())
-        val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, ProblemSettings()),
-            ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED, maximize = maximize))
+        val invocation = prepareSource(source, ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED, maximize = maximize)
         val value = BigFraction.of(bigIntOf(3), bigIntOf(2))
         val completed = FiniteSolveOutcome.Completed(FiniteSolveVerdict.OPTIMAL, SolveStats.EMPTY, 1L,
             realSample(listOf(value, value)), 0L, gapBound = if (maximize) bound.negated() else bound)

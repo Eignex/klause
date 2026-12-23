@@ -20,7 +20,6 @@ import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.lp.bounding.LpConfig
-import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.solver.Sample
@@ -68,9 +67,7 @@ class LinearSourceExecutionTest {
                 relative = SemanticRational.of(BIG_ONE, bigIntOf(16)),
             )),
         )
-        val invocation = SourceSetup.prepare(SourceSetupRequest(
-            SourceAttachment(source, ProblemSettings()), ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK,
-        ))
+        val invocation = prepareSource(SourceAttachment(source, ProblemSettings()))
 
         val result = SourceSetup.execute(SourceExecutionRequest(invocation, ExecutionOptions(),
             nodeBudget = NodeBudget(100)))
@@ -97,9 +94,7 @@ class LinearSourceExecutionTest {
                 relative = SemanticRational.of(BIG_ONE, bigIntOf(23L)),
             )),
         )
-        val invocation = SourceSetup.prepare(SourceSetupRequest(
-            SourceAttachment(source, ProblemSettings()), ExecutionOperation.SATISFY, FiniteEngine.FIXED,
-        ))
+        val invocation = prepareSource(SourceAttachment(source, ProblemSettings()), engine = FiniteEngine.FIXED)
         val point = Sample(booleanArrayOf(), longArrayOf(9L), doubleArrayOf(2.75))
 
         assertIs<LinearSourceCheck.Accepted>(
@@ -127,9 +122,9 @@ class LinearSourceExecutionTest {
             ENDATA
             """.trimIndent(),
         )
-        val invocation = SourceSetup.prepare(SourceSetupRequest(
+        val invocation = prepareSource(
             SourceAttachment(source, ProblemSettings()), ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED,
-        ))
+        )
         val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(4.0, 0.5))
 
         val checked = assertIs<LinearSourceCheck.Accepted>(
@@ -274,9 +269,7 @@ class LinearSourceExecutionTest {
             )
         }
         val operation = if (format == SourceFormat.LP) ExecutionOperation.SATISFY else ExecutionOperation.OPTIMIZE
-        val invocation = SourceSetup.prepare(SourceSetupRequest(
-            SourceAttachment(source, ProblemSettings()), operation, FiniteEngine.FIXED,
-        ))
+        val invocation = prepareSource(SourceAttachment(source, ProblemSettings()), operation, FiniteEngine.FIXED)
         return assertNotNull(SourceSetup.execute(SourceExecutionRequest(invocation, ExecutionOptions(),
             nodeBudget = NodeBudget(nodes))).linearSource)
     }
@@ -305,9 +298,9 @@ class LinearSourceExecutionTest {
             ENDATA
             """.trimIndent(),
         )
-        val invocation = SourceSetup.prepare(SourceSetupRequest(
+        val invocation = prepareSource(
             SourceAttachment(source, ProblemSettings()), ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED,
-        ))
+        )
         val publications = ArrayList<SourceIncumbentPublication>()
 
         SourceSetup.execute(
@@ -356,8 +349,7 @@ class LinearSourceExecutionTest {
             """.trimIndent(),
             SemanticOverrides(feasibilityTolerance = SourceTolerance(relative = SemanticRational.ONE)),
         ).toLinearSourceProblem())
-        val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, ProblemSettings()),
-            ExecutionOperation.SATISFY, FiniteEngine.FIXED))
+        val invocation = prepareSource(SourceAttachment(source, ProblemSettings()), engine = FiniteEngine.FIXED)
         val points = ArrayList<BigFraction>()
 
         SourceSetup.execute(SourceExecutionRequest(invocation, ExecutionOptions(), nodeBudget = NodeBudget(100)),
@@ -386,8 +378,9 @@ class LinearSourceExecutionTest {
             """.trimIndent(),
             SemanticOverrides(feasibilityTolerance = tolerance),
         ).toLinearSourceProblem())
-        val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, ProblemSettings()),
-            ExecutionOperation.ENUMERATE, FiniteEngine.FIXED))
+        val invocation = prepareSource(
+            SourceAttachment(source, ProblemSettings()), ExecutionOperation.ENUMERATE, FiniteEngine.FIXED,
+        )
         val points = ArrayList<BigFraction>()
 
         SourceSetup.execute(SourceExecutionRequest(invocation, ExecutionOptions(), nodeBudget = NodeBudget(100)),
@@ -422,8 +415,7 @@ class LinearSourceExecutionTest {
                 magnitudes = mpsMagnitudes.copy(smallCoefficient = SemanticRational.ZERO),
             ),
         ).toLinearSourceProblem())
-        val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, ProblemSettings()),
-            ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK))
+        val invocation = prepareSource(SourceAttachment(source, ProblemSettings()))
         val shape = invocation.finiteShape()
 
         return FinitePipeline.prepare(FinitePipelineRequest(
@@ -449,21 +441,17 @@ class LinearSourceExecutionTest {
             SourceFormat.IR, floats = FloatSemantics.Continuous, feasibilityTolerance = SourceTolerance(tenth(8)),
         ).resolve()
         val source = LinearSourceProblem(variables, rows, semantics = semantics)
-        val invocation = SourceSetup.prepare(
-            SourceSetupRequest(
-                SourceAttachment(source, ProblemSettings()), ExecutionOperation.SATISFY, FiniteEngine.FIXED,
-            ),
-        )
+        val invocation = prepareSource(source, engine = FiniteEngine.FIXED)
 
         val config = PresolveConfig.parse("off,+lp-harvest")
         val result = SourceSetup.execute(SourceExecutionRequest(invocation, finiteRequest = { shape ->
-            FiniteSolveRequest(
-                shape, FiniteEngine.FIXED, config, true, false, ExecutionControl.Never,
-                presolveBudget = PresolveBudget(8_000_000L), cores = 1, executionOptions = ExecutionOptions(),
-                randomSeed = 1L, defaultArms = 1, lpConfig = LpConfig.AUTO,
-                zeroObjectivePricing = LpZeroObjectivePricing.MIN_BOUND_SUPPORT, nodeBudget = NodeBudget(100),
-                solveBudgetMillis = null, allSolutions = false, solutionCap = null,
-                deadlineExceeded = { false }, onEvent = null, onPortfolioEvent = null,
+            finiteRequest(
+                shape,
+                presolveConfig = config,
+                explicitPresolveConfig = true,
+                presolveBudget = PresolveBudget(8_000_000L),
+                randomSeed = 1L,
+                nodeBudget = NodeBudget(100),
             )
         }))
 
@@ -482,8 +470,7 @@ class LinearSourceExecutionTest {
             SourceSemantics(SourceFormat.IR, floats = FloatSemantics.Continuous,
                 feasibilityTolerance = SourceTolerance(SemanticRational.of(BIG_ONE, bigIntOf(10)))).resolve(),
         )
-        val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, ProblemSettings()),
-            ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED))
+        val invocation = prepareSource(source, ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED)
 
         val result = SourceSetup.execute(SourceExecutionRequest(invocation, ExecutionOptions(),
             presolveConfig = PresolveConfig.NONE))
@@ -501,8 +488,7 @@ class LinearSourceExecutionTest {
                 lower = SemanticRational.of(BIG_ONE, bigIntOf(2)))),
             LinearSourceObjective(listOf(LinearSourceTerm(0, SemanticRational.ONE))),
         )
-        val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, ProblemSettings()),
-            ExecutionOperation.OPTIMIZE, FiniteEngine.MIXED))
+        val invocation = prepareSource(source, ExecutionOperation.OPTIMIZE, FiniteEngine.MIXED)
         assertIs<SourceProblemRoute.Finite>(invocation.route)
 
         val result = assertIs<SourceExecutionResult.Finite>(SourceSetup.execute(SourceExecutionRequest(invocation,
@@ -525,8 +511,7 @@ class LinearSourceExecutionTest {
                 absolute = SemanticRational.of(BIG_ONE, bigIntOf(10_000_000)))).resolve(),
         )
 
-        val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, ProblemSettings()),
-            ExecutionOperation.OPTIMIZE, FiniteEngine.MIXED))
+        val invocation = prepareSource(source, ExecutionOperation.OPTIMIZE, FiniteEngine.MIXED)
 
         assertTrue(invocation.requestsNumericalJointRepair)
         assertFalse(invocation.requestsFiniteNumericalCompanions)
@@ -544,9 +529,9 @@ class LinearSourceExecutionTest {
                 LinearSourceObjective(listOf(LinearSourceTerm(0, SemanticRational.ONE),
                     LinearSourceTerm(1, SemanticRational.ONE)), sense = sense),
             )
-            val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, ProblemSettings()),
-                ExecutionOperation.OPTIMIZE, FiniteEngine.MIXED,
-                maximize = sense == ObjectiveSense.MAXIMIZE))
+            val invocation = prepareSource(
+                source, ExecutionOperation.OPTIMIZE, FiniteEngine.MIXED, maximize = sense == ObjectiveSense.MAXIMIZE,
+            )
 
             val result = assertIs<SourceExecutionResult.Finite>(SourceSetup.execute(SourceExecutionRequest(
                 invocation, ExecutionOptions(), presolveConfig = PresolveConfig.NONE)))
@@ -574,9 +559,7 @@ class LinearSourceExecutionTest {
                 LinearSourceObjective(listOf(LinearSourceTerm(0, SemanticRational.ONE))),
                 SourceSemantics(SourceFormat.MPS, feasibilityTolerance = tolerance).resolve(),
             )
-            val invocation = SourceSetup.prepare(SourceSetupRequest(
-                SourceAttachment(source, ProblemSettings()), ExecutionOperation.OPTIMIZE, FiniteEngine.MIXED,
-            ))
+            val invocation = prepareSource(source, ExecutionOperation.OPTIMIZE, FiniteEngine.MIXED)
 
             val result = SourceSetup.execute(SourceExecutionRequest(invocation,
                 finiteRequest = { error("a wide source row cannot construct a finite consumer") }))
@@ -598,20 +581,11 @@ class LinearSourceExecutionTest {
             LinearSourceObjective(listOf(LinearSourceTerm(0, SemanticRational.ONE)),
                 sense = ObjectiveSense.MAXIMIZE),
         )
-        val invocation = SourceSetup.prepare(SourceSetupRequest(
-            SourceAttachment(source, ProblemSettings()), ExecutionOperation.OPTIMIZE, FiniteEngine.BACKTRACK,
-            maximize = true,
-        ))
+        val invocation = prepareSource(source, ExecutionOperation.OPTIMIZE, maximize = true)
 
         val result = SourceSetup.execute(SourceExecutionRequest(invocation, finiteRequest = { shape ->
-            FiniteSolveRequest(
-                shape, FiniteEngine.BACKTRACK, PresolveConfig(), false, false, ExecutionControl.Never,
-                presolveBudget = null, cores = 1, executionOptions = ExecutionOptions(),
-                randomSeed = 17, defaultArms = 1, lpConfig = LpConfig.AUTO,
-                zeroObjectivePricing = LpZeroObjectivePricing.MIN_BOUND_SUPPORT,
-                nodeBudget = NodeBudget(100),
-                solveBudgetMillis = null, allSolutions = false, solutionCap = null,
-                deadlineExceeded = { false }, onEvent = null, onPortfolioEvent = null,
+            finiteRequest(
+                shape, FiniteEngine.BACKTRACK, presolveConfig = PresolveConfig(), nodeBudget = NodeBudget(100),
             )
         }))
 
@@ -636,21 +610,10 @@ class LinearSourceExecutionTest {
             emptyList(), LinearSourceObjective(listOf(LinearSourceTerm(0, SemanticRational.ONE)),
                 sense = ObjectiveSense.MAXIMIZE),
         )
-        val invocation = SourceSetup.prepare(SourceSetupRequest(
-            SourceAttachment(source, ProblemSettings()), ExecutionOperation.OPTIMIZE, FiniteEngine.BACKTRACK,
-            maximize = true,
-        ))
+        val invocation = prepareSource(source, ExecutionOperation.OPTIMIZE, maximize = true)
 
         val result = SourceSetup.execute(SourceExecutionRequest(invocation, finiteRequest = { shape ->
-            FiniteSolveRequest(
-                shape, FiniteEngine.BACKTRACK, PresolveConfig.NONE, false, false, ExecutionControl.Never,
-                presolveBudget = null, cores = 1, executionOptions = ExecutionOptions(),
-                randomSeed = 17, defaultArms = 1, lpConfig = LpConfig.AUTO,
-                zeroObjectivePricing = LpZeroObjectivePricing.MIN_BOUND_SUPPORT,
-                nodeBudget = NodeBudget(100),
-                solveBudgetMillis = null, allSolutions = false, solutionCap = null,
-                deadlineExceeded = { false }, onEvent = null, onPortfolioEvent = null,
-            )
+            finiteRequest(shape, FiniteEngine.BACKTRACK, nodeBudget = NodeBudget(100))
         }))
 
         val finite = assertIs<SourceExecutionResult.Finite>(result)
@@ -670,10 +633,13 @@ class LinearSourceExecutionTest {
             LinearSourceObjective(listOf(LinearSourceTerm(0, SemanticRational.ONE)),
                 sense = ObjectiveSense.MAXIMIZE),
         )
-        val invocation = SourceSetup.prepare(SourceSetupRequest(
-            SourceAttachment(source, ProblemSettings()), ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED,
-            maximize = true, boundCancellation = ExecutionControl { true },
-        ))
+        val invocation = prepareSource(
+            SourceAttachment(source, ProblemSettings()),
+            ExecutionOperation.OPTIMIZE,
+            FiniteEngine.FIXED,
+            maximize = true,
+            boundCancellation = ExecutionControl { true },
+        )
 
         val result = SourceSetup.execute(SourceExecutionRequest(invocation,
             finiteRequest = { error("declined closure installed finite execution") }))
@@ -692,19 +658,12 @@ class LinearSourceExecutionTest {
                 lower = SemanticRational.ONE)),
             LinearSourceObjective(listOf(LinearSourceTerm(0, SemanticRational.ONE))),
         )
-        val invocation = SourceSetup.prepare(SourceSetupRequest(
-            SourceAttachment(source, ProblemSettings()), ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED,
-        ))
+        val invocation = prepareSource(source, ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED)
         var checked = 0
 
         val result = SourceSetup.execute(SourceExecutionRequest(invocation, finiteRequest = { shape ->
-            FiniteSolveRequest(
-                shape, FiniteEngine.FIXED, PresolveConfig.NONE, false, false, ExecutionControl.Never,
-                presolveBudget = null, cores = 1, executionOptions = ExecutionOptions(),
-                randomSeed = 17, defaultArms = 1, lpConfig = LpConfig.AUTO,
-                zeroObjectivePricing = LpZeroObjectivePricing.MIN_BOUND_SUPPORT, nodeBudget = null,
-                solveBudgetMillis = null, allSolutions = false, solutionCap = null,
-                deadlineExceeded = { false }, onEvent = null, onPortfolioEvent = null,
+            finiteRequest(
+                shape,
                 toleranceCheck = {
                     checked++
                     true
@@ -735,13 +694,7 @@ class LinearSourceExecutionTest {
                 )
             ),
         )
-        val invocation = SourceSetup.prepare(
-            SourceSetupRequest(
-                SourceAttachment(source, ProblemSettings()),
-                ExecutionOperation.SATISFY,
-                FiniteEngine.FIXED,
-            )
-        )
+        val invocation = prepareSource(source, engine = FiniteEngine.FIXED)
         val exact = BigFraction.ofLong(3).reciprocal()
         val sample = Sample(
             booleanArrayOf(),
@@ -783,14 +736,7 @@ class LinearSourceExecutionTest {
                 feasibilityTolerance = SourceTolerance(),
             ).resolve(),
         )
-        val invocation = SourceSetup.prepare(
-            SourceSetupRequest(
-                SourceAttachment(source, ProblemSettings()),
-                ExecutionOperation.OPTIMIZE,
-                FiniteEngine.FIXED,
-                maximize = true,
-            ),
-        )
+        val invocation = prepareSource(source, ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED, maximize = true)
         val points = mutableListOf<LinearSourceWitness>()
         val nativeValues = mutableListOf<SourceValue>()
 
@@ -823,14 +769,7 @@ class LinearSourceExecutionTest {
     @Test
     fun `a stopped source preparation should not construct a finite consumer or revive its scope`() {
         val source = LinearSourceProblem(listOf(LinearSourceVariable("n", true)), emptyList())
-        val invocation = SourceSetup.prepare(
-            SourceSetupRequest(
-                SourceAttachment(source, ProblemSettings()),
-                ExecutionOperation.SATISFY,
-                FiniteEngine.FIXED,
-                cancellation = ExecutionControl { true },
-            ),
-        )
+        val invocation = prepareSource(source, engine = FiniteEngine.FIXED, cancellation = ExecutionControl { true })
 
         val result = SourceSetup.execute(
             SourceExecutionRequest(
@@ -851,13 +790,7 @@ class LinearSourceExecutionTest {
             emptyList(),
             LinearSourceObjective(listOf(LinearSourceTerm(0, SemanticRational.ONE))),
         )
-        val invocation = SourceSetup.prepare(
-            SourceSetupRequest(
-                SourceAttachment(source, ProblemSettings()),
-                ExecutionOperation.OPTIMIZE,
-                FiniteEngine.FIXED,
-            ),
-        )
+        val invocation = prepareSource(source, ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED)
         val plan = assertNotNull(invocation.preparedPlan)
 
         assertFailsWith<IllegalArgumentException> { plan.withObjective(LinearObjective(constant = 2)) }
@@ -877,27 +810,13 @@ class LinearSourceExecutionTest {
                 ObjectiveSense.MAXIMIZE,
             ),
         )
-        val invocation = SourceSetup.prepare(
-            SourceSetupRequest(
-                SourceAttachment(source, ProblemSettings()),
-                ExecutionOperation.OPTIMIZE,
-                FiniteEngine.FIXED,
-                maximize = true,
-            ),
-        )
+        val invocation = prepareSource(source, ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED, maximize = true)
         val values = mutableListOf<LinearSourceWitness>()
 
         val result = assertIs<SourceExecutionResult.Finite>(
             SourceSetup.execute(
                 SourceExecutionRequest(invocation, finiteRequest = { shape ->
-                    FiniteSolveRequest(
-                        shape, FiniteEngine.FIXED, PresolveConfig.NONE, false, false, ExecutionControl.Never,
-                        presolveBudget = null, cores = 1, executionOptions = ExecutionOptions.parse(emptyList()),
-                        randomSeed = 17, defaultArms = 1, lpConfig = LpConfig.OFF,
-                        zeroObjectivePricing = LpZeroObjectivePricing.MIN_BOUND_SUPPORT, nodeBudget = null,
-                        solveBudgetMillis = null, allSolutions = false, solutionCap = null,
-                        deadlineExceeded = { false }, onEvent = null, onPortfolioEvent = null,
-                    )
+                    finiteRequest(shape, lpConfig = LpConfig.OFF)
                 }),
                 SourceExecutionCallbacks(onLinearSourceIncumbent = values::add),
             ),
@@ -925,13 +844,7 @@ class LinearSourceExecutionTest {
                 feasibilityTolerance = SourceTolerance(),
             ).resolve(),
         )
-        val invocation = SourceSetup.prepare(
-            SourceSetupRequest(
-                SourceAttachment(source, ProblemSettings()),
-                ExecutionOperation.SATISFY,
-                FiniteEngine.FIXED,
-            ),
-        )
+        val invocation = prepareSource(source, engine = FiniteEngine.FIXED)
         val points = mutableListOf<LinearSourceWitness>()
         val first = SourceSetup.execute(
             SourceExecutionRequest(invocation),
@@ -964,13 +877,7 @@ class LinearSourceExecutionTest {
                 feasibilityTolerance = SourceTolerance(),
             ).resolve(),
         )
-        val invocation = SourceSetup.prepare(
-            SourceSetupRequest(
-                SourceAttachment(source, ProblemSettings()),
-                ExecutionOperation.SATISFY,
-                FiniteEngine.FIXED,
-            ),
-        )
+        val invocation = prepareSource(source, engine = FiniteEngine.FIXED)
         val failure = IllegalStateException("source callback failed")
 
         val thrown = assertFailsWith<IllegalStateException> {
@@ -1001,24 +908,11 @@ class LinearSourceExecutionTest {
                 )
             ).resolve(),
         )
-        val invocation = SourceSetup.prepare(
-            SourceSetupRequest(
-                SourceAttachment(source, ProblemSettings()),
-                ExecutionOperation.OPTIMIZE,
-                FiniteEngine.FIXED,
-            )
-        )
+        val invocation = prepareSource(source, ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED)
 
         val result = SourceSetup.execute(
             SourceExecutionRequest(invocation, finiteRequest = { shape ->
-                FiniteSolveRequest(
-                    shape, FiniteEngine.FIXED, PresolveConfig.NONE, false, false, ExecutionControl.Never,
-                    presolveBudget = null, cores = 1, executionOptions = ExecutionOptions.parse(emptyList()),
-                    randomSeed = 17, defaultArms = 1, lpConfig = LpConfig.AUTO,
-                    zeroObjectivePricing = LpZeroObjectivePricing.MIN_BOUND_SUPPORT, nodeBudget = null,
-                    solveBudgetMillis = null, allSolutions = false, solutionCap = null,
-                    deadlineExceeded = { false }, onEvent = null, onPortfolioEvent = null,
-                )
+                finiteRequest(shape)
             })
         )
 
@@ -1043,24 +937,11 @@ class LinearSourceExecutionTest {
                 )
             ).resolve(),
         )
-        val invocation = SourceSetup.prepare(
-            SourceSetupRequest(
-                SourceAttachment(source, ProblemSettings()),
-                ExecutionOperation.OPTIMIZE,
-                FiniteEngine.FIXED,
-            )
-        )
+        val invocation = prepareSource(source, ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED)
 
         val result = SourceSetup.execute(
             SourceExecutionRequest(invocation, finiteRequest = { shape ->
-                FiniteSolveRequest(
-                    shape, FiniteEngine.FIXED, PresolveConfig.NONE, false, false, ExecutionControl.Never,
-                    presolveBudget = null, cores = 1, executionOptions = ExecutionOptions.parse(emptyList()),
-                    randomSeed = 17, defaultArms = 1, lpConfig = LpConfig.AUTO,
-                    zeroObjectivePricing = LpZeroObjectivePricing.MIN_BOUND_SUPPORT, nodeBudget = null,
-                    solveBudgetMillis = null, allSolutions = false, solutionCap = null,
-                    deadlineExceeded = { false }, onEvent = null, onPortfolioEvent = null,
-                )
+                finiteRequest(shape)
             })
         )
 
@@ -1079,13 +960,7 @@ class LinearSourceExecutionTest {
             emptyList(),
             LinearSourceObjective(listOf(LinearSourceTerm(0, SemanticRational.ONE))),
         )
-        val invocation = SourceSetup.prepare(
-            SourceSetupRequest(
-                SourceAttachment(source, ProblemSettings()),
-                ExecutionOperation.OPTIMIZE,
-                FiniteEngine.FIXED,
-            )
-        )
+        val invocation = prepareSource(source, ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED)
         val point = Sample(
             booleanArrayOf(),
             longArrayOf(),
@@ -1127,24 +1002,11 @@ class LinearSourceExecutionTest {
             ),
             LinearSourceObjective(listOf(LinearSourceTerm(1, SemanticRational.ONE))),
         )
-        val invocation = SourceSetup.prepare(
-            SourceSetupRequest(
-                SourceAttachment(source, ProblemSettings()),
-                ExecutionOperation.OPTIMIZE,
-                FiniteEngine.FIXED,
-            )
-        )
+        val invocation = prepareSource(source, ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED)
 
         val result = SourceSetup.execute(
             SourceExecutionRequest(invocation, finiteRequest = { shape ->
-                FiniteSolveRequest(
-                    shape, FiniteEngine.FIXED, PresolveConfig.NONE, false, false, ExecutionControl.Never,
-                    presolveBudget = null, cores = 1, executionOptions = ExecutionOptions.parse(emptyList()),
-                    randomSeed = 17, defaultArms = 1, lpConfig = LpConfig.AUTO,
-                    zeroObjectivePricing = LpZeroObjectivePricing.MIN_BOUND_SUPPORT, nodeBudget = null,
-                    solveBudgetMillis = null, allSolutions = false, solutionCap = null,
-                    deadlineExceeded = { false }, onEvent = null, onPortfolioEvent = null,
-                )
+                finiteRequest(shape)
             })
         )
 
@@ -1172,8 +1034,7 @@ class LinearSourceExecutionTest {
             ),
             semantics = SourceSemantics(SourceFormat.MPS, feasibilityTolerance = tolerance).resolve(),
         )
-        val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, ProblemSettings()),
-            ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK))
+        val invocation = prepareSource(source)
         val shape = invocation.finiteShape()
         val preparation = FinitePipeline.prepare(FinitePipelineRequest(
             shape.problem, FiniteEngine.BACKTRACK, preparedPlan = shape.preparedPlan, numericalLp = true,
@@ -1190,13 +1051,7 @@ class LinearSourceExecutionTest {
             listOf(LinearSourceVariable("n", true, SemanticRational.ofLong(2), SemanticRational.ofLong(2))),
             emptyList(),
         )
-        val invocation = SourceSetup.prepare(
-            SourceSetupRequest(
-                SourceAttachment(source, ProblemSettings()),
-                ExecutionOperation.SATISFY,
-                FiniteEngine.FIXED,
-            )
-        )
+        val invocation = prepareSource(source, engine = FiniteEngine.FIXED)
         val points = mutableListOf<LinearSourceWitness>()
 
         val result = executeLinearSource(
@@ -1219,25 +1074,11 @@ class LinearSourceExecutionTest {
             listOf(LinearSourceVariable("x", false, SemanticRational.ZERO, SemanticRational.ONE)),
             emptyList(),
         )
-        val invocation = SourceSetup.prepare(
-            SourceSetupRequest(
-                SourceAttachment(source, ProblemSettings()),
-                ExecutionOperation.SATISFY,
-                FiniteEngine.FIXED,
-            )
-        )
+        val invocation = prepareSource(source, engine = FiniteEngine.FIXED)
 
         val result = SourceSetup.execute(
             SourceExecutionRequest(invocation, finiteRequest = { shape ->
-                FiniteSolveRequest(
-                    shape, FiniteEngine.FIXED, PresolveConfig.NONE, false, false, ExecutionControl.Never,
-                    presolveBudget = null, cores = 1, executionOptions = ExecutionOptions.parse(emptyList()),
-                    randomSeed = 17, defaultArms = 1, lpConfig = LpConfig.AUTO,
-                    zeroObjectivePricing = LpZeroObjectivePricing.MIN_BOUND_SUPPORT, nodeBudget = null,
-                    solveBudgetMillis = null, allSolutions = false, solutionCap = null,
-                    deadlineExceeded = { false }, onEvent = null, onPortfolioEvent = null,
-                    toleranceCheck = { false },
-                )
+                finiteRequest(shape, toleranceCheck = { false })
             })
         )
 
@@ -1294,8 +1135,9 @@ class LinearSourceExecutionTest {
                 " X COST 1 BALANCE 1\n Y BALANCE -0.2\n M1 'MARKER' 'INTEND'\n" +
                 "BOUNDS\n FX B X 1\n FX B Y 5\nENDATA\n",
         ).toLinearSourceProblem())
-        val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, ProblemSettings()),
-            ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED))
+        val invocation = prepareSource(
+            SourceAttachment(source, ProblemSettings()), ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED,
+        )
 
         val result = SourceSetup.execute(SourceExecutionRequest(invocation, ExecutionOptions(),
             presolveConfig = PresolveConfig.NONE))
@@ -1329,8 +1171,9 @@ class LinearSourceExecutionTest {
             SemanticOverrides(feasibilityTolerance = SourceTolerance(
                 relative = SemanticRational.of(BIG_ONE, bigIntOf(1_000_000_000L)))),
         ).toLinearSourceProblem())
-        val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, ProblemSettings()),
-            ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED))
+        val invocation = prepareSource(
+            SourceAttachment(source, ProblemSettings()), ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED,
+        )
 
         val result = SourceSetup.execute(SourceExecutionRequest(invocation, ExecutionOptions()))
 
@@ -1343,8 +1186,9 @@ class LinearSourceExecutionTest {
     private fun openMpsResult(text: String): SourceExecutionResult {
         val source = checkNotNull(Mps.parse(text, SemanticOverrides(feasibilityTolerance = SourceTolerance()))
             .toLinearSourceProblem())
-        val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, ProblemSettings()),
-            ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED))
+        val invocation = prepareSource(
+            SourceAttachment(source, ProblemSettings()), ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED,
+        )
         return SourceSetup.execute(SourceExecutionRequest(invocation,
             finiteRequest = { error("an open source has no finite consumer") }))
     }

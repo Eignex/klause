@@ -57,8 +57,7 @@ class PreparedCustomMechanismsTest(
             val source = Problem(1, 2, Array(2) { IntDomain(0, 1) },
                 arrayOf(Clause(intArrayOf(0)), AllDifferent(intArrayOf(0, 1), 0, 2)))
             val providers = FactorProjectionProviders(propagation = PropagationProjectionProvider { null })
-            val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source),
-                ExecutionOperation.SATISFY, FiniteEngine.FIXED, providers = providers))
+            val invocation = prepareSource(SourceAttachment(source), engine = FiniteEngine.FIXED, providers = providers)
             SourceSetup.execute(SourceExecutionRequest(invocation, ExecutionOptions()))
         }
 
@@ -147,8 +146,7 @@ class PreparedCustomMechanismsTest(
             SourceAttachment(TranscendentalProblem(TranscendentalFormula.Constant(true), mapOf("x" to 0, "y" to 1),
                 emptyMap(), mapOf("b" to 0)).withFactors(source), source.settings)
         } else SourceAttachment(source)
-        val invocation = SourceSetup.prepare(SourceSetupRequest(attachment, ExecutionOperation.SATISFY,
-            engine, providers = providers))
+        val invocation = prepareSource(attachment, engine = engine, providers = providers)
         val expected = mechanisms != "missing-check" && !(mechanisms == "no-encoder" && route == "polynomial") &&
             !(mechanisms == "no-scoring" && engine in setOf(FiniteEngine.LOCAL_SEARCH, FiniteEngine.ALNS))
         assertEquals(expected, invocation.preparedPlan!!.capabilities.admission(engine).runnable,

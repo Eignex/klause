@@ -902,10 +902,9 @@ class FiniteExecutionTest {
 
     @Test
     fun `a mixed request with only heuristic arms should retain its resolved admission`() {
-        val invocation = SourceSetup.prepare(SourceSetupRequest(
-            admitSmt("(declare-const b Bool) (assert b)").source,
-            ExecutionOperation.SATISFY, FiniteEngine.MIXED,
-        ))
+        val invocation = prepareSource(
+            admitSmt("(declare-const b Bool) (assert b)").source, engine = FiniteEngine.MIXED,
+        )
         val request = SourceExecutionRequest(invocation, ExecutionOptions(
             ExecutionOption.backtrackArms(0), ExecutionOption.localSearchArms(1),
         ))
@@ -919,10 +918,7 @@ class FiniteExecutionTest {
 
     @Test
     fun `preparation diagnostics should have no resolved search admission`() {
-        val invocation = SourceSetup.prepare(SourceSetupRequest(
-            admitSmt("(declare-const b Bool) (assert b)").source,
-            ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK,
-        ))
+        val invocation = prepareSource(admitSmt("(declare-const b Bool) (assert b)").source)
         val request = SourceExecutionRequest(invocation, ExecutionOptions(ExecutionOption.dryRunPresolve(true)))
 
         val result = assertIs<SourceExecutionResult.Finite>(SourceSetup.execute(request))
@@ -934,10 +930,9 @@ class FiniteExecutionTest {
 
     @Test
     fun `containing cancellation before preparation should not invent a worker admission`() {
-        val invocation = SourceSetup.prepare(SourceSetupRequest(
-            admitSmt("(declare-const b Bool) (assert b)").source,
-            ExecutionOperation.SATISFY, FiniteEngine.MIXED,
-        ))
+        val invocation = prepareSource(
+            admitSmt("(declare-const b Bool) (assert b)").source, engine = FiniteEngine.MIXED,
+        )
         var cancelled = false
         val request = SourceExecutionRequest(invocation, ExecutionOptions(), cancellation =
             ExecutionControl { cancelled })

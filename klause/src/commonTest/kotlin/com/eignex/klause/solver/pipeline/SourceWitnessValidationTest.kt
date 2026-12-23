@@ -33,8 +33,7 @@ class SourceWitnessValidationTest {
                 checked = charged - before
                 SourceEvidenceCheck.Checked
             }
-            val invocation = SourceSetup.prepare(SourceSetupRequest(source,
-                ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK))
+            val invocation = prepareSource(source)
 
             SourceSetup.execute(SourceExecutionRequest(invocation,
                 finiteRequest = {
@@ -54,8 +53,7 @@ class SourceWitnessValidationTest {
             "(declare-const x Real) (assert (= (^ x 3) 1.0))")) {
             val parsed = admitSmt(text).copy(sourceChecks = listOf(SmtSourceCheck { false }))
                 .withSourceWitnessValidation()
-            val invocation = SourceSetup.prepare(SourceSetupRequest(parsed.source,
-                ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK))
+            val invocation = prepareSource(parsed.source)
             var publications = 0
 
             val result = SourceSetup.execute(SourceExecutionRequest(invocation,
@@ -90,8 +88,7 @@ class SourceWitnessValidationTest {
             val parsed = admitSmt(text).copy(sourceChecks = listOf(SmtSourceCheck {
                 throw CancellationException("check interrupted")
             })).withSourceWitnessValidation()
-            val invocation = SourceSetup.prepare(SourceSetupRequest(parsed.source,
-                ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK))
+            val invocation = prepareSource(parsed.source)
             var publications = 0
 
             val result = SourceSetup.execute(SourceExecutionRequest(invocation,
@@ -120,8 +117,7 @@ class SourceWitnessValidationTest {
     fun `finite shape execution should enforce attachment checks without the source facade`() {
         val parsed = admitSmt("(declare-const b Bool) (assert b)")
         val attachment = parsed.source.withWitnessValidator { _, _ -> SourceEvidenceCheck.Rejected("invalid source") }
-        val invocation = SourceSetup.prepare(SourceSetupRequest(attachment,
-            ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK))
+        val invocation = prepareSource(attachment)
         var publications = 0
 
         val result = FinitePipeline.solve(FiniteSolveRequest(invocation.finiteShape(),
@@ -137,10 +133,8 @@ class SourceWitnessValidationTest {
         val parsed = admitSmt("(declare-const b Bool) (assert b)")
         val rejected = parsed.source.withWitnessValidator { _, _ -> SourceEvidenceCheck.Rejected("invalid source") }
         val accepted = parsed.source.withWitnessValidator { _, _ -> SourceEvidenceCheck.Checked }
-        val first = SourceSetup.prepare(SourceSetupRequest(rejected,
-            ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK))
-        val second = SourceSetup.prepare(SourceSetupRequest(accepted,
-            ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK))
+        val first = prepareSource(rejected)
+        val second = prepareSource(accepted)
 
         val refused = FinitePipeline.solve(FiniteSolveRequest(first.finiteShape(),
             SourceFiniteControls.Backtrack(BacktrackParams(randomSeed = 0L))), FiniteSolveCallbacks({}, {}))
@@ -160,8 +154,7 @@ class SourceWitnessValidationTest {
             values.checkpoint()
             true
         })).withSourceWitnessValidation()
-        val invocation = SourceSetup.prepare(SourceSetupRequest(checked.source,
-            ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK))
+        val invocation = prepareSource(checked.source)
 
         val result = FinitePipeline.solve(FiniteSolveRequest(invocation.finiteShape(),
             SourceFiniteControls.Backtrack(BacktrackParams(
@@ -183,8 +176,7 @@ class SourceWitnessValidationTest {
                 .withSourceWitnessValidation()
             val objective = LinearObjective(boolWeights = LongArray(parsed.boolVarNames.size) { 1L },
                 realCoefficients = DoubleArray(parsed.realVarNames.size) { 1.0 })
-            val invocation = SourceSetup.prepare(SourceSetupRequest(parsed.source,
-                ExecutionOperation.OPTIMIZE, FiniteEngine.BACKTRACK, objective))
+            val invocation = prepareSource(parsed.source, ExecutionOperation.OPTIMIZE, objective = objective)
             var publications = 0
 
             val result = SourceSetup.execute(SourceExecutionRequest(invocation,
@@ -229,8 +221,7 @@ class SourceWitnessValidationTest {
                     observed += term
                     term.startsWith(prefix) && values.value("x") == SmtValue.Real(term)
                 })).withSourceWitnessValidation()
-            val invocation = SourceSetup.prepare(SourceSetupRequest(parsed.source,
-                ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK))
+            val invocation = prepareSource(parsed.source)
 
             val result = SourceSetup.execute(SourceExecutionRequest(invocation, presolveConfig = PresolveConfig.NONE))
 

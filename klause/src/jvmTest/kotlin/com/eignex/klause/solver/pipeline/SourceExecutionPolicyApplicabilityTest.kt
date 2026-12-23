@@ -32,9 +32,7 @@ class SourceExecutionPolicyApplicabilityTest(private val sourceText: String?) {
             LinearSourceProblem(listOf(LinearSourceVariable("x", true)), emptyList()),
             ProblemSettings(),
         )
-        val invocation = SourceSetup.prepare(
-            SourceSetupRequest(source, ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK),
-        )
+        val invocation = prepareSource(source)
         var calls = 0
 
         assertFailsWith<PipelineConfigException> {
@@ -56,9 +54,7 @@ class SourceExecutionPolicyApplicabilityTest(private val sourceText: String?) {
             LinearSourceProblem(listOf(LinearSourceVariable("x", true)), emptyList()),
             ProblemSettings(),
         )
-        val invocation = SourceSetup.prepare(
-            SourceSetupRequest(source, ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK),
-        )
+        val invocation = prepareSource(source)
 
         assertFailsWith<PipelineConfigException> {
             SourceExecutionRequest(
@@ -76,9 +72,7 @@ class SourceExecutionPolicyApplicabilityTest(private val sourceText: String?) {
             LinearSourceProblem(listOf(LinearSourceVariable("x", true)), emptyList()),
             ProblemSettings(),
         )
-        val invocation = SourceSetup.prepare(
-            SourceSetupRequest(source, ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK),
-        )
+        val invocation = prepareSource(source)
         val options = ExecutionOptions(ExecutionOption.presolveMaxRounds(2))
 
         if (SourceSetup.executionKind(invocation) == SourceExecutionKind.LINEAR || invocation.canonicalPolynomial) {
@@ -93,9 +87,7 @@ class SourceExecutionPolicyApplicabilityTest(private val sourceText: String?) {
         val source = sourceText?.let { admitSmt(it).source } ?: SourceAttachment(
             LinearSourceProblem(listOf(LinearSourceVariable("x", true)), emptyList()), ProblemSettings(),
         )
-        val invocation = SourceSetup.prepare(SourceSetupRequest(
-            source, ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK,
-        ))
+        val invocation = prepareSource(source)
         val options = ExecutionOptions(ExecutionOption.dryRunPresolve(true))
 
         if (SourceSetup.executionKind(invocation) == SourceExecutionKind.LINEAR && sourceText != null) {
@@ -110,9 +102,7 @@ class SourceExecutionPolicyApplicabilityTest(private val sourceText: String?) {
         val source = sourceText?.let { admitSmt(it).source } ?: SourceAttachment(
             LinearSourceProblem(listOf(LinearSourceVariable("x", true)), emptyList()), ProblemSettings(),
         )
-        val invocation = SourceSetup.prepare(SourceSetupRequest(
-            source, ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK,
-        ))
+        val invocation = prepareSource(source)
 
         val request = SourceExecutionRequest(invocation, ExecutionOptions(ExecutionOption.dryRunPresolve(false)))
 

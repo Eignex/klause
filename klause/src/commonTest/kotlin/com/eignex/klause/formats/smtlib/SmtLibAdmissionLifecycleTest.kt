@@ -6,7 +6,6 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.solver.pipeline.DeferredSourceOutcome
-import com.eignex.klause.solver.pipeline.ExecutionOperation
 import com.eignex.klause.solver.pipeline.FiniteEngine
 import com.eignex.klause.solver.pipeline.OpenTheoryResult
 import com.eignex.klause.solver.pipeline.SourceAttachment
@@ -16,6 +15,7 @@ import com.eignex.klause.solver.pipeline.SourceProblemRoute
 import com.eignex.klause.solver.pipeline.SourceSetup
 import com.eignex.klause.solver.pipeline.SourceSetupRequest
 import com.eignex.klause.solver.pipeline.execute
+import com.eignex.klause.solver.pipeline.prepareSource
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
@@ -283,10 +283,7 @@ class SmtLibAdmissionLifecycleTest {
         assertTrue(problem.model.intBounds.isOpenLower(problem.intVarNames.getValue("x")))
         assertTrue(problem.model.intBounds.isOpenUpper(problem.intVarNames.getValue("x")))
 
-        val invocation = SourceSetup.prepare(
-            SourceSetupRequest(SourceAttachment(document, ProblemSettings()), ExecutionOperation.SATISFY,
-                FiniteEngine.BACKTRACK),
-        )
+        val invocation = prepareSource(SourceAttachment(document, ProblemSettings()))
         assertIs<SourceProblemRoute.Finite>(invocation.route)
         val sat = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(problem.model)
             .solve(BacktrackParams(randomSeed = 0L)))

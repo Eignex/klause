@@ -46,8 +46,7 @@ class FiniteTranscendentalWorkerTest(
                 strategy = PolynomialStrategyParams(localSearch = LocalSearchParams(
                     maxFlips = 1, maxInstructions = 1000, randomSeed = 0), alnsIterations = 1))
             for (engine in FiniteEngine.entries) {
-                val invocation = SourceSetup.prepare(SourceSetupRequest(
-                    SourceAttachment(source, source.factorModel!!.settings), ExecutionOperation.SATISFY, engine))
+                val invocation = prepareSource(SourceAttachment(source, source.factorModel!!.settings), engine = engine)
                 SourceSetup.execute(SourceExecutionRequest(invocation, params))
             }
         }
@@ -76,8 +75,7 @@ class FiniteTranscendentalWorkerTest(
             TranscendentalExpression.Function(function, TranscendentalExpression.Variable(SourceRealId(0))),
             PolynomialRelation.EQ, TranscendentalExpression.Variable(SourceRealId(1))),
             linkedMapOf("x" to 1, "z" to 2), mapOf("y" to 0), emptyMap()).withFactors(factors)
-        val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(functions, factors.settings),
-            ExecutionOperation.SATISFY, engine))
+        val invocation = prepareSource(SourceAttachment(functions, factors.settings), engine = engine)
         val plan = assertNotNull(invocation.preparedPlan)
         val model = assertNotNull(assertIs<PreparedExecution.Transcendental>(plan.execution).completion)
         assertSame(global, model.finite.factors.single())

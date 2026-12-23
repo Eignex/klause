@@ -30,10 +30,12 @@ class PreparedSourceHintsTest {
             Linear(longArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1), Abs(2, 3),
         ))
         val objective = LinearObjective(intCoefficients = longArrayOf(0, 0, 0, 1))
-        val invocation = SourceSetup.prepare(SourceSetupRequest(
+        val invocation = prepareSource(
             SourceAttachment(source, listOf(DefinitionHint.Abs(3, DefinitionHint.Operand.Variable(2)))),
-            ExecutionOperation.OPTIMIZE, FiniteEngine.LOCAL_SEARCH, objective,
-        ))
+            ExecutionOperation.OPTIMIZE,
+            FiniteEngine.LOCAL_SEARCH,
+            objective = objective,
+        )
         val shape = invocation.finiteShape()
         val preparation = FinitePipeline.prepare(FinitePipelineRequest(
             shape.problem, FiniteEngine.LOCAL_SEARCH, shape.linearObjective,
@@ -66,8 +68,12 @@ class PreparedSourceHintsTest {
             DefinitionHint.Abs(3, variable(2)),
         )
         val objective = LinearObjective(intCoefficients = longArrayOf(0, 0, 0, 1))
-        val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, hints),
-            ExecutionOperation.OPTIMIZE, FiniteEngine.LOCAL_SEARCH, objective))
+        val invocation = prepareSource(
+            SourceAttachment(source, hints),
+            ExecutionOperation.OPTIMIZE,
+            FiniteEngine.LOCAL_SEARCH,
+            objective = objective,
+        )
         val shape = invocation.finiteShape()
         val preparation = FinitePipeline.prepare(FinitePipelineRequest(
             shape.problem, FiniteEngine.LOCAL_SEARCH, shape.linearObjective,
@@ -93,8 +99,13 @@ class PreparedSourceHintsTest {
             val source = Problem(0, domains.size, domains, arrayOf(Abs(0, 1), Product(1, 1, 2), Power(2, 2, 3),
                 DivMod(3, bigIntOf(3), 4, 5)))
             val objective = LinearObjective(intCoefficients = longArrayOf(0, 0, 0, 1), constant = 7)
-            val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source),
-                ExecutionOperation.OPTIMIZE, FiniteEngine.LOCAL_SEARCH, objective, maximize))
+            val invocation = prepareSource(
+                SourceAttachment(source),
+                ExecutionOperation.OPTIMIZE,
+                FiniteEngine.LOCAL_SEARCH,
+                objective = objective,
+                maximize = maximize,
+            )
             val shape = invocation.finiteShape()
             val preparation = FinitePipeline.prepare(FinitePipelineRequest(shape.problem, FiniteEngine.LOCAL_SEARCH,
                 shape.linearObjective, PresolveConfig.NONE, preparedPlan = shape.preparedPlan))

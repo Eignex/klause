@@ -32,9 +32,7 @@ class ProblemPipelineTest {
     fun `public route overloads should retain canonical pure real ownership`() {
         val source = Problem(0, 0, emptyArray(), emptyArray(), numRealVars = 1,
             realLower = doubleArrayOf(-1.0), realUpper = doubleArrayOf(1.0))
-        val expected = SourceSetup.prepare(SourceSetupRequest(
-            SourceAttachment(source), ExecutionOperation.SATISFY, FiniteEngine.MIXED,
-        ))
+        val expected = prepareSource(SourceAttachment(source), engine = FiniteEngine.MIXED)
 
         for (real in listOf(false, true)) {
             for (linear in listOf(false, true)) {
@@ -537,9 +535,7 @@ class ProblemPipelineTest {
         assertTrue(parsed.model.numIntVars > 0)
         assertTrue(parsed.model.numRealVars > 0)
 
-        val invocation = SourceSetup.prepare(
-            SourceSetupRequest(parsed.source, ExecutionOperation.SATISFY, FiniteEngine.MIXED),
-        )
+        val invocation = prepareSource(parsed.source, engine = FiniteEngine.MIXED)
 
         val route = assertIs<SourceProblemRoute.OpenTheory>(invocation.route)
         assertEquals(ProblemPipeline.EXACT_LIRA, route.request.route)
