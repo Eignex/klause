@@ -246,61 +246,25 @@ class BakedProblem private constructor(
                 return base.withAppendedFactor(bound)
             }
             // Built-in deduction ignores the ratchet, including after local search tightens it.
-            return BakedProblem(
-                numBoolVars = base.numBoolVars,
-                numIntVars = base.numIntVars,
-                foldedIntDomains = base.rootIntDomainsInPlace,
-                alreadyFolded = true,
-                factors = base.factors + bound,
-                seedDeductions = PropagationResult.Implied.EMPTY,
-                impliedFactorMask = base.impliedFactorMask?.let { it + false },
-                hasSymmetryBreaking = base.hasSymmetryBreaking,
-                numRealVars = base.numRealVars,
-                realLower = base.realLower,
-                realUpper = base.realUpper,
-                openIntLo = null,
-                openIntHi = null,
-                packedOpenIntLo = base.intBounds.openLowerBits,
-                packedOpenIntHi = base.intBounds.openUpperBits,
-                modelBounds = base.intBounds,
-                cancellation = base.cancellation,
-                settings = base.settings,
-                projectionProviders = base.projectionProviders,
-                projectionSelection = selection?.let { captured -> { view -> captured.appended(view) } },
-                semantics = base.semantics,
+            return overSameColumns(
+                base, base.rootIntDomainsInPlace, base.factors + bound,
                 trustedRootDeductions = base.rootDeductions,
-                rootDomainRefutation = base.rootDomainsRefuted,
+                impliedFactorMask = base.impliedFactorMask?.let { it + false },
+                modelBounds = base.intBounds,
+                projectionSelection = selection?.let { captured -> { view -> captured.appended(view) } },
             )
         }
 
-        fun fromAugmentedRoot(base: BakedProblem, booleans: Int, factors: Array<Factor>): BakedProblem = BakedProblem(
-            numBoolVars = booleans,
-            numIntVars = base.numIntVars,
-            foldedIntDomains = base.rootIntDomainsInPlace,
-            alreadyFolded = true,
-            factors = factors,
-            seedDeductions = PropagationResult.Implied.EMPTY,
-            impliedFactorMask = null,
-            hasSymmetryBreaking = base.hasSymmetryBreaking,
-            numRealVars = base.numRealVars,
-            realLower = base.realLower,
-            realUpper = base.realUpper,
-            openIntLo = null,
-            openIntHi = null,
-            packedOpenIntLo = base.intBounds.openLowerBits,
-            packedOpenIntHi = base.intBounds.openUpperBits,
-            modelBounds = null,
-            cancellation = base.cancellation,
-            settings = base.settings,
-            projectionProviders = base.projectionProviders,
-            projectionSelection = base.factorProjections?.let { captured ->
-                { view -> captured.withAppendedFactors(view) }
-            },
-            semantics = base.semantics,
-            // Source deductions remain valid after strengthening. The traversal owns the augmented fixpoint.
-            trustedRootDeductions = base.rootDeductions,
-            rootDomainRefutation = base.rootDomainsRefuted,
-        )
+        fun fromAugmentedRoot(base: BakedProblem, booleans: Int, factors: Array<Factor>): BakedProblem =
+            overSameColumns(
+                base, base.rootIntDomainsInPlace, factors,
+                // Source deductions remain valid after strengthening. The traversal owns the augmented fixpoint.
+                trustedRootDeductions = base.rootDeductions,
+                numBoolVars = booleans,
+                projectionSelection = base.factorProjections?.let { captured ->
+                    { view -> captured.withAppendedFactors(view) }
+                },
+            )
 
         // Holds columns no factor reads at one value, so a search that decides every column spends nothing on them.
         fun withPinnedColumns(base: BakedProblem, bools: IntArray, ints: IntArray): BakedProblem {
@@ -329,32 +293,60 @@ class BakedProblem private constructor(
             realUpper: DoubleArray = base.realUpper,
             numBoolVars: Int = base.numBoolVars,
             impliedFactorMask: BooleanArray? = null,
+        ): BakedProblem = overSameColumns(
+            base, domains, factors.toTypedArray(),
+            trustedRootDeductions = deductions,
+            numBoolVars = numBoolVars,
+            impliedFactorMask = impliedFactorMask,
+            realLower = realLower,
+            realUpper = realUpper,
+            cancellation = cancellation,
+        )
+
+        // [base] with other factors over the same integer and real columns, so its open-side marks still address
+        // them. A side a pass tightened only leaves the LP column wider than needed, which stays sound; dropping
+        // the marks would cost the LP its open-range reasoning and the search its cutoff bound. Boolean columns
+        // may only be appended. Given [trustedRootDeductions], [domains] already carry the root fold and are not
+        // copied; without them the new problem bakes its own root from [seedDeductions].
+        @Suppress("LongParameterList")
+        fun overSameColumns(
+            base: BakedProblem,
+            domains: Array<IntDomain>,
+            factors: Array<Factor>,
+            seedDeductions: PropagationResult = PropagationResult.Implied.EMPTY,
+            trustedRootDeductions: PropagationResult? = null,
+            numBoolVars: Int = base.numBoolVars,
+            impliedFactorMask: BooleanArray? = null,
+            hasSymmetryBreaking: Boolean = base.hasSymmetryBreaking,
+            realLower: DoubleArray = base.realLower,
+            realUpper: DoubleArray = base.realUpper,
+            modelBounds: IntBounds? = null,
+            cancellation: ExecutionControl = base.cancellation,
+            projectionSelection: ((Problem) -> PreparedFactorProjections)? = base.factorProjections?.let { captured ->
+                { view -> captured.forEngineView(view) }
+            },
         ): BakedProblem = BakedProblem(
             numBoolVars = numBoolVars,
             numIntVars = base.numIntVars,
-            foldedIntDomains = domains,
-            alreadyFolded = true,
-            factors = factors.toTypedArray(),
-            seedDeductions = PropagationResult.Implied.EMPTY,
+            intDomains = domains,
+            factors = factors,
+            seedDeductions = seedDeductions,
             impliedFactorMask = impliedFactorMask,
-            hasSymmetryBreaking = base.hasSymmetryBreaking,
+            hasSymmetryBreaking = hasSymmetryBreaking,
             numRealVars = base.numRealVars,
             realLower = realLower,
             realUpper = realUpper,
-            openIntLo = null,
-            openIntHi = null,
             packedOpenIntLo = base.intBounds.openLowerBits,
             packedOpenIntHi = base.intBounds.openUpperBits,
-            modelBounds = null,
+            modelBounds = modelBounds,
             cancellation = cancellation,
+            alreadyFolded = trustedRootDeductions != null,
             settings = base.settings,
             projectionProviders = base.projectionProviders,
-            projectionSelection = base.factorProjections?.let { captured ->
-                { view -> captured.forEngineView(view) }
-            },
+            projectionSelection = projectionSelection,
             semantics = base.semantics,
-            trustedRootDeductions = deductions,
-            rootDomainRefutation = base.rootDomainsRefuted,
+            rootDomainRefutation = if (trustedRootDeductions == null) null else base.rootDomainsRefuted,
+            trustedRootDeductions = trustedRootDeductions,
         )
     }
 }

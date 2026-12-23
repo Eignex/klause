@@ -158,46 +158,7 @@ internal object SparseSlices {
         }
     }
 
-    fun nrm2(values: DoubleArray): Double {
-        val count = values.size
-        var squares = 0.0
-        var k = 0
-        if (count >= 64) {
-            var squares1 = 0.0
-            var squares2 = 0.0
-            var squares3 = 0.0
-            while (k < count - 3) {
-                val v0 = values[k]
-                val v1 = values[k + 1]
-                val v2 = values[k + 2]
-                val v3 = values[k + 3]
-                squares += v0 * v0
-                squares1 += v1 * v1
-                squares2 += v2 * v2
-                squares3 += v3 * v3
-                k += 4
-            }
-            squares += squares1 + squares2 + squares3
-        }
-        while (k < count) {
-            val v = values[k]
-            squares += v * v
-            k++
-        }
-        if (squares.isFinite() && squares >= MIN_NORMAL) return sqrt(squares)
-        var maximum = 0.0
-        for (i in 0 until count) {
-            val magnitude = abs(values[i])
-            if (magnitude > maximum) maximum = magnitude
-        }
-        if (maximum == 0.0 || maximum.isInfinite()) return sqrt(squares)
-        var scaledSquares = 0.0
-        for (i in 0 until count) {
-            val scaled = values[i] / maximum
-            scaledSquares += scaled * scaled
-        }
-        return maximum * sqrt(scaledSquares)
-    }
+    fun nrm2(values: DoubleArray): Double = euclideanNorm(values.size) { values[it] }
 
     fun activeColumnMaxAbs(
         rowIndices: IntArray,
@@ -270,6 +231,48 @@ internal object SparseSlices {
         }
         return written
     }
+}
+
+// The norm of the [count] values [valueAt] reads, rescaled when the plain sum of squares leaves the normal range.
+internal inline fun euclideanNorm(count: Int, valueAt: (Int) -> Double): Double {
+    var squares = 0.0
+    var k = 0
+    if (count >= 64) {
+        // Independent sums avoid serialising every load behind one addition chain.
+        var squares1 = 0.0
+        var squares2 = 0.0
+        var squares3 = 0.0
+        while (k < count - 3) {
+            val v0 = valueAt(k)
+            val v1 = valueAt(k + 1)
+            val v2 = valueAt(k + 2)
+            val v3 = valueAt(k + 3)
+            squares += v0 * v0
+            squares1 += v1 * v1
+            squares2 += v2 * v2
+            squares3 += v3 * v3
+            k += 4
+        }
+        squares += squares1 + squares2 + squares3
+    }
+    while (k < count) {
+        val v = valueAt(k)
+        squares += v * v
+        k++
+    }
+    if (squares.isFinite() && squares >= MIN_NORMAL) return sqrt(squares)
+    var maximum = 0.0
+    for (i in 0 until count) {
+        val magnitude = abs(valueAt(i))
+        if (magnitude > maximum) maximum = magnitude
+    }
+    if (maximum == 0.0 || maximum.isInfinite()) return sqrt(squares)
+    var scaledSquares = 0.0
+    for (i in 0 until count) {
+        val scaled = valueAt(i) / maximum
+        scaledSquares += scaled * scaled
+    }
+    return maximum * sqrt(scaledSquares)
 }
 
 // Emission follows the touched order, the order entries were first reached; compaction is the one place an
