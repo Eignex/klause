@@ -972,7 +972,9 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, private val c
     private fun observeScalar(value: Value, activation: SExpr?): Value.Scalar {
         val scalar = value as? Value.Scalar ?: smtUnsupported("expected scalar observation")
         if (scalar.expression is SExpr.Atom &&
-            (scalar.type == boolType || scalar.expression.text.toBigIntOrNull() == null)) return scalar
+            (scalar.type == boolType ||
+                (scalar.expression.text.toBigIntOrNull() == null && scalar.expression.text != "pi"))
+        ) return scalar
         val name = fresh(scalar.type.name)
         val equality = form("=", name, scalar.expression)
         if (containsLog(scalar.expression)) assertGuarded(equality, activation)

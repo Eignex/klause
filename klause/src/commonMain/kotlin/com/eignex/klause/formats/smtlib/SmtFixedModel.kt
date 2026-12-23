@@ -821,12 +821,12 @@ internal class SmtFixedModel(
     ): SmtValue.FloatingPoint {
         var terms = 4
         while (true) {
-            checkpoint()
+            checkpoint(terms.toLong())
             val interval = arithmetic.enclose(ex, terms)
             val lo = FloatingPointMath.realToFp(fmt, mode, interval.lower)
             val hi = FloatingPointMath.realToFp(fmt, mode, interval.upper)
             if (lo == hi) return toSmtFpValue(lo)
-            if (terms > 16_384) unavailable("to_fp real rounding certification limit")
+            if (terms > Int.MAX_VALUE / 2) unavailable("to_fp real rounding precision exceeds Int term count")
             terms *= 2
         }
     }

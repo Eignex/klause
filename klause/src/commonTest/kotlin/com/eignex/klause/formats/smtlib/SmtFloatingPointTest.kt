@@ -39,7 +39,7 @@ class SmtFloatingPointTest {
                     finiteRequest = {
                         FiniteSolveRequest(it, SourceFiniteControls.Backtrack(BacktrackParams(randomSeed = 0L)))
                     },
-                    presolveConfig = PresolveConfig(),
+                    presolveConfig = PresolveConfig.NONE,
                 ),
                 SourceExecutionCallbacks(finite = FiniteSolveCallbacks({ sample = it }, {})),
             )
@@ -275,5 +275,22 @@ class SmtFloatingPointTest {
         )
         assertEquals("sat", wideBvReplies[0])
         assertEquals("((u #b0000))", wideBvReplies[1])
+    }
+
+    @Test
+    fun `real to_fp with builtin pi passes source witness validation`() {
+        val replies = solveSession(
+            """
+            (set-option :produce-models true)
+            (set-logic ALL)
+            (declare-const x (_ FloatingPoint 2 3))
+            (assert (= x ((_ to_fp 2 3) RNE pi)))
+            (assert (fp.isNormal x))
+            (check-sat)
+            (get-value (x))
+            """.trimIndent(),
+        )
+        assertEquals("sat", replies[0])
+        assertEquals("((x (fp #b0 #b10 #b10)))", replies[1])
     }
 }

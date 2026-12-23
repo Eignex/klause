@@ -222,12 +222,14 @@ internal class SmtFloatingPointCheck(
                 val res = result as SmtFpCoordinate.Fp
                 val rm = rmVal(arguments[0] as SmtFpCoordinate.Rm)
                 val realName = (arguments[1] as SmtFpCoordinate.Real).name
-                val exact = if (isUnsignedNumericAtom(realName)) {
-                    smtRationalValue(realName, values.cancellation)
-                } else {
-                    val realTerm = values.real(realName)
-                    values.exactReal(SmtValue.Real(realTerm))
-                        ?: smtRationalValue(realTerm, values.cancellation)
+                val exact = when {
+                    isUnsignedNumericAtom(realName) -> smtRationalValue(realName, values.cancellation)
+                    else -> {
+                        val realTerm = values.real(realName)
+                        values.exactReal(SmtValue.Real(realTerm))
+                            ?: (if (realTerm == "pi") smtExactArithmetic(values.cancellation).pi() else null)
+                            ?: smtRationalValue(realTerm, values.cancellation)
+                    }
                 }
                 val frac = exact?.rational
                 if (frac != null) {
