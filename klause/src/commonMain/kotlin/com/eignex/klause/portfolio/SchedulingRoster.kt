@@ -23,7 +23,6 @@ internal class SchedulingArm(
 
 internal class ArmSnapshot(
     val canContinuePreparation: Boolean = false,
-    val incumbentTrialPending: Boolean = false,
     val preparationPending: Boolean = true,
     val bootstrapPending: Boolean = false,
     val hasResumableSearch: Boolean = false,

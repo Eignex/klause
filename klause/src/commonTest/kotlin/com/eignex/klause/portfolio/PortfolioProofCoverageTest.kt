@@ -1,14 +1,18 @@
 package com.eignex.klause.portfolio
 
+import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.ResumableSearch
+import com.eignex.klause.solver.incumbent.IncumbentExchange
 import com.eignex.klause.solver.incumbent.ModelIdentity
+import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.stats.SearchStats
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.kumulant.stat.summary.SumResult
+import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -201,5 +205,83 @@ class PortfolioProofCoverageTest {
 
         assertEquals(1, finished.closes)
         assertTrue(elapsed[2] >= (elapsed[0] - 500L + elapsed[2]) / 2 - 500L)
+    }
+
+    @Test
+    fun `equal finite cutoffs should preserve proof funding`() {
+        for (initial in listOf(1L, -1L)) {
+            for (cutoffView in listOf(false, true)) {
+                for (sameCutoff in listOf(true, false)) {
+                    val clock = TestTimeSource()
+                    val started = clock.markNow()
+                    val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
+                    val incumbents = PortfolioIncumbents.exact(objective)
+                    val assignments = IncumbentExchange.minimizing<Sample>()
+                    val initialValue = BigFraction.ofLong(initial)
+                    val first = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(initial.toDouble()),
+                        exactReals = listOf(initialValue))
+                    val step = BigFraction.ofLong(if (sameCutoff) 1_000_000_000_000_000_000L else 100L).reciprocal()
+                    var numericalSlices = 0
+                    var readBound: () -> Double = { Double.POSITIVE_INFINITY }
+                    val finiteBounds = mutableListOf<Double>()
+                    val exactReads = mutableListOf<BigFraction>()
+                    val accepted = mutableListOf<BigFraction>()
+                    val reason = TerminationReason.BudgetExhausted
+                    val finder = TrackingResumableSearch(null,
+                        incumbent = MinimizeResult.BestFound(first, initial.toDouble(), reason),
+                        onRun = {
+                            clock += 100.milliseconds
+                            assignments.offer(first, initial.toDouble())
+                        })
+                    val numericalBase = TrackingResumableSearch(null)
+                    val numerical = object : ResumableSearch by numericalBase {
+                        override fun runSlice(global: ExecutionControl, sliceMillis: Long, sliceNodes: Long,
+                            onIncumbent: (MinimizeResult.WithSample) -> Unit): MinimizeResult? {
+                            numericalSlices++
+                            exactReads += requireNotNull(incumbents.exchange.current()).objective
+                            clock += 100.milliseconds
+                            if (numericalSlices <= 4) {
+                                val value = initialValue - BigFraction.ofLong(numericalSlices.toLong()) * step
+                                onIncumbent(MinimizeResult.BestFound(first.copy(reals = doubleArrayOf(value.toDouble()),
+                                    exactReals = listOf(value)), value.toDouble(), TerminationReason.BudgetExhausted))
+                            }
+                            clock += 1.milliseconds
+                            return null
+                        }
+                    }
+                    val finite = ScriptedSearch({ false }) {
+                        finiteBounds += readBound()
+                        assertEquals(1L, requireNotNull(assignments.current()).version)
+                        clock += 100.milliseconds
+                    }
+                    val workers = listOf(
+                        trackingWorker("finder", 0, finder).also { it.family = ArmFamily.LocalSearch },
+                        trackingWorker("numerical", 1, numerical),
+                        PortfolioWorker.of("finite", 2, TrackingResumableOptimizer(finite).session(),
+                            BacktrackParams(randomSeed = 0L),
+                            objective, withBound = { params, supplier ->
+                                readBound = supplier
+                                params
+                            }).also { it.canonicalIncumbentIsCutoff = cutoffView },
+                    )
+
+                    Portfolio(workers, fixedBandit(3, 0), reseedStaleThreshold = 0).also {
+                        it.runTimeSource = clock
+                    }.use {
+                        it.minimize(ExecutionControl {
+                            numericalSlices >= 5 || started.elapsedNow().inWholeMilliseconds > 12_000L
+                        }, null, incumbents,
+                            onAccepted = { point -> accepted += point.objective })
+                    }
+
+                    assertEquals(if (cutoffView && sameCutoff) 2 else 4, finiteBounds.size,
+                        "cutoffView=$cutoffView sameCutoff=$sameCutoff")
+                    assertEquals(5, accepted.size)
+                    assertEquals(accepted, exactReads)
+                    assertTrue(accepted.zipWithNext().all { (standing, candidate) -> candidate < standing })
+                    assertEquals(sameCutoff, finiteBounds.distinct().size == 1)
+                }
+            }
+        }
     }
 }

@@ -25,7 +25,6 @@ internal class WeightedClauseSearch(
     override val exhaustionBound: Double get() = bounds?.exhaustionBound ?: Double.NaN
     override val canReseed: Boolean get() = reseed?.canReseed ?: true
     override val canContinuePreparation: Boolean get() = reseed?.canContinuePreparation == true
-    override val incumbentTrialPending: Boolean get() = reseed?.incumbentTrialPending == true
     override val bootstrapPending: Boolean get() = (child as? IncumbentBootstrapSearch)?.bootstrapPending == true
     override val repaidWork: Long? get() = (child as? SliceWorkAccounting)?.repaidWork
 

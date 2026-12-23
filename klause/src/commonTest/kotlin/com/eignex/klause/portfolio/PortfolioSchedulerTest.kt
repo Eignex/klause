@@ -33,7 +33,7 @@ class PortfolioSchedulerTest {
     }
 
     @Test
-    fun `retained proof coverage should precede a pending incumbent trial`() {
+    fun `retained proof coverage should precede productive preparation continuation`() {
         val scheduler = PortfolioScheduler(roster, settings, fixedBandit(2, 1))
         val proof = checkNotNull(scheduler.claim(0))
         scheduler.settle(proof, null, newSearch = true, work = 10L, failed = false, initializationCancelled = false)
@@ -42,7 +42,8 @@ class PortfolioSchedulerTest {
         scheduler.incumbentImproved()
         scheduler.startImprovementPhase()
         val peer = checkNotNull(scheduler.claim(0))
-        snapshots[peer.arm] = ArmSnapshot(incumbentTrialPending = true)
+        peer.improved = true
+        snapshots[peer.arm] = ArmSnapshot(canContinuePreparation = true)
         scheduler.settle(peer, null, newSearch = true, work = 10L, failed = false, initializationCancelled = false)
         scheduler.paused(peer, openingConsumedSlice = false, noMoves = false)
         scheduler.finish(peer, 0)

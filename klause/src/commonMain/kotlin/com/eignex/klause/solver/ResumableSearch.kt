@@ -92,7 +92,6 @@ internal interface SlicePausableSearch : ResumableSearch {
 internal interface ReseedGuard {
     val canReseed: Boolean
     val canContinuePreparation: Boolean get() = false
-    val incumbentTrialPending: Boolean get() = false
 }
 
 // A complete minimization that may prune against an optimality-gap cutoff below its incumbent. gapFloor is the least
