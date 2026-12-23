@@ -6676,12 +6676,6 @@ public final class com/eignex/klause/lp/RelaxationBuilder$DefaultImpls {
 	public static fun statesBothBounds (Lcom/eignex/klause/lp/RelaxationBuilder;[I)Z
 }
 
-public final class com/eignex/klause/lp/RelaxationBuilderKt {
-	public static final fun boolColumn-38kEHM8 (Lcom/eignex/klause/lp/RelaxationBuilder;I)Lcom/eignex/klause/lp/engine/LpColumnId;
-	public static final fun intColumn-bTkilQY (Lcom/eignex/klause/lp/RelaxationBuilder;I)Lcom/eignex/klause/lp/engine/LpColumnId;
-	public static final fun realColumn-UGn7ghg (Lcom/eignex/klause/lp/RelaxationBuilder;I)Lcom/eignex/klause/lp/engine/LpColumnId;
-}
-
 public final class com/eignex/klause/lp/RelaxationProjection {
 	public fun <init> (Lcom/eignex/klause/ir/RelaxationCapability;Lkotlin/jvm/functions/Function2;)V
 	public final fun getCapability ()Lcom/eignex/klause/ir/RelaxationCapability;
@@ -6921,20 +6915,6 @@ public final class com/eignex/klause/lp/cut/CutSharing$DefaultImpls {
 }
 
 public final class com/eignex/klause/lp/cut/SharedCut {
-}
-
-public final class com/eignex/klause/lp/engine/LpColumnId {
-	public static final synthetic fun box-impl (I)Lcom/eignex/klause/lp/engine/LpColumnId;
-	public static fun constructor-impl (I)I
-	public fun equals (Ljava/lang/Object;)Z
-	public static fun equals-impl (ILjava/lang/Object;)Z
-	public static final fun equals-impl0 (II)Z
-	public final fun getIndex ()I
-	public fun hashCode ()I
-	public static fun hashCode-impl (I)I
-	public fun toString ()Ljava/lang/String;
-	public static fun toString-impl (I)Ljava/lang/String;
-	public final synthetic fun unbox-impl ()I
 }
 
 public final class com/eignex/klause/lp/engine/LpZeroObjectivePricing : java/lang/Enum {

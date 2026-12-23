@@ -19648,17 +19648,6 @@ final value class com.eignex.klause.localsearch.movesource/MoveSourceId { // com
     final fun toString(): kotlin/String // com.eignex.klause.localsearch.movesource/MoveSourceId.toString|toString(){}[0]
 }
 
-final value class com.eignex.klause.lp.engine/LpColumnId { // com.eignex.klause.lp.engine/LpColumnId|null[0]
-    constructor <init>(kotlin/Int) // com.eignex.klause.lp.engine/LpColumnId.<init>|<init>(kotlin.Int){}[0]
-
-    final val index // com.eignex.klause.lp.engine/LpColumnId.index|{}index[0]
-        final fun <get-index>(): kotlin/Int // com.eignex.klause.lp.engine/LpColumnId.index.<get-index>|<get-index>(){}[0]
-
-    final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.lp.engine/LpColumnId.equals|equals(kotlin.Any?){}[0]
-    final fun hashCode(): kotlin/Int // com.eignex.klause.lp.engine/LpColumnId.hashCode|hashCode(){}[0]
-    final fun toString(): kotlin/String // com.eignex.klause.lp.engine/LpColumnId.toString|toString(){}[0]
-}
-
 final value class com.eignex.klause.propagation/CpIntId { // com.eignex.klause.propagation/CpIntId|null[0]
     constructor <init>(kotlin/Int) // com.eignex.klause.propagation/CpIntId.<init>|<init>(kotlin.Int){}[0]
 
@@ -20491,9 +20480,6 @@ final fun (com.eignex.klause.ir/SearchHints).com.eignex.klause.backtrack/toBackt
 final fun (com.eignex.klause.ir/TranscendentalProblem).com.eignex.klause.solver.pipeline/pipelineRequest(): com.eignex.klause.solver.pipeline/TranscendentalTheoryRequest // com.eignex.klause.solver.pipeline/pipelineRequest|pipelineRequest@com.eignex.klause.ir.TranscendentalProblem(){}[0]
 final fun (com.eignex.klause.ir/TranscendentalProblem).com.eignex.klause.solver.pipeline/prepareExecutionPlan(com.eignex.klause.solver/FactorProjectionProviders = ..., com.eignex.klause.util/ExecutionControl = ...): com.eignex.klause.solver.pipeline/PreparedSourcePlan // com.eignex.klause.solver.pipeline/prepareExecutionPlan|prepareExecutionPlan@com.eignex.klause.ir.TranscendentalProblem(com.eignex.klause.solver.FactorProjectionProviders;com.eignex.klause.util.ExecutionControl){}[0]
 final fun (com.eignex.klause.ir/WeightedClauseSource).com.eignex.klause.solver.objective/evaluateCost(com.eignex.klause.solution/Sample): com.eignex.util.numbers/BigFraction // com.eignex.klause.solver.objective/evaluateCost|evaluateCost@com.eignex.klause.ir.WeightedClauseSource(com.eignex.klause.solution.Sample){}[0]
-final fun (com.eignex.klause.lp/RelaxationBuilder).com.eignex.klause.lp/boolColumn(com.eignex.klause.ir/SourceBoolId): com.eignex.klause.lp.engine/LpColumnId? // com.eignex.klause.lp/boolColumn|boolColumn@com.eignex.klause.lp.RelaxationBuilder(com.eignex.klause.ir.SourceBoolId){}[0]
-final fun (com.eignex.klause.lp/RelaxationBuilder).com.eignex.klause.lp/intColumn(com.eignex.klause.propagation/CpIntId): com.eignex.klause.lp.engine/LpColumnId? // com.eignex.klause.lp/intColumn|intColumn@com.eignex.klause.lp.RelaxationBuilder(com.eignex.klause.propagation.CpIntId){}[0]
-final fun (com.eignex.klause.lp/RelaxationBuilder).com.eignex.klause.lp/realColumn(com.eignex.klause.ir/SourceRealId): com.eignex.klause.lp.engine/LpColumnId? // com.eignex.klause.lp/realColumn|realColumn@com.eignex.klause.lp.RelaxationBuilder(com.eignex.klause.ir.SourceRealId){}[0]
 final fun (com.eignex.klause.model/BoolExpr).com.eignex.klause.model/mapReferences(kotlin/Function1<kotlin/String, kotlin/String>): com.eignex.klause.model/BoolExpr // com.eignex.klause.model/mapReferences|mapReferences@com.eignex.klause.model.BoolExpr(kotlin.Function1<kotlin.String,kotlin.String>){}[0]
 final fun (com.eignex.klause.model/BoolTerm).com.eignex.klause.schema/and(com.eignex.klause.model/BoolTerm): com.eignex.klause.model/BoolExpr // com.eignex.klause.schema/and|and@com.eignex.klause.model.BoolTerm(com.eignex.klause.model.BoolTerm){}[0]
 final fun (com.eignex.klause.model/BoolTerm).com.eignex.klause.schema/iff(com.eignex.klause.model/BoolTerm): com.eignex.klause.model/BoolExpr // com.eignex.klause.schema/iff|iff@com.eignex.klause.model.BoolTerm(com.eignex.klause.model.BoolTerm){}[0]
