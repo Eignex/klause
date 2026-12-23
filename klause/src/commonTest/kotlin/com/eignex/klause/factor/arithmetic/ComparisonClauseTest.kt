@@ -2,7 +2,9 @@ package com.eignex.klause.factor.arithmetic
 
 import com.eignex.klause.factor.PropagationReasonOracle
 import com.eignex.klause.factor.PropagationReasonOracle.Outcome
+import com.eignex.klause.factor.assertClears
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.factor.startAt
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -67,20 +69,16 @@ class ComparisonClauseTest {
                     DefinitionalSweep.infer(problem.factors, 4)
                 }
                 state.invariants = assertNotNull(sweep).network(4, 1)
-                longArrayOf(if (bound == 1) 0L else 2L, 1, 3, 3).forEachIndexed(state.assignment::setInt)
                 state.assignment.setBool(0, bound == 1)
-                state.recompute()
+                state.startAt(if (bound == 1) 0L else 2L, 1, 3, 3)
                 val cost = state.cost
 
                 state.factors[3].proposeRepairMoves(state, 3, state.moveSink)
                 val move = state.moveSink.list.first()
-                val predicted = state.netDelta(move)
-                state.apply(move)
+                state.assertClears(move, cost)
 
                 assertTrue(state.assignment.intValue(0) in state.rootDomains[0])
                 assertEquals(0L, state.assignment.intValue(3))
-                assertEquals(-cost, predicted)
-                assertEquals(0L, state.cost)
             }
         }
     }
@@ -131,9 +129,8 @@ class ComparisonClauseTest {
                 else -> -1
             }
             if (owned >= 0) state.moveSink.setOwners(IntArray(5) { if (it == owned) 7 else -1 })
-            longArrayOf(0, 1, 3, 3, 0).forEachIndexed(state.assignment::setInt)
             state.assignment.setBool(0, true)
-            state.recompute()
+            state.startAt(0, 1, 3, 3, 0)
 
             state.factors[3].proposeRepairMoves(state, 3, state.moveSink)
 
@@ -341,12 +338,8 @@ class ComparisonClauseTest {
             )
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
             state.invariants = assertNotNull(DefinitionalSweep.infer(problem.factors, 4)).network(4, 1)
-            state.assignment.setInt(0, 0)
-            state.assignment.setInt(1, 1L - bound)
-            state.assignment.setInt(2, 3)
-            state.assignment.setInt(3, 3L * (1L - bound))
             state.assignment.setBool(0, false)
-            state.recompute()
+            state.startAt(0, 1L - bound, 3, 3L * (1L - bound))
             val cost = state.cost
 
             state.factors[0].proposeRepairMoves(state, 0, state.moveSink)
@@ -410,9 +403,7 @@ class ComparisonClauseTest {
                     ),
                 )
                 val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
-                state.assignment.setInt(0, initial)
-                state.assignment.setInt(1, 20)
-                state.recompute()
+                state.startAt(initial, 20)
                 state.weights.factorWeights[0] = 3.0
                 val before = state.cost
                 val move = Move.IntSet(0, target)

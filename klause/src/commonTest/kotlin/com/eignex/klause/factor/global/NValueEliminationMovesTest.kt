@@ -3,6 +3,7 @@ package com.eignex.klause.factor.global
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.factor.startAt
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
@@ -230,8 +231,7 @@ class NValueEliminationMovesTest {
                 arrayOf<Factor>(NValue(0, intArrayOf(0, 0, 1, 2), mode)),
             )
             val state = LocalSearchState(LocalSearchModel.open(p), Random(3))
-            for ((variable, value) in listOf(0 to 2L, 1 to 1L, 2 to 1L)) state.assignment.setInt(variable, value)
-            state.recompute()
+            state.startAt(2, 1, 1)
 
             state.factors[0].proposeStructuredMoves(state, 0, state.moveSink)
             val moves = state.moveSink.list.filter {
@@ -240,8 +240,7 @@ class NValueEliminationMovesTest {
             assertTrue(moves.isNotEmpty())
             assertTrue(state.moveSink.list.all { state.netDelta(it) == 0L })
             for (move in moves) {
-                for ((variable, value) in listOf(0 to 2L, 1 to 1L, 2 to 1L)) state.assignment.setInt(variable, value)
-                state.recompute()
+                state.startAt(2, 1, 1)
                 state.apply(move)
 
                 assertEquals(1L, state.assignment.intValue(0))
@@ -261,8 +260,7 @@ class NValueEliminationMovesTest {
                 arrayOf<Factor>(NValue(0, intArrayOf(1, 1, 2, 2), mode)),
             )
             val state = LocalSearchState(LocalSearchModel.open(p), Random(3))
-            for ((variable, value) in listOf(0 to count, 1 to 0L, 2 to 1L)) state.assignment.setInt(variable, value)
-            state.recompute()
+            state.startAt(count, 0, 1)
 
             state.factors[0].proposeStructuredMoves(state, 0, state.moveSink)
             val move = state.moveSink.list.first { candidate ->
@@ -290,8 +288,7 @@ class NValueEliminationMovesTest {
             ),
         )
         val state = LocalSearchState(LocalSearchModel.open(p), Random(3))
-        for ((variable, value) in listOf(0 to 2L, 1 to 0L, 2 to 1L)) state.assignment.setInt(variable, value)
-        state.recompute()
+        state.startAt(2, 0, 1)
 
         state.factors[0].proposeStructuredMoves(state, 0, state.moveSink)
         val merges = state.moveSink.list.filter { it is Move.Compound && Move.IntSet(0, 1) in it.parts }
@@ -331,8 +328,7 @@ class NValueEliminationMovesTest {
             arrayOf<Factor>(NValue(0, intArrayOf(1, 1, 2, 2), NValue.Mode.AtMost)),
         )
         val state = LocalSearchState(LocalSearchModel.open(p), Random(3), Assumptions(ints = mapOf(0 to 2L)))
-        for ((variable, value) in listOf(0 to 2L, 1 to 0L, 2 to 1L)) state.assignment.setInt(variable, value)
-        state.recompute()
+        state.startAt(2, 0, 1)
 
         state.factors[0].proposeStructuredMoves(state, 0, state.moveSink)
         val move = state.moveSink.list.first { it == Move.IntSet(1, 1) || it == Move.IntSet(2, 0) }
@@ -353,8 +349,7 @@ class NValueEliminationMovesTest {
         )
         val state = LocalSearchState(LocalSearchModel.open(p), Random(3))
         state.invariants = assertNotNull(DefinitionalSweep.infer(p.factors, p.numIntVars)).network(4, 0)
-        for ((variable, value) in listOf(0 to 2L, 1 to 2L, 2 to 4L, 3 to 4L)) state.assignment.setInt(variable, value)
-        state.recompute()
+        state.startAt(2, 2, 4, 4)
 
         state.factors[0].proposeStructuredMoves(state, 0, state.moveSink)
 
@@ -456,9 +451,8 @@ class NValueEliminationMovesTest {
             3,
             1,
         )
-        for ((variable, value) in listOf(0 to 2L, 1 to 0L, 2 to 1L)) state.assignment.setInt(variable, value)
         state.assignment.setBool(0, false)
-        state.recompute()
+        state.startAt(2, 0, 1)
 
         state.factors[0].proposeStructuredMoves(state, 0, state.moveSink)
         val move = state.moveSink.list.first {

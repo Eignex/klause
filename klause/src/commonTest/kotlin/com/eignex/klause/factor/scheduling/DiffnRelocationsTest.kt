@@ -1,6 +1,7 @@
 package com.eignex.klause.factor.scheduling
 
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.startAt
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
@@ -107,9 +108,7 @@ class DiffnRelocationsTest {
         val factor = Diffn(intArrayOf(0, 1), intArrayOf(2, 3), longArrayOf(2, 3), longArrayOf(1, 2))
         val domains = arrayOf(IntDomain(0, 3), IntDomain(0, 2), IntDomain(0, 0), IntDomain(0, 0))
         val state = LocalSearchState(Problem(0, 4, domains, listOf(factor)).bake(), Random(13))
-        state.assignment.setInt(0, 0)
-        state.assignment.setInt(1, 2)
-        state.recompute()
+        state.startAt(0, 2)
         val sink = MoveSink()
 
         repeat(8) { state.factors[0].proposeStructuredMoves(state, 0, sink) }
@@ -129,9 +128,7 @@ class DiffnRelocationsTest {
         val factor = Diffn(intArrayOf(0, 1), intArrayOf(2, 3), longArrayOf(2, 3), longArrayOf(1, 2))
         val domains = arrayOf(IntDomain(0, 10), IntDomain(11, 12), IntDomain(0, 0), IntDomain(0, 0))
         val state = LocalSearchState(Problem(0, 4, domains, listOf(factor)).bake(), Random(37))
-        state.assignment.setInt(0, 10)
-        state.assignment.setInt(1, 12)
-        state.recompute()
+        state.startAt(10, 12)
         val sink = MoveSink()
 
         repeat(16) { state.factors[0].proposeStructuredMoves(state, 0, sink) }
@@ -151,9 +148,7 @@ class DiffnRelocationsTest {
         val factor = Diffn(intArrayOf(0, 1), intArrayOf(2, 3), longArrayOf(2, 3), longArrayOf(1, 2))
         val domains = arrayOf(IntDomain(0, 4).excludeValue(3), IntDomain(0, 2), IntDomain(0, 0), IntDomain(0, 0))
         val state = LocalSearchState(Problem(0, 4, domains, listOf(factor)).bake(), Random(17))
-        state.assignment.setInt(0, 0)
-        state.assignment.setInt(1, 2)
-        state.recompute()
+        state.startAt(0, 2)
         for (protected in listOf(false, true)) {
             val sink = MoveSink(Assumptions(ints = if (protected) mapOf(1 to 2L) else emptyMap()))
             if (!protected) sink.setOwners(intArrayOf(-1, 1, -1, -1))
@@ -236,9 +231,7 @@ class DiffnRelocationsTest {
             IntDomain(5, 5),
         )
         val state = LocalSearchState(Problem(0, 4, domains, listOf(factor)).bake(), Random(31))
-        state.assignment.setInt(0, 0)
-        state.assignment.setInt(1, Long.MAX_VALUE - 1)
-        state.recompute()
+        state.startAt(0, Long.MAX_VALUE - 1)
         val sink = MoveSink()
 
         repeat(16) { state.factors[0].proposeStructuredMoves(state, 0, sink) }

@@ -3,8 +3,10 @@ package com.eignex.klause.factor.scheduling
 import com.eignex.klause.factor.FactorPropagationOracle
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
+import com.eignex.klause.factor.assertClears
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.scheduling.internals.CumulativeLsState
+import com.eignex.klause.factor.startAt
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FactorReduction
 import com.eignex.klause.ir.IntDomain
@@ -40,8 +42,7 @@ class CumulativeInvariantTest {
                 0, 3, arrayOf(IntDomain(0, 2), IntDomain(0, 2), IntDomain(far, far)), arrayOf<Factor>(factor),
             ).bake()
             val state = LocalSearchState(LocalSearchModel.of(problem), Random(3))
-            state.assign(0, 0, far)
-            state.recompute()
+            state.startAt(0, 0, far)
             val move = IntSet(0, 1)
 
             val predicted = state.netDelta(move)
@@ -67,9 +68,8 @@ class CumulativeInvariantTest {
             ),
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
-        state.assign(far, 0)
         state.assignment.setBool(0, true)
-        state.recompute()
+        state.startAt(far, 0)
         val move = Move.BoolFlip(0)
 
         val predicted = state.netDelta(move)
@@ -90,8 +90,7 @@ class CumulativeInvariantTest {
             arrayOf<Factor>(Cumulative(intArrayOf(0, 1), longArrayOf(2, 2), longArrayOf(1, 1), 1)),
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
-        state.assign(last, last)
-        state.recompute()
+        state.startAt(last, last)
         val move = IntSet(0, last - 1)
 
         val predicted = state.netDelta(move)
@@ -111,8 +110,7 @@ class CumulativeInvariantTest {
             arrayOf<Factor>(Cumulative(intArrayOf(0, 1), longArrayOf(1, 1), longArrayOf(1, 1), 1)),
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
-        state.assign(0, 0)
-        state.recompute()
+        state.startAt(0, 0)
         val move = IntSet(0, far)
         var polls = 0
         var scored = false
@@ -156,8 +154,7 @@ class CumulativeInvariantTest {
                 arrayOf<Factor>(factor),
             )
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
-            state.assign(0, 2, 0, 1, 2, 1, 3, 1)
-            state.recompute()
+            state.startAt(0, 2, 0, 1, 2, 1, 3, 1)
             state.weights.factorWeights[0] = 3.5
 
             state.factors[0].proposeRepairMoves(state, 0, state.moveSink)
@@ -195,8 +192,7 @@ class CumulativeInvariantTest {
                 ),
             )
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
-            state.assign(*values)
-            state.recompute()
+            state.startAt(*values)
             val swap = Move.Compound(listOf(IntSet(0, values[1]), IntSet(1, 0)))
             assertEquals(if (worsening) 1L else 0L, state.netDelta(swap))
 
@@ -244,8 +240,7 @@ class CumulativeInvariantTest {
                 arrayOf<Factor>(factor),
             )
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
-            state.assign(0, 2, 0, 1, 1, 3, 0, 0)
-            state.recompute()
+            state.startAt(0, 2, 0, 1, 1, 3, 0, 0)
             val before = state.cost
             val snapshot = state.assignment.snapshot()
             val payload = state.refPayload[0] as CumulativeLsState
@@ -307,8 +302,7 @@ class CumulativeInvariantTest {
                 if (protection == "definition") {
                     state.invariants = assertNotNull(DefinitionalSweep.infer(factors.toTypedArray(), 6)).network(6, 0)
                 }
-                state.assign(0, 2, 0, 1, if (protected == 0) 0 else 2, 1)
-                state.recompute()
+                state.startAt(0, 2, 0, 1, if (protected == 0) 0 else 2, 1)
 
                 state.factors[0].proposeRepairMoves(state, 0, state.moveSink)
 
@@ -340,8 +334,7 @@ class CumulativeInvariantTest {
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
         state.invariants = assertNotNull(DefinitionalSweep.infer(factors, 7)).network(7, 0)
-        state.assign(0, 2, 0, 1, 3, 0, 0)
-        state.recompute()
+        state.startAt(0, 2, 0, 1, 3, 0, 0)
 
         state.factors[0].proposeRepairMoves(state, 0, state.moveSink)
         val move = assertNotNull(
@@ -466,9 +459,8 @@ class CumulativeInvariantTest {
         )
         val problem = Problem(1, 5, Array(5) { IntDomain(0, 3) }, arrayOf<Factor>(factor))
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
-        state.assign(0, 1, 1, 2, 3)
         state.assignment.setBool(0, true)
-        state.recompute()
+        state.startAt(0, 1, 1, 2, 3)
         state.weights.factorWeights[0] = 3.5
         val moves = listOf(
             Move.Compound(listOf(IntSet(0, 1), IntSet(2, 2), IntSet(3, 3))),
@@ -537,9 +529,8 @@ class CumulativeInvariantTest {
                 ),
             )
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
-            state.assign(if (start) 1 else 0, 0, 1, demand, 1, 1)
             if (presence) state.assignment.setBool(0, false)
-            state.recompute()
+            state.startAt(if (start) 1 else 0, 0, 1, demand, 1, 1)
             state.weights.factorWeights[0] = 3.5
             val before = state.cost
             val move = when (coordinate) {
@@ -668,9 +659,8 @@ class CumulativeInvariantTest {
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
         state.invariants = assertNotNull(DefinitionalSweep.infer(problem, IntArray(6) { 6 + it })).network(25, 6)
-        state.assign(*LongArray(25) { if (it in 6..18) 1L else 0L })
         for (i in 0 until 6) state.assignment.setBool(i, true)
-        state.recompute()
+        state.startAt(*LongArray(25) { if (it in 6..18) 1L else 0L })
         val before = state.cost
         val moves = ArrayList<Move>()
 
@@ -681,12 +671,9 @@ class CumulativeInvariantTest {
             moves.addAll(state.moveSink.list)
         }
         val move = assertNotNull(moves.firstOrNull { state.netDelta(it) < 0L })
-        val predicted = state.netDelta(move)
-        state.apply(move)
+        state.assertClears(move, before)
 
         assertTrue(state.assignment.intValue(5) > 0L)
-        assertEquals(-before, predicted)
-        assertEquals(0L, state.cost)
     }
 
     @Test
@@ -729,9 +716,8 @@ class CumulativeInvariantTest {
                 arrayOf<Factor>(factor),
             )
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
-            state.assign(0, 0, 0, 2, 0, 1, 0)
             state.assignment.setBool(0, present)
-            state.recompute()
+            state.startAt(0, 0, 0, 2, 0, 1, 0)
 
             state.factors[0].proposeRepairMoves(state, 0, state.moveSink)
 
@@ -753,8 +739,7 @@ class CumulativeInvariantTest {
             ),
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
-        state.assign(0, 0, 5, 5)
-        state.recompute()
+        state.startAt(0, 0, 5, 5)
         val before = state.cost
 
         state.factors[0].proposeRepairMoves(state, 0, state.moveSink)
@@ -808,13 +793,10 @@ class CumulativeInvariantTest {
 
                     state.factors[3].proposeRepairMoves(state, 3, state.moveSink)
                     val move = state.moveSink.list.first()
-                    val predicted = state.netDelta(move)
-                    state.apply(move)
+                    state.assertClears(move, before)
 
                     assertEquals(state.assignment.intValue(0) == 0L, state.assignment.boolValue(0))
                     assertEquals(0L, state.assignment.intValue(3))
-                    assertEquals(-before, predicted)
-                    assertEquals(0L, state.cost)
                 }
             }
         }
@@ -844,10 +826,9 @@ class CumulativeInvariantTest {
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
         state.invariants = assertNotNull(DefinitionalSweep.infer(problem, intArrayOf(1, 2))).network(10, 2)
-        state.assign(0, 1, 0, 3, 3, 0, 0, 3, 0, 0)
         state.assignment.setBool(0, true)
         state.assignment.setBool(1, false)
-        state.recompute()
+        state.startAt(0, 1, 0, 3, 3, 0, 0, 3, 0, 0)
         val before = state.cost
 
         state.factors[6].proposeRepairMoves(state, 6, state.moveSink)
@@ -916,10 +897,6 @@ class CumulativeInvariantTest {
         }
     }
 
-    private fun LocalSearchState.assign(vararg values: Long) {
-        for ((variable, value) in values.withIndex()) assignment.setInt(variable, value)
-    }
-
     private fun choiceSwapFactors(bound: Int = 1, reversed: Boolean = false): Array<Factor> {
         val factors = ArrayList<Factor>()
         repeat(4) { i ->
@@ -966,7 +943,7 @@ class CumulativeInvariantTest {
         longArrayOf(first, 1L - first, 1, 0, 0, 1, 3, 1, 3, 0, 0, 1, 0, 0, 2, 1)
 
     private fun LocalSearchState.assignChoiceSwap(first: Long) {
-        assign(*choiceSwapValues(first))
+        choiceSwapValues(first).forEachIndexed(assignment::setInt)
         repeat(4) { assignment.setBool(it, assignment.intValue(it % 2) == (it / 2).toLong()) }
         recompute()
     }
@@ -989,9 +966,8 @@ class CumulativeInvariantTest {
     )
 
     private fun LocalSearchState.assignDurationChoice(bound: Int = 1) {
-        assign(if (bound == 1) 0L else 1L, 1, 3, 3, 0, 3, 0)
         assignment.setBool(0, bound == 1)
-        recompute()
+        startAt(if (bound == 1) 0L else 1L, 1, 3, 3, 0, 3, 0)
     }
 
     private fun conditionalState(

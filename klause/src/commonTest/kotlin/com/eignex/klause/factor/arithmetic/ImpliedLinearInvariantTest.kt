@@ -1,5 +1,6 @@
 package com.eignex.klause.factor.arithmetic
 
+import com.eignex.klause.factor.startAt
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -27,9 +28,7 @@ class ImpliedLinearInvariantTest {
                 val state = LocalSearchState(baked, Random(0))
                 assertIs<LinearInvariant>(state.factors[0])
                 state.assignment.setBool(0, false)
-                state.assignment.setInt(0, 0L)
-                state.assignment.setInt(1, 0L)
-                state.recompute()
+                state.startAt(0L, 0L)
 
                 val moves = listOf(
                     Move.BoolFlip(0),
@@ -48,9 +47,7 @@ class ImpliedLinearInvariantTest {
 
                     val fresh = LocalSearchState(baked, Random(0))
                     fresh.assignment.setBool(0, state.assignment.boolValue(0))
-                    fresh.assignment.setInt(0, state.assignment.intValue(0))
-                    fresh.assignment.setInt(1, state.assignment.intValue(1))
-                    fresh.recompute()
+                    fresh.startAt(state.assignment.intValue(0), state.assignment.intValue(1))
 
                     assertEquals(fresh.cost, state.cost, "$op pos=$positive $move")
                     assertEquals(predicted, state.cost - before, "$op pos=$positive $move")
@@ -68,9 +65,7 @@ class ImpliedLinearInvariantTest {
         val baked = Problem(1, 2, arrayOf(IntDomain(0L, 6L), IntDomain(0L, 6L)), arrayOf<Factor>(row)).bake()
         val state = LocalSearchState(baked, Random(0))
         state.assignment.setBool(0, false)
-        state.assignment.setInt(0, 4L)
-        state.assignment.setInt(1, 3L)
-        state.recompute()
+        state.startAt(4L, 3L)
 
         val activeSink = MoveSink()
         state.factors[0].proposeRepairMoves(state, 0, activeSink)
@@ -93,9 +88,7 @@ class ImpliedLinearInvariantTest {
         val state = LocalSearchState(baked, Random(0))
         assertIs<ExactLinearInvariant>(state.factors[0])
         state.assignment.setBool(0, true)
-        state.assignment.setInt(0, far)
-        state.assignment.setInt(1, far)
-        state.recompute()
+        state.startAt(far, far)
         assertEquals(0L, state.cost)
 
         val flip = Move.BoolFlip(0)

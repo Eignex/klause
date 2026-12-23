@@ -1,5 +1,6 @@
 package com.eignex.klause.factor.global
 
+import com.eignex.klause.factor.startAt
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
@@ -44,10 +45,7 @@ class GlobalCardinalityInvariantTest {
         // Both covered values are 2 short of their lower count.
         val p = problem(intArrayOf(0, 1, 2), intArrayOf(1, 2), intArrayOf(2, 2), intArrayOf(3, 3))
         val state = LocalSearchState(p.bake(), Random(0))
-        state.assignment.setInt(0, 0)
-        state.assignment.setInt(1, 0)
-        state.assignment.setInt(2, 0)
-        state.recompute()
+        state.startAt(0, 0, 0)
         assertTrue(state.factors[0].isViolated(state, 0))
         assertEquals(4, state.factors[0].violationDegree(state, 0))
     }
@@ -141,10 +139,7 @@ class GlobalCardinalityInvariantTest {
     fun `delta should predict degree change when reassigning to a cover value`() {
         val p = problem(intArrayOf(0, 1, 2), intArrayOf(1), intArrayOf(2), intArrayOf(2))
         val state = LocalSearchState(p.bake(), Random(0))
-        state.assignment.setInt(0, 0)
-        state.assignment.setInt(1, 0)
-        state.assignment.setInt(2, 0)
-        state.recompute()
+        state.startAt(0, 0, 0)
         val before = state.factors[0].violationDegree(state, 0)
         val delta = state.factors[0].deltaIfIntSet(state, 0, 0, 1)
         state.apply(Move.IntSet(0, 1))

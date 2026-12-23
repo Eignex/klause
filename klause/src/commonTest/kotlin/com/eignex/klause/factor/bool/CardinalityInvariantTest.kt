@@ -2,6 +2,7 @@ package com.eignex.klause.factor.bool
 
 import com.eignex.klause.factor.arithmetic.ReifiedCardinality
 import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
+import com.eignex.klause.factor.assertGrades
 import com.eignex.klause.factor.bool.internals.CountedLiterals
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Lit
@@ -81,15 +82,7 @@ class CardinalityInvariantTest {
                 for ((mask, variable) in probes) {
                     for (v in 0 until 5) state.assignment.setBool(v, mask and (1 shl v) != 0)
                     state.recompute()
-                    val before = state.cost
-                    val predicted = state.netDelta(BoolFlip(variable))
-
-                    state.apply(BoolFlip(variable))
-                    val applied = state.cost
-                    state.recompute()
-
-                    assertEquals(state.cost, applied)
-                    assertEquals(state.cost - before, predicted)
+                    state.assertGrades(BoolFlip(variable))
                 }
             }
         }
@@ -119,15 +112,7 @@ class CardinalityInvariantTest {
             for (variable in 0 until 3) {
                 for (v in 0 until 3) state.assignment.setBool(v, mask and (1 shl v) != 0)
                 state.recompute()
-                val before = state.cost
-                val predicted = state.netDelta(BoolFlip(variable))
-
-                state.apply(BoolFlip(variable))
-                val applied = state.cost
-                state.recompute()
-
-                assertEquals(state.cost, applied)
-                assertEquals(state.cost - before, predicted)
+                state.assertGrades(BoolFlip(variable))
             }
         }
     }

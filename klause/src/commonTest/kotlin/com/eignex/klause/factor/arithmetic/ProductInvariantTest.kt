@@ -1,6 +1,7 @@
 package com.eignex.klause.factor.arithmetic
 
 import com.eignex.klause.factor.compressViolation
+import com.eignex.klause.factor.startAt
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
@@ -28,19 +29,10 @@ class ProductInvariantTest {
     @Test
     fun `predicted alias moves should agree with whole factor grading`() {
         for (roles in listOf(Triple(0, 0, 1), Triple(0, 1, 0), Triple(1, 0, 0), Triple(0, 0, 0))) {
-            val (a, b, result) = roles
-            val problem = Problem(
-                0,
-                2,
-                Array(2) { IntDomain(-10, 10) },
-                arrayOf<Factor>(Product(a, b, result)),
-            )
-            val state = LocalSearchState(LocalSearchModel.open(problem), Random(1))
+            val state = aliasState(roles, Array(2) { IntDomain(-10, 10) })
             for (other in listOf(0L, 1L, -1L, 4L)) {
                 for ((old, target) in listOf(2L to 3L, -2L to -3L, 0L to 1L, 1L to 0L)) {
-                    state.assignment.setInt(0, old)
-                    state.assignment.setInt(1, other)
-                    state.recompute()
+                    state.startAt(old, other)
                     val before = state.cost
                     val predicted = state.netDelta(Move.IntSet(0, target))
                     state.assignment.setInt(0, target)
@@ -55,19 +47,10 @@ class ProductInvariantTest {
     @Test
     fun `committed alias moves should agree with whole factor grading`() {
         for (roles in listOf(Triple(0, 0, 1), Triple(0, 1, 0), Triple(1, 0, 0), Triple(0, 0, 0))) {
-            val (a, b, result) = roles
-            val problem = Problem(
-                0,
-                2,
-                Array(2) { IntDomain(-10, 10) },
-                arrayOf<Factor>(Product(a, b, result)),
-            )
-            val state = LocalSearchState(LocalSearchModel.open(problem), Random(1))
+            val state = aliasState(roles, Array(2) { IntDomain(-10, 10) })
             for (other in listOf(0L, 1L, -1L, 4L)) {
                 for ((old, target) in listOf(2L to 3L, -2L to -3L, 0L to 1L, 1L to 0L)) {
-                    state.assignment.setInt(0, old)
-                    state.assignment.setInt(1, other)
-                    state.recompute()
+                    state.startAt(old, other)
 
                     val before = state.cost
                     state.assignment.setInt(0, target)
@@ -90,17 +73,8 @@ class ProductInvariantTest {
     fun `alias repair candidates should not increase the whole residual`() {
         for (roles in listOf(Triple(0, 0, 1), Triple(0, 1, 0), Triple(1, 0, 0), Triple(0, 0, 0))) {
             for (other in listOf(3L, 5L, 8L)) {
-                val (a, b, result) = roles
-                val problem = Problem(
-                    0,
-                    2,
-                    Array(2) { IntDomain(-10, 10).excludeValue(7) },
-                    arrayOf<Factor>(Product(a, b, result)),
-                )
-                val state = LocalSearchState(LocalSearchModel.open(problem), Random(1))
-                state.assignment.setInt(0, 2)
-                state.assignment.setInt(1, other)
-                state.recompute()
+                val state = aliasState(roles, Array(2) { IntDomain(-10, 10).excludeValue(7) })
+                state.startAt(2, other)
                 val before = state.cost
 
                 state.factors[0].proposeRepairMoves(state, 0, state.moveSink)
@@ -116,14 +90,10 @@ class ProductInvariantTest {
                     val full = state.cost
                     assertTrue(full <= before, "$roles $other $move")
                     assertEquals(full - before, predicted)
-                    state.assignment.setInt(0, 2)
-                    state.assignment.setInt(1, other)
-                    state.recompute()
+                    state.startAt(2, other)
                     state.apply(move)
                     assertEquals(full, state.cost)
-                    state.assignment.setInt(0, 2)
-                    state.assignment.setInt(1, other)
-                    state.recompute()
+                    state.startAt(2, other)
                 }
             }
         }
@@ -138,17 +108,9 @@ class ProductInvariantTest {
                 Long.MIN_VALUE to Long.MIN_VALUE + 1,
                 -1L to 0L,
             )) {
-                val (a, b, result) = roles
-                val problem = Problem(
-                    0,
-                    2,
-                    arrayOf(IntDomain(minOf(old, target), maxOf(old, target)), IntDomain(-1, -1)),
-                    arrayOf<Factor>(Product(a, b, result)),
-                )
-                val state = LocalSearchState(LocalSearchModel.open(problem), Random(1))
-                state.assignment.setInt(0, old)
-                state.assignment.setInt(1, -1)
-                state.recompute()
+                val domains = arrayOf(IntDomain(minOf(old, target), maxOf(old, target)), IntDomain(-1, -1))
+                val state = aliasState(roles, domains)
+                state.startAt(old, -1)
                 val before = state.cost
                 val predicted = state.netDelta(Move.IntSet(0, target))
                 state.assignment.setInt(0, target)
@@ -172,9 +134,7 @@ class ProductInvariantTest {
         for (frozen in listOf(false, true)) {
             val assumptions = if (frozen) Assumptions.None.withInt(0, 2L) else Assumptions.None
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(1), assumptions)
-            state.assignment.setInt(0, 2)
-            state.assignment.setInt(1, 8)
-            state.recompute()
+            state.startAt(2, 8)
 
             state.factors[0].proposeRepairMoves(state, 0, state.moveSink)
 
@@ -200,9 +160,7 @@ class ProductInvariantTest {
                 Random(1),
                 projection = LocalSearchProblem(view, selected.projected(view, intArrayOf(0))),
             )
-            state.assignment.setInt(0, 2)
-            state.assignment.setInt(1, 4)
-            state.recompute()
+            state.startAt(2, 4)
             val before = state.cost
             val move = Move.IntSet(0, 3)
             val predicted = state.netDelta(move)
@@ -246,5 +204,12 @@ class ProductInvariantTest {
             assertTrue(state.factors[0].isViolated(state, 0))
             assertEquals(compressViolation(capped, state.violationSoftCap).toLong(), state.cost)
         }
+    }
+
+    // One product over two columns, its operands and result taking the columns that [roles] names.
+    private fun aliasState(roles: Triple<Int, Int, Int>, domains: Array<IntDomain>): LocalSearchState {
+        val (a, b, result) = roles
+        val problem = Problem(0, 2, domains, arrayOf<Factor>(Product(a, b, result)))
+        return LocalSearchState(LocalSearchModel.open(problem), Random(1))
     }
 }

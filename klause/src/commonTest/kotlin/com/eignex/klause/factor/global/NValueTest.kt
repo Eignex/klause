@@ -1,6 +1,7 @@
 package com.eignex.klause.factor.global
 
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.startAt
 import com.eignex.klause.ir.FactorReduction
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -50,10 +51,7 @@ class NValueTest {
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
             val actual = values.flatMap { x ->
                 values.map { y ->
-                    state.assignment.setInt(0, x)
-                    state.assignment.setInt(1, y)
-                    state.assignment.setInt(2, 2L)
-                    state.recompute()
+                    state.startAt(x, y, 2L)
                     if (state.cost == 0L) listOf(x, y, 2L) else null
                 }.filterNotNull()
             }.toSet()

@@ -1,5 +1,6 @@
 package com.eignex.klause.factor.arithmetic
 
+import com.eignex.klause.factor.assertRealSetGrades
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.LocalSearchModel
@@ -36,14 +37,7 @@ class ContinuousProductInvariantTest {
                 state.assignment.setReal(1, 4.0)
                 state.assignment.setReal(2, 6.0)
                 state.recompute()
-                val before = state.cost
-                val predicted = state.netDelta(Move.RealSet(0, target))
-                state.assignment.setReal(0, target)
-                val applied = state.factors[0].applyRealSet(state, 0, 0, old)
-                state.recompute()
-
-                assertEquals(state.cost - before, predicted)
-                assertEquals(predicted, applied.toLong())
+                state.assertRealSetGrades(target)
             }
         }
     }
