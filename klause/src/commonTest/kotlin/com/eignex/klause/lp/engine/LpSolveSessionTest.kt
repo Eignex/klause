@@ -565,10 +565,11 @@ class LpSolveSessionTest {
 
         LpSolveSession(LpSolveContext(factory)).use { session ->
             val starved = session.solve(model, workLimit = 50L, claim = LpClaim.BOUND)
+            assertEquals(LpVerdict.UNKNOWN, starved.verdict)
             assertNull(starved.bound)
-            assertEquals(ReconstructionDecline.WORK, starved.reconstruction?.decline)
 
             val funded = session.solve(model, workLimit = 50_000L, claim = LpClaim.BOUND)
+            assertEquals(LpVerdict.CERTIFIED_BOUND, funded.verdict)
             assertEquals(BigFraction.ZERO, assertNotNull(funded.bound).value)
         }
     }
