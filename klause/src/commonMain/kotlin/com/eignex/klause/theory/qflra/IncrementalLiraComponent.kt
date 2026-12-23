@@ -54,6 +54,7 @@ import com.eignex.klause.solver.search.SourceBoundAtom
 import com.eignex.klause.solver.search.SourceBoundPredicate
 import com.eignex.klause.solver.search.SourceBoundTerm
 import com.eignex.klause.solver.search.explainAtoms
+import com.eignex.klause.solver.search.toCheck
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntObjectMap
@@ -892,15 +893,7 @@ class IncrementalLiraComponent :
         val gtLit = upperAtom.negative.literal
         val premiseClause = context.explainAtoms(disequality.premise)
             ?: return ComponentCheck.Indeterminate
-        val lemma = IntArray(premiseClause.literals.size + 2)
-        premiseClause.literals.copyInto(lemma)
-        lemma[premiseClause.literals.size] = ltLit
-        lemma[premiseClause.literals.size + 1] = gtLit
-        return when (val added = context.addLemma(SearchExplanation(lemma))) {
-            ComponentResult.Consistent -> ComponentCheck.Feasible
-            is ComponentResult.Conflict -> ComponentCheck.Infeasible(added.explanation)
-            ComponentResult.Indeterminate -> ComponentCheck.Indeterminate
-        }
+        return context.addLemma(SearchExplanation(premiseClause.literals + intArrayOf(ltLit, gtLit))).toCheck()
     }
 
     private fun mostFractionalInteger(point: List<BigFraction>): Int {

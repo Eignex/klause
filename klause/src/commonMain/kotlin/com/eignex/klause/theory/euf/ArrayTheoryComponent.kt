@@ -1,10 +1,8 @@
 package com.eignex.klause.theory.euf
 
 import com.eignex.klause.solver.search.ComponentCheck
-import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchComponent
 import com.eignex.klause.solver.search.SearchContext
-import com.eignex.klause.solver.search.SearchExplanation
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntIntMap
@@ -202,10 +200,7 @@ class ArrayTheoryComponent(
                         ?: return ComponentCheck.Indeterminate
                     if (cc.areDisequal(a, b)) {
                         val diseqProof = cc.explainDisequality(a, b) ?: return ComponentCheck.Indeterminate
-                        val clause = IntArray(diseqProof.size + 1)
-                        diseqProof.copyInto(clause)
-                        clause[diseqProof.size] = eqReads xor 1
-                        return injectLemma(context, clause)
+                        return injectLemma(context, diseqProof + (eqReads xor 1))
                     }
                     val eqArrays = equalityLiteralProvider(context, a, b) ?: return ComponentCheck.Indeterminate
                     return injectLemma(context, intArrayOf(eqArrays, eqReads xor 1))
@@ -229,13 +224,6 @@ class ArrayTheoryComponent(
         }
         return false
     }
-
-    private fun injectLemma(context: SearchContext, literals: IntArray): ComponentCheck =
-        when (val res = context.addLemma(SearchExplanation(literals))) {
-            ComponentResult.Consistent -> ComponentCheck.Feasible
-            is ComponentResult.Conflict -> ComponentCheck.Infeasible(res.explanation)
-            ComponentResult.Indeterminate -> ComponentCheck.Indeterminate
-        }
 
     private data class ArraySortSpec(val indexSort: Int, val elementSort: Int)
     private data class SelectTerm(val term: Int, val array: Int, val index: Int, val arraySort: Int)

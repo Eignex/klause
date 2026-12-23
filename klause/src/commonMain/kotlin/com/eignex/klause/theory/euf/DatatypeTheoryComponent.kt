@@ -1,10 +1,8 @@
 package com.eignex.klause.theory.euf
 
 import com.eignex.klause.solver.search.ComponentCheck
-import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchComponent
 import com.eignex.klause.solver.search.SearchContext
-import com.eignex.klause.solver.search.SearchExplanation
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntIntMap
@@ -175,16 +173,7 @@ class DatatypeTheoryComponent(
         if (cached >= 0) return cached == 1
         val visited = IntHashSet()
         val stack = IntArrayList()
-        val startSpec = sorts[sortId] ?: return false
-        for (ctor in startSpec.constructors) {
-            for (fSort in ctor.fieldSorts) {
-                if (fSort == sortId) {
-                    recursiveCache.put(sortId, 1)
-                    return true
-                }
-                if (sorts[fSort] != null && visited.add(fSort)) stack.add(fSort)
-            }
-        }
+        stack.add(sortId)
         while (stack.size > 0) {
             val cur = stack[stack.size - 1]
             stack.truncateTo(stack.size - 1)
@@ -377,7 +366,7 @@ class DatatypeTheoryComponent(
                     } else {
                         cc.explainEquality(anchor.term, app.term) ?: return ComponentCheck.Indeterminate
                     }
-                    return injectLemma(context, appendLiteral(proof, eqArg))
+                    return injectLemma(context, proof + eqArg)
                 }
             }
         }
@@ -399,7 +388,7 @@ class DatatypeTheoryComponent(
             } else {
                 cc.explainEquality(sel.arg, ctorApp.term) ?: return ComponentCheck.Indeterminate
             }
-            return injectLemma(context, appendLiteral(proof, eqVal))
+            return injectLemma(context, proof + eqVal)
         }
 
         // Rule 5: Tester consistency with constructors, mutual exclusion, and tester congruence.
@@ -446,13 +435,13 @@ class DatatypeTheoryComponent(
                 }
                 val matchLit = lits[c]
                 if (matchLit >= 0 && !literalTrue(context, matchLit)) {
-                    return injectLemma(context, appendLiteral(proof, matchLit))
+                    return injectLemma(context, proof + matchLit)
                 }
                 for (j in lits.indices) {
                     if (j == c) continue
                     val otherLit = lits[j]
                     if (otherLit >= 0 && !literalFalse(context, otherLit)) {
-                        return injectLemma(context, appendLiteral(proof, otherLit xor 1))
+                        return injectLemma(context, proof + (otherLit xor 1))
                     }
                 }
                 continue
@@ -468,13 +457,13 @@ class DatatypeTheoryComponent(
                     repTrueTester.put(rep, TrueTester(term, firstTrueCtor, trueLit))
                 } else if (anchorTester.ctorIndex != firstTrueCtor) {
                     val proof = cc.explainEquality(anchorTester.term, term) ?: return ComponentCheck.Indeterminate
-                    return injectLemma(context, appendTwoLiterals(proof, anchorTester.lit xor 1, trueLit xor 1))
+                    return injectLemma(context, proof + intArrayOf(anchorTester.lit xor 1, trueLit xor 1))
                 }
             } else if (anchorTester != null) {
                 val targetLit = lits[anchorTester.ctorIndex]
                 if (targetLit >= 0 && !literalTrue(context, targetLit)) {
                     val proof = cc.explainEquality(anchorTester.term, term) ?: return ComponentCheck.Indeterminate
-                    return injectLemma(context, appendTwoLiterals(proof, anchorTester.lit xor 1, targetLit))
+                    return injectLemma(context, proof + intArrayOf(anchorTester.lit xor 1, targetLit))
                 }
             }
         }
@@ -489,7 +478,7 @@ class DatatypeTheoryComponent(
             val targetLit = lits[anchorTester.ctorIndex]
             if (targetLit >= 0 && !literalTrue(context, targetLit)) {
                 val proof = cc.explainEquality(anchorTester.term, term) ?: return ComponentCheck.Indeterminate
-                return injectLemma(context, appendTwoLiterals(proof, anchorTester.lit xor 1, targetLit))
+                return injectLemma(context, proof + intArrayOf(anchorTester.lit xor 1, targetLit))
             }
         }
 
@@ -671,28 +660,6 @@ class DatatypeTheoryComponent(
         val assigned = context.boolValue(literal ushr 1) ?: return false
         return if ((literal and 1) == 0) !assigned else assigned
     }
-
-    private fun appendLiteral(proof: IntArray, literal: Int): IntArray {
-        val out = IntArray(proof.size + 1)
-        proof.copyInto(out)
-        out[proof.size] = literal
-        return out
-    }
-
-    private fun appendTwoLiterals(proof: IntArray, a: Int, b: Int): IntArray {
-        val out = IntArray(proof.size + 2)
-        proof.copyInto(out)
-        out[proof.size] = a
-        out[proof.size + 1] = b
-        return out
-    }
-
-    private fun injectLemma(context: SearchContext, literals: IntArray): ComponentCheck =
-        when (val res = context.addLemma(SearchExplanation(literals))) {
-            ComponentResult.Consistent -> ComponentCheck.Feasible
-            is ComponentResult.Conflict -> ComponentCheck.Infeasible(res.explanation)
-            ComponentResult.Indeterminate -> ComponentCheck.Indeterminate
-        }
 
     private class DatatypeSortSpec(
         val sortId: Int,
