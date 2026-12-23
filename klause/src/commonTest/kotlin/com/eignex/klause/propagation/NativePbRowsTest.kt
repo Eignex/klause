@@ -7,12 +7,14 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.MinimizeResult
+import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.times
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -253,5 +255,56 @@ class NativePbRowsTest {
         val optOn = assertIs<MinimizeResult.Optimal>(pbOn)
         val optOff = assertIs<MinimizeResult.Optimal>(pbOff)
         assertEquals(optOff.objective, optOn.objective)
+    }
+
+    @Test
+    fun `wide native PB clausal fallback should retain oversized premises`() {
+        val scale = bigIntOf(Long.MAX_VALUE) + bigIntOf(1) + bigIntOf(Long.MAX_VALUE) + bigIntOf(1)
+        // S*a + S*b + S*c + d >= S + 1; with a=false at level 1 and b=c=false at level 2, excess is S - 1.
+        // a must stay in the learned clause because a=true, d=true, b=false, c=false satisfies the row.
+        val session = nativeSession(
+            5,
+            Clause(intArrayOf(Lit.make(4, true), Lit.make(1, false))),
+            Clause(intArrayOf(Lit.make(4, true), Lit.make(2, false))),
+            pbLearning = false,
+        )
+        assertIs<PropagationResult.Implied>(
+            session.addLearnedPb(
+                arrayOf(scale, scale, scale, BIG_ONE),
+                intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true), Lit.make(3, true)),
+                scale + BIG_ONE,
+                lbd = 3,
+            ),
+        )
+        assertIs<PropagationResult.Implied>(session.pinBool(0, false))
+
+        val conflict = assertIs<PropagationResult.Unsat>(session.pinBool(4, false))
+        val learned = assertIs<ConflictAnalyzer.AnalysisResult.Learned>(conflict.learnedClause)
+        assertTrue(Lit.make(0, true) in learned.literals)
+    }
+
+    @Test
+    fun `compact PB accumulator should keep active variables unique across cancellation and reintroduction`() {
+        val acc = PbAccumulator(4)
+        val reason = PbAccumulator(4)
+        assertTrue(
+            acc.loadPb(
+                longArrayOf(1, 1, 2, 2),
+                intArrayOf(Lit.make(0, true), Lit.make(0, false), Lit.make(1, true), Lit.make(2, true)),
+                geBound = 3,
+            ),
+        )
+        assertTrue(
+            reason.loadPb(
+                longArrayOf(2, 2, 2),
+                intArrayOf(Lit.make(0, true), Lit.make(1, false), Lit.make(3, true)),
+                geBound = 4,
+            ),
+        )
+        assertTrue(acc.addScaled(reason, mulSelf = 1L, mulOther = 1L))
+        val learned = assertNotNull(acc.materialize())
+        assertTrue(Lit.make(0, true) in learned.literals)
+        assertEquals(3, learned.literals.size)
+        assertEquals(2L, learned.compactDegree)
     }
 }

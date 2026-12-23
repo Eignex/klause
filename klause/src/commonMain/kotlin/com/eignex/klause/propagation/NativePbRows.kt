@@ -20,6 +20,7 @@ import com.eignex.util.numbers.magnitudeBitLength
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.toLongExact
+import com.eignex.util.numbers.unaryMinus
 
 // Native-lane storage for learned pseudo-Boolean rows `Σ weights(k)·literals(k) ≥ degree`.
 // Compact word-width rows propagate via trailed slack over static per-literal postings and descending weights;
@@ -504,9 +505,11 @@ internal class NativePbRows(private val state: PropagationState) : Trailed {
             val level = reasons.levelAt(v)
             if (level <= state.bindingTop || (atTrail >= 0 && !state.boolPinnedAt(v, atTrail))) continue
             if (level < atLevel && remaining > 0L) {
-                val w = if (compactWeights != null) compactWeights[i] else {
+                val w = if (compactWeights != null) {
+                    compactWeights[i]
+                } else {
                     val ew = checkNotNull(exactWeights)[i]
-                    if (ew.fitsLong()) ew.toLongExact() else Long.MAX_VALUE
+                    if (ew.fitsLong()) ew.toLongExact() else -1L
                 }
                 if (w in 0L..remaining) {
                     remaining -= w

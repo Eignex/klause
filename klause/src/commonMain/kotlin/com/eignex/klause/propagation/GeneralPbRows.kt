@@ -423,12 +423,12 @@ internal class GeneralPbRows(private val state: PropagationState) : Trailed {
             val lbd = store[learnedIdx, GeneralLearnedRows.LBD]
             val used = state.learned.usedOf(learnedIdx)
             if (tiered) {
-                val tier = ClauseTier.entries[store[learnedIdx, GeneralLearnedRows.TIER]]
-                    .takeUnless { it == ClauseTier.UNSET } ?: when {
-                        lbd <= glueThreshold -> ClauseTier.CORE
-                        lbd <= midThreshold -> ClauseTier.MID
-                        else -> ClauseTier.LOCAL
-                    }
+                val current = ClauseTier.entries[store[learnedIdx, GeneralLearnedRows.TIER]]
+                val tier = current.takeUnless { it == ClauseTier.UNSET } ?: when {
+                    lbd <= glueThreshold -> ClauseTier.CORE
+                    lbd <= midThreshold -> ClauseTier.MID
+                    else -> ClauseTier.LOCAL
+                }
                 val next = when (tier) {
                     ClauseTier.CORE -> ClauseTier.CORE
                     ClauseTier.MID -> if (used) ClauseTier.MID else ClauseTier.LOCAL

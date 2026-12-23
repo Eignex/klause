@@ -12,6 +12,7 @@ import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.ceilDiv
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.div
+import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.gcd
 import com.eignex.util.numbers.minOf
 import com.eignex.util.numbers.minus
@@ -19,12 +20,14 @@ import com.eignex.util.numbers.mulExactOrNull
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.subExactOrNull
 import com.eignex.util.numbers.times
+import com.eignex.util.numbers.toLongExact
 import com.eignex.util.numbers.unaryMinus
 
 // Linear pseudo-Boolean accumulator representing `Σ c(v)·v ≥ rhs`. Runs in primitive 64-bit arrays while every
 // coefficient and bound stays word-safe, promoting atomically to exact `BigInt` storage on overflow or wide input.
 internal class PbAccumulator(initialVars: Int = 0) {
     private var compactCoef: LongArray = if (initialVars > 0) LongArray(initialVars) else LongArray(0)
+    private var compactInActive: BooleanArray = if (initialVars > 0) BooleanArray(initialVars) else BooleanArray(0)
     private val compactActive = IntArrayList()
     private var compactRhs = 0L
     private var compactNegativeSum = 0L
@@ -47,6 +50,7 @@ internal class PbAccumulator(initialVars: Int = 0) {
         if (variable < compactCoef.size) return
         val next = maxOf(variable + 1, compactCoef.size * 2, 16)
         compactCoef = compactCoef.copyOf(next)
+        compactInActive = compactInActive.copyOf(next)
     }
 
     private fun promoteToWide() {
@@ -60,6 +64,7 @@ internal class PbAccumulator(initialVars: Int = 0) {
             val v = compactActive[i]
             val c = compactCoef[v]
             compactCoef[v] = 0L
+            compactInActive[v] = false
             if (c != 0L) {
                 val bc = bigIntOf(c)
                 coefficients[v] = bc
@@ -97,7 +102,11 @@ internal class PbAccumulator(initialVars: Int = 0) {
 
     fun clear() {
         if (!wideMode) {
-            for (i in 0 until compactActive.size) compactCoef[compactActive[i]] = 0L
+            for (i in 0 until compactActive.size) {
+                val v = compactActive[i]
+                compactCoef[v] = 0L
+                compactInActive[v] = false
+            }
             compactActive.clear()
             compactRhs = 0L
             compactNegativeSum = 0L
@@ -146,7 +155,10 @@ internal class PbAccumulator(initialVars: Int = 0) {
         val negAfterRemove = if (old < 0L) compactNegativeSum + old else compactNegativeSum
         val negAfterAdd = if (value < 0L) subExactOrNull(negAfterRemove, value) ?: return false else negAfterRemove
         compactNegativeSum = negAfterAdd
-        if (old == 0L && value != 0L) compactActive.add(variable)
+        if (value != 0L && !compactInActive[variable]) {
+            compactInActive[variable] = true
+            compactActive.add(variable)
+        }
         compactCoef[variable] = value
         if (value != 0L) {
             val absVal = if (value < 0L) -value else value
@@ -160,7 +172,11 @@ internal class PbAccumulator(initialVars: Int = 0) {
         var write = 0
         for (i in 0 until compactActive.size) {
             val v = compactActive[i]
-            if (compactCoef[v] != 0L) compactActive[write++] = v
+            if (compactCoef[v] != 0L) {
+                compactActive[write++] = v
+            } else {
+                compactInActive[v] = false
+            }
         }
         compactActive.truncateTo(write)
     }
@@ -527,6 +543,7 @@ internal class PbAccumulator(initialVars: Int = 0) {
                 budget?.spend()
                 val v = compactActive[i]
                 val c = compactCoef[v]
+                if (c == 0L) continue
                 val absC = if (c < 0L) -c else c
                 val w = if (absC > degree) degree else absC
                 compactCoef[v] = if (c > 0L) w else -w
@@ -558,6 +575,7 @@ internal class PbAccumulator(initialVars: Int = 0) {
             for (i in 0 until compactActive.size) {
                 budget?.spend()
                 val c = compactCoef[compactActive[i]]
+                if (c == 0L) continue
                 val absC = if (c < 0L) -c else c
                 divisor = gcdLong(divisor, absC)
                 if (divisor == 1L) return
@@ -575,7 +593,9 @@ internal class PbAccumulator(initialVars: Int = 0) {
             for (i in 0 until compactActive.size) {
                 budget?.spend()
                 val v = compactActive[i]
-                val next = compactCoef[v] / divisor
+                val c = compactCoef[v]
+                if (c == 0L) continue
+                val next = c / divisor
                 compactCoef[v] = next
                 val absNext = if (next < 0L) -next else next
                 if (absNext > peak) peak = absNext
@@ -620,6 +640,10 @@ internal class PbAccumulator(initialVars: Int = 0) {
                 budget?.spend()
                 val v = compactActive[i]
                 val c = compactCoef[v]
+                if (c == 0L) {
+                    compactInActive[v] = false
+                    continue
+                }
                 val value = fixedValue(v)
                 if (value == null) {
                     compactActive[write++] = v
@@ -628,7 +652,8 @@ internal class PbAccumulator(initialVars: Int = 0) {
                 if (value) {
                     val nextRhs = subExactOrNull(compactRhs, c)
                     if (nextRhs == null) {
-                        compactActive.truncateTo(compactActive.size)
+                        for (rest in i until compactActive.size) compactActive[write++] = compactActive[rest]
+                        compactActive.truncateTo(write)
                         promoteToWide()
                         substitute(fixedValue)
                         return
@@ -637,6 +662,7 @@ internal class PbAccumulator(initialVars: Int = 0) {
                 }
                 if (c < 0L) compactNegativeSum += c
                 compactCoef[v] = 0L
+                compactInActive[v] = false
                 onCompactCoefChanged?.invoke(v, c, 0L)
             }
             compactActive.truncateTo(write)
@@ -679,7 +705,10 @@ internal class PbAccumulator(initialVars: Int = 0) {
             budget?.spend()
             val v = compactActive[i]
             val c = compactCoef[v]
-            if (c == 0L) continue
+            if (c == 0L) {
+                compactInActive[v] = false
+                continue
+            }
             val w = if (c < 0L) -c else c
             val rem = w % divisor
             if (rem != 0L && v != keepVar && !isFalse(Lit.make(v, c > 0L))) {
@@ -712,7 +741,10 @@ internal class PbAccumulator(initialVars: Int = 0) {
             budget?.spend()
             val v = compactActive[i]
             val c = compactCoef[v]
-            if (c == 0L) continue
+            if (c == 0L) {
+                compactInActive[v] = false
+                continue
+            }
             val w = if (c < 0L) -c else c
             val rem = w % divisor
             val q = (w / divisor) + if (rem != 0L) 1L else 0L
