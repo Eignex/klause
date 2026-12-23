@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.Factor
@@ -17,7 +18,6 @@ import com.eignex.klause.presolve.PresolvePipeline
 import com.eignex.klause.presolve.closeOpenBounds
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.PreparedFactorProjections
-import com.eignex.klause.solver.evidence.SourceValue
 import com.eignex.klause.solver.incumbent.Publication
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.OptimalityGap

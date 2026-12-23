@@ -1,5 +1,9 @@
 package com.eignex.klause.portfolio
 
+import com.eignex.klause.evidence.SourceCondition
+import com.eignex.klause.evidence.SourceCoordinate
+import com.eignex.klause.evidence.SourceRevision
+import com.eignex.klause.evidence.SourceScope
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -7,10 +11,6 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.SolveResult
-import com.eignex.klause.solver.evidence.SourceCondition
-import com.eignex.klause.solver.evidence.SourceCoordinate
-import com.eignex.klause.solver.evidence.SourceRevision
-import com.eignex.klause.solver.evidence.SourceScope
 import com.eignex.klause.solver.incumbent.CandidateVerifier
 import com.eignex.klause.solver.incumbent.CompletedEnginePublication
 import com.eignex.klause.solver.incumbent.CompletedEngineResult

@@ -1,8 +1,8 @@
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.evidence.SourceCoordinate
+import com.eignex.klause.evidence.SourceProofContext
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.evidence.SourceCoordinate
-import com.eignex.klause.solver.evidence.SourceProofContext
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction

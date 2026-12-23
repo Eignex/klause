@@ -1,5 +1,7 @@
 package com.eignex.klause.solver.evidence
 
+import com.eignex.klause.evidence.QuadraticEngineSource
+import com.eignex.klause.evidence.SourceCondition
 import com.eignex.klause.ir.NonlinearIntegerProblem
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.PolynomialRealProblem

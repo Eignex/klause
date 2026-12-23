@@ -1,12 +1,12 @@
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.evidence.SourceEvidenceCheck
+import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.formats.smtlib.admitSmt
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.TranscendentalProblem
-import com.eignex.klause.solver.evidence.SourceEvidenceCheck
-import com.eignex.klause.solver.evidence.SourceValue
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter

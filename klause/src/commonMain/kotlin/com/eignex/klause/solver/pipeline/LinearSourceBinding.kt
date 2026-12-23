@@ -1,5 +1,14 @@
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.evidence.LinearSourceSemanticsChecker
+import com.eignex.klause.evidence.SourceClaim
+import com.eignex.klause.evidence.SourceEvidenceCheck
+import com.eignex.klause.evidence.SourceObjective
+import com.eignex.klause.evidence.SourceProofContext
+import com.eignex.klause.evidence.SourceRevision
+import com.eignex.klause.evidence.SourceScope
+import com.eignex.klause.evidence.SourceSemanticsChecker
+import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
@@ -9,15 +18,6 @@ import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.evidence.LinearSourceSemanticsChecker
-import com.eignex.klause.solver.evidence.SourceClaim
-import com.eignex.klause.solver.evidence.SourceEvidenceCheck
-import com.eignex.klause.solver.evidence.SourceObjective
-import com.eignex.klause.solver.evidence.SourceProofContext
-import com.eignex.klause.solver.evidence.SourceRevision
-import com.eignex.klause.solver.evidence.SourceScope
-import com.eignex.klause.solver.evidence.SourceSemanticsChecker
-import com.eignex.klause.solver.evidence.SourceValue
 import com.eignex.klause.solver.evidence.sourceProofContext
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl

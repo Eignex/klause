@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.evidence.SourceEvidence
 import com.eignex.klause.portfolio.ArmFamily
 import com.eignex.klause.portfolio.CompanionRole
 import com.eignex.klause.portfolio.PortfolioIncumbents
@@ -9,7 +10,6 @@ import com.eignex.klause.portfolio.SourceWorkerBinding
 import com.eignex.klause.portfolio.WorkerEligibility
 import com.eignex.klause.portfolio.WorkerProofAuthority
 import com.eignex.klause.propagation.BakedProblem
-import com.eignex.klause.solver.evidence.SourceEvidence
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.objective.LinearObjective

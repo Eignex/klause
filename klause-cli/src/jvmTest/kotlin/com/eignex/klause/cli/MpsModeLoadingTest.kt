@@ -7,6 +7,7 @@ import com.eignex.klause.cli.driver.SourceRendering
 import com.eignex.klause.cli.mode.MpsMode
 import com.eignex.klause.cli.output.ArithmeticPublication
 import com.eignex.klause.cli.output.Verdict
+import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.formats.mps.Mps
 import com.eignex.klause.formats.mps.checkMpsWitness
 import com.eignex.klause.formats.mps.toLinearSourceProblem
@@ -16,7 +17,6 @@ import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceTolerance
-import com.eignex.klause.solver.evidence.SourceValue
 import com.eignex.klause.solver.pipeline.SourceExecutionKind
 import com.eignex.klause.solver.pipeline.SourceSetup
 import com.eignex.klause.solver.pipeline.executionKind

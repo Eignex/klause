@@ -1,8 +1,8 @@
 package com.eignex.klause.solver.result
 
+import com.eignex.klause.evidence.SourceResultEvidence
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.evidence.SourceResultEvidence
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction

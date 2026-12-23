@@ -1,5 +1,10 @@
 package com.eignex.klause.solver.evidence
 
+import com.eignex.klause.evidence.SourceEvidenceCheck
+import com.eignex.klause.evidence.SourceObjective
+import com.eignex.klause.evidence.SourceProofContext
+import com.eignex.klause.evidence.SourceRevision
+import com.eignex.klause.evidence.SourceScope
 import com.eignex.klause.factor.arithmetic.Abs
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearRow

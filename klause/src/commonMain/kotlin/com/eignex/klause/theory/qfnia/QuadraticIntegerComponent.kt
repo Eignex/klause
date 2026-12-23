@@ -1,8 +1,8 @@
 package com.eignex.klause.theory.qfnia
 
+import com.eignex.klause.evidence.SourceDerivation
 import com.eignex.klause.ir.NonlinearIntegerProblem
 import com.eignex.klause.solver.evidence.QuadraticEngineDerivation
-import com.eignex.klause.solver.evidence.SourceDerivation
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.RegisteredTheoryDecision

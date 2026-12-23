@@ -1,5 +1,16 @@
 package com.eignex.klause.solver.evidence
 
+import com.eignex.klause.evidence.LinearSourceSemanticsChecker
+import com.eignex.klause.evidence.SourceClaim
+import com.eignex.klause.evidence.SourceCondition
+import com.eignex.klause.evidence.SourceCoordinate
+import com.eignex.klause.evidence.SourceEvidenceCheck
+import com.eignex.klause.evidence.SourceInequality
+import com.eignex.klause.evidence.SourcePremise
+import com.eignex.klause.evidence.SourceProofContext
+import com.eignex.klause.evidence.SourceScope
+import com.eignex.klause.evidence.SourceSemanticsChecker
+import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.AssignmentCheckCapability
 import com.eignex.klause.ir.LinearOp

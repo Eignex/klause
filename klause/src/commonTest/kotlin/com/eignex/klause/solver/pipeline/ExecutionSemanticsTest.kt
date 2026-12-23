@@ -1,5 +1,8 @@
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.evidence.SourceObjective
+import com.eignex.klause.evidence.SourceRevision
+import com.eignex.klause.evidence.SourceScope
 import com.eignex.klause.formats.smtlib.admitSmt
 import com.eignex.klause.ir.BoundOverride
 import com.eignex.klause.ir.BoundsOverride
@@ -15,9 +18,6 @@ import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.lp.optimization.withLinearAuthority
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.evidence.SourceObjective
-import com.eignex.klause.solver.evidence.SourceRevision
-import com.eignex.klause.solver.evidence.SourceScope
 import com.eignex.klause.solver.evidence.sourceProofContext
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.LinearOptimizationResult

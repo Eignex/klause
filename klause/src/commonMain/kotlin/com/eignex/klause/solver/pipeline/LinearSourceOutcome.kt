@@ -1,5 +1,8 @@
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.evidence.SourceClaim
+import com.eignex.klause.evidence.SourceCoordinate
+import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.ObjectiveSense
@@ -7,9 +10,6 @@ import com.eignex.klause.ir.QuadraticSourceDefinition
 import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.ir.Term
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.evidence.SourceClaim
-import com.eignex.klause.solver.evidence.SourceCoordinate
-import com.eignex.klause.solver.evidence.SourceValue
 import com.eignex.klause.solver.objective.closesGap
 import com.eignex.klause.solver.objective.gapAllowance
 import com.eignex.klause.solver.result.QuadraticOptimizationResult

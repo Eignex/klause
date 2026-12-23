@@ -4,6 +4,17 @@ import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
 import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
+import com.eignex.klause.evidence.SourceClaim
+import com.eignex.klause.evidence.SourceDerivation
+import com.eignex.klause.evidence.SourceEngineAttestation
+import com.eignex.klause.evidence.SourceEvidence
+import com.eignex.klause.evidence.SourceEvidenceCheck
+import com.eignex.klause.evidence.SourceMappingEvidence
+import com.eignex.klause.evidence.SourceProofContext
+import com.eignex.klause.evidence.SourceResultEvidence
+import com.eignex.klause.evidence.SourceScope
+import com.eignex.klause.evidence.SourceValue
+import com.eignex.klause.evidence.matchSourceClaims
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.closesDeclaredGap
 import com.eignex.klause.solver.result.QuadraticCertificate

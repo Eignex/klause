@@ -1,8 +1,8 @@
 package com.eignex.klause.lp.optimization
 
+import com.eignex.klause.evidence.SourceCoordinate
 import com.eignex.klause.lp.engine.reconstructRational
 import com.eignex.klause.simplex.exact.ExactRationalInequality
-import com.eignex.klause.solver.evidence.SourceCoordinate
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntIndexedCollection

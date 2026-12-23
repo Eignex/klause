@@ -1,15 +1,15 @@
 package com.eignex.klause.lp.cut
 
+import com.eignex.klause.evidence.SourceCoordinate
+import com.eignex.klause.evidence.SourceDerivation
+import com.eignex.klause.evidence.SourceInequality
+import com.eignex.klause.evidence.SourceProofContext
+import com.eignex.klause.evidence.SourceRoundingLimit
+import com.eignex.klause.evidence.mixedIntegerRounding
 import com.eignex.klause.lp.commonRowDenominator
 import com.eignex.klause.lp.engine.CutFamily
 import com.eignex.klause.lp.rowDivisor
 import com.eignex.klause.lp.scaledRowCoefficient
-import com.eignex.klause.solver.evidence.SourceCoordinate
-import com.eignex.klause.solver.evidence.SourceDerivation
-import com.eignex.klause.solver.evidence.SourceInequality
-import com.eignex.klause.solver.evidence.SourceProofContext
-import com.eignex.klause.solver.evidence.SourceRoundingLimit
-import com.eignex.klause.solver.evidence.mixedIntegerRounding
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.isZero
