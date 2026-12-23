@@ -163,24 +163,6 @@ internal class CutSourceMap private constructor(
             lpBounds?.facts?.let { implied(premise, it) } == true
     }
 
-    fun presenceGuard(premise: CutPremise.Bound): CutPremise.Excluded? {
-        val term = premise.expression.terms.entries.singleOrNull() ?: return null
-        if (term.value != BigFraction.ONE || !premise.expression.constant.isZero || !premise.upper ||
-            !premise.value.isZero || premise.strict
-        ) {
-            return null
-        }
-        val definition = sourceDefinition.auxiliaryDefinitions[term.key] ?: return null
-        for (index in definition.required.indices step 2) {
-            val absent = CutPremise.Excluded(
-                CutSource(CutSourceKind.INTEGER, definition.required[index].toInt()),
-                BigFraction.ofLong(definition.required[index + 1]),
-            )
-            if (isActive(absent)) return absent
-        }
-        return null
-    }
-
     private fun implied(premise: CutPremise, facts: Set<CutPremise>): Boolean {
         if (premise in facts) return true
         if (premise is CutPremise.Fixed) {

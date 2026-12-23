@@ -241,7 +241,7 @@ class SourceCutPresenceTest {
         assertEquals(false, session.litTruth(literal))
         val sources = assertNotNull(absent.sourceMap)
         val term = assertNotNull(sources.column(column)).expression()
-        val guard = assertNotNull(sources.presenceGuard(CutPremise.Bound(term, true, BigFraction.ZERO)))
+        val guard = CutPremise.Excluded(CutSource(CutSourceKind.INTEGER, 0), BigFraction.ofLong(2L))
         val cut = SourceCut(
             term,
             Relation.LE,
