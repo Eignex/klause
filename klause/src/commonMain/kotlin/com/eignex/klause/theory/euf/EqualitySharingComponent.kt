@@ -12,6 +12,7 @@ import com.eignex.klause.solver.search.SearchExplanation
 import com.eignex.klause.solver.search.SearchIntValue
 import com.eignex.klause.solver.search.SearchRealValue
 import com.eignex.klause.solver.search.SourceBoundTerm
+import com.eignex.klause.solver.search.toCheck
 import com.eignex.klause.theory.qflra.IncrementalLiraComponent
 import com.eignex.util.collections.MutableIntIntMap
 import com.eignex.util.collections.MutableLongIntMap
@@ -248,17 +249,11 @@ class EqualitySharingComponent(
             if (assigned == positive) continue
             val proof = cc.explainEquality(merge.termA, merge.termB) ?: continue
             if (assigned != null) {
-                val conflict = if (eqLit in proof) proof else IntArray(proof.size + 1).also {
-                    proof.copyInto(it)
-                    it[proof.size] = eqLit
-                }
+                val conflict = if (eqLit in proof) proof else proof + eqLit
                 pendingMerges.clear()
                 return ComponentResult.Conflict(SearchExplanation(conflict))
             }
-            val clause = IntArray(proof.size + 1)
-            proof.copyInto(clause)
-            clause[proof.size] = eqLit
-            val res = context.imply(eqLit, SearchExplanation(clause))
+            val res = context.imply(eqLit, SearchExplanation(proof + eqLit))
             if (res !is ComponentResult.Consistent) {
                 pendingMerges.clear()
                 return res
@@ -295,20 +290,10 @@ class EqualitySharingComponent(
                 }
                 val proof = cc.explainEquality(existingRep.term, entry.term) ?: return ComponentCheck.Indeterminate
                 if (assigned != null) {
-                    val conflict = if (eqLit in proof) proof else IntArray(proof.size + 1).also {
-                        proof.copyInto(it)
-                        it[proof.size] = eqLit
-                    }
+                    val conflict = if (eqLit in proof) proof else proof + eqLit
                     return ComponentCheck.Infeasible(SearchExplanation(conflict))
                 }
-                val clause = IntArray(proof.size + 1)
-                proof.copyInto(clause)
-                clause[proof.size] = eqLit
-                return when (val res = context.imply(eqLit, SearchExplanation(clause))) {
-                    ComponentResult.Consistent -> ComponentCheck.Feasible
-                    is ComponentResult.Conflict -> ComponentCheck.Infeasible(res.explanation)
-                    ComponentResult.Indeterminate -> ComponentCheck.Indeterminate
-                }
+                return context.imply(eqLit, SearchExplanation(proof + eqLit)).toCheck()
             }
             val sameVal = byValue[value]
             if (sameVal == null) {
@@ -323,14 +308,8 @@ class EqualitySharingComponent(
                     if (cc.areDisequal(sameVal.term, entry.term)) {
                         val proof = cc.explainDisequality(sameVal.term, entry.term)
                             ?: return ComponentCheck.Indeterminate
-                        val clause = IntArray(proof.size + 1)
-                        proof.copyInto(clause)
-                        clause[proof.size] = eqLit xor 1
-                        return when (val res = context.imply(eqLit xor 1, SearchExplanation(clause))) {
-                            ComponentResult.Consistent -> ComponentCheck.Feasible
-                            is ComponentResult.Conflict -> ComponentCheck.Infeasible(res.explanation)
-                            ComponentResult.Indeterminate -> ComponentCheck.Indeterminate
-                        }
+                        val diseqLit = eqLit xor 1
+                        return context.imply(diseqLit, SearchExplanation(proof + diseqLit)).toCheck()
                     }
                     pendingSplit = listOf(SearchDecision.Bool(eqLit), SearchDecision.Bool(eqLit xor 1))
                     context.requestPropagation()

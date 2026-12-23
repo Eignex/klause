@@ -225,30 +225,24 @@ internal class PolynomialTheoryInvocation(
     }
 }
 
+// Null while neither side measured the quantity.
+private fun addMeasured(left: Long?, right: Long?): Long? =
+    if (left == null && right == null) null else saturatedAdd(left ?: 0, right ?: 0)
+
 private fun combine(left: QfNraStats, right: QfNraStats): QfNraStats = QfNraStats(
     saturatedAdd(left.projectedPolynomials, right.projectedPolynomials),
     saturatedAdd(left.liftedCells, right.liftedCells), saturatedAdd(left.workSpent, right.workSpent),
-    if (left.dyadicAttempts == null && right.dyadicAttempts == null) null
-    else saturatedAdd(left.dyadicAttempts ?: 0, right.dyadicAttempts ?: 0),
-    if (left.dyadicBases == null && right.dyadicBases == null) null
-    else saturatedAdd(left.dyadicBases ?: 0, right.dyadicBases ?: 0),
-    if (left.coupledWorkDeclines == null && right.coupledWorkDeclines == null) null
-    else saturatedAdd(left.coupledWorkDeclines ?: 0, right.coupledWorkDeclines ?: 0),
-    if (left.dyadicPreExtractionDeclines == null && right.dyadicPreExtractionDeclines == null) null
-    else saturatedAdd(left.dyadicPreExtractionDeclines ?: 0, right.dyadicPreExtractionDeclines ?: 0),
-    if (left.booleanTheoryRegions == null && right.booleanTheoryRegions == null) null
-    else saturatedAdd(left.booleanTheoryRegions ?: 0, right.booleanTheoryRegions ?: 0),
-    if (left.booleanTheoryAtoms == null && right.booleanTheoryAtoms == null) null
-    else saturatedAdd(left.booleanTheoryAtoms ?: 0, right.booleanTheoryAtoms ?: 0),
-    if (left.booleanTheoryConstantRefutations == null && right.booleanTheoryConstantRefutations == null) null
-    else saturatedAdd(left.booleanTheoryConstantRefutations ?: 0, right.booleanTheoryConstantRefutations ?: 0),
-    if (left.booleanTheoryResourceRefusals == null && right.booleanTheoryResourceRefusals == null) null
-    else saturatedAdd(left.booleanTheoryResourceRefusals ?: 0, right.booleanTheoryResourceRefusals ?: 0),
+    addMeasured(left.dyadicAttempts, right.dyadicAttempts),
+    addMeasured(left.dyadicBases, right.dyadicBases),
+    addMeasured(left.coupledWorkDeclines, right.coupledWorkDeclines),
+    addMeasured(left.dyadicPreExtractionDeclines, right.dyadicPreExtractionDeclines),
+    addMeasured(left.booleanTheoryRegions, right.booleanTheoryRegions),
+    addMeasured(left.booleanTheoryAtoms, right.booleanTheoryAtoms),
+    addMeasured(left.booleanTheoryConstantRefutations, right.booleanTheoryConstantRefutations),
+    addMeasured(left.booleanTheoryResourceRefusals, right.booleanTheoryResourceRefusals),
     right.lastBooleanTheoryResource ?: left.lastBooleanTheoryResource,
-    if (left.equationalSections == null && right.equationalSections == null) null
-    else saturatedAdd(left.equationalSections ?: 0, right.equationalSections ?: 0),
-    if (left.equationalRootLevels == null && right.equationalRootLevels == null) null
-    else saturatedAdd(left.equationalRootLevels ?: 0, right.equationalRootLevels ?: 0),
+    addMeasured(left.equationalSections, right.equationalSections),
+    addMeasured(left.equationalRootLevels, right.equationalRootLevels),
     saturatedAdd(left.envelopeQueries, right.envelopeQueries),
     saturatedAdd(left.envelopeRefutations, right.envelopeRefutations),
     saturatedAdd(left.envelopeRefinements, right.envelopeRefinements),

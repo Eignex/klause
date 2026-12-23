@@ -6,6 +6,7 @@ import com.eignex.klause.solver.search.SearchComponent
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchExplanation
+import com.eignex.klause.solver.search.toCheck
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntIntMap
@@ -447,11 +448,7 @@ class CongruenceClosureComponent : SearchComponent {
     override fun check(context: SearchContext): ComponentCheck {
         this.context = context
         if (context.cancelled()) return ComponentCheck.Indeterminate
-        return when (val propagated = propagate(context)) {
-            ComponentResult.Consistent -> ComponentCheck.Feasible
-            is ComponentResult.Conflict -> ComponentCheck.Infeasible(propagated.explanation)
-            ComponentResult.Indeterminate -> ComponentCheck.Indeterminate
-        }
+        return propagate(context).toCheck()
     }
 
     private fun registerNodeMetadata(id: Int, sort: Int, headSymbol: Int, args: IntArray?) {
@@ -609,10 +606,7 @@ class CongruenceClosureComponent : SearchComponent {
         for (lit in eqProof) {
             if (lit == negDiseq) return SearchExplanation(eqProof)
         }
-        val combined = IntArray(eqProof.size + 1)
-        eqProof.copyInto(combined)
-        combined[eqProof.size] = negDiseq
-        return SearchExplanation(combined)
+        return SearchExplanation(eqProof + negDiseq)
     }
 
     private fun queuePropagation(literal: Int, lhs: Int, rhs: Int) {
@@ -657,17 +651,11 @@ class CongruenceClosureComponent : SearchComponent {
             if (assigned == positive) continue
             val proof = cc.explainEquality(lhs, rhs, ::chargeContext) ?: continue
             if (assigned != null) {
-                val conflict = if (literal in proof) proof else IntArray(proof.size + 1).also {
-                    proof.copyInto(it)
-                    it[proof.size] = literal
-                }
+                val conflict = if (literal in proof) proof else proof + literal
                 clearPendingPropagations()
                 return ComponentResult.Conflict(SearchExplanation(conflict))
             }
-            val clause = IntArray(proof.size + 1)
-            proof.copyInto(clause)
-            clause[proof.size] = literal
-            val res = context.imply(literal, SearchExplanation(clause))
+            val res = context.imply(literal, SearchExplanation(proof + literal))
             if (res !is ComponentResult.Consistent) {
                 clearPendingPropagations()
                 return res
@@ -742,3 +730,6 @@ class CongruenceClosureComponent : SearchComponent {
         const val PARTIAL_APP_SORT = -2
     }
 }
+
+internal fun injectLemma(context: SearchContext, literals: IntArray): ComponentCheck =
+    context.addLemma(SearchExplanation(literals)).toCheck()
