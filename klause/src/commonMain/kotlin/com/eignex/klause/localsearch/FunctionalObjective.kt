@@ -1,14 +1,13 @@
-package com.eignex.klause.solver.objective
+package com.eignex.klause.localsearch
 
 import com.eignex.klause.factor.arithmetic.saturatedIntegerPower
 import com.eignex.klause.ir.BoolFoldDefinition
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.localsearch.DefinitionalSweep
-import com.eignex.klause.localsearch.definitionOutputSlots
-import com.eignex.klause.localsearch.objectiveValue
 import com.eignex.klause.solution.Assignment
 import com.eignex.klause.solution.Move
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.objective.IncrementalObjective
+import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.IntHashSet

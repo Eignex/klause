@@ -20,7 +20,6 @@ import com.eignex.klause.solver.SearchStream
 import com.eignex.klause.solver.SharedRootLpPoint
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.asSearchStream
-import com.eignex.klause.solver.objective.FunctionalObjective
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.objective.ObjectiveScorer

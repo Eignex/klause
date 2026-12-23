@@ -10,8 +10,6 @@ import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Term
-import com.eignex.klause.solver.objective.CapturedIntegerDefinition
-import com.eignex.klause.solver.objective.FunctionalObjective
 import com.eignex.klause.stats.LocalSearchResidual
 import com.eignex.klause.stats.LocalSearchResidualFactor
 import com.eignex.util.numbers.BigInt

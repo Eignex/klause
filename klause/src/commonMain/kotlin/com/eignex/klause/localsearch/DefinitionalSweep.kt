@@ -15,8 +15,6 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.holds
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.solution.Assignment
-import com.eignex.klause.solver.objective.BooleanObjectiveDelta
-import com.eignex.klause.solver.objective.FunctionalObjective
 import com.eignex.klause.solver.objective.IncrementalObjective
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl

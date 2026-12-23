@@ -6,7 +6,6 @@ import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.DefinitionalSweep.SweepNode
-import com.eignex.klause.solver.objective.FunctionalObjective
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.ScanMeter
 

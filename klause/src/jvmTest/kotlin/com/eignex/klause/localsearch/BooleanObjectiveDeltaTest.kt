@@ -1,4 +1,4 @@
-package com.eignex.klause.solver.objective
+package com.eignex.klause.localsearch
 
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.formats.dimacs.Dimacs
@@ -6,9 +6,6 @@ import com.eignex.klause.ir.BoolFoldDefinition
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.localsearch.DefinitionalSweep
-import com.eignex.klause.localsearch.LocalSearchPhaseTimer
-import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.lowering.appendClauseViolationDefinition
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solution.Assignment

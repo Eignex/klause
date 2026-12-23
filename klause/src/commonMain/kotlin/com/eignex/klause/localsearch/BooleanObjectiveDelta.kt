@@ -1,8 +1,7 @@
-package com.eignex.klause.solver.objective
+package com.eignex.klause.localsearch
 
 import com.eignex.klause.ir.BoolFoldDefinition
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.solution.Assignment
 import com.eignex.klause.solution.Move
 import com.eignex.util.collections.IntArrayList

@@ -1,16 +1,14 @@
-package com.eignex.klause.solver.objective
+package com.eignex.klause.localsearch
 
 import com.eignex.klause.formats.flatzinc.linearObjective
 import com.eignex.klause.formats.flatzinc.parseFlatZinc
 import com.eignex.klause.ir.BoolFoldDefinition
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.localsearch.DefinitionalSweep
-import com.eignex.klause.localsearch.EqualityPredicateDefinition
-import com.eignex.klause.localsearch.LiteralIntDefinition
 import com.eignex.klause.solution.Assignment
 import com.eignex.klause.solution.Move
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
