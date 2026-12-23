@@ -49,7 +49,9 @@ internal fun PreparedLinearSource.leafToleranceModel(
         val hasObjectiveCoordinate = workingReals == objectiveCoordinate + 1
         if (!view.columns.indices.all { view.columns[it] == widened.columns[it] } ||
             workingReals != view.model.numRealVars || workingReals < objectiveCoordinate ||
-            workingReals > objectiveCoordinate + 1 || view.model.numIntVars != widened.model.numIntVars || stop()
+            workingReals > objectiveCoordinate + 1 || view.model.numIntVars != widened.model.numIntVars ||
+            // The bands state an indicator's declared bounds as rows, so its channel can take Booleans the pose lacks.
+            view.model.numBoolVars != widened.model.numBoolVars || stop()
         ) return@prepare null
         val costs = DoubleArray(widened.model.numRealVars)
         costs[residual] = 1.0

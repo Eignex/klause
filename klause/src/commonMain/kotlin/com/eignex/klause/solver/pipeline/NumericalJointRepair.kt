@@ -74,8 +74,10 @@ internal class NumericalJointRepair(
     private var proposalNodes = 0
     private var proposalBacktracks = 0
     private val integerCount = model.numIntVars + model.numBoolVars
-    private val needsColumnModel = BooleanColumnModel.isNeeded(model)
+    private var columnBuilder: BooleanColumnModel.Builder? = null
     private var columnModel: BooleanColumnModel? = null
+    private val realCount: Int get() = columnModel?.problem?.numRealVars ?: model.numRealVars
+    private var stalledCaptures = 0
     private val diveNodeLimit = minOf(maxOf(MIN_DIVE_NODES, integerCount + DIVE_NODE_SLACK), MAX_DIVE_NODES)
     private var band: BandAttempt? = null
     private var bandLeaf: LeafToleranceModel? = null
@@ -190,12 +192,12 @@ internal class NumericalJointRepair(
         val point = (result as? NumericalRepairStep.RelaxedPoint)?.point
         rootRelaxation = point
         rootHasFractional = point != null && (0 until integerCount).any { id ->
-            val value = point[model.numRealVars + id]
+            val value = point[realCount + id]
             value.isFinite() && abs(value - round(value)) > REPAIR_INTEGRALITY_TOL
         }
         val guidance = buildMap {
             for (id in 0 until integerCount) {
-                point?.get(model.numRealVars + id)?.takeIf(Double::isFinite)?.let {
+                point?.get(realCount + id)?.takeIf(Double::isFinite)?.let {
                     put(SourceCoordinate(SourceCoordinate.Kind.Integer, id), it)
                 }
             }
@@ -203,19 +205,23 @@ internal class NumericalJointRepair(
         guidedIntegers = guidance.size.toLong()
         requireNotNull(selection).guide(guidance)
         rootCenter = List(integerCount) { id ->
-            nearestInteger(point?.get(model.numRealVars + id)?.takeIf(Double::isFinite) ?: 0.0, id)
+            nearestInteger(point?.get(realCount + id)?.takeIf(Double::isFinite) ?: 0.0, id)
         }
         return true
     }
 
+    private fun captureProgress(): Int = (columnBuilder?.statedFactors ?: 0) +
+        (if (columnModel == null) 0 else 1) + if (selection == null) 0 else 1
+
     private fun capture(slice: ExecutionControl, largerOfferPossible: Boolean): Boolean {
         val capture = spending(lifetime or slice)
-        val stagesReady = (if (columnModel == null) 0 else 1) + if (selection == null) 0 else 1
-        if (needsColumnModel && columnModel == null) {
-            columnModel = BooleanColumnModel.prepare(model, objective, funding, capture)
+        val progress = captureProgress()
+        if (columnBuilder == null && BooleanColumnModel.isNeeded(model)) {
+            columnBuilder = BooleanColumnModel.Builder(model, objective, funding)
         }
+        if (columnModel == null) columnModel = columnBuilder?.advance(capture)
         val columns = columnModel
-        if (selection == null && (!needsColumnModel || columns != null)) {
+        if (selection == null && (columnBuilder == null || columns != null)) {
             selection = if (columns == null) JointRepairNeighborhood.prepare(model, capture)
             else JointRepairNeighborhood.prepare(columns, integerCount, capture)
         }
@@ -223,9 +229,11 @@ internal class NumericalJointRepair(
             NumericalLinearModel.capture(columns?.problem ?: model, columns?.objective ?: objective, funding, capture,
                 rangedIndicators = true, columnModel = columns)
         if (numerical == null) {
-            val stageCompleted = stagesReady < (if (columnModel == null) 0 else 1) + if (selection == null) 0 else 1
-            declined = funding.exhausted ||
-                (!slice() && (!funding.paused || (!largerOfferPossible && !stageCompleted)))
+            val advanced = captureProgress() > progress
+            stalledCaptures = if (advanced) 0 else stalledCaptures + 1
+            // The remaining stages restart with each slice, so one that outlasts several slices never completes.
+            declined = funding.exhausted || (slice() && stalledCaptures >= MAX_STALLED_CAPTURES) ||
+                (!slice() && (!funding.paused || (!largerOfferPossible && !advanced)))
             return false
         }
         root = numerical.context.scope.condition
@@ -336,7 +344,7 @@ internal class NumericalJointRepair(
 
     private fun rensPins(point: DoubleArray): Map<Int, BigFraction> = buildMap {
         for (id in 0 until integerCount) {
-            val value = point[model.numRealVars + id]
+            val value = point[realCount + id]
             if (!value.isFinite() || abs(value - round(value)) > REPAIR_INTEGRALITY_TOL) continue
             put(id, nearestInteger(value, id))
         }
@@ -518,3 +526,4 @@ private const val MIN_DIVE_NODES = 256
 private const val MAX_DIVE_NODES = 1024
 private const val DIVE_NODE_SLACK = 64
 private const val MAX_DIVE_BACKTRACKS = 16
+private const val MAX_STALLED_CAPTURES = 4
