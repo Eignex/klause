@@ -151,16 +151,15 @@ internal fun PropagationState.prepareReclamation(
             )
         }
     }
-    if (intEvents.overflow != null) {
-        intEvents.overflow?.let { overflow ->
-            val keys = overflow.size.toLong()
-            budget.atomic(overflow.primitiveCapacityBytes + minOf(keys * keys, keys * OVERFLOW_KEY_REMAP_WORK + 16L),
-                overflow.primitiveCapacityBytes * 2L + overflow.referenceCapacity.toLong() * Long.SIZE_BYTES * 2L)
-            overflow.forEach({ budget.visit(it) }) { _, posting ->
-                val capacity = posting.capacity.toLong()
-                val columns = if (posting.advisorCapacity > 0) 3L else 1L
-                budget.atomic(capacity * columns, capacity * Int.SIZE_BYTES * columns)
-            }
+    for (overflow in listOf(intEvents.overflow, boolRowAdvisors)) {
+        if (overflow == null) continue
+        val keys = overflow.size.toLong()
+        budget.atomic(overflow.primitiveCapacityBytes + minOf(keys * keys, keys * OVERFLOW_KEY_REMAP_WORK + 16L),
+            overflow.primitiveCapacityBytes * 2L + overflow.referenceCapacity.toLong() * Long.SIZE_BYTES * 2L)
+        overflow.forEach({ budget.visit(it) }) { _, posting ->
+            val capacity = posting.capacity.toLong()
+            val columns = if (posting.advisorCapacity > 0) 3L else 1L
+            budget.atomic(capacity * columns, capacity * Int.SIZE_BYTES * columns)
         }
     }
     learned.store.prepareRemap(budget)
@@ -207,8 +206,9 @@ internal fun PropagationState.ownLearned(sample: com.eignex.klause.util.SharingM
             // The direction index links each retained row to its bucket and same-hash neighbours.
             sample.ownedReferences(prop, 4L, protected)
             ints(prop.row.variables)
+            ints(prop.boolEventWatches)
             prop.row.sharingMemory(sample, protected)
-            prop.compact?.let { longs(it.coeffs) }
+            prop.compactCoeffs?.let { longs(it) }
             prop.activity?.sharingMemory(sample, protected)
         }
     }

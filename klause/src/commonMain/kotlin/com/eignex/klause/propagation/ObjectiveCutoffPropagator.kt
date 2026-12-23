@@ -75,6 +75,23 @@ internal class ObjectiveCutoffPropagator(
         return target.loadSignedLe(boolVars, weights, limit)
     }
 
+    internal fun toIntegerConflictRow(budget: ArithmeticLearningBudget? = null): IntegerConflictRow? {
+        val limit = bound ?: return null
+        val total = boolVars.size + intVars.size
+        budget?.spend(work = total.toLong(), bytes = total.toLong() * 48L)
+        val variables = IntArray(total)
+        val coeffs = Array(total) { BIG_ZERO }
+        for (k in boolVars.indices) {
+            variables[k] = boolRowVar(boolVars[k])
+            coeffs[k] = bigIntOf(weights[k])
+        }
+        for (j in intVars.indices) {
+            variables[boolVars.size + j] = intVars[j]
+            coeffs[boolVars.size + j] = bigIntOf(coefficients[j])
+        }
+        return IntegerConflictRow.source(variables, coeffs, limit, useLo = true, budget = budget)
+    }
+
     internal val activeBoolVars: IntArray get() = residual?.terms?.vars ?: boolVars
 
     internal val activeIntVars: IntArray get() = residual?.intVars ?: intVars

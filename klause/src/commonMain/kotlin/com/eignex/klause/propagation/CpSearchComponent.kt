@@ -148,6 +148,15 @@ class CpSearchComponent(
             }
             for (variable in learned.row.variables) {
                 if (context.cancelled()) return IntegerRowUnusable.Cancelled
+                if (isBoolRowVar(variable)) {
+                    val boolVar = rowBoolVar(variable)
+                    if (context.boolValue(boolVar) != null &&
+                        !context.supportsNativeBooleanAnalysis(boolVar, this, session.problem.numBoolVars)
+                    ) {
+                        return IntegerRowUnusable.BoundPremiseUnavailable
+                    }
+                    continue
+                }
                 val source = sourceIntId(variable)
                 boundPremiseUnusable(context.atomPremiseVisit(context.intLowerBoundPremise(source), maxNodes = 128))
                     ?.let { return it }
