@@ -972,6 +972,7 @@ internal object SpatialBnbGraphBuilder {
     }
 }
 
+@Suppress("LongParameterList", "ReturnCount")
 internal fun runNumericalSpatialBnb(
     build: SpatialBnbGraphBuild,
     bakedFinite: BakedProblem?,
@@ -982,7 +983,16 @@ internal fun runNumericalSpatialBnb(
     checkUnboundedRay: ((DoubleArray, DoubleArray, ExecutionControl) -> Any?)?,
     extraPrimalProposals: ((DoubleArray, ExecutionControl) -> List<DoubleArray>)?,
     stop: ExecutionControl,
+    maxNodes: Long = Long.MAX_VALUE,
 ): BnbTerminal? {
+    val nodeBudget = backtrack.nodeBudget
+    val remaining = minOf(maxNodes, nodeBudget?.decisionsLeft() ?: Long.MAX_VALUE)
+    if (remaining <= 0L) {
+        return BnbTerminal.Stopped(
+            TerminationReason.BudgetExhausted,
+            null, null, null, Double.NEGATIVE_INFINITY, null,
+        )
+    }
     val session = if (bakedFinite != null) {
         val s = PropagationSession(bakedFinite, stop)
         if (s.isUnsatAtRoot || s.seed(backtrack.assumptions) is PropagationResult.Unsat) {
@@ -1016,37 +1026,30 @@ internal fun runNumericalSpatialBnb(
             integralityTolerance = config.integralityTolerance,
         )
         val engine = BnbEngine(it, bnbConfig)
-        val nodeBudget = backtrack.nodeBudget
-        if (nodeBudget == null) {
+        if (nodeBudget == null && maxNodes == Long.MAX_VALUE) {
             engine.run(stop)
         } else {
-            val remaining = nodeBudget.decisionsLeft()
-            if (remaining <= 0L) {
-                BnbTerminal.Stopped(
-                    TerminationReason.BudgetExhausted,
-                    null, null, null, Double.NEGATIVE_INFINITY, null,
-                )
-            } else {
-                var charged = engine.stats.nodesProcessed
-                fun charge() {
+            var charged = engine.stats.nodesProcessed
+            fun charge() {
+                if (nodeBudget != null) {
                     nodeBudget.allowance.spendWork(engine.stats.nodesProcessed - charged)
                     charged = engine.stats.nodesProcessed
                 }
-                // Charged at every node, since other workers draw from the same budget.
-                val terminal = engine.runSlice(stop, Long.MAX_VALUE, remaining) {
-                    charge()
-                    nodeBudget.exhausted()
-                }
-                charge()
-                terminal ?: BnbTerminal.Stopped(
-                    TerminationReason.BudgetExhausted,
-                    engine.incumbentObjective.takeIf { v -> v.isFinite() },
-                    engine.exactIncumbentObjective,
-                    engine.incumbentWitness,
-                    engine.globalDualBound,
-                    engine.globalExactDualBound,
-                )
             }
+            // Charged at every node, since other workers draw from the same budget.
+            val terminal = engine.runSlice(stop, Long.MAX_VALUE, remaining) {
+                charge()
+                nodeBudget?.exhausted() == true
+            }
+            charge()
+            terminal ?: BnbTerminal.Stopped(
+                TerminationReason.BudgetExhausted,
+                engine.incumbentObjective.takeIf { v -> v.isFinite() },
+                engine.exactIncumbentObjective,
+                engine.incumbentWitness,
+                engine.globalDualBound,
+                engine.globalExactDualBound,
+            )
         }
     }
 }
@@ -1154,11 +1157,19 @@ private fun searchNumericalNonlinearInteger(
     val polynomial = params.polynomial
     val backtrack = polynomial.strategy.backtrack.withAssumptions(polynomial.strategy.assumptions)
     val budget = params.nodeBudget ?: backtrack.nodeBudget ?: polynomial.strategy.localSearch.nodeBudget
+    val maxNodes = minOf(
+        params.maximumCandidates,
+        backtrack.maxDecisions,
+        backtrack.maxInstructions ?: Long.MAX_VALUE,
+    )
     val scope = QuadraticNativeScope(polynomial, concurrent = false)
     val stop = scope.numerical or backtrack.cancellation
     fun unsearched(reason: TerminationReason) = NumericalIntegerSearch(
         null, false, Double.NEGATIVE_INFINITY, reason, SolveStats.EMPTY, scope,
     )
+    if (stop() || maxNodes <= 0L || budget?.exhausted() == true) {
+        return unsearched(if (stop()) scope.reason() else TerminationReason.BudgetExhausted)
+    }
     val source = projection.original
     val owner = projection.finiteOwnership ?: ComponentPlan(
         projection.model, Array(projection.model.numIntVars) { IntVariableOwner.THEORY },
@@ -1291,6 +1302,7 @@ private fun searchNumericalNonlinearInteger(
                 checkUnboundedRay = rayChecker,
                 extraPrimalProposals = null,
                 stop = stop,
+                maxNodes = maxNodes,
             )
         }
     }
