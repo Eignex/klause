@@ -1,7 +1,5 @@
 package com.eignex.klause.formats.smtlib
 
-import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
@@ -51,9 +49,7 @@ class SmtLibRealTest {
                 """.trimIndent(),
             )
 
-            val result = BacktrackSolver.source(source.model).solve(BacktrackParams(randomSeed = 0L))
-
-            assertIs<OpenTheoryResult.Unsat>(result)
+            assertIs<OpenTheoryResult.Unsat>(source.solveSource())
         }
     }
 
@@ -73,9 +69,7 @@ class SmtLibRealTest {
                 """.trimIndent(),
             )
 
-            val result = BacktrackSolver.source(source.model).solve(BacktrackParams(randomSeed = 0L))
-
-            assertIs<OpenTheoryResult.Sat>(result)
+            assertIs<OpenTheoryResult.Sat>(source.solveSource())
         }
     }
 
@@ -94,9 +88,7 @@ class SmtLibRealTest {
             """.trimIndent(),
         )
 
-        val result = BacktrackSolver.source(source.model).solve(BacktrackParams(randomSeed = 0L))
-
-        assertIs<OpenTheoryResult.Sat>(result)
+        assertIs<OpenTheoryResult.Sat>(source.solveSource())
     }
 
     @Test
@@ -116,9 +108,7 @@ class SmtLibRealTest {
             """.trimIndent(),
         )
 
-        val result = BacktrackSolver.source(source.model).solve(BacktrackParams(randomSeed = 0L))
-
-        assertIs<OpenTheoryResult.Sat>(result)
+        assertIs<OpenTheoryResult.Sat>(source.solveSource())
     }
 
     @Test
@@ -136,9 +126,7 @@ class SmtLibRealTest {
             """.trimIndent(),
         )
 
-        val result = BacktrackSolver.source(source.model).solve(BacktrackParams(randomSeed = 0L))
-
-        assertIs<OpenTheoryResult.Sat>(result)
+        assertIs<OpenTheoryResult.Sat>(source.solveSource())
     }
 
     @Test
@@ -159,9 +147,7 @@ class SmtLibRealTest {
             """.trimIndent(),
         )
 
-        val result = BacktrackSolver.source(source.model).solve(BacktrackParams(randomSeed = 0L))
-
-        assertIs<OpenTheoryResult.Sat>(result)
+        assertIs<OpenTheoryResult.Sat>(source.solveSource())
     }
 
     @Test
@@ -177,9 +163,7 @@ class SmtLibRealTest {
             """.trimIndent(),
         )
 
-        val result = BacktrackSolver.source(source.model).solve(BacktrackParams(randomSeed = 0L))
-
-        assertIs<OpenTheoryResult.Sat>(result)
+        assertIs<OpenTheoryResult.Sat>(source.solveSource())
     }
 
     @Test
@@ -187,9 +171,7 @@ class SmtLibRealTest {
         val coefficient = "100000000000000000000000000000000000000000000000001"
         val source = admitSmt("(declare-const x Real) (assert (= (* $coefficient x) 1))")
 
-        val result = BacktrackSolver.source(source.model).solve(BacktrackParams(randomSeed = 0L))
-
-        val point = assertIs<OpenTheoryResult.Sat>(result).assignment
+        val point = source.satisfyingAssignment()
         assertEquals(
             BigFraction.of(BIG_ONE, parseBigInt(coefficient)),
             TheoryCompletion.parseRational(point.realValue(0)),
@@ -206,9 +188,7 @@ class SmtLibRealTest {
                 "(assert (let ((wide (* $coefficient n))) (= wide x)))",
         )
 
-        val result = BacktrackSolver.source(source.model).solve(BacktrackParams(randomSeed = 0L))
-
-        val point = assertIs<OpenTheoryResult.Sat>(result).assignment
+        val point = source.satisfyingAssignment()
         assertEquals(BigFraction.of(parseBigInt(coefficient), BIG_ONE),
             TheoryCompletion.parseRational(point.realValue(source.realVarNames.getValue("x"))))
         assertEquals(1, source.model.numRealVars)
@@ -222,9 +202,7 @@ class SmtLibRealTest {
                 "(assert (or (< (* $coefficient x) 0) (> (* $coefficient x) 1)))",
         )
 
-        val result = BacktrackSolver.source(source.model).solve(BacktrackParams(randomSeed = 0L))
-
-        assertIs<OpenTheoryResult.Unsat>(result)
+        assertIs<OpenTheoryResult.Unsat>(source.solveSource())
         assertEquals(1, source.model.numRealVars)
     }
 
@@ -237,9 +215,7 @@ class SmtLibRealTest {
                 "(assert (= b (< (/ (* $numerator (to_real n)) $denominator) 1))) (assert (not b))",
         )
 
-        val result = BacktrackSolver.source(source.model).solve(BacktrackParams(randomSeed = 0L))
-
-        val point = assertIs<OpenTheoryResult.Sat>(result).assignment
+        val point = source.satisfyingAssignment()
         assertEquals("1", point.intValue(source.intVarNames.getValue("n")))
         assertEquals(false, point.boolValue(source.boolVarNames.getValue("b")))
         assertEquals(0, source.model.numRealVars)

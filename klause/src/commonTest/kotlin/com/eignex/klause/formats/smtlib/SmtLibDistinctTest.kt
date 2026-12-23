@@ -82,9 +82,7 @@ class SmtLibDistinctTest {
     fun `false real distinct should retain an exact rational collision`() {
         val source = admitSmt("(declare-const x Real) (assert (not (distinct x (/ 1 3))))")
 
-        val result = BacktrackSolver.source(source.model).solve(BacktrackParams(randomSeed = 0L))
-
-        val point = assertIs<OpenTheoryResult.Sat>(result).assignment
+        val point = source.satisfyingAssignment()
         assertEquals(BigFraction.of(BIG_ONE, bigIntOf(3)),
             TheoryCompletion.parseRational(point.realValue(source.realVarNames.getValue("x"))))
     }
@@ -94,9 +92,7 @@ class SmtLibDistinctTest {
         val source = admitSmt("(declare-const i Int) (declare-const x Real) " +
             "(assert (= i 0)) (assert (= x 1.0)) (assert (distinct i x))")
 
-        val result = BacktrackSolver.source(source.model).solve(BacktrackParams(randomSeed = 0L))
-
-        val point = assertIs<OpenTheoryResult.Sat>(result).assignment
+        val point = source.satisfyingAssignment()
         assertEquals("0", point.intValue(source.intVarNames.getValue("i")))
         assertEquals(BigFraction.ONE,
             TheoryCompletion.parseRational(point.realValue(source.realVarNames.getValue("x"))))

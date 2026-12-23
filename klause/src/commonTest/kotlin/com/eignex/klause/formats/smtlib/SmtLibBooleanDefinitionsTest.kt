@@ -1,16 +1,12 @@
 package com.eignex.klause.formats.smtlib
 
-import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.config.DEFAULT_UNBOUNDED_INT_HI
 import com.eignex.klause.config.DEFAULT_UNBOUNDED_INT_LO
 import com.eignex.klause.lowering.PolynomialSourceInterrupted
-import com.eignex.klause.solver.pipeline.OpenTheoryResult
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class SmtLibBooleanDefinitionsTest {
@@ -52,9 +48,7 @@ class SmtLibBooleanDefinitionsTest {
                     """.trimIndent(),
                 )
 
-                val result = BacktrackSolver.source(source.model).solve(BacktrackParams(randomSeed = 0L))
-
-                val point = assertIs<OpenTheoryResult.Sat>(result).assignment
+                val point = source.satisfyingAssignment()
                 assertEquals(truth, point.boolValue(source.boolVarNames.getValue("q")))
             }
         }
@@ -82,9 +76,7 @@ class SmtLibBooleanDefinitionsTest {
                     """.trimIndent(),
                 )
 
-                val result = BacktrackSolver.source(source.model).solve(BacktrackParams(randomSeed = 0L))
-
-                val point = assertIs<OpenTheoryResult.Sat>(result).assignment
+                val point = source.satisfyingAssignment()
                 assertEquals(expected, point.boolValue(source.boolVarNames.getValue("q")))
             }
         }

@@ -7,181 +7,117 @@ import kotlin.test.assertTrue
 class SmtLibIncrementalSessionTest {
     @Test
     fun `incremental session should solve QF_AUFLIRA push pop and get-value without snapshot fallback`() {
-        var fallbackCalls = 0
-        val replies = ArrayList<String>()
-        val session = SmtLibSession.forIncremental(
-            fallbackSolve = {
-                fallbackCalls++
-                error("snapshot fallback must not run for supported ground QF_AUFLIRA queries")
-            },
-            respond = replies::add,
+        val replies = nativeReplies(
+            """
+            (set-option :produce-models true)
+            (set-logic QF_AUFLIRA)
+            (declare-const a (Array Int Int))
+            (declare-const i Int)
+            (declare-const j Int)
+            (declare-fun f (Int) Int)
+            (assert (= j (+ i 1)))
+            (assert (= (select a j) 7))
+            (push 1)
+            (assert (not (= (select (store a i 99) j) 7)))
+            (check-sat)
+            (pop 1)
+            (assert (= (f (select (store a i 99) j)) 12))
+            (check-sat)
+            (get-value ((select (store a i 99) j) (f 7)))
+            """.trimIndent(),
         )
-        session.use {
-            it.execute(
-                SExprReader(
-                    """
-                    (set-option :produce-models true)
-                    (set-logic QF_AUFLIRA)
-                    (declare-const a (Array Int Int))
-                    (declare-const i Int)
-                    (declare-const j Int)
-                    (declare-fun f (Int) Int)
-                    (assert (= j (+ i 1)))
-                    (assert (= (select a j) 7))
-                    (push 1)
-                    (assert (not (= (select (store a i 99) j) 7)))
-                    (check-sat)
-                    (pop 1)
-                    (assert (= (f (select (store a i 99) j)) 12))
-                    (check-sat)
-                    (get-value ((select (store a i 99) j) (f 7)))
-                    """.trimIndent(),
-                ),
-            )
-        }
-        assertEquals(0, fallbackCalls)
+
         assertEquals(listOf("unsat", "sat", "(((select (store a i 99) j) 7) ((f 7) 12))"), replies)
     }
 
     @Test
     fun `incremental session should produce native unsat core and unsat assumptions without fallback`() {
-        var fallbackCalls = 0
-        val replies = ArrayList<String>()
-        val session = SmtLibSession.forIncremental(
-            fallbackSolve = {
-                fallbackCalls++
-                error("snapshot fallback must not run for native incremental unsat core")
-            },
-            respond = replies::add,
+        val replies = nativeReplies(
+            """
+            (set-option :produce-unsat-cores true)
+            (set-option :produce-unsat-assumptions true)
+            (set-logic QF_UFLIA)
+            (declare-const x Int)
+            (declare-const y Int)
+            (declare-fun f (Int) Int)
+            (assert (! (= x 3) :named fix_x))
+            (assert (! (= y 9) :named fix_y))
+            (assert (! (distinct (f x) (f 3)) :named bad_unused_later))
+            (push 1)
+            (pop 1)
+            (reset-assertions)
+            (declare-const x Int)
+            (declare-const y Int)
+            (assert (! (>= x 10) :named x_ge_10))
+            (assert (! (= y 5) :named y_eq_5))
+            (check-sat-assuming ((>= y 0) (<= x 4)))
+            (get-unsat-core)
+            (get-unsat-assumptions)
+            """.trimIndent(),
         )
-        session.use {
-            it.execute(
-                SExprReader(
-                    """
-                    (set-option :produce-unsat-cores true)
-                    (set-option :produce-unsat-assumptions true)
-                    (set-logic QF_UFLIA)
-                    (declare-const x Int)
-                    (declare-const y Int)
-                    (declare-fun f (Int) Int)
-                    (assert (! (= x 3) :named fix_x))
-                    (assert (! (= y 9) :named fix_y))
-                    (assert (! (distinct (f x) (f 3)) :named bad_unused_later))
-                    (push 1)
-                    (pop 1)
-                    (reset-assertions)
-                    (declare-const x Int)
-                    (declare-const y Int)
-                    (assert (! (>= x 10) :named x_ge_10))
-                    (assert (! (= y 5) :named y_eq_5))
-                    (check-sat-assuming ((>= y 0) (<= x 4)))
-                    (get-unsat-core)
-                    (get-unsat-assumptions)
-                    """.trimIndent(),
-                ),
-            )
-        }
-        assertEquals(0, fallbackCalls)
+
         assertEquals(listOf("unsat", "(x_ge_10)", "((<= x 4))"), replies)
     }
 
     @Test
     fun `incremental session should preserve extensional array distinctness in get-model and get-value`() {
-        var fallbackCalls = 0
-        val replies = ArrayList<String>()
-        val session = SmtLibSession.forIncremental(
-            fallbackSolve = {
-                fallbackCalls++
-                error("snapshot fallback must not run for QF_AX")
-            },
-            respond = replies::add,
+        val replies = nativeReplies(
+            """
+            (set-option :produce-models true)
+            (set-logic QF_AX)
+            (declare-const a (Array Int Int))
+            (declare-const b (Array Int Int))
+            (assert (distinct a b))
+            (check-sat)
+            (get-value ((distinct a b)))
+            """.trimIndent(),
         )
-        session.use {
-            it.execute(
-                SExprReader(
-                    """
-                    (set-option :produce-models true)
-                    (set-logic QF_AX)
-                    (declare-const a (Array Int Int))
-                    (declare-const b (Array Int Int))
-                    (assert (distinct a b))
-                    (check-sat)
-                    (get-value ((distinct a b)))
-                    """.trimIndent(),
-                ),
-            )
-        }
-        assertEquals(0, fallbackCalls)
+
         assertEquals(listOf("sat", "(((distinct a b) true))"), replies)
     }
 
     @Test
     fun `incremental session should fall back in unsupported scope and resume incremental mode after pop`() {
-        var fallbackCalls = 0
-        val replies = ArrayList<String>()
-        val session = SmtLibSession.forIncremental(
-            fallbackSolve = {
-                fallbackCalls++
-                SmtSessionResult("sat")
-            },
-            respond = replies::add,
+        val (fallbackCalls, replies) = repliesWithSatFallback(
+            """
+            (declare-const x Int)
+            (assert (>= x 2))
+            (push 1)
+            (assert (= (* x x) 4))
+            (check-sat)
+            (pop 1)
+            (push 1)
+            (assert (<= x 1))
+            (check-sat)
+            (pop 1)
+            (check-sat)
+            """.trimIndent(),
         )
-        session.use {
-            it.execute(
-                SExprReader(
-                    """
-                    (declare-const x Int)
-                    (assert (>= x 2))
-                    (push 1)
-                    (assert (= (* x x) 4))
-                    (check-sat)
-                    (pop 1)
-                    (push 1)
-                    (assert (<= x 1))
-                    (check-sat)
-                    (pop 1)
-                    (check-sat)
-                    """.trimIndent(),
-                ),
-            )
-        }
+
         assertEquals(1, fallbackCalls)
         assertEquals(listOf("sat", "unsat", "sat"), replies)
     }
 
     @Test
     fun `incremental session should evaluate define-fun and get-assignment under uninterpreted sorts`() {
-        var fallbackCalls = 0
-        val replies = ArrayList<String>()
-        val session = SmtLibSession.forIncremental(
-            fallbackSolve = {
-                fallbackCalls++
-                error("snapshot fallback must not run for QF_UF")
-            },
-            respond = replies::add,
+        val replies = nativeReplies(
+            """
+            (set-option :produce-models true)
+            (set-option :produce-assignments true)
+            (set-logic QF_UF)
+            (declare-sort U 0)
+            (declare-const a U)
+            (declare-const b U)
+            (declare-fun g (U) U)
+            (define-fun same ((u U) (v U)) Bool (= u v))
+            (assert (! (same a b) :named eq_ab))
+            (assert (same (g a) (g b)))
+            (check-sat)
+            (get-assignment)
+            (get-value ((= (g a) (g b))))
+            """.trimIndent(),
         )
-        session.use {
-            it.execute(
-                SExprReader(
-                    """
-                    (set-option :produce-models true)
-                    (set-option :produce-assignments true)
-                    (set-logic QF_UF)
-                    (declare-sort U 0)
-                    (declare-const a U)
-                    (declare-const b U)
-                    (declare-fun g (U) U)
-                    (define-fun same ((u U) (v U)) Bool (= u v))
-                    (assert (! (same a b) :named eq_ab))
-                    (assert (same (g a) (g b)))
-                    (check-sat)
-                    (get-assignment)
-                    (get-value ((= (g a) (g b))))
-                    """.trimIndent(),
-                ),
-            )
-        }
-        assertEquals(0, fallbackCalls)
+
         assertEquals("sat", replies[0])
         assertEquals("((eq_ab true))", replies[1])
         assertTrue(replies[2].contains("true"))
@@ -189,57 +125,44 @@ class SmtLibIncrementalSessionTest {
 
     @Test
     fun `incremental session should solve QF_AUFDTLIRA datatypes match testers and push pop without fallback`() {
-        var fallbackCalls = 0
-        val replies = ArrayList<String>()
-        val session = SmtLibSession.forIncremental(
-            fallbackSolve = {
-                fallbackCalls++
-                error("snapshot fallback must not run for live incremental algebraic datatypes")
-            },
-            respond = replies::add,
+        val replies = nativeReplies(
+            """
+            (set-option :produce-models true)
+            (set-option :produce-unsat-cores true)
+            (set-logic QF_AUFDTLIRA)
+            (declare-datatype Option (par (T) ((none) (some (val T)))))
+            (declare-const o (Option Int))
+            (declare-const x Int)
+            (assert (! ((_ is some) o) :named is_some))
+            (assert (! (= (match o ((none 0) ((some v) (+ v 1)))) 10) :named match_eq))
+            (assert (= x (val o)))
+            (check-sat)
+            (get-value (x o))
+            (push 1)
+            (assert (! (distinct x 9) :named bad_x))
+            (check-sat)
+            (get-unsat-core)
+            (pop 1)
+            (push 1)
+            (declare-datatype Color ((red) (green)))
+            (declare-const c1 Color)
+            (declare-const c2 Color)
+            (declare-const c3 Color)
+            (assert (distinct c1 c2 c3))
+            (check-sat)
+            (pop 1)
+            (push 1)
+            (declare-datatype Color ((red) (green) (blue)))
+            (declare-const c1 Color)
+            (declare-const c2 Color)
+            (declare-const c3 Color)
+            (assert (distinct c1 c2 c3))
+            (check-sat)
+            (pop 1)
+            (check-sat)
+            """.trimIndent(),
         )
-        session.use {
-            it.execute(
-                SExprReader(
-                    """
-                    (set-option :produce-models true)
-                    (set-option :produce-unsat-cores true)
-                    (set-logic QF_AUFDTLIRA)
-                    (declare-datatype Option (par (T) ((none) (some (val T)))))
-                    (declare-const o (Option Int))
-                    (declare-const x Int)
-                    (assert (! ((_ is some) o) :named is_some))
-                    (assert (! (= (match o ((none 0) ((some v) (+ v 1)))) 10) :named match_eq))
-                    (assert (= x (val o)))
-                    (check-sat)
-                    (get-value (x o))
-                    (push 1)
-                    (assert (! (distinct x 9) :named bad_x))
-                    (check-sat)
-                    (get-unsat-core)
-                    (pop 1)
-                    (push 1)
-                    (declare-datatype Color ((red) (green)))
-                    (declare-const c1 Color)
-                    (declare-const c2 Color)
-                    (declare-const c3 Color)
-                    (assert (distinct c1 c2 c3))
-                    (check-sat)
-                    (pop 1)
-                    (push 1)
-                    (declare-datatype Color ((red) (green) (blue)))
-                    (declare-const c1 Color)
-                    (declare-const c2 Color)
-                    (declare-const c3 Color)
-                    (assert (distinct c1 c2 c3))
-                    (check-sat)
-                    (pop 1)
-                    (check-sat)
-                    """.trimIndent(),
-                ),
-            )
-        }
-        assertEquals(0, fallbackCalls)
+
         assertEquals("sat", replies[0])
         assertEquals("((x 9) (o ((as some (Option Int)) 9)))", replies[1])
         assertEquals("unsat", replies[2])
@@ -251,76 +174,51 @@ class SmtLibIncrementalSessionTest {
 
     @Test
     fun `incremental session should fall back for bitvector datatypes in pushed scope and resume after pop`() {
-        var fallbackCalls = 0
-        val replies = ArrayList<String>()
-        val session = SmtLibSession.forIncremental(
-            fallbackSolve = {
-                fallbackCalls++
-                SmtSessionResult("sat")
-            },
-            respond = replies::add,
+        val (fallbackCalls, replies) = repliesWithSatFallback(
+            """
+            (declare-const x Int)
+            (assert (>= x 5))
+            (push 1)
+            (declare-datatype Packet ((packet (bits (_ BitVec 2)))))
+            (declare-const p Packet)
+            (assert (= (bits p) #b10))
+            (check-sat)
+            (pop 1)
+            (push 1)
+            (assert (<= x 3))
+            (check-sat)
+            (pop 1)
+            (check-sat)
+            """.trimIndent(),
         )
-        session.use {
-            it.execute(
-                SExprReader(
-                    """
-                    (declare-const x Int)
-                    (assert (>= x 5))
-                    (push 1)
-                    (declare-datatype Packet ((packet (bits (_ BitVec 2)))))
-                    (declare-const p Packet)
-                    (assert (= (bits p) #b10))
-                    (check-sat)
-                    (pop 1)
-                    (push 1)
-                    (assert (<= x 3))
-                    (check-sat)
-                    (pop 1)
-                    (check-sat)
-                    """.trimIndent(),
-                ),
-            )
-        }
+
         assertEquals(1, fallbackCalls)
         assertEquals(listOf("sat", "unsat", "sat"), replies)
     }
 
     @Test
     fun `incremental session should preserve wrong constructor selectors and recursive acyclicity`() {
-        var fallbackCalls = 0
-        val replies = ArrayList<String>()
-        val session = SmtLibSession.forIncremental(
-            fallbackSolve = {
-                fallbackCalls++
-                error("snapshot fallback must not run for recursive datatypes")
-            },
-            respond = replies::add,
+        val replies = nativeReplies(
+            """
+            (set-option :produce-models true)
+            (set-logic QF_DT)
+            (declare-datatype Nat ((zero) (succ (pred Nat))))
+            (declare-const a Nat)
+            (declare-const b Nat)
+            (assert (= (pred zero) (succ zero)))
+            (assert (distinct a zero))
+            (assert (distinct b zero))
+            (assert (distinct a b))
+            (check-sat)
+            (get-value ((pred zero) (distinct a b)))
+            (push 1)
+            (assert (= a (succ (succ a))))
+            (check-sat)
+            (pop 1)
+            (check-sat)
+            """.trimIndent(),
         )
-        session.use {
-            it.execute(
-                SExprReader(
-                    """
-                    (set-option :produce-models true)
-                    (set-logic QF_DT)
-                    (declare-datatype Nat ((zero) (succ (pred Nat))))
-                    (declare-const a Nat)
-                    (declare-const b Nat)
-                    (assert (= (pred zero) (succ zero)))
-                    (assert (distinct a zero))
-                    (assert (distinct b zero))
-                    (assert (distinct a b))
-                    (check-sat)
-                    (get-value ((pred zero) (distinct a b)))
-                    (push 1)
-                    (assert (= a (succ (succ a))))
-                    (check-sat)
-                    (pop 1)
-                    (check-sat)
-                    """.trimIndent(),
-                ),
-            )
-        }
-        assertEquals(0, fallbackCalls)
+
         assertEquals("sat", replies[0])
         assertEquals("(((pred zero) (succ zero)) ((distinct a b) true))", replies[1])
         assertEquals("unsat", replies[2])
@@ -329,103 +227,88 @@ class SmtLibIncrementalSessionTest {
 
     @Test
     fun `incremental session should ignore popped datatype selectors on subsequent checkSat`() {
-        var fallbackCalls = 0
-        val replies = ArrayList<String>()
-        val session = SmtLibSession.forIncremental(
-            fallbackSolve = {
-                fallbackCalls++
-                error("snapshot fallback must not run for popped local datatype")
-            },
-            respond = replies::add,
+        val replies = nativeReplies(
+            """
+            (set-option :produce-models true)
+            (push 1)
+            (declare-datatype Box ((box (field Int))))
+            (declare-const x Box)
+            (assert (= (field x) 1))
+            (check-sat)
+            (get-value ((field x)))
+            (pop 1)
+            (declare-const y Int)
+            (assert (= y 2))
+            (check-sat)
+            (get-value (y))
+            """.trimIndent(),
         )
-        session.use {
-            it.execute(
-                SExprReader(
-                    """
-                    (set-option :produce-models true)
-                    (push 1)
-                    (declare-datatype Box ((box (field Int))))
-                    (declare-const x Box)
-                    (assert (= (field x) 1))
-                    (check-sat)
-                    (get-value ((field x)))
-                    (pop 1)
-                    (declare-const y Int)
-                    (assert (= y 2))
-                    (check-sat)
-                    (get-value (y))
-                    """.trimIndent(),
-                ),
-            )
-        }
-        assertEquals(0, fallbackCalls)
+
         assertEquals(listOf("sat", "(((field x) 1))", "sat", "((y 2))"), replies)
     }
 
     @Test
     fun `incremental session should decline non-uniform polymorphic recursion cleanly to fallback`() {
-        var fallbackCalls = 0
-        val replies = ArrayList<String>()
-        val session = SmtLibSession.forIncremental(
-            fallbackSolve = {
-                fallbackCalls++
-                SmtSessionResult("sat")
-            },
-            respond = replies::add,
+        val (fallbackCalls, replies) = repliesWithSatFallback(
+            """
+            (declare-datatype D (par (T) ((nil) (cons (tail (D (Array T T)))))))
+            (push 1)
+            (declare-const x (D Bool))
+            (assert (= x (as nil (D Bool))))
+            (check-sat)
+            (pop 1)
+            (declare-const k Int)
+            (assert (= k 7))
+            (check-sat)
+            """.trimIndent(),
         )
-        session.use {
-            it.execute(
-                SExprReader(
-                    """
-                    (declare-datatype D (par (T) ((nil) (cons (tail (D (Array T T)))))))
-                    (push 1)
-                    (declare-const x (D Bool))
-                    (assert (= x (as nil (D Bool))))
-                    (check-sat)
-                    (pop 1)
-                    (declare-const k Int)
-                    (assert (= k 7))
-                    (check-sat)
-                    """.trimIndent(),
-                ),
-            )
-        }
+
         assertEquals(1, fallbackCalls)
         assertEquals(listOf("sat", "sat"), replies)
     }
 
     @Test
     fun `incremental session should decline mutual non-uniform polymorphic recursion cleanly to fallback`() {
-        var fallbackCalls = 0
-        val replies = ArrayList<String>()
-        val session = SmtLibSession.forIncremental(
-            fallbackSolve = {
-                fallbackCalls++
-                SmtSessionResult("sat")
-            },
-            respond = replies::add,
+        val (fallbackCalls, replies) = repliesWithSatFallback(
+            """
+            (declare-datatypes ((A 1) (B 1)) (
+                (par (T) ((a0) (a1 (b (B (Array T T))))))
+                (par (T) ((b0) (b1 (a (A T)))))
+            ))
+            (push 1)
+            (declare-const r (A Int))
+            (assert (= r (as a0 (A Int))))
+            (check-sat)
+            (pop 1)
+            (declare-const k Int)
+            (assert (= k 3))
+            (check-sat)
+            """.trimIndent(),
         )
-        session.use {
-            it.execute(
-                SExprReader(
-                    """
-                    (declare-datatypes ((A 1) (B 1)) (
-                        (par (T) ((a0) (a1 (b (B (Array T T))))))
-                        (par (T) ((b0) (b1 (a (A T)))))
-                    ))
-                    (push 1)
-                    (declare-const r (A Int))
-                    (assert (= r (as a0 (A Int))))
-                    (check-sat)
-                    (pop 1)
-                    (declare-const k Int)
-                    (assert (= k 3))
-                    (check-sat)
-                    """.trimIndent(),
-                ),
-            )
-        }
+
         assertEquals(1, fallbackCalls)
         assertEquals(listOf("sat", "sat"), replies)
+    }
+
+    private fun nativeReplies(script: String): List<String> {
+        val (fallbackCalls, replies) = runSession(script) { error("snapshot fallback must not run for this script") }
+        assertEquals(0, fallbackCalls)
+        return replies
+    }
+
+    private fun repliesWithSatFallback(script: String): Pair<Int, List<String>> =
+        runSession(script) { SmtSessionResult("sat") }
+
+    private fun runSession(script: String, fallback: () -> SmtSessionResult): Pair<Int, List<String>> {
+        var fallbackCalls = 0
+        val replies = ArrayList<String>()
+        SmtLibSession.forIncremental(
+            fallbackSolve = {
+                fallbackCalls++
+                fallback()
+            },
+            respond = replies::add,
+        ).use { it.execute(SExprReader(script)) }
+        return fallbackCalls to replies
     }
 }

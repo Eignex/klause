@@ -317,9 +317,7 @@ class SmtLibConditionalEqualityTest {
             (assert (distinct (and b c) false))
             """.trimIndent(),
         )
-        val result = BacktrackSolver.source(parsed.model).solve(BacktrackParams(randomSeed = 0L))
-
-        assertIs<OpenTheoryResult.Unsat>(result)
+        assertIs<OpenTheoryResult.Unsat>(parsed.solveSource())
     }
 
     @Test
@@ -520,9 +518,7 @@ class SmtLibConditionalEqualityTest {
             (assert (or (= (ite b (+ x 9223372036854775807) 0) (- 9223372036854775808)) false))
             """.trimIndent(),
         )
-        val result = BacktrackSolver.source(parsed.model).solve(BacktrackParams(randomSeed = 0L))
-
-        val assignment = assertIs<OpenTheoryResult.Sat>(result).assignment
+        val assignment = parsed.satisfyingAssignment()
         assertEquals(true, assignment.boolValue(parsed.boolVarNames.getValue("b")))
         assertEquals("-18446744073709551615", assignment.intValue(parsed.intVarNames.getValue("x")))
     }

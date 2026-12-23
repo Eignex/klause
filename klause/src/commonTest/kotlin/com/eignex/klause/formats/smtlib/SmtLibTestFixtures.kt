@@ -1,14 +1,19 @@
 package com.eignex.klause.formats.smtlib
 
+import com.eignex.klause.backtrack.BacktrackParams
+import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.config.DEFAULT_UNBOUNDED_INT_HI
 import com.eignex.klause.config.DEFAULT_UNBOUNDED_INT_LO
 import com.eignex.klause.config.KlauseConfig
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.solver.pipeline.DeferredSourceOutcome
+import com.eignex.klause.solver.pipeline.OpenTheoryAssignment
+import com.eignex.klause.solver.pipeline.OpenTheoryResult
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.io.CharSource
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.test.assertIs
 
 internal fun SmtLibDocument.admit(
     settings: ProblemSettings = KlauseConfig.current.problemSettings(),
@@ -51,3 +56,9 @@ internal fun admitSmt(
     semanticOverrides: SemanticOverrides = SemanticOverrides(),
 ): SmtLibProblem = SmtLib.parse(openSource, unboundedIntLo, unboundedIntHi, semanticOverrides)
     .admit(settings, cancellation)
+
+internal fun SmtLibProblem.solveSource(): OpenTheoryResult =
+    BacktrackSolver.source(model).solve(BacktrackParams(randomSeed = 0L))
+
+internal fun SmtLibProblem.satisfyingAssignment(message: String? = null): OpenTheoryAssignment =
+    assertIs<OpenTheoryResult.Sat>(solveSource(), message).assignment
