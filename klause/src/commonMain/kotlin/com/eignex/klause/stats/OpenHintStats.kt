@@ -150,14 +150,6 @@ internal class OpenHintUsageSink {
     private var componentSelections = 0L
     private var primitiveSelections = 0L
     private var gateSelections = 0L
-    private var clauseIndexesAdmitted = 0L
-    private var clauseIndexesDeclined = 0L
-    private var clauseConsultations = 0L
-    private var clauseSelections = 0L
-    private var clauseDeclines = 0L
-    private var earlyPointUnavailable = 0L
-    private var forwardUncovered = 0L
-    private var primitiveProviderNone = 0L
 
     fun index(outcome: HintIndexOutcome) {
         val before = indexes[outcome.ordinal]
@@ -179,29 +171,6 @@ internal class OpenHintUsageSink {
         if (gate) gateSelections += minOf(1L, Long.MAX_VALUE - gateSelections)
     }
 
-    fun clauseIndex(admitted: Boolean) {
-        if (admitted) clauseIndexesAdmitted += minOf(1L, Long.MAX_VALUE - clauseIndexesAdmitted)
-        else clauseIndexesDeclined += minOf(1L, Long.MAX_VALUE - clauseIndexesDeclined)
-    }
-    fun clauseConsulted() {
-        clauseConsultations += minOf(1L, Long.MAX_VALUE - clauseConsultations)
-    }
-    fun clauseSelected() {
-        clauseSelections += minOf(1L, Long.MAX_VALUE - clauseSelections)
-    }
-    fun clauseDeclined() {
-        clauseDeclines += minOf(1L, Long.MAX_VALUE - clauseDeclines)
-    }
-    fun pointUnavailable() {
-        earlyPointUnavailable += minOf(1L, Long.MAX_VALUE - earlyPointUnavailable)
-    }
-    fun variableUncovered() {
-        forwardUncovered += minOf(1L, Long.MAX_VALUE - forwardUncovered)
-    }
-    fun primitiveUnavailable() {
-        primitiveProviderNone += minOf(1L, Long.MAX_VALUE - primitiveProviderNone)
-    }
-
     fun snapshot(): OpenHintUsageStats = OpenHintUsageStats(
         noProvider = indexes[HintIndexOutcome.NO_PROVIDER.ordinal],
         indexesAdmitted = indexes[HintIndexOutcome.ADMITTED.ordinal],
@@ -217,14 +186,6 @@ internal class OpenHintUsageSink {
         componentSelections = componentSelections,
         primitiveSelections = primitiveSelections,
         gateSelections = gateSelections,
-        clauseIndexesAdmitted = clauseIndexesAdmitted,
-        clauseIndexesDeclined = clauseIndexesDeclined,
-        clauseConsultations = clauseConsultations,
-        clauseSelections = clauseSelections,
-        clauseDeclines = clauseDeclines,
-        earlyPointUnavailable = earlyPointUnavailable,
-        forwardUncovered = forwardUncovered,
-        primitiveProviderNone = primitiveProviderNone,
     )
 }
 
