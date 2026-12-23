@@ -4,6 +4,7 @@ import com.eignex.klause.bench.source.CommittedCorpusIndexes
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
+import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -119,6 +120,36 @@ class SuitesTest {
                         "missing '${layout.member(member.problem)}' in '${layout.collection.id}' for set '$setName'",
                     )
                 }
+            }
+        }
+    }
+
+    @Test
+    fun `floating point smoke set resolves against smtlib-core and full SMT-LIB 2025 suites are indexed`() {
+        val fpEntries = ProblemSets.load(listOf("smt-fp-v1"))
+        assertEquals(8, fpEntries.size)
+        for (entry in fpEntries) {
+            val suite = Catalog.suite(entry.suite)
+            assertTrue(suite.problems.any { it.name == entry.problem }, "missing ${entry.suite}/${entry.problem}")
+        }
+        val allSmt = ExternalCollections.smtlibGround + ExternalCollections.smtlibQuantified
+        assertEquals(83, allSmt.size)
+        val sampled = setOf("QF_FP", "QF_SLIA", "AUFLIA")
+        for ((logic, collection) in allSmt) {
+            val id = "smtlib-${logic.lowercase().replace("_", "")}"
+            val suite = assertNotNull(byId[id], "missing suite '$id'")
+            assertNotNull(suite.sourceLayout, "suite '$id' has no sourceLayout")
+            assertEquals(1, suite.defaultPerFamily)
+            assertTrue(
+                File("corpus-index/${collection.id}.tsv.gz").isFile,
+                "missing committed index file for '${collection.id}'",
+            )
+            if (logic in sampled) {
+                val index = assertNotNull(
+                    CommittedCorpusIndexes.load(collection.id),
+                    "missing committed index for '${collection.id}'",
+                )
+                assertTrue(index.files.isNotEmpty(), "empty committed index for '${collection.id}'")
             }
         }
     }

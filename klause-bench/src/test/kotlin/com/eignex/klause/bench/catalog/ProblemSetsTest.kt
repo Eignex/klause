@@ -159,6 +159,6 @@ class ProblemSetsTest {
         assertTrue(v6.containsAll(v5))
         assertEquals(fp, added)
         assertEquals(8, added.size)
-        assertEquals(setOf("smoke-smtlib"), added.map { it.suite }.toSet())
+        assertEquals(setOf("smtlib-core"), added.map { it.suite }.toSet())
     }
 }

@@ -124,7 +124,7 @@ internal object InstanceClassifier {
         Format.DIMACS -> InstanceFeatures("dimacs", "sat", 0, 0, boolHeavy = true, themes = setOf("sat"))
         Format.WCNF -> InstanceFeatures("wcnf", "sat", 0, 0, boolHeavy = true, themes = setOf("maxsat"))
         Format.OPB -> InstanceFeatures("opb", "pseudo-boolean", 0, 0, boolHeavy = true, themes = setOf("pb"))
-        Format.SMTLIB -> if (collection.startsWith("smtlib-qf_")) {
+        Format.SMTLIB -> if (collection.startsWith("smtlib-")) {
             val logic = collection.removePrefix("smtlib-").uppercase()
             val themes = smtThemes(logic)
             if (themes.isNotEmpty()) {
@@ -211,16 +211,21 @@ internal object InstanceClassifier {
     }
 
     fun smtThemes(logic: String): Set<String> = buildSet {
-        if (!logic.startsWith("QF_")) return@buildSet
+        if (logic.isEmpty() || logic == "ALL" || logic == "QF_ALL") return@buildSet
+        val quantified = !logic.startsWith("QF_")
         val theory = logic.removePrefix("QF_")
+        if (!theory.all { it in 'A'..'Z' }) return@buildSet
         if (listOf("LIA", "IDL", "LIRA", "NIA", "NIRA", "EIA").any(theory::endsWith)) add("open-int")
         if (listOf("LRA", "RDL", "LIRA").any(theory::endsWith)) add("linear-real")
         if (listOf("NIA", "NIRA", "EIA").any(theory::endsWith)) add("nonlinear-int")
         if (listOf("NRA", "NIRA").any(theory::endsWith)) add("nonlinear-real")
-        if (theory.startsWith("A") && theory != "ALL") add("arrays")
+        if (theory.startsWith("A")) add("arrays")
         if ("BV" in theory) add("bitvectors")
         if ("DT" in theory) add("datatypes")
+        if ("FP" in theory) add("floating-point")
+        if (theory == "S" || theory == "SLIA" || theory == "SNIA") add("strings")
         if ("UF" in theory) add("free-functions")
+        if (quantified && isNotEmpty()) add("quantifiers")
     }
 
     // Fallback for scripts declaring `(set-logic ALL)` or omitting `(set-logic …)`.

@@ -262,11 +262,11 @@ smtlib-qfufdtnia/20230314-Jaroslav-Bendik-Certora/65782_cd31513fdcd15701933b_6_Q
 smtlib-qfufdtnia/20230314-Jaroslav-Bendik-Certora/72658_63104dadde9c6026353f_70_QF_UFDTNIA
 
 # floating-point
-smoke-smtlib/fp-rounding-sat
-smoke-smtlib/fp-arithmetic-sat
-smoke-smtlib/fp-nan-unsat
-smoke-smtlib/fp-real-interval-sat
-smoke-smtlib/fp-real-interval-unsat
-smoke-smtlib/fp-bv-congruence-unsat
-smoke-smtlib/fp-array-dt-uf-sat
-smoke-smtlib/fp-subnormal-div-sat
+smtlib-core/fp-rounding-sat
+smtlib-core/fp-arithmetic-sat
+smtlib-core/fp-nan-unsat
+smtlib-core/fp-real-interval-sat
+smtlib-core/fp-real-interval-unsat
+smtlib-core/fp-bv-congruence-unsat
+smtlib-core/fp-array-dt-uf-sat
+smtlib-core/fp-subnormal-div-sat
