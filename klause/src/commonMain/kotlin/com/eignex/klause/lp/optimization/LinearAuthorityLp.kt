@@ -1,11 +1,11 @@
 package com.eignex.klause.lp.optimization
 
-import com.eignex.klause.bnb.BnbProbeResult
 import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.SparseSourceLp
 import com.eignex.klause.lp.SparseSourceLpPolicy
 import com.eignex.klause.lp.SparseSourceLpRowPolicy
 import com.eignex.klause.lp.admittedSourcePoint
+import com.eignex.klause.lp.engine.BnbProbeResult
 import com.eignex.klause.lp.engine.CertifiedLpResult
 import com.eignex.klause.lp.engine.ExactLpBounds
 import com.eignex.klause.lp.engine.ExactLpColumn

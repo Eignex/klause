@@ -1,19 +1,17 @@
 package com.eignex.klause.lp.optimization
 
-import com.eignex.klause.bnb.BnbProbeResult
-import com.eignex.klause.bnb.BnbProbeSide
 import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.SourceLpSparseAdmission
 import com.eignex.klause.lp.SparseSourceLp
 import com.eignex.klause.lp.SparseSourceLpDecline
 import com.eignex.klause.lp.SparseSourceLpPolicy
 import com.eignex.klause.lp.SparseSourceLpRowPolicy
+import com.eignex.klause.lp.engine.BnbProbeResult
 import com.eignex.klause.lp.engine.ExactLpBounds
 import com.eignex.klause.lp.engine.ExactLpColumn
 import com.eignex.klause.lp.engine.ExactLpModel
 import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.ExactLpObjective
-import com.eignex.klause.lp.engine.ExactLpSide
 import com.eignex.klause.lp.engine.LpBoundAssertion
 import com.eignex.klause.lp.engine.LpBoundBatchResult
 import com.eignex.klause.lp.engine.LpCertificationGrant
@@ -27,6 +25,7 @@ import com.eignex.klause.lp.engine.LpProbeSource
 import com.eignex.klause.lp.engine.LpRootGuidance
 import com.eignex.klause.lp.engine.LpScopedSolver
 import com.eignex.klause.lp.engine.advanceRootGuidance
+import com.eignex.klause.lp.engine.probeColumn
 import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.solver.evidence.SourceScope
 import com.eignex.klause.util.ExecutionControl
@@ -315,47 +314,19 @@ internal class LinearAuthoritySession(
         val reservation = admission ?: return null
         return budget.resumeSparse(reservation, cancellation) { _, active ->
             currentToken = active
-            val savedDepth = current.state.depth
-            fun probeSide(upper: Boolean, endpoint: Long): BnbProbeSide? {
-                if (!current.push(active)) return null
-                return try {
-                    val ok = current.assertBound(
-                        column = column,
-                        upper = upper,
-                        side = ExactLpSide(ExactLpNumber.of(endpoint)),
-                        witness = 0L,
-                        token = active,
-                    )
-                    if (!ok) return null
-                    if (current.state.conflict != null) {
-                        return BnbProbeSide(objective = null, infeasible = true, iterations = 0)
-                    }
-                    val available = budget.funding?.availableWork ?: 0L
-                    if (budget.funding != null && available <= 0L) return null
-                    val allowance = com.eignex.klause.lp.engine.LpFloatAllowance(
-                        work = available,
-                        iterations = iterationLimit,
-                    )
-                    val attempt = current.solveRefinementFloat(basis, active, allowance)
-                    budget.observe(floatWork = current.lastMetrics.workOps)
-                    val iters = current.lastMetrics.pivots
-                    when (current.lastFloatTermination) {
-                        LpFloatTermination.INFEASIBLE_CANDIDATE ->
-                            BnbProbeSide(objective = null, infeasible = true, iterations = iters)
-                        LpFloatTermination.OPTIMAL_CANDIDATE,
-                        LpFloatTermination.PIVOTS,
-                        LpFloatTermination.WORK,
-                        -> BnbProbeSide(attempt?.second?.objective?.takeIf { it.isFinite() }, false, iters)
-                        else -> BnbProbeSide(null, false, iters)
-                    }
-                } finally {
-                    current.pop(savedDepth, ExecutionControl.Never)
-                }
-            }
-            val down = probeSide(upper = true, split) ?: return@resumeSparse null
-            if (active()) return@resumeSparse null
-            val up = probeSide(upper = false, split + 1L) ?: return@resumeSparse null
-            BnbProbeResult(down, up)
+            current.probeColumn(
+                column,
+                split,
+                iterationLimit,
+                active,
+                nextWitness = { 0L },
+                warmBasis = { basis },
+                workAllowance = {
+                    val funding = budget.funding
+                    if (funding == null) 0L else funding.availableWork.takeIf { it > 0L }
+                },
+                onSolved = { metrics -> budget.observe(floatWork = metrics.workOps) },
+            )
         }
     }
 

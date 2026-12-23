@@ -1,6 +1,7 @@
 package com.eignex.klause.bnb
 
 import com.eignex.klause.lp.engine.Basis
+import com.eignex.klause.lp.engine.BnbProbeResult
 import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.ExactLpSide
 import com.eignex.klause.lp.engine.FloatLpRecession
@@ -11,11 +12,11 @@ import com.eignex.klause.lp.engine.LpFloatAllowance
 import com.eignex.klause.lp.engine.LpFloatTermination
 import com.eignex.klause.lp.engine.LpScopedRow
 import com.eignex.klause.lp.engine.LpScopedSolver
-import com.eignex.klause.lp.engine.validFor
+import com.eignex.klause.lp.engine.adaptedTo
+import com.eignex.klause.lp.engine.probeColumn
 import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.stats.LpStatsSink
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.saturatedAdd
 
 // Manages LCA-based synchronization of an `LpScopedSolver` with `BnbNode`s (applying Boolean, integer,
@@ -155,7 +156,7 @@ internal class BnbNodeLpDriver(
         val effectiveWarm = if (directPlunge) {
             null
         } else {
-            adaptBasis(warm)
+            warm?.adaptedTo(solver.state.model)
         }
         val attempt = if (effectiveWarm != null && allowance != null) {
             solver.solveRefinementFloat(effectiveWarm, stop, allowance)
@@ -211,100 +212,23 @@ internal class BnbNodeLpDriver(
         checkRefutation: Boolean = false,
     ): BnbProbeResult? {
         if (iterationLimit <= 0 || stop()) return null
-        val savedDepth = solver.state.depth
         return try {
-            val down =
-                probeSide(
-                    column,
-                    upper = true,
-                    floorValue,
-                    parentBasis,
-                    iterationLimit,
-                    workLimit,
-                    savedDepth,
-                    checkRefutation,
-                    stop,
-                ) ?: return null
-            if (stop()) return null
-            val up = probeSide(
+            solver.probeColumn(
                 column,
-                upper = false,
-                floorValue + 1L,
-                parentBasis,
+                floorValue,
                 iterationLimit,
-                workLimit,
-                savedDepth,
-                checkRefutation,
                 stop,
-            ) ?: return null
-            BnbProbeResult(down, up)
+                nextWitness = { witnessSeq++ },
+                warmBasis = { model -> parentBasis?.adaptedTo(model) },
+                workAllowance = { workLimit },
+                checkRefutation = checkRefutation,
+                onSolved = { metrics ->
+                    probeLpWork = saturatedAdd(probeLpWork, saturatedAdd(metrics.workOps, metrics.preparationOps))
+                },
+            )
         } finally {
             // Probing moved the live basis off the parent optimum; force warm-start on next node solve.
             lastSolvedNode = null
-        }
-    }
-
-    @Suppress("LongParameterList")
-    private fun probeSide(
-        column: Int,
-        upper: Boolean,
-        endpoint: Long,
-        parentBasis: Basis?,
-        iterationLimit: Int,
-        workLimit: Long,
-        savedDepth: Int,
-        checkRefutation: Boolean,
-        stop: ExecutionControl,
-    ): BnbProbeSide? {
-        if (!solver.push(stop)) return null
-        return try {
-            val origin = solver.state.model.column(column).origin.value
-            val shifted = if (origin.isZero) {
-                ExactLpNumber.of(endpoint)
-            } else {
-                ExactLpNumber.of(BigFraction.ofLong(endpoint) - origin)
-            }
-            val ok = solver.assertBound(
-                column = column,
-                upper = upper,
-                side = ExactLpSide(shifted),
-                witness = witnessSeq++,
-                token = stop,
-            )
-            if (!ok) return null
-            if (solver.state.conflict != null) {
-                return BnbProbeSide(objective = null, infeasible = true, iterations = 0)
-            }
-            val warm = adaptBasis(parentBasis)
-            val allowance = LpFloatAllowance(work = workLimit, iterations = iterationLimit)
-            val attempt = if (warm != null) {
-                solver.solveRefinementFloat(warm, stop, allowance)
-            } else {
-                solver.solveFloat(warm = null, token = stop, allowance = allowance)
-            }
-            val metrics = solver.lastMetrics
-            probeLpWork = saturatedAdd(probeLpWork, saturatedAdd(metrics.workOps, metrics.preparationOps))
-            val iters = metrics.pivots
-            val term = solver.lastFloatTermination
-            when (term) {
-                LpFloatTermination.INFEASIBLE_CANDIDATE -> BnbProbeSide(
-                    objective = null,
-                    infeasible = !checkRefutation || solver.floatRayRefutes(stop),
-                    iterations = iters,
-                )
-                LpFloatTermination.OPTIMAL_CANDIDATE -> {
-                    val obj = attempt?.second?.objective?.takeIf { it.isFinite() }
-                    BnbProbeSide(obj, infeasible = false, iterations = iters)
-                }
-                LpFloatTermination.PIVOTS, LpFloatTermination.WORK -> {
-                    // An iteration-capped dual simplex stop still provides a valid lower bound estimate if finite.
-                    val obj = attempt?.second?.objective?.takeIf { it.isFinite() }
-                    BnbProbeSide(obj, infeasible = false, iterations = iters)
-                }
-                else -> BnbProbeSide(null, infeasible = false, iterations = iters)
-            }
-        } finally {
-            solver.pop(savedDepth, ExecutionControl.Never)
         }
     }
 
@@ -312,27 +236,6 @@ internal class BnbNodeLpDriver(
     fun resetSyncTracking() {
         syncedPath.clear()
         lastSolvedNode = null
-    }
-
-    private fun adaptBasis(warm: Basis?): Basis? {
-        if (warm == null) return null
-        val model = solver.state.model
-        if (warm.validFor(model)) return warm
-        // If global cuts were appended after warm was captured, extend the basis with slack columns.
-        val prevRows = warm.basicVars.size
-        val prevVars = warm.status.size
-        val prevN = prevVars - prevRows
-        if (prevN == model.n && prevRows < model.m) {
-            val headings = IntArray(model.m) { i ->
-                if (i < prevRows) warm.basicVars[i] else model.n + i
-            }
-            val statuses = Array(model.numVars) { j ->
-                if (j < prevVars) warm.status[j] else com.eignex.klause.lp.engine.VarStatus.BASIC
-            }
-            val extended = Basis(headings, statuses, captureEligible = false)
-            if (extended.validFor(model)) return extended
-        }
-        return null
     }
 
     override fun close() {

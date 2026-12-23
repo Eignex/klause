@@ -15,6 +15,8 @@ import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpEmphasis
 import com.eignex.klause.lp.bounding.LpTechnique
 import com.eignex.klause.lp.cut.ModelCutSeparator
+import com.eignex.klause.lp.engine.BnbProbeResult
+import com.eignex.klause.lp.engine.BnbProbeSide
 import com.eignex.klause.lp.engine.ExactLpBounds
 import com.eignex.klause.lp.engine.ExactLpColumn
 import com.eignex.klause.lp.engine.ExactLpEntry
