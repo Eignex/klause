@@ -4,6 +4,7 @@ import com.eignex.klause.util.ArithmeticExecution
 import com.eignex.klause.util.DENSE_COEFFICIENT_SLOTS
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.SparseCoefficients
+import com.eignex.klause.util.awaitResult
 import com.eignex.klause.util.powerBySquaring
 import com.eignex.util.collections.MutableIntIntMap
 import com.eignex.util.collections.MutableIntObjectMap
@@ -155,12 +156,7 @@ internal class PolynomialArithmetic(
                 val coefficient = term.coefficient * lead.coefficient.reciprocal()
                 val next = Polynomial.of(listOf(PolynomialTerm(monomial, coefficient)))
                 quotient = add(quotient, next)
-                val pending = prepareMultiply(next, divisor)
-                var product: Polynomial? = null
-                while (product == null) {
-                    product = pending.next()
-                    if (product == null) yield(null)
-                }
+                val product = awaitResult(prepareMultiply(next, divisor))
                 remainder = subtract(remainder, product)
                 yield(null)
             }
@@ -355,18 +351,8 @@ internal class PolynomialArithmetic(
         val n = b.lastIndex
         if (m == 1 && n == 1) {
             subresultantObserver?.let { observer -> execution.handoff { observer(left, right, variable, 0) } }
-            val first = prepareMultiply(a[1], b[0])
-            var ad: Polynomial? = null
-            while (ad == null) {
-                ad = first.next()
-                if (ad == null) yield(null)
-            }
-            val second = prepareMultiply(a[0], b[1])
-            var bc: Polynomial? = null
-            while (bc == null) {
-                bc = second.next()
-                if (bc == null) yield(null)
-            }
+            val ad = awaitResult(prepareMultiply(a[1], b[0]))
+            val bc = awaitResult(prepareMultiply(a[0], b[1]))
             yield(listOf(subtract(ad, bc)))
             return@sequence
         }
@@ -374,12 +360,7 @@ internal class PolynomialArithmetic(
         for (index in 0 until minOf(m, n)) {
             subresultantObserver?.let { observer -> execution.handoff { observer(left, right, variable, index) } }
             val matrix = matrix(a, b, index)
-            val pending = prepareDeterminant(matrix)
-            var determinant: Polynomial? = null
-            while (determinant == null) {
-                determinant = pending.next()
-                if (determinant == null) yield(null)
-            }
+            val determinant = awaitResult(prepareDeterminant(matrix))
             result += determinant
         }
         yield(result.toList())
@@ -411,24 +392,9 @@ internal class PolynomialArithmetic(
                         if (unchanged && eliminated.isZero) continue
                     }
                     for (entry in column + 1..matrix.lastIndex) {
-                        val left = prepareMultiply(pivot, matrix[row, entry])
-                        var a: Polynomial? = null
-                        while (a == null) {
-                            a = left.next()
-                            if (a == null) yield(null)
-                        }
-                        val right = prepareMultiply(eliminated, matrix[column, entry])
-                        var b: Polynomial? = null
-                        while (b == null) {
-                            b = right.next()
-                            if (b == null) yield(null)
-                        }
-                        val division = prepareDivision(subtract(a, b), previous)
-                        var value: Polynomial? = null
-                        while (value == null) {
-                            value = division.next()
-                            if (value == null) yield(null)
-                        }
+                        val a = awaitResult(prepareMultiply(pivot, matrix[row, entry]))
+                        val b = awaitResult(prepareMultiply(eliminated, matrix[column, entry]))
+                        val value = awaitResult(prepareDivision(subtract(a, b), previous))
                         matrix[row, entry] = value
                         yield(null)
                     }

@@ -326,10 +326,3 @@ internal class ArithmeticExecution(
         held?.settle(consumed)
     }
 }
-
-internal suspend fun <T : Any, R : Any> SequenceScope<R?>.resumeArithmetic(cursor: Iterator<T?>): T {
-    while (true) {
-        cursor.next()?.let { return it }
-        yield(null)
-    }
-}

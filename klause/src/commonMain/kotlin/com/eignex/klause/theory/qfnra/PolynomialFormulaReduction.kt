@@ -6,6 +6,8 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.util.AlgebraicReal
+import com.eignex.klause.util.awaitResult
+import com.eignex.klause.util.complete
 import com.eignex.util.collections.IntArrayList
 
 internal class PolynomialFormulaReduction private constructor(
@@ -22,10 +24,7 @@ internal class PolynomialFormulaReduction private constructor(
         assignment: QfNraAssignment,
         arithmetic: PolynomialArithmetic,
         algebraic: AlgebraicArithmetic,
-    ): Map<Int, AlgebraicReal> {
-        val cursor = prepareReconstruction(assignment, arithmetic, algebraic)
-        while (true) cursor.next()?.let { return it }
-    }
+    ): Map<Int, AlgebraicReal> = prepareReconstruction(assignment, arithmetic, algebraic).complete()
 
     fun prepareReconstruction(
         assignment: QfNraAssignment,
@@ -84,24 +83,14 @@ internal class PolynomialFormulaReduction private constructor(
                         break
                     }
                     if (!signsChecked) {
-                        val checking = preparePolynomialSignRefutation(forced, realCount, arithmetic)
-                        var conflict: Boolean? = null
-                        while (conflict == null) {
-                            conflict = checking.next()
-                            if (conflict == null) yield(null)
-                        }
+                        val conflict = awaitResult(preparePolynomialSignRefutation(forced, realCount, arithmetic))
                         if (conflict) {
                             inconsistent = true
                             break
                         }
                         signsChecked = true
                     }
-                    val preparing = preparePolynomialConjunction(forced, arithmetic)
-                    var conjunction: PolynomialConjunction? = null
-                    while (conjunction == null) {
-                        conjunction = preparing.next()
-                        if (conjunction == null) yield(null)
-                    }
+                    val conjunction = awaitResult(preparePolynomialConjunction(forced, arithmetic))
                     if (conjunction.inconsistent) {
                         inconsistent = true
                         break

@@ -16,6 +16,7 @@ import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ArithmeticBudget
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.StopPolling
+import com.eignex.klause.util.awaitResult
 import com.eignex.klause.util.suppressing
 import com.eignex.util.numbers.BigFraction
 
@@ -244,7 +245,7 @@ internal class QfNraQuery(
                         val coordinates = (0 until realCount).associateWith {
                             algebraic.rational(fixed[it] ?: step.point[it])
                         }
-                        resume(prepareSampleCheck(normalized, coordinates, boolCount, arithmetic, algebraic))
+                        awaitResult(prepareSampleCheck(normalized, coordinates, boolCount, arithmetic, algebraic))
                             .assignment
                     } ?: return null
                     val witness = pruning.centeredWitness(accepted, centering, ::check)
@@ -362,11 +363,7 @@ internal class QfNraQuery(
                     val sections = checkNotNull(work.equationalSections)
                     work.equationalSections = sections + minOf(1L, Long.MAX_VALUE - sections)
                 }
-                var reduction: PolynomialAffineReduction? = null
-                while (reduction == null) {
-                    reduction = reducing.next()
-                    if (reduction == null) yield(null)
-                }
+                val reduction = awaitResult(reducing)
                 if (reduction.inconsistent) continue
                 reducedRegionObserver?.let { observer -> arithmetic.execution.handoff { observer(reduction.atoms) } }
                 val activeFormula = if (reduction.changed) {
@@ -451,11 +448,7 @@ internal class QfNraQuery(
                             val sections = checkNotNull(work.equationalSections)
                             work.equationalSections = sections + minOf(1L, Long.MAX_VALUE - sections)
                         }
-                        var projection: PolynomialProjection? = null
-                        while (projection == null) {
-                            projection = pending.next()
-                            if (projection == null) yield(null)
-                        }
+                        val projection = awaitResult(pending)
                         if (projection.inconsistentEquations) break
                         work.projectedPolynomials += minOf(
                             projection.polynomialCount,
@@ -464,16 +457,16 @@ internal class QfNraQuery(
                         yield(null)
                         val lifting = prepareCellSearch(activeFormula, activeRegion, projection,
                             arithmetic, algebraic, work, fixed, if (complete) null else family)
-                        val candidate = resume(lifting).point
+                        val candidate = awaitResult(lifting).point
                         if (candidate != null) {
                             val checked = acceptWitness {
-                                val assignment = checkNotNull(resume(prepareSampleCheck(activeFormula, candidate,
-                                    boolCount, arithmetic, algebraic, activeRegion)).assignment)
+                                val assignment = checkNotNull(awaitResult(prepareSampleCheck(activeFormula,
+                                    candidate, boolCount, arithmetic, algebraic, activeRegion)).assignment)
                                 val regionChecked = if (!reduction.changed) assignment else {
-                                    val point = resume(reduction.prepareReconstruction(assignment, arithmetic,
-                                        algebraic))
-                                    checkNotNull(resume(prepareSampleCheck(reducedFormula, point, boolCount, arithmetic,
-                                        algebraic, region)).assignment)
+                                    val point = awaitResult(reduction.prepareReconstruction(assignment,
+                                        arithmetic, algebraic))
+                                    checkNotNull(awaitResult(prepareSampleCheck(reducedFormula, point,
+                                        boolCount, arithmetic, algebraic, region)).assignment)
                                 }
                                 restoreSourceWitness(regionChecked, normalized, formulaReduction, algebraic)
                             }
@@ -515,15 +508,9 @@ internal class QfNraQuery(
         algebraic: AlgebraicArithmetic,
     ): QfNraAssignment {
         if (!reduction.requiresOriginalCheck) return assignment
-        val point = resume(reduction.prepareReconstruction(assignment, arithmetic, algebraic))
-        return checkNotNull(resume(prepareSampleCheck(normalized, point, boolCount, arithmetic, algebraic)).assignment)
-    }
-
-    private suspend fun <T : Any> SequenceScope<QfNraResult?>.resume(cursor: Iterator<T?>): T {
-        while (true) {
-            cursor.next()?.let { return it }
-            yield(null)
-        }
+        val point = awaitResult(reduction.prepareReconstruction(assignment, arithmetic, algebraic))
+        val checked = awaitResult(prepareSampleCheck(normalized, point, boolCount, arithmetic, algebraic))
+        return checkNotNull(checked.assignment)
     }
 
     private suspend fun <T> SequenceScope<QfNraResult?>.acceptWitness(

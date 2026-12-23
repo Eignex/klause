@@ -1,5 +1,7 @@
 package com.eignex.klause.arithmetic.polynomial
 
+import com.eignex.klause.util.awaitResult
+
 internal fun preparePolynomialRemainder(
     polynomial: Polynomial,
     divisors: List<Polynomial>,
@@ -37,12 +39,7 @@ internal class PolynomialRemainder(divisors: List<Polynomial>, private val arith
                 val quotient = term.monomial.quotient(leading.monomial) ?: continue
                 val factor = Polynomial.of(listOf(PolynomialTerm(quotient,
                     term.coefficient * leading.coefficient.reciprocal())))
-                val multiplying = arithmetic.prepareMultiply(factor, divisor.polynomial)
-                var product: Polynomial? = null
-                while (product == null) {
-                    product = multiplying.next()
-                    if (product == null) yield(null)
-                }
+                val product = awaitResult(arithmetic.prepareMultiply(factor, divisor.polynomial))
                 pending = arithmetic.subtract(pending, product)
                 cancelled = true
                 break

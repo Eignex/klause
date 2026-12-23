@@ -5,6 +5,7 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
 import com.eignex.klause.theory.qfnra.PolynomialFormula.Companion.FALSE
 import com.eignex.klause.theory.qfnra.PolynomialFormula.Companion.TRUE
 import com.eignex.klause.theory.qfnra.PolynomialFormula.Companion.UNASSIGNED
+import com.eignex.klause.util.awaitResult
 import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.collections.IntArrayList
 
@@ -48,12 +49,7 @@ internal class PolynomialBooleanRegions(
                 continue
             }
             if (partialAvailable && state.numericChanges != checkedChanges) {
-                val checking = checkPartial()
-                var consistent: Boolean? = null
-                while (consistent == null) {
-                    consistent = checking.next()
-                    if (consistent == null) yield(null)
-                }
+                val consistent = awaitResult(checkPartial())
                 checkedChanges = state.numericChanges
                 if (!consistent) continue
             }
@@ -341,12 +337,7 @@ internal class PolynomialBooleanRegions(
                 val chunkEnd = collectLevelChunk(cursor, trailEnd, added)
                 progress?.let { it.partialInputAtoms += added.size }
                 val before = propagation.checkpoint()
-                val checking = propagation.prepare(added)
-                var conflict: Boolean? = null
-                while (conflict == null) {
-                    conflict = checking.next()
-                    if (conflict == null) yield(null)
-                }
+                val conflict = awaitResult(propagation.prepare(added))
                 arithmetic.step()
                 if (conflict) {
                     propagation.restore(before)

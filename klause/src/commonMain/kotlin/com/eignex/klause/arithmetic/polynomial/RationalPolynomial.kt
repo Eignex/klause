@@ -4,8 +4,9 @@ import com.eignex.klause.util.DENSE_COEFFICIENT_SLOTS
 import com.eignex.klause.util.RationalInterval
 import com.eignex.klause.util.RationalPolynomial
 import com.eignex.klause.util.SparseCoefficients
+import com.eignex.klause.util.awaitResult
+import com.eignex.klause.util.complete
 import com.eignex.klause.util.powerBySquaring
-import com.eignex.klause.util.resumeArithmetic
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
@@ -350,7 +351,7 @@ internal class RationalPolynomialArithmetic(val arithmetic: PolynomialArithmetic
         require(!right.isZero)
         arithmetic.step()
         if (left.sparse || right.sparse) {
-            yield(resumeArithmetic(prepareSparseDivision(left, right)))
+            yield(awaitResult(prepareSparseDivision(left, right)))
             return@sequence
         }
         val division = DenseDivision(left, right)
@@ -462,7 +463,7 @@ internal class RationalPolynomialArithmetic(val arithmetic: PolynomialArithmetic
     private suspend fun <T : Any> SequenceScope<T?>.remainder(
         dividend: RationalPolynomial,
         divisor: RationalPolynomial,
-    ): RationalPolynomial = resumeArithmetic(prepareDivision(dividend, divisor)).second
+    ): RationalPolynomial = awaitResult(prepareDivision(dividend, divisor)).second
 
     private fun evaluateSparse(coefficients: List<BigFraction>, at: BigFraction): BigFraction {
         check(coefficients is SparseCoefficients<*>)
@@ -583,8 +584,8 @@ internal class RationalPolynomialArithmetic(val arithmetic: PolynomialArithmetic
                 yield(squareFree(value))
                 return@sequence
             }
-            val common = resumeArithmetic(prepareGcd(value, derivative(value)))
-            val (quotient, remainder) = resumeArithmetic(prepareDivision(value, common))
+            val common = awaitResult(prepareGcd(value, derivative(value)))
+            val (quotient, remainder) = awaitResult(prepareDivision(value, common))
             require(remainder.isZero) { "nonexact square-free polynomial division" }
             yield(monic(quotient))
         }.iterator())
@@ -605,7 +606,7 @@ internal class RationalPolynomialArithmetic(val arithmetic: PolynomialArithmetic
                 var divisor = primitiveIntegers(right)
                 while (divisor.isNotEmpty()) {
                     arithmetic.step()
-                    val remainder = resumeArithmetic(preparePrimitivePseudoRemainder(dividend, divisor))
+                    val remainder = awaitResult(preparePrimitivePseudoRemainder(dividend, divisor))
                     dividend = divisor
                     divisor = remainder
                     yield(null)
@@ -636,7 +637,7 @@ internal class RationalPolynomialArithmetic(val arithmetic: PolynomialArithmetic
                 var curr = second
                 while (curr.size > 1) {
                     arithmetic.step()
-                    val remainder = resumeArithmetic(preparePrimitivePseudoRemainder(prev, curr))
+                    val remainder = awaitResult(preparePrimitivePseudoRemainder(prev, curr))
                     if (remainder.isEmpty()) break
                     val negated = Array(remainder.size) { -remainder[it] }
                     result.add(fromIntegers(negated))
@@ -900,10 +901,6 @@ internal class RationalPolynomialArithmetic(val arithmetic: PolynomialArithmetic
         }
         yield(roots)
     }.iterator())
-
-    private fun <T : Any> Iterator<T?>.complete(): T {
-        while (true) next()?.let { return it }
-    }
 
     fun refine(polynomial: RationalPolynomial, interval: RationalInterval): RationalInterval =
         arithmetic.execution.operation {
