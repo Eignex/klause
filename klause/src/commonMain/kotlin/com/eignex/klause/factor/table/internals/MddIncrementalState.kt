@@ -119,23 +119,6 @@ internal class MddIncrementalState(
         return changed
     }
 
-    private fun setBitRange(bits: LongArray, first: Int, last: Int) {
-        val firstWord = first ushr 6
-        val lastWord = last ushr 6
-        val firstMask = -1L shl (first and 63)
-        val lastMask = -1L ushr (63 - (last and 63))
-        if (firstWord == lastWord) {
-            bits[firstWord] = bits[firstWord] or (firstMask and lastMask)
-        } else {
-            bits[firstWord] = bits[firstWord] or firstMask
-            for (word in firstWord + 1 until lastWord) {
-                owner.checkFiniteWork()
-                bits[word] = -1L
-            }
-            bits[lastWord] = bits[lastWord] or lastMask
-        }
-    }
-
     // fwd(i+1) = { dst : (src,[lo,hi],dst) ∈ layer i, src ∈ fwd(i), [lo,hi] ∩ domain(seq(i)) ≠ ∅ }
     private fun recomputeForward(state: PropagationState, i: Int, scratch: LongArray): Boolean {
         scratch.fill(0L)
@@ -188,7 +171,7 @@ internal class MddIncrementalState(
                 val hi = symsHi?.get(k) ?: lo
                 if (src in 0 until numI && testBit(fwd, i, src) && edgeMatches(d, lo, hi)) {
                     scratch[src ushr 6] = scratch[src ushr 6] or (1L shl (src and 63))
-                    if (survives != null) setBitRange(survives, (lo - minSym).toInt(), (hi - minSym).toInt())
+                    if (survives != null) setBitRange(owner, survives, (lo - minSym).toInt(), (hi - minSym).toInt())
                 }
                 k++
             }
@@ -337,7 +320,7 @@ internal class MddIncrementalState(
             if (first == last) {
                 survives[first ushr 6] = survives[first ushr 6] or (1L shl (first and 63))
             } else {
-                setBitRange(survives, first, last)
+                setBitRange(owner, survives, first, last)
             }
             true
         }
