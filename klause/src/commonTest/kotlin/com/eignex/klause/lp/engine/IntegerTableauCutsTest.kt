@@ -92,7 +92,7 @@ class IntegerTableauCutsTest {
                     1L,
                     listOf(0 to ExactLpNumber.of(2L)),
                     ExactLpNumber.of(5L),
-                    ExactLpColumn(ExactLpBounds(ExactLpSide(ExactLpNumber.of(0L)))),
+                    exactColumn(0L),
                 ),
                 true,
             ),

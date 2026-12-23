@@ -94,14 +94,7 @@ class RevisedSimplexResolveBoundsTest {
     @Test
     fun `a newly finite basic side should enter dual leaving selection`() {
         val one = ExactLpNumber.of(1L)
-        val zero = ExactLpNumber.of(0L)
-        val authority = ExactLpModel(
-            listOf(listOf(ExactLpEntry(0, one))),
-            listOf(zero),
-            List(2) { ExactLpColumn(ExactLpBounds()) },
-            listOf(ExactLpRow()),
-            ExactLpObjective(listOf(zero, zero)),
-        )
+        val authority = exactModel(List(2) { exactColumn() }, matrix = listOf(exactEntries(1L)), rhs = longArrayOf(0L))
         for (staged in listOf(false, true)) {
             val token = ExecutionControl.Never
             val trail = LpBoundTrail(authority)
@@ -141,17 +134,12 @@ class RevisedSimplexResolveBoundsTest {
 
     @Test
     fun `cancellation during a bound update solve should retire claims but keep the assertion`() {
-        val zero = ExactLpNumber.of(0L)
         val one = ExactLpNumber.of(1L)
-        val source = ExactLpModel(
-            listOf(listOf(ExactLpEntry(0, one))),
-            listOf(ExactLpNumber.of(10L)),
-            listOf(
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(ExactLpNumber.of(10L)))),
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero))),
-            ),
-            listOf(ExactLpRow()),
-            ExactLpObjective(listOf(one, zero)),
+        val source = exactModel(
+            listOf(exactColumn(0L, 10L), exactColumn(0L)),
+            matrix = listOf(exactEntries(1L)),
+            rhs = longArrayOf(10L),
+            costs = longArrayOf(1L, 0L),
         )
         val trail = LpBoundTrail(source)
         var cancelDuringFtran = false
@@ -182,17 +170,12 @@ class RevisedSimplexResolveBoundsTest {
     @Test
     fun `losing an active side should repair a nonzero objective with the retained factors`() {
         val zero = ExactLpNumber.of(0L)
-        val one = ExactLpNumber.of(1L)
         for (upper in listOf(false, true)) {
-            val source = ExactLpModel(
-                listOf(listOf(ExactLpEntry(0, one))),
-                listOf(ExactLpNumber.of(10L)),
-                listOf(
-                    ExactLpColumn(ExactLpBounds()),
-                    ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(ExactLpNumber.of(10L)))),
-                ),
-                listOf(ExactLpRow()),
-                ExactLpObjective(listOf(ExactLpNumber.of(if (upper) -1L else 1L), zero)),
+            val source = exactModel(
+                listOf(exactColumn(), exactColumn(0L, 10L)),
+                matrix = listOf(exactEntries(1L)),
+                rhs = longArrayOf(10L),
+                objective = ExactLpObjective(listOf(ExactLpNumber.of(if (upper) -1L else 1L), zero)),
             )
             val trail = LpBoundTrail(source)
             assertTrue(trail.push())
@@ -216,17 +199,11 @@ class RevisedSimplexResolveBoundsTest {
 
     @Test
     fun `a basic only bound edit should need neither FTRAN nor refactorization`() {
-        val zero = ExactLpNumber.of(0L)
-        val one = ExactLpNumber.of(1L)
-        val source = ExactLpModel(
-            listOf(listOf(ExactLpEntry(0, one))),
-            listOf(ExactLpNumber.of(3L)),
-            listOf(
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(ExactLpNumber.of(10L)))),
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(zero))),
-            ),
-            listOf(ExactLpRow()),
-            ExactLpObjective(listOf(one, zero)),
+        val source = exactModel(
+            listOf(exactColumn(0L, 10L), exactColumn(0L, 0L)),
+            matrix = listOf(exactEntries(1L)),
+            rhs = longArrayOf(3L),
+            costs = longArrayOf(1L, 0L),
         )
         val trail = LpBoundTrail(source)
         var forwardSolves = 0
@@ -323,12 +300,12 @@ class RevisedSimplexResolveBoundsTest {
         }
         val source = assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel())
         val initial = LpExactState(source)
-        val changed = ExactLpModel(
-            List(4) { source.entries(it) },
-            List(4) { ExactLpNumber.of(-1L) },
+        val changed = exactModel(
             List(8) { source.column(it) },
-            List(4) { source.row(it) },
-            ExactLpObjective(List(8) { ExactLpNumber.of(if (it < 4) -1L else 0L) }),
+            matrix = List(4) { source.entries(it) },
+            rhs = LongArray(4) { -1L },
+            rows = List(4) { source.row(it) },
+            objective = ExactLpObjective(List(8) { ExactLpNumber.of(if (it < 4) -1L else 0L) }),
         )
         RevisedSimplex(assertNotNull(initial.toWorkingModel())).use { solver ->
             assertEquals(0.0, assertNotNull(solver.resolveBounds()).objective)

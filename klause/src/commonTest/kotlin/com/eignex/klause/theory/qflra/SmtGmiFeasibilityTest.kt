@@ -5,7 +5,6 @@ import com.eignex.klause.lp.bounding.LpSearchPolicy
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.ExactLpBounds
 import com.eignex.klause.lp.engine.ExactLpColumn
-import com.eignex.klause.lp.engine.ExactLpEntry
 import com.eignex.klause.lp.engine.ExactLpModel
 import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.ExactLpObjective
@@ -14,6 +13,8 @@ import com.eignex.klause.lp.engine.ExactLpSide
 import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.VarStatus
+import com.eignex.klause.lp.engine.exactColumn
+import com.eignex.klause.lp.engine.exactEntries
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchAtomPremise
 import com.eignex.klause.solver.search.SearchAtomRegistry
@@ -39,17 +40,15 @@ class SmtGmiFeasibilityTest {
         val half = BigFraction.of(BIG_ONE, bigIntOf(2))
         val quarter = BigFraction.of(BIG_ONE, bigIntOf(4))
         val model = ExactLpModel(
-            listOf(
-                listOf(ExactLpEntry(0, ExactLpNumber.of(2L))),
-                listOf(ExactLpEntry(0, ExactLpNumber.of(3L)), ExactLpEntry(1, ExactLpNumber.of(1L))),
-            ),
+            listOf(exactEntries(2L), exactEntries(3L, 1L)),
             listOf(ExactLpNumber.of(1L), ExactLpNumber.of(quarter)),
             listOf(
-                ExactLpColumn(ExactLpBounds(), integral = true),
-                ExactLpColumn(ExactLpBounds(zero.copy(strict = true), ExactLpSide(ExactLpNumber.of(half))),
-                    integral = false),
+                exactColumn(),
+                ExactLpColumn(
+                    ExactLpBounds(zero.copy(strict = true), ExactLpSide(ExactLpNumber.of(half))), integral = false,
+                ),
                 ExactLpColumn(ExactLpBounds(zero, zero), integral = false),
-                ExactLpColumn(ExactLpBounds(), integral = false),
+                exactColumn(integral = false),
             ),
             List(2) { ExactLpRow() },
             ExactLpObjective(List(4) { zero.number }),

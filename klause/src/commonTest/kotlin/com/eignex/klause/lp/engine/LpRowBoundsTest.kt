@@ -168,11 +168,7 @@ class LpRowBoundsTest {
         val source = ExactLpModel(
             List(2) { listOf(ExactLpEntry(0, wide)) },
             listOf(wide),
-            listOf(
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(ExactLpNumber.of(3L)))),
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(ExactLpNumber.of(1L))), integral = false),
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero))),
-            ),
+            listOf(exactColumn(0L, 3L), exactColumn(0L, 1L, integral = false), exactColumn(0L)),
             listOf(ExactLpRow()),
             ExactLpObjective(List(3) { zero }),
         )
@@ -189,14 +185,12 @@ class LpRowBoundsTest {
         val zero = ExactLpNumber.of(0L)
         val one = ExactLpNumber.of(1L)
         val wide = ExactLpNumber.of(Long.MAX_VALUE)
-        val source = ExactLpModel(
-            List(4) { column -> listOf(ExactLpEntry(0, if (column == 0) one else wide)) },
-            listOf(one),
-            listOf(ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(ExactLpNumber.of(2L))))) +
+        val source = exactModel(
+            listOf(exactColumn(0L, 2L)) +
                 List(3) { ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(wide)), integral = false) } +
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero))),
-            listOf(ExactLpRow()),
-            ExactLpObjective(List(5) { zero }),
+                    exactColumn(0L),
+            matrix = List(4) { column -> listOf(ExactLpEntry(0, if (column == 0) one else wide)) },
+            rhs = longArrayOf(1L),
         )
         val model = assertNotNull(LpExactState(source).toWorkingModel())
 

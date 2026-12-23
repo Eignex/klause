@@ -120,11 +120,11 @@ class FloatEvidenceTest {
         val tiny = ExactLpNumber.of(checkNotNull(BigFraction.ofDouble(Double.MIN_VALUE)))
         val zero = ExactLpNumber.of(0L)
         val one = ExactLpNumber.of(1L)
-        val equality = ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(zero)))
+        val equality = exactColumn(0L, 0L)
         val source = ExactLpModel(
             listOf(List(3) { ExactLpEntry(it, one) }),
             List(3) { tiny },
-            listOf(ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(one)))) + List(3) { equality },
+            listOf(exactColumn(0L, 1L)) + List(3) { equality },
             List(3) { ExactLpRow() },
             ExactLpObjective(List(4) { zero }),
         )
@@ -137,7 +137,7 @@ class FloatEvidenceTest {
     fun `a float ray should not refute through an implied bound whose row underflows`() {
         // a x + a y = 2^-1074 and 2^52 x = 1.5 hold at x = 3 * 2^-53 with y = -2^-53 and a = 2^-1022.
         fun number(value: Double) = ExactLpNumber.of(checkNotNull(BigFraction.ofDouble(value)))
-        fun fixed(value: Double) = number(value).let { ExactLpColumn(ExactLpBounds(ExactLpSide(it), ExactLpSide(it))) }
+        fun fixed(value: Double) = number(value).let { exactColumn(it, it) }
         val unit = 1.0 / (1L shl 53)
         val smallestNormal = 2.2250738585072014e-308
         val source = ExactLpModel(
@@ -146,7 +146,7 @@ class FloatEvidenceTest {
                 listOf(ExactLpEntry(0, number(smallestNormal))),
             ),
             listOf(number(Double.MIN_VALUE), number(1.5)),
-            listOf(ExactLpColumn(ExactLpBounds(ExactLpSide(number(0.0)))), fixed(-unit), fixed(0.0), fixed(0.0)),
+            listOf(exactColumn(number(0.0)), fixed(-unit), fixed(0.0), fixed(0.0)),
             List(2) { ExactLpRow() },
             ExactLpObjective(List(4) { number(0.0) }),
         )
@@ -244,11 +244,13 @@ class FloatEvidenceTest {
         val large = Long.MAX_VALUE
         val half = BigFraction.of(bigIntOf(1L), bigIntOf(2L))
         val zero = ExactLpNumber.of(0L)
-        val source = ExactLpModel(
-            listOf(List(3) { ExactLpEntry(it, ExactLpNumber.of(large)) } +
-                ExactLpEntry(3, ExactLpNumber.of(half))),
-            List(4) { zero }, List(5) { ExactLpColumn(ExactLpBounds()) }, List(4) { ExactLpRow() },
-            ExactLpObjective(listOf(zero) + List(4) { zero }),
+        val source = exactModel(
+            List(5) { exactColumn() },
+            matrix = listOf(
+                List(3) { ExactLpEntry(it, ExactLpNumber.of(large)) } + ExactLpEntry(3, ExactLpNumber.of(half)),
+            ),
+            rhs = LongArray(4),
+            objective = ExactLpObjective(listOf(zero) + List(4) { zero }),
         )
         val model = assertNotNull(LpExactState(source).toWorkingModel())
         val accumulator = Int128()

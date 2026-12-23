@@ -320,7 +320,7 @@ class LpSolveTest {
                     1L,
                     listOf(0 to ExactLpNumber.of(assertNotNull(BigFraction.ofDouble(-0.5)))),
                     ExactLpNumber.of(-1L),
-                    ExactLpColumn(ExactLpBounds(ExactLpSide(ExactLpNumber.of(0L)))),
+                    exactColumn(0L),
                 ),
                 true,
             ),
@@ -346,19 +346,12 @@ class LpSolveTest {
         val constant = BigFraction.ofLong(7L) * BigFraction.ofLong(3L).reciprocal()
         val external = BigFraction.ofLong(5L) * BigFraction.ofLong(4L).reciprocal()
         for (sense in Sense.entries) {
-            val source = ExactLpModel(
-                listOf(emptyList()),
-                emptyList(),
+            val source = exactModel(
                 listOf(
                     ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(one)), origin = ExactLpNumber.of(7L)),
                 ),
-                emptyList(),
-                ExactLpObjective(
-                    listOf(zero),
-                    ExactLpNumber.of(constant),
-                    ExactLpNumber.of(2L),
-                    ExactLpNumber.of(external),
-                    sense,
+                objective = ExactLpObjective(
+                    listOf(zero), ExactLpNumber.of(constant), ExactLpNumber.of(2L), ExactLpNumber.of(external), sense,
                 ),
             )
             val state = LpExactState(source)
@@ -384,12 +377,11 @@ class LpSolveTest {
         for (costColumn in listOf(0, 1)) {
             val zero = ExactLpNumber.of(0L)
             val one = ExactLpNumber.of(1L)
-            val source = ExactLpModel(
-                listOf(listOf(ExactLpEntry(0, one))),
-                listOf(one),
-                List(2) { ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(one))) },
-                listOf(ExactLpRow()),
-                ExactLpObjective(List(2) { if (it == costColumn) one else zero }),
+            val source = exactModel(
+                List(2) { exactColumn(0L, 1L) },
+                matrix = listOf(exactEntries(1L)),
+                rhs = longArrayOf(1L),
+                objective = ExactLpObjective(List(2) { if (it == costColumn) one else zero }),
             )
             val model = assertNotNull(LpExactState(source).toWorkingModel())
             val solver = object : LpSolver {
@@ -414,7 +406,7 @@ class LpSolveTest {
         val one = ExactLpNumber.of(1L)
         val premise = ExactLpPremises(emptyList(), listOf(13))
         val source = ExactLpModel(
-            listOf(listOf(ExactLpEntry(0, one)), listOf(ExactLpEntry(1, one))),
+            listOf(exactEntries(1L), listOf(ExactLpEntry(1, one))),
             listOf(zero, zero),
             List(4) { column ->
                 ExactLpColumn(
@@ -446,13 +438,7 @@ class LpSolveTest {
     @Test
     fun `crossed bound witnesses should honor proof acceptance policy`() {
         val zero = ExactLpNumber.of(0L)
-        val source = ExactLpModel(
-            listOf(emptyList()),
-            emptyList(),
-            listOf(ExactLpColumn(ExactLpBounds(upper = ExactLpSide(zero)))),
-            emptyList(),
-            ExactLpObjective(listOf(zero)),
-        )
+        val source = exactModel(listOf(exactColumn(upper = 0L)))
         val trail = LpBoundTrail(source)
         assertTrue(trail.assertBound(0, false, ExactLpSide(zero, strict = true), 7L))
         val working = assertNotNull(trail.state.toWorkingModel())
@@ -473,9 +459,7 @@ class LpSolveTest {
     @Test
     fun `exact objective units and source origins should survive certification`() {
         val third = BigFraction.of(BIG_ONE, bigIntOf(3))
-        val model = ExactLpModel(
-            listOf(emptyList()),
-            emptyList(),
+        val model = exactModel(
             listOf(
                 ExactLpColumn(
                     ExactLpBounds(ExactLpSide(ExactLpNumber.of(third)), ExactLpSide(ExactLpNumber.of(2L))),
@@ -484,8 +468,7 @@ class LpSolveTest {
                     tag = 17,
                 ),
             ),
-            emptyList(),
-            ExactLpObjective(
+            objective = ExactLpObjective(
                 listOf(ExactLpNumber.of(6L)),
                 constant = ExactLpNumber.of(9L),
                 scale = ExactLpNumber.of(3L),
@@ -510,12 +493,9 @@ class LpSolveTest {
         val zero = ExactLpNumber.of(0L)
         for (rhs in listOf(tenth, ExactLpNumber.ofIeee(0.1))) {
             val model = ExactLpModel(
-                listOf(listOf(ExactLpEntry(0, ExactLpNumber.of(1L)))),
+                listOf(exactEntries(1L)),
                 listOf(rhs),
-                listOf(
-                    ExactLpColumn(ExactLpBounds(ExactLpSide(tenth), ExactLpSide(tenth))),
-                    ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(zero))),
-                ),
+                listOf(exactColumn(tenth, tenth), exactColumn(0L, 0L)),
                 listOf(ExactLpRow()),
                 ExactLpObjective(listOf(zero, zero)),
             )
@@ -707,15 +687,7 @@ class LpSolveTest {
 
     @Test
     fun `completed exact reconstruction should survive cancellation after policy acceptance`() {
-        val zero = ExactLpNumber.of(0L)
-        val one = ExactLpNumber.of(1L)
-        val source = ExactLpModel(
-            listOf(emptyList()),
-            emptyList(),
-            listOf(ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(one)))),
-            emptyList(),
-            ExactLpObjective(listOf(one)),
-        )
+        val source = exactModel(listOf(exactColumn(0L, 1L)), costs = longArrayOf(1L))
         var cancelled = false
         val context = LpSolveContext(
             certificationPolicy = LpCertificationPolicy { route, success ->
@@ -755,15 +727,8 @@ class LpSolveTest {
 
     @Test
     fun `a stale exact candidate should not enter reconstruction after a trail edit`() {
-        val zero = ExactLpNumber.of(0L)
         val one = ExactLpNumber.of(1L)
-        val source = ExactLpModel(
-            listOf(emptyList()),
-            emptyList(),
-            listOf(ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(one)))),
-            emptyList(),
-            ExactLpObjective(listOf(one)),
-        )
+        val source = exactModel(listOf(exactColumn(0L, 1L)), costs = longArrayOf(1L))
         val trail = LpBoundTrail(source)
         val old = trail.state
         val candidate = FloatLpResult(

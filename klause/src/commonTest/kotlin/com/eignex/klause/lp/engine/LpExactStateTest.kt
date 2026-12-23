@@ -177,15 +177,11 @@ class LpExactStateTest {
         val zero = ExactLpNumber.of(0L)
         val one = ExactLpNumber.of(1L)
         val third = ExactLpNumber.of(BigFraction.of(BIG_ONE, bigIntOf(3)))
-        val source = ExactLpModel(
-            listOf(listOf(ExactLpEntry(0, third))),
-            listOf(one),
-            listOf(
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(ExactLpNumber.of(10L)))),
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero))),
-            ),
-            listOf(ExactLpRow()),
-            ExactLpObjective(listOf(third, zero)),
+        val source = exactModel(
+            listOf(exactColumn(0L, 10L), exactColumn(0L)),
+            matrix = listOf(listOf(ExactLpEntry(0, third))),
+            rhs = longArrayOf(1L),
+            objective = ExactLpObjective(listOf(third, zero)),
         )
         val trail = LpBoundTrail(source)
         assertNotNull(trail.state.ownerWorkingModel())
@@ -196,7 +192,7 @@ class LpExactStateTest {
             { it.recenter(listOf(third)) },
             { it.replaceObjective(ExactLpObjective(listOf(one, zero), constant = third)) },
             { it.push() },
-            { it.append(LpScopedRow(10L, listOf(0 to one), one, ExactLpColumn(ExactLpBounds())), scoped = true) },
+            { it.append(LpScopedRow(10L, listOf(0 to one), one, exactColumn()), scoped = true) },
             { it.assertBound(2, true, ExactLpSide(third), 2L) },
             { it.pop(0) },
             { it.compact() },
@@ -231,15 +227,8 @@ class LpExactStateTest {
 
     @Test
     fun `objective revisions should retain exact values and signed zero when rounding agrees`() {
-        val zero = ExactLpNumber.of(0L)
         val one = ExactLpNumber.of(1L)
-        val source = ExactLpModel(
-            listOf(emptyList(), emptyList()),
-            emptyList(),
-            List(2) { ExactLpColumn(ExactLpBounds()) },
-            emptyList(),
-            ExactLpObjective(listOf(one, zero)),
-        )
+        val source = exactModel(List(2) { exactColumn() }, costs = longArrayOf(1L, 0L))
         val trail = LpBoundTrail(source)
         val original = assertNotNull(trail.state.ownerWorkingModel())
         val denominator = BIG_ONE shl 100
@@ -258,15 +247,8 @@ class LpExactStateTest {
 
     @Test
     fun `a declined objective projection should preserve its predecessor and allow retry`() {
-        val zero = ExactLpNumber.of(0L)
         val one = ExactLpNumber.of(1L)
-        val source = ExactLpModel(
-            List(4) { emptyList() },
-            emptyList(),
-            List(4) { ExactLpColumn(ExactLpBounds()) },
-            emptyList(),
-            ExactLpObjective(List(4) { zero }),
-        )
+        val source = exactModel(List(4) { exactColumn() })
         val trail = LpBoundTrail(source)
         val original = assertNotNull(trail.state.ownerWorkingModel())
         assertTrue(trail.replaceObjective(ExactLpObjective(List(4) { one })))
@@ -286,13 +268,7 @@ class LpExactStateTest {
         val zero = ExactLpNumber.of(0L)
         val tiny = ExactLpNumber.of(BigFraction.of(BIG_ONE, BIG_ONE shl 2048))
         for (upper in listOf(false, true)) {
-            val source = ExactLpModel(
-                listOf(emptyList()),
-                emptyList(),
-                listOf(ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(ExactLpNumber.of(10L))))),
-                emptyList(),
-                ExactLpObjective(listOf(zero)),
-            )
+            val source = exactModel(listOf(exactColumn(0L, 10L)))
             val trail = LpBoundTrail(source)
             val root = assertNotNull(trail.state.toWorkingModel())
             assertTrue(trail.push())
@@ -312,13 +288,8 @@ class LpExactStateTest {
 
     @Test
     fun `inactive strict rows should remove logical strictness integrality and sides`() {
-        val zero = ExactLpNumber.of(0L)
-        val model = ExactLpModel(
-            listOf(emptyList()),
-            listOf(zero),
-            listOf(ExactLpColumn(ExactLpBounds()), ExactLpColumn(ExactLpBounds(ExactLpSide(zero)))),
-            listOf(ExactLpRow(strict = true)),
-            ExactLpObjective(listOf(zero, zero)),
+        val model = exactModel(
+            listOf(exactColumn(), exactColumn(0L)), rhs = longArrayOf(0L), rows = listOf(ExactLpRow(strict = true)),
         )
         val active = LpExactState(model)
         val inactive = LpExactState(model, rows = LpScopedRows.initial(1).deactivate(setOf(0)))
@@ -342,7 +313,7 @@ class LpExactStateTest {
             listOf(third),
             listOf(
                 ExactLpColumn(ExactLpBounds(upper = ExactLpSide(third, strict = true)), third, false, 42),
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(zero))),
+                exactColumn(0L, 0L),
             ),
             listOf(ExactLpRow(false, true, premises)),
             ExactLpObjective(listOf(third, zero), third, third, third, Sense.MAXIMIZE),
@@ -370,22 +341,17 @@ class LpExactStateTest {
 
     @Test
     fun `matrix compatibility should include exact input identity and row premises`() {
-        val zero = ExactLpNumber.of(0L)
         val one = ExactLpNumber.of(1L)
-        val model = ExactLpModel(
-            listOf(listOf(ExactLpEntry(0, one))),
-            listOf(one),
-            listOf(ExactLpColumn(ExactLpBounds()), ExactLpColumn(ExactLpBounds())),
-            listOf(ExactLpRow()),
-            ExactLpObjective(listOf(zero, zero)),
+        val model = exactModel(
+            listOf(exactColumn(), exactColumn()), matrix = listOf(exactEntries(1L)), rhs = longArrayOf(1L),
         )
         val state = LpExactState(model)
-        val ieee = ExactLpModel(
-            listOf(listOf(ExactLpEntry(0, ExactLpNumber.ofIeee(1.0)))),
-            listOf(one),
+        val ieee = exactModel(
             List(2) { model.column(it) },
-            listOf(model.row(0)),
-            model.objective,
+            matrix = listOf(listOf(ExactLpEntry(0, ExactLpNumber.ofIeee(1.0)))),
+            rhs = longArrayOf(1L),
+            rows = listOf(model.row(0)),
+            objective = model.objective,
         )
 
         assertFalse(state.sameMatrix(LpExactState(ieee)))
@@ -399,19 +365,17 @@ class LpExactStateTest {
         val zero = ExactLpNumber.of(0L)
         val one = ExactLpNumber.of(1L)
         val tiny = ExactLpNumber.of(BigFraction.of(BIG_ONE, BIG_ONE shl 2048))
-        val boundModel = ExactLpModel(
-            listOf(listOf(ExactLpEntry(0, one))),
-            listOf(one),
-            listOf(ExactLpColumn(ExactLpBounds(upper = ExactLpSide(tiny))), ExactLpColumn(ExactLpBounds())),
-            listOf(ExactLpRow()),
-            ExactLpObjective(listOf(zero, zero)),
+        val boundModel = exactModel(
+            listOf(ExactLpColumn(ExactLpBounds(upper = ExactLpSide(tiny))), exactColumn()),
+            matrix = listOf(exactEntries(1L)),
+            rhs = longArrayOf(1L),
         )
         assertEquals(0.0, assertNotNull(LpExactState(boundModel).toWorkingModel()).upperD(0))
         for (role in listOf("matrix", "cost", "scale")) {
             val model = ExactLpModel(
                 listOf(listOf(ExactLpEntry(0, if (role == "matrix") tiny else one))),
                 listOf(one),
-                List(2) { ExactLpColumn(ExactLpBounds()) },
+                List(2) { exactColumn() },
                 listOf(ExactLpRow()),
                 ExactLpObjective(
                     listOf(if (role == "cost") tiny else zero, zero),
@@ -436,13 +400,10 @@ class LpExactStateTest {
     @Test
     fun `matrix underflow should preserve structural support and exact authority`() {
         val tiny = BigFraction.of(BIG_ONE, parseBigInt("1" + "0".repeat(400)))
-        val zero = ExactLpNumber.of(0L)
-        val source = ExactLpModel(
-            listOf(listOf(ExactLpEntry(0, ExactLpNumber.of(tiny)))),
-            listOf(zero),
-            List(2) { ExactLpColumn(ExactLpBounds()) },
-            listOf(ExactLpRow()),
-            ExactLpObjective(List(2) { zero }),
+        val source = exactModel(
+            List(2) { exactColumn() },
+            matrix = listOf(listOf(ExactLpEntry(0, ExactLpNumber.of(tiny)))),
+            rhs = longArrayOf(0L),
         )
         val state = LpExactState(source)
 
@@ -455,14 +416,7 @@ class LpExactStateTest {
 
     @Test
     fun `budget and cancellation declines should permit a later projection`() {
-        val zero = ExactLpNumber.of(0L)
-        val source = ExactLpModel(
-            listOf(emptyList()),
-            emptyList(),
-            listOf(ExactLpColumn(ExactLpBounds())),
-            emptyList(),
-            ExactLpObjective(listOf(zero)),
-        )
+        val source = exactModel(listOf(exactColumn()))
         val state = LpExactState(source)
 
         assertNull(state.toWorkingModel(LpProjectionMeter(workLimit = 0L)))

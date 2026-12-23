@@ -21,8 +21,6 @@ import com.eignex.klause.lp.engine.CutProofFact
 import com.eignex.klause.lp.engine.CutProvenance
 import com.eignex.klause.lp.engine.CutSource
 import com.eignex.klause.lp.engine.CutSourceKind
-import com.eignex.klause.lp.engine.ExactLpBounds
-import com.eignex.klause.lp.engine.ExactLpColumn
 import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.LpBuilder
 import com.eignex.klause.lp.engine.LpModel
@@ -33,6 +31,8 @@ import com.eignex.klause.lp.engine.Sense
 import com.eignex.klause.lp.engine.TableauCutProvenance
 import com.eignex.klause.lp.engine.TableauCutRequest
 import com.eignex.klause.lp.engine.authoritativeModel
+import com.eignex.klause.lp.engine.exactColumn
+import com.eignex.klause.lp.engine.exactModel
 import com.eignex.klause.lp.engine.integerCertify
 import com.eignex.klause.lp.relaxation.LpExplanation
 import com.eignex.klause.lp.relaxation.LpRelaxation
@@ -90,7 +90,7 @@ class CpLpAdapterTest {
                 assertNotNull(propagator.state).rows.lastId + 1L,
                 listOf(0 to ExactLpNumber.of(1L)),
                 ExactLpNumber.of(7L),
-                ExactLpColumn(ExactLpBounds()),
+                exactColumn(),
             )
             assertTrue(propagator.append(row, scoped = true))
 

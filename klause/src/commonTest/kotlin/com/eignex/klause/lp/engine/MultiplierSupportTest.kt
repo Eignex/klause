@@ -35,7 +35,7 @@ class MultiplierSupportTest {
                     else -> ExactLpBounds()
                 })
             } +
-                List(rows) { ExactLpColumn(ExactLpBounds(ExactLpSide(zero))) },
+                List(rows) { exactColumn(0L) },
             List(rows) { ExactLpRow() },
             ExactLpObjective(List(columns.size + rows) { if (it == margin) ExactLpNumber.of(marginCost) else zero }),
         )

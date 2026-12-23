@@ -54,20 +54,11 @@ class LpScalingTest {
 
     @Test
     fun `logical costs and bounds should use the reciprocal row scale`() {
-        val zero = ExactLpNumber.of(0L)
-        val source = ExactLpModel(
-            listOf(
-                listOf(ExactLpEntry(0, ExactLpNumber.ofIeee(1.0 / 1_048_576.0))),
-                listOf(ExactLpEntry(0, ExactLpNumber.of(1_048_576L))),
-            ),
-            listOf(ExactLpNumber.of(4L)),
-            listOf(
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(ExactLpNumber.of(8L)))),
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(ExactLpNumber.of(8L)))),
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(ExactLpNumber.of(16L)))),
-            ),
-            listOf(ExactLpRow()),
-            ExactLpObjective(
+        val source = exactModel(
+            listOf(exactColumn(0L, 8L), exactColumn(0L, 8L), exactColumn(0L, 16L)),
+            matrix = listOf(listOf(ExactLpEntry(0, ExactLpNumber.ofIeee(1.0 / 1_048_576.0))), exactEntries(1_048_576L)),
+            rhs = longArrayOf(4L),
+            objective = ExactLpObjective(
                 listOf(ExactLpNumber.of(3L), ExactLpNumber.of(5L), ExactLpNumber.of(7L)),
                 constant = ExactLpNumber.of(11L),
                 scale = ExactLpNumber.of(2L),
@@ -133,12 +124,9 @@ class LpScalingTest {
         val tiny = ExactLpNumber.of(BigFraction.of(BIG_ONE, BIG_ONE shl 2000))
         val zero = ExactLpNumber.of(0L)
         val source = ExactLpModel(
-            listOf(listOf(ExactLpEntry(0, ExactLpNumber.of(1_000_000L)))),
+            listOf(exactEntries(1_000_000L)),
             listOf(tiny),
-            listOf(
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(ExactLpNumber.of(1L)))),
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero))),
-            ),
+            listOf(exactColumn(0L, 1L), exactColumn(0L)),
             listOf(ExactLpRow()),
             ExactLpObjective(listOf(zero, zero)),
         )
@@ -156,22 +144,12 @@ class LpScalingTest {
 
     @Test
     fun `exact bound width should be formed before scaling`() {
-        val zero = ExactLpNumber.of(0L)
-        val lower = ExactLpNumber.of(9007199254740992L)
-        val upper = ExactLpNumber.of(9007199254740993L)
-        val source = ExactLpModel(
-            listOf(
-                listOf(ExactLpEntry(0, ExactLpNumber.ofIeee(1e-6))),
-                listOf(ExactLpEntry(0, ExactLpNumber.ofIeee(1e6))),
+        val source = exactModel(
+            listOf(exactColumn(9007199254740992L, 9007199254740993L), exactColumn(0L, 1L), exactColumn(0L)),
+            matrix = listOf(
+                listOf(ExactLpEntry(0, ExactLpNumber.ofIeee(1e-6))), listOf(ExactLpEntry(0, ExactLpNumber.ofIeee(1e6))),
             ),
-            listOf(zero),
-            listOf(
-                ExactLpColumn(ExactLpBounds(ExactLpSide(lower), ExactLpSide(upper))),
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(ExactLpNumber.of(1L)))),
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero))),
-            ),
-            listOf(ExactLpRow()),
-            ExactLpObjective(listOf(zero, zero, zero)),
+            rhs = longArrayOf(0L),
         )
         val view = LpScalingView.create(requireNotNull(LpExactState(source).toWorkingModel()))
 

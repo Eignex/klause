@@ -438,24 +438,16 @@ class LpSolveSessionTest {
 
     @Test
     fun `session bound certification should follow the solve work limit`() {
-        val zero = ExactLpNumber.of(0L)
-        val one = ExactLpNumber.of(1L)
-        val three = ExactLpNumber.of(3L)
-        val minusOne = ExactLpNumber.of(-1L)
-        val source = ExactLpModel(
+        val source = exactModel(
             listOf(
-                listOf(ExactLpEntry(0, three), ExactLpEntry(1, minusOne)),
-                listOf(ExactLpEntry(0, three), ExactLpEntry(1, three)),
+                exactColumn(integral = false),
+                exactColumn(0L, 1L, integral = false),
+                exactColumn(0L, integral = false),
+                exactColumn(0L, integral = false),
             ),
-            listOf(three, minusOne),
-            listOf(
-                ExactLpColumn(ExactLpBounds(), integral = false),
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(one)), integral = false),
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero)), integral = false),
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero)), integral = false),
-            ),
-            listOf(ExactLpRow(), ExactLpRow()),
-            ExactLpObjective(listOf(zero, minusOne, zero, zero)),
+            matrix = listOf(exactEntries(3L, -1L), exactEntries(3L, 3L)),
+            rhs = longArrayOf(3L, -1L),
+            costs = longArrayOf(0L, -1L, 0L, 0L),
         )
         val model = assertNotNull(LpExactState(source).toWorkingModel())
         val optimal = LpSolveSession().use { session ->

@@ -21,15 +21,14 @@ class ReconstructedCertificateTest {
         val one = ExactLpNumber.of(1L)
         val wide = ExactLpNumber.of(BigFraction.of(BIG_ONE shl 192, BIG_ONE))
         val premises = ExactLpPremises(listOf(ExactLpPremise(0, upper = true, threshold = wide)))
-        val source = ExactLpModel(
-            listOf(listOf(ExactLpEntry(0, one))),
-            listOf(one),
+        val source = exactModel(
             listOf(
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(one, premises = premises))),
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero))),
+                ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(one, premises = premises))), exactColumn(0L),
             ),
-            listOf(ExactLpRow(global = false, premises = premises)),
-            ExactLpObjective(listOf(zero, zero), constant = zero),
+            matrix = listOf(exactEntries(1L)),
+            rhs = longArrayOf(1L),
+            rows = listOf(ExactLpRow(global = false, premises = premises)),
+            objective = ExactLpObjective(listOf(zero, zero), constant = zero),
         )
         val model = assertNotNull(LpExactState(source).toWorkingModel())
 
@@ -75,14 +74,7 @@ class ReconstructedCertificateTest {
 
     @Test
     fun `a free point should not validate its zero nonbasic status`() {
-        val zero = ExactLpNumber.of(0L)
-        val source = ExactLpModel(
-            listOf(emptyList()),
-            emptyList(),
-            listOf(ExactLpColumn(ExactLpBounds())),
-            emptyList(),
-            ExactLpObjective(listOf(zero)),
-        )
+        val source = exactModel(listOf(exactColumn()))
         val model = assertNotNull(LpExactState(source).toWorkingModel())
         val basis = Basis(intArrayOf(), arrayOf(VarStatus.FREE))
 
@@ -168,13 +160,7 @@ class ReconstructedCertificateTest {
             BigFraction.of(BIG_ONE, (BIG_ONE shl 64) + BIG_ONE),
         )
         for (value in values) {
-            val source = ExactLpModel(
-                listOf(emptyList()),
-                emptyList(),
-                listOf(ExactLpColumn(ExactLpBounds(ExactLpSide(ExactLpNumber.of(value))))),
-                emptyList(),
-                ExactLpObjective(listOf(ExactLpNumber.of(1L))),
-            )
+            val source = exactModel(listOf(exactColumn(ExactLpNumber.of(value))), costs = longArrayOf(1L))
 
             val result = verifyRationalCertificate(
                 assertNotNull(LpExactState(source).toWorkingModel()),
@@ -193,15 +179,12 @@ class ReconstructedCertificateTest {
         val zero = ExactLpNumber.of(0L)
         val one = ExactLpNumber.of(1L)
         val premises = ExactLpPremises(emptyList(), listOf(17))
-        val source = ExactLpModel(
-            listOf(listOf(ExactLpEntry(0, one))),
-            listOf(one),
-            listOf(
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(one))),
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero))),
-            ),
-            listOf(ExactLpRow(global = false, premises = premises)),
-            ExactLpObjective(
+        val source = exactModel(
+            listOf(exactColumn(0L, 1L), exactColumn(0L)),
+            matrix = listOf(exactEntries(1L)),
+            rhs = longArrayOf(1L),
+            rows = listOf(ExactLpRow(global = false, premises = premises)),
+            objective = ExactLpObjective(
                 listOf(zero, one),
                 constant = ExactLpNumber.of(6L),
                 scale = ExactLpNumber.of(2L),
@@ -234,8 +217,7 @@ class ReconstructedCertificateTest {
                 val source = ExactLpModel(
                     listOf(List(32) { ExactLpEntry(it, one) }),
                     List(32) { ExactLpNumber.of(rhs) },
-                    listOf(ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(one)))) +
-                        List(32) { ExactLpColumn(ExactLpBounds(ExactLpSide(zero))) },
+                    listOf(exactColumn(0L, 1L)) + List(32) { exactColumn(0L) },
                     List(32) { ExactLpRow() },
                     ExactLpObjective(List(33) { zero }),
                 )
@@ -256,12 +238,9 @@ class ReconstructedCertificateTest {
     @Test
     fun `zero selected endpoints should preserve strict source support`() {
         for (cost in listOf(BigFraction.ONE, BigFraction.of(BIG_ONE shl 128, BIG_ONE))) {
-            val source = ExactLpModel(
-                listOf(emptyList()),
-                emptyList(),
+            val source = exactModel(
                 listOf(ExactLpColumn(ExactLpBounds(ExactLpSide(ExactLpNumber.of(0L), strict = true)))),
-                emptyList(),
-                ExactLpObjective(listOf(ExactLpNumber.of(cost))),
+                objective = ExactLpObjective(listOf(ExactLpNumber.of(cost))),
             )
 
             val result = certifyLpBoundOnly(assertNotNull(LpExactState(source).toWorkingModel()),
@@ -277,12 +256,11 @@ class ReconstructedCertificateTest {
     fun `zero right hand sides should not supply a missing bound side`() {
         val zero = ExactLpNumber.of(0L)
         for (weight in listOf(BigFraction.ONE, BigFraction.of(BIG_ONE shl 128, BIG_ONE))) {
-            val source = ExactLpModel(
-                listOf(listOf(ExactLpEntry(0, ExactLpNumber.of(1L)))),
-                listOf(zero),
-                List(2) { ExactLpColumn(ExactLpBounds(ExactLpSide(zero))) },
-                listOf(ExactLpRow()),
-                ExactLpObjective(listOf(ExactLpNumber.of(weight.negated()), zero)),
+            val source = exactModel(
+                List(2) { exactColumn(0L) },
+                matrix = listOf(exactEntries(1L)),
+                rhs = longArrayOf(0L),
+                objective = ExactLpObjective(listOf(ExactLpNumber.of(weight.negated()), zero)),
             )
 
             val result = certifyLpBoundOnly(assertNotNull(LpExactState(source).toWorkingModel()),
@@ -298,16 +276,11 @@ class ReconstructedCertificateTest {
 
     @Test
     fun `missing bound sides should reject before unrelated endpoint arithmetic`() {
-        val zero = ExactLpNumber.of(0L)
         for ((bits, limit) in listOf(70 to 128, 130 to 192)) {
             val weight = ExactLpNumber.of(BigFraction.of(BIG_ONE shl bits, BIG_ONE) + BigFraction.ONE)
-            val source = ExactLpModel(
-                List(2) { emptyList() },
-                emptyList(),
-                listOf(ExactLpColumn(ExactLpBounds(ExactLpSide(weight), ExactLpSide(weight))),
-                    ExactLpColumn(ExactLpBounds(ExactLpSide(zero)))),
-                emptyList(),
-                ExactLpObjective(listOf(weight, ExactLpNumber.of(-1L))),
+            val source = exactModel(
+                listOf(exactColumn(weight, weight), exactColumn(0L)),
+                objective = ExactLpObjective(listOf(weight, ExactLpNumber.of(-1L))),
             )
 
             val result = certifyLpBoundOnly(assertNotNull(LpExactState(source).toWorkingModel()), doubleArrayOf(),
@@ -327,12 +300,9 @@ class ReconstructedCertificateTest {
         val huge = BigFraction.of(BIG_ONE shl 100, BIG_ONE)
         val one = ExactLpNumber.of(1L)
         val h = ExactLpNumber.of(huge)
-        val source = ExactLpModel(
-            listOf(emptyList(), emptyList()),
-            emptyList(),
-            List(2) { ExactLpColumn(ExactLpBounds(ExactLpSide(one), ExactLpSide(h))) },
-            emptyList(),
-            ExactLpObjective(listOf(h, ExactLpNumber.of(huge.negated())), constant = one),
+        val source = exactModel(
+            List(2) { exactColumn(one, h) },
+            objective = ExactLpObjective(listOf(h, ExactLpNumber.of(huge.negated())), constant = one),
         )
 
         val result = reconstructCertificate(
@@ -347,15 +317,11 @@ class ReconstructedCertificateTest {
 
     @Test
     fun `zero primal products should avoid restarting fixed point verification`() {
-        val zero = ExactLpNumber.of(0L)
-        val one = ExactLpNumber.of(1L)
         val wide = ExactLpNumber.of(BigFraction.of(BIG_ONE shl 128, BIG_ONE))
-        val source = ExactLpModel(
-            listOf(listOf(ExactLpEntry(0, wide)), listOf(ExactLpEntry(0, one))),
-            listOf(one),
-            List(3) { ExactLpColumn(ExactLpBounds(ExactLpSide(zero))) },
-            listOf(ExactLpRow()),
-            ExactLpObjective(List(3) { zero }),
+        val source = exactModel(
+            List(3) { exactColumn(0L) },
+            matrix = listOf(listOf(ExactLpEntry(0, wide)), exactEntries(1L)),
+            rhs = longArrayOf(1L),
         )
 
         val result = reconstructCertificate(
@@ -370,14 +336,9 @@ class ReconstructedCertificateTest {
 
     @Test
     fun `integral activities should leave enough work to verify the point`() {
-        val zero = ExactLpNumber.of(0L)
         val one = ExactLpNumber.of(1L)
-        val source = ExactLpModel(
-            listOf(List(8) { ExactLpEntry(it, one) }),
-            List(8) { ExactLpNumber.of(3L) },
-            List(9) { ExactLpColumn(ExactLpBounds(ExactLpSide(zero))) },
-            List(8) { ExactLpRow() },
-            ExactLpObjective(List(9) { zero }),
+        val source = exactModel(
+            List(9) { exactColumn(0L) }, matrix = listOf(List(8) { ExactLpEntry(it, one) }), rhs = LongArray(8) { 3L },
         )
         val model = assertNotNull(LpExactState(source).toWorkingModel())
         val primal = doubleArrayOf(2.0)
@@ -399,9 +360,9 @@ class ReconstructedCertificateTest {
         val zero = ExactLpNumber.of(0L)
         val extreme = ExactLpNumber.of(Long.MIN_VALUE)
         val source = ExactLpModel(
-            listOf(listOf(ExactLpEntry(0, ExactLpNumber.of(-1L)))),
+            listOf(exactEntries(-1L)),
             listOf(extreme),
-            listOf(ExactLpColumn(ExactLpBounds()), ExactLpColumn(ExactLpBounds(ExactLpSide(zero)))),
+            listOf(exactColumn(), exactColumn(0L)),
             listOf(ExactLpRow()),
             ExactLpObjective(listOf(zero, zero)),
         )
@@ -419,12 +380,11 @@ class ReconstructedCertificateTest {
     @Test
     fun `fractional activities should retain the original proof allowance`() {
         val zero = ExactLpNumber.of(0L)
-        val one = ExactLpNumber.of(1L)
         val rhs = ExactLpNumber.of(BigFraction.of(bigIntOf(3L), bigIntOf(2L)))
         val source = ExactLpModel(
-            listOf(listOf(ExactLpEntry(0, one))),
+            listOf(exactEntries(1L)),
             listOf(rhs),
-            List(2) { ExactLpColumn(ExactLpBounds(ExactLpSide(zero))) },
+            List(2) { exactColumn(0L) },
             listOf(ExactLpRow()),
             ExactLpObjective(List(2) { zero }),
         )
@@ -446,13 +406,7 @@ class ReconstructedCertificateTest {
     @Test
     fun `strict equality should be a bound but never a feasible point`() {
         val zero = ExactLpNumber.of(0L)
-        val source = ExactLpModel(
-            listOf(emptyList()),
-            emptyList(),
-            listOf(ExactLpColumn(ExactLpBounds(ExactLpSide(zero, strict = true)))),
-            emptyList(),
-            ExactLpObjective(listOf(zero)),
-        )
+        val source = exactModel(listOf(ExactLpColumn(ExactLpBounds(ExactLpSide(zero, strict = true)))))
 
         val result = reconstructCertificate(
             assertNotNull(LpExactState(source).toWorkingModel()),
@@ -467,15 +421,7 @@ class ReconstructedCertificateTest {
 
     @Test
     fun `missing support and free residues should not certify a ray`() {
-        val zero = ExactLpNumber.of(0L)
-        val one = ExactLpNumber.of(1L)
-        val source = ExactLpModel(
-            listOf(listOf(ExactLpEntry(0, one))),
-            listOf(one),
-            List(2) { ExactLpColumn(ExactLpBounds()) },
-            listOf(ExactLpRow()),
-            ExactLpObjective(listOf(zero, zero)),
-        )
+        val source = exactModel(List(2) { exactColumn() }, matrix = listOf(exactEntries(1L)), rhs = longArrayOf(1L))
 
         val result = reconstructCertificate(
             assertNotNull(LpExactState(source).toWorkingModel()),
@@ -488,15 +434,10 @@ class ReconstructedCertificateTest {
 
     @Test
     fun `independent ray denominators should recover a checked contradiction`() {
-        val zero = ExactLpNumber.of(0L)
-        val source = ExactLpModel(
-            listOf(listOf(ExactLpEntry(0, ExactLpNumber.of(-65521L)),
-                ExactLpEntry(1, ExactLpNumber.of(65497L)))),
-            listOf(ExactLpNumber.of(-65521L), zero),
-            listOf(ExactLpColumn(ExactLpBounds())) +
-                List(2) { ExactLpColumn(ExactLpBounds(ExactLpSide(zero))) },
-            List(2) { ExactLpRow() },
-            ExactLpObjective(List(3) { zero }),
+        val source = exactModel(
+            listOf(exactColumn()) + List(2) { exactColumn(0L) },
+            matrix = listOf(exactEntries(-65521L, 65497L)),
+            rhs = longArrayOf(-65521L, 0L),
         )
         val model = assertNotNull(LpExactState(source).toWorkingModel())
         for (orientation in listOf(1.0, -1.0)) {
@@ -518,15 +459,10 @@ class ReconstructedCertificateTest {
 
     @Test
     fun `reconstructed ray entries should not refute a feasible boundary`() {
-        val zero = ExactLpNumber.of(0L)
-        val source = ExactLpModel(
-            listOf(listOf(ExactLpEntry(0, ExactLpNumber.of(-65521L)),
-                ExactLpEntry(1, ExactLpNumber.of(65497L)))),
-            listOf(ExactLpNumber.of(-65521L), ExactLpNumber.of(65497L)),
-            listOf(ExactLpColumn(ExactLpBounds())) +
-                List(2) { ExactLpColumn(ExactLpBounds(ExactLpSide(zero))) },
-            List(2) { ExactLpRow() },
-            ExactLpObjective(List(3) { zero }),
+        val source = exactModel(
+            listOf(exactColumn()) + List(2) { exactColumn(0L) },
+            matrix = listOf(exactEntries(-65521L, 65497L)),
+            rhs = longArrayOf(-65521L, 65497L),
         )
 
         val result = reconstructCertificate(assertNotNull(LpExactState(source).toWorkingModel()),
@@ -540,15 +476,10 @@ class ReconstructedCertificateTest {
 
     @Test
     fun `ray reconstruction should retain the containing work allowance`() {
-        val zero = ExactLpNumber.of(0L)
-        val source = ExactLpModel(
-            listOf(listOf(ExactLpEntry(0, ExactLpNumber.of(-65521L)),
-                ExactLpEntry(1, ExactLpNumber.of(65497L)))),
-            listOf(ExactLpNumber.of(-65521L), zero),
-            listOf(ExactLpColumn(ExactLpBounds())) +
-                List(2) { ExactLpColumn(ExactLpBounds(ExactLpSide(zero))) },
-            List(2) { ExactLpRow() },
-            ExactLpObjective(List(3) { zero }),
+        val source = exactModel(
+            listOf(exactColumn()) + List(2) { exactColumn(0L) },
+            matrix = listOf(exactEntries(-65521L, 65497L)),
+            rhs = longArrayOf(-65521L, 0L),
         )
         val model = assertNotNull(LpExactState(source).toWorkingModel())
         val ray = doubleArrayOf(-1.0 / 65521.0, -1.0 / 65497.0)
@@ -564,16 +495,10 @@ class ReconstructedCertificateTest {
     @Test
     fun `strict selected support should contradict at zero surplus`() {
         val zero = ExactLpNumber.of(0L)
-        val one = ExactLpNumber.of(1L)
-        val source = ExactLpModel(
-            listOf(listOf(ExactLpEntry(0, one))),
-            listOf(zero),
-            listOf(
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero, strict = true))),
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero))),
-            ),
-            listOf(ExactLpRow()),
-            ExactLpObjective(listOf(zero, zero)),
+        val source = exactModel(
+            listOf(ExactLpColumn(ExactLpBounds(ExactLpSide(zero, strict = true))), exactColumn(0L)),
+            matrix = listOf(exactEntries(1L)),
+            rhs = longArrayOf(0L),
         )
 
         val result = reconstructCertificate(
@@ -622,15 +547,7 @@ class ReconstructedCertificateTest {
 
     @Test
     fun `cancellation before returning reconstruction should discard the completed proof`() {
-        val zero = ExactLpNumber.of(0L)
-        val one = ExactLpNumber.of(1L)
-        val source = ExactLpModel(
-            listOf(emptyList()),
-            emptyList(),
-            listOf(ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(one)))),
-            emptyList(),
-            ExactLpObjective(listOf(one)),
-        )
+        val source = exactModel(listOf(exactColumn(0L, 1L)), costs = longArrayOf(1L))
         val model = assertNotNull(LpExactState(source).toWorkingModel())
         var total = 0
         val completed = reconstructCertificate(
@@ -662,18 +579,14 @@ class ReconstructedCertificateTest {
         val third = BigFraction.of(BIG_ONE, bigIntOf(3))
         val zero = ExactLpNumber.of(0L)
         val state = LpExactState(
-            ExactLpModel(
-                listOf(listOf(ExactLpEntry(0, ExactLpNumber.of(3L)))),
-                listOf(ExactLpNumber.of(1L)),
+            exactModel(
                 listOf(
                     ExactLpColumn(ExactLpBounds(), origin = ExactLpNumber.of(origin), integral = false),
-                    ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(zero)), integral = false),
+                    exactColumn(0L, 0L, integral = false),
                 ),
-                listOf(ExactLpRow()),
-                ExactLpObjective(
-                    listOf(ExactLpNumber.of(1L), zero),
-                    constant = ExactLpNumber.of(origin),
-                ),
+                matrix = listOf(exactEntries(3L)),
+                rhs = longArrayOf(1L),
+                objective = ExactLpObjective(listOf(ExactLpNumber.of(1L), zero), constant = ExactLpNumber.of(origin)),
             ),
         )
 

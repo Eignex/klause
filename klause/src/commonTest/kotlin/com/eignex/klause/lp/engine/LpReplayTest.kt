@@ -60,7 +60,6 @@ class LpReplayTest {
             addVar(0L, 4L, cost = 1L)
         }.build(Sense.MINIMIZE)
         val one = ExactLpNumber.of(1L)
-        val zero = ExactLpNumber.of(0L)
         val events = listOf(
             LpExactReplayEvent.Assert(0, false, ExactLpSide(one), 10L),
             LpExactReplayEvent.Push(),
@@ -70,7 +69,7 @@ class LpReplayTest {
                     0L,
                     listOf(0 to one),
                     one,
-                    ExactLpColumn(ExactLpBounds(ExactLpSide(zero))),
+                    exactColumn(0L),
                 ),
                 true,
             ),
@@ -108,17 +107,9 @@ class LpReplayTest {
 
     @Test
     fun `row replay should preserve interleaved persistent guards through nested backjumps`() {
-        val zero = ExactLpNumber.of(0L)
-        val one = ExactLpNumber.of(1L)
         val minusOne = ExactLpNumber.of(-1L)
-        val source = ExactLpModel(
-            listOf(emptyList()),
-            emptyList(),
-            listOf(ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(ExactLpNumber.of(10L))))),
-            emptyList(),
-            ExactLpObjective(listOf(one)),
-        )
-        val logical = ExactLpColumn(ExactLpBounds(ExactLpSide(zero)))
+        val source = exactModel(listOf(exactColumn(0L, 10L)), costs = longArrayOf(1L))
+        val logical = exactColumn(0L)
         val localGuard = ExactLpPremises(emptyList(), listOf(30))
         val events = listOf(
             LpExactReplayEvent.Push(),
@@ -182,14 +173,8 @@ class LpReplayTest {
     fun `invalid later row transitions should be rejected before any factory construction`() {
         val zero = ExactLpNumber.of(0L)
         val one = ExactLpNumber.of(1L)
-        val source = ExactLpModel(
-            listOf(emptyList()),
-            emptyList(),
-            listOf(ExactLpColumn(ExactLpBounds())),
-            emptyList(),
-            ExactLpObjective(listOf(zero)),
-        )
-        val logical = ExactLpColumn(ExactLpBounds())
+        val source = exactModel(listOf(exactColumn()))
+        val logical = exactColumn()
         val row = LpScopedRow(0, listOf(0 to one), zero, logical)
         val histories = listOf(
             listOf(
@@ -231,14 +216,7 @@ class LpReplayTest {
 
     @Test
     fun `exact replay preflight should reject an unsupported later projection`() {
-        val zero = ExactLpNumber.of(0L)
-        val model = ExactLpModel(
-            listOf(emptyList()),
-            emptyList(),
-            listOf(ExactLpColumn(ExactLpBounds(ExactLpSide(zero)))),
-            emptyList(),
-            ExactLpObjective(listOf(zero)),
-        )
+        val model = exactModel(listOf(exactColumn(0L)))
         val huge = ExactLpNumber.of(BigFraction.of(BIG_ONE shl 2048, BIG_ONE))
         val capture = LpExactCapture.capture(
             model,
@@ -251,14 +229,7 @@ class LpReplayTest {
 
     @Test
     fun `exact replay cancellation should decline before any event claim`() {
-        val zero = ExactLpNumber.of(0L)
-        val model = ExactLpModel(
-            listOf(emptyList()),
-            emptyList(),
-            listOf(ExactLpColumn(ExactLpBounds())),
-            emptyList(),
-            ExactLpObjective(listOf(zero)),
-        )
+        val model = exactModel(listOf(exactColumn()))
         val settings = LpReplaySettings(
             "cancelled exact",
             0L,
