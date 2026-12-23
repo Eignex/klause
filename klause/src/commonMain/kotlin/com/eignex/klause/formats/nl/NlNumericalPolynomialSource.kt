@@ -101,6 +101,24 @@ internal class NlNumericalPolynomialSource(
             return definition.activeWhen?.let { select(scopedPredicate(it), coordinate, inactive()) } ?: coordinate
         }
 
+        fun captureUnary(definition: NlNumericalDefinition.Unary, operation: NlUnaryOperation): Int {
+            fun operand(inactive: () -> Int) = guardedOperand(definition, definition.argument, inactive)
+            return when (operation) {
+                NlUnaryOperation.PrincipalRoot -> graph.principalRoot(operand { zero })
+                NlUnaryOperation.Exponential -> graph.exponential(operand { zero })
+                NlUnaryOperation.Logarithm -> graph.logarithm(operand { unit })
+                is NlUnaryOperation.Circular -> graph.circular(operation.function, operand { zero })
+                is NlUnaryOperation.Elementary -> {
+                    val argument = lifting.coordinate(capture(definition.argument))
+                    val safeDefault = if (operation.function == SourceElementaryFunction.ACOSH) unit else zero
+                    val selected = definition.activeWhen?.let { guard ->
+                        select(scopedPredicate(guard), argument, safeDefault)
+                    } ?: argument
+                    graph.elementary(operation.function, selected)
+                }
+            }
+        }
+
         fun captureDefinitions(definitions: List<NlNumericalDefinition>) {
             for (definition in definitions) {
                 stop.polynomialSourceCheckpoint(1L)
@@ -119,28 +137,7 @@ internal class NlNumericalPolynomialSource(
                             lifting.coordinate(lifting.multiply(numerator, reciprocal))
                         }
 
-                        is NlNumericalDefinition.PrincipalRoot ->
-                            graph.principalRoot(guardedOperand(definition, definition.radicand) { zero })
-
-                        is NlNumericalDefinition.Exponential ->
-                            graph.exponential(guardedOperand(definition, definition.argument) { zero })
-
-                        is NlNumericalDefinition.Logarithm ->
-                            graph.logarithm(guardedOperand(definition, definition.argument) { unit })
-
-                        is NlNumericalDefinition.Circular -> graph.circular(
-                            definition.function,
-                            guardedOperand(definition, definition.argument) { zero },
-                        )
-
-                        is NlNumericalDefinition.Elementary -> {
-                            val argument = lifting.coordinate(capture(definition.argument))
-                            val safeDefault = if (definition.function == SourceElementaryFunction.ACOSH) unit else zero
-                            val selected = definition.activeWhen?.let { guard ->
-                                select(scopedPredicate(guard), argument, safeDefault)
-                            } ?: argument
-                            graph.elementary(definition.function, selected)
-                        }
+                        is NlNumericalDefinition.Unary -> captureUnary(definition, definition.operation)
 
                         is NlNumericalDefinition.Atan2 -> {
                             // Its operands carry their own evaluation guards, and the angle has no domain restriction.
@@ -262,6 +259,14 @@ internal data class NlNumericalLogicalRow(
     val definitions: List<NlNumericalDefinition>,
 )
 
+internal sealed interface NlUnaryOperation {
+    data object PrincipalRoot : NlUnaryOperation
+    data object Exponential : NlUnaryOperation
+    data object Logarithm : NlUnaryOperation
+    data class Circular(val function: CircularFunction) : NlUnaryOperation
+    data class Elementary(val function: SourceElementaryFunction) : NlUnaryOperation
+}
+
 internal sealed interface NlNumericalDefinition {
     val id: Int
     val operands: List<PolynomialExpression>
@@ -281,46 +286,9 @@ internal sealed interface NlNumericalDefinition {
         override fun guardedBy(guard: NlEvaluationGuard): Partial = copy(activeWhen = guard)
     }
 
-    data class PrincipalRoot(
+    data class Unary(
         override val id: Int,
-        val radicand: PolynomialExpression,
-        override val activeWhen: NlEvaluationGuard? = null,
-    ) : Partial {
-        override val operands: List<PolynomialExpression> get() = listOf(radicand)
-        override fun guardedBy(guard: NlEvaluationGuard): Partial = copy(activeWhen = guard)
-    }
-
-    data class Exponential(
-        override val id: Int,
-        val argument: PolynomialExpression,
-        override val activeWhen: NlEvaluationGuard? = null,
-    ) : Partial {
-        override val operands: List<PolynomialExpression> get() = listOf(argument)
-        override fun guardedBy(guard: NlEvaluationGuard): Partial = copy(activeWhen = guard)
-    }
-
-    data class Logarithm(
-        override val id: Int,
-        val argument: PolynomialExpression,
-        override val activeWhen: NlEvaluationGuard? = null,
-    ) : Partial {
-        override val operands: List<PolynomialExpression> get() = listOf(argument)
-        override fun guardedBy(guard: NlEvaluationGuard): Partial = copy(activeWhen = guard)
-    }
-
-    data class Circular(
-        override val id: Int,
-        val function: CircularFunction,
-        val argument: PolynomialExpression,
-        override val activeWhen: NlEvaluationGuard? = null,
-    ) : Partial {
-        override val operands: List<PolynomialExpression> get() = listOf(argument)
-        override fun guardedBy(guard: NlEvaluationGuard): Partial = copy(activeWhen = guard)
-    }
-
-    data class Elementary(
-        override val id: Int,
-        val function: SourceElementaryFunction,
+        val operation: NlUnaryOperation,
         val argument: PolynomialExpression,
         override val activeWhen: NlEvaluationGuard? = null,
     ) : Partial {
