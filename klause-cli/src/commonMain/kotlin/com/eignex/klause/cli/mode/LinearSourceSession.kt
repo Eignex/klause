@@ -29,6 +29,7 @@ import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.TranscendentalProblem
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.pipeline.DeferredSource
 import com.eignex.klause.solver.pipeline.LinearSourceConclusion
 import com.eignex.klause.solver.pipeline.LinearSourceOutcome
@@ -105,33 +106,22 @@ internal abstract class LinearSourceSession(private val format: SourceFormat) : 
             is PolynomialRealProblem -> emptyMap<String, Int>() to original.realVarNames
             else -> null
         }
+        fun solvable(render: (Sample) -> String, renderOpen: (OpenTheoryAssignment) -> String) =
+            preparedSourceSolvable(invocation, render, renderOpen, lpStats, elapsedMs)
         if (namedMaps != null && functionColumns != null) {
-            val render = exactNamedRenderer(namedMaps.first, namedMaps.second, functionColumns)
-            return preparedSourceSolvable(
-                invocation,
+            return solvable(
                 render = { error("source requires its exact coordinate renderer") },
-                renderOpen = render,
-                routingLpStats = lpStats,
-                routingElapsedMs = elapsedMs,
+                renderOpen = exactNamedRenderer(namedMaps.first, namedMaps.second, functionColumns),
             )
         }
         val exactColumns = metadata?.exactColumns
         if (exactColumns != null) {
             val render = exactColumnRenderer(exactColumns)
-            return preparedSourceSolvable(
-                invocation,
-                render = { render(OpenTheoryAssignment.Sampled(it)) },
-                renderOpen = render,
-                routingLpStats = lpStats,
-                routingElapsedMs = elapsedMs,
-            )
+            return solvable({ render(OpenTheoryAssignment.Sampled(it)) }, render)
         }
-        return preparedSourceSolvable(
-            invocation,
+        return solvable(
             render = { error("declined deferred MIP source has no coordinate renderer") },
             renderOpen = { error("declined deferred MIP source has no coordinate renderer") },
-            routingLpStats = lpStats,
-            routingElapsedMs = elapsedMs,
         )
     }
 
