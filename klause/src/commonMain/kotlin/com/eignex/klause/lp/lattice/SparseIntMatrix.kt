@@ -123,6 +123,12 @@ internal class UnimodularTransform(val size: Int) {
         }
     }
 
+    fun recover(y: Array<BigInt>): Array<BigInt> {
+        val x = Array(size) { BIG_ZERO }
+        forEachEntry { row, col, value -> x[row] += value * y[col] }
+        return x
+    }
+
     @PublishedApi
     internal fun columnOrNull(j: Int): Map<Int, BigInt>? = columns[j]
 

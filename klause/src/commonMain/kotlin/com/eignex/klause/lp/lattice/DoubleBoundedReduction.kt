@@ -1,22 +1,12 @@
 package com.eignex.klause.lp.lattice
 
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.numbers.BIG_ZERO
-import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.compareTo
-import com.eignex.util.numbers.plus
-import com.eignex.util.numbers.times
 
 // The column transformation of the double-bounded part in M. Bromberger, *A Reduction from Unbounded Linear Mixed
 // Arithmetic Problems into Bounded Problems*, IJCAR 2018, https://doi.org/10.1007/978-3-319-94205-6_22. `x = V·y`
 // preserves every integer point. Deciding which rows are bounded needs the whole system and belongs above this leaf.
-internal class DoubleBoundedReduction(val rows: List<SparseIntRow>, val transform: UnimodularTransform) {
-    fun recover(y: Array<BigInt>): Array<BigInt> {
-        val x = Array(transform.size) { BIG_ZERO }
-        transform.forEachEntry { row, col, value -> x[row] += value * y[col] }
-        return x
-    }
-}
+internal class DoubleBoundedReduction(val rows: List<SparseIntRow>, val transform: UnimodularTransform)
 
 // Column operations rewrite only the variables, so each row keeps its activity interval. Cancellation returns
 // null, since a partial transform would not preserve the integer lattice.
