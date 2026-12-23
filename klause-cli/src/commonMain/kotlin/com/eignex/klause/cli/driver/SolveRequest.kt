@@ -10,9 +10,7 @@ import com.eignex.klause.solver.pipeline.ExecutionOperation
 import com.eignex.klause.solver.pipeline.FiniteSolveShape
 import com.eignex.klause.solver.pipeline.OpenTheoryAssignment
 import com.eignex.klause.solver.pipeline.PreparedSourceInvocation
-import com.eignex.klause.solver.pipeline.SourceProblemRoute
 import com.eignex.klause.solver.pipeline.maximizeSourceObjective
-import com.eignex.klause.solver.pipeline.pipelineRoute
 import com.eignex.klause.solver.result.LpStats
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.util.numbers.BigFraction
@@ -53,47 +51,6 @@ internal class Solvable(
         exactObjectiveValue,
     )
 
-    constructor(
-        problem: Problem?,
-        optimize: Boolean,
-        // The objectives already negate for maximization.
-        maximize: Boolean,
-        lsObjective: IncrementalObjective?,
-        linearObjective: LinearObjective?,
-        // Set when the objective is one variable; enables the enumerate-over-objective fallback.
-        objVarId: Int?,
-        definitionalSweep: DefinitionalSweep?,
-        render: (Sample) -> String,
-        // Discrete terms only, exact for integral formats whose coefficients can outrun a Double.
-        objectiveValue: ((Sample) -> Long)?,
-        // Set only when the objective weights a continuous column; the total then has no exact integral form.
-        continuousObjectiveValue: ((Sample) -> Double)? = null,
-        searchHints: SearchHints? = null,
-        rendering: SourceRendering = SourceRendering.FiniteCp,
-        routingLpStats: LpStats = LpStats(),
-        routingElapsedMs: Long = 0L,
-        preparedRoute: SourceProblemRoute.Finite? = null,
-        exactObjectiveValue: ((Sample) -> BigFraction)? = null,
-    ) : this(
-        finite = problem?.finiteSolveShape(
-            optimize,
-            maximize,
-            lsObjective,
-            linearObjective,
-            objVarId,
-            definitionalSweep,
-            searchHints,
-            preparedRoute,
-        ),
-        render = render,
-        objectiveValue = objectiveValue,
-        continuousObjectiveValue = continuousObjectiveValue,
-        rendering = rendering,
-        routingLpStats = routingLpStats,
-        routingElapsedMs = routingElapsedMs,
-        exactObjectiveValue = exactObjectiveValue,
-    )
-
     val problem: Problem? get() = finite?.problem
     val optimize: Boolean get() = finite?.optimize
         ?: (sourceInvocation?.operation == ExecutionOperation.OPTIMIZE)
@@ -105,42 +62,6 @@ internal class Solvable(
     val searchHints: SearchHints? get() = finite?.searchHints
     val finiteShape: FiniteSolveShape get() = requireNotNull(finite) { "open model was not materialized" }
     val finiteProblem: Problem get() = requireNotNull(problem) { "open model was not materialized" }
-}
-
-private fun Problem.finiteSolveShape(
-    optimize: Boolean,
-    maximize: Boolean,
-    localSearchObjective: IncrementalObjective?,
-    linearObjective: LinearObjective?,
-    objectiveIntVar: Int?,
-    definitionalSweep: DefinitionalSweep?,
-    searchHints: SearchHints?,
-    preparedRoute: SourceProblemRoute.Finite?,
-): FiniteSolveShape {
-    require(preparedRoute == null || preparedRoute.problem === this) { "finite route has a different execution model" }
-    val route = preparedRoute ?: pipelineRoute(linearObjective, maximize)
-    require(route is SourceProblemRoute.Finite) { "finite solve requested for ${sourceRouteName(route)}" }
-    return FiniteSolveShape(
-        route.problem,
-        optimize,
-        maximize,
-        localSearchObjective,
-        linearObjective,
-        objectiveIntVar,
-        definitionalSweep,
-        searchHints,
-        route.componentPlan,
-        route.preparedPlan,
-    )
-}
-
-private fun sourceRouteName(route: SourceProblemRoute): String = when (route) {
-    is SourceProblemRoute.NativeFormula -> "a native formula"
-    is SourceProblemRoute.PolynomialTheory -> "a polynomial model"
-    is SourceProblemRoute.Finite -> "a finite model"
-    is SourceProblemRoute.OpenTheory -> "an open theory model"
-    is SourceProblemRoute.UnsupportedOpen -> "an unsupported open model"
-    SourceProblemRoute.Refuted -> "a model routing refuted"
 }
 
 internal sealed interface SourceRendering {

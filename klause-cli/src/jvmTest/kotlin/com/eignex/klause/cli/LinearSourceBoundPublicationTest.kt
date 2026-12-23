@@ -3,28 +3,19 @@ import com.eignex.klause.cli.config.CliOptions
 import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.cli.config.SourceOptions
 import com.eignex.klause.cli.driver.SolveCore
-import com.eignex.klause.cli.driver.linearSourceSolvable
+import com.eignex.klause.cli.mode.MpsMode
 import com.eignex.klause.cli.mode.SmtLibOutput
 import com.eignex.klause.cli.output.ForwardingOutput
-import com.eignex.klause.ir.LinearSourceObjective
-import com.eignex.klause.ir.LinearSourceProblem
-import com.eignex.klause.ir.LinearSourceRow
-import com.eignex.klause.ir.LinearSourceTerm
-import com.eignex.klause.ir.LinearSourceVariable
 import com.eignex.klause.ir.ObjectiveSense
-import com.eignex.klause.ir.ProblemSettings
+import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SemanticRational
-import com.eignex.klause.ir.SourceFormat
-import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.ir.SourceTolerance
-import com.eignex.klause.solver.pipeline.SourceAttachment
 import com.eignex.klause.solver.pipeline.SourceExecutionResult
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.bigIntOf
 import org.junit.BeforeClass
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
+import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -47,23 +38,27 @@ class LinearSourceBoundPublicationTest(private val sense: ObjectiveSense) {
     @Test
     fun `an absolute envelope should publish its accepted set bound without a second tolerance band`() {
         val slack = BigFraction.ofLong(10_000_000).reciprocal()
-        val source = LinearSourceProblem(
-            listOf(LinearSourceVariable("x", true, SemanticRational.ZERO, SemanticRational.ONE),
-                LinearSourceVariable("r", false, SemanticRational.ONE, SemanticRational.ofLong(2))),
-            emptyList(), LinearSourceObjective(listOf(LinearSourceTerm(1, SemanticRational.ONE)), sense = sense),
-            SourceSemantics(SourceFormat.MPS, feasibilityTolerance = SourceTolerance(
-                absolute = SemanticRational.of(slack.num, slack.den))).resolve(),
-        )
+        val source = File.createTempFile("linear-source-envelope", ".mps").apply {
+            writeText(
+                "OBJSENSE\n $sense\nROWS\n N COST\nCOLUMNS\n" +
+                    " M0 'MARKER' 'INTORG'\n x COST 0\n M1 'MARKER' 'INTEND'\n r COST 1\n" +
+                    "BOUNDS\n UP B x 1\n LO B r 1\n UP B r 2\nENDATA\n",
+            )
+            deleteOnExit()
+        }
         val context = RunContext(
             CliOptions(
                 engine = "mixed",
                 parallel = 1,
                 statistics = true,
                 presolve = "off",
+                semanticOverrides = SemanticOverrides(
+                    feasibilityTolerance = SourceTolerance(absolute = SemanticRational.of(slack.num, slack.den)),
+                ),
                 sourceOptions = SourceOptions(linearToleranceEnvelope = true),
             ),
         )
-        val solvable = linearSourceSolvable(SourceAttachment(source, ProblemSettings()), context, { "point" })
+        val solvable = MpsMode.newSession().load(source.absolutePath, context)
         val collected = mutableMapOf<String, String>()
         val output = object : ForwardingOutput(SmtLibOutput()) {
             override fun onAllowanceStatistics(pairs: List<Pair<String, String>>) {
@@ -81,25 +76,24 @@ class LinearSourceBoundPublicationTest(private val sense: ObjectiveSense) {
 
     @Test
     fun `finite output should publish its bound in original objective units`() {
-        val third = SemanticRational.of(BIG_ONE, bigIntOf(3))
-        val source = LinearSourceProblem(
-            listOf(LinearSourceVariable("x", true, SemanticRational.ZERO, SemanticRational.ONE),
-                LinearSourceVariable("r", false, SemanticRational.ZERO, SemanticRational.ONE)),
-            listOf(LinearSourceRow(listOf(LinearSourceTerm(0, SemanticRational.ONE),
-                LinearSourceTerm(1, SemanticRational.ONE)),
-                lower = SemanticRational.of(BIG_ONE, bigIntOf(2)))),
-            LinearSourceObjective(listOf(LinearSourceTerm(0, third), LinearSourceTerm(1, third)),
-                SemanticRational.of(BIG_ONE, bigIntOf(10)), sense),
-        )
+        val source = File.createTempFile("linear-source-bound", ".mps").apply {
+            writeText(
+                "OBJSENSE\n $sense\nROWS\n N COST\n G R\nCOLUMNS\n" +
+                    " M0 'MARKER' 'INTORG'\n x COST 0.3 R 1\n M1 'MARKER' 'INTEND'\n" +
+                    " r COST 0.3 R 1\nRHS\n RHS COST -0.1 R 0.5\nBOUNDS\n UP B x 1\n UP B r 1\nENDATA\n",
+            )
+            deleteOnExit()
+        }
         val context = RunContext(
             CliOptions(
                 engine = "mixed",
                 parallel = 1,
                 statistics = true,
                 presolve = "off",
+                exact = true,
             ),
         )
-        val solvable = linearSourceSolvable(SourceAttachment(source, ProblemSettings()), context, { "point" })
+        val solvable = MpsMode.newSession().load(source.absolutePath, context)
         val collected = mutableMapOf<String, String>()
         var captured: SourceExecutionResult? = null
         val output = object : ForwardingOutput(SmtLibOutput()) {
@@ -114,7 +108,7 @@ class LinearSourceBoundPublicationTest(private val sense: ObjectiveSense) {
         SolveCore.solve(solvable, context, output)
 
         assertIs<SourceExecutionResult.Finite>(captured)
-        assertEquals(if (sense == ObjectiveSense.MINIMIZE) "4/15" else "23/30",
+        assertEquals(if (sense == ObjectiveSense.MINIMIZE) "1/4" else "7/10",
             collected["nativeObjectiveBound"])
         assertEquals(if (sense == ObjectiveSense.MINIMIZE) "lower" else "upper",
             collected["nativeObjectiveBoundDirection"])
