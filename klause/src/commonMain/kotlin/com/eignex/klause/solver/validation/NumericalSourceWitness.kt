@@ -30,6 +30,7 @@ import com.eignex.util.numbers.magnitudeBitLength
 import com.eignex.util.numbers.shl
 import com.eignex.util.numbers.shr
 import com.eignex.util.numbers.toLong
+import kotlin.math.nextUp
 
 // The acceptance of `checkLinearSourceWitness` for a numerical solve, with every residual measured in binary64. A
 // point is accepted when its slack covers each miss, rejected when some miss certainly exceeds its slack, and declined
@@ -276,7 +277,12 @@ private class NumericalSourcePoint(
         }
         is QuadraticSourceDefinition.Exponential ->
             image(NonlinearOperator.Exp, coordinates[definition.argument])
-        is QuadraticSourceDefinition.Logarithm -> logarithm(NonlinearOperator.Log, coordinates[definition.argument])
+        is QuadraticSourceDefinition.Logarithm -> {
+            // An exponential may underflow, so its logarithm reads the exponent.
+            val argument = quadratic?.definitions?.getOrNull(definition.argument - originals.size)
+            if (argument is QuadraticSourceDefinition.Exponential) coordinates[argument.argument]
+            else logarithm(coordinates[definition.argument])
+        }
         is QuadraticSourceDefinition.Circular ->
             image(definition.function.toNonlinearOperator(), coordinates[definition.argument])
         is QuadraticSourceDefinition.Elementary ->
@@ -316,13 +322,14 @@ private class NumericalSourcePoint(
             sum.total()
         }
         is SourceExponentialFunction -> {
-            val base = function.base
-            if (base == BigFraction.ONE) MeasuredReal.ONE
-            else image(base?.let(NonlinearOperator::ExpBase) ?: NonlinearOperator.Exp, coordinates[function.input])
+            val argument = coordinates[function.input]
+            val exponent = function.base?.let { logarithm(MeasuredReal.of(it)) * argument } ?: argument
+            if (exponent.isZero()) MeasuredReal.ONE else image(NonlinearOperator.Exp, exponent)
         }
-        is SourceLogarithmFunction -> logarithm(
-            function.base?.let(NonlinearOperator::LogBase) ?: NonlinearOperator.Log, coordinates[function.input],
-        )
+        is SourceLogarithmFunction -> {
+            val natural = logarithm(coordinates[function.input])
+            function.base?.let { natural * logarithm(MeasuredReal.of(it)).reciprocal() } ?: natural
+        }
         is SourceLogisticFunction -> image(NonlinearOperator.Logistic, coordinates[function.input])
         is SourceCircularFunction -> image(function.function.toNonlinearOperator(), coordinates[function.input])
     }
@@ -356,10 +363,18 @@ private class NumericalSourcePoint(
         return radicand.squareRoot()
     }
 
-    private fun logarithm(operator: NonlinearOperator, argument: MeasuredReal): MeasuredReal {
+    // The table reads the leading double. For the rest, `r - r^2 <= ln(1 + r) <= r` holds while `|r| <= 1/2`, which
+    // keeps the digits of an argument close to one.
+    private fun logarithm(argument: MeasuredReal): MeasuredReal {
         val sign = argument.sign() ?: decline()
         if (sign <= 0) reject()
-        return image(operator, argument)
+        val leading = MeasuredReal.exact(argument.hi)
+        val rest = (argument - leading) * leading.reciprocal()
+        val reach = rest.magnitude().upper
+        if (!(reach <= MAX_LOGARITHM_REST)) return image(NonlinearOperator.Log, argument)
+        val natural = image(NonlinearOperator.Log, leading)
+        return if (rest.isZero()) natural
+        else natural + rest - MeasuredReal.within(0.0, (reach * reach).nextUp())
     }
 
     // The value of a function from its outward image at the measured arguments; no image means outside its domain.
@@ -410,3 +425,4 @@ private class NumericalSourcePoint(
 
 private const val NUMERICAL_POINT_POLL_BATCH = 64
 private const val SHORT_EXPONENT_BITS = 6
+private const val MAX_LOGARITHM_REST = 0.5

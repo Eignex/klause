@@ -32,7 +32,8 @@ class MeasuredRealTest {
         val tenth = BigFraction.of(1L, 10L)
         val measured = MeasuredReal.of(tenth)
 
-        val miss = checkNotNull(measured.fraction()) - tenth
+        val read = checkNotNull(BigFraction.ofDouble(measured.hi)) + checkNotNull(BigFraction.ofDouble(measured.lo))
+        val miss = read - tenth
         val distance = if (miss.signum() < 0) miss.negated() else miss
         assertTrue(distance <= checkNotNull(BigFraction.ofDouble(measured.error)))
         assertTrue(measured.error < 1e-30)
