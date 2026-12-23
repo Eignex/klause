@@ -76,8 +76,6 @@ class FinitePipelineRequest(
     } else {
         problem.preparedWithComponents(componentPlan, objective = objective)
     },
-    /** Whether the objective is the complete cost and permits exact affine substitution. */
-    val transformObjective: Boolean = true,
     /** Source-template policy shared by finite presolve and the consuming LP engines. */
     val sourcePreparation: LpSourcePreparation = LpSourcePreparation.ADMITTED,
     /** Whether presolve LP deductions accept float results within tolerances instead of exact certificates. */
@@ -163,7 +161,6 @@ object FinitePipeline {
             request.cancellation,
             request.presolveBudget,
             finiteLane = true,
-            transformObjective = request.transformObjective,
             solutionCoverage = request.solutionCoverage,
         )
         // A source rewrite moves factor ownership with the factors, so the routing plan does not index the
