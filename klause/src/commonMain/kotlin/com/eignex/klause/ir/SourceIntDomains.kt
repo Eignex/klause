@@ -61,23 +61,6 @@ class SourceIntDomains internal constructor(
         return narrowed(values, v, bounds)
     }
 
-    // Install intersections already computed against this declaration's bounds.
-    internal fun withClippedValueSets(clips: Map<Int, IntDomain>): SourceIntDomains {
-        if (clips.isEmpty()) return this
-        val values = stated?.copyOf() ?: run {
-            check(!bounds.hasOpenSides)
-            Array(size) { v -> IntDomain(bounds.lower(v), bounds.upper(v)) }
-        }
-        for ((v, domain) in clips) {
-            check(isClosed(v))
-            values[v] = domain
-        }
-        return SourceIntDomains(bounds, values)
-    }
-
-    /** Every column's finite domain, materialized where no box was supplied. */
-    fun finiteDomains(): Array<IntDomain> = stated?.copyOf() ?: Array(size, ::finiteDomain)
-
     /**
      * These declarations over [newBounds], or `null` when the narrower range leaves a declared value set
      * empty.

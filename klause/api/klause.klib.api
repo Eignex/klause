@@ -6868,22 +6868,6 @@ final class <#A: out kotlin/Any?, #B: out kotlin/Any?> com.eignex.klause.solver.
         final fun <get-version>(): kotlin/Long // com.eignex.klause.solver.incumbent/VerifiedIncumbent.version.<get-version>|<get-version>(){}[0]
 }
 
-final class <#A: out kotlin/Any?> com.eignex.klause.ir/SemanticSource : com.eignex.klause.ir/SourceSemanticsOwner { // com.eignex.klause.ir/SemanticSource|null[0]
-    constructor <init>(#A, com.eignex.klause.ir/EffectiveSourceSemantics) // com.eignex.klause.ir/SemanticSource.<init>|<init>(1:0;com.eignex.klause.ir.EffectiveSourceSemantics){}[0]
-
-    final val model // com.eignex.klause.ir/SemanticSource.model|{}model[0]
-        final fun <get-model>(): #A // com.eignex.klause.ir/SemanticSource.model.<get-model>|<get-model>(){}[0]
-    final val semantics // com.eignex.klause.ir/SemanticSource.semantics|{}semantics[0]
-        final fun <get-semantics>(): com.eignex.klause.ir/EffectiveSourceSemantics // com.eignex.klause.ir/SemanticSource.semantics.<get-semantics>|<get-semantics>(){}[0]
-
-    final fun component1(): #A // com.eignex.klause.ir/SemanticSource.component1|component1(){}[0]
-    final fun component2(): com.eignex.klause.ir/EffectiveSourceSemantics // com.eignex.klause.ir/SemanticSource.component2|component2(){}[0]
-    final fun copy(#A = ..., com.eignex.klause.ir/EffectiveSourceSemantics = ...): com.eignex.klause.ir/SemanticSource<#A> // com.eignex.klause.ir/SemanticSource.copy|copy(1:0;com.eignex.klause.ir.EffectiveSourceSemantics){}[0]
-    final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.ir/SemanticSource.equals|equals(kotlin.Any?){}[0]
-    final fun hashCode(): kotlin/Int // com.eignex.klause.ir/SemanticSource.hashCode|hashCode(){}[0]
-    final fun toString(): kotlin/String // com.eignex.klause.ir/SemanticSource.toString|toString(){}[0]
-}
-
 final class com.eignex.klause.backtrack.selector/Chb : com.eignex.klause.backtrack.selector/VariableSelector { // com.eignex.klause.backtrack.selector/Chb|null[0]
     constructor <init>(kotlin/Double = ..., kotlin/Double = ..., kotlin/Double = ..., kotlin/Double = ..., kotlin/Double = ...) // com.eignex.klause.backtrack.selector/Chb.<init>|<init>(kotlin.Double;kotlin.Double;kotlin.Double;kotlin.Double;kotlin.Double){}[0]
 
@@ -10130,7 +10114,6 @@ final class com.eignex.klause.ir/SourceIntDomains { // com.eignex.klause.ir/Sour
 
     final fun declaredOrNull(kotlin/Int): com.eignex.klause.ir/IntDomain? // com.eignex.klause.ir/SourceIntDomains.declaredOrNull|declaredOrNull(kotlin.Int){}[0]
     final fun finiteDomain(kotlin/Int): com.eignex.klause.ir/IntDomain // com.eignex.klause.ir/SourceIntDomains.finiteDomain|finiteDomain(kotlin.Int){}[0]
-    final fun finiteDomains(): kotlin/Array<com.eignex.klause.ir/IntDomain> // com.eignex.klause.ir/SourceIntDomains.finiteDomains|finiteDomains(){}[0]
     final fun rebounded(com.eignex.klause.ir/IntBounds): com.eignex.klause.ir/SourceIntDomains? // com.eignex.klause.ir/SourceIntDomains.rebounded|rebounded(com.eignex.klause.ir.IntBounds){}[0]
 
     final object Companion { // com.eignex.klause.ir/SourceIntDomains.Companion|null[0]
@@ -20186,12 +20169,6 @@ final object com.eignex.klause.ir/Lit { // com.eignex.klause.ir/Lit|null[0]
     final fun variable(kotlin/Int): kotlin/Int // com.eignex.klause.ir/Lit.variable|variable(kotlin.Int){}[0]
 }
 
-final object com.eignex.klause.ir/NoVars : com.eignex.klause.ir/VarList { // com.eignex.klause.ir/NoVars|null[0]
-    final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.ir/NoVars.equals|equals(kotlin.Any?){}[0]
-    final fun hashCode(): kotlin/Int // com.eignex.klause.ir/NoVars.hashCode|hashCode(){}[0]
-    final fun toString(): kotlin/String // com.eignex.klause.ir/NoVars.toString|toString(){}[0]
-}
-
 final object com.eignex.klause.ir/Term { // com.eignex.klause.ir/Term|null[0]
     final fun intVar(kotlin/Int): kotlin/Int // com.eignex.klause.ir/Term.intVar|intVar(kotlin.Int){}[0]
     final fun isBool(kotlin/Int): kotlin/Boolean // com.eignex.klause.ir/Term.isBool|isBool(kotlin.Int){}[0]
@@ -20412,8 +20389,6 @@ final val com.eignex.klause.formats.smtlib/smtLibSemantics // com.eignex.klause.
     final fun <get-smtLibSemantics>(): com.eignex.klause.ir/SourceSemantics // com.eignex.klause.formats.smtlib/smtLibSemantics.<get-smtLibSemantics>|<get-smtLibSemantics>(){}[0]
 final val com.eignex.klause.formats.xcsp3/xcsp3Semantics // com.eignex.klause.formats.xcsp3/xcsp3Semantics|{}xcsp3Semantics[0]
     final fun <get-xcsp3Semantics>(): com.eignex.klause.ir/SourceSemantics // com.eignex.klause.formats.xcsp3/xcsp3Semantics.<get-xcsp3Semantics>|<get-xcsp3Semantics>(){}[0]
-final val com.eignex.klause.ir/NoConsts // com.eignex.klause.ir/NoConsts|{}NoConsts[0]
-    final fun <get-NoConsts>(): com.eignex.klause.ir/LongConstList // com.eignex.klause.ir/NoConsts.<get-NoConsts>|<get-NoConsts>(){}[0]
 final val com.eignex.klause.ir/impliedLinearRows // com.eignex.klause.ir/impliedLinearRows|@com.eignex.klause.ir.Factor{}impliedLinearRows[0]
     final fun (com.eignex.klause.ir/Factor).<get-impliedLinearRows>(): kotlin.collections/List<com.eignex.klause.ir/LinearRow> // com.eignex.klause.ir/impliedLinearRows.<get-impliedLinearRows>|<get-impliedLinearRows>@com.eignex.klause.ir.Factor(){}[0]
 final val com.eignex.klause.ir/indices // com.eignex.klause.ir/indices|@com.eignex.klause.ir.ConstList{}indices[0]
@@ -20448,7 +20423,6 @@ final fun (com.eignex.klause.formats.smtlib/SmtLibProblem).com.eignex.klause.for
 final fun (com.eignex.klause.formats.smtlib/SmtSort).com.eignex.klause.formats.smtlib/toSmtLib(): kotlin/String // com.eignex.klause.formats.smtlib/toSmtLib|toSmtLib@com.eignex.klause.formats.smtlib.SmtSort(){}[0]
 final fun (com.eignex.klause.formats.smtlib/SmtSourceModel).com.eignex.klause.formats.smtlib/toSmtLib(): kotlin/String // com.eignex.klause.formats.smtlib/toSmtLib|toSmtLib@com.eignex.klause.formats.smtlib.SmtSourceModel(){}[0]
 final fun (com.eignex.klause.formats.smtlib/SmtValue).com.eignex.klause.formats.smtlib/toSmtLib(): kotlin/String // com.eignex.klause.formats.smtlib/toSmtLib|toSmtLib@com.eignex.klause.formats.smtlib.SmtValue(){}[0]
-final fun (com.eignex.klause.ir/ConstList).com.eignex.klause.ir/longsOrNull(): com.eignex.klause.ir/LongConstList? // com.eignex.klause.ir/longsOrNull|longsOrNull@com.eignex.klause.ir.ConstList(){}[0]
 final fun (com.eignex.klause.ir/IntDomain).com.eignex.klause.ir/randomValue(kotlin.random/Random): kotlin/Long // com.eignex.klause.ir/randomValue|randomValue@com.eignex.klause.ir.IntDomain(kotlin.random.Random){}[0]
 final fun (com.eignex.klause.ir/LinearObjectiveSpec).com.eignex.klause.solver.objective/toLinearObjective(): com.eignex.klause.solver.objective/LinearObjective // com.eignex.klause.solver.objective/toLinearObjective|toLinearObjective@com.eignex.klause.ir.LinearObjectiveSpec(){}[0]
 final fun (com.eignex.klause.ir/LinearObjectiveSpec).com.eignex.klause.solver.objective/toQuadraticObjectiveSpec(): com.eignex.klause.ir/QuadraticObjectiveSpec // com.eignex.klause.solver.objective/toQuadraticObjectiveSpec|toQuadraticObjectiveSpec@com.eignex.klause.ir.LinearObjectiveSpec(){}[0]

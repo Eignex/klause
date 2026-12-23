@@ -3850,8 +3850,6 @@ public final class com/eignex/klause/ir/ConstListKt {
 	public static final fun constsOf ([I)Lcom/eignex/klause/ir/LongConstList;
 	public static final fun constsOf ([J)Lcom/eignex/klause/ir/LongConstList;
 	public static final fun getIndices (Lcom/eignex/klause/ir/ConstList;)Lkotlin/ranges/IntRange;
-	public static final fun getNoConsts ()Lcom/eignex/klause/ir/LongConstList;
-	public static final fun longsOrNull (Lcom/eignex/klause/ir/ConstList;)Lcom/eignex/klause/ir/LongConstList;
 }
 
 public abstract interface class com/eignex/klause/ir/DefinitionHint {
@@ -4374,17 +4372,6 @@ public final class com/eignex/klause/ir/MixedVars : com/eignex/klause/ir/VarList
 	public fun getSpanInts ()[I
 }
 
-public final class com/eignex/klause/ir/NoVars : com/eignex/klause/ir/VarList {
-	public static final field INSTANCE Lcom/eignex/klause/ir/NoVars;
-	public fun equals (Ljava/lang/Object;)Z
-	public fun getBoolVars ()[I
-	public fun getInts ()[I
-	public fun getReals ()[I
-	public fun getSpanInts ()[I
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
-
 public final class com/eignex/klause/ir/NonlinearIntegerProblem : com/eignex/klause/ir/SourceSemanticsOwner {
 	public final fun getBoolVarNames ()Ljava/util/Map;
 	public final fun getIntVarNames ()Ljava/util/Map;
@@ -4815,19 +4802,6 @@ public final class com/eignex/klause/ir/SemanticRational$Companion {
 	public final fun ofLong (J)Lcom/eignex/klause/ir/SemanticRational;
 }
 
-public final class com/eignex/klause/ir/SemanticSource : com/eignex/klause/ir/SourceSemanticsOwner {
-	public fun <init> (Ljava/lang/Object;Lcom/eignex/klause/ir/EffectiveSourceSemantics;)V
-	public final fun component1 ()Ljava/lang/Object;
-	public final fun component2 ()Lcom/eignex/klause/ir/EffectiveSourceSemantics;
-	public final fun copy (Ljava/lang/Object;Lcom/eignex/klause/ir/EffectiveSourceSemantics;)Lcom/eignex/klause/ir/SemanticSource;
-	public static synthetic fun copy$default (Lcom/eignex/klause/ir/SemanticSource;Ljava/lang/Object;Lcom/eignex/klause/ir/EffectiveSourceSemantics;ILjava/lang/Object;)Lcom/eignex/klause/ir/SemanticSource;
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getModel ()Ljava/lang/Object;
-	public fun getSemantics ()Lcom/eignex/klause/ir/EffectiveSourceSemantics;
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
-
 public final class com/eignex/klause/ir/SourceBoolId {
 	public static final synthetic fun box-impl (I)Lcom/eignex/klause/ir/SourceBoolId;
 	public static fun constructor-impl (I)I
@@ -4863,7 +4837,6 @@ public final class com/eignex/klause/ir/SourceIntDomains {
 	public static final field Companion Lcom/eignex/klause/ir/SourceIntDomains$Companion;
 	public final fun declaredOrNull (I)Lcom/eignex/klause/ir/IntDomain;
 	public final fun finiteDomain (I)Lcom/eignex/klause/ir/IntDomain;
-	public final fun finiteDomains ()[Lcom/eignex/klause/ir/IntDomain;
 	public final fun getBounds ()Lcom/eignex/klause/ir/IntBounds;
 	public final fun getSize ()I
 	public final fun rebounded (Lcom/eignex/klause/ir/IntBounds;)Lcom/eignex/klause/ir/SourceIntDomains;

@@ -52,9 +52,3 @@ internal inline fun <T : Any, R : Any> LinearRowSet<T>.mapBounds(transform: (T) 
     is LinearRowSet.Interval ->
         LinearRowSet.Interval(lower?.let(transform), upper?.let(transform), lowerStrict, upperStrict)
 }
-
-internal fun LinearConstants.comparisonSet(relation: LinearOp): LinearRowSet<*> = when (this) {
-    is IntegerConstants -> LinearRowSet.comparison(relation, bound, strict = false)
-    is WideConstants -> LinearRowSet.comparison(relation, bound, strict = false)
-    is RealConstants -> LinearRowSet.comparison(relation, bound, strict)
-}

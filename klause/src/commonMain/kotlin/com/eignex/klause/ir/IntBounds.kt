@@ -63,13 +63,6 @@ class IntBounds internal constructor(
     internal fun tightening(): Tightening =
         Tightening(lowerBounds.copyOf(), upperBounds.copyOf(), openLo?.copy(), openHi?.copy())
 
-    // A crossed range is a refutation and is read here rather than left to whoever materializes a domain:
-    // two bounds proved from different rows can cross, so the caller reports `unsat` where a domain throws.
-    internal fun crossedColumn(): Int {
-        for (v in 0 until size) if (hasLower(v) && hasUpper(v) && lowerBounds[v] > upperBounds[v]) return v
-        return -1
-    }
-
     // Copied once and mutated in place, so proving bounds on a few columns of a wide model costs one copy.
     // Only narrowing is possible; closing an open side counts as narrowing however wide the proved bound.
     internal class Tightening internal constructor(
