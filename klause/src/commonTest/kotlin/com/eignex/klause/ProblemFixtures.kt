@@ -46,6 +46,22 @@ internal fun intProblem(factor: Factor, vararg domains: IntDomain): Problem = Pr
     factors = arrayOf(factor),
 )
 
+// Integer columns alone, one per domain, without a factor.
+internal fun intColumns(vararg domains: IntDomain): Problem = Problem(
+    numBoolVars = 0,
+    numIntVars = domains.size,
+    intDomains = arrayOf(*domains),
+    factors = emptyArray(),
+)
+
+// Factors over Boolean columns alone.
+internal fun boolProblem(numBoolVars: Int, vararg factors: Factor): Problem = Problem(
+    numBoolVars = numBoolVars,
+    numIntVars = 0,
+    intDomains = emptyArray(),
+    factors = arrayOf(*factors),
+)
+
 // A row over real columns alone.
 internal fun realRow(vars: IntArray, coeffs: DoubleArray, op: LinearOp, bound: Double, strict: Boolean = false) =
     Linear(intArrayOf(), doubleArrayOf(), vars, coeffs, op, bound, strict)
