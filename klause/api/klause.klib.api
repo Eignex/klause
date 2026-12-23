@@ -11516,9 +11516,6 @@ final class com.eignex.klause.localsearch/TabuFilter { // com.eignex.klause.loca
     final object Companion { // com.eignex.klause.localsearch/TabuFilter.Companion|null[0]
         final val Disabled // com.eignex.klause.localsearch/TabuFilter.Companion.Disabled|{}Disabled[0]
             final fun <get-Disabled>(): com.eignex.klause.localsearch/TabuFilter // com.eignex.klause.localsearch/TabuFilter.Companion.Disabled.<get-Disabled>|<get-Disabled>(){}[0]
-
-        final fun linearGrowth(kotlin/Int, kotlin/Int, kotlin/Long): kotlin/Function1<kotlin/Long, kotlin/Int> // com.eignex.klause.localsearch/TabuFilter.Companion.linearGrowth|linearGrowth(kotlin.Int;kotlin.Int;kotlin.Long){}[0]
-        final fun randomBand(kotlin/Int, kotlin/Int, kotlin/Long? = ...): kotlin/Function1<kotlin/Long, kotlin/Int> // com.eignex.klause.localsearch/TabuFilter.Companion.randomBand|randomBand(kotlin.Int;kotlin.Int;kotlin.Long?){}[0]
     }
 }
 

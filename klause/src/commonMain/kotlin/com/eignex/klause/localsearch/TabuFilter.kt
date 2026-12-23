@@ -4,8 +4,6 @@ import com.eignex.klause.localsearch.schedule.Geometric
 import com.eignex.klause.localsearch.schedule.Schedule
 import com.eignex.klause.solution.Move
 import kotlin.math.exp
-import kotlin.random.Random
-import kotlin.random.nextInt
 
 /**
  * Drops candidates whose variable moved within the last [tenure] accepted moves (F. Glover, "Tabu Search—Part I",
@@ -47,31 +45,6 @@ data class TabuFilter(
     companion object {
         /** No tabu filtering at all — every raw candidate passes through. */
         val Disabled: TabuFilter = TabuFilter(tenure = 0)
-
-        /**
-         * Dynamic tenure drawn uniformly from `[low, high]` on every call, diversifying without drifting the
-         * average (É. D. Taillard, "Robust taboo search for the quadratic assignment problem", Parallel Computing 17,
-         * 1991, https://doi.org/10.1016/S0167-8191(05)80147-4). A null [seed] uses `Random.Default`.
-         */
-        fun randomBand(low: Int, high: Int, seed: Long? = null): (Long) -> Int {
-            require(low >= 0 && high >= low) { "expected 0 ≤ low ≤ high, got $low..$high" }
-            val rng = if (seed != null) Random(seed) else Random.Default
-            return { rng.nextInt(low..high) }
-        }
-
-        /** Dynamic tenure growing linearly from [base] to [max] over the first [maxAtStep] steps, increasing
-         *  diversification as the search goes on. */
-        fun linearGrowth(base: Int, max: Int, maxAtStep: Long): (Long) -> Int {
-            require(base >= 0 && max >= base) { "expected 0 ≤ base ≤ max, got base=$base max=$max" }
-            require(maxAtStep > 0) { "maxAtStep must be positive, got $maxAtStep" }
-            return { step ->
-                if (step >= maxAtStep) {
-                    max
-                } else {
-                    base + ((max - base) * step / maxAtStep).toInt()
-                }
-            }
-        }
     }
 }
 
