@@ -4,7 +4,6 @@ import com.eignex.klause.factor.Reified
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.circuit.Circuit
 import com.eignex.klause.factor.global.NValue
-import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.lowering.ALL_DIFFERENT_WITNESS_MIN_ARITY
@@ -260,15 +259,6 @@ private fun Lowering.reifyCumulativeFactor(
     val startIds = IntArray(starts.size) { varIdOfLifted(starts[it]) }
     val presentLits = if (presents == null) emptyIntArray() else lowerAllBool(presents)
     val aux = newBoolVar()
-    factors += Reified(
-        auxBoolVar = aux,
-        body = Cumulative(
-            starts = startIds,
-            durations = LongArray(durations.size) { durations[it].toLong() },
-            resources = LongArray(resources.size) { resources[it].toLong() },
-            capacity = capacity.toLong(),
-            presents = presentLits,
-        ),
-    )
+    factors += Reified(aux, cumulativeOf(startIds, durations, resources, capacity, presentLits))
     return Lit.make(aux, positive = true)
 }

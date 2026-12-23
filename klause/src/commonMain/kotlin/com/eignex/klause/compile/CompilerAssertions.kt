@@ -295,13 +295,22 @@ internal fun Lowering.shiftedColumn(source: Int, valueOffset: Int, domain: IntDo
 
 internal fun Lowering.assertCumulative(expr: CumulativeExpr) {
     val ids = liftToColumns(expr.starts, "cumulative")
-    factors += CumulativeFactor(
-        starts = ids,
-        durations = LongArray(expr.durations.size) { expr.durations[it].toLong() },
-        resources = LongArray(expr.resources.size) { expr.resources[it].toLong() },
-        capacity = expr.capacity.toLong(),
-    )
+    factors += cumulativeOf(ids, expr.durations, expr.resources, expr.capacity, emptyIntArray())
 }
+
+internal fun cumulativeOf(
+    starts: IntArray,
+    durations: List<Int>,
+    resources: List<Int>,
+    capacity: Int,
+    presents: IntArray,
+): CumulativeFactor = CumulativeFactor(
+    starts = starts,
+    durations = LongArray(durations.size) { durations[it].toLong() },
+    resources = LongArray(resources.size) { resources[it].toLong() },
+    capacity = capacity.toLong(),
+    presents = presents,
+)
 
 internal fun Lowering.assertAllDifferentOpt(expr: AllDifferentOpt) {
     val lifted = expr.terms.map { lift(it) }
@@ -321,13 +330,7 @@ internal fun Lowering.assertAllDifferentOpt(expr: AllDifferentOpt) {
 
 internal fun Lowering.assertCumulativeOpt(expr: CumulativeExprOpt) {
     val ids = liftToColumns(expr.starts, "cumulativeOpt")
-    factors += CumulativeFactor(
-        starts = ids,
-        durations = LongArray(expr.durations.size) { expr.durations[it].toLong() },
-        resources = LongArray(expr.resources.size) { expr.resources[it].toLong() },
-        capacity = expr.capacity.toLong(),
-        presents = lowerAllBool(expr.presents),
-    )
+    factors += cumulativeOf(ids, expr.durations, expr.resources, expr.capacity, lowerAllBool(expr.presents))
 }
 
 internal fun Lowering.assertDisjunctiveOpt(expr: DisjunctiveExprOpt) {
