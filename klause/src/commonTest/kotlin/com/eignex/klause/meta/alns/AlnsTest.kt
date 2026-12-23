@@ -93,7 +93,9 @@ class AlnsTest {
         var repairs = 0
         var followingCenter: Long? = null
         val alns = Alns(inner = NoFeasibleLs(problem),
-            destroyOperators = listOf(DestroyOperator { _, _, _, _, _ -> FreedVars(intArrayOf(0), intArrayOf(1)) }),
+            destroyOperators = listOf(
+                DestroyOperator { _, _, _, _, _, _, _ -> FreedVars(intArrayOf(0), intArrayOf(1)) },
+            ),
             repairOperators = listOf(RepairOperator { context ->
                 when (++repairs) {
                     2 -> ordinary
@@ -129,7 +131,9 @@ class AlnsTest {
         val seed = Sample(booleanArrayOf(false), longArrayOf(0, 4, 0, 0, 2, 2, 7, 0, 2))
         val budget = NodeBudget(2_000L)
         val alns = Alns(inner = NoFeasibleLs(problem),
-            destroyOperators = listOf(DestroyOperator { _, _, _, _, _ -> FreedVars(intArrayOf(0), intArrayOf(1)) }),
+            destroyOperators = listOf(
+                DestroyOperator { _, _, _, _, _, _, _ -> FreedVars(intArrayOf(0), intArrayOf(1)) },
+            ),
             repairOperators = listOf(RepairOperator { null }), backtrack = BacktrackSolver(problem),
             backtrackParams = BacktrackParams(randomSeed = 7L, nodeBudget = budget),
             maxIterations = 2, flipsPerIteration = 32_000L, connectedRepairLp = LpConfig.AUTO)
@@ -690,7 +694,7 @@ class AlnsTest {
         val alns = Alns(
             inner = bootstrapAt(problem, initial),
             destroyOperators = listOf(
-                DestroyOperator { _, _, _, _, _ ->
+                DestroyOperator { _, _, _, _, _, _, _ ->
                     destroys++
                     expanding = true
                     FreedVars(intArrayOf(0), intArrayOf())
@@ -727,7 +731,7 @@ class AlnsTest {
             val alns = Alns(
                 inner = bootstrapAt(problem, initial),
                 destroyOperators = listOf(
-                    DestroyOperator { _, _, _, _, _ ->
+                    DestroyOperator { _, _, _, _, _, _, _ ->
                         FreedVars(intArrayOf(destroyed), intArrayOf())
                     },
                 ),
@@ -762,7 +766,7 @@ class AlnsTest {
             val alns = Alns(
                 inner = bootstrapAt(problem, initial),
                 destroyOperators = listOf(
-                    DestroyOperator { _, _, _, _, _ ->
+                    DestroyOperator { _, _, _, _, _, _, _ ->
                         FreedVars(intArrayOf((pinned + 1) % 3), intArrayOf())
                     },
                 ),

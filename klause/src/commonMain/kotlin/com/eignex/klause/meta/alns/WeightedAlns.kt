@@ -81,10 +81,6 @@ internal class WeightedAlns(
 
     private inner class ObjectiveDestroy : DestroyOperator {
         override fun destroy(
-            rng: Random, problem: BakedProblem, incumbent: Sample, objective: Objective, fraction: Double,
-        ): FreedVars = destroy(rng, problem, incumbent, objective, fraction, Assumptions.None, ExecutionControl.Never)
-
-        override fun destroy(
             rng: Random,
             problem: BakedProblem,
             incumbent: Sample,
@@ -97,27 +93,27 @@ internal class WeightedAlns(
             val values = DoubleArray(problem.numBoolVars)
             val candidates = IntArrayList(occurrences.variables.size)
             for (variable in occurrences.variables) {
-                if (cancellation()) return FreedVars(emptyIntArray(), emptyIntArray())
+                if (cancellation()) return FreedVars.NONE
                 cancellation.charge(1)
                 if (!assumptions.isFrozenBool(variable)) candidates.add(variable)
             }
             for (i in source.softWeights.indices) {
                 val violated = this@WeightedAlns.objective.violated(i, cancellation, incumbent::boolValue)
-                    ?: return FreedVars(emptyIntArray(), emptyIntArray())
+                    ?: return FreedVars.NONE
                 if (!violated) continue
                 val weight = source.softWeights[i].toDouble()
                 for (literal in source.softLiterals[i]) {
-                    if (cancellation()) return FreedVars(emptyIntArray(), emptyIntArray())
+                    if (cancellation()) return FreedVars.NONE
                     cancellation.charge(1)
                     values[Lit.variable(literal)] += weight
                 }
             }
             candidates.sortByIntKey(descending = true) {
                 cancellation.charge(1)
-                if (cancellation()) return FreedVars(emptyIntArray(), emptyIntArray())
+                if (cancellation()) return FreedVars.NONE
                 values[it].toFloat().toBits()
             }
-            if (cancellation()) return FreedVars(emptyIntArray(), emptyIntArray())
+            if (cancellation()) return FreedVars.NONE
             val width = (fraction * problem.numBoolVars).toInt().coerceAtLeast(1)
             return FreedVars(IntArray(minOf(width, candidates.size)) { candidates[it] }, emptyIntArray())
         }
