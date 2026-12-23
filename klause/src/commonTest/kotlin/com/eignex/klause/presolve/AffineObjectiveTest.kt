@@ -226,22 +226,6 @@ class AffineObjectiveTest {
     }
 
     @Test
-    fun `supplemental objective consumers should keep their original coordinates`() {
-        val preparation = FinitePipeline.prepare(
-            FinitePipelineRequest(
-                source,
-                FiniteEngine.BACKTRACK,
-                objective,
-                PresolveConfig.parse("affine"),
-                transformObjective = false,
-            ),
-        )
-
-        assertEquals(objective, preparation.objective)
-        assertTrue(assertNotNull(preparation.sourceMapping).rebuild.isEmpty)
-    }
-
-    @Test
     fun `translation should carry finite domain holes into the retained coordinate`() {
         val model = Problem(
             0,
