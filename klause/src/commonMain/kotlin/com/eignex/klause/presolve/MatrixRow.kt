@@ -741,63 +741,26 @@ private fun exactBinary64Quotient(num: Double, den: Double): Double? {
     return if (roundTrip == frac) MatrixColumns.normalizeZero(d) else null
 }
 
-private fun complementRow(row: MatrixRow): MatrixRow = when (row) {
-    is MatrixRow.LongRow -> when {
-        row.excluded -> MatrixRow.ofLong(
-            row.refs, row.coeffs, hasLower = true, lower = row.lower, hasUpper = true, upper = row.lower,
-            activator = LinearRow.ALWAYS, lowerDivisor = row.lowerDivisor, upperDivisor = row.upperDivisor,
-        )
-        row.hasLower && row.hasUpper -> MatrixRow.ofLong(
-            row.refs, row.coeffs, hasLower = false, lower = row.lower, hasUpper = false, upper = 0L,
-            excluded = true, activator = LinearRow.ALWAYS,
-            lowerDivisor = row.lowerDivisor, upperDivisor = row.upperDivisor,
-        )
-        row.hasUpper -> MatrixRow.ofLong(
-            row.refs, row.coeffs, hasLower = true, lower = row.upper, hasUpper = false, upper = 0L,
-            lowerStrict = !row.upperStrict, activator = LinearRow.ALWAYS,
-            lowerDivisor = row.lowerDivisor, upperDivisor = row.upperDivisor,
-        )
-        else -> MatrixRow.ofLong(
-            row.refs, row.coeffs, hasLower = false, lower = 0L, hasUpper = true, upper = row.lower,
-            upperStrict = !row.lowerStrict, activator = LinearRow.ALWAYS,
-            lowerDivisor = row.lowerDivisor, upperDivisor = row.upperDivisor,
-        )
+private fun complementRow(row: MatrixRow): MatrixRow {
+    val relation = when {
+        row.excluded -> LinearOp.EQ
+        row.hasLower && row.hasUpper -> LinearOp.NE
+        row.hasUpper -> LinearOp.GE
+        else -> LinearOp.LE
     }
-
-    is MatrixRow.WideRow -> when {
-        row.excluded -> MatrixRow.ofWide(
-            row.refs, row.coeffs, lower = row.lower, upper = row.lower,
-            activator = LinearRow.ALWAYS, lowerDivisor = row.lowerDivisor, upperDivisor = row.upperDivisor,
+    val fromUpper = relation == LinearOp.GE
+    val strict = if (fromUpper) !row.upperStrict else !row.lowerStrict
+    return when (row) {
+        is MatrixRow.LongRow -> MatrixRow.ofRelation(
+            row.refs, row.coeffs, relation, if (fromUpper) row.upper else row.lower, strict,
+            lowerDivisor = row.lowerDivisor, upperDivisor = row.upperDivisor,
         )
-        row.hasLower && row.hasUpper -> MatrixRow.ofWide(
-            row.refs, row.coeffs, lower = row.lower, upper = null, excluded = true,
-            activator = LinearRow.ALWAYS, lowerDivisor = row.lowerDivisor, upperDivisor = row.upperDivisor,
+        is MatrixRow.WideRow -> MatrixRow.ofRelation(
+            row.refs, row.coeffs, relation, if (fromUpper) row.upper else row.lower, strict,
+            lowerDivisor = row.lowerDivisor, upperDivisor = row.upperDivisor,
         )
-        row.hasUpper -> MatrixRow.ofWide(
-            row.refs, row.coeffs, lower = row.upper, upper = null, lowerStrict = !row.upperStrict,
-            activator = LinearRow.ALWAYS, lowerDivisor = row.lowerDivisor, upperDivisor = row.upperDivisor,
-        )
-        else -> MatrixRow.ofWide(
-            row.refs, row.coeffs, lower = null, upper = row.lower, upperStrict = !row.lowerStrict,
-            activator = LinearRow.ALWAYS, lowerDivisor = row.lowerDivisor, upperDivisor = row.upperDivisor,
-        )
-    }
-
-    is MatrixRow.DoubleRow -> when {
-        row.excluded -> MatrixRow.ofDouble(
-            row.refs, row.coeffs, lower = row.lower, upper = row.lower, activator = LinearRow.ALWAYS,
-        )
-        row.hasLower && row.hasUpper -> MatrixRow.ofDouble(
-            row.refs, row.coeffs, lower = row.lower, upper = Double.POSITIVE_INFINITY,
-            excluded = true, activator = LinearRow.ALWAYS,
-        )
-        row.hasUpper -> MatrixRow.ofDouble(
-            row.refs, row.coeffs, lower = row.upper, upper = Double.POSITIVE_INFINITY,
-            lowerStrict = !row.upperStrict, activator = LinearRow.ALWAYS,
-        )
-        else -> MatrixRow.ofDouble(
-            row.refs, row.coeffs, lower = Double.NEGATIVE_INFINITY, upper = row.lower,
-            upperStrict = !row.lowerStrict, activator = LinearRow.ALWAYS,
+        is MatrixRow.DoubleRow -> MatrixRow.ofRelation(
+            row.refs, row.coeffs, relation, if (fromUpper) row.upper else row.lower, strict,
         )
     }
 }
