@@ -25,31 +25,18 @@ internal class DiffnInvariant(
 ) : Invariant {
 
     // Rectangle components under an optional single-variable override (ov → nv).
-    private fun rx(s: LocalSearchState, i: Int, ov: Int, nv: Long): Long = if (xs[i] == ov) {
-        nv
-    } else {
-        s.assignment.intValue(
-            xs[i],
-        )
-    }
+    private fun rx(s: LocalSearchState, i: Int, ov: Int, nv: Long): Long = read(s, xs[i], ov, nv)
 
-    private fun ry(s: LocalSearchState, i: Int, ov: Int, nv: Long): Long = if (ys[i] == ov) {
-        nv
-    } else {
-        s.assignment.intValue(
-            ys[i],
-        )
-    }
+    private fun ry(s: LocalSearchState, i: Int, ov: Int, nv: Long): Long = read(s, ys[i], ov, nv)
 
-    private fun rw(s: LocalSearchState, i: Int, ov: Int, nv: Long): Long {
-        val wv = widthVars ?: return widths[i]
-        return if (wv[i] == ov) nv else s.assignment.intValue(wv[i])
-    }
+    private fun rw(s: LocalSearchState, i: Int, ov: Int, nv: Long): Long =
+        if (widthVars == null) widths[i] else read(s, widthVars[i], ov, nv)
 
-    private fun rh(s: LocalSearchState, i: Int, ov: Int, nv: Long): Long {
-        val hv = heightVars ?: return heights[i]
-        return if (hv[i] == ov) nv else s.assignment.intValue(hv[i])
-    }
+    private fun rh(s: LocalSearchState, i: Int, ov: Int, nv: Long): Long =
+        if (heightVars == null) heights[i] else read(s, heightVars[i], ov, nv)
+
+    private fun read(s: LocalSearchState, variable: Int, ov: Int, nv: Long): Long =
+        if (variable == ov) nv else s.assignment.intValue(variable)
 
     private fun overlaps(x1: Long, y1: Long, w1: Long, h1: Long, x2: Long, y2: Long, w2: Long, h2: Long): Boolean {
         if (nonStrict && (w1 == 0L || h1 == 0L || w2 == 0L || h2 == 0L)) return false
