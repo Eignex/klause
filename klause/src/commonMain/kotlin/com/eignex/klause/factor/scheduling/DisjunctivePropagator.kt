@@ -11,7 +11,6 @@ import com.eignex.klause.propagation.OptionalPresence
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.ReasonLiterals
-import com.eignex.klause.propagation.boolPinnedAt
 import com.eignex.klause.propagation.boundLiteral
 import com.eignex.klause.propagation.checkFiniteWork
 import com.eignex.klause.propagation.domainAt
@@ -567,12 +566,7 @@ internal class DisjunctivePropagator(
         fun dur(i: Int): Long =
             if (durationVars.isEmpty()) durations[i] else state.domainAt(durationVars[i], atTrail).min
 
-        fun present(i: Int): Boolean {
-            if (presents.isEmpty()) return true
-            val lit = presents[i]
-            val v = Lit.variable(lit)
-            return state.boolPinnedAt(v, atTrail) && state.boolValues[v] == Lit.isPositive(lit)
-        }
+        fun present(i: Int): Boolean = OptionalPresence.wasPresent(presents, i, state, atTrail)
 
         fun startGe(i: Int, need: Long) = add(state.boundLiteral(starts[i], true, need, atTrail, atLevel))
         fun startLe(i: Int, need: Long) = add(state.boundLiteral(starts[i], false, need, atTrail, atLevel))

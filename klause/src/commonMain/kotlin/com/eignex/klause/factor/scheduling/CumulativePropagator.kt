@@ -12,7 +12,6 @@ import com.eignex.klause.propagation.InterruptiblePropagator
 import com.eignex.klause.propagation.OptionalPresence
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.ReasonLiterals
-import com.eignex.klause.propagation.boolPinnedAt
 import com.eignex.klause.propagation.boundLiteral
 import com.eignex.klause.propagation.checkFiniteWork
 import com.eignex.klause.propagation.domainAt
@@ -486,12 +485,7 @@ internal class CumulativePropagator(
 
         fun capMax(): Long = if (capacityVar < 0) capacity else state.domainAt(capacityVar, atTrail).max
 
-        fun present(i: Int): Boolean {
-            if (presents.isEmpty()) return true
-            val lit = presents[i]
-            val v = Lit.variable(lit)
-            return state.boolPinnedAt(v, atTrail) && state.boolValues[v] == Lit.isPositive(lit)
-        }
+        fun present(i: Int): Boolean = OptionalPresence.wasPresent(presents, i, state, atTrail)
 
         private fun bound(v: Int, lower: Boolean, need: Long) =
             add(state.boundLiteral(v, lower, need, atTrail, atLevel))
