@@ -813,12 +813,7 @@ internal class NativeSatState(
             budget.visit(24L)
             budget.visit(0L)
             markRetiredWatchLists(watched)
-            flagRetiredPostings(index)
-            learnedPayloads.release(index)
-            metadata[index, NativeLearnedMetadata.STAGES] = metadata[index, NativeLearnedMetadata.STAGES] or RETIRED
-            state.learned.lifecycle.note(LearnedKind.Clause, LearnedStage.Retired)
-            retiredCount++
-            enqueueRetiredMetadata(index)
+            retireStoredRow(index)
             return true
         }
         override fun classified(index: Int): Boolean =
@@ -895,17 +890,21 @@ internal class NativeSatState(
         return LearnedRetirementResult(LearnedRetirementStatus.Retired, payloadReleased = true)
     }
 
-    private fun retireRow(index: Int, budget: ReclamationPreparation) {
-        val owner = defaultCapIndex
-        if (owner?.hasIndexedRows == true) owner.prepareUntrackedRetirement(retiredCount + 1, budget)
-        budget.visit(40L + (owner?.retiredHandleInvalidationWork(index) ?: 0L))
-        budget.visit(0L)
+    private fun retireStoredRow(index: Int) {
         flagRetiredPostings(index)
         learnedPayloads.release(index)
         metadata[index, NativeLearnedMetadata.STAGES] = metadata[index, NativeLearnedMetadata.STAGES] or RETIRED
         state.learned.lifecycle.note(LearnedKind.Clause, LearnedStage.Retired)
         retiredCount++
         enqueueRetiredMetadata(index)
+    }
+
+    private fun retireRow(index: Int, budget: ReclamationPreparation) {
+        val owner = defaultCapIndex
+        if (owner?.hasIndexedRows == true) owner.prepareUntrackedRetirement(retiredCount + 1, budget)
+        budget.visit(40L + (owner?.retiredHandleInvalidationWork(index) ?: 0L))
+        budget.visit(0L)
+        retireStoredRow(index)
         capRanking.invalidateRetiredHandles()
         val capIndex = defaultCapIndex
         if (capIndex?.hasIndexedRows == false) defaultCapIndex = null
