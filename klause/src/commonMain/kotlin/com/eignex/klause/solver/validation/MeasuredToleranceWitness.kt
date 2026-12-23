@@ -344,4 +344,3 @@ private fun measured(value: BigInt): MeasuredReal {
 }
 
 private const val EXACT_DOUBLE_INTEGER = 1L shl 53
-private val STRICT_MARGIN_SLACK_SHARE = MeasuredReal.of(BigFraction.of(1L, 10L))

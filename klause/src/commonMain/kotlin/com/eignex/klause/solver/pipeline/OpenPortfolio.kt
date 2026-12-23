@@ -54,8 +54,6 @@ import com.eignex.util.numbers.toLongExact
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.math.abs
-import kotlin.time.Duration
-import kotlin.time.Duration.Companion.milliseconds
 
 // The complete theory route runs as one arm on the shared `Portfolio` harness, local-search arms over the source
 // columns as the rest. The theory arm pauses at branches and resumes by `openWork` slice, keeping its search
@@ -468,7 +466,7 @@ internal class OpenPortfolio(
         } ?: LocalSearchModel.open(model)
         if (!localSearchSupports(searchModel, completes = model.numRealVars > 0)) return emptyList()
         val seedStop = if (cancellation.workScheduled()) cancellation else cancellation or
-            ExecutionControl.after(SEED_BUDGET)
+            ExecutionControl.after(OPEN_SEED_BUDGET)
         val start = model.lpSeed(searchModel.domains, seedStop)
         val profile = ProblemProfile.of(model, optimizing = objective != null)
         val recipes = LocalSearchCatalog.diverse(profile.kind, localSearchArms, profile.problemClass)
@@ -664,11 +662,6 @@ internal class OpenPortfolio(
         }
 
         override fun close() = delegate.close()
-    }
-
-    private companion object {
-        // Wall-clock ceiling on the seed LP, a small slice beside any portfolio budget.
-        val SEED_BUDGET: Duration = 500.milliseconds
     }
 }
 

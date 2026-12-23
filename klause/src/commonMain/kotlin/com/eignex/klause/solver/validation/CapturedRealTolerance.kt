@@ -33,8 +33,6 @@ import com.eignex.util.numbers.times
 
 internal fun Factor.hasCapturedLinearTolerance(): Boolean = this is Linear
 
-private val STRICT_REAL_MARGIN = BigFraction.of(1L, 1_000_000L)
-
 // A positive tolerance uses MiniZinc's float_lt_EPS margin independently of its feasibility slack.
 internal fun SourceTolerance?.strictMargin(): BigFraction =
     if (this == null || isExact) BigFraction.ZERO else STRICT_REAL_MARGIN

@@ -284,7 +284,3 @@ internal class BooleanColumnModel private constructor(
         }
     }
 }
-
-// A guard within the integrality tolerance of its value relaxes its row by the coefficient times that tolerance, so a
-// wider row takes a slack instead.
-private val MAX_GUARD_COEFFICIENT = BigFraction.ofLong(10_000L)
