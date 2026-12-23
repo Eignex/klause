@@ -1,9 +1,9 @@
 package com.eignex.klause.cli.stats
 
-import com.eignex.klause.solver.result.LpCertifierRouteStats
-import com.eignex.klause.solver.result.LpCertifierStats
-import com.eignex.klause.solver.result.LpRouteSolveStats
-import com.eignex.klause.solver.result.SolveStats
+import com.eignex.klause.stats.LpCertifierRouteStats
+import com.eignex.klause.stats.LpCertifierStats
+import com.eignex.klause.stats.LpRouteSolveStats
+import com.eignex.klause.stats.SolveStats
 
 // Empty when no LP-family technique ran.
 internal fun lpStatPairs(stats: SolveStats): List<Pair<String, String>> {

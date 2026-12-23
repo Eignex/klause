@@ -3,7 +3,7 @@ package com.eignex.klause.localsearch
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.solver.Assignment
 import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.result.SolveStatsSink
+import com.eignex.klause.stats.SolveStatsSink
 import kotlin.random.Random
 
 internal fun LocalSearchEngine.streamImpl(

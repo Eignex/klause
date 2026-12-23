@@ -16,7 +16,7 @@ import com.eignex.klause.lp.engine.authoritativeModel
 import com.eignex.klause.lp.engine.certifyLpFarkas
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.result.SolveStatsSink
+import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals

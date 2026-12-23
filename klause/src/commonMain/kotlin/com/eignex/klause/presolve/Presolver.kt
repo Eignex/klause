@@ -8,10 +8,10 @@ import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.baked
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.isClausal
-import com.eignex.klause.solver.result.PresolveInvocationOutcome
-import com.eignex.klause.solver.result.PresolveLane
-import com.eignex.klause.solver.result.PresolvePreparationStage
-import com.eignex.klause.solver.result.PresolveSizeStats
+import com.eignex.klause.stats.PresolveInvocationOutcome
+import com.eignex.klause.stats.PresolveLane
+import com.eignex.klause.stats.PresolvePreparationStage
+import com.eignex.klause.stats.PresolveSizeStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.bindStopControl
 import com.eignex.util.collections.Bits

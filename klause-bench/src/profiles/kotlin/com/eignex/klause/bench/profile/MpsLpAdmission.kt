@@ -20,7 +20,6 @@ import com.eignex.klause.portfolio.Kind
 import com.eignex.klause.portfolio.PortfolioScenario
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.propagation.BakedProblem
-import com.eignex.klause.solver.ProblemProfile
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.pipeline.ExecutionOperation
 import com.eignex.klause.solver.pipeline.FiniteEngine
@@ -30,6 +29,7 @@ import com.eignex.klause.solver.pipeline.PreparedSourcePlan
 import com.eignex.klause.solver.pipeline.SourceAttachment
 import com.eignex.klause.solver.pipeline.SourceSetup
 import com.eignex.klause.solver.pipeline.SourceSetupRequest
+import com.eignex.klause.solver.problemProfileOf
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntDisjointSet
 import kotlinx.serialization.json.Json
@@ -144,7 +144,7 @@ internal object MpsLpAdmission {
         val factsType = Class.forName("com.eignex.klause.portfolio.ProblemFacts")
         val companion = factsType.getField("Companion").get(null)
         val facts = companion.javaClass.methods.single { it.name == "of" }.invoke(
-            companion, problem, ProblemProfile.of(problem, true), scenario.lpCeiling, objective, null,
+            companion, problem, problemProfileOf(problem, true), scenario.lpCeiling, objective, null,
         )
         val compositionType = Class.forName("com.eignex.klause.portfolio.PortfolioComposition")
         val composition = compositionType.getField("INSTANCE").get(null)

@@ -16,8 +16,8 @@ import com.eignex.klause.presolve.effortStats
 import com.eignex.klause.presolve.presolvedModelSignature
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.result.PresolveStats
 import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.stats.PresolveStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.includingStop
 import kotlin.time.Duration

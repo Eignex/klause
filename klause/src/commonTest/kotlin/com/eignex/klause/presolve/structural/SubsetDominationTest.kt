@@ -6,7 +6,7 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveMatrixCodec
-import com.eignex.klause.solver.result.PresolveInvocationOutcome
+import com.eignex.klause.stats.PresolveInvocationOutcome
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals

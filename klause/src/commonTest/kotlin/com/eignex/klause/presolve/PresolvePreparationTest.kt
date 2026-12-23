@@ -1,9 +1,9 @@
 package com.eignex.klause.presolve
 
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.solver.result.PresolveInvocationOutcome
-import com.eignex.klause.solver.result.PresolveLane
-import com.eignex.klause.solver.result.PresolvePreparationStage
+import com.eignex.klause.stats.PresolveInvocationOutcome
+import com.eignex.klause.stats.PresolveLane
+import com.eignex.klause.stats.PresolvePreparationStage
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import kotlin.test.Test

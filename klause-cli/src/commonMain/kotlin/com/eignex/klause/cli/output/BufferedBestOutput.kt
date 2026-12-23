@@ -4,7 +4,7 @@ import com.eignex.klause.cli.stats.lpStatPairs
 import com.eignex.klause.cli.stats.printStatPairs
 import com.eignex.klause.cli.stats.solveStatPairs
 import com.eignex.klause.solver.evidence.SourceValue
-import com.eignex.klause.solver.result.SolveStats
+import com.eignex.klause.stats.SolveStats
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.process.flushStandardOutput
 

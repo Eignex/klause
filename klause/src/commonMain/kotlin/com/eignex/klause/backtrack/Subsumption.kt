@@ -3,7 +3,7 @@ package com.eignex.klause.backtrack
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.PropagationSession
-import com.eignex.klause.solver.result.SearchStatsSink
+import com.eignex.klause.stats.SearchStatsSink
 import com.eignex.klause.util.SharingMemoryObservation
 import com.eignex.util.arrays.binarySearchInt
 import com.eignex.util.collections.IntArrayList

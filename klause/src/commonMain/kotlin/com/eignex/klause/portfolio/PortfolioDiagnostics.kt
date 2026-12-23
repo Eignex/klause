@@ -1,7 +1,7 @@
 package com.eignex.klause.portfolio
 
-import com.eignex.klause.solver.result.SharingChannel
 import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.stats.SharingChannel
 
 /**
  * Opt-in single-lane scheduling by charged work. [workLimit] bounds the complete schedule;

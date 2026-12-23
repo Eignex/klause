@@ -4,9 +4,9 @@ import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.solver.InstructionSlicedSearch
 import com.eignex.klause.solver.resources.LS_INSTRUCTIONS_PER_WORK
 import com.eignex.klause.solver.result.MinimizeResult
-import com.eignex.klause.solver.result.SolveStatsSink
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.withSourceSemantics
+import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
 
 internal class LocalSearchOptimizeRun(

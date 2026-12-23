@@ -22,7 +22,6 @@ import com.eignex.klause.portfolio.kind
 import com.eignex.klause.propagation.PropagationProblem
 import com.eignex.klause.solver.InstructionSlicedSearch
 import com.eignex.klause.solver.InstructionSlicedSolve
-import com.eignex.klause.solver.ProblemProfile
 import com.eignex.klause.solver.ResumableSearch
 import com.eignex.klause.solver.ResumableSolve
 import com.eignex.klause.solver.Sample
@@ -36,11 +35,12 @@ import com.eignex.klause.solver.incumbent.EvidenceKind
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.problemProfileOf
 import com.eignex.klause.solver.result.MinimizeResult
-import com.eignex.klause.solver.result.SolveStats
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.selectedFactorProjections
 import com.eignex.klause.solver.validation.verifyOpenWitness
+import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MAX_EXACT_INTEGER
 import com.eignex.klause.util.includingStop
@@ -151,7 +151,7 @@ internal class OpenPortfolio(
                 leadingProbeWeights(workers)
             } else intArrayOf()
             PortfolioInvocationPolicy(
-                ProblemProfile.of(model, optimizing = false),
+                problemProfileOf(model, optimizing = false),
                 reservedShares(workers, if (request != null) OPEN_THEORY_SHARE else 0.0),
                 probeWeights = probeWeights,
             )
@@ -275,7 +275,7 @@ internal class OpenPortfolio(
         val verifier = openWitnessVerifier(sourceModel, objective, context, stop,
             preparedPlan, theoryParams.nodeBudget) { witnessProjection }
         val evidence = PortfolioEvidence(identity, verifier).bindInvocation(binding, stop)
-        val profile = ProblemProfile.of(model, optimizing = true)
+        val profile = problemProfileOf(model, optimizing = true)
         val share = if (integral != null || rational) OPEN_DESCENT_SHARE else 0.0
         val controls = PortfolioInvocationControls(
             parallelism = lanes,
@@ -469,7 +469,7 @@ internal class OpenPortfolio(
         val seedStop = if (cancellation.workScheduled()) cancellation else cancellation or
             ExecutionControl.after(OPEN_SEED_BUDGET)
         val start = model.lpSeed(searchModel.domains, seedStop)
-        val profile = ProblemProfile.of(model, optimizing = objective != null)
+        val profile = problemProfileOf(model, optimizing = objective != null)
         val recipes = LocalSearchCatalog.diverse(profile.kind, localSearchArms, profile.problemClass)
         return recipes.mapIndexed { i, recipe ->
             PortfolioArmFactory(preparedPlan, firstArm + i, ArmFamily.LocalSearch) { slot ->

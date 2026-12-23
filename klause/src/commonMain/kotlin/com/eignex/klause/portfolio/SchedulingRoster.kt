@@ -1,7 +1,7 @@
 package com.eignex.klause.portfolio
 
 import com.eignex.klause.backtrack.NodeBudget
-import com.eignex.klause.solver.ProblemProfile
+import com.eignex.klause.stats.ProblemProfile
 import kotlin.time.TimeSource
 
 internal class SchedulingArm(

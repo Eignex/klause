@@ -9,7 +9,7 @@ import com.eignex.klause.backtrack.searchWork
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.result.SolveStatsSink
+import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.RetainedArithmeticCursor
 import com.eignex.klause.util.cancelledWhen

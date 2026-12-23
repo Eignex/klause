@@ -1,7 +1,6 @@
-package com.eignex.klause.solver.result
+package com.eignex.klause.stats
 
 import com.eignex.klause.simplex.exact.ExactContinuationMetrics
-import com.eignex.klause.solver.search.SearchExplanation
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource.Monotonic
 
@@ -229,13 +228,13 @@ internal class SmtStatsSink {
         lpPointHintCaptures++
     }
 
-    fun observeConflict(explanation: SearchExplanation?) {
+    fun observeConflict(explanationLiterals: Int?) {
         conflicts++
-        if (explanation == null || explanation.literals.isEmpty()) {
+        if (explanationLiterals == null || explanationLiterals == 0) {
             unexplainedConflicts++
         } else {
             explainedConflicts++
-            conflictLiterals += explanation.literals.size
+            conflictLiterals += explanationLiterals
         }
     }
 

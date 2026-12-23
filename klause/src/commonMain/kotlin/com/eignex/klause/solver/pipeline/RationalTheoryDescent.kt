@@ -30,8 +30,8 @@ import com.eignex.klause.solver.objective.OptimalityGap
 import com.eignex.klause.solver.objective.floorDouble
 import com.eignex.klause.solver.result.LinearOptimizationResult
 import com.eignex.klause.solver.result.MinimizeResult
-import com.eignex.klause.solver.result.SolveStats
 import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.time.Duration.Companion.milliseconds

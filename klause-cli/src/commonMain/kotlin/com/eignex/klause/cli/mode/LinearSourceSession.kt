@@ -36,10 +36,10 @@ import com.eignex.klause.solver.pipeline.OpenTheoryAssignment
 import com.eignex.klause.solver.pipeline.PreparedSourceInvocation
 import com.eignex.klause.solver.pipeline.SourceAttachment
 import com.eignex.klause.solver.pipeline.SourceExecutionResult
-import com.eignex.klause.solver.result.LpStats
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
-import com.eignex.klause.solver.result.SolveStats
 import com.eignex.klause.solver.validation.LinearSourceWitness
+import com.eignex.klause.stats.LpStats
+import com.eignex.klause.stats.SolveStats
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.isZero
 import kotlin.time.TimeMark

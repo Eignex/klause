@@ -1,4 +1,4 @@
-package com.eignex.klause.solver.result
+package com.eignex.klause.stats
 
 /** Completed relation counts and hypothetical propagation used only for value ordering. */
 data class ValueOrderingStats(

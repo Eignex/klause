@@ -1,7 +1,7 @@
 package com.eignex.klause.portfolio
 
-import com.eignex.klause.solver.ProblemClass
-import com.eignex.klause.solver.ProblemProfile
+import com.eignex.klause.stats.ProblemClass
+import com.eignex.klause.stats.ProblemProfile
 import kotlin.math.ln
 import kotlin.math.pow
 import kotlin.math.sqrt

@@ -20,9 +20,7 @@ import com.eignex.klause.propagation.projectSeedCore
 import com.eignex.klause.propagation.projectTreeCore
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.incumbent.IncumbentSubscription
-import com.eignex.klause.solver.result.SolveStatsSink
 import com.eignex.klause.solver.result.UnsatCore
-import com.eignex.klause.solver.result.ValueOrderingStats
 import com.eignex.klause.solver.result.projectSeedConflictToAssumptions
 import com.eignex.klause.solver.search.AssembledSearchModel
 import com.eignex.klause.solver.search.BooleanBranching
@@ -53,6 +51,8 @@ import com.eignex.klause.solver.search.SearchSession
 import com.eignex.klause.solver.search.SearchSolveParams
 import com.eignex.klause.solver.search.SearchStopCause
 import com.eignex.klause.solver.search.SearchTraversalPolicy
+import com.eignex.klause.stats.SolveStatsSink
+import com.eignex.klause.stats.ValueOrderingStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.cancelledWhen
 import com.eignex.klause.util.pollStop

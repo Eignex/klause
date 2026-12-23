@@ -1,6 +1,6 @@
 package com.eignex.klause.solver.pipeline
 
-import com.eignex.klause.solver.result.PresolveStats
+import com.eignex.klause.stats.PresolveStats
 import kotlin.time.TimeSource
 
 internal fun prepareSourceExecution(request: SourceExecutionRequest): SourceExecutionResult.Prepared {

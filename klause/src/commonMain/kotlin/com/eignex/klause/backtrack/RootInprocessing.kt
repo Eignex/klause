@@ -6,7 +6,7 @@ import com.eignex.klause.propagation.LearnedRetirementStatus
 import com.eignex.klause.propagation.OWN_ORIGIN
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
-import com.eignex.klause.solver.result.SearchStatsSink
+import com.eignex.klause.stats.SearchStatsSink
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.SharingMemoryObservation
 import com.eignex.util.collections.IntArrayList

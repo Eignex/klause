@@ -5,7 +5,7 @@ import com.eignex.klause.solver.pipeline.PreparedSourceInvocation
 import com.eignex.klause.solver.pipeline.SourceAttachment
 import com.eignex.klause.solver.pipeline.SourceSetup
 import com.eignex.klause.solver.pipeline.SourceSetupRequest
-import com.eignex.klause.solver.result.LpStats
+import com.eignex.klause.stats.LpStats
 
 /** Attach original source declarations and construction hints. */
 fun FlatZincProgram.sourceAttachment(): SourceAttachment =

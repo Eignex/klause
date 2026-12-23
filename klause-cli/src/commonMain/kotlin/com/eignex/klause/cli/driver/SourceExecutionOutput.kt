@@ -19,7 +19,7 @@ import com.eignex.klause.solver.pipeline.SourceExecutionRequest
 import com.eignex.klause.solver.pipeline.SourceExecutionResult
 import com.eignex.klause.solver.pipeline.SourceSetup
 import com.eignex.klause.solver.pipeline.execute
-import com.eignex.klause.solver.result.SolveStats
+import com.eignex.klause.stats.SolveStats
 import com.eignex.util.process.printErrorLine
 import kotlin.time.Duration
 

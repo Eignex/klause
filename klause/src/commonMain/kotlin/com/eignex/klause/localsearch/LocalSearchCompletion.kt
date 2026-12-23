@@ -5,9 +5,9 @@ import com.eignex.klause.solver.AssignmentCheckCapability
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.ScoringCapability
 import com.eignex.klause.solver.executionCapabilities
-import com.eignex.klause.solver.result.CompletionRefutationStage
-import com.eignex.klause.solver.result.LocalSearchStatsSink
 import com.eignex.klause.solver.validation.DiscreteFloatRows
+import com.eignex.klause.stats.CompletionRefutationStage
+import com.eignex.klause.stats.LocalSearchStatsSink
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.counting
 

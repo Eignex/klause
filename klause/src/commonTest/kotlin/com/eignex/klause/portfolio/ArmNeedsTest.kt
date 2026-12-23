@@ -14,11 +14,11 @@ import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.PresolvePass
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.ProblemProfile
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.pipeline.FiniteEngine
 import com.eignex.klause.solver.pipeline.FinitePipeline
 import com.eignex.klause.solver.pipeline.FinitePipelineRequest
+import com.eignex.klause.solver.problemProfileOf
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.parseBigInt
@@ -48,7 +48,7 @@ class ArmNeedsTest {
             arrayOf<Factor>(Table(intArrayOf(0, 1), longArrayOf(0, 0, 1, 1))),
         ).bake()
 
-        val facts = ProblemFacts.of(model, ProblemProfile.of(model, false), LpConfig.OFF)
+        val facts = ProblemFacts.of(model, problemProfileOf(model, false), LpConfig.OFF)
 
         assertTrue(facts.offers(ArmNeed.ExtensionalSupports))
     }
@@ -60,7 +60,7 @@ class ArmNeedsTest {
             arrayOf<Factor>(Table(intArrayOf(0, 1), longArrayOf(0, 0), longArrayOf(64, 64))),
         ).bake()
 
-        val facts = ProblemFacts.of(model, ProblemProfile.of(model, false), LpConfig.OFF)
+        val facts = ProblemFacts.of(model, problemProfileOf(model, false), LpConfig.OFF)
 
         assertFalse(facts.offers(ArmNeed.ExtensionalSupports))
     }
@@ -73,7 +73,7 @@ class ArmNeedsTest {
                 arrayOf<Factor>(Table(IntArray(arity) { it }, LongArray(arity * values) { (it / arity).toLong() })),
             ).bake()
 
-            val facts = ProblemFacts.of(model, ProblemProfile.of(model, false), LpConfig.OFF)
+            val facts = ProblemFacts.of(model, problemProfileOf(model, false), LpConfig.OFF)
 
             assertFalse(facts.offers(ArmNeed.ExtensionalSupports))
         }
@@ -94,7 +94,7 @@ class ArmNeedsTest {
         })
         val prepared = FinitePipeline.prepare(FinitePipelineRequest(source, FiniteEngine.MIXED, objective))
         val model = prepared.executableProblem()
-        val facts = ProblemFacts.of(model, ProblemProfile.of(model, true), LpConfig.AGGRESSIVE, prepared.objective)
+        val facts = ProblemFacts.of(model, problemProfileOf(model, true), LpConfig.AGGRESSIVE, prepared.objective)
 
         val arms = PortfolioComposition.compose(PortfolioScenario.sequential(Kind.COP), facts)
 
@@ -120,7 +120,7 @@ class ArmNeedsTest {
         })
         val prepared = FinitePipeline.prepare(FinitePipelineRequest(source, FiniteEngine.MIXED, objective, config))
         val model = prepared.executableProblem()
-        val facts = ProblemFacts.of(model, ProblemProfile.of(model, true), LpConfig.AGGRESSIVE, prepared.objective)
+        val facts = ProblemFacts.of(model, problemProfileOf(model, true), LpConfig.AGGRESSIVE, prepared.objective)
 
         val arms = PortfolioComposition.compose(PortfolioScenario.sequential(Kind.COP), facts)
 
@@ -136,7 +136,7 @@ class ArmNeedsTest {
         ).bake()
         val objective = LinearObjective(longArrayOf(1, 2))
 
-        val facts = ProblemFacts.of(model, ProblemProfile.of(model, true), LpConfig.AGGRESSIVE, objective)
+        val facts = ProblemFacts.of(model, problemProfileOf(model, true), LpConfig.AGGRESSIVE, objective)
 
         assertFalse(facts.integerLinear)
     }
@@ -172,7 +172,7 @@ class ArmNeedsTest {
         for ((upper, binary) in listOf(1L to true, 5L to false)) {
             val model = linearModel(upper)
 
-            val facts = ProblemFacts.of(model, ProblemProfile.of(model, optimizing = true), LpConfig.AGGRESSIVE)
+            val facts = ProblemFacts.of(model, problemProfileOf(model, optimizing = true), LpConfig.AGGRESSIVE)
 
             assertEquals(binary, facts.binaryIntegers)
         }
@@ -190,7 +190,7 @@ class ArmNeedsTest {
             realUpper = doubleArrayOf(1.0),
         ).bake()
 
-        val facts = ProblemFacts.of(model, ProblemProfile.of(model, optimizing = true), LpConfig.AGGRESSIVE)
+        val facts = ProblemFacts.of(model, problemProfileOf(model, optimizing = true), LpConfig.AGGRESSIVE)
 
         assertTrue(facts.integerLinear)
     }
@@ -213,7 +213,7 @@ class ArmNeedsTest {
                 listOf(row, SymmetryHandling(listOf(intArrayOf(0, 1, 3, 2) to intArrayOf())))
             } else listOf(row)
             val model = Problem(0, 4, Array(4) { IntDomain(0, 1) }, factors).bake()
-            val facts = ProblemFacts.of(model, ProblemProfile.of(model, true), LpConfig.AUTO)
+            val facts = ProblemFacts.of(model, problemProfileOf(model, true), LpConfig.AUTO)
 
             val arms = PortfolioComposition.compose(PortfolioScenario.sequential(Kind.COP), facts)
 
@@ -228,7 +228,7 @@ class ArmNeedsTest {
             listOf(SymmetryHandling(listOf(intArrayOf(1, 0) to intArrayOf()))),
         ).bake()
 
-        val facts = ProblemFacts.of(model, ProblemProfile.of(model, true), LpConfig.AGGRESSIVE)
+        val facts = ProblemFacts.of(model, problemProfileOf(model, true), LpConfig.AGGRESSIVE)
 
         assertFalse(facts.integerLinear)
     }
@@ -254,7 +254,7 @@ class ArmNeedsTest {
                 numRealVars = 1, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0),
             ).bake()
 
-            val facts = ProblemFacts.of(model, ProblemProfile.of(model, true), LpConfig.AUTO)
+            val facts = ProblemFacts.of(model, problemProfileOf(model, true), LpConfig.AUTO)
 
             assertFalse(facts.integerLinear)
         }
@@ -281,7 +281,7 @@ class ArmNeedsTest {
             ).bake()
             val objective = LinearObjective(intCoefficients = longArrayOf(2, 3, 4))
 
-            val facts = ProblemFacts.of(model, ProblemProfile.of(model, true), LpConfig.AUTO, objective)
+            val facts = ProblemFacts.of(model, problemProfileOf(model, true), LpConfig.AUTO, objective)
 
             assertTrue(facts.binaryEqualityObjective)
         }
@@ -303,7 +303,7 @@ class ArmNeedsTest {
                 listOf(Linear(longArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 1)),
             ).bake()
 
-            val facts = ProblemFacts.of(model, ProblemProfile.of(model, true), LpConfig.AUTO, objective)
+            val facts = ProblemFacts.of(model, problemProfileOf(model, true), LpConfig.AUTO, objective)
 
             assertEquals(expected, facts.binaryEqualityObjective)
         }
@@ -343,7 +343,7 @@ class ArmNeedsTest {
             ).bake()
             val objective = LinearObjective(intCoefficients = longArrayOf(4, 5))
 
-            val facts = ProblemFacts.of(model, ProblemProfile.of(model, true), LpConfig.AUTO, objective)
+            val facts = ProblemFacts.of(model, problemProfileOf(model, true), LpConfig.AUTO, objective)
 
             assertFalse(facts.binaryEqualityObjective)
         }
@@ -366,7 +366,7 @@ class ArmNeedsTest {
         ).bake()
         val objective = LinearObjective(intCoefficients = longArrayOf(2, 3, 4))
 
-        val facts = ProblemFacts.of(model, ProblemProfile.of(model, true), LpConfig.AUTO, objective)
+        val facts = ProblemFacts.of(model, problemProfileOf(model, true), LpConfig.AUTO, objective)
 
         assertFalse(facts.binaryEqualityObjective)
     }

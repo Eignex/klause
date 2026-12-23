@@ -1,4 +1,4 @@
-package com.eignex.klause.solver.result
+package com.eignex.klause.stats
 
 import com.eignex.klause.util.Sha256
 

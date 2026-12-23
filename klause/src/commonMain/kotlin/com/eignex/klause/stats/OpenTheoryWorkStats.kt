@@ -1,4 +1,4 @@
-package com.eignex.klause.solver.result
+package com.eignex.klause.stats
 
 /** Deterministic, solve-local accounting for complete open-theory search. */
 data class OpenTheoryWorkStats(

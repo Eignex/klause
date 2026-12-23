@@ -22,8 +22,8 @@ import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.propagate
-import com.eignex.klause.solver.result.PresolveLane
-import com.eignex.klause.solver.result.PresolveSizeStats
+import com.eignex.klause.stats.PresolveLane
+import com.eignex.klause.stats.PresolveSizeStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test

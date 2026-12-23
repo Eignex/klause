@@ -34,8 +34,8 @@ import com.eignex.klause.solver.pipeline.SourceExecutionResult
 import com.eignex.klause.solver.pipeline.SourceSetup
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.pipeline.solve
-import com.eignex.klause.solver.result.PresolveStats
-import com.eignex.klause.solver.result.SolveStats
+import com.eignex.klause.stats.PresolveStats
+import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.fitsLong

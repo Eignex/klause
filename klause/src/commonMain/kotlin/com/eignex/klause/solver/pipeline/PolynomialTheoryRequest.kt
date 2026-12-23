@@ -11,8 +11,8 @@ import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.OptimalityGap
 import com.eignex.klause.solver.result.MinimizeResult
-import com.eignex.klause.solver.result.SolveStats
 import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.theory.qfnra.ExactNraAssignment
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.bigIntOf

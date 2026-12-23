@@ -7,9 +7,9 @@ import com.eignex.klause.lp.engine.ExactLpSide
 import com.eignex.klause.lp.engine.LpProbeDirections
 import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.propagation.PropagationSession
-import com.eignex.klause.solver.result.CheckedVariableCommit
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.VarRef
+import com.eignex.klause.stats.CheckedVariableCommit
 import com.eignex.klause.util.ExecutionControl
 import kotlin.math.floor
 import kotlin.math.nextDown

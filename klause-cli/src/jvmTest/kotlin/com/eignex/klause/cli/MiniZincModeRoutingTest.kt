@@ -6,7 +6,7 @@ import com.eignex.klause.cli.mode.MiniZincMode
 import com.eignex.klause.ir.BoundOverride
 import com.eignex.klause.ir.BoundsOverride
 import com.eignex.klause.ir.SemanticOverrides
-import com.eignex.klause.solver.result.SolveStats
+import com.eignex.klause.stats.SolveStats
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
 import java.io.File

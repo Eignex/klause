@@ -1,4 +1,4 @@
-package com.eignex.klause.solver.result
+package com.eignex.klause.stats
 
 /** Inclusive elapsed time and engine work for an LP phase on one consumer route. Nested phase times overlap. */
 data class LpPhaseStats(

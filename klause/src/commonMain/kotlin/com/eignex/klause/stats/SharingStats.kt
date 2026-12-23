@@ -1,4 +1,4 @@
-package com.eignex.klause.solver.result
+package com.eignex.klause.stats
 
 /** A channel a portfolio arm shares with the rest of its pool through. */
 enum class SharingChannel {

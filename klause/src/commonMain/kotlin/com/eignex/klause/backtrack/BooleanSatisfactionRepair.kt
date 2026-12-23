@@ -9,8 +9,8 @@ import com.eignex.klause.propagation.ConditionedClauseExchange
 import com.eignex.klause.solver.RepairSearch
 import com.eignex.klause.solver.RepairSearchStep
 import com.eignex.klause.solver.SolveResult
-import com.eignex.klause.solver.result.SolveStats
 import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
 
 @Suppress("TooGenericExceptionCaught") // preserve engine failures while releasing retained query state

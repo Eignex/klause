@@ -21,9 +21,9 @@ import com.eignex.klause.lp.sourceDoubleBoundedSplit
 import com.eignex.klause.lp.sourceEqualityRows
 import com.eignex.klause.simplex.exact.ExactDoubleBoundedSplit
 import com.eignex.klause.simplex.exact.ExactRationalInequality
-import com.eignex.klause.solver.result.SmtStatsSink
-import com.eignex.klause.solver.result.SourceLpWorkStats
 import com.eignex.klause.solver.search.SourceBoundAtom
+import com.eignex.klause.stats.SmtStatsSink
+import com.eignex.klause.stats.SourceLpWorkStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.sortedRowColumns
 import com.eignex.util.numbers.BIG_ONE

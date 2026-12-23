@@ -60,8 +60,8 @@ internal object MpsLpCheckpoint {
         val type = Class.forName(ENGINE + "LpSolveSession")
         val owner = type.constructors.single { it.parameterCount == 3 }.newInstance(context, pricing, false)
         val solverField = type.getDeclaredField("solver").apply { isAccessible = true }
-        val routeType = Class.forName("com.eignex.klause.solver.result.LpRoute")
-        val sink = Class.forName("com.eignex.klause.solver.result.LpStatsSink").constructors.single {
+        val routeType = Class.forName("com.eignex.klause.stats.LpRoute")
+        val sink = Class.forName("com.eignex.klause.stats.LpStatsSink").constructors.single {
             it.parameterCount == 1
         }.newInstance(routeType.enumConstants.single { it.toString() == "STANDALONE" })
         val observer = requireNotNull(call(sink, "certificationObserver",

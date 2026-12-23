@@ -3,8 +3,8 @@ package com.eignex.klause.solver.search
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.solver.pipeline.bindOpenTheoryWork
 import com.eignex.klause.solver.pipeline.observedCandidateHints
-import com.eignex.klause.solver.result.OpenHintUsageSink
-import com.eignex.klause.solver.result.OpenTheoryWorkSink
+import com.eignex.klause.stats.OpenHintUsageSink
+import com.eignex.klause.stats.OpenTheoryWorkSink
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs

@@ -29,10 +29,10 @@ import com.eignex.klause.solver.forInvocation
 import com.eignex.klause.solver.incumbent.IncumbentSource
 import com.eignex.klause.solver.objective.OptimalityGap
 import com.eignex.klause.solver.result.SearchEvent
-import com.eignex.klause.solver.result.SharingChannel
 import com.eignex.klause.solver.search.SearchBranchAttemptObserver
 import com.eignex.klause.solver.search.SearchComponent
 import com.eignex.klause.solver.withLifetime
+import com.eignex.klause.stats.SharingChannel
 import com.eignex.klause.util.ExecutionControl
 
 /**

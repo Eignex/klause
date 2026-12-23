@@ -10,8 +10,8 @@ import com.eignex.klause.ir.SourceFunctionResult
 import com.eignex.klause.ir.Term
 import com.eignex.klause.lowering.lowerQuadraticSource
 import com.eignex.klause.solver.objective.toLinearObjective
-import com.eignex.klause.solver.result.LpStats
 import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.stats.LpStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 

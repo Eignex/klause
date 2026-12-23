@@ -1,9 +1,9 @@
 package com.eignex.klause.cli.stats
 
-import com.eignex.klause.solver.result.PresolveEffortStats
-import com.eignex.klause.solver.result.PresolveSizeStats
-import com.eignex.klause.solver.result.PresolveStats
-import com.eignex.klause.solver.result.SolveStats
+import com.eignex.klause.stats.PresolveEffortStats
+import com.eignex.klause.stats.PresolveSizeStats
+import com.eignex.klause.stats.PresolveStats
+import com.eignex.klause.stats.SolveStats
 import com.eignex.util.process.printErrorLine
 
 internal fun presolveStatPairs(stats: SolveStats): List<Pair<String, String>> {

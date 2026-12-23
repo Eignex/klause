@@ -11,6 +11,7 @@ import com.eignex.klause.solver.evidence.SourceProofContext
 import com.eignex.klause.solver.evidence.SourceResultEvidence
 import com.eignex.klause.solver.evidence.SourceScope
 import com.eignex.klause.solver.incumbent.ModelIdentity
+import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
 
 /** A source claim supported by a quadratic optimization attestation. */

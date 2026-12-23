@@ -1,8 +1,8 @@
 package com.eignex.klause.cli.stats
 
-import com.eignex.klause.solver.result.OpenHintUsageStats
-import com.eignex.klause.solver.result.SmtStats
-import com.eignex.klause.solver.result.SolveStats
+import com.eignex.klause.stats.OpenHintUsageStats
+import com.eignex.klause.stats.SmtStats
+import com.eignex.klause.stats.SolveStats
 
 internal fun openTheoryStatPairs(stats: SolveStats, solveTimeMs: Long): List<Pair<String, String>> =
     with(stats.openTheory) {

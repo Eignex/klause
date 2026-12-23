@@ -89,11 +89,11 @@ import com.eignex.klause.solver.RootLpPoint
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.SharedRootLpPoint
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.result.LpRoute
-import com.eignex.klause.solver.result.SolveStatsSink
 import com.eignex.klause.solver.validation.FiniteSourceAcceptance
 import com.eignex.klause.solver.validation.floatingOptimumAcceptance
 import com.eignex.klause.solver.validation.permitsToleranceOptimum
+import com.eignex.klause.stats.LpRoute
+import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.CONSTRUCTION_BATCH_SIZE
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MAX_EXACT_INTEGER_DOUBLE

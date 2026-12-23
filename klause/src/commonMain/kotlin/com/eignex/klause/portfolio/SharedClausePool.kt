@@ -4,7 +4,7 @@ import com.eignex.klause.propagation.ClauseExchange
 import com.eignex.klause.propagation.ConditionedClauseExchange
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.SharedClause
-import com.eignex.klause.solver.result.SharingChannel
+import com.eignex.klause.stats.SharingChannel
 import com.eignex.klause.util.SHARING_MEMORY_DEFAULT_SCRATCH_ENTRIES
 import com.eignex.klause.util.SHARING_MEMORY_DEFAULT_WORK
 import com.eignex.klause.util.SharingMemorySnapshot

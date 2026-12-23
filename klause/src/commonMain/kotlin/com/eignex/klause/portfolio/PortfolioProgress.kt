@@ -1,16 +1,6 @@
 package com.eignex.klause.portfolio
 
-/** The accepted source progress a portfolio is pursuing or has closed. */
-enum class PortfolioPhase {
-    /** Search before the first accepted source witness. */
-    FEASIBILITY,
-
-    /** Search with an accepted source incumbent. */
-    IMPROVEMENT,
-
-    /** An accepted terminal source claim; native authority is not independent checking. */
-    PROOF_CLOSURE,
-}
+import com.eignex.klause.stats.PortfolioPhase
 
 /** A settled segment, supplied to an optional reward policy without changing coverage or admission. */
 data class PortfolioProgress(

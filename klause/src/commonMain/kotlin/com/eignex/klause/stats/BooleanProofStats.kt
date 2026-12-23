@@ -1,4 +1,4 @@
-package com.eignex.klause.solver.result
+package com.eignex.klause.stats
 
 /**
  * One requested Boolean proof-sharing attempt. An eligible whole-source probe can finish or stop

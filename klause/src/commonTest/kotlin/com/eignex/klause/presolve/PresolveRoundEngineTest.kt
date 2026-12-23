@@ -2,8 +2,8 @@ package com.eignex.klause.presolve
 
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.solver.result.PresolveLane
-import com.eignex.klause.solver.result.PresolveSizeStats
+import com.eignex.klause.stats.PresolveLane
+import com.eignex.klause.stats.PresolveSizeStats
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals

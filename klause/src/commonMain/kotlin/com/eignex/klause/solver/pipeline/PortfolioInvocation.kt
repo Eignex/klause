@@ -15,13 +15,13 @@ import com.eignex.klause.portfolio.PortfolioMinimizeHandle
 import com.eignex.klause.portfolio.PortfolioSolveHandle
 import com.eignex.klause.portfolio.PortfolioTerminalCheck
 import com.eignex.klause.portfolio.PortfolioWorker
-import com.eignex.klause.solver.ProblemClass
-import com.eignex.klause.solver.ProblemProfile
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.evidence.SourceEvidence
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.MinimizeResult
-import com.eignex.klause.solver.result.SolveStats
+import com.eignex.klause.stats.ProblemClass
+import com.eignex.klause.stats.ProblemProfile
+import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.includingStop

@@ -4,7 +4,7 @@ import com.eignex.klause.cli.stats.printPresolveDiagnostics
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.solver.pipeline.variablePartition
-import com.eignex.klause.solver.result.PresolveStats
+import com.eignex.klause.stats.PresolveStats
 import com.eignex.util.process.printErrorLine
 import com.eignex.util.runtime.diagnostics.sampleHeap
 import kotlin.time.Duration

@@ -26,8 +26,6 @@ import com.eignex.klause.portfolio.scoreVerifier
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationSession
-import com.eignex.klause.solver.ProblemClass
-import com.eignex.klause.solver.ProblemProfile
 import com.eignex.klause.solver.incumbent.CandidateVerifier
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.IncumbentSource
@@ -36,8 +34,11 @@ import com.eignex.klause.solver.objective.IncrementalObjective
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.solver.objective.WeightedClauseObjective
+import com.eignex.klause.solver.problemProfileOf
 import com.eignex.klause.solver.result.SearchEvent
 import com.eignex.klause.solver.validation.finiteWitnessVerifier
+import com.eignex.klause.stats.ProblemClass
+import com.eignex.klause.stats.ProblemProfile
 import com.eignex.klause.util.ExecutionControl
 
 /** Materializes [scenario] over [problem] and schedules it on one lane per core, checking every result an arm
@@ -97,7 +98,7 @@ internal fun FinitePipeline.portfolioExecutor(
     require(scenario.diagnosticWorkLimit == null || problem.numRealVars == 0) {
         "portfolio-work requires a finite Boolean/integer source without numerical companions"
     }
-    val hardProfile = ProblemProfile.of(problem, scenario.kind == Kind.COP)
+    val hardProfile = problemProfileOf(problem, scenario.kind == Kind.COP)
     // A soft-only WCNF has clausal structure even though its hard model is empty.
     val profile = if (problem.numFactors == 0 && (weightedSource?.numSoftClauses ?: 0) > 0) {
         hardProfile.copy(problemClass = ProblemClass.Sat)

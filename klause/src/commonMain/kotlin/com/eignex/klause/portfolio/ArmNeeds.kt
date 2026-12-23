@@ -14,9 +14,9 @@ import com.eignex.klause.lp.bounding.hasDefaultNumericalSettings
 import com.eignex.klause.meta.coreguided.CoreGuidedSearch
 import com.eignex.klause.presolve.binaryChannelLiteral
 import com.eignex.klause.propagation.BakedProblem
-import com.eignex.klause.solver.ProblemClass
-import com.eignex.klause.solver.ProblemProfile
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.stats.ProblemClass
+import com.eignex.klause.stats.ProblemProfile
 
 // What an arm needs from a model to do anything its siblings do not. A curated pool builds an arm only on
 // a model that offers all of them, and gives the slot to the next arm in its order.

@@ -6,8 +6,8 @@ import com.eignex.klause.lp.bounding.LpParams
 import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.result.LpCertifierStats
-import com.eignex.klause.solver.result.SolveStats
+import com.eignex.klause.stats.LpCertifierStats
+import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
 import com.sun.management.ThreadMXBean
 import kotlinx.serialization.json.JsonElement
@@ -181,9 +181,9 @@ internal object MpsLpQuery {
         token: ExecutionControl,
         rootPolicy: String,
     ): Pair<AutoCloseable, Any> {
-        val routeType = Class.forName("com.eignex.klause.solver.result.LpRoute")
+        val routeType = Class.forName("com.eignex.klause.stats.LpRoute")
         val route = routeType.enumConstants.single { it.toString() == "NODE" }
-        val sinkType = Class.forName("com.eignex.klause.solver.result.SolveStatsSink")
+        val sinkType = Class.forName("com.eignex.klause.stats.SolveStatsSink")
         val sink = sinkType.getConstructor(String::class.java, routeType).newInstance("mps-lp-query", route)
         val type = Class.forName("com.eignex.klause.lp.bounding.LpEngine")
         val constructor = type.constructors.single { it.parameterTypes.last().simpleName == "DefaultConstructorMarker" }

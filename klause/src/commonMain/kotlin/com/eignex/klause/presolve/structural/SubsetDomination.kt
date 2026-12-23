@@ -15,9 +15,9 @@ import com.eignex.klause.presolve.PresolveMatrix
 import com.eignex.klause.presolve.PresolveShared
 import com.eignex.klause.presolve.observe
 import com.eignex.klause.presolve.presolveBudget
-import com.eignex.klause.solver.result.PresolveInvocationOutcome
-import com.eignex.klause.solver.result.PresolveLane
-import com.eignex.klause.solver.result.PresolveSizeStats
+import com.eignex.klause.stats.PresolveInvocationOutcome
+import com.eignex.klause.stats.PresolveLane
+import com.eignex.klause.stats.PresolveSizeStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.ScanMeter
 import com.eignex.klause.util.SparseLongRow

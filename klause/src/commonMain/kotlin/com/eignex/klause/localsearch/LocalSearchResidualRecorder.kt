@@ -12,8 +12,8 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Term
 import com.eignex.klause.solver.objective.CapturedIntegerDefinition
 import com.eignex.klause.solver.objective.FunctionalObjective
-import com.eignex.klause.solver.result.LocalSearchResidual
-import com.eignex.klause.solver.result.LocalSearchResidualFactor
+import com.eignex.klause.stats.LocalSearchResidual
+import com.eignex.klause.stats.LocalSearchResidualFactor
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.magnitudeBitLength

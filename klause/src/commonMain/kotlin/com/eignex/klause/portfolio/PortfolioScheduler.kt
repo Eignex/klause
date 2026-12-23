@@ -1,7 +1,8 @@
 package com.eignex.klause.portfolio
 
-import com.eignex.klause.solver.result.LpStats
-import com.eignex.klause.solver.result.SolveStats
+import com.eignex.klause.stats.LpStats
+import com.eignex.klause.stats.PortfolioPhase
+import com.eignex.klause.stats.SolveStats
 import com.eignex.kumulant.bandit.UnivariateBandit
 
 internal class ArmRetirement(val arm: Int, val cause: String)

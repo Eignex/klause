@@ -1,10 +1,10 @@
 package com.eignex.klause.solver.pipeline
 
-import com.eignex.klause.solver.result.OpenTheoryWorkSink
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchExecutionAccounting
 import com.eignex.klause.solver.search.SearchExecutionControlAdapter
 import com.eignex.klause.solver.search.SearchSession
+import com.eignex.klause.stats.OpenTheoryWorkSink
 
 internal class OpenTheoryExecutionAccounting(private val work: OpenTheoryWorkSink) : SearchExecutionAccounting {
     override val exhausted: Boolean get() = work.exhausted

@@ -1,7 +1,7 @@
 package com.eignex.klause.portfolio
 
-import com.eignex.klause.solver.ProblemClass
-import com.eignex.klause.solver.ProblemProfile
+import com.eignex.klause.stats.ProblemClass
+import com.eignex.klause.stats.ProblemProfile
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals

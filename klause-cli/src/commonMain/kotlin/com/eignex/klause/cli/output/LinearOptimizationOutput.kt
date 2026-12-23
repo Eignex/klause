@@ -5,7 +5,7 @@ import com.eignex.klause.solver.evidence.SourceClaim
 import com.eignex.klause.solver.evidence.SourceValue
 import com.eignex.klause.solver.pipeline.SourceIncumbentPublication
 import com.eignex.klause.solver.result.LinearOptimizationResult
-import com.eignex.klause.solver.result.LpStats
+import com.eignex.klause.stats.LpStats
 
 internal fun reportLinearOptimization(
     result: LinearOptimizationResult,

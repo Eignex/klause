@@ -7,9 +7,9 @@ import com.eignex.klause.cli.driver.sourceSolvable
 import com.eignex.klause.formats.flatzinc.parseFlatZinc
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.solver.pipeline.SourceProblemRoute
-import com.eignex.klause.solver.result.RunStats
-import com.eignex.klause.solver.result.SolveStats
 import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.stats.RunStats
+import com.eignex.klause.stats.SolveStats
 import kotlin.test.Test
 import kotlin.test.assertEquals
 

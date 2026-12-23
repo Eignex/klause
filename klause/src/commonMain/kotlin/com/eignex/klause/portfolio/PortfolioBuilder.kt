@@ -15,7 +15,6 @@ import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationProblem
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.SharedPropagationIndexes
-import com.eignex.klause.solver.ProblemProfile
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.SharedRootLpPoint
 import com.eignex.klause.solver.incumbent.EngineInvocation
@@ -30,7 +29,9 @@ import com.eignex.klause.solver.pipeline.ExecutionStrategy
 import com.eignex.klause.solver.pipeline.PreparedSourceHints
 import com.eignex.klause.solver.pipeline.pipelineConfigError
 import com.eignex.klause.solver.pipeline.prepareExecutionPlan
+import com.eignex.klause.solver.problemProfileOf
 import com.eignex.klause.solver.result.SearchEvent
+import com.eignex.klause.stats.ProblemProfile
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.concurrent.Mutex
 
@@ -62,7 +63,7 @@ object PortfolioBuilder {
         lsObjective: IncrementalObjective? = null,
         definitionalSweep: DefinitionalSweep? = null,
         onEvent: ((worker: String, event: SearchEvent) -> Unit)? = null,
-        profile: ProblemProfile = ProblemProfile.of(problem, scenario.kind == Kind.COP),
+        profile: ProblemProfile = problemProfileOf(problem, scenario.kind == Kind.COP),
     ): List<PortfolioWorker> {
         val scorer = scorerOf(objective, lsObjective, scenario.kind)
         val binding = runtimeBinding(problem, scorer?.objective ?: objective)

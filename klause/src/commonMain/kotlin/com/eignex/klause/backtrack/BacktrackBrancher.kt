@@ -12,13 +12,13 @@ import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.SearchEvent
-import com.eignex.klause.solver.result.SolveStatsSink
 import com.eignex.klause.solver.search.BranchingConflict
 import com.eignex.klause.solver.search.SearchBranchAttemptObserver
 import com.eignex.klause.solver.search.SearchBrancher
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.VarRef
+import com.eignex.klause.stats.SolveStatsSink
 import kotlin.random.Random
 
 // Columns no factor declares and the objective gives no term, completed at leaves. Only CP factors declare what

@@ -7,8 +7,8 @@ import com.eignex.klause.solver.pipeline.SourceExecutionKind
 import com.eignex.klause.solver.pipeline.SourceProblemRoute
 import com.eignex.klause.solver.pipeline.SourceSetup
 import com.eignex.klause.solver.pipeline.executionKind
-import com.eignex.klause.solver.result.SearchStats
-import com.eignex.klause.solver.result.SolveStats
+import com.eignex.klause.stats.SearchStats
+import com.eignex.klause.stats.SolveStats
 
 internal data class CliInvocationStats(
     val frontendLoadMs: Long?,

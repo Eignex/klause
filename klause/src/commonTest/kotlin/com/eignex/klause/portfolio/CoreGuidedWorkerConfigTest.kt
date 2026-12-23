@@ -11,7 +11,6 @@ import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.meta.coreguided.CoreRefinementMode
 import com.eignex.klause.model.PbOp
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.ProblemProfile
 import com.eignex.klause.solver.incumbent.CandidateVerifier
 import com.eignex.klause.solver.incumbent.CompletedEngineResult
 import com.eignex.klause.solver.incumbent.EngineInvocation
@@ -20,6 +19,7 @@ import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.pipeline.prepareExecutionPlan
+import com.eignex.klause.solver.problemProfileOf
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
@@ -183,7 +183,7 @@ class CoreGuidedWorkerConfigTest {
             numericalLp = true,
             btEdit = { it.copy(nativeSat = false, lpPlan = LpPlan(bounding = true)) },
         )
-        val facts = ProblemFacts.of(problem, ProblemProfile.of(problem, true), LpConfig.AGGRESSIVE, objective)
+        val facts = ProblemFacts.of(problem, problemProfileOf(problem, true), LpConfig.AGGRESSIVE, objective)
         val config = PortfolioComposition.compose(scenario, facts).filterIsInstance<CoreGuidedWorkerConfig>().single()
         val worker = config.materialize(problem, 0, 0, 3L, 1.0, objective, null, null, null, null)
 

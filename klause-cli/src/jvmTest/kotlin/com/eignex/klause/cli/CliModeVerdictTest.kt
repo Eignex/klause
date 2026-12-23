@@ -23,12 +23,12 @@ import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.pipeline.OpenTheoryExecution
-import com.eignex.klause.solver.result.ConflictAnalysisStats
-import com.eignex.klause.solver.result.OpenTheoryClauseStats
-import com.eignex.klause.solver.result.RunStats
-import com.eignex.klause.solver.result.SearchStats
-import com.eignex.klause.solver.result.SolveStats
 import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.stats.ConflictAnalysisStats
+import com.eignex.klause.stats.OpenTheoryClauseStats
+import com.eignex.klause.stats.RunStats
+import com.eignex.klause.stats.SearchStats
+import com.eignex.klause.stats.SolveStats
 import com.eignex.kumulant.stat.summary.SumResult
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf

@@ -46,8 +46,6 @@ import com.eignex.klause.simplex.exact.ExactContinuationMetrics
 import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.solver.PreparedFactorProjections
 import com.eignex.klause.solver.differenceFragmentOf
-import com.eignex.klause.solver.result.HintIndexOutcome
-import com.eignex.klause.solver.result.SmtStatsSink
 import com.eignex.klause.solver.search.AssembledSearchModel
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
@@ -79,6 +77,8 @@ import com.eignex.klause.solver.search.allowanceSharesDeadline
 import com.eignex.klause.solver.search.explainAtoms
 import com.eignex.klause.solver.selectedFactorProjections
 import com.eignex.klause.solver.snapshotValues
+import com.eignex.klause.stats.HintIndexOutcome
+import com.eignex.klause.stats.SmtStatsSink
 import com.eignex.klause.theory.EncodingTarget
 import com.eignex.klause.theory.encodingSourceRealCount
 import com.eignex.klause.theory.linearTheoryModel
@@ -1565,7 +1565,7 @@ class ExactLiraSearchComponent internal constructor(
             val open = undecided.singleOrNull()
             val reason = disjunctionReason(disjuncts, open, context) ?: return ComponentResult.Indeterminate
             if (open == null) {
-                smtStats?.observeConflict(reason)
+                smtStats?.observeConflict(reason.literals.size)
                 outcome = ComponentCheck.Infeasible(reason)
                 return ComponentResult.Conflict(reason)
             }
@@ -1617,7 +1617,7 @@ class ExactLiraSearchComponent internal constructor(
             outcome = if (reason == null) {
                 ComponentCheck.Indeterminate
             } else {
-                smtStats?.observeConflict(reason)
+                smtStats?.observeConflict(reason.literals.size)
                 ComponentCheck.Infeasible(reason)
             }
             return null
@@ -2323,7 +2323,7 @@ class ExactLiraSearchComponent internal constructor(
             if (operationStop()) return ComponentResult.Indeterminate
             if (certified.verdict == LpVerdict.INFEASIBLE) {
                 val explanation = lp.explainConflict(certified.conflictSupport, context)
-                smtStats?.observeConflict(explanation)
+                smtStats?.observeConflict(explanation?.literals?.size)
                 outcome = ComponentCheck.Infeasible(explanation)
                 LpClaim.CONTRADICTION.consumed(primaryLpObserver)
                 return ComponentResult.Conflict(explanation)
@@ -2437,7 +2437,7 @@ class ExactLiraSearchComponent internal constructor(
         if (result.verdict == LpVerdict.INFEASIBLE || marginConflict) {
             val support = if (marginConflict) result.bound?.support else result.conflictSupport
             val explanation = lp.explainConflict(support, context)
-            smtStats?.observeConflict(explanation)
+            smtStats?.observeConflict(explanation?.literals?.size)
             outcome = ComponentCheck.Infeasible(explanation)
             LpClaim.CONTRADICTION.consumed(primaryLpObserver)
             return ComponentResult.Conflict(explanation)
@@ -2560,7 +2560,7 @@ class ExactLiraSearchComponent internal constructor(
         } else null
         val result = difference.propagate(context, lpStop, imply) ?: return null
         if (result is ComponentResult.Conflict) {
-            smtStats?.observeConflict(result.explanation)
+            smtStats?.observeConflict(result.explanation?.literals?.size)
             observeCompleteStage("INTEGER_DIFFERENCE_CONFLICT")
         }
         if (result !is ComponentResult.Consistent || implied) return result
@@ -2954,7 +2954,7 @@ class ExactLiraSearchComponent internal constructor(
     ): Boolean {
         val conflict = refutedLeaf(refuted, rows, context) ?: return false
         outcome = conflict
-        smtStats?.observeConflict(conflict.explanation)
+        smtStats?.observeConflict(conflict.explanation?.literals?.size)
         observeCompleteStage(stage)
         return true
     }
@@ -3059,7 +3059,7 @@ class ExactLiraSearchComponent internal constructor(
         when (result) {
             is SmtGmiFeasibility.Conflict -> {
                 outcome = ComponentCheck.Infeasible(result.explanation)
-                smtStats?.observeConflict(result.explanation)
+                smtStats?.observeConflict(result.explanation.literals.size)
                 observeCompleteStage("GMI_REFUTATION")
             }
 

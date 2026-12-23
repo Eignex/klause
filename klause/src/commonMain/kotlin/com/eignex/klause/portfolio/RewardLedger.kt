@@ -1,10 +1,10 @@
 package com.eignex.klause.portfolio
 
-import com.eignex.klause.solver.result.ArmFailure
-import com.eignex.klause.solver.result.ArmSchedule
-import com.eignex.klause.solver.result.PortfolioStats
-import com.eignex.klause.solver.result.SharingStats
-import com.eignex.klause.solver.result.SolveStats
+import com.eignex.klause.stats.ArmFailure
+import com.eignex.klause.stats.ArmSchedule
+import com.eignex.klause.stats.PortfolioStats
+import com.eignex.klause.stats.SharingStats
+import com.eignex.klause.stats.SolveStats
 
 // Credit is posted per signal, each in its own unit, at any time and for any arm, including one that is not
 // running; it waits until that arm's next segment settles it. An arm is scored on the rate it earned each signal

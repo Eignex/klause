@@ -4,7 +4,7 @@ import com.eignex.klause.lp.SOURCE_LP_WORK_QUANTUM
 import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.SourceLpFunding
 import com.eignex.klause.lp.engine.LpSolveContext
-import com.eignex.klause.solver.result.SourceLpWorkStats
+import com.eignex.klause.stats.SourceLpWorkStats
 
 // Grants reductions as much work as the search around them has spent. A reduction then slows a search that needs none
 // by at most a constant factor, and a search that splits without end keeps earning a larger attempt.

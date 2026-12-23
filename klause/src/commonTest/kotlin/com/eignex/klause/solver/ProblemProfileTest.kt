@@ -12,6 +12,7 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.model.PbOp
+import com.eignex.klause.stats.ProblemClass
 import com.eignex.util.collections.Bits
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -67,21 +68,21 @@ class ProblemProfileTest {
         )
 
         for ((case, expected) in cases) {
-            assertEquals(expected, ProblemProfile.classOf(case.second), case.first)
+            assertEquals(expected, problemClassOf(case.second), case.first)
         }
     }
 
     @Test
     fun `profile should be wide when a domain exceeds Int range`() {
-        assertTrue(ProblemProfile.of(ints(row, hi = Int.MAX_VALUE + 1L), optimizing = false).wide)
-        assertFalse(ProblemProfile.of(ints(row), optimizing = false).wide)
+        assertTrue(problemProfileOf(ints(row, hi = Int.MAX_VALUE + 1L), optimizing = false).wide)
+        assertFalse(problemProfileOf(ints(row), optimizing = false).wide)
     }
 
     @Test
     fun `profile should be scheduling when a cumulative constraint is present`() {
         val cumulative = Cumulative(intArrayOf(0, 1), longArrayOf(2, 2), longArrayOf(1, 1), capacity = 1)
 
-        assertTrue(ProblemProfile.of(ints(cumulative), optimizing = true).scheduling)
-        assertFalse(ProblemProfile.of(ints(row), optimizing = true).scheduling)
+        assertTrue(problemProfileOf(ints(cumulative), optimizing = true).scheduling)
+        assertFalse(problemProfileOf(ints(row), optimizing = true).scheduling)
     }
 }

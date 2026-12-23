@@ -22,7 +22,7 @@ import com.eignex.klause.presolve.Presolver
 import com.eignex.klause.presolve.RowSweepOptions
 import com.eignex.klause.presolve.RowSweepResult
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.result.PresolveInvocationOutcome
+import com.eignex.klause.stats.PresolveInvocationOutcome
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.Bits
 import com.eignex.util.numbers.BIG_ZERO
