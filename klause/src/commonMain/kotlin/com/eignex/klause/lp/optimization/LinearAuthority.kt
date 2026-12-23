@@ -15,11 +15,8 @@ import com.eignex.klause.lp.SourceLpFunding
 import com.eignex.klause.lp.SparseSourceLpPolicy
 import com.eignex.klause.lp.cut.SourceModelCut
 import com.eignex.klause.lp.engine.BnbProbeResult
-import com.eignex.klause.lp.engine.CertifiedLpBound
 import com.eignex.klause.lp.engine.CutFamily
-import com.eignex.klause.lp.engine.LpCertificationGrant
 import com.eignex.klause.lp.engine.LpClaim
-import com.eignex.klause.lp.engine.LpProbeMetrics
 import com.eignex.klause.lp.engine.LpSolvePhase
 import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.solution.Sample
@@ -49,16 +46,6 @@ internal data class LinearAuthorityResult(
     val callerAllocationDeclined: Boolean = false,
     val objectiveRelaxationSplit: Boolean = false,
 )
-
-internal class LinearCheckedSplit(val below: SourceEvidence, val above: SourceEvidence)
-
-internal val LpProbeMetrics.modeledAllocation: Long
-    get() {
-        val limit = Long.MAX_VALUE / PROBE_NUMERICAL_BYTES_PER_WORK
-        val cappedWork = minOf(preparationWork, limit) + minOf(solveWork, limit)
-        val bytes = PROBE_NUMERICAL_BYTES_PER_WORK * minOf(cappedWork, limit)
-        return bytes + minOf(certificateAllocation, Long.MAX_VALUE - bytes)
-    }
 
 internal class LinearAuthority(
     private val budget: SourceLpBudget,
@@ -131,90 +118,6 @@ internal class LinearAuthority(
         return lp.probeFloatDirectional(parent, column, split, iterationLimit, cancellation)
     }
 
-    fun checkDirectionalBounds(
-        source: SourceProofContext, cuts: Boolean, candidate: Pair<SourceCoordinate, BigFraction>, allowance: Long,
-        cancellation: ExecutionControl, minimumGain: Double? = null,
-        onProjection: (String, Long) -> Unit = { _, _ -> },
-        observe: (LpProbeMetrics) -> Unit,
-    ): LinearCheckedSplit? {
-        val parent = query?.takeIf { it.matches(source, cuts = cuts) } ?: return null
-        val funding = budget.funding ?: return null
-        val (coordinate, threshold) = candidate.floorSplit()
-        val column = parent.coordinates.indexOf(coordinate)
-        val thresholdLong = threshold.toLongExactOrNull()
-        if (column < 0 || thresholdLong == null || allowance <= 0L || cancellation()) return null
-        val projectionReserve = minOf(8192L, allowance / 8L)
-        val engineWork = allowance - projectionReserve
-        val projectionAllocation = 512L + 192L * (parent.cited.size + parent.costs.size.toLong())
-        val engineAllocation = funding.remainingAllocation - projectionAllocation
-        val bytesPerWork = PROBE_NUMERICAL_BYTES_PER_WORK + PROBE_CERTIFICATE_BYTES_PER_WORK
-        if (engineAllocation <= 0L || engineWork > (engineAllocation - 1L) / bytesPerWork) return null
-        val grant = LpCertificationGrant(engineWork, engineWork * PROBE_CERTIFICATE_BYTES_PER_WORK)
-        val before = funding.spent
-        fun charge(metrics: LpProbeMetrics) {
-            budget.observe(preparation = metrics.preparationWork, floatWork = metrics.solveWork,
-                boundCertification = metrics.certificateWork)
-            funding.charge(0L, metrics.modeledAllocation)
-            observe(metrics)
-        }
-        return lp.withDirectionalBounds(
-            parent, column, thresholdLong, grant, cancellation, minimumGain, ::charge,
-        ) { bounds, packed, emitted, active ->
-            val projectionWork = minOf(allowance - (funding.spent - before), funding.availableWork)
-            if (projectionWork <= parent.costs.size) return@withDirectionalBounds null
-            onProjection("ProjectionOffered", projectionWork)
-            if (!funding.reserveAllocation(projectionAllocation)) return@withDirectionalBounds null
-            onProjection("ProjectionAllocation", projectionAllocation)
-            onProjection("Allocation", projectionAllocation)
-            var work = parent.costs.size.toLong()
-            val stop = ExecutionControl {
-                if (active() || work >= projectionWork) true else {
-                    work++
-                    false
-                }
-            }
-            val target = parent.costs.map { it.negated() }
-            fun project(bound: CertifiedLpBound, upper: Boolean): SourceEvidence? {
-                if (stop()) return null
-                val endpoint = if (upper) threshold else threshold + BigFraction.ONE
-                val scope = source.scope.copy(condition = source.scope.condition.bound(coordinate, endpoint, upper))
-                val dual = bound.dualMultipliers ?: return null
-                if (dual.size > projectionWork - work) return null
-                work += dual.size
-                val expanded = emitted.sourceRowWeights(dual.map { it.negated() }, stop) ?: return null
-                val weights = packed.lift(expanded, target, stop, LinearAuthorityModel.SplitSide(column, upper))
-                    ?: return null
-                val terms = ArrayList<SourceDerivation.Combination.Term>()
-                for ((index, weight) in weights.withIndex()) {
-                    if (stop()) return null
-                    if (weight.isZero) continue
-                    val premise = if (index == parent.cited.size) {
-                        SourceDerivation.Assumption(coordinate, upper)
-                    } else {
-                        parent.cited[index].second
-                    }
-                    terms += SourceDerivation.Combination.Term(weight, premise)
-                }
-                val proof = LinearPinnedObjective(SourceDerivation.Combination(terms))
-                val evidence = SourceEvidence(scope, SourceClaim.Bound(bound.value * parent.sign), proof)
-                return evidence.takeIf {
-                    val checked = SourceEvidenceVerifier(parent.context.view(scope)).verify(it, stop)
-                    checked == SourceEvidenceCheck.Checked && !stop()
-                }
-            }
-            try {
-                val below = project(bounds.down, true) ?: return@withDirectionalBounds null
-                onProjection("VerifiedBelow", 1L)
-                val above = project(bounds.up, false) ?: return@withDirectionalBounds null
-                onProjection("VerifiedAbove", 1L)
-                LinearCheckedSplit(below, above)
-            } finally {
-                budget.observe(boundCertification = work)
-                onProjection("ProjectionWork", work)
-                if (work >= projectionWork) onProjection("ProjectionExhausted", 1L)
-            }
-        }
-    }
     private var cutPreparationWork = 0L
     private var cutVerificationWork = 0L
     private var retainedCutPeak = 0L

@@ -5,7 +5,6 @@ import com.eignex.klause.simplex.basis.BasisSolver
 import com.eignex.klause.simplex.basis.IndexedVector
 import com.eignex.klause.simplex.basis.KotlinBasisSolver
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -13,22 +12,6 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class LpDirectionalProbeFundingTest {
-    @Test
-    fun `retained directional bounds price past a finite bound flip`() {
-        val (model, split) = finiteBoundFlip()
-        RevisedSimplex(model).use { solver ->
-            val point = assertNotNull(solver.solve())
-
-            val bounds = solver.directionalBounds(LpProbeSource(model, point.basis), split,
-                0L, 20_000L, 1.0, ReconstructionLimits(maxAllocation = 100_000L),
-                ProductionLpCertificationPolicy, ExecutionControl.Never) { }
-
-            val pair = assertNotNull(bounds)
-            assertEquals(BigFraction.ofLong(3L), pair.down.value)
-            assertEquals(BigFraction.ofLong(5L), pair.up.value)
-        }
-    }
-
     @Test
     fun `sparse child prices leave room for both bounds`() {
         val (model, split) = finiteBoundFlip(origin = 7L)
@@ -65,7 +48,7 @@ class LpDirectionalProbeFundingTest {
         }
     }
 
-    private fun finiteBoundFlip(origin: Long = 0L): Pair<LpModel, Int> {
+    private fun finiteBoundFlip(origin: Long): Pair<LpModel, Int> {
         val builder = LpBuilder()
         val split = builder.addVar(origin, origin + 2L)
         val short = builder.addVar(0, 1, cost = 1L)
@@ -85,13 +68,11 @@ class LpDirectionalProbeFundingTest {
         val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
         val model = assertNotNull(state.ownerWorkingModel())
         RevisedSimplex(model).use { solver ->
-            val point = assertNotNull(solver.solve())
+            assertNotNull(solver.solve())
             val declines = ArrayList<LpProbeDecline>()
 
-            solver.directionalBounds(
-                LpProbeSource(model, point.basis), split, 0L, 20_000L, 1.0,
-                ReconstructionLimits(maxAllocation = 100_000L), ProductionLpCertificationPolicy,
-                ExecutionControl.Never,
+            solver.numericalDirectionalBounds(
+                model, split, 0L, 20_000L, 1.0, ExecutionControl.Never,
             ) { it.decline?.let(declines::add) }
 
             assertEquals(listOf(LpProbeDecline.ZERO_LOGICAL_GAIN), declines)

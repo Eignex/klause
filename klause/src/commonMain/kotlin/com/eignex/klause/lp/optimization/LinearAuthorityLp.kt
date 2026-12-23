@@ -3,7 +3,6 @@ package com.eignex.klause.lp.optimization
 import com.eignex.klause.evidence.SourceCoordinate
 import com.eignex.klause.evidence.SourceScope
 import com.eignex.klause.lp.SourceLpBudget
-import com.eignex.klause.lp.SparseSourceLp
 import com.eignex.klause.lp.SparseSourceLpPolicy
 import com.eignex.klause.lp.SparseSourceLpRowPolicy
 import com.eignex.klause.lp.admittedSourcePoint
@@ -17,16 +16,13 @@ import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.ExactLpObjective
 import com.eignex.klause.lp.engine.ExactLpRow
 import com.eignex.klause.lp.engine.ExactLpSide
-import com.eignex.klause.lp.engine.LpCertificationGrant
 import com.eignex.klause.lp.engine.LpCertificationObserver
 import com.eignex.klause.lp.engine.LpCertifier
 import com.eignex.klause.lp.engine.LpCertifierCost
 import com.eignex.klause.lp.engine.LpClaim
-import com.eignex.klause.lp.engine.LpDirectionalBounds
 import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpFloatTermination
 import com.eignex.klause.lp.engine.LpPhaseMetrics
-import com.eignex.klause.lp.engine.LpProbeMetrics
 import com.eignex.klause.lp.engine.LpRootGuidancePhase
 import com.eignex.klause.lp.engine.LpScopedSolver
 import com.eignex.klause.lp.engine.LpSolveMetrics
@@ -97,20 +93,6 @@ internal class LinearAuthorityLp(
     ): BnbProbeResult? =
         session?.probeFloatDirectional(query.context.scope, column, split, iterationLimit, cancellation)
 
-    fun <T> withDirectionalBounds(
-        parent: LinearAuthorityQuery, column: Int, split: Long, grant: LpCertificationGrant,
-        cancellation: ExecutionControl, minimumGain: Double?, observe: (LpProbeMetrics) -> Unit,
-        consume: (LpDirectionalBounds, LinearAuthorityModel, SparseSourceLp, ExecutionControl) -> T?,
-    ): T? {
-        val packed = guidancePacked?.takeIf {
-            guidanceRows === parent.closureRows && guidanceInactive == parent.inactive
-        } ?: return null
-        return session?.withDirectionalBounds(
-            parent.context.scope, column, split, grant, cancellation, minimumGain, observe,
-        ) { bounds, emitted, active ->
-            consume(bounds, packed, emitted, active)
-        }
-    }
     fun invalidateGuidance() = session?.invalidateGuidance() ?: Unit
     private val observer = object : LpCertificationObserver {
         override fun observe(certifier: LpCertifier, success: Boolean, cost: LpCertifierCost) {
