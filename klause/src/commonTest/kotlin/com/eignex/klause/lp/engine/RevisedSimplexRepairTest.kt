@@ -53,10 +53,7 @@ class RevisedSimplexRepairTest {
 
     @Test
     fun `a stopped repair should not start a cold or unscaled fallback`() {
-        val builder = LpBuilder()
-        val x = builder.addVar(0L, 10L, cost = 1L)
-        builder.addRow(intArrayOf(x), longArrayOf(1000L), Relation.GE, 3000L)
-        val model = builder.build(Sense.MINIMIZE)
+        val model = singleRowLp(longArrayOf(1000L), Relation.GE, 3000L) { addVar(0L, 10L, cost = 1L) }
         for (primal in listOf(false, true)) {
             for (reason in listOf("cancel", "work", "unknown", "throw")) {
                 var repairCalls = 0

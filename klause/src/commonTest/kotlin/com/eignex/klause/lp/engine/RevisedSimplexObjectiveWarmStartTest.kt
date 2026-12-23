@@ -145,10 +145,7 @@ class RevisedSimplexObjectiveWarmStartTest {
 
     @Test
     fun `a truncated infeasible hint should run phase one before the new objective`() {
-        val builder = LpBuilder()
-        val x = builder.addVar(0L, 4L, cost = -1L)
-        builder.addRow(intArrayOf(x), longArrayOf(1L), Relation.GE, 3L)
-        val model = builder.build(Sense.MINIMIZE)
+        val model = singleRowLp(longArrayOf(1L), Relation.GE, 3L) { addVar(0L, 4L, cost = -1L) }
         val slack = model.slackCol(0)
         val statuses = Array(model.numVars) { VarStatus.AT_LOWER }
         statuses[slack] = VarStatus.BASIC

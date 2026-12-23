@@ -341,10 +341,7 @@ class DualSimplexPhaseTest {
 
     @Test
     fun `single eligible column unable to cover leaving violation should report infeasibility`() {
-        val model = LpBuilder().apply {
-            val x = addVar(0L, 5L, cost = 1L)
-            addRow(intArrayOf(x), longArrayOf(1L), Relation.GE, 10L)
-        }.build(Sense.MINIMIZE)
+        val model = singleRowLp(longArrayOf(1L), Relation.GE, 10L) { addVar(0L, 5L, cost = 1L) }
 
         RevisedSimplex(model, scalingOptions = LpScalingOptions(enabled = false)).use { solver ->
             assertNull(solver.solve())

@@ -20,11 +20,10 @@ import kotlin.test.assertTrue
 class FloatEvidenceTest {
     @Test
     fun `a float deduction bound should not exceed the LP optimum and should stay within tolerance of it`() {
-        val model = LpBuilder().apply {
-            val x = addVar(0L, 9L, cost = 1L)
-            val y = addVar(0L, 9L, cost = 1L)
-            addRow(intArrayOf(x, y), longArrayOf(2L, 2L), Relation.GE, 3L)
-        }.build(Sense.MINIMIZE)
+        val model = singleRowLp(longArrayOf(2L, 2L), Relation.GE, 3L) {
+            addVar(0L, 9L, cost = 1L)
+            addVar(0L, 9L, cost = 1L)
+        }
         val result = assertNotNull(RevisedSimplex(model).solve())
 
         val bound = assertNotNull(FloatDeductionCertificate.of(model, result.duals)).lowerBound
@@ -44,11 +43,10 @@ class FloatEvidenceTest {
 
     @Test
     fun `float reduced-cost fixing should allow exactly the movement the objective gap pays for`() {
-        val model = LpBuilder().apply {
-            val x = addVar(0L, 9L, cost = 1L)
-            val y = addVar(0L, 9L, cost = 2L)
-            addRow(intArrayOf(x, y), longArrayOf(1L, 1L), Relation.GE, 1L)
-        }.build(Sense.MINIMIZE)
+        val model = singleRowLp(longArrayOf(1L, 1L), Relation.GE, 1L) {
+            addVar(0L, 9L, cost = 1L)
+            addVar(0L, 9L, cost = 2L)
+        }
         val result = assertNotNull(RevisedSimplex(model).solve())
         val certificate = assertNotNull(FloatDeductionCertificate.of(model, result.duals))
 
@@ -58,10 +56,7 @@ class FloatEvidenceTest {
 
     @Test
     fun `a stopped numerical proof supplies no refutation`() {
-        val model = LpBuilder().apply {
-            val x = addVar(0L, 5L)
-            addRow(intArrayOf(x), longArrayOf(1L), Relation.GE, 6L)
-        }.build(Sense.MINIMIZE)
+        val model = singleRowLp(longArrayOf(1L), Relation.GE, 6L) { addVar(0L, 5L) }
         val simplex = RevisedSimplex(model)
         assertNull(simplex.solve())
         var stopped = false
@@ -182,10 +177,7 @@ class FloatEvidenceTest {
 
     @Test
     fun `a float deduction bound at an integral optimum should not round up past it`() {
-        val model = LpBuilder().apply {
-            val x = addVar(0L, 9L, cost = 1L)
-            addRow(intArrayOf(x), longArrayOf(1L), Relation.GE, 3L)
-        }.build(Sense.MINIMIZE)
+        val model = singleRowLp(longArrayOf(1L), Relation.GE, 3L) { addVar(0L, 9L, cost = 1L) }
         val result = assertNotNull(RevisedSimplex(model).solve())
 
         val certificate = assertNotNull(FloatDeductionCertificate.of(model, result.duals))
@@ -342,11 +334,10 @@ class FloatEvidenceTest {
 
     @Test
     fun `a float deduction certificate should derive direct objective integrality and round up`() {
-        val model = LpBuilder().apply {
-            val x = addVar(0L, 9L, cost = 1L)
-            val y = addVar(0L, 9L, cost = 1L)
-            addRow(intArrayOf(x, y), longArrayOf(2L, 2L), Relation.GE, 3L)
-        }.build(Sense.MINIMIZE)
+        val model = singleRowLp(longArrayOf(2L, 2L), Relation.GE, 3L) {
+            addVar(0L, 9L, cost = 1L)
+            addVar(0L, 9L, cost = 1L)
+        }
         val result = assertNotNull(RevisedSimplex(model).solve())
 
         val certificate = assertNotNull(FloatDeductionCertificate.of(model, result.duals))

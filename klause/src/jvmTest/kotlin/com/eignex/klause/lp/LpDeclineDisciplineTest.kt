@@ -53,6 +53,7 @@ import com.eignex.klause.lp.engine.Sense
 import com.eignex.klause.lp.engine.TableauCutRequest
 import com.eignex.klause.lp.engine.TableauCutSolver
 import com.eignex.klause.lp.engine.TableauCuts
+import com.eignex.klause.lp.engine.singleRowLp
 import com.eignex.klause.lp.engine.solveAndCertify
 import com.eignex.klause.lp.relaxation.leafRealFeasibility
 import com.eignex.klause.propagation.BakedProblem
@@ -283,10 +284,7 @@ class LpDeclineDisciplineTest {
         @BeforeClass
         @JvmStatic
         fun warmLpRuntime() {
-            val builder = LpBuilder()
-            val x = builder.addVar(0L, 1L)
-            builder.addRow(intArrayOf(x), longArrayOf(1L), Relation.GE, 2L)
-            solveAndCertify(builder.build(Sense.MINIMIZE), componentSplit = false)
+            solveAndCertify(singleRowLp(longArrayOf(1L), Relation.GE, 2L) { addVar(0L, 1L) }, componentSplit = false)
 
             finiteMpsProblem = MpsModel(
                 name = "decline",
@@ -342,10 +340,7 @@ class LpDeclineDisciplineTest {
 
     @Test
     fun `standalone Farkas and rational proofs should decline to indeterminate`() {
-        val builder = LpBuilder()
-        val x = builder.addVar(0L, 1L)
-        builder.addRow(intArrayOf(x), longArrayOf(1L), Relation.GE, 2L)
-        val model = builder.build(Sense.MINIMIZE)
+        val model = singleRowLp(longArrayOf(1L), Relation.GE, 2L) { addVar(0L, 1L) }
         val harness = harness()
 
         val declined = solveAndCertify(model, componentSplit = false, context = harness.context)

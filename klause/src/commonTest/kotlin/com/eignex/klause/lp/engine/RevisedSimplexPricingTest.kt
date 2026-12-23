@@ -191,10 +191,7 @@ class RevisedSimplexPricingTest {
 
     @Test
     fun `pricing should read current owned coefficients without retaining a column copy`() {
-        val model = LpBuilder().apply {
-            addVar(0L, 10L)
-            addRow(intArrayOf(0), longArrayOf(2L), Relation.LE, 10L)
-        }.build(Sense.MINIMIZE)
+        val model = singleRowLp(longArrayOf(2L), Relation.LE, 10L) { addVar(0L, 10L) }
         lateinit var matrix: SparseMatrix
         RevisedSimplex(
             assertNotNull(LpExactState(assertNotNull(model.authoritativeModel())).toWorkingModel()),
@@ -250,11 +247,10 @@ class RevisedSimplexPricingTest {
 
     @Test
     fun `objective adoption should preserve column pricing across a certified basis change`() {
-        val model = LpBuilder().apply {
+        val model = singleRowLp(longArrayOf(1L, 2L), Relation.GE, 4L) {
             addVar(0L, 10L, cost = 1L)
             addVar(0L, 10L, cost = 1L)
-            addRow(intArrayOf(0, 1), longArrayOf(1L, 2L), Relation.GE, 4L)
-        }.build(Sense.MINIMIZE)
+        }
         val trail = LpBoundTrail(assertNotNull(model.authoritativeModel()))
         RevisedSimplex(assertNotNull(trail.state.toWorkingModel())).use { solver ->
             val first = assertNotNull(solver.solve())

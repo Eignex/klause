@@ -10,13 +10,10 @@ import com.eignex.klause.lp.SparseSourceLp
 import com.eignex.klause.lp.SparseSourceLpPolicy
 import com.eignex.klause.lp.SparseSourceLpRowPolicy
 import com.eignex.klause.lp.engine.ExactLpBounds
-import com.eignex.klause.lp.engine.LpCertificationObserver
-import com.eignex.klause.lp.engine.LpCertifier
-import com.eignex.klause.lp.engine.LpCertifierCost
 import com.eignex.klause.lp.engine.LpFloatAllowance
 import com.eignex.klause.lp.engine.LpFloatTermination
 import com.eignex.klause.lp.engine.LpRootGuidance
-import com.eignex.klause.lp.engine.LpSolveMetrics
+import com.eignex.klause.lp.engine.SilentCertificationObserver
 import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
@@ -29,11 +26,7 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class LinearAuthoritySessionTest {
-    private val observer = object : LpCertificationObserver {
-        override fun observe(certifier: LpCertifier, success: Boolean, cost: LpCertifierCost) = Unit
-        override fun observeExactInput(accepted: Boolean) = Unit
-        override fun observeSolve(metrics: LpSolveMetrics, component: Boolean) = Unit
-    }
+    private val observer = SilentCertificationObserver()
     private val scope = SourceScope(SourceRevision("session-fixture", "exact-affine"))
 
     @Test

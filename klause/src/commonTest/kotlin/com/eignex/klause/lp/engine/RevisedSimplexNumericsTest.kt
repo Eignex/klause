@@ -16,10 +16,7 @@ import kotlin.test.assertTrue
 class RevisedSimplexNumericsTest {
     @Test
     fun `infeasible true costs should retain a source checked ray`() {
-        val b = LpBuilder()
-        val x = b.addVar(0L, 1L, cost = 1L)
-        b.addRow(mapOf(x to 1L), Relation.GE, 2L)
-        val model = b.build(Sense.MINIMIZE)
+        val model = singleRowLp(longArrayOf(1L), Relation.GE, 2L) { addVar(0L, 1L, cost = 1L) }
         val solver = RevisedSimplex(model, iterationLimit = 1)
 
         assertNull(solver.solve())

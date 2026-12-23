@@ -198,12 +198,10 @@ class MixedDualBoundTest {
         }
         var cancelled = false
         var published = false
-        val observer = object : LpCertificationObserver {
+        val observer = object : SilentCertificationObserver() {
             override fun observe(certifier: LpCertifier, success: Boolean, cost: LpCertifierCost) {
                 cancelled = true
             }
-            override fun observeExactInput(accepted: Boolean) = Unit
-            override fun observeSolve(metrics: LpSolveMetrics, component: Boolean) = Unit
         }
 
         val certificate = nodeDualCertificate(

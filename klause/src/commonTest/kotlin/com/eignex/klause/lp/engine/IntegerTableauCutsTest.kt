@@ -50,10 +50,7 @@ class IntegerTableauCutsTest {
             for ((depth, lower) in listOf(2 to 5L, 1 to 4L, 0 to 3L)) {
                 assertTrue(trail.pop(depth))
                 val model = assertNotNull(trail.state.toWorkingModel())
-                val fresh = LpBuilder().apply {
-                    val x = addVar(lower, 9L, cost = -1L)
-                    addRow(intArrayOf(x), longArrayOf(2L), Relation.LE, 11L)
-                }.build(Sense.MINIMIZE)
+                val fresh = singleRowLp(longArrayOf(2L), Relation.LE, 11L) { addVar(lower, 9L, cost = -1L) }
                 val basis = Basis(intArrayOf(0), arrayOf(VarStatus.BASIC, VarStatus.AT_LOWER))
                 for (mir in listOf(false, true)) {
                     val request = TableauCutRequest(8, 8)
@@ -78,10 +75,7 @@ class IntegerTableauCutsTest {
     @Test
     fun `retained tableau cuts should exclude inactive rows from their rounding proof across pop`() {
         val source = assertNotNull(
-            LpBuilder().apply {
-                val x = addVar(0L, 5L)
-                addRow(intArrayOf(x), longArrayOf(2L), Relation.LE, 3L)
-            }.build(Sense.MINIMIZE).authoritativeModel(),
+            singleRowLp(longArrayOf(2L), Relation.LE, 3L) { addVar(0L, 5L) }.authoritativeModel(),
         )
         val trail = LpBoundTrail(source)
         assertTrue(trail.push())
@@ -119,10 +113,7 @@ class IntegerTableauCutsTest {
 
     @Test
     fun `tableau candidates should decline a malformed basis and nonfinite primal values`() {
-        val model = LpBuilder().apply {
-            val x = addVar(0L, 5L)
-            addRow(intArrayOf(x), longArrayOf(2L), Relation.LE, 3L)
-        }.build(Sense.MINIMIZE)
+        val model = singleRowLp(longArrayOf(2L), Relation.LE, 3L) { addVar(0L, 5L) }
         for ((headings, primal) in listOf(
             intArrayOf() to 1.5,
             intArrayOf(-1) to 1.5,

@@ -227,12 +227,9 @@ class RevisedSimplexScalingTest {
         return builder.build(Sense.MINIMIZE)
     }
 
-    private fun mixedIntegerModel(): LpModel {
-        val builder = LpBuilder()
-        val x = builder.addVar(0L, 10L, cost = 1L)
-        val y = builder.addVar(0L, 10L, cost = 2L)
-        builder.addRow(intArrayOf(x, y), longArrayOf(1L, 1_000_000L), Relation.GE, 3_000_000L)
-        return builder.build(Sense.MINIMIZE)
+    private fun mixedIntegerModel(): LpModel = singleRowLp(longArrayOf(1L, 1_000_000L), Relation.GE, 3_000_000L) {
+        addVar(0L, 10L, cost = 1L)
+        addVar(0L, 10L, cost = 2L)
     }
 
     private fun exactScaledModel() = exactModel(

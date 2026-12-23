@@ -489,10 +489,7 @@ class RevisedSimplexTest {
 
     @Test
     fun `deferred diagnostics should retain scaled source arithmetic validation`() {
-        val model = LpBuilder().apply {
-            val x = addVar(0L, 2L, cost = -1L)
-            addRow(intArrayOf(x), longArrayOf(1_000_000L), Relation.LE, 1_500_000L)
-        }.build(Sense.MINIMIZE)
+        val model = singleRowLp(longArrayOf(1_000_000L), Relation.LE, 1_500_000L) { addVar(0L, 2L, cost = -1L) }
 
         RevisedSimplex(model).use { solver ->
             solver.deferUnscaledSourceDiagnostics()
@@ -507,11 +504,10 @@ class RevisedSimplexTest {
 
     @Test
     fun `a persistent reused basis should record a warm attempt before its hit`() {
-        val b = LpBuilder()
-        val x = b.addVar(0L, 4L, cost = 1L)
-        val y = b.addVar(0L, 4L, cost = 2L)
-        b.addRow(intArrayOf(x, y), longArrayOf(1L, 1L), Relation.GE, 3L)
-        val solver = newPersistentLpSolver(b.build(Sense.MINIMIZE))
+        val solver = newPersistentLpSolver(singleRowLp(longArrayOf(1L, 1L), Relation.GE, 3L) {
+            addVar(0L, 4L, cost = 1L)
+            addVar(0L, 4L, cost = 2L)
+        })
 
         assertNotNull(solver.resolveBounds())
         assertEquals(1, solver.lastMetrics.warmAttempts)

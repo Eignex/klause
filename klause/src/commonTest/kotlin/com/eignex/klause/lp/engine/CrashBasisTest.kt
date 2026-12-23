@@ -186,10 +186,7 @@ class CrashBasisTest {
 
     @Test
     fun `cancellation and work ceilings should decline without a partial basis`() {
-        val builder = LpBuilder()
-        val column = builder.addVar(0L, 10L)
-        builder.addRow(intArrayOf(column), longArrayOf(1L), Relation.GE, 1L)
-        val model = builder.build(Sense.MINIMIZE)
+        val model = singleRowLp(longArrayOf(1L), Relation.GE, 1L) { addVar(0L, 10L) }
 
         val cancelled = triangularCrashBasis(model, ExecutionControl { true })
         val exhausted = triangularCrashBasis(model, workLimit = 1L)

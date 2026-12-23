@@ -39,10 +39,7 @@ class ReconstructedCertificateTest {
 
     @Test
     fun `feasible completion should retain a checked point without funding an unused dual`() {
-        val model = LpBuilder().apply {
-            addVar(0L, 5L, cost = 1L)
-            addRow(intArrayOf(0), longArrayOf(1L), Relation.LE, 5L)
-        }.build(Sense.MINIMIZE)
+        val model = singleRowLp(longArrayOf(1L), Relation.LE, 5L) { addVar(0L, 5L, cost = 1L) }
 
         val result = reconstructCertificate(
             model,
@@ -104,10 +101,7 @@ class ReconstructedCertificateTest {
 
     @Test
     fun `bad rationals should not satisfy an exact equality`() {
-        val model = LpBuilder().apply {
-            addVar(0L, 1L)
-            addRow(intArrayOf(0), longArrayOf(3L), Relation.EQ, 1L)
-        }.build(Sense.MINIMIZE)
+        val model = singleRowLp(longArrayOf(3L), Relation.EQ, 1L) { addVar(0L, 1L) }
 
         val result = reconstructCertificate(model, doubleArrayOf(0.3))
 
@@ -117,10 +111,7 @@ class ReconstructedCertificateTest {
 
     @Test
     fun `thirds should reconstruct into independently evaluated primal and dual proofs`() {
-        val model = LpBuilder().apply {
-            addVar(0L, 1L, cost = 1L)
-            addRow(intArrayOf(0), longArrayOf(3L), Relation.EQ, 1L)
-        }.build(Sense.MINIMIZE)
+        val model = singleRowLp(longArrayOf(3L), Relation.EQ, 1L) { addVar(0L, 1L, cost = 1L) }
         val third = BigFraction.of(BIG_ONE, bigIntOf(3))
 
         val result = reconstructCertificate(model, doubleArrayOf(1.0 / 3.0), doubleArrayOf(1.0 / 3.0))

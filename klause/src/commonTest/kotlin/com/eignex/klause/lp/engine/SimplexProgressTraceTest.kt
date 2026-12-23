@@ -11,10 +11,7 @@ import kotlin.test.assertTrue
 class SimplexProgressTraceTest {
     @Test
     fun `trace should distinguish feasibility and objective iterations`() {
-        val builder = LpBuilder()
-        val x = builder.addVar(0L, 3L, cost = 1L)
-        builder.addRow(intArrayOf(x), longArrayOf(1L), Relation.GE, 1L)
-        RevisedSimplex(builder.build(Sense.MINIMIZE)).use { solver ->
+        RevisedSimplex(singleRowLp(longArrayOf(1L), Relation.GE, 1L) { addVar(0L, 3L, cost = 1L) }).use { solver ->
             solver.enableProgressTrace()
 
             val result = assertNotNull(solver.solvePrimal())
@@ -28,11 +25,10 @@ class SimplexProgressTraceTest {
 
     @Test
     fun `profiling should preserve the certified result and charged work`() {
-        val model = LpBuilder().apply {
+        val model = singleRowLp(longArrayOf(1L, 1L), Relation.GE, 4L) {
             addVar(0L, 10L, cost = 1L)
             addVar(0L, 10L, cost = 2L)
-            addRow(intArrayOf(0, 1), longArrayOf(1L, 1L), Relation.GE, 4L)
-        }.build(Sense.MINIMIZE)
+        }
         val control = RevisedSimplex(model).use { solver ->
             assertNotNull(solver.solve()) to solver.lastMetrics
         }
@@ -57,11 +53,10 @@ class SimplexProgressTraceTest {
 
     @Test
     fun `completion observation should retain the resumable numerical path`() {
-        val model = LpBuilder().apply {
+        val model = singleRowLp(longArrayOf(1L, 1L), Relation.GE, 4L) {
             addVar(0L, 10L, cost = 1L)
             addVar(0L, 10L, cost = 2L)
-            addRow(intArrayOf(0, 1), longArrayOf(1L, 1L), Relation.GE, 4L)
-        }.build(Sense.MINIMIZE)
+        }
         val expected = RevisedSimplex(model).use { solver ->
             assertNotNull(solver.solve()) to solver.lastMetrics.workOps
         }
@@ -87,11 +82,10 @@ class SimplexProgressTraceTest {
 
     @Test
     fun `profiled retained bound and row edits should preserve cold certificates`() {
-        val model = LpBuilder().apply {
+        val model = singleRowLp(longArrayOf(1L, 1L), Relation.GE, 4L) {
             addVar(0L, 10L, cost = 1L)
             addVar(0L, 10L, cost = 2L)
-            addRow(intArrayOf(0, 1), longArrayOf(1L, 1L), Relation.GE, 4L)
-        }.build(Sense.MINIMIZE)
+        }
         val engines = mutableListOf<RevisedSimplex>()
         val factory = persistentEngineFactory { request ->
             RevisedSimplex(request.model, request.cancellation, refactorUpdateLimit = request.refactorUpdateLimit,
@@ -132,10 +126,7 @@ class SimplexProgressTraceTest {
 
     @Test
     fun `profiling should preserve cancellation without publishing a candidate`() {
-        val model = LpBuilder().apply {
-            addVar(0L, 10L, cost = 1L)
-            addRow(intArrayOf(0), longArrayOf(1L), Relation.GE, 4L)
-        }.build(Sense.MINIMIZE)
+        val model = singleRowLp(longArrayOf(1L), Relation.GE, 4L) { addVar(0L, 10L, cost = 1L) }
         RevisedSimplex(model, ExecutionControl { true }).use { solver ->
             solver.enableProgressTrace(profile = true)
 

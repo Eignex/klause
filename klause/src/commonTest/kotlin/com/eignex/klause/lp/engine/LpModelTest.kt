@@ -86,11 +86,10 @@ class LpModelTest {
 
     @Test
     fun `a row objective should clear every previous structural and logical cost`() {
-        val source = LpBuilder().apply {
+        val source = singleRowLp(longArrayOf(1L, 1L), Relation.LE, 2L) {
             addVar(0L, 2L, cost = 7L)
             addVar(0L, 2L, cost = 11L)
-            addRow(intArrayOf(0, 1), longArrayOf(1L, 1L), Relation.LE, 2L)
-        }.build(Sense.MINIMIZE)
+        }
         source.cost[2] = 13L
 
         val row = source.withRowObjective(intArrayOf(0), longArrayOf(3L))

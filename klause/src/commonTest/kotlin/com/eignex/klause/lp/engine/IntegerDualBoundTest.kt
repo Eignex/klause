@@ -115,10 +115,7 @@ class IntegerDualBoundTest {
 
     @Test
     fun `retained certificates should remove inactive row weight and recover parent support after pop`() {
-        val source = LpBuilder().apply {
-            val x = addVar(0L, 4L, cost = 1L)
-            addRow(intArrayOf(x), longArrayOf(1L), Relation.GE, 1L)
-        }.build(Sense.MINIMIZE)
+        val source = singleRowLp(longArrayOf(1L), Relation.GE, 1L) { addVar(0L, 4L, cost = 1L) }
         val trail = LpBoundTrail(assertNotNull(source.authoritativeModel()))
         assertTrue(trail.push())
         assertTrue(trail.suspend(setOf(0L)))
@@ -173,10 +170,7 @@ class IntegerDualBoundTest {
     @Test
     fun `retained strict Farkas rays should certify a zero margin contradiction`() {
         val source = assertNotNull(
-            LpBuilder().apply {
-                val x = addVar(0L, 2L)
-                addRow(intArrayOf(x), longArrayOf(1L), Relation.LE, 0L)
-            }.build(Sense.MINIMIZE).authoritativeModel(),
+            singleRowLp(longArrayOf(1L), Relation.LE, 0L) { addVar(0L, 2L) }.authoritativeModel(),
         )
         val model = assertNotNull(LpExactState(source.copy(rows = listOf(ExactLpRow(strict = true)))).toWorkingModel())
 

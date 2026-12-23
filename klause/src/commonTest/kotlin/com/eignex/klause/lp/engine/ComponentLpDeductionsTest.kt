@@ -75,10 +75,7 @@ class ComponentLpDeductionsTest {
         val trail = LpBoundTrail(assertNotNull(separateCovers(2).authoritativeModel()))
         val previous = assertNotNull(trail.state.ownerWorkingModel())
         var checks = 0
-        val observer = object : LpCertificationObserver {
-            override fun observe(certifier: LpCertifier, success: Boolean, cost: LpCertifierCost) = Unit
-            override fun observeExactInput(accepted: Boolean) = Unit
-            override fun observeSolve(metrics: LpSolveMetrics, component: Boolean) = Unit
+        val observer = object : SilentCertificationObserver() {
             override fun observePhase(metrics: LpPhaseMetrics) {
                 if (metrics.phase == LpSolvePhase.NODE_DEDUCTION && metrics.outcome == "INTEGER_COMPLETE") checks++
             }

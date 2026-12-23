@@ -285,10 +285,7 @@ class RefinementLifecycleTest {
 
     @Test
     fun `cleanup failure should record consumed refinement work without publishing a result`() {
-        val builder = LpBuilder()
-        val x = builder.addVar(0, 2, cost = 1)
-        builder.addRow(intArrayOf(x), longArrayOf(1L), Relation.GE, 1L)
-        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val state = singleRowLp(longArrayOf(1L), Relation.GE, 1L) { addVar(0, 2, cost = 1) }.authorityState()
         val failure = IllegalStateException("cleanup failed")
         val factory = persistentDecorator { delegate, _ ->
             object : PersistentLpSolver by delegate {

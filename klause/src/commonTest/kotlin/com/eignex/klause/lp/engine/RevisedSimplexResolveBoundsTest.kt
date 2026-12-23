@@ -66,12 +66,9 @@ class RevisedSimplexResolveBoundsTest {
         repeat(58) { addRow(intArrayOf(0), longArrayOf(1L), Relation.LE, 10L + it) }
     }.build(Sense.MINIMIZE).let { assertNotNull(it.authoritativeModel()) }
 
-    private fun base(): LpModel {
-        val b = LpBuilder()
-        val x = b.addVar(0L, 10L, cost = 1L)
-        val y = b.addVar(0L, 10L, cost = 2L)
-        b.addRow(intArrayOf(x, y), longArrayOf(1L, 1L), Relation.GE, 3L)
-        return b.build(Sense.MINIMIZE)
+    private fun base(): LpModel = singleRowLp(longArrayOf(1L, 1L), Relation.GE, 3L) {
+        addVar(0L, 10L, cost = 1L)
+        addVar(0L, 10L, cost = 2L)
     }
 
     @Test

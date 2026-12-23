@@ -104,11 +104,10 @@ class RevisedSimplexPrimalTest {
     @Test
     fun `the bound-flipping ratio test should flip entering variables to their upper bound`() {
         // The loose row never blocks, so both pivots are bound flips.
-        val b = LpBuilder()
-        b.addVar(0L, 1L, cost = -1L)
-        b.addVar(0L, 1L, cost = -1L)
-        b.addRow(intArrayOf(0, 1), longArrayOf(1L, 1L), Relation.LE, 5L)
-        val model = b.build(Sense.MINIMIZE)
+        val model = singleRowLp(longArrayOf(1L, 1L), Relation.LE, 5L) {
+            addVar(0L, 1L, cost = -1L)
+            addVar(0L, 1L, cost = -1L)
+        }
         val result = RevisedSimplex(model).solvePrimal()
         assertTrue(result != null)
         assertEquals(-2.0, result.objective, 1e-9)

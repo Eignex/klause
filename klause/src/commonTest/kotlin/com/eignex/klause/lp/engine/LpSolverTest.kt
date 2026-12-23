@@ -246,10 +246,7 @@ class LpSolverTest {
         return builder.build(Sense.MINIMIZE)
     }
 
-    private fun closeTrackingSolver(onClose: () -> Unit): LpSolver = object : LpSolver {
-        override fun solve(warm: Basis?): FloatLpResult? = null
-        override fun solvePrimal(warm: Basis?): FloatLpResult? = null
-        override val infeasibleRay: DoubleArray? = null
+    private fun closeTrackingSolver(onClose: () -> Unit): LpSolver = object : UnsolvedLp() {
         override fun close() = onClose()
     }
 }
