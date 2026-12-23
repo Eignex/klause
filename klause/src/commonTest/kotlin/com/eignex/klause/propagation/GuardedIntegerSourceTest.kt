@@ -1,7 +1,6 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.LinearPropagator
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -196,10 +195,8 @@ class GuardedIntegerSourceTest {
     @Test
     fun `distinct signed guards should withhold arithmetic resolution`() {
         for (right in listOf(Lit.make(0, false), Lit.make(1, true))) {
-            val left = assertNotNull(IntegerConflictRow.source(LinearPropagator(intArrayOf(), intArrayOf(0, 1),
-                longArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 3), true, Lit.make(0, true)))
-            val other = assertNotNull(IntegerConflictRow.source(LinearPropagator(intArrayOf(), intArrayOf(1, 2),
-                longArrayOf(-1, 1), intArrayOf(1, 2), LinearOp.LE, 3), true, right))
+            val left = atMostRow(intArrayOf(0, 1), longArrayOf(1, 1), 3, guard = Lit.make(0, true))
+            val other = atMostRow(intArrayOf(1, 2), longArrayOf(-1, 1), 3, guard = right)
 
             assertNull(left.resolve(other, 1))
         }

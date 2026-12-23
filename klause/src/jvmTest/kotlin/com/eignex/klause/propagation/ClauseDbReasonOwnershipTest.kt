@@ -1,7 +1,6 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.ir.Problem
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
 import kotlin.test.Test
@@ -18,9 +17,7 @@ class ClauseDbReasonOwnershipTest(private val cap: Int, private val native: Bool
 
     @Test
     fun `Boolean retirement should progress within small grants at production sizes`() {
-        val session = PropagationSession(Problem(4, 0, emptyArray(),
-            arrayOf(Clause(intArrayOf(4, 6)))), nativeSat = native)
-        assertEquals(native, session.usesNativeSat)
+        val session = clauseSession(4, Clause(intArrayOf(4, 6)), nativeSat = native)
         val clause = Clause(intArrayOf(0, 2))
         repeat(cap) { session.addLearnedClause(clause, 9) }
 

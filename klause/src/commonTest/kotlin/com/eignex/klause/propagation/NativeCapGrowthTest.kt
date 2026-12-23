@@ -1,7 +1,6 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.ir.Problem
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -12,9 +11,7 @@ class NativeCapGrowthTest {
     @Test
     fun `growing an initialized native window should rank admissions under tiny grants`() {
         val cap = 4_000
-        val session = PropagationSession(Problem(3, 0, emptyArray(), arrayOf(
-            Clause(intArrayOf(1, 2)), Clause(intArrayOf(3, 4)),
-        )), nativeSat = true)
+        val session = clauseSession(3, Clause(intArrayOf(1, 2)), Clause(intArrayOf(3, 4)), nativeSat = true)
         val clause = Clause(intArrayOf(1, 3, 4))
         val classifications = IntArray(cap + 1)
         val configuration = NativeCapConfiguration(false, 2, 6)
