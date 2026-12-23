@@ -73,9 +73,12 @@ class LpTreeSearchTest {
                 cancellation: ExecutionControl,
                 workLimit: Long,
                 pricing: LpPricingOptions,
+                feasibilityTolerance: Double,
             ): LpSolver {
                 deadlines += cancellation.deadline()
-                return ProductionLpEngineFactory.newGeneralSolver(model, cancellation, workLimit, pricing)
+                return ProductionLpEngineFactory.newGeneralSolver(
+                    model, cancellation, workLimit, pricing, feasibilityTolerance,
+                )
             }
         }
         val problem = Problem(

@@ -2,6 +2,8 @@ package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.ir.Term
 import com.eignex.klause.lp.SourceLpFunding
+import com.eignex.klause.lp.engine.LpSolveContext
+import com.eignex.klause.lp.relaxation.simplexFeasibilityTolerance
 import com.eignex.klause.lp.relaxation.provesUnboundedWithinTolerance
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.evidence.SourceValue
@@ -114,9 +116,14 @@ private fun numericalLinearSearch(
     val publication = SourcePublicationObserver(onAccepted)
     fun originalSample(sample: Sample): Sample =
         (linear?.originalNumericalSample(sample) ?: sample).withSourceSemantics(semantics)
+    val numericalContext = LpSolveContext.finite(
+        numerical = true,
+        feasibilityTolerance = policy.simplexFeasibilityTolerance(),
+    )
     return publication.execute {
         LinearAuthorityInvocation(source.context, params, funding = funding,
-            gapTolerance = tolerance, useSourceGap = false, numerical = { budget, publish ->
+            gapTolerance = tolerance, useSourceGap = false, solveContext = { numericalContext },
+            numerical = { budget, publish ->
                 NumericalLinearSearch(source, budget, tolerance, ::accepted, ::checkedRay, publish)
             }).use { search ->
             val result = search.run { sample, workingValue ->

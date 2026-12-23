@@ -12,6 +12,7 @@ internal class SimplexCostPerturbation(
     private val status: Array<VarStatus>,
     private val observations: SimplexObservations,
     private val tieSeed: Long,
+    private val tolerance: Double = SIMPLEX_TOLERANCE,
 ) {
     private var perturbed: DoubleArray? = null
     var rounds: Int = 0
@@ -37,7 +38,7 @@ internal class SimplexCostPerturbation(
         val round = rounds + 1
         val multiplier = roundMultiplier(round)
         val scale = PERTURBATION_BASE_SCALE * multiplier
-        val floor = PERTURBATION_MIN_FLOOR * multiplier
+        val floor = perturbationMinFloor(tolerance) * multiplier
         var shifted = 0
         for (j in 0 until numVars) {
             val side = status[j]

@@ -4,6 +4,7 @@ import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.BnbProbeResult
 import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.LpScopedRow
+import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
@@ -179,8 +180,8 @@ internal data class BnbConfig(
     val restartNodeInterval: Long = 0L,
     val rootCutRounds: Boolean = true,
     val maxOpenNodes: Int = 1_000_000,
-    val integralityTolerance: Double = 1e-6,
-    val boundPruningTolerance: Double = 1e-7,
+    val integralityTolerance: Double = lpIntegralityTolerance(),
+    val boundPruningTolerance: Double = bnbBoundPruningTolerance(),
     val dfsTieBreak: Boolean = false,
     val preemptOnSliceDeadline: Boolean = true,
 )

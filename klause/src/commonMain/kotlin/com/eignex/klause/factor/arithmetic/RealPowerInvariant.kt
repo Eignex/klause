@@ -14,7 +14,7 @@ internal class RealPowerInvariant(
         val input = if (changed == base) value else state.assignment.realValue(base)
         val output = if (changed == result) value else state.assignment.realValue(result)
         if (!input.isFinite()) return state.violationSoftCap
-        return numericalEqualityDegree(input.pow(exponent), output, state.violationSoftCap)
+        return numericalEqualityDegree(input.pow(exponent), output, state.violationSoftCap, state.realSolveTolerance)
     }
 
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {

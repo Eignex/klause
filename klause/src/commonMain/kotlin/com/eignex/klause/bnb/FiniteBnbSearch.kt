@@ -5,6 +5,7 @@ import com.eignex.klause.backtrack.SliceBudget
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpTechnique
 import com.eignex.klause.lp.engine.LpSolveContext
+import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.GapBoundedSearch
 import com.eignex.klause.solver.ResumableSearch
@@ -37,7 +38,12 @@ internal class FiniteBnbSearch(
             BnbBranchingMode.FIRST_FRACTIONAL
         },
         rootCutRounds = lpConfig.resolved(LpTechnique.CUTS),
-        boundPruningTolerance = if (solveContext.numericalDeductions) 1e-7 else 0.0,
+        integralityTolerance = lpIntegralityTolerance(solveContext.feasibilityTolerance),
+        boundPruningTolerance = if (solveContext.numericalDeductions) {
+            bnbBoundPruningTolerance(solveContext.feasibilityTolerance)
+        } else {
+            0.0
+        },
     ),
 ) : SlicePausableSearch, GapBoundedSearch {
 

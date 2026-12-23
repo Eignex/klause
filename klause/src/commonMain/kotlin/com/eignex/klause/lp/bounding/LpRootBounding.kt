@@ -347,6 +347,7 @@ private fun LpEngine.rowGenerationRootBound(
         newSolver = { model, work, pivots -> dualSimplex(model, cancellation, work, pivots) },
         chargeSolve = { observeRootSolve(it) },
         chargeWork = ::noteRootOverhead,
+        feasibilityTolerance = solveContext.feasibilityTolerance,
     )
     val outcome = generation.solve()
     val result = (outcome as? LpRowGenerationOutcome.Solved)?.result
@@ -405,7 +406,9 @@ private fun LpEngine.retainedRootLowerBound(
     val duals = result?.duals ?: proposal ?: component?.partialBoundDuals(cancellation) ?: return null
     if (duals.size != model.m || cancellation.pollStop()) return null
     if (numericalDeductions) {
-        val cert = FloatDeductionCertificate.of(model, duals, null) ?: return null
+        val cert = FloatDeductionCertificate.of(
+            model, duals, null, feasibilityTolerance = solveContext.feasibilityTolerance,
+        ) ?: return null
         return if (cancellation.pollStop()) null else cert.roundedLowerBound
     }
     val baseLimits = solveContext.reconstructionLimits(model, remaining)
@@ -513,8 +516,11 @@ internal fun LpEngine.harvestRootCuts(
         if (gomory) it.add(CutFamily.GOMORY)
         if (mir) it.add(CutFamily.MIR)
     }
-    fun pool(limit: Int = CUT_POOL_MAX_CUTS) = CutPool(maxCuts = limit,
-        observe = { family, stage, outcome -> sink.lp.cutLifecycle.event(family, stage, outcome) })
+    fun pool(limit: Int = CUT_POOL_MAX_CUTS) = CutPool(
+        maxCuts = limit,
+        observe = { family, stage, outcome -> sink.lp.cutLifecycle.event(family, stage, outcome) },
+        feasibilityTolerance = solveContext.feasibilityTolerance,
+    )
     var pool = pool()
     try {
         var relaxation = sink.lp.cutLifecycle.measureShared("ASSEMBLY") {
@@ -546,7 +552,10 @@ internal fun LpEngine.harvestRootCuts(
                 relaxation.sourceMap?.withCpBounds(relaxation.model, session, ::noteSourceWork)?.let(pool::remap)
                 pool.observe(result.primal)
                 resultObserved = true
-                val ctx = CutContext(problem, relaxation, result.primal, session, cancellation, ::noteRootOverhead)
+                val ctx = CutContext(
+                    problem, relaxation, result.primal, session, cancellation, ::noteRootOverhead,
+                    solveContext.feasibilityTolerance,
+                )
                 // Keep only cuts justified beyond the root box; open source sides can have invented endpoints.
                 val structural = rootSeparators.flatMap { constructCuts(it, ctx) }.mapNotNull {
                     when {

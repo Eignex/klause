@@ -519,7 +519,13 @@ private fun newSolver(
     cancellation: ExecutionControl,
     context: LpSolveContext,
 ): LpSolver = when (settings.solverKind) {
-    LpReplaySolverKind.GENERAL -> newLpSolver(model, cancellation, settings.componentSplit, context.engineFactory)
+    LpReplaySolverKind.GENERAL -> newLpSolver(
+        model,
+        cancellation,
+        settings.componentSplit,
+        context.engineFactory,
+        feasibilityTolerance = context.feasibilityTolerance,
+    )
 
     LpReplaySolverKind.TABLEAU -> newTableauCutSolver(
         model,
@@ -528,6 +534,7 @@ private fun newSolver(
         settings.workLimit,
         settings.trackDegeneracy,
         factory = context.engineFactory,
+        feasibilityTolerance = context.feasibilityTolerance,
     )
 
     LpReplaySolverKind.PERSISTENT -> newPersistentLpSolver(
@@ -538,6 +545,7 @@ private fun newSolver(
         settings.workLimit,
         settings.trackDegeneracy,
         factory = context.engineFactory,
+        feasibilityTolerance = context.feasibilityTolerance,
     )
 }
 

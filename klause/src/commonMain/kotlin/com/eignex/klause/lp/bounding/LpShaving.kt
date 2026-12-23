@@ -202,8 +202,9 @@ internal fun LpEngine.impliedEqualities(token: ExecutionControl): List<Linear> {
         e[v1] = c1
         val lo = safeMin(problem, e, token) ?: continue
         val hi = safeMax(problem, e, token) ?: continue
-        val cLo = ceil(lo - EQUALITY_PIN_TOLERANCE)
-        if (cLo != floor(hi + EQUALITY_PIN_TOLERANCE) || !cLo.isFinite()) continue
+        val eqPinTol = equalityPinTolerance(solveContext.feasibilityTolerance)
+        val cLo = ceil(lo - eqPinTol)
+        if (cLo != floor(hi + eqPinTol) || !cLo.isFinite()) continue
         out.add(Linear(longArrayOf(c0, c1), intArrayOf(v0, v1), LinearOp.EQ, cLo.toLong()))
     }
     return out
@@ -274,15 +275,16 @@ internal fun LpEngine.rootLpBoundsNoBake(
     val out = ArrayList<ShavedBound>()
     var done = 0
     var fruitless = 0
+    val eqPinTol = equalityPinTolerance(solveContext.feasibilityTolerance)
     for (v in widestFirst(n, minimumSpan)) {
         if (done >= OBBT_MAX_VARS || fruitless >= maxFruitlessColumns || token()) break
         val d = problem.rootDomainOf(v)
         if (d.min >= d.max) continue
         done++
         val coeffs = LongArray(n).also { it[v] = 1L }
-        val lo = safeMinNoBake(coeffs, token)?.let { ceil(it - EQUALITY_PIN_TOLERANCE).toLong() }
+        val lo = safeMinNoBake(coeffs, token)?.let { ceil(it - eqPinTol).toLong() }
             ?.coerceAtLeast(d.min) ?: d.min
-        val hi = safeMaxNoBake(coeffs, token)?.let { floor(it + EQUALITY_PIN_TOLERANCE).toLong() }
+        val hi = safeMaxNoBake(coeffs, token)?.let { floor(it + eqPinTol).toLong() }
             ?.coerceAtMost(d.max) ?: d.max
         // An empty domain is rootLpInfeasibleNoBake's verdict to make.
         if (lo <= hi && (lo > d.min || hi < d.max)) {
@@ -331,6 +333,7 @@ internal fun LpEngine.rootLpInfeasibleNoBake(token: ExecutionControl): Boolean {
         token,
         factory = solveContext.engineFactory,
         pricing = pricingOptions,
+        feasibilityTolerance = solveContext.feasibilityTolerance,
     )
     return simplex.use {
         // Only a dual-unbounded ray that survives Farkas checking proves infeasibility.
@@ -341,7 +344,9 @@ internal fun LpEngine.rootLpInfeasibleNoBake(token: ExecutionControl): Boolean {
         }
         if (result != null) return@use false
         val floatRay = simplex.infeasibleRay ?: return@use false
-        if (numericalDeductions) return@use numericalRefutationRay(model, floatRay) != null
+        if (numericalDeductions) {
+            return@use numericalRefutationRay(model, floatRay, token, solveContext.feasibilityTolerance) != null
+        }
         solveContext.certificationPolicy.acceptNullable(
             LpCertifier.EXACT_FARKAS,
             integerFarkasRay(model, floatRay, observer = rootCertificationObserver()),
@@ -390,3 +395,4 @@ private fun LpEngine.infeasibleUnder(v: Int, bound: Long, atMost: Boolean, token
     primalPropagationWork += s.work
     return infeasible
 }
+

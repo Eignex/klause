@@ -104,8 +104,11 @@ private class LifecycleFactory : LpEngineFactory {
         cancellation: ExecutionControl,
         workLimit: Long,
         pricing: LpPricingOptions,
+        feasibilityTolerance: Double,
     ): LpSolver {
-        val delegate = ProductionLpEngineFactory.newGeneralSolver(model, cancellation, workLimit, pricing)
+        val delegate = ProductionLpEngineFactory.newGeneralSolver(
+            model, cancellation, workLimit, pricing, feasibilityTolerance,
+        )
         val record = record(LifecycleKind.GENERAL)
         return object : LpSolver by delegate {
             override fun solve(warm: Basis?): FloatLpResult? = record.solve(delegate) { delegate.solve(warm) }
@@ -124,9 +127,10 @@ private class LifecycleFactory : LpEngineFactory {
         solvers: List<LpSolver>,
         isolated: IntArray,
         numericalDeductions: Boolean,
+        feasibilityTolerance: Double,
     ): ComponentLpSolverCapability {
         val delegate = ProductionLpEngineFactory.newComponentSolver(
-            model, parts, solvers, isolated, numericalDeductions,
+            model, parts, solvers, isolated, numericalDeductions, feasibilityTolerance,
         )
         val record = record(LifecycleKind.COMPONENT)
         return object : ComponentLpSolverCapability, LpSolver by delegate {
@@ -151,9 +155,10 @@ private class LifecycleFactory : LpEngineFactory {
         solvers: List<LpSolver>,
         isolated: IntArray,
         numericalDeductions: Boolean,
+        feasibilityTolerance: Double,
     ): RetainedComponentLpSolverCapability {
         val delegate = ProductionLpEngineFactory.newRetainedComponentSolver(
-            model, parts, solvers, isolated, numericalDeductions,
+            model, parts, solvers, isolated, numericalDeductions, feasibilityTolerance,
         )
         val record = record(LifecycleKind.COMPONENT)
         return object : RetainedComponentLpSolverCapability by delegate {
@@ -176,6 +181,7 @@ private class LifecycleFactory : LpEngineFactory {
         workLimit: Long,
         trackDegeneracy: Boolean,
         pricing: LpPricingOptions,
+        feasibilityTolerance: Double,
     ): TableauCutSolver {
         val delegate = ProductionLpEngineFactory.newTableauSolver(
             model,
@@ -184,6 +190,7 @@ private class LifecycleFactory : LpEngineFactory {
             workLimit,
             trackDegeneracy,
             pricing,
+            feasibilityTolerance,
         )
         val record = record(LifecycleKind.TABLEAU)
         return object : TableauCutSolver, LpSolver by delegate {
@@ -207,6 +214,7 @@ private class LifecycleFactory : LpEngineFactory {
         workLimit: Long,
         trackDegeneracy: Boolean,
         pricing: LpPricingOptions,
+        feasibilityTolerance: Double,
     ): PersistentLpSolver {
         persistentAttempts++
         if (persistentAttempts == failPersistentAcquisitionAt) error("persistent acquisition failure")
@@ -218,6 +226,7 @@ private class LifecycleFactory : LpEngineFactory {
             workLimit,
             trackDegeneracy,
             pricing,
+            feasibilityTolerance,
         )
         val record = record(LifecycleKind.PERSISTENT)
         return object : PersistentLpSolver by delegate {

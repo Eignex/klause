@@ -11,6 +11,7 @@ import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.localSearchSupports
 import com.eignex.klause.lp.relaxation.lpSeed
+import com.eignex.klause.lp.relaxation.simplexFeasibilityTolerance
 import com.eignex.klause.portfolio.AcceptedPortfolioIncumbent
 import com.eignex.klause.portfolio.ArmFamily
 import com.eignex.klause.portfolio.LocalSearchCatalog
@@ -723,8 +724,9 @@ private fun openWitnessVerifier(
     if (objective == null || claimed == null) return@CandidateVerifier Verification.Accepted(candidate)
     val exact = objective.evaluateExact(sample)
     val value = exact.toDouble()
+    val claimTol = openObjectiveTolerance(model.semantics.effective.feasibilityTolerance.simplexFeasibilityTolerance())
     val agrees = if (objective.realCoefficientValues.any { it != 0.0 }) {
-        abs(value - claimed) <= OPEN_OBJECTIVE_TOLERANCE * maxOf(1.0, abs(value))
+        abs(value - claimed) <= claimTol * maxOf(1.0, abs(value))
     } else {
         exact.num.abs() > bigIntOf(MAX_EXACT_INTEGER) || value == claimed
     }

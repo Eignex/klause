@@ -307,6 +307,7 @@ private fun solveProjectedAndCertify(
     pricing,
     workLimit,
     numericalDeductions = context.numericalDeductions,
+    feasibilityTolerance = context.feasibilityTolerance,
 ).use { solver ->
     solver.deferUnscaledSourceDiagnostics()
     val result = try {
@@ -316,7 +317,7 @@ private fun solveProjectedAndCertify(
     }
     if (cancellation()) return@use CertifiedLpResult(null, null, null, null, null, false, { null })
     if (context.numericalDeductions && acceptFloatInfeasibility) {
-        numericalLpRefutation(model, solver, result, cancellation, observer)
+        numericalLpRefutation(model, solver, result, cancellation, observer, context.feasibilityTolerance)
             ?.let { return@use it }
     }
     var sourceRefused = false
@@ -388,6 +389,7 @@ private fun certifyAuthoritativeSolve(
     pricing,
     workLimit,
     numericalDeductions = context.numericalDeductions,
+    feasibilityTolerance = context.feasibilityTolerance,
 ).use { solver ->
     solver.deferUnscaledSourceDiagnostics()
     val result = try {

@@ -1,5 +1,6 @@
 package com.eignex.klause.theory.qflra
 
+import com.eignex.klause.lp.engine.SIMPLEX_FEASIBILITY_TOLERANCE
 import com.eignex.klause.lp.engine.reconstructRational
 import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.util.ExecutionControl
@@ -129,3 +130,4 @@ private fun collectTightEqualities(
 private class TightEquality(val equality: PairedEquality) {
     var doubt = Double.POSITIVE_INFINITY
 }
+

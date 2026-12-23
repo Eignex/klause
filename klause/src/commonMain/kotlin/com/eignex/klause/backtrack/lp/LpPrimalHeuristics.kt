@@ -25,6 +25,7 @@ import com.eignex.klause.lp.engine.ResumableLpSolver
 import com.eignex.klause.lp.engine.RevisedSimplex
 import com.eignex.klause.lp.engine.Sense
 import com.eignex.klause.lp.engine.TableauCutSolver
+import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.lp.engine.newTableauCutSolver
 import com.eignex.klause.lp.relaxation.LpAssemblyCancelled
 import com.eignex.klause.lp.relaxation.LpRelaxation
@@ -499,7 +500,7 @@ private fun LpEngine.perturbRounding(
         live.add(col)
         val t = targetOfCol(relaxation, intTarget, boolTarget, col) ?: continue
         val f = abs(primal[col] - t)
-        if (f > LP_INTEGRALITY_TOLERANCE) {
+        if (f > lpIntegralityTolerance()) {
             cols.add(col)
             fracs.add(f)
         }
@@ -795,7 +796,8 @@ private fun LpEngine.solvePrimalRelaxation(
     val workLimit = rootPrimalQueryWorkBudget()?.coerceAtLeast(1L) ?: 0L
     val started = TimeSource.Monotonic.markNow()
     val simplex = newTableauCutSolver(model, cancellation,
-        workLimit = workLimit, factory = solveContext.engineFactory, pricing = pricingOptions)
+        workLimit = workLimit, factory = solveContext.engineFactory, pricing = pricingOptions,
+        feasibilityTolerance = solveContext.feasibilityTolerance)
     return solveAndCloseRoot(relaxation, simplex, started, primal, sameRootScope, cancellation, observeResult) {
         if (primal) simplex.solvePrimal(warm) else simplex.solve(warm)
     }
@@ -862,7 +864,8 @@ private fun LpEngine.solveOrdinaryResumablePrimal(
         val invocation = MutableExecutionControl(cancellation)
         val fallbackLimit = rootPrimalQueryWorkBudget()?.coerceAtLeast(1L) ?: 0L
         val simplex = newTableauCutSolver(model, invocation,
-            workLimit = fallbackLimit, factory = solveContext.engineFactory, pricing = pricingOptions)
+            workLimit = fallbackLimit, factory = solveContext.engineFactory, pricing = pricingOptions,
+            feasibilityTolerance = solveContext.feasibilityTolerance)
         val resumable = simplex as? ResumableLpSolver ?: return solveAndCloseRoot(
             relaxation, simplex, started, primal = false, sameRootScope, cancellation, observeResult,
         ) { simplex.solve(null) }

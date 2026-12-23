@@ -7,6 +7,7 @@ import com.eignex.klause.lp.SparseSourceLp
 import com.eignex.klause.lp.SparseSourceLpDecline
 import com.eignex.klause.lp.SparseSourceLpPolicy
 import com.eignex.klause.lp.SparseSourceLpRowPolicy
+import com.eignex.klause.lp.cut.CUT_TAILING_OFF_RELATIVE
 import com.eignex.klause.lp.cut.ModelCutSeparator
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.BnbProbeResult
@@ -128,6 +129,7 @@ internal class NumericalLinearLp(
                     cutWork += w
                     budget.observe(floatWork = w)
                 },
+                feasibilityTolerance = budget.context.feasibilityTolerance,
             )
             if (cuts.isEmpty()) break
             val scopedRows = ArrayList<LpScopedRow>(cuts.size)
@@ -169,7 +171,7 @@ internal class NumericalLinearLp(
                     val prev = current.bound
                     val gain = next.bound - prev
                     current = next
-                    if (gain <= 1e-5 * maxOf(1.0, abs(prev))) {
+                    if (gain <= CUT_TAILING_OFF_RELATIVE * maxOf(1.0, abs(prev))) {
                         stalled++
                         if (stalled >= 2) break
                     } else {

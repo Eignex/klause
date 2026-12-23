@@ -973,6 +973,7 @@ class QfLiraSolverLpTest {
             workLimit: Long,
             trackDegeneracy: Boolean,
             pricing: LpPricingOptions,
+            feasibilityTolerance: Double,
         ): PersistentLpSolver {
             created++
             lastCancellation = cancellation

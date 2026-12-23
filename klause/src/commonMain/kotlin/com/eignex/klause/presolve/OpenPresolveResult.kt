@@ -10,6 +10,7 @@ import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.impliedLinearRows
 import com.eignex.klause.lp.OpenIntBounds
 import com.eignex.klause.lp.engine.LpSolveContext
+import com.eignex.klause.lp.relaxation.forProblem
 import com.eignex.klause.lp.exactBoundsInfeasible
 import com.eignex.klause.lp.longOrNull
 import com.eignex.klause.lp.openLpInfeasible
@@ -178,7 +179,7 @@ private fun Problem.closeDeclaredIntegerBounds(
     ) return OpenPresolveResult.Refuted
     // The projected rows can merge distinct integer coefficients in binary64. Only exact mode certifies an LP
     // refutation at source routing, before the open solve owns the terminal verdict.
-    val lpContext = LpSolveContext.finite(numericalLp)
+    val lpContext = LpSolveContext.forProblem(problem, numericalLp)
     if (refutes && !numericalLp && budget.observePreparation(
             PresolvePreparationStage.OPEN_BOUND_LP_FEASIBILITY, PresolveLane.SOURCE, problem, cancellation,
             preserveControl = true,

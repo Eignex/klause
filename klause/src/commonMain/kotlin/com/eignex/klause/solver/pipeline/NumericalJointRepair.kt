@@ -5,6 +5,8 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.SourceLpFunding
 import com.eignex.klause.lp.engine.LpSolveContext
+import com.eignex.klause.lp.engine.lpIntegralityTolerance
+import com.eignex.klause.lp.relaxation.forProblem
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.evidence.SourceCondition
 import com.eignex.klause.solver.evidence.SourceCoordinate
@@ -58,7 +60,9 @@ internal class NumericalJointRepair(
         it.grant(it.remainingWork)
     }
     private val state = OpenTheorySolveState(params)
-    private val budget = SourceLpBudget(params.sourceLpOperations, solveContext = { LpSolveContext.finite(true) },
+    private val solveContext = LpSolveContext.forProblem(model, numerical = true)
+    private val integralityTolerance = lpIntegralityTolerance(solveContext.feasibilityTolerance)
+    private val budget = SourceLpBudget(params.sourceLpOperations, solveContext = { solveContext },
         onWork = state.smt::observeSourceLp, funding = funding)
     private var selection: JointRepairNeighborhood? = null
     private var search: NumericalLinearSearch? = null
@@ -194,7 +198,7 @@ internal class NumericalJointRepair(
         rootRelaxation = point
         rootHasFractional = point != null && (0 until integerCount).any { id ->
             val value = point[realCount + id]
-            value.isFinite() && abs(value - round(value)) > REPAIR_INTEGRALITY_TOL
+            value.isFinite() && abs(value - round(value)) > integralityTolerance
         }
         val guidance = buildMap {
             for (id in 0 until integerCount) {
@@ -348,7 +352,7 @@ internal class NumericalJointRepair(
     private fun rensPins(point: DoubleArray): Map<Int, BigFraction> = buildMap {
         for (id in 0 until integerCount) {
             val value = point[realCount + id]
-            if (!value.isFinite() || abs(value - round(value)) > REPAIR_INTEGRALITY_TOL) continue
+            if (!value.isFinite() || abs(value - round(value)) > integralityTolerance) continue
             put(id, nearestInteger(value, id))
         }
     }

@@ -444,7 +444,8 @@ internal class LpScopedSolver(
         val floatRes = attempt.second
         val claim = if (floatRes != null) {
             if (!floatRes.optimal || strictMarginColumn < 0 ||
-                (strictMarginColumn < floatRes.primal.size && floatRes.primal[strictMarginColumn] > 1e-6)
+                (strictMarginColumn < floatRes.primal.size &&
+                    floatRes.primal[strictMarginColumn] > lpIntegralityTolerance(context.feasibilityTolerance))
             ) {
                 val quick = CertifiedLpResult(floatRes, null, null, null, null, false, { null })
                 rememberPartialResult(state.model, strictMarginColumn, quick)
@@ -789,7 +790,7 @@ internal class LpScopedSolver(
         requireAvailable()
         val ray = solver?.infeasibleRay ?: return false
         val model = state.ownerWorkingModel() ?: return false
-        return floatRayRefutes(model, ray, token, rowSlack)
+        return floatRayRefutes(model, ray, token, rowSlack, context.feasibilityTolerance)
     }
 
     fun solveFloat(
@@ -1285,7 +1286,7 @@ internal class LpScopedSolver(
         }, adoptScalars = adoptScalars) { part, childToken, childWork ->
             newPersistentLpSolver(part, childToken, refactorUpdateLimit, iterationLimit,
                 childWork, trackDegeneracy, context.engineFactory,
-                componentPricing(part, next.model.n, components.rowOnlyRows))
+                componentPricing(part, next.model.n, components.rowOnlyRows), context.feasibilityTolerance)
         }
     } catch (primary: Throwable) {
         solver = null
@@ -1460,10 +1461,13 @@ internal class LpScopedSolver(
                             constructionStarted = true
                             newPersistentLpSolver(part, childToken, refactorUpdateLimit, iterationLimit,
                                 remaining, trackDegeneracy, context.engineFactory,
-                                componentPricing(part, working.n, rowOnlyRows))
+                                componentPricing(part, working.n, rowOnlyRows), context.feasibilityTolerance)
                         },
                         { parent, parts, solvers, isolated ->
-                            ComponentLpSolver(parent, parts, solvers, isolated, context.numericalDeductions)
+                            ComponentLpSolver(
+                                parent, parts, solvers, isolated, context.numericalDeductions,
+                                context.feasibilityTolerance,
+                            )
                         },
                         accept = componentAdmission?.let { admission ->
                             object : LpComponentAdmission {
@@ -1500,6 +1504,7 @@ internal class LpScopedSolver(
                     trackDegeneracy,
                     context.engineFactory,
                     pricing,
+                    context.feasibilityTolerance,
                 )
             }
             createdOwners++

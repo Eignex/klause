@@ -1183,6 +1183,7 @@ internal class LpEngine(
         cancellation = params.cancellation,
         onPreparationWork = ::noteNodeOverhead,
         observe = { family, stage, outcome -> sink.lp.cutLifecycle.event(family, stage, outcome) },
+        feasibilityTolerance = solveContext.feasibilityTolerance,
     )
 
     val lpGlobalCuts: List<Cut> get() = cutPool.cuts().filter { it.global }
@@ -2020,6 +2021,7 @@ internal class LpEngine(
                         workLimit = lpEffortGovernor.remainingWork()?.coerceAtLeast(1L) ?: 0L,
                         factory = solveContext.engineFactory,
                         pricing = pricingOptions,
+                        feasibilityTolerance = solveContext.feasibilityTolerance,
                     )
                 } catch (failure: Throwable) {
                     gatedResolved = false

@@ -259,9 +259,10 @@ class ResumableMinimizeGuidanceTest {
                     workLimit: Long,
                     trackDegeneracy: Boolean,
                     pricing: LpPricingOptions,
+                    feasibilityTolerance: Double,
                 ): TableauCutSolver {
                     val delegate = ProductionLpEngineFactory.newTableauSolver(
-                        model, cancellation, iterationLimit, workLimit, trackDegeneracy, pricing,
+                        model, cancellation, iterationLimit, workLimit, trackDegeneracy, pricing, feasibilityTolerance,
                     )
                     if (workLimit == 0L) return object : TableauCutSolver by delegate {
                         override fun solve(warm: Basis?): FloatLpResult? = null
@@ -346,10 +347,10 @@ class ResumableMinimizeGuidanceTest {
         val factory = object : LpEngineFactory by ProductionLpEngineFactory {
             override fun newTableauSolver(
                 model: LpModel, cancellation: ExecutionControl, iterationLimit: Int, workLimit: Long,
-                trackDegeneracy: Boolean, pricing: LpPricingOptions,
+                trackDegeneracy: Boolean, pricing: LpPricingOptions, feasibilityTolerance: Double,
             ): TableauCutSolver {
                 val delegate = ProductionLpEngineFactory.newTableauSolver(
-                    model, cancellation, iterationLimit, workLimit, trackDegeneracy, pricing,
+                    model, cancellation, iterationLimit, workLimit, trackDegeneracy, pricing, feasibilityTolerance,
                 )
                 val optimalDuals = assertNotNull(delegate.solve()).duals.copyOf()
                 return object : TableauCutSolver by delegate, ResumableLpSolver {

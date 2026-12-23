@@ -23,6 +23,7 @@ import com.eignex.klause.bnb.SpatialObjective
 import com.eignex.klause.bnb.SpatialOpNode
 import com.eignex.klause.bnb.SpatialWitnessChecker
 import com.eignex.klause.bnb.SpatialWitnessOutcome
+import com.eignex.klause.bnb.bnbBoundPruningTolerance
 import com.eignex.klause.bnb.toOutwardLowerDouble
 import com.eignex.klause.bnb.toOutwardUpperDouble
 import com.eignex.klause.factor.arithmetic.Abs
@@ -44,6 +45,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.absoluteRowSlack
 import com.eignex.klause.lp.engine.LpSolveContext
+import com.eignex.klause.lp.engine.simplexToleranceFor
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationResult
@@ -992,11 +994,12 @@ internal fun runNumericalSpatialBnb(
         null
     }
     val rootCpLevel = session?.decisionLevel ?: 0
+    val simplexTolerance = simplexToleranceFor(config.feasibilityTolerance)
     val adapter = SpatialBnbAdapter.open(
         graph = build.graph,
         config = config,
         witnessChecker = witnessChecker,
-        solveContext = LpSolveContext(numericalDeductions = true),
+        solveContext = LpSolveContext.finite(true, simplexTolerance),
         sink = sink,
         session = session,
         rootCpLevel = rootCpLevel,
@@ -1009,7 +1012,7 @@ internal fun runNumericalSpatialBnb(
     }
     return adapter.use {
         val bnbConfig = BnbConfig(
-            boundPruningTolerance = 1e-7,
+            boundPruningTolerance = bnbBoundPruningTolerance(simplexTolerance),
             integralityTolerance = config.integralityTolerance,
         )
         val engine = BnbEngine(it, bnbConfig)

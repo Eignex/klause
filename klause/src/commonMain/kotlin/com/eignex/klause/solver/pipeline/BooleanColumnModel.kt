@@ -16,6 +16,7 @@ import com.eignex.klause.lp.SourceLpFunding
 import com.eignex.klause.lp.add
 import com.eignex.klause.lp.exactForm
 import com.eignex.klause.lp.exactRow
+import com.eignex.klause.lp.relaxation.simplexFeasibilityTolerance
 import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.LinearObjective
@@ -68,6 +69,9 @@ internal class BooleanColumnModel private constructor(
         return null
     }
 
+    private val rowTolerance =
+        guardedRowTolerance(source.semantics.effective.feasibilityTolerance.simplexFeasibilityTolerance())
+
     private fun GuardedRow.violatedAt(point: DoubleArray): Boolean {
         val bound = row.rhs.toDouble()
         var activity = 0.0
@@ -78,7 +82,7 @@ internal class BooleanColumnModel private constructor(
             activity += term
             scale += abs(term)
         }
-        return activity > bound + GUARDED_ROW_TOL * scale
+        return activity > bound + rowTolerance * scale
     }
 
     // Keeps the factors stated so far, so a build longer than one slice resumes at the next factor.

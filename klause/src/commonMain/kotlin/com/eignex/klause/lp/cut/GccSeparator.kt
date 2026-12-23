@@ -44,8 +44,9 @@ internal class GccSeparator : CutSeparator {
             }
             var lpSum = 0.0
             for (c in cols) lpSum += ctx.primalOf(c)
-            val violatedLow = lpSum < bounds[0] - CUT_VIOLATION_TOLERANCE
-            val violatedHigh = lpSum > bounds[1] + CUT_VIOLATION_TOLERANCE
+            val violationTolerance = cutViolationTolerance(ctx.feasibilityTolerance)
+            val violatedLow = lpSum < bounds[0] - violationTolerance
+            val violatedHigh = lpSum > bounds[1] + violationTolerance
             if (violatedLow || violatedHigh) {
                 val terms = SparseLongRow.take(cols, LongArray(cols.size) { 1L })
                 if (violatedLow) {

@@ -13,6 +13,7 @@ import com.eignex.klause.bnb.BnbPropagationOutcome
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.lp.SourceLpBudget
+import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.BnbProbeResult
 import com.eignex.klause.lp.engine.CutFamily
@@ -600,11 +601,12 @@ internal class LinearAuthorityTraversal(
                 )
             }
             // Let BnbEngine's ReliabilityBrancher pick when a genuinely fractional integer column exists.
+            val integralityTol = lpIntegralityTolerance(budget.context.feasibilityTolerance)
             val hasFractional = authRes.fractional.any { (coord, value) ->
                 if (!intCoordIndex.containsKey(coord)) return@any false
                 val d = value.toDouble()
                 val f = d - floor(d)
-                d.isFinite() && f > 1e-6 && f < 1.0 - 1e-6
+                d.isFinite() && f > integralityTol && f < 1.0 - integralityTol
             }
             if (hasFractional) {
                 return BnbIncumbentCheck.NeedsBranching(null)

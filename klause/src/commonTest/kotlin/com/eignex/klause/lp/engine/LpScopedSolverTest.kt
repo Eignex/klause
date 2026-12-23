@@ -1124,9 +1124,11 @@ class LpScopedSolverTest {
             override fun newPersistentSolver(
                 model: LpModel, cancellation: ExecutionControl, refactorUpdateLimit: Int,
                 iterationLimit: Int, workLimit: Long, trackDegeneracy: Boolean, pricing: LpPricingOptions,
+                feasibilityTolerance: Double,
             ): PersistentLpSolver {
                 val delegate = ProductionLpEngineFactory.newPersistentSolver(
                     model, cancellation, refactorUpdateLimit, iterationLimit, workLimit, trackDegeneracy, pricing,
+                    feasibilityTolerance,
                 )
                 val solved = FloatLpResult(
                     optimal.basis, optimal.objective, optimal.duals, optimal.primal,

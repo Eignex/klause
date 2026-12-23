@@ -70,7 +70,7 @@ internal class DualReducedCostPricing(
             maxOf(1.0, abs(step)) * abs(entries[leaving] - 1.0) +
             abs(step) * rowNorm * ROUNDING_MARGIN
         if (!step.isFinite() || !spikePivot.isFinite() ||
-            pivotError > abs(alpha) * PIVOT_RELATIVE_ERROR ||
+            pivotError > abs(alpha) * pivotRelativeError(tolerance) ||
             workspace.columnEpochs[leaving] != epoch ||
             !baseDrift.isFinite() || baseDrift > remainingDrift
         ) return clear()

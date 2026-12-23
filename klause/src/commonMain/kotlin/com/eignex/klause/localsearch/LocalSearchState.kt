@@ -2,6 +2,7 @@ package com.eignex.klause.localsearch
 
 import com.eignex.klause.factor.DEFAULT_VIOLATION_SOFT_CAP
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.arithmetic.realResidualSolveTolerance
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.factor.table.SparseRegularInvariant
@@ -44,6 +45,8 @@ class LocalSearchState private constructor(
     val projection: LocalSearchProblem,
     buffers: LocalSearchBuffers,
 ) {
+    internal val realSolveTolerance: Double =
+        realResidualSolveTolerance(model.problem.semantics.effective.feasibilityTolerance)
     constructor(
         model: LocalSearchModel,
         rng: Random,

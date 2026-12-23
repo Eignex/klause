@@ -5,6 +5,8 @@ import com.eignex.klause.lp.bounding.LpHintSink
 import com.eignex.klause.lp.engine.ExactLpModel
 import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpScopedRows
+import com.eignex.klause.lp.engine.SIMPLEX_FEASIBILITY_TOLERANCE
+import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.search.SearchDecision
@@ -27,13 +29,19 @@ internal class LpHints(
     private val applyAdvice: Boolean = true,
     numericalCheckedHistory: Boolean = false,
     committed: (CheckedVariableCommit) -> Unit = {},
+    private val feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
 ) : LpHintSink {
+    private val integralityTolerance = lpIntegralityTolerance(feasibilityTolerance)
     private val collect = directionalGains && numIntVars.toLong() + numBoolVars <= 8192L
-    private val history = LpDirectionalHistory(observe, charge = charge)
+    private val history = LpDirectionalHistory(
+        observe, charge = charge, integralityTolerance = integralityTolerance,
+    )
     private val checkedHistory = if (numericalCheckedHistory) {
         LpCheckedDirectionalHistory(applyAdvice, observe, charge, committed)
     } else null
-    private val passiveChoice = if (collect) LpPassiveVariableChoice(applyAdvice, observe, charge) else null
+    private val passiveChoice = if (collect) {
+        LpPassiveVariableChoice(applyAdvice, observe, charge, integralityTolerance)
+    } else null
     private val passiveValues = if (collect) LpPassiveValueChoice(applyAdvice, observe, charge) else null
     private val passiveCollection = if (collect) LpPassiveCollection(observe, charge) else null
     private var passivePoint: LpRelaxation? = null
@@ -477,7 +485,7 @@ internal class LpHints(
         if (hint.isNaN()) return values
         if (varRef is VarRef.IntVar) {
             val fl = floor(hint)
-            val fractional = hint - fl > LP_INTEGRALITY_TOLERANCE && hint - fl < 1.0 - LP_INTEGRALITY_TOLERANCE
+            val fractional = hint - fl > integralityTolerance && hint - fl < 1.0 - integralityTolerance
             val target = if (fractional) fl.toLong() else hint.roundToLong()
             return sequence {
                 yield(target)

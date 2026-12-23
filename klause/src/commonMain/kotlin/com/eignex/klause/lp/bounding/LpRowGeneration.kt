@@ -5,6 +5,7 @@ import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpFloatTermination
 import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.LpSolver
+import com.eignex.klause.lp.engine.SIMPLEX_FEASIBILITY_TOLERANCE
 import com.eignex.klause.lp.engine.SimplexSolveControl
 import com.eignex.klause.lp.engine.VarStatus
 import com.eignex.klause.lp.engine.restrictTo
@@ -52,7 +53,9 @@ internal class LpRowGeneration(
     // Returns the work charged for the solve, preparation included.
     private val chargeSolve: (LpSolver) -> Long,
     private val chargeWork: (Long) -> Unit,
+    private val feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
 ) {
+    private val violationTolerance = rowGenerationViolationTolerance(feasibilityTolerance)
     private class Attempt(val result: FloatLpResult?, val ray: DoubleArray?, val termination: LpFloatTermination?)
 
     private val n = model.n
@@ -215,7 +218,7 @@ internal class LpRowGeneration(
             if (installed[i]) continue
             val slack = model.rhsD(i) - activity[i]
             val violation = maxOf(slackLower[i] - slack, slack - slackUpper[i])
-            if (violation > ROW_GENERATION_VIOLATION_TOLERANCE * maxOf(1.0, abs(model.rhsD(i)))) {
+            if (violation > violationTolerance * maxOf(1.0, abs(model.rhsD(i)))) {
                 violated.add(i)
                 efficacy[i] = if (rowNorm[i] > 0.0) violation / rowNorm[i] else Double.POSITIVE_INFINITY
             }
@@ -285,6 +288,7 @@ internal class LpRowGeneration(
     }
 
     companion object {
+
         /**
          * The rows a working set may omit, or null when the relaxation is not row-heavy. Only inequality rows of a
          * single source factor whose logical has no cost are omissible; cut, cross-factor, equality and costed rows

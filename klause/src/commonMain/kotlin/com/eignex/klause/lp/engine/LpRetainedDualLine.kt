@@ -196,12 +196,13 @@ internal fun checkNumericalDualPair(
     model: LpModel, column: Int, split: Long,
     down: LpRetainedDualLine.Proposal?, up: LpRetainedDualLine.Proposal?, allowance: Long,
     cancellation: ExecutionControl, retainDeductions: Boolean, observe: (LpProbeMetrics) -> Unit,
+    feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
 ): LpNumericalDirectionalBounds? {
     val origin = model.exactState?.model?.column(column)?.origin?.exactLong() ?: return null
     val relative = subExact(split, origin)
     if (relative !in -MAX_EXACT_INTEGER until MAX_EXACT_INTEGER) return null
     val meter = LpProjectionMeter(allowance, minOf(allowance, Long.MAX_VALUE / 16L) * 16L, cancellation)
-    val checker = FloatDeductionCertificate.ChildBounds(model, meter, retainDeductions)
+    val checker = FloatDeductionCertificate.ChildBounds(model, meter, retainDeductions, feasibilityTolerance)
 
     fun child(dual: DoubleArray, endpoint: Long, upper: Boolean): Double? {
         if (cancellation()) {

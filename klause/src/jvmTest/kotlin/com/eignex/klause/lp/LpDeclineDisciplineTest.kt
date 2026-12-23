@@ -110,10 +110,13 @@ private class ConsumerRecordingFactory : LpEngineFactory {
         cancellation: ExecutionControl,
         workLimit: Long,
         pricing: LpPricingOptions,
+        feasibilityTolerance: Double,
     ): LpSolver {
         calls += DeclineCall.GENERAL
         cancellations += cancellation
-        val delegate = ProductionLpEngineFactory.newGeneralSolver(model, cancellation, workLimit, pricing)
+        val delegate = ProductionLpEngineFactory.newGeneralSolver(
+            model, cancellation, workLimit, pricing, feasibilityTolerance,
+        )
         return RecordingSolver(delegate, calls)
     }
 
@@ -123,10 +126,11 @@ private class ConsumerRecordingFactory : LpEngineFactory {
         solvers: List<LpSolver>,
         isolated: IntArray,
         numericalDeductions: Boolean,
+        feasibilityTolerance: Double,
     ): ComponentLpSolverCapability {
         calls += DeclineCall.COMPONENT
         val delegate = ProductionLpEngineFactory.newComponentSolver(
-            model, parts, solvers, isolated, numericalDeductions,
+            model, parts, solvers, isolated, numericalDeductions, feasibilityTolerance,
         )
         return RecordingComponentSolver(delegate, calls)
     }
@@ -137,10 +141,13 @@ private class ConsumerRecordingFactory : LpEngineFactory {
         solvers: List<LpSolver>,
         isolated: IntArray,
         numericalDeductions: Boolean,
+        feasibilityTolerance: Double,
     ): RetainedComponentLpSolverCapability {
         calls += DeclineCall.COMPONENT
         return RecordingComponentSolver(
-            ProductionLpEngineFactory.newRetainedComponentSolver(model, parts, solvers, isolated, numericalDeductions),
+            ProductionLpEngineFactory.newRetainedComponentSolver(
+                model, parts, solvers, isolated, numericalDeductions, feasibilityTolerance,
+            ),
             calls,
         )
     }
@@ -152,6 +159,7 @@ private class ConsumerRecordingFactory : LpEngineFactory {
         workLimit: Long,
         trackDegeneracy: Boolean,
         pricing: LpPricingOptions,
+        feasibilityTolerance: Double,
     ): TableauCutSolver {
         calls += DeclineCall.TABLEAU
         cancellations += cancellation
@@ -162,6 +170,7 @@ private class ConsumerRecordingFactory : LpEngineFactory {
             workLimit,
             trackDegeneracy,
             pricing,
+            feasibilityTolerance,
         )
         return RecordingTableauSolver(delegate, calls)
     }
@@ -174,6 +183,7 @@ private class ConsumerRecordingFactory : LpEngineFactory {
         workLimit: Long,
         trackDegeneracy: Boolean,
         pricing: LpPricingOptions,
+        feasibilityTolerance: Double,
     ): PersistentLpSolver {
         calls += DeclineCall.PERSISTENT
         cancellations += cancellation
@@ -185,6 +195,7 @@ private class ConsumerRecordingFactory : LpEngineFactory {
             workLimit,
             trackDegeneracy,
             pricing,
+            feasibilityTolerance,
         )
         return RecordingPersistentSolver(delegate, calls)
     }

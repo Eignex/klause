@@ -535,7 +535,8 @@ internal class ResumableMinimize(
                 applyAdvice = params.lpDirectionalAdvice,
                 committed = sink.lp::observeCheckedVariableCommit,
                 numericalCheckedHistory = !params.lpDirectionalGains && solver.lpSolveContext.numericalDeductions &&
-                    problem.numRealVars > 0 && (problem.numIntVars > 0 || problem.numBoolVars > 0))
+                    problem.numRealVars > 0 && (problem.numIntVars > 0 || problem.numBoolVars > 0),
+                feasibilityTolerance = solver.lpSolveContext.feasibilityTolerance)
         } else
             null
 

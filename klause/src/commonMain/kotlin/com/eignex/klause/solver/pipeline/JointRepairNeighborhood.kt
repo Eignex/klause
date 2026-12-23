@@ -5,6 +5,7 @@ import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
 import com.eignex.klause.lp.SourceLpBudget
+import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.solver.evidence.SourceCoordinate
 import com.eignex.klause.solver.evidence.SourceDerivation
 import com.eignex.klause.solver.evidence.SourceProofContext
@@ -195,6 +196,7 @@ internal class JointRepairNeighborhood private constructor(
         bools: BooleanArray, cutoff: BigFraction?, budget: SourceLpBudget,
         token: ExecutionControl): ExactNeighborhoodCondition? {
         if (hint == null || cutoff == null || centers.size < integers || token()) return null
+        val integralityTol = lpIntegralityTolerance(budget.context.feasibilityTolerance)
         val pins = linkedMapOf<Int, BigFraction>()
         var free = 0
         for (id in inputs?.asIterable() ?: (0 until integers)) {
@@ -205,7 +207,7 @@ internal class JointRepairNeighborhood private constructor(
             val value = center.toDouble()
             val relaxed = hint.integer(id)
             if (!value.isFinite()) return null
-            if (relaxed != null && abs(relaxed - value) <= 1e-6) pins[id] = center else free++
+            if (relaxed != null && abs(relaxed - value) <= integralityTol) pins[id] = center else free++
         }
         if (token() || pins.isEmpty() || free == 0) return null
         selectedIntegers += free
@@ -218,6 +220,7 @@ internal class JointRepairNeighborhood private constructor(
         token: ExecutionControl, recordSelection: Boolean = true): ExactNeighborhoodCondition? {
         if (inputs != null || hint == null || cutoff == null || integers !in 2..4096 ||
             centers.size < integers || token()) return null
+        val integralityTol = lpIntegralityTolerance(budget.context.feasibilityTolerance)
         val pins = linkedMapOf<Int, BigFraction>()
         for (id in 0 until integers) {
             if (!payRefutation(budget, token, 16L, 256L) ||
@@ -226,7 +229,7 @@ internal class JointRepairNeighborhood private constructor(
             val center = centers[id]
             if (center != BigFraction.ZERO && center != BigFraction.ONE) return null
             val relaxed = hint.integer(id) ?: return null
-            if (center.isZero && abs(relaxed) <= 1e-6) pins[id] = BigFraction.ZERO
+            if (center.isZero && abs(relaxed) <= integralityTol) pins[id] = BigFraction.ZERO
         }
         if (token() || pins.size == integers ||
             !payRefutation(budget, token, integers.toLong(), 256L * integers)) return null

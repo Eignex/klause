@@ -70,7 +70,8 @@ internal class RevisedSimplex(
     private val pricing: LpPricingOptions = LpPricingOptions(),
     private val reuseRationalOrder: Boolean = true,
     private val scalingOptions: LpScalingOptions = LpScalingOptions(),
-    private val primalPricingTolerance: Double = SIMPLEX_TOLERANCE,
+    private val feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
+    private val primalPricingTolerance: Double = simplexDualTolerance(feasibilityTolerance),
     private val syntheticWorkEnabled: Boolean = false,
     private val phaseOneLongSteps: Boolean = true,
     private val phaseOneIncrementalValues: Boolean = true,
@@ -165,8 +166,7 @@ internal class RevisedSimplex(
     internal val lastNumericalMetrics: SimplexNumericalMetrics get() = observations.numericalMetrics
     override val lastTermination: LpFloatTermination? get() = observations.termination
     private var numericalFailure = false
-    private val tolerance = SIMPLEX_TOLERANCE
-    private val feasibilityTolerance = SIMPLEX_FEASIBILITY_TOLERANCE
+    private val tolerance = simplexDualTolerance(feasibilityTolerance)
     private fun cost(column: Int): Double = numerical.costD(column)
     private val solveControl = SimplexSolveControl(model.m, model.numVars, iterationLimit, workLimit, cancellation)
     private val m = model.m
@@ -270,10 +270,11 @@ internal class RevisedSimplex(
     }
     private val primalPhases = PrimalSimplexPhases(
         basisLifecycle, workspace, solveControl, observations, primalOperations, phaseMonitor,
+        tolerance = tolerance, feasibilityTolerance = feasibilityTolerance,
     )
 
     private val artificialBounds = SimplexArtificialBounds(status, observations)
-    private val costPerturbation = SimplexCostPerturbation(status, observations, pricing.tieSeed)
+    private val costPerturbation = SimplexCostPerturbation(status, observations, pricing.tieSeed, tolerance)
     private val dualOperations = object : DualBasisOperations {
         override val updateCount: Int get() = solver().updateCount
         override fun basicValues(out: DoubleArray): DoubleArray = this@RevisedSimplex.basicValues(out)
@@ -303,6 +304,7 @@ internal class RevisedSimplex(
     private val dualPhase = DualSimplexPhase(
         basisLifecycle, workspace, pricingState, artificialBounds, costPerturbation, solveControl, observations,
         dualOperations, phaseMonitor, pricing,
+        tolerance = tolerance, feasibilityTolerance = feasibilityTolerance,
     )
 
     private val basicValueCache = SimplexBasicValues()
@@ -470,7 +472,7 @@ internal class RevisedSimplex(
         var count = 0
         for (j in 0 until numVars) {
             if (status[j] == VarStatus.BASIC) continue
-            if (abs(cost(j) - products[j]) <= SIMPLEX_TOLERANCE) count++
+            if (abs(cost(j) - products[j]) <= tolerance) count++
         }
         observations.degenerateColumns = count
     }
@@ -1295,9 +1297,9 @@ internal class RevisedSimplex(
         return LpScalarFork {
             RevisedSimplex(next, token, refactorUpdateLimit, iterationLimit, remaining,
                 trackDegeneracy, basisSolverFactory, forkPricing, reuseRationalOrder, scalingOptions,
-                primalPricingTolerance, syntheticWorkEnabled, phaseOneLongSteps, phaseOneIncrementalValues,
-                singletonStart, initialScaling = nextView, initialMatrix = matrix, allowUnscaledFallback = false,
-                initialFactorCopy = copy, reuseProbeValues = reuseProbeValues)
+                feasibilityTolerance, primalPricingTolerance, syntheticWorkEnabled, phaseOneLongSteps,
+                phaseOneIncrementalValues, singletonStart, initialScaling = nextView, initialMatrix = matrix,
+                allowUnscaledFallback = false, initialFactorCopy = copy, reuseProbeValues = reuseProbeValues)
         }
     }
 
@@ -2339,7 +2341,7 @@ internal class RevisedSimplex(
         var support = 0
         pricingSpikeVec.forEachStored { row, value ->
             addTheoryPricingWork(1L)
-            if (row != leavingRow && abs(value) >= THEORY_SUPPORT_TOLERANCE &&
+            if (row != leavingRow && abs(value) >= theorySupportTolerance(tolerance) &&
                 basicVariableIsNonFree(row, enforced)
             ) {
                 support++
@@ -2669,10 +2671,10 @@ internal class RevisedSimplex(
             RevisedSimplex(child, token, refactorUpdateLimit, iterationLimit, work, trackDegeneracy,
                 basisSolverFactory, pricing.copy(basisEntryLimit = minOf(pricing.basisEntryLimit, entries),
                     basisWorkLimit = minOf(pricing.basisWorkLimit, work)), reuseRationalOrder, scalingOptions,
-                primalPricingTolerance, syntheticWorkEnabled, phaseOneLongSteps, phaseOneIncrementalValues,
-                singletonStart, initialScaling = view, initialMatrix = probeMatrix.takeIf { view != null },
-                allowUnscaledFallback = view == null, initialOrder = order, initialFactorCopy = factors,
-                reuseProbeValues = reuseProbeValues).also {
+                feasibilityTolerance, primalPricingTolerance, syntheticWorkEnabled, phaseOneLongSteps,
+                phaseOneIncrementalValues, singletonStart, initialScaling = view,
+                initialMatrix = probeMatrix.takeIf { view != null }, allowUnscaledFallback = view == null,
+                initialOrder = order, initialFactorCopy = factors, reuseProbeValues = reuseProbeValues).also {
                 if (valueWork > 0L) it.seedProbeValues(this@RevisedSimplex, point, sourceNumerical, basis)
             }
         }
@@ -2741,7 +2743,9 @@ internal class RevisedSimplex(
         }
         return directionalBoundProposals(LpProbeSource(point, basis), column, split, allowance, minimumGain, true,
             token, observe, meterSorts = true, directions = directions) { _, down, up, work ->
-            checkNumericalDualPair(point, column, split, down, up, work, token, retainDeductions, observe)
+            checkNumericalDualPair(
+                point, column, split, down, up, work, token, retainDeductions, observe, feasibilityTolerance,
+            )
         }
     }
 
@@ -2953,7 +2957,9 @@ internal class RevisedSimplex(
         val basis = optimalBasis ?: return TableauCuts.EMPTY
         val primal = optimalPrimal ?: return TableauCuts.EMPTY
         if (request.empty) return TableauCuts.EMPTY
-        return integerTableauCuts(model, basis, primal, request) { charge -> liveTableauRows(basis, charge) }
+        return integerTableauCuts(model, basis, primal, request, feasibilityTolerance) { charge ->
+            liveTableauRows(basis, charge)
+        }
     }
 
     // The retained factors serve the optimum's rows only while they still factor its basis in its slot order;

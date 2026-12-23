@@ -65,10 +65,13 @@ private class TerminalRecordingFactory : LpEngineFactory {
         cancellation: ExecutionControl,
         workLimit: Long,
         pricing: LpPricingOptions,
+        feasibilityTolerance: Double,
     ): LpSolver {
         generalSolvers++
         cancellations += cancellation
-        val delegate = ProductionLpEngineFactory.newGeneralSolver(model, cancellation, workLimit, pricing)
+        val delegate = ProductionLpEngineFactory.newGeneralSolver(
+            model, cancellation, workLimit, pricing, feasibilityTolerance,
+        )
         return object : LpSolver by delegate {
             override fun solve(warm: Basis?): FloatLpResult? {
                 solves++
@@ -89,8 +92,9 @@ private class TerminalRecordingFactory : LpEngineFactory {
         solvers: List<LpSolver>,
         isolated: IntArray,
         numericalDeductions: Boolean,
+        feasibilityTolerance: Double,
     ): ComponentLpSolverCapability = ProductionLpEngineFactory.newComponentSolver(
-        model, parts, solvers, isolated, numericalDeductions,
+        model, parts, solvers, isolated, numericalDeductions, feasibilityTolerance,
     )
 
     override fun newRetainedComponentSolver(
@@ -99,8 +103,10 @@ private class TerminalRecordingFactory : LpEngineFactory {
         solvers: List<LpSolver>,
         isolated: IntArray,
         numericalDeductions: Boolean,
-    ): RetainedComponentLpSolverCapability =
-        ProductionLpEngineFactory.newRetainedComponentSolver(model, parts, solvers, isolated, numericalDeductions)
+        feasibilityTolerance: Double,
+    ): RetainedComponentLpSolverCapability = ProductionLpEngineFactory.newRetainedComponentSolver(
+        model, parts, solvers, isolated, numericalDeductions, feasibilityTolerance,
+    )
 
     override fun newTableauSolver(
         model: LpModel,
@@ -109,6 +115,7 @@ private class TerminalRecordingFactory : LpEngineFactory {
         workLimit: Long,
         trackDegeneracy: Boolean,
         pricing: LpPricingOptions,
+        feasibilityTolerance: Double,
     ): TableauCutSolver = ProductionLpEngineFactory.newTableauSolver(
         model,
         cancellation,
@@ -116,6 +123,7 @@ private class TerminalRecordingFactory : LpEngineFactory {
         workLimit,
         trackDegeneracy,
         pricing,
+        feasibilityTolerance,
     )
 
     override fun newPersistentSolver(
@@ -126,6 +134,7 @@ private class TerminalRecordingFactory : LpEngineFactory {
         workLimit: Long,
         trackDegeneracy: Boolean,
         pricing: LpPricingOptions,
+        feasibilityTolerance: Double,
     ): PersistentLpSolver {
         persistentSolversCreated++
         cancellations += cancellation
@@ -138,6 +147,7 @@ private class TerminalRecordingFactory : LpEngineFactory {
             workLimit,
             trackDegeneracy,
             pricing,
+            feasibilityTolerance,
         )
         return object : PersistentLpSolver by delegate {
             private var closed = false

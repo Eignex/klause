@@ -80,8 +80,11 @@ class LpSolveTest {
                 cancellation: ExecutionControl,
                 workLimit: Long,
                 pricing: LpPricingOptions,
+                feasibilityTolerance: Double,
             ): LpSolver {
-                val engine = ProductionLpEngineFactory.newGeneralSolver(model, cancellation, workLimit, pricing)
+                val engine = ProductionLpEngineFactory.newGeneralSolver(
+                    model, cancellation, workLimit, pricing, feasibilityTolerance,
+                )
                 return object : LpSolver by engine {
                     override fun solve(warm: Basis?): FloatLpResult? = engine.solve(warm)?.let { solved ->
                         val primal = DoubleArray(solved.primal.size) { solved.primal[it] + 0.25 }

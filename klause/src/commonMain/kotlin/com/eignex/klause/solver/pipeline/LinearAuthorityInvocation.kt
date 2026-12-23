@@ -10,6 +10,8 @@ import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.lp.SOURCE_LP_WORK_QUANTUM
 import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.SourceLpFunding
+import com.eignex.klause.lp.engine.LpSolveContext
+import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.lp.optimization.LinearAuthority
 import com.eignex.klause.lp.optimization.LinearAuthorityCapture
 import com.eignex.klause.lp.optimization.LinearAuthorityFeedbackRequest
@@ -65,6 +67,7 @@ internal class LinearAuthorityInvocation(
     proofLearning: Boolean = false,
     branchingMode: BnbBranchingMode = BnbBranchingMode.RELIABILITY_PSEUDOCOST,
     private val clock: TimeSource.WithComparableMarks = TimeSource.Monotonic,
+    solveContext: () -> LpSolveContext = { LpSolveContext.Production },
     numerical: ((SourceLpBudget, (Sample, BigFraction) -> Unit) -> NumericalLinearSearch)? = null,
 ) : AutoCloseable {
     init {
@@ -97,6 +100,7 @@ internal class LinearAuthorityInvocation(
 
     private val budget = SourceLpBudget(
         maxOperations = params.sourceLpOperations,
+        solveContext = solveContext,
         onWork = state.smt::observeSourceLp,
         funding = funding,
     )
@@ -143,6 +147,7 @@ internal class LinearAuthorityInvocation(
         config = BnbConfig(
             branchingMode = branchingMode,
             rootCutRounds = if (numericalSearch != null) params.sourceCuts else false,
+            integralityTolerance = lpIntegralityTolerance(budget.context.feasibilityTolerance),
             boundPruningTolerance = 0.0,
             dfsTieBreak = numericalSearch == null && !boundOrdered,
             preemptOnSliceDeadline = false,

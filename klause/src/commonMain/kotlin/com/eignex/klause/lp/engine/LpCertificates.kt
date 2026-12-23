@@ -70,7 +70,7 @@ internal fun certifyLpBoundAtTarget(
     if (target == null || !result.optimal || !model.hasContinuous || cancellation()) return rounded
     if (rounded != null && rounded.value >= target) return rounded
     val objective = BigFraction.ofDouble(result.objective)?.let(model::sourceObjective) ?: return rounded
-    if (objective.toDouble() < target.toDouble() - BOUND_TARGET_TOLERANCE) return rounded
+    if (objective.toDouble() < target.toDouble() - boundTargetTolerance()) return rounded
     val meter = ReconstructionMeter(limits, cancellation)
     val scans = LpScanCount(model)
     val bound = dualSupportMultipliers(model, result.duals, meter)?.let { y ->

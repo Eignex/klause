@@ -20,7 +20,7 @@ import kotlin.time.TimeSource
 internal class BnbEngine(
     private val adapter: BnbNodeAdapter,
     private val config: BnbConfig = BnbConfig(),
-    val pseudocosts: PseudocostStore = PseudocostStore(config.reliabilityThreshold),
+    val pseudocosts: PseudocostStore = PseudocostStore(config.reliabilityThreshold, config.integralityTolerance),
     private val clock: TimeSource.WithComparableMarks = TimeSource.Monotonic,
 ) {
     val tree = BnbTree(config.dfsTieBreak)
