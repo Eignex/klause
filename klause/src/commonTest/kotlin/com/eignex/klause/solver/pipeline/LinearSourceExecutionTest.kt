@@ -1314,16 +1314,27 @@ class LinearSourceExecutionTest {
     @Test
     fun `integer rows rounded by their slack should reach the solver without a second one`() {
         val source = assertNotNull(Mps.parse(
-            "ROWS\n N COST\n E BALANCE\nCOLUMNS\n M0 'MARKER' 'INTORG'\n" +
-                " X COST 1 BALANCE 1\n Y BALANCE -0.2\n M1 'MARKER' 'INTEND'\n" +
-                "BOUNDS\n UP B X 3\n UP B Y 15\nENDATA\n",
+            """
+            ROWS
+             N COST
+             E BALANCE
+            COLUMNS
+             M0 'MARKER' 'INTORG'
+             X COST 1 BALANCE 1
+             Y BALANCE -0.2
+             M1 'MARKER' 'INTEND'
+            BOUNDS
+             UP B X 3
+             UP B Y 15
+            ENDATA
+            """.trimIndent(),
         ).toLinearSourceProblem())
 
         val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, ProblemSettings()),
             ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED))
 
         assertTrue(source.semantics.relaxesFeasibility)
-        assertFalse(invocation.source.semantics.relaxesFeasibility)
+        assertFalse(assertNotNull(invocation.linearSource).view.model.semantics.relaxesFeasibility)
     }
 
     private fun openMpsResult(text: String): SourceExecutionResult {
