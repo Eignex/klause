@@ -161,17 +161,19 @@ internal class LearnedIntegerPropagator(
         val slack = compactBound - minimum
         val rootFact = state.currentLevel == 0
         for (index in 0 until boolTermCount) {
-            state.checkFiniteWork()
+            state.work++
+            if ((index and 63) == 0) state.finiteWork.check()
             val c = coeffs[index]
             val mag = if (c < 0L) -c else c
             if (mag <= slack) continue
             val boolVar = rowBoolVar(row.variables[index])
-            if (state.boolValues[boolVar] != null) continue
+            if (state.boolAssignedAt(boolVar)) continue
             val reason = if (rootFact) null else explainWordRow(state, coeffs, index, mag - slack - 1L)
             if (!state.pinBool(boolVar, c < 0L, reason)) return false
         }
         for (index in boolTermCount until row.variables.size) {
-            state.checkFiniteWork()
+            state.work++
+            if ((index and 63) == 0) state.finiteWork.check()
             val v = row.variables[index]
             val d = state.intDomains[v]
             val span = d.max - d.min
@@ -226,7 +228,8 @@ internal class LearnedIntegerPropagator(
         val atLevel = if (excluded >= 0) state.currentLevel else state.levelToDecisionVar.size
         var remaining = overshoot
         for (index in 0 until boolTermCount) {
-            state.checkFiniteWork()
+            state.work++
+            if ((index and 63) == 0) state.finiteWork.check()
             if (index == excluded) continue
             val boolVar = rowBoolVar(row.variables[index])
             val c = coeffs[index]
@@ -245,7 +248,8 @@ internal class LearnedIntegerPropagator(
         }
         val trail = state.undo.size
         for (index in boolTermCount until row.variables.size) {
-            state.checkFiniteWork()
+            state.work++
+            if ((index and 63) == 0) state.finiteWork.check()
             if (index == excluded) continue
             val variable = row.variables[index]
             val lower = coeffs[index] > 0L
