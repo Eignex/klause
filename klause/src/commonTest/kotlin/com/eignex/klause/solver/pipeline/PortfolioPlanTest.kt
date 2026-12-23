@@ -269,7 +269,7 @@ class PortfolioPlanTest {
     @Test
     fun `root LP overrides should preserve independent node techniques`() {
         val params = EngineParams(listOf("lp-root-cuts=false"))
-        val edit = checkNotNull(backtrackOverride(params, allowSelectors = true))
+        val edit = checkNotNull(backtrackOverride(params.reader(), allowSelectors = true))
         val base = BacktrackParams(randomSeed = 0L, lpPlan = LpPlan(bounding = true, cuts = true))
 
         val edited = edit(base)
