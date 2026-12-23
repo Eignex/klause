@@ -169,6 +169,20 @@ class SmtRecursiveSessionTest {
         assertEquals("sat", result.status)
     }
 
+    @Test
+    fun `recursive match substitution avoids renaming catch all variables to declared constructors`() {
+        val source = """
+            (declare-datatype A ((a) (klause-recursive-bound-0)))
+            (define-fun-rec f ((x A)) A (match a ((y y))))
+            (assert (= (f a) a))
+            (check-sat)
+        """.trimIndent()
+
+        val result = solveSmtRecursiveSession(source, ::solve)
+
+        assertEquals("sat", result.status)
+    }
+
     // Stands in for a solve that needs [required] nodes, or never ends on its own.
     private fun SmtSessionSnapshot.spendShare(required: Long = Long.MAX_VALUE): SmtSessionResult? {
         val budget = requireNotNull(nodeBudget(null))

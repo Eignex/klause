@@ -51,6 +51,8 @@ internal class SmtLibIncrementalBackend(
 
     private class Bailout : RuntimeException()
 
+    private class PendingDatatypeApp(val constructor: String, val arity: Int)
+
     private data class SortAlias(val params: List<String>, val body: SExpr)
 
     private data class FunDefinition(
@@ -1051,25 +1053,46 @@ internal class SmtLibIncrementalBackend(
             return result
         }
 
-        convertTermValue = { tv: SmtTermValue, smtSort: SmtSort ->
-            when (tv) {
-                is SmtTermValue.Bool -> SmtValue.Boolean(tv.value)
-                is SmtTermValue.Int -> SmtValue.Integer(tv.value.toString())
-                is SmtTermValue.Real -> SmtValue.Real(formatExactReal(tv.value))
-                is SmtTermValue.Uninterpreted -> abstractValue(smtSort, tv.representative)
-                is SmtTermValue.Array -> arrayValueFor(smtSort as SmtSort.Array, tv.representative)
-                is SmtTermValue.Datatype -> {
-                    val instance = datatypes.instance(smtSort) ?: bail()
-                    val ctorIndex = instance.constructors.indexOfFirst { it.name == tv.constructor }
-                    if (ctorIndex < 0) bail()
-                    val ctor = instance.constructors[ctorIndex]
-                    val renderedCtor = datatypes.constructorName(instance, ctorIndex)
-                    val args = ctor.fields.indices.map { f ->
-                        convertTermValue(tv.arguments[f], ctor.fields[f].sort)
+        convertTermValue = { rootValue: SmtTermValue, rootSort: SmtSort ->
+            val work = ArrayDeque<Any>()
+            val results = ArrayDeque<SmtValue>()
+            work.addLast(rootValue to rootSort)
+            while (work.isNotEmpty()) {
+                when (val item = work.removeLast()) {
+                    is PendingDatatypeApp -> {
+                        val args = ArrayList<SmtValue>(item.arity)
+                        repeat(item.arity) { args.add(results.removeLast()) }
+                        args.reverse()
+                        results.addLast(SmtValue.Application(item.constructor, args))
                     }
-                    SmtValue.Application(renderedCtor, args)
+
+                    else -> {
+                        @Suppress("UNCHECKED_CAST")
+                        val (tv, smtSort) = item as Pair<SmtTermValue, SmtSort>
+                        when (tv) {
+                            is SmtTermValue.Bool -> results.addLast(SmtValue.Boolean(tv.value))
+                            is SmtTermValue.Int -> results.addLast(SmtValue.Integer(tv.value.toString()))
+                            is SmtTermValue.Real -> results.addLast(SmtValue.Real(formatExactReal(tv.value)))
+                            is SmtTermValue.Uninterpreted ->
+                                results.addLast(abstractValue(smtSort, tv.representative))
+                            is SmtTermValue.Array ->
+                                results.addLast(arrayValueFor(smtSort as SmtSort.Array, tv.representative))
+                            is SmtTermValue.Datatype -> {
+                                val instance = datatypes.instance(smtSort) ?: bail()
+                                val ctorIndex = instance.constructors.indexOfFirst { it.name == tv.constructor }
+                                if (ctorIndex < 0) bail()
+                                val ctor = instance.constructors[ctorIndex]
+                                val renderedCtor = datatypes.constructorName(instance, ctorIndex)
+                                work.addLast(PendingDatatypeApp(renderedCtor, ctor.fields.size))
+                                for (f in ctor.fields.lastIndex downTo 0) {
+                                    work.addLast(tv.arguments[f] to ctor.fields[f].sort)
+                                }
+                            }
+                        }
+                    }
                 }
             }
+            results.removeLast()
         }
 
         valueOfTerm = { term: SmtTerm, smtSort: SmtSort ->

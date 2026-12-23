@@ -329,4 +329,72 @@ class SmtTermSessionTest {
             assertIs<SmtTermCheckResult.Unsatisfiable>(smt.checkSat())
         }
     }
+
+    @Test
+    fun `mutually recursive model synthesis should account for unequal base tree depths`() {
+        SmtTermSession().use { smt ->
+            val sortA = SmtTermSort.Datatype("A")
+            val sortB = SmtTermSort.Datatype("B")
+            val sortC = SmtTermSort.Datatype("C")
+            smt.declareDatatypes(
+                listOf(
+                    SmtDatatypeDeclaration(
+                        sort = sortA,
+                        constructors = listOf(
+                            SmtDatatypeConstructor("a"),
+                            SmtDatatypeConstructor("ab", listOf(SmtDatatypeField("toB", sortB))),
+                        ),
+                    ),
+                    SmtDatatypeDeclaration(
+                        sort = sortB,
+                        constructors = listOf(
+                            SmtDatatypeConstructor("bc", listOf(SmtDatatypeField("toC", sortC))),
+                        ),
+                    ),
+                    SmtDatatypeDeclaration(
+                        sort = sortC,
+                        constructors = listOf(
+                            SmtDatatypeConstructor("ca", listOf(SmtDatatypeField("toA", sortA))),
+                        ),
+                    ),
+                ),
+            )
+            val x = smt.declareConst("x", sortA)
+            val z = smt.declareConst("z", sortC)
+            val caX = smt.construct(sortC, 0, listOf(x))
+            smt.assertFormula(smt.isConstructor(x, 1))
+            smt.assertFormula(smt.distinct(listOf(caX, z)))
+
+            val sat = assertIs<SmtTermCheckResult.Satisfiable>(smt.checkSat())
+            assertNotEquals(sat.model.datatypeValue(caX), sat.model.datatypeValue(z))
+        }
+    }
+
+    @Test
+    fun `interrupted boolean selector registration should retry on subsequent checkSat`() {
+        SmtTermSession().use { smt ->
+            val box = SmtTermSort.Datatype("Box")
+            smt.declareDatatypes(
+                listOf(
+                    SmtDatatypeDeclaration(
+                        sort = box,
+                        constructors = listOf(
+                            SmtDatatypeConstructor("box", listOf(SmtDatatypeField("field", SmtTermSort.Bool))),
+                        ),
+                    ),
+                ),
+            )
+            val b1 = smt.declareConst("b1", box)
+            val b2 = smt.declareConst("b2", box)
+            val b3 = smt.declareConst("b3", box)
+            smt.assertFormula(smt.distinct(listOf(b1, b2, b3)))
+
+            for (limit in 1L..25L) {
+                val res = smt.checkSat(workLimit = limit)
+                if (res is SmtTermCheckResult.Unsatisfiable) break
+                assertIs<SmtTermCheckResult.Unknown>(res)
+            }
+            assertIs<SmtTermCheckResult.Unsatisfiable>(smt.checkSat())
+        }
+    }
 }

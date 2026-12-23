@@ -121,6 +121,9 @@ class SmtTermSession(
     // Scope stack: index 0 is root (activationLit = -1); depth d >= 1 has a dedicated activation literal.
     private val scopes = ArrayList<ScopeFrame>()
 
+    // Dynamic Bool CC nodes whose Boolean literal allocation was interrupted by cancellation.
+    private val pendingBoolCcNodes = IntArrayList()
+
     /** Current assertion scope depth (`0` at root). */
     val scopeDepth: Int get() = scopes.size - 1
 
@@ -169,6 +172,7 @@ class SmtTermSession(
         check(search.initialize() is ComponentResult.Consistent) { "failed to initialize SMT search session" }
 
         allocatedBoolCount = 0
+        pendingBoolCcNodes.clear()
         rootUnsat = false
         trueLit = allocateBoolLit()
         addPermanentClause(intArrayOf(trueLit))
@@ -776,6 +780,9 @@ class SmtTermSession(
         queryWorkLimit = workLimit
         queryWorkUsed = 0L
         try {
+            if (!flushPendingBoolCcNodes()) {
+                return SmtTermCheckResult.Unknown(indeterminateReason(nodeBudget, workLimit))
+            }
             val activeLits = IntArrayList()
             val namedLitToName = HashMap<Int, String>()
             val assumptionLitToIndex = MutableIntIntMap()
@@ -819,8 +826,12 @@ class SmtTermSession(
             )
             return when (result) {
                 is AssumptionSearchResult.Satisfied -> {
-                    val model = capturedModel ?: error("model observer did not capture satisfying leaf")
-                    SmtTermCheckResult.Satisfiable(model)
+                    if (pendingBoolCcNodes.size > 0) {
+                        SmtTermCheckResult.Unknown(indeterminateReason(nodeBudget, workLimit))
+                    } else {
+                        val model = capturedModel ?: error("model observer did not capture satisfying leaf")
+                        SmtTermCheckResult.Satisfiable(model)
+                    }
                 }
 
                 is AssumptionSearchResult.Unsatisfiable -> {
@@ -852,13 +863,7 @@ class SmtTermSession(
                 }
 
                 AssumptionSearchResult.Indeterminate -> {
-                    val reason = when {
-                        nodeBudget?.exhausted() == true || search.decisionBudgetExhausted() -> "node limit"
-                        cancellation() || queryStop() -> "interrupted"
-                        workLimit > 0L && queryWorkUsed >= workLimit -> "resource limit"
-                        else -> "incomplete"
-                    }
-                    SmtTermCheckResult.Unknown(reason)
+                    SmtTermCheckResult.Unknown(indeterminateReason(nodeBudget, workLimit))
                 }
             }
         } finally {
@@ -866,6 +871,37 @@ class SmtTermSession(
             queryWorkLimit = 0L
             queryWorkUsed = 0L
         }
+    }
+
+    private fun indeterminateReason(nodeBudget: NodeBudget?, workLimit: Long): String = when {
+        nodeBudget?.exhausted() == true || search.decisionBudgetExhausted() -> "node limit"
+        cancellation() || queryStop() -> "interrupted"
+        workLimit > 0L && queryWorkUsed >= workLimit -> "resource limit"
+        else -> "incomplete"
+    }
+
+    private fun flushPendingBoolCcNodes(): Boolean {
+        var i = 0
+        while (i < pendingBoolCcNodes.size) {
+            val ccNode = pendingBoolCcNodes[i]
+            if (boolDomain.boolLitOf(ccNode) < 0) {
+                val variable = search.allocateBoolean()
+                if (variable == null) {
+                    val remaining = pendingBoolCcNodes.size - i
+                    for (j in 0 until remaining) {
+                        pendingBoolCcNodes[j] = pendingBoolCcNodes[i + j]
+                    }
+                    pendingBoolCcNodes.truncateTo(remaining)
+                    return false
+                }
+                val lit = variable shl 1
+                syncAllocatedBools(lit)
+                linkBoolCcNode(ccNode, lit)
+            }
+            i++
+        }
+        pendingBoolCcNodes.clear()
+        return true
     }
 
     override fun close() {
@@ -1104,7 +1140,11 @@ class SmtTermSession(
             realSortId -> sharerRealVarOrAllocate(ccNode)
             boolSortId -> {
                 if (boolDomain.boolLitOf(ccNode) < 0) {
-                    val variable = search.allocateBoolean() ?: return
+                    val variable = search.allocateBoolean()
+                    if (variable == null) {
+                        pendingBoolCcNodes.add(ccNode)
+                        return
+                    }
                     val lit = variable shl 1
                     syncAllocatedBools(lit)
                     linkBoolCcNode(ccNode, lit)
@@ -1317,8 +1357,9 @@ class SmtTermSession(
         }
         if (dtReps.isEmpty()) return emptyMap()
 
-        // Compute minimal well-founded base values for every declared datatype sort.
+        // Compute minimal well-founded base values and their tree depths for every declared datatype sort.
         val baseValues = HashMap<Int, SmtTermValue.Datatype>(datatypeDeclarations.size * 2)
+        val baseDepths = MutableIntIntMap()
         fun defaultFieldValue(sort: SmtTermSort): SmtTermValue? = when (sort) {
             SmtTermSort.Bool -> SmtTermValue.Bool(false)
             SmtTermSort.Int -> SmtTermValue.Int(BIG_ZERO)
@@ -1327,6 +1368,11 @@ class SmtTermSession(
             is SmtTermSort.Array -> SmtTermValue.Array(sort, -1)
             is SmtTermSort.Datatype -> sortIds[sort]?.let { baseValues[it] }
         }
+        fun defaultFieldDepth(sort: SmtTermSort): Int = when (sort) {
+            is SmtTermSort.Datatype -> sortIds[sort]?.let { baseDepths.getOrDefault(it, 0) } ?: 0
+            else -> -1
+        }
+        var maxBaseDepth = 0
         var baseProgress = true
         while (baseProgress) {
             baseProgress = false
@@ -1335,6 +1381,7 @@ class SmtTermSession(
                 for (ctor in decl.constructors) {
                     val args = ArrayList<SmtTermValue>(ctor.fields.size)
                     var ok = true
+                    var depth = 0
                     for (field in ctor.fields) {
                         val v = defaultFieldValue(field.sort)
                         if (v == null) {
@@ -1342,9 +1389,13 @@ class SmtTermSession(
                             break
                         }
                         args.add(v)
+                        val fd = defaultFieldDepth(field.sort)
+                        if (fd + 1 > depth) depth = fd + 1
                     }
                     if (ok) {
                         baseValues[sortId] = SmtTermValue.Datatype(decl.sort, ctor.name, args)
+                        baseDepths.put(sortId, depth)
+                        if (depth > maxBaseDepth) maxBaseDepth = depth
                         baseProgress = true
                         break
                     }
@@ -1405,10 +1456,11 @@ class SmtTermSession(
             if (h > maxHeight) maxHeight = h
         }
 
-        // Assign distinct values to constructor-free infinite E-classes using disjoint depth strides.
+        // Assign distinct values to constructor-free infinite E-classes using disjoint depth bands.
         val repValues = HashMap<Int, SmtTermValue.Datatype>(dtReps.size * 2)
         val cycleCache = HashMap<Int, List<RecursiveCycleStep>?>()
         var freshIndex = 0
+        var nextMinDepth = maxBaseDepth + maxHeight + 1
         for (i in 0 until postOrder.size) {
             val rep = postOrder[i]
             if (dtSnap.constructorForRep(rep) != null) continue
@@ -1419,19 +1471,27 @@ class SmtTermSession(
             val value = if (datatypes.isRecursiveSort(sortId)) {
                 val cycle = cycleCache.getOrPut(sortId) { findRecursiveCycle(sortId) }
                 if (cycle != null) {
-                    val roundsPerStep = (maxHeight + cycle.size) / cycle.size
-                    val rounds = (k + 1) * roundsPerStep
                     var cur = base
-                    repeat(rounds) {
+                    var curDepth = baseDepths.getOrDefault(sortId, 0)
+                    while (curDepth < nextMinDepth) {
                         for (step in cycle.asReversed()) {
                             val stepDecl = datatypeDeclarations.getValue(step.sortId)
                             val ctor = stepDecl.constructors[step.ctorIndex]
+                            var nextDepth = curDepth + 1
                             val args = List(ctor.fields.size) { f ->
-                                if (f == step.fieldIndex) cur else defaultFieldValue(ctor.fields[f].sort)!!
+                                if (f == step.fieldIndex) {
+                                    cur
+                                } else {
+                                    val fd = defaultFieldDepth(ctor.fields[f].sort)
+                                    if (fd + 1 > nextDepth) nextDepth = fd + 1
+                                    defaultFieldValue(ctor.fields[f].sort)!!
+                                }
                             }
                             cur = SmtTermValue.Datatype(stepDecl.sort, ctor.name, args)
+                            curDepth = nextDepth
                         }
                     }
+                    nextMinDepth = curDepth + maxHeight + 1
                     cur
                 } else {
                     base

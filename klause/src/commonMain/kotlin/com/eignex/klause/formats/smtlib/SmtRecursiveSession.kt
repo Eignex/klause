@@ -552,7 +552,7 @@ private fun substituteRecTerm(
     sourceScope.termSort(root, localSorts, exprSorts)
     val work = ArrayDeque<RecursiveSubstitutionFrame>()
     val values = ArrayDeque<SExpr>()
-    val symbols = HashSet<String>()
+    val symbols = HashSet<String>(constructors)
     val pending = ArrayDeque<SExpr>()
     pending += root
     pending.addAll(replacements.values)
