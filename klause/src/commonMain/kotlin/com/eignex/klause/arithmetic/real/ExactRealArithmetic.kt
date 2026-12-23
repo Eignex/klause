@@ -1,6 +1,7 @@
 package com.eignex.klause.arithmetic.real
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
+import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
 import com.eignex.klause.arithmetic.transcendental.RationalEnclosure
 import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
 import com.eignex.klause.arithmetic.transcendental.TranscendentalResourceLimit
@@ -8,7 +9,6 @@ import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExactRealExpression
 import com.eignex.klause.util.ExactRealFunction
 import com.eignex.klause.util.ExactRealValue
-import com.eignex.klause.util.children
 import com.eignex.klause.util.evaluate
 import com.eignex.klause.util.inverseCircularZeroArgument
 import com.eignex.util.numbers.BIG_ONE
@@ -25,9 +25,36 @@ internal class RealDomainInvalid : RuntimeException()
 internal class ExactRealArithmetic(
     val transcendental: TranscendentalArithmetic,
     val algebraic: AlgebraicArithmetic,
-    private val maximumComparisonTerms: Int = 32,
+    private val maximumComparisonTerms: Int? = null,
     private val compactExponentialSquaring: Boolean = false,
 ) {
+    private var scopedMaximumTerms: Int? = null
+    private var scopedOnTruncated: (() -> Unit)? = null
+
+    init {
+        require(maximumComparisonTerms == null || maximumComparisonTerms > 0)
+    }
+
+    val hasComparisonLimit: Boolean get() = (scopedMaximumTerms ?: maximumComparisonTerms) != null
+
+    fun <T> withComparisonLimit(
+        maximumTerms: Int,
+        onTruncated: () -> Unit,
+        body: () -> T,
+    ): T {
+        require(maximumTerms > 0)
+        val previousLimit = scopedMaximumTerms
+        val previousOnTruncated = scopedOnTruncated
+        scopedMaximumTerms = maximumTerms
+        scopedOnTruncated = onTruncated
+        return try {
+            body()
+        } finally {
+            scopedMaximumTerms = previousLimit
+            scopedOnTruncated = previousOnTruncated
+        }
+    }
+
     fun rational(value: BigFraction): ExactRealValue = scalar(algebraic.rational(value))
     fun scalar(value: AlgebraicReal): ExactRealValue = ExactRealValue(ExactRealExpression.Algebraic(value))
     fun pi(): ExactRealValue = ExactRealValue(ExactRealExpression.Pi)
@@ -154,34 +181,48 @@ internal class ExactRealArithmetic(
                 else operands.add(node)
             }
         }
-        var index = 0
-        while (index < operands.size) {
+        val combined = ArrayList<Pair<AlgebraicReal, ExactRealExpression>>()
+        for (operand in operands) {
             transcendental.step()
-            val first = signed(operands[index])
-            val opposite = (index + 1 until operands.size).firstOrNull { other ->
-                val second = signed(operands[other])
-                first.first + second.first == BigFraction.ZERO && same(first.second, second.second)
+            val (coefficient, base) = signed(operand)
+            val existing = combined.indexOfFirst { same(it.second, base) }
+            if (existing >= 0) {
+                val sum = algebraic.add(combined[existing].first, coefficient)
+                if (algebraic.sign(sum) == 0) combined.removeAt(existing)
+                else combined[existing] = sum to base
+            } else {
+                combined.add(coefficient to base)
             }
-            if (opposite != null) {
-                operands.removeAt(opposite)
-                operands.removeAt(index)
-            } else index++
         }
-        index = 0
-        while (index < operands.size) {
-            val first = trigSquare(operands[index])
-            val mate = if (first == null) null else (index + 1 until operands.size).firstOrNull { other ->
-                val second = trigSquare(operands[other])
-                second != null && first.function != second.function && same(first.argument, second.argument)
+        var index = 0
+        while (index < combined.size) {
+            transcendental.step()
+            val (coefficient, base) = combined[index]
+            val first = trigSquare(base)
+            val mate = if (first == null) null else (index + 1 until combined.size).firstOrNull { other ->
+                val (otherCoefficient, otherBase) = combined[other]
+                val second = trigSquare(otherBase)
+                second != null && first.function != second.function && same(first.argument, second.argument) &&
+                    algebraic.compare(coefficient, otherCoefficient) == 0
             }
             if (mate != null) {
-                operands.removeAt(mate)
-                operands.removeAt(index)
-                constant = algebraic.add(constant, algebraic.rational(BigFraction.ONE))
+                combined.removeAt(mate)
+                combined.removeAt(index)
+                constant = algebraic.add(constant, coefficient)
             } else index++
         }
-        if (algebraic.sign(constant) != 0 || operands.isEmpty()) operands.add(ExactRealExpression.Algebraic(constant))
-        return ExactRealValue(if (operands.size == 1) operands.single() else ExactRealExpression.Sum(operands))
+        val result = ArrayList<ExactRealExpression>(combined.size + 1)
+        val one = algebraic.rational(BigFraction.ONE)
+        for ((coefficient, base) in combined) {
+            transcendental.step()
+            if (algebraic.compare(coefficient, one) == 0) {
+                result.add(base)
+            } else {
+                result.add(multiply(listOf(scalar(coefficient), ExactRealValue(base))).expression)
+            }
+        }
+        if (algebraic.sign(constant) != 0 || result.isEmpty()) result.add(ExactRealExpression.Algebraic(constant))
+        return ExactRealValue(if (result.size == 1) result.single() else ExactRealExpression.Sum(result))
     }
 
     fun multiply(values: List<ExactRealValue>): ExactRealValue {
@@ -211,7 +252,22 @@ internal class ExactRealArithmetic(
         return ExactRealValue(ExactRealExpression.Power(value.expression, exponent))
     }
 
-    fun negate(value: ExactRealValue): ExactRealValue = multiply(listOf(rational(BigFraction.MINUS_ONE), value))
+    fun negate(value: ExactRealValue): ExactRealValue {
+        if (value.expression !is ExactRealExpression.Sum) {
+            return multiply(listOf(rational(BigFraction.MINUS_ONE), value))
+        }
+        val terms = ArrayList<ExactRealValue>()
+        val pending = ArrayDeque<ExactRealExpression>()
+        pending.addLast(value.expression)
+        while (pending.isNotEmpty()) {
+            transcendental.step()
+            when (val node = pending.removeLast()) {
+                is ExactRealExpression.Sum -> node.operands.asReversed().forEach(pending::addLast)
+                else -> terms.add(multiply(listOf(rational(BigFraction.MINUS_ONE), ExactRealValue(node))))
+            }
+        }
+        return add(terms)
+    }
 
     fun logisticArgument(value: BigFraction): ExactRealValue? {
         if (value.signum() <= 0 || value >= BigFraction.ONE) return null
@@ -220,8 +276,11 @@ internal class ExactRealArithmetic(
     }
 
     @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "ReturnCount")
-    fun compare(left: ExactRealValue, right: ExactRealValue, maximumTerms: Int = maximumComparisonTerms): Int? {
+    fun compare(left: ExactRealValue, right: ExactRealValue, maximumTerms: Int? = null): Int? {
+        require(maximumTerms == null || maximumTerms > 0)
         transcendental.step()
+        val limit = maximumTerms ?: scopedMaximumTerms ?: maximumComparisonTerms
+        val onTruncated = if (maximumTerms == null && scopedMaximumTerms != null) scopedOnTruncated else null
         var currentLeft = if (left.certified) left else certify(left)
         var currentRight = if (right.certified) right else certify(right)
         while (true) {
@@ -249,6 +308,21 @@ internal class ExactRealArithmetic(
             }
             val rightRational = currentRight.rational
             if (first != null && rightRational != null) {
+                if (first.function == ExactRealFunction.EXP) {
+                    if (rightRational.signum() <= 0) return 1
+                    if (rightRational == BigFraction.ONE) {
+                        transcendental.step()
+                        currentLeft = ExactRealValue(first.argument)
+                        currentRight = rational(BigFraction.ZERO)
+                        continue
+                    }
+                }
+                if (first.function == ExactRealFunction.LOG && rightRational.isZero) {
+                    transcendental.step()
+                    currentLeft = ExactRealValue(first.argument)
+                    currentRight = rational(BigFraction.ONE)
+                    continue
+                }
                 if (rightRational.isZero) {
                     val zeroArg = first.function.inverseCircularZeroArgument
                     if (zeroArg != null) {
@@ -274,6 +348,21 @@ internal class ExactRealArithmetic(
             }
             val leftRational = currentLeft.rational
             if (second != null && leftRational != null) {
+                if (second.function == ExactRealFunction.EXP) {
+                    if (leftRational.signum() <= 0) return -1
+                    if (leftRational == BigFraction.ONE) {
+                        transcendental.step()
+                        currentLeft = rational(BigFraction.ZERO)
+                        currentRight = ExactRealValue(second.argument)
+                        continue
+                    }
+                }
+                if (second.function == ExactRealFunction.LOG && leftRational.isZero) {
+                    transcendental.step()
+                    currentLeft = rational(BigFraction.ONE)
+                    currentRight = ExactRealValue(second.argument)
+                    continue
+                }
                 if (leftRational.isZero) {
                     val zeroArg = second.function.inverseCircularZeroArgument
                     if (zeroArg != null) {
@@ -302,32 +391,32 @@ internal class ExactRealArithmetic(
         if (currentLeft.algebraic != null && currentRight.algebraic != null) {
             return algebraic.compare(requireNotNull(currentLeft.algebraic), requireNotNull(currentRight.algebraic))
         }
-        val first = currentLeft.expression as? ExactRealExpression.Function
-        val second = currentRight.expression as? ExactRealExpression.Function
-        if (first?.function == ExactRealFunction.EXP && currentRight.rational?.signum()?.let { it <= 0 } == true) {
-            return 1
-        }
-        if (second?.function == ExactRealFunction.EXP && currentLeft.rational?.signum()?.let { it <= 0 } == true) {
-            return -1
-        }
         val difference = add(listOf(currentLeft, negate(currentRight)))
         difference.algebraic?.let { return algebraic.sign(it) }
-        var terms = 4
-        while (terms <= maximumTerms) {
+        var terms = if (limit != null) minOf(4, limit) else 4
+        while (true) {
+            transcendental.step()
             val interval = try {
                 enclose(difference, terms)
             } catch (_: RealCertificationUnavailable) {
                 null
+            } catch (_: TranscendentalResourceLimit) {
+                return null
+            } catch (_: PolynomialResourceLimit) {
+                return null
             }
             if (interval != null) {
                 if (interval.lower.signum() > 0) return 1
                 if (interval.upper.signum() < 0) return -1
                 if (interval.isPoint && interval.lower.isZero) return 0
             }
-            if (terms > maximumTerms / 2) break
-            terms *= 2
+            if (limit != null && terms >= limit) {
+                onTruncated?.invoke()
+                return null
+            }
+            if (terms > MAX_ENCLOSURE_TERMS / 2) return null
+            terms = if (limit != null) minOf(terms * 2, limit) else terms * 2
         }
-        return null
     }
 
     fun enclose(value: ExactRealValue, terms: Int): RationalEnclosure {
@@ -336,14 +425,22 @@ internal class ExactRealArithmetic(
             when (node) {
                 is ExactRealExpression.Algebraic -> {
                     var refined = node.value
-                    repeat(terms) { if (refined.rational == null) refined = algebraic.refine(refined) }
+                    var step = 0
+                    while (step++ < terms && refined.rational == null) {
+                        transcendental.step()
+                        refined = algebraic.refine(refined)
+                    }
                     RationalEnclosure(refined.lowerBound, refined.upperBound)
                 }
                 is ExactRealExpression.Root -> {
                     val roots = algebraic.roots(node.definingPolynomial)
                     if (node.rootIndex > roots.size) throw RealDomainInvalid()
                     var refined = roots[node.rootIndex - 1]
-                    repeat(terms) { if (refined.rational == null) refined = algebraic.refine(refined) }
+                    var step = 0
+                    while (step++ < terms && refined.rational == null) {
+                        transcendental.step()
+                        refined = algebraic.refine(refined)
+                    }
                     RationalEnclosure(refined.lowerBound, refined.upperBound)
                 }
                 ExactRealExpression.Pi -> transcendental.pi(terms)
@@ -405,50 +502,150 @@ internal class ExactRealArithmetic(
             if (upper <= BigFraction.ONE) upper else BigFraction.ONE)
     }
 
+    @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "ReturnCount")
     private fun same(left: ExactRealExpression, right: ExactRealExpression): Boolean {
-        val pending = ArrayDeque<Pair<ExactRealExpression, ExactRealExpression>>()
-        pending.addLast(left to right)
-        while (pending.isNotEmpty()) {
-            transcendental.step()
-            val (first, second) = pending.removeLast()
-            if (first === second) continue
-            when (first) {
-                is ExactRealExpression.Algebraic -> {
-                    if (second !is ExactRealExpression.Algebraic || algebraic.compare(first.value, second.value) != 0) {
-                        return false
-                    }
+        val groups = ArrayDeque<UnorderedMatch>()
+        var first = left
+        var second = right
+        fun nextAfterMatch(): Boolean {
+            while (groups.isNotEmpty()) {
+                val group = groups.last()
+                if (group.advance()) {
+                    val candidate = group.nextCandidate()
+                    first = group.first[group.firstIndex]
+                    second = group.second[candidate]
+                    return true
                 }
-                is ExactRealExpression.Root -> {
-                    if (second !is ExactRealExpression.Root || first.rootIndex != second.rootIndex ||
-                        first.definingPolynomial != second.definingPolynomial
-                    ) {
-                        return false
-                    }
-                }
-                ExactRealExpression.Pi -> if (second !== ExactRealExpression.Pi) return false
-                is ExactRealExpression.Function -> {
-                    if (second !is ExactRealExpression.Function || first.function != second.function) return false
-                }
-                is ExactRealExpression.Sum -> if (second !is ExactRealExpression.Sum) return false
-                is ExactRealExpression.Product -> if (second !is ExactRealExpression.Product) return false
-                is ExactRealExpression.Power -> {
-                    if (second !is ExactRealExpression.Power || first.exponent != second.exponent) return false
-                }
+                groups.removeLast()
             }
-            val firstChildren = first.children()
-            val secondChildren = second.children()
-            if (firstChildren.size != secondChildren.size) return false
-            firstChildren.indices.forEach { pending.addLast(firstChildren[it] to secondChildren[it]) }
+            return false
         }
-        return true
+        fun nextAfterMismatch(): Boolean {
+            while (groups.isNotEmpty()) {
+                val group = groups.last()
+                val candidate = group.nextCandidate()
+                if (candidate >= 0) {
+                    first = group.first[group.firstIndex]
+                    second = group.second[candidate]
+                    return true
+                }
+                groups.removeLast()
+            }
+            return false
+        }
+        fun beginGroup(leftOperands: List<ExactRealExpression>, rightOperands: List<ExactRealExpression>): Boolean {
+            if (leftOperands.isEmpty()) return false
+            val group = UnorderedMatch(leftOperands, rightOperands)
+            val candidate = group.nextCandidate()
+            groups.addLast(group)
+            first = group.first[0]
+            second = group.second[candidate]
+            return true
+        }
+        while (true) {
+            transcendental.step()
+            val currentFirst = first
+            val currentSecond = second
+            if (currentFirst === currentSecond) {
+                if (!nextAfterMatch()) return true
+                continue
+            }
+            var descend = false
+            val matched = when (currentFirst) {
+                is ExactRealExpression.Algebraic ->
+                    currentSecond is ExactRealExpression.Algebraic &&
+                        algebraic.compare(currentFirst.value, currentSecond.value) == 0
+                is ExactRealExpression.Root ->
+                    currentSecond is ExactRealExpression.Root && currentFirst.rootIndex == currentSecond.rootIndex &&
+                        currentFirst.definingPolynomial == currentSecond.definingPolynomial
+                ExactRealExpression.Pi -> currentSecond === ExactRealExpression.Pi
+                is ExactRealExpression.Function ->
+                    if (currentSecond is ExactRealExpression.Function &&
+                        currentFirst.function == currentSecond.function
+                    ) {
+                        first = currentFirst.argument
+                        second = currentSecond.argument
+                        descend = true
+                        true
+                    } else false
+                is ExactRealExpression.Power ->
+                    if (currentSecond is ExactRealExpression.Power && currentFirst.exponent == currentSecond.exponent) {
+                        first = currentFirst.base
+                        second = currentSecond.base
+                        descend = true
+                        true
+                    } else false
+                is ExactRealExpression.Sum ->
+                    if (currentSecond is ExactRealExpression.Sum &&
+                        currentFirst.operands.size == currentSecond.operands.size
+                    ) {
+                        descend = beginGroup(currentFirst.operands, currentSecond.operands)
+                        true
+                    } else false
+                is ExactRealExpression.Product ->
+                    if (currentSecond is ExactRealExpression.Product &&
+                        currentFirst.operands.size == currentSecond.operands.size
+                    ) {
+                        descend = beginGroup(currentFirst.operands, currentSecond.operands)
+                        true
+                    } else false
+            }
+            if (descend) continue
+            if (matched) {
+                if (!nextAfterMatch()) return true
+            } else if (!nextAfterMismatch()) {
+                return false
+            }
+        }
     }
 
-    private fun signed(node: ExactRealExpression): Pair<BigFraction, ExactRealExpression> {
-        if (node is ExactRealExpression.Product && node.operands.size == 2) {
-            val coefficient = (node.operands[0] as? ExactRealExpression.Algebraic)?.value?.rational
-            if (coefficient != null) return coefficient to node.operands[1]
+    private class UnorderedMatch(
+        val first: List<ExactRealExpression>,
+        val second: List<ExactRealExpression>,
+    ) {
+        private val used = BooleanArray(second.size)
+        var firstIndex = 0
+            private set
+        private var activeCandidate = -1
+        private var triedPositional = false
+        private var nextScan = 0
+
+        fun nextCandidate(): Int {
+            if (!triedPositional && !used[firstIndex]) {
+                triedPositional = true
+                activeCandidate = firstIndex
+                return firstIndex
+            }
+            while (nextScan < second.size) {
+                val candidate = nextScan++
+                if (!used[candidate] && !(triedPositional && candidate == firstIndex)) {
+                    activeCandidate = candidate
+                    return candidate
+                }
+            }
+            return -1
         }
-        return BigFraction.ONE to node
+
+        fun advance(): Boolean {
+            used[activeCandidate] = true
+            firstIndex++
+            activeCandidate = -1
+            triedPositional = false
+            nextScan = 0
+            return firstIndex < first.size
+        }
+    }
+
+    private fun signed(node: ExactRealExpression): Pair<AlgebraicReal, ExactRealExpression> {
+        if (node is ExactRealExpression.Product && node.operands.size >= 2) {
+            val coefficient = (node.operands[0] as? ExactRealExpression.Algebraic)?.value
+            if (coefficient != null) {
+                val base = if (node.operands.size == 2) node.operands[1]
+                else ExactRealExpression.Product(node.operands.drop(1))
+                return coefficient to base
+            }
+        }
+        return algebraic.rational(BigFraction.ONE) to node
     }
 
     private fun trigSquare(node: ExactRealExpression): ExactRealExpression.Function? {
@@ -473,5 +670,9 @@ internal class ExactRealArithmetic(
             node.operands[1] === ExactRealExpression.Pi
         ) return (node.operands[0] as? ExactRealExpression.Algebraic)?.value?.rational
         return null
+    }
+
+    companion object {
+        const val MAX_ENCLOSURE_TERMS = (Int.MAX_VALUE - 1) / 2
     }
 }

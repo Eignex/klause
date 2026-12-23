@@ -56,6 +56,32 @@ internal class TranscendentalSourceCheck(
         }
 
     fun check(formula: TranscendentalFormula): SourceTruth {
+        if (arithmetic.hasComparisonLimit) return checkPass(formula)
+        var passTerms = INITIAL_COMPARISON_TERMS
+        while (true) {
+            var truncated = false
+            val verdict = arithmetic.withComparisonLimit(passTerms, { truncated = true }) {
+                checkPass(formula)
+            }
+            if ((verdict != SourceTruth.UNKNOWN && verdict != SourceTruth.DOMAIN_UNKNOWN) ||
+                !truncated || passTerms > ExactRealArithmetic.MAX_ENCLOSURE_TERMS / 2
+            ) {
+                return verdict
+            }
+            clearUndecided()
+            passTerms *= 2
+        }
+    }
+
+    private fun clearUndecided() {
+        val iterator = formulas.entries.iterator()
+        while (iterator.hasNext()) {
+            val truth = iterator.next().value
+            if (truth == SourceTruth.UNKNOWN || truth == SourceTruth.DOMAIN_UNKNOWN) iterator.remove()
+        }
+    }
+
+    private fun checkPass(formula: TranscendentalFormula): SourceTruth {
         val pending = ArrayDeque<Pair<TranscendentalFormula, Boolean>>()
         pending.addLast(formula to false)
         while (pending.isNotEmpty()) {
