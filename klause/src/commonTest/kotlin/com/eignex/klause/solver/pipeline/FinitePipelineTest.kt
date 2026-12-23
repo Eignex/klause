@@ -75,27 +75,28 @@ class FinitePipelineTest {
 
     @Test
     fun `covering preparation should reach every source solution once under every requested reduction`() {
-        val source = Problem(2, 4, Array(4) { IntDomain(0, 2) }, arrayOf(
+        val source = Problem(2, 3, Array(3) { IntDomain(0, 2) }, arrayOf(
             Linear(longArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 2L),
-            Linear(longArrayOf(1, 1), intArrayOf(2, 3), LinearOp.LE, 3L),
-            Linear.implied(Lit.make(0, true), longArrayOf(1), intArrayOf(1), LinearOp.LE, 1L),
-            Linear.implied(Lit.make(1, true), longArrayOf(1), intArrayOf(2), LinearOp.GE, 1L),
+            Linear.implied(Lit.make(0, true), longArrayOf(1), intArrayOf(1), LinearOp.LE, 0L),
+            Linear.implied(Lit.make(1, true), longArrayOf(1), intArrayOf(2), LinearOp.GE, 2L),
             Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
         ))
-        fun solutions(problem: BakedProblem, lift: (Sample) -> Sample) =
-            BacktrackSolver(problem).enumerate(BacktrackParams(randomSeed = 0L))
-                .map { lift(it).let { point -> point.ints.toList() to point.bools.toList() } }.toList()
 
         val prepared = FinitePipeline.prepare(FinitePipelineRequest(
             source, FiniteEngine.BACKTRACK, presolveConfig = PresolveConfig(
                 PresolveEmphasis.DEFAULT, PresolvePass.entries.associateWith { true },
             ), explicitPresolveConfig = true, solutionCoverage = true,
         ))
+        val reached = BacktrackSolver(prepared.executableProblem()).enumerate(BacktrackParams(randomSeed = 0L))
+            .map(prepared.reconstruct)
+            .map { sample -> sample.ints.joinToString("") + sample.bools.joinToString("") { if (it) "T" else "F" } }
+            .toList()
 
-        val reached = solutions(prepared.executableProblem(), prepared.reconstruct)
         assertTrue(prepared.problem.numFactors < source.numFactors)
-        assertEquals(solutions(source.bake()) { it }.toSet(), reached.toSet())
-        assertEquals(reached.distinct().size, reached.size)
+        assertEquals(
+            listOf("022FT", "112FT", "200TF", "201TF", "202FT", "202TF", "202TT"),
+            reached.sorted(),
+        )
     }
 
     @Test

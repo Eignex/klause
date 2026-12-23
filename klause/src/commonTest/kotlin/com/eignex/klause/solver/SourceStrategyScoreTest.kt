@@ -1,6 +1,5 @@
 package com.eignex.klause.solver
 
-import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.factor.arithmetic.Linear
@@ -10,7 +9,6 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.LocalSearchSolver
-import com.eignex.klause.propagation.bake
 import com.eignex.klause.schema.VariableSchema
 import com.eignex.klause.schema.eq
 import com.eignex.klause.solver.objective.ExactObjective
@@ -83,15 +81,17 @@ class SourceStrategyScoreTest {
 
     @Test
     fun `complete search should score each source solution once`() {
-        val seen = ArrayList<List<Any>>()
+        val pair = Problem(0, 2, Array(2) { IntDomain(0, 2) }, arrayOf(
+            Linear(longArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 2L),
+        ))
+        val seen = ArrayList<List<Long>>()
 
-        BacktrackSolver.source(source).optimize(Objective { sample ->
-            seen += sample.ints.toList() + sample.bools.toList()
+        BacktrackSolver.source(pair).optimize(Objective { sample ->
+            seen += sample.ints.toList()
             0.0
         }, FiniteEngine.FIXED)
 
-        assertEquals(sourceSolutions(source).toSet(), seen.toSet())
-        assertEquals(seen.distinct().size, seen.size)
+        assertEquals(listOf(listOf(0L, 2L), listOf(1L, 1L), listOf(2L, 0L)), seen.sortedBy { it.first() })
     }
 
     @Test
@@ -158,9 +158,6 @@ class SourceStrategyScoreTest {
         assertEquals(TerminationReason.Cancelled, best.reason)
         assertEquals(target.evaluate(best.sample), best.objective)
     }
-
-    private fun sourceSolutions(problem: Problem): List<List<Any>> = BacktrackSolver(problem.bake())
-        .enumerate(BacktrackParams(randomSeed = 0L)).map { it.ints.toList() + it.bools.toList() }.toList()
 
     @Test
     fun `a schema score should decode the samples it is given`() {
