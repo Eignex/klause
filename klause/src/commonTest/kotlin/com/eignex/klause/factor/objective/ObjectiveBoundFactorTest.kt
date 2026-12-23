@@ -12,6 +12,7 @@ import com.eignex.klause.ir.PropagationCapability
 import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
+import com.eignex.klause.localsearch.assignAndRecompute
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.BuiltInPropagationProjectionProvider
 import com.eignex.klause.propagation.PropagationProjection
@@ -137,16 +138,12 @@ class ObjectiveBoundFactorTest {
             objectiveBoundOverlay(problem.bake(), objective),
         )
         val state = LocalSearchState(overlay, Random(0))
-        state.assignment.setInt(0, 4)
-        state.assignment.setInt(1, 0)
-        state.recompute()
+        state.assignAndRecompute(4, 0)
         bound.tightenBelow(10.0)
         val boundFactorId = overlay.numFactors - 1
 
         for (move in listOf(Move.IntSet(0, 1), Move.IntSet(1, 4), Move.IntSet(0, 0))) {
-            state.assignment.setInt(0, 4)
-            state.assignment.setInt(1, 0)
-            state.recompute()
+            state.assignAndRecompute(4, 0)
             assertTrue(state.violated.contains(boundFactorId), "$move")
             val predicted = state.netDelta(move)
             val before = state.cost

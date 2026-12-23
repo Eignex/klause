@@ -7,6 +7,7 @@ import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.DivModDefinition
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchState
+import com.eignex.klause.localsearch.assignAndRecompute
 import com.eignex.klause.solution.Assignment
 import com.eignex.klause.solution.Move
 import com.eignex.util.numbers.bigIntOf
@@ -114,10 +115,7 @@ class DivModInvariantTest {
             IntDomain(0, 8),
         )
         val state = LocalSearchState(LocalSearchModel.open(source), Random(1))
-        for ((variable, value) in listOf(0 to 17L, 1 to 6L, 2 to 3L, 3 to 2L)) {
-            state.assignment.setInt(variable, value)
-        }
-        state.recompute()
+        state.assignAndRecompute(17, 6, 3, 2)
 
         state.factors[0].proposeRepairMoves(state, 0, state.moveSink)
 
@@ -128,10 +126,7 @@ class DivModInvariantTest {
     fun `direct repairs should offer a correlated output update`() {
         val source = intProblem(DivMod(0, bigIntOf(3), 1, 2), IntDomain(-8, 8), IntDomain(-3, 3), IntDomain(-2, 2))
         val state = LocalSearchState(LocalSearchModel.open(source), Random(1))
-        state.assignment.setInt(0, -7)
-        state.assignment.setInt(1, 0)
-        state.assignment.setInt(2, 0)
-        state.recompute()
+        state.assignAndRecompute(-7, 0, 0)
 
         state.factors[0].proposeRepairMoves(state, 0, state.moveSink)
 

@@ -12,6 +12,7 @@ import com.eignex.klause.localsearch.ElementResultDefinition
 import com.eignex.klause.localsearch.InvariantNetwork
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchState
+import com.eignex.klause.localsearch.assignAndRecompute
 import com.eignex.klause.localsearch.equalityDefinition
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Move
@@ -118,13 +119,7 @@ class NValueClauseCompletionTest {
                 state.moveSink.setOwners(IntArray(9) { if (it == 2) 1 else -1 })
                 state.moveSink.proposer = 0
             }
-            for ((v, value) in listOf(
-                0 to 3L, 1 to 2L, 2 to 0L, 3 to 1L, 4 to 4L,
-                5 to 3L, 6 to 5L, 7 to 5L, 8 to 4L,
-            )) {
-                state.assignment.setInt(v, value)
-            }
-            state.recompute()
+            state.assignAndRecompute(3, 2, 0, 1, 4, 3, 5, 5, 4)
             assertEquals(0L, state.cost)
             val coordinator = NValueClauseCompletion(state, state.moveSink, intArrayOf(1, 2, 3), 0)
 

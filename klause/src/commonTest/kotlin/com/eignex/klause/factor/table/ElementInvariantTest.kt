@@ -146,10 +146,7 @@ class ElementInvariantTest {
             val factors = if (protection == "definition") problem.factors else problem.factors.copyOfRange(0, 2)
             state.invariants = assertNotNull(DefinitionalSweep.infer(factors, 5, intArrayOf(2))).network(5, 0)
             if (protection == "owner") state.moveSink.setOwners(intArrayOf(7, -1, -1, -1, -1))
-            for ((variable, value) in longArrayOf(0, 0, 0, 9, 0).withIndex()) {
-                state.assignment.setInt(variable, value)
-            }
-            state.recompute()
+            state.assignAndRecompute(0, 0, 0, 9, 0)
             val before = state.cost
 
             state.factors[1].proposeRepairMoves(state, 1, state.moveSink)

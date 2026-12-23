@@ -73,10 +73,7 @@ class NValueEliminationMovesTest {
                 IntDomain(1, 2), IntDomain(0, 1), blocked, IntDomain(0, 1), IntDomain(1, 1),
             )
             val state = LocalSearchState(LocalSearchModel.open(p), Random(3))
-            for ((variable, value) in listOf(0 to 2L, 1 to 0L, 2 to 0L, 3 to 1L, 4 to 1L)) {
-                state.assignment.setInt(variable, value)
-            }
-            state.recompute()
+            state.assignAndRecompute(2, 0, 0, 1, 1)
 
             state.factors[0].proposeStructuredMoves(state, 0, state.moveSink)
 
@@ -95,10 +92,7 @@ class NValueEliminationMovesTest {
             IntDomain(1, 1),
         )
         val state = LocalSearchState(LocalSearchModel.open(p), Random(3))
-        for ((v, value) in listOf(0 to 3L, 1 to 2L, 2 to 2L, 3 to 0L, 4 to 1L)) {
-            state.assignment.setInt(v, value)
-        }
-        state.recompute()
+        state.assignAndRecompute(3, 2, 2, 0, 1)
 
         state.factors[0].proposeStructuredMoves(state, 0, state.moveSink)
         val move = state.moveSink.list.first { candidate ->
@@ -139,13 +133,7 @@ class NValueEliminationMovesTest {
                 10,
                 0,
             )
-            for ((v, value) in listOf(
-                0 to 3L, 1 to 2L, 2 to 2L, 3 to 0L, 4 to 1L,
-                5 to 0L, 6 to 1L, 7 to 2L, 8 to 2L, 9 to 2L,
-            )) {
-                state.assignment.setInt(v, value)
-            }
-            state.recompute()
+            state.assignAndRecompute(3, 2, 2, 0, 1, 0, 1, 2, 2, 2)
 
             state.factors[0].proposeStructuredMoves(state, 0, state.moveSink)
             val moves = state.moveSink.list.filter { candidate ->
@@ -168,9 +156,7 @@ class NValueEliminationMovesTest {
         for (pins in listOf(mapOf(0 to 2L), mapOf(1 to 0L, 3 to 1L))) {
             val p = intProblem(NValue(0, intArrayOf(1, 2, 3, 4)), *Array(5) { IntDomain(0, 2) })
             val state = LocalSearchState(LocalSearchModel.open(p), Random(3), Assumptions(ints = pins))
-            state.assignment.setInt(0, 2)
-            for (variable in 1..4) state.assignment.setInt(variable, ((variable - 1) / 2).toLong())
-            state.recompute()
+            state.assignAndRecompute(2, 0, 0, 1, 1)
 
             state.factors[0].proposeStructuredMoves(state, 0, state.moveSink)
 
@@ -197,11 +183,7 @@ class NValueEliminationMovesTest {
             ),
         )
         val state = LocalSearchState(LocalSearchModel.open(p), Random(3))
-        state.assignment.setBool(0, false)
-        for ((variable, value) in listOf(0 to 2L, 1 to 0L, 2 to 0L, 3 to 1L)) {
-            state.assignment.setInt(variable, value)
-        }
-        state.recompute()
+        state.assignAndRecompute(2, 0, 0, 1, bools = booleanArrayOf(false))
 
         state.factors[0].proposeStructuredMoves(state, 0, state.moveSink)
         val move = state.moveSink.list.first { it is Move.Compound && Move.IntSet(2, 1) in it.parts }
@@ -284,9 +266,7 @@ class NValueEliminationMovesTest {
     fun `foreign ownership should block the entire class instead of dropping a member`() {
         val p = intProblem(NValue(0, intArrayOf(1, 2, 3, 4)), *Array(5) { IntDomain(0, 2) })
         val state = LocalSearchState(LocalSearchModel.open(p), Random(3))
-        state.assignment.setInt(0, 2)
-        for (variable in 1..4) state.assignment.setInt(variable, ((variable - 1) / 2).toLong())
-        state.recompute()
+        state.assignAndRecompute(2, 0, 0, 1, 1)
         state.moveSink.setOwners(intArrayOf(0, 1, 0, 1, 0))
         state.moveSink.proposer = 0
 
@@ -343,12 +323,7 @@ class NValueEliminationMovesTest {
             ),
         )
         val state = LocalSearchState(LocalSearchModel.open(p), Random(3))
-        for ((variable, value) in listOf(0 to 2L, 1 to 0L, 2 to 1L, 3 to 0L, 4 to 0L)) {
-            state.assignment.setInt(variable, value)
-        }
-        state.assignment.setBool(0, true)
-        state.assignment.setBool(1, true)
-        state.recompute()
+        state.assignAndRecompute(2, 0, 1, 0, 0, bools = booleanArrayOf(true, true))
 
         state.factors[0].proposeStructuredMoves(state, 0, state.moveSink)
         val move = state.moveSink.list.first {
@@ -387,10 +362,7 @@ class NValueEliminationMovesTest {
         )
         val state = LocalSearchState(LocalSearchModel.open(p), Random(3))
         state.seedImplicitFeasible()
-        for ((variable, value) in listOf(0 to 2L, 1 to 0L, 2 to 0L, 3 to 1L, 4 to 1L, 5 to 2L, 6 to 0L, 7 to 0L)) {
-            state.assignment.setInt(variable, value)
-        }
-        state.recompute()
+        state.assignAndRecompute(2, 0, 0, 1, 1, 2, 0, 0)
         state.moveSink.proposer = 0
 
         state.factors[0].proposeStructuredMoves(state, 0, state.moveSink)
@@ -458,10 +430,7 @@ class NValueEliminationMovesTest {
         )
         val state = LocalSearchState(LocalSearchModel.open(p), Random(3))
         state.seedImplicitFeasible()
-        for ((variable, value) in listOf(0 to 3L, 1 to 0L, 2 to 0L, 3 to 1L, 4 to 1L, 5 to 2L, 6 to 2L)) {
-            state.assignment.setInt(variable, value)
-        }
-        state.recompute()
+        state.assignAndRecompute(3, 0, 0, 1, 1, 2, 2)
         state.moveSink.proposer = 0
 
         state.factors[0].proposeStructuredMoves(state, 0, state.moveSink)
@@ -496,10 +465,7 @@ class NValueEliminationMovesTest {
             ),
         )
         val state = LocalSearchState(LocalSearchModel.open(p), Random(3))
-        for ((v, value) in listOf(0 to 2L, 1 to 0L, 2 to 0L, 3 to 1L, 4 to 1L, 5 to 2L)) {
-            state.assignment.setInt(v, value)
-        }
-        state.recompute()
+        state.assignAndRecompute(2, 0, 0, 1, 1, 2)
         assertEquals(1L, state.cost)
 
         val parts = state.buildRepairChain(Move.IntSet(0, 1), 8, MoveSink(state.assumptions))
@@ -533,10 +499,7 @@ class NValueEliminationMovesTest {
             ),
         )
         val state = LocalSearchState(LocalSearchModel.open(p), Random(3))
-        for ((variable, value) in listOf(0 to 2L, 1 to 0L, 2 to 0L, 3 to 1L, 4 to 1L, 5 to 2L, 6 to 2L)) {
-            state.assignment.setInt(variable, value)
-        }
-        state.recompute()
+        state.assignAndRecompute(2, 0, 0, 1, 1, 2, 2)
 
         state.factors[0].proposeStructuredMoves(state, 0, state.moveSink)
         val move = state.moveSink.list.first {
