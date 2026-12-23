@@ -45,10 +45,9 @@ internal fun PropagationState.hasIntegerArithmeticSource(factorId: Int): Boolean
     }
 
 internal fun PropagationState.hasBooleanClauseReason(factorId: Int): Boolean =
-    factorId in 0 until totalFactorCount && when (val factor = factorAt(factorId)) {
-        IndexedPresolveClausePropagator -> factorId < baseFactorCount
-        is ClausePropagator -> (factorId < baseFactorCount || integerRowReuse) &&
-            factor.allLiteralsBool(problem.numBoolVars)
+    factorId in 0 until baseFactorCount && when (val factor = factorAt(factorId)) {
+        IndexedPresolveClausePropagator -> true
+        is ClausePropagator -> factor.allLiteralsBool(problem.numBoolVars)
         else -> false
     }
 
@@ -150,15 +149,6 @@ internal class GuardedIntegerSource(
                 return decline("objective-cutoff-unbound", factorId)
             }
             if (!state.integerRowReuse) return decline("retained-reuse-disabled", factorId)
-            if (forBoundReason) {
-                (state.factorAt(factorId) as? ClausePropagator)?.let { clause ->
-                    return if (clause.allLiteralsBool(state.problem.numBoolVars)) {
-                        discoverClause(clause, clause.literals, factorId)
-                    } else {
-                        decline("non-boolean-clause", factorId)
-                    }
-                }
-            }
             val retained = state.factorAt(factorId) as? LearnedIntegerPropagator
                 ?: return decline("not-arithmetic", factorId)
             if (retained.outsidePublicationSubtree) return decline("retained-subtree-ended", factorId)
@@ -349,10 +339,12 @@ internal class GuardedIntegerSource(
         var negShift = BIG_ZERO
         for (k in 0 until n) {
             budget.spend()
-            val lit = literals[k]
+            // Reversing ascending Boolean ids yields ascending negative row coordinates, avoiding a sort.
+            val src = n - 1 - k
+            val lit = literals[src]
             val boolVar = Lit.variable(lit)
             if (boolVar !in 0 until state.problem.numBoolVars) return decline("non-boolean-pb", factorId)
-            val weight = constants.exactCoeff(k)
+            val weight = constants.exactCoeff(src)
             variables[k] = boolRowVar(boolVar)
             if (Lit.isPositive(lit)) {
                 coefficients[k] = weight
@@ -405,7 +397,7 @@ internal class GuardedIntegerSource(
         var negCount = 0L
         for (k in 0 until n) {
             budget.spend()
-            val lit = literals[k]
+            val lit = literals[n - 1 - k]
             val boolVar = Lit.variable(lit)
             if (boolVar !in 0 until state.problem.numBoolVars) return decline("non-boolean-cardinality", factorId)
             variables[k] = boolRowVar(boolVar)
@@ -429,7 +421,7 @@ internal class GuardedIntegerSource(
         var negCount = 0L
         for (k in 0 until n) {
             budget.spend()
-            val lit = literals[k]
+            val lit = literals[n - 1 - k]
             val boolVar = Lit.variable(lit)
             if (boolVar !in 0 until state.problem.numBoolVars) return decline("non-boolean-clause", factorId)
             variables[k] = boolRowVar(boolVar)

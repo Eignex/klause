@@ -81,9 +81,11 @@ internal class ObjectiveCutoffPropagator(
         budget?.spend(work = total.toLong(), bytes = total.toLong() * 48L)
         val variables = IntArray(total)
         val coeffs = Array(total) { BIG_ZERO }
-        for (k in boolVars.indices) {
-            variables[k] = boolRowVar(boolVars[k])
-            coeffs[k] = bigIntOf(weights[k])
+        val boolCount = boolVars.size
+        for (k in 0 until boolCount) {
+            val src = boolCount - 1 - k
+            variables[k] = boolRowVar(boolVars[src])
+            coeffs[k] = bigIntOf(weights[src])
         }
         for (j in intVars.indices) {
             variables[boolVars.size + j] = intVars[j]
