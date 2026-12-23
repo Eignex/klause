@@ -9391,6 +9391,7 @@ final class com.eignex.klause.formats.smtlib/SmtSessionResult { // com.eignex.kl
 }
 
 final class com.eignex.klause.formats.smtlib/SmtSessionSnapshot { // com.eignex.klause.formats.smtlib/SmtSessionSnapshot|null[0]
+    final fun nodeBudget(com.eignex.klause.backtrack/NodeBudget?): com.eignex.klause.backtrack/NodeBudget? // com.eignex.klause.formats.smtlib/SmtSessionSnapshot.nodeBudget|nodeBudget(com.eignex.klause.backtrack.NodeBudget?){}[0]
     final fun parse(com.eignex.klause.ir/SemanticOverrides = ...): com.eignex.klause.formats.smtlib/SmtLibDocument // com.eignex.klause.formats.smtlib/SmtSessionSnapshot.parse|parse(com.eignex.klause.ir.SemanticOverrides){}[0]
 }
 

@@ -60,7 +60,7 @@ internal object SmtLibMode : CliMode {
             var initialized = false
             try {
                 val snapshotSolver: (SmtSessionSnapshot) -> SmtSessionResult = { snapshot ->
-                    val queryContext = sessionQueryContext(context, session)
+                    val queryContext = sessionQueryContext(context, session, snapshot)
                     val started = nowMillis()
                     val solvable = loadSource(path, queryContext, snapshot, session.reproducibleResourceLimit)
                     queryContext.loadElapsedMs = nowMillis() - started
@@ -195,7 +195,11 @@ internal object SmtLibMode : CliMode {
             }
         }
 
-        private fun sessionQueryContext(base: RunContext, session: SmtLibSession): RunContext {
+        private fun sessionQueryContext(
+            base: RunContext,
+            session: SmtLibSession,
+            snapshot: SmtSessionSnapshot? = null,
+        ): RunContext {
             val seed = session.randomSeed ?: base.options.randomSeed
             val verbose = session.verbosity?.let { it > 0L } ?: base.options.verbose
             val limit = session.reproducibleResourceLimit
@@ -208,8 +212,10 @@ internal object SmtLibMode : CliMode {
                     "reproducible=true",
                 )
             } else {
-                base.options.engineParams
+                // The containing allowance already carries the caller's limit.
+                base.options.engineParams.filterNot { it.substringBefore('=') == "node-limit" }
             }
+            val nodeBudget = if (limit > 0L) null else base.nodeBudget.let { snapshot?.nodeBudget(it) ?: it }
             val queryOptions = base.options.copy(
                 randomSeed = seed,
                 verbose = verbose,
@@ -226,7 +232,7 @@ internal object SmtLibMode : CliMode {
                 diagnostic = base.diagnostic,
                 commentPrefix = base.commentPrefix,
                 debugEnabledByEnv = base.debugStats != null,
-                nodeBudgetOverride = if (limit > 0L) null else base.nodeBudget,
+                nodeBudgetOverride = nodeBudget,
             )
         }
     }

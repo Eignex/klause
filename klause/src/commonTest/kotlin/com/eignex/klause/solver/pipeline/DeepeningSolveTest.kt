@@ -3,6 +3,7 @@ package com.eignex.klause.solver.pipeline
 import com.eignex.klause.solver.ResumableSolve
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.SolveResult
+import com.eignex.klause.solver.result.RunStats
 import com.eignex.klause.solver.result.SearchStats
 import com.eignex.klause.solver.result.SolveStats
 import com.eignex.klause.solver.result.TerminationReason
@@ -23,6 +24,16 @@ class DeepeningSolveTest {
         val result = deepening(deepen = { true }) { Pass(passes.removeFirst()) }.finish()
 
         assertEquals(6.0, assertIs<SolveResult.Unsat>(result).stats.search.nodes.sum)
+    }
+
+    @Test
+    fun `the reported time should cover every pass`() {
+        val timed = undecided.copy(stats = SolveStats(run = RunStats(wallMs = 5)))
+        val passes = ArrayDeque(listOf(timed, timed, SolveResult.Unsat(stats = timed.stats)))
+
+        val result = deepening(deepen = { true }) { Pass(passes.removeFirst()) }.finish()
+
+        assertEquals(15L, assertIs<SolveResult.Unsat>(result).stats.run.wallMs)
     }
 
     @Test

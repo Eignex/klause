@@ -2,6 +2,7 @@ package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.lowering.polynomialSourceCheckpoint
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.saturatedMul
 
 /**
  * Solve recursive equations by necessary instances and independently checked total interpretations.
@@ -18,13 +19,14 @@ fun solveSmtRecursiveSession(
             ?: throw UnsupportedSmtException("expected a command")
     }
     return solveSmtRecursiveCommands(commands, { snapshot ->
-        solve(if (snapshot === commands) text else snapshot.joinToString("\n", postfix = "\n") { it.smtText() })
+        solve(if (snapshot.commands === commands) text
+        else snapshot.commands.joinToString("\n", postfix = "\n") { it.smtText() })
     }, cancellation, candidateLimit)
 }
 
 internal fun solveSmtRecursiveCommands(
     commands: List<SExpr.SList>,
-    solve: (List<SExpr>) -> SmtSessionResult,
+    solve: (SmtSessionSnapshot) -> SmtSessionResult,
     cancellation: ExecutionControl,
     candidateLimit: Int? = null,
 ): SmtSessionResult {
@@ -32,7 +34,7 @@ internal fun solveSmtRecursiveCommands(
             cancellation.polynomialSourceCheckpoint(1)
             it.recHead() in setOf("define-fun-rec", "define-funs-rec")
         }
-    ) return solve(commands)
+    ) return solve(SmtSessionSnapshot(commands))
     val definitions = ArrayList<RecursiveDefinition>()
     val ordinary = ArrayList<SExpr.SList>()
     for (command in commands) {
@@ -50,7 +52,7 @@ internal fun solveSmtRecursiveCommands(
             else -> ordinary += command
         }
     }
-    if (definitions.isEmpty()) return solve(commands)
+    if (definitions.isEmpty()) return solve(SmtSessionSnapshot(commands))
     val objective = ordinary.firstOrNull { it.recHead() in setOf("minimize", "maximize") }?.items?.get(1)
     fun witnessed(result: SmtSessionResult): SmtSessionResult {
         if (objective == null) return result
@@ -143,90 +145,90 @@ internal fun solveSmtRecursiveCommands(
         necessary += recList("assert", recList("=", application,
             substitute(definition.body, definition.parameters.map { it.first }.zip(arguments).toMap())))
     }
-    val relaxation = solve(script(necessary))
-    if (relaxation.status == "unsat") return relaxation
-    if (relaxation.status == "sat" && relaxation.model != null) {
-        val prelude = replaceDefinitions(declarations).filter { command ->
-            (command as SExpr.SList).recHead() !in setOf("assert", "minimize", "maximize")
-        }
-        val ranking = definitions.associate { definition ->
-            definition.name to
-                definition.parameters.indexOfFirst { it.second == SExpr.Atom("Int") }
-        }
-        if (ranking.values.all { it >= 0 }) {
-            val proof = ArrayList<SExpr>()
-            proof += prelude
-            val badCalls = ArrayList<SExpr>()
-            var suitable = true
-            for (definition in definitions) {
-                val bindings = definition.parameters.associate { (name, sort) ->
-                    name to fresh().also {
-                        val declaration = recList("declare-const", it, sort)
-                        proof += declaration
-                        sourceScope.command(declaration)
+    val shares = SmtNodeShares(solve)
+
+    // The certified total interpretation of a relaxation whose recursion is shown to terminate.
+    fun terminating(relaxation: SmtSessionResult): SmtSessionResult? {
+        if (relaxation.status == "sat" && relaxation.model != null) {
+            val prelude = replaceDefinitions(declarations).filter { command ->
+                (command as SExpr.SList).recHead() !in setOf("assert", "minimize", "maximize")
+            }
+            val ranking = definitions.associate { definition ->
+                definition.name to
+                    definition.parameters.indexOfFirst { it.second == SExpr.Atom("Int") }
+            }
+            if (ranking.values.all { it >= 0 }) {
+                val proof = ArrayList<SExpr>()
+                proof += prelude
+                val badCalls = ArrayList<SExpr>()
+                var suitable = true
+                for (definition in definitions) {
+                    val bindings = definition.parameters.associate { (name, sort) ->
+                        name to fresh().also {
+                            val declaration = recList("declare-const", it, sort)
+                            proof += declaration
+                            sourceScope.command(declaration)
+                        }
+                    }
+                    val body = substitute(definition.body, bindings)
+                    val calls = recursiveCalls(body, names, cancellation, ::substitute)
+                    val caller = bindings.getValue(definition.parameters[ranking.getValue(definition.name)].first)
+                    for ((name, arguments, guards) in calls) {
+                        val callee = arguments.getOrNull(ranking.getValue(name))
+                        if (callee == null || (listOf(callee) + guards).any { containsRecName(it, names) }) {
+                            suitable = false
+                            break
+                        }
+                        val decreases = recList("and", recList(">=", caller, SExpr.Atom("0")),
+                            recList(">=", callee, SExpr.Atom("0")), recList("<", callee, caller))
+                        badCalls += SExpr.SList(listOf(SExpr.Atom("and")) + guards + recList("not", decreases))
                     }
                 }
-                val body = substitute(definition.body, bindings)
-                val calls = recursiveCalls(body, names, cancellation, ::substitute)
-                val caller = bindings.getValue(definition.parameters[ranking.getValue(definition.name)].first)
-                for ((name, arguments, guards) in calls) {
-                    val callee = arguments.getOrNull(ranking.getValue(name))
-                    if (callee == null || (listOf(callee) + guards).any { containsRecName(it, names) }) {
-                        suitable = false
-                        break
-                    }
-                    val decreases = recList("and", recList(">=", caller, SExpr.Atom("0")),
-                        recList(">=", callee, SExpr.Atom("0")), recList("<", callee, caller))
-                    badCalls += SExpr.SList(listOf(SExpr.Atom("and")) + guards + recList("not", decreases))
-                }
-            }
-            proof += recList("assert", SExpr.SList(listOf(SExpr.Atom("or")) + badCalls))
-            val wellSorted = try {
-                validateSmtSessionSource(proof, cancellation)
-                true
-            } catch (_: UnsupportedSmtException) {
-                false
-            }
-            if (suitable && wellSorted && solve(script(proof)).status == "unsat") {
-                val checked = relaxation.model.withRecursiveDefinitions(commands)
-                val assertions = ordinary.filter { it.recHead() == "assert" }.map { it.items[1] }
-                val accepted = checked != null && try {
-                    assertions.all { checked.evaluate(it) == "true" }
+                proof += recList("assert", SExpr.SList(listOf(SExpr.Atom("or")) + badCalls))
+                val wellSorted = try {
+                    validateSmtSessionSource(proof, cancellation)
+                    true
                 } catch (_: UnsupportedSmtException) {
                     false
                 }
-                if (accepted) {
-                    return witnessed(SmtSessionResult("sat", checked, observations = relaxation.observations,
-                        statistics = relaxation.statistics, objectiveValue = relaxation.objectiveValue))
+                if (suitable && wellSorted && shares.solve(script(proof)).status == "unsat") {
+                    val checked = relaxation.model.withRecursiveDefinitions(commands)
+                    val assertions = ordinary.filter { it.recHead() == "assert" }.map { it.items[1] }
+                    val accepted = checked != null && try {
+                        assertions.all { checked.evaluate(it) == "true" }
+                    } catch (_: UnsupportedSmtException) {
+                        false
+                    }
+                    if (accepted) {
+                        return witnessed(SmtSessionResult("sat", checked, observations = relaxation.observations,
+                            statistics = relaxation.statistics, objectiveValue = relaxation.objectiveValue))
+                    }
                 }
             }
         }
+        return null
     }
-    val relaxedDefinitions = relaxation.model?.let {
-        (SExprReader(it.render()).readAll().single() as SExpr.SList).items.map { it as SExpr.SList }
-    }.orEmpty().associateBy { smtSessionSymbol((it.items[1] as SExpr.Atom).text) }
-    val candidates = definitions.map { definition ->
-        val relaxed = relaxedDefinitions[definition.name]
-        val proposed = if (relaxed != null) {
-            val formals = (relaxed.items[2] as SExpr.SList).items.map {
-                smtSessionSymbol(((it as SExpr.SList).items[0] as SExpr.Atom).text)
-            }
-            substitute(relaxed.items[4], formals.zip(definition.parameters.map {
-                definition.parameterTerm(it.first)
-            }).toMap())
-        } else null
-        (definition.candidates(names) + listOfNotNull(proposed)).distinct()
-    }
-    if (candidates.any { it.isEmpty() }) {
-        return SmtSessionResult("unknown", reasonUnknown = "recursive-interpretation-incomplete")
-    }
-    val positions = IntArray(definitions.size)
-    var attempted = 0
-    while (candidateLimit == null || attempted++ < candidateLimit) {
-        if (cancellation()) return SmtSessionResult("unknown", reasonUnknown = "cancelled")
-        val interpretations = definitions.indices.map { index ->
-            definitions[index].define(candidates[index][positions[index]])
+
+    fun candidateTerms(relaxation: SmtSessionResult): List<List<SExpr>> {
+        val relaxedDefinitions = relaxation.model?.let {
+            (SExprReader(it.render()).readAll().single() as SExpr.SList).items.map { it as SExpr.SList }
+        }.orEmpty().associateBy { smtSessionSymbol((it.items[1] as SExpr.Atom).text) }
+        return definitions.map { definition ->
+            val relaxed = relaxedDefinitions[definition.name]
+            val proposed = if (relaxed != null) {
+                val formals = (relaxed.items[2] as SExpr.SList).items.map {
+                    smtSessionSymbol(((it as SExpr.SList).items[0] as SExpr.Atom).text)
+                }
+                substitute(relaxed.items[4], formals.zip(definition.parameters.map {
+                    definition.parameterTerm(it.first)
+                }).toMap())
+            } else null
+            (definition.candidates(names) + listOfNotNull(proposed)).distinct()
         }
+    }
+
+    fun interpreted(terms: List<SExpr>): SmtSessionResult? {
+        val interpretations = definitions.zip(terms) { definition, term -> definition.define(term) }
         val candidateCommands = replaceDefinitions(interpretations)
         val candidateSource = script(candidateCommands)
         val wellSorted = try {
@@ -235,7 +237,7 @@ internal fun solveSmtRecursiveCommands(
         } catch (_: UnsupportedSmtException) {
             false
         }
-        val candidate = if (wellSorted) solve(candidateSource) else SmtSessionResult("unknown")
+        val candidate = if (wellSorted) shares.solve(candidateSource) else SmtSessionResult("unknown")
         if (candidate.status == "sat" && candidate.model != null) {
             val validation = ArrayList<SExpr>()
             validation += candidateCommands.filter {
@@ -252,22 +254,74 @@ internal fun solveSmtRecursiveCommands(
                     substitute(definition.body, definition.parameters.map { it.first }.zip(arguments).toMap()))
             }
             validation += recList("assert", recList("not", SExpr.SList(listOf(SExpr.Atom("and")) + equalities)))
-            if (solve(script(validation)).status == "unsat") {
+            if (shares.solve(script(validation)).status == "unsat") {
                 val chosen = interpretingDefinitions(candidateCommands, names, cancellation)
                 return witnessed(candidate.copy(model = InterpretedRecursionModel(candidate.model, chosen)))
             }
         }
-        var index = positions.lastIndex
-        while (index >= 0) {
-            positions[index]++
-            if (positions[index] < candidates[index].size) break
-            positions[index] = 0
-            index--
-        }
-        if (index < 0) break
+        return null
     }
+
+    // One undecidable interpretation must not keep the others from being tried, so each solve gets a node share that
+    // grows between rounds over the interpretations it left open.
+    var relaxation: SmtSessionResult? = null
+    var candidates = emptyList<List<SExpr>>()
+    var open = emptyList<List<SExpr>>()
+    var attempted = 0
+    do {
+        shares.grow()
+        var untried = open.asSequence()
+        if (relaxation == null) {
+            val relaxed = shares.solve(script(necessary))
+            if (relaxed.status == "unsat") return relaxed
+            terminating(relaxed)?.let { return it }
+            if (!shares.truncated) relaxation = relaxed
+            val terms = candidateTerms(relaxed)
+            if (terms != candidates) {
+                candidates = terms
+                untried = interpretationTuples(terms)
+            }
+        }
+        val undecided = ArrayList<List<SExpr>>()
+        for (terms in untried) {
+            if (candidateLimit != null && attempted++ >= candidateLimit) break
+            if (cancellation()) return SmtSessionResult("unknown", reasonUnknown = "cancelled")
+            val before = shares.truncations
+            interpreted(terms)?.let { return it }
+            if (shares.truncations > before) undecided += terms
+        }
+        open = undecided
+    } while (shares.truncated && !cancellation())
     return SmtSessionResult("unknown", reasonUnknown = "recursive-interpretation-incomplete")
 }
+
+private class SmtNodeShares(private val solver: (SmtSessionSnapshot) -> SmtSessionResult) {
+    private var share = 0L
+    var truncations = 0
+        private set
+    val truncated: Boolean get() = truncations > 0
+
+    fun grow() {
+        share = if (share == 0L) INITIAL_NODES else saturatedMul(share, GROWTH)
+        truncations = 0
+    }
+
+    fun solve(commands: List<SExpr>): SmtSessionResult {
+        val snapshot = SmtSessionSnapshot(commands, share)
+        return solver(snapshot).also { if (it.status == "unknown" && snapshot.truncated) truncations++ }
+    }
+
+    private companion object {
+        const val INITIAL_NODES = 256L
+        const val GROWTH = 4L
+    }
+}
+
+// One term per definition, with the last definition varying fastest.
+private fun interpretationTuples(candidates: List<List<SExpr>>): Sequence<List<SExpr>> =
+    candidates.fold(sequenceOf(emptyList())) { prefixes, terms ->
+        prefixes.flatMap { prefix -> terms.asSequence().map { prefix + it } }
+    }
 
 private inline fun forEachSymbol(root: SExpr, cancellation: ExecutionControl, action: (String) -> Unit) {
     val pending = ArrayDeque<SExpr>()

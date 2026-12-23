@@ -3494,6 +3494,7 @@ public abstract interface class com/eignex/klause/formats/smtlib/SmtSessionSink 
 }
 
 public final class com/eignex/klause/formats/smtlib/SmtSessionSnapshot {
+	public final fun nodeBudget (Lcom/eignex/klause/backtrack/NodeBudget;)Lcom/eignex/klause/backtrack/NodeBudget;
 	public final fun parse (Lcom/eignex/klause/ir/SemanticOverrides;)Lcom/eignex/klause/formats/smtlib/SmtLibDocument;
 	public static synthetic fun parse$default (Lcom/eignex/klause/formats/smtlib/SmtSessionSnapshot;Lcom/eignex/klause/ir/SemanticOverrides;ILjava/lang/Object;)Lcom/eignex/klause/formats/smtlib/SmtLibDocument;
 }

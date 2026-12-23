@@ -114,7 +114,8 @@ internal class FiniteNonlinearIntegerWork(
     private var candidatesLeft: Long,
     private val nodeBudget: NodeBudget?,
 ) {
-    private var leafLimit = INITIAL_LEAF_CANDIDATES
+    // Every pass restarts its leaves, so a caller limit funds one pass rather than repeats of the first candidates.
+    private var leafLimit = if (candidatesLeft == Long.MAX_VALUE) INITIAL_LEAF_CANDIDATES else Long.MAX_VALUE
     private var truncated = false
     private val remaining: Long get() = minOf(candidatesLeft, nodeBudget?.decisionsLeft() ?: Long.MAX_VALUE)
 
@@ -124,14 +125,17 @@ internal class FiniteNonlinearIntegerWork(
     var incomplete = false
     var resource: PolynomialResource? = null
 
-    fun truncate(candidates: Long) {
+    fun undecided(candidates: Long, resource: PolynomialResource?) {
+        incomplete = true
         if (candidates >= leafLimit) truncated = true
+        if (this.resource == null) this.resource = resource
     }
 
     fun deepen(): Boolean {
         if (!truncated || remaining <= 0L) return false
         truncated = false
         incomplete = false
+        resource = null
         leafLimit = saturatedMul(leafLimit, LEAF_CANDIDATE_GROWTH)
         return true
     }
@@ -223,9 +227,7 @@ private class FiniteNonlinearIntegerComponent(
             }
             is QfNraResult.Unsatisfiable -> ComponentCheck.Infeasible()
             is QfNraResult.Unknown -> {
-                work.incomplete = true
-                if (result.resource == null) work.truncate(completed.stats.candidates)
-                else if (work.resource == null) work.resource = result.resource
+                work.undecided(completed.stats.candidates, result.resource)
                 ComponentCheck.Indeterminate
             }
         }
