@@ -3,10 +3,6 @@ package com.eignex.klause.solver.pipeline
 import com.eignex.klause.evidence.SourceClaim
 import com.eignex.klause.evidence.SourceCondition
 import com.eignex.klause.evidence.SourceCoordinate
-import com.eignex.klause.evidence.SourceDerivation
-import com.eignex.klause.evidence.SourceEvidence
-import com.eignex.klause.evidence.SourceEvidenceCheck
-import com.eignex.klause.evidence.SourceEvidenceVerifier
 import com.eignex.klause.evidence.SourceObjective
 import com.eignex.klause.evidence.SourcePremise
 import com.eignex.klause.evidence.SourceProofContext
@@ -19,13 +15,10 @@ import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.SourceLpFunding
 import com.eignex.klause.lp.optimization.LinearAuthority
 import com.eignex.klause.lp.optimization.LinearAuthorityCapture
-import com.eignex.klause.lp.optimization.LinearAuthorityCapturedQuery
 import com.eignex.klause.lp.optimization.LinearAuthorityCutViolation
 import com.eignex.klause.lp.optimization.LinearAuthorityFeedbackRequest
 import com.eignex.klause.lp.optimization.LinearAuthorityResult
-import com.eignex.klause.lp.optimization.LinearPinnedRefutation
 import com.eignex.klause.lp.optimization.atScope
-import com.eignex.klause.lp.optimization.withLinearAuthority
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
@@ -160,173 +153,6 @@ class SourceNumericalFeedbackTest {
             assertTrue(row.strict)
             assertTrue(cutoff.enforcedBy(query))
         }
-    }
-
-    @Test
-    fun `cutoff refutation support should remain local to the conditioned source`() {
-        val funding = SourceLpFunding(1_000_000L, 4_000_000L).apply { grant(1_000_000L) }
-        val cutoff = SourceNumericalCutoff(BigFraction.ofLong(2).reciprocal(), "improve")
-        val conditioned = assertNotNull(cutoff.applyTo(source, funding))
-        val proof = LinearPinnedRefutation(SourceDerivation.Combination(listOf(
-            SourceDerivation.Combination.Term(BigFraction.ofLong(2).reciprocal(), SourceDerivation.Premise("lower")),
-            SourceDerivation.Combination.Term(BigFraction.ONE, SourceDerivation.Premise("improve")),
-        )))
-        val evidence = SourceEvidence(scope, SourceClaim.Refutation, proof)
-        val query = LinearAuthorityCapturedQuery(0, conditioned, conditioned, listOf(x), emptyList(), emptySet(),
-            null, emptyList(), emptyMap(), null, evidence, "checked-refutation")
-
-        val projected = sourceNumericalRefutationSupport(
-            SourceNumericalFeedbackResult.Available(query, cutoff), funding, ExecutionControl.Never)
-
-        val support = assertIs<SourceNumericalSupportResult.Available>(projected)
-        assertEquals(setOf(x), support.coordinates)
-        assertEquals(setOf("lower", "improve"), support.premises)
-        assertTrue(support.assumptions.isEmpty())
-        assertEquals(SourceEvidenceCheck.Checked,
-            SourceEvidenceVerifier(conditioned.withLinearAuthority()).verify(evidence))
-        assertIs<SourceEvidenceCheck.Rejected>(SourceEvidenceVerifier(source.withLinearAuthority()).verify(evidence))
-    }
-
-    @Test
-    fun `unsupported refutation projection should decline instead of returning an empty support`() {
-        val funding = SourceLpFunding(1_000_000L, 4_000_000L).apply { grant(1_000_000L) }
-        val query = LinearAuthorityCapturedQuery(0, source, source, listOf(x), emptyList(), emptySet(),
-            null, emptyList(), emptyMap(), null, SourceEvidence(scope, SourceClaim.Refutation,
-                SourceDerivation.SourceWitness), "checked-refutation")
-
-        val projected = sourceNumericalRefutationSupport(
-            SourceNumericalFeedbackResult.Available(query, null), funding, ExecutionControl.Never)
-
-        assertEquals(SourceNumericalSupportResult.Reason.Unsupported,
-            assertIs<SourceNumericalSupportResult.Unavailable>(projected).reason)
-    }
-
-    @Test
-    fun `uncited premises should not exhaust refutation support entries`() {
-        val funding = SourceLpFunding(1_000_000L, 4_000_000L).apply { grant(1_000_000L) }
-        val unused = premise(0L)
-        val dense = SourceProofContext(scope, source.coordinates, source.premises +
-            ("upper" to premise(0L, x to 1L)) +
-            (0 until 4096).associate { "unused$it" to unused }, source.objective)
-        val proof = LinearPinnedRefutation(SourceDerivation.Combination(listOf(
-            SourceDerivation.Combination.Term(BigFraction.ofLong(2).reciprocal(), SourceDerivation.Premise("lower")),
-            SourceDerivation.Combination.Term(BigFraction.ONE, SourceDerivation.Premise("upper")),
-        )))
-        val query = LinearAuthorityCapturedQuery(0, dense, dense, listOf(x), emptyList(), emptySet(),
-            null, emptyList(), emptyMap(), null, SourceEvidence(scope, SourceClaim.Refutation, proof),
-            "checked-refutation")
-
-        val projected = sourceNumericalRefutationSupport(
-            SourceNumericalFeedbackResult.Available(query, null), funding, ExecutionControl.Never)
-
-        val support = assertIs<SourceNumericalSupportResult.Available>(projected)
-        assertEquals(setOf(x), support.coordinates)
-        assertEquals(setOf("lower", "upper"), support.premises)
-        assertTrue(support.assumptions.isEmpty())
-        assertTrue(funding.spent < 64L)
-    }
-
-    @Test
-    fun `numeric premises and pinned bounds should remain in refutation support`() {
-        val funding = SourceLpFunding(1_000_000L, 4_000_000L).apply { grant(1_000_000L) }
-        val pinned = source.atScope(scope.copy(condition = SourceCondition(lower = mapOf(x to BigFraction.ONE))))
-        val numeric = SourceProofContext(pinned.scope, source.coordinates, source.premises +
-            ("upper" to premise(0L, x to 1L)),
-            source.objective)
-        val assumption = SourceDerivation.Assumption(x, false)
-        val proof = LinearPinnedRefutation(SourceDerivation.Combination(listOf(
-            SourceDerivation.Combination.Term(BigFraction.ONE, assumption),
-            SourceDerivation.Combination.Term(BigFraction.ONE, SourceDerivation.Premise("upper")),
-        )))
-        val query = LinearAuthorityCapturedQuery(0, pinned, numeric, listOf(x), emptyList(), emptySet(),
-            null, emptyList(), emptyMap(), null, SourceEvidence(pinned.scope, SourceClaim.Refutation, proof),
-            "checked-refutation")
-
-        val projected = sourceNumericalRefutationSupport(
-            SourceNumericalFeedbackResult.Available(query, null), funding, ExecutionControl.Never)
-
-        val support = assertIs<SourceNumericalSupportResult.Available>(projected)
-        assertEquals(setOf(x), support.coordinates)
-        assertEquals(setOf("upper"), support.premises)
-        assertEquals(setOf(assumption), support.assumptions)
-        assertEquals(pinned.scope, support.feedback.scope)
-    }
-
-    @Test
-    fun `missing cited premises should leave refutation support unavailable`() {
-        val funding = SourceLpFunding(1_000_000L, 4_000_000L).apply { grant(1_000_000L) }
-        val proof = LinearPinnedRefutation(SourceDerivation.Premise("missing"))
-        val query = LinearAuthorityCapturedQuery(0, source, source, listOf(x), emptyList(), emptySet(),
-            null, emptyList(), emptyMap(), null, SourceEvidence(scope, SourceClaim.Refutation, proof),
-            "checked-refutation")
-
-        val projected = sourceNumericalRefutationSupport(
-            SourceNumericalFeedbackResult.Available(query, null), funding, ExecutionControl.Never)
-
-        assertEquals(SourceNumericalSupportResult.Reason.Unsupported,
-            assertIs<SourceNumericalSupportResult.Unavailable>(projected).reason)
-    }
-
-    @Test
-    fun `refutation support traversal should retain its entry limit`() {
-        val funding = SourceLpFunding(1_000_000L, 4_000_000L).apply { grant(1_000_000L) }
-        val bounded = SourceProofContext(scope, source.coordinates, source.premises +
-            ("upper" to premise(0L, x to 1L)),
-            source.objective)
-        val terms = listOf(
-            SourceDerivation.Combination.Term(BigFraction.ofLong(2).reciprocal(), SourceDerivation.Premise("lower")),
-            SourceDerivation.Combination.Term(BigFraction.ONE, SourceDerivation.Premise("upper")),
-        )
-        val proof = LinearPinnedRefutation(SourceDerivation.Combination(List(4096) { terms[it % terms.size] }))
-        val query = LinearAuthorityCapturedQuery(0, bounded, bounded, listOf(x), emptyList(), emptySet(),
-            null, emptyList(), emptyMap(), null, SourceEvidence(scope, SourceClaim.Refutation, proof),
-            "checked-refutation")
-
-        val projected = sourceNumericalRefutationSupport(
-            SourceNumericalFeedbackResult.Available(query, null), funding, ExecutionControl.Never)
-
-        val unavailable = assertIs<SourceNumericalSupportResult.Unavailable>(projected)
-        assertEquals(SourceNumericalSupportResult.Reason.Limit, unavailable.reason)
-        assertEquals(SourceNumericalSupportResult.LimitStage.Traversal, unavailable.limitStage)
-    }
-
-    @Test
-    fun `refutation support traversal should retain its depth limit`() {
-        val funding = SourceLpFunding(1_000_000L, 4_000_000L).apply { grant(1_000_000L) }
-        val bounded = SourceProofContext(scope, source.coordinates, source.premises +
-            ("upper" to premise(0L, x to 1L)),
-            source.objective)
-        var proof: SourceDerivation = SourceDerivation.Combination(listOf(
-            SourceDerivation.Combination.Term(BigFraction.ofLong(2).reciprocal(), SourceDerivation.Premise("lower")),
-            SourceDerivation.Combination.Term(BigFraction.ONE, SourceDerivation.Premise("upper")),
-        ))
-        repeat(64) { proof = SourceDerivation.IntegerRounding(proof) }
-        val query = LinearAuthorityCapturedQuery(0, bounded, bounded, listOf(x), emptyList(), emptySet(),
-            null, emptyList(), emptyMap(), null, SourceEvidence(scope, SourceClaim.Refutation,
-                LinearPinnedRefutation(proof)), "checked-refutation")
-
-        val projected = sourceNumericalRefutationSupport(
-            SourceNumericalFeedbackResult.Available(query, null), funding, ExecutionControl.Never)
-
-        val unavailable = assertIs<SourceNumericalSupportResult.Unavailable>(projected)
-        assertEquals(SourceNumericalSupportResult.Reason.Limit, unavailable.reason)
-        assertEquals(SourceNumericalSupportResult.LimitStage.Depth, unavailable.limitStage)
-    }
-
-    @Test
-    fun `paused numerical grants should not be renewed by support lookup`() {
-        val funding = SourceLpFunding(1_000_000L, 4_000_000L).apply { grant(1L) }
-        val query = LinearAuthorityCapturedQuery(0, source, source, listOf(x), emptyList(), emptySet(),
-            null, emptyList(), emptyMap(), null, SourceEvidence(scope, SourceClaim.Refutation,
-                SourceDerivation.SourceWitness), "checked-refutation")
-
-        val projected = sourceNumericalRefutationSupport(
-            SourceNumericalFeedbackResult.Available(query, null), funding, ExecutionControl.Never)
-
-        assertEquals(SourceNumericalSupportResult.Reason.Funding,
-            assertIs<SourceNumericalSupportResult.Unavailable>(projected).reason)
-        assertFalse(funding.exhausted)
-        assertEquals(0L, funding.availableWork)
     }
 
     @Test

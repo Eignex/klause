@@ -40,13 +40,11 @@ internal const val COMPONENT_MIN_DEADLINE_SLICE_MS: Long = 50L
 internal const val COMPANION_SLICE_WORK: Long = 5_000L
 internal const val COMPANION_WORK_PER_MS: Long = 5L
 
-// Neighborhood selection of joint repair, and the refutations that guide it.
+// Neighborhood selection of joint repair.
 internal const val REPAIR_MAX_FREE_INTEGERS: Int = 32
 internal const val REPAIR_MAX_SELECTION_VISITS: Int = 8192
 internal const val REPAIR_MAX_INDEX_ENTRIES: Int = 1_048_576
 internal const val REPAIR_MAX_GUIDANCE_SCALAR_BITS: Int = 4096
-internal const val REPAIR_MAX_REFUTED_PINS: Int = 4
-internal const val REPAIR_MAX_REFUTATION_BOOLEANS: Int = 4096
 internal const val REPAIR_GUIDANCE_MAX_COLUMNS: Int = 4096
 
 // Exact joint repair: the slice of one query, and the refuted neighborhoods it remembers.
