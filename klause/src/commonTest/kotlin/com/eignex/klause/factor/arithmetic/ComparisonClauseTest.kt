@@ -144,11 +144,7 @@ class ComparisonClauseTest {
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
         state.invariants = assertNotNull(DefinitionalSweep.infer(problem.factors, 11)).network(11, 3)
-        for ((variable, value) in longArrayOf(0, 0, 0, 1, 1, 1, 3, 3, 3, 3, 1).withIndex()) {
-            state.assignment.setInt(variable, value)
-        }
-        for (variable in 0..2) state.assignment.setBool(variable, true)
-        state.recompute()
+        state.assignAndRecompute(0, 0, 0, 1, 1, 1, 3, 3, 3, 3, 1, bools = booleanArrayOf(true, true, true))
 
         state.factors[9].proposeRepairMoves(state, 9, state.moveSink)
         val alternatives = state.moveSink.list.filterIsInstance<Move.Compound>()
@@ -184,9 +180,7 @@ class ComparisonClauseTest {
             )
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
             state.invariants = assertNotNull(DefinitionalSweep.infer(problem.factors, 4)).network(4, 1)
-            for ((variable, value) in longArrayOf(0, 1, 3, 3).withIndex()) state.assignment.setInt(variable, value)
-            state.assignment.setBool(0, true)
-            state.recompute()
+            state.assignAndRecompute(0, 1, 3, 3, bools = booleanArrayOf(true))
 
             state.factors[3].proposeRepairMoves(state, 3, state.moveSink)
 
@@ -206,9 +200,7 @@ class ComparisonClauseTest {
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
         state.invariants = assertNotNull(DefinitionalSweep.infer(problem.factors, 4)).network(4, 1)
-        for ((variable, value) in longArrayOf(0, 1, 3, 3).withIndex()) state.assignment.setInt(variable, value)
-        state.assignment.setBool(0, true)
-        state.recompute()
+        state.assignAndRecompute(0, 1, 3, 3, bools = booleanArrayOf(true))
         state.weights.factorWeights[4] = 5.0
         val cost = state.cost
 
@@ -340,9 +332,7 @@ class ComparisonClauseTest {
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(0), assumptions)
             if (protection == "owner") state.moveSink.setOwners(intArrayOf(7))
             state.moveSink.proposer = 0
-            state.assignment.setInt(0, 0)
-            state.assignment.setBool(0, false)
-            state.recompute()
+            state.assignAndRecompute(0, bools = booleanArrayOf(false))
 
             state.factors[0].proposeRepairMoves(state, 0, state.moveSink)
 

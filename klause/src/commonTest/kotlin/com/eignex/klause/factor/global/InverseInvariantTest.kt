@@ -5,6 +5,7 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
+import com.eignex.klause.localsearch.assignAndRecompute
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solution.Move
 import kotlin.random.Random
@@ -96,11 +97,7 @@ class InverseInvariantTest {
     fun `delta should predict degree change on corrective assignment`() {
         val p = problem()
         val state = LocalSearchState(p.bake(), Random(0))
-        for (i in 0..2) state.assignment.setInt(i, i.toLong())
-        state.assignment.setInt(3, 2)
-        state.assignment.setInt(4, 1)
-        state.assignment.setInt(5, 2)
-        state.recompute()
+        state.assignAndRecompute(0, 1, 2, 2, 1, 2)
         assertTrue(state.factors[0].isViolated(state, 0))
         val before = state.factors[0].violationDegree(state, 0)
         val delta = state.factors[0].deltaIfIntSet(state, 0, 3, 0)

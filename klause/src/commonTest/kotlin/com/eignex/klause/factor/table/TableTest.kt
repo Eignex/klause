@@ -10,6 +10,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.RelaxationCapability
 import com.eignex.klause.ir.StreamingKeySink
 import com.eignex.klause.localsearch.LocalSearchState
+import com.eignex.klause.localsearch.assignAndRecompute
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
@@ -150,9 +151,7 @@ class TableTest {
             val state = LocalSearchState(problem.bake(), Random(0))
             for (x in 0L..2L) {
                 for (y in 0L..2L) {
-                    state.assignment.setInt(0, x)
-                    state.assignment.setInt(1, y)
-                    state.recompute()
+                    state.assignAndRecompute(x, y)
 
                     assertEquals(satisfies(x, y), !state.factors[0].isViolated(state, 0))
                     assertEquals(satisfies(x, y), state.factorDegree[0] == 0)
@@ -168,9 +167,7 @@ class TableTest {
             Problem(0, 2, Array(2) { IntDomain(0, 2) }, arrayOf<Factor>(table)).bake(),
             Random(0),
         )
-        state.assignment.setInt(0, 0)
-        state.assignment.setInt(1, 0)
-        state.recompute()
+        state.assignAndRecompute(0, 0)
         val before = state.factorDegree[0]
 
         val delta = state.factors[0].deltaIfIntSet(state, 0, 0, 2)
