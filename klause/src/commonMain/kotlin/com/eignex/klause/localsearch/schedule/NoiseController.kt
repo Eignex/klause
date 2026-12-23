@@ -4,7 +4,6 @@ import com.eignex.kumulant.bandit.UnivariateBandit
 import com.eignex.kumulant.bandit.univariate.MultiArmedBandit
 import com.eignex.kumulant.bandit.univariate.UCB1
 import com.eignex.kumulant.stat.decay.EwmaMeanStat
-import kotlin.math.sqrt
 import kotlin.random.Random
 
 // `level` in `[0, 1]` scales diversification. The per-step `observe(cost)` serves focused-LS strategies
@@ -73,20 +72,6 @@ internal class NoiseController(
         bestCostSeen = Double.POSITIVE_INFINITY
         stallCount = 0
         ewma?.reset()
-    }
-
-    companion object {
-        // The EWMA window is about `1/α` observations. It grows as `√numVars`, which keeps the
-        // signal-to-noise of a mean constant, capped at `flipBudget / 20` so warm-up does not consume the
-        // search. Below α = 0.02 the controller stops reacting; above 0.5 it is the best-cost mode.
-        fun autoEwmaAlpha(numVars: Int, flipBudget: Int): Double {
-            require(numVars >= 0) { "numVars must be non-negative, got $numVars" }
-            require(flipBudget > 0) { "flipBudget must be positive, got $flipBudget" }
-            val sizeWindow = sqrt(numVars.toDouble()).coerceAtLeast(5.0)
-            val budgetWindow = (flipBudget / 20).coerceAtLeast(5).toDouble()
-            val window = minOf(sizeWindow, budgetWindow)
-            return (1.0 / window).coerceIn(0.02, 0.5)
-        }
     }
 }
 
