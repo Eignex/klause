@@ -55,6 +55,35 @@ internal data class BnbBranch(
     val column: Int = -1,
 )
 
+// The children `x[column] <= floorValue` and `x[column] >= floorValue + 1`, in that order. A null `floorValue` is a
+// split point outside Long, which only the adapter states can carry. Both children take `fraction` as the distance of
+// the branching value above the floor: `PseudocostStore.observe` derives the up distance itself.
+@Suppress("LongParameterList")
+internal fun integerBranchChildren(
+    column: Int,
+    floorValue: Long?,
+    fraction: Double,
+    preferUpper: Boolean,
+    downState: Any? = null,
+    upState: Any? = null,
+    downEstimate: Double = Double.NaN,
+    upEstimate: Double = Double.NaN,
+    dualBoundCap: Double = Double.POSITIVE_INFINITY,
+): List<BnbBranchChild> {
+    fun child(upper: Boolean) = BnbBranchChild(
+        boundChanges = if (floorValue == null) emptyList()
+        else listOf(BnbBoundChange(column, upper, ExactLpNumber.of(if (upper) floorValue else floorValue + 1L))),
+        adapterState = if (upper) downState else upState,
+        preferred = upper != preferUpper,
+        branchColumn = column,
+        branchUpper = upper,
+        branchFraction = fraction,
+        estimatedBound = if (upper) downEstimate else upEstimate,
+        dualBoundCap = dualBoundCap,
+    )
+    return listOf(child(upper = true), child(upper = false))
+}
+
 // One node in the branch-and-bound tree. Stores only incremental bound changes and local linear rows
 // relative to `parent`, plus `warmBasis` from the parent's optimal LP for warm-starting.
 internal class BnbNode(

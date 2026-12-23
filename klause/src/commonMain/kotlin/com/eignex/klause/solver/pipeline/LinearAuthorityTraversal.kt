@@ -10,6 +10,7 @@ import com.eignex.klause.bnb.BnbNode
 import com.eignex.klause.bnb.BnbNodeAdapter
 import com.eignex.klause.bnb.BnbNodeLpResult
 import com.eignex.klause.bnb.BnbPropagationOutcome
+import com.eignex.klause.bnb.integerBranchChildren
 import com.eignex.klause.evidence.SourceBoundImport
 import com.eignex.klause.evidence.SourceClaim
 import com.eignex.klause.evidence.SourceCondition
@@ -31,7 +32,6 @@ import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.BnbProbeResult
 import com.eignex.klause.lp.engine.CutFamily
-import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.lowerBoundDouble
 import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.lp.optimization.LinearActiveRows
@@ -695,21 +695,18 @@ internal class LinearAuthorityTraversal(
         preferUpper: Boolean,
     ): List<BnbBranchChild> {
         val condition = conditionOf(node)
-        val frac = value - floor(value)
         val threshold = BigFraction.ofLong(floorValue)
         val next = BigFraction.ofLong(floorValue + 1L)
-        fun child(state: Any, upper: Boolean) = BnbBranchChild(
-            boundChanges = listOf(
-                BnbBoundChange(column, upper, ExactLpNumber.of(if (upper) floorValue else floorValue + 1L)),
-            ),
-            adapterState = state,
-            preferred = upper != preferUpper,
-            branchColumn = column,
-            branchUpper = upper,
-            branchFraction = frac,
-            estimatedBound = if (upper) downEstimate else upEstimate,
+        fun integerChildren(below: Any, above: Any) = integerBranchChildren(
+            column = column,
+            floorValue = floorValue,
+            fraction = value - floor(value),
+            preferUpper = preferUpper,
+            downState = below,
+            upState = above,
+            downEstimate = downEstimate,
+            upEstimate = upEstimate,
         )
-        fun integerChildren(below: Any, above: Any) = listOf(child(below, upper = true), child(above, upper = false))
 
         numerical?.let { search ->
             val coord = search.coordinateForColumn(column)
