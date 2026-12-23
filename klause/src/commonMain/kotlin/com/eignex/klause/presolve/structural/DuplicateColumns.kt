@@ -31,8 +31,6 @@ internal class DuplicateColumnsResult(
 
 internal object DuplicateColumns {
 
-    // Work units per factor, column, term, signature entry or rewrite visit.
-    private const val DUPLICATE_COLUMNS_WORK_WEIGHT = 10L
     private const val OPEN_PATTERNS = 4
     private const val SPLIT_BOUND_LIMIT = 1L shl 61
 

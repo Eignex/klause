@@ -167,7 +167,7 @@ internal object ComparisonClauseFold {
                 }
                 val clause = matrix.factorOrNull(clauseSlot) as? Clause ?: continue
                 if (clause.literals.size < 2) continue
-                scan.charge(FOLD_WORK_WEIGHT * (1L + clause.literals.size))
+                scan.charge(COMPARISON_FOLD_WORK_WEIGHT * (1L + clause.literals.size))
                 val folded = foldMatrixClause(
                     matrix, clauseSlot, clause, objectiveBoolVars, substitutable, foldImplied, scan,
                 ) ?: continue
@@ -351,6 +351,4 @@ internal object ComparisonClauseFold {
             LinearOp.NE -> Triple(v, LinearOp.EQ, c)
         }
     }
-
-    private const val FOLD_WORK_WEIGHT = 10L
 }

@@ -23,13 +23,6 @@ internal class BveResult(
 // https://doi.org/10.1007/11499107_5.
 internal object BoundedVariableElimination {
 
-    // Per-variable bound so a high-degree variable cannot blow up pairwise resolution.
-    private const val RESOLVENT_PRODUCT_CAP = 4_096
-
-    private const val RESOLVENT_WIDTH_CAP = 64
-    private const val PIVOT_WORK_CAP = 65_536
-    private const val CANCEL_POLL_MASK = 0xFF
-
     // Bounded variable elimination directly on PresolveMatrix + MatrixOccurrenceIndex + MatrixChangeCursor.
     // Verifies each candidate Boolean variable appears only in live clean Clause slots (and is not pinned
     // without a covering unit clause), tombstones resolved clauses, adds resolvents (folding 1-lit via
@@ -65,7 +58,7 @@ internal object BoundedVariableElimination {
         val slotCount = matrix.slotCount
         for (slot in 0 until slotCount) {
             control.charge(BVE_WORK_WEIGHT)
-            if ((slot and CANCEL_POLL_MASK) == 0 && control()) {
+            if ((slot and BVE_CANCEL_POLL_MASK) == 0 && control()) {
                 cursor.restoreFrom(savedCursor)
                 return BveResult(changed = changed, infeasible = false, interrupted = true)
             }
@@ -254,7 +247,7 @@ internal object BoundedVariableElimination {
         if (posLits.isEmpty() || negLits.isEmpty()) {
             resolvents = emptyList()
         } else {
-            if (posLits.size.toLong() * negLits.size > RESOLVENT_PRODUCT_CAP) return 0
+            if (posLits.size.toLong() * negLits.size > BVE_RESOLVENT_PRODUCT_CAP) return 0
             val removedVolume = clauses.sumOf { it.size.toLong() }
             var addedVolume = 0L
             val out = ArrayList<IntArray>()
@@ -266,7 +259,7 @@ internal object BoundedVariableElimination {
                     if (work.stopped) return 0
                     if (r == null) continue
                     if (r.isEmpty()) return -1
-                    if (r.size > RESOLVENT_WIDTH_CAP) return 0
+                    if (r.size > BVE_RESOLVENT_WIDTH_CAP) return 0
                     if (seen.add(r.sorted())) {
                         addedVolume += r.size
                         if (addedVolume > removedVolume) return 0
@@ -316,13 +309,13 @@ internal object BoundedVariableElimination {
             private set
 
         fun visit(): Boolean {
-            if (visits >= PIVOT_WORK_CAP) {
+            if (visits >= BVE_PIVOT_WORK_CAP) {
                 stopped = true
                 return false
             }
             visits++
             cancellation.charge(BVE_WORK_WEIGHT)
-            if ((visits and CANCEL_POLL_MASK) == 0 && cancellation()) stopped = true
+            if ((visits and BVE_CANCEL_POLL_MASK) == 0 && cancellation()) stopped = true
             return !stopped
         }
     }
@@ -335,6 +328,3 @@ internal object BoundedVariableElimination {
     private fun List<VarElim>.asRebuilds(): SourceRebuilds =
         SourceRebuilds(asReversed().map { RebuildStep.SatisfyClauses(it.v, it.clauses) })
 }
-
-// Work units per candidate, occurrence, literal or clause pair visited, relative to one simplex operation.
-private const val BVE_WORK_WEIGHT = 10L

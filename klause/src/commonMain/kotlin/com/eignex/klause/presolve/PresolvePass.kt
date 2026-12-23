@@ -18,9 +18,6 @@ import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.util.ExecutionControl
 
-internal const val PROBE_PASS_MAX_CANDIDATES = 2_048
-internal const val IMPLICATION_GRAPH_MAX_CANDIDATES = 2_048
-
 internal class MatrixPassResult(
     val changed: Boolean,
     val infeasible: Boolean,

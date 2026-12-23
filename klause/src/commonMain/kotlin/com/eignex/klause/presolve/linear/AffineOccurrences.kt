@@ -11,7 +11,6 @@ import com.eignex.klause.presolve.MatrixRow
 import com.eignex.klause.presolve.PresolveMatrix
 import com.eignex.klause.presolve.PresolveScan
 import com.eignex.klause.presolve.linear.AffineSingletons.AffineCandidate
-import com.eignex.klause.presolve.linear.AffineSingletons.FOLD_ABSORB_CAP
 import com.eignex.klause.util.linearRowActivity
 import com.eignex.util.arrays.binarySearchInt
 import com.eignex.util.collections.IntArrayList

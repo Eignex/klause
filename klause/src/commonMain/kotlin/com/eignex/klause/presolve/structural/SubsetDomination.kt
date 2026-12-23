@@ -440,8 +440,3 @@ internal class SubsetDomination(private val visitCap: Int = SUBSET_VISIT_CAP) {
         fun flush() = meter.flush()
     }
 }
-
-private const val SUBSET_WIDTH_CAP = 128
-private const val SUBSET_VISIT_CAP = 65_536
-private const val SUBSET_PAIR_CAP = 65_536
-private const val SUBSET_WORK_WEIGHT = 10L

@@ -4,13 +4,6 @@ import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.result.PresolveInvocationStats
 import com.eignex.klause.util.ExecutionControl
 
-// Share of the model that other passes must change before a pass above `PresolveTiming.FAST` runs again,
-// in addition to its observed cost/yield threshold.
-private const val RERUN_CHANGE_FRACTION = 0.01
-
-// Caps any single elective pass to at most 1/4 of remaining phase budget while 4+ passes remain due.
-private const val MAX_PASS_SLICE_DIVISOR = 4
-
 internal enum class PassOutcome {
     UNCHANGED,
 

@@ -17,7 +17,6 @@ import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BigFraction
 
-private const val DEFAULT_FLOAT_CHOICE_LIMIT: Int = 4096
 private const val MAX_EXACT_BINARY64_INT: Long = 9007199254740992L
 
 // Infers finite real choices from constant real selections, exact integer-to-real images, and

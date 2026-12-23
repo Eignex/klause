@@ -30,16 +30,6 @@ internal class SubSumMatrixResult(
 // The definition is retained, so the rewrite is solution-set preserving and needs no reconstruction.
 internal object LinearSubSumAggregation {
 
-    private const val MAX_SCAN_WORK = 1_000_000L
-    private const val SCAN_WORK_PER_TERM = 8L
-    private const val CANCEL_POLL_MASK = 63L
-
-    private const val MAX_SPARSE_WIDTH = 4096
-    private const val MAX_RATIOS = 8
-    private const val MAX_SCALE = 4L
-    private const val SPARSE_WORK_PER_TERM = 128L
-    private const val OVERFLOW_GUARD = 1_000_000_000_000_000L
-
     private class Work(private val cancellation: ExecutionControl) {
         var visits = 0L
             private set
@@ -49,7 +39,7 @@ internal object LinearSubSumAggregation {
 
         fun visit(): Boolean {
             if (stopped) return false
-            if (visits >= limit || ((visits and CANCEL_POLL_MASK) == 0L && cancellation())) {
+            if (visits >= limit || ((visits and SUB_SUM_CANCEL_POLL_MASK) == 0L && cancellation())) {
                 stopped = true
                 return false
             }
@@ -58,8 +48,8 @@ internal object LinearSubSumAggregation {
             return true
         }
 
-        fun boundScan(terms: Long, workPerTerm: Long = SCAN_WORK_PER_TERM) {
-            limit = visits + minOf(MAX_SCAN_WORK, workPerTerm * terms)
+        fun boundScan(terms: Long, workPerTerm: Long = SUB_SUM_SCAN_WORK_PER_TERM) {
+            limit = visits + minOf(SUB_SUM_MAX_SCAN_WORK, workPerTerm * terms)
         }
 
         fun canScan(estimate: Long): Boolean = estimate <= limit - visits
@@ -173,7 +163,7 @@ internal object LinearSubSumAggregation {
         }
 
         val occ = matrix.occurrences
-        work.boundScan(maxOf(1L, matrix.liveTermCount), SPARSE_WORK_PER_TERM)
+        work.boundScan(maxOf(1L, matrix.liveTermCount), SUB_SUM_SPARSE_WORK_PER_TERM)
 
         var changed = false
         val rewritten = IntHashSet()
@@ -236,9 +226,11 @@ internal object LinearSubSumAggregation {
     private fun isSparsifiableTarget(row: MatrixRow?): Boolean {
         if (!isExactIntMatrixRow(row)) return false
         val longRow = row as MatrixRow.LongRow
-        if (longRow.size > MAX_SPARSE_WIDTH) return false
-        if ((longRow.hasLower || longRow.excluded) && longRow.lower !in -OVERFLOW_GUARD..OVERFLOW_GUARD) return false
-        if (longRow.hasUpper && longRow.upper !in -OVERFLOW_GUARD..OVERFLOW_GUARD) return false
+        if (longRow.size > SUB_SUM_MAX_SPARSE_WIDTH) return false
+        if ((longRow.hasLower || longRow.excluded) &&
+            longRow.lower !in -SUB_SUM_OVERFLOW_GUARD..SUB_SUM_OVERFLOW_GUARD
+        ) return false
+        if (longRow.hasUpper && longRow.upper !in -SUB_SUM_OVERFLOW_GUARD..SUB_SUM_OVERFLOW_GUARD) return false
         return true
     }
 
@@ -253,7 +245,7 @@ internal object LinearSubSumAggregation {
         for (k in 0 until row.size) {
             if (!work.visit()) return null
             val c = row.coeffs[k]
-            if (c !in -OVERFLOW_GUARD..OVERFLOW_GUARD) return null
+            if (c !in -SUB_SUM_OVERFLOW_GUARD..SUB_SUM_OVERFLOW_GUARD) return null
             magnitude = maxOf(magnitude, abs(c))
         }
         return magnitude
@@ -360,9 +352,9 @@ internal object LinearSubSumAggregation {
 
     private fun rewriteMatrixRow(row: MatrixRow.LongRow, def: Definition, k: Long, work: Work): MatrixRow? = try {
         val shift = mulExact(k, def.b)
-        if (shift !in -OVERFLOW_GUARD..OVERFLOW_GUARD ||
-            ((row.hasLower || row.excluded) && row.lower !in -OVERFLOW_GUARD..OVERFLOW_GUARD) ||
-            (row.hasUpper && row.upper !in -OVERFLOW_GUARD..OVERFLOW_GUARD)
+        if (shift !in -SUB_SUM_OVERFLOW_GUARD..SUB_SUM_OVERFLOW_GUARD ||
+            ((row.hasLower || row.excluded) && row.lower !in -SUB_SUM_OVERFLOW_GUARD..SUB_SUM_OVERFLOW_GUARD) ||
+            (row.hasUpper && row.upper !in -SUB_SUM_OVERFLOW_GUARD..SUB_SUM_OVERFLOW_GUARD)
         ) {
             null
         } else {
@@ -410,7 +402,7 @@ internal object LinearSubSumAggregation {
             val variable = Term.intVar(eqRow.refs[term])
             pivots.put(variable, eqRow.coeffs[term])
             val deg = occ.intDegree(variable).toLong()
-            estimate += (MAX_RATIOS + 2L) * deg * (1L + 2L * eqRow.size)
+            estimate += (SUB_SUM_MAX_RATIOS + 2L) * deg * (1L + 2L * eqRow.size)
         }
         return estimate
     }
@@ -438,10 +430,10 @@ internal object LinearSubSumAggregation {
                 b = remainder
             }
             val scale = abs(pivot) / a
-            if (scale > MAX_SCALE) continue
+            if (scale > SUB_SUM_MAX_SCALE) continue
             val multiplier = (coefficient / a) * if (pivot < 0L) -1L else 1L
             ratios.add(scale to multiplier)
-            if (ratios.size == MAX_RATIOS) break
+            if (ratios.size == SUB_SUM_MAX_RATIOS) break
         }
         for ((scale, multiplier) in ratios) {
             if (!work.visit()) return null
@@ -459,7 +451,7 @@ internal object LinearSubSumAggregation {
         multiplier: Long,
         work: Work,
     ): MatrixRow? = try {
-        val growthLimit = minOf(OVERFLOW_GUARD, MAX_SCALE * maxOf(targetMag, equalityMag))
+        val growthLimit = minOf(SUB_SUM_OVERFLOW_GUARD, SUB_SUM_MAX_SCALE * maxOf(targetMag, equalityMag))
         val outRefs = IntArrayList(target.size + equality.size)
         val outCoeffs = LongArrayList(target.size + equality.size)
         var i = 0
@@ -518,8 +510,8 @@ internal object LinearSubSumAggregation {
             } else {
                 0L
             }
-            if (((target.hasLower || target.excluded) && nextLo !in -OVERFLOW_GUARD..OVERFLOW_GUARD) ||
-                (target.hasUpper && nextHi !in -OVERFLOW_GUARD..OVERFLOW_GUARD) ||
+            if (((target.hasLower || target.excluded) && nextLo !in -SUB_SUM_OVERFLOW_GUARD..SUB_SUM_OVERFLOW_GUARD) ||
+                (target.hasUpper && nextHi !in -SUB_SUM_OVERFLOW_GUARD..SUB_SUM_OVERFLOW_GUARD) ||
                 !work.visit()
             ) {
                 null

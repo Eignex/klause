@@ -23,10 +23,6 @@ internal class XorUnitsResult(
 
 internal object XorUnits {
 
-    // In `rows × pivots × words`. Past it only the globally implied root units go underived; the parity rows
-    // still propagate normally.
-    private const val XOR_ELIMINATION_WORK_CAP = 100_000_000L
-
     // One-shot GF(2) elimination directly over PresolveMatrix: reads live Xor factors and unconditional
     // exact integral equalities, skips unchanged rounds via MatrixChangeCursor, and pins derived units
     // and 0/1 integer bounds directly into matrix.columns.

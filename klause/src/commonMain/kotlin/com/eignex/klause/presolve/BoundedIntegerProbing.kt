@@ -11,10 +11,6 @@ import com.eignex.klause.propagation.rootDeductions
 import com.eignex.klause.util.ExecutionControl
 import kotlin.random.Random
 
-private const val INITIAL_PROBES = 128
-private const val PROBES_PER_REFUTATION = 32
-private const val MAX_PROBE_WORK = 50_000_000L
-
 internal object BoundedIntegerProbing {
     fun bake(
         problem: BakedProblem,
@@ -28,7 +24,7 @@ internal object BoundedIntegerProbing {
             return base
         }
         val budget = cancellation.presolveBudget() ?: return base
-        val token = cancellation or budget.slice(minOf(MAX_PROBE_WORK, budget.remaining() / 8))
+        val token = cancellation or budget.slice(minOf(INTEGER_PROBE_MAX_WORK, budget.remaining() / 8))
         if (token()) return base
         if (!budget.admitsRootConstruction(problem, token)) {
             token.interruptPresolveInvocation()
@@ -71,7 +67,7 @@ internal object BoundedIntegerProbing {
     ) {
         private val perVar = IntArray(problem.numIntVars)
         private var calls = 0
-        private var credit = INITIAL_PROBES
+        private var credit = INTEGER_PROBE_INITIAL_CREDIT
         private val weights = DoubleArray(problem.numFactors) { 1.0 }
         private val rng = Random(config.probeSeed)
         private var stopped = false
@@ -143,7 +139,7 @@ internal object BoundedIntegerProbing {
                 for (factor in result.conflictFactors) if (factor in weights.indices) weights[factor] += 1.0
                 credit = minOf(
                     config.probeTotalBudget.toLong() - calls,
-                    credit.toLong() + PROBES_PER_REFUTATION,
+                    credit.toLong() + INTEGER_PROBE_CREDIT_PER_REFUTATION,
                 ).toInt()
                 acc = acc.withHole(variable, value)
                 if (!takeCall(variable)) {

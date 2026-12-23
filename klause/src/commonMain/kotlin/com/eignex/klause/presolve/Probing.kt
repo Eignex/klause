@@ -275,12 +275,6 @@ internal fun buildLocalProbeProblem(
     return LocalProbeView.Ready(local)
 }
 
-// Work units per row term visited, scaled like the other source passes.
-private const val PROBE_SOURCE_WORK_WEIGHT = 10L
-
-// Row visits one fixpoint may spend, per row of the model.
-private const val PROBE_SOURCE_VISITS_PER_ROW = 8L
-
 // Matrix-backed interval probe covering Bool, Int (open or closed), and Real columns in one trail.
 // Discrete exact rows use Long interval arithmetic; real or tolerance-relaxed rows use pure outward
 // binary64 arithmetic under the matrix's tolerance without ever reverting to exact arithmetic.

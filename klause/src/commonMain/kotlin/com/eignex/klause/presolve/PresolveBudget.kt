@@ -18,9 +18,6 @@ import com.eignex.klause.util.withQuota
 import com.eignex.util.numbers.saturatedAdd
 import com.eignex.util.numbers.saturatedMul
 
-internal const val ROOT_CONSTRUCTION_WEIGHT = 53L
-private const val ROOT_PROPAGATION_WEIGHT = 53L
-
 /**
  * The presolve phase's remaining work allowance, and the means to hand each pass a slice of it.
  *

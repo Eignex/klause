@@ -33,19 +33,6 @@ enum class PresolveTiming {
     EXHAUSTIVE,
 }
 
-// The fixpoint is almost always reached well before.
-internal const val MAX_PRESOLVE_ROUNDS = 16
-
-// Integer-variable-to-factor ratio above which affine elimination caps its wide folds.
-private const val UNDERDETERMINED_RATIO = 8
-
-// Bake-time SAC probe budgets, in `propagate` calls. The capped tier bounds an EXHAUSTIVE pass enabled by
-// override under a non-aggressive level; the aggressive tier is larger but still bounded.
-internal const val CAPPED_PROBE_BUDGET_PER_VAR = 256
-internal const val CAPPED_PROBE_TOTAL_BUDGET = 20_000
-internal const val AGGRESSIVE_PROBE_BUDGET_PER_VAR = 4_096
-internal const val AGGRESSIVE_PROBE_TOTAL_BUDGET = 250_000
-
 // Per entry unit, relative to one simplex operation, for non-matrix external transforms.
 // Matrix-native passes charge operations directly and use unit weight.
 internal val PresolvePass.baseWorkWeight: Long
@@ -53,8 +40,6 @@ internal val PresolvePass.baseWorkWeight: Long
         stage == PresolvePass.Stage.PROBLEM || this == PresolvePass.SUBSTITUTE_BINARY_COLUMNS -> 1L
         else -> DEFAULT_PASS_BASE_WORK_WEIGHT
     }
-
-private const val DEFAULT_PASS_BASE_WORK_WEIGHT = 10L
 
 private fun modelSizeOf(liveFactors: Int, numBoolVars: Int, numIntVars: Int): Long =
     liveFactors.toLong() + numBoolVars + numIntVars

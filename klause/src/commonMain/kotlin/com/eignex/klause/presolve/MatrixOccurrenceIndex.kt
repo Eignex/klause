@@ -8,8 +8,6 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.Bits
 import com.eignex.util.collections.IntArrayList
 
-private const val EAGER_REMOVE_LIMIT = 32
-
 // Single shared variable-to-slot occurrence index across Bool, Int and Real namespaces,
 // covering both MatrixRow slots and non-linear Factor slots with exact O(1) live degrees.
 internal class MatrixOccurrenceIndex(
@@ -491,7 +489,7 @@ internal class MatrixOccurrenceIndex(
     ) {
         degrees[variable]--
         val list = lists[variable] ?: return
-        if (list.size <= EAGER_REMOVE_LIMIT) {
+        if (list.size <= OCCURRENCE_EAGER_REMOVE_LIMIT) {
             list.removeValueSwap(slot)
         } else {
             dirty.set(variable)
