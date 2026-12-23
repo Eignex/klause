@@ -10830,12 +10830,10 @@ final class com.eignex.klause.localsearch/FixedCadenceRestart : com.eignex.klaus
 }
 
 final class com.eignex.klause.localsearch/ImplicitSeeding { // com.eignex.klause.localsearch/ImplicitSeeding|null[0]
-    constructor <init>(com.eignex.klause.ir/Problem, com.eignex.klause.localsearch/LocalSearchProblem = ..., kotlin/Int = ...) // com.eignex.klause.localsearch/ImplicitSeeding.<init>|<init>(com.eignex.klause.ir.Problem;com.eignex.klause.localsearch.LocalSearchProblem;kotlin.Int){}[0]
+    constructor <init>(com.eignex.klause.ir/Problem, com.eignex.klause.localsearch/LocalSearchProblem = ...) // com.eignex.klause.localsearch/ImplicitSeeding.<init>|<init>(com.eignex.klause.ir.Problem;com.eignex.klause.localsearch.LocalSearchProblem){}[0]
 
     final val electedImplicit // com.eignex.klause.localsearch/ImplicitSeeding.electedImplicit|{}electedImplicit[0]
         final fun <get-electedImplicit>(): kotlin/IntArray // com.eignex.klause.localsearch/ImplicitSeeding.electedImplicit.<get-electedImplicit>|<get-electedImplicit>(){}[0]
-    final val implicationGraph // com.eignex.klause.localsearch/ImplicitSeeding.implicationGraph|{}implicationGraph[0]
-        final fun <get-implicationGraph>(): kotlin/Array<kotlin/IntArray> // com.eignex.klause.localsearch/ImplicitSeeding.implicationGraph.<get-implicationGraph>|<get-implicationGraph>(){}[0]
     final val implicitSeedFactors // com.eignex.klause.localsearch/ImplicitSeeding.implicitSeedFactors|{}implicitSeedFactors[0]
         final fun <get-implicitSeedFactors>(): kotlin/IntArray // com.eignex.klause.localsearch/ImplicitSeeding.implicitSeedFactors.<get-implicitSeedFactors>|<get-implicitSeedFactors>(){}[0]
 
