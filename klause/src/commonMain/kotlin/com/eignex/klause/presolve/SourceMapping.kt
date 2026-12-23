@@ -5,7 +5,6 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.incumbent.witnessCertificate
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
@@ -48,7 +47,7 @@ internal class SourceMapping(
             "reconstruction needs a complete reduced assignment"
         }
         val lifted = reconstruct(sample)
-        return if (source === target) lifted else lifted.copy().also { it.witnessCertificate = null }
+        return if (source === target) lifted else lifted.copy().also { it.certificateSlot = null }
     }
 
     fun requireObjectivePreserved(sourceObjective: LinearObjective, targetObjective: LinearObjective, sample: Sample) {
