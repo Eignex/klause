@@ -1,6 +1,8 @@
 package com.eignex.klause.lp.engine
 
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.INTEGRAL_DOUBLE_LIMIT
+import com.eignex.klause.util.MAX_EXACT_INTEGER
 import com.eignex.klause.util.MIN_NORMAL
 import com.eignex.klause.util.UNIT_ROUNDOFF
 import com.eignex.util.collections.IntArrayList
@@ -447,7 +449,7 @@ internal fun LpModel.floatProjectionAuthoritative(): Boolean {
         return shifts.rows.isEmpty() && shifts.columns.isEmpty() && shifts.lowerColumns.isEmpty() &&
             view.exactObjConstant() == exactDouble(view.objConstant)
     }
-    val exactRange = -(1L shl 53)..(1L shl 53)
+    val exactRange = -MAX_EXACT_INTEGER..MAX_EXACT_INTEGER
     return csc.colVal.all { it in exactRange } && rhs.all { it in exactRange } &&
         cost.all { it in exactRange } && loShift.all { it in exactRange } &&
         lower.indices.all { !hasLower[it] || lower[it] in exactRange } &&
@@ -1177,8 +1179,6 @@ private fun farkasSign(
     }
 }
 
-// Largest binary64 magnitude that still resolves fractional bits; above 2^52 every representable double is an integer.
-private const val INTEGRAL_DOUBLE_LIMIT: Double = 4503599627370496.0
 private val EMPTY_INTEGRAL_ROWS = IntArray(0)
 
 private fun exactFloatInteger(value: Double): Boolean =

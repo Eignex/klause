@@ -1,6 +1,7 @@
 package com.eignex.klause.arithmetic.transcendental
 
 import com.eignex.klause.util.FloatInterval
+import com.eignex.klause.util.INTEGRAL_DOUBLE_LIMIT
 import com.eignex.klause.util.outwardProduct
 import com.eignex.klause.util.outwardSum
 import com.eignex.util.numbers.BIG_ONE
@@ -71,7 +72,8 @@ private fun quarterTurns(lower: Double, upper: Double): LongRange? {
     if (!lower.isFinite() || !upper.isFinite()) return null
     val first = (lower / if (lower < 0.0) halfPiBounds.lo else halfPiBounds.hi).nextDown()
     val last = (upper / if (upper < 0.0) halfPiBounds.hi else halfPiBounds.lo).nextUp()
-    if (maxOf(abs(first), abs(last)) > EXACT_PHASE_LIMIT) return null
+    // Beyond the exactly representable turn indices, their residues cannot narrow the global image.
+    if (maxOf(abs(first), abs(last)) > INTEGRAL_DOUBLE_LIMIT) return null
     return ceil(first).toLong()..floor(last).toLong()
 }
 
@@ -249,6 +251,3 @@ internal fun FloatInterval.divide(other: FloatInterval): FloatInterval? {
 }
 
 private const val FAST_REDUCE_LIMIT = 1024.0
-
-// Beyond the exactly representable turn indices, their residues cannot narrow the global image.
-private const val EXACT_PHASE_LIMIT = 4503599627370496.0

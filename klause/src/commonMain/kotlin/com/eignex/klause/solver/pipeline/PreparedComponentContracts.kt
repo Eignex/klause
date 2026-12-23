@@ -21,6 +21,7 @@ import com.eignex.klause.solver.selectedFactorProjections
 import com.eignex.klause.theory.EncoderFailure
 import com.eignex.klause.theory.EncoderSupport
 import com.eignex.klause.theory.EncodingTarget
+import com.eignex.klause.util.MAX_EXACT_INTEGER
 
 internal val witnessAuthority = setOf(ExecutionClaimAuthority.WITNESS)
 internal val completeAuthority = ExecutionClaimAuthority.entries.toSet()
@@ -80,8 +81,8 @@ internal fun Problem.finiteRealFactorSupported(index: Int, projections: Prepared
     if (!encoder.enforcesSource && encoder.support != EncoderSupport.CONDITIONED) return false
     if (factor is Product && factor.isMixed) return intBounds.hasLower(factor.intOperand) &&
         intBounds.hasUpper(factor.intOperand) &&
-        intBounds.lower(factor.intOperand) >= -9007199254740992L &&
-        intBounds.upper(factor.intOperand) <= 9007199254740992L
+        intBounds.lower(factor.intOperand) >= -MAX_EXACT_INTEGER &&
+        intBounds.upper(factor.intOperand) <= MAX_EXACT_INTEGER
     return (factor is Abs && factor.isReal) || (factor is Element && factor.isReal) ||
         factor is RealFiniteDomain ||
         (factor is ArrayMinMax && factor.isReal && factor.leafEnforced) ||

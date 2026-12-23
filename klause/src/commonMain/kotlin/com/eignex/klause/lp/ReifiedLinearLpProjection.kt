@@ -6,6 +6,7 @@ import com.eignex.klause.ir.IntegerConstants
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.util.MAX_EXACT_INTEGER
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.CheckedLongOverflowException
@@ -144,8 +145,8 @@ private fun LinearRow.emitPinnedReifiedIntegerRow(
     val variables = intVars
     val premiseLit = Lit.make(activator, pinned)
     val columns = IntArray(variables.size) { builder.intColumn(variables[it]) }
-    if (activeBound in -EXACT_INTEGER_DOUBLE_MAX..EXACT_INTEGER_DOUBLE_MAX &&
-        row.maxAbsCoeff <= EXACT_INTEGER_DOUBLE_MAX
+    if (activeBound in -MAX_EXACT_INTEGER..MAX_EXACT_INTEGER &&
+        row.maxAbsCoeff <= MAX_EXACT_INTEGER
     ) {
         val coeffs = LongArray(variables.size) { row.coeff(it) }
         builder.conditionedRow(columns, coeffs, activeOp, activeBound, premiseLit)

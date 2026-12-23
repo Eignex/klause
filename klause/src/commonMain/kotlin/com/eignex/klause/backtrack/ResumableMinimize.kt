@@ -97,6 +97,7 @@ import com.eignex.klause.theory.requiresRealCompletionSearch
 import com.eignex.klause.theory.statesRealChoices
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.MAX_EXACT_INTEGER
 import com.eignex.klause.util.bindStopControl
 import com.eignex.klause.util.workScheduled
 import com.eignex.util.numbers.BIG_ONE
@@ -126,7 +127,7 @@ internal sealed interface StepEvent {
 }
 
 // Every integer of at most this magnitude converts to a double exactly.
-private val EXACT_DOUBLE_INTEGER: BigInt = bigIntOf(1L shl 53)
+private val EXACT_DOUBLE_INTEGER: BigInt = bigIntOf(MAX_EXACT_INTEGER)
 
 // Branch-and-bound minimization over the shared SearchRun. Owns the incumbent, the LP-relaxation family (built
 // once, so warm starts roll across slices), objective-bound propagation and the stats sink lifecycle.

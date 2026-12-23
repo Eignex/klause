@@ -23,6 +23,7 @@ import com.eignex.klause.lowering.PolynomialRealLowering.Companion.sum
 import com.eignex.klause.lowering.PolynomialSourceRepresentationDeclined
 import com.eignex.klause.lowering.QuadraticSourceBuilder
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.MAX_EXACT_INTEGER_DOUBLE
 import com.eignex.util.io.ByteSource
 import com.eignex.util.io.CharSource
 import com.eignex.util.io.StringCharSource
@@ -1208,7 +1209,7 @@ internal object AmplNlWitnessChecker {
     private fun evalPower(a: DirectVal, b: DirectVal): EvalResult {
         val isIntegerExp = when {
             b.exact != null -> b.exact.isInteger
-            b.box.isPoint && b.box.lower.isFinite() && abs(b.box.lower) <= 9007199254740992.0 ->
+            b.box.isPoint && b.box.lower.isFinite() && abs(b.box.lower) <= MAX_EXACT_INTEGER_DOUBLE ->
                 floor(b.box.lower) == b.box.lower
             else -> false
         }

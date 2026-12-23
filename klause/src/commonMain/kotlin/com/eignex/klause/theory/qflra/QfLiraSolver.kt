@@ -83,6 +83,7 @@ import com.eignex.klause.theory.EncodingTarget
 import com.eignex.klause.theory.encodingSourceRealCount
 import com.eignex.klause.theory.linearTheoryModel
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.MAX_EXACT_INTEGER
 import com.eignex.klause.util.PollStride
 import com.eignex.klause.util.WorkMeter
 import com.eignex.klause.util.pollStop
@@ -3284,7 +3285,7 @@ private fun LinearRow.activationUnder(bools: IntArray): Boolean? {
 
 // Source integer values beyond the largest exactly representable double are a useful diagnostic for
 // model conversions that would otherwise silently lose an integer unit.
-private val WIDE_INTEGER_LIMIT = bigIntOf(1L shl 53)
+private val WIDE_INTEGER_LIMIT = bigIntOf(MAX_EXACT_INTEGER)
 
 private fun List<ExactRationalInequality>.hasWideIntegerData(): Boolean = any { row ->
     (row.rhs.isInteger && row.rhs.num.abs() > WIDE_INTEGER_LIMIT) ||

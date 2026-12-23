@@ -252,8 +252,8 @@ internal class MeasuredReal private constructor(val hi: Double, val lo: Double, 
         // The exact rounding error of `product = a * b`, or NaN where the split overflows or the error underflows.
         private fun productTail(a: Double, b: Double, product: Double): Double {
             if (abs(product) < TINY_PRODUCT) return Double.NaN
-            val aScaled = VELTKAMP * a
-            val bScaled = VELTKAMP * b
+            val aScaled = VELTKAMP_SPLIT * a
+            val bScaled = VELTKAMP_SPLIT * b
             val aHigh = aScaled - (aScaled - a)
             val bHigh = bScaled - (bScaled - b)
             val aLow = a - aHigh
@@ -283,7 +283,6 @@ internal class MeasuredReal private constructor(val hi: Double, val lo: Double, 
 
         private const val ERROR_ROUNDING = 1.7763568394002505E-15 // 2^-49
         private const val CORRECTION_ROUNDING = 8.0 * UNIT_ROUNDOFF
-        private const val VELTKAMP = 134_217_729.0 // 2^27 + 1
         private const val TINY_PRODUCT = 1e-250
         private const val PAIR_RESOLUTION = 8.271806125530277E-25 // 2^-80
         private const val MAX_RESIDUE = 1e-20

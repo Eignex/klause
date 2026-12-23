@@ -33,6 +33,7 @@ import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.result.LpRoute
 import com.eignex.klause.solver.result.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.MAX_EXACT_INTEGER_DOUBLE
 import com.eignex.klause.util.pollStop
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
@@ -594,12 +595,12 @@ internal fun LpEngine.sourceObjectiveRange(relaxation: LpRelaxation): LongRange?
 internal fun enclosingCutoff(bound: Double): BigFraction? {
     if (!bound.isFinite()) return null
     // Wide Long incumbents can share a Double bin; its upper neighbor encloses every such source value.
-    return BigFraction.ofDouble(if (abs(bound) >= EXACT_INTEGER_DOUBLE_LIMIT) bound.nextUp() else bound)
+    return BigFraction.ofDouble(if (abs(bound) >= MAX_EXACT_INTEGER_DOUBLE) bound.nextUp() else bound)
 }
 
 internal fun enclosingIntegralCutoff(bound: Double): Long? {
     if (!bound.isFinite()) return null
-    val enclosed = if (abs(bound) >= EXACT_INTEGER_DOUBLE_LIMIT) bound.nextUp() else bound
+    val enclosed = if (abs(bound) >= MAX_EXACT_INTEGER_DOUBLE) bound.nextUp() else bound
     val ceiling = ceil(enclosed)
     if (!ceiling.isFinite() || ceiling < Long.MIN_VALUE.toDouble() || ceiling >= Long.MAX_VALUE.toDouble()) return null
     return ceiling.toLong()
@@ -635,5 +636,3 @@ private fun LpRelaxation.objectiveVariableValue(variable: Int, value: BigFractio
     val scale = model.exactState?.model?.objective?.scale?.value ?: BigFraction.ONE
     return (value - constant) * scale * coefficient.reciprocal()
 }
-
-internal const val EXACT_INTEGER_DOUBLE_LIMIT = 9007199254740992.0

@@ -16,6 +16,7 @@ import com.eignex.klause.solver.result.SearchEvent
 import com.eignex.klause.solver.result.SolveStatsSink
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.selectedFactorProjections
+import com.eignex.klause.util.MAX_EXACT_INTEGER_DOUBLE
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
 
@@ -260,10 +261,10 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
             }
             val currentBest = bestSample
             val bestObj = bestScore.value
-            val weightedExactImprovement = weighted != null && obj == bestObj && obj >= 9_007_199_254_740_992.0 &&
+            val weightedExactImprovement = weighted != null && obj == bestObj && obj >= MAX_EXACT_INTEGER_DOUBLE &&
                 bestWeightedCost?.let { weighted.exactCost() < it } == true
             val wideLinearImprovement = liveSnapshot != null && wideObjective && objective is LinearObjective &&
-                currentBest != null && obj == bestObj && abs(obj) >= 9_007_199_254_740_992.0 &&
+                currentBest != null && obj == bestObj && abs(obj) >= MAX_EXACT_INTEGER_DOUBLE &&
                 currentBest.symbolicReals == null && currentBest.algebraicReals == null &&
                 !hasSameCoordinates(liveSnapshot, currentBest) &&
                 objective.evaluateExact(liveSnapshot) < objective.evaluateExact(currentBest)

@@ -1,5 +1,7 @@
 package com.eignex.klause.lp.engine
 
+import com.eignex.klause.util.VELTKAMP_SPLIT
+
 // Records whether any binary64 sum or product rounded, through error-free transformations: Knuth's TwoSum
 // (The Art of Computer Programming, Vol. 2, §4.2.2) and Dekker's TwoProduct over a Veltkamp split (T. J. Dekker,
 // A floating-point technique for extending the available precision, Numer. Math. 18, 1971,
@@ -38,13 +40,9 @@ internal class ExactDoubleArithmetic {
     }
 
     private fun split(a: Double): Pair<Double, Double>? {
-        val c = VELTKAMP * a
+        val c = VELTKAMP_SPLIT * a
         if (!c.isFinite()) return null
         val high = c - (c - a)
         return high to (a - high)
-    }
-
-    private companion object {
-        const val VELTKAMP = 134_217_729.0 // 2^27 + 1
     }
 }
