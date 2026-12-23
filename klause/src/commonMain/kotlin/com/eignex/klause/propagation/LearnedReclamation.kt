@@ -111,7 +111,7 @@ internal fun PropagationState.sweepRetiredLearnedMemory(budget: ReclamationPrepa
         sweepRetiredGeneralIntegerRows(budget)
         sweepRetiredGeneralMetadata(budget)
         if (nativeEngine == null && learned.retiredCount > 0) trimLearnedCandidates(learned.capCandidates, budget)
-        if (!incremental && nativeEngine == null) initializedWatches?.pos?.releaseReservations(budget)
+        if (nativeEngine == null) initializedWatches?.pos?.releaseReservations(budget)
         sweepRetiredGeneralWatches(budget)
         generalPbRows?.sweepRetiredWatches(budget)
         true

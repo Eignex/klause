@@ -4,7 +4,7 @@ import com.eignex.klause.factor.bool.ClausePropagator
 import com.eignex.util.collections.IntHashSet
 
 internal fun PropagationState.retiredLearnedFactor(factor: Int): Boolean =
-    learned.retiredCount > 0 && !incremental && nativeEngine == null && factor >= baseFactorCount &&
+    learned.retiredCount > 0 && nativeEngine == null && factor >= baseFactorCount &&
         learned.retiredBit(factor - baseFactorCount)
 
 internal fun PropagationState.maintainGeneralCapWindow(
@@ -18,7 +18,7 @@ internal fun PropagationState.maintainGeneralCapWindow(
     retiredPerMille: Int = 0,
 ): Int {
     learned.capCalls++
-    if (incremental || nativeEngine != null || pendingFiniteMutation != null || rootFixpointPending || runCancelled) {
+    if (nativeEngine != null || pendingFiniteMutation != null || rootFixpointPending || runCancelled) {
         learned.capBoundaryDefers++
         return 0
     }

@@ -548,7 +548,6 @@ internal fun PropagationState.nonArithmeticBoolReason(boolVar: Int): IntegerEndp
 private fun PropagationState.reasonFactorKind(factorId: Int): IntegerEndpointDecline = when {
     factorId >= totalFactorCount -> IntegerEndpointDecline.Other
     factorId < baseFactorCount -> sourceFactorKind(problem.factors[factorId])
-    incremental -> sourceFactorKind(midlife.factors[factorId - baseFactorCount])
     nativeEngine != null -> IntegerEndpointDecline.LearnedClause
     else -> when (factorAt(factorId)) {
         is ClausePropagator -> IntegerEndpointDecline.LearnedClause

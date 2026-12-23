@@ -11,7 +11,7 @@ internal fun PropagationState.validateSelectedLearnedRetirement(index: Int): Lea
         return if (it.permanentOf(index)) LearnedRetirementStatus.Unsupported else null
     }
     if (index !in 0 until learned.size || learned.retiredOf(index)) return LearnedRetirementStatus.StaleSelection
-    return if (incremental || learned.store[index, GeneralLearnedRows.PERMANENT] == 1 ||
+    return if (learned.store[index, GeneralLearnedRows.PERMANENT] == 1 ||
         learned.store[index] !is ClausePropagator ||
         learned.store[index, GeneralLearnedRows.STAGES] and 16 == 0
     ) LearnedRetirementStatus.Unsupported else null
@@ -29,7 +29,7 @@ private fun PropagationState.retireSelectedGeneralClause(
     index: Int,
     budget: ReclamationPreparation,
 ): LearnedRetirementResult {
-    if (incremental || pendingFiniteMutation != null || rootFixpointPending || runCancelled) {
+    if (pendingFiniteMutation != null || rootFixpointPending || runCancelled) {
         return LearnedRetirementResult(LearnedRetirementStatus.Deferred)
     }
     if (index !in 0 until learned.size) return LearnedRetirementResult(LearnedRetirementStatus.AlreadyGone,

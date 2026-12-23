@@ -58,8 +58,7 @@ internal class DiffnPropagator(
 
         val hasEndBounds: Boolean get() = ends != null
 
-        inline fun affineEnd(state: PropagationState, i: Int, lower: (Int) -> Long): DiffnEnd? =
-            if (state.incremental) null else ends?.get(i)?.strongest(lower)
+        inline fun affineEnd(i: Int, lower: (Int) -> Long): DiffnEnd? = ends?.get(i)?.strongest(lower)
 
         // An interval spanning zero is enough to withhold a non-strict pair conflict.
         fun canVanish(state: PropagationState, i: Int, min: Long): Boolean =
@@ -142,7 +141,7 @@ internal class DiffnPropagator(
         private fun ge(v: Int, need: Long) = add(state.boundLiteral(v, true, need, atTrail, atLevel))
         private fun le(v: Int, need: Long) = add(state.boundLiteral(v, false, need, atTrail, atLevel))
         private fun least(axis: Axis, i: Int): Long = axis.sizeVars?.let { lo(it[i]) } ?: axis.sizes[i]
-        private fun affineEnd(axis: Axis, i: Int): DiffnEnd? = axis.affineEnd(state, i) { lo(it) }
+        private fun affineEnd(axis: Axis, i: Int): DiffnEnd? = axis.affineEnd(i) { lo(it) }
         private fun endCell(end: DiffnEnd): Long = end.cell { lo(it) }
 
         private fun citeEnd(end: DiffnEnd) {
@@ -421,7 +420,7 @@ internal class DiffnPropagator(
             link.cell { state.intDomains[it].min }
 
         private fun liveAffineEnd(axis: Axis, i: Int): DiffnEnd? =
-            axis.affineEnd(state, i) { state.intDomains[it].min }
+            axis.affineEnd(i) { state.intDomains[it].min }
 
         private fun feasibleColumn(column: Long, oMin: Long, oMax: Long, order: IntArray): Boolean {
             var cursor = oMin
@@ -519,7 +518,7 @@ internal class DiffnPropagator(
     private fun excludesOrder(state: PropagationState, axis: Axis, before: Int, after: Int, size: Long): Boolean {
         val latest = state.intDomains[axis.origins[after]].max
         if (beforeDiffnEnd(latest, state.intDomains[axis.origins[before]].min, size)) return true
-        val end = axis.affineEnd(state, before) { state.intDomains[it].min } ?: return false
+        val end = axis.affineEnd(before) { state.intDomains[it].min } ?: return false
         return end.cell { state.intDomains[it].min } >= latest
     }
 

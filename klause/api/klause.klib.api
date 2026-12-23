@@ -14677,8 +14677,8 @@ final class com.eignex.klause.propagation/PropagationSession { // com.eignex.kla
 }
 
 final class com.eignex.klause.propagation/PropagationState { // com.eignex.klause.propagation/PropagationState|null[0]
-    constructor <init>(com.eignex.klause.ir/Problem, com.eignex.klause.propagation/Assumptions, kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ...) // com.eignex.klause.propagation/PropagationState.<init>|<init>(com.eignex.klause.ir.Problem;com.eignex.klause.propagation.Assumptions;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean){}[0]
-    constructor <init>(com.eignex.klause.propagation/PropagationProblem, com.eignex.klause.propagation/Assumptions, kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ...) // com.eignex.klause.propagation/PropagationState.<init>|<init>(com.eignex.klause.propagation.PropagationProblem;com.eignex.klause.propagation.Assumptions;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean){}[0]
+    constructor <init>(com.eignex.klause.ir/Problem, com.eignex.klause.propagation/Assumptions, kotlin/Boolean = ..., kotlin/Boolean = ...) // com.eignex.klause.propagation/PropagationState.<init>|<init>(com.eignex.klause.ir.Problem;com.eignex.klause.propagation.Assumptions;kotlin.Boolean;kotlin.Boolean){}[0]
+    constructor <init>(com.eignex.klause.propagation/PropagationProblem, com.eignex.klause.propagation/Assumptions, kotlin/Boolean = ..., kotlin/Boolean = ...) // com.eignex.klause.propagation/PropagationState.<init>|<init>(com.eignex.klause.propagation.PropagationProblem;com.eignex.klause.propagation.Assumptions;kotlin.Boolean;kotlin.Boolean){}[0]
 
     final val boolAntecedents // com.eignex.klause.propagation/PropagationState.boolAntecedents|{}boolAntecedents[0]
         final fun <get-boolAntecedents>(): kotlin/Array<kotlin/IntArray?> // com.eignex.klause.propagation/PropagationState.boolAntecedents.<get-boolAntecedents>|<get-boolAntecedents>(){}[0]
