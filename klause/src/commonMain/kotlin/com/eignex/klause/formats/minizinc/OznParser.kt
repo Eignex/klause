@@ -169,7 +169,7 @@ internal class OznParser(private val tokens: List<OznToken>) {
 
     private fun parseComparison(): OznExpr = parseLeftAssociative({ parseRange() }) {
         val isCmp = it.kind == OznTokenKind.PUNCT && it.text in setOf("<", "<=", ">", ">=", "=", "==", "!=")
-        isCmp || it.kind == OznTokenKind.KEYWORD && it.text == "in"
+        isCmp || (it.kind == OznTokenKind.KEYWORD && it.text == "in")
     }
 
     private fun parseAdditive(): OznExpr = parseLeftAssociative({ parseMultiplicative() }) {
@@ -178,7 +178,7 @@ internal class OznParser(private val tokens: List<OznToken>) {
 
     private fun parseMultiplicative(): OznExpr = parseLeftAssociative({ parseUnary() }) {
         val isPunct = it.kind == OznTokenKind.PUNCT && it.text in setOf("*", "/")
-        isPunct || it.kind == OznTokenKind.KEYWORD && it.text in setOf("div", "mod")
+        isPunct || (it.kind == OznTokenKind.KEYWORD && it.text in setOf("div", "mod"))
     }
 
     // `..` binds looser than the arithmetic operators but tighter than comparison, so `1..n-1` is
