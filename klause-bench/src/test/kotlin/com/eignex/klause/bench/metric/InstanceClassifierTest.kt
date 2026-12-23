@@ -2,8 +2,10 @@ package com.eignex.klause.bench.metric
 
 import com.eignex.klause.bench.catalog.ExternalCollections
 import com.eignex.klause.bench.catalog.Format
+import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import java.io.File
 import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -150,23 +152,18 @@ class InstanceClassifierTest {
     }
 
     @Test
-    fun `minizinc file classification follows local includes and recognizes global variants`() {
-        val dir = Files.createTempDirectory("mzn-classify").toFile()
-        try {
-            dir.resolve("shared.mzn.model").writeText(
-                "var int: total;\nconstraint global_cardinality_closed([total], [1], [0], [1]);\n",
-            )
-            val main = dir.resolve("case.mzn").apply {
-                writeText("include \"shared.mzn.model\";\nconstraint total >= 0;\n")
-            }
-
-            val features = InstanceClassifier.classifyFile(Format.MINIZINC, main)
-
-            assertEquals("global", features.structure)
-            assertEquals(setOf("globals", "open-int"), features.themes)
-        } finally {
-            dir.deleteRecursively()
+    fun `minizinc file classification follows local includes and recognizes global variants`(@TempDir dir: File) {
+        dir.resolve("shared.mzn.model").writeText(
+            "var int: total;\nconstraint global_cardinality_closed([total], [1], [0], [1]);\n",
+        )
+        val main = dir.resolve("case.mzn").apply {
+            writeText("include \"shared.mzn.model\";\nconstraint total >= 0;\n")
         }
+
+        val features = InstanceClassifier.classifyFile(Format.MINIZINC, main)
+
+        assertEquals("global", features.structure)
+        assertEquals(setOf("globals", "open-int"), features.themes)
     }
 
     @Test

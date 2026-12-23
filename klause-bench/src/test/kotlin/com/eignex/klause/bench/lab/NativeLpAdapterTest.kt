@@ -10,10 +10,10 @@ import com.eignex.klause.bench.metric.SolverInvocationFakeProcess
 import com.eignex.klause.bench.runner.Budget
 import com.eignex.klause.bench.runner.ResolvedProblem
 import com.eignex.lab.bench.BenchRequest
+import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import java.io.File
-import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -53,30 +53,25 @@ class NativeLpAdapterTest {
     }
 
     @Test
-    fun `native SMT complete assignment requests the model on a staged copy`() {
-        val root = Files.createTempDirectory("native-smt").toFile()
-        try {
-            val executable = root.resolve("klause.kexe").apply {
-                writeText("fixture")
-                setExecutable(true)
-            }
-            val source = root.resolve("input.smt2").apply { writeText("(check-sat)") }
-            val ref = ProblemRef("source", Format.SMTLIB, ProblemSource.Prepared(source), Category.SAT,
-                Expected.Unknown)
-            val entry = ResolvedProblem(ref, lazy { error("unexpected model ingestion") })
-            var input: List<String>? = null
-
-            SolverInvocation.runCli(entry, SolverInvocation.Settings(completeAssignment = true),
-                Budget(), false, executable) { command ->
-                input = File(command.single { it.endsWith(".smt2") }).readLines()
-                SolverInvocationFakeProcess("".byteInputStream(), stdout = "sat\n()\n")
-            }
-
-            assertEquals(listOf("(set-option :produce-models true)", "(check-sat)", "(get-model)"), input)
-            assertEquals("(check-sat)", source.readText())
-        } finally {
-            root.deleteRecursively()
+    fun `native SMT complete assignment requests the model on a staged copy`(@TempDir root: File) {
+        val executable = root.resolve("klause.kexe").apply {
+            writeText("fixture")
+            setExecutable(true)
         }
+        val source = root.resolve("input.smt2").apply { writeText("(check-sat)") }
+        val ref = ProblemRef("source", Format.SMTLIB, ProblemSource.Prepared(source), Category.SAT,
+            Expected.Unknown)
+        val entry = ResolvedProblem(ref, lazy { error("unexpected model ingestion") })
+        var input: List<String>? = null
+
+        SolverInvocation.runCli(entry, SolverInvocation.Settings(completeAssignment = true),
+            Budget(), false, executable) { command ->
+            input = File(command.single { it.endsWith(".smt2") }).readLines()
+            SolverInvocationFakeProcess("".byteInputStream(), stdout = "sat\n()\n")
+        }
+
+        assertEquals(listOf("(set-option :produce-models true)", "(check-sat)", "(get-model)"), input)
+        assertEquals("(check-sat)", source.readText())
     }
 
     @ParameterizedTest
@@ -85,28 +80,24 @@ class NativeLpAdapterTest {
         format: Format,
         filename: String,
         dialect: String,
+        @TempDir root: File,
     ) {
-        val root = Files.createTempDirectory("native-cli-command").toFile()
-        try {
-            val executable = root.resolve("klause-cli.kexe").apply {
-                writeText("fixture")
-                setExecutable(true)
-            }
-            val source = root.resolve(filename)
-            val ref = ProblemRef("source", format, ProblemSource.Prepared(source), Category.OPTIMIZATION,
-                Expected.Unknown)
-            val entry = ResolvedProblem(ref, lazy { error("subprocess commands must not materialize a model") })
-
-            val command = SolverInvocation.klauseCommand(entry,
-                SolverInvocation.Settings(processors = 1, exact = true), Budget(1000), true, source, executable)
-
-            assertEquals(executable.absolutePath, command.first())
-            assertEquals(dialect, SolverInvocation.dialectFor(entry.ref.format).name)
-            if (format == Format.MPS) assertTrue(command.windowed(2).contains(listOf("--format", "mps")))
-            assertTrue(command.windowed(2).contains(listOf("-p", "1")))
-            assertTrue("--exact" in command)
-        } finally {
-            root.deleteRecursively()
+        val executable = root.resolve("klause-cli.kexe").apply {
+            writeText("fixture")
+            setExecutable(true)
         }
+        val source = root.resolve(filename)
+        val ref = ProblemRef("source", format, ProblemSource.Prepared(source), Category.OPTIMIZATION,
+            Expected.Unknown)
+        val entry = ResolvedProblem(ref, lazy { error("subprocess commands must not materialize a model") })
+
+        val command = SolverInvocation.klauseCommand(entry,
+            SolverInvocation.Settings(processors = 1, exact = true), Budget(1000), true, source, executable)
+
+        assertEquals(executable.absolutePath, command.first())
+        assertEquals(dialect, SolverInvocation.dialectFor(entry.ref.format).name)
+        if (format == Format.MPS) assertTrue(command.windowed(2).contains(listOf("--format", "mps")))
+        assertTrue(command.windowed(2).contains(listOf("-p", "1")))
+        assertTrue("--exact" in command)
     }
 }

@@ -1,9 +1,12 @@
 package com.eignex.klause.bench.lab
 
 import com.eignex.klause.bench.metric.BuildProvenance
+import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
+import java.io.File
 import java.nio.file.Files
+import java.nio.file.Path
 import java.util.jar.JarEntry
 import java.util.jar.JarOutputStream
 import kotlin.test.Test
@@ -60,67 +63,60 @@ class ComparisonProvenanceTest {
     }
 
     @Test
-    fun `cached harness classes retain exact identities and recheck changed files`() {
-        val root = Files.createTempDirectory("cached-comparison-")
-        try {
-            val classes = Files.createDirectory(root.resolve("classes"))
-            val file = classes.resolve("com/eignex/klause/bench/Fixture.class")
-            Files.createDirectories(file.parent)
-            Files.writeString(file, "original")
-            val library = Files.writeString(root.resolve("library.jar"), "library").toFile()
-            val classpath = listOf(classes.toFile(), library)
-            val cache = root.resolve("cache")
-            val fresh = ComparisonProvenance.capture(classes.toFile(), classpath, null)
-            assertEquals(fresh, ComparisonProvenance.capture(classes.toFile(), classpath, cache))
-            assertEquals(fresh, ComparisonProvenance.capture(classes.toFile(), classpath, cache))
-            val modified = Files.getLastModifiedTime(file)
+    fun `cached harness classes retain exact identities and recheck changed files`(@TempDir root: Path) {
+        val classes = Files.createDirectory(root.resolve("classes"))
+        val file = classes.resolve("com/eignex/klause/bench/Fixture.class")
+        Files.createDirectories(file.parent)
+        Files.writeString(file, "original")
+        val library = Files.writeString(root.resolve("library.jar"), "library").toFile()
+        val classpath = listOf(classes.toFile(), library)
+        val cache = root.resolve("cache")
+        val fresh = ComparisonProvenance.capture(classes.toFile(), classpath, null)
+        assertEquals(fresh, ComparisonProvenance.capture(classes.toFile(), classpath, cache))
+        assertEquals(fresh, ComparisonProvenance.capture(classes.toFile(), classpath, cache))
+        val modified = Files.getLastModifiedTime(file)
 
-            Files.writeString(file, "modified")
-            Files.setLastModifiedTime(file, modified)
+        Files.writeString(file, "modified")
+        Files.setLastModifiedTime(file, modified)
 
-            val changed = ComparisonProvenance.capture(classes.toFile(), classpath, cache)
-            assertNotEquals(fresh, changed)
-            assertEquals(ComparisonProvenance.capture(classes.toFile(), classpath, null), changed)
-        } finally {
-            root.toFile().deleteRecursively()
-        }
+        val changed = ComparisonProvenance.capture(classes.toFile(), classpath, cache)
+        assertNotEquals(fresh, changed)
+        assertEquals(ComparisonProvenance.capture(classes.toFile(), classpath, null), changed)
     }
 
     @ParameterizedTest
     @ValueSource(strings = ["harness", "library", "solver"])
-    fun `comparison identities separate harness and library changes from solver revisions`(kind: String) {
-        val root = Files.createTempDirectory("comparison-provenance").toFile()
-        try {
-            val harness = root.resolve("bench.jar")
-            val library = root.resolve("sdk.jar")
-            val solver = root.resolve("klause-jvm-SNAPSHOT.jar")
-            val classpath = listOf(harness, library, solver)
-            for (file in classpath) {
-                JarOutputStream(file.outputStream()).use { jar ->
-                    jar.putNextEntry(JarEntry("com/eignex/klause/bench/Fixture.class"))
-                    jar.write("original".toByteArray())
-                    jar.closeEntry()
-                }
-            }
-            val before = ComparisonProvenance.capture(harness, classpath)
-            val changed = when (kind) {
-                "harness" -> harness
-                "library" -> library
-                else -> solver
-            }
-
-            JarOutputStream(changed.outputStream()).use { jar ->
+    fun `comparison identities separate harness and library changes from solver revisions`(
+        kind: String,
+        @TempDir root: File,
+    ) {
+        val harness = root.resolve("bench.jar")
+        val library = root.resolve("sdk.jar")
+        val solver = root.resolve("klause-jvm-SNAPSHOT.jar")
+        val classpath = listOf(harness, library, solver)
+        for (file in classpath) {
+            JarOutputStream(file.outputStream()).use { jar ->
                 jar.putNextEntry(JarEntry("com/eignex/klause/bench/Fixture.class"))
-                jar.write("changed".toByteArray())
+                jar.write("original".toByteArray())
                 jar.closeEntry()
             }
-            val after = ComparisonProvenance.capture(harness, classpath)
-
-            assertEquals(kind == "harness", before.harnessFingerprint != after.harnessFingerprint)
-            assertEquals(kind == "library", before.libraryFingerprint != after.libraryFingerprint)
-        } finally {
-            root.deleteRecursively()
         }
+        val before = ComparisonProvenance.capture(harness, classpath)
+        val changed = when (kind) {
+            "harness" -> harness
+            "library" -> library
+            else -> solver
+        }
+
+        JarOutputStream(changed.outputStream()).use { jar ->
+            jar.putNextEntry(JarEntry("com/eignex/klause/bench/Fixture.class"))
+            jar.write("changed".toByteArray())
+            jar.closeEntry()
+        }
+        val after = ComparisonProvenance.capture(harness, classpath)
+
+        assertEquals(kind == "harness", before.harnessFingerprint != after.harnessFingerprint)
+        assertEquals(kind == "library", before.libraryFingerprint != after.libraryFingerprint)
     }
 
     @ParameterizedTest

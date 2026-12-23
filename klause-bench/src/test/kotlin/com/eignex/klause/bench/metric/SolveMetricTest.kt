@@ -13,10 +13,10 @@ import com.eignex.klause.bench.runner.ResolvedProblem
 import com.eignex.klause.formats.flatzinc.UnsupportedFlatZincException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
+import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
 import java.io.File
-import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -55,52 +55,45 @@ class SolveMetricTest {
     }
 
     @Test
-    fun `an unreadable stdout spool leaves the reported incumbent intact`() {
-        val directory = Files.createTempDirectory("solve-stdout-").toFile()
-        try {
-            val invocation = SolverInvocation.Result(
-                true, 2.0, 4L, proven = false, stats = emptyMap(),
-                stdout = SolverOutput.Spool(directory.resolve("missing.stdout")), command = "cli",
-                exactObjective = "2",
-            )
+    fun `an unreadable stdout spool leaves the reported incumbent intact`(@TempDir directory: File) {
+        val invocation = SolverInvocation.Result(
+            true, 2.0, 4L, proven = false, stats = emptyMap(),
+            stdout = SolverOutput.Spool(directory.resolve("missing.stdout")), command = "cli",
+            exactObjective = "2",
+        )
 
-            val (record, _) = SolveMetric.solve(entry(), SolverInvocation.Settings(), Budget(), "now", "fixture",
-                installedBuild = { null }, invoke = { _, _, _, _ -> invocation })
+        val (record, _) = SolveMetric.solve(entry(), SolverInvocation.Settings(), Budget(), "now", "fixture",
+            installedBuild = { null }, invoke = { _, _, _, _ -> invocation })
 
-            assertEquals(true, record.feasible)
-            assertEquals("2", record.exactObjective)
-            assertEquals(4L, record.timeToBestMs)
-            assertNull(record.finalWitness)
-            assertNotNull(record.stats["finalWitnessUnavailable"])
-        } finally {
-            directory.deleteRecursively()
-        }
+        assertEquals(true, record.feasible)
+        assertEquals("2", record.exactObjective)
+        assertEquals(4L, record.timeToBestMs)
+        assertNull(record.finalWitness)
+        assertNotNull(record.stats["finalWitnessUnavailable"])
     }
 
     @ParameterizedTest
     @ValueSource(strings = ["unsupported", "multiple"])
-    fun `uncheckable SMT invocations retain their verdict without a validation witness`(kind: String) {
-        val root = Files.createTempDirectory("smt-record-test").toFile()
+    fun `uncheckable SMT invocations retain their verdict without a validation witness`(
+        kind: String,
+        @TempDir root: File,
+    ) {
         val source = root.resolve("input.smt2").apply { writeText("(check-sat)\n") }
         val ref = ProblemRef("smt", Format.SMTLIB, ProblemSource.Prepared(source), Category.CSP, Expected.Unknown)
         val entry = ResolvedProblem(ref, lazy { error("source parsing must stay lazy") }, optimizes = false)
-        try {
-            val (record, _) = SolveMetric.solve(entry, SolverInvocation.Settings(completeAssignment = true),
-                Budget(1000), "now", "fixture", installedBuild = { null }, invoke = { _, _, _, _ ->
-                    SolverInvocation.Result(true, null, null, proven = false,
-                        stats = if (kind == "unsupported")
-                            mapOf("smtModelRequest" to "unsupported", "smtModelRequestReason" to "conflicting option")
-                        else mapOf("smtQueryResponses" to "2"),
-                        stdout = SolverOutput.Text("sat\n(\n)\n"), command = "fixture")
-                })
+        val (record, _) = SolveMetric.solve(entry, SolverInvocation.Settings(completeAssignment = true),
+            Budget(1000), "now", "fixture", installedBuild = { null }, invoke = { _, _, _, _ ->
+                SolverInvocation.Result(true, null, null, proven = false,
+                    stats = if (kind == "unsupported")
+                        mapOf("smtModelRequest" to "unsupported", "smtModelRequestReason" to "conflicting option")
+                    else mapOf("smtQueryResponses" to "2"),
+                    stdout = SolverOutput.Text("sat\n(\n)\n"), command = "fixture")
+            })
 
-            assertEquals(true, record.feasible)
-            assertNull(record.finalWitness)
-            assertNotNull(record.stats["finalWitnessUnavailable"])
-            assertEquals(sha256(source.readBytes()), record.sourceHashes["model"])
-        } finally {
-            root.deleteRecursively()
-        }
+        assertEquals(true, record.feasible)
+        assertNull(record.finalWitness)
+        assertNotNull(record.stats["finalWitnessUnavailable"])
+        assertEquals(sha256(source.readBytes()), record.sourceHashes["model"])
     }
 
     @ParameterizedTest
