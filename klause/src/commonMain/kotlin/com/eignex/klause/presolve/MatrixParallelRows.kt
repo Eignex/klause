@@ -12,6 +12,7 @@ import com.eignex.klause.ir.StructuralKey
 import com.eignex.klause.ir.impliedLinearRows
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.VELTKAMP_SPLIT
+import com.eignex.klause.util.ceilDivLong
 import com.eignex.klause.util.equalityIsIndivisible
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.collections.MutableLongObjectMap
@@ -672,7 +673,7 @@ internal class MatrixParallelRows {
                 val effLoRaw = if (negate) -row.upper else row.lower
                 val effHasHi = if (negate) row.hasLower else row.hasUpper
                 val effHiRaw = if (negate) -row.lower else row.upper
-                val canonLo = if (effHasLo) (if (g > 1L) ceilDivPosLong(effLoRaw, g) else effLoRaw) else 0L
+                val canonLo = if (effHasLo) (if (g > 1L) ceilDivLong(effLoRaw, g) else effLoRaw) else 0L
                 val canonHi = if (effHasHi) (if (g > 1L) effHiRaw.floorDiv(g) else effHiRaw) else 0L
                 if (effHasLo && effHasHi && canonLo > canonHi) {
                     matrix.markInfeasible()
@@ -2076,11 +2077,6 @@ internal class MatrixParallelRows {
     companion object {
         private const val BOOL_VAR_MARK = 1L shl 40
         private const val REAL_VAR_MARK = 1L shl 41
-
-        private fun ceilDivPosLong(a: Long, g: Long): Long {
-            val q = a.floorDiv(g)
-            return if (a % g != 0L) q + 1L else q
-        }
 
         private fun isPowerOfTwo(value: Double): Boolean =
             value.isFinite() && value != 0.0 && (value.toRawBits() and 0x000F_FFFF_FFFF_FFFFL) == 0L

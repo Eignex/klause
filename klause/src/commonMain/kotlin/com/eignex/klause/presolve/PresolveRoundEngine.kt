@@ -3,6 +3,7 @@ package com.eignex.klause.presolve
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.result.PresolveInvocationStats
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.ceilDivLong
 
 internal enum class PassOutcome {
     UNCHANGED,
@@ -160,8 +161,6 @@ private fun PresolveInvocationStats.changeForCost(pass: PresolvePass): Long {
     )
     // Self-metered passes charge visits directly; other passes normalize by their entry weight.
     // Ceiling divisions avoid overflow and make a costly empty or interrupted call require more change.
-    val entries = work.ceilDiv(pass.baseWorkWeight.coerceAtLeast(1L))
-    return entries.ceilDiv(yield)
+    val entries = ceilDivLong(work, pass.baseWorkWeight.coerceAtLeast(1L))
+    return ceilDivLong(entries, yield)
 }
-
-private fun Long.ceilDiv(divisor: Long): Long = this / divisor + if (this % divisor == 0L) 0L else 1L

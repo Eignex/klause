@@ -1,13 +1,12 @@
 package com.eignex.klause.formats.smtlib
 
-import com.eignex.klause.factor.arithmetic.internals.ceilDivLong
-import com.eignex.klause.factor.arithmetic.internals.floorDivLong
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.lowering.IntComb
 import com.eignex.klause.lowering.LinRelation
 import com.eignex.klause.lowering.intCombDiff
 import com.eignex.klause.lowering.polynomialSourceCheckpoint
+import com.eignex.klause.util.ceilDivLong
 import com.eignex.util.collections.Bits
 import com.eignex.util.numbers.addExactOrNull
 import com.eignex.util.numbers.mulExactOrNull
@@ -33,7 +32,7 @@ internal fun Compiler.Builder.inferBounds() {
         val upperOp = if (coefficient > 0L) LinearOp.LE else LinearOp.GE
         val lowerOp = if (coefficient > 0L) LinearOp.GE else LinearOp.LE
         if (op == LinearOp.EQ || op == upperOp) {
-            val upper = floorDivLong(bound, coefficient)
+            val upper = bound.floorDiv(coefficient)
             hi[variable] = minOf(hi[variable] ?: upper, upper)
         }
         if (op == LinearOp.EQ || op == lowerOp) {

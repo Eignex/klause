@@ -12,7 +12,10 @@ import com.eignex.klause.ir.impliedLinearRows
 import com.eignex.klause.ir.intdomain.boundRestrictionWork
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.RowGcds
+import com.eignex.klause.util.ceilDivLong
+import com.eignex.klause.util.ceilDivOrNull
 import com.eignex.klause.util.equalityIsIndivisible
+import com.eignex.klause.util.floorDivOrNull
 import com.eignex.util.collections.DynamicBits
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
@@ -777,10 +780,10 @@ internal object MatrixRowSweep {
         }
         val v = Term.intVar(ref)
         if (c > 0L) {
-            val cand = floorDivLong(rem, c) ?: return true
+            val cand = floorDivOrNull(rem, c) ?: return true
             matrix.tightenIntUpper(v, cand, scan)
         } else {
-            val cand = ceilDivLong(rem, c) ?: return true
+            val cand = ceilDivOrNull(rem, c) ?: return true
             matrix.tightenIntLower(v, cand, scan)
         }
         return !matrix.infeasible
@@ -805,10 +808,10 @@ internal object MatrixRowSweep {
         }
         val v = Term.intVar(ref)
         if (c > 0L) {
-            val cand = ceilDivLong(rem, c) ?: return true
+            val cand = ceilDivOrNull(rem, c) ?: return true
             matrix.tightenIntLower(v, cand, scan)
         } else {
-            val cand = floorDivLong(rem, c) ?: return true
+            val cand = floorDivOrNull(rem, c) ?: return true
             matrix.tightenIntUpper(v, cand, scan)
         }
         return !matrix.infeasible
@@ -1606,7 +1609,7 @@ internal object MatrixRowSweep {
             return StrengthenOutcome.Infeasible
         }
         val gcdReduced = if (g > 1L) {
-            val newLo = if (row.hasLower) ceilDivPosLong(row.lower, g) else 0L
+            val newLo = if (row.hasLower) ceilDivLong(row.lower, g) else 0L
             val newHi = if (row.hasUpper) row.upper.floorDiv(g) else 0L
             if (row.hasLower && row.hasUpper && newLo > newHi) return StrengthenOutcome.Infeasible
             MatrixRow.LongRow(
@@ -1928,19 +1931,5 @@ internal object MatrixRowSweep {
         val sMod = floorMod(oldS, mod)
         val root = (sMod * ((bMod / g) % mod)) % mod
         return root to mod
-    }
-
-    private fun ceilDivPosLong(a: Long, g: Long): Long {
-        val q = a.floorDiv(g)
-        return if (a % g != 0L) q + 1L else q
-    }
-
-    private fun floorDivLong(a: Long, b: Long): Long? =
-        if (a == Long.MIN_VALUE && b == -1L) null else a.floorDiv(b)
-
-    private fun ceilDivLong(a: Long, b: Long): Long? {
-        if (a == Long.MIN_VALUE && b == -1L) return null
-        val q = a.floorDiv(b)
-        return if (a % b != 0L) (if (q == Long.MAX_VALUE) null else q + 1L) else q
     }
 }

@@ -1,8 +1,6 @@
 package com.eignex.klause.presolve
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.internals.ceilDivLong
-import com.eignex.klause.factor.arithmetic.internals.floorDivLong
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.LinearOp
@@ -23,6 +21,7 @@ import com.eignex.klause.solver.result.LpStatsSink
 import com.eignex.klause.solver.result.PresolveLane
 import com.eignex.klause.solver.result.PresolvePreparationStage
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.ceilDivLong
 import com.eignex.util.collections.Bits
 
 /** What the open-model presolve phase concluded. */
@@ -345,7 +344,7 @@ private fun roundIntegerRow(row: Linear): Linear {
     val gcd = PresolveShared.gcdOf(constants.coeffs)
     if (gcd <= 1L) return row
     val bound = when (row.op) {
-        LinearOp.LE -> floorDivLong(constants.bound, gcd)
+        LinearOp.LE -> constants.bound.floorDiv(gcd)
         LinearOp.GE -> ceilDivLong(constants.bound, gcd)
         else -> return row
     }

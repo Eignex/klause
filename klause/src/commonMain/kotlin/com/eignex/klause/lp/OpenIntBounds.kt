@@ -12,6 +12,8 @@ import com.eignex.klause.lp.engine.columnNeighborhood
 import com.eignex.klause.lp.engine.numericalVariableBound
 import com.eignex.klause.lp.engine.rowIndex
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.ceilDivOrNull
+import com.eignex.klause.util.floorDivOrNull
 import com.eignex.util.arrays.emptyDoubleArray
 import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.addExact
@@ -319,13 +321,13 @@ internal fun propagateRow(
             }
             val num = subExact(effBound, restMin)
             if (a > 0L) {
-                val cand = floorDivSafe(num, a) ?: continue
+                val cand = floorDivOrNull(num, a) ?: continue
                 if (b.hiOpen(v) || cand < b.hiVal(v)) {
                     b.setHi(v, cand)
                     changed = true
                 }
             } else {
-                val cand = ceilDivSafe(num, a) ?: continue
+                val cand = ceilDivOrNull(num, a) ?: continue
                 if (b.loOpen(v) || cand > b.loVal(v)) {
                     b.setLo(v, cand)
                     changed = true
@@ -474,13 +476,5 @@ private fun propagateRealRow(
 
 private fun widen(residual: Double, margin: Double): Double =
     residual + margin + REAL_FBBT_ROUNDING_MARGIN * abs(residual)
-
-private fun floorDivSafe(a: Long, b: Long): Long? = if (a == Long.MIN_VALUE && b == -1L) null else a.floorDiv(b)
-
-private fun ceilDivSafe(a: Long, b: Long): Long? {
-    if (a == Long.MIN_VALUE && b == -1L) return null
-    val q = a.floorDiv(b)
-    return if (a % b != 0L) (if (q == Long.MAX_VALUE) null else q + 1L) else q
-}
 
 internal fun certifyUnits(model: LpModel): Long = model.csc.colPtr[model.n].toLong() + model.m + model.n
