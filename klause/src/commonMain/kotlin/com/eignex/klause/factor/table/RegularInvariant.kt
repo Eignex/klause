@@ -1,11 +1,11 @@
 package com.eignex.klause.factor.table
 
 import com.eignex.klause.factor.compressViolation
+import com.eignex.klause.factor.table.internals.positionsByVariable
 import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.localsearch.forEachCandidate
-import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntObjectMap
 
@@ -21,13 +21,7 @@ internal class RegularInvariant(
     private val acceptingSet: IntHashSet = buildAcceptingSet(accepting)
 
     // A variable repeated across positions falls back to a full DP recompute.
-    private val positionsByVar: MutableIntObjectMap<IntArray> = run {
-        val tmp = MutableIntObjectMap<IntArrayList>()
-        for (i in seq.indices) tmp.getOrPut(seq[i]) { IntArrayList() }.add(i)
-        val out = MutableIntObjectMap<IntArray>()
-        tmp.forEach { v, cols -> out.put(v, cols.toIntArray()) }
-        out
-    }
+    private val positionsByVar: MutableIntObjectMap<IntArray> = positionsByVariable(seq)
 
     override fun initialize(state: LocalSearchState, factorId: Int) {
         val st = state.refPayload[factorId] as? RegularLsState ?: RegularLsState(seq.size, numStates).also {

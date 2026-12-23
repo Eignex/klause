@@ -319,7 +319,7 @@ class ScoredAlnsTest : RuntimeInitializedTest() {
         }
         val incumbent = Sample(BooleanArray(problem.numBoolVars), LongArray(0))
         return ScoredAlns(objective, problem, sweep).destroyOperators[operator]
-            .destroy(Random(3), problem, incumbent, LinearObjective(), fraction)
+            .destroy(DestroyRequest(Random(3), problem, incumbent, LinearObjective(), fraction))
     }
 
     // Every neighbourhood frees the whole model, so one complete repair settles it.

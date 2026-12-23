@@ -10,7 +10,6 @@ import com.eignex.klause.propagation.RevInt
 import com.eignex.klause.propagation.RevLongArray
 import com.eignex.klause.propagation.checkFiniteWork
 import com.eignex.klause.propagation.lazyReason
-import com.eignex.util.arrays.argsortBy
 import com.eignex.util.arrays.binarySearchLong
 import com.eignex.util.collections.LongArrayList
 
@@ -368,31 +367,10 @@ internal class MddIncrementalState(
             }
         }
         if (coversAll) return true
-        val count = rawLo.size
-        if (count == 0) return false
-        val order = argsortBy(count) { a, b ->
-            val cmp = rawLo[a].compareTo(rawLo[b])
-            if (cmp != 0) cmp else rawHi[a].compareTo(rawHi[b])
-        }
-        val mergedLo = LongArrayList(count)
-        val mergedHi = LongArrayList(count)
-        var curLo = rawLo[order[0]]
-        var curHi = rawHi[order[0]]
-        for (idx in 1 until count) {
-            owner.checkFiniteWork()
-            val nextLo = rawLo[order[idx]]
-            val nextHi = rawHi[order[idx]]
-            if (curHi == Long.MAX_VALUE || nextLo <= curHi + 1L) {
-                if (nextHi > curHi) curHi = nextHi
-            } else {
-                mergedLo.add(curLo)
-                mergedHi.add(curHi)
-                curLo = nextLo
-                curHi = nextHi
-            }
-        }
-        mergedLo.add(curLo)
-        mergedHi.add(curHi)
+        if (rawLo.size == 0) return false
+        val survivors = mergeIntervals(rawLo, rawHi) { owner.checkFiniteWork() }
+        val mergedLo = survivors.lo
+        val mergedHi = survivors.hi
         val minSup = mergedLo[0]
         val maxSup = mergedHi[mergedHi.size - 1]
         if (minSup > d.min && !state.tightenIntMin(v, minSup, reason(state, PRUNE_LOWER, i, ant, minSup))) {
@@ -436,7 +414,7 @@ internal class MddIncrementalState(
                 val toRemove = LongArrayList()
                 sparse.forEachValue { s ->
                     owner.checkFiniteWork()
-                    if (!inMergedIntervals(mergedLo, mergedHi, s)) toRemove.add(s)
+                    if (!survivors.covers(s, s)) toRemove.add(s)
                 }
                 for (k in 0 until toRemove.size) {
                     owner.checkFiniteWork()
@@ -446,20 +424,6 @@ internal class MddIncrementalState(
             }
         }
         return true
-    }
-
-    private fun inMergedIntervals(lo: LongArrayList, hi: LongArrayList, value: Long): Boolean {
-        var left = 0
-        var right = lo.size - 1
-        while (left <= right) {
-            val mid = (left + right) ushr 1
-            when {
-                value < lo[mid] -> right = mid - 1
-                value > hi[mid] -> left = mid + 1
-                else -> return true
-            }
-        }
-        return false
     }
 
     // Cost bounds from the min/max weighted path over the forward lattice.

@@ -2,7 +2,6 @@ package com.eignex.klause.backtrack.lp
 
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.VarRef
-import kotlin.math.floor
 
 internal class LpPassiveValueChoice(
     private val applyAdvice: Boolean,
@@ -36,18 +35,7 @@ internal class LpPassiveValueChoice(
         if (!fresh()) return alternatives.also { observe("PASSIVE_VALUE_STALE") }
         val preferUp = history.preferGainDirection(variable, point, cutoff)
             ?: return alternatives.also { observe("PASSIVE_VALUE_NO_PROPOSAL") }
-        val down: SearchDecision
-        val up: SearchDecision
-        when (variable) {
-            is VarRef.Bool -> {
-                down = SearchDecision.Bool((variable.varId shl 1) or 1)
-                up = SearchDecision.Bool(variable.varId shl 1)
-            }
-            is VarRef.IntVar -> {
-                down = SearchDecision.IntAtMost(variable.varId, floor(point).toLong())
-                up = SearchDecision.IntAtLeast(variable.varId, floor(point).toLong() + 1L)
-            }
-        }
+        val (down, up) = branchesAround(variable, point)
         if (alternatives != listOf(down, up) && alternatives != listOf(up, down)) return alternatives
         if (!fresh()) return alternatives.also { observe("PASSIVE_VALUE_STALE") }
         val proposal = if (preferUp) up else down

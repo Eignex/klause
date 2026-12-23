@@ -44,18 +44,7 @@ internal class LpPassiveCollection(
         if (!fresh()) return alternatives.also { observe("PASSIVE_COLLECTION_STALE") }
         val preferUp = history.preferUnderObservedDirection(variable, point)
             ?: return alternatives.also { observe("PASSIVE_COLLECTION_NO_PROPOSAL") }
-        val down: SearchDecision
-        val up: SearchDecision
-        when (variable) {
-            is VarRef.Bool -> {
-                down = SearchDecision.Bool((variable.varId shl 1) or 1)
-                up = SearchDecision.Bool(variable.varId shl 1)
-            }
-            is VarRef.IntVar -> {
-                down = SearchDecision.IntAtMost(variable.varId, floor(point).toLong())
-                up = SearchDecision.IntAtLeast(variable.varId, floor(point).toLong() + 1L)
-            }
-        }
+        val (down, up) = branchesAround(variable, point)
         if (alternatives != listOf(down, up) && alternatives != listOf(up, down)) return alternatives
         remainingSelections--
         charge(16L)
@@ -81,5 +70,15 @@ internal class LpPassiveCollection(
         if (!accepted) return
         observe("PASSIVE_COLLECTION_COMMITTED")
         if (wasChanged) observe("PASSIVE_COLLECTION_COMMIT_CHANGED")
+    }
+}
+
+// The two decisions that round the LP point down and up.
+internal fun branchesAround(variable: VarRef, point: Double): Pair<SearchDecision, SearchDecision> = when (variable) {
+    is VarRef.Bool ->
+        SearchDecision.Bool((variable.varId shl 1) or 1) to SearchDecision.Bool(variable.varId shl 1)
+    is VarRef.IntVar -> {
+        val below = floor(point).toLong()
+        SearchDecision.IntAtMost(variable.varId, below) to SearchDecision.IntAtLeast(variable.varId, below + 1L)
     }
 }
