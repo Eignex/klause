@@ -118,7 +118,7 @@ internal class ExactBasisMeter(val limits: ExactBasisLimits, private val cancell
     fun record(metrics: ReconstructionMetrics) {
         work[phase.ordinal] += metrics.work
         allocation[phase.ordinal] += metrics.allocation
-        restarts += metrics.vectorRestarts + metrics.verificationRestarts
+        restarts += metrics.vectorRestarts
         maxBits = maxOf(maxBits, metrics.maxBits)
         verificationChecks += metrics.pointChecks + metrics.dualChecks + metrics.rayChecks
     }

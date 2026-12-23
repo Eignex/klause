@@ -280,7 +280,7 @@ internal fun continueExactLp(
                 metrics = metrics.copy(
                     phase = ContinuationPhase.VERIFY,
                     checks = 1,
-                    restarts = metrics.restarts + checked.metrics.verificationRestarts + checked.metrics.vectorRestarts,
+                    restarts = metrics.restarts + checked.metrics.vectorRestarts,
                     decline = if (point == null && conflict == null) {
                         if (checked.metrics.decline == ReconstructionDecline.CANCELLED && !cancellation()) {
                             ContinuationDecline.TIME

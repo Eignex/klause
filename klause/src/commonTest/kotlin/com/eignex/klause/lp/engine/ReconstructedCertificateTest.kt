@@ -134,22 +134,6 @@ class ReconstructedCertificateTest {
     }
 
     @Test
-    fun `a preferred basis repair spends one reconstruction attempt`() {
-        val source = LpBuilder().apply {
-            addFreeVar(null, null, cost = 1L)
-            addRow(intArrayOf(0), longArrayOf(3L), Relation.EQ, 1L)
-        }.build(Sense.MINIMIZE).authoritativeModel()
-        val model = assertNotNull(LpExactState(assertNotNull(source)).toWorkingModel())
-
-        val result = certifyLpBoundOnly(
-            model, doubleArrayOf(1.0 / 3.0), ReconstructionLimits(maxAttempts = 1),
-            basis = Basis(intArrayOf(), emptyArray()), preferBasis = true,
-        )
-
-        assertEquals(1, result.metrics.attempts)
-    }
-
-    @Test
     fun `rational witnesses should preserve signs across word boundaries`() {
         val values = listOf(
             BigFraction.of(bigIntOf(-2), bigIntOf(3)),
@@ -312,7 +296,6 @@ class ReconstructedCertificateTest {
 
         assertEquals(BigFraction.ONE, result.witness?.objective)
         assertEquals(listOf(huge, huge), result.witness?.primal)
-        assertEquals(0, result.metrics.verificationRestarts)
     }
 
     @Test
@@ -331,7 +314,6 @@ class ReconstructedCertificateTest {
         )
 
         assertEquals(listOf(BigFraction.ZERO, BigFraction.ONE), result.witness?.primal)
-        assertEquals(0, result.metrics.verificationRestarts)
     }
 
     @Test

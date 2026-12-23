@@ -7,8 +7,6 @@ internal data class LpDirectionalGain(val down: Double, val up: Double)
 
 internal data class LpDirectionalValues(val down: Double, val up: Double)
 
-internal data class LpDirectionalBounds(val down: CertifiedLpBound, val up: CertifiedLpBound)
-
 internal data class LpNumericalDirectionalBounds(val down: Double?, val up: Double?)
 
 internal enum class LpProbeDirections { DOWN, UP, BOTH }
@@ -71,9 +69,6 @@ internal data class LpProbeMetrics(
     val preflight: LpProbePreflight? = null,
     val numerical: LpProbeNumerical? = null,
     val certificateWork: Long = 0L,
-    val certificateAllocation: Long = 0L,
-    val certificateBasisWork: Long = 0L,
-    val certificateRestarts: Int = 0,
 ) {
     val work: Long get() {
         val numericalWork = preparationWork + minOf(solveWork, Long.MAX_VALUE - preparationWork)
@@ -101,12 +96,6 @@ internal interface LpDirectionalValueSolver {
         token: ExecutionControl,
         observe: (LpProbeMetrics) -> Unit,
     ): List<LpDirectionalValues>?
-
-    fun directionalBounds(
-        source: LpProbeSource, column: Int, split: Long, allowance: Long, minimumGain: Double?,
-        limits: ReconstructionLimits, policy: LpCertificationPolicy, token: ExecutionControl,
-        observe: (LpProbeMetrics) -> Unit,
-    ): LpDirectionalBounds?
 
     fun numericalDirectionalBounds(
         point: LpModel, column: Int, split: Long, allowance: Long, minimumGain: Double?,

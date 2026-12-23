@@ -63,7 +63,6 @@ class LpRejectionPairingTest {
         val result = verifyRationalCertificate(model, sourcePrimal = listOf(huge))
 
         assertNull(result.witness)
-        assertEquals(0, result.metrics.verificationRestarts)
         assertEquals(LpPointRejection.STRICT_COLUMN_ENDPOINT, result.pointRejection)
     }
 }
