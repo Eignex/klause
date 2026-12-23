@@ -25,7 +25,6 @@ internal class PolynomialObjectiveEvidence(
     val boolCount: Int,
     val realCount: Int,
     roots: List<AlgebraicReal>,
-    val firstFeasibleCell: Long,
 ) {
     private val capturedRoots = roots.toList()
     val roots: List<AlgebraicReal> get() = capturedRoots.toList()
@@ -192,7 +191,7 @@ internal fun preparePolynomialObjectiveImage(
                         check(original.truth(sourceBools, sourceAtoms, arithmetic) == PolynomialFormula.TRUE)
                         check(algebraic.compare(algebraic.evaluate(originalObjective, coordinates), value) == 0)
                         val evidence = PolynomialObjectiveEvidence(
-                            conditioned, objective, boolCount, realCount, roots, cell,
+                            conditioned, objective, boolCount, realCount, roots,
                         )
                         arithmetic.step()
                         result = when {
