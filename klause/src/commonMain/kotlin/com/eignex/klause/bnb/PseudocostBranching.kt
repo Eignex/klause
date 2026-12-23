@@ -77,10 +77,6 @@ internal class PseudocostStore(
 
     fun estimatedScore(column: Int, fraction: Double): Double =
         score(estimatedDownGain(column, fraction), estimatedUpGain(column, fraction))
-
-    companion object {
-        const val DEFAULT_PSEUDOCOST = 1.0
-    }
 }
 
 internal sealed interface BranchSelection {

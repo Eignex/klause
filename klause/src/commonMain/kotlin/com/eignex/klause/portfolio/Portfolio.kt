@@ -646,7 +646,7 @@ class Portfolio(
         // Offer `claim`'s arm's candidate. Re-deriving a whole assignment can cost far more than the search took to
         // find it, and on a model whose incumbents come a millisecond apart a check on each one leaves the arm
         // verifying instead of searching. So the best candidate waits, and is checked once checks have taken no more
-        // than `CHECK_SHARE` of the arm's time; whatever still waits is checked as the segment ends.
+        // than `CANDIDATE_CHECK_SHARE` of the arm's time; whatever still waits is checked as the segment ends.
         fun accept(claim: PortfolioClaim, r: MinimizeResult.WithSample) {
             if (claim.fault != null) return
             val value = incumbents.valueOf(r) ?: return
@@ -1598,7 +1598,7 @@ class Portfolio(
     // arm would chop a proof into pieces too short to finish. Each probe takes its probe-weighted share, so the
     // probes together never take more than half the run.
     private fun remainingShare(claim: PortfolioClaim): Double =
-        if (claim.probing) REMAINING_SHARE * claim.probeFraction else REMAINING_SHARE / familyCount
+        if (claim.probing) SEGMENT_REMAINING_SHARE * claim.probeFraction else SEGMENT_REMAINING_SHARE / familyCount
 
     private fun until(millis: Long): ExecutionControl =
         ExecutionControl.until(runTimeSource.markNow() + millis.milliseconds)
@@ -1670,9 +1670,6 @@ internal fun Throwable.suppressPortfolioFailure(secondary: Throwable) {
     }
 }
 
-// The share of the time a run has left that its arms' next segments may take together; see `Portfolio.segmentToken`.
-private const val REMAINING_SHARE = 0.5
-
 private fun ExecutionControl.alsoStoppedBy(flag: AtomicBoolean): ExecutionControl =
     withStopFlag( flag)
 
@@ -1692,8 +1689,6 @@ private fun PortfolioWorker.schedulingArm() = SchedulingArm(
     acceptsInstructionBudget = acceptsInstructionBudget,
     constructionNanos = constructionNanos,
 )
-
-private const val MIN_TURN_WORK = 512L
 
 // A linear objective's value can be derived again from its coefficients. A caller's score can only be asked for again.
 internal fun scoreVerifier(scorer: ObjectiveScorer): CandidateVerifier<Sample, Double?> = CandidateVerifier {

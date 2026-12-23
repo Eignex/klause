@@ -38,7 +38,7 @@ internal class SpatialPointPolish(private val graph: SpatialExpressionGraph, pri
         val initial = linearize(from, stop) ?: return null
         var system = initial
         var rounds = 0
-        while (system.error > POLISH_SETTLED && rounds++ < MAX_ROUNDS) system = advance(system, stop) ?: break
+        while (system.error > POLISH_SETTLED && rounds++ < POLISH_MAX_ROUNDS) system = advance(system, stop) ?: break
         return system.point.takeIf { system !== initial && !stop() }
     }
 
@@ -46,7 +46,7 @@ internal class SpatialPointPolish(private val graph: SpatialExpressionGraph, pri
     private fun advance(system: System, stop: ExecutionControl): System? {
         val change = system.leastChange(stop) ?: return null
         val moved = linearize(DoubleArray(change.size) { bounded(it, system.point[it] + change[it]) }, stop)
-        return moved?.takeIf { it.error <= REQUIRED_DECREASE * system.error }
+        return moved?.takeIf { it.error <= POLISH_REQUIRED_DECREASE * system.error }
     }
 
     private fun bounded(column: Int, value: Double): Double =
@@ -77,8 +77,8 @@ internal class SpatialPointPolish(private val graph: SpatialExpressionGraph, pri
         private val scale = DoubleArray(point.size) { if (movable[it]) max(1.0, abs(point[it])) else 0.0 }
         private val starts = IntArrayList().apply { add(0) }
         private val columns = IntArrayList()
-        private var slopes = DoubleArray(INITIAL_ENTRIES)
-        private var gaps = DoubleArray(INITIAL_ROWS)
+        private var slopes = DoubleArray(POLISH_INITIAL_ENTRIES)
+        private var gaps = DoubleArray(POLISH_INITIAL_ROWS)
 
         var error = 0.0
             private set
@@ -157,9 +157,9 @@ internal class SpatialPointPolish(private val graph: SpatialExpressionGraph, pri
             val direction = gradient.copyOf()
             var energy = gradient.squared()
             val settled = energy * POLISH_GRADIENT_DECREASE * POLISH_GRADIENT_DECREASE
-            for (iteration in 0 until minOf(rows, MAX_ITERATIONS)) {
+            for (iteration in 0 until minOf(rows, POLISH_MAX_ITERATIONS)) {
                 if (energy <= settled) break
-                stop.charge(1L + columns.size / ENTRIES_PER_CHARGE)
+                stop.charge(1L + columns.size / POLISH_ENTRIES_PER_CHARGE)
                 if (stop()) return null
                 val image = applied(direction, rows)
                 val curvature = image.squared()
@@ -199,14 +199,5 @@ internal class SpatialPointPolish(private val graph: SpatialExpressionGraph, pri
             for (v in this) sum += v * v
             return sum
         }
-    }
-
-    private companion object {
-        const val MAX_ROUNDS = 12
-        const val MAX_ITERATIONS = 200
-        const val REQUIRED_DECREASE = 0.5
-        const val INITIAL_ENTRIES = 32
-        const val INITIAL_ROWS = 16
-        const val ENTRIES_PER_CHARGE = 16
     }
 }

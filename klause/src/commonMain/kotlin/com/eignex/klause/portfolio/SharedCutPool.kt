@@ -12,7 +12,10 @@ import com.eignex.util.concurrent.Mutex
 // Append-only, de-duplicated pool of globally valid cuts shared across the LP-bearing arms of one problem. The
 // `lock` comes from the executor's `Concurrency`. Reaching `cap` stops growth without evicting, so per-arm
 // cursors stay valid.
-internal class SharedCutPool(private val lock: Mutex = Mutex(concurrent = false), private val cap: Int = DEFAULT_CAP) {
+internal class SharedCutPool(
+    private val lock: Mutex = Mutex(concurrent = false),
+    private val cap: Int = SHARED_CUT_POOL_CAP,
+) {
     private val cuts = ArrayList<SharedCut>()
     private val keys = HashSet<SourceCutKey>()
 
@@ -44,8 +47,6 @@ internal class SharedCutPool(private val lock: Mutex = Mutex(concurrent = false)
     internal class Drained(val cuts: List<SharedCut>, val origins: IntArray, val cursor: Int)
 
     internal companion object {
-        const val DEFAULT_CAP = 4096
-
         const val NO_ORIGIN = -1
     }
 }

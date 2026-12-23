@@ -36,8 +36,6 @@ internal class BooleanRepairClosure private constructor(
     private var operationsBeforePoll = 0
 
     companion object {
-        private const val CANCELLATION_BATCH = 256
-
         fun preparation(state: LocalSearchState): Sequence<PreparedBooleanRepairs?> = sequence {
             val problem = state.problem
             if (problem.numIntVars != 0 || problem.numRealVars != 0 ||
@@ -278,7 +276,7 @@ internal class BooleanRepairClosure private constructor(
         repairWork?.charge(1L)
         // Nested short clauses share the same bounded graph-visit window.
         if (operationsBeforePoll-- > 0) return false
-        operationsBeforePoll = CANCELLATION_BATCH - 1
+        operationsBeforePoll = BOOLEAN_REPAIR_CANCEL_BATCH - 1
         return cancellation.isCancelled()
     }
 

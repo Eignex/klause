@@ -158,8 +158,6 @@ internal sealed interface SpatialPropagationResult {
  * and certified rational exact mode.
  */
 internal object SpatialPropagator {
-    private const val MAX_PROPAGATION_STEPS = 4096
-    private const val MAX_EXACT_PROPAGATION_STEPS = 128
 
     fun propagateNumerical(
         graph: SpatialExpressionGraph,
@@ -223,7 +221,7 @@ internal object SpatialPropagator {
         }
 
         var steps = 0
-        while (queue.isNotEmpty() && steps < MAX_PROPAGATION_STEPS && !stop()) {
+        while (queue.isNotEmpty() && steps < SPATIAL_MAX_PROPAGATION_STEPS && !stop()) {
             val col = queue.removeFirst()
             inQueue[col] = false
             steps++
@@ -619,7 +617,7 @@ internal object SpatialPropagator {
         }
 
         var steps = 0
-        while (queue.isNotEmpty() && steps < MAX_EXACT_PROPAGATION_STEPS && !stop()) {
+        while (queue.isNotEmpty() && steps < SPATIAL_MAX_EXACT_PROPAGATION_STEPS && !stop()) {
             val col = queue.removeFirst()
             inQueue[col] = false
             steps++

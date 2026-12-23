@@ -240,7 +240,7 @@ internal class RealEquations(private val state: LocalSearchState, support: IntAr
 
         // Newton steps on the computed reals. False when one has no finite value at the point.
         fun follow(point: SparseReals, reader: RealReader): Boolean {
-            repeat(NEWTON_ROUNDS) {
+            repeat(REAL_EQUATION_NEWTON_ROUNDS) {
                 var settled = true
                 for (e in 0 until computedCount) {
                     val function = checkNotNull(computed[equations[e]])
@@ -418,6 +418,5 @@ internal class RealEquations(private val state: LocalSearchState, support: IntAr
         const val UNSEEN: Byte = 0
         const val OPENED: Byte = 1
         const val ORDERED: Byte = 2
-        const val NEWTON_ROUNDS = 12
     }
 }

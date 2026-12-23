@@ -7,7 +7,6 @@ import com.eignex.util.collections.MutableLongIntMap
 // Marks a compound in the packed lane; a packed primitive move sets at most one of these bits.
 private const val COMPOUND_BITS: Long = 3L shl 62
 private const val HASH_MULTIPLIER: Long = -0x61c8864680b583ebL
-private const val INITIAL_ENTRIES: Int = 16
 
 // Score change of each candidate graded for one assignment, in grading order. Primitive moves are held in the
 // packed form of MoveSink and storage outlives clear, so grading a candidate allocates nothing once it has grown.
@@ -15,7 +14,7 @@ internal class MoveDeltas {
     private val packed = LongArrayList()
     private val operands = LongArrayList()
     private val compounds = ArrayList<Move.Compound>()
-    private var deltas = DoubleArray(INITIAL_ENTRIES)
+    private var deltas = DoubleArray(MOVE_DELTAS_INITIAL_ENTRIES)
 
     // Entries whose moves share a hash are chained from the latest to the first.
     private val latest = MutableLongIntMap()

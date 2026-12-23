@@ -805,22 +805,4 @@ internal class LocalSearchEngine(
             }
         }
     }
-
-    internal companion object {
-        const val INITIAL_FACTOR_BATCH: Int = 256
-
-        const val CANCEL_CHECK_INTERVAL: Int = 1024
-
-        // The optimize loop shrinks its poll window toward this, so the deadline holds within about this margin.
-        const val CANCEL_CHECK_TARGET_MS: Long = 50
-
-        // A power of two: it masks the countdown.
-        const val CANCEL_CLOCK_STRIDE: Int = 16
-
-        // Loose enough that a normally tuned window never trips it.
-        const val CANCEL_OVERRUN_FACTOR: Long = 4
-
-        // Large enough for a stable acceptance-ratio estimate, small enough that schedules react often.
-        const val ROUND_FEEDBACK_STEPS: Int = 1024
-    }
 }

@@ -22,8 +22,6 @@ import com.eignex.util.collections.IntArrayList
 import kotlin.math.exp
 import kotlin.math.pow
 
-private const val DEFAULT_METROPOLIS_TEMPERATURE = 1.0
-
 /**
  * How a strategy conducts the feasible (`cost == 0`) phase of a minimize. Every strategy declares it explicitly,
  * so no portfolio arm falls into a descent it did not ask for.
@@ -514,9 +512,5 @@ class SourceDrivenStrategy(
         val winner = bestSink ?: return null
         if (strictDescent && bestKey >= 0.0) return null
         return winner.moveAt(bestIdx)
-    }
-
-    private companion object {
-        const val INITIAL_POOL_CAPACITY: Int = 16
     }
 }

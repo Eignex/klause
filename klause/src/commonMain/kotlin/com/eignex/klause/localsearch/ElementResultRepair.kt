@@ -7,7 +7,9 @@ internal class ElementResultRepair(
 ) {
     fun propose(value: Long, depth: Int = 0): Int {
         val factor = definition.factor
-        if (depth >= MAX_DEPTH || !sink.allowsDefinedInt(factor.result) || value !in state.rootDomains[factor.result]) {
+        if (depth >= REPAIR_MAX_DEPTH || !sink.allowsDefinedInt(factor.result) ||
+            value !in state.rootDomains[factor.result]
+        ) {
             return 0
         }
         var added = 0
@@ -27,9 +29,9 @@ internal class ElementResultRepair(
                 }
             }
         }
-        if (added >= MAX_ALTERNATIVES) return added
+        if (added >= REPAIR_MAX_ALTERNATIVES) return added
         val offset = state.rng.nextInt(factor.arr.size)
-        for (i in 0 until minOf(factor.arr.size, MAX_POSITIONS)) {
+        for (i in 0 until minOf(factor.arr.size, ELEMENT_REPAIR_MAX_POSITIONS)) {
             val position = ((offset.toLong() + i) % factor.arr.size).toInt()
             val entry = factor.arr[position]
             val current = if (factor.arrIsVars) state.assignment.intValue(entry.toInt()) else entry
@@ -38,14 +40,8 @@ internal class ElementResultRepair(
             val before = sink.size
             sink.addElementIndexSet(state, factor.idx, target)
             added += sink.size - before
-            if (added >= MAX_ALTERNATIVES) break
+            if (added >= REPAIR_MAX_ALTERNATIVES) break
         }
         return added
-    }
-
-    private companion object {
-        const val MAX_ALTERNATIVES = 4
-        const val MAX_POSITIONS = 32
-        const val MAX_DEPTH = 16
     }
 }

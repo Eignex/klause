@@ -31,7 +31,7 @@ internal fun LocalSearchEngine.streamImpl(
                 Assignment.preparation(problem.numBoolVars, problem.numIntVars, problem.numRealVars),
                 params, checkpoint,
             ).also {
-                prepareSteps(state.assignment.copySteps(it, LocalSearchEngine.INITIAL_FACTOR_BATCH), params, checkpoint)
+                prepareSteps(state.assignment.copySteps(it, INITIAL_FACTOR_BATCH), params, checkpoint)
             }
         }
         // Bounded per yield, not per session: maxFlips elapsing without a fresh sample means the
@@ -74,14 +74,14 @@ internal fun LocalSearchEngine.streamImpl(
                     val nowMs = sink?.elapsedMs() ?: 0L
                     val gapMs = maxOf(nowMs - lastCheckMs, 1L)
                     cancelCountdown = (
-                        LocalSearchEngine.CANCEL_CHECK_INTERVAL.toLong() *
-                            LocalSearchEngine.CANCEL_CHECK_TARGET_MS / gapMs
-                        ).coerceIn(1L, LocalSearchEngine.CANCEL_CHECK_INTERVAL.toLong()).toInt()
+                        LS_CANCEL_CHECK_INTERVAL.toLong() *
+                            LS_CANCEL_CHECK_TARGET_MS / gapMs
+                        ).coerceIn(1L, LS_CANCEL_CHECK_INTERVAL.toLong()).toInt()
                     lastCheckMs = nowMs
-                } else if ((cancelCountdown and (LocalSearchEngine.CANCEL_CLOCK_STRIDE - 1)) == 0 &&
+                } else if ((cancelCountdown and (LS_CANCEL_CLOCK_STRIDE - 1)) == 0 &&
                     sink != null &&
                     sink.elapsedMs() - lastCheckMs >=
-                    LocalSearchEngine.CANCEL_CHECK_TARGET_MS * LocalSearchEngine.CANCEL_OVERRUN_FACTOR
+                    LS_CANCEL_CHECK_TARGET_MS * LS_CANCEL_OVERRUN_FACTOR
                 ) {
                     cancelCountdown = 0
                 }

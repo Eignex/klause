@@ -21,9 +21,6 @@ internal fun searchWindows(domains: Array<IntDomain>): Array<IntDomain> {
     return Array(domains.size) { searchWindow(domains[it]) }
 }
 
-// Short windows favour early schedules and can keep the resource profile dense.
-private const val SCHEDULE_WINDOW: Long = 1L shl 20
-
 // Schedules favour early starts, so the window opens at the domain's minimum.
 internal fun scheduleWindow(domain: IntDomain): IntDomain {
     if (isNarrow(domain)) return domain

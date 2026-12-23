@@ -54,7 +54,7 @@ internal class BnbNodeLpDriver(
             if (!solver.pop(lcaDepth, stop)) return null
             lastSolvedNode = null
             val retired = solver.state.rows.retiredCount
-            if (retired > 0 && (retired >= COMPACT_RETIRED_THRESHOLD || retired * 2 >= solver.state.rows.size)) {
+            if (retired > 0 && (retired >= NODE_LP_COMPACT_RETIRED_ROWS || retired * 2 >= solver.state.rows.size)) {
                 if (!solver.compact(stop)) return null
             }
         }
@@ -306,9 +306,5 @@ internal class BnbNodeLpDriver(
         syncedPath.clear()
         lastSolvedNode = null
         solver.close()
-    }
-
-    private companion object {
-        const val COMPACT_RETIRED_THRESHOLD = 32
     }
 }

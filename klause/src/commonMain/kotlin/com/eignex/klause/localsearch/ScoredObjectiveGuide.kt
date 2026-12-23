@@ -11,9 +11,6 @@ import com.eignex.util.arrays.argsortBy
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 
-// Captured candidates hold one assignment copy each, so a batch stays small whatever the objective would accept.
-private const val MAX_BATCH = 64
-
 // Move scoring for one live state under a caller's objective. Its scores only guide the walk: an incumbent is
 // valued by ObjectiveScorer.incumbentScore. A non-finite score reads as positive infinity, so the walk may stand
 // on such a point but prefers any finite neighbour.
@@ -21,7 +18,7 @@ internal class ScoredObjectiveGuide(
     private val state: LocalSearchState,
     private val scorer: ObjectiveScorer,
 ) : IncrementalObjective {
-    private val batchLimit = minOf(scorer.batchLimit, MAX_BATCH)
+    private val batchLimit = minOf(scorer.batchLimit, SCORED_OBJECTIVE_MAX_BATCH)
 
     // Searched Boolean variables whose flips can change the score.
     val boolVars: IntArray

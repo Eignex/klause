@@ -12,10 +12,10 @@ import com.eignex.util.collections.LongArrayList
  * lazily.
  */
 class MoveSink(private var assumptions: Assumptions = Assumptions.None) {
-    private val lane = LongArrayList(INITIAL_CAPACITY)
+    private val lane = LongArrayList(MOVE_SINK_INITIAL_CAPACITY)
 
     // A domain value spans the full Long range, so it cannot share the packed key word.
-    private val valueLane = LongArrayList(INITIAL_CAPACITY)
+    private val valueLane = LongArrayList(MOVE_SINK_INITIAL_CAPACITY)
 
     @Suppress("DoubleMutabilityForCollection") // lazily allocated on first compound move
     private var compounds: ArrayList<Move.Compound>? = null
@@ -287,8 +287,6 @@ class MoveSink(private var assumptions: Assumptions = Assumptions.None) {
         /** [proposer] of the generic sources, whose moves on any owned variable are filtered. */
         const val NO_PROPOSER: Int = -1
 
-        private const val INITIAL_CAPACITY: Int = 16
-        private const val MAX_ELEMENT_PRESERVING_PROBES: Int = 4
         private const val KIND_BIT: Long = 1L shl 63
         private const val REAL_BIT: Long = 1L shl 62
         private const val VAR_MASK: Long = (1L shl 31) - 1L

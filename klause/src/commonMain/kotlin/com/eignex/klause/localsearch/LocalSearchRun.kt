@@ -106,8 +106,6 @@ internal class LocalSearchRunControl(private val lifetime: ExecutionControl) : L
     }
 }
 
-internal const val BOOLEAN_REPAIR_VISITS_PER_WORK = 128_000L
-
 internal abstract class LocalSearchRun<V>(
     protected val sink: SolveStatsSink,
     protected val control: LocalSearchRunControl,

@@ -32,7 +32,7 @@ internal class RealMoves(private val state: LocalSearchState, private val suppor
     private val pooled = IntHashSet()
     private val limits = IntArrayList()
     private val partners = ArrayList<PackedReals>()
-    private var partnerRates = DoubleArray(INITIAL_PARTNERS)
+    private var partnerRates = DoubleArray(REAL_MOVE_INITIAL_PARTNERS)
 
     // Free columns the current pick has visited.
     private val visited = IntArrayList()
@@ -115,7 +115,7 @@ internal class RealMoves(private val state: LocalSearchState, private val suppor
     // Finds a way past limit for base taken in the direction of sign.
     private fun pass(sink: MoveSink, limit: Int, driver: Int, real: Int, sign: Double, scale: Double) {
         if (real >= 0 && limitedByUnread(limit)) {
-            val segment = segments.reach(real, sign > 0.0, OPEN_REACH * scale)
+            val segment = segments.reach(real, sign > 0.0, REAL_MOVE_OPEN_REACH * scale)
             if (segment != null) {
                 line.clear()
                 val length = abs(segment.values[0])
@@ -274,7 +274,7 @@ internal class RealMoves(private val state: LocalSearchState, private val suppor
     private fun climb(sink: MoveSink, ahead: Double, behind: Double, scale: Double) {
         if (ahead.isFinite() && ahead > 0.0) step(sink, ahead)
         if (behind.isFinite() && behind > 0.0) step(sink, -behind)
-        val open = OPEN_REACH * scale
+        val open = REAL_MOVE_OPEN_REACH * scale
         val span = (if (ahead.isFinite()) ahead else open) + (if (behind.isFinite()) behind else open)
         val shortest = REAL_SHORTEST_STEP * minOf(span, scale)
         if (shortest <= 0.0) return
@@ -282,7 +282,7 @@ internal class RealMoves(private val state: LocalSearchState, private val suppor
         while (length >= shortest) {
             if (length < ahead) step(sink, length)
             if (length < behind) step(sink, -length)
-            length /= STEP_RATIO
+            length /= REAL_MOVE_STEP_RATIO
         }
     }
 
@@ -340,10 +340,5 @@ internal class RealMoves(private val state: LocalSearchState, private val suppor
 
     private companion object {
         const val NO_LIMIT = -1
-        const val INITIAL_PARTNERS = 4
-
-        // Ordinary steps an open side reaches in one move.
-        const val OPEN_REACH = 8.0
-        const val STEP_RATIO = 4.0
     }
 }

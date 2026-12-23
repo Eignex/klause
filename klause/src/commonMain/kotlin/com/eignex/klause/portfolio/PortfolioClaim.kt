@@ -70,10 +70,8 @@ internal class PortfolioClaim(
 
     fun checkDue(): Boolean = nextCheck.hasPassedNow()
 
-    // Defers the next check until checking has used no more than CHECK_SHARE of the time.
+    // Defers the next check until checking has used no more than CANDIDATE_CHECK_SHARE of the time.
     fun checked(cost: Duration) {
-        nextCheck = runTimeSource.markNow() + cost * ((1.0 - CHECK_SHARE) / CHECK_SHARE)
+        nextCheck = runTimeSource.markNow() + cost * ((1.0 - CANDIDATE_CHECK_SHARE) / CANDIDATE_CHECK_SHARE)
     }
 }
-
-private const val CHECK_SHARE = 0.2
