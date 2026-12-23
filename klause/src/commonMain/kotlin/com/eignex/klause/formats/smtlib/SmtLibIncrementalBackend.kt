@@ -13,7 +13,6 @@ import com.eignex.klause.solver.pipeline.SmtTermModel
 import com.eignex.klause.solver.pipeline.SmtTermSession
 import com.eignex.klause.solver.pipeline.SmtTermSort
 import com.eignex.klause.solver.pipeline.SmtTermValue
-import com.eignex.klause.util.ExactRealValue
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.numbers.BIG_ONE
@@ -24,7 +23,6 @@ import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.parseBigInt
 import com.eignex.util.numbers.times
 import com.eignex.util.numbers.unaryMinus
-import kotlin.coroutines.cancellation.CancellationException
 
 internal data class IncrementalCheckOutcome(
     val result: SmtSessionResult,
@@ -1175,34 +1173,7 @@ internal class SmtLibIncrementalBackend(
             captured[key] = SmtValue.Function(listOf(argSort), entries, entries.last().second)
         }
 
-        val datatypesSnapshot = datatypes.snapshot(cancellation)
-        val retained = object : SmtModelValues, SmtSortCardinalities {
-            override val cancellation: ExecutionControl = this@SmtLibIncrementalBackend.cancellation
-            override fun checkpoint(units: Long) {
-                cancellation.charge(units)
-                if (cancellation()) throw CancellationException("SMT model evaluation interrupted")
-            }
-
-            override fun value(name: String): SmtValue {
-                checkpoint()
-                return captured[smtSessionSymbol(name)] ?: error("missing retained SMT value '$name'")
-            }
-
-            override fun boolean(name: String): Boolean = (value(name) as SmtValue.Boolean).value
-            override fun integer(name: String): String = (value(name) as SmtValue.Integer).value
-            override fun real(name: String): String = (value(name) as SmtValue.Real).term
-            override fun exactReal(value: SmtValue.Real): ExactRealValue? = smtRationalValue(value.term, cancellation)
-            override fun cardinality(sort: SmtSort, cap: Int): Int? {
-                datatypesSnapshot.cardinality(sort, cap, cancellation)?.let { return it }
-                return if (sort is SmtSort.Uninterpreted &&
-                    freeSorts[smtSessionSymbol(sort.name)] == sort.arguments.size
-                ) {
-                    cap
-                } else {
-                    null
-                }
-            }
-        }
+        val retained = SmtRetainedValues(captured, freeSorts, datatypes.snapshot(cancellation), cancellation)
         val normalized = normalizeSmtSourceCommands(sourceCommands, SmtLibScope(cancellation), cancellation)
         return SmtFixedModel(normalized, SmtSourceModel(declarations), retained, cancellation)
     }

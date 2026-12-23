@@ -92,93 +92,107 @@ internal class QuadraticSourceRelaxation(
     fun prepare(
         proposed: PolynomialCondition,
         cancellation: ExecutionControl,
-    ): RetainedArithmeticCursor<QuadraticRelaxationResult> = RetainedArithmeticCursor { own ->
-        sequence {
-            val polynomial = token(native.polynomial) { cancellation }
-            val numerical = token(native.numerical) { cancellation }
-            val arithmetic = PolynomialArithmetic(polynomial, limits)
-            val algebraic = AlgebraicArithmetic(arithmetic)
-            val finished = try {
-                arithmetic.step()
-                val points = if (proposed.bools.isEmpty()) {
-                    fixedPoints ?: polynomialPointFixings(formula, arithmetic::step).also { fixedPoints = it }
-                } else polynomialPointFixings(
-                    PolynomialBooleanCondition.apply(formula, proposed.bools, arithmetic::step), arithmetic::step,
-                )
-                val lower = proposed.lower.toMutableMap()
-                val upper = proposed.upper.toMutableMap()
-                for ((id, value) in points) {
-                    arithmetic.step()
-                    lower[id] = lower[id]?.let { if (it > value) it else value } ?: value
-                    upper[id] = upper[id]?.let { if (it < value) it else value } ?: value
-                }
-                val condition = PolynomialCondition(proposed.bools, lower, upper)
-                if (lower.any { (id, value) ->
-                        arithmetic.step()
-                        upper[id]?.let { value > it } == true
-                    }) {
-                    yield(QuadraticRelaxationResult.Infeasible(condition))
-                    return@sequence
-                }
-                val conditioned = condition.apply(formula, boolCount, numericCount, arithmetic::step)
-                val convex = try {
-                    tryConvexPolynomialOptimum(
-                        conditioned, objective, boolCount, numericCount, condition.bools, arithmetic,
-                        QuadraticControl(numerical, maximumMatrixCells = limits.optionalMatrixCells),
-                    )
-                } catch (stop: QuadraticInterrupted) {
-                    if (stop.reason != QuadraticStop.MATRIX_LIMIT) throw stop
-                    null
-                }
-                if (convex != null) {
-                    QuadraticRelaxationResult.Minimum(
-                        convex.assignment, algebraic.rational(convex.certificate.bound.value), true,
-                        QuadraticEngineDerivation.Both(QuadraticEngineDerivation.Condition(condition),
-                            QuadraticEngineDerivation.Convex(convex)),
-                    )
-                } else {
-                    val image = preparePolynomialObjectiveImage(
-                        formula, objective, boolCount, numericCount,
-                        QfNraParams(polynomial, polynomialLimits = limits), condition,
-                    )
-                    own(image)
-                    var result = image.next()
-                    while (result == null) {
-                        yield(null)
-                        result = image.next()
-                    }
-                    own(null)
-                    native.observe(result.stats)
-                    when (result) {
-                        is PolynomialObjectiveResult.Optimum -> QuadraticRelaxationResult.Minimum(
-                            result.assignment, result.value, true,
-                            QuadraticEngineDerivation.Both(QuadraticEngineDerivation.Condition(condition),
-                                QuadraticEngineDerivation.Image(result.evidence)),
-                        )
-                        is PolynomialObjectiveResult.Infimum -> QuadraticRelaxationResult.Minimum(
-                            result.incumbent, result.value, false,
-                            QuadraticEngineDerivation.Both(QuadraticEngineDerivation.Condition(condition),
-                                QuadraticEngineDerivation.Image(result.evidence)),
-                        )
-                        is PolynomialObjectiveResult.Unbounded -> QuadraticRelaxationResult.Unbounded(
-                            result.incumbent,
-                            QuadraticEngineDerivation.Both(
-                                QuadraticEngineDerivation.Condition(condition),
-                                QuadraticEngineDerivation.Image(result.evidence),
-                            ),
-                        )
-                        is PolynomialObjectiveResult.Infeasible -> QuadraticRelaxationResult.Infeasible(condition)
-                        is PolynomialObjectiveResult.Unknown -> QuadraticRelaxationResult.Unknown(result.resource)
-                    }
-                }
-            } catch (_: PolynomialInterrupted) {
-                QuadraticRelaxationResult.Unknown()
-            } catch (stop: PolynomialResourceLimit) {
-                QuadraticRelaxationResult.Unknown(stop.resource)
-            } catch (_: QuadraticInterrupted) {
-                QuadraticRelaxationResult.Unknown()
+    ): RetainedArithmeticCursor<QuadraticRelaxationResult> = boundQuadraticCondition(
+        formula, objective, boolCount, numericCount, proposed, limits, native,
+        token(native.polynomial) { cancellation }, token(native.numerical) { cancellation },
+        { step ->
+            if (proposed.bools.isEmpty()) {
+                fixedPoints ?: polynomialPointFixings(formula, step).also { fixedPoints = it }
+            } else {
+                polynomialPointFixings(PolynomialBooleanCondition.apply(formula, proposed.bools, step), step)
             }
-            yield(finished)
-        }.iterator()
-    }
+        },
+    ) { result, _, _ -> result }
+}
+
+// Bounds the objective under one condition. `conclude` learns whether the objective image was searched, and runs
+// under the same allowance, so an interruption while it captures a point ends in an unknown result.
+internal fun <R : Any> boundQuadraticCondition(
+    formula: PolynomialRealFormula,
+    objective: PolynomialExpression,
+    boolCount: Int,
+    numericCount: Int,
+    proposed: PolynomialCondition,
+    limits: PolynomialLimits,
+    native: QuadraticNativeScope,
+    polynomial: ExecutionControl,
+    numerical: ExecutionControl,
+    pointFixings: (step: () -> Unit) -> Map<Int, BigFraction>,
+    conclude: (result: QuadraticRelaxationResult, searched: Boolean, AlgebraicArithmetic) -> R,
+): RetainedArithmeticCursor<R> = RetainedArithmeticCursor { own ->
+    sequence {
+        val arithmetic = PolynomialArithmetic(polynomial, limits)
+        val algebraic = AlgebraicArithmetic(arithmetic)
+        val finished = try {
+            arithmetic.step()
+            val lower = proposed.lower.toMutableMap()
+            val upper = proposed.upper.toMutableMap()
+            for ((id, value) in pointFixings(arithmetic::step)) {
+                arithmetic.step()
+                lower[id] = lower[id]?.let { if (it > value) it else value } ?: value
+                upper[id] = upper[id]?.let { if (it < value) it else value } ?: value
+            }
+            val condition = PolynomialCondition(proposed.bools, lower, upper)
+            fun proof(bound: SourceDerivation) =
+                QuadraticEngineDerivation.Both(QuadraticEngineDerivation.Condition(condition), bound)
+            val conflicting = lower.any { (id, value) ->
+                arithmetic.step()
+                upper[id]?.let { value > it } == true
+            }
+            val convex = if (conflicting) null else try {
+                tryConvexPolynomialOptimum(
+                    condition.apply(formula, boolCount, numericCount, arithmetic::step), objective, boolCount,
+                    numericCount, condition.bools, arithmetic,
+                    QuadraticControl(numerical, maximumMatrixCells = limits.optionalMatrixCells),
+                )
+            } catch (stop: QuadraticInterrupted) {
+                if (stop.reason != QuadraticStop.MATRIX_LIMIT) throw stop
+                null
+            }
+            val result: QuadraticRelaxationResult = if (conflicting) {
+                QuadraticRelaxationResult.Infeasible(condition)
+            } else if (convex != null) {
+                QuadraticRelaxationResult.Minimum(
+                    convex.assignment, algebraic.rational(convex.certificate.bound.value), true,
+                    proof(QuadraticEngineDerivation.Convex(convex)),
+                )
+            } else {
+                val image = preparePolynomialObjectiveImage(
+                    formula, objective, boolCount, numericCount,
+                    QfNraParams(polynomial, polynomialLimits = limits), condition,
+                )
+                own(image)
+                var outcome = image.next()
+                while (outcome == null) {
+                    yield(null)
+                    outcome = image.next()
+                }
+                own(null)
+                native.observe(outcome.stats)
+                when (outcome) {
+                    is PolynomialObjectiveResult.Optimum -> QuadraticRelaxationResult.Minimum(
+                        outcome.assignment, outcome.value, true,
+                        proof(QuadraticEngineDerivation.Image(outcome.evidence)),
+                    )
+                    is PolynomialObjectiveResult.Infimum -> QuadraticRelaxationResult.Minimum(
+                        outcome.incumbent, outcome.value, false,
+                        proof(QuadraticEngineDerivation.Image(outcome.evidence)),
+                    )
+                    is PolynomialObjectiveResult.Unbounded -> QuadraticRelaxationResult.Unbounded(
+                        outcome.incumbent, proof(QuadraticEngineDerivation.Image(outcome.evidence)),
+                    )
+                    is PolynomialObjectiveResult.Infeasible -> QuadraticRelaxationResult.Infeasible(condition)
+                    is PolynomialObjectiveResult.Unknown -> QuadraticRelaxationResult.Unknown(outcome.resource)
+                }
+            }
+            conclude(result, !conflicting && convex == null, algebraic)
+        } catch (_: PolynomialInterrupted) {
+            conclude(QuadraticRelaxationResult.Unknown(), false, algebraic)
+        } catch (stop: PolynomialResourceLimit) {
+            conclude(QuadraticRelaxationResult.Unknown(stop.resource), false, algebraic)
+        } catch (_: QuadraticInterrupted) {
+            conclude(QuadraticRelaxationResult.Unknown(), false, algebraic)
+        }
+        yield(finished)
+    }.iterator()
 }

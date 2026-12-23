@@ -91,28 +91,35 @@ private fun captureSmtSessionModel(
         checkpoint()
         require(check.check(values)) { "SMT retained interpretation failed original-source checking" }
     }
-    val snapshot = object : SmtModelValues, SmtSortCardinalities {
-        override val cancellation: ExecutionControl = control
-        override fun checkpoint(units: Long) {
-            control.charge(units)
-            if (control()) throw CancellationException("SMT retained interpretation interrupted")
-        }
-        override fun value(name: String): SmtValue {
-            checkpoint()
-            return captured[smtSessionSymbol(name)] ?: error("missing retained SMT value '$name'")
-        }
-        override fun boolean(name: String): Boolean = (value(name) as SmtValue.Boolean).value
-        override fun integer(name: String): String = (value(name) as SmtValue.Integer).value
-        override fun real(name: String): String = (value(name) as SmtValue.Real).term
-        override fun exactReal(value: SmtValue.Real): ExactRealValue? =
-            authorities[value] ?: smtRationalValue(value.term, control)
-        override fun cardinality(sort: SmtSort, cap: Int): Int? {
-            problem.originalSource?.typed?.datatypes?.cardinality(sort, cap, control)?.let { return it }
-            return if (sort is SmtSort.Uninterpreted &&
-                freeSorts[smtSessionSymbol(sort.name)] == sort.arguments.size) cap else null
-        }
-    }
+    val datatypes = problem.originalSource?.typed?.datatypes
+    val snapshot = SmtRetainedValues(captured, freeSorts, datatypes, control, authorities)
     val original = problem.originalSource?.typed?.commands ?: emptyList()
     val source = normalizeSmtSourceCommands(original, SmtLibScope(control), control)
     SmtFixedModel(source, SmtSourceModel(declarations), snapshot, control, problem.originalSource)
+}
+
+internal class SmtRetainedValues(
+    private val captured: Map<String, SmtValue>,
+    private val freeSorts: Map<String, Int>,
+    private val datatypes: SmtDatatypes?,
+    override val cancellation: ExecutionControl,
+    private val authorities: Map<SmtValue.Real, ExactRealValue> = emptyMap(),
+) : SmtModelValues, SmtSortCardinalities {
+    override fun checkpoint(units: Long) {
+        cancellation.charge(units)
+        if (cancellation()) throw CancellationException("SMT retained interpretation interrupted")
+    }
+    override fun value(name: String): SmtValue {
+        checkpoint()
+        return captured[smtSessionSymbol(name)] ?: error("missing retained SMT value '$name'")
+    }
+    override fun boolean(name: String): Boolean = (value(name) as SmtValue.Boolean).value
+    override fun integer(name: String): String = (value(name) as SmtValue.Integer).value
+    override fun real(name: String): String = (value(name) as SmtValue.Real).term
+    override fun exactReal(value: SmtValue.Real): ExactRealValue? =
+        authorities[value] ?: smtRationalValue(value.term, cancellation)
+    override fun cardinality(sort: SmtSort, cap: Int): Int? = datatypes?.cardinality(sort, cap, cancellation)
+        ?: cap.takeIf {
+            sort is SmtSort.Uninterpreted && freeSorts[smtSessionSymbol(sort.name)] == sort.arguments.size
+        }
 }
