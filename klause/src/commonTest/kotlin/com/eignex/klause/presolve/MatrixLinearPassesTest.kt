@@ -18,10 +18,7 @@ import com.eignex.klause.presolve.linear.LinearSubSumAggregation
 import com.eignex.klause.presolve.linear.SingletonInequalityProjection
 import com.eignex.klause.presolve.structural.DuplicateColumns
 import com.eignex.klause.presolve.structural.SubsetDomination
-import com.eignex.klause.propagation.Assumptions
-import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.propagation.propagate
 import com.eignex.klause.stats.PresolveLane
 import com.eignex.klause.stats.PresolveSizeStats
 import com.eignex.klause.util.ExecutionControl
@@ -33,7 +30,6 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class MatrixLinearPassesTest {
-
     @Test
     fun `incremental cursors skip unchanged rounds with zero row visits across all matrix passes`() {
         val problem = Problem(
@@ -217,9 +213,7 @@ class MatrixLinearPassesTest {
         assertTrue(res.passesFired.isNotEmpty())
         val ints = longArrayOf(0L, 2L, 0L, 0L)
         res.rebuild.rebuildInto(BooleanArray(0), ints)
-        var a = Assumptions.None
-        for (v in ints.indices) a = a.withInt(v, ints[v])
-        assertFalse(problem.propagate(a) is PropagationResult.Unsat)
+        assertTrue(isFeasible(problem, ints))
     }
 
     @Test

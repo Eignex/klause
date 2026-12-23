@@ -16,7 +16,6 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class OriginalClauseSubsumptionTest {
-    private fun clause(vararg literals: Int) = Clause(literals)
     private fun problem(vararg clauses: Clause) = Problem(3, 0, emptyArray(), clauses.toList())
 
     private fun models(factors: List<Factor>, variables: Int): Set<Int> = (0 until (1 shl variables)).filter { mask ->

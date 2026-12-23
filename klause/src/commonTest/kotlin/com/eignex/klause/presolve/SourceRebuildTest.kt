@@ -101,10 +101,6 @@ class SourceRebuildTest {
 
     private fun bools(vararg values: Boolean) = booleanArrayOf(*values)
 
-    private fun pos(v: Int) = Lit.make(v, true)
-
-    private fun neg(v: Int) = Lit.make(v, false)
-
     private fun quotient(divisor: Long, roundDown: Boolean, clamp: Long? = null) = SourceRebuilds(
         listOf(RebuildStep.QuotientValue(0, 3, intArrayOf(1), longArrayOf(-1), divisor, roundDown, clamp)),
     )

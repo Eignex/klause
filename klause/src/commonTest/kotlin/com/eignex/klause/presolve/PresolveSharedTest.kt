@@ -137,8 +137,6 @@ class PresolveSharedTest {
         assertEquals(problem.rootIntDomain(0), reseeded.rootIntDomain(0))
     }
 
-    private fun pos(v: Int) = Lit.make(v, true)
-
     @Test
     fun `rebuilding with an expired deadline should skip SAC tightening`() {
         val problem = Problem(

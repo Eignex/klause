@@ -6,10 +6,7 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.propagation.Assumptions
-import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.propagation.propagate
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import kotlin.test.Test
@@ -19,9 +16,6 @@ import kotlin.test.assertTrue
 
 class ProbingTest {
     private val cap = 1024
-
-    private fun units(problem: Problem): List<Int> =
-        problem.factors.filterIsInstance<Clause>().filter { it.literals.size == 1 }.map { it.literals[0] }
 
     private fun probed(problem: Problem): Problem =
         Presolver.run(problem.bake(), PresolveConfig.parse("off,+probe").withEffort(maxRounds = 1)).problem
@@ -44,33 +38,13 @@ class ProbingTest {
         }
     }
 
-    private fun isFeasible(problem: Problem, ints: LongArray, bools: BooleanArray): Boolean {
-        var a = Assumptions.None
-        for (v in 0 until problem.numIntVars) a = a.withInt(v, ints[v])
-        for (v in 0 until problem.numBoolVars) a = a.withBool(v, bools[v])
-        return problem.propagate(a) !is PropagationResult.Unsat
-    }
-
-    private fun feasibleAssignments(problem: Problem): Set<String> {
-        val n = problem.numIntVars
-        val nb = problem.numBoolVars
-        val found = HashSet<String>()
-        val ints = LongArray(n) { problem.finiteIntDomain(it).min }
-        while (true) {
-            for (mask in 0 until (1 shl nb)) {
-                val bits = BooleanArray(nb) { (mask shr it) and 1 == 1 }
-                if (isFeasible(problem, ints.copyOf(), bits)) found.add(ints.joinToString(",") + "|" + mask)
+    private fun feasibleAssignments(problem: Problem): Set<String> = buildSet {
+        forEachBoxPoint(problem.finiteIntDomains()) { ints ->
+            for (mask in 0 until (1 shl problem.numBoolVars)) {
+                val bools = boolPoint(mask, problem.numBoolVars)
+                if (isFeasible(problem, ints, bools)) add(ints.joinToString(",") + "|" + mask)
             }
-            var i = 0
-            while (i < n) {
-                ints[i]++
-                if (ints[i] <= problem.finiteIntDomain(i).max) break
-                ints[i] = problem.finiteIntDomain(i).min
-                i++
-            }
-            if (i == n) break
         }
-        return found
     }
 
     @Test
@@ -86,7 +60,7 @@ class ProbingTest {
             ),
         )
         val out = probed(problem)
-        assertTrue(Lit.make(0, false) in units(out))
+        assertTrue(Lit.make(0, false) in unitLiterals(out))
         assertEquals(feasibleAssignments(problem), feasibleAssignments(out))
     }
 
@@ -130,7 +104,7 @@ class ProbingTest {
                 Clause(intArrayOf(Lit.make(1, false), Lit.make(2, false))),
             ),
         )
-        assertTrue(Lit.make(1, false) in units(probed(problem)))
+        assertTrue(Lit.make(1, false) in unitLiterals(probed(problem)))
         val baked = problem.bake()
         val matrix = checkNotNull(PresolveMatrixCodec.loadFinite(baked, foldSingleVar = false))
         Probing.probeFiniteOnMatrix(matrix, matrix.newCursor(), baked, 1, ExecutionControl.Never)
@@ -156,7 +130,7 @@ class ProbingTest {
         )
         val out = probed(problem)
         assertEquals(0L, out.finiteIntDomain(0).min)
-        assertTrue(units(out).isEmpty())
+        assertTrue(unitLiterals(out).isEmpty())
         assertEquals(feasibleAssignments(problem), feasibleAssignments(out))
     }
 

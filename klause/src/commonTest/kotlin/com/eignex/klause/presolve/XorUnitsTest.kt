@@ -25,9 +25,6 @@ import kotlin.test.assertTrue
 class XorUnitsTest {
     private val xorConfig = PresolveConfig.parse("off,+xor-units").withEffort(maxRounds = 1)
 
-    private fun units(problem: Problem): List<Int> =
-        problem.factors.filterIsInstance<Clause>().filter { it.literals.size == 1 }.map { it.literals[0] }
-
     private fun derived(problem: Problem): Problem =
         Presolver.runSource(problem, xorConfig).problem
 
@@ -88,7 +85,7 @@ class XorUnitsTest {
                     val once = Presolver.runSource(problem, xorConfig)
                     val again = Presolver.runSource(once.problem, xorConfig)
 
-                    assertEquals(listOf(Lit.make(0, value), Lit.make(1, expected)), units(once.problem))
+                    assertEquals(listOf(Lit.make(0, value), Lit.make(1, expected)), unitLiterals(once.problem))
                     assertTrue(once.rebuild.isEmpty)
                     assertTrue(again.passesFired.isEmpty())
                     assertFalse(again.infeasible)
@@ -158,7 +155,7 @@ class XorUnitsTest {
             assertTrue(result.interrupted, "limit=$limit")
             assertTrue(matrix.composedRebuilds().isEmpty)
         }
-        assertEquals(listOf(Lit.make(3, true)), units(derived(problem)).filter { Lit.variable(it) == 3 })
+        assertEquals(listOf(Lit.make(3, true)), unitLiterals(derived(problem)).filter { Lit.variable(it) == 3 })
     }
 
     @Test
@@ -173,7 +170,7 @@ class XorUnitsTest {
             ),
         )
         val out = derived(problem)
-        assertEquals(listOf(Lit.make(2, true)), units(out))
+        assertEquals(listOf(Lit.make(2, true)), unitLiterals(out))
     }
 
     @Test

@@ -1,7 +1,5 @@
 package com.eignex.klause.presolve.structural
 
-import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.ir.Factor
@@ -15,16 +13,13 @@ import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.PresolveContext
 import com.eignex.klause.presolve.PresolveMatrixCodec
 import com.eignex.klause.presolve.Presolver
+import com.eignex.klause.presolve.checkPassRoundTrip
 import com.eignex.klause.presolve.retainedCoordinates
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.BakedProblem
-import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.propagation.propagate
 import com.eignex.klause.propagation.propagatorProjection
 import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.stats.PresolveInvocationOutcome
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.Bits
@@ -177,31 +172,8 @@ class DuplicateColumnsTest {
         checkRoundTrip("declared columns", model, expectMerged = true, expectSat = true)
     }
 
-    private fun isFeasible(problem: Problem, sample: Sample): Boolean {
-        var a = Assumptions.None
-        for (v in 0 until problem.numBoolVars) a = a.withBool(v, sample.bools[v])
-        for (v in 0 until problem.numIntVars) a = a.withInt(v, sample.ints[v])
-        return problem.propagate(a) !is PropagationResult.Unsat
-    }
-
-    private fun verdictSat(problem: Problem): Boolean =
-        BacktrackSolver(problem.bake()).solve(BacktrackParams(randomSeed = 0L)) is SolveResult.Sat
-
-    private fun checkRoundTrip(name: String, original: Problem, expectMerged: Boolean, expectSat: Boolean) {
-        val baked = original.bake()
-        val res = Presolver.run(baked, PresolveConfig.parse("off,+dup-columns").withEffort(maxRounds = 1))
-        assertEquals(expectMerged, res.passesFired.isNotEmpty(), "$name: merge expectation wrong")
-        val reduced = res.problem
-        val reconstruct = res.reconstruct
-        assertEquals(expectSat, verdictSat(original), "$name: original verdict unexpected")
-        assertEquals(verdictSat(original), verdictSat(reduced), "$name: verdict changed by merge")
-        if (verdictSat(reduced)) {
-            val solved = BacktrackSolver(reduced.bake()).solve(BacktrackParams(randomSeed = 0L))
-            check(solved is SolveResult.Sat)
-            val full = reconstruct(solved.assignment)
-            assertTrue(isFeasible(original, full), "$name: reconstructed sample infeasible in original")
-        }
-    }
+    private fun checkRoundTrip(name: String, original: Problem, expectMerged: Boolean, expectSat: Boolean) =
+        checkPassRoundTrip("dup-columns", name, original, expectMerged, expectSat)
 
     private fun sourceModel(x: IntDomain, y: IntDomain, openLo: BooleanArray? = null, openHi: BooleanArray? = null) =
         Problem(

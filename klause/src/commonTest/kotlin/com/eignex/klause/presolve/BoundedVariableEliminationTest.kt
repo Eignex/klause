@@ -8,7 +8,6 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.Sample
 import com.eignex.klause.stats.PresolveInvocationOutcome
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
@@ -20,43 +19,8 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class BoundedVariableEliminationTest {
-    private fun pos(v: Int) = Lit.make(v, true)
-    private fun neg(v: Int) = Lit.make(v, false)
-    private fun clause(vararg lits: Int) = Clause(lits)
-
-    private fun sat(factors: Array<Factor>, a: BooleanArray): Boolean =
-        factors.filterIsInstance<Clause>().all { c -> c.literals.any { Lit.evaluate(it, a[Lit.variable(it)]) } }
-
-    private fun checkBve(numBool: Int, clauses: List<Clause>, objectiveBoolVars: Set<Int> = emptySet()): Problem {
-        val problem = Problem(numBool, 0, emptyArray(), clauses).bake()
-        val presolved = Presolver.run(
-            problem,
-            PresolveConfig.parse("off,+bve").withEffort(maxRounds = 1),
-            PresolveContext(objectiveBoolCoeffs = objectiveBoolVars.associateWith { 1L }),
-        )
-        val reduced = presolved.problem
-        var origSat = false
-        var reducedSat = false
-        for (mask in 0 until (1 shl numBool)) {
-            val a = BooleanArray(numBool) { (mask shr it) and 1 == 1 }
-            val orig = sat(problem.factors, a)
-            val red = sat(reduced.factors, a)
-            if (orig) {
-                origSat = true
-                assertTrue(red, "reduced problem rejected the projection of an original solution (mask $mask)")
-            }
-            if (red) {
-                reducedSat = true
-                val recon = presolved.reconstruct(Sample(a.copyOf(), LongArray(0))).bools
-                assertTrue(
-                    sat(problem.factors, recon),
-                    "reconstruct produced an invalid original solution (mask $mask)",
-                )
-            }
-        }
-        assertEquals(origSat, reducedSat, "BVE changed satisfiability")
-        return reduced
-    }
+    private fun checkBve(numBool: Int, clauses: List<Clause>, objectiveBoolVars: Set<Int> = emptySet()): Problem =
+        checkClauseElimination("bve", numBool, clauses, objectiveBoolVars)
 
     private fun mentions(problem: Problem, v: Int): Boolean =
         problem.factors.filterIsInstance<Clause>().any { c -> c.literals.any { Lit.variable(it) == v } }
@@ -255,10 +219,10 @@ class BoundedVariableEliminationTest {
         assertEquals(setOf(pos(1), pos(2)), (reduced.factors.single() as Clause).literals.toSet())
         val rebuild = matrix.composedRebuilds()
         for (mask in 0 until 8) {
-            val solved = BooleanArray(3) { (mask shr it) and 1 == 1 }
-            if (!sat(reduced.factors, solved)) continue
+            val solved = boolPoint(mask, 3)
+            if (!clausesHold(reduced.factors, solved)) continue
             rebuild.rebuildInto(solved)
-            assertTrue(sat(problem.factors, solved))
+            assertTrue(clausesHold(problem.factors, solved))
         }
     }
 
@@ -328,7 +292,7 @@ class BoundedVariableEliminationTest {
         assertFalse(matrix.isLive(0))
         val solved = BooleanArray(4)
         matrix.composedRebuilds().rebuildInto(solved)
-        assertTrue(sat(problem.factors, solved))
+        assertTrue(clausesHold(problem.factors, solved))
     }
 
     @Test
@@ -360,9 +324,9 @@ class BoundedVariableEliminationTest {
         assertEquals(5, reduced.factors.size)
         assertTrue(reduced.factors.any { it is Clause && it.literals.toSet() == setOf(pos(2), pos(3)) })
         val reconstructed = BooleanArray(12) { it == 3 || it == 4 || it == 6 }
-        assertTrue(sat(reduced.factors, reconstructed))
+        assertTrue(clausesHold(reduced.factors, reconstructed))
         matrix.composedRebuilds().rebuildInto(reconstructed)
-        assertTrue(sat(problem.factors, reconstructed))
+        assertTrue(clausesHold(problem.factors, reconstructed))
     }
 
     @Test
@@ -395,10 +359,10 @@ class BoundedVariableEliminationTest {
         val reduced = assertNotNull(PresolveMatrixCodec.materialize(matrix))
         val rebuild = matrix.composedRebuilds()
         for (mask in 0 until 64) {
-            val solved = BooleanArray(6) { (mask shr it) and 1 == 1 }
-            if (!sat(reduced.factors, solved)) continue
+            val solved = boolPoint(mask, 6)
+            if (!clausesHold(reduced.factors, solved)) continue
             rebuild.rebuildInto(solved)
-            assertTrue(sat(problem.factors, solved))
+            assertTrue(clausesHold(problem.factors, solved))
         }
     }
 
@@ -451,14 +415,8 @@ class BoundedVariableEliminationTest {
 
         val presolved = Presolver.runSource(problem, PresolveConfig.parse("off,+bve").withEffort(maxRounds = 1))
 
-        val reduced = presolved.problem
         assertTrue(!presolved.rebuild.isEmpty)
-        for (mask in 0 until (1 shl problem.numBoolVars)) {
-            val solved = BooleanArray(problem.numBoolVars) { ((mask shr it) and 1) == 1 }
-            if (!sat(reduced.factors, solved)) continue
-            val lifted = solved.copyOf().also { presolved.rebuild.rebuildInto(it) }
-            assertTrue(sat(problem.factors, lifted), "rebuild produced ${lifted.toList()}, not a solution")
-        }
+        assertRebuildsSatisfyClauses(problem, presolved)
     }
 
     @Test

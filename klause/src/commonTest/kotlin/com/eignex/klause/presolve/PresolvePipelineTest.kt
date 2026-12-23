@@ -14,11 +14,9 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.bounding.LpPlan
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.baked
-import com.eignex.klause.propagation.propagate
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.stats.PresolveInvocationOutcome
@@ -27,7 +25,6 @@ import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
-import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class PresolvePipelineTest {
@@ -373,28 +370,8 @@ class PresolvePipelineTest {
         assertEquals(5.0, outcome.stats.lpStats.rootPasses.sum)
     }
 
-    private fun isFeasible(problem: Problem, ints: LongArray): Boolean {
-        var a = Assumptions.None
-        for (v in 0 until problem.numIntVars) a = a.withInt(v, ints[v])
-        return problem.propagate(a) !is PropagationResult.Unsat
-    }
-
-    private fun boxPoints(problem: Problem): List<LongArray> {
-        val n = problem.numIntVars
-        val out = ArrayList<LongArray>()
-        val ints = LongArray(n) { problem.finiteIntDomain(it).min }
-        while (true) {
-            out.add(ints.copyOf())
-            var i = 0
-            while (i < n) {
-                ints[i]++
-                if (ints[i] <= problem.finiteIntDomain(i).max) break
-                ints[i] = problem.finiteIntDomain(i).min
-                i++
-            }
-            if (i == n) break
-        }
-        return out
+    private fun boxPoints(problem: Problem): List<LongArray> = buildList {
+        forEachBoxPoint(problem.finiteIntDomains()) { add(it.copyOf()) }
     }
 
     private val model = Problem(
