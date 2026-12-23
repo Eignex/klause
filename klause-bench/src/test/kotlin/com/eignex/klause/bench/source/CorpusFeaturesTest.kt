@@ -9,6 +9,7 @@ import com.eignex.klause.bench.catalog.ProblemSource
 import com.eignex.klause.bench.catalog.corpus
 import com.eignex.klause.bench.lab.CorpusFeaturesSuite
 import com.eignex.klause.bench.lab.KlauseLabSuite
+import com.eignex.klause.bench.metric.InstanceClassifier
 import com.eignex.lab.bench.BenchContext
 import com.eignex.lab.bench.BenchRequest
 import com.eignex.lab.bench.BenchStatus
@@ -94,7 +95,7 @@ class CorpusFeaturesTest {
         )
 
         assertEquals("MIP", mpsFeatures["logic"])
-        assertTrue("mip" in mpsFeatures["themes"].orEmpty().split(','))
+        assertEquals("mip", mpsFeatures["themes"])
         assertEquals("sat", dimacsFeatures["themes"])
         assertEquals("finite-cp", xcspFeatures["themes"])
         assertEquals("QF_NRA", smtFeatures["logic"])
@@ -102,17 +103,29 @@ class CorpusFeaturesTest {
     }
 
     @Test
-    fun `every committed corpus feature table loads with non-empty themes`() {
+    fun `every committed corpus feature table uses known themes without conflating numerical and exact arithmetic`() {
         val workspace = CorpusFetcher.workspaceRoot()
         val dir = workspace.resolve(CommittedCorpusFeatures.DIRECTORY)
         val files = dir.listFiles { f -> f.name.endsWith(".tsv.gz") }.orEmpty().sortedBy { it.name }
+        val knownThemes = InstanceClassifier.THEMES.toSet()
+        val exactSmtRealThemes = setOf("linear-real", "nonlinear-real")
 
         assertTrue(files.isNotEmpty())
         for (file in files) {
             val id = file.name.removeSuffix(".tsv.gz")
             val table = assertNotNull(CommittedCorpusFeatures.load(id, workspace), id)
             assertTrue(table.entries.isNotEmpty(), id)
-            assertTrue(table.entries.all { it.themes.isNotEmpty() }, "empty themes in $id")
+            for (entry in table.entries) {
+                assertTrue(entry.themes.isNotEmpty(), "empty themes in $id/${entry.path}")
+                assertTrue(
+                    entry.themes.all { it in knownThemes },
+                    "unknown theme in $id/${entry.path}: ${entry.themes}",
+                )
+                assertTrue(
+                    entry.themes.none { it in exactSmtRealThemes },
+                    "numerical collection $id/${entry.path} carries exact SMT real theme: ${entry.themes}",
+                )
+            }
         }
     }
 

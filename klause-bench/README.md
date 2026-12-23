@@ -70,9 +70,12 @@ Concurrent planners atomically publish complete listing skeletons and reuse the 
 Source-dependent classification labels (`structure`, `logic`, `themes`) for corpus collections are
 committed under `klause-bench/corpus-features/<collection>.tsv.gz`
 (`path<TAB>structure<TAB>logic<TAB>themes`). Plans emit these labels offline for MiniZinc, XCSP3,
-MPS and generated corpora, while deriving DIMACS (`sat`), WCNF (`maxsat`), OPB (`pb`) and
-`smtlib-qf_*` labels directly from format and collection metadata and classifying vendored sources
-locally. Finite-domain MiniZinc and XCSP3 models without globals carry the `finite-cp` theme.
+MPS, LP, AMPL NL and generated corpora, while deriving DIMACS (`sat`), WCNF (`maxsat`), OPB (`pb`) and
+declared `smtlib-*` logic labels directly from format and collection metadata and classifying vendored
+sources locally. Numerical mathematical-programming formats emit `lp`, `mip`, `qp`, `miqp`, `nlp` or
+`minlp`, and MiniZinc float models emit `float-cp`, keeping them separate from exact SMT-LIB arithmetic
+(`linear-real`, `nonlinear-real`, `open-int`, `nonlinear-int`). Finite-domain MiniZinc and XCSP3 models
+without globals carry the `finite-cp` theme.
 Regenerate committed feature tables with
 `CommittedCorpusFeatures CORPUS_CACHE WORKSPACE [COLLECTION...]`, `scripts/capture-corpus-features.sh`,
 or `lab/corpus-features.json` (`collection=<id>` and optional `paths=<rel,...>`).

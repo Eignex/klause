@@ -1,11 +1,13 @@
 package com.eignex.klause.bench.metric
 
+import com.eignex.klause.bench.catalog.ExternalCollections
 import com.eignex.klause.bench.catalog.Format
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class InstanceClassifierTest {
@@ -89,7 +91,7 @@ class InstanceClassifierTest {
             themes(Format.MINIZINC, "var int: s;\nconstraint cumulative([s], [1], [1], 1);"),
         )
         assertEquals(setOf("globals"), themes(Format.MINIZINC, "var 1..9: x;\nconstraint all_different([x]);"))
-        assertEquals(setOf("linear-real"), themes(Format.MINIZINC, "var 0.0..1.0: x;\nconstraint x >= 0.5;"))
+        assertEquals(setOf("float-cp"), themes(Format.MINIZINC, "var 0.0..1.0: x;\nconstraint x >= 0.5;"))
         assertEquals(
             setOf("routing"),
             themes(Format.XCSP3, "<instance><constraints><circuit>x</circuit></constraints></instance>"),
@@ -100,7 +102,7 @@ class InstanceClassifierTest {
     }
 
     @Test
-    fun `an mps model with columns outside its integer markers should have linear reals`() {
+    fun `linear mps models separate numerical lp and mip from exact smt linear-real`() {
         val mixed = """
             NAME m
             ROWS
@@ -113,9 +115,19 @@ class InstanceClassifierTest {
             ENDATA
         """.trimIndent()
         val integer = mixed.lines().filterNot { it.trim().startsWith("y ") }.joinToString("\n")
+        val continuous = """
+            NAME c
+            ROWS
+             N obj
+            COLUMNS
+                y obj 1
+            ENDATA
+        """.trimIndent()
 
-        assertEquals(setOf("mip", "linear-real"), InstanceClassifier.fromSource(Format.MPS, mixed).themes)
+        assertEquals(setOf("mip"), InstanceClassifier.fromSource(Format.MPS, mixed).themes)
         assertEquals(setOf("mip"), InstanceClassifier.fromSource(Format.MPS, integer).themes)
+        assertEquals("LP", InstanceClassifier.fromSource(Format.MPS, continuous).logic)
+        assertEquals(setOf("lp"), InstanceClassifier.fromSource(Format.MPS, continuous).themes)
     }
 
     @Test
@@ -173,7 +185,7 @@ class InstanceClassifierTest {
         val pureInt = mps.replace("    y obj 2\n", "")
 
         assertEquals("MIP", InstanceClassifier.fromSource(Format.MPS, mps).logic)
-        assertEquals(setOf("mip", "linear-real"), InstanceClassifier.fromSource(Format.MPS, mps).themes)
+        assertEquals(setOf("mip"), InstanceClassifier.fromSource(Format.MPS, mps).themes)
         assertEquals(setOf("mip"), InstanceClassifier.fromSource(Format.MPS, pureInt).themes)
     }
 
@@ -181,7 +193,9 @@ class InstanceClassifierTest {
     fun `mps names and comments should not start integer sections`() {
         val mps = "ROWS\n N INTORG\nCOLUMNS\n x INTORG 1\n y INTORG 2 $ MARKER INTORG\nENDATA"
 
-        assertEquals("LP", InstanceClassifier.fromSource(Format.MPS, mps).logic)
+        val features = InstanceClassifier.fromSource(Format.MPS, mps)
+        assertEquals("LP", features.logic)
+        assertEquals(setOf("lp"), features.themes)
     }
 
     @Test
@@ -209,7 +223,7 @@ class InstanceClassifierTest {
         val pureInt = mps.replace("    y obj 2\n", "")
 
         assertEquals("MIP", InstanceClassifier.fromSource(Format.MPS, mps).logic)
-        assertEquals(setOf("mip", "linear-real"), InstanceClassifier.fromSource(Format.MPS, mps).themes)
+        assertEquals(setOf("mip"), InstanceClassifier.fromSource(Format.MPS, mps).themes)
         assertEquals(setOf("mip"), InstanceClassifier.fromSource(Format.MPS, pureInt).themes)
     }
 
@@ -218,18 +232,34 @@ class InstanceClassifierTest {
         val nia = "(set-logic ALL)\n(declare-const x Int)\n(assert (= (* x x) 2))\n(check-sat)"
         val powNia = "(set-logic ALL)\n(declare-const x Int)\n(assert (= (^ x 3) 27))\n(check-sat)"
         val nra = "(set-logic ALL)\n(declare-const x Real)\n(assert (= (exp x) 2))\n(check-sat)"
+        val nira = "(set-logic ALL)\n(declare-const i Int)\n(declare-const r Real)\n(assert (= (* r r) i))\n(check-sat)"
         val lra = "(declare-const x Real)\n(assert (>= x 1))\n(check-sat)"
         val sat = "(declare-const b Bool)\n(assert b)\n(check-sat)"
+        val fpCombined = """
+            (set-logic ALL)
+            (declare-datatype Box ((box (val (_ FloatingPoint 2 3)))))
+            (declare-fun g ((_ FloatingPoint 2 3)) (_ BitVec 4))
+            (declare-const a (Array (_ FloatingPoint 2 3) Box))
+            (assert (forall ((s String)) (> (str.len s) 0)))
+        """.trimIndent()
 
         assertEquals(setOf("open-int", "nonlinear-int"), InstanceClassifier.fromSource(Format.SMTLIB, nia).themes)
         assertEquals(setOf("open-int", "nonlinear-int"), InstanceClassifier.fromSource(Format.SMTLIB, powNia).themes)
         assertEquals(setOf("nonlinear-real"), InstanceClassifier.fromSource(Format.SMTLIB, nra).themes)
+        assertEquals(
+            setOf("open-int", "nonlinear-int", "nonlinear-real"),
+            InstanceClassifier.fromSource(Format.SMTLIB, nira).themes,
+        )
         assertEquals(setOf("linear-real"), InstanceClassifier.fromSource(Format.SMTLIB, lra).themes)
         assertEquals(setOf("sat"), InstanceClassifier.fromSource(Format.SMTLIB, sat).themes)
+        assertEquals(
+            setOf("arrays", "bitvectors", "datatypes", "floating-point", "free-functions", "quantifiers", "strings"),
+            InstanceClassifier.fromSource(Format.SMTLIB, fpCombined).themes,
+        )
     }
 
     @Test
-    fun `deterministic formats classify without reading source bytes`() {
+    fun `deterministic formats classify without reading source bytes and reject non-logic smt names`() {
         assertEquals(setOf("sat"), InstanceClassifier.classifyDeclared(Format.DIMACS, "satlib-ais")?.themes)
         assertEquals(setOf("maxsat"), InstanceClassifier.classifyDeclared(Format.WCNF, "mse24-exact-weighted")?.themes)
         assertEquals(setOf("pb"), InstanceClassifier.classifyDeclared(Format.OPB, "pb-comp-2025")?.themes)
@@ -249,10 +279,33 @@ class InstanceClassifierTest {
             setOf("arrays", "free-functions", "open-int", "quantifiers"),
             InstanceClassifier.classifyDeclared(Format.SMTLIB, "smtlib-auflia")?.themes,
         )
+        assertNull(InstanceClassifier.classifyDeclared(Format.SMTLIB, "smtlib-core"))
+        assertNull(InstanceClassifier.classifyDeclared(Format.SMTLIB, "smtlib-arithmetic"))
+        assertNull(InstanceClassifier.classifyDeclared(Format.SMTLIB, "smtlib-all"))
     }
 
     @Test
-    fun `ampl nl reads integrality from discrete variable header line`() {
+    fun `all 89 SMT-LIB 2025 logics classify into known themes`() {
+        val known = InstanceClassifier.THEMES.toSet()
+        val allCollections = ExternalCollections.smtlibGround.values + ExternalCollections.smtlibQuantified.values +
+            listOf(
+                ExternalCollections.smtlibQfLia,
+                ExternalCollections.smtlibQfLra,
+                ExternalCollections.smtlibQfNra,
+                ExternalCollections.smtlibQfLira,
+                ExternalCollections.smtlibQfIdl,
+                ExternalCollections.smtlibQfRdl,
+            )
+        assertEquals(89, allCollections.size)
+        for (collection in allCollections) {
+            val features = InstanceClassifier.classifyDeclared(Format.SMTLIB, collection.id)
+            assertTrue(features != null && features.themes.isNotEmpty(), "unclassified ${collection.id}")
+            assertTrue(features.themes.all { it in known }, "unknown theme in ${collection.id}: ${features.themes}")
+        }
+    }
+
+    @Test
+    fun `ampl nl classifies linear and nonlinear models into numerical mp themes`() {
         val continuous = """
             g3 2 1 0	# problem simple
              2 1 1 0 0	# vars, constraints, objectives, ranges, eqns
@@ -263,15 +316,21 @@ class InstanceClassifierTest {
              0 0 0 0 0	# discrete variables: binary, integer, nonlinear
         """.trimIndent()
         val mixedInt = continuous.replace(" 0 0 0 0 0\t#", " 1 0 0 0 0\t#")
+        val continuousNlp = continuous.replace(" 0 0\t# nonlinear", " 1 0\t# nonlinear")
+        val minlp = mixedInt.replace(" 0 0\t# nonlinear", " 1 0\t# nonlinear")
 
         assertEquals("LP", InstanceClassifier.fromSource(Format.AMPL_NL, continuous).logic)
-        assertEquals(setOf("linear-real"), InstanceClassifier.fromSource(Format.AMPL_NL, continuous).themes)
+        assertEquals(setOf("lp"), InstanceClassifier.fromSource(Format.AMPL_NL, continuous).themes)
         assertEquals("MIP", InstanceClassifier.fromSource(Format.AMPL_NL, mixedInt).logic)
-        assertEquals(setOf("mip", "linear-real"), InstanceClassifier.fromSource(Format.AMPL_NL, mixedInt).themes)
+        assertEquals(setOf("mip"), InstanceClassifier.fromSource(Format.AMPL_NL, mixedInt).themes)
+        assertEquals("NLP", InstanceClassifier.fromSource(Format.AMPL_NL, continuousNlp).logic)
+        assertEquals(setOf("nlp"), InstanceClassifier.fromSource(Format.AMPL_NL, continuousNlp).themes)
+        assertEquals("MINLP", InstanceClassifier.fromSource(Format.AMPL_NL, minlp).logic)
+        assertEquals(setOf("minlp"), InstanceClassifier.fromSource(Format.AMPL_NL, minlp).themes)
     }
 
     @Test
-    fun `lp distinguishes general constraints nonlinear sections and integer variable headers`() {
+    fun `lp distinguishes linear quadratic and general nonlinear models with or without integers`() {
         val nonlinearLp = """
             Subject To
             Bounds
@@ -310,20 +369,20 @@ class InstanceClassifierTest {
             End
         """.trimIndent()
 
-        assertEquals("LP", InstanceClassifier.fromSource(Format.LP, nonlinearLp).logic)
-        assertEquals(setOf("nonlinear-real"), InstanceClassifier.fromSource(Format.LP, nonlinearLp).themes)
+        assertEquals("NLP", InstanceClassifier.fromSource(Format.LP, nonlinearLp).logic)
+        assertEquals(setOf("nlp"), InstanceClassifier.fromSource(Format.LP, nonlinearLp).themes)
         assertEquals("LP", InstanceClassifier.fromSource(Format.LP, linearLp).logic)
-        assertEquals(setOf("linear-real"), InstanceClassifier.fromSource(Format.LP, linearLp).themes)
+        assertEquals(setOf("lp"), InstanceClassifier.fromSource(Format.LP, linearLp).themes)
         assertEquals("LP", InstanceClassifier.fromSource(Format.LP, namedRowLp).logic)
-        assertEquals(setOf("linear-real"), InstanceClassifier.fromSource(Format.LP, namedRowLp).themes)
+        assertEquals(setOf("lp"), InstanceClassifier.fromSource(Format.LP, namedRowLp).themes)
         assertEquals("MIP", InstanceClassifier.fromSource(Format.LP, mixedInt).logic)
-        assertEquals(setOf("mip", "linear-real"), InstanceClassifier.fromSource(Format.LP, mixedInt).themes)
-        assertEquals("MIP", InstanceClassifier.fromSource(Format.LP, nonlinearMip).logic)
-        assertEquals(setOf("mip", "nonlinear-real"), InstanceClassifier.fromSource(Format.LP, nonlinearMip).themes)
+        assertEquals(setOf("mip"), InstanceClassifier.fromSource(Format.LP, mixedInt).themes)
+        assertEquals("MINLP", InstanceClassifier.fromSource(Format.LP, nonlinearMip).logic)
+        assertEquals(setOf("minlp"), InstanceClassifier.fromSource(Format.LP, nonlinearMip).themes)
     }
 
     @Test
-    fun `mps quadratic sections classify as nonlinear`() {
+    fun `mps quadratic sections classify as qp and miqp`() {
         val qp = """
             NAME qp
             ROWS
@@ -343,15 +402,15 @@ class InstanceClassifierTest {
         val miqpFeatures = InstanceClassifier.fromSource(Format.MPS, miqp)
 
         assertEquals("nonlinear", qpFeatures.structure)
-        assertEquals("LP", qpFeatures.logic)
-        assertEquals(setOf("nonlinear-real"), qpFeatures.themes)
+        assertEquals("QP", qpFeatures.logic)
+        assertEquals(setOf("qp"), qpFeatures.themes)
         assertEquals("nonlinear", miqpFeatures.structure)
-        assertEquals("MIP", miqpFeatures.logic)
-        assertEquals(setOf("mip", "nonlinear-real"), miqpFeatures.themes)
+        assertEquals("MIQP", miqpFeatures.logic)
+        assertEquals(setOf("miqp"), miqpFeatures.themes)
     }
 
     @Test
-    fun `lp quadratic brackets classify as nonlinear`() {
+    fun `lp quadratic brackets classify as qp and miqp`() {
         val qplibContinuous = """
             Minimize
              obj: x1 + [ 2 x1^2 + 4 x1 * x2 ] / 2
@@ -373,11 +432,11 @@ class InstanceClassifierTest {
         val bin = InstanceClassifier.fromSource(Format.LP, qplibBinary)
 
         assertEquals("nonlinear", cont.structure)
-        assertEquals("LP", cont.logic)
-        assertEquals(setOf("nonlinear-real"), cont.themes)
+        assertEquals("QP", cont.logic)
+        assertEquals(setOf("qp"), cont.themes)
         assertEquals("nonlinear", bin.structure)
-        assertEquals("MIP", bin.logic)
-        assertEquals(setOf("mip", "nonlinear-real"), bin.themes)
+        assertEquals("MIQP", bin.logic)
+        assertEquals(setOf("miqp"), bin.themes)
     }
 
     @Test
@@ -403,37 +462,10 @@ class InstanceClassifierTest {
             val features = InstanceClassifier.classifyFile(Format.AMPL_NL, file)
 
             assertEquals("nonlinear", features.structure)
-            assertEquals("MIP", features.logic)
-            assertEquals(setOf("mip", "nonlinear-real"), features.themes)
+            assertEquals("MINLP", features.logic)
+            assertEquals(setOf("minlp"), features.themes)
         } finally {
             dir.deleteRecursively()
         }
-    }
-
-    @Test
-    fun `mps BV bounds identify variables accurately after continuous column tracking overflows`() {
-        val pureBinary = """
-            NAME bin
-            ROWS
-             N obj
-            COLUMNS
-                x1 obj 1
-                x2 obj 2
-                x3 obj 3
-            BOUNDS
-             BV BND x1
-             BV BND x2
-             BV x3 1
-            ENDATA
-        """.trimIndent()
-        val mixed = pureBinary.replace(" BV x3 1\n", "")
-
-        val pureFeatures = InstanceClassifier.mpsLines(pureBinary.lineSequence(), maxTrackedContinuousColumns = 2)
-        val mixedFeatures = InstanceClassifier.mpsLines(mixed.lineSequence(), maxTrackedContinuousColumns = 2)
-
-        assertEquals("MIP", pureFeatures.logic)
-        assertEquals(setOf("mip"), pureFeatures.themes)
-        assertEquals("MIP", mixedFeatures.logic)
-        assertEquals(setOf("mip", "linear-real"), mixedFeatures.themes)
     }
 }

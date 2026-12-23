@@ -143,7 +143,9 @@ internal object CommittedCorpusFeatures {
             .mapNotNull { file ->
                 val ext = CorpusFiles.formatExtension(file).lowercase()
                 val format = FORMAT_BY_EXTENSION[ext] ?: return@mapNotNull null
-                if (format == Format.SMTLIB && id.startsWith("smtlib-qf_")) return@mapNotNull null
+                if (format == Format.SMTLIB && InstanceClassifier.classifyDeclared(Format.SMTLIB, id) != null) {
+                    return@mapNotNull null
+                }
                 val plainPath = CorpusFiles.plainPath(file.relativeTo(collection).invariantSeparatorsPath)
                 val features = InstanceClassifier.classifyFile(format, file, includeDirs)
                 CorpusFeatureEntry(plainPath, features.structure, features.logic, features.themes)

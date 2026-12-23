@@ -25,10 +25,6 @@ internal object MakeSets {
         "sat", "maxsat", "pb",
     )
 
-    // MPS models with continuous columns are covered by `mip`; in `linear-real` they would outnumber the SMT-LIB
-    // logics it is for.
-    private val EXCLUDED_FORMATS = mapOf("linear-real" to setOf("MPS"))
-
     // CSP/COP and SMT weigh more than MPS, SAT and PB.
     val SIZES = mapOf(
         "globals" to 30, "scheduling" to 25, "routing" to 20, "packing" to 20, "open-int" to 35,
@@ -88,10 +84,8 @@ internal object MakeSets {
                 val tier = fastest[text("collection") to text("problem")]?.let(::tierOf) ?: continue
                 for (theme in (p["themes"] as? JsonArray).orEmpty()) {
                     val name = (theme as JsonPrimitive).content
-                    if (text("format") !in EXCLUDED_FORMATS[name].orEmpty()) {
-                        pools.getOrPut(name to tier) { mutableListOf() } +=
-                            Candidate(text("suite"), text("family"), text("problem"))
-                    }
+                    pools.getOrPut(name to tier) { mutableListOf() } +=
+                        Candidate(text("suite"), text("family"), text("problem"))
                 }
             }
         }
