@@ -1058,7 +1058,6 @@ class PropagationState private constructor(
     internal fun runToFixpoint(
         allFactors: Boolean,
         initialFactor: Int = -1,
-        initialFactors: IntArray = emptyIntArray(),
         cancellation: ExecutionControl = ExecutionControl.Never,
         skipExpensiveBake: Boolean = false,
     ): IntArray? {
@@ -1066,7 +1065,7 @@ class PropagationState private constructor(
         val start = monotonicNanos()
         finiteWork.cancellation = cancellation
         try {
-            return drainFixpoint(allFactors, initialFactor, initialFactors, cancellation, skipExpensiveBake)
+            return drainFixpoint(allFactors, initialFactor, cancellation, skipExpensiveBake)
         } finally {
             rootWakeScan?.close()
             rootWakeScan = null
@@ -1083,7 +1082,7 @@ class PropagationState private constructor(
         finiteWork.cancellation = cancellation
         try {
             if (initialFactor >= 0 || nativeEngine != null) {
-                return drainFixpoint(false, initialFactor, emptyIntArray(), cancellation, false)
+                return drainFixpoint(false, initialFactor, cancellation, false)
             }
             return fireSharedFixpoint(cancellation !== ExecutionControl.Never, 0, cancellation, false)
         } finally {
@@ -1193,7 +1192,6 @@ class PropagationState private constructor(
     private fun drainFixpoint(
         allFactors: Boolean,
         initialFactor: Int,
-        initialFactors: IntArray,
         cancellation: ExecutionControl,
         skipExpensiveBake: Boolean,
     ): IntArray? {
@@ -1212,7 +1210,7 @@ class PropagationState private constructor(
         // the fire floor, so a small fixpoint and resumable slicing are never cut mid-propagation.
         val floor = if (allFactors) 0 else cancelFloor
         if (rootBoolWakeOccurrences != null) rootWakeThrough = if (allFactors) -1 else Int.MAX_VALUE
-        seedQueue(allFactors, factorCount, initialFactor, initialFactors)
+        seedQueue(allFactors, factorCount, initialFactor)
         enqueueLearnedAttachments()
         return fireSharedFixpoint(pollable, floor, cancellation, skipExpensiveBake)
     }
@@ -1223,7 +1221,7 @@ class PropagationState private constructor(
         cancelFloor = 0
         finiteWork.cancellation = cancellation
         try {
-            return drainFixpoint(false, -1, emptyIntArray(), cancellation, false)
+            return drainFixpoint(false, -1, cancellation, false)
         } finally {
             cancelFloor = previousFloor
             propagationNanos += monotonicNanos() - start
@@ -1310,7 +1308,7 @@ class PropagationState private constructor(
         }
     }
 
-    private fun seedQueue(allFactors: Boolean, factorCount: Int, initialFactor: Int, initialFactors: IntArray) {
+    private fun seedQueue(allFactors: Boolean, factorCount: Int, initialFactor: Int) {
         if (allFactors) {
             val queue = factorQueue
             for (fid in queue.seedPrefix(baseFactorCount) until factorCount) enqueue(queue, fid)
@@ -1320,9 +1318,6 @@ class PropagationState private constructor(
         drainDirtyIntoQueue(atomFactorCap = factorCount)
         // A freshly added clause's watches have not been triggered, so without this seed it would sit dormant.
         if (initialFactor in 0 until factorCount) propEnq(initialFactor)
-        // Seed a batch of freshly-added mid-life factors so each fires once on the next cycle;
-        // like `initialFactor`, their watches haven't been triggered yet so they'd sit dormant.
-        for (fid in initialFactors) if (fid in 0 until factorCount) propEnq(fid)
     }
 
     // The fire loop is its own method so the on-stack compile a long fixpoint triggers covers it alone, not the
