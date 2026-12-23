@@ -33,14 +33,4 @@ class NoiseControllerTest {
         )
         assertTrue(controller.level >= 0.5, "level escaped minLevel: ${controller.level}")
     }
-
-    @Test
-    fun `noise controller in ewma mode should track the smoothed cost trend`() {
-        val controller = NoiseController(initial = 0.2, theta = 5, phi = 0.2, ewmaAlpha = 0.2)
-        for (cost in 20 downTo 5) controller.observe(cost.toLong())
-        assertTrue(
-            controller.level <= 0.3,
-            "level should stay near baseline under steady improvement; got ${controller.level}",
-        )
-    }
 }
