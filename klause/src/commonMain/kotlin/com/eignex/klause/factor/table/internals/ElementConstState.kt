@@ -2,9 +2,9 @@ package com.eignex.klause.factor.table.internals
 
 import com.eignex.klause.config.DEFAULT_DOMAIN_WALK_CAP
 import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.values
 import com.eignex.klause.propagation.PropagationState
+import com.eignex.klause.propagation.ReasonLiterals
 import com.eignex.klause.propagation.RevInt
 import com.eignex.klause.propagation.RevIntArray
 import com.eignex.klause.propagation.RevRef
@@ -15,7 +15,6 @@ import com.eignex.klause.propagation.inDomainAt
 import com.eignex.klause.propagation.lazyReason
 import com.eignex.klause.propagation.restrictIntToSurvivors
 import com.eignex.util.collections.IntArrayList
-import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableLongIntMap
 import com.eignex.util.collections.toSortedLongArray
@@ -322,7 +321,7 @@ internal class ElementConstState(
     // Each lost support cites why it was gone at `atTrail`: a bound it lay past, or its own carve. The cited side is
     // one variable, so its past domain is read once and each bound's literal is looked up once.
     private fun supports(state: PropagationState, side: Int, values: LongArray, atTrail: Int): IntArray? {
-        val out = LitSet()
+        val out = ReasonLiterals()
         val v = if (side == RESULT) idx else result
         val d = state.domainAt(v, atTrail)
         val root = state.rootDomains[v]
@@ -334,8 +333,7 @@ internal class ElementConstState(
                 k < d.min -> if (belowCited) return else belowCited = true
                 k > d.max -> if (aboveCited) return else aboveCited = true
             }
-            val lit = state.exclusionLiteral(v, k, atTrail, d)
-            if (lit != Lit.NONE) out.add(lit)
+            out.add(state.exclusionLiteral(v, k, atTrail, d))
         }
         for (value in values) {
             if (side == RESULT) {
@@ -346,14 +344,14 @@ internal class ElementConstState(
                 if (pos in 0 until len) cite(arr[pos.toInt()])
             }
         }
-        return out.toArrayOrNull()
+        return out.literalsOrNull()
     }
 
     // Why result held no constant below `bound` (`below`), or above it, at `atTrail`: each such constant had lost
     // every position holding it from idx, or else had left result itself. The positions are preferred, since idx is
     // what the search decides and what the result follows from.
     private fun passed(state: PropagationState, below: Boolean, bound: Long, atTrail: Int): IntArray? {
-        val out = LitSet()
+        val out = ReasonLiterals()
         val dIdx = state.domainAt(idx, atTrail)
         val dRes = state.domainAt(result, atTrail)
         val rootIdx = state.rootDomains[idx]
@@ -371,14 +369,14 @@ internal class ElementConstState(
                 resCite.cite(w, out)
             }
         }
-        return out.toArrayOrNull()
+        return out.literalsOrNull()
     }
 
     // The per-value scans are separate methods so the value loop compiles small.
     private fun positionsGone(state: PropagationState, positions: IntArray, atTrail: Int, dIdx: IntDomain): Boolean =
         positions.none { state.inDomainAt(idx, indexOffset + it.toLong(), atTrail, dIdx) }
 
-    private fun citePositions(positions: IntArray, rootIdx: IntDomain, idxCite: BoundOnce, out: LitSet) {
+    private fun citePositions(positions: IntArray, rootIdx: IntDomain, idxCite: BoundOnce, out: ReasonLiterals) {
         for (pos in positions) {
             val iv = indexOffset + pos.toLong()
             if (iv in rootIdx) idxCite.cite(iv, out)
@@ -395,25 +393,13 @@ internal class ElementConstState(
         private var belowCited = false
         private var aboveCited = false
 
-        fun cite(k: Long, out: LitSet) {
+        fun cite(k: Long, out: ReasonLiterals) {
             when {
                 k < d.min -> if (belowCited) return else belowCited = true
                 k > d.max -> if (aboveCited) return else aboveCited = true
             }
-            val lit = state.exclusionLiteral(v, k, atTrail, d)
-            if (lit != Lit.NONE) out.add(lit)
+            out.add(state.exclusionLiteral(v, k, atTrail, d))
         }
-    }
-
-    private class LitSet {
-        private val seen = IntHashSet()
-        private val lits = IntArrayList()
-
-        fun add(lit: Int) {
-            if (seen.add(lit)) lits.add(lit)
-        }
-
-        fun toArrayOrNull(): IntArray? = if (lits.size == 0) null else lits.toIntArray()
     }
 
     private companion object {

@@ -9,6 +9,7 @@ import com.eignex.klause.propagation.DiffnEndBounds
 import com.eignex.klause.propagation.DiffnEnds
 import com.eignex.klause.propagation.IntEvent
 import com.eignex.klause.propagation.PropagationState
+import com.eignex.klause.propagation.ReasonLiterals
 import com.eignex.klause.propagation.boundAt
 import com.eignex.klause.propagation.boundLiteral
 import com.eignex.klause.propagation.checkFiniteWork
@@ -130,17 +131,11 @@ internal class DiffnPropagator(
         val atLevel: Int,
         xAxis: Boolean,
         private val expanded: Boolean = false,
-    ) {
+    ) : ReasonLiterals() {
         private val primary = if (xAxis) x else y
         private val orthogonal = if (xAxis) y else x
         private val pos = primary.origins
         private val opos = orthogonal.origins
-        private val seen = IntHashSet()
-        private val out = IntArrayList()
-
-        private fun add(lit: Int) {
-            if (lit != Lit.NONE && seen.add(lit)) out.add(lit)
-        }
 
         private fun lo(v: Int) = state.boundAt(v, lower = true, atTrail)
         private fun hi(v: Int) = state.boundAt(v, lower = false, atTrail)
@@ -259,8 +254,6 @@ internal class DiffnPropagator(
             citeSize(x, i, least(x, i))
             citeSize(y, i, least(y, i))
         }
-
-        fun literals(): IntArray = out.toIntArray()
     }
 
     override fun conflictReason(state: PropagationState, factorId: Int): IntArray? {

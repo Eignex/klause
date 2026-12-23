@@ -10,6 +10,7 @@ import com.eignex.klause.ir.forEachValue
 import com.eignex.klause.propagation.IntEvent
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
+import com.eignex.klause.propagation.ReasonLiterals
 import com.eignex.klause.propagation.boundLiteral
 import com.eignex.klause.propagation.domainAt
 import com.eignex.klause.propagation.excludeIntValues
@@ -38,25 +39,10 @@ internal class ElementPropagator(
 
     override fun explain(state: PropagationState, factorId: Int, payload: IntArray, atTrail: Int, atLevel: Int) =
         if (arrIsVars) {
-            Lits().apply { resultUnsupported(state, payload, atTrail) }.toArray()
+            ReasonLiterals().apply { resultUnsupported(state, payload, atTrail) }.literals()
         } else {
             (state.refPayload[factorId] as ElementConstState).explain(state, payload, atTrail)
         }
-
-    private class Lits {
-        private val seen = IntHashSet()
-        private val out = IntArrayList()
-
-        fun add(lit: Int) {
-            if (lit != Lit.NONE && seen.add(lit)) out.add(lit)
-        }
-
-        fun addAll(lits: IntArray?) {
-            lits?.forEach { add(it) }
-        }
-
-        fun toArray(): IntArray = out.toIntArray()
-    }
 
     private fun excluded(
         state: PropagationState,
@@ -74,7 +60,7 @@ internal class ElementPropagator(
 
     // Cell `a` and the result share no value: below their bounds' overlap the one with the higher least value
     // excludes everything, above it the one with the lower greatest value, and inside it each value is a hole.
-    private fun Lits.disjoint(state: PropagationState, a: Int) {
+    private fun ReasonLiterals.disjoint(state: PropagationState, a: Int) {
         val now = state.undo.size
         val lvl = state.currentLevel
         val da = state.intDomains[a]
@@ -100,7 +86,7 @@ internal class ElementPropagator(
 
     // Each result value in `payload` lost every position: the index left it, or its cell lacks the value.
     // Historical domains at `atTrail` are resolved once per variable, and excluded index positions once overall.
-    private fun Lits.resultUnsupported(state: PropagationState, payload: IntArray, atTrail: Int) {
+    private fun ReasonLiterals.resultUnsupported(state: PropagationState, payload: IntArray, atTrail: Int) {
         val valueCount = payload.size / 2
         if (valueCount == 0) return
         val liveCells = collectIndexExclusionsAndLiveCells(state, atTrail)
@@ -109,7 +95,7 @@ internal class ElementPropagator(
         }
     }
 
-    private fun Lits.collectIndexExclusionsAndLiveCells(state: PropagationState, atTrail: Int): IntArrayList {
+    private fun ReasonLiterals.collectIndexExclusionsAndLiveCells(state: PropagationState, atTrail: Int): IntArrayList {
         val logging = state.undoLogging
         val idxRoot = state.rootDomains[idx]
         val idxDom = if (logging) state.domainAt(idx, atTrail) else state.intDomains[idx]
@@ -146,7 +132,7 @@ internal class ElementPropagator(
         return liveCells
     }
 
-    private fun Lits.citeCellExclusions(
+    private fun ReasonLiterals.citeCellExclusions(
         state: PropagationState,
         cell: Int,
         payload: IntArray,
@@ -195,11 +181,7 @@ internal class ElementPropagator(
         val resDom = state.intDomains[result]
         val idxRoot = state.rootDomains[idx]
         val resRoot = state.rootDomains[result]
-        val seen = IntHashSet()
-        val out = IntArrayList()
-        fun cite(lit: Int) {
-            if (lit != Lit.NONE && seen.add(lit)) out.add(lit)
-        }
+        val reason = ReasonLiterals()
 
         // A hole the path never carved (a root or survivor restriction) is unconditional and needs no literal.
         fun hole(v: Int, k: Long): Int = if (state.undoLogging) {
@@ -211,14 +193,14 @@ internal class ElementPropagator(
             val iv = indexOffset + pos.toLong()
             when {
                 iv !in idxRoot -> Unit
-                iv < idxDom.min -> cite(Lit.make(state.atomVarGe(idx, idxDom.min), false))
-                iv > idxDom.max -> cite(Lit.make(state.atomVarLe(idx, idxDom.max), false))
-                iv !in idxDom -> cite(hole(idx, iv))
+                iv < idxDom.min -> reason.add(Lit.make(state.atomVarGe(idx, idxDom.min), false))
+                iv > idxDom.max -> reason.add(Lit.make(state.atomVarLe(idx, idxDom.max), false))
+                iv !in idxDom -> reason.add(hole(idx, iv))
                 arr[pos] in resDom -> return null
-                arr[pos] in resRoot -> cite(hole(result, arr[pos]))
+                arr[pos] in resRoot -> reason.add(hole(result, arr[pos]))
             }
         }
-        return out.toIntArray()
+        return reason.literals()
     }
 
     override fun propagate(state: PropagationState, factorId: Int): Boolean {
@@ -289,12 +271,12 @@ internal class ElementPropagator(
         toExclude?.let { ex ->
             for (i in 0 until ex.size) {
                 val cell = arr[ex[i]].toInt()
-                val ant = if (atRoot) null else Lits().apply { disjoint(state, cell) }.toArray()
+                val ant = if (atRoot) null else ReasonLiterals().apply { disjoint(state, cell) }.literals()
                 if (!state.excludeIntValue(idx, indexOffset + ex[i].toLong(), ant)) {
-                    state.propagatorFailures[this] = Lits().apply {
+                    state.propagatorFailures[this] = ReasonLiterals().apply {
                         addAll(ant)
                         addAll(ownDomain(state, idx))
-                    }.toArray()
+                    }.literals()
                     return false
                 }
             }
@@ -322,13 +304,13 @@ internal class ElementPropagator(
             val ant = when {
                 payload == null -> null
                 state.undoLogging -> state.lazyReason(payload)
-                else -> Lits().apply { resultUnsupported(state, payload, state.undo.size) }.toArray()
+                else -> ReasonLiterals().apply { resultUnsupported(state, payload, state.undo.size) }.literals()
             }
             if (!state.excludeIntValues(result, ex.toLongArray(), ant)) {
-                state.propagatorFailures[this] = Lits().apply {
+                state.propagatorFailures[this] = ReasonLiterals().apply {
                     resultUnsupported(state, payload ?: resultPayload(ex), state.undo.size)
                     addAll(ownDomain(state, result))
-                }.toArray()
+                }.literals()
                 return false
             }
         }
@@ -348,16 +330,16 @@ internal class ElementPropagator(
                     val ant = if (atRoot) {
                         null
                     } else {
-                        Lits().apply {
+                        ReasonLiterals().apply {
                             add(Lit.make(state.atomVarEq(idx, d.min), false))
                             for (k in 0 until ex.size) add(excluded(state, result, ex[k], state.undo.size, resD))
-                        }.toArray()
+                        }.literals()
                     }
                     if (!state.excludeIntValues(sel, ex.toLongArray(), ant)) {
-                        state.propagatorFailures[this] = Lits().apply {
+                        state.propagatorFailures[this] = ReasonLiterals().apply {
                             addAll(ant)
                             addAll(ownDomain(state, sel))
-                        }.toArray()
+                        }.literals()
                         return false
                     }
                 }

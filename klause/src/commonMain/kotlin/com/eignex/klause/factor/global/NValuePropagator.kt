@@ -5,15 +5,14 @@ import com.eignex.klause.factor.arithmetic.internals.collectHoleAndBoundAntecede
 import com.eignex.klause.factor.circuit.internals.cpGateShouldSkip
 import com.eignex.klause.factor.global.internals.hallReason
 import com.eignex.klause.factor.global.internals.reginTarjanScc
-import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.values
 import com.eignex.klause.propagation.OptionalPresence
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
+import com.eignex.klause.propagation.ReasonLiterals
 import com.eignex.klause.propagation.boundLiteral
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
-import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.LongHashSet
 import com.eignex.util.collections.MutableLongIntMap
@@ -43,33 +42,18 @@ internal class NValuePropagator(
             collectHoleAndBoundAntecedents(state, intVars),
         )
 
-    private class Lits {
-        private val seen = IntHashSet()
-        private val out = IntArrayList()
-
-        fun add(lit: Int) {
-            if (lit != Lit.NONE && seen.add(lit)) out.add(lit)
-        }
-
-        fun addAll(lits: IntArray?) {
-            lits?.forEach { add(it) }
-        }
-
-        fun toArray(): IntArray = out.toIntArray()
-    }
-
     private fun bound(state: PropagationState, v: Int, lower: Boolean, need: Long): Int =
         state.boundLiteral(v, lower, need, state.undo.size, state.currentLevel)
 
-    private fun reasonOrNull(state: PropagationState, lits: Lits): IntArray? =
-        if (state.currentLevel == 0) null else lits.toArray()
+    private fun reasonOrNull(state: PropagationState, lits: ReasonLiterals): IntArray? =
+        if (state.currentLevel == 0) null else lits.literals()
 
     // Fail with `ant` plus `v`'s own domain, the bound a tightening of `v` ran into.
     private fun failOn(state: PropagationState, ant: IntArray?, v: Int): Boolean {
-        state.propagatorFailures[this] = Lits().apply {
+        state.propagatorFailures[this] = ReasonLiterals().apply {
             addAll(ant)
             addAll(collectHoleAndBoundAntecedents(state, intArrayOf(v)))
-        }.toArray()
+        }.literals()
         return false
     }
 
@@ -271,7 +255,7 @@ internal class NValuePropagator(
         val bySource = HashMap<Int, IntArray?>()
         fun reasonFrom(node: Int): IntArray? = bySource.getOrPut(scc[node]) {
             if (state.currentLevel == 0) return@getOrPut null
-            Lits().apply {
+            ReasonLiterals().apply {
                 addAll(ant)
                 add(bound(state, n, true, m.size.toLong()))
                 val reached = BooleanArray(total)
@@ -290,7 +274,7 @@ internal class NValuePropagator(
                     }
                 }
                 for (j in 0 until nv) if (reached[j]) addAll(collectHoleAndBoundAntecedents(state, intArrayOf(xs[j])))
-            }.toArray()
+            }.literals()
         }
         for (i in 0 until nv) {
             val vIds = m.adj[i].toIntArray()
@@ -394,7 +378,7 @@ internal class NValuePropagator(
             }
         }
         // The kernel: each group's closing member stays on its side of the edge between it and the next.
-        val kernel = Lits()
+        val kernel = ReasonLiterals()
         for (g in 0 until closer.size) {
             val x = xs[closer[g]]
             if (lowerPass) {
@@ -405,7 +389,7 @@ internal class NValuePropagator(
                 if (g > 0) kernel.add(bound(state, x, false, edge[g - 1] - 1))
             }
         }
-        val kernelLits = kernel.toArray()
+        val kernelLits = kernel.literals()
         var status = 0
         if (state.intDomains[n].min < nbKer) {
             val ant = if (state.currentLevel == 0) null else kernelLits
@@ -414,10 +398,10 @@ internal class NValuePropagator(
         }
         // As many groups as values allowed: no variable may leave its group's window.
         if (state.intDomains[n].max == nbKer.toLong()) {
-            val base = Lits().apply {
+            val base = ReasonLiterals().apply {
                 addAll(kernelLits)
                 add(bound(state, n, false, nbKer.toLong()))
-            }.toArray()
+            }.literals()
             val stamp = IntArrayList()
             var group = 0
             for (idx in 0 until nv) {
@@ -458,7 +442,7 @@ internal class NValuePropagator(
 
         // A member that cannot reach the next window, nor the previous one, shares its group's value: with the
         // member that set the squeeze, both confined to the group the same way.
-        fun confined(vid: Int, lits: Lits) {
+        fun confined(vid: Int, lits: ReasonLiterals) {
             if (lowerPass) {
                 lits.add(bound(state, vid, false, frontier - 1))
                 if (previousEdge != null) lits.add(bound(state, vid, true, previousEdge + 1))
@@ -484,12 +468,12 @@ internal class NValuePropagator(
                     val ant = if (state.currentLevel == 0) {
                         null
                     } else {
-                        Lits().apply {
+                        ReasonLiterals().apply {
                             addAll(base)
                             confined(vid, this)
                             confined(setter, this)
                             add(bound(state, setter, true, newMin))
-                        }.toArray()
+                        }.literals()
                     }
                     if (!state.tightenIntMin(vid, newMin, ant)) return if (failOn(state, ant, vid)) 0 else -1
                     status = 1
@@ -512,12 +496,12 @@ internal class NValuePropagator(
                     val ant = if (state.currentLevel == 0) {
                         null
                     } else {
-                        Lits().apply {
+                        ReasonLiterals().apply {
                             addAll(base)
                             confined(vid, this)
                             confined(setter, this)
                             add(bound(state, setter, false, newMax))
-                        }.toArray()
+                        }.literals()
                     }
                     if (!state.tightenIntMax(vid, newMax, ant)) return if (failOn(state, ant, vid)) 0 else -1
                     status = 1

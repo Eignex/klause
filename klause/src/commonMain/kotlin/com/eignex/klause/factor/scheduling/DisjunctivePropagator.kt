@@ -10,6 +10,7 @@ import com.eignex.klause.propagation.IntEvent
 import com.eignex.klause.propagation.OptionalPresence
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
+import com.eignex.klause.propagation.ReasonLiterals
 import com.eignex.klause.propagation.boolPinnedAt
 import com.eignex.klause.propagation.boundLiteral
 import com.eignex.klause.propagation.checkFiniteWork
@@ -18,7 +19,6 @@ import com.eignex.klause.propagation.lazyReason
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.arrays.argsortByIntKey
 import com.eignex.util.collections.IntArrayList
-import com.eignex.util.collections.IntHashSet
 import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.addExact
 import com.eignex.util.numbers.subExact
@@ -577,10 +577,7 @@ internal class DisjunctivePropagator(
     }
 
     // The tasks' bounds, durations and presence as of `atTrail`, with the literals a reason collects.
-    private inner class View(val state: PropagationState, val atTrail: Int, val atLevel: Int) {
-        private val seen = IntHashSet()
-        private val out = IntArrayList()
-
+    private inner class View(val state: PropagationState, val atTrail: Int, val atLevel: Int) : ReasonLiterals() {
         fun est(i: Int): Long = state.domainAt(starts[i], atTrail).min
         fun lst(i: Int): Long = state.domainAt(starts[i], atTrail).max
         fun dur(i: Int): Long =
@@ -591,10 +588,6 @@ internal class DisjunctivePropagator(
             val lit = presents[i]
             val v = Lit.variable(lit)
             return state.boolPinnedAt(v, atTrail) && state.boolValues[v] == Lit.isPositive(lit)
-        }
-
-        private fun add(lit: Int) {
-            if (lit != Lit.NONE && seen.add(lit)) out.add(lit)
         }
 
         fun startGe(i: Int, need: Long) = add(state.boundLiteral(starts[i], true, need, atTrail, atLevel))
@@ -769,8 +762,6 @@ internal class DisjunctivePropagator(
                 startLe(x, tau - dur(x))
             }
         }
-
-        fun literals(): IntArray = out.toIntArray()
     }
 
     private companion object {

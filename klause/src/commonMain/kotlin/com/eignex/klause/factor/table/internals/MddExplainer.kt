@@ -3,6 +3,7 @@ package com.eignex.klause.factor.table.internals
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.overlapsRange
 import com.eignex.klause.propagation.PropagationState
+import com.eignex.klause.propagation.ReasonLiterals
 import com.eignex.klause.propagation.checkFiniteWork
 import com.eignex.klause.propagation.domainAt
 import com.eignex.klause.propagation.exclusionLiteral
@@ -10,7 +11,6 @@ import com.eignex.klause.propagation.inDomainAt
 import com.eignex.klause.propagation.reasonOf
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.collections.IntArrayList
-import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.LongHashSet
 
@@ -207,15 +207,13 @@ internal class MddExplainer(
     }
 
     @Suppress("TooManyFunctions")
-    private inner class Cut(private val state: PropagationState, val atTrail: Int) {
+    private inner class Cut(private val state: PropagationState, val atTrail: Int) : ReasonLiterals() {
         private val idx = index()
         private val domains = Array(n) { state.domainAt(seq[it], atTrail) }
         val fwd = Array(n + 1) { BooleanArray(numStatesPerLayer[it]) }
         val bwd = Array(n + 1) { BooleanArray(numStatesPerLayer[it]) }
         private val explainedFwd = Array(n + 1) { BooleanArray(numStatesPerLayer[it]) }
         private val explainedBwd = Array(n + 1) { BooleanArray(numStatesPerLayer[it]) }
-        private val seen = IntHashSet()
-        private val out = IntArrayList()
 
         init {
             if (initial in 0 until numStatesPerLayer[0]) fwd[0][initial] = true
@@ -384,8 +382,7 @@ internal class MddExplainer(
         }
 
         private fun cite(pos: Int, sym: Long) {
-            val lit = state.exclusionLiteral(seq[pos], sym, atTrail, domains[pos])
-            if (lit != Lit.NONE) add(lit)
+            add(state.exclusionLiteral(seq[pos], sym, atTrail, domains[pos]))
         }
 
         @Suppress("NestedBlockDepth")
@@ -417,7 +414,7 @@ internal class MddExplainer(
                     if (entry.position <= atTrail && entry.level > 0 && entry.before.overlapsRange(a, b)) {
                         val reason = entry.reason
                         if (reason != null) {
-                            state.reasonOf(reason)?.forEach(::add)
+                            addAll(state.reasonOf(reason))
                         } else {
                             // An unexplained restriction is a decision (e.g. assumption seeding); cite the values
                             // it excluded inside [a, b] so conflict analysis keeps the decision premises.
@@ -439,12 +436,6 @@ internal class MddExplainer(
                 }
             }
         }
-
-        fun add(lit: Int) {
-            if (seen.add(lit)) out.add(lit)
-        }
-
-        fun literals(): IntArray = out.toIntArray()
     }
 
     private companion object {
