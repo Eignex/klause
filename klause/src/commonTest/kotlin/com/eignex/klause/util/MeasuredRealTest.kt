@@ -1,6 +1,8 @@
 package com.eignex.klause.util
 
 import com.eignex.util.numbers.BigFraction
+import kotlin.math.abs
+import kotlin.math.exp
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -55,6 +57,26 @@ class MeasuredRealTest {
 
         assertTrue(miss.magnitude().value <= miss.error)
         assertTrue(root.error < 1e-29)
+    }
+
+    @Test
+    fun `an exponential and its logarithm should carry the digits of a pair`() {
+        for (argument in listOf(16.0, -300.0, 1e-9)) {
+            val value = MeasuredReal.exact(argument).exponential()
+            val miss = value.logarithm() - MeasuredReal.exact(argument)
+
+            assertTrue(abs(value.value - exp(argument)) <= 4e-16 * value.value, "$argument")
+            assertTrue(value.error <= 1e-27 * value.value, "$argument")
+            assertTrue(miss.magnitude().value <= miss.error, "$argument")
+        }
+    }
+
+    @Test
+    fun `equal decimal sums should settle at zero`() {
+        fun decimal(numerator: Long) = MeasuredReal.of(BigFraction.of(numerator, 10L))
+        val difference = MeasuredReal.Sum().add(decimal(1)).add(decimal(2)).add(-decimal(3)).settled()
+
+        assertEquals(0, difference.sign())
     }
 
     @Test

@@ -58,7 +58,8 @@ class LinearSourceWitness internal constructor(
     internal val nonrationalObjectiveBounds: RationalEnclosure?
         get() = symbolicObjective?.bounds ?: algebraicObjective?.let { RationalEnclosure(it.lowerBound, it.upperBound) }
 
-    internal fun evaluatedCoordinate(id: Int): BigFraction = coordinates[id]
+    // An original or lifted coordinate; null when the check kept no value of a lifted one.
+    internal fun evaluatedCoordinate(id: Int): BigFraction? = coordinates.getOrNull(id)
 }
 
 internal sealed interface LinearSourceCheck {

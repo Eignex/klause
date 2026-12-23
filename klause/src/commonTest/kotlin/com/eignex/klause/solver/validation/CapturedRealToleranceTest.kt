@@ -8,6 +8,7 @@ import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.arithmetic.RealFiniteDomain
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.PseudoBoolean
+import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FloatSemantics
@@ -61,6 +62,20 @@ class CapturedRealToleranceTest {
 
     private fun point(vararg reals: Double, ints: LongArray = longArrayOf(), bools: BooleanArray = booleanArrayOf()) =
         Sample(bools, ints, reals)
+
+    @Test
+    fun `equal decimal sums should violate a real all different`() {
+        fun decimal(numerator: Long) = BigFraction.of(numerator, 10L)
+        fun operand(real: Int, vararg numerators: Long) = AllDifferent.Operand(
+            IntArray(numerators.size) { Term.ofRealVar(real + it) }, numerators.map(::decimal),
+        )
+        val distinct = AllDifferent(listOf(operand(0, 1, 2), operand(2, 3)))
+        val accepts = assertNotNull(capturedRealAcceptance(source(distinct, row(LinearOp.GE, 0.0), reals = 3),
+            ExecutionControl.Never))
+
+        assertFalse(accepts(point(1.0, 1.0, 1.0)))
+        assertTrue(accepts(point(1.0, 1.0, 0.5)))
+    }
 
     @Test
     fun `a binary64 completion within the slack of a linear row should be accepted`() {

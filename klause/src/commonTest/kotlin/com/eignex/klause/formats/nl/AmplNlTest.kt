@@ -36,6 +36,7 @@ import com.eignex.klause.util.WorkMeter
 import com.eignex.util.io.ByteSource
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
+import kotlin.math.exp
 import kotlin.math.sqrt
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -390,7 +391,46 @@ class AmplNlTest {
     }
 
     @Test
-    fun `a numerical root row should decline a radicand whose sign is lost to cancellation`() {
+    fun `a numerical logical row should hold at its decimal boundary`() {
+        val comparison = """
+            o23
+            o2
+            n0.1
+            v0
+            n0.1
+        """.trimIndent()
+        val source = prepareNumericalSource(AmplNl.parse(logicalModel(comparison)))
+        val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(1.0))
+
+        assertIs<LinearSourceCheck.Accepted>(source.check(point, ExecutionControl.Never))
+    }
+
+    @Test
+    fun `a numerical root row should accept a decimal radicand of zero`() {
+        val root = """
+            o39
+            o1
+            o2
+            n0.1
+            v0
+            n0.1
+        """.trimIndent()
+        val source = prepareExpression(root, "4 0", "0 1 2")
+        val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(1.0))
+
+        assertIs<LinearSourceCheck.Accepted>(source.check(point, ExecutionControl.Never))
+    }
+
+    @Test
+    fun `a numerical exponential row should accept its nearest binary64 value`() {
+        val source = prepareExpression("o44\nv0", "4 ${exp(16.0)}", "4 16")
+        val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(16.0))
+
+        assertIs<LinearSourceCheck.Accepted>(source.check(point, ExecutionControl.Never))
+    }
+
+    @Test
+    fun `a numerical root row should read a radicand lost to cancellation as zero`() {
         val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(1.0))
         for (subtrahend in listOf("1.4456468917292499e-16", "1.4456468917292502e-16")) {
             val root = """
@@ -404,34 +444,34 @@ class AmplNlTest {
             """.trimIndent()
             val source = prepareExpression(root, "4 0", "4 1")
 
-            assertEquals(LinearSourceCheck.Declined, source.check(point, ExecutionControl.Never), subtrahend)
+            assertIs<LinearSourceCheck.Accepted>(source.check(point, ExecutionControl.Never), subtrahend)
         }
     }
 
     @Test
-    fun `a numerical comparison should decline a difference below the binary64 resolution`() {
+    fun `a strict numerical comparison should read a difference lost to cancellation as zero`() {
         val difference = "o1\no1\no1\no44\nv0\nn2.718281828459045\nn1.4456468917292499e-16\nn2.2524186180118440e-32"
         val source = prepareNumericalSource(AmplNl.parse(logicalModel("o29\n$difference\nn0", bound = "4 1")))
         val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(1.0))
 
-        assertEquals(LinearSourceCheck.Declined, source.check(point, ExecutionControl.Never))
+        assertEquals(LinearSourceCheck.Rejected, source.check(point, ExecutionControl.Never))
     }
 
     @Test
-    fun `a numerical root row should decline an uncertified radicand`() {
+    fun `a numerical root row should accept a radicand whose exponentials cancel`() {
         val source = prepareExpression("o39\no1\no44\nn1\no2\no44\nv0\no44\nv0", "4 0", "4 0.5")
         val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(0.5))
 
-        assertEquals(LinearSourceCheck.Declined, source.check(point, ExecutionControl.Never))
+        assertIs<LinearSourceCheck.Accepted>(source.check(point, ExecutionControl.Never))
     }
 
     @Test
-    fun `a numerical root row should decline when refinement exhausts its work`() {
+    fun `a numerical root row should decline when its check exhausts the work allowance`() {
         val radicand = "o1\no1\no44\nv0\nn2.718281828459045\nn1.4456468917292499e-16"
         val source = prepareExpression("o39\n$radicand", "4 0", "4 1")
         val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(1.0))
         var work = 0L
-        val stop = ExecutionControl(Cancellation { work >= 500 }, WorkMeter { work += it })
+        val stop = ExecutionControl(Cancellation { work >= 10 }, WorkMeter { work += it })
 
         assertEquals(LinearSourceCheck.Declined, source.check(point, stop))
     }
