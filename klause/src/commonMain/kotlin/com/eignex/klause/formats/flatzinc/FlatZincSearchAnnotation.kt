@@ -1,21 +1,25 @@
 package com.eignex.klause.formats.flatzinc
 
+import com.eignex.klause.ir.SearchGroup
+import com.eignex.klause.ir.SearchHints
+import com.eignex.klause.ir.ValueSelection
+import com.eignex.klause.ir.VariableSelection
 import com.eignex.util.collections.IntArrayList
 
-internal fun FlatZincCompiler.compileSearchAnnotation(context: FlatZincProgram? = null): FlatZincSearchHints? {
+internal fun FlatZincCompiler.compileSearchAnnotation(context: FlatZincProgram? = null): SearchHints? {
     val blocks = model.solve.annotations.filter(::isSearchAnnotation).flatMap(::searchBlocksOf)
     val tiers = blocks.mapNotNull { compileSearchBlock(it, context) }
     if (tiers.isEmpty()) return null
 
     val firstBlockVarName = blocks.firstNotNullOfOrNull { (it.args.getOrNull(1) as? FznExpr.Ident)?.name }
     val firstBlockValName = blocks.firstNotNullOfOrNull { (it.args.getOrNull(2) as? FznExpr.Ident)?.name }
-    val fallbackVar = firstBlockVarName?.let(::mapFallbackVariableStrategy) ?: FlatZincSearchVarSelector.SmallestDomain
-    val fallbackVal = firstBlockValName?.let(::mapValueStrategy) ?: FlatZincSearchValueSelector.IndomainMin
+    val fallbackVar = firstBlockVarName?.let(::mapFallbackVariableStrategy) ?: VariableSelection.SmallestDomain
+    val fallbackVal = firstBlockValName?.let(::mapValueStrategy) ?: ValueSelection.Minimum
     val isOptimize = when (model.solve) {
         is FznSolve.Minimize, is FznSolve.Maximize -> true
         else -> false
     }
-    return FlatZincSearchHints(
+    return SearchHints(
         tiers = tiers,
         fallbackVarSelector = fallbackVar,
         fallbackValueSelector = fallbackVal,
@@ -38,7 +42,7 @@ internal fun FlatZincCompiler.searchBlocksOf(a: FznAnnotation): List<FznAnnotati
     else -> emptyList()
 }
 
-private fun FlatZincCompiler.compileSearchBlock(a: FznAnnotation, context: FlatZincProgram?): FlatZincSearchTier? {
+private fun FlatZincCompiler.compileSearchBlock(a: FznAnnotation, context: FlatZincProgram?): SearchGroup? {
     if (a.args.size < 3) return null
     val bools = IntArrayList()
     val ints = IntArrayList()
@@ -46,11 +50,11 @@ private fun FlatZincCompiler.compileSearchBlock(a: FznAnnotation, context: FlatZ
     if (bools.isEmpty() && ints.isEmpty()) return null
     val varName = (a.args[1] as? FznExpr.Ident)?.name
     val valName = (a.args[2] as? FznExpr.Ident)?.name
-    return FlatZincSearchTier(
+    return SearchGroup(
         boolVars = bools.toIntArray(),
         intVars = ints.toIntArray(),
-        varSelector = varName?.let(::mapTierVariableStrategy) ?: FlatZincSearchVarSelector.InputOrder,
-        valueSelector = valName?.let(::mapValueStrategy) ?: FlatZincSearchValueSelector.IndomainMin,
+        varSelector = varName?.let(::mapTierVariableStrategy) ?: VariableSelection.InputOrder,
+        valueSelector = valName?.let(::mapValueStrategy) ?: ValueSelection.Minimum,
     )
 }
 
@@ -115,35 +119,35 @@ private fun FlatZincCompiler.collectSearchVars(
     }
 }
 
-internal fun mapValueStrategy(name: String): FlatZincSearchValueSelector? = when (name) {
-    "indomain_min", "indomain" -> FlatZincSearchValueSelector.IndomainMin
-    "indomain_max" -> FlatZincSearchValueSelector.IndomainMax
-    "indomain_middle" -> FlatZincSearchValueSelector.IndomainMiddle
-    "indomain_median" -> FlatZincSearchValueSelector.IndomainMedian
-    "indomain_split" -> FlatZincSearchValueSelector.IndomainSplit
-    "indomain_random" -> FlatZincSearchValueSelector.IndomainRandom
+internal fun mapValueStrategy(name: String): ValueSelection? = when (name) {
+    "indomain_min", "indomain" -> ValueSelection.Minimum
+    "indomain_max" -> ValueSelection.Maximum
+    "indomain_middle" -> ValueSelection.Middle
+    "indomain_median" -> ValueSelection.Median
+    "indomain_split" -> ValueSelection.Split
+    "indomain_random" -> ValueSelection.Random
     else -> null
 }
 
-private fun mapTierVariableStrategy(name: String): FlatZincSearchVarSelector? = when (name) {
-    "input_order" -> FlatZincSearchVarSelector.InputOrder
-    "first_fail", "most_constrained", "dom_w_deg", "occurrence" -> FlatZincSearchVarSelector.SmallestDomain
-    "anti_first_fail" -> FlatZincSearchVarSelector.LargestDomain
-    "smallest" -> FlatZincSearchVarSelector.SmallestLowerBound
-    "largest" -> FlatZincSearchVarSelector.LargestUpperBound
-    "max_regret" -> FlatZincSearchVarSelector.MaxRegret
-    "random_order" -> FlatZincSearchVarSelector.RandomOrder
+private fun mapTierVariableStrategy(name: String): VariableSelection? = when (name) {
+    "input_order" -> VariableSelection.InputOrder
+    "first_fail", "most_constrained", "dom_w_deg", "occurrence" -> VariableSelection.SmallestDomain
+    "anti_first_fail" -> VariableSelection.LargestDomain
+    "smallest" -> VariableSelection.SmallestLowerBound
+    "largest" -> VariableSelection.LargestUpperBound
+    "max_regret" -> VariableSelection.MaxRegret
+    "random_order" -> VariableSelection.RandomOrder
     else -> null
 }
 
-private fun mapFallbackVariableStrategy(name: String): FlatZincSearchVarSelector? = when (name) {
-    "input_order" -> FlatZincSearchVarSelector.InputOrder
-    "first_fail", "most_constrained" -> FlatZincSearchVarSelector.SmallestDomain
-    "dom_w_deg" -> FlatZincSearchVarSelector.DomWdeg
-    "anti_first_fail", "occurrence" -> FlatZincSearchVarSelector.LargestDomain
-    "smallest" -> FlatZincSearchVarSelector.SmallestLowerBound
-    "largest" -> FlatZincSearchVarSelector.LargestUpperBound
-    "max_regret" -> FlatZincSearchVarSelector.MaxRegret
-    "random_order" -> FlatZincSearchVarSelector.RandomOrder
+private fun mapFallbackVariableStrategy(name: String): VariableSelection? = when (name) {
+    "input_order" -> VariableSelection.InputOrder
+    "first_fail", "most_constrained" -> VariableSelection.SmallestDomain
+    "dom_w_deg" -> VariableSelection.DomWdeg
+    "anti_first_fail", "occurrence" -> VariableSelection.LargestDomain
+    "smallest" -> VariableSelection.SmallestLowerBound
+    "largest" -> VariableSelection.LargestUpperBound
+    "max_regret" -> VariableSelection.MaxRegret
+    "random_order" -> VariableSelection.RandomOrder
     else -> null
 }

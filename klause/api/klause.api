@@ -2549,8 +2549,8 @@ public class com/eignex/klause/formats/flatzinc/FlatZincParseException : com/eig
 }
 
 public final class com/eignex/klause/formats/flatzinc/FlatZincProgram {
-	public fun <init> (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/formats/flatzinc/SolveDirective;Ljava/util/Map;Ljava/util/Map;Ljava/util/Map;Ljava/util/Map;Ljava/util/List;Lcom/eignex/klause/formats/flatzinc/FlatZincSearchHints;Ljava/util/Map;Ljava/util/Map;Ljava/util/Map;Lcom/eignex/klause/ir/EffectiveSourceSemantics;Ljava/util/List;)V
-	public synthetic fun <init> (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/formats/flatzinc/SolveDirective;Ljava/util/Map;Ljava/util/Map;Ljava/util/Map;Ljava/util/Map;Ljava/util/List;Lcom/eignex/klause/formats/flatzinc/FlatZincSearchHints;Ljava/util/Map;Ljava/util/Map;Ljava/util/Map;Lcom/eignex/klause/ir/EffectiveSourceSemantics;Ljava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/formats/flatzinc/SolveDirective;Ljava/util/Map;Ljava/util/Map;Ljava/util/Map;Ljava/util/Map;Ljava/util/List;Lcom/eignex/klause/ir/SearchHints;Ljava/util/Map;Ljava/util/Map;Ljava/util/Map;Lcom/eignex/klause/ir/EffectiveSourceSemantics;Ljava/util/List;)V
+	public synthetic fun <init> (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/formats/flatzinc/SolveDirective;Ljava/util/Map;Ljava/util/Map;Ljava/util/Map;Ljava/util/Map;Ljava/util/List;Lcom/eignex/klause/ir/SearchHints;Ljava/util/Map;Ljava/util/Map;Ljava/util/Map;Lcom/eignex/klause/ir/EffectiveSourceSemantics;Ljava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Lcom/eignex/klause/ir/Problem;
 	public final fun component10 ()Ljava/util/Map;
 	public final fun component11 ()Ljava/util/Map;
@@ -2562,10 +2562,10 @@ public final class com/eignex/klause/formats/flatzinc/FlatZincProgram {
 	public final fun component5 ()Ljava/util/Map;
 	public final fun component6 ()Ljava/util/Map;
 	public final fun component7 ()Ljava/util/List;
-	public final fun component8 ()Lcom/eignex/klause/formats/flatzinc/FlatZincSearchHints;
+	public final fun component8 ()Lcom/eignex/klause/ir/SearchHints;
 	public final fun component9 ()Ljava/util/Map;
-	public final fun copy (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/formats/flatzinc/SolveDirective;Ljava/util/Map;Ljava/util/Map;Ljava/util/Map;Ljava/util/Map;Ljava/util/List;Lcom/eignex/klause/formats/flatzinc/FlatZincSearchHints;Ljava/util/Map;Ljava/util/Map;Ljava/util/Map;Lcom/eignex/klause/ir/EffectiveSourceSemantics;Ljava/util/List;)Lcom/eignex/klause/formats/flatzinc/FlatZincProgram;
-	public static synthetic fun copy$default (Lcom/eignex/klause/formats/flatzinc/FlatZincProgram;Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/formats/flatzinc/SolveDirective;Ljava/util/Map;Ljava/util/Map;Ljava/util/Map;Ljava/util/Map;Ljava/util/List;Lcom/eignex/klause/formats/flatzinc/FlatZincSearchHints;Ljava/util/Map;Ljava/util/Map;Ljava/util/Map;Lcom/eignex/klause/ir/EffectiveSourceSemantics;Ljava/util/List;ILjava/lang/Object;)Lcom/eignex/klause/formats/flatzinc/FlatZincProgram;
+	public final fun copy (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/formats/flatzinc/SolveDirective;Ljava/util/Map;Ljava/util/Map;Ljava/util/Map;Ljava/util/Map;Ljava/util/List;Lcom/eignex/klause/ir/SearchHints;Ljava/util/Map;Ljava/util/Map;Ljava/util/Map;Lcom/eignex/klause/ir/EffectiveSourceSemantics;Ljava/util/List;)Lcom/eignex/klause/formats/flatzinc/FlatZincProgram;
+	public static synthetic fun copy$default (Lcom/eignex/klause/formats/flatzinc/FlatZincProgram;Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/formats/flatzinc/SolveDirective;Ljava/util/Map;Ljava/util/Map;Ljava/util/Map;Ljava/util/Map;Ljava/util/List;Lcom/eignex/klause/ir/SearchHints;Ljava/util/Map;Ljava/util/Map;Ljava/util/Map;Lcom/eignex/klause/ir/EffectiveSourceSemantics;Ljava/util/List;ILjava/lang/Object;)Lcom/eignex/klause/formats/flatzinc/FlatZincProgram;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getArraysByName ()Ljava/util/Map;
 	public final fun getBoolVarsByName ()Ljava/util/Map;
@@ -2576,79 +2576,13 @@ public final class com/eignex/klause/formats/flatzinc/FlatZincProgram {
 	public final fun getIntVarsByName ()Ljava/util/Map;
 	public final fun getOutputItems ()Ljava/util/List;
 	public final fun getProblem ()Lcom/eignex/klause/ir/Problem;
-	public final fun getSearchHints ()Lcom/eignex/klause/formats/flatzinc/FlatZincSearchHints;
+	public final fun getSearchHints ()Lcom/eignex/klause/ir/SearchHints;
 	public final fun getSemantics ()Lcom/eignex/klause/ir/EffectiveSourceSemantics;
 	public final fun getSetVarsByName ()Ljava/util/Map;
 	public final fun getSolve ()Lcom/eignex/klause/formats/flatzinc/SolveDirective;
 	public final fun getSourceProgram ()Lcom/eignex/klause/formats/flatzinc/FlatZincProgram;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
-}
-
-public final class com/eignex/klause/formats/flatzinc/FlatZincSearchHints {
-	public fun <init> (Ljava/util/List;Lcom/eignex/klause/formats/flatzinc/FlatZincSearchVarSelector;Lcom/eignex/klause/formats/flatzinc/FlatZincSearchValueSelector;Z)V
-	public synthetic fun <init> (Ljava/util/List;Lcom/eignex/klause/formats/flatzinc/FlatZincSearchVarSelector;Lcom/eignex/klause/formats/flatzinc/FlatZincSearchValueSelector;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public final fun component1 ()Ljava/util/List;
-	public final fun component2 ()Lcom/eignex/klause/formats/flatzinc/FlatZincSearchVarSelector;
-	public final fun component3 ()Lcom/eignex/klause/formats/flatzinc/FlatZincSearchValueSelector;
-	public final fun component4 ()Z
-	public final fun copy (Ljava/util/List;Lcom/eignex/klause/formats/flatzinc/FlatZincSearchVarSelector;Lcom/eignex/klause/formats/flatzinc/FlatZincSearchValueSelector;Z)Lcom/eignex/klause/formats/flatzinc/FlatZincSearchHints;
-	public static synthetic fun copy$default (Lcom/eignex/klause/formats/flatzinc/FlatZincSearchHints;Ljava/util/List;Lcom/eignex/klause/formats/flatzinc/FlatZincSearchVarSelector;Lcom/eignex/klause/formats/flatzinc/FlatZincSearchValueSelector;ZILjava/lang/Object;)Lcom/eignex/klause/formats/flatzinc/FlatZincSearchHints;
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getFallbackValueSelector ()Lcom/eignex/klause/formats/flatzinc/FlatZincSearchValueSelector;
-	public final fun getFallbackVarSelector ()Lcom/eignex/klause/formats/flatzinc/FlatZincSearchVarSelector;
-	public final fun getSolutionGuided ()Z
-	public final fun getTiers ()Ljava/util/List;
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
-
-public final class com/eignex/klause/formats/flatzinc/FlatZincSearchHintsKt {
-	public static final fun toSearchHints (Lcom/eignex/klause/formats/flatzinc/FlatZincSearchHints;)Lcom/eignex/klause/ir/SearchHints;
-}
-
-public final class com/eignex/klause/formats/flatzinc/FlatZincSearchTier {
-	public fun <init> ([I[ILcom/eignex/klause/formats/flatzinc/FlatZincSearchVarSelector;Lcom/eignex/klause/formats/flatzinc/FlatZincSearchValueSelector;)V
-	public synthetic fun <init> ([I[ILcom/eignex/klause/formats/flatzinc/FlatZincSearchVarSelector;Lcom/eignex/klause/formats/flatzinc/FlatZincSearchValueSelector;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public final fun component1 ()[I
-	public final fun component2 ()[I
-	public final fun component3 ()Lcom/eignex/klause/formats/flatzinc/FlatZincSearchVarSelector;
-	public final fun component4 ()Lcom/eignex/klause/formats/flatzinc/FlatZincSearchValueSelector;
-	public final fun copy ([I[ILcom/eignex/klause/formats/flatzinc/FlatZincSearchVarSelector;Lcom/eignex/klause/formats/flatzinc/FlatZincSearchValueSelector;)Lcom/eignex/klause/formats/flatzinc/FlatZincSearchTier;
-	public static synthetic fun copy$default (Lcom/eignex/klause/formats/flatzinc/FlatZincSearchTier;[I[ILcom/eignex/klause/formats/flatzinc/FlatZincSearchVarSelector;Lcom/eignex/klause/formats/flatzinc/FlatZincSearchValueSelector;ILjava/lang/Object;)Lcom/eignex/klause/formats/flatzinc/FlatZincSearchTier;
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getBoolVars ()[I
-	public final fun getIntVars ()[I
-	public final fun getValueSelector ()Lcom/eignex/klause/formats/flatzinc/FlatZincSearchValueSelector;
-	public final fun getVarSelector ()Lcom/eignex/klause/formats/flatzinc/FlatZincSearchVarSelector;
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
-
-public final class com/eignex/klause/formats/flatzinc/FlatZincSearchValueSelector : java/lang/Enum {
-	public static final field IndomainMax Lcom/eignex/klause/formats/flatzinc/FlatZincSearchValueSelector;
-	public static final field IndomainMedian Lcom/eignex/klause/formats/flatzinc/FlatZincSearchValueSelector;
-	public static final field IndomainMiddle Lcom/eignex/klause/formats/flatzinc/FlatZincSearchValueSelector;
-	public static final field IndomainMin Lcom/eignex/klause/formats/flatzinc/FlatZincSearchValueSelector;
-	public static final field IndomainRandom Lcom/eignex/klause/formats/flatzinc/FlatZincSearchValueSelector;
-	public static final field IndomainSplit Lcom/eignex/klause/formats/flatzinc/FlatZincSearchValueSelector;
-	public static fun getEntries ()Lkotlin/enums/EnumEntries;
-	public static fun valueOf (Ljava/lang/String;)Lcom/eignex/klause/formats/flatzinc/FlatZincSearchValueSelector;
-	public static fun values ()[Lcom/eignex/klause/formats/flatzinc/FlatZincSearchValueSelector;
-}
-
-public final class com/eignex/klause/formats/flatzinc/FlatZincSearchVarSelector : java/lang/Enum {
-	public static final field DomWdeg Lcom/eignex/klause/formats/flatzinc/FlatZincSearchVarSelector;
-	public static final field InputOrder Lcom/eignex/klause/formats/flatzinc/FlatZincSearchVarSelector;
-	public static final field LargestDomain Lcom/eignex/klause/formats/flatzinc/FlatZincSearchVarSelector;
-	public static final field LargestUpperBound Lcom/eignex/klause/formats/flatzinc/FlatZincSearchVarSelector;
-	public static final field MaxRegret Lcom/eignex/klause/formats/flatzinc/FlatZincSearchVarSelector;
-	public static final field RandomOrder Lcom/eignex/klause/formats/flatzinc/FlatZincSearchVarSelector;
-	public static final field SmallestDomain Lcom/eignex/klause/formats/flatzinc/FlatZincSearchVarSelector;
-	public static final field SmallestLowerBound Lcom/eignex/klause/formats/flatzinc/FlatZincSearchVarSelector;
-	public static fun getEntries ()Lkotlin/enums/EnumEntries;
-	public static fun valueOf (Ljava/lang/String;)Lcom/eignex/klause/formats/flatzinc/FlatZincSearchVarSelector;
-	public static fun values ()[Lcom/eignex/klause/formats/flatzinc/FlatZincSearchVarSelector;
 }
 
 public final class com/eignex/klause/formats/flatzinc/FlatZincSemanticsKt {

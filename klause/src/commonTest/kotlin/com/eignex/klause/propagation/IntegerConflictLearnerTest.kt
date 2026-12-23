@@ -11,7 +11,6 @@ import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.factor.table.Table
 import com.eignex.klause.formats.flatzinc.linearObjective
 import com.eignex.klause.formats.flatzinc.parseFlatZinc
-import com.eignex.klause.formats.flatzinc.toSearchHints
 import com.eignex.klause.formats.json.ProblemJson
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
@@ -616,7 +615,7 @@ class IntegerConflictLearnerTest : RuntimeInitializedTest() {
         val prepared = FinitePipeline.prepare(FinitePipelineRequest(
             program.problem, FiniteEngine.BACKTRACK, program.linearObjective(), randomSeed = 3L,
         ))
-        val base = assertNotNull(program.searchHints).toSearchHints().toBacktrackParams(
+        val base = assertNotNull(program.searchHints).toBacktrackParams(
             prepared.problem.numBoolVars, prepared.problem.numIntVars)
         val params = base.copy(integerRowLearning = true, pbLearning = false,
             objectiveGuidedValues = false, randomSeed = 3L, maxDecisions = 1_000)
@@ -657,7 +656,7 @@ class IntegerConflictLearnerTest : RuntimeInitializedTest() {
         var native: PropagationSession? = null
         val trace = ArithmeticLearningTrace(1024, 65536)
         val uses = mutableMapOf<Pair<LearnedIntegerPropagator, Int>, MutableSet<Long>>()
-        val base = assertNotNull(program.searchHints).toSearchHints().toBacktrackParams(
+        val base = assertNotNull(program.searchHints).toBacktrackParams(
             prepared.problem.numBoolVars, prepared.problem.numIntVars)
         fun observing(delegate: VariableSelector): VariableSelector = object : VariableSelector by delegate {
             override fun fresh(): VariableSelector = observing(delegate.fresh())
