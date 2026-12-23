@@ -312,8 +312,8 @@ internal class SharedClausePool(
             }
         }
 
-        private fun ownerSlot(owner: Any, budget: Budget, reserved: Int = -1): Int {
-            var index = owner.hashCode() and (ownerCapacity - 1)
+        private fun ownerSlot(owner: Any, hash: Int, budget: Budget, reserved: Int = -1): Int {
+            var index = fibonacciHash(hash) and (ownerCapacity - 1)
             while (true) {
                 budget.step()
                 if (index != reserved && (owners[index] == null || owners[index] === owner)) return index
@@ -324,10 +324,14 @@ internal class SharedClausePool(
         fun additionalPayload(clause: SharedClause, budget: Budget): Long {
             if (size == 0) return clause.payloadBytes
             var bytes = 0L
-            if ((!booleanOnly || clause.boolLits.isNotEmpty()) && owners[ownerSlot(clause.boolLits, budget)] == null) {
+            if (clause.boolLits.isNotEmpty() &&
+                owners[ownerSlot(clause.boolLits, clause.boolLits.contentHashCode(), budget)] == null
+            ) {
                 bytes += clause.boolLits.size.toLong() * Int.SIZE_BYTES
             }
-            if (!booleanOnly && owners[ownerSlot(clause.atomQuads, budget)] == null) {
+            if (!booleanOnly && clause.atomQuads.isNotEmpty() &&
+                owners[ownerSlot(clause.atomQuads, clause.atomQuads.contentHashCode().inv(), budget)] == null
+            ) {
                 bytes += clause.atomQuads.size.toLong() * Long.SIZE_BYTES
             }
             clause.pb?.let { bytes += it.payloadBytes }
@@ -342,9 +346,15 @@ internal class SharedClausePool(
             limit: Long = Long.MAX_VALUE,
         ): Boolean {
             val key = keySlot(clause.key, budget)
-            val boolOwner = if (booleanOnly && clause.boolLits.isEmpty()) -1 else ownerSlot(clause.boolLits, budget)
-            val atomOwner = if (booleanOnly) -1 else
-                ownerSlot(clause.atomQuads, budget, if (owners[boolOwner] == null) boolOwner else -1)
+            val boolOwner = if (clause.boolLits.isEmpty()) -1
+            else ownerSlot(clause.boolLits, clause.boolLits.contentHashCode(), budget)
+            val atomOwner = if (booleanOnly || clause.atomQuads.isEmpty()) -1 else
+                ownerSlot(
+                    clause.atomQuads,
+                    clause.atomQuads.contentHashCode().inv(),
+                    budget,
+                    if (boolOwner >= 0 && owners[boolOwner] == null) boolOwner else -1,
+                )
             val boolBytes = if (boolOwner >= 0 && owners[boolOwner] == null) {
                 clause.boolLits.size.toLong() * Int.SIZE_BYTES
             } else 0L
