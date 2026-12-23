@@ -18,6 +18,7 @@ import com.eignex.klause.util.SharingMemorySnapshot
 import com.eignex.klause.util.StopPolling
 import com.eignex.klause.util.WorkMeter
 import com.eignex.klause.util.pollStop
+import com.eignex.klause.util.resumeArithmetic
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.IntArrayList
@@ -596,21 +597,12 @@ class PropagationSession private constructor(
             state: PropagationState,
             cancellation: ExecutionControl,
             conflict: IntArray?,
-        ): Iterator<PropagationSession?> = sequence {
-            var buffers: PropagationSessionBuffers? = null
-            for (next in PropagationSessionBuffers.preparation(state.problem)) {
-                if (next != null) buffers = next
-                yield(null)
-            }
-            var mark: PropagationState.LevelMark? = null
-            val marks = state.prepareMark()
-            while (mark == null) {
-                mark = marks.next()
-                if (mark == null) yield(null)
-            }
+        ): Iterator<PropagationSession?> = sequence<PropagationSession?> {
+            val buffers = prepared(PropagationSessionBuffers.preparation(state.problem))
+            val mark = resumeArithmetic(state.prepareMark())
             yield(PropagationSession(
                 state.problem, cancellation, state.cancelFloor, state.nativeSat, state.pbLearning,
-                state.projection, state, conflict, checkNotNull(buffers), mark,
+                state.projection, state, conflict, buffers, mark,
             ))
         }.iterator()
 
@@ -671,19 +663,11 @@ class PropagationSession private constructor(
             yield(revertAndUnsat(state.conflictLevels ?: emptyIntArray()))
             return@sequence
         }
-        val queue = state.beginSeedFixpoint()
-        while (queue.hasNext()) {
-            queue.next()
-            yield(null)
+        val conflict = settleSeeds(includeLearned = false)
+        if (conflict != null) {
+            yield(revertAndUnsat(conflict))
+            return@sequence
         }
-        do {
-            val conflict = state.advanceRootFixpoint(cancellation)
-            if (conflict != null) {
-                yield(revertAndUnsat(conflict))
-                return@sequence
-            }
-            if (state.rootFixpointPending) yield(null)
-        } while (state.rootFixpointPending)
         if (boolean) {
             setDecisionBoolPin(v, if (value != 0L) 1 else 0)
             trail.add(encBool(v))
@@ -693,14 +677,22 @@ class PropagationSession private constructor(
             intPinnedLevel[v] = trail.size + 1
             trail.add(encInt(v))
         }
-        var mark: PropagationState.LevelMark? = null
-        val marks = state.prepareMark()
-        while (mark == null) {
-            mark = marks.next()
-            if (mark == null) yield(null)
-        }
-        levelPush(mark)
+        levelPush(resumeArithmetic(state.prepareMark()))
         yield(null)
+    }
+
+    // Runs the seeded fixpoint a batch per step and returns the levels in conflict, or null once it settles.
+    private suspend inline fun SequenceScope<PropagationResult?>.settleSeeds(includeLearned: Boolean): IntArray? {
+        val queue = state.beginSeedFixpoint(includeLearned)
+        while (queue.hasNext()) {
+            queue.next()
+            yield(null)
+        }
+        do {
+            state.advanceRootFixpoint(cancellation)?.let { return it }
+            if (state.rootFixpointPending) yield(null)
+        } while (state.rootFixpointPending)
+        return null
     }
 
     internal val pendingClauseAttachments: Int get() = state.learned.pendingAttach.size
@@ -711,28 +703,15 @@ class PropagationSession private constructor(
         state.runCancelled = false
     }
 
-    internal fun prepareRestartClauseFixpoint(): Iterator<PropagationResult?> = sequence {
+    internal fun prepareRestartClauseFixpoint(): Iterator<PropagationResult?> = sequence<PropagationResult?> {
         val base = state.undoTop
-        val queue = state.beginSeedFixpoint(includeLearned = true)
-        while (queue.hasNext()) {
-            queue.next()
-            yield(null)
+        val conflict = settleSeeds(includeLearned = true)
+        if (conflict != null) {
+            state.deferUnfiredAttachments()
+            yield(revertAndUnsat(conflict))
+            return@sequence
         }
-        do {
-            val conflict = state.advanceRootFixpoint(cancellation)
-            if (conflict != null) {
-                state.deferUnfiredAttachments()
-                yield(revertAndUnsat(conflict))
-                return@sequence
-            }
-            if (state.rootFixpointPending) yield(null)
-        } while (state.rootFixpointPending)
-        var mark: PropagationState.LevelMark? = null
-        val marks = state.prepareMark()
-        while (mark == null) {
-            mark = marks.next()
-            if (mark == null) yield(null)
-        }
+        val mark = resumeArithmetic(state.prepareMark())
         levelStates[levelTop - 1] = mark
         yield(impliedSince(base))
     }.iterator()
