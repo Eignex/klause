@@ -45,9 +45,6 @@ internal class NValuePropagator(
     private fun bound(state: PropagationState, v: Int, lower: Boolean, need: Long): Int =
         state.boundLiteral(v, lower, need, state.undo.size, state.currentLevel)
 
-    private fun reasonOrNull(state: PropagationState, lits: ReasonLiterals): IntArray? =
-        if (state.currentLevel == 0) null else lits.literals()
-
     // Fail with `ant` plus `v`'s own domain, the bound a tightening of `v` ran into.
     private fun failOn(state: PropagationState, ant: IntArray?, v: Int): Boolean {
         state.propagatorFailures[this] = ReasonLiterals().apply {

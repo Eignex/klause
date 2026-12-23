@@ -44,12 +44,9 @@ internal class MddIncrementalState(
 
     // Built on first real use: a row that only reuses the shared root snapshot never reads them, and they are large
     // on wide diagrams. Single-threaded per `PropagationState`, hence the unsynchronized mode. See `snapshotOnly`.
-    private val fwdLazy = lazy(LazyThreadSafetyMode.NONE) { RevLongArray(owner, totalWords) }
-    private val bwdLazy = lazy(LazyThreadSafetyMode.NONE) { RevLongArray(owner, totalWords) }
-    private val fwd: RevLongArray get() = fwdLazy.value
-    private val bwd: RevLongArray get() = bwdLazy.value
+    private val fwd: RevLongArray by lazy(LazyThreadSafetyMode.NONE) { RevLongArray(owner, totalWords) }
+    private val bwd: RevLongArray by lazy(LazyThreadSafetyMode.NONE) { RevLongArray(owner, totalWords) }
 
-    internal val layersBuilt: Boolean get() = fwdLazy.isInitialized()
     private val valid = RevInt(state, 0)
 
     fun invalidate() {
