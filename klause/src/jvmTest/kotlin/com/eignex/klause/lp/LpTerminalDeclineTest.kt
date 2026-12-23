@@ -225,10 +225,7 @@ class LpTerminalDeclineTest {
                 problem = compiled.model,
                 optimize = optimize,
                 maximize = false,
-                localSearchObjective = null,
                 linearObjective = objective,
-                objectiveIntVar = null,
-                definitionalSweep = null,
             )
             val request = FiniteSolveRequest(
                 shape = shape,

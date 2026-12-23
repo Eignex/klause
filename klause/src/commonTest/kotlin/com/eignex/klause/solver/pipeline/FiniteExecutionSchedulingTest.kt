@@ -20,8 +20,8 @@ class FiniteExecutionSchedulingTest {
         val labels = listOf(emptyList(), listOf("portfolio-proof-share=0.75")).map { settings ->
             val problem = Problem.of(1, 1, arrayOf(IntDomain(0, 1)), emptyArray())
             val hints = SearchHints(listOf(SearchGroup(intArrayOf(0), intArrayOf(0))))
-            val shape = FiniteSolveShape(problem, true, false, null,
-                LinearObjective(longArrayOf(1), longArrayOf(1)), null, null, searchHints = hints)
+            val shape = FiniteSolveShape(problem, true, false,
+                LinearObjective(longArrayOf(1), longArrayOf(1)), searchHints = hints)
             val request = SourceExecutionPolicy(lpCeiling = LpConfig.OFF).finiteRequest(
                 shape, FiniteEngine.MIXED, presolveConfig = PresolveConfig.NONE,
                 executionOptions = ExecutionOptions.parse(settings), nodeBudget = NodeBudget(8),
@@ -44,7 +44,7 @@ class FiniteExecutionSchedulingTest {
             ExecutionOptions.parse(listOf("portfolio-proof-share=0.75")))) {
             val problem = Problem.of(0, 1, arrayOf(IntDomain(0, 1)), emptyArray())
             val objective = LinearObjective(intCoefficients = longArrayOf(1))
-            val shape = FiniteSolveShape(problem, true, false, null, objective, 0, null)
+            val shape = FiniteSolveShape(problem, true, false, objective)
             val request = SourceExecutionPolicy(lpCeiling = LpConfig.OFF).finiteRequest(
                 shape, FiniteEngine.BACKTRACK, presolveConfig = PresolveConfig.NONE,
                 executionOptions = options, nodeBudget = NodeBudget(8),
@@ -61,8 +61,8 @@ class FiniteExecutionSchedulingTest {
     fun `proof share should reject values outside the existing floor and full allocation`() {
         for (share in listOf(-1.0, 0.49, 1.01, Double.NaN, Double.POSITIVE_INFINITY)) {
             val problem = Problem.of(0, 1, arrayOf(IntDomain(0, 1)), emptyArray())
-            val shape = FiniteSolveShape(problem, true, false, null,
-                LinearObjective(intCoefficients = longArrayOf(1)), 0, null)
+            val shape = FiniteSolveShape(problem, true, false,
+                LinearObjective(intCoefficients = longArrayOf(1)))
             val request = SourceExecutionPolicy(lpCeiling = LpConfig.OFF).finiteRequest(
                 shape, FiniteEngine.MIXED, presolveConfig = PresolveConfig.NONE,
                 executionOptions = ExecutionOptions(ExecutionOption.portfolioProofShare(share)),
@@ -78,8 +78,8 @@ class FiniteExecutionSchedulingTest {
     fun `proof share should reject explicit recipe ownership`() {
         for (selection in listOf("bt-arm=satOptimized", "arms=1", "var-selector=vsids")) {
             val problem = Problem.of(0, 1, arrayOf(IntDomain(0, 1)), emptyArray())
-            val shape = FiniteSolveShape(problem, true, false, null,
-                LinearObjective(intCoefficients = longArrayOf(1)), 0, null)
+            val shape = FiniteSolveShape(problem, true, false,
+                LinearObjective(intCoefficients = longArrayOf(1)))
             val request = SourceExecutionPolicy(lpCeiling = LpConfig.OFF).finiteRequest(
                 shape, FiniteEngine.MIXED, presolveConfig = PresolveConfig.NONE,
                 executionOptions = ExecutionOptions.parse(listOf("portfolio-proof-share=0.75", selection)),
@@ -96,8 +96,8 @@ class FiniteExecutionSchedulingTest {
         for ((optimize, cores, engine) in listOf(Triple(false, 1, FiniteEngine.MIXED),
             Triple(true, 2, FiniteEngine.MIXED), Triple(true, 1, FiniteEngine.LOCAL_SEARCH))) {
             val problem = Problem.of(0, 1, arrayOf(IntDomain(0, 1)), emptyArray())
-            val shape = FiniteSolveShape(problem, optimize, false, null,
-                LinearObjective(intCoefficients = longArrayOf(1)).takeIf { optimize }, 0, null)
+            val shape = FiniteSolveShape(problem, optimize, false,
+                LinearObjective(intCoefficients = longArrayOf(1)).takeIf { optimize })
             val request = SourceExecutionPolicy(lpCeiling = LpConfig.OFF).finiteRequest(
                 shape, engine, cores = cores, presolveConfig = PresolveConfig.NONE,
                 executionOptions = ExecutionOptions(ExecutionOption.portfolioProofShare(0.75)),

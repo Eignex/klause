@@ -37,7 +37,7 @@ class FiniteExecutionMetadataTest(
 
     @Test
     fun `finite satisfaction metadata should follow the selected worker mix`() {
-        val shape = FiniteSolveShape(Problem(1, 0, emptyArray(), emptyArray()), false, false, null, null, null, null)
+        val shape = FiniteSolveShape(Problem(1, 0, emptyArray(), emptyArray()), false, false, null)
         val request = SourceExecutionPolicy(lpCeiling = LpConfig.OFF, portfolioArms = 1).finiteRequest(
             shape, engine, presolveConfig = PresolveConfig.NONE,
             executionOptions = options, nodeBudget = NodeBudget(4),
@@ -53,7 +53,7 @@ class FiniteExecutionMetadataTest(
     fun `finite optimization metadata should follow the selected worker mix`() {
         val problem = Problem(0, 1, arrayOf(IntDomain(0, 1)), emptyArray())
         val objective = LinearObjective(intCoefficients = longArrayOf(1))
-        val shape = FiniteSolveShape(problem, true, false, null, objective, 0, null)
+        val shape = FiniteSolveShape(problem, true, false, objective)
         val request = SourceExecutionPolicy(lpCeiling = LpConfig.OFF, portfolioArms = 1).finiteRequest(
             shape, engine, presolveConfig = PresolveConfig.NONE,
             executionOptions = options, nodeBudget = NodeBudget(4),

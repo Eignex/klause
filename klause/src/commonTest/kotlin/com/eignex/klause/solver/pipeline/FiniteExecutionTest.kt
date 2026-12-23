@@ -59,8 +59,8 @@ class FiniteExecutionTest {
     fun `a local search portfolio should preserve a root refutation without presolve`() {
         for (optimize in listOf(false, true)) {
             val problem = Problem.of(1, 0, emptyArray(), arrayOf(Clause(intArrayOf(0)), Clause(intArrayOf(1))))
-            val shape = FiniteSolveShape(problem, optimize, false, null,
-                if (optimize) LinearObjective(boolWeights = longArrayOf(1)) else null, null, null)
+            val shape = FiniteSolveShape(problem, optimize, false,
+                if (optimize) LinearObjective(boolWeights = longArrayOf(1)) else null)
             val request = SourceExecutionPolicy(lpCeiling = LpConfig.OFF, portfolioArms = 1).finiteRequest(
                 shape, FiniteEngine.LOCAL_SEARCH, presolveConfig = PresolveConfig.NONE,
                 randomSeed = 17L,
@@ -79,7 +79,7 @@ class FiniteExecutionTest {
     fun `an unfinished finite search should retain its fixed work stop`() {
         for (engine in listOf(FiniteEngine.FIXED, FiniteEngine.BACKTRACK, FiniteEngine.LOCAL_SEARCH)) {
             val shape = FiniteSolveShape(Problem.of(2, 0, emptyArray(),
-                arrayOf(Clause(intArrayOf(0, 2)))), false, false, null, null, null, null)
+                arrayOf(Clause(intArrayOf(0, 2)))), false, false, null)
             val request = SourceExecutionPolicy(lpCeiling = LpConfig.OFF, portfolioArms = 1).finiteRequest(
                 shape, engine, presolveConfig = PresolveConfig.NONE,
                 randomSeed = 17L, nodeBudget = NodeBudget(0L),
@@ -614,8 +614,8 @@ class FiniteExecutionTest {
             val problem = Problem.of(0, 2, Array(2) { IntDomain(0, 4) }, arrayOf(
                 Cumulative(intArrayOf(0, 1), longArrayOf(2, 2), longArrayOf(1, 1), 1),
             ))
-            val shape = FiniteSolveShape(problem, true, false, null,
-                LinearObjective(intCoefficients = longArrayOf(1, 1)), null, null, searchHints = hints)
+            val shape = FiniteSolveShape(problem, true, false,
+                LinearObjective(intCoefficients = longArrayOf(1, 1)), searchHints = hints)
             val request = SourceExecutionPolicy(lpCeiling = LpConfig.OFF).finiteRequest(
                 shape, FiniteEngine.FIXED, presolveConfig = PresolveConfig.NONE,
             )
@@ -634,7 +634,7 @@ class FiniteExecutionTest {
             "var 0..2: a; var 0..2: b; constraint int_lin_le([1,1], [a,b], 3); " +
                 "solve :: int_search([a,b], input_order, indomain_max, complete) minimize a;",
         )
-        val shape = FiniteSolveShape(program.problem, true, false, null, program.linearObjective(), null, null,
+        val shape = FiniteSolveShape(program.problem, true, false, program.linearObjective(),
             searchHints = assertNotNull(program.searchHints))
         val request = SourceExecutionPolicy(lpCeiling = LpConfig.OFF).finiteRequest(
             shape, FiniteEngine.FIXED, presolveConfig = PresolveConfig.NONE,
@@ -653,8 +653,8 @@ class FiniteExecutionTest {
             val problem = Problem.of(0, 2, Array(2) { IntDomain(0, 4) }, arrayOf(
                 Cumulative(intArrayOf(0, 1), longArrayOf(2, 2), longArrayOf(1, 1), 1),
             ))
-            val shape = FiniteSolveShape(problem, true, false, null,
-                LinearObjective(intCoefficients = longArrayOf(1, 1)), null, null)
+            val shape = FiniteSolveShape(problem, true, false,
+                LinearObjective(intCoefficients = longArrayOf(1, 1)))
             val request = SourceExecutionPolicy(lpCeiling = LpConfig.OFF).finiteRequest(
                 shape, FiniteEngine.FIXED, presolveConfig = PresolveConfig.NONE, executionOptions = options,
             )
@@ -682,8 +682,8 @@ class FiniteExecutionTest {
         )) {
             val problem = Problem.of(1, 3, Array(3) { if (it == 2) IntDomain(1, 2) else IntDomain(0, 4) },
                 listOfNotNull(factor).toTypedArray())
-            val shape = FiniteSolveShape(problem, optimize, false, null,
-                LinearObjective(intCoefficients = longArrayOf(1, 1, 0)).takeIf { optimize }, null, null)
+            val shape = FiniteSolveShape(problem, optimize, false,
+                LinearObjective(intCoefficients = longArrayOf(1, 1, 0)).takeIf { optimize })
             val request = SourceExecutionPolicy(lpCeiling = LpConfig.OFF).finiteRequest(
                 shape, FiniteEngine.FIXED, presolveConfig = PresolveConfig.NONE,
             )
@@ -710,7 +710,7 @@ class FiniteExecutionTest {
             val problem = Problem.of(2, 0, emptyArray(), arrayOf(
                 Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
             ))
-            val shape = FiniteSolveShape(problem, false, false, null, null, 0, null)
+            val shape = FiniteSolveShape(problem, false, false, null)
             val request = SourceExecutionPolicy(lpCeiling = LpConfig.OFF).finiteRequest(
                 shape, FiniteEngine.BACKTRACK, presolveConfig = PresolveConfig.NONE,
                 executionOptions = options, nodeBudget = NodeBudget(8),
@@ -753,7 +753,7 @@ class FiniteExecutionTest {
         for ((engine, options) in clausalParityPortfolios()) {
             val samples = mutableListOf<Sample>()
             val request = SourceExecutionPolicy(lpCeiling = LpConfig.OFF).finiteRequest(
-                FiniteSolveShape(satProblem, false, false, null, null, 0, null),
+                FiniteSolveShape(satProblem, false, false, null),
                 engine,
                 presolveConfig = PresolveConfig.NONE,
                 executionOptions = options,
@@ -796,7 +796,7 @@ class FiniteExecutionTest {
 
         for ((engine, options) in clausalParityPortfolios()) {
             val request = SourceExecutionPolicy(lpCeiling = LpConfig.OFF).finiteRequest(
-                FiniteSolveShape(unsatProblem, false, false, null, null, 0, null),
+                FiniteSolveShape(unsatProblem, false, false, null),
                 engine,
                 presolveConfig = PresolveConfig.NONE,
                 executionOptions = options,
@@ -822,7 +822,7 @@ class FiniteExecutionTest {
             val problem = Problem.of(2, 0, emptyArray(), arrayOf(
                 Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
             ))
-            val shape = FiniteSolveShape(problem, false, false, null, null, 0, null)
+            val shape = FiniteSolveShape(problem, false, false, null)
             val request = SourceExecutionPolicy(lpCeiling = LpConfig.OFF).finiteRequest(
                 shape, FiniteEngine.BACKTRACK, presolveConfig = PresolveConfig.NONE,
                 executionOptions = options, nodeBudget = NodeBudget(8),
@@ -843,7 +843,7 @@ class FiniteExecutionTest {
     fun `unsupported source models should keep ordinary solving and report only explicit task declines`() {
         for (explicit in listOf(false, true)) {
             val problem = Problem.of(0, 1, arrayOf(IntDomain(0, 1)), emptyArray())
-            val shape = FiniteSolveShape(problem, false, false, null, null, 0, null)
+            val shape = FiniteSolveShape(problem, false, false, null)
             val request = SourceExecutionPolicy(lpCeiling = LpConfig.OFF).finiteRequest(
                 shape, FiniteEngine.BACKTRACK, presolveConfig = PresolveConfig.NONE,
                 executionOptions = ExecutionOptions.parse(listOf("arms=2", "bt-arm=first-fail") +
@@ -869,7 +869,7 @@ class FiniteExecutionTest {
         for ((optimize, cores) in listOf(true to 1, false to 2)) {
             val problem = Problem.of(2, 0, emptyArray(), emptyArray())
             val objective = LinearObjective(boolWeights = longArrayOf(1L, 0L)).takeIf { optimize }
-            val shape = FiniteSolveShape(problem, optimize, false, null, objective, 0, null)
+            val shape = FiniteSolveShape(problem, optimize, false, objective)
             val request = SourceExecutionPolicy(lpCeiling = LpConfig.OFF).finiteRequest(
                 shape, FiniteEngine.BACKTRACK, presolveConfig = PresolveConfig.NONE, cores = cores,
                 executionOptions = ExecutionOptions.parse(listOf("boolean-proof-tasks=true")),
@@ -886,7 +886,7 @@ class FiniteExecutionTest {
         for ((optimize, cores) in listOf(true to 1, false to 2)) {
             val problem = Problem.of(2, 0, emptyArray(), emptyArray())
             val objective = LinearObjective(boolWeights = longArrayOf(1L, 0L)).takeIf { optimize }
-            val shape = FiniteSolveShape(problem, optimize, false, null, objective, 0, null)
+            val shape = FiniteSolveShape(problem, optimize, false, objective)
             val request = SourceExecutionPolicy(lpCeiling = LpConfig.OFF).finiteRequest(
                 shape, FiniteEngine.BACKTRACK, presolveConfig = PresolveConfig.NONE, cores = cores,
                 executionOptions = ExecutionOptions.parse(listOf("arms=2", "bt-arm=first-fail")),

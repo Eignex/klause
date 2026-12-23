@@ -521,8 +521,6 @@ internal fun FinitePipeline.solve(
             optimize = request.shape.optimize,
             objective = preparation.objective,
             scorer = scorer,
-            localSearchObjective = request.shape.localSearchObjective,
-            definitionalSweep = request.shape.definitionalSweep,
             searchHints = searchHints,
             cores = request.cores,
             // A source that accepts points within its slack completes numerically in every worker; exact
@@ -666,7 +664,6 @@ private fun FiniteSolveRequest.preparationRequest(
     return FinitePipelineRequest(
         problem = shape.finiteProblem, componentPlan = shape.componentPlan, preparedPlan = shape.preparedPlan,
         engine = engine, objective = shape.linearObjective,
-        transformObjective = shape.localSearchObjective == null,
         presolveConfig = if (weighted) presolveConfig.forWeightedClauses() else presolveConfig,
         explicitPresolveConfig = explicitPresolveConfig,
         solutionSetSensitive = weighted || solutionSetSensitive ||

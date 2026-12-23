@@ -258,7 +258,6 @@ class SourceSetupTest {
         assertNotNull(view.sweep).sweep(assignment, source.finiteIntDomains(), source.factors)
 
         assertEquals(20L, assignment.intValue(1))
-        assertNull(shape.definitionalSweep)
     }
 
     @Test
@@ -562,8 +561,6 @@ class SourceSetupTest {
         assignment.setInt(x, -3)
 
         assertEquals(-2.0, objective.deltaIfApplied(assignment, Move.IntSet(x, 1)))
-        assertNull(shape.localSearchObjective)
-        assertNull(shape.definitionalSweep)
     }
 
     @Test

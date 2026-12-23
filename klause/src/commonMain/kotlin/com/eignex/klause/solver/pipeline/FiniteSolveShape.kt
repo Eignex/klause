@@ -2,8 +2,6 @@ package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SearchHints
-import com.eignex.klause.localsearch.DefinitionalSweep
-import com.eignex.klause.solver.objective.IncrementalObjective
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
 
@@ -15,14 +13,8 @@ class FiniteSolveShape(
     val optimize: Boolean,
     /** Whether the source objective is a maximization. */
     val maximize: Boolean,
-    /** Per-move objective view for local-search workers. */
-    val localSearchObjective: IncrementalObjective?,
     /** Canonical objective minimized by complete engines. */
     val linearObjective: LinearObjective?,
-    /** Objective integer column when the objective is one column. */
-    val objectiveIntVar: Int?,
-    /** Source-level definitional sweep for local-search workers. */
-    val definitionalSweep: DefinitionalSweep?,
     /** Neutral variable order, value selection and grouping for the finite route. */
     val searchHints: SearchHints? = null,
     /** Component ownership selected from the canonical source model. */
@@ -42,8 +34,7 @@ class FiniteSolveShape(
     private var invocation: PreparedSourceInvocation? = null
 
     init {
-        require(callerObjective == null ||
-            (optimize && !maximize && linearObjective == null && localSearchObjective == null)) {
+        require(callerObjective == null || (optimize && !maximize && linearObjective == null)) {
             "a caller's score is minimized on its own"
         }
     }

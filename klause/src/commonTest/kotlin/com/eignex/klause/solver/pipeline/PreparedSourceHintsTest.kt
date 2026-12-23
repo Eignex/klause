@@ -19,7 +19,6 @@ import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class PreparedSourceHintsTest {
@@ -123,8 +122,6 @@ class PreparedSourceHintsTest {
             assertEquals(0L, assignment.intValue(5))
             assertEquals(if (maximize) 80.0 else -80.0,
                 assertNotNull(view.objective).deltaIfApplied(assignment, Move.IntSet(0, 1)))
-            assertNull(shape.localSearchObjective)
-            assertNull(shape.definitionalSweep)
         }
     }
 }

@@ -26,7 +26,7 @@ class IndependentFiniteComponentsTest {
     fun `root pins prove fixed blocks without spending search nodes`() {
         val problem = Problem.of(2, 0, emptyArray(), arrayOf(Clause(intArrayOf(0)), Clause(intArrayOf(3))))
         val cost = LinearObjective(boolWeights = longArrayOf(3, 5))
-        val shape = FiniteSolveShape(problem, true, false, null, cost, null, null)
+        val shape = FiniteSolveShape(problem, true, false, cost)
         val budget = NodeBudget(1L)
         val request = SourceExecutionPolicy(lpCeiling = LpConfig.OFF).finiteRequest(
             shape, FiniteEngine.FIXED, presolveConfig = PresolveConfig.NONE, nodeBudget = budget)
@@ -46,7 +46,7 @@ class IndependentFiniteComponentsTest {
             Linear(intArrayOf(1, 1), intArrayOf(3, 1), LinearOp.GE, 3),
         ))
         val cost = LinearObjective(intCoefficients = longArrayOf(1, 3, 4, 2, -1), constant = 7)
-        val shape = FiniteSolveShape(problem, true, false, null, cost, null, null)
+        val shape = FiniteSolveShape(problem, true, false, cost)
         val request = SourceExecutionPolicy(lpCeiling = LpConfig.OFF, portfolioArms = 1).finiteRequest(
             shape, FiniteEngine.FIXED, presolveConfig = PresolveConfig.NONE, randomSeed = 17L, allSolutions = true)
         val points = ArrayList<Sample>()
@@ -68,7 +68,7 @@ class IndependentFiniteComponentsTest {
             Clause(intArrayOf(0, 2)), Clause(intArrayOf(4, 6)), Clause(intArrayOf(5, 6)),
             Clause(intArrayOf(4, 7)), Clause(intArrayOf(5, 7)),
         ))
-        val shape = FiniteSolveShape(problem, false, false, null, null, null, null)
+        val shape = FiniteSolveShape(problem, false, false, null)
         val request = SourceExecutionPolicy(lpCeiling = LpConfig.OFF, portfolioArms = 1).finiteRequest(
             shape, FiniteEngine.BACKTRACK, presolveConfig = PresolveConfig.NONE, randomSeed = 17L)
 
@@ -81,7 +81,7 @@ class IndependentFiniteComponentsTest {
     @Test
     fun `a shared variable keeps the solve whole and records detection work`() {
         val problem = Problem.of(3, 0, emptyArray(), arrayOf(Clause(intArrayOf(0, 2)), Clause(intArrayOf(3, 4))))
-        val shape = FiniteSolveShape(problem, false, false, null, null, null, null)
+        val shape = FiniteSolveShape(problem, false, false, null)
         val request = SourceExecutionPolicy(lpCeiling = LpConfig.OFF).finiteRequest(
             shape, FiniteEngine.FIXED, presolveConfig = PresolveConfig.NONE)
 
@@ -100,7 +100,7 @@ class IndependentFiniteComponentsTest {
             Linear(intArrayOf(2, 3, 4), intArrayOf(3, 4, 5), LinearOp.LE, 5),
         ))
         val cost = LinearObjective(intCoefficients = longArrayOf(-3, -4, -7, -3, -4, -7))
-        val shape = FiniteSolveShape(problem, true, false, null, cost, null, null)
+        val shape = FiniteSolveShape(problem, true, false, cost)
         val budget = NodeBudget(1L)
         val request = SourceExecutionPolicy(portfolioArms = 1).finiteRequest(
             shape, FiniteEngine.BACKTRACK, presolveConfig = PresolveConfig.NONE, nodeBudget = budget,
@@ -116,7 +116,7 @@ class IndependentFiniteComponentsTest {
     @Test
     fun `an exhausted shared allowance cannot publish a partial point`() {
         val problem = Problem.of(4, 0, emptyArray(), arrayOf(Clause(intArrayOf(0, 2)), Clause(intArrayOf(4, 6))))
-        val shape = FiniteSolveShape(problem, false, false, null, null, null, null)
+        val shape = FiniteSolveShape(problem, false, false, null)
         val budget = NodeBudget(1L)
         val request = SourceExecutionPolicy(lpCeiling = LpConfig.OFF).finiteRequest(
             shape, FiniteEngine.FIXED, presolveConfig = PresolveConfig.NONE, nodeBudget = budget)
@@ -136,7 +136,7 @@ class IndependentFiniteComponentsTest {
             Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.GE, 3),
         ))
         val cost = LinearObjective(boolWeights = longArrayOf(2), intCoefficients = longArrayOf(1, 3, 5))
-        val shape = FiniteSolveShape(problem, true, false, null, cost, null, null)
+        val shape = FiniteSolveShape(problem, true, false, cost)
         var stopped = false
         val points = ArrayList<Sample>()
         val request = SourceExecutionPolicy(lpCeiling = LpConfig.OFF, portfolioArms = 1).finiteRequest(
@@ -168,7 +168,7 @@ class IndependentFiniteComponentsTest {
             boolWeights = longArrayOf(0, 0, 0),
             intCoefficients = longArrayOf(-3, -4, -5, -6, -7, -8, -9, -10),
         )
-        val shape = FiniteSolveShape(problem, true, false, null, cost, null, null)
+        val shape = FiniteSolveShape(problem, true, false, cost)
         val budget = NodeBudget(12L)
         val request = SourceExecutionPolicy(lpCeiling = LpConfig.OFF, portfolioArms = 1).finiteRequest(
             shape, FiniteEngine.FIXED, presolveConfig = PresolveConfig.NONE, nodeBudget = budget,
@@ -192,7 +192,7 @@ class IndependentFiniteComponentsTest {
             Linear(intArrayOf(1, 1), intArrayOf(10, 11), LinearOp.GE, 1),
         ))
         val cost = LinearObjective(intCoefficients = longArrayOf(-3, -4, -5, -6, -7, -8, -9, -10, -11, -12, 1, 2))
-        val shape = FiniteSolveShape(problem, true, false, null, cost, null, null)
+        val shape = FiniteSolveShape(problem, true, false, cost)
         val budget = NodeBudget(20L)
         val request = SourceExecutionPolicy(lpCeiling = LpConfig.OFF, portfolioArms = 1).finiteRequest(
             shape, FiniteEngine.FIXED, presolveConfig = PresolveConfig.NONE, nodeBudget = budget,
@@ -229,7 +229,7 @@ class IndependentFiniteComponentsTest {
         }
         val problem = Problem.of(count * 2 + 2, 0, emptyArray(), factors)
         val cost = LinearObjective(boolWeights = weights)
-        val shape = FiniteSolveShape(problem, true, false, null, cost, null, null)
+        val shape = FiniteSolveShape(problem, true, false, cost)
         val budget = NodeBudget(4L)
         val request = SourceExecutionPolicy(lpCeiling = LpConfig.OFF, portfolioArms = 1).finiteRequest(
             shape, FiniteEngine.FIXED, presolveConfig = PresolveConfig.NONE, nodeBudget = budget,
@@ -251,7 +251,7 @@ class IndependentFiniteComponentsTest {
             Linear(intArrayOf(1, 1), intArrayOf(2, 3), LinearOp.GE, 2),
         ))
         val cost = LinearObjective(intCoefficients = longArrayOf(1, 2, 3, 4))
-        val shape = FiniteSolveShape(problem, true, false, null, cost, null, null)
+        val shape = FiniteSolveShape(problem, true, false, cost)
         val clock = TestTimeSource()
         val end = clock.markNow() + 9.seconds
         var deadlineReads = 0
@@ -290,7 +290,7 @@ class IndependentFiniteComponentsTest {
     fun `branch and bound hard first block yields after its first point so later blocks join`() {
         val problem = hardFirstSortedBlockProblem()
         val cost = hardFirstSortedBlockObjective()
-        val shape = FiniteSolveShape(problem, true, false, null, cost, null, null)
+        val shape = FiniteSolveShape(problem, true, false, cost)
         val budget = NodeBudget(6L)
         val request = SourceExecutionPolicy(portfolioArms = 1).finiteRequest(
             shape, FiniteEngine.BACKTRACK, presolveConfig = PresolveConfig.NONE, nodeBudget = budget,
@@ -312,7 +312,7 @@ class IndependentFiniteComponentsTest {
     fun `mixed portfolio hard first block resumes across turns to complete and prove cheap blocks`() {
         val problem = hardFirstSortedBlockProblem()
         val cost = hardFirstSortedBlockObjective()
-        val shape = FiniteSolveShape(problem, true, false, null, cost, null, null)
+        val shape = FiniteSolveShape(problem, true, false, cost)
         val budget = NodeBudget(30L)
         val request = SourceExecutionPolicy().finiteRequest(
             shape, FiniteEngine.MIXED, presolveConfig = PresolveConfig.NONE, nodeBudget = budget, randomSeed = 17L,
@@ -340,7 +340,7 @@ class IndependentFiniteComponentsTest {
         factors.add(Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false))))
         val problem = Problem.of(20, 19, Array(19) { IntDomain(0, 1) }, factors.toTypedArray())
         val cost = LinearObjective(boolWeights = LongArray(20) { 1L }, intCoefficients = LongArray(19) { 1L })
-        val shape = FiniteSolveShape(problem, true, false, null, cost, null, null)
+        val shape = FiniteSolveShape(problem, true, false, cost)
         val budget = NodeBudget(30L)
         val request = SourceExecutionPolicy(portfolioArms = 1).finiteRequest(
             shape, FiniteEngine.BACKTRACK, presolveConfig = PresolveConfig.NONE, nodeBudget = budget,
@@ -365,7 +365,7 @@ class IndependentFiniteComponentsTest {
             Linear(intArrayOf(2, 3, 4), intArrayOf(6, 7, 8), LinearOp.LE, 5),
         ))
         val cost = LinearObjective(intCoefficients = longArrayOf(-3, -4, -7, -3, -4, -7, -3, -4, -7), constant = 5)
-        val shape = FiniteSolveShape(problem, true, false, null, cost, null, null)
+        val shape = FiniteSolveShape(problem, true, false, cost)
         val budget = NodeBudget(500L)
         val request = SourceExecutionPolicy(portfolioArms = 1).finiteRequest(
             shape, FiniteEngine.BACKTRACK, presolveConfig = PresolveConfig.NONE, nodeBudget = budget,
